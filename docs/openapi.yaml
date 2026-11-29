@@ -1010,7 +1010,12 @@ paths:
         (T-SEC-017). For an `active` account with an unrevoked `platform_staff` row it is `/mfa`,
         with that path as its `return_to` unless it is `/`, because staff enrol or enter their
         TOTP code next (AC-FR-IAM-007-1; M1 part 5). Not ⚷ (06 §7.7).
-        T-IAM-003. Release R1·M1.
+        Guest cart (R1-S part 4b): after the session starts, a well-formed `dripnepal_cart`
+        cookie's cart is merged into the user's (04a §10.1 "Merge on login", AC-FR-CART-001-3) and
+        the answer clears the cookie; the `merge_capped` notices wait in the session for the next
+        `getCart`. A failed merge is logged and the sign-in still answers 200, keeping the guest
+        cart and its cookie for the next sign-in.
+        T-IAM-003, T-CART-004. Release R1·M1.
       x-release: R1·M1
       security:
         - xsrfHeader: []
@@ -3962,12 +3967,14 @@ paths:
         the price first. Lines are grouped by shop; out-of-stock and unavailable lines are left out of
         the subtotals (08 §11.3). No shipping estimate in R1-S: the live rate of `quoteCheckout`
         replaces it (01 §5.5).
-        Side effects: none. Limits (06 §9.1): a signed-in user's call takes `api_user`; a guest's
+        Side effects: for a signed-in user, the `merge_capped` notices of the last sign-in's
+        guest-cart merge are added to this answer once and removed from the session (06 §13.4
+        "Cart notices"); nothing else. Limits (06 §9.1): a signed-in user's call takes `api_user`; a guest's
         whose cookie names an active cart takes `cart_guest` (proposed, per token), one whose
         well-formed cookie names none takes `cart_guest_ip` (proposed, per client network) and
         its answer clears the cookie, and one without a well-formed cookie reads nothing and is
         not charged; past it, 429.
-        T-CART-002, T-CART-003.
+        T-CART-002, T-CART-003, T-CART-004.
         Release R1·M5, built in R1-S part 4a.
       x-release: R1·M5
       security: []
@@ -9927,8 +9934,9 @@ components:
         One revalidation notice (06 §13.4 "Cart notices", 08 §11.3). A member that does not
         apply to the kind is `null` (06 §3.3). `price_changed`, `insufficient_stock`,
         `out_of_stock` and `unavailable` block checkout until the line is changed or removed;
-        `quantity_capped` (only in an `addCartItem` answer) and `merge_capped` (launch part 4b)
-        are information only.
+        `quantity_capped` (only in an `addCartItem` answer) and `merge_capped` (only in the first
+        `getCart` after a sign-in that merged a guest cart; `cart_item_id` is `null` for a line
+        dropped beyond 50) are information only.
       additionalProperties: false
       required: [kind, cart_item_id, previous_unit_price, available]
       properties:
@@ -12226,3 +12234,6 @@ components:
 #     `CartNotice`, `AddCartItemRequest` and `UpdateCartItemRequest` schemas and the `CartItemId`
 #     parameter (R1-S part 4a, 2026-11-29; 06 note 80). The cart works for guests, so `getCart`
 #     declares `security: []` and the writes only `xsrfHeader`, as `signUp` does.
+# 71. `logIn` describes the guest-cart merge at sign-in and the cleared cart cookie; `getCart`
+#     adds the `merge_capped` notices once for a signed-in user and cites T-CART-004; `CartNotice`
+#     says when `merge_capped` appears (R1-S part 4b, 2026-11-29; 06 note 81).

@@ -1,4 +1,5 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import { mergeGuestCartAtSignIn } from '#controllers/support/cart_session'
 import { SESSION_KEYS, endSession, startSession } from '#controllers/support/session'
 import { auditIpHash } from '#modules/audit/actions/record_audit'
 import { logIn } from '#modules/identity/actions/log_in'
@@ -20,7 +21,11 @@ import { LOG_IN_MEMBERS, logInValidator } from '#validators/identity/log_in'
  * answer's `redirect_to` is `return_to` checked by the helper of docs/07
  * TM-14, or `/`; the page navigates only to it. Active staff are sent to
  * `/mfa` first, with that path as its `return_to` (01 AC-FR-IAM-007-1, 02
- * J-04 step 6; M1 part 5), where they enrol or enter their code.
+ * J-04 step 6; M1 part 5), where they enrol or enter their code. After
+ * `startSession`, a well-formed `dripnepal_cart` cookie has its guest cart
+ * merged into the user's and is cleared, and the merge's notices wait in the
+ * session for the next cart read (docs/04a §10.1, 01 AC-FR-CART-001-3; R1-S
+ * part 4b; `mergeGuestCartAtSignIn`).
  *
  * `logOut` runs behind `auth`: `endSession` logs out, untags, clears and
  * regenerates the session, so the old row is deleted and the old cookie
@@ -48,6 +53,8 @@ export default class SessionController {
       }
     )
     await startSession(ctx, result.user, result.securityStamp)
+    // The guest cart of this browser joins the user's; a failed merge never fails the sign-in.
+    await mergeGuestCartAtSignIn(ctx, result.user.id)
 
     const returnTo = input.return_to ?? null
     const redirectTo = safeReturnPath(returnTo)

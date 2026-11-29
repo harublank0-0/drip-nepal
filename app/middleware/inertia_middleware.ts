@@ -5,6 +5,7 @@ import { appUrl, support } from '#config/storefront'
 import { encryptsHistory } from '#config/inertia'
 import { parseTheme, THEME_COOKIE } from '#shared/ui/theme'
 import { staffPermissions } from '#modules/identity/staff'
+import { checkoutStatus } from '#modules/platform/settings'
 import { shopsOfUser } from '#modules/shops/queries'
 import { currentShopJson, myShopJson } from '#transformers/seller/seller_context_transformer'
 
@@ -31,6 +32,21 @@ export async function sellerShopsOf(logger: HttpContext['logger'], userId: strin
     )
     return null
   }
+}
+
+/*
+ * The kill switch as `SiteBanner` reads it (docs/08 §2.7; 01 FR-ADM-010,
+ * AC-FR-ADM-010-1; R1-S part 4b): `enabled`, and the banner text, or null
+ * when the setting is empty (the component then shows the catalog's default
+ * message). `checkoutStatus` serves it from a 30-second cache in this
+ * process. Error pages render through share() as well, and their cause may
+ * be the database, so it never throws: a failed read answers with the last
+ * status read, or "enabled, no banner" when there is none, and logs the
+ * failure once per 5-second retry window (`checkoutStatus`).
+ */
+export async function checkoutProp() {
+  const status = await checkoutStatus()
+  return { enabled: status.enabled, banner: status.banner === '' ? null : status.banner }
 }
 
 export default class InertiaMiddleware extends BaseInertiaMiddleware {
@@ -120,6 +136,14 @@ export default class InertiaMiddleware extends BaseInertiaMiddleware {
        * `sellerContext` sets `ctx.shop` before the page renders.
        */
       current_shop: shop ? currentShopJson(shop) : null,
+      /*
+       * The kill switch (docs/08 §2.7): the storefront layout shows
+       * `SiteBanner` below the header while `enabled` is false. Small and
+       * public; cached for 30 seconds per process, so a change shows within
+       * 60 seconds (AC-FR-ADM-010-1). A failed read serves the last status
+       * read, else enabled (`checkoutStatus`).
+       */
+      checkout: await checkoutProp(),
       // The reference support asks for (docs/08 §8.3).
       request_id: ctx.request.id() ?? null,
     }
