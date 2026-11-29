@@ -1,24 +1,13 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
 import { closedQuery } from '#controllers/support/cursor'
-import {
-  freshGuestToken,
-  clearGuestCookie,
-  readGuestToken,
-  setGuestCookie,
-  type GuestToken,
-} from '#controllers/support/cart_cookie'
+import { admit } from '#controllers/support/cart_admission'
+import { setGuestCookie } from '#controllers/support/cart_cookie'
 import { withMergeNotices } from '#controllers/support/cart_session'
 import { addCartItem } from '#modules/cart/actions/add_cart_item'
 import { removeCartItem } from '#modules/cart/actions/remove_cart_item'
 import { updateCartItem } from '#modules/cart/actions/update_cart_item'
-import { activeCart, cartView, emptyCartView, type CartOwner } from '#modules/cart/queries'
-import {
-  clientNetwork,
-  rateLimitKey,
-  rateLimiter,
-  type RateLimitName,
-} from '#modules/platform/rate_limits'
+import { cartView, emptyCartView } from '#modules/cart/queries'
 import { cartJson } from '#transformers/cart/cart_transformer'
 import { assertKnownMembers } from '#validators/support/strict_keys'
 import {
@@ -46,7 +35,8 @@ import {
  * `removeCartItem` of a caller without an active cart are 404, like a line
  * outside it (T-SEC-006).
  *
- * Limits (06 §9.1), all charged here by `admit`, first thing, before the
+ * Limits (06 §9.1), all charged by `admit` (app/controllers/support/cart_admission.ts,
+ * shared with `quoteCheckout`), first thing, before the
  * query, the members and the validator, so a refused call takes its point;
  * the API limits middleware charges a guest's cart calls nothing. A new
  * random token must never be a new bucket, so a guest's token is trusted
@@ -129,45 +119,4 @@ export default class CartController {
     if (caller.guest) setGuestCookie(ctx, caller.guest.token)
     return { data: cartJson(view) }
   }
-}
-
-// `guest` is the token a successful guest write renews the cookie with; null for a signed-in user.
-type Caller = { owner: CartOwner; guest: GuestToken | null }
-
-const charge = (name: RateLimitName, key: string) =>
-  rateLimiter(name).consume(rateLimitKey(name, key))
-
-/*
- * Who is calling and what the call is charged (the header's limits). `add`
- * is `addCartItem`, which always has a caller, a guest with a fresh token
- * when there is no cookie; `read` is the other three, which have none for a
- * guest without a well-formed cookie (null: no cart, nothing to read, no
- * charge).
- */
-async function admit(ctx: HttpContext, call: 'add'): Promise<Caller>
-async function admit(ctx: HttpContext, call: 'read'): Promise<Caller | null>
-async function admit(ctx: HttpContext, call: 'add' | 'read'): Promise<Caller | null> {
-  const user = ctx.auth.user
-  if (user) {
-    const userId = String(user.id)
-    if (call === 'add') await charge('cart_add', userId)
-    return { owner: { kind: 'user', userId }, guest: null }
-  }
-  const network = () => clientNetwork(ctx.request.ip())
-  const held = readGuestToken(ctx)
-  if (!held) {
-    if (call === 'read') return null
-    await charge('cart_guest_ip', network())
-    const guest = freshGuestToken()
-    return { owner: { kind: 'guest', tokenHash: guest.hash }, guest }
-  }
-  const owner: CartOwner = { kind: 'guest', tokenHash: held.hash }
-  if (await activeCart(owner)) {
-    await charge(call === 'add' ? 'cart_add' : 'cart_guest', held.hash.toString('hex'))
-  } else {
-    await charge('cart_guest_ip', network())
-    // An old or made-up token: a read drops it, so the next read takes the free no-cookie path.
-    if (call === 'read') clearGuestCookie(ctx)
-  }
-  return { owner, guest: held }
 }

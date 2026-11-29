@@ -1,4 +1,4 @@
-import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import type { QueryClientContract, TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { DomainError } from '#exceptions/domain_error'
 import { ACCOUNT_SUSPENDED_DETAIL } from '#shared/constants/auth'
 import { maySignIn } from '#modules/identity/domain/user_status'
@@ -80,21 +80,34 @@ export async function lockAddressOwner(
   }
 }
 
-export async function checkPlace(trx: TransactionClientContract, place: AddressPlace) {
-  const chain = await activeLocalLevelChain(place.localLevelCode, { client: trx })
+/*
+ * `client` is a transaction for the address book's writes and a plain connection for a read-only
+ * check. `fieldPrefix` is the path of the address in the request body when it is not the body
+ * itself ("address." for a guest's checkout address), so the item names the member the client sent.
+ */
+export async function checkPlace(
+  client: QueryClientContract,
+  place: AddressPlace,
+  fieldPrefix = ''
+) {
+  const chain = await activeLocalLevelChain(place.localLevelCode, { client })
   if (
     !chain ||
     chain.districtCode !== place.districtCode ||
     chain.provinceCode !== place.provinceCode
   ) {
     throw invalid(
-      'local_level_code',
+      `${fieldPrefix}local_level_code`,
       'location_mismatch',
       'The province, district and local level do not match.'
     )
   }
   if (place.wardNo < 1 || place.wardNo > chain.wardCount) {
-    throw invalid('ward_no', 'ward_out_of_range', 'This local level has no such ward.')
+    throw invalid(
+      `${fieldPrefix}ward_no`,
+      'ward_out_of_range',
+      'This local level has no such ward.'
+    )
   }
 }
 

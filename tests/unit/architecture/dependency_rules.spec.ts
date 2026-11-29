@@ -209,4 +209,24 @@ test.group('T-ARCH-001 module dependency rules (dependency-cruiser)', (group) =>
       await tree.cleanup()
     }
   })
+
+  test('T-SEC-034 the identity address phone hasher may import the field decrypter; the address book helper may not', async ({
+    assert,
+  }) => {
+    const decrypter = {
+      'app/modules/platform/crypto/field_decrypter.ts': 'export const decryptField = 1\n',
+      'app/modules/identity/internal/address_phone.ts':
+        "import { decryptField } from '../../platform/crypto/field_decrypter.js'\nexport const phone = decryptField\n",
+      'app/modules/identity/internal/address_book.ts':
+        "import { decryptField } from '../../platform/crypto/field_decrypter.js'\nexport const book = decryptField\n",
+    }
+    const tree = await fixtureTree({ ...BASE, ...decrypter })
+    try {
+      assert.deepEqual(await cruise(tree.root), [
+        'field-decrypter-allowlist: app/modules/identity/internal/address_book.ts → app/modules/platform/crypto/field_decrypter.ts',
+      ])
+    } finally {
+      await tree.cleanup()
+    }
+  })
 })

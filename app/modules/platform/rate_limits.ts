@@ -70,8 +70,9 @@ export const RATE_LIMITS = {
   // addCartItem, per user, or per guest token that has an active cart, on every call before any
   // check (06 §9.1, AC-FR-CART-001-4; R1-S part 4a): the key is the hex of the token's hash.
   cart_add: { prefix: 'cart:actor', requests: 60, duration: '1 minute' },
-  // A guest's getCart, updateCartItem and removeCartItem whose cookie token has an active cart,
-  // per token (the hex of its hash), first thing in the controller (06 §9.1; R1-S part 4a).
+  // A guest's getCart, updateCartItem, removeCartItem and quoteCheckout whose cookie token has an
+  // active cart, per token (the hex of its hash), first thing in the controller (06 §9.1; R1-S
+  // parts 4a and 4e).
   cart_guest: { prefix: 'cart:guest', requests: 300, duration: '1 minute' },
   // Every guest cart call without an active cart for its token (no cookie, a made-up or an old
   // token), per client network, so a new token is never a new bucket (06 §9.1; R1-S part 4a).

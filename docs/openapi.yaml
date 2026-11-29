@@ -4216,10 +4216,26 @@ paths:
       tags: [Cart & Checkout]
       summary: Price the active cart for review
       description: |
-        Actor: customer with a verified email (`pending_verification` → 403
-        `EMAIL_NOT_VERIFIED`). Scope: the caller's own active cart and own, non-archived
-        address; another customer's or an archived `address_id` is 404 (T-SEC-006; 06 §4.5,
-        07 §4.6).
+        Actor: a customer with a verified email (`pending_verification` → 403
+        `EMAIL_NOT_VERIFIED`), or since R1-S part 4e a guest. Scope: the caller's own active
+        cart and own, non-archived address; another customer's or an archived `address_id` is
+        404 (T-SEC-006; 06 §4.5, 07 §4.6). A guest's cart is the one its `dripnepal_cart`
+        cookie names, and its address is in the body (`GuestQuoteCheckoutRequest`): `guest`
+        (`name`, `phone`, `email?`) and `address`, validated as `createAddress` validates, the
+        place errors naming `address.local_level_code` and `address.ward_no`. A signed-in user
+        never takes the guest path: the guest members are 422 `unknown_field` for them, and
+        `address_id` is 422 `unknown_field` for a guest (decided 2026-11-29, risks §2.3).
+        No active cart, or a cart without lines, is 409 `CART_CHANGED`. A flagged line is a
+        `problems[]` item on `shops.N.lines.M` with its cart notice kind as `code`; out-of-stock
+        and unavailable lines stay listed but are left out of the subtotals. COD is
+        `available: false`, with a `cod_limit_exceeded` problem on `payment_method`, when
+        `grand_total` is above `cod_max_order_value_minor` or the open COD orders of the
+        account, or of the address's recipient phone (`orders.contact_phone_hash`), reach
+        `cod_max_open_orders_per_customer` (A-60); the message carries no count. The fee is
+        the delivery fee of 05 §3.3 (the courier's rate or the zone rate).
+        Limits: a signed-in user's call takes `api_user`; a guest's takes `cart_guest` on the
+        cookie's token, `cart_guest_ip` for a made-up or old token, and nothing without a
+        cookie (06 §9.1).
         Read-only: takes no locks and writes nothing (05 §4.1). Returns per-shop lines,
         shipping fee, shop totals, `grand_total`, `cart_version` and `problems[]`, the line or
         shop problems (05 §4.1); the review screen shows it and `placeOrder` echoes
@@ -4237,7 +4253,7 @@ paths:
         whose `detail` is the `maintenance_banner` text and no `Retry-After` (06 §5.2; the
         dedicated `CHECKOUT_DISABLED` is proposed).
         POST because it carries an address and a method, but not ⚷ (no effect to protect).
-        Release R1·M5.
+        T-CHK-013, T-SEC-003, T-SEC-006, T-SEC-013. Release R1·M5, built in R1-S part 4e.
       x-release: R1·M5
       parameters:
         - $ref: '#/components/parameters/RequestId'
@@ -4245,11 +4261,26 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/QuoteCheckoutRequest' }
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/QuoteCheckoutRequest'
+                - $ref: '#/components/schemas/GuestQuoteCheckoutRequest'
             examples:
               cod:
                 summary: 06 §14.4
                 value: { address_id: 01929a70-aaaa-7bbb-8ccc-000000000001, payment_method: cod }
+              guest:
+                summary: A guest's quote (R1-S part 4e; placeholders)
+                value:
+                  guest: { name: Example Buyer, phone: '+9779800000001', email: null }
+                  address:
+                    province_code: '3'
+                    district_code: '306'
+                    local_level_code: '30608'
+                    ward_no: 4
+                    area_tole: Example Tole
+                    street_landmark: null
+                  payment_method: cod
       responses:
         '200':
           description: The quote.
@@ -4271,7 +4302,7 @@ paths:
                           lines:
                             - cart_item_id: 01929a71-0000-7000-8000-000000000011
                               title: Organic cotton crew tee
-                              variant_label: 'Size: M / Color: Black'
+                              variant_label: 'Colour: Black / Size: M'
                               quantity: 2
                               unit_price: { amount_minor: 129900, currency: NPR }
                               line_total: { amount_minor: 259800, currency: NPR }
@@ -4304,7 +4335,7 @@ paths:
                           lines:
                             - cart_item_id: 01929a71-0000-7000-8000-000000000011
                               title: Organic cotton crew tee
-                              variant_label: 'Size: M / Color: Black'
+                              variant_label: 'Colour: Black / Size: M'
                               quantity: 2
                               unit_price: { amount_minor: 129900, currency: NPR }
                               line_total: { amount_minor: 259800, currency: NPR }
@@ -4330,7 +4361,6 @@ paths:
                           code: delivery_not_available
                           message: Pokhara Kicks does not deliver to Lalitpur.
         '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
@@ -4471,7 +4501,7 @@ paths:
                           lines:
                             - cart_item_id: 01929a71-0000-7000-8000-000000000011
                               title: Organic cotton crew tee
-                              variant_label: 'Size: M / Color: Black'
+                              variant_label: 'Colour: Black / Size: M'
                               quantity: 2
                               unit_price: { amount_minor: 139900, currency: NPR }
                               line_total: { amount_minor: 279800, currency: NPR }
@@ -4573,7 +4603,7 @@ paths:
                           late: false
                           items:
                             - title: Organic cotton crew tee
-                              variant_label: 'Size: M / Color: Black'
+                              variant_label: 'Colour: Black / Size: M'
                               quantity: 2
                               rejected_quantity: 0
                               unit_price: { amount_minor: 129900, currency: NPR }
@@ -10095,7 +10125,45 @@ components:
       required: [address_id, payment_method]
       properties:
         address_id: { $ref: '#/components/schemas/Uuid' }
-        payment_method: { $ref: '#/components/schemas/PaymentMethod' }
+        payment_method:
+          type: string
+          enum: [cod]
+          description: '`cod` only in R1; `esewa` and `khalti` come with R1.1 (422 `enum` otherwise).'
+    GuestQuoteCheckoutRequest:
+      type: object
+      description: |
+        A guest's quote (R1-S part 4e, 06 §13.4): the contact and the delivery address in the
+        body instead of `address_id`. The members follow `CreateAddressRequest`'s rules; `phone`
+        is a Nepal mobile number, normalised to E.164.
+      additionalProperties: false
+      required: [guest, address, payment_method]
+      properties:
+        guest:
+          type: object
+          additionalProperties: false
+          required: [name, phone]
+          properties:
+            name: { type: string, minLength: 1, maxLength: 100, description: As `recipient_name`. }
+            phone:
+              type: string
+              maxLength: 32
+              description: As `recipient_phone` of `CreateAddressRequest`; normalised to E.164.
+            email: { type: [string, 'null'], maxLength: 254, format: email }
+        address:
+          type: object
+          additionalProperties: false
+          required: [province_code, district_code, local_level_code, ward_no, area_tole]
+          properties:
+            province_code: { type: string, pattern: '^[1-7]$' }
+            district_code: { type: string, pattern: '^[1-7][0-9]{2}$' }
+            local_level_code: { type: string, pattern: '^[1-7][0-9]{4}$' }
+            ward_no: { type: integer, minimum: 1, maximum: 40 }
+            area_tole: { type: string, minLength: 2, maxLength: 200 }
+            street_landmark: { type: [string, 'null'], minLength: 1, maxLength: 200 }
+        payment_method:
+          type: string
+          enum: [cod]
+          description: '`cod` only in R1; `esewa` and `khalti` come with R1.1 (422 `enum` otherwise).'
     QuoteLine:
       type: object
       additionalProperties: false
@@ -10113,7 +10181,9 @@ components:
         One shop's group of the quote (06 §13.4). The group of a shop that does not deliver to
         the address district (a `delivery_not_available` problem whose `field` is `shops.N`)
         stays in `shops[]` with its lines and `items_subtotal`, so the client can mark it, and
-        its `shipping_fee`, `total` and `delivery_estimate_days` are `null` (06 §13.4, §14.4).
+        its `shipping_fee`, `total` and `delivery_estimate_days` are `null` (06 §13.4, §14.4). So
+        are those of a group whose every line is `out_of_stock` or `unavailable`: it is not
+        priced, adds nothing to `grand_total`, and its line problems explain it (R1-S part 4e).
       additionalProperties: false
       required: [shop, lines, items_subtotal, shipping_fee, total, delivery_estimate_days]
       properties:
@@ -10172,7 +10242,11 @@ components:
           type: array
           description: |
             Line or shop problems to fix before placing (05 §4.1); each item has the `errors[]`
-            item shape (`field`, `code`, `message`), as the 06 §14.4 example shows. A shop that
+            item shape (`field`, `code`, `message`), as the 06 §14.4 example shows, in the order
+            lines, shops, payment. A flagged line is an item on `shops.N.lines.M` whose code is
+            its cart notice kind (`price_changed`, `insufficient_stock`, `out_of_stock`,
+            `unavailable`); COD out of reach is `cod_limit_exceeded` on `payment_method`, one item
+            per reason (R1-S part 4e). A shop that
             does not deliver to the address district is an item with code
             `delivery_not_available` whose `field` is `shops.N`, the index of that shop's group in
             `shops[]`, and whose `message` names the shop; the shops that deliver are still
@@ -12237,3 +12311,9 @@ components:
 # 71. `logIn` describes the guest-cart merge at sign-in and the cleared cart cookie; `getCart`
 #     adds the `merge_capped` notices once for a signed-in user and cites T-CART-004; `CartNotice`
 #     says when `merge_capped` appears (R1-S part 4b, 2026-11-29; 06 note 81).
+# 72. `quoteCheckout` gains the guest path (R1-S part 4e, 2026-11-29; 06 note 82): the request is
+#     `QuoteCheckoutRequest` or the new `GuestQuoteCheckoutRequest`; the description adds the
+#     409 without a cart, the line problems on `shops.N.lines.M`, COD availability with
+#     `cod_limit_exceeded`, and the guest's limits; `problems` names the codes and their order. Review: both
+#     requests take `payment_method` `cod` only; the 401 response is gone (a caller without a session is
+#     a guest); the example's `variant_label` puts colour first, as the cart orders options.

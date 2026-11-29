@@ -1,6 +1,7 @@
 import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
 import type { QueryClientContract } from '@adonisjs/lucid/types/database'
+import { DomainError } from '#exceptions/domain_error'
 
 /*
  * Reads one `platform_settings` value inside the caller's transaction, as
@@ -11,6 +12,68 @@ import type { QueryClientContract } from '@adonisjs/lucid/types/database'
 export async function settingIn<T>(trx: QueryClientContract, key: string, fallback: T): Promise<T> {
   const row = await trx.from('platform_settings').where('key', key).select('value').first()
   return row ? (row.value as T) : fallback
+}
+
+/*
+ * The two COD limits of docs/04a §15.1, read where they are used (they move
+ * money, so never a cache) by `quoteCheckout` (R1-S part 4e) and, from part 4f,
+ * `placeOrder`, which passes its transaction as `client` so the order is
+ * judged by the value it read. The defaults are the seeded ones
+ * (`cod_max_order_value_minor` Rs 20,000, `cod_max_open_orders_per_customer`
+ * 3 [Assumption A-08; Open OD-18]) and are the value of a key that is not
+ * seeded; they live here so the two operations cannot disagree.
+ */
+export const COD_SETTING_DEFAULTS = {
+  cod_max_order_value_minor: 2_000_000,
+  cod_max_open_orders_per_customer: 3,
+} as const
+
+export type CodLimits = { maxOrderValueMinor: number; maxOpenOrders: number }
+
+/*
+ * A whole-number setting as stored. `platform_settings_value_check` keeps any
+ * other kind out of the table, so a different one means the check and this
+ * code have drifted: the default applies, and the line says which key and what
+ * kind of problem (never the value) at `warn`, so it shows.
+ */
+export function wholeNumberSetting(key: string, value: unknown, fallback: number): number {
+  if (typeof value === 'number' && Number.isSafeInteger(value)) return value
+  logger.warn(
+    {
+      event: 'platform.setting_malformed',
+      key,
+      problem: typeof value === 'number' ? 'not_a_whole_number' : 'not_a_number',
+    },
+    'a setting holds a value of the wrong kind, its default applies'
+  )
+  return fallback
+}
+
+export async function codLimits(client: QueryClientContract = db.connection()): Promise<CodLimits> {
+  const orderValueKey = 'cod_max_order_value_minor'
+  const openOrdersKey = 'cod_max_open_orders_per_customer'
+  const orderValue = await settingIn<unknown>(
+    client,
+    orderValueKey,
+    COD_SETTING_DEFAULTS[orderValueKey]
+  )
+  const openOrders = await settingIn<unknown>(
+    client,
+    openOrdersKey,
+    COD_SETTING_DEFAULTS[openOrdersKey]
+  )
+  return {
+    maxOrderValueMinor: wholeNumberSetting(
+      orderValueKey,
+      orderValue,
+      COD_SETTING_DEFAULTS[orderValueKey]
+    ),
+    maxOpenOrders: wholeNumberSetting(
+      openOrdersKey,
+      openOrders,
+      COD_SETTING_DEFAULTS[openOrdersKey]
+    ),
+  }
 }
 
 /*
@@ -53,9 +116,14 @@ let refreshing: Promise<CheckoutStatus> | null = null
 // Counts resets, so a read that was running when one happened does not fill the cache.
 let epoch = 0
 
-async function readCheckoutStatus(): Promise<CheckoutStatus> {
-  const rows: { key: string; value: unknown }[] = await db
-    .connection()
+/*
+ * One uncached read of both settings, on `client` (the default connection when it is left out).
+ * The page cache below fills from it; the operations that stop checkout call it themselves.
+ */
+export async function readCheckoutStatus(
+  client: QueryClientContract = db.connection()
+): Promise<CheckoutStatus> {
+  const rows: { key: string; value: unknown }[] = await client
     .from('platform_settings')
     .whereIn('key', ['checkout_enabled', 'maintenance_banner'])
     .select('key', 'value')
@@ -105,6 +173,24 @@ export async function checkoutStatus(): Promise<CheckoutStatus> {
     })
   refreshing = read
   return read
+}
+
+/*
+ * The kill switch as `quoteCheckout` (R1-S part 4e) and, from part 4f, `placeOrder` meet it
+ * (docs/06 §5.2, 05 §4.1; 01 FR-ADM-010, 02 AC-J05-14): while `checkout_enabled` is false the
+ * call answers 503 `PROVIDER_UNAVAILABLE` with the `maintenance_banner` text as `detail`, and
+ * with the problem catalog's own detail when the text is empty. Never a `Retry-After`: the
+ * switch is an incident stop, not a provider outage. The read is not the page cache above (a
+ * switch thrown after a breach must stop the next call, not the next 60 seconds); a failed read
+ * is the caller's failure, not "enabled", since a call that cannot see the switch must not pass it.
+ */
+export async function assertCheckoutOpen(client?: QueryClientContract) {
+  const status = await readCheckoutStatus(client)
+  if (!status.enabled) {
+    throw new DomainError('PROVIDER_UNAVAILABLE', {
+      detail: status.banner === '' ? undefined : status.banner,
+    })
+  }
 }
 
 // Forgets the cached read and any retry window. Tests call it after they change either setting, and after they roll back.

@@ -379,6 +379,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/cart/cart_controller').default['removeCartItem']>>>
     }
   }
+  'quoteCheckout': {
+    methods: ["POST"]
+    pattern: '/api/v1/checkout/quote'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/checkout/quote_checkout').quoteCheckoutValidator)>|InferInput<(typeof import('#validators/checkout/quote_checkout').quoteGuestCheckoutValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/checkout/quote_checkout').quoteCheckoutValidator)>|InferInput<(typeof import('#validators/checkout/quote_checkout').quoteGuestCheckoutValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/checkout/checkout_controller').default['quoteCheckout']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/checkout/checkout_controller').default['quoteCheckout']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'listMyShops': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/seller/shops'

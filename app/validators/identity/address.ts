@@ -53,10 +53,11 @@ export const ADDRESS_NOT_NULL_MEMBERS = [
   'is_default',
 ] as const
 
-const provinceCode = () => vine.string().regex(/^[1-7]$/)
-const districtCode = () => vine.string().regex(/^[1-7]\d{2}$/)
-const localLevelCode = () => vine.string().regex(/^[1-7]\d{4}$/)
-const wardNo = () =>
+// Exported for the guest address of `quoteCheckout` and `placeOrder` (R1-S part 4e), which takes these members.
+export const provinceCode = () => vine.string().regex(/^[1-7]$/)
+export const districtCode = () => vine.string().regex(/^[1-7]\d{2}$/)
+export const localLevelCode = () => vine.string().regex(/^[1-7]\d{4}$/)
+export const wardNo = () =>
   vine
     .number({ strict: true })
     .withoutDecimals()

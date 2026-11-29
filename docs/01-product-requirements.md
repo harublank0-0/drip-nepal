@@ -450,7 +450,7 @@ A visitor creates an account with full name, email and password, and optionally 
 
 R1 · **Must** · J-04, J-05, J-08 · `confirmEmail`, `resendEmailVerification` · T-IAM-002, T-IAM-105
 
-Edited 2026-11-23: the guest path of the single-seller launch (R1-S, section 4.7) changes who may place an order: a guest needs no account, so AC-FR-IAM-002-2's `placeOrder` refusal holds for the signed-in path only. Whether a signed-in user whose email is not verified may use the guest path instead is a design point of launch part 4 ([12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s)). `applyForShop` is unchanged.
+Edited 2026-11-23: the guest path of the single-seller launch (R1-S, section 4.7) changes who may place an order: a guest needs no account, so AC-FR-IAM-002-2's `placeOrder` refusal holds for the signed-in path only. Whether a signed-in user whose email is not verified may use the guest path instead was decided on 2026-11-29 ([risks §2.3](risks-and-open-decisions.md#23-decision-log)): no; a signed-in user always checks out as themselves, and an unverified one may sign out to check out as a guest (AC-FR-CHK-001-5). `applyForShop` is unchanged.
 
 - AC-FR-IAM-002-1: A verification link is single-use, stored only as a hash in `user_tokens`, and expires after 24 hours [Assumption]. Opening a valid link sets `email_verified_at` and `status = active`.
 - AC-FR-IAM-002-2: A `pending_verification` user can browse, keep a cart, and edit profile and addresses. `placeOrder` and `applyForShop` return 403 `EMAIL_NOT_VERIFIED`, and the UI offers "Resend verification email".
@@ -969,6 +969,7 @@ Edited 2026-11-23: from the single-seller launch (R1-S) a guest may also check o
 - AC-FR-CHK-001-2: A user without a verified email gets 403 `EMAIL_NOT_VERIFIED`. A user without a mobile number is asked to add one before the review step.
 - AC-FR-CHK-001-3: The address must be one of the user's own non-archived addresses. If a shop does not cover its district, `quoteCheckout` still answers 200 and marks that shop with the problem `delivery_not_available`, pricing the shops that deliver, and `placeOrder` returns 422 `DELIVERY_NOT_AVAILABLE` naming the shop ([06 §13.4](06-api-design.md#134-customer); cross-doc check decision, 2026-10-01).
 - AC-FR-CHK-001-4: When `checkout_enabled` is false, the checkout page shows the maintenance banner and `quoteCheckout`, `placeOrder` and `startOrderPayment` answer 503 `PROVIDER_UNAVAILABLE` with the banner text ([06 §5.2](06-api-design.md#52-codes); a dedicated `CHECKOUT_DISABLED` code is proposed there) (FR-ADM-010).
+- AC-FR-CHK-001-5 (R1-S, guest path; part 4e): A guest who is not signed in gets a quote for the cart their cart cookie names by sending a name, a Nepal mobile number, an optional email and an address in the body instead of `address_id`; the address is validated as a saved address is, and a shop that does not cover its district is a `delivery_not_available` problem as in AC-FR-CHK-001-3. A signed-in user never takes the guest path: one whose email is not verified gets 403 `EMAIL_NOT_VERIFIED` and may sign out to check out as a guest ([06 §13.4](06-api-design.md#134-customer)). The placement criteria of the guest path follow with launch part 4f, and AC-FR-CHK-001-1's `/login` redirect stands until the checkout page of part 4g.
 
 #### FR-CHK-002 Server-authoritative pricing and PRICE_CHANGED
 
@@ -1016,13 +1017,14 @@ R1.1 · **Must** · J-06 · `startOrderPayment`, `receivePaymentWebhook` · T-PA
 
 #### FR-CHK-007 COD risk limits
 
-R1 · **Must** · J-05 · `placeOrder` · T-CHK area
+R1 · **Must** · J-05 · `placeOrder`, and since R1-S part 4e `quoteCheckout` · T-CHK area
 
 Edited 2026-11-23: a guest order (R1-S) has no customer account to count, so the open-order limit counts by phone number and a per-network limit is added [Assumption A-60]; the criteria are amended with launch part 4 ([12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s)).
 
 - AC-FR-CHK-007-1: A COD order with a grand total above `cod_max_order_value_minor` (Rs 20,000 [A-08, Open OD-18]) returns 422 `COD_LIMIT_EXCEEDED`.
 - AC-FR-CHK-007-2: A customer who already has `cod_max_open_orders_per_customer` (default 3 [A-08, Open OD-18]) open COD orders (an order with any shop order not yet terminal) cannot place another COD order and gets 422 `COD_LIMIT_EXCEEDED`.
 - AC-FR-CHK-007-3: Both limits are read from `platform_settings` inside the `placeOrder` transaction, so a change applies to the next order placed. Changes are audited with the old and new value.
+- AC-FR-CHK-007-4 (R1-S; part 4e for the quote, part 4f for placement): The open-order limit also counts by the delivery phone: the COD orders whose `contact_phone_hash` is the recipient phone's, guest and signed-in together, while one of their shop orders is still awaiting acceptance or accepted and its parcel is not yet delivered or returned to origin, so a delivered, returned, cancelled, rejected or completed one does not count ([Assumption A-60], decided 2026-11-29). `quoteCheckout` marks COD unavailable with a `cod_limit_exceeded` problem when the value cap or either open-order limit is reached; `placeOrder` refuses with 422 `COD_LIMIT_EXCEEDED`.
 
 ### 7.9 Orders (FR-ORD)
 
@@ -2176,3 +2178,4 @@ The single-seller launch (R1-S, section 5.5) needs, before it goes live, the ema
 47. **Filters the path sets (2026-11-27, R1-S part 3d-i-a).** AC-FR-SRCH-001-1 says a page does not offer a filter its path already sets: `/men`, `/women` and the navigation entries such as `/men/t-shirts` fix the audience, so their pages take no `audience` parameter ([08 note 98](08-ui-ux-and-design-system.md#consistency-notes-for-editor)).
 48. **JSON-LD offers of a product with axes (2026-11-27, R1-S part 3d-ii-a).** AC-FR-SRCH-005-4 asks for a price; a product with option axes has no default variant, so its `offers` is an `AggregateOffer` with the lowest and highest variant prices ([02 note 38](02-user-journeys-and-acceptance-criteria.md#8-consistency-notes-for-editor), [08 note 102](08-ui-ux-and-design-system.md#consistency-notes-for-editor)).
 49. **The sitemap as built (2026-11-27, R1-S part 3d-iii-a).** AC-FR-SRCH-005-3 is built: `catalog.generate_sitemap` writes, nightly, the home page, the navigation entries whose page answers, the listed categories and the listed products, on canonical URLs, in files of at most 50,000 URLs under an index. Active shops are left out while `/shops/{shopSlug}` waits for other vendors (08 §2.2); they join it with that page. The home page is listed while it is still the interim page; its storefront home comes with R1-S part 3d-iii-b, before go-live (built 2026-11-27, 08 note 108) ([03 note 47](03-system-architecture.md#consistency-notes-for-editor)).
+50. **The quote's guest path and COD availability (2026-11-29, R1-S part 4e).** AC-FR-CHK-001-5 and AC-FR-CHK-007-4 are new, and FR-IAM-002's note records the decision that a signed-in user never takes the guest path ([06 note 82](06-api-design.md#consistency-notes-for-editor), [risks §2.3](risks-and-open-decisions.md#23-decision-log)).

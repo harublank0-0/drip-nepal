@@ -2,6 +2,8 @@ import db from '@adonisjs/lucid/services/db'
 import type { QueryClientContract, TransactionClientContract } from '@adonisjs/lucid/types/database'
 import User from '#models/user'
 import { maySignIn } from '#modules/identity/domain/user_status'
+import { checkPlace, type AddressPlace } from '#modules/identity/internal/address_book'
+import { recipientPhoneHash } from '#modules/identity/internal/address_phone'
 import type { UserTokenPurpose } from '#modules/identity/domain/user_token_purpose'
 import { activeStaffRole } from '#modules/identity/staff'
 import {
@@ -20,6 +22,8 @@ import {
 export type AccountStanding = 'valid' | 'suspended' | 'signed_out'
 
 export type { UserTokenPurpose }
+
+export type { AddressPlace }
 
 // The return-path helper of docs/07 TM-14, a pure function the controllers need (docs/09 §2.1).
 export { safeReturnPath } from '#modules/identity/domain/return_path'
@@ -412,4 +416,57 @@ export async function ownAddress(
     .select(...ADDRESS_COLUMNS)
     .first()
   return row ?? null
+}
+
+/*
+ * What the checkout needs of one saved address (docs/06 §13.4 `quoteCheckout`;
+ * R1-S part 4e): where it delivers, and the blind index of its recipient phone
+ * for the per-phone COD count (A-60). The same owner and `archived_at` condition
+ * as `ownAddress`, so another user's or an archived address is null (T-SEC-006);
+ * the phone is decrypted and hashed inside identity and never returned.
+ */
+export type AddressDelivery = {
+  districtCode: string
+  localLevelCode: string
+  recipientPhoneHash: Buffer
+}
+
+export async function ownAddressDelivery(
+  userId: string,
+  addressId: string,
+  options: { client?: QueryClientContract } = {}
+): Promise<AddressDelivery | null> {
+  const client: QueryClientContract = options.client ?? db.connection()
+  const row: {
+    district_code: string
+    local_level_code: string
+    recipient_phone_enc: string
+  } | null = await client
+    .from('user_addresses')
+    .where({ id: addressId, user_id: userId })
+    .whereNull('archived_at')
+    .select('district_code', 'local_level_code', 'recipient_phone_enc')
+    .first()
+  if (!row) return null
+  return {
+    districtCode: row.district_code,
+    localLevelCode: row.local_level_code,
+    recipientPhoneHash: recipientPhoneHash(row.recipient_phone_enc),
+  }
+}
+
+/*
+ * The rule `createAddress` applies to a place, for a place that is not saved (a
+ * guest's address at checkout, R1-S part 4e): the province, district and local
+ * level must be one active chain (422 `location_mismatch` on `local_level_code`)
+ * and the ward within the local level's `ward_count` (422 `ward_out_of_range` on
+ * `ward_no`). A read: it throws and writes nothing. `fieldPrefix` names where the
+ * place sits in the request body, such as "address." (the items' `field` is then
+ * `address.local_level_code`).
+ */
+export async function checkAddressPlace(
+  place: AddressPlace,
+  options: { client?: QueryClientContract; fieldPrefix?: string } = {}
+): Promise<void> {
+  await checkPlace(options.client ?? db.connection(), place, options.fieldPrefix)
 }

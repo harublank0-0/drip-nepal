@@ -192,3 +192,67 @@ export async function courierBookingQueue(filters: {
     last: last ? { key: last.sort_key as string, id: last.id as string } : null,
   }
 }
+
+/*
+ * The open cash-on-delivery orders that count against the COD limit
+ * (`cod_max_open_orders_per_customer`, docs/00 A-60, 01 AC-FR-CHK-007-2;
+ * docs/risks-and-open-decisions.md §2.3, 2026-11-29; R1-S part 4e). Both are
+ * counts for `quoteCheckout`, which only compares them with the limit, and
+ * for `placeOrder` (part 4f) to read again inside its transaction.
+ *
+ * - By account (`openCodOrdersOfAccount`, a signed-in user only): the user's
+ *   `cod` orders that are `placed` or `in_progress`, through
+ *   `orders_cod_open_idx`. An order counts until each of its shop orders is
+ *   terminal.
+ * - By phone (`openCodOrdersOfPhone`, guest and signed-in orders together):
+ *   the `cod` orders with this `contact_phone_hash` that are `placed` or
+ *   `in_progress`, through `orders_cod_open_phone_idx`, and that still have a
+ *   shop order the customer is waiting on: one that is `awaiting_acceptance`
+ *   or `accepted` and has no shipment that is `delivered` or
+ *   `returned_to_origin`. So a repeat buyer is not blocked during the return
+ *   window, and an order whose parcels have all been delivered, returned or
+ *   cancelled stops counting.
+ */
+type CountOptions = { client?: Reader }
+
+export async function openCodOrdersOfAccount(
+  userId: string,
+  options: CountOptions = {}
+): Promise<number> {
+  const client = options.client ?? db
+  const row: { count: number } | null = await client
+    .from('orders')
+    .where('customer_user_id', userId)
+    .where('payment_method', 'cod')
+    .whereIn('status', ['placed', 'in_progress'])
+    .select(db.raw('count(*)::int AS count'))
+    .first()
+  return row?.count ?? 0
+}
+
+export async function openCodOrdersOfPhone(
+  phoneHash: Buffer,
+  options: CountOptions = {}
+): Promise<number> {
+  const client = options.client ?? db
+  const row: { count: number } | null = await client
+    .from('orders as o')
+    .where('o.contact_phone_hash', phoneHash)
+    .where('o.payment_method', 'cod')
+    .whereIn('o.status', ['placed', 'in_progress'])
+    .whereExists((waiting) => {
+      waiting
+        .from('shop_orders as so')
+        .whereColumn('so.order_id', 'o.id')
+        .whereIn('so.status', ['awaiting_acceptance', 'accepted'])
+        .whereNotExists((finished) => {
+          finished
+            .from('shipments as s')
+            .whereColumn('s.shop_order_id', 'so.id')
+            .whereIn('s.status', ['delivered', 'returned_to_origin'])
+        })
+    })
+    .select(db.raw('count(*)::int AS count'))
+    .first()
+  return row?.count ?? 0
+}

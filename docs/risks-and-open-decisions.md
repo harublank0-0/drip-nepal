@@ -243,6 +243,21 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-11-29 by tech lead: a signed-in user never checks out as a guest
+Ruling: A signed-in user always takes the signed-in checkout path. One whose email is not
+        verified is answered 403 EMAIL_NOT_VERIFIED, with the offer to verify, and may sign
+        out to check out as a guest; the guest members of the body are refused while signed
+        in. One session, one identity: an account's orders stay linked to it, and the guest
+        path's controls (A-60) are not a way around the account's.
+Evidence: 12 §9 part 4 and 01 FR-IAM-002's note named this design point without a
+          recommendation. On 2026-11-29 the product owner asked to build part 4 with the
+          recommendations; this one was made in the build of part 4e and told to the product
+          owner before it, who may overrule it.
+ADR: none
+Docs updated: 01 FR-IAM-002, AC-FR-CHK-001-5, 05 §4.1, 06 §13.4, 07 §4.6 (R1-S part 4e)  |  Status: Decided
+```
+
+```text
 Not an OD — Decided 2026-11-29 by product owner: the rate type and branches of the delivery fee
 Ruling: The checkout's delivery fee quotes Nepal Can Move's door-to-door service: rate type
         `Pickup/Collect`, the rate of the `Door2Door` booking. The destination branch is the
@@ -1427,3 +1442,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 65. **The interim home page replaced (2026-11-27, R1-S part 3d-iii-b-2).** The 2026-11-23 decision of §2.3, an interim home page until M4, ends early: the R1-S storefront home replaced it in the same component, and the redirects that land on `/` still do ([08 note 108](08-ui-ux-and-design-system.md#consistency-notes-for-editor)).
 66. **A-60's open COD orders decided (2026-11-29, R1-S part 4d-i).** §2.3 logs the product owner's ruling on which COD orders a phone has open, with the network setting's name ([00 A-60](00-context-assumptions-and-questions.md#6-proposed-defaults-and-assumptions-register)).
 67. **The delivery fee's rate type and branches decided (2026-11-29, R1-S part 4d-ii).** §2.3 logs the ruling: door to door (`Pickup/Collect`), branches by district, the first by name when several match, and the zone rate for every other case ([05 note 41](05-order-payment-and-inventory-lifecycles.md#consistency-notes-for-editor)).
+68. **A signed-in user never checks out as a guest (2026-11-29, R1-S part 4e).** §2.3 logs FR-IAM-002's design point as decided ([06 note 82](06-api-design.md#consistency-notes-for-editor)).

@@ -1,5 +1,6 @@
-import vine from '@vinejs/vine'
+import vine, { type VineString } from '@vinejs/vine'
 import { ACCOUNT_LIMITS } from '#shared/constants/limits'
+import { blankToNull } from '#validators/support/nfc_text'
 
 /*
  * The one email rule of every account email (docs/09 §3.6): trimmed and
@@ -23,12 +24,20 @@ const notReservedDomain = vine.createRule((value, _options, field) => {
   }
 })
 
-export const accountEmail = () =>
-  vine
-    .string()
-    .trim()
+const emailRules = (field: VineString) =>
+  field
     .toLowerCase()
     .minLength(ACCOUNT_LIMITS.email.min)
     .maxLength(ACCOUNT_LIMITS.email.max)
     .email()
     .use(notReservedDomain())
+
+export const accountEmail = () => emailRules(vine.string().trim())
+
+/*
+ * The same rule for an email that may be left out, as the guest's at checkout
+ * (R1-S part 4e): trimmed, and then a blank one is no email, as `""` already
+ * is (the JSON body parser turns `""` into null). `"   "` would otherwise
+ * answer `min_length` after the trim. Use it with `.nullable().optional()`.
+ */
+export const optionalAccountEmail = () => emailRules(vine.string().trim().use(blankToNull()))
