@@ -1,3 +1,4 @@
+import { CircleAlertIcon } from 'lucide-react'
 import type { ValueState } from '@shared/ui/variant_selection'
 import { t } from '~/lib/i18n'
 
@@ -14,6 +15,9 @@ import { t } from '~/lib/i18n'
  * line under the group lists them, so a keyboard user learns of them too.
  * A colour value shows its swatch and its name. `autoComplete="off"` keeps a
  * browser from restoring a checked radio the page's state does not hold.
+ * After a press of "Add to cart" before every axis is chosen, `prompt` puts
+ * "Select a size" under the first axis without a value and joins it to the
+ * group's description (08 §11.2; R1-S part 4c).
  */
 // "Not available in White" inside a name: only its first letter is lowered.
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
@@ -29,6 +33,7 @@ export function VariantPicker({
   states,
   selection,
   primaryLabel,
+  prompt = null,
   onChoose,
 }: {
   axes: PickerAxis[]
@@ -36,6 +41,8 @@ export function VariantPicker({
   selection: Record<string, string>
   // The chosen primary value's label, for the secondary axis's reasons.
   primaryLabel: string | null
+  // "Select a size" under the axis `axis`, or null.
+  prompt?: { axis: string; text: string } | null
   onChoose: (axis: string, value: string) => void
 }) {
   return (
@@ -50,10 +57,16 @@ export function VariantPicker({
         const unavailable = values.filter((state) => state.reason === 'not_offered')
         const inPrimary = index > 0 && primaryLabel !== null
         const summaryId = `axis-${axis.code}-summary`
+        const promptId = `axis-${axis.code}-prompt`
+        const promptText = prompt?.axis === axis.code ? prompt.text : null
+        const described = [
+          soldOut.length + unavailable.length > 0 ? summaryId : null,
+          promptText !== null ? promptId : null,
+        ].filter((id) => id !== null)
         return (
           <fieldset
             key={axis.code}
-            aria-describedby={soldOut.length + unavailable.length > 0 ? summaryId : undefined}
+            aria-describedby={described.length > 0 ? described.join(' ') : undefined}
           >
             <legend className="mb-2 text-sm font-medium">{axis.name}</legend>
             <div className="flex flex-wrap gap-2">
@@ -123,6 +136,12 @@ export function VariantPicker({
                       values: unavailable.map((state) => state.label).join(', '),
                     })
                   : null}
+              </p>
+            ) : null}
+            {promptText !== null ? (
+              <p id={promptId} className="text-destructive mt-2 flex items-start gap-1.5 text-sm">
+                <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                <span>{promptText}</span>
               </p>
             ) : null}
           </fieldset>

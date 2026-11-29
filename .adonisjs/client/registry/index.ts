@@ -672,6 +672,12 @@ const routes = {
     tokens: [{"old":"/p/:segment","type":0,"val":"p","end":""},{"old":"/p/:segment","type":1,"val":"segment","end":""}],
     types: placeholder as Registry['product.show']['types'],
   },
+  'cart.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/cart',
+    tokens: [{"old":"/cart","type":0,"val":"cart","end":""}],
+    types: placeholder as Registry['cart.show']['types'],
+  },
   'seo.robots': {
     methods: ["GET","HEAD"],
     pattern: '/robots.txt',

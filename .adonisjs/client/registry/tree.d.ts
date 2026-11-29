@@ -125,6 +125,9 @@ export interface ApiDefinition {
   product: {
     show: typeof routes['product.show']
   }
+  cart: {
+    show: typeof routes['cart.show']
+  }
   seo: {
     robots: typeof routes['seo.robots']
     sitemap: typeof routes['seo.sitemap']

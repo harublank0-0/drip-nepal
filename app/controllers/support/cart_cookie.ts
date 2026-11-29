@@ -6,6 +6,7 @@ import {
   GUEST_CART_COOKIE,
   guestTokenHash,
   newGuestToken,
+  type CartOwner,
 } from '#modules/cart/queries'
 
 /*
@@ -25,6 +26,20 @@ export function readGuestToken(ctx: HttpContext): GuestToken | null {
   const value: unknown = ctx.request.plainCookie(GUEST_CART_COOKIE, { encoded: false })
   const hash = guestTokenHash(value)
   return typeof value === 'string' && hash ? { token: value, hash } : null
+}
+
+/*
+ * Whose cart a page reads (docs/07 §4.6; R1-S part 4c): a signed-in user's
+ * own, else the guest cookie's. Null for a guest without a well-formed
+ * cookie, who has no cart to read. It only reads: no cart is made and no
+ * cookie set. `ctx.auth` may be missing on a page rendered before the auth
+ * middleware ran (a 404 page), which then reads as a guest.
+ */
+export function readCartOwner(ctx: HttpContext): CartOwner | null {
+  const { auth } = ctx as Partial<HttpContext>
+  if (auth?.user) return { kind: 'user', userId: String(auth.user.id) }
+  const held = readGuestToken(ctx)
+  return held ? { kind: 'guest', tokenHash: held.hash } : null
 }
 
 // A token for a guest who has none yet; it only becomes a cart, and a cookie, when a write succeeds.

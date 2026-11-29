@@ -23,6 +23,18 @@ export const ENCRYPTED_HISTORY_SURFACES = [
 export const encryptsHistory = (path: string) =>
   ENCRYPTED_HISTORY_SURFACES.some((surface) => path === surface || path.startsWith(`${surface}/`))
 
+/*
+ * The surfaces whose layouts do not show the storefront header (docs/08
+ * §2.7), so the shared `cart_count` is not read for their pages (R1-S part
+ * 4c): the dashboards. The prop is 0 there. The public, auth and account
+ * pages read it, because the storefront header is theirs to adopt.
+ */
+export const NO_CART_COUNT_SURFACES = ['/seller', '/admin'] as const
+
+/** Whether a request path's page may show the cart count: a whole first segment, as `encryptsHistory`. */
+export const readsCartCount = (path: string) =>
+  !NO_CART_COUNT_SURFACES.some((surface) => path === surface || path.startsWith(`${surface}/`))
+
 const inertiaConfig = defineConfig({
   /**
    * Server-side rendering options.

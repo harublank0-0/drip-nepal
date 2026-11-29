@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
-import { ChevronDownIcon, MenuIcon } from 'lucide-react'
+import { ChevronDownIcon, MenuIcon, ShoppingBagIcon } from 'lucide-react'
 import type { Data } from '@generated/data'
 import { NAVIGATION, type NavigationEntry } from '@shared/catalog/navigation'
 import { memberRoutesOpen } from '@shared/ui/shop_access'
@@ -26,8 +26,12 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '~/co
  * narrow screens every entry is in a labelled sheet. The account part is
  * the one the public pages had (M1 part 6a, R1-S part 1a): "Your shop" for
  * a member whose shop opens, "Your account" and "Sign out" for a signed-in
- * user, "Sign in" otherwise. The cart, with its count, comes with the cart
- * (R1-S part 4).
+ * user, "Sign in" otherwise. Last comes the cart link to `/cart` with the
+ * count of the shared prop `cart_count` (R1-S part 4c, RF-28, AC-J03-07): at
+ * every width, phones included, at least 36 px square, and its accessible name
+ * carries the count ("Cart, 3 items"), so the digit beside the icon is hidden
+ * from screen readers. The count is the server's: a visit reads it and the
+ * product page's "Add to cart" updates it from the answer.
  */
 type Audience = { page: NavigationEntry; entries: NavigationEntry[] }
 
@@ -46,7 +50,7 @@ const ACCOUNT_LINK = 'text-link rounded-sm text-sm underline underline-offset-4'
 
 export function StorefrontHeader() {
   const { props, url } = usePage<Data.SharedProps>()
-  const { user, seller_shops: shops } = props
+  const { user, seller_shops: shops, cart_count: cartCount } = props
   const here = url.split('?')[0]
   const current = (path: string) => (path === here ? ('page' as const) : undefined)
   // Only a shop whose overview opens for this user (docs/07 §4.4) gets the link.
@@ -166,6 +170,21 @@ export function StorefrontHeader() {
               {t('storefront.header.sign_in')}
             </Link>
           )}
+          <Link
+            href="/cart"
+            aria-current={current('/cart')}
+            className="hover:bg-muted focus-visible:ring-ring/50 inline-flex min-h-9 min-w-9 items-center justify-center gap-1 rounded-md px-2 text-sm font-medium outline-none focus-visible:ring-3"
+          >
+            <ShoppingBagIcon aria-hidden="true" className="size-5" />
+            {cartCount > 0 ? (
+              <span aria-hidden="true" className="tabular-nums">
+                {cartCount}
+              </span>
+            ) : null}
+            <span className="sr-only">
+              {t('storefront.header.cart_items', { count: cartCount })}
+            </span>
+          </Link>
         </div>
       </div>
     </header>

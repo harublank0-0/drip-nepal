@@ -1,6 +1,6 @@
 import { AVAILABLE_CAP } from '#modules/catalog/queries'
 import type { CartNotice, CartView, CartViewLine } from '#modules/cart/queries'
-import { money, productHref } from '#transformers/catalog/storefront_transformer'
+import { imageSources, money, productHref } from '#transformers/catalog/storefront_transformer'
 
 /*
  * The cart as `getCart` and every cart write answer it (docs/06 §13.4;
@@ -53,5 +53,26 @@ export function cartJson(view: CartView) {
     })),
     items_subtotal: money(view.itemsSubtotalMinor, 'NPR'),
     notices: view.notices.map(noticeJson),
+  }
+}
+
+/*
+ * The cart page's `cart` prop (docs/08 §2.2 `storefront/cart`, §11.3; R1-S
+ * part 4c): `cartJson`, as `getCart` answers it, with each line's image as
+ * `<img>` takes it (`alt`, `src` and `srcset` from the public bucket's base
+ * URL, as the listing cards and the product page have them), so the page
+ * builds no URL in the browser.
+ */
+export function cartPageJson(view: CartView, mediaBase: string) {
+  const cart = cartJson(view)
+  return {
+    ...cart,
+    shops: cart.shops.map((group) => ({
+      ...group,
+      items: group.items.map(({ image, ...line }) => ({
+        ...line,
+        image: image ? { alt: image.alt, ...imageSources(image.srcset_keys, mediaBase) } : null,
+      })),
+    })),
   }
 }

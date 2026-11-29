@@ -19,6 +19,13 @@ import { act, publishedPlain, publishedTee } from '#tests/support/storefront_pro
  *   `Offer` at the default variant's price for a product without axes, an
  *   `AggregateOffer` from the lowest to the highest price for one with
  *   axes, in stock or not as at render time, its text escaped.
+ * - T-UI-015 (add to cart, R1-S part 4c): the server HTML has the button
+ *   "Add to cart" with `aria-disabled="true"` and not `disabled` until every
+ *   axis is chosen, and enabled with a preselected `?variant=`; a product
+ *   without axes is complete at once; the quantity control offers 1 to
+ *   min(10, what the chosen variant has to sell) and is disabled before a
+ *   choice; a product whose every variant is sold out shows "Sold out" in
+ *   place of the button and the quantity.
  * - T-CAT-004: another slug, no slug, another case or a Crockford alias
  *   answers 301 to the canonical path; a segment with no public ID, an
  *   unknown or overlong one, an unpublished product, or one of a shop not
@@ -261,6 +268,96 @@ test.group('T-UI-015 the variant a shared link names', (group) => {
       }
       assert.deepEqual(ignored.selection, { variant_id: null, sold_out_variant_id: null })
     }
+  })
+})
+
+// The "Add to cart" button's tag, the quantity select's tag and its options, from the server HTML.
+function addToCart(html: string) {
+  const text = markup(html)
+  return {
+    button: /<button[^>]*>Add to cart<\/button>/.exec(text)?.[0] ?? null,
+    select: /<select[^>]*>/.exec(text)?.[0] ?? null,
+    options: [...text.matchAll(/<option[^>]*value="(\d+)"[^>]*>/g)].map((match) =>
+      Number(match[1])
+    ),
+    text,
+  }
+}
+
+async function addToCartOf(path: string) {
+  const response = await request(path)
+  return addToCart(await response.text())
+}
+
+const range = (to: number) => Array.from({ length: to }, (_, index) => index + 1)
+
+test.group('T-UI-015 Add to cart on the server', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
+
+  test('T-UI-015 before every axis is chosen the button is aria-disabled, not disabled, and the quantity waits [AC-J02-04]', async ({
+    assert,
+  }) => {
+    const w = await world()
+    const made = await publishedTee(w)
+    const path = canonicalOf('organic-cotton-crew-tee', made.publicId)
+    // No choice, and a link to a sold-out variant (nothing is preselected for it).
+    for (const url of [path, `${path}?variant=${made.variants.get('BL')!}`]) {
+      const page = await addToCartOf(url)
+      assert.isNotNull(page.button, url)
+      assert.include(page.button!, 'aria-disabled="true"', url)
+      assert.include(page.button!, 'type="button"', url)
+      assert.notMatch(page.button!, /\sdisabled(=|\s|>)/, url)
+      // The quantity is disabled and offers 1 only.
+      assert.match(page.select!, /\sdisabled(=|\s|>)/, url)
+      assert.deepEqual(page.options, [1], url)
+    }
+  })
+
+  test('T-UI-015 a preselected variant enables the button and offers 1 to what it has to sell [AC-FR-SRCH-004-3]', async ({
+    assert,
+  }) => {
+    const w = await world()
+    const made = await publishedTee(w)
+    const path = canonicalOf('organic-cotton-crew-tee', made.publicId)
+    // Black M has 3 on hand and 1 reserved: 2 to sell.
+    const blackM = await addToCartOf(`${path}?variant=${made.variants.get('BM')!}`)
+    assert.isNotNull(blackM.button)
+    assert.notMatch(blackM.button!, /aria-disabled="/)
+    assert.notMatch(blackM.select!, /\sdisabled(=|\s|>)/)
+    assert.deepEqual(blackM.options, [1, 2])
+    // White M has 15 to sell, shown and capped as 10.
+    const whiteM = await addToCartOf(`${path}?variant=${made.variants.get('WM')!}`)
+    assert.notMatch(whiteM.button!, /aria-disabled="/)
+    assert.deepEqual(whiteM.options, range(10))
+  })
+
+  test('T-UI-015 a product without axes is complete at once [AC-J02-04]', async ({ assert }) => {
+    const w = await world()
+    const made = await publishedPlain(w, { onHand: 4 })
+    const page = await addToCartOf(canonicalOf('organic-cotton-crew-tee', made.publicId))
+    assert.isNotNull(page.button)
+    assert.notMatch(page.button!, /aria-disabled="/)
+    assert.deepEqual(page.options, range(4))
+  })
+
+  test('T-UI-015 every variant sold out replaces the button and the quantity with "Sold out"', async ({
+    assert,
+  }) => {
+    const w = await world()
+    const made = await publishedTee(w)
+    await db
+      .from('inventory_items')
+      .whereIn('variant_id', [...made.variants.values()])
+      .update({ on_hand: 0, reserved: 0 })
+    const page = await addToCartOf(canonicalOf('organic-cotton-crew-tee', made.publicId))
+    assert.isNull(page.button)
+    assert.isNull(page.select)
+    assert.notInclude(page.text, 'Add to cart')
+    assert.include(page.text, 'Sold out')
+    // The product page itself stays 200 (08 §11.2), and the text is there once, not twice.
+    assert.lengthOf(page.text.match(/<p[^>]*>Sold out<\/p>/g) ?? [], 1)
   })
 })
 

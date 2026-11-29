@@ -1339,6 +1339,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/catalog/product_controller').default['show']>>>
     }
   }
+  'cart.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/cart'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/storefront/cart/cart_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/cart/cart_controller').default['show']>>>
+    }
+  }
   'seo.robots': {
     methods: ["GET","HEAD"]
     pattern: '/robots.txt'

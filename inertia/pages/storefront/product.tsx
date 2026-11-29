@@ -19,6 +19,7 @@ import { SocialMeta } from '~/components/seo/social_meta'
 import { PriceTag } from '~/components/catalog/price_tag'
 import { ProductGallery, type GalleryImage } from '~/components/catalog/product_gallery'
 import { VariantPicker } from '~/components/catalog/variant_picker'
+import { AddToCart, selectPrompt } from '~/components/catalog/add_to_cart'
 
 /*
  * The storefront product page `/p/{slug}-{publicId}` (docs/08 §2.2, §3.1,
@@ -40,8 +41,13 @@ import { VariantPicker } from '~/components/catalog/variant_picker'
  * clearing a choice drops it. Each choice is announced politely, and so is
  * a secondary choice cleared because the new primary value does not offer
  * it. The server preselects the variant a shared link names when it can be
- * bought, and the page says so when it is sold out. "Add to cart" comes
- * with the cart (part 4).
+ * bought, and the page says so when it is sold out.
+ *
+ * "Add to cart" and its quantity (`AddToCart`, 08 §11.2; R1-S part 4c): the
+ * button is `aria-disabled` until every axis is chosen, and a press then moves
+ * focus to the first axis without a value and shows "Select a size" under it,
+ * with no API call (`prompt`, below); a sold-out product shows the text "Sold
+ * out" in its place.
  */
 type Money = { amount_minor: number; currency: string }
 
@@ -141,6 +147,10 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
   const labelOf = (axisCode: string, valueCode: string) =>
     axes.find((axis) => axis.code === axisCode)?.values.find((value) => value.code === valueCode)
       ?.label ?? valueCode
+  // The axis a press of "Add to cart" found without a value: its prompt shows until it has one.
+  const [promptAxis, setPromptAxis] = useState<string | null>(null)
+  const promptFor = promptAxis !== null && selection[promptAxis] === undefined ? promptAxis : null
+  const promptedAxis = axes.find((axis) => axis.code === promptFor)
   const linkedSoldOut = product.variants.find(
     (variant) => variant.id === linked.sold_out_variant_id
   )
@@ -201,7 +211,6 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
   const saving = single
     ? discountPercent(single.price.amount_minor, single.compare_at?.amount_minor ?? null)
     : null
-  const soldOut = product.variants.every((variant) => !variant.in_stock)
   const currency = product.variants[0].price.currency
   const weight = weightText(product)
   const details: { label: string; value: string }[] = [
@@ -301,9 +310,6 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
               <p className="text-muted-foreground text-xs">
                 {t('storefront.product.tax_included')}
               </p>
-              {soldOut ? (
-                <p className="text-sm font-medium">{t('storefront.product.sold_out')}</p>
-              ) : null}
               {chosen && chosen.in_stock && chosen.available_capped <= LOW_STOCK ? (
                 <p className="text-sm font-medium">
                   {t('storefront.product.only_left', { count: chosen.available_capped })}
@@ -325,9 +331,26 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
                 states={states}
                 selection={selection}
                 primaryLabel={primaryLabel}
+                prompt={
+                  promptedAxis
+                    ? { axis: promptedAxis.code, text: selectPrompt(promptedAxis) }
+                    : null
+                }
                 onChoose={onChoose}
               />
             ) : null}
+            <AddToCart
+              axes={axes}
+              variants={product.variants}
+              selection={selection}
+              onIncomplete={(axis) => {
+                setPromptAxis(axis.code)
+                // The first value that can be chosen, so a keyboard user lands in the group.
+                document
+                  .querySelector<HTMLInputElement>(`input[name="axis-${axis.code}"]:not(:disabled)`)
+                  ?.focus()
+              }}
+            />
             {product.delivery.length > 0 ? (
               <Section heading={t('storefront.product.delivery_heading')}>
                 <ul className="flex flex-col gap-1 text-sm">

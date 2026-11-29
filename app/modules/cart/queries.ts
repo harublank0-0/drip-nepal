@@ -42,6 +42,27 @@ export async function activeCart(owner: CartOwner, options: ReadOptions = {}) {
   return row
 }
 
+/*
+ * The units in the owner's active cart, for the storefront header's count
+ * (docs/08 §2.7, RF-28; R1-S part 4c): the sum of the quantities of every
+ * line, the number `cartView` calls `itemCount`, in one query without the
+ * lines' catalog rows. 0 without an active cart. It reads only: it creates no
+ * cart and touches no cookie or session.
+ */
+export async function cartItemCount(owner: CartOwner, options: ReadOptions = {}): Promise<number> {
+  const client = options.client ?? db.connection()
+  const query = client
+    .from('carts as c')
+    .join('cart_items as ci', 'ci.cart_id', 'c.id')
+    .where('c.status', 'active')
+  if (owner.kind === 'user') query.where('c.user_id', owner.userId)
+  else query.where('c.guest_token_hash', owner.tokenHash)
+  const row: { count: number } | null = await query
+    .select(client.raw('COALESCE(SUM(ci.quantity), 0)::int AS count'))
+    .first()
+  return row?.count ?? 0
+}
+
 export type BuyableVariant = { id: string; priceMinor: number; available: number }
 
 /*
