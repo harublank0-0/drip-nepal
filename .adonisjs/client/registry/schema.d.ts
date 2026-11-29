@@ -331,6 +331,54 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/identity/addresses_controller').default['deleteAddress']>>>
     }
   }
+  'getCart': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/cart'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/cart/cart_controller').default['getCart']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/cart/cart_controller').default['getCart']>>>
+    }
+  }
+  'addCartItem': {
+    methods: ["POST"]
+    pattern: '/api/v1/cart/items'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/cart/cart').addCartItemValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/cart/cart').addCartItemValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/cart/cart_controller').default['addCartItem']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/cart/cart_controller').default['addCartItem']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'updateCartItem': {
+    methods: ["PATCH"]
+    pattern: '/api/v1/cart/items/:cartItemId'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/cart/cart').updateCartItemValidator)>>
+      paramsTuple: [ParamValue]
+      params: { cartItemId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/cart/cart').updateCartItemValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/cart/cart_controller').default['updateCartItem']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/cart/cart_controller').default['updateCartItem']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'removeCartItem': {
+    methods: ["DELETE"]
+    pattern: '/api/v1/cart/items/:cartItemId'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { cartItemId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/cart/cart_controller').default['removeCartItem']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/cart/cart_controller').default['removeCartItem']>>>
+    }
+  }
   'listMyShops': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/seller/shops'

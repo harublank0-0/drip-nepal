@@ -126,10 +126,6 @@ x-pending-operations:
   - getPublicShop # closed response schema when specified (06 §13.2, 07 TM-29)
   - getCurrentSellerAgreement
   # Customer (06 §13.4)
-  - getCart
-  - addCartItem
-  - updateCartItem
-  - removeCartItem
   - listMyOrders # x-release R1·M5 when specified (06 §13.4): the 08 §11.4 checkout recovery reads it
   - cancelMyShopOrder
   - startOrderPayment
@@ -3947,6 +3943,266 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
 
+  /api/v1/cart:
+    get:
+      operationId: getCart
+      tags: [Cart & Checkout]
+      summary: The caller's cart, revalidated
+      description: |
+        Actor: a guest or a signed-in user, `pending_verification` included (06 §2.3). A
+        signed-in user's cart is the active one with their `user_id`; a guest's is the active one
+        whose `guest_token_hash` is the SHA-256 of the `dripnepal_cart` cookie's token (06 §13.4
+        "Guest cookie", 07 §4.6). Without an active cart the answer is the empty cart with
+        `version` 0; the read never creates a cart or sets the cookie.
+        Query: none; any parameter is 400 `INVALID_QUERY_PARAMETER` (06 §6.3).
+        Answer: `Cart`. Every line is checked again on each read (FR-CART-002): its current
+        price, its available stock (`on_hand − reserved`, a missing stock row counting as 0) and
+        whether the storefront still shows it (06 §13.4 "Cart notices"): an `unavailable` line
+        carries that notice alone, otherwise `price_changed` and one stock notice may both apply,
+        the price first. Lines are grouped by shop; out-of-stock and unavailable lines are left out of
+        the subtotals (08 §11.3). No shipping estimate in R1-S: the live rate of `quoteCheckout`
+        replaces it (01 §5.5).
+        Side effects: none. Limits (06 §9.1): a signed-in user's call takes `api_user`; a guest's
+        whose cookie names an active cart takes `cart_guest` (proposed, per token), one whose
+        well-formed cookie names none takes `cart_guest_ip` (proposed, per client network) and
+        its answer clears the cookie, and one without a well-formed cookie reads nothing and is
+        not charged; past it, 429.
+        T-CART-002, T-CART-003.
+        Release R1·M5, built in R1-S part 4a.
+      x-release: R1·M5
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The cart; the empty cart when the caller has none.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CartResponse' }
+              examples:
+                priceChanged:
+                  summary: One line whose price went up since it was added (placeholders)
+                  value:
+                    data:
+                      version: 3
+                      item_count: 2
+                      shops:
+                        - shop: { slug: example-shop, name: Example Shop }
+                          items:
+                            - id: 01929d05-0000-7000-8000-0000000000c1
+                              variant_id: 01929d05-0000-7000-8000-0000000000b1
+                              product:
+                                public_id: 7K3M9Q2X
+                                title: Cotton Tee
+                                href: /p/cotton-tee-7k3m9q2x
+                              options:
+                                - { name: Colour, label: Black }
+                                - { name: Size, label: M }
+                              image:
+                                alt: Cotton Tee, Black
+                                srcset_keys:
+                                  {
+                                    '320': p/01929a55-3b6c-7d8e-9f01-2a3b4c5d6e7f/9f2c4e1a-320.webp,
+                                  }
+                              quantity: 2
+                              unit_price: { amount_minor: 139900, currency: NPR }
+                              compare_at: null
+                              line_total: { amount_minor: 279800, currency: NPR }
+                              available_capped: 10
+                          items_subtotal: { amount_minor: 279800, currency: NPR }
+                      items_subtotal: { amount_minor: 279800, currency: NPR }
+                      notices:
+                        - kind: price_changed
+                          cart_item_id: 01929d05-0000-7000-8000-0000000000c1
+                          previous_unit_price: { amount_minor: 129900, currency: NPR }
+                          available: null
+                empty:
+                  summary: No active cart
+                  value:
+                    data:
+                      version: 0
+                      item_count: 0
+                      shops: []
+                      items_subtotal: { amount_minor: 0, currency: NPR }
+                      notices: []
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+  /api/v1/cart/items:
+    post:
+      operationId: addCartItem
+      tags: [Cart & Checkout]
+      summary: Add a variant to the caller's cart
+      description: |
+        Actor: a guest or a signed-in user, `pending_verification` included. The cart is found as
+        in `getCart`; when there is none, this write creates it (`INSERT … ON CONFLICT DO
+        NOTHING`, then the select, so a race ends with one cart, T-CART-101), and for a guest it
+        sets the `dripnepal_cart` cookie (06 §13.4 "Guest cookie"). Every guest write renews the
+        cookie's 30 days; every write moves `expires_at` (04a §10.1).
+        Query: none; any parameter is 400 `INVALID_QUERY_PARAMETER` (06 §6.3).
+        Input: `variant_id` and `quantity` only; any other member, a price included, is 422
+        `unknown_field` (T-SEC-003). The line's price is read from the variant, never from the
+        request.
+        Order: the limit (below), then the query check (400), unknown members and the
+        validator; then one transaction: the variant (404 for an unknown or archived variant, a
+        product that is not `published` or a shop that is not `active`, as `getProduct`
+        answers); its available stock (409 `OUT_OF_STOCK` with one `insufficient_stock` item and
+        `available` 0 when nothing is available, before any cart is created, so the cart and a
+        guest's cookie are unchanged, 02 AC-J02-05); the cart created or locked (409 `CONFLICT`
+        in the rare race below); the 50-line cap for a variant not yet in the cart (422); and the
+        upsert. An add of a variant already
+        in the cart adds to its quantity, capped at 10 with a `quantity_capped` notice in this
+        answer (AC-FR-CART-001-2), and keeps the line's `unit_price_minor_at_add`, so a
+        `price_changed` notice stays (04a §10.2). A quantity above the variant's available stock
+        is accepted and flagged `insufficient_stock`.
+        Side effects: `version + 1`. Not ⚷ (06 §7.7 does not list it). Limits (06 §9.1): a
+        signed-in user's add, and a guest's whose cookie names an active cart, take `cart_add` (60
+        per minute per user or token); a guest's add without a well-formed cookie, or whose
+        token names no active cart, takes `cart_guest_ip` (proposed, per client network) instead;
+        past it, 429.
+        T-CART-003, T-CART-101, T-CART-102, T-SEC-003.
+        Release R1·M5, built in R1-S part 4a.
+      x-release: R1·M5
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddCartItemRequest' }
+            examples:
+              two:
+                summary: Two units of one variant
+                value: { variant_id: 01929d05-0000-7000-8000-0000000000b1, quantity: 2 }
+      responses:
+        '200':
+          description: The cart after the add.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CartResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            `OUT_OF_STOCK`: the variant has no available stock; one `insufficient_stock` item
+            with `field` `variant_id` and `available` 0. The cart is unchanged. `CONFLICT`: the
+            cart that blocked the creation of a new one left `active` (a checkout or the expiry
+            job) three times in a row; nothing is written, and a retry succeeds.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem409' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422':
+          description: |
+            `VALIDATION_FAILED`: `unknown_field` for any other member; the validator's items for
+            `variant_id` (a UUID) and `quantity` (an integer from 1 to 10); and
+            `too_many` on `variant_id` when the cart already has 50 lines and the
+            variant is not one of them.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem422' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+  /api/v1/cart/items/{cartItemId}:
+    parameters:
+      - $ref: '#/components/parameters/CartItemId'
+    patch:
+      operationId: updateCartItem
+      tags: [Cart & Checkout]
+      summary: Set the quantity of one line of the caller's cart
+      description: |
+        Actor: a guest or a signed-in user, `pending_verification` included.
+        Scope: `{cartItemId}` is looked up only inside the caller's active cart, found as in
+        `getCart` (07 §4.6): a line of another cart, a missing line, no active cart and a value
+        that is not a UUID all answer the same 404 (T-SEC-006).
+        Query: none; any parameter is 400 `INVALID_QUERY_PARAMETER` (06 §6.3).
+        Input: `quantity` only (an integer from 1 to 10); any other member is 422
+        `unknown_field` (T-SEC-003).
+        Side effects: the quantity, and the line's `unit_price_minor_at_add` read again from the
+        variant's current price, so a call with the unchanged quantity accepts a `price_changed`
+        notice (04a §10.2, 05 §8.2); `version + 1`; `expires_at` and a guest's cookie renewed.
+        Limits as in `getCart`; without a well-formed cookie the call is 404 before any read and
+        is not charged (06 §9.1).
+        T-CART-002, T-CART-003, T-SEC-006. Release R1·M5, built in R1-S part 4a.
+      x-release: R1·M5
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateCartItemRequest' }
+            examples:
+              acceptPrice:
+                summary: The unchanged quantity, which accepts the new price
+                value: { quantity: 2 }
+      responses:
+        '200':
+          description: The cart after the change.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CartResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+    delete:
+      operationId: removeCartItem
+      tags: [Cart & Checkout]
+      summary: Remove one line from the caller's cart
+      description: |
+        Actor and scope as in `updateCartItem`: a line outside the caller's active cart is 404
+        (T-SEC-006), so a line another tab already removed is 404 too (08 §11.3).
+        Query: none; any parameter is 400 `INVALID_QUERY_PARAMETER`. Body: none; any member is
+        422 `unknown_field`.
+        Side effects: the line is deleted; `version + 1`; `expires_at` and a guest's cookie
+        renewed. Answers 200 with the cart rather than 204, because the cart is the useful
+        result (06 §13.4). Limits as in `updateCartItem`. T-CART-003, T-SEC-006.
+        Release R1·M5, built in R1-S part 4a.
+      x-release: R1·M5
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The cart after the removal.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CartResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
   /api/v1/checkout/quote:
     post:
       operationId: quoteCheckout
@@ -7137,6 +7393,15 @@ components:
         `archived_at IS NULL` in the query; another user's, an archived or a missing address, and
         a value that is not a UUID (the route's matcher), all answer the same 404 (T-SEC-006).
       schema: { $ref: '#/components/schemas/Uuid' }
+    CartItemId:
+      name: cartItemId
+      in: path
+      required: true
+      description: |
+        UUID of a line of the caller's active cart, looked up only inside that cart (07 §4.6); a
+        line of another cart, a missing line and a value that is not a UUID (the route's matcher)
+        all answer the same 404 (T-SEC-006).
+      schema: { $ref: '#/components/schemas/Uuid' }
     BranchId:
       name: branchId
       in: path
@@ -9642,6 +9907,180 @@ components:
         meta: { $ref: '#/components/schemas/CursorMeta' }
 
     # ---------- quoteCheckout, placeOrder ----------
+    # ---------- Cart (06 §13.4; R1-S part 4a) ----------
+    AddCartItemRequest:
+      type: object
+      additionalProperties: false
+      required: [variant_id, quantity]
+      properties:
+        variant_id: { $ref: '#/components/schemas/Uuid' }
+        quantity: { type: integer, minimum: 1, maximum: 10 }
+    UpdateCartItemRequest:
+      type: object
+      additionalProperties: false
+      required: [quantity]
+      properties:
+        quantity: { type: integer, minimum: 1, maximum: 10 }
+    CartNotice:
+      type: object
+      description: |
+        One revalidation notice (06 §13.4 "Cart notices", 08 §11.3). A member that does not
+        apply to the kind is `null` (06 §3.3). `price_changed`, `insufficient_stock`,
+        `out_of_stock` and `unavailable` block checkout until the line is changed or removed;
+        `quantity_capped` (only in an `addCartItem` answer) and `merge_capped` (launch part 4b)
+        are information only.
+      additionalProperties: false
+      required: [kind, cart_item_id, previous_unit_price, available]
+      properties:
+        kind:
+          type: string
+          enum:
+            [
+              price_changed,
+              insufficient_stock,
+              out_of_stock,
+              unavailable,
+              merge_capped,
+              quantity_capped,
+            ]
+        cart_item_id:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        previous_unit_price:
+          description: The stored price of a `price_changed` line; else `null`.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        available:
+          description: The available quantity of an `insufficient_stock` line (above 0, below the line's quantity); else `null`.
+          type: [integer, 'null']
+          minimum: 1
+    CartLine:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          variant_id,
+          product,
+          options,
+          image,
+          quantity,
+          unit_price,
+          compare_at,
+          line_total,
+          available_capped,
+        ]
+      properties:
+        id:
+          allOf: [{ $ref: '#/components/schemas/Uuid' }]
+          description: The `{cartItemId}` of `updateCartItem` and `removeCartItem`.
+        variant_id: { $ref: '#/components/schemas/Uuid' }
+        product:
+          type: object
+          additionalProperties: false
+          required: [public_id, title, href]
+          properties:
+            public_id: { $ref: '#/components/schemas/PublicId' }
+            title: { type: string }
+            href:
+              type: string
+              description: The storefront product page's path (ADR-0017), as `ListingCard` builds it.
+        options:
+          type: array
+          description: The variant's option values, colour first, then by the product's axis order; empty for a product without axes.
+          maxItems: 2
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, label]
+            properties:
+              name:
+                type: string
+                description: The axis name, such as "Size".
+              label:
+                type: string
+                description: The value label, such as "M".
+        image:
+          description: The variant colour's first ready image, else the product's first; `null` when it has none. `alt` falls back as on the product page (04a §7.14).
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [alt, srcset_keys]
+              properties:
+                alt: { type: string }
+                srcset_keys: { $ref: '#/components/schemas/ImageKeys' }
+            - type: 'null'
+        quantity: { type: integer, minimum: 1, maximum: 10 }
+        unit_price:
+          allOf: [{ $ref: '#/components/schemas/Money' }]
+          description: The variant's current price; a `price_changed` notice carries the stored one.
+        compare_at:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        line_total:
+          allOf: [{ $ref: '#/components/schemas/Money' }]
+          description: '`unit_price` × `quantity`.'
+        available_capped:
+          type: integer
+          minimum: 0
+          maximum: 10
+          description: The available quantity, capped at 10 as `getProduct` caps it [Assumption]; 0 for an `unavailable` line.
+    CartShopGroup:
+      type: object
+      additionalProperties: false
+      required: [shop, items, items_subtotal]
+      properties:
+        shop:
+          type: object
+          additionalProperties: false
+          required: [slug, name]
+          properties:
+            slug: { type: string }
+            name: { type: string }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: '#/components/schemas/CartLine' }
+        items_subtotal:
+          allOf: [{ $ref: '#/components/schemas/Money' }]
+          description: The group's line totals without its `out_of_stock` and `unavailable` lines.
+    Cart:
+      type: object
+      description: |
+        The caller's cart (06 §13.4, FR-CART-001 to FR-CART-003). Groups are ordered by their
+        earliest line, lines by when they were added. No shipping estimate in R1-S: the live
+        rate of `quoteCheckout` replaces it (01 §5.5).
+      additionalProperties: false
+      required: [version, item_count, shops, items_subtotal, notices]
+      properties:
+        version:
+          type: integer
+          minimum: 0
+          description: The cart's `version`, which `quoteCheckout` returns as `cart_version`; 0 when the caller has no active cart.
+        item_count:
+          type: integer
+          minimum: 0
+          maximum: 500
+          description: The sum of every line's quantity, flagged lines included (the header's count).
+        shops:
+          type: array
+          items: { $ref: '#/components/schemas/CartShopGroup' }
+        items_subtotal:
+          allOf: [{ $ref: '#/components/schemas/Money' }]
+          description: The sum of the groups' `items_subtotal`.
+        notices:
+          type: array
+          items: { $ref: '#/components/schemas/CartNotice' }
+    CartResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/Cart' }
     QuoteCheckoutRequest:
       type: object
       additionalProperties: false
@@ -11782,3 +12221,8 @@ components:
 #     `ready`, else `null`), and `ProductMediaItem`, the items of `SellerProduct.media`, gains
 #     `keys` too, through the new `ImageKeys` schema, and `createMediaUpload`'s 201 sends `Location`
 #     (R1-S part 2g-i, 2026-11-27; 06 note 79).
+# 70. `getCart`, `addCartItem`, `updateCartItem` and `removeCartItem` leave `x-pending-operations`
+#     and are specified with the new `Cart`, `CartResponse`, `CartShopGroup`, `CartLine`,
+#     `CartNotice`, `AddCartItemRequest` and `UpdateCartItemRequest` schemas and the `CartItemId`
+#     parameter (R1-S part 4a, 2026-11-29; 06 note 80). The cart works for guests, so `getCart`
+#     declares `security: []` and the writes only `xsrfHeader`, as `signUp` does.

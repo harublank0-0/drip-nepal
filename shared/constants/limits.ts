@@ -37,6 +37,15 @@ export const ADDRESS_LIMITS = {
   maxActive: 10,
 } as const
 
+// The cart of docs/06 §13.4 (`addCartItem`, `updateCartItem`; 01
+// AC-FR-CART-001-2): a line holds 1 to 10 units (`cart_items_quantity_check`)
+// and a cart at most 50 lines, so the cart page's quantity
+// control and the validators change together.
+export const CART_LIMITS = {
+  quantity: { min: 1, max: 10 },
+  maxLines: 50,
+} as const
+
 // The courier account operations of docs/06 §13.8 (`createShopCourierAccount`,
 // `adminCreateLogisticsAccount`, the re-key and status changes).
 export const COURIER_LIMITS = {

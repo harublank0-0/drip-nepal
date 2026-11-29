@@ -6,6 +6,7 @@
 /// <reference path="./manifest.d.ts" />
 import type { InferData, InferVariants } from '@adonisjs/core/types/transformers'
 import type { InferSharedProps, InferFlashData } from '@adonisjs/inertia/types'
+import type CartCartTransformer from '#transformers/cart/cart_transformer'
 import type CatalogStorefrontTransformer from '#transformers/catalog/storefront_transformer'
 import type CourierTransformer from '#transformers/courier_transformer'
 import type DevSignInTransformer from '#transformers/dev_sign_in_transformer'
@@ -23,6 +24,12 @@ import type SellerShopTransformer from '#transformers/seller/shop_transformer'
 import type InertiaMiddleware from '#middleware/inertia_middleware'
 
 export namespace Data {
+  export namespace Cart {
+    export type Cart = InferData<CartCartTransformer>
+    export namespace Cart {
+      export type Variants = InferVariants<CartCartTransformer>
+    }
+  }
   export namespace Catalog {
     export type Storefront = InferData<CatalogStorefrontTransformer>
     export namespace Storefront {

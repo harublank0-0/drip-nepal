@@ -168,6 +168,30 @@ const routes = {
     tokens: [{"old":"/api/v1/me/addresses/:addressId","type":0,"val":"api","end":""},{"old":"/api/v1/me/addresses/:addressId","type":0,"val":"v1","end":""},{"old":"/api/v1/me/addresses/:addressId","type":0,"val":"me","end":""},{"old":"/api/v1/me/addresses/:addressId","type":0,"val":"addresses","end":""},{"old":"/api/v1/me/addresses/:addressId","type":1,"val":"addressId","end":""}],
     types: placeholder as Registry['deleteAddress']['types'],
   },
+  'getCart': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/cart',
+    tokens: [{"old":"/api/v1/cart","type":0,"val":"api","end":""},{"old":"/api/v1/cart","type":0,"val":"v1","end":""},{"old":"/api/v1/cart","type":0,"val":"cart","end":""}],
+    types: placeholder as Registry['getCart']['types'],
+  },
+  'addCartItem': {
+    methods: ["POST"],
+    pattern: '/api/v1/cart/items',
+    tokens: [{"old":"/api/v1/cart/items","type":0,"val":"api","end":""},{"old":"/api/v1/cart/items","type":0,"val":"v1","end":""},{"old":"/api/v1/cart/items","type":0,"val":"cart","end":""},{"old":"/api/v1/cart/items","type":0,"val":"items","end":""}],
+    types: placeholder as Registry['addCartItem']['types'],
+  },
+  'updateCartItem': {
+    methods: ["PATCH"],
+    pattern: '/api/v1/cart/items/:cartItemId',
+    tokens: [{"old":"/api/v1/cart/items/:cartItemId","type":0,"val":"api","end":""},{"old":"/api/v1/cart/items/:cartItemId","type":0,"val":"v1","end":""},{"old":"/api/v1/cart/items/:cartItemId","type":0,"val":"cart","end":""},{"old":"/api/v1/cart/items/:cartItemId","type":0,"val":"items","end":""},{"old":"/api/v1/cart/items/:cartItemId","type":1,"val":"cartItemId","end":""}],
+    types: placeholder as Registry['updateCartItem']['types'],
+  },
+  'removeCartItem': {
+    methods: ["DELETE"],
+    pattern: '/api/v1/cart/items/:cartItemId',
+    tokens: [{"old":"/api/v1/cart/items/:cartItemId","type":0,"val":"api","end":""},{"old":"/api/v1/cart/items/:cartItemId","type":0,"val":"v1","end":""},{"old":"/api/v1/cart/items/:cartItemId","type":0,"val":"cart","end":""},{"old":"/api/v1/cart/items/:cartItemId","type":0,"val":"items","end":""},{"old":"/api/v1/cart/items/:cartItemId","type":1,"val":"cartItemId","end":""}],
+    types: placeholder as Registry['removeCartItem']['types'],
+  },
   'listMyShops': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/seller/shops',

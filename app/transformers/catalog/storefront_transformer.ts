@@ -49,7 +49,11 @@ export function filterAttributeJson(attribute: FilterAttribute) {
   }
 }
 
-const money = (amountMinor: number, currency: string) => ({ amount_minor: amountMinor, currency })
+// Money as the API shows it (docs/06 §3.3); the cart transformer uses it too.
+export const money = (amountMinor: number, currency: string) => ({
+  amount_minor: amountMinor,
+  currency,
+})
 
 /*
  * A storefront card (docs/06 §13.2 `listProducts`, §14.1; openapi
