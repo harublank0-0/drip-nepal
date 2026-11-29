@@ -1009,6 +1009,7 @@ export class OrderItemSchema extends BaseModel {
 
 export class OrderSchema extends BaseModel {
   static $columns = [
+    'contactPhoneHash',
     'createdAt',
     'currency',
     'customerEmailSnapshot',
@@ -1034,6 +1035,8 @@ export class OrderSchema extends BaseModel {
     'verifiedAt',
   ] as const
   $columns = OrderSchema.$columns
+  @column()
+  declare contactPhoneHash: Buffer | null
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
   @column()
@@ -1043,7 +1046,7 @@ export class OrderSchema extends BaseModel {
   @column()
   declare customerNote: string | null
   @column()
-  declare customerUserId: string
+  declare customerUserId: string | null
   @column()
   declare discountTotalMinor: number
   @column()
@@ -2350,6 +2353,7 @@ export class ShopOrderSchema extends BaseModel {
     'rejectedAt',
     'rejectionReason',
     'shippingFeeMinor',
+    'shippingFeeSource',
     'shopId',
     'shopNameSnapshot',
     'status',
@@ -2396,6 +2400,8 @@ export class ShopOrderSchema extends BaseModel {
   declare rejectionReason: string | null
   @column()
   declare shippingFeeMinor: number
+  @column()
+  declare shippingFeeSource: string
   @column()
   declare shopId: string
   @column()

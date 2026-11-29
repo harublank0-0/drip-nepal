@@ -16,7 +16,10 @@ import Payment from './payment.js'
  * module's own tables; `User` does not relate back. `shipping_address` is a
  * snapshot read through the module's typed parser (docs/04 §2.11), never a
  * reference to `user_addresses`. `payments` relates downward to the
- * payments module, which `orders` may use.
+ * payments module, which `orders` may use. `customer_user_id` is null for a
+ * guest's order (R1-S, docs/00 A-60): such an order carries the blind index of
+ * its contact phone in `contact_phone_hash` instead, so `customer` is
+ * `null` for it.
  */
 export default class Order extends OrderSchema {
   @belongsTo(() => User, { foreignKey: 'customerUserId' })
