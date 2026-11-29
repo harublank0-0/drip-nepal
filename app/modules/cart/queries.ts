@@ -16,6 +16,8 @@ import {
  * controllers and transformers need are re-exported from here.
  */
 export type { CartOwner } from '#modules/cart/domain/cart_owner'
+export { CART_LIFETIME_DAYS } from '#modules/cart/domain/cart_owner'
+export { GUEST_CART_COOKIE, guestTokenHash, newGuestToken } from '#modules/cart/domain/guest_token'
 export { emptyCartView } from '#modules/cart/domain/cart_view'
 export type {
   CartNotice,

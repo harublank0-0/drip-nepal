@@ -38,9 +38,9 @@ import { act, publishedPlain, publishedTee, type Made } from '#tests/support/sto
  *   variant and a suspended shop are 404; nothing available is 409
  *   `OUT_OF_STOCK`; a quantity outside 1 to 10 and an unknown member (a
  *   client price) are 422; a non-UUID line ID is 404; `cart_add` refuses the
- *   61st add of a minute; a guest's calls are keyed on the cart cookie, not
- *   the network: `cart_guest` for getCart, update and remove with a cookie,
- *   `cart_create_ip` for the add that makes a cart, never `catalog_ip`.
+ *   61st add of a minute; a guest's calls are keyed on a cart cookie that has
+ *   a cart (`cart_guest`, `cart_add`) or else on the network (`cart_guest_ip`),
+ *   so a made-up token is never a new bucket, and never `catalog_ip`.
  * - T-CART-002, the notices of `getCart`: `price_changed` and its
  *   acceptance, `insufficient_stock`, `out_of_stock`, `unavailable`; the
  *   subtotals leave out the last two.
@@ -65,7 +65,7 @@ const users: string[] = []
 const tokenKeys: string[] = []
 
 async function forgetMade() {
-  for (const network of networks.splice(0)) await forgetKeys('cart_create_ip', network)
+  for (const network of networks.splice(0)) await forgetKeys('cart_guest_ip', network)
   for (const id of users.splice(0)) {
     await forgetKeys('api_user', id)
     await forgetKeys('cart_add', id)
@@ -206,6 +206,22 @@ async function expiresInDays(cartId: string) {
     [cartId]
   )
   return Number(result.rows[0].days)
+}
+
+/*
+ * Puts a cart a day from expiring. A functional test's `now()` is one instant, so the 30 or 90
+ * days a fresh cart is given would look pushed even if no write pushed them: a test moves
+ * `expires_at` back first, then asserts the write took it forward again.
+ */
+async function nearExpiry(
+  cartId: string,
+  assert: { approximately: (a: number, b: number, d: number) => void }
+) {
+  await db
+    .from('carts')
+    .where('id', cartId)
+    .update({ expires_at: db.raw(`now() + interval '1 day'`) })
+  assert.approximately(await expiresInDays(cartId), 1, 0.01)
 }
 
 type Tee = { w: Awaited<ReturnType<typeof world>>; made: Made; bm: string; bl: string; wm: string }
@@ -433,9 +449,13 @@ test.group('T-CART-003 the cart of a guest', (group) => {
     const line = created.body.data.shops[0].items[0]
     assert.equal(line.quantity, 6)
     assert.deepEqual(created.body.data.notices, [])
+    const cartId = await tokenCartId(tokenOf(client)!)
 
+    await nearExpiry(cartId, assert)
     const more = await add(client, wm, 3)
     assert.equal(more.body.data.shops[0].items[0].quantity, 9)
+    // The add pushed the cart's 30 days forward again.
+    assert.approximately(await expiresInDays(cartId), 30, 0.01)
     assert.equal(more.body.data.shops[0].items[0].id, line.id)
     assert.deepEqual(more.body.data.notices, [])
     assert.equal(more.body.data.version, created.body.data.version + 1)
@@ -482,6 +502,7 @@ test.group('T-CART-003 the cart of a guest', (group) => {
     const cartId = await tokenCartId(token)
     const version = both.body.data.version as number
 
+    await nearExpiry(cartId, assert)
     const updated = await update(client, wmLine.id, 5)
     assert.equal(updated.status, 200, updated.text)
     const updatedItems = updated.body.data.shops[0].items as {
@@ -496,8 +517,9 @@ test.group('T-CART-003 the cart of a guest', (group) => {
     assert.lengthOf(renewed, 1)
     assert.match(renewed[0], new RegExp(`^${COOKIE}=${token};`))
     assert.match(renewed[0], /;\s*Max-Age=2592000(;|$)/i)
-    assert.isAbove(await expiresInDays(cartId), 29.99)
+    assert.approximately(await expiresInDays(cartId), 30, 0.01)
 
+    await nearExpiry(cartId, assert)
     const removed = await remove(client, bmLine.id)
     assert.equal(removed.status, 200, removed.text)
     assert.lengthOf(removed.body.data.shops[0].items, 1)
@@ -505,6 +527,7 @@ test.group('T-CART-003 the cart of a guest', (group) => {
     assert.equal(removed.body.data.version, version + 2)
     assert.lengthOf(cartCookies(removed), 1)
     assert.lengthOf(await linesOf(cartId), 1)
+    assert.approximately(await expiresInDays(cartId), 30, 0.01)
 
     const emptied = await remove(client, wmLine.id)
     assert.equal(emptied.status, 200, emptied.text)
@@ -633,16 +656,23 @@ test.group('T-CART-003 the cart of a signed-in user', (group) => {
     assert.isAtLeast(await expiresInDays(carts[0].id), 89.99)
     assert.isAtMost(await expiresInDays(carts[0].id), 90.01)
 
+    const cartId = carts[0].id as string
+    await nearExpiry(cartId, assert)
     const second = await add(client, bm, 1)
+    assert.approximately(await expiresInDays(cartId), 90, 0.01)
     const items = second.body.data.shops[0].items as { id: string; variant_id: string }[]
     const wmLine = items.find((item) => item.variant_id === wm)!
     const bmLine = items.find((item) => item.variant_id === bm)!
+    await nearExpiry(cartId, assert)
     const updated = await update(client, wmLine.id, 4)
     assert.equal(updated.status, 200, updated.text)
     assert.equal(updated.body.data.item_count, 5)
     assert.lengthOf(cartCookies(updated), 0)
+    assert.approximately(await expiresInDays(cartId), 90, 0.01)
+    await nearExpiry(cartId, assert)
     const removed = await remove(client, bmLine.id)
     assert.equal(removed.status, 200, removed.text)
+    assert.approximately(await expiresInDays(cartId), 90, 0.01)
     assert.equal(removed.body.data.version, 5)
     assert.lengthOf(removed.body.data.shops[0].items, 1)
 
@@ -1109,6 +1139,29 @@ test.group('T-CART-002 the notices of getCart', (group) => {
     assert.equal(response.body.data.item_count, 3)
   })
 
+  test('T-CART-002 updateCartItem on an unavailable line succeeds, reads the price again, and the line keeps its unavailable notice', async ({
+    assert,
+  }) => {
+    const { client, w, made, wm, lineId } = await lineOfWhiteM(2)
+    await act(w, made.productId, 'unpublish')
+    await db.from('product_variants').where('id', wm).update({ price_minor: 139900 })
+    const before = await getCart(client)
+    const response = await update(client, lineId, 4)
+    assert.equal(response.status, 200, response.text)
+    assert.equal(response.body.data.version, before.body.data.version + 1)
+    const item = response.body.data.shops[0].items[0]
+    assert.equal(item.quantity, 4)
+    assert.equal(item.available_capped, 0)
+    // An unavailable line carries no other notice, and its stored price was still read again.
+    assert.deepEqual(response.body.data.notices, [
+      { kind: 'unavailable', cart_item_id: lineId, previous_unit_price: null, available: null },
+    ])
+    assert.equal(await storedPrice(lineId), 139900)
+    assert.deepEqual(response.body.data.items_subtotal, npr(0))
+    const row = await lineRow(lineId)
+    assert.equal(row.quantity, 4)
+  })
+
   test('T-CART-002 notices of a signed-in user come from the same rules', async ({ assert }) => {
     const { wm } = await tee()
     const { client } = await customer()
@@ -1325,7 +1378,7 @@ test.group('T-CART-003 the limits of the cart', (group) => {
     assert.isNull(await consumed('catalog_ip', clientNetwork(other.client.ip)))
   })
 
-  test('T-CART-003 the 61st add of a guest in a minute is 429, keyed on the hash of their token', async ({
+  test('T-CART-003 the 61st add of a guest in a minute is 429, keyed on the hash of the token of their cart', async ({
     assert,
   }) => {
     const { wm } = await tee()
@@ -1334,6 +1387,9 @@ test.group('T-CART-003 the limits of the cart', (group) => {
     assert.equal(first.status, 200, first.text)
     const token = tokenOf(client)!
     const hex = hashOf(token).toString('hex')
+    // The first add had no cart for its token, so it took the network's point, not cart_add.
+    assert.isNull(await consumed('cart_add', hex))
+    assert.equal(await statusOf(add(client, wm, 1)), 200)
     assert.equal(await consumed('cart_add', hex), 1)
     await rateLimiter('cart_add').set(rateLimitKey('cart_add', hex), 59, '1 minute')
     assert.equal(await statusOf(add(client, wm, 1)), 200, 'the 60th add passes')
@@ -1343,33 +1399,46 @@ test.group('T-CART-003 the limits of the cart', (group) => {
     assert.isNotNull(refused.headers.get('retry-after'))
     assert.lengthOf(cartCookies(refused), 0)
     const cart = await tokenCart(token)
-    // The first add and the 60th made 2; the refused 61st added nothing.
-    assert.deepInclude(await lineAt(cart.id, 0), { quantity: 2 })
+    // The first add, the second and the 60th made 3; the refused 61st added nothing.
+    assert.deepInclude(await lineAt(cart.id, 0), { quantity: 3 })
   })
 
-  test('T-CART-003 a guest with a cookie takes a cart_guest point on the token key for getCart, update and remove, and no catalog_ip point', async ({
+  test('T-CART-003 a guest whose cookie has a cart takes cart_guest for getCart, update and remove and cart_add for the add, and no cart_guest_ip point after the first add', async ({
     assert,
   }) => {
-    const { wm } = await tee()
+    const { wm, bm } = await tee()
     const client = await visitor()
+    const network = clientNetwork(client.ip)
     const made = await add(client, wm, 2)
     assert.equal(made.status, 200, made.text)
-    const lineId = made.body.data.shops[0].items[0].id as string
+    const wmLine = made.body.data.shops[0].items[0].id as string
     const hex = hashOf(tokenOf(client)!).toString('hex')
-    // The add took cart_add, not cart_guest.
+    // The first add had no cart for its token: the network's point, nothing on the token.
+    assert.equal(await consumed('cart_guest_ip', network), 1)
+    assert.isNull(await consumed('cart_add', hex))
+    assert.isNull(await consumed('cart_guest', hex))
+
+    const second = await add(client, bm, 1)
+    assert.equal(second.status, 200, second.text)
+    const bmLine = (second.body.data.shops[0].items as { id: string; variant_id: string }[]).find(
+      (item) => item.variant_id === bm
+    )!.id
+    assert.equal(await consumed('cart_add', hex), 1)
     assert.isNull(await consumed('cart_guest', hex))
 
     assert.equal(await statusOf(getCart(client)), 200)
     assert.equal(await consumed('cart_guest', hex), 1)
-    assert.equal(await statusOf(update(client, lineId, 3)), 200)
+    assert.equal(await statusOf(update(client, wmLine, 3)), 200)
     assert.equal(await consumed('cart_guest', hex), 2)
-    assert.equal(await statusOf(remove(client, lineId)), 200)
+    assert.equal(await statusOf(remove(client, bmLine)), 200)
     assert.equal(await consumed('cart_guest', hex), 3)
     // A refused call takes its point too: an unknown line is a 404.
     assert.equal(await statusOf(remove(client, randomUUID())), 404)
     assert.equal(await consumed('cart_guest', hex), 4)
-    // The network is not charged for any of them.
-    assert.isNull(await consumed('catalog_ip', clientNetwork(client.ip)))
+    // None of them touched the network's key or the add's, and none took catalog_ip.
+    assert.equal(await consumed('cart_guest_ip', network), 1)
+    assert.equal(await consumed('cart_add', hex), 1)
+    assert.isNull(await consumed('catalog_ip', network))
   })
 
   test('T-CART-003 past cart_guest the three calls are 429 and change nothing, and the add still works', async ({
@@ -1394,7 +1463,7 @@ test.group('T-CART-003 the limits of the cart', (group) => {
     assert.equal(await statusOf(add(client, wm, 1)), 200)
   })
 
-  test('T-CART-003 a guest without a cookie, or with a malformed one, takes no limiter point for getCart, update and remove', async ({
+  test('T-CART-003 a guest without a well-formed cookie takes no limiter point for getCart, update and remove, and they read nothing', async ({
     assert,
   }) => {
     const client = await visitor()
@@ -1412,42 +1481,77 @@ test.group('T-CART-003 the limits of the cart', (group) => {
     }
     assert.equal(await limiterRows(), rowsBefore, 'no key was made or moved')
     assert.isNull(await consumed('catalog_ip', network))
-    assert.isNull(await consumed('cart_create_ip', network))
+    assert.isNull(await consumed('cart_guest_ip', network))
+  })
 
-    // A well-formed token is a cookie, even one that names no cart: it takes a point on its key.
+  test('T-CART-003 a guest with a made-up well-formed token takes cart_guest_ip, not cart_guest, for getCart, update and remove; getCart is empty and update and remove are 404', async ({
+    assert,
+  }) => {
+    const client = await visitor()
+    const network = clientNetwork(client.ip)
     const made = newGuestToken()
     const hex = hashOf(made).toString('hex')
     tokenKeys.push(hex)
-    assert.equal(await statusOf(getCart(client, cartCookieHeader(client, made))), 200)
-    assert.equal(await consumed('cart_guest', hex), 1)
+    const headers = cartCookieHeader(client, made)
+    const before = await cartCount()
+
+    const read = await getCart(client, headers)
+    assert.equal(read.status, 200, read.text)
+    assert.deepEqual(read.body.data, {
+      version: 0,
+      item_count: 0,
+      shops: [],
+      items_subtotal: npr(0),
+      notices: [],
+    })
+    assert.equal(await consumed('cart_guest_ip', network), 1)
+    const patched = await call(client, 'PATCH', itemPath(randomUUID()), { quantity: 1 }, headers)
+    assert.equal(patched.status, 404)
+    assert.equal(await consumed('cart_guest_ip', network), 2)
+    const deleted = await call(client, 'DELETE', itemPath(randomUUID()), undefined, headers)
+    assert.equal(deleted.status, 404)
+    assert.equal(await consumed('cart_guest_ip', network), 3)
+    // The token's own key was never made, and nothing was created or set.
+    assert.isNull(await consumed('cart_guest', hex))
+    assert.isNull(await consumed('cart_add', hex))
+    assert.equal(await cartCount(), before)
+    assert.lengthOf(cartCookies(read), 0)
+    assert.isNull(await consumed('catalog_ip', network))
+
+    // Many made-up tokens share the network's one bucket instead of one bucket each.
+    for (let n = 0; n < 3; n++) {
+      const other = cartCookieHeader(client, newGuestToken())
+      assert.equal(await statusOf(getCart(client, other)), 200)
+    }
+    assert.equal(await consumed('cart_guest_ip', network), 6)
   })
 
-  test('T-CART-003 the add that makes a guest cart takes one cart_create_ip point for the network, and a second add with the cookie takes none', async ({
+  test('T-CART-003 a cookieless add takes one cart_guest_ip point and no cart_add point, and the next add with the cookie it got takes cart_add and no cart_guest_ip', async ({
     assert,
   }) => {
     const { wm, bm } = await tee()
     const client = await visitor()
     const network = clientNetwork(client.ip)
-    assert.isNull(await consumed('cart_create_ip', network))
+    assert.isNull(await consumed('cart_guest_ip', network))
     const first = await add(client, wm, 1)
     assert.equal(first.status, 200, first.text)
-    assert.equal(await consumed('cart_create_ip', network), 1)
     const hex = hashOf(tokenOf(client)!).toString('hex')
-    assert.equal(await consumed('cart_add', hex), 1)
+    assert.equal(await consumed('cart_guest_ip', network), 1)
+    assert.isNull(await consumed('cart_add', hex), 'a fresh token is not a bucket')
 
     const second = await add(client, bm, 1)
     assert.equal(second.status, 200, second.text)
-    assert.equal(await consumed('cart_create_ip', network), 1, 'the cart exists: no point')
-    assert.equal(await consumed('cart_add', hex), 2)
+    assert.equal(await consumed('cart_add', hex), 1)
+    assert.equal(await consumed('cart_guest_ip', network), 1, 'the cart exists: no network point')
 
     // A refused first add took its point too: it is charged before the validator.
     const other = await visitor()
     const invalid = await call(other, 'POST', ITEMS, { variant_id: wm, quantity: 0 })
     assert.equal(invalid.status, 422)
-    assert.equal(await consumed('cart_create_ip', clientNetwork(other.ip)), 1)
+    assert.equal(await consumed('cart_guest_ip', clientNetwork(other.ip)), 1)
   })
 
-  test('T-CART-003 past cart_create_ip a cookieless add is 429 and makes no cart and no cookie, while a guest who has a cart still adds from that network', async ({
+  test('T-CART-003 past cart_guest_ip a cookieless add and a made-up-token getCart are 429 and create nothing, while a guest with a real cart still adds and reads from that network', async ({
     assert,
   }) => {
     const { wm, bm } = await tee()
@@ -1455,7 +1559,7 @@ test.group('T-CART-003 the limits of the cart', (group) => {
     const network = clientNetwork(owner.ip)
     const first = await add(owner, wm, 1)
     assert.equal(first.status, 200, first.text)
-    await rateLimiter('cart_create_ip').set(rateLimitKey('cart_create_ip', network), 60, '1 minute')
+    await rateLimiter('cart_guest_ip').set(rateLimitKey('cart_guest_ip', network), 60, '1 minute')
 
     // Another browser on the same carrier address, with no cart.
     const newcomer = await guest(owner.ip)
@@ -1468,12 +1572,16 @@ test.group('T-CART-003 the limits of the cart', (group) => {
     assert.isUndefined(newcomer.browser.cookie(COOKIE))
     assert.equal(await cartCount(), before)
 
-    // A malformed cookie is no cart either.
-    const malformed = await add(newcomer, wm, 1, cartCookieHeader(newcomer, 'garbage'))
-    assert.equal(malformed.status, 429)
+    // A made-up token and a malformed one are no cart either: the add, and the read of the first.
+    const madeUp = cartCookieHeader(newcomer, newGuestToken())
+    const readMadeUp = await getCart(newcomer, madeUp)
+    assert.equal(readMadeUp.status, 429, readMadeUp.text)
+    assert.lengthOf(cartCookies(readMadeUp), 0)
+    assert.equal(await statusOf(add(newcomer, wm, 1, madeUp)), 429)
+    assert.equal(await statusOf(add(newcomer, wm, 1, cartCookieHeader(newcomer, 'garbage'))), 429)
     assert.equal(await cartCount(), before)
 
-    // The guest who already has a cart adds, and reads, from the same network.
+    // The guest who already has a cart adds and reads from the same network.
     const more = await add(owner, bm, 1)
     assert.equal(more.status, 200, more.text)
     assert.equal(more.body.data.item_count, 2)
@@ -1483,29 +1591,30 @@ test.group('T-CART-003 the limits of the cart', (group) => {
     const same: Guest = { browser: signedIn.browser, ip: owner.ip }
     assert.equal(await statusOf(add(same, wm, 1)), 200)
 
-    // A token whose cart is no longer active makes a new cart, so it takes the point too.
+    // A token whose cart is no longer active is a token without a cart: it takes the point too.
     await db
       .from('carts')
       .where('guest_token_hash', hashOf(tokenOf(owner)!))
-      .update({
-        status: 'abandoned',
-      })
-    const stale = await add(owner, wm, 1)
+      .update({ status: 'abandoned' })
+    const stale = await getCart(owner)
     assert.equal(stale.status, 429, stale.text)
+    const staleAdd = await add(owner, wm, 1)
+    assert.equal(staleAdd.status, 429, staleAdd.text)
     assert.equal(await cartCount(), before + 1, 'only the signed-in user made a cart')
   })
 
-  test('T-CART-003 a signed-in user takes neither cart_guest nor cart_create_ip, even holding a guest cookie', async ({
+  test('T-CART-003 a signed-in user takes neither cart_guest nor cart_guest_ip, even holding a guest cookie', async ({
     assert,
   }) => {
     const { wm } = await tee()
     const { user, client } = await customer()
     const network = clientNetwork(client.ip)
     const guestRows = await limiterRows('cart:guest')
-    const createRows = await limiterRows('cart:create_ip')
+    const networkRows = await limiterRows('cart:guest_ip')
     const made = await add(client, wm, 1)
     assert.equal(made.status, 200, made.text)
     const lineId = made.body.data.shops[0].items[0].id as string
+    // A guest cookie, well-formed and naming no cart, rides along on every call.
     const cookie = cartCookieHeader(client, newGuestToken())
     assert.equal(await statusOf(getCart(client, cookie)), 200)
     assert.equal(
@@ -1516,8 +1625,8 @@ test.group('T-CART-003 the limits of the cart', (group) => {
     assert.equal(await statusOf(add(client, wm, 1, cookie)), 200)
 
     assert.equal(await limiterRows('cart:guest'), guestRows)
-    assert.equal(await limiterRows('cart:create_ip'), createRows)
-    assert.isNull(await consumed('cart_create_ip', network))
+    assert.equal(await limiterRows('cart:guest_ip'), networkRows)
+    assert.isNull(await consumed('cart_guest_ip', network))
     // What they do take: cart_add for the adds, api_user for the others.
     assert.equal(await consumed('cart_add', user.id), 2)
     assert.equal(await consumed('api_user', user.id), 3)

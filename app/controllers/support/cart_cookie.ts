@@ -1,8 +1,12 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { runtime } from '#config/runtime'
 import { InvariantViolation } from '#exceptions/programming_errors'
-import { CART_LIFETIME_DAYS } from '#modules/cart/domain/cart_owner'
-import { GUEST_CART_COOKIE, guestTokenHash, newGuestToken } from '#modules/cart/domain/guest_token'
+import {
+  CART_LIFETIME_DAYS,
+  GUEST_CART_COOKIE,
+  guestTokenHash,
+  newGuestToken,
+} from '#modules/cart/queries'
 
 /*
  * The guest cart's cookie (docs/04a §10.1; 01 AC-FR-CART-001-1; 06 §13.4).

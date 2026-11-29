@@ -3957,13 +3957,16 @@ paths:
         Query: none; any parameter is 400 `INVALID_QUERY_PARAMETER` (06 §6.3).
         Answer: `Cart`. Every line is checked again on each read (FR-CART-002): its current
         price, its available stock (`on_hand − reserved`, a missing stock row counting as 0) and
-        whether the storefront still shows it, with one notice per flagged line (06 §13.4 "Cart
-        notices"). Lines are grouped by shop; out-of-stock and unavailable lines are left out of
+        whether the storefront still shows it (06 §13.4 "Cart notices"): an `unavailable` line
+        carries that notice alone, otherwise `price_changed` and one stock notice may both apply,
+        the price first. Lines are grouped by shop; out-of-stock and unavailable lines are left out of
         the subtotals (08 §11.3). No shipping estimate in R1-S: the live rate of `quoteCheckout`
         replaces it (01 §5.5).
-        Side effects: none. Limits: a signed-in user's call takes `api_user`; a guest's call with
-        a well-formed cookie takes `cart_guest` (proposed), keyed on the token, and one without a
-        cookie reads nothing and is not charged (06 §9.1); past it, 429. T-CART-002, T-CART-003.
+        Side effects: none. Limits (06 §9.1): a signed-in user's call takes `api_user`; a guest's
+        whose cookie names an active cart takes `cart_guest` (proposed, per token), one whose
+        well-formed cookie names none takes `cart_guest_ip` (proposed, per client network), and
+        one without a well-formed cookie reads nothing and is not charged; past it, 429.
+        T-CART-002, T-CART-003.
         Release R1·M5, built in R1-S part 4a.
       x-release: R1·M5
       security: []
@@ -3999,7 +4002,7 @@ paths:
                                 - { name: Size, label: M }
                               image:
                                 alt: Cotton Tee, Black
-                                srcset_keys: { '320': products/example/320.webp }
+                                srcset_keys: { '320': p/example/320.webp }
                               quantity: 2
                               unit_price: { amount_minor: 139900, currency: NPR }
                               compare_at: null
@@ -4040,19 +4043,23 @@ paths:
         Input: `variant_id` and `quantity` only; any other member, a price included, is 422
         `unknown_field` (T-SEC-003). The line's price is read from the variant, never from the
         request.
-        Order: `cart_add`, a guest's `cart_create_ip` when no active cart exists for the token, then unknown members and the validator; the variant (404 for an
-        unknown or archived variant, a product that is not `published` or a shop that is not
-        `active`, as `getProduct` answers); its available stock (409 `OUT_OF_STOCK` with one
-        `insufficient_stock` item and `available` 0 when nothing is available, the cart
-        unchanged, 02 AC-J02-05); then one transaction: the cart created or locked, the 50-line
-        cap for a variant not yet in the cart (422), and the upsert. An add of a variant already
+        Order: the limit (below), then the query check (400), unknown members and the
+        validator; then one transaction: the variant (404 for an unknown or archived variant, a
+        product that is not `published` or a shop that is not `active`, as `getProduct`
+        answers); its available stock (409 `OUT_OF_STOCK` with one `insufficient_stock` item and
+        `available` 0 when nothing is available, before any cart is created, so the cart and a
+        guest's cookie are unchanged, 02 AC-J02-05); the cart created or locked (409 `CONFLICT`
+        in the rare race below); the 50-line cap for a variant not yet in the cart (422); and the
+        upsert. An add of a variant already
         in the cart adds to its quantity, capped at 10 with a `quantity_capped` notice in this
         answer (AC-FR-CART-001-2), and keeps the line's `unit_price_minor_at_add`, so a
         `price_changed` notice stays (04a §10.2). A quantity above the variant's available stock
         is accepted and flagged `insufficient_stock`.
-        Side effects: `version + 1`. Not ⚷ (06 §7.7 does not list it). Limits: `cart_add` (60
-        per minute per user or guest token), and a guest's add that will create the cart also
-        takes `cart_create_ip` (proposed, per client network) (06 §9.1); past either, 429.
+        Side effects: `version + 1`. Not ⚷ (06 §7.7 does not list it). Limits (06 §9.1): a
+        signed-in user's add, and a guest's whose cookie names an active cart, take `cart_add` (60
+        per minute per user or token); a guest's add without a well-formed cookie, or whose
+        token names no active cart, takes `cart_guest_ip` (proposed, per client network) instead;
+        past it, 429.
         T-CART-003, T-CART-101, T-CART-102, T-SEC-003.
         Release R1·M5, built in R1-S part 4a.
       x-release: R1·M5
@@ -4084,7 +4091,9 @@ paths:
         '409':
           description: |
             `OUT_OF_STOCK`: the variant has no available stock; one `insufficient_stock` item
-            with `field` `variant_id` and `available` 0. The cart is unchanged.
+            with `field` `variant_id` and `available` 0. The cart is unchanged. `CONFLICT`: the
+            cart that blocked the creation of a new one left `active` (a checkout or the expiry
+            job) three times in a row; nothing is written, and a retry succeeds.
           headers:
             X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
             Cache-Control: { $ref: '#/components/headers/Cache-Control' }
@@ -4124,8 +4133,8 @@ paths:
         Side effects: the quantity, and the line's `unit_price_minor_at_add` read again from the
         variant's current price, so a call with the unchanged quantity accepts a `price_changed`
         notice (04a §10.2, 05 §8.2); `version + 1`; `expires_at` and a guest's cookie renewed.
-        Limits: a signed-in user's call takes `api_user`, a guest's `cart_guest` (proposed, per
-        token); without a cookie the call is 404 before any read and is not charged (06 §9.1).
+        Limits as in `getCart`; without a well-formed cookie the call is 404 before any read and
+        is not charged (06 §9.1).
         T-CART-002, T-CART-003, T-SEC-006. Release R1·M5, built in R1-S part 4a.
       x-release: R1·M5
       security:

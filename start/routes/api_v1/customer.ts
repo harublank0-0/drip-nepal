@@ -19,8 +19,7 @@ const CartController = () => import('#controllers/api/v1/customer/cart/cart_cont
  * cart too (01 AC-FR-CART-001-4), found by the `dripnepal_cart` cookie, and
  * `silent_auth` has loaded the user when there is one. The API limits
  * middleware charges a guest's cart calls nothing: the controller charges
- * `cart_add` on `addCartItem` and, for a guest, `cart_guest` on the other
- * three (with a cookie) and `cart_create_ip` on the add that makes a cart.
+ * them (`cart_add`, `cart_guest`, `cart_guest_ip`; see its header).
  * `:cartItemId` must look like a UUID, so anything else answers 404 like a
  * missing line.
  */
