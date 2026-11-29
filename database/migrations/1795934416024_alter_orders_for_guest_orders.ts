@@ -5,11 +5,11 @@ import { BaseSchema } from '@adonisjs/lucid/schema'
  * guest's cash-on-delivery order, placed without an account.
  *
  * - `customer_user_id` becomes nullable: a guest order has no account.
- * - `contact_phone_hash` is the keyed blind index of the order's contact phone
- *   (`HMAC-SHA256(BLIND_INDEX_KEY, 'phone:' || e164)`, 32 bytes, as
- *   `users.phone_hash`, docs/04 §2.9). A signed-in order copies the account's
- *   `users.phone_hash` at placement; a guest order hashes the phone the guest
- *   gave. It serves the per-phone COD limit of A-60 through
+ * - `contact_phone_hash` is the keyed blind index of the order's recipient
+ *   phone, the phone of the `shipping_address` snapshot (the guest's own for a
+ *   guest order) (`HMAC-SHA256(BLIND_INDEX_KEY, 'phone:' || e164)`, 32 bytes,
+ *   as `users.phone_hash`, docs/04 §2.9), so a key rotation can recompute it
+ *   from the order alone. It serves the per-phone COD limit of A-60 through
  *   `orders_cod_open_phone_idx`. `placeOrder` (part 4f) writes it; nothing
  *   writes it yet.
  * - `orders_customer_check`: an order has an account, or a guest's phone hash,
