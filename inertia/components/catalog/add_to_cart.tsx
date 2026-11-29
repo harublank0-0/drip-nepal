@@ -45,8 +45,8 @@ import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
  *   the cart, and a `quantity_capped` notice adds "Limited to 10 per order". 409
  *   `OUT_OF_STOCK` and 404 say so next to the button, announce it politely and reload the
  *   product's props, so the picker shows what is left, with the customer's
- *   choices kept. A 422 `too_many` says "Your cart is full (50 items). Remove
- *   something first." A 429 shows the wait (`RateLimitNotice`) and keeps the button
+ *   choices kept. A 422 `too_many` says "Your cart is full: it holds 50
+ *   different items at most. Remove one first." A 429 shows the wait (`RateLimitNotice`) and keeps the button
  *   `aria-disabled` until it ends. The messages are shown for the choice they
  *   were made for.
  */
