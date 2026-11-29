@@ -264,6 +264,35 @@ async function afterMs<T>(milliseconds: number, run: () => Promise<T>): Promise<
   }
 }
 
+// Holds every provider quote until `release`, and says when the first one has arrived.
+function holdQuotes(courier: FakeCourier) {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let arrive!: () => void
+  const arrived = new Promise<void>((resolve) => {
+    arrive = resolve
+  })
+  courier.script.beforeRate = () => {
+    arrive()
+    return gate
+  }
+  return { arrived, release }
+}
+
+/*
+ * Gives a second caller a bounded time to reach the route while the first
+ * call is held: a second provider call, which sharing must prevent, would
+ * show in `quotes()` by then. A slower second caller can only make the test
+ * pass without proving the sharing, never fail it.
+ */
+async function secondCallerSettles(quotes: () => unknown[]) {
+  for (let round = 0; round < 40 && quotes().length < 2; round++) {
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+}
+
 test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback', (group) => {
   let courier: FakeCourier
   group.each.setup(() => {
@@ -689,27 +718,51 @@ test.group('T-CHK-012 delivery fee: the cache of courier rates', (group) => {
     assert,
   }) => {
     const shop = await world()
-    let open!: () => void
-    const gate = new Promise<void>((resolve) => {
-      open = resolve
-    })
-    // The provider holds its answer until the test lets it go.
-    courier.script.beforeRate = () => gate
-    const both = Promise.all([
-      deliveryFee(shop.shopId, DESTINATION),
-      deliveryFee(shop.shopId, DESTINATION),
-    ])
+    const held = holdQuotes(courier)
+    const first = deliveryFee(shop.shopId, DESTINATION)
+    // The first caller is inside the provider call before the second starts.
+    await held.arrived
+    const second = deliveryFee(shop.shopId, DESTINATION)
     try {
-      // Time for both callers to reach the route; the second must wait for the first call.
-      await new Promise((resolve) => setTimeout(resolve, 200))
+      await secondCallerSettles(quotes)
       assert.lengthOf(quotes(), 1)
     } finally {
-      open()
+      held.release()
     }
 
-    const [one, two] = await both
+    const [one, two] = await Promise.all([first, second])
     assert.deepEqual(one, courierFee)
     assert.deepEqual(two, courierFee)
+    assert.lengthOf(quotes(), 1)
+  })
+
+  test('T-CHK-012 a shared call that fails gives both callers the zone rate, one quote and one warning, and is remembered', async ({
+    assert,
+  }) => {
+    const shop = await world()
+    courier.script.rate = failure('timeout')
+    const held = holdQuotes(courier)
+    const out: { fees: DeliveryFee[] } = { fees: [] }
+    const lines = await captureLogs(async () => {
+      const first = deliveryFee(shop.shopId, DESTINATION)
+      await held.arrived
+      const second = deliveryFee(shop.shopId, DESTINATION)
+      try {
+        await secondCallerSettles(quotes)
+      } finally {
+        held.release()
+      }
+      out.fees = await Promise.all([first, second])
+    })
+    assert.deepEqual(out.fees, [zoneFee, zoneFee])
+    assert.lengthOf(quotes(), 1)
+    assert.lengthOf(
+      lines.filter((line) => line.level === 'warn'),
+      1
+    )
+    // Within the failure window the route is not asked again.
+    const later = await afterMs(30_000, () => deliveryFee(shop.shopId, DESTINATION))
+    assert.deepEqual(later, zoneFee)
     assert.lengthOf(quotes(), 1)
   })
 

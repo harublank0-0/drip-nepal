@@ -256,7 +256,7 @@ Evidence: 12 §9 part 4 named the rate type and the district-to-branch mapping a
           types and the booking services are those of NCM's API document v2 and the demo host
           (VX-16); production is still to be checked before go-live.
 ADR: ADR-0019 decision 6, edited 2026-11-29 (the port's `quoteRate`)
-Docs updated: 05 §3.3, 00 A-61, A-65, A-66, 03 §11.4, 04a §9.8 and §9.12 (04 note 63), 07 §5.5 and §5.6, 10 §6, 12 §9 (R1-S part 4d-ii)  |  Status: Decided
+Docs updated: 05 §3.3, 00 A-61, A-65, A-66, 03 §7 and §11.4, 04a §9.8 and §9.12 (04 note 63), 07 §5.5 and §5.6, 09 §7.4, 10 §6, 12 §9 (R1-S part 4d-ii)  |  Status: Decided
 ```
 
 ```text

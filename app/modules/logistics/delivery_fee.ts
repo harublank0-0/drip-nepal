@@ -137,6 +137,7 @@ const inFlight = new Map<string, Promise<CourierResult<{ chargeMinor: number }>>
 export function resetDeliveryFeeCache() {
   rateCache.clear()
   failureCache.clear()
+  inFlight.clear()
 }
 
 /*
