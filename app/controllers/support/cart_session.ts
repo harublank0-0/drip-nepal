@@ -1,0 +1,81 @@
+import type { HttpContext } from '@adonisjs/core/http'
+import { clearGuestCookie, readGuestToken } from '#controllers/support/cart_cookie'
+import { mergeGuestCart } from '#modules/cart/actions/merge_guest_cart'
+import { mergeCappedNotice, type CartNotice, type CartView } from '#modules/cart/queries'
+
+/*
+ * The guest-cart merge at sign-in and its notices (docs/04a §10.1 "Merge on
+ * login"; docs/06 §13.3 `logIn`, §13.4 "Cart notices"; 01 AC-FR-CART-001-3;
+ * 02 AC-J03-02; R1-S part 4b). HTTP layer only: `identity` may not import
+ * `cart` (docs/09 §2.2), so `logIn` calls `mergeGuestCartAtSignIn` here, after
+ * `startSession`, and a cart read adds the notices it left behind.
+ *
+ * The `merge_capped` notices wait in the session under one key, as the line
+ * ID of each notice (null for a guest line the merge dropped), because the
+ * notice has nothing else that varies. The session is the one
+ * `startSession` made, so another browser or a later sign-in never sees
+ * them.
+ */
+const MERGE_NOTICES_KEY = 'cart_merge_notices'
+
+/*
+ * For `logIn` only, after the session is started. A request with a
+ * well-formed `dripnepal_cart` cookie has that guest cart merged into the
+ * user's, and the cookie is cleared whether or not anything merged (the
+ * token names no active cart after the merge, and a made-up or old one never
+ * did), so the browser's next cart read takes no guest path. The notices go
+ * into the session. A merge that throws never fails the sign-in: the error's
+ * class is logged (the logger is bound to the request ID), no value that
+ * could be personal, and the cookie stays, so the guest cart merges at the
+ * next sign-in. A request without a well-formed cookie does nothing.
+ */
+export async function mergeGuestCartAtSignIn(ctx: HttpContext, userId: string) {
+  const held = readGuestToken(ctx)
+  if (!held) return
+  try {
+    const notices = await mergeGuestCart(userId, held.hash)
+    clearGuestCookie(ctx)
+    keepMergeNotices(ctx, notices)
+  } catch (error) {
+    ctx.logger.warn(
+      {
+        event: 'cart.merge_failed',
+        error_class: error instanceof Error ? error.constructor.name : typeof error,
+      },
+      'the guest cart was not merged at sign-in'
+    )
+  }
+}
+
+function keepMergeNotices(ctx: HttpContext, notices: CartNotice[]) {
+  const kept = notices.filter((notice) => notice.kind === 'merge_capped')
+  if (kept.length > 0)
+    ctx.session.put(
+      MERGE_NOTICES_KEY,
+      kept.map((notice) => notice.cartItemId)
+    )
+}
+
+/*
+ * The cart as a signed-in user reads it, with the `merge_capped` notices the
+ * sign-in left, once: they are read from the session and removed in the same
+ * call, and appended after the cart's own notices. A guest has none, and the
+ * session is not touched when there are none to show (a read that always
+ * wrote the session would add a statement to every cart read). A notice of
+ * a line that is no longer in the cart is left out (06 "Cart notices"), and
+ * so is anything in the key that is not a line ID or null, which only an
+ * older build could have written. `getCart`, and the cart page of part 4c,
+ * read through this; the answers of the cart writes do not carry them.
+ */
+export function withMergeNotices(ctx: HttpContext, view: CartView): CartView {
+  if (!ctx.auth.user) return view
+  const stored: unknown = ctx.session.get(MERGE_NOTICES_KEY)
+  if (stored === undefined) return view
+  ctx.session.forget(MERGE_NOTICES_KEY)
+  if (!Array.isArray(stored)) return view
+  const lineIds = new Set(view.shops.flatMap((shop) => shop.items.map((item) => item.id)))
+  const shown = stored
+    .filter((id): id is string | null => id === null || (typeof id === 'string' && lineIds.has(id)))
+    .map((id) => mergeCappedNotice(id))
+  return shown.length === 0 ? view : { ...view, notices: [...view.notices, ...shown] }
+}

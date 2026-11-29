@@ -8,6 +8,7 @@ import {
   setGuestCookie,
   type GuestToken,
 } from '#controllers/support/cart_cookie'
+import { withMergeNotices } from '#controllers/support/cart_session'
 import { addCartItem } from '#modules/cart/actions/add_cart_item'
 import { removeCartItem } from '#modules/cart/actions/remove_cart_item'
 import { updateCartItem } from '#modules/cart/actions/update_cart_item'
@@ -75,7 +76,10 @@ import {
  * Routes are named by their operationIds; `:cartItemId` must look like a
  * UUID, or the route does not match and the request answers 404.
  *
- * - `getCart`: the cart, with `version` 0 and no lines when there is none.
+ * - `getCart`: the cart, with `version` 0 and no lines when there is none. For
+ *   a signed-in user it also shows, once, the `merge_capped` notices that the
+ *   sign-in's guest-cart merge left in the session (`withMergeNotices`,
+ *   R1-S part 4b); the writes' answers do not carry them.
  * - `addCartItem`: 200 with the cart, `quantity_capped` in its notices when
  *   the add took an existing line to 10.
  * - `updateCartItem`: 200 with the cart.
@@ -85,7 +89,8 @@ export default class CartController {
   async getCart(ctx: HttpContext) {
     const caller = await admit(ctx, 'read')
     closedQuery(ctx, [])
-    return { data: cartJson(caller ? await cartView(caller.owner) : emptyCartView()) }
+    const view = caller ? await cartView(caller.owner) : emptyCartView()
+    return { data: cartJson(withMergeNotices(ctx, view)) }
   }
 
   async addCartItem(ctx: HttpContext) {

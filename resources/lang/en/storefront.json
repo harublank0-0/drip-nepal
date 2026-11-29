@@ -110,5 +110,6 @@
   "home.shop_men": "Shop men",
   "home.shop_women": "Shop women",
   "home.new_arrivals": "New arrivals",
-  "home.categories": "Shop by category"
+  "home.categories": "Shop by category",
+  "site_banner.default": "Ordering is paused right now. You can still browse, and your cart is kept."
 }

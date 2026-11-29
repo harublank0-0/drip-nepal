@@ -1,0 +1,225 @@
+import { test } from '@japa/runner'
+import db from '@adonisjs/lucid/services/db'
+import { checkoutProp } from '#middleware/inertia_middleware'
+import {
+  CHECKOUT_STATUS_TTL_MS,
+  checkoutStatus,
+  resetCheckoutStatusCache,
+} from '#modules/platform/settings'
+import { testBrowser } from '#tests/support/browser'
+
+/*
+ * T-OPS-021, the banner part (docs/08 §2.7 "Kill-switch banner", §4.3
+ * `SiteBanner`; 01 FR-ADM-010, AC-FR-ADM-010-1; 02 AC-J00-11; docs/04a
+ * §15.1 `checkout_enabled` and `maintenance_banner`; R1-S part 4b). The 503
+ * parts come with `quoteCheckout` and `placeOrder` (parts 4e and 4f), and
+ * the checkout page's part with part 4g.
+ *
+ * - While `checkout_enabled` is off, every storefront page (the home page, an
+ *   audience page, a category, the search) shows the `maintenance_banner`
+ *   text in a polite `status` between the header and the main content, and
+ *   its shared prop `checkout` is `{ enabled: false, banner }`; the text is
+ *   shown as text, never as markup. With an empty text the page shows the
+ *   catalog's default message, and the prop's `banner` is null.
+ * - While checkout is on there is no banner, whatever text the setting holds.
+ * - The status is read through a 30-second cache per process, so a change
+ *   shows within 60 seconds without a query on every page: a change is not
+ *   seen before the cache is reset or expires, and is seen at once after
+ *   either; a missing or malformed setting means enabled with no text.
+ * - A failed read leaves the page as it was, with checkout enabled and no
+ *   banner, and logs the error's class and SQLSTATE code only; the failure is
+ *   not cached.
+ *
+ * The cache is per process and outlives a test's rolled-back transaction, so
+ * each test resets it before and after, and every spec that changes a
+ * setting must do the same.
+ */
+
+const DEFAULT_MESSAGE = 'Ordering is paused right now. You can still browse, and your cart is kept.'
+const PAGES = ['/', '/men', '/c/t-shirts', '/search']
+
+const setSetting = (key: string, value: unknown) =>
+  db.rawQuery(
+    `INSERT INTO platform_settings (key, value) VALUES (?, ?::jsonb)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [key, JSON.stringify(value)]
+  )
+
+type Page = { component: string; props: Record<string, unknown> }
+
+async function storefrontPage(path: string) {
+  const response = await testBrowser().request(path, { headers: { Accept: 'text/html' } })
+  const html = await response.text()
+  const json = /<script data-page="app" type="application\/json">([^<]*)<\/script>/.exec(html)?.[1]
+  // The rendered markup only: the page's props travel in the HTML too, as JSON.
+  const markup = html
+    .replaceAll(/<script[\s\S]*?<\/script>/g, '')
+    .replaceAll(/data-page="[^"]*"/g, '')
+  return { status: response.status, markup, page: JSON.parse(json ?? 'null') as Page | null }
+}
+
+// The part of the page between the end of the header and the start of the main content.
+function belowHeader(markup: string) {
+  return markup.slice(markup.indexOf('</header>') + '</header>'.length, markup.indexOf('<main'))
+}
+
+// Runs `run` with the clock 31 seconds on, so the 30-second cache has expired.
+async function afterTheCacheExpires<T>(run: () => Promise<T>) {
+  const real = Date.now
+  Date.now = () => real() + CHECKOUT_STATUS_TTL_MS + 1000
+  try {
+    return await run()
+  } finally {
+    Date.now = real
+  }
+}
+
+test.group('T-OPS-021 the kill-switch banner', (group) => {
+  group.each.setup(() => {
+    resetCheckoutStatusCache()
+    return () => resetCheckoutStatusCache()
+  })
+
+  test('T-OPS-021 with checkout off, every storefront page shows the banner text below the header [AC-FR-ADM-010-1, AC-J00-11]', async ({
+    assert,
+  }) => {
+    const text = 'Checkout is paused while we fix a problem. Back by 5 pm.'
+    await setSetting('checkout_enabled', false)
+    await setSetting('maintenance_banner', text)
+    for (const path of PAGES) {
+      const { status, markup, page } = await storefrontPage(path)
+      assert.equal(status, 200, path)
+      assert.deepEqual(page?.props.checkout, { enabled: false, banner: text }, path)
+      const between = belowHeader(markup)
+      assert.include(between, text, path)
+      assert.match(between, /role="status"/, path)
+      assert.notInclude(between, DEFAULT_MESSAGE, path)
+      // Once, and only below the header.
+      assert.lengthOf(markup.split(text), 2, path)
+    }
+  })
+
+  test('T-OPS-021 the banner text is shown as text, not as markup', async ({ assert }) => {
+    await setSetting('checkout_enabled', false)
+    await setSetting('maintenance_banner', '<b>Back soon</b> & <script>alert(1)</script>')
+    const { markup } = await storefrontPage('/')
+    const between = belowHeader(markup)
+    assert.include(between, '&lt;b&gt;Back soon&lt;/b&gt;')
+    assert.notInclude(between, '<b>')
+    assert.notInclude(between, '<script>')
+  })
+
+  test('T-OPS-021 with checkout off and no text, the page shows the default message from the catalog', async ({
+    assert,
+  }) => {
+    await setSetting('checkout_enabled', false)
+    await setSetting('maintenance_banner', '')
+    for (const path of PAGES) {
+      const { markup, page } = await storefrontPage(path)
+      assert.deepEqual(page?.props.checkout, { enabled: false, banner: null }, path)
+      assert.include(belowHeader(markup), DEFAULT_MESSAGE, path)
+    }
+    // Spaces alone are no text either.
+    resetCheckoutStatusCache()
+    await setSetting('maintenance_banner', '   ')
+    const { markup, page } = await storefrontPage('/')
+    assert.deepEqual(page?.props.checkout, { enabled: false, banner: null })
+    assert.include(belowHeader(markup), DEFAULT_MESSAGE)
+  })
+
+  test('T-OPS-021 with checkout on there is no banner, whatever text the setting holds', async ({
+    assert,
+  }) => {
+    for (const path of PAGES) {
+      const { markup, page } = await storefrontPage(path)
+      assert.deepEqual(page?.props.checkout, { enabled: true, banner: null }, path)
+      assert.notInclude(belowHeader(markup), 'role="status"', path)
+      assert.notInclude(markup, DEFAULT_MESSAGE, path)
+    }
+    resetCheckoutStatusCache()
+    await setSetting('maintenance_banner', 'An old notice that nobody removed.')
+    const { markup, page } = await storefrontPage('/')
+    assert.equal((page?.props.checkout as { enabled: boolean }).enabled, true)
+    assert.notInclude(markup, 'An old notice that nobody removed.')
+    assert.notInclude(belowHeader(markup), 'role="status"')
+  })
+
+  test('T-OPS-021 a change shows once the cache is reset or has expired, and not before', async ({
+    assert,
+  }) => {
+    const before = await storefrontPage('/')
+    assert.notInclude(belowHeader(before.markup), DEFAULT_MESSAGE)
+
+    // The 30-second cache still holds the read: the change is not seen yet.
+    await setSetting('checkout_enabled', false)
+    const cached = await storefrontPage('/')
+    assert.notInclude(belowHeader(cached.markup), DEFAULT_MESSAGE)
+
+    // After the reset, at once.
+    resetCheckoutStatusCache()
+    const reset = await storefrontPage('/')
+    assert.include(belowHeader(reset.markup), DEFAULT_MESSAGE)
+
+    // And the other way, through the clock instead of the reset.
+    await setSetting('checkout_enabled', true)
+    const stillCached = await storefrontPage('/')
+    assert.include(belowHeader(stillCached.markup), DEFAULT_MESSAGE)
+    const expired = await afterTheCacheExpires(() => storefrontPage('/'))
+    assert.notInclude(belowHeader(expired.markup), DEFAULT_MESSAGE)
+  })
+
+  test('T-OPS-021 the status is read once per 30 seconds, trimmed, and a missing setting means enabled', async ({
+    assert,
+  }) => {
+    await db
+      .from('platform_settings')
+      .whereIn('key', ['checkout_enabled', 'maintenance_banner'])
+      .delete()
+    assert.deepEqual(await checkoutStatus(), { enabled: true, banner: '' })
+
+    await setSetting('checkout_enabled', false)
+    await setSetting('maintenance_banner', '  Back at 5 pm  ')
+    // Cached: the rows changed under it.
+    assert.deepEqual(await checkoutStatus(), { enabled: true, banner: '' })
+    resetCheckoutStatusCache()
+    assert.deepEqual(await checkoutStatus(), { enabled: false, banner: 'Back at 5 pm' })
+
+    // Concurrent callers share one read.
+    resetCheckoutStatusCache()
+    const [first, second] = await Promise.all([checkoutStatus(), checkoutStatus()])
+    assert.strictEqual(first, second)
+  })
+
+  test('T-OPS-021 a failed read shows no banner, logs the class and SQLSTATE only, and is not cached', async ({
+    assert,
+  }) => {
+    await setSetting('checkout_enabled', false)
+    const logged: Record<string, unknown>[] = []
+    const logger = {
+      error: (fields: Record<string, unknown>) => logged.push(fields),
+    } as unknown as Parameters<typeof checkoutProp>[0]
+
+    const own = Object.hasOwn(db, 'connection')
+    const original = db.connection
+    db.connection = (() => {
+      // The message could quote a value or an address; the log must carry neither.
+      throw Object.assign(new Error('could not connect to 10.0.0.7 as app'), { code: '57P01' })
+    }) as typeof db.connection
+    try {
+      assert.deepEqual(await checkoutProp(logger), { enabled: true, banner: null })
+    } finally {
+      if (own) db.connection = original
+      else Reflect.deleteProperty(db, 'connection')
+    }
+    assert.deepEqual(logged, [
+      { event: 'inertia.checkout_status_failed', error_class: 'Error', sql_state: '57P01' },
+    ])
+    assert.notInclude(JSON.stringify(logged), '10.0.0.7')
+
+    // The failure was not kept: the next read sees the setting.
+    assert.deepEqual(await checkoutProp(logger), {
+      enabled: false,
+      banner: null,
+    })
+  })
+})

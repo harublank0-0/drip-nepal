@@ -5,6 +5,7 @@ import { appUrl, support } from '#config/storefront'
 import { encryptsHistory } from '#config/inertia'
 import { parseTheme, THEME_COOKIE } from '#shared/ui/theme'
 import { staffPermissions } from '#modules/identity/staff'
+import { checkoutStatus } from '#modules/platform/settings'
 import { shopsOfUser } from '#modules/shops/queries'
 import { currentShopJson, myShopJson } from '#transformers/seller/seller_context_transformer'
 
@@ -30,6 +31,34 @@ export async function sellerShopsOf(logger: HttpContext['logger'], userId: strin
       'seller_shops could not be read'
     )
     return null
+  }
+}
+
+/*
+ * The kill switch as `SiteBanner` reads it (docs/08 §2.7; 01 FR-ADM-010,
+ * AC-FR-ADM-010-1; R1-S part 4b): `enabled`, and the banner text, or null
+ * when the setting is empty (the component then shows the catalog's default
+ * message). `checkoutStatus` serves it from a 30-second cache in this
+ * process. Error pages render through share() as well, and their cause may be
+ * the database, so a failed read answers "enabled, no banner" instead of
+ * failing that page too; it is logged like `sellerShopsOf`, by the error's
+ * class and SQLSTATE code only.
+ */
+export async function checkoutProp(logger: HttpContext['logger']) {
+  try {
+    const status = await checkoutStatus()
+    return { enabled: status.enabled, banner: status.banner === '' ? null : status.banner }
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code
+    logger.error(
+      {
+        event: 'inertia.checkout_status_failed',
+        error_class: error instanceof Error ? error.constructor.name : typeof error,
+        sql_state: typeof code === 'string' ? code : null,
+      },
+      'the checkout status could not be read'
+    )
+    return { enabled: true, banner: null }
   }
 }
 
@@ -120,6 +149,14 @@ export default class InertiaMiddleware extends BaseInertiaMiddleware {
        * `sellerContext` sets `ctx.shop` before the page renders.
        */
       current_shop: shop ? currentShopJson(shop) : null,
+      /*
+       * The kill switch (docs/08 §2.7): the storefront layout shows
+       * `SiteBanner` below the header while `enabled` is false. Small and
+       * public; cached for 30 seconds per process, so a change shows within
+       * 60 seconds (AC-FR-ADM-010-1). Falls back to enabled when the read
+       * fails (`checkoutProp`).
+       */
+      checkout: await checkoutProp(ctx.logger),
       // The reference support asks for (docs/08 §8.3).
       request_id: ctx.request.id() ?? null,
     }

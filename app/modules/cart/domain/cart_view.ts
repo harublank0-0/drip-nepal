@@ -15,6 +15,10 @@
  *   line's quantity. A line can carry `price_changed` and a stock notice.
  * - `quantity_capped` is not derived from a line: an `addCartItem` that took
  *   an existing line to the maximum adds it to its answer.
+ * - `merge_capped` is not derived from a line either: the guest-cart merge at
+ *   sign-in makes it (`mergeGuestCart`), one for a line it capped at 10 and
+ *   one with no line for each guest line it dropped over 50, and the next
+ *   `getCart` shows it once (AC-J03-02).
  * - A line is worth its current unit price times its quantity, whatever its
  *   notices. The subtotals leave out the `out_of_stock` and `unavailable`
  *   lines (08 §11.3); the item count (the header badge) counts every unit.
@@ -28,10 +32,12 @@ export type CartNoticeKind =
   | 'out_of_stock'
   | 'unavailable'
   | 'quantity_capped'
+  | 'merge_capped'
 
 export type CartNotice = {
   kind: CartNoticeKind
-  cartItemId: string
+  // Null only for a `merge_capped` notice of a guest line the merge dropped.
+  cartItemId: string | null
   // The stored unit price of a `price_changed` line; else null.
   previousUnitPriceMinor: number | null
   // The available quantity of an `insufficient_stock` line; else null.
@@ -71,7 +77,7 @@ export type CartAssessment = {
 
 const notice = (
   kind: CartNoticeKind,
-  cartItemId: string,
+  cartItemId: string | null,
   extra: Partial<Pick<CartNotice, 'previousUnitPriceMinor' | 'available'>> = {}
 ): CartNotice => ({
   kind,
@@ -130,6 +136,9 @@ export function assessCart(lines: readonly LineFacts[]): CartAssessment {
 
 // The notice of an add that took an existing line to the maximum (AC-FR-CART-001-2).
 export const quantityCappedNotice = (cartItemId: string) => notice('quantity_capped', cartItemId)
+
+// The notice of the sign-in merge: a line capped at 10, or (null) a guest line dropped over 50.
+export const mergeCappedNotice = (cartItemId: string | null) => notice('merge_capped', cartItemId)
 
 export type CartViewLine = {
   id: string

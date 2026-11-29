@@ -51,6 +51,8 @@ export function setGuestCookie(ctx: HttpContext, token: string) {
  * Drops the cookie of a token that names no active cart (an old token after
  * checkout or expiry, or a made-up one), so the browser's next cart read is
  * the free no-cookie path instead of another `cart_guest_ip` point (06 §9.1).
+ * `logIn` clears it too, once the guest cart has merged into the user's
+ * (`mergeGuestCartAtSignIn`, R1-S part 4b).
  */
 export function clearGuestCookie(ctx: HttpContext) {
   ctx.response.clearCookie(GUEST_CART_COOKIE, {

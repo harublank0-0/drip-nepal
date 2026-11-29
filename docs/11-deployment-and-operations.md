@@ -1195,32 +1195,32 @@ The command starts its own pg-boss instance with a pool of 1 (09 §9.7). With `D
 
 All crons are registered at worker start with `tz: 'Asia/Kathmandu'` (03 §9, §10.6). Minute fields not fixed by 03 or 05 are proposed here to spread load, and are marked.
 
-| Queue                                     | Cron (Asia/Kathmandu) | From                                         | Release |
-| ----------------------------------------- | --------------------- | -------------------------------------------- | ------- |
-| `inventory.expire_reservations`           | `* * * * *`           | 05 §5.4, §9.4                                | R1.1    |
-| `platform.heartbeat`                      | `*/5 * * * *`         | 03 §9                                        | R1      |
-| `payments.reconcile_sweeper`              | `*/5 * * * *`         | 05 §9.4                                      | R1.1    |
-| `refunds.reconcile_sweeper`               | `*/5 * * * *`         | 05 §9.4                                      | R1.1    |
-| `platform.ops_metrics` (proposed, §8.6)   | `*/5 * * * *`         | this document                                | R1      |
-| `orders.sweep_courier_bookings`           | `*/5 * * * *`         | 03 §9, 05 §6.3 (M6)                          | R1      |
-| `orders.acceptance_timeout` (sweeper run) | `*/15 * * * *`        | 05 §8.11, §9.4                               | R1      |
-| `orders.sweep_courier_events`             | `*/15 * * * *`        | 03 §9, 05 §6.3 (M6)                          | R1      |
-| `orders.poll_courier_statuses`            | `*/30 * * * *`        | 03 §9, 05 §6.3 (M6)                          | R1      |
-| `logistics.sync_branches`                 | `30 2 * * *`          | 03 §9, 04a §9.12 (M6)                        | R1      |
-| `platform.purge_idempotency_keys`         | `5 * * * *`           | 05 §9.4                                      | R1      |
-| `orders.auto_complete`                    | `15 * * * *`          | 05 §9.4                                      | R1      |
-| `platform.support_case_sla`               | `25 * * * *`          | 03 §9                                        | R1      |
-| `refunds.sla_monitor`                     | `35 * * * *`          | 05 §9.4 (hourly; minute proposed here)       | R1      |
-| `identity.purge_sessions`                 | `45 * * * *`          | 03 §9 (hourly; minute proposed here)         | R1      |
-| `platform.retention_purge`                | `30 1 * * *`          | 03 §9                                        | R1      |
-| `cart.expire_abandoned`                   | `0 2 * * *`           | 03 §9                                        | R1      |
-| `inventory.drift_check`                   | `30 2 * * *`          | 05 §5.10                                     | R1      |
-| `media.cleanup_abandoned`                 | `45 2 * * *`          | 03 §9; built 2026-11-25 (R1-S part 2d-ii)    | R1      |
-| `ledger.integrity_check`                  | `0 3 * * *`           | 05 §7.12                                     | R1      |
-| `catalog.rebuild_listings`                | `30 3 * * *`          | 03 §9; built 2026-11-26 (R1-S part 2e-i)     | R1      |
-| `catalog.generate_sitemap`                | `0 4 * * *`           | 03 §9; built 2026-11-27 (R1-S part 3d-iii-a) | R1      |
-| `ledger.availability_digest`              | `0 6 * * *`           | 03 §9                                        | R1      |
-| `payments.daily_reconciliation`           | `0 6 * * *`           | 05 §9.4                                      | R1.1    |
+| Queue                                     | Cron (Asia/Kathmandu) | From                                         | Release                   |
+| ----------------------------------------- | --------------------- | -------------------------------------------- | ------------------------- |
+| `inventory.expire_reservations`           | `* * * * *`           | 05 §5.4, §9.4                                | R1.1                      |
+| `platform.heartbeat`                      | `*/5 * * * *`         | 03 §9                                        | R1                        |
+| `payments.reconcile_sweeper`              | `*/5 * * * *`         | 05 §9.4                                      | R1.1                      |
+| `refunds.reconcile_sweeper`               | `*/5 * * * *`         | 05 §9.4                                      | R1.1                      |
+| `platform.ops_metrics` (proposed, §8.6)   | `*/5 * * * *`         | this document                                | R1                        |
+| `orders.sweep_courier_bookings`           | `*/5 * * * *`         | 03 §9, 05 §6.3 (M6)                          | R1                        |
+| `orders.acceptance_timeout` (sweeper run) | `*/15 * * * *`        | 05 §8.11, §9.4                               | R1                        |
+| `orders.sweep_courier_events`             | `*/15 * * * *`        | 03 §9, 05 §6.3 (M6)                          | R1                        |
+| `orders.poll_courier_statuses`            | `*/30 * * * *`        | 03 §9, 05 §6.3 (M6)                          | R1                        |
+| `logistics.sync_branches`                 | `30 2 * * *`          | 03 §9, 04a §9.12 (M6)                        | R1                        |
+| `platform.purge_idempotency_keys`         | `5 * * * *`           | 05 §9.4                                      | R1                        |
+| `orders.auto_complete`                    | `15 * * * *`          | 05 §9.4                                      | R1                        |
+| `platform.support_case_sla`               | `25 * * * *`          | 03 §9                                        | R1                        |
+| `refunds.sla_monitor`                     | `35 * * * *`          | 05 §9.4 (hourly; minute proposed here)       | R1                        |
+| `identity.purge_sessions`                 | `45 * * * *`          | 03 §9 (hourly; minute proposed here)         | R1                        |
+| `platform.retention_purge`                | `30 1 * * *`          | 03 §9                                        | R1                        |
+| `cart.expire_abandoned`                   | `0 2 * * *`           | 03 §9                                        | R1; built in R1-S part 4b |
+| `inventory.drift_check`                   | `30 2 * * *`          | 05 §5.10                                     | R1                        |
+| `media.cleanup_abandoned`                 | `45 2 * * *`          | 03 §9; built 2026-11-25 (R1-S part 2d-ii)    | R1                        |
+| `ledger.integrity_check`                  | `0 3 * * *`           | 05 §7.12                                     | R1                        |
+| `catalog.rebuild_listings`                | `30 3 * * *`          | 03 §9; built 2026-11-26 (R1-S part 2e-i)     | R1                        |
+| `catalog.generate_sitemap`                | `0 4 * * *`           | 03 §9; built 2026-11-27 (R1-S part 3d-iii-a) | R1                        |
+| `ledger.availability_digest`              | `0 6 * * *`           | 03 §9                                        | R1                        |
+| `payments.daily_reconciliation`           | `0 6 * * *`           | 05 §9.4                                      | R1.1                      |
 
 The other queues are event-driven or delayed sends. Two operating notes:
 
@@ -2431,3 +2431,4 @@ Still to do from §4.2:
 127. **The nightly listing rebuild built (2026-11-26, R1-S part 2e-i).** §8.4's `catalog.rebuild_listings` row is built; its dead letters are discarded, as §8.2 already says ([03 note 44](03-system-architecture.md#consistency-notes-for-editor)).
 128. **The sitemap job built (2026-11-27, R1-S part 3d-iii-a).** §8.4's `catalog.generate_sitemap` runs at 04:00, after the 03:30 `catalog.rebuild_listings`, with 3 retries; a failed run is discarded, since the next night's run writes the same keys ([03 note 47](03-system-architecture.md#consistency-notes-for-editor)).
 129. **The Lighthouse job (2026-11-27, R1-S part 3d-iii-c).** §5.2's `ci.yml` gains a seventh job, `Lighthouse` (`T-PERF-003`, [10 note 117](10-testing-and-quality-gates.md#consistency-notes-for-editor)): it seeds a stand-in for the launch catalogue into PostgreSQL and SeaweedFS, builds the app, runs the build with `APP_ENV=development` over http, as staging and production need https, and measures three storefront pages. A gzip proxy in `scripts/run_lighthouse.mjs` stands in for the `encode zstd gzip` of `docker/Caddyfile`, since the app does not compress; Chrome offers zstd over HTTPS only. §12.3's NFR-PERF-001 row records it. It reports and is not required, so it does not change the required checks. Known differences from production, which the job summary repeats: HTTP/1.1 without TLS, `NODE_ENV=development` and so no CSP, the Chrome of the runner image, and a synthetic catalogue.
+130. **`cart.expire_abandoned` scheduled (2026-11-29, R1-S part 4b).** The job table's row is built: the schedule `0 2 * * *` in `start/jobs.ts`, retry limit 3, and the dead-letter rule "discard; the next scheduled run does the work" of §8, like the other sweepers ([03 note 48](03-system-architecture.md#consistency-notes-for-editor)).

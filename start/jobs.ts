@@ -1,3 +1,4 @@
+import { expireAbandoned } from '#modules/cart/jobs/expire_abandoned'
 import { rebuildListings } from '#modules/catalog/jobs/rebuild_listings'
 import { generateSitemap } from '#modules/catalog/jobs/generate_sitemap'
 import { refreshListing } from '#modules/catalog/jobs/refresh_listing'
@@ -48,6 +49,8 @@ export const JOB_HANDLERS: { [Q in QueueName]?: Handler<Q> } = {
   // R1-S part 2d-ii: the image worker and the daily cleanup (ADR-0013 decisions 3 and 6).
   'media.process_upload': (payload) => processUpload(payload),
   'media.cleanup_abandoned': (_payload, attempt) => cleanupAbandoned(attempt.requestId),
+  // R1-S part 4b: the daily expiry of carts nobody has touched (docs/03 §9, docs/04a §10.1).
+  'cart.expire_abandoned': (_payload, attempt) => expireAbandoned(attempt.requestId),
   'logistics.verify_account': (payload) => verifyAccount(payload),
   'logistics.sync_branches': (payload) => syncBranches(payload),
   'orders.book_courier_shipment': (payload, attempt) => bookCourierShipmentJob(payload, attempt),
@@ -61,6 +64,8 @@ export const JOB_SCHEDULES: { queue: QueueName; cron: string; data: object }[] =
   { queue: 'orders.poll_courier_statuses', cron: '*/30 * * * *', data: {} },
   { queue: 'orders.sweep_courier_bookings', cron: '*/5 * * * *', data: {} },
   { queue: 'orders.sweep_courier_events', cron: '*/15 * * * *', data: {} },
+  // Daily at 02:00 (docs/03 §9, docs/04a §10.1).
+  { queue: 'cart.expire_abandoned', cron: '0 2 * * *', data: {} },
   // Daily at 02:30 (docs/04a §9.12).
   { queue: 'logistics.sync_branches', cron: '30 2 * * *', data: { provider_code: 'ncm' } },
   // Daily at 02:45 (docs/03 §9, ADR-0013 decision 6).
