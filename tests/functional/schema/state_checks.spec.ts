@@ -5,6 +5,7 @@ import {
   accepted,
   CIPHERTEXT,
   courierShop,
+  guestOrderValues,
   insertCodPayment,
   insertInventoryItem,
   insertLocation,
@@ -19,6 +20,7 @@ import {
   next,
   orderNumber,
   orderValues,
+  phoneHash,
   productValues,
   refused,
   shopOrderValues,
@@ -276,6 +278,21 @@ const withoutMember = (member: string): Missing => ({
   label: `shipping_address.${member}`,
   change: (values) => ({
     ...values,
+    shipping_address: JSON.stringify({
+      ...JSON.parse(values.shipping_address as string),
+      [member]: null,
+    }),
+  }),
+})
+
+// A guest's order (no email, a phone hash) whose recipient `member` is JSON null:
+// `orders_recipient_present_check` applies while the order holds its phone hash.
+const guestWithout = (member: string): Missing => ({
+  label: `a guest order's shipping_address.${member}`,
+  change: (values) => ({
+    ...values,
+    customer_email_snapshot: null,
+    contact_phone_hash: phoneHash(),
     shipping_address: JSON.stringify({
       ...JSON.parse(values.shipping_address as string),
       [member]: null,
@@ -712,7 +729,22 @@ const CASES: Case[] = [
       await insertLocation()
       return orderValues(await insertUser())
     },
-    missing: [withoutMember('recipient_name_enc'), withoutMember('recipient_phone_enc')],
+    missing: [
+      withoutMember('recipient_name_enc'),
+      withoutMember('recipient_phone_enc'),
+      guestWithout('recipient_name_enc'),
+      guestWithout('recipient_phone_enc'),
+    ],
+  },
+  {
+    constraint: 'orders_customer_check',
+    table: 'orders',
+    state: "a guest's order",
+    row: async () => {
+      await insertLocation()
+      return guestOrderValues()
+    },
+    missing: ['contact_phone_hash'],
   },
   {
     constraint: 'orders_verification_check',

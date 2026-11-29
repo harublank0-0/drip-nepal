@@ -243,6 +243,21 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-11-29 by product owner: which COD orders a phone has open
+Ruling: For the per-phone COD limit of A-60, an order counts as open while one of its shop
+        orders is not yet delivered, returned or cancelled, so a repeat buyer is not blocked
+        during the return window; guest and signed-in orders with the same Nepal mobile
+        number count together through `orders.contact_phone_hash`. The account count of
+        AC-FR-CHK-007-2 still counts an order until each of its shop orders is terminal. The
+        network cap of A-60 is the setting `guest_orders_per_network_hour` (proposed), 5.
+Evidence: 12 §9 part 4 named this design point with the recommendation; on 2026-11-29 the
+          product owner asked to start part 4 with the recommendations. The other design
+          points of part 4 are recorded with the sub-parts that build them.
+ADR: none
+Docs updated: 00 A-60, 04a §11.1 and §15.1, 04 §2.9 and §19, 07 §5, 10 §6, 12 §9 (R1-S part 4d-i)  |  Status: Decided
+```
+
+```text
 Not an OD — Decided 2026-11-27 by product owner: show the return policy on the storefront
 Ruling: A shop's return policy text is shown on the storefront: its product pages (01
         FR-SHOP-003, AC-FR-CAT-012-2) and, when built, its shop page (AC-FR-SRCH-003-1). The other business details of AC-FR-SHOP-013-2 (business type,
@@ -1393,3 +1408,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 63. **VX-12 moves from the build to go-live (2026-11-27, R1-S part 3d-i-a).** §5's R1-S row no longer lists VX-12 as blocking part 3: the shared formatter `formatNPR` exists (08 §5.11, `T-UI-020`) and the storefront pages use it. VX-12 itself stays undecided, and the pages now show prices to the public in its recommended form, so it joins the row's "Before go-live" list ([12 note 90](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
 64. **OD-67 registered (2026-11-27, R1-S part 2f-iv-b).** §2.2 adds OD-67: whether a variant's stock history shows team members' names, found while building the history page, which names people by role only ([08 note 103](08-ui-ux-and-design-system.md#consistency-notes-for-editor)). Nothing blocks R1-S go-live; it is due before a shop with staff members joins. 00 §7.2 mirrors the row ([00 note 39](00-context-assumptions-and-questions.md#consistency-notes-for-editor)), and 02 J-11 step 4 points to it.
 65. **The interim home page replaced (2026-11-27, R1-S part 3d-iii-b-2).** The 2026-11-23 decision of §2.3, an interim home page until M4, ends early: the R1-S storefront home replaced it in the same component, and the redirects that land on `/` still do ([08 note 108](08-ui-ux-and-design-system.md#consistency-notes-for-editor)).
+66. **A-60's open COD orders decided (2026-11-29, R1-S part 4d-i).** §2.3 logs the product owner's ruling on which COD orders a phone has open, with the network setting's name ([00 A-60](00-context-assumptions-and-questions.md#6-proposed-defaults-and-assumptions-register)).

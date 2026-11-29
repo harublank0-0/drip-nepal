@@ -138,8 +138,15 @@ export function shippingAddress() {
   })
 }
 
+// A 32-byte blind index of a recipient phone (`orders.contact_phone_hash`, docs/04a §11.1).
+// The constraints test the length only, so the bytes are `fill` repeated.
+export function phoneHash(fill = 7): Buffer {
+  return Buffer.alloc(32, fill)
+}
+
 // A placed COD order of Rs 1,000 plus Rs 100 shipping; `values` overrides columns.
-export function orderValues(customerUserId: string, values: Row = {}): Row {
+// `customerUserId` is null for a guest's order (R1-S, docs/00 A-60); see `guestOrderValues`.
+export function orderValues(customerUserId: string | null, values: Row = {}): Row {
   return {
     number: orderNumber(),
     customer_user_id: customerUserId,
@@ -153,6 +160,25 @@ export function orderValues(customerUserId: string, values: Row = {}): Row {
     customer_email_snapshot: 'buyer@example.com',
     ...values,
   }
+}
+
+// A guest's placed COD order: no account, the blind index of the phone the guest gave, a recipient
+// and no email (the email is optional for a guest).
+export function guestOrderValues(values: Row = {}): Row {
+  return orderValues(null, {
+    customer_email_snapshot: null,
+    contact_phone_hash: phoneHash(),
+    ...values,
+  })
+}
+
+export async function insertGuestOrder(values: Row = {}) {
+  await insertLocation()
+  const [row] = await db
+    .table('orders')
+    .insert(guestOrderValues(values))
+    .returning(['id', 'number'])
+  return { id: row.id as string, number: row.number as string }
 }
 
 export async function insertOrder(values: Row = {}) {
@@ -185,6 +211,7 @@ export function shopOrderValues(orderId: string, shopId: string, number: string,
     total_minor: 110000,
     commission_total_minor: 10000,
     delivery_zone_code_snapshot: 'ktm_valley',
+    shipping_fee_source: 'zone_rate',
     est_min_days_snapshot: 1,
     est_max_days_snapshot: 3,
     shop_name_snapshot: 'Thulo Pasal',

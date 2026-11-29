@@ -9,8 +9,9 @@ import { BaseSeeder } from '@adonisjs/lucid/seeders'
  *
  * Placeholders that open decisions own: `default_commission_rate_bp`
  * [Open OD-04], the COD limits [Assumption A-08; Open OD-18],
- * `single_operator_mode` [Assumption A-20; Open OD-14], and
- * `platform_account_cod_enabled` (OD-58). The legal
+ * `single_operator_mode` [Assumption A-20; Open OD-14],
+ * `platform_account_cod_enabled` (OD-58) and `guest_orders_per_network_hour`
+ * [Assumption A-60]. The legal
  * disclosures start empty and are filled by the platform admin before
  * launch (docs/09 §9.3 step 8).
  */
@@ -31,6 +32,8 @@ export const PLATFORM_SETTING_DEFAULTS: Record<string, unknown> = {
   // OD-58 (re-decided 2026-11-22): live COD on platform-owned courier accounts stays off
   // until counsel, the accountant and NCM allow it; only a platform admin turns it on.
   platform_account_cod_enabled: false,
+  // A-60 (R1-S): guest orders one client network may place in an hour.
+  guest_orders_per_network_hour: 5,
   platform_legal_disclosures: {
     platform_name: '',
     business_name: '',
