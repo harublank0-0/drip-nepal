@@ -3,6 +3,7 @@ import { DomainError } from '#exceptions/domain_error'
 import { closedQuery } from '#controllers/support/cursor'
 import {
   freshGuestToken,
+  clearGuestCookie,
   readGuestToken,
   setGuestCookie,
   type GuestToken,
@@ -60,8 +61,9 @@ import {
  * - A guest whose well-formed cookie has no active cart (made up, or its
  *   cart is gone): all four take `cart_guest_ip` (60 a minute) on the client
  *   network instead. `getCart` then answers the empty cart, `updateCartItem`
- *   and `removeCartItem` 404, and `addCartItem` makes the cart and keeps the
- *   cookie's token.
+ *   and `removeCartItem` 404, each also clearing the cookie so the next
+ *   read is the free path below, and `addCartItem` makes the cart and keeps
+ *   the cookie's token.
  * - A guest without a well-formed cookie: `getCart` (the empty cart),
  *   `updateCartItem` and `removeCartItem` (404) read nothing and take no
  *   point, with no read; `addCartItem` takes `cart_guest_ip` only, not
@@ -157,6 +159,8 @@ async function admit(ctx: HttpContext, call: 'add' | 'read'): Promise<Caller | n
     await charge(call === 'add' ? 'cart_add' : 'cart_guest', held.hash.toString('hex'))
   } else {
     await charge('cart_guest_ip', network())
+    // An old or made-up token: a read drops it, so the next read takes the free no-cookie path.
+    if (call === 'read') clearGuestCookie(ctx)
   }
   return { owner, guest: held }
 }

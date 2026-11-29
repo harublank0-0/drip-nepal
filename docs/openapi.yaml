@@ -3964,8 +3964,9 @@ paths:
         replaces it (01 §5.5).
         Side effects: none. Limits (06 §9.1): a signed-in user's call takes `api_user`; a guest's
         whose cookie names an active cart takes `cart_guest` (proposed, per token), one whose
-        well-formed cookie names none takes `cart_guest_ip` (proposed, per client network), and
-        one without a well-formed cookie reads nothing and is not charged; past it, 429.
+        well-formed cookie names none takes `cart_guest_ip` (proposed, per client network) and
+        its answer clears the cookie, and one without a well-formed cookie reads nothing and is
+        not charged; past it, 429.
         T-CART-002, T-CART-003.
         Release R1·M5, built in R1-S part 4a.
       x-release: R1·M5
@@ -4002,7 +4003,10 @@ paths:
                                 - { name: Size, label: M }
                               image:
                                 alt: Cotton Tee, Black
-                                srcset_keys: { '320': p/example/320.webp }
+                                srcset_keys:
+                                  {
+                                    '320': p/01929a55-3b6c-7d8e-9f01-2a3b4c5d6e7f/9f2c4e1a-320.webp,
+                                  }
                               quantity: 2
                               unit_price: { amount_minor: 139900, currency: NPR }
                               compare_at: null

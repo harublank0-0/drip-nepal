@@ -123,6 +123,16 @@ function tokenOf(client: Guest) {
 const cartCookies = (response: { headers: Headers }) =>
   response.headers.getSetCookie().filter((cookie) => cookie.startsWith(`${COOKIE}=`))
 
+// Whether the answer clears the cart cookie: an empty value that has already expired.
+const clearsCartCookie = (response: { headers: Headers }) => {
+  const cookies = cartCookies(response)
+  return (
+    cookies.length === 1 &&
+    cookies[0].startsWith(`${COOKIE}=;`) &&
+    /Expires=Thu, 01 Jan 1970/i.test(cookies[0])
+  )
+}
+
 // The cookie header of a guest who sends `value` as the cart cookie.
 function cartCookieHeader(client: Guest, value: string) {
   const session = client.browser.cookie('dripnepal_session')
@@ -270,11 +280,11 @@ test.group('T-CART-003 the cart of a guest', (group) => {
     assert.lengthOf(cartCookies(response), 0)
     assert.equal(response.headers.get('cache-control'), 'private, no-store')
     assert.equal(await cartCount(), before)
-    // A cookie that names no cart reads the same, and still makes none.
+    // A cookie that names no cart reads the same and makes none; the answer drops that cookie.
     const unknown = await getCart(client, cartCookieHeader(client, newGuestToken()))
     assert.equal(unknown.status, 200)
     assert.equal(unknown.body.data.version, 0)
-    assert.lengthOf(cartCookies(unknown), 0)
+    assert.isTrue(clearsCartCookie(unknown), unknown.headers.getSetCookie().join(' | '))
     assert.equal(await cartCount(), before)
   })
 
@@ -583,19 +593,28 @@ test.group('T-CART-003 the cart of a guest', (group) => {
     assert.equal(other.browser.cookie(COOKIE), mine)
     assert.lengthOf(await cartOfToken(mine), 1)
 
-    // Its cart no longer active (checked out, expired or merged): it reads as empty, and the next
-    // add makes a second cart for the same token, as the unique index covers active carts only.
+    // Its cart no longer active (checked out, expired or merged): the next add makes a second cart
+    // for the same token, as the unique index covers active carts only.
     await db.from('carts').where('guest_token_hash', hashOf(mine)).update({ status: 'abandoned' })
-    const empty = await getCart(other)
-    assert.equal(empty.body.data.version, 0)
     const again = await add(other, wm, 1)
     assert.equal(again.status, 200, again.text)
     assert.equal(again.body.data.item_count, 1)
+    assert.equal(other.browser.cookie(COOKIE), mine)
     const carts = await cartOfToken(mine)
     assert.sameMembers(
       carts.map((cart) => cart.status),
       ['abandoned', 'active']
     )
+
+    // Once that cart is gone too, a read finds it empty and drops the cookie.
+    await db
+      .from('carts')
+      .where('guest_token_hash', hashOf(mine))
+      .where('status', 'active')
+      .update({ status: 'abandoned' })
+    const empty = await getCart(other)
+    assert.equal(empty.body.data.version, 0)
+    assert.isTrue(clearsCartCookie(empty), empty.headers.getSetCookie().join(' | '))
   })
 
   test('T-CART-003 update and remove of a guest without a cart are 404, and a query parameter or a non-UUID line is refused', async ({
@@ -1484,7 +1503,7 @@ test.group('T-CART-003 the limits of the cart', (group) => {
     assert.isNull(await consumed('cart_guest_ip', network))
   })
 
-  test('T-CART-003 a guest with a made-up well-formed token takes cart_guest_ip, not cart_guest, for getCart, update and remove; getCart is empty and update and remove are 404', async ({
+  test('T-CART-003 a guest with a made-up well-formed token takes cart_guest_ip, not cart_guest, for getCart, update and remove; getCart is empty, update and remove are 404, and each clears the cookie', async ({
     assert,
   }) => {
     const client = await visitor()
@@ -1511,12 +1530,17 @@ test.group('T-CART-003 the limits of the cart', (group) => {
     const deleted = await call(client, 'DELETE', itemPath(randomUUID()), undefined, headers)
     assert.equal(deleted.status, 404)
     assert.equal(await consumed('cart_guest_ip', network), 3)
-    // The token's own key was never made, and nothing was created or set.
+    // The token's own key was never made and nothing was created; each answer drops the cookie.
     assert.isNull(await consumed('cart_guest', hex))
     assert.isNull(await consumed('cart_add', hex))
     assert.equal(await cartCount(), before)
-    assert.lengthOf(cartCookies(read), 0)
+    assert.isTrue(clearsCartCookie(read), read.headers.getSetCookie().join(' | '))
+    assert.isTrue(clearsCartCookie(patched))
+    assert.isTrue(clearsCartCookie(deleted))
     assert.isNull(await consumed('catalog_ip', network))
+    // With the cookie dropped, the next read is the free path: no point.
+    assert.equal(await statusOf(getCart(client)), 200)
+    assert.equal(await consumed('cart_guest_ip', network), 3)
 
     // Many made-up tokens share the network's one bucket instead of one bucket each.
     for (let n = 0; n < 3; n++) {
@@ -1559,10 +1583,12 @@ test.group('T-CART-003 the limits of the cart', (group) => {
     const network = clientNetwork(owner.ip)
     const first = await add(owner, wm, 1)
     assert.equal(first.status, 200, first.text)
-    await rateLimiter('cart_guest_ip').set(rateLimitKey('cart_guest_ip', network), 60, '1 minute')
+    await rateLimiter('cart_guest_ip').set(rateLimitKey('cart_guest_ip', network), 59, '1 minute')
 
-    // Another browser on the same carrier address, with no cart.
+    // Another browser on the same carrier address, with no cart. The 60th point is still free.
     const newcomer = await guest(owner.ip)
+    const lastFree = await getCart(newcomer, cartCookieHeader(newcomer, newGuestToken()))
+    assert.equal(lastFree.status, 200, lastFree.text)
     const before = await cartCount()
     const refused = await add(newcomer, wm, 1)
     assert.equal(refused.status, 429, refused.text)
