@@ -24,6 +24,8 @@ const uuid = {
 router.where('id', uuid)
 // The customer address routes (start/routes/api_v1/customer.ts); a route's own matcher wins.
 router.where('addressId', uuid)
+// The cart line routes (start/routes/api_v1/customer.ts).
+router.where('cartItemId', uuid)
 
 // Order and shop-order numbers match in any case (06 §3); stored numbers are upper case.
 const upperCase = { cast: (value: string) => value.toUpperCase() }

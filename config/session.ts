@@ -32,7 +32,7 @@ const sessionConfig = defineConfig({
     httpOnly: true,
     // Staging and production are served over HTTPS (docs/07 §3.1). No
     // `domain`: the cookie is host-only.
-    secure: runtime.appEnv === 'staging' || runtime.appEnv === 'production',
+    secure: runtime.secureCookies,
     sameSite: 'lax',
   },
 

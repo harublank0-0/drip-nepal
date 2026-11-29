@@ -1,0 +1,44 @@
+import type { HttpContext } from '@adonisjs/core/http'
+import { runtime } from '#config/runtime'
+import { InvariantViolation } from '#exceptions/programming_errors'
+import { CART_LIFETIME_DAYS } from '#modules/cart/domain/cart_owner'
+import { GUEST_CART_COOKIE, guestTokenHash, newGuestToken } from '#modules/cart/domain/guest_token'
+
+/*
+ * The guest cart's cookie (docs/04a §10.1; 01 AC-FR-CART-001-1; 06 §13.4).
+ * `dripnepal_cart` holds the raw token, 43 base64url characters, which needs
+ * no encoding and is not encrypted or signed: 256 random bits are the
+ * secret, and only their hash is stored. It is `httpOnly`, `SameSite=Lax`,
+ * `Secure` where the session cookie is (staging and production,
+ * `runtime.secureCookies`) and lasts 30 days, renewed by every guest write.
+ * It is read and written with `plainCookie` and no encoding, as the theme
+ * cookie is read (app/middleware/inertia_middleware.ts).
+ */
+export type GuestToken = { token: string; hash: Buffer }
+
+// The caller's token, or null when there is no cookie or it is not a well-formed token.
+export function readGuestToken(ctx: HttpContext): GuestToken | null {
+  const value: unknown = ctx.request.plainCookie(GUEST_CART_COOKIE, { encoded: false })
+  const hash = guestTokenHash(value)
+  return typeof value === 'string' && hash ? { token: value, hash } : null
+}
+
+// A token for a guest who has none yet; it only becomes a cart, and a cookie, when a write succeeds.
+export function freshGuestToken(): GuestToken {
+  const token = newGuestToken()
+  const hash = guestTokenHash(token)
+  if (!hash) throw new InvariantViolation('a generated guest token must be well formed')
+  return { token, hash }
+}
+
+// Sets the cookie, or renews its 30 days.
+export function setGuestCookie(ctx: HttpContext, token: string) {
+  ctx.response.plainCookie(GUEST_CART_COOKIE, token, {
+    encode: false,
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    secure: runtime.secureCookies,
+    maxAge: CART_LIFETIME_DAYS.guest * 24 * 60 * 60,
+  })
+}

@@ -67,6 +67,15 @@ export const RATE_LIMITS = {
   shop_profile_update: { prefix: 'shop_profile:user', requests: 20, duration: '1 hour' },
   // createMediaUpload, per shop whoever uploads, on every valid request (06 §9.1; R1-S part 2d).
   media_upload: { prefix: 'media:shop', requests: 120, duration: '1 hour' },
+  // addCartItem, per user or per guest token, on every call before any check (06 §9.1,
+  // AC-FR-CART-001-4; R1-S part 4a): a guest is keyed on the hex of the cart token's hash.
+  cart_add: { prefix: 'cart:actor', requests: 60, duration: '1 minute' },
+  // A guest's getCart, updateCartItem and removeCartItem with a well-formed cart cookie, per
+  // token (the hex of its hash), first thing in the controller (06 §9.1; R1-S part 4a).
+  cart_guest: { prefix: 'cart:guest', requests: 300, duration: '1 minute' },
+  // A guest's addCartItem that finds no active cart for its token, per client network, so a
+  // carrier address shared by shoppers is not cut off by guests who already have a cart.
+  cart_create_ip: { prefix: 'cart:create_ip', requests: 60, duration: '1 minute' },
   // Every other authenticated /api/v1 call, per user; admin calls use `api_staff` (06 §9.1).
   api_user: { prefix: 'api:user', requests: 300, duration: '1 minute' },
   api_staff: { prefix: 'admin:user', requests: 600, duration: '1 minute' },
