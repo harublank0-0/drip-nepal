@@ -138,7 +138,7 @@ export function shippingAddress() {
   })
 }
 
-// A 32-byte blind index of a contact phone (`orders.contact_phone_hash`, docs/04a §11.1).
+// A 32-byte blind index of a recipient phone (`orders.contact_phone_hash`, docs/04a §11.1).
 // The constraints test the length only, so the bytes are `fill` repeated.
 export function phoneHash(fill = 7): Buffer {
   return Buffer.alloc(32, fill)

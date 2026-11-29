@@ -134,7 +134,7 @@ test.group('T-ORD-109 orders verification columns', () => {
  * order without an account, and the fee source of a shop order.
  *
  * - `orders.customer_user_id` is nullable; `contact_phone_hash` is the 32-byte
- *   blind index of the contact phone. `orders_customer_check` needs an
+ *   blind index of the recipient phone. `orders_customer_check` needs an
  *   account, a phone hash, or the end-of-retention redaction (which nulls the
  *   recipient phone and the hash together).
  * - `orders_recipient_present_check` also applies to a guest without an email.
@@ -179,7 +179,7 @@ test.group('T-ORD-110 guest orders', () => {
         guestOrderValues({ customer_email_snapshot: 'guest@example.com' }),
       ],
       [
-        'a signed-in order that copies the account phone hash',
+        'a signed-in order with its recipient phone hash',
         orderValues(customerUserId, { contact_phone_hash: phoneHash(9) }),
       ],
       ['a signed-in order without a phone hash', orderValues(customerUserId)],
