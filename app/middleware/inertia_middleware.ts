@@ -2,8 +2,10 @@ import type { HttpContext } from '@adonisjs/core/http'
 import type { NextFn } from '@adonisjs/core/types/http'
 import BaseInertiaMiddleware from '@adonisjs/inertia/inertia_middleware'
 import { appUrl, support } from '#config/storefront'
-import { encryptsHistory } from '#config/inertia'
+import { encryptsHistory, readsCartCount } from '#config/inertia'
+import { readCartOwner } from '#controllers/support/cart_cookie'
 import { parseTheme, THEME_COOKIE } from '#shared/ui/theme'
+import { cartItemCount } from '#modules/cart/queries'
 import { staffPermissions } from '#modules/identity/staff'
 import { checkoutStatus } from '#modules/platform/settings'
 import { shopsOfUser } from '#modules/shops/queries'
@@ -47,6 +49,38 @@ export async function sellerShopsOf(logger: HttpContext['logger'], userId: strin
 export async function checkoutProp() {
   const status = await checkoutStatus()
   return { enabled: status.enabled, banner: status.banner === '' ? null : status.banner }
+}
+
+/*
+ * The units in the caller's active cart, for the storefront header's cart
+ * link (docs/08 §2.7, RF-28; 02 AC-J03-07; R1-S part 4c): the signed-in
+ * user's cart, else the guest cookie's. One small query, and only for pages
+ * that can show the header (`readsCartCount`: not the seller and admin
+ * pages, where it is 0). It never creates a cart, sets a cookie or reads
+ * the merge notices the sign-in left in the session (`getCart` and the cart
+ * page show those once). A guest without a well-formed cookie is 0 without a
+ * query. Error pages render through share() as well, so a failed read gives
+ * 0 and is logged with the error's class and SQLSTATE code only, as
+ * `sellerShopsOf` does.
+ */
+export async function cartCountProp(ctx: HttpContext): Promise<number> {
+  if (!readsCartCount(ctx.request.url())) return 0
+  const owner = readCartOwner(ctx)
+  if (!owner) return 0
+  try {
+    return await cartItemCount(owner)
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code
+    ctx.logger.error(
+      {
+        event: 'inertia.cart_count_failed',
+        error_class: error instanceof Error ? error.constructor.name : typeof error,
+        sql_state: typeof code === 'string' ? code : null,
+      },
+      'cart_count could not be read'
+    )
+    return 0
+  }
 }
 
 export default class InertiaMiddleware extends BaseInertiaMiddleware {
@@ -144,6 +178,12 @@ export default class InertiaMiddleware extends BaseInertiaMiddleware {
        * read, else enabled (`checkoutStatus`).
        */
       checkout: await checkoutProp(),
+      /*
+       * The units in the caller's cart, for the header's cart link (docs/08
+       * §2.7, RF-28): 0 without a cart, and on the seller and admin pages,
+       * which do not show the storefront header (`cartCountProp`).
+       */
+      cart_count: await cartCountProp(ctx),
       // The reference support asks for (docs/08 §8.3).
       request_id: ctx.request.id() ?? null,
     }

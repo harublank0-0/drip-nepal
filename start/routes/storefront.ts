@@ -1,5 +1,6 @@
 import router from '@adonisjs/core/services/router'
 
+const CartController = () => import('#controllers/storefront/cart/cart_controller')
 const HomeController = () => import('#controllers/storefront/catalog/home_controller')
 const ListingController = () => import('#controllers/storefront/catalog/listing_controller')
 const ProductController = () => import('#controllers/storefront/catalog/product_controller')
@@ -42,6 +43,13 @@ router.get('/search', [ListingController, 'search']).as('listing.search')
  * holding no public ID.
  */
 router.get('/p/:segment', [ProductController, 'show']).as('product.show')
+
+/*
+ * The cart page (docs/08 §2.2, §11.3; R1-S part 4c): the caller's cart, a
+ * guest's or a signed-in customer's, read from the cart module as `getCart`
+ * does. The writes are the cart's JSON operations (06 §13.4), not routes here.
+ */
+router.get('/cart', [CartController, 'show']).as('cart.show')
 
 /*
  * The crawler files (ADR-0017 decision 8; R1-S part 3d-iii-a): `robots.txt`

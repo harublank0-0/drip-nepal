@@ -7,10 +7,12 @@ import { Toaster } from '~/components/ui/sonner'
 import { TooltipProvider } from '~/components/ui/tooltip'
 import { SocialMeta } from '~/components/seo/social_meta'
 import { LiveRegions } from '~/components/common/live_regions'
+import { useRefreshCartOnHistory } from '~/hooks/use_refresh_cart_on_history'
 
 // Every page's outer layout; a surface layout, if any, sits inside it (layout_for.ts).
 export default function RootLayout({ children }: { children: ReactNode }) {
   const { url, props } = usePage<Data.SharedProps>()
+  useRefreshCartOnHistory()
   useEffect(() => {
     toast.dismiss()
   }, [url])

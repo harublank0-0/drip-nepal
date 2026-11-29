@@ -85,6 +85,9 @@ export const controllers = {
     },
   },
   storefront: {
+    cart: {
+      Cart: () => import('#controllers/storefront/cart/cart_controller'),
+    },
     catalog: {
       Home: () => import('#controllers/storefront/catalog/home_controller'),
       Listing: () => import('#controllers/storefront/catalog/listing_controller'),

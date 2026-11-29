@@ -102,6 +102,7 @@
   "header.categories_of": "{audience} categories",
   "header.search": "Search",
   "header.sign_in": "Sign in",
+  "header.cart_items": "Cart, {count, plural, one {# item} other {# items}}",
   "search.dialog_title": "Search products",
   "search.dialog_hint": "Type at least 2 characters and press Enter.",
   "search.recent": "Recent searches",
