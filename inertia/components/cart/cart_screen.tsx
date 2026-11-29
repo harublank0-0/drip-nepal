@@ -15,15 +15,17 @@ import {
   itemLabel,
   keepInfoNotices,
   lineAnchor,
+  neighboursOf,
   noticeKey,
   removableLines,
   removedRowOf,
   type Cart,
   type CartLine,
+  type CartNotice,
   type InfoNotice,
   type RemovedRow,
 } from '@shared/ui/cart_notices'
-import { cartFailure, type FailedOutcome } from '@shared/ui/cart_writes'
+import { cartFailure, writeGate, type FailedOutcome } from '@shared/ui/cart_writes'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { announce } from '~/lib/announce'
@@ -51,19 +53,31 @@ import { CheckoutReviewDialog } from '~/components/cart/checkout_review_dialog'
  *   with "Dismiss"; the server shows a merge notice once, so the page keeps what
  *   it has been given until it is dismissed (`keepInfoNotices`).
  * - Writes. After each one the page reloads only `cart` and `cart_count`, and
- *   then announces the new subtotal politely (the write's answer, not a sum). A 404 on a
- *   line another tab removed reloads the cart and says "This item was already
- *   removed". A 429 shows the wait and keeps the actions `aria-disabled`.
+ *   then announces the new subtotal politely (the write's answer, not a sum). A
+ *   write holds the page from its start until that reload has finished
+ *   (`writeGate`): the controls are `aria-disabled` and still focusable, and a
+ *   press meanwhile is announced ("Updating your cart…"), never dropped
+ *   without a word, so two writes never overlap and two reloads never finish
+ *   out of order. A 404 on a line another tab removed reloads the cart and says
+ *   "This item was already removed". A 429 shows the wait.
  * - Remove is tier 0 (08 §7.3): no confirmation. The line's place keeps an
  *   inline row "Removed {item}. Undo" until the customer leaves the page, with
- *   no timer (SC 2.2.1); Undo calls `addCartItem` with the old quantity. Focus
- *   moves to Undo when a line goes, and to the restored line after Undo, so a
- *   keyboard user never loses their place.
+ *   no timer (SC 2.2.1), anchored to its neighbours by id (`displayGroups`);
+ *   Undo calls `addCartItem` with the old quantity, and its row goes when the
+ *   reload that shows the line has finished. Focus moves to Undo when a line
+ *   goes, and to the restored line after Undo, so a keyboard user never loses
+ *   their place. When the browser shows this page from history, `cart` and
+ *   `cart_count` are reloaded (`useRefreshCartOnHistory`).
  * - "Checkout" links to `/checkout`. While a line carries a blocking notice it
  *   opens `CheckoutReviewDialog` instead, with "Remove unavailable items" and
  *   "Review cart" (focus goes to the summary).
  */
-type Answer = { item_count: number; items_subtotal: { amount_minor: number } }
+type Answer = {
+  item_count: number
+  items_subtotal: { amount_minor: number }
+  shops: { items: { id: string }[] }[]
+  notices: CartNotice[]
+}
 
 // The first line of a failed write that the page can explain.
 function failureText(outcome: FailedOutcome, context: 'line' | 'product') {
@@ -72,6 +86,8 @@ function failureText(outcome: FailedOutcome, context: 'line' | 'product') {
       return context === 'line' ? t('cart.failure.gone') : t('cart.add.gone')
     case 'sold_out':
       return t('cart.failure.sold_out')
+    case 'full':
+      return t('cart.failure.full', { lines: CART_LIMITS.maxLines })
     case 'offline':
       return t('common.form.offline')
     case 'failed':
@@ -100,11 +116,15 @@ export function CartScreen({ cart }: { cart: Cart }) {
   const focusNext = useRef<{ undo: string } | { variant: string } | null>(null)
   // Where focus goes when the checkout dialog has closed, instead of back to "Checkout".
   const afterDialog = useRef<'summary' | { undo: string } | null>(null)
+  // A write is under way, from its start until its reload has finished. The ref decides at once
+  // (two presses in one tick), the state draws it.
+  const [updating, setUpdating] = useState(false)
+  const busy = useRef(false)
 
   const flagged = flaggedLines(cart)
   const lines = cartLines(cart)
   const groups = displayGroups(cart.shops, removed)
-  const blocked = mutation.retryIn > 0
+  const blocked = writeGate(updating, mutation.retryIn) !== 'open'
 
   // The summary is announced once, when the page loads (08 §11.3 "Placement").
   const flaggedOnLoad = useRef(flagged.length)
@@ -126,24 +146,66 @@ export function CartScreen({ cart }: { cart: Cart }) {
     element.focus()
   }, [cart, removed])
 
-  // Reloads only the cart's props, as docs/09 §13.3 rule 3 has it after a write.
-  function refresh(onFinish?: () => void) {
+  // A write starts, or is refused while another is under way (it ends with its reload).
+  function begin() {
+    if (busy.current) {
+      announce(t('cart.updating'))
+      return false
+    }
+    busy.current = true
+    setUpdating(true)
+    return true
+  }
+
+  function end() {
+    busy.current = false
+    setUpdating(false)
+  }
+
+  /*
+   * Reloads only the cart's props, as docs/09 §13.3 rule 3 has it after a write,
+   * and ends the write when the reload has finished: `then` runs first, with
+   * whether the reload succeeded. A reload that failed says so; what the write
+   * did is not undone, only not shown yet.
+   */
+  function refresh(then?: (reloaded: boolean) => void) {
+    let reloaded = false
     router.reload({
       only: ['cart', 'cart_count'],
-      onFinish: () => onFinish?.(),
+      onSuccess: () => {
+        reloaded = true
+      },
+      // Another visit began meanwhile (a link was followed): nothing failed, and nothing is left to show.
+      onCancel: () => {
+        reloaded = true
+      },
+      onFinish: () => {
+        then?.(reloaded)
+        if (!reloaded) {
+          const text = t('cart.failure.refresh')
+          setProblem(text)
+          announce(text)
+        }
+        end()
+      },
     })
   }
 
   const totalOf = (answer: Answer) => formatNPR(answer.items_subtotal.amount_minor)
 
-  function failed(outcome: FailedOutcome, context: 'line' | 'product' = 'line') {
+  /*
+   * A write that failed: says why and ends the write. A line another tab
+   * removed, and a removal that stopped part way (`reload`), also reload, so
+   * what the customer sees is what the cart holds.
+   */
+  function failed(outcome: FailedOutcome, context: 'line' | 'product' = 'line', reload = false) {
     const text = failureText(outcome, context)
     if (text) {
       setProblem(text)
       announce(text)
     }
-    // A line another tab removed: what the customer sees is out of date.
-    if (cartFailure(outcome) === 'gone') refresh()
+    if (reload || cartFailure(outcome) === 'gone') refresh()
+    else end()
   }
 
   function settle(lineId: string) {
@@ -153,6 +215,7 @@ export function CartScreen({ cart }: { cart: Cart }) {
   }
 
   async function setQuantity(line: CartLine, quantity: number) {
+    if (!begin()) return
     setProblem(null)
     setChosen((current) => ({ ...current, [line.id]: quantity }))
     // The same call accepts a new price: the unchanged quantity takes the variant's current price.
@@ -163,7 +226,10 @@ export function CartScreen({ cart }: { cart: Cart }) {
         timeout: 30_000,
       })
     )
-    if (!outcome) return settle(line.id)
+    if (!outcome) {
+      settle(line.id)
+      return end()
+    }
     if (!outcome.ok) {
       settle(line.id)
       return failed(outcome)
@@ -175,28 +241,23 @@ export function CartScreen({ cart }: { cart: Cart }) {
     })
   }
 
-  // The row a line leaves: its place among its shop's lines that are still shown.
+  // The row a line leaves, anchored to the entries around it as the page lists them now.
   function rowFor(line: CartLine, alsoRemoved: RemovedRow[] = []) {
-    const group = cart.shops.find((candidate) =>
-      candidate.items.some((item) => item.id === line.id)
-    )
-    const gone = new Set([...removed, ...alsoRemoved].map((row) => row.lineId))
-    const shown = group ? group.items.filter((item) => !gone.has(item.id)) : []
-    return removedRowOf(
-      line,
-      group?.shop ?? { slug: '', name: '' },
-      Math.max(0, shown.indexOf(line))
-    )
+    const placed = neighboursOf(displayGroups(cart.shops, [...removed, ...alsoRemoved]), line.id)
+    const shop = placed?.shop ?? { slug: '', name: '' }
+    return removedRowOf(line, shop, placed?.before ?? null, placed?.after ?? null)
   }
 
   async function remove(line: CartLine) {
+    if (!begin()) return
     setProblem(null)
     const outcome = await mutation.run(() =>
       client.request('removeCartItem', { params: { cartItemId: line.id }, timeout: 30_000 })
     )
-    if (!outcome) return
+    if (!outcome) return end()
     if (!outcome.ok) return failed(outcome)
-    setRemoved((rows) => [...rows, rowFor(line)])
+    const row = rowFor(line)
+    setRemoved((rows) => [...rows, row])
     focusNext.current = { undo: line.id }
     const said = t('cart.announce.removed', {
       item: itemLabel(line),
@@ -207,6 +268,7 @@ export function CartScreen({ cart }: { cart: Cart }) {
   }
 
   async function undo(row: RemovedRow) {
+    if (!begin()) return
     setProblem(null)
     const outcome = await mutation.run(() =>
       client.request('addCartItem', {
@@ -214,25 +276,36 @@ export function CartScreen({ cart }: { cart: Cart }) {
         timeout: 30_000,
       })
     )
-    if (!outcome) return
+    if (!outcome) return end()
+    const dropRow = () =>
+      setRemoved((rows) => rows.filter((candidate) => candidate.lineId !== row.lineId))
     if (!outcome.ok) {
       // A product that is gone or sold out cannot come back: its row has nothing left to offer.
       const failure = cartFailure(outcome)
       if (failure === 'gone' || failure === 'sold_out') {
-        setRemoved((rows) => rows.filter((candidate) => candidate.lineId !== row.lineId))
+        dropRow()
         focusNext.current = null
         headingRef.current?.focus()
       }
       return failed(outcome, 'product')
     }
-    setRemoved((rows) => rows.filter((candidate) => candidate.lineId !== row.lineId))
+    const answer = outcome.data.data
+    // A line another tab put back and this add took to 10 comes with its notice, kept like the others.
+    const capped = answer.notices.filter((notice) => notice.kind === 'quantity_capped')
+    if (capped.length > 0) setInfo((held) => keepInfoNotices(held, capped, answer))
     focusNext.current = { variant: row.variantId }
-    const said = t('cart.announce.restored', { item: row.item, total: totalOf(outcome.data.data) })
-    refresh(() => announce(said))
+    const said = t('cart.announce.restored', { item: row.item, total: totalOf(answer) })
+    // The row stays until the reload has shown the line, so the page is never empty in between.
+    // It goes whatever the reload said: another Undo would add the line twice.
+    refresh(() => {
+      dropRow()
+      announce(said)
+    })
   }
 
   // "Remove unavailable items": every sold-out and unavailable line, one call each.
   async function removeUnavailable() {
+    if (!begin()) return
     setProblem(null)
     const targets = removableLines(cart)
     const done: RemovedRow[] = []
@@ -255,8 +328,9 @@ export function CartScreen({ cart }: { cart: Cart }) {
     })
     // What was removed stays undoable, whatever stopped the rest.
     if (done.length > 0) setRemoved((rows) => [...rows, ...done])
-    if (!outcome) return
-    if (!outcome.ok) return failed(outcome)
+    if (!outcome) return end()
+    // A removal that stopped part way reloads what was removed, then says what stopped it.
+    if (!outcome.ok) return failed(outcome, 'line', done.length > 0)
     // "Checkout" may be gone with the last line, so focus goes to the first Undo.
     afterDialog.current = done.length > 0 ? { undo: done[0].lineId } : null
     setDialogOpen(false)
@@ -467,12 +541,12 @@ export function CartScreen({ cart }: { cart: Cart }) {
       <CheckoutReviewDialog
         open={dialogOpen}
         onOpenChange={(next) => {
-          if (!next && mutation.pending) return
+          if (!next && updating) return
           setDialogOpen(next)
         }}
         flagged={flagged}
         removable={removableLines(cart).length}
-        pending={mutation.pending}
+        pending={updating}
         retryIn={mutation.retryIn}
         onRemoveUnavailable={() => void removeUnavailable()}
         onReview={() => {

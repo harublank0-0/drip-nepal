@@ -178,12 +178,13 @@ export const isInfoNotice = (notice: CartNotice): notice is InfoNotice =>
 
 export const noticeKey = (notice: CartNotice) => `${notice.kind}:${notice.cart_item_id ?? ''}`
 
+// `cart` is the cart the notices are about: the page's, or a write's answer, which has the new line.
 export function keepInfoNotices(
   held: InfoNotice[],
   incoming: CartNotice[],
-  cart: Cart
+  cart: { shops: { items: { id: string }[] }[] }
 ): InfoNotice[] {
-  const ids = new Set(cartLines(cart).map((line) => line.id))
+  const ids = new Set(cart.shops.flatMap((group) => group.items.map((line) => line.id)))
   const seen = new Set<string>()
   const kept: InfoNotice[] = []
   for (const notice of [...held, ...incoming.filter(isInfoNotice)]) {
@@ -211,8 +212,14 @@ export function infoText(notice: InfoNotice, cart: Cart): InfoText | null {
  * A removed line's inline row (08 §11.3 "After each action"): "Removed {item}.
  * Undo", which stays where the line was until the customer leaves the page,
  * with no timer (SC 2.2.1). Undo calls `addCartItem` with the variant and the
- * old quantity. `index` is the line's place among its shop's lines when it was
- * removed.
+ * old quantity.
+ *
+ * The row's place is kept as its neighbours when the line went, by id: `before`
+ * is the entry that followed it (a line, or another row, whose id is the id of
+ * the line it replaced), null when it was the last of its shop, and `after` is
+ * the entry that came before it, null when it was the first. Ids hold when the
+ * lines around change, which a position would not: remove B and then A from
+ * [A, B, C], and B's row stays between A's row and C.
  */
 export type RemovedRow = {
   lineId: string
@@ -220,17 +227,24 @@ export type RemovedRow = {
   quantity: number
   item: string
   shop: CartShopRef
-  index: number
+  before: string | null
+  after: string | null
 }
 
-export function removedRowOf(line: CartLine, shop: CartShopRef, index: number): RemovedRow {
+export function removedRowOf(
+  line: CartLine,
+  shop: CartShopRef,
+  before: string | null,
+  after: string | null
+): RemovedRow {
   return {
     lineId: line.id,
     variantId: line.variant_id,
     quantity: line.quantity,
     item: itemLabel(line),
     shop,
-    index,
+    before,
+    after,
   }
 }
 
@@ -238,25 +252,92 @@ export type CartEntry = { type: 'line'; line: CartLine } | { type: 'removed'; ro
 // `subtotal` is null for a shop whose only entries are removed rows: the server's cart has no group for it now.
 export type DisplayGroup = { shop: CartShopRef; entries: CartEntry[]; subtotal: Money | null }
 
+const entryId = (entry: CartEntry) => (entry.type === 'line' ? entry.line.id : entry.row.lineId)
+
+/*
+ * The shop and the neighbours a line has as the page lists it now: what the
+ * row made when it is removed is anchored to. Null for a line the groups do
+ * not list.
+ */
+export function neighboursOf(
+  groups: DisplayGroup[],
+  lineId: string
+): { shop: CartShopRef; before: string | null; after: string | null } | null {
+  for (const group of groups) {
+    const at = group.entries.findIndex((entry) => entry.type === 'line' && entry.line.id === lineId)
+    if (at < 0) continue
+    const next = group.entries[at + 1]
+    const previous = group.entries[at - 1]
+    return {
+      shop: group.shop,
+      before: next ? entryId(next) : null,
+      after: previous ? entryId(previous) : null,
+    }
+  }
+  return null
+}
+
+/*
+ * Where in `entries` a row goes, or null when what it is anchored to is a row
+ * not placed yet. Before the entry that followed it; at the end when it was
+ * last; when the entry that followed is no longer there (another tab removed
+ * that line), right after the entry that came before it, else at the end.
+ */
+function slotOf(entries: CartEntry[], row: RemovedRow, waiting: Set<string>): number | null {
+  const indexOf = (id: string) => entries.findIndex((entry) => entryId(entry) === id)
+  if (row.before === null) return entries.length
+  const before = indexOf(row.before)
+  if (before >= 0) return before
+  if (waiting.has(row.before)) return null
+  if (row.after !== null) {
+    const after = indexOf(row.after)
+    if (after >= 0) return after + 1
+    if (waiting.has(row.after)) return null
+  }
+  return entries.length
+}
+
+// Puts each row at its place among `entries` (the shop's lines still shown), in as many passes as anchors need.
+function placeRows(entries: CartEntry[], rows: RemovedRow[]) {
+  let pending = rows
+  while (pending.length > 0) {
+    const waiting = new Set(pending.map((row) => row.lineId))
+    const unplaced: RemovedRow[] = []
+    for (const row of pending) {
+      const slot = slotOf(entries, row, waiting)
+      if (slot === null) unplaced.push(row)
+      else {
+        entries.splice(slot, 0, { type: 'removed', row })
+        waiting.delete(row.lineId)
+      }
+    }
+    if (unplaced.length === pending.length) {
+      // Anchors that wait for each other: the rows go last, in the order they were removed.
+      for (const row of unplaced) entries.push({ type: 'removed', row })
+      return
+    }
+    pending = unplaced
+  }
+}
+
 /*
  * The shop groups as the page lists them: the server's groups in its order,
  * each line listed unless it has been removed, with each removed row at the
- * place its line had (at the end when that place is past the last line), then
- * a group for every shop that has only removed rows, so Undo stays reachable
- * after the last line of a shop is removed. A row whose line the server still
- * sends (the reload has not finished) replaces it.
+ * place its line had (`placeRows`), then a group for every shop that has only
+ * removed rows, so Undo stays reachable after the last line of a shop is
+ * removed. A row whose line the server still sends (the reload has not
+ * finished) replaces it.
  */
 export function displayGroups(groups: CartGroup[], removed: RemovedRow[]): DisplayGroup[] {
   const removedIds = new Set(removed.map((row) => row.lineId))
   const entriesOf = (shop: CartShopRef, items: CartLine[]): CartEntry[] => {
-    const lines = items.filter((line) => !removedIds.has(line.id))
-    const rows = removed.filter((row) => row.shop.slug === shop.slug)
-    const entries: CartEntry[] = []
-    lines.forEach((line, position) => {
-      for (const row of rows) if (row.index === position) entries.push({ type: 'removed', row })
-      entries.push({ type: 'line', line })
-    })
-    for (const row of rows) if (row.index >= lines.length) entries.push({ type: 'removed', row })
+    const entries = items
+      .filter((line) => !removedIds.has(line.id))
+      .map((line): CartEntry => ({ type: 'line', line }))
+    placeRows(
+      entries,
+      removed.filter((row) => row.shop.slug === shop.slug)
+    )
     return entries
   }
   const shown = groups.map((group): DisplayGroup => {

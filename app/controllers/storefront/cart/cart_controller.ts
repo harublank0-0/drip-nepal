@@ -22,8 +22,12 @@ import { cartPageJson } from '#transformers/cart/cart_transformer'
  *   API call).
  * - `seo`: the page is `noindex` (the header of `security_headers_middleware`
  *   and the tag), so its canonical link is only a courtesy.
- * - The page is personal: `private, no-store`, so no shared cache and no
- *   back-forward cache keeps one customer's lines for the next.
+ * - The page is personal: `private, no-store`, so no shared cache keeps one
+ *   customer's lines for the next. Inertia still restores a page the browser
+ *   shows from history (Back) from its own history state, without a request,
+ *   with the lines of when it was left; `/cart` is not in
+ *   `ENCRYPTED_HISTORY_SURFACES`, so the page reloads `cart` and `cart_count`
+ *   when it is shown from history (`useRefreshCartOnHistory`).
  */
 export default class CartController {
   async show(ctx: HttpContext) {

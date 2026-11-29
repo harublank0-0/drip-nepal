@@ -4,6 +4,7 @@ import {
   INFO_KINDS,
   blockingNotices,
   blocksCheckout,
+  cartLines,
   checkoutBlocked,
   displayGroups,
   flaggedLines,
@@ -12,6 +13,7 @@ import {
   itemLabel,
   keepInfoNotices,
   lineActions,
+  neighboursOf,
   noticeKey,
   noticeText,
   quantityLocked,
@@ -22,8 +24,9 @@ import {
   type CartNotice,
   type CartNoticeKind,
   type InfoNotice,
+  type RemovedRow,
 } from '#shared/ui/cart_notices'
-import { cartFailure, quantityOptions } from '#shared/ui/cart_writes'
+import { cartFailure, cartPropsToReload, quantityOptions, writeGate } from '#shared/ui/cart_writes'
 
 /*
  * T-UI-016 (the unit part): the cart page's rules (docs/08 §11.3 "Notices and
@@ -299,6 +302,25 @@ test.group('T-UI-016 the notices kept until they are dismissed', () => {
     assert.deepEqual(keepInfoNotices(held, [], cart), [merge('a'), merge(null)])
   })
 
+  test('T-UI-016 a quantity_capped notice of a write is kept for a line only its answer has, and shown once the page has it', ({
+    assert,
+  }) => {
+    const cart = cartOf([])
+    const capped = notice('quantity_capped', 'new') as InfoNotice
+    // The answer of an Undo holds the restored line; the page does not yet.
+    const answer = { shops: [{ items: [{ id: 'new' }] }] }
+    const held = keepInfoNotices([], [capped], answer)
+    assert.deepEqual(held, [capped])
+    assert.deepEqual(keepInfoNotices([], [capped], cart), [])
+    // Once the reload brings the line, the page keeps it.
+    const reloaded: Cart = { ...cart, shops: [{ ...cart.shops[0], items: [line('new')] }] }
+    assert.deepEqual(keepInfoNotices(held, reloaded.notices, reloaded), [capped])
+    assert.deepEqual(infoText(capped, reloaded), {
+      id: 'quantity_capped',
+      item: 'Tee new, Black, M',
+    })
+  })
+
   test('T-UI-016 each notice has its own key, so dismissing one keeps the others', ({ assert }) => {
     assert.notEqual(noticeKey(merge('a')), noticeKey(merge('b')))
     assert.notEqual(noticeKey(merge('a')), noticeKey(notice('quantity_capped', 'a')))
@@ -320,77 +342,190 @@ test.group('T-UI-016 the notices kept until they are dismissed', () => {
 })
 
 test.group('T-UI-016 a removed line keeps an Undo row where it was', () => {
-  const rowsOf = (entries: ReturnType<typeof displayGroups>[number]['entries']) =>
+  type Entries = ReturnType<typeof displayGroups>[number]['entries']
+  const rowsOf = (entries: Entries) =>
     entries.map((entry) => (entry.type === 'line' ? entry.line.id : `removed:${entry.row.lineId}`))
 
-  test('T-UI-016 the row labels the item as "title, options" and keeps the variant and quantity', ({
+  /*
+   * Removes `ids` one after the other as the page does: each row is anchored to
+   * what the page lists around its line at that moment, rows of the earlier
+   * removals included.
+   */
+  function removeInOrder(cart: Cart, ids: string[]) {
+    const rows: RemovedRow[] = []
+    for (const id of ids) {
+      const found = cartLines(cart).find((candidate) => candidate.id === id)!
+      const placed = neighboursOf(displayGroups(cart.shops, rows), id)!
+      rows.push(removedRowOf(found, placed.shop, placed.before, placed.after))
+    }
+    return rows
+  }
+
+  // What the server sends once the reload has finished: the cart without the lines that went.
+  const withoutLines = (cart: Cart, gone: string[]): Cart => ({
+    ...cart,
+    shops: cart.shops
+      .map((group) => ({ ...group, items: group.items.filter((item) => !gone.includes(item.id)) }))
+      .filter((group) => group.items.length > 0),
+  })
+
+  // The entries of one shop, before and after the reload: the same either way.
+  function placesOf(cart: Cart, ids: string[], slug: string) {
+    const rows = removeInOrder(cart, ids)
+    const before = displayGroups(cart.shops, rows).find((group) => group.shop.slug === slug)!
+    const after = displayGroups(withoutLines(cart, ids).shops, rows).find(
+      (group) => group.shop.slug === slug
+    )!
+    return { before, after }
+  }
+
+  test('T-UI-016 the row labels the item as "title, options" and keeps the variant, quantity and neighbours', ({
     assert,
   }) => {
     const gone = line('b', { quantity: 3 })
     assert.equal(itemLabel(gone), 'Tee b, Black, M')
-    assert.deepEqual(removedRowOf(gone, { slug: 'alpha', name: 'Alpha' }, 1), {
+    assert.deepEqual(removedRowOf(gone, { slug: 'alpha', name: 'Alpha' }, 'c', 'a'), {
       lineId: 'b',
       variantId: 'variant-b',
       quantity: 3,
       item: 'Tee b, Black, M',
       shop: { slug: 'alpha', name: 'Alpha' },
-      index: 1,
+      before: 'c',
+      after: 'a',
     })
   })
 
-  test('T-UI-016 the row takes the place of its line while the server still sends the line', ({
+  test('T-UI-016 a line has the entries around it as neighbours, null at either end', ({
     assert,
   }) => {
     const cart = cartOf([])
-    const shop = { slug: 'alpha', name: 'Alpha' }
-    const groups = displayGroups(cart.shops, [removedRowOf(cart.shops[0].items[1], shop, 1)])
-    assert.deepEqual(rowsOf(groups[0].entries), ['a', 'removed:b', 'c'])
-    assert.deepEqual(rowsOf(groups[1].entries), ['d', 'e'])
+    const groups = displayGroups(cart.shops, [])
+    const slug = (id: string) => neighboursOf(groups, id)?.shop.slug
+    assert.deepEqual(neighboursOf(groups, 'a'), {
+      shop: { slug: 'alpha', name: 'Alpha' },
+      before: 'b',
+      after: null,
+    })
+    assert.deepEqual(neighboursOf(groups, 'b')?.before, 'c')
+    assert.deepEqual(neighboursOf(groups, 'b')?.after, 'a')
+    assert.deepEqual(neighboursOf(groups, 'c')?.before, null)
+    assert.equal(slug('d'), 'beta')
+    assert.isNull(neighboursOf(groups, 'nope'))
+    // A row counts as a neighbour, under the id of the line it replaced.
+    const rows = removeInOrder(cart, ['b'])
+    const next = displayGroups(cart.shops, rows)
+    assert.deepEqual(neighboursOf(next, 'a')?.before, 'b')
+    assert.deepEqual(neighboursOf(next, 'c')?.after, 'b')
   })
 
-  test('T-UI-016 the row stays in its place once the server stops sending the line', ({
+  test('T-UI-016 the row takes the place of its line while the server still sends the line, and keeps it after', ({
     assert,
   }) => {
     const cart = cartOf([])
-    const shop = { slug: 'alpha', name: 'Alpha' }
-    const row = removedRowOf(cart.shops[0].items[1], shop, 1)
-    cart.shops[0].items = [cart.shops[0].items[0], cart.shops[0].items[2]]
-    const groups = displayGroups(cart.shops, [row])
-    assert.deepEqual(rowsOf(groups[0].entries), ['a', 'removed:b', 'c'])
+    const { before, after } = placesOf(cart, ['b'], 'alpha')
+    assert.deepEqual(rowsOf(before.entries), ['a', 'removed:b', 'c'])
+    assert.deepEqual(rowsOf(after.entries), ['a', 'removed:b', 'c'])
+    const rows = removeInOrder(cart, ['b'])
+    assert.deepEqual(rowsOf(displayGroups(cart.shops, rows)[1].entries), ['d', 'e'])
   })
 
-  test('T-UI-016 rows of the first, the last and several lines sit in order', ({ assert }) => {
-    const cart = cartOf([])
-    const shop = { slug: 'alpha', name: 'Alpha' }
-    const [a, b, c] = cart.shops[0].items
-    const first = displayGroups(cart.shops, [removedRowOf(a, shop, 0)])
-    assert.deepEqual(rowsOf(first[0].entries), ['removed:a', 'b', 'c'])
-    const last = displayGroups(cart.shops, [removedRowOf(c, shop, 2)])
-    assert.deepEqual(rowsOf(last[0].entries), ['a', 'b', 'removed:c'])
-    // Two lines removed one after the other from the same place: both rows, in removal order.
-    const both = displayGroups(cart.shops, [removedRowOf(b, shop, 1), removedRowOf(c, shop, 1)])
-    assert.deepEqual(rowsOf(both[0].entries), ['a', 'removed:b', 'removed:c'])
-  })
-
-  test('T-UI-016 a shop whose last line was removed keeps its group, with the row and no subtotal', ({
+  test('T-UI-016 the first and the last line keep their row at the start and at the end', ({
     assert,
   }) => {
     const cart = cartOf([])
-    const beta = { slug: 'beta', name: 'Beta' }
-    const rows = cart.shops[1].items.map((item, index) => removedRowOf(item, beta, index))
-    // Before the reload the group is still sent; after it the group is gone.
-    const before = displayGroups(cart.shops, rows)
-    assert.deepEqual(rowsOf(before[1].entries), ['removed:d', 'removed:e'])
-    assert.isNull(before[1].subtotal)
-    const after = displayGroups([cart.shops[0]], rows)
-    assert.deepEqual(
-      after.map((group) => group.shop.slug),
-      ['alpha', 'beta']
-    )
-    assert.deepEqual(rowsOf(after[1].entries), ['removed:d', 'removed:e'])
-    assert.isNull(after[1].subtotal)
+    assert.deepEqual(rowsOf(placesOf(cart, ['a'], 'alpha').after.entries), ['removed:a', 'b', 'c'])
+    assert.deepEqual(rowsOf(placesOf(cart, ['c'], 'alpha').after.entries), ['a', 'b', 'removed:c'])
+  })
+
+  test('T-UI-016 remove B, then A: the rows stay in order, B above C, not below it', ({
+    assert,
+  }) => {
+    const { before, after } = placesOf(cartOf([]), ['b', 'a'], 'alpha')
+    assert.deepEqual(rowsOf(before.entries), ['removed:a', 'removed:b', 'c'])
+    assert.deepEqual(rowsOf(after.entries), ['removed:a', 'removed:b', 'c'])
+  })
+
+  test('T-UI-016 remove C, then B: the rows stay in order, after A', ({ assert }) => {
+    const { before, after } = placesOf(cartOf([]), ['c', 'b'], 'alpha')
+    assert.deepEqual(rowsOf(before.entries), ['a', 'removed:b', 'removed:c'])
+    assert.deepEqual(rowsOf(after.entries), ['a', 'removed:b', 'removed:c'])
+  })
+
+  test('T-UI-016 every order of removing the three lines gives their rows in the order of the lines', ({
+    assert,
+  }) => {
+    const orders = [
+      ['a', 'b', 'c'],
+      ['a', 'c', 'b'],
+      ['b', 'a', 'c'],
+      ['b', 'c', 'a'],
+      ['c', 'a', 'b'],
+      ['c', 'b', 'a'],
+    ]
+    for (const order of orders) {
+      const { before, after } = placesOf(cartOf([]), order, 'alpha')
+      const expected = ['removed:a', 'removed:b', 'removed:c']
+      assert.deepEqual(rowsOf(before.entries), expected, order.join())
+      assert.deepEqual(rowsOf(after.entries), expected, order.join())
+    }
+  })
+
+  test('T-UI-016 a shop whose lines were all removed keeps its group, with the rows in order and no subtotal', ({
+    assert,
+  }) => {
+    for (const order of [
+      ['d', 'e'],
+      ['e', 'd'],
+    ]) {
+      const cart = cartOf([])
+      const { before, after } = placesOf(cart, order, 'beta')
+      // Before the reload the group is still sent; after it the group is gone from the server's cart.
+      assert.deepEqual(rowsOf(before.entries), ['removed:d', 'removed:e'], order.join())
+      assert.deepEqual(rowsOf(after.entries), ['removed:d', 'removed:e'], order.join())
+      assert.isNull(before.subtotal)
+      assert.isNull(after.subtotal)
+      const shown = displayGroups(withoutLines(cart, order).shops, removeInOrder(cart, order)).map(
+        (group) => group.shop.slug
+      )
+      assert.deepEqual(shown, ['alpha', 'beta'])
+    }
     // The shop with lines left keeps the server's subtotal.
-    assert.deepEqual(after[0].subtotal, npr(1))
+    const cart = cartOf([])
+    const rows = removeInOrder(cart, ['d', 'e'])
+    assert.deepEqual(displayGroups(withoutLines(cart, ['d', 'e']).shops, rows)[0].subtotal, npr(1))
+  })
+
+  test('T-UI-016 when the line that followed was removed in another tab, the row stays after the line that came before', ({
+    assert,
+  }) => {
+    const cart = cartOf([])
+    const rows = removeInOrder(cart, ['b'])
+    // The server sends A only: C went in another tab, B went here.
+    const groups = displayGroups(withoutLines(cart, ['b', 'c']).shops, rows)
+    assert.deepEqual(rowsOf(groups[0].entries), ['a', 'removed:b'])
+  })
+
+  test('T-UI-016 when both neighbours are gone, the row goes last, after the lines that are there', ({
+    assert,
+  }) => {
+    const cart = cartOf([])
+    const rows = removeInOrder(cart, ['b'])
+    // A and C went in another tab, and a new line Z is the only one sent.
+    const server = withoutLines(cart, ['a', 'b', 'c'])
+    server.shops.unshift({
+      shop: { slug: 'alpha', name: 'Alpha' },
+      items: [line('z')],
+      items_subtotal: npr(1),
+    })
+    assert.deepEqual(rowsOf(displayGroups(server.shops, rows)[0].entries), ['z', 'removed:b'])
+  })
+
+  test('T-UI-016 rows of one shop never sit in another', ({ assert }) => {
+    const cart = cartOf([])
+    const rows = removeInOrder(cart, ['b', 'e'])
+    const groups = displayGroups(cart.shops, rows)
+    assert.deepEqual(rowsOf(groups[0].entries), ['a', 'removed:b', 'c'])
+    assert.deepEqual(rowsOf(groups[1].entries), ['d', 'removed:e'])
   })
 
   test('T-UI-016 without removed rows the groups are the server groups, subtotals included', ({
@@ -408,8 +543,42 @@ test.group('T-UI-016 a removed line keeps an Undo row where it was', () => {
   })
 })
 
+test.group('T-UI-016 one write at a time on the cart page', () => {
+  test('T-UI-016 the page takes a press only when no write is under way and no wait runs')
+    .with([
+      { updating: false, retryIn: 0, gate: 'open' },
+      { updating: true, retryIn: 0, gate: 'updating' },
+      { updating: false, retryIn: 12, gate: 'waiting' },
+      // The wait is the reason to show while both hold.
+      { updating: true, retryIn: 12, gate: 'waiting' },
+    ])
+    .run(({ assert }, { updating, retryIn, gate }) => {
+      assert.equal(writeGate(updating, retryIn), gate)
+    })
+})
+
+test.group('T-UI-016 the cart numbers after Back', () => {
+  test('T-UI-016 a storefront page shown from history reloads the count, and /cart its lines too')
+    .with([
+      { component: 'storefront/cart', only: ['cart', 'cart_count'] },
+      { component: 'storefront/product', only: ['cart_count'] },
+      { component: 'storefront/listing', only: ['cart_count'] },
+      { component: 'storefront/home', only: ['cart_count'] },
+      { component: 'seller/products', only: null },
+      { component: 'admin/logistics', only: null },
+      { component: 'account/overview', only: null },
+      { component: 'auth/login', only: null },
+      { component: 'errors/not_found', only: null },
+    ])
+    .run(({ assert }, { component, only }) => {
+      assert.deepEqual(cartPropsToReload(component), only)
+    })
+})
+
 test.group('T-UI-016 what a failed cart write means', () => {
-  const problem = (status: number, code: string) => ({ problem: { status, code } })
+  const problem = (status: number, code: string, errors?: { code: string }[]) => ({
+    problem: { status, code, errors },
+  })
 
   test('T-UI-016 {label} is {expected}')
     .with([
@@ -418,6 +587,16 @@ test.group('T-UI-016 what a failed cart write means', () => {
       { label: 'a 409 OUT_OF_STOCK', outcome: problem(409, 'OUT_OF_STOCK'), expected: 'sold_out' },
       { label: 'a 429', outcome: problem(429, 'RATE_LIMITED'), expected: 'rate_limited' },
       { label: 'a 422', outcome: problem(422, 'VALIDATION_FAILED'), expected: 'failed' },
+      {
+        label: 'a 422 too_many, a cart of 50 lines',
+        outcome: problem(422, 'VALIDATION_FAILED', [{ code: 'too_many' }]),
+        expected: 'full',
+      },
+      {
+        label: 'a 422 with another error',
+        outcome: problem(422, 'VALIDATION_FAILED', [{ code: 'range' }]),
+        expected: 'failed',
+      },
       { label: 'a 500', outcome: problem(500, 'INTERNAL'), expected: 'failed' },
       { label: 'a network failure', outcome: { offline: true as const }, expected: 'offline' },
     ])

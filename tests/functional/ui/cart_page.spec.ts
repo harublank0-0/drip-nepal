@@ -49,7 +49,7 @@ import { publishedPlain, publishedTee } from '#tests/support/storefront_products
  *   failed read gives 0 and logs the class and the SQLSTATE only.
  * - T-UI-052, the header's cart link: on every storefront page, with the
  *   count in its name ("Cart, 3 items"), after the account part, with no
- *   `hidden` class (AC-J03-07).
+ *   `hidden` class and a hit area of 44 px on phones (AC-J03-07, 08 §6.4).
  *
  * The limiter store commits on its own connection, so each test deletes the
  * keys it made (docs/10 §3.3).
@@ -659,6 +659,9 @@ test.group('T-UI-052 the cart link in the header', (group) => {
       assert.isNotNull(link, path)
       // Visible at every width: neither this link nor anything around it in the header is `hidden`.
       assert.notMatch(link!, /class="[^"]*\bhidden\b/, path)
+      // 36 px to the eye and 44 px to the finger on phones: an `::after` reaches 4 px past the link (08 §6.4).
+      assert.include(link!, 'min-h-9', path)
+      assert.include(link!, 'after:-inset-1', path)
       assert.include(header, 'Cart, 0 items', path)
       assert.isAbove(header.indexOf('href="/cart"'), header.indexOf('>Sign in</a>'), path)
     }

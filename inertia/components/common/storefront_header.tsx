@@ -28,7 +28,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '~/co
  * a member whose shop opens, "Your account" and "Sign out" for a signed-in
  * user, "Sign in" otherwise. Last comes the cart link to `/cart` with the
  * count of the shared prop `cart_count` (R1-S part 4c, RF-28, AC-J03-07): at
- * every width, phones included, at least 36 px square, and its accessible name
+ * every width, phones included, 36 px square to the eye and a hit area of 44 px
+ * on phones (an `::after` that reaches 4 px past the link, 08 §6.4), and its accessible name
  * carries the count ("Cart, 3 items"), so the digit beside the icon is hidden
  * from screen readers. The count is the server's: a visit reads it and the
  * product page's "Add to cart" updates it from the answer.
@@ -173,7 +174,7 @@ export function StorefrontHeader() {
           <Link
             href="/cart"
             aria-current={current('/cart')}
-            className="hover:bg-muted focus-visible:ring-ring/50 inline-flex min-h-9 min-w-9 items-center justify-center gap-1 rounded-md px-2 text-sm font-medium outline-none focus-visible:ring-3"
+            className="hover:bg-muted focus-visible:ring-ring/50 relative inline-flex min-h-9 min-w-9 items-center justify-center gap-1 rounded-md px-2 text-sm font-medium outline-none after:absolute after:-inset-1 focus-visible:ring-3 md:after:inset-0"
           >
             <ShoppingBagIcon aria-hidden="true" className="size-5" />
             {cartCount > 0 ? (

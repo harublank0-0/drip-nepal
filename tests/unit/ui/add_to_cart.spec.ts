@@ -142,9 +142,9 @@ test.group('T-UI-015 what addCartItem answered', () => {
     ok: true,
     data: { data: { item_count: itemCount, notices } },
   })
-  const failed = (status: number, code: string): AddOutcome => ({
+  const failed = (status: number, code: string, errors?: { code: string }[]): AddOutcome => ({
     ok: false,
-    problem: { status, code },
+    problem: { status, code, errors },
   })
 
   test('T-UI-015 a 200 carries the cart count the header takes, not capped', ({ assert }) => {
@@ -170,6 +170,11 @@ test.group('T-UI-015 what addCartItem answered', () => {
       { label: 'a 404 NOT_FOUND', outcome: failed(404, 'NOT_FOUND'), expected: 'gone' },
       { label: 'a 429', outcome: failed(429, 'RATE_LIMITED'), expected: 'rate_limited' },
       { label: 'a 422', outcome: failed(422, 'VALIDATION_FAILED'), expected: 'failed' },
+      {
+        label: 'a 422 too_many, a cart of 50 lines',
+        outcome: failed(422, 'VALIDATION_FAILED', [{ code: 'too_many' }]),
+        expected: 'full',
+      },
       { label: 'a 500', outcome: failed(500, 'INTERNAL'), expected: 'failed' },
       {
         label: 'a network failure',
@@ -184,7 +189,12 @@ test.group('T-UI-015 what addCartItem answered', () => {
   test('T-UI-015 only a sold-out or a gone answer reloads the product props', ({ assert }) => {
     assert.isTrue(staleProduct(addResult(failed(409, 'OUT_OF_STOCK'))))
     assert.isTrue(staleProduct(addResult(failed(404, 'NOT_FOUND'))))
-    for (const outcome of [ok(1), failed(429, 'RATE_LIMITED'), failed(500, 'INTERNAL')]) {
+    for (const outcome of [
+      ok(1),
+      failed(429, 'RATE_LIMITED'),
+      failed(500, 'INTERNAL'),
+      failed(422, 'VALIDATION_FAILED', [{ code: 'too_many' }]),
+    ]) {
       assert.isFalse(staleProduct(addResult(outcome)))
     }
   })

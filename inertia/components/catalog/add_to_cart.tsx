@@ -41,11 +41,12 @@ import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
  *   quantity only; the server prices the line. On 200 the header's count takes
  *   the answer's `item_count` without a round trip (a client-side visit that
  *   replaces the `cart_count` prop, as `?variant=` replaces `selection`), "Added
- *   to cart" is announced politely, "View cart" links to the cart, and a
- *   `quantity_capped` notice adds "Limited to 10 per order". 409 `OUT_OF_STOCK`
- *   and 404 say so next to the button, announce it politely and reload the
+ *   to cart. 3 items in your cart." is announced politely, "View cart" links to
+ *   the cart, and a `quantity_capped` notice adds "Limited to 10 per order". 409
+ *   `OUT_OF_STOCK` and 404 say so next to the button, announce it politely and reload the
  *   product's props, so the picker shows what is left, with the customer's
- *   choices kept. A 429 shows the wait (`RateLimitNotice`) and keeps the button
+ *   choices kept. A 422 `too_many` says "Your cart is full (50 items). Remove
+ *   something first." A 429 shows the wait (`RateLimitNotice`) and keeps the button
  *   `aria-disabled` until it ends. The messages are shown for the choice they
  *   were made for.
  */
@@ -65,6 +66,8 @@ function resultText(result: AddResult, axes: AddAxis[]) {
     }
     case 'gone':
       return t('cart.add.gone')
+    case 'full':
+      return t('cart.failure.full', { lines: CART_LIMITS.maxLines })
     case 'offline':
       return t('common.form.offline')
     case 'failed':
@@ -117,8 +120,10 @@ export function AddToCart({
     const said = resultText(answer, axes)
     if (answer.kind === 'added') {
       router.replaceProp('cart_count', answer.count)
+      // "Added to cart. 3 items in your cart.", and the cap when the add hit it.
+      const added = t('cart.add.announce', { count: answer.count })
       const capped = t('cart.add.capped', { max: CART_LIMITS.quantity.max })
-      announce(answer.capped ? [said, capped].join('. ') : (said ?? ''))
+      announce(answer.capped ? `${added} ${capped}.` : added)
     } else if (said) {
       announce(said)
     }

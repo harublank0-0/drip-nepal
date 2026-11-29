@@ -67,13 +67,14 @@ export function heldQuantity(wanted: number, quantities: number[]): number {
  *   to 10 per order";
  * - `sold_out`: 409 `OUT_OF_STOCK`, "This size just sold out";
  * - `gone`: 404, "This item is no longer available";
+ * - `full`: 422 `too_many`, "Your cart is full (50 items). Remove something first.";
  * - `rate_limited`: 429, which has its own notice and says nothing more;
  * - `offline` and `failed`: the form-level messages of docs/08 §8.3.
  * `sold_out` and `gone` also reload the product's variant props.
  */
 export type AddResult =
   | { kind: 'added'; count: number; capped: boolean }
-  | { kind: 'sold_out' | 'gone' | 'rate_limited' | 'offline' | 'failed' }
+  | { kind: 'sold_out' | 'gone' | 'full' | 'rate_limited' | 'offline' | 'failed' }
 
 export type AddOutcome =
   | { ok: true; data: { data: { item_count: number; notices: { kind: string }[] } } }
