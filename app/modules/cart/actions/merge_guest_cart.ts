@@ -52,6 +52,11 @@ export async function mergeGuestCart(
   guestTokenHash: Buffer
 ): Promise<CartNotice[]> {
   return withTx(async (trx) => {
+    // The second attempt, after an adoption lost to a user cart made meanwhile, locks that cart
+    // while still holding the guest cart, so `id` order is not guaranteed on that path. UUIDv7
+    // gives the new cart the larger id in practice (the guest cart is older), so the order holds
+    // anyway; and a deadlock only costs the merge: `withTx` retries once, then the sign-in keeps
+    // the cookie and the guest cart merges at the next sign-in.
     for (let attempt = 0; attempt < 2; attempt++) {
       const carts = await lockBoth(trx, userId, guestTokenHash)
       if (!carts.guest) return []

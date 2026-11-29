@@ -305,7 +305,8 @@ test.group('T-CART-004 a failed merge never fails the sign-in', (group) => {
     const logged = JSON.stringify(warned)
     assert.notInclude(logged, user.email)
     assert.notInclude(logged, guestCart.token)
-    assert.deepEqual(Object.keys(warned[0].fields).sort(), ['error_class', 'event'])
+    assert.deepEqual(Object.keys(warned[0].fields).sort(), ['error_class', 'event', 'sql_state'])
+    assert.equal(warned[0].fields.sql_state, '55P03', 'a lock timeout, a lost race, so a warning')
 
     assert.deepEqual(await quantities(userCart.id), { [variantId]: 1 })
     assert.lengthOf(await activeGuestCarts(guestCart.tokenHash), 1)

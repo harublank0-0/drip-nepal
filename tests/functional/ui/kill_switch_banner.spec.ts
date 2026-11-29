@@ -2,11 +2,13 @@ import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import { checkoutProp } from '#middleware/inertia_middleware'
 import {
+  CHECKOUT_STATUS_RETRY_MS,
   CHECKOUT_STATUS_TTL_MS,
   checkoutStatus,
   resetCheckoutStatusCache,
 } from '#modules/platform/settings'
 import { testBrowser } from '#tests/support/browser'
+import { captureLogs } from '#tests/support/logs'
 
 /*
  * T-OPS-021, the banner part (docs/08 §2.7 "Kill-switch banner", §4.3
@@ -26,9 +28,12 @@ import { testBrowser } from '#tests/support/browser'
  *   shows within 60 seconds without a query on every page: a change is not
  *   seen before the cache is reset or expires, and is seen at once after
  *   either; a missing or malformed setting means enabled with no text.
- * - A failed read leaves the page as it was, with checkout enabled and no
- *   banner, and logs the error's class and SQLSTATE code only; the failure is
- *   not cached.
+ * - A failed read never reaches the page: it serves the last status read
+ *   successfully, even when that has expired (a switch that was off stays
+ *   off through an outage), or checkout enabled with no banner when none
+ *   was read. The answer holds for 5 seconds, with no new read meanwhile, and
+ *   then the read is tried again; the failure is logged once per window, by
+ *   the error's class and SQLSTATE code only.
  *
  * The cache is per process and outlives a test's rolled-back transaction, so
  * each test resets it before and after, and every spec that changes a
@@ -73,6 +78,45 @@ async function afterTheCacheExpires<T>(run: () => Promise<T>) {
     Date.now = real
   }
 }
+
+// A clock the test moves: `Date.now` reads it until `restore` is called.
+function fakeClock() {
+  const real = Date.now
+  let offset = 0
+  Date.now = () => real() + offset
+  return {
+    advance: (ms: number) => {
+      offset += ms
+    },
+    restore: () => {
+      Date.now = real
+    },
+  }
+}
+
+/*
+ * Makes every read of the settings fail with SQLSTATE 57P01 until `restore` is called, as a
+ * broken database would, and counts the attempts. The message could quote a value or an address;
+ * the log must carry neither.
+ */
+function failReads() {
+  const own = Object.hasOwn(db, 'connection')
+  const original = db.connection
+  const state = { reads: 0 }
+  db.connection = (() => {
+    state.reads += 1
+    throw Object.assign(new Error('could not connect to 10.0.0.7 as app'), { code: '57P01' })
+  }) as typeof db.connection
+  return {
+    state,
+    restore: () => {
+      if (own) db.connection = original
+      else Reflect.deleteProperty(db, 'connection')
+    },
+  }
+}
+
+const FAILURE = 'platform.checkout_status_failed'
 
 test.group('T-OPS-021 the kill-switch banner', (group) => {
   group.each.setup(() => {
@@ -190,36 +234,91 @@ test.group('T-OPS-021 the kill-switch banner', (group) => {
     assert.strictEqual(first, second)
   })
 
-  test('T-OPS-021 a failed read shows no banner, logs the class and SQLSTATE only, and is not cached', async ({
+  test('T-OPS-021 a failed read with nothing read yet shows no banner, and logs the class and SQLSTATE only', async ({
+    assert,
+  }) => {
+    // The switch is off, but nothing has read it.
+    await setSetting('checkout_enabled', false)
+    const failing = failReads()
+    try {
+      let shown: Awaited<ReturnType<typeof checkoutProp>> | null = null
+      const lines = await captureLogs(async () => {
+        shown = await checkoutProp()
+      })
+      assert.deepEqual(shown, { enabled: true, banner: null })
+      const failures = lines.filter((line) => line.fields.event === FAILURE)
+      assert.lengthOf(failures, 1)
+      assert.equal(failures[0].level, 'error')
+      assert.deepEqual(failures[0].fields, {
+        event: FAILURE,
+        error_class: 'Error',
+        sql_state: '57P01',
+      })
+      assert.notInclude(JSON.stringify(failures), '10.0.0.7')
+      assert.equal(failing.state.reads, 1)
+    } finally {
+      failing.restore()
+    }
+  })
+
+  test('T-OPS-021 with the switch off and cached, an expired cache and a failing read still show the banner', async ({
     assert,
   }) => {
     await setSetting('checkout_enabled', false)
-    const logged: Record<string, unknown>[] = []
-    const logger = {
-      error: (fields: Record<string, unknown>) => logged.push(fields),
-    } as unknown as Parameters<typeof checkoutProp>[0]
+    await setSetting('maintenance_banner', 'Back at 5 pm')
+    const off = { enabled: false, banner: 'Back at 5 pm' }
+    assert.deepEqual(await checkoutProp(), off)
 
-    const own = Object.hasOwn(db, 'connection')
-    const original = db.connection
-    db.connection = (() => {
-      // The message could quote a value or an address; the log must carry neither.
-      throw Object.assign(new Error('could not connect to 10.0.0.7 as app'), { code: '57P01' })
-    }) as typeof db.connection
+    const clock = fakeClock()
+    const failing = failReads()
     try {
-      assert.deepEqual(await checkoutProp(logger), { enabled: true, banner: null })
+      clock.advance(CHECKOUT_STATUS_TTL_MS + 1000)
+      // The cache has expired, so a read is tried; it fails, and the last status is served.
+      assert.deepEqual(await checkoutProp(), off)
+      assert.equal(failing.state.reads, 1)
     } finally {
-      if (own) db.connection = original
-      else Reflect.deleteProperty(db, 'connection')
+      failing.restore()
+      clock.restore()
     }
-    assert.deepEqual(logged, [
-      { event: 'inertia.checkout_status_failed', error_class: 'Error', sql_state: '57P01' },
-    ])
-    assert.notInclude(JSON.stringify(logged), '10.0.0.7')
+  })
 
-    // The failure was not kept: the next read sees the setting.
-    assert.deepEqual(await checkoutProp(logger), {
-      enabled: false,
-      banner: null,
-    })
+  test('T-OPS-021 after a failed read there is no new read for 5 seconds; the failure is logged once per window; then it is tried again', async ({
+    assert,
+  }) => {
+    await setSetting('checkout_enabled', false)
+    await setSetting('maintenance_banner', 'Back at 5 pm')
+    const clock = fakeClock()
+    const failing = failReads()
+    try {
+      const lines = await captureLogs(async () => {
+        assert.deepEqual(await checkoutProp(), { enabled: true, banner: null })
+        assert.equal(failing.state.reads, 1)
+        // Inside the window: no query, the same answer.
+        assert.deepEqual(await checkoutProp(), { enabled: true, banner: null })
+        clock.advance(CHECKOUT_STATUS_RETRY_MS - 1000)
+        assert.deepEqual(await checkoutProp(), { enabled: true, banner: null })
+        assert.equal(failing.state.reads, 1, 'no read inside the window')
+        // Past it, the read is tried again, fails again and opens a new window.
+        clock.advance(1001)
+        assert.deepEqual(await checkoutProp(), { enabled: true, banner: null })
+        assert.equal(failing.state.reads, 2)
+        assert.deepEqual(await checkoutProp(), { enabled: true, banner: null })
+        assert.equal(failing.state.reads, 2)
+      })
+      assert.lengthOf(
+        lines.filter((line) => line.fields.event === FAILURE),
+        2,
+        'one line per window, not per page'
+      )
+
+      // The database is back: the next window's read sees the setting, and it is cached.
+      failing.restore()
+      clock.advance(CHECKOUT_STATUS_RETRY_MS + 1)
+      assert.deepEqual(await checkoutProp(), { enabled: false, banner: 'Back at 5 pm' })
+      assert.deepEqual(await checkoutStatus(), { enabled: false, banner: 'Back at 5 pm' })
+    } finally {
+      failing.restore()
+      clock.restore()
+    }
   })
 })

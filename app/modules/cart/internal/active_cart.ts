@@ -24,6 +24,12 @@ import { cartLifetimeDays, type CartOwner } from '#modules/cart/domain/cart_owne
  *   times, then answers 409 `CONFLICT`.
  * - `touchCart`: `version + 1` and `expires_at` pushed to now plus the
  *   owner's lifetime (30 days a guest, 90 a user), after every line change.
+ *
+ * A guest's `addCartItem` that races the sign-in's merge of that guest cart
+ * (`mergeGuestCart`) waits on the cart lock; once the merge has committed it
+ * finds no active guest cart, creates a new one for the same token and sets
+ * the cookie again, so the sign-in's cleared cookie is replaced. That line is
+ * kept in the new guest cart and merges at the next sign-in.
  */
 
 const LOCK_CART = {

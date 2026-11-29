@@ -1,5 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import { DomainError } from '#exceptions/domain_error'
 import { clearGuestCookie, readGuestToken } from '#controllers/support/cart_cookie'
+import { SESSION_KEYS } from '#controllers/support/session'
 import { mergeGuestCart } from '#modules/cart/actions/merge_guest_cart'
 import { mergeCappedNotice, type CartNotice, type CartView } from '#modules/cart/queries'
 
@@ -12,11 +14,14 @@ import { mergeCappedNotice, type CartNotice, type CartView } from '#modules/cart
  *
  * The `merge_capped` notices wait in the session under one key, as the line
  * ID of each notice (null for a guest line the merge dropped), because the
- * notice has nothing else that varies. The session is the one
- * `startSession` made, so another browser or a later sign-in never sees
- * them.
+ * notice has nothing else that varies (`SESSION_KEYS.cartMergeNotices`). The
+ * session is the one `startSession` made, which also forgets the key of an
+ * earlier sign-in, so another browser or a later sign-in never sees them.
  */
-const MERGE_NOTICES_KEY = 'cart_merge_notices'
+const MERGE_NOTICES_KEY = SESSION_KEYS.cartMergeNotices
+
+// What a merge fails with when it only lost a race: a lock timeout and a deadlock.
+const LOST_RACE_SQL_STATES: ReadonlySet<string> = new Set(['55P03', '40P01'])
 
 /*
  * For `logIn` only, after the session is started. A request with a
@@ -25,9 +30,12 @@ const MERGE_NOTICES_KEY = 'cart_merge_notices'
  * token names no active cart after the merge, and a made-up or old one never
  * did), so the browser's next cart read takes no guest path. The notices go
  * into the session. A merge that throws never fails the sign-in: the error's
- * class is logged (the logger is bound to the request ID), no value that
- * could be personal, and the cookie stays, so the guest cart merges at the
- * next sign-in. A request without a well-formed cookie does nothing.
+ * class and SQLSTATE code are logged (the logger is bound to the request ID),
+ * never its message or any value that could be personal, at `warn` for a
+ * lost race (lock timeout 55P03, deadlock 40P01, the merge's 409 `CONFLICT`)
+ * and at `error` for anything else, so a broken merge shows; and the cookie
+ * stays, so the guest cart merges at the next sign-in. A request without a
+ * well-formed cookie does nothing.
  */
 export async function mergeGuestCartAtSignIn(ctx: HttpContext, userId: string) {
   const held = readGuestToken(ctx)
@@ -37,13 +45,21 @@ export async function mergeGuestCartAtSignIn(ctx: HttpContext, userId: string) {
     clearGuestCookie(ctx)
     keepMergeNotices(ctx, notices)
   } catch (error) {
-    ctx.logger.warn(
-      {
-        event: 'cart.merge_failed',
-        error_class: error instanceof Error ? error.constructor.name : typeof error,
-      },
-      'the guest cart was not merged at sign-in'
-    )
+    // A DomainError's `code` is its problem code, not a SQLSTATE.
+    const lost = error instanceof DomainError && error.problemCode === 'CONFLICT'
+    const code = error instanceof DomainError ? null : (error as { code?: unknown } | null)?.code
+    const sqlState = typeof code === 'string' ? code : null
+    const fields = {
+      event: 'cart.merge_failed',
+      error_class: error instanceof Error ? error.constructor.name : typeof error,
+      sql_state: sqlState,
+    }
+    // A lost race is expected and the next sign-in merges; anything else is a broken merge.
+    if (lost || (sqlState !== null && LOST_RACE_SQL_STATES.has(sqlState))) {
+      ctx.logger.warn(fields, 'the guest cart was not merged at sign-in')
+    } else {
+      ctx.logger.error(fields, 'the guest cart was not merged at sign-in')
+    }
   }
 }
 

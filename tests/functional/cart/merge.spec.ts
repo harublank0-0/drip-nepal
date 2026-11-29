@@ -1,5 +1,8 @@
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
+import type { HttpContext } from '@adonisjs/core/http'
+import { MessageBuilder } from '@adonisjs/core/helpers'
+import { mergeGuestCartAtSignIn } from '#controllers/support/cart_session'
 import { FACTORY_PASSWORD, UserFactory } from '#database/factories/user_factory'
 import { ProductFactory } from '#database/factories/product_factory'
 import { guestTokenHash, newGuestToken } from '#modules/cart/domain/guest_token'
@@ -45,8 +48,14 @@ import { publishedTee } from '#tests/support/storefront_products'
  *   `unit_price_minor_at_add`, an existing line the user's, so a
  *   `price_changed` notice survives.
  *
- * The failed merge is in tests/concurrency/cart/merge.spec.ts, which can
- * hold a lock. The limiter keys each test makes are deleted after it
+ * - T-CART-004, the notices wait in the session of one sign-in only: a user
+ *   who signs out, or whose session another user signs in over, with an
+ *   unread `merge_capped` notice leaves none for the next user; a merge that
+ *   fails for any reason but a lost race is logged at `error`, with the
+ *   SQLSTATE and no message.
+ *
+ * The failed merge of a lost race is in tests/concurrency/cart/merge.spec.ts,
+ * which can hold a lock. The limiter keys each test makes are deleted after it
  * (docs/10 §3.3).
  */
 
@@ -152,6 +161,16 @@ const clearsCartCookie = (response: { headers: Headers }) => {
     /Expires=Thu, 01 Jan 1970/i.test(cookies[0])
   )
 }
+
+// The data of every session tagged with `userId`, as the store wrote it.
+async function sessionsOf(userId: string) {
+  const rows = await db.from('sessions').where('user_id', userId).select('id', 'data')
+  return rows.map(
+    (row) => new MessageBuilder().verify<Record<string, unknown>>(row.data, row.id) ?? {}
+  )
+}
+
+const MERGE_NOTICES_KEY = 'cart_merge_notices'
 
 const cartRow = (id: string) => db.from('carts').where('id', id).firstOrFail()
 const guestCartRow = (token: string) =>
@@ -453,6 +472,75 @@ test.group('T-CART-004 the guest cart merges into the user cart at sign-in', (gr
       [wLine.id, npr(129900)],
       [vLine.id, npr(129900)],
     ])
+  })
+
+  test('T-CART-004 a user who signs out with an unread merge notice leaves none for the next user who signs in on the browser', async ({
+    assert,
+  }) => {
+    const { v } = await pair()
+    const { user: first, client: owner } = await customer()
+    await add(owner, v, 8)
+    const shopper = await visitor()
+    await add(shopper, v, 3)
+    assert.equal(await statusOf(signInAs(shopper, first)), 200)
+    // The notice waits in the session; the first user never reads the cart.
+    const waiting = await sessionsOf(first.id)
+    assert.isTrue(waiting.some((data) => MERGE_NOTICES_KEY in data))
+
+    assert.equal(await statusOf(call(shopper, 'DELETE', '/api/v1/auth/session')), 204)
+    // As a browser does, a page visit picks up the new session's XSRF token before the next sign-in.
+    await shopper.browser.open('/login')
+    const second = await newUser()
+    assert.equal(await statusOf(signInAs(shopper, second)), 200)
+    const sessions = await sessionsOf(second.id)
+    assert.lengthOf(sessions, 1)
+    assert.notProperty(sessions[0], MERGE_NOTICES_KEY)
+    assert.deepEqual(await mergeNotices(shopper), [])
+  })
+
+  test('T-CART-004 startSession forgets the notices of an earlier sign-in in the same session', async ({
+    assert,
+  }) => {
+    const { v } = await pair()
+    const { user: first, client: owner } = await customer()
+    await add(owner, v, 8)
+    const shopper = await visitor()
+    await add(shopper, v, 3)
+    assert.equal(await statusOf(signInAs(shopper, first)), 200)
+    const waiting = await sessionsOf(first.id)
+    assert.isTrue(waiting.some((data) => MERGE_NOTICES_KEY in data))
+
+    // Another user signs in over the same session, with no sign-out between (`startSession`).
+    const second = await newUser()
+    const switched = await shopper.browser.request(`/__test__/courier/sign-in/${second.id}`)
+    assert.equal(switched.status, 200)
+    await switched.text()
+    const sessions = await sessionsOf(second.id)
+    assert.lengthOf(sessions, 1)
+    assert.notProperty(sessions[0], MERGE_NOTICES_KEY)
+    assert.deepEqual(await mergeNotices(shopper), [])
+  })
+
+  test('T-CART-004 a merge that fails for any reason but a lost race is logged at error with the SQLSTATE and no message', async ({
+    assert,
+  }) => {
+    const logged: { level: string; fields: Record<string, unknown> }[] = []
+    const ctx = {
+      // A well-formed token, so the merge is tried.
+      request: { plainCookie: () => newGuestToken() },
+      logger: {
+        warn: (fields: Record<string, unknown>) => logged.push({ level: 'warn', fields }),
+        error: (fields: Record<string, unknown>) => logged.push({ level: 'error', fields }),
+      },
+    } as unknown as HttpContext
+    // Not a UUID, so PostgreSQL refuses the lock query (22P02), which is no lost race.
+    await mergeGuestCartAtSignIn(ctx, 'not-a-uuid')
+    assert.lengthOf(logged, 1)
+    assert.equal(logged[0].level, 'error')
+    assert.deepEqual(Object.keys(logged[0].fields).sort(), ['error_class', 'event', 'sql_state'])
+    assert.equal(logged[0].fields.event, 'cart.merge_failed')
+    assert.equal(logged[0].fields.sql_state, '22P02')
+    assert.notInclude(JSON.stringify(logged), 'not-a-uuid')
   })
 })
 

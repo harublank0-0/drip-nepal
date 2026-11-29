@@ -10,13 +10,19 @@ import type User from '#models/user'
  * caller an owner or member follow.
  */
 
-// The session keys of docs/07 §3.2 that belong to one sign-in.
+/*
+ * The session keys that belong to one sign-in: those of docs/07 §3.2, and the
+ * `merge_capped` notices its guest-cart merge leaves for the next cart read
+ * (`cart_session.ts`; R1-S part 4b), so one user's unread notices never reach
+ * the next user who signs in on the browser.
+ */
 export const SESSION_KEYS = {
   securityStamp: 'security_stamp',
   authenticatedAt: 'authenticated_at',
   mfaVerifiedAt: 'mfa_verified_at',
   sellerSeenAt: 'seller_seen_at',
   adminSeenAt: 'admin_seen_at',
+  cartMergeNotices: 'cart_merge_notices',
 } as const
 
 /*
