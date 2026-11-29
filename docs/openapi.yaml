@@ -4223,7 +4223,8 @@ paths:
         cookie names, and its address is in the body (`GuestQuoteCheckoutRequest`): `guest`
         (`name`, `phone`, `email?`) and `address`, validated as `createAddress` validates, the
         place errors naming `address.local_level_code` and `address.ward_no`. A signed-in user
-        never takes the guest path: the guest members are 422 `unknown_field` for them, and `address_id` is 422 `unknown_field` for a guest (decided 2026-11-29, risks §2.3).
+        never takes the guest path: the guest members are 422 `unknown_field` for them, and
+        `address_id` is 422 `unknown_field` for a guest (decided 2026-11-29, risks §2.3).
         No active cart, or a cart without lines, is 409 `CART_CHANGED`. A flagged line is a
         `problems[]` item on `shops.N.lines.M` with its cart notice kind as `code`; out-of-stock
         and unavailable lines stay listed but are left out of the subtotals. COD is
@@ -10178,7 +10179,8 @@ components:
       type: object
       description: |
         One shop's group of the quote (06 §13.4). The group of a shop that does not deliver to
-        the address district (a `delivery_not_available` problem whose `field` is `shops.N`)        stays in `shops[]` with its lines and `items_subtotal`, so the client can mark it, and
+        the address district (a `delivery_not_available` problem whose `field` is `shops.N`)
+        stays in `shops[]` with its lines and `items_subtotal`, so the client can mark it, and
         its `shipping_fee`, `total` and `delivery_estimate_days` are `null` (06 §13.4, §14.4). So
         are those of a group whose every line is `out_of_stock` or `unavailable`: it is not
         priced, adds nothing to `grand_total`, and its line problems explain it (R1-S part 4e).

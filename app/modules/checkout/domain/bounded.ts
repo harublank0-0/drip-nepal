@@ -4,7 +4,7 @@
  * call the courier, so a cart of many shops must not open one call, and one
  * chain of database reads, for each at once). Workers take the next item as
  * they finish. The first failure ends the run: no worker starts another item
- * after it, calls already running finish, and the failure is thrown.
+ * after it; the failure is thrown at once, while calls already running finish unobserved.
  */
 export async function mapBounded<T, R>(
   items: readonly T[],
@@ -25,7 +25,8 @@ export async function mapBounded<T, R>(
       }
     }
   }
-  const workers = Math.min(Math.max(1, Math.floor(limit)), items.length)
+  const width = Number.isFinite(limit) ? Math.max(1, Math.floor(limit)) : 1
+  const workers = Math.min(width, items.length)
   await Promise.all(Array.from({ length: workers }, worker))
   return results
 }

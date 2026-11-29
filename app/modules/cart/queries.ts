@@ -163,6 +163,8 @@ export async function cartView(
   options: ReadOptions & { cart?: ActiveCart | null } = {}
 ): Promise<CartView> {
   const client = options.client ?? db.connection()
+  // A handed-over cart was found active moments ago; a merge or checkout in between is caught by
+  // `placeOrder`, which locks and re-checks the cart, so a read may price it once more.
   const cart = options.cart !== undefined ? options.cart : await activeCart(owner, { client })
   if (!cart) return emptyCartView()
 
