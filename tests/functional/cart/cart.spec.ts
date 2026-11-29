@@ -615,6 +615,7 @@ test.group('T-CART-003 the cart of a guest', (group) => {
     const empty = await getCart(other)
     assert.equal(empty.body.data.version, 0)
     assert.isTrue(clearsCartCookie(empty), empty.headers.getSetCookie().join(' | '))
+    assert.isUndefined(other.browser.cookie(COOKIE), 'the browser dropped the cookie')
   })
 
   test('T-CART-003 update and remove of a guest without a cart are 404, and a query parameter or a non-UUID line is refused', async ({

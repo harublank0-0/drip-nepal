@@ -50,7 +50,9 @@ import {
  * the API limits middleware charges a guest's cart calls nothing. A new
  * random token must never be a new bucket, so a guest's token is trusted
  * only once an `activeCart` read finds a cart for it (a plain read before
- * any charge; a race may charge twice):
+ * any charge; a race may charge twice, and a read that overlaps the add
+ * creating the token's cart may clear the cookie that add just set, leaving
+ * that cart to expire; both need two requests at once on one stale token):
  * - A signed-in user's `addCartItem` takes `cart_add` on the user ID; their
  *   `getCart`, `updateCartItem` and `removeCartItem` take `api_user` in the
  *   middleware. A user takes no guest row, even holding a guest cookie.
