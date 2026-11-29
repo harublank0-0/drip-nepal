@@ -3,7 +3,7 @@ import db from '@adonisjs/lucid/services/db'
 import { accepted, refused } from '#tests/support/schema_rows'
 
 /*
- * T-ADM-102 (docs/10 §6.7), the database half: `platform_settings_value_check`
+ * T-ADM-102 (docs/10 §6.8), the database half: `platform_settings_value_check`
  * (docs/04a §15.1) holds the allowed range of every setting. The key
  * `guest_orders_per_network_hour` (R1-S part 4d-i, docs/00 A-60) is an
  * integer from 1 to 50 whose seeded default is 5; the integers are tested at

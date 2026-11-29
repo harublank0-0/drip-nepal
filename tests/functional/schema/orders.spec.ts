@@ -18,7 +18,7 @@ import {
 } from '#tests/support/schema_rows'
 
 /*
- * T-ORD-109 (docs/10 §6.4, note 35): the OD-57 verification columns of
+ * T-ORD-109 (docs/10 §6.6, note 35): the OD-57 verification columns of
  * `orders` (docs/04a §11.1). `orders_verification_check` keeps the flag
  * consistent (INV-33), and `orders_guard` lets staff change the verification
  * columns while every snapshot column stays as placed (INV-08).
@@ -129,7 +129,7 @@ test.group('T-ORD-109 orders verification columns', () => {
 })
 
 /*
- * T-ORD-110 (docs/10 §6.4; R1-S part 4d-i, docs/04a §11.1, §11.2, docs/00
+ * T-ORD-110 (docs/10 §6.6; R1-S part 4d-i, docs/04a §11.1, §11.2, docs/00
  * A-60): the columns, constraints and index that let a guest place a COD
  * order without an account, and the fee source of a shop order.
  *
@@ -261,6 +261,14 @@ test.group('T-ORD-110 guest orders', () => {
           shipping_address: addressWithout('recipient_phone_enc'),
         }),
       ],
+      [
+        'an account order with a phone hash, no email and no recipient phone',
+        orderValues(await insertUser(), {
+          customer_email_snapshot: null,
+          contact_phone_hash: phoneHash(),
+          shipping_address: addressWithout('recipient_phone_enc'),
+        }),
+      ],
     ]
     for (const [label, values] of cases) {
       await refused(
@@ -270,6 +278,53 @@ test.group('T-ORD-110 guest orders', () => {
         label
       )
     }
+  })
+
+  test('T-ORD-110 a guest order can have no return request and no support case, as returns and complaints are handled by hand in R1-S', async ({
+    assert,
+  }) => {
+    const order = await insertGuestOrder()
+    const shopId = await insertShop()
+    const [shopOrder] = await db
+      .table('shop_orders')
+      .insert(shopOrderValues(order.id, shopId, `${order.number}-1`))
+      .returning('id')
+    const someone = await insertUser()
+    // The composite key (order_id, requested_by_user_id) finds no order whose customer is that user.
+    await refused(
+      assert,
+      (trx) =>
+        trx.table('return_requests').insert({
+          number: `RT-${order.number.slice(3)}`,
+          order_id: order.id,
+          shop_order_id: shopOrder.id,
+          shop_id: shopId,
+          requested_by_user_id: someone,
+          reason_code: 'size_issue',
+        }),
+      { code: '23503', constraint: 'return_requests_customer_fkey' },
+      'a return request for a guest order'
+    )
+    const caseRow = (customerUserId: string | null) => ({
+      number: `SC-${order.number.slice(3)}`,
+      category: 'other',
+      subject: 'Parcel not received',
+      due_at: db.raw(`now() + interval '15 days'`),
+      order_id: order.id,
+      customer_user_id: customerUserId,
+    })
+    await refused(
+      assert,
+      (trx) => trx.table('support_cases').insert(caseRow(null)),
+      { code: '23514', constraint: 'support_cases_links_check' },
+      'a support case about a guest order without a customer'
+    )
+    await refused(
+      assert,
+      (trx) => trx.table('support_cases').insert(caseRow(someone)),
+      { code: '23503', constraint: 'support_cases_order_customer_fkey' },
+      'a support case about a guest order naming some user'
+    )
   })
 
   test('T-ORD-110 the retention redaction of a guest order passes orders_guard; other columns give P0001', async ({

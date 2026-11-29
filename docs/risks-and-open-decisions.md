@@ -254,7 +254,7 @@ Evidence: 12 §9 part 4 named this design point with the recommendation; on 2026
           product owner asked to start part 4 with the recommendations. The other design
           points of part 4 are recorded with the sub-parts that build them.
 ADR: none
-Docs updated: 00 A-60, 04a §11.1, §11.2 and §15.1, 04 §19, 07 §5 (R1-S part 4d-i)  |  Status: Decided
+Docs updated: 00 A-60, 04a §11.1 and §15.1, 04 §2.9 and §19, 07 §5, 10 §6, 12 §9 (R1-S part 4d-i)  |  Status: Decided
 ```
 
 ```text
