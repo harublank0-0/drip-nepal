@@ -1,20 +1,25 @@
 import { test } from '@japa/runner'
+import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import { ProviderCallInsideTransaction } from '#exceptions/programming_errors'
 import {
+  COURIER_RATE_FAILURE_TTL_MS,
   COURIER_RATE_TTL_MS,
   RateCache,
+  courierRateKey,
   deliveryFee,
   firstBranchByName,
   resetDeliveryFeeCache,
   type DeliveryFee,
 } from '#modules/logistics/delivery_fee'
+import { swapCourierProvider } from '#modules/logistics/providers/registry'
 import type {
   CourierErrorCode,
   CourierRateRequest,
   CourierResult,
 } from '#modules/logistics/providers/courier_provider'
 import { encryptField } from '#modules/platform/crypto/field_encrypter'
+import { withTx } from '#modules/platform/tx'
 import {
   NCM_TOKEN,
   activeShop,
@@ -51,7 +56,8 @@ type Options = {
   settings?: 'vendor' | 'platform' | 'none'
   enabled?: boolean
   accountStatus?: 'active' | 'suspended'
-  accountProvider?: 'ncm' | 'test_courier'
+  accountProvider?: 'ncm' | 'test_courier' | 'test_retired'
+  accountEnvironment?: 'sandbox' | 'production'
   pickup?: 'default' | 'none' | 'not_default' | 'return_only'
   originBranches?: string[]
   destinationBranches?: string[]
@@ -62,7 +68,14 @@ type Options = {
   branchesOf?: World
 }
 
-type World = { shopId: string; accountId: string; origin: string[]; destination: string[] }
+type World = {
+  shopId: string
+  accountId: string
+  origin: string[]
+  destination: string[]
+  // The branch of another district (308), which a test may use as a second destination.
+  decoy: string
+}
 
 // A branch with a name that cannot collide with another test's; the prefix sets the order.
 async function insertBranch(
@@ -139,12 +152,16 @@ async function world(options: Options = {}): Promise<World> {
   const accountProvider = options.accountProvider ?? 'ncm'
   await db
     .table('logistics_providers')
-    .insert({ code: 'test_courier', name: 'Test Courier' })
+    .insert([
+      { code: 'test_courier', name: 'Test Courier' },
+      { code: 'test_retired', name: 'Retired Courier', is_active: false },
+    ])
     .onConflict('code')
     .ignore()
   const accountId = await insertNcmAccount(shopId, {
     provider_code: accountProvider,
     status: options.accountStatus ?? 'active',
+    environment: options.accountEnvironment ?? 'sandbox',
   })
 
   const settings = options.settings ?? 'vendor'
@@ -172,9 +189,11 @@ async function world(options: Options = {}): Promise<World> {
 
   let origin: string[]
   let destination: string[]
+  let decoy: string
   if (options.branchesOf) {
     origin = options.branchesOf.origin
     destination = options.branchesOf.destination
+    decoy = options.branchesOf.decoy
   } else {
     origin = []
     for (const prefix of options.originBranches ?? ['ORIGIN']) {
@@ -187,7 +206,7 @@ async function world(options: Options = {}): Promise<World> {
     if (options.inactiveDestination) {
       await insertBranch('AAA INACTIVE', DESTINATION, { active: false })
     }
-    await insertBranch('AAA DECOY', DECOY_DISTRICT)
+    decoy = await insertBranch('AAA DECOY', DECOY_DISTRICT)
     await insertBranch('AAA OTHER COURIER', DESTINATION, { provider: 'test_courier' })
   }
 
@@ -201,7 +220,7 @@ async function world(options: Options = {}): Promise<World> {
     est_min_days: ESTIMATE.estMinDays,
     est_max_days: ESTIMATE.estMaxDays,
   })
-  return { shopId, accountId, origin, destination }
+  return { shopId, accountId, origin, destination, decoy }
 }
 
 const zoneFee = {
@@ -224,7 +243,17 @@ const failure = (code: CourierErrorCode): CourierResult<{ chargeMinor: number }>
   error: { code, httpStatus: null, fields: [], retryable: false },
 })
 
-// Moves the clock forward while `run` runs, as ten minutes passing would.
+// Runs `run` as the production app would: `app.inProduction` is a getter, so an own property shadows it.
+async function inProductionMode<T>(run: () => Promise<T>): Promise<T> {
+  Object.defineProperty(app, 'inProduction', { configurable: true, get: () => true })
+  try {
+    return await run()
+  } finally {
+    Reflect.deleteProperty(app, 'inProduction')
+  }
+}
+
+// Moves the clock forward while `run` runs, as time passing would.
 async function afterMs<T>(milliseconds: number, run: () => Promise<T>): Promise<T> {
   const real = Date.now
   Date.now = () => real() + milliseconds
@@ -300,6 +329,17 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
         reason: 'account_not_active',
       },
       {
+        name: 'a provider that is retired, though its adapter is there',
+        options: { accountProvider: 'test_retired' },
+        reason: 'provider_retired',
+      },
+      {
+        name: 'a sandbox account while the app runs in production',
+        options: {},
+        production: true,
+        reason: 'sandbox_account',
+      },
+      {
         name: 'a provider that declares no rates',
         options: {},
         noRates: true,
@@ -344,29 +384,42 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
       name: string
       options: Options
       noRates?: boolean
+      production?: boolean
       reason: string | null
     }[])
     .run(async ({ assert }, row) => {
       const shop = await world(row.options)
       if (row.noRates) courier.script.capabilities.rates = false
+      // A retired provider that has an adapter: only its flag may stop the quote.
+      const restore =
+        row.options.accountProvider === 'test_retired'
+          ? swapCourierProvider('test_retired', courier.provider)
+          : null
 
-      const out: { fee: DeliveryFee | null } = { fee: null }
-      const lines = await captureLogs(async () => {
-        out.fee = await deliveryFee(shop.shopId, DESTINATION)
-      })
+      try {
+        const out: { fee: DeliveryFee | null } = { fee: null }
+        const lines = await captureLogs(async () => {
+          out.fee = row.production
+            ? await inProductionMode(() => deliveryFee(shop.shopId, DESTINATION))
+            : await deliveryFee(shop.shopId, DESTINATION)
+        })
 
-      assert.deepEqual(out.fee, zoneFee)
-      assert.lengthOf(quotes(), 0)
-      assert.deepEqual(
-        lines.filter((line) => line.level === 'warn' || line.level === 'error'),
-        []
-      )
-      // A gap in the setup is told at `info` with its reason; an ordinary setup is not told at all.
-      const skipped = lines.filter((line) => line.fields.event === 'logistics.rate_quote_skipped')
-      assert.deepEqual(
-        skipped.map((line) => [line.level, line.fields.shop_id, line.fields.reason]),
-        row.reason === null ? [] : [['info', shop.shopId, row.reason]]
-      )
+        assert.deepEqual(out.fee, zoneFee)
+        assert.lengthOf(quotes(), 0)
+        assert.deepEqual(
+          lines.filter((line) => line.level === 'warn' || line.level === 'error'),
+          []
+        )
+        // What follows from the address or the setup is told at `debug` with its reason; a shop
+        // that does not book on its own account is not told at all.
+        const skipped = lines.filter((line) => line.fields.event === 'logistics.rate_quote_skipped')
+        assert.deepEqual(
+          skipped.map((line) => [line.level, line.fields.shop_id, line.fields.reason]),
+          row.reason === null ? [] : [['debug', shop.shopId, row.reason]]
+        )
+      } finally {
+        restore?.()
+      }
     })
 
   test('T-CHK-012 {name} falls back to the zone rate and warns with the code and the shop only')
@@ -433,12 +486,30 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
       }
     })
 
-  test('T-CHK-012 a call made inside a transaction is a bug and is not turned into the zone rate', async ({
+  test('T-CHK-012 a production account is quoted while the app runs in production', async ({
     assert,
   }) => {
-    const shop = await world()
-    courier.script.rate = new ProviderCallInsideTransaction('NcmCourierProvider', 'GET /rate')
-    await assert.rejects(() => deliveryFee(shop.shopId, DESTINATION), ProviderCallInsideTransaction)
+    const shop = await world({ accountEnvironment: 'production' })
+    const fee = await inProductionMode(() => deliveryFee(shop.shopId, DESTINATION))
+    assert.deepEqual(fee, courierFee)
+    assert.lengthOf(quotes(), 1)
+  })
+
+  test('T-CHK-012 a call inside a transaction is a bug and never becomes the zone rate, with a warm cache, no account or no coverage', async ({
+    assert,
+  }) => {
+    const warm = await world()
+    assert.deepEqual(await deliveryFee(warm.shopId, DESTINATION), courierFee)
+    assert.lengthOf(quotes(), 1)
+    const inTransaction = (shopId: string) => withTx(async () => deliveryFee(shopId, DESTINATION))
+
+    // The cache holds the rate, and the guard still comes first.
+    await assert.rejects(() => inTransaction(warm.shopId), ProviderCallInsideTransaction)
+    const bare = await world({ settings: 'none' })
+    await assert.rejects(() => inTransaction(bare.shopId), ProviderCallInsideTransaction)
+    const uncovered = await world({ covered: false })
+    await assert.rejects(() => inTransaction(uncovered.shopId), ProviderCallInsideTransaction)
+    assert.lengthOf(quotes(), 1)
   })
 
   test('T-CHK-012 a district the shop does not cover is not_covered, whatever the courier would say', async ({
@@ -528,6 +599,10 @@ test.group('T-CHK-012 delivery fee: the cache of courier rates', (group) => {
     assert.equal(COURIER_RATE_TTL_MS, 10 * 60_000)
   })
 
+  test('T-CHK-012 a failed quote is remembered for 60 seconds', ({ assert }) => {
+    assert.equal(COURIER_RATE_FAILURE_TTL_MS, 60_000)
+  })
+
   test('T-CHK-012 a second quote within 10 minutes makes no provider call and sees the same fee', async ({
     assert,
   }) => {
@@ -568,24 +643,155 @@ test.group('T-CHK-012 delivery fee: the cache of courier rates', (group) => {
     assert.lengthOf(quotes(), 2)
   })
 
-  test('T-CHK-012 a failure is not cached: the next quote asks the courier again', async ({
+  test('T-CHK-012 a failed quote is remembered: within 60 seconds the zone rate answers with no call and no second warning', async ({
+    assert,
+  }) => {
+    const first = await world()
+    const second = await world({ branchesOf: first })
+    courier.script.rates = [failure('timeout')]
+
+    const out: { fees: DeliveryFee[] } = { fees: [] }
+    const lines = await captureLogs(async () => {
+      out.fees.push(await deliveryFee(first.shopId, DESTINATION))
+      out.fees.push(await deliveryFee(first.shopId, DESTINATION))
+      out.fees.push(await afterMs(30_000, () => deliveryFee(first.shopId, DESTINATION)))
+    })
+
+    assert.deepEqual(out.fees, [zoneFee, zoneFee, zoneFee])
+    assert.lengthOf(quotes(), 1)
+    assert.lengthOf(
+      lines.filter((line) => line.level === 'warn'),
+      1
+    )
+    // The memory is of one route: another account on the same branches is quoted at once.
+    assert.deepEqual(await deliveryFee(second.shopId, DESTINATION), courierFee)
+    assert.lengthOf(quotes(), 2)
+  })
+
+  test('T-CHK-012 after 60 seconds a failed route is quoted again, and a success is then kept', async ({
     assert,
   }) => {
     const shop = await world()
     courier.script.rates = [failure('timeout')]
-
-    const failed = await deliveryFee(shop.shopId, DESTINATION)
-    assert.deepEqual(failed, zoneFee)
+    assert.deepEqual(await deliveryFee(shop.shopId, DESTINATION), zoneFee)
     assert.lengthOf(quotes(), 1)
 
-    const recovered = await deliveryFee(shop.shopId, DESTINATION)
+    const recovered = await afterMs(61_000, () => deliveryFee(shop.shopId, DESTINATION))
     assert.deepEqual(recovered, courierFee)
     assert.lengthOf(quotes(), 2)
 
-    // Now the success is kept.
     const kept = await deliveryFee(shop.shopId, DESTINATION)
     assert.deepEqual(kept, courierFee)
     assert.lengthOf(quotes(), 2)
+  })
+
+  test('T-CHK-012 callers that meet a cold route at the same moment share one provider call', async ({
+    assert,
+  }) => {
+    const shop = await world()
+    let open!: () => void
+    const gate = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    // The provider holds its answer until the test lets it go.
+    courier.script.beforeRate = () => gate
+    const both = Promise.all([
+      deliveryFee(shop.shopId, DESTINATION),
+      deliveryFee(shop.shopId, DESTINATION),
+    ])
+    try {
+      // Time for both callers to reach the route; the second must wait for the first call.
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      assert.lengthOf(quotes(), 1)
+    } finally {
+      open()
+    }
+
+    const [one, two] = await both
+    assert.deepEqual(one, courierFee)
+    assert.deepEqual(two, courierFee)
+    assert.lengthOf(quotes(), 1)
+  })
+
+  test('T-CHK-012 the destination is part of the key: two districts of one shop are quoted and kept apart', async ({
+    assert,
+  }) => {
+    const shop = await world()
+    // A second covered district, in the valley, with its own branch (the decoy) and rate.
+    await db
+      .table('shop_delivery_coverage')
+      .insert({ shop_id: shop.shopId, district_code: DECOY_DISTRICT })
+    await db.table('shop_shipping_rates').insert({
+      shop_id: shop.shopId,
+      zone_code: OTHER_ZONE,
+      fee_minor: 7000,
+      est_min_days: 1,
+      est_max_days: 2,
+    })
+    courier.script.rates = [
+      { ok: true, value: { chargeMinor: 12000 } },
+      { ok: true, value: { chargeMinor: 13000 } },
+    ]
+
+    const kaski = await deliveryFee(shop.shopId, DESTINATION)
+    const valley = await deliveryFee(shop.shopId, DECOY_DISTRICT)
+    const kaskiAgain = await deliveryFee(shop.shopId, DESTINATION)
+    const valleyAgain = await deliveryFee(shop.shopId, DECOY_DISTRICT)
+
+    assert.deepEqual(kaski, { ...courierFee, feeMinor: 12000 })
+    assert.deepEqual(valley, {
+      available: true,
+      feeMinor: 13000,
+      source: 'courier_rate',
+      zoneCode: OTHER_ZONE,
+      estMinDays: 1,
+      estMaxDays: 2,
+    })
+    assert.deepEqual(kaskiAgain, kaski)
+    assert.deepEqual(valleyAgain, valley)
+    assert.deepEqual(
+      quotes().map((call) => (call.args as CourierRateRequest).destinationBranchName),
+      [shop.destination[0], shop.decoy]
+    )
+  })
+
+  test('T-CHK-012 courierRateKey trims the branch names as the adapter does and keeps every part apart', ({
+    assert,
+  }) => {
+    const request: CourierRateRequest = {
+      originBranchName: 'TINKUNE',
+      destinationBranchName: 'POKHARA',
+      serviceCode: 'Door2Door',
+    }
+    const key = courierRateKey('account-1', request)
+    assert.equal(
+      courierRateKey('account-1', {
+        ...request,
+        originBranchName: ' TINKUNE\t',
+        destinationBranchName: '\nPOKHARA ',
+      }),
+      key
+    )
+    assert.notEqual(courierRateKey('account-2', request), key)
+    assert.notEqual(courierRateKey('account-1', { ...request, originBranchName: 'POKHARA' }), key)
+    assert.notEqual(
+      courierRateKey('account-1', { ...request, destinationBranchName: 'KASKI' }),
+      key
+    )
+    assert.notEqual(courierRateKey('account-1', { ...request, serviceCode: 'Branch2Door' }), key)
+    // Two names that join to the same text are still two keys.
+    assert.notEqual(
+      courierRateKey('account-1', {
+        ...request,
+        originBranchName: 'A B',
+        destinationBranchName: 'C',
+      }),
+      courierRateKey('account-1', {
+        ...request,
+        originBranchName: 'A',
+        destinationBranchName: 'B C',
+      })
+    )
   })
 
   test('T-CHK-012 the cache is keyed by account: another shop on the same branches is quoted itself', async ({
@@ -645,10 +851,10 @@ test.group('T-CHK-012 delivery fee: the cache of courier rates', (group) => {
     assert.equal(cache.get('b', 1), 2)
     assert.equal(cache.get('c', 1), 3)
 
-    // An expired entry goes before a live one.
+    // An expired entry goes before a live one, though the live one is older in the map.
     const other = new RateCache(1000, 2)
-    other.set('old', 1, 0)
     other.set('new', 2, 900)
+    other.set('old', 1, 0)
     other.set('third', 3, 1000)
     assert.isNull(other.get('old', 1000))
     assert.equal(other.get('new', 1000), 2)

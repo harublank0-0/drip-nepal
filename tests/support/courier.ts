@@ -308,6 +308,8 @@ export function fakeCourier() {
     rate: { ok: true, value: { chargeMinor: 15050 } } as
       | CourierResult<{ chargeMinor: number }>
       | Error,
+    // Awaited by each `quoteRate`, after it is counted: a test holds the quotes here to overlap callers.
+    beforeRate: null as (() => Promise<void>) | null,
   }
   let nextId = 7000
   const record = async (
@@ -386,6 +388,7 @@ export function fakeCourier() {
     },
     async quoteRate(account, request) {
       await record('quoteRate', account, request)
+      if (script.beforeRate) await script.beforeRate()
       const answer = script.rates.shift() ?? script.rate
       if (answer instanceof Error) throw answer
       return answer

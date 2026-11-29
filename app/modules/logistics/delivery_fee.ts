@@ -1,6 +1,8 @@
+import app from '@adonisjs/core/services/app'
 import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
 import { ProviderCallInsideTransaction } from '#exceptions/programming_errors'
+import { insideTransaction } from '#modules/platform/tx'
 import { courierAccountFrom } from '#modules/logistics/providers/courier_accounts'
 import { courierProvider } from '#modules/logistics/providers/registry'
 import { offeredDistrictZones } from '#modules/logistics/queries'
@@ -25,29 +27,43 @@ import type {
  *    (`offeredDistrictZones`) and the shop must have a rate for it, else
  *    `no_zone_rate`. The rate's estimate (`est_min_days`, `est_max_days`) is
  *    the estimate whichever source sets the fee.
- * 3. Courier rate, when the shop books on its own account: `vendor` mode,
- *    enabled, a default account that is `active` on an adapter that declares
- *    `rates`, a default pickup address, and a branch of the courier in the
- *    pickup district and in the destination district. Several branches in one
- *    district: the first by name. The call is for the `Door2Door` service.
+ * 3. Courier rate, only where a booking could happen (the checks of
+ *    `bookCourierShipment`): `vendor` mode, enabled, a default account that
+ *    is `active`, on a provider that is not retired, in a `production`
+ *    environment when the app runs in production, on an adapter that
+ *    declares `rates`; a default pickup address; and a branch of the courier
+ *    in the pickup district and in the destination district. Several
+ *    branches in one district: the first by name. The call is for the
+ *    `Door2Door` service.
  * 4. Anything else, or a quote that fails in any way, is the zone rate.
  *
  * The courier call never runs inside a transaction (docs/03 §11.4): this
- * function opens none and reads on the default connection, so a caller that
- * holds a transaction gets `ProviderCallInsideTransaction` from the adapter.
- * That error is a bug and is not turned into a fallback. It is a read, so it
- * takes no locks and writes nothing.
+ * function opens none and reads on the default connection, and it throws
+ * `ProviderCallInsideTransaction` at once, before any read or cache lookup,
+ * when its caller holds one, so the mistake shows with a warm cache and with
+ * a shop that has no account as well. That error is a bug and is never
+ * turned into a fallback. It is a read, so it takes no locks and writes
+ * nothing.
  *
- * A successful rate is kept in this process for ten minutes, by (account,
- * origin branch, destination branch, service), so a quote and the order
- * placed soon after it see one fee. A failure is never kept.
+ * Memory of this process, by (account, origin branch, destination branch,
+ * service), so a quote and the order placed soon after it agree:
+ * - A successful rate is kept for ten minutes (`COURIER_RATE_TTL_MS`).
+ * - A failed quote is kept for 60 seconds (`COURIER_RATE_FAILURE_TTL_MS`),
+ *   and in that time the zone rate answers without a call and without a new
+ *   warning. While NCM flaps, the quote and the placement right after it
+ *   still agree, and an outage does not make every call wait for the
+ *   timeout.
+ * - Calls that find the key cold at the same moment share one provider call.
+ * The 3-second limit of the adapter covers the HTTP call only, not the
+ * database reads before it.
  *
  * Logging: a fallback caused by a failed call is a warning with the shop ID
- * and the error code only. A fallback caused by a gap in the setup is logged
- * at `info` with the reason; an ordinary configuration (no account of the
- * shop's own, or a mode that is not `vendor`) is not logged, because every
- * quote of such a shop would add a line. No branch, address or credential
- * reaches a log (docs/09 §7, docs/07 §5).
+ * and the error code only, once per failure window. A fallback that follows
+ * from the address or the shop's ordinary setup is logged at `debug` with its
+ * reason; a shop that does not book on its own account (no settings, a mode
+ * that is not `vendor`, disabled) is not logged at all, because every quote
+ * of such a shop would add a line. No branch, address or credential reaches a
+ * log (docs/09 §7, docs/07 §5).
  */
 
 export type DeliveryFee =
@@ -65,16 +81,18 @@ export type DeliveryFee =
 const QUOTE_SERVICE = 'Door2Door'
 
 export const COURIER_RATE_TTL_MS = 10 * 60_000
+// How long a failed quote is remembered before the courier is asked again.
+export const COURIER_RATE_FAILURE_TTL_MS = 60_000
 const COURIER_RATE_CACHE_LIMIT = 1000
 
 /*
- * A successful courier rate by key, each for `ttlMs`. The keys come from the
- * courier's branch list, so the map is small; the limit is a backstop that
- * drops expired entries first and then the oldest. `now` is a parameter so a
- * test can move the clock.
+ * Values by key, each for `ttlMs`: a courier rate in paisa, or the code of a
+ * failed quote. The keys come from the courier's branch list, so the map is
+ * small; the limit is a backstop that drops expired entries first and then
+ * the oldest. `now` is a parameter so a test can move the clock.
  */
-export class RateCache {
-  readonly #entries = new Map<string, { chargeMinor: number; expiresAt: number }>()
+export class RateCache<V = number> {
+  readonly #entries = new Map<string, { value: V; expiresAt: number }>()
   readonly #ttlMs: number
   readonly #limit: number
 
@@ -83,17 +101,17 @@ export class RateCache {
     this.#limit = limit
   }
 
-  get(key: string, now = Date.now()): number | null {
+  get(key: string, now = Date.now()): V | null {
     const entry = this.#entries.get(key)
     if (!entry) return null
     if (now >= entry.expiresAt) {
       this.#entries.delete(key)
       return null
     }
-    return entry.chargeMinor
+    return entry.value
   }
 
-  set(key: string, chargeMinor: number, now = Date.now()) {
+  set(key: string, value: V, now = Date.now()) {
     this.#entries.delete(key)
     if (this.#entries.size >= this.#limit) {
       for (const [other, entry] of this.#entries) {
@@ -102,7 +120,7 @@ export class RateCache {
       const oldest = this.#entries.keys().next()
       if (this.#entries.size >= this.#limit && !oldest.done) this.#entries.delete(oldest.value)
     }
-    this.#entries.set(key, { chargeMinor, expiresAt: now + this.#ttlMs })
+    this.#entries.set(key, { value, expiresAt: now + this.#ttlMs })
   }
 
   clear() {
@@ -111,10 +129,14 @@ export class RateCache {
 }
 
 const rateCache = new RateCache(COURIER_RATE_TTL_MS)
+const failureCache = new RateCache<string>(COURIER_RATE_FAILURE_TTL_MS)
+// The quote being made for a key, so a call that finds the key cold meanwhile awaits it.
+const inFlight = new Map<string, Promise<CourierResult<{ chargeMinor: number }>>>()
 
-// Tests only: forgets every cached courier rate.
+// Tests only: forgets every cached courier rate and every remembered failure.
 export function resetDeliveryFeeCache() {
   rateCache.clear()
+  failureCache.clear()
 }
 
 /*
@@ -129,11 +151,12 @@ export function firstBranchByName(names: readonly string[]): string | null {
   return first
 }
 
-function cacheKey(accountId: string, request: CourierRateRequest) {
+// The branch names are trimmed as the adapter trims them, so one request has one key.
+export function courierRateKey(accountId: string, request: CourierRateRequest) {
   return JSON.stringify([
     accountId,
-    request.originBranchName,
-    request.destinationBranchName,
+    request.originBranchName.trim(),
+    request.destinationBranchName.trim(),
     request.serviceCode,
   ])
 }
@@ -141,6 +164,8 @@ function cacheKey(accountId: string, request: CourierRateRequest) {
 type SkipReason =
   | 'no_vendor_account'
   | 'account_not_active'
+  | 'provider_retired'
+  | 'sandbox_account'
   | 'no_rate_capability'
   | 'no_pickup_address'
   | 'no_origin_branch'
@@ -182,6 +207,14 @@ async function planQuote(shopId: string, destinationDistrict: string): Promise<Q
     .select('id', 'provider_code', 'environment', 'credentials_enc', 'status')
     .first()
   if (!account || account.status !== 'active') return skip('account_not_active')
+  // Where a booking could not happen, a quote would promise a courier the shop cannot use.
+  const providerRow = await db
+    .from('logistics_providers')
+    .where('code', account.provider_code)
+    .select('is_active')
+    .first()
+  if (!providerRow?.is_active) return skip('provider_retired')
+  if (app.inProduction && account.environment !== 'production') return skip('sandbox_account')
   const provider = courierProvider(account.provider_code)
   if (!provider?.capabilities.rates) return skip('no_rate_capability')
 
@@ -239,12 +272,40 @@ function failed(code: 'courier_error' | 'unexpected_response'): CourierResult<ne
   return { ok: false, error: { code, httpStatus: null, fields: [], retryable: false } }
 }
 
+/*
+ * One provider call for a key, remembered when it ends: a rate in the cache, a
+ * failure in the failure cache and in one warning (the shop ID and the code
+ * only). The key leaves `inFlight` after the memory is written, so a caller
+ * that comes in finds one or the other.
+ */
+async function quoteAndRemember(
+  key: string,
+  shopId: string,
+  plan: Extract<QuotePlan, { kind: 'quote' }>
+): Promise<CourierResult<{ chargeMinor: number }>> {
+  try {
+    const result = await quote(plan)
+    if (result.ok) {
+      rateCache.set(key, result.value.chargeMinor)
+    } else {
+      failureCache.set(key, result.error.code)
+      logger.warn(
+        { event: 'logistics.rate_quote_failed', shop_id: shopId, code: result.error.code },
+        'courier rate quote failed, the zone rate applies'
+      )
+    }
+    return result
+  } finally {
+    inFlight.delete(key)
+  }
+}
+
 // The courier's rate in paisa, or null when the zone rate applies.
 async function courierRate(shopId: string, destinationDistrict: string): Promise<number | null> {
   const plan = await planQuote(shopId, destinationDistrict)
   if (plan.kind === 'skip') {
     if (plan.reason !== 'no_vendor_account') {
-      logger.info(
+      logger.debug(
         { event: 'logistics.rate_quote_skipped', shop_id: shopId, reason: plan.reason },
         'no courier rate for this shop, the zone rate applies'
       )
@@ -252,23 +313,25 @@ async function courierRate(shopId: string, destinationDistrict: string): Promise
     return null
   }
 
-  const key = cacheKey(plan.account.id, plan.request)
+  const key = courierRateKey(plan.account.id, plan.request)
   const cached = rateCache.get(key)
   if (cached !== null) return cached
+  if (failureCache.get(key) !== null) return null
 
-  const result = await quote(plan)
-  if (!result.ok) {
-    logger.warn(
-      { event: 'logistics.rate_quote_failed', shop_id: shopId, code: result.error.code },
-      'courier rate quote failed, the zone rate applies'
-    )
-    return null
+  let pending = inFlight.get(key)
+  if (!pending) {
+    pending = quoteAndRemember(key, shopId, plan)
+    inFlight.set(key, pending)
   }
-  rateCache.set(key, result.value.chargeMinor)
-  return result.value.chargeMinor
+  const result = await pending
+  return result.ok ? result.value.chargeMinor : null
 }
 
 export async function deliveryFee(shopId: string, districtCode: string): Promise<DeliveryFee> {
+  // First of all: a caller inside a transaction is a bug whatever the cache or the shop holds.
+  if (insideTransaction()) {
+    throw new ProviderCallInsideTransaction('logistics', 'deliveryFee')
+  }
   const coverage = await db
     .from('shop_delivery_coverage')
     .where({ shop_id: shopId, district_code: districtCode })

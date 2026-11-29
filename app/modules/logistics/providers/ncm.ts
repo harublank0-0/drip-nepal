@@ -545,8 +545,9 @@ export class NcmCourierProvider extends PortAdapter implements CourierProvider {
    * HTML page for a branch name it does not know, so a zero charge, a body
    * that is not JSON and a charge that does not read as money are all errors,
    * never a free delivery. The total timeout is 3 seconds [Assumption A-61];
-   * a shorter adapter timeout still wins. Nothing here is logged or returned
-   * but the charge.
+   * a shorter adapter timeout still wins. It covers this HTTP call only, not
+   * the database reads the caller makes before it. Nothing here is logged or
+   * returned but the charge.
    */
   quoteRate(
     account: CourierAccount,
