@@ -13,6 +13,7 @@ import type {
   CourierErrorCode,
   CourierParcelDetail,
   CourierProvider,
+  CourierRateRequest,
   CourierResult,
   CourierStatusReading,
 } from '#modules/logistics/providers/courier_provider'
@@ -50,6 +51,7 @@ export const NCM_CAPABILITIES: CourierCapabilities = {
   reference_lookup: false,
   signed_callback: false,
   branches: true,
+  rates: true,
 }
 
 export interface NcmOptions {
@@ -60,6 +62,8 @@ export interface NcmOptions {
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000
+// A rate quote waits at most this long in total, so checkout stays quick [Assumption A-61].
+export const NCM_RATE_TIMEOUT_MS = 3_000
 // `courier_events_raw_check` (docs/04a §9.14).
 const RAW_LIMIT = 100
 
@@ -96,6 +100,14 @@ const NOT_SENT_CAUSES = new Set([
 
 // 4xx answers to a create that do not prove NCM stored nothing (a proxy timeout, a conflict).
 const CREATE_MAYBE_STORED = new Set([408, 409, 425])
+
+// NCM's rate `type` for each booking service (`delivery_type`); any other `type` answers a charge of "0".
+const RATE_TYPES: ReadonlyMap<string, string> = new Map([
+  ['Door2Door', 'Pickup/Collect'],
+  ['Branch2Door', 'Send'],
+  ['Door2Branch', 'D2B'],
+  ['Branch2Branch', 'B2B'],
+])
 
 // A token is sent in a header, so only visible ASCII can go; anything else is refused, never sent.
 const TOKEN_SHAPE = /^[\x21-\x7e]{8,200}$/
@@ -255,7 +267,8 @@ export class NcmCourierProvider extends PortAdapter implements CourierProvider {
     account: CourierAccount,
     method: 'GET' | 'POST',
     path: string,
-    body?: unknown
+    body?: unknown,
+    timeoutMs = this.#timeoutMs
   ): Promise<Reply> {
     // Every network call goes through here: never inside a transaction (docs/03 §11.4).
     this.guard(`${method} ${path.split('?')[0]}`)
@@ -283,7 +296,7 @@ export class NcmCourierProvider extends PortAdapter implements CourierProvider {
         method,
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(this.#timeoutMs),
+        signal: AbortSignal.timeout(timeoutMs),
         redirect: 'error',
       })
     } catch (cause) {
@@ -311,9 +324,10 @@ export class NcmCourierProvider extends PortAdapter implements CourierProvider {
     method: 'GET' | 'POST',
     path: string,
     parse: (body: unknown) => T | null,
-    body?: unknown
+    body?: unknown,
+    timeoutMs?: number
   ): Promise<CourierResult<T>> {
-    const reply = await this.#call(account, method, path, body)
+    const reply = await this.#call(account, method, path, body, timeoutMs)
     if (reply.kind === 'response' && reply.status >= 200 && reply.status < 300 && reply.isJson) {
       const value = parse(reply.body)
       return value === null
@@ -525,6 +539,53 @@ export class NcmCourierProvider extends PortAdapter implements CourierProvider {
   }
 
   /*
+   * `GET /api/v1/shipping-rate?creation=&destination=&type=`: the delivery
+   * charge between two branches, by branch name, as a decimal string. NCM
+   * answers `200 {"charge":"0"}` for a `type` it does not know, and a 200
+   * HTML page for a branch name it does not know, so a zero charge, a body
+   * that is not JSON and a charge that does not read as money are all errors,
+   * never a free delivery. The total timeout is 3 seconds [Assumption A-61];
+   * a shorter adapter timeout still wins. It covers this HTTP call only, not
+   * the database reads the caller makes before it. Nothing here is logged or
+   * returned but the charge.
+   */
+  quoteRate(
+    account: CourierAccount,
+    request: CourierRateRequest
+  ): Promise<CourierResult<{ chargeMinor: number }>> {
+    const type = RATE_TYPES.get(request.serviceCode)
+    if (type === undefined) return Promise.resolve(rateRefused('invalid_request', []))
+    const origin = request.originBranchName.trim()
+    const destination = request.destinationBranchName.trim()
+    if (origin === '' || destination === '') {
+      const missing = [
+        ...(origin === '' ? ['creation'] : []),
+        ...(destination === '' ? ['destination'] : []),
+      ]
+      return Promise.resolve(rateRefused('invalid_branch', missing))
+    }
+    const query = [
+      ['creation', origin],
+      ['destination', destination],
+      ['type', type],
+    ]
+      .map(([name, value]) => `${name}=${encodeURIComponent(value)}`)
+      .join('&')
+    return this.#read(
+      account,
+      'GET',
+      `/api/v1/shipping-rate?${query}`,
+      (body) => {
+        if (!isRecord(body)) return null
+        const chargeMinor = parseMoney(body.charge)
+        return chargeMinor !== null && chargeMinor > 0 ? { chargeMinor } : null
+      },
+      undefined,
+      Math.min(this.#timeoutMs, NCM_RATE_TIMEOUT_MS)
+    )
+  }
+
+  /*
    * A callback body (webhook document v1.1). NCM does not sign callbacks,
    * so nothing here is trusted: a callback only triggers a read of the
    * parcel's history (docs/05 §6.3). Comments and test events are not
@@ -599,6 +660,10 @@ export function ncmCallbackKeyEvent(event: string): string {
 
 function notFound<T>(): CourierResult<T> {
   return { ok: false, error: error('not_found', null, [], false) }
+}
+
+function rateRefused(code: CourierErrorCode, fields: string[]): CourierResult<never> {
+  return { ok: false, error: error(code, null, fields, false) }
 }
 
 // NCM takes kilograms as a string and defaults to 1 kg; grams keep the request exact.

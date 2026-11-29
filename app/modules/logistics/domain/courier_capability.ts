@@ -12,6 +12,7 @@ export const COURIER_CAPABILITIES = [
   'reference_lookup',
   'signed_callback',
   'branches',
+  'rates',
 ] as const
 export type CourierCapability = (typeof COURIER_CAPABILITIES)[number]
 export type CourierCapabilities = Record<CourierCapability, boolean>
