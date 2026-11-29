@@ -243,14 +243,16 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
-Not an OD — Decided 2026-11-29 by product owner: a signed-in user never checks out as a guest
+Not an OD — Decided 2026-11-29 by tech lead: a signed-in user never checks out as a guest
 Ruling: A signed-in user always takes the signed-in checkout path. One whose email is not
         verified is answered 403 EMAIL_NOT_VERIFIED, with the offer to verify, and may sign
         out to check out as a guest; the guest members of the body are refused while signed
         in. One session, one identity: an account's orders stay linked to it, and the guest
         path's controls (A-60) are not a way around the account's.
-Evidence: 12 §9 part 4 and 01 FR-IAM-002's note named this design point; on 2026-11-29 the
-          product owner asked to start part 4 with the recommendations.
+Evidence: 12 §9 part 4 and 01 FR-IAM-002's note named this design point without a
+          recommendation. On 2026-11-29 the product owner asked to build part 4 with the
+          recommendations; this one was made in the build of part 4e and told to the product
+          owner before it, who may overrule it.
 ADR: none
 Docs updated: 01 FR-IAM-002, AC-FR-CHK-001-5, 05 §4.1, 06 §13.4, 07 §4.6 (R1-S part 4e)  |  Status: Decided
 ```

@@ -31,8 +31,11 @@ import {
  *    `api_user` in the API limits middleware, with no guest point; a guest
  *    whose cookie names an active cart takes `cart_guest` on its token; one
  *    whose token names none takes `cart_guest_ip` and gets 409 `CART_CHANGED`;
- *    one without a well-formed cookie has no cart: 409 `CART_CHANGED` with no
- *    read and no point. The quote is a read, so it renews no cookie.
+ *    one without a well-formed cookie has no cart, so admission reads nothing
+ *    and takes no point, and the answer is 409 `CART_CHANGED` once the members
+ *    have passed step 3 (step 1 and the validator still run for it, and a bad
+ *    body is 422 first). The cart that admission found is handed on, so the
+ *    action does not read it again. The quote is a read, so it renews no cookie.
  * 3. No query parameter, and the members of the caller's shape only (T-SEC-003):
  *    a signed-in user sends `{ address_id, payment_method }` and never the guest
  *    members, so a user cannot use the guest path to get round the verified
@@ -75,6 +78,7 @@ export default class CheckoutController {
     const quote = await quoteCheckout({
       kind: 'guest',
       tokenHash: caller.guest.hash,
+      cart: caller.cart,
       place: {
         provinceCode: input.address.province_code,
         districtCode: input.address.district_code,

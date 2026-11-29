@@ -15,6 +15,68 @@ export async function settingIn<T>(trx: QueryClientContract, key: string, fallba
 }
 
 /*
+ * The two COD limits of docs/04a §15.1, read where they are used (they move
+ * money, so never a cache) by `quoteCheckout` (R1-S part 4e) and, from part 4f,
+ * `placeOrder`, which passes its transaction as `client` so the order is
+ * judged by the value it read. The defaults are the seeded ones
+ * (`cod_max_order_value_minor` Rs 20,000, `cod_max_open_orders_per_customer`
+ * 3 [Assumption A-08; Open OD-18]) and are the value of a key that is not
+ * seeded; they live here so the two operations cannot disagree.
+ */
+export const COD_SETTING_DEFAULTS = {
+  cod_max_order_value_minor: 2_000_000,
+  cod_max_open_orders_per_customer: 3,
+} as const
+
+export type CodLimits = { maxOrderValueMinor: number; maxOpenOrders: number }
+
+/*
+ * A whole-number setting as stored. `platform_settings_value_check` keeps any
+ * other kind out of the table, so a different one means the check and this
+ * code have drifted: the default applies, and the line says which key and what
+ * kind of problem (never the value) at `warn`, so it shows.
+ */
+export function wholeNumberSetting(key: string, value: unknown, fallback: number): number {
+  if (typeof value === 'number' && Number.isSafeInteger(value)) return value
+  logger.warn(
+    {
+      event: 'platform.setting_malformed',
+      key,
+      problem: typeof value === 'number' ? 'not_a_whole_number' : 'not_a_number',
+    },
+    'a setting holds a value of the wrong kind, its default applies'
+  )
+  return fallback
+}
+
+export async function codLimits(client: QueryClientContract = db.connection()): Promise<CodLimits> {
+  const orderValueKey = 'cod_max_order_value_minor'
+  const openOrdersKey = 'cod_max_open_orders_per_customer'
+  const orderValue = await settingIn<unknown>(
+    client,
+    orderValueKey,
+    COD_SETTING_DEFAULTS[orderValueKey]
+  )
+  const openOrders = await settingIn<unknown>(
+    client,
+    openOrdersKey,
+    COD_SETTING_DEFAULTS[openOrdersKey]
+  )
+  return {
+    maxOrderValueMinor: wholeNumberSetting(
+      orderValueKey,
+      orderValue,
+      COD_SETTING_DEFAULTS[orderValueKey]
+    ),
+    maxOpenOrders: wholeNumberSetting(
+      openOrdersKey,
+      openOrders,
+      COD_SETTING_DEFAULTS[openOrdersKey]
+    ),
+  }
+}
+
+/*
  * The kill switch as pages show it (docs/04a §15.1 `checkout_enabled` and
  * `maintenance_banner`; 01 FR-ADM-010, AC-FR-ADM-010-1; 02 AC-J00-11; 08
  * §2.7 "Kill-switch banner"; R1-S part 4b). Not a value that moves money or a

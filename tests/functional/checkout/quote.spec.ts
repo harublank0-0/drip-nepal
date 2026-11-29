@@ -27,6 +27,7 @@ import { useJobBoss } from '#tests/support/jobs'
 import {
   insertGuestOrder,
   insertOrder,
+  insertShop,
   next,
   phoneHash,
   shopOrderValues,
@@ -414,7 +415,7 @@ test.group('T-CHK-013 the quote of a cart', (group) => {
     assert.equal(await consumed('cart_guest', hex), 1)
     assert.equal(await consumed('cart_guest_ip', clientNetwork(client.ip)), cartPoints)
 
-    // The email may be left out or blank, and the landmark null; a typed email is lower-cased.
+    // The email may be left out or blank, and the landmark null; a typed email is trimmed and lower-cased.
     const noEmail = await quote(
       client,
       guestBody({ guest: { name: 'Sita Shrestha', phone: '+977 984-1234567' } })
@@ -425,6 +426,13 @@ test.group('T-CHK-013 the quote of a cart', (group) => {
       guestBody({ guest: { name: 'Sita', phone: PHONE, email: '' } })
     )
     assert.equal(blank.status, 200, blank.text)
+    // Spaces are no email either, not a too short one.
+    const spaces = await quote(
+      client,
+      guestBody({ guest: { name: 'Sita', phone: PHONE, email: '   ' } })
+    )
+    assert.equal(spaces.status, 200, spaces.text)
+    assert.deepEqual(spaces.body.data, response.body.data)
     const shouting = await quote(
       client,
       guestBody({ guest: { name: 'Sita', phone: PHONE, email: ' SITA@Example.COM ' } })
@@ -601,10 +609,10 @@ test.group('T-CHK-013 the quote of a cart', (group) => {
     assert.deepEqual(data.payment_methods, [{ method: 'cod', available: true }])
   })
 
-  test('T-CHK-013 a group whose lines are all flagged still has its fee, or its delivery problem', async ({
+  test('T-CHK-013 a group with no buyable line is not priced: null fee, total and estimate, no delivery problem, and nothing in the grand total', async ({
     assert,
   }) => {
-    const { w, bl } = await tee()
+    const { bl } = await tee()
     const { client } = await customer()
     await db.from('inventory_items').where('variant_id', bl).update({ on_hand: 5 })
     await addLine(client, bl, 2)
@@ -612,42 +620,26 @@ test.group('T-CHK-013 the quote of a cart', (group) => {
     const kathmandu = await savedAddress(client)
     const lalitpur = await savedAddress(client, LALITPUR)
 
-    const covered = await quote(client, signedBody(kathmandu))
-    assert.equal(covered.status, 200, covered.text)
-    const shop = covered.body.data.shops[0]
-    assert.deepEqual(shop.items_subtotal, npr(0))
-    assert.deepEqual(shop.shipping_fee, npr(10000))
-    assert.deepEqual(shop.total, npr(10000))
-    assert.deepEqual(shop.delivery_estimate_days, { min: 0, max: 1 })
-    assert.deepEqual(shop.lines[0].line_total, npr(279800))
-    assert.deepEqual(covered.body.data.grand_total, npr(10000))
-    assert.deepEqual(
-      covered.body.data.problems.map((problem: { field: string; code: string }) => [
-        problem.field,
-        problem.code,
-      ]),
-      [['shops.0.lines.0', 'out_of_stock']]
-    )
-
-    // The shop does not cover Lalitpur: the same group has a problem for the line and one for the shop.
-    const uncovered = await quote(client, signedBody(lalitpur))
-    assert.equal(uncovered.status, 200, uncovered.text)
-    const data = uncovered.body.data
-    assert.deepEqual(data.shops[0].items_subtotal, npr(0))
-    assert.isNull(data.shops[0].shipping_fee)
-    assert.isNull(data.shops[0].total)
-    assert.deepEqual(data.grand_total, npr(0))
-    assert.deepEqual(
-      data.problems.map((problem: { field: string; code: string }) => [
-        problem.field,
-        problem.code,
-      ]),
-      [
-        ['shops.0.lines.0', 'out_of_stock'],
-        ['shops.0', 'delivery_not_available'],
-      ]
-    )
-    assert.equal(data.problems[1].message, `${w.shop.name} does not deliver to Lalitpur.`)
+    // Covered or not, the group is the same: its line problem is the whole explanation.
+    for (const addressId of [kathmandu, lalitpur]) {
+      const response = await quote(client, signedBody(addressId))
+      assert.equal(response.status, 200, response.text)
+      const data = response.body.data
+      const shop = data.shops[0]
+      assert.deepEqual(shop.items_subtotal, npr(0))
+      assert.isNull(shop.shipping_fee)
+      assert.isNull(shop.total)
+      assert.isNull(shop.delivery_estimate_days)
+      assert.deepEqual(shop.lines[0].line_total, npr(279800))
+      assert.deepEqual(data.grand_total, npr(0))
+      assert.deepEqual(
+        data.problems.map((problem: { field: string; code: string }) => [
+          problem.field,
+          problem.code,
+        ]),
+        [['shops.0.lines.0', 'out_of_stock']]
+      )
+    }
   })
 })
 
@@ -745,6 +737,48 @@ test.group('T-CHK-013 the delivery fee of the quote', (group) => {
     assert.deepEqual(response.body.data.problems, [])
     assert.lengthOf(quotes(), 1)
   })
+
+  test('T-CHK-013 a shop whose lines are all sold out is not priced and the courier is not asked for it; the grand total is the total of the shop that can be bought', async ({
+    assert,
+  }) => {
+    const first = await tee()
+    const second = await world()
+    const plain = await publishedPlain(second, { priceMinor: 350000, onHand: 5 })
+    const pl = plain.variants.get('PL')!
+    // The second shop could be quoted by the courier, which is what must not happen.
+    await bookingShop(second)
+    courier.script.rates = [{ ok: true, value: { chargeMinor: 18000 } }]
+    const { client } = await customer()
+    const firstLine = await addLine(client, first.bm, 1)
+    const secondLine = await addLine(client, pl, 1)
+    await orderLines([firstLine, secondLine])
+    await db.from('inventory_items').where('variant_id', pl).update({ on_hand: 0 })
+    const addressId = await savedAddress(client, POKHARA)
+
+    const response = await quote(client, signedBody(addressId))
+    assert.equal(response.status, 200, response.text)
+    const data = response.body.data
+    // The first shop has no courier account: its zone rate for Kaski.
+    assert.deepEqual(data.shops[0].shipping_fee, npr(15050))
+    assert.deepEqual(data.shops[0].total, npr(129900 + 15050))
+    const soldOut = data.shops[1]
+    assert.deepEqual(soldOut.shop, { slug: second.shop.slug, name: second.shop.name })
+    assert.deepEqual(soldOut.items_subtotal, npr(0))
+    assert.deepEqual(soldOut.lines[0].line_total, npr(350000))
+    assert.isNull(soldOut.shipping_fee)
+    assert.isNull(soldOut.total)
+    assert.isNull(soldOut.delivery_estimate_days)
+    assert.deepEqual(data.grand_total, npr(129900 + 15050))
+    // Its line problem is the only one: no delivery problem for a shop that was never asked.
+    assert.deepEqual(
+      data.problems.map((problem: { field: string; code: string }) => [
+        problem.field,
+        problem.code,
+      ]),
+      [['shops.1.lines.0', 'out_of_stock']]
+    )
+    assert.lengthOf(quotes(), 0)
+  })
 })
 
 test.group('T-CHK-013 when COD is unavailable', (group) => {
@@ -840,15 +874,23 @@ test.group('T-CHK-013 when COD is unavailable', (group) => {
     ])
   })
 
-  type ShopOrderState = 'awaiting_acceptance' | 'accepted' | 'cancelled' | 'completed'
-  type ParcelState = 'shipped' | 'delivered' | 'returned_to_origin'
-  type PhoneOrder = {
-    shopOrder: ShopOrderState
-    parcel?: ParcelState
+  type ShopOrderState = 'awaiting_acceptance' | 'accepted' | 'cancelled' | 'completed' | 'rejected'
+  type ParcelState =
+    | 'shipped'
+    | 'delivery_failed'
+    | 'returning'
+    | 'delivered'
+    | 'returned_to_origin'
+  // One shop order of an order, and its manual parcel when it has one.
+  type ShopPart = { shopId: string; shopOrder: ShopOrderState; parcel?: ParcelState }
+  type OrderPlan = {
     order?: string
     method?: string
     hash?: Buffer
+    // An order of a signed-in user (it still carries the phone hash), else a guest's.
+    customerUserId?: string
   }
+  type PhoneOrder = OrderPlan & { shopOrder: ShopOrderState; parcel?: ParcelState }
 
   // The columns each shop order status ties to it (`shop_orders_*_check`, docs/04a §11.2).
   function shopOrderState(state: ShopOrderState): Record<string, unknown> {
@@ -863,6 +905,12 @@ test.group('T-CHK-013 when COD is unavailable', (group) => {
           cancel_reason: 'customer_cancelled',
           cancelled_at: db.raw('now()'),
         }
+      case 'rejected':
+        return {
+          status: 'rejected',
+          rejection_reason: 'out_of_stock',
+          rejected_at: db.raw('now()'),
+        }
       case 'completed':
         return {
           status: 'completed',
@@ -872,36 +920,50 @@ test.group('T-CHK-013 when COD is unavailable', (group) => {
     }
   }
 
-  // A guest's order with one shop order, and a manual parcel when it has one (docs/04a §11).
-  async function orderOfPhone(shopId: string, plan: PhoneOrder) {
-    const order = await insertGuestOrder({
+  // An order with a shop order for each part, `-1`, `-2`, and a manual parcel where a part has one (docs/04a §11).
+  async function orderOfShops(parts: ShopPart[], plan: OrderPlan = {}) {
+    const values = {
       status: plan.order ?? 'placed',
       payment_method: plan.method ?? 'cod',
       contact_phone_hash: plan.hash ?? phoneHashOfGuest(),
-    })
-    const [shopOrder] = await db
-      .table('shop_orders')
-      .insert(
-        shopOrderValues(order.id, shopId, `${order.number}-1`, shopOrderState(plan.shopOrder))
-      )
-      .returning('id')
-    if (plan.parcel) {
-      await db.table('shipments').insert({
-        shop_order_id: shopOrder.id,
-        shop_id: shopId,
-        status: plan.parcel,
-        shipped_at: db.raw(`now() - interval '1 day'`),
-        courier_name: 'Own delivery',
-        attempt_count: 1,
-        ...(plan.parcel === 'delivered'
-          ? {
-              delivered_at: db.raw('now()'),
-              return_window_ends_at: db.raw(`now() + interval '7 days'`),
-            }
-          : {}),
-      })
+    }
+    const order = plan.customerUserId
+      ? await insertOrder({ ...values, customer_user_id: plan.customerUserId })
+      : await insertGuestOrder(values)
+    for (const [index, part] of parts.entries()) {
+      const [shopOrder] = await db
+        .table('shop_orders')
+        .insert(
+          shopOrderValues(
+            order.id,
+            part.shopId,
+            `${order.number}-${index + 1}`,
+            shopOrderState(part.shopOrder)
+          )
+        )
+        .returning('id')
+      if (part.parcel) {
+        await db.table('shipments').insert({
+          shop_order_id: shopOrder.id,
+          shop_id: part.shopId,
+          status: part.parcel,
+          shipped_at: db.raw(`now() - interval '1 day'`),
+          courier_name: 'Own delivery',
+          attempt_count: 1,
+          ...(part.parcel === 'delivered'
+            ? {
+                delivered_at: db.raw('now()'),
+                return_window_ends_at: db.raw(`now() + interval '7 days'`),
+              }
+            : {}),
+        })
+      }
     }
   }
+
+  // The usual order: one shop order.
+  const orderOfPhone = (shopId: string, plan: PhoneOrder) =>
+    orderOfShops([{ shopId, shopOrder: plan.shopOrder, parcel: plan.parcel }], plan)
 
   test('T-CHK-013 the open COD orders of the recipient phone count while a shop order awaits acceptance or is accepted and has no delivered or returned parcel', async ({
     assert,
@@ -971,6 +1033,99 @@ test.group('T-CHK-013 when COD is unavailable', (group) => {
     const elsewhere = await savedAddress(client, { recipient_phone: '9861234567' })
     const other = await quote(client, signedBody(elsewhere))
     assert.deepEqual(codOf(other), [{ method: 'cod', available: true }])
+  })
+
+  test('T-CHK-013 a rejected shop order does not count for the phone, and a returning or delivery_failed parcel still does', async ({
+    assert,
+  }) => {
+    const { w, bm } = await tee()
+    const { shopId } = w.shop
+    const client = await visitor()
+    await addLine(client, bm, 1)
+
+    // Two rejected shop orders add nothing; one failed delivery and one parcel on its way back are still open.
+    await orderOfPhone(shopId, { shopOrder: 'rejected', order: 'in_progress' })
+    await orderOfPhone(shopId, { shopOrder: 'rejected', order: 'in_progress' })
+    await orderOfPhone(shopId, {
+      shopOrder: 'accepted',
+      parcel: 'delivery_failed',
+      order: 'in_progress',
+    })
+    await orderOfPhone(shopId, { shopOrder: 'accepted', parcel: 'returning', order: 'in_progress' })
+    const two = await quote(client, guestBody())
+    assert.equal(two.status, 200, two.text)
+    assert.deepEqual(codOf(two), [{ method: 'cod', available: true }])
+
+    await orderOfPhone(shopId, { shopOrder: 'accepted', parcel: 'returning', order: 'in_progress' })
+    const three = await quote(client, guestBody())
+    assert.deepEqual(codOf(three), [{ method: 'cod', available: false }])
+    assert.equal(three.body.data.problems[0].message, OPEN_ORDERS_MESSAGE)
+  })
+
+  test('T-CHK-013 an order with one delivered and one waiting shop order still counts for the phone', async ({
+    assert,
+  }) => {
+    const { w, bm } = await tee()
+    const firstShop = w.shop.shopId
+    const secondShop = await insertShop()
+    const client = await visitor()
+    await addLine(client, bm, 1)
+    // One open order is enough to stop COD.
+    await setSetting('cod_max_open_orders_per_customer', 1)
+
+    // Both shop orders delivered: the order is done, whatever its status says.
+    await orderOfShops(
+      [
+        { shopId: firstShop, shopOrder: 'accepted', parcel: 'delivered' },
+        { shopId: secondShop, shopOrder: 'accepted', parcel: 'delivered' },
+      ],
+      { order: 'in_progress' }
+    )
+    const done = await quote(client, guestBody())
+    assert.equal(done.status, 200, done.text)
+    assert.deepEqual(codOf(done), [{ method: 'cod', available: true }])
+
+    // One delivered and one awaiting acceptance: the second shop order keeps it open.
+    await orderOfShops(
+      [
+        { shopId: firstShop, shopOrder: 'accepted', parcel: 'delivered' },
+        { shopId: secondShop, shopOrder: 'awaiting_acceptance' },
+      ],
+      { order: 'in_progress' }
+    )
+    const open = await quote(client, guestBody())
+    assert.deepEqual(codOf(open), [{ method: 'cod', available: false }])
+  })
+
+  test('T-CHK-013 the account count keeps an order whose only parcel is delivered, where the phone count does not', async ({
+    assert,
+  }) => {
+    const { w, bm, user, client, addressId } = await buyer()
+    // Three orders of this account for the address phone, each accepted and delivered, the return window open.
+    for (let n = 0; n < 3; n++) {
+      await orderOfPhone(w.shop.shopId, {
+        shopOrder: 'accepted',
+        parcel: 'delivered',
+        order: 'in_progress',
+        customerUserId: user.id,
+      })
+    }
+    const response = await quote(client, signedBody(addressId))
+    assert.equal(response.status, 200, response.text)
+    assert.deepEqual(codOf(response), [{ method: 'cod', available: false }])
+    assert.equal(response.body.data.problems[0].message, OPEN_ORDERS_MESSAGE)
+
+    // The same phone on another account, or typed by a guest, is not stopped: by the phone rule those orders are done.
+    const other = await customer()
+    await addLine(other.client, bm, 1)
+    const otherAddress = await savedAddress(other.client)
+    const free = await quote(other.client, signedBody(otherAddress))
+    assert.equal(free.status, 200, free.text)
+    assert.deepEqual(codOf(free), [{ method: 'cod', available: true }])
+    const visitorClient = await visitor()
+    await addLine(visitorClient, bm, 1)
+    const asGuest = await quote(visitorClient, guestBody())
+    assert.deepEqual(codOf(asGuest), [{ method: 'cod', available: true }])
   })
 })
 

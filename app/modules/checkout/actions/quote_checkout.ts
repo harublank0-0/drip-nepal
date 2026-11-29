@@ -1,8 +1,9 @@
-import db from '@adonisjs/lucid/services/db'
 import { DomainError } from '#exceptions/domain_error'
-import { cartView, type CartOwner, type CartView } from '#modules/cart/queries'
+import { cartView, type ActiveCart, type CartOwner, type CartView } from '#modules/cart/queries'
+import { mapBounded } from '#modules/checkout/domain/bounded'
 import {
   buildQuote,
+  hasBuyableLine,
   isBlockingNotice,
   variantLabel,
   type CheckoutQuote,
@@ -14,7 +15,7 @@ import { checkAddressPlace, ownAddressDelivery, type AddressPlace } from '#modul
 import { deliveryFee } from '#modules/logistics/delivery_fee'
 import { placeNames } from '#modules/logistics/queries'
 import { phoneBlindIndex } from '#modules/platform/crypto/blind_index'
-import { settingIn } from '#modules/platform/settings'
+import { codLimits } from '#modules/platform/settings'
 import { openCodOrdersOfAccount, openCodOrdersOfPhone } from '#modules/orders/queries'
 
 /*
@@ -42,13 +43,15 @@ import { openCodOrdersOfAccount, openCodOrdersOfPhone } from '#modules/orders/qu
  * `CART_CHANGED`.
  *
  * The groups, lines, problems, totals and the COD rules are
- * `domain/quote.ts`. Here: the delivery fee of each group (`deliveryFee`, in
- * parallel: one shop is one call, and several shops should not wait on each
- * other's courier), the two COD settings (read on the plain connection, as
- * 04a §15.1 reads values that move money where they are used), and the open
- * COD orders of the account (a user only) and of the recipient phone, which is
- * the blind index of the address's phone for a saved address or of the guest's
- * number (A-60).
+ * `domain/quote.ts`. Here: the delivery fee of each group that has something
+ * to buy (`deliveryFee`; a group of only sold-out or unavailable lines is not
+ * priced and the courier is not asked), at most `FEE_FAN_OUT` shops at a time
+ * so a cart of many shops does not open that many courier calls and read
+ * chains at once, the two COD settings (`codLimits`, read on the plain
+ * connection, as 04a §15.1 reads values that move money where they are used),
+ * and the open COD orders of the account (a user only) and of the recipient
+ * phone, which is the blind index of the address's phone for a saved address
+ * or of the guest's number (A-60).
  */
 export type QuoteCheckoutCommand =
   | {
@@ -61,19 +64,15 @@ export type QuoteCheckoutCommand =
   | {
       kind: 'guest'
       tokenHash: Buffer
+      // The cart the guest's admission already found for the token (null: none), so it is not read twice.
+      cart?: ActiveCart | null
       place: AddressPlace
       // The guest's number in E.164; it is the recipient phone of this checkout.
       recipientPhoneE164: string
     }
 
-const DEFAULT_COD_MAX_ORDER_VALUE_MINOR = 2_000_000
-const DEFAULT_COD_MAX_OPEN_ORDERS = 3
-
-// A settings value that must be a whole number; the seeded default otherwise.
-async function integerSetting(key: string, fallback: number): Promise<number> {
-  const value = await settingIn<unknown>(db.connection(), key, fallback)
-  return typeof value === 'number' && Number.isSafeInteger(value) ? value : fallback
-}
+// Shops whose delivery fee is asked for at once.
+const FEE_FAN_OUT = 4
 
 // The blocking notices of one line, in the cart's order.
 function noticesOf(view: CartView): Map<string, QuoteNotice[]> {
@@ -103,6 +102,7 @@ function linesOf(shop: CartView['shops'][number], notices: Map<string, QuoteNoti
 
 export async function quoteCheckout(command: QuoteCheckoutCommand): Promise<CheckoutQuote> {
   let owner: CartOwner
+  let admittedCart: ActiveCart | null | undefined
   let districtCode: string
   let localLevelCode: string
   let phoneHash: Buffer
@@ -116,6 +116,7 @@ export async function quoteCheckout(command: QuoteCheckoutCommand): Promise<Chec
     const address = await ownAddressDelivery(command.userId, command.addressId)
     if (!address) throw new DomainError('NOT_FOUND')
     owner = { kind: 'user', userId: command.userId }
+    admittedCart = undefined
     districtCode = address.districtCode
     localLevelCode = address.localLevelCode
     phoneHash = address.recipientPhoneHash
@@ -123,13 +124,14 @@ export async function quoteCheckout(command: QuoteCheckoutCommand): Promise<Chec
   } else {
     await checkAddressPlace(command.place, { fieldPrefix: 'address.' })
     owner = { kind: 'guest', tokenHash: command.tokenHash }
+    admittedCart = command.cart
     districtCode = command.place.districtCode
     localLevelCode = command.place.localLevelCode
     phoneHash = phoneBlindIndex(command.recipientPhoneE164)
     accountUserId = null
   }
 
-  const view = await cartView(owner)
+  const view = await cartView(owner, { cart: admittedCart })
   if (view.shops.length === 0) {
     throw new DomainError('CART_CHANGED', {
       detail: 'Your cart is empty or has changed. Check it and try again.',
@@ -137,37 +139,46 @@ export async function quoteCheckout(command: QuoteCheckoutCommand): Promise<Chec
   }
 
   const notices = noticesOf(view)
-  const fees = await Promise.all(view.shops.map((shop) => deliveryFee(shop.id, districtCode)))
+  const groupLines = view.shops.map((shop) => linesOf(shop, notices))
+  // Only a group with something to buy is priced for delivery; the others stay null, with no problem.
+  const priced = view.shops.flatMap((shop, index) =>
+    hasBuyableLine(groupLines[index]) ? [{ shop, index }] : []
+  )
+  const fees = new Map(
+    await mapBounded(priced, FEE_FAN_OUT, async ({ shop, index }) => {
+      const fee = await deliveryFee(shop.id, districtCode)
+      return [index, fee] as const
+    })
+  )
   const groups = view.shops.map((shop, index): QuoteGroupInput => {
-    const fee = fees[index]
+    const fee = fees.get(index)
     return {
       shop: { slug: shop.slug, name: shop.name },
-      lines: linesOf(shop, notices),
+      lines: groupLines[index],
       itemsSubtotalMinor: shop.itemsSubtotalMinor,
-      delivery: fee.available
-        ? {
-            shippingFeeMinor: fee.feeMinor,
-            estimateDays: { min: fee.estMinDays, max: fee.estMaxDays },
-          }
-        : null,
+      delivery:
+        fee?.available === true
+          ? {
+              shippingFeeMinor: fee.feeMinor,
+              estimateDays: { min: fee.estMinDays, max: fee.estMaxDays },
+            }
+          : null,
     }
   })
 
-  // The district's name only when a problem will name it.
+  /*
+   * The district's name only when a delivery problem will name it, that is when a group that was
+   * asked does not deliver. The raw code stands in when the reference data has no name for the
+   * local level (`placeNames` reads inactive units too, so that is rare): a message with the code
+   * beats none.
+   */
   let districtName = districtCode
-  if (groups.some((group) => group.delivery === null)) {
+  if (priced.some(({ index }) => groups[index].delivery === null)) {
     const names = await placeNames([localLevelCode])
     districtName = names.get(localLevelCode)?.district ?? districtCode
   }
 
-  const maxOrderValueMinor = await integerSetting(
-    'cod_max_order_value_minor',
-    DEFAULT_COD_MAX_ORDER_VALUE_MINOR
-  )
-  const maxOpenOrders = await integerSetting(
-    'cod_max_open_orders_per_customer',
-    DEFAULT_COD_MAX_OPEN_ORDERS
-  )
+  const { maxOrderValueMinor, maxOpenOrders } = await codLimits()
   const openOrdersOfAccount =
     accountUserId === null ? 0 : await openCodOrdersOfAccount(accountUserId)
   const openOrdersOfPhone = await openCodOrdersOfPhone(phoneHash)

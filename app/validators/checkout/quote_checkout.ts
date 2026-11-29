@@ -1,7 +1,7 @@
 import vine from '@vinejs/vine'
 import { QUOTE_PAYMENT_METHODS } from '#modules/checkout/domain/quote'
 import { ADDRESS_LIMITS } from '#shared/constants/limits'
-import { accountEmail } from '#validators/support/account_email'
+import { optionalAccountEmail } from '#validators/support/account_email'
 import { nepalMobile } from '#validators/support/nepal_mobile'
 import { nfcText } from '#validators/support/nfc_text'
 import { districtCode, localLevelCode, provinceCode, wardNo } from '#validators/identity/address'
@@ -21,11 +21,11 @@ import { districtCode, localLevelCode, provinceCode, wardNo } from '#validators/
  * - Guest: `guest.name` as `recipient_name` is (`nfcText`, 1 to 100 code
  *   points); `guest.phone` as `recipient_phone` is (`nepalMobile`, E.164, item
  *   code `nepal_mobile`); `guest.email` optional, with the account email rule
- *   (`accountEmail`: trimmed, lower-cased, at most 254 characters), and a blank
- *   one reads as none. `address` has the code, ward, area and landmark members
- *   of `createAddress`, with its rules; whether the codes form one active
- *   chain and the ward is in range is the action's check (`location_mismatch`,
- *   `ward_out_of_range`).
+ *   (`optionalAccountEmail`: trimmed, lower-cased, at most 254 characters), and a
+ *   blank one, `""` or spaces, reads as none. `address` has the code, ward,
+ *   area and landmark members of `createAddress`, with its rules; whether the
+ *   codes form one active chain and the ward is in range is the action's check
+ *   (`location_mismatch`, `ward_out_of_range`).
  */
 export const QUOTE_MEMBERS = ['address_id', 'payment_method'] as const
 export const QUOTE_GUEST_MEMBERS = ['guest', 'address', 'payment_method'] as const
@@ -48,7 +48,7 @@ export const quoteGuestCheckoutValidator = vine.create({
   guest: vine.object({
     name: nfcText(ADDRESS_LIMITS.recipientName),
     phone: nepalMobile(),
-    email: accountEmail().nullable().optional(),
+    email: optionalAccountEmail().nullable().optional(),
   }),
   address: vine.object({
     province_code: provinceCode(),

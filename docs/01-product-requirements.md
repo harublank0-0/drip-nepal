@@ -969,7 +969,7 @@ Edited 2026-11-23: from the single-seller launch (R1-S) a guest may also check o
 - AC-FR-CHK-001-2: A user without a verified email gets 403 `EMAIL_NOT_VERIFIED`. A user without a mobile number is asked to add one before the review step.
 - AC-FR-CHK-001-3: The address must be one of the user's own non-archived addresses. If a shop does not cover its district, `quoteCheckout` still answers 200 and marks that shop with the problem `delivery_not_available`, pricing the shops that deliver, and `placeOrder` returns 422 `DELIVERY_NOT_AVAILABLE` naming the shop ([06 §13.4](06-api-design.md#134-customer); cross-doc check decision, 2026-10-01).
 - AC-FR-CHK-001-4: When `checkout_enabled` is false, the checkout page shows the maintenance banner and `quoteCheckout`, `placeOrder` and `startOrderPayment` answer 503 `PROVIDER_UNAVAILABLE` with the banner text ([06 §5.2](06-api-design.md#52-codes); a dedicated `CHECKOUT_DISABLED` code is proposed there) (FR-ADM-010).
-- AC-FR-CHK-001-5 (R1-S, guest path; part 4e): A guest who is not signed in gets a quote for the cart their cart cookie names by sending a name, a Nepal mobile number, an optional email and an address in the body instead of `address_id`; the address is validated as a saved address is, and a shop that does not cover its district is a `delivery_not_available` problem as in AC-FR-CHK-001-3. A signed-in user never takes the guest path: one whose email is not verified gets 403 `EMAIL_NOT_VERIFIED` and may sign out to check out as a guest ([06 §13.4](06-api-design.md#134-customer)). The placement criteria of the guest path follow with launch part 4f.
+- AC-FR-CHK-001-5 (R1-S, guest path; part 4e): A guest who is not signed in gets a quote for the cart their cart cookie names by sending a name, a Nepal mobile number, an optional email and an address in the body instead of `address_id`; the address is validated as a saved address is, and a shop that does not cover its district is a `delivery_not_available` problem as in AC-FR-CHK-001-3. A signed-in user never takes the guest path: one whose email is not verified gets 403 `EMAIL_NOT_VERIFIED` and may sign out to check out as a guest ([06 §13.4](06-api-design.md#134-customer)). The placement criteria of the guest path follow with launch part 4f, and AC-FR-CHK-001-1's `/login` redirect stands until the checkout page of part 4g.
 
 #### FR-CHK-002 Server-authoritative pricing and PRICE_CHANGED
 
@@ -1017,14 +1017,14 @@ R1.1 · **Must** · J-06 · `startOrderPayment`, `receivePaymentWebhook` · T-PA
 
 #### FR-CHK-007 COD risk limits
 
-R1 · **Must** · J-05 · `placeOrder` · T-CHK area
+R1 · **Must** · J-05 · `placeOrder`, and since R1-S part 4e `quoteCheckout` · T-CHK area
 
 Edited 2026-11-23: a guest order (R1-S) has no customer account to count, so the open-order limit counts by phone number and a per-network limit is added [Assumption A-60]; the criteria are amended with launch part 4 ([12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s)).
 
 - AC-FR-CHK-007-1: A COD order with a grand total above `cod_max_order_value_minor` (Rs 20,000 [A-08, Open OD-18]) returns 422 `COD_LIMIT_EXCEEDED`.
 - AC-FR-CHK-007-2: A customer who already has `cod_max_open_orders_per_customer` (default 3 [A-08, Open OD-18]) open COD orders (an order with any shop order not yet terminal) cannot place another COD order and gets 422 `COD_LIMIT_EXCEEDED`.
 - AC-FR-CHK-007-3: Both limits are read from `platform_settings` inside the `placeOrder` transaction, so a change applies to the next order placed. Changes are audited with the old and new value.
-- AC-FR-CHK-007-4 (R1-S; part 4e for the quote, part 4f for placement): The open-order limit also counts by the delivery phone: the COD orders whose `contact_phone_hash` is the recipient phone's, guest and signed-in together, while one of their shop orders is not yet delivered, returned or cancelled ([Assumption A-60], decided 2026-11-29). `quoteCheckout` marks COD unavailable with a `cod_limit_exceeded` problem when the value cap or either open-order limit is reached; `placeOrder` refuses with 422 `COD_LIMIT_EXCEEDED`.
+- AC-FR-CHK-007-4 (R1-S; part 4e for the quote, part 4f for placement): The open-order limit also counts by the delivery phone: the COD orders whose `contact_phone_hash` is the recipient phone's, guest and signed-in together, while one of their shop orders is still awaiting acceptance or accepted and its parcel is not yet delivered or returned to origin, so a delivered, returned, cancelled, rejected or completed one does not count ([Assumption A-60], decided 2026-11-29). `quoteCheckout` marks COD unavailable with a `cod_limit_exceeded` problem when the value cap or either open-order limit is reached; `placeOrder` refuses with 422 `COD_LIMIT_EXCEEDED`.
 
 ### 7.9 Orders (FR-ORD)
 

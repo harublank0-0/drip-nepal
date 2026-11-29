@@ -5,7 +5,7 @@ import {
   readGuestToken,
   type GuestToken,
 } from '#controllers/support/cart_cookie'
-import { activeCart, type CartOwner } from '#modules/cart/queries'
+import { activeCart, type ActiveCart, type CartOwner } from '#modules/cart/queries'
 import {
   clientNetwork,
   rateLimitKey,
@@ -37,8 +37,13 @@ import {
  * add: `getCart`, `updateCartItem`, `removeCartItem` and `quoteCheckout`.
  */
 
-// `guest` is the token a successful guest write renews the cookie with; null for a signed-in user.
-export type Caller = { owner: CartOwner; guest: GuestToken | null }
+/*
+ * `guest` is the token a successful guest write renews the cookie with; null for a signed-in user.
+ * `cart` is what the admission read for a guest's token (null: it names no active cart); undefined
+ * when it read nothing (a signed-in user, a fresh token), so a caller that reads the cart next can
+ * pass it on instead of finding it again.
+ */
+export type Caller = { owner: CartOwner; guest: GuestToken | null; cart?: ActiveCart | null }
 
 const charge = (name: RateLimitName, key: string) =>
   rateLimiter(name).consume(rateLimitKey(name, key))
@@ -67,12 +72,13 @@ export async function admit(ctx: HttpContext, call: 'add' | 'read'): Promise<Cal
     return { owner: { kind: 'guest', tokenHash: guest.hash }, guest }
   }
   const owner: CartOwner = { kind: 'guest', tokenHash: held.hash }
-  if (await activeCart(owner)) {
+  const cart = await activeCart(owner)
+  if (cart) {
     await charge(call === 'add' ? 'cart_add' : 'cart_guest', held.hash.toString('hex'))
   } else {
     await charge('cart_guest_ip', network())
     // An old or made-up token: a read drops it, so the next read takes the free no-cookie path.
     if (call === 'read') clearGuestCookie(ctx)
   }
-  return { owner, guest: held }
+  return { owner, guest: held, cart }
 }

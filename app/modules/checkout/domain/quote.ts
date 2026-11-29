@@ -21,7 +21,12 @@ import { formatNPR } from '#shared/format/money'
  *   `total` is its subtotal plus the fee; one that does not (an uncovered
  *   district, or no rate for the zone) has `null` for all three and a
  *   `delivery_not_available` problem on `shops.N` naming the shop and the
- *   district. `grandTotalMinor` sums the `total`s of the groups that deliver.
+ *   district. A group with no buyable line (every line `out_of_stock` or
+ *   `unavailable`, so nothing in it is counted) is not priced at all: the same
+ *   three `null`s and no delivery problem, its line problems being the reason,
+ *   and the action does not ask the courier for it. `grandTotalMinor` sums the
+ *   `total`s of the groups that deliver, so such a group adds nothing to it or
+ *   to the COD value check.
  * - Payment: R1 offers COD only (`esewa` and `khalti` are R1.1). COD is
  *   unavailable, with a `cod_limit_exceeded` problem on `payment_method` for
  *   each reason that holds, when the grand total is above the order cap
@@ -71,7 +76,7 @@ export type QuoteGroupInput = {
   shop: { slug: string; name: string }
   lines: QuoteLine[]
   itemsSubtotalMinor: number
-  // Null when the shop does not deliver to the address district.
+  // Null when the shop does not deliver to the address district, and for a group with no buyable line.
   delivery: GroupDelivery | null
 }
 
@@ -125,13 +130,25 @@ export function lineProblems(groups: readonly QuoteGroupInput[]): QuoteProblem[]
   )
 }
 
-// A problem for each group that does not deliver, naming its shop and the district.
+// A line the customer cannot buy now: sold out, or no longer offered. The cart leaves it out of every subtotal.
+const isUnbuyable = (line: QuoteLine) =>
+  line.notices.some((notice) => notice.kind === 'out_of_stock' || notice.kind === 'unavailable')
+
+// Whether anything in a group can be bought; a group where nothing can is not priced for delivery.
+export const hasBuyableLine = (lines: readonly QuoteLine[]) =>
+  lines.some((line) => !isUnbuyable(line))
+
+/*
+ * A problem for each group that does not deliver, naming its shop and the
+ * district. A group with no buyable line has none: it was never asked, and its
+ * line problems say why it cannot be bought.
+ */
 export function deliveryProblems(
   groups: readonly QuoteGroupInput[],
   districtName: string
 ): QuoteProblem[] {
   return groups.flatMap((group, shopIndex) =>
-    group.delivery === null
+    group.delivery === null && hasBuyableLine(group.lines)
       ? [
           {
             field: `shops.${shopIndex}`,

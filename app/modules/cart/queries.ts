@@ -28,17 +28,23 @@ export type {
 
 type ReadOptions = { client?: QueryClientContract }
 
+// What `activeCart` finds: the cart's ID and its version.
+export type ActiveCart = { id: string; version: number }
+
 /*
  * The owner's active cart, found as docs/07 §4.6 says: by `user_id`, or by
  * `guest_token_hash`, among `active` carts only (the unique indexes of 04a
  * §10.1 cover those). Null when there is none; a read never creates one.
  */
-export async function activeCart(owner: CartOwner, options: ReadOptions = {}) {
+export async function activeCart(
+  owner: CartOwner,
+  options: ReadOptions = {}
+): Promise<ActiveCart | null> {
   const client = options.client ?? db.connection()
   const query = client.from('carts').where('status', 'active')
   if (owner.kind === 'user') query.where('user_id', owner.userId)
   else query.where('guest_token_hash', owner.tokenHash)
-  const row: { id: string; version: number } | null = await query.select('id', 'version').first()
+  const row: ActiveCart | null = await query.select('id', 'version').first()
   return row
 }
 
@@ -148,10 +154,16 @@ type MediaRow = {
  * A write passes its transaction as `client`, so the answer is the state it
  * has just made. Separate reads otherwise, not one snapshot (as
  * `storefrontProduct`): a catalog change between them shows on the next read.
+ * A caller that has just found the cart (a guest's admission, which reads it
+ * to key its limit) passes it as `cart`, so it is not read twice: `null` is
+ * "found none", `undefined` is "look".
  */
-export async function cartView(owner: CartOwner, options: ReadOptions = {}): Promise<CartView> {
+export async function cartView(
+  owner: CartOwner,
+  options: ReadOptions & { cart?: ActiveCart | null } = {}
+): Promise<CartView> {
   const client = options.client ?? db.connection()
-  const cart = await activeCart(owner, { client })
+  const cart = options.cart !== undefined ? options.cart : await activeCart(owner, { client })
   if (!cart) return emptyCartView()
 
   const lines: LineRow[] = await client

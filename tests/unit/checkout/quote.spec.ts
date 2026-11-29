@@ -5,6 +5,7 @@ import {
   deliveryProblems,
   grandTotalMinor,
   groupTotalMinor,
+  hasBuyableLine,
   isBlockingNotice,
   lineProblems,
   OPEN_ORDERS_MESSAGE,
@@ -45,6 +46,14 @@ const group = (overrides: Partial<QuoteGroupInput> = {}): QuoteGroupInput => ({
 
 const noDelivery = (overrides: Partial<QuoteGroupInput> = {}) =>
   group({ delivery: null, ...overrides })
+
+// A group where nothing can be bought: its only line is sold out, so nothing is counted and it is never priced.
+const soldOut = (overrides: Partial<QuoteGroupInput> = {}) =>
+  noDelivery({
+    lines: [line({ notices: [{ kind: 'out_of_stock', available: null }] })],
+    itemsSubtotalMinor: 0,
+    ...overrides,
+  })
 
 const cod = (overrides: Partial<CodFacts> = {}): CodFacts => ({
   grandTotalMinor: 269800,
@@ -91,13 +100,6 @@ test.group('T-CHK-013 the totals', () => {
     assert.equal(grandTotalMinor([group(), second, third]), 269800 + 360000)
     assert.equal(grandTotalMinor([third]), 0)
     assert.equal(grandTotalMinor([]), 0)
-  })
-
-  test('T-CHK-013 a group whose lines are all flagged still totals its fee on a zero subtotal', ({
-    assert,
-  }) => {
-    const flagged = group({ itemsSubtotalMinor: 0 })
-    assert.equal(groupTotalMinor(flagged), 10000)
   })
 })
 
@@ -169,6 +171,52 @@ test.group('T-CHK-013 the problems of lines and shops', () => {
       },
     ])
     assert.deepEqual(deliveryProblems([group()], 'Lalitpur'), [])
+  })
+
+  test('T-CHK-013 a group is buyable while any line is not sold out or unavailable; a changed price or low stock does not make it unbuyable', ({
+    assert,
+  }) => {
+    const sold = line({ notices: [{ kind: 'out_of_stock', available: null }] })
+    const gone = line({ notices: [{ kind: 'unavailable', available: null }] })
+    const dearer = line({ notices: [{ kind: 'price_changed', available: null }] })
+    const few = line({ notices: [{ kind: 'insufficient_stock', available: 1 }] })
+    const both = line({
+      notices: [
+        { kind: 'price_changed', available: null },
+        { kind: 'out_of_stock', available: null },
+      ],
+    })
+    assert.isTrue(hasBuyableLine([line()]))
+    assert.isTrue(hasBuyableLine([dearer]))
+    assert.isTrue(hasBuyableLine([few]))
+    assert.isTrue(hasBuyableLine([sold, line()]))
+    assert.isTrue(hasBuyableLine([sold, gone, few]))
+    assert.isFalse(hasBuyableLine([sold]))
+    assert.isFalse(hasBuyableLine([gone]))
+    assert.isFalse(hasBuyableLine([sold, gone]))
+    // A price change on a line that is also sold out leaves it unbuyable.
+    assert.isFalse(hasBuyableLine([both]))
+    assert.isFalse(hasBuyableLine([]))
+  })
+
+  test('T-CHK-013 a group with no buyable line has no delivery problem, whatever its delivery', ({
+    assert,
+  }) => {
+    assert.deepEqual(deliveryProblems([soldOut()], 'Lalitpur'), [])
+    // The same shop with something to buy and no delivery is a problem, at its own index.
+    assert.deepEqual(
+      deliveryProblems(
+        [soldOut(), noDelivery({ shop: { slug: 'p', name: 'Pokhara Kicks' } })],
+        'Lalitpur'
+      ),
+      [
+        {
+          field: 'shops.1',
+          code: 'delivery_not_available',
+          message: 'Pokhara Kicks does not deliver to Lalitpur.',
+        },
+      ]
+    )
   })
 })
 
@@ -243,16 +291,14 @@ test.group('T-CHK-013 the whole quote', () => {
     assert.deepEqual(quote.problems, [])
   })
 
-  test('T-CHK-013 the problems run lines, then shops, then payment, and COD is judged on the grand total of the shops that deliver', ({
+  test('T-CHK-013 the problems run lines, then shops, then payment; COD is judged on the grand total of the shops that deliver; a sold-out shop is unpriced and has no delivery problem', ({
     assert,
   }) => {
     const quote = buildQuote({
       cartVersion: 3,
       groups: [
-        group({
-          lines: [line({ notices: [{ kind: 'out_of_stock', available: null }] })],
-          itemsSubtotalMinor: 0,
-        }),
+        group({ lines: [line({ notices: [{ kind: 'insufficient_stock', available: 1 }] })] }),
+        soldOut({ shop: { slug: 's', name: 'Sold Out Shop' } }),
         // Too dear for COD if it were counted; it is not, because it does not deliver.
         noDelivery({ itemsSubtotalMinor: 5000000, shop: { slug: 'p', name: 'Pokhara Kicks' } }),
       ],
@@ -264,16 +310,42 @@ test.group('T-CHK-013 the whole quote', () => {
         openOrdersOfPhone: 3,
       },
     })
-    assert.equal(quote.grandTotalMinor, 10000)
+    assert.equal(quote.grandTotalMinor, 269800)
+    assert.equal(quote.shops[0].totalMinor, 269800)
     assert.isNull(quote.shops[1].totalMinor)
+    assert.isNull(quote.shops[2].totalMinor)
     assert.deepEqual(quote.paymentMethods, [{ method: 'cod', available: false }])
     assert.deepEqual(
       quote.problems.map((problem) => [problem.field, problem.code]),
       [
-        ['shops.0.lines.0', 'out_of_stock'],
-        ['shops.1', 'delivery_not_available'],
+        ['shops.0.lines.0', 'insufficient_stock'],
+        ['shops.1.lines.0', 'out_of_stock'],
+        ['shops.2', 'delivery_not_available'],
         ['payment_method', 'cod_limit_exceeded'],
       ]
+    )
+  })
+
+  test('T-CHK-013 a sold-out shop adds nothing to the grand total or to the COD value check', ({
+    assert,
+  }) => {
+    // Its lines would put the order over the cap if they were counted.
+    const quote = buildQuote({
+      cartVersion: 3,
+      groups: [group(), soldOut({ itemsSubtotalMinor: 0 })],
+      districtName: 'Kathmandu',
+      cod: {
+        maxOrderValueMinor: 269800,
+        maxOpenOrders: 3,
+        openOrdersOfAccount: 0,
+        openOrdersOfPhone: 0,
+      },
+    })
+    assert.equal(quote.grandTotalMinor, 269800)
+    assert.deepEqual(quote.paymentMethods, [{ method: 'cod', available: true }])
+    assert.deepEqual(
+      quote.problems.map((problem) => problem.field),
+      ['shops.1.lines.0']
     )
   })
 })
