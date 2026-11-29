@@ -243,6 +243,23 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-11-29 by product owner: the rate type and branches of the delivery fee
+Ruling: The checkout's delivery fee quotes Nepal Can Move's door-to-door service: rate type
+        `Pickup/Collect`, the rate of the `Door2Door` booking. The destination branch is the
+        courier's active branch with the address's district (`logistics_branches.district_code`),
+        the first by name when several match [A-65]; the origin branch is chosen the same way for
+        the district of the shop's default pickup address. A district with no branch, a shop
+        without its own active courier account, or a failed call prices the shop order at its
+        zone rate (A-61); a district the shop does not cover stays undeliverable.
+Evidence: 12 §9 part 4 named the rate type and the district-to-branch mapping as design points;
+          on 2026-11-29 the product owner asked to start part 4 with the recommendations. The rate
+          types and the booking services are those of NCM's API document v2 and the demo host
+          (VX-16); production is still to be checked before go-live.
+ADR: ADR-0019 decision 6, edited 2026-11-29 (the port's `quoteRate`)
+Docs updated: 05 §3.3, 00 A-61, A-65, A-66, 03 §11.4, 04a §9.8 and §9.12, 10 §6, 12 §9 (R1-S part 4d-ii)  |  Status: Decided
+```
+
+```text
 Not an OD — Decided 2026-11-29 by product owner: which COD orders a phone has open
 Ruling: For the per-phone COD limit of A-60, an order counts as open while one of its shop
         orders is not yet delivered, returned or cancelled, so a repeat buyer is not blocked
@@ -1409,3 +1426,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 64. **OD-67 registered (2026-11-27, R1-S part 2f-iv-b).** §2.2 adds OD-67: whether a variant's stock history shows team members' names, found while building the history page, which names people by role only ([08 note 103](08-ui-ux-and-design-system.md#consistency-notes-for-editor)). Nothing blocks R1-S go-live; it is due before a shop with staff members joins. 00 §7.2 mirrors the row ([00 note 39](00-context-assumptions-and-questions.md#consistency-notes-for-editor)), and 02 J-11 step 4 points to it.
 65. **The interim home page replaced (2026-11-27, R1-S part 3d-iii-b-2).** The 2026-11-23 decision of §2.3, an interim home page until M4, ends early: the R1-S storefront home replaced it in the same component, and the redirects that land on `/` still do ([08 note 108](08-ui-ux-and-design-system.md#consistency-notes-for-editor)).
 66. **A-60's open COD orders decided (2026-11-29, R1-S part 4d-i).** §2.3 logs the product owner's ruling on which COD orders a phone has open, with the network setting's name ([00 A-60](00-context-assumptions-and-questions.md#6-proposed-defaults-and-assumptions-register)).
+67. **The delivery fee's rate type and branches decided (2026-11-29, R1-S part 4d-ii).** §2.3 logs the ruling: door to door (`Pickup/Collect`), branches by district, the first by name when several match, and the zone rate for every other case ([05 note 41](05-order-payment-and-inventory-lifecycles.md#consistency-notes-for-editor)).

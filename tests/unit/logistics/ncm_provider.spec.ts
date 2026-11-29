@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import {
   NCM_CAPABILITIES,
+  NCM_RATE_TIMEOUT_MS,
   NcmCourierProvider,
   ncmCallbackKeyEvent,
   ncmErrorFields,
@@ -8,6 +9,7 @@ import {
 import type {
   CourierAccount,
   CourierBookingRequest,
+  CourierRateRequest,
 } from '#modules/logistics/providers/courier_provider'
 
 /*
@@ -42,6 +44,15 @@ function bookingRequest(overrides: Partial<CourierBookingRequest> = {}): Courier
     packageDescription: '1 x Example item',
     instructions: null,
     weightGrams: 1500,
+    ...overrides,
+  }
+}
+
+function rateRequest(overrides: Partial<CourierRateRequest> = {}): CourierRateRequest {
+  return {
+    originBranchName: 'TINKUNE',
+    destinationBranchName: 'POKHARA',
+    serviceCode: 'Door2Door',
     ...overrides,
   }
 }
@@ -720,6 +731,251 @@ test.group('T-FUL-109 NCM adapter: reads', () => {
       ],
     })
   })
+
+  // `GET /api/v1/shipping-rate` (api-contract.md; VX-16, so unconfirmed): branch names only, and a
+  // `type` NCM does not know answers `200 {"charge":"0"}`, which is never a free delivery (A-61).
+  test('T-FUL-109 quoteRate sends the {type} rate type for {service}')
+    .with([
+      { service: 'Door2Door', type: 'Pickup/Collect', encoded: 'Pickup%2FCollect' },
+      { service: 'Branch2Door', type: 'Send', encoded: 'Send' },
+      { service: 'Door2Branch', type: 'D2B', encoded: 'D2B' },
+      { service: 'Branch2Branch', type: 'B2B', encoded: 'B2B' },
+    ])
+    .run(async ({ assert }, row) => {
+      const { ncm, sent } = fakeNcm([json(200, { charge: '150.00' })])
+      const result = await ncm.quoteRate(account, rateRequest({ serviceCode: row.service }))
+      assert.deepEqual(result, { ok: true, value: { chargeMinor: 15000 } })
+      assert.lengthOf(sent, 1)
+      assert.equal(sent[0].method, 'GET')
+      assert.equal(
+        sent[0].url,
+        `https://demo.example.test/api/v1/shipping-rate?creation=TINKUNE&destination=POKHARA&type=${row.encoded}`
+      )
+      // The token goes in the header as the other reads send it, and a GET has no body.
+      assert.equal(sent[0].headers.Authorization, `Token ${TOKEN}`)
+      assert.equal(sent[0].headers.Accept, 'application/json')
+      assert.isUndefined(sent[0].body)
+      assert.equal(sent[0].redirect, 'error')
+    })
+
+  test('T-FUL-109 quoteRate encodes the branch names in the query string', async ({ assert }) => {
+    const { ncm, sent } = fakeNcm([json(200, { charge: '99.00' })])
+    await ncm.quoteRate(
+      account,
+      rateRequest({ originBranchName: 'NEW BANESHWOR', destinationBranchName: 'A&B/C=D?' })
+    )
+    assert.equal(
+      sent[0].url,
+      'https://demo.example.test/api/v1/shipping-rate?creation=NEW%20BANESHWOR&destination=A%26B%2FC%3DD%3F&type=Pickup%2FCollect'
+    )
+    assert.notInclude(sent[0].url, TOKEN)
+  })
+
+  test('T-FUL-109 quoteRate makes no call for an unknown service or a blank branch', async ({
+    assert,
+  }) => {
+    const { ncm, sent } = fakeNcm([])
+    const unknown = await ncm.quoteRate(account, rateRequest({ serviceCode: 'Branch2Office' }))
+    assert.deepEqual(unknown, {
+      ok: false,
+      error: { code: 'invalid_request', httpStatus: null, fields: [], retryable: false },
+    })
+    const noOrigin = await ncm.quoteRate(account, rateRequest({ originBranchName: '  ' }))
+    assert.deepEqual(noOrigin, {
+      ok: false,
+      error: { code: 'invalid_branch', httpStatus: null, fields: ['creation'], retryable: false },
+    })
+    const noDestination = await ncm.quoteRate(account, rateRequest({ destinationBranchName: '' }))
+    assert.deepEqual(noDestination, {
+      ok: false,
+      error: {
+        code: 'invalid_branch',
+        httpStatus: null,
+        fields: ['destination'],
+        retryable: false,
+      },
+    })
+    // Not NCM's own type names: those are the rate vocabulary, not the booking one.
+    for (const serviceCode of ['Pickup/Collect', 'Send', 'D2B', 'B2B', '']) {
+      const result = await ncm.quoteRate(account, rateRequest({ serviceCode }))
+      assert.isFalse(result.ok)
+    }
+    assert.lengthOf(sent, 0)
+  })
+
+  test('T-FUL-109 quoteRate reads the charge {name} as {paisa} paisa')
+    .with([
+      { name: '"150.00"', charge: '150.00', paisa: 15000 },
+      { name: '"99"', charge: '99', paisa: 9900 },
+      { name: '"150.5"', charge: '150.5', paisa: 15050 },
+      { name: '"0.01"', charge: '0.01', paisa: 1 },
+      { name: '"1,299.50"', charge: '1,299.50', paisa: 129950 },
+      // Money fields are decimal strings, but the label's cod_charge came back as a number (VX-16).
+      { name: 'as the JSON number 150.5', charge: 150.5, paisa: 15050 },
+    ] as { name: string; charge: unknown; paisa: number }[])
+    .run(async ({ assert }, row) => {
+      const { ncm } = fakeNcm([json(200, { charge: row.charge })])
+      const result = await ncm.quoteRate(account, rateRequest())
+      assert.deepEqual(result, { ok: true, value: { chargeMinor: row.paisa } })
+    })
+
+  // None of these may become a delivery fee: the caller falls back to the zone rate (A-61).
+  test('T-FUL-109 quoteRate gives an error for {name}')
+    .with([
+      {
+        name: 'a charge of "0" (an unknown type)',
+        answer: json(200, { charge: '0' }),
+        code: 'unexpected_response',
+      },
+      {
+        name: 'a charge of "0.00"',
+        answer: json(200, { charge: '0.00' }),
+        code: 'unexpected_response',
+      },
+      {
+        name: 'a charge of the number 0',
+        answer: json(200, { charge: 0 }),
+        code: 'unexpected_response',
+      },
+      { name: 'a missing charge', answer: json(200, {}), code: 'unexpected_response' },
+      {
+        name: 'a null charge',
+        answer: json(200, { charge: null }),
+        code: 'unexpected_response',
+      },
+      {
+        name: 'a non-numeric charge',
+        answer: json(200, { charge: 'free' }),
+        code: 'unexpected_response',
+      },
+      {
+        name: 'an empty charge',
+        answer: json(200, { charge: '' }),
+        code: 'unexpected_response',
+      },
+      {
+        name: 'a negative charge',
+        answer: json(200, { charge: '-50.00' }),
+        code: 'unexpected_response',
+      },
+      {
+        name: 'a charge with three decimals',
+        answer: json(200, { charge: '99.999' }),
+        code: 'unexpected_response',
+      },
+      {
+        name: 'a charge that is an object',
+        answer: json(200, { charge: { amount: '150.00' } }),
+        code: 'unexpected_response',
+      },
+      {
+        name: 'a body that is a list',
+        answer: json(200, ['150.00']),
+        code: 'unexpected_response',
+      },
+      {
+        name: 'a 200 HTML page (a branch name NCM does not know)',
+        answer: { status: 200, body: '<html>Branch not found</html>' },
+        code: 'unexpected_response',
+      },
+      {
+        name: 'an HTML 502 from a proxy',
+        answer: { status: 502, body: '<html>Bad Gateway</html>' },
+        code: 'courier_error',
+      },
+      {
+        name: 'a 500',
+        answer: json(500, { detail: 'Server Error' }),
+        code: 'courier_error',
+      },
+      {
+        name: 'a 401 that repeats the token',
+        answer: json(401, { detail: `Invalid token ${TOKEN}` }),
+        code: 'auth_failed',
+      },
+      { name: 'a 403', answer: json(403, { detail: 'Forbidden' }), code: 'auth_failed' },
+      { name: 'a 404', answer: json(404, { detail: 'Not found.' }), code: 'not_found' },
+      {
+        name: 'a 429',
+        answer: json(429, { detail: 'Request was throttled.' }),
+        code: 'rate_limited',
+      },
+      {
+        name: 'a 400',
+        answer: json(400, { message: 'Invalid branch' }),
+        code: 'invalid_request',
+      },
+      { name: 'a timeout', answer: timeoutError(), code: 'timeout' },
+      {
+        name: 'a refused connection',
+        answer: causeError('ECONNREFUSED'),
+        code: 'connection_failed',
+      },
+      {
+        name: 'a connection lost after sending',
+        answer: causeError('UND_ERR_SOCKET'),
+        code: 'courier_error',
+      },
+      { name: 'a body that breaks while read', answer: 'break_body', code: 'courier_error' },
+    ] as { name: string; answer: Answer; code: string }[])
+    .run(async ({ assert }, row) => {
+      const { ncm, sent } = fakeNcm([row.answer])
+      const result = await ncm.quoteRate(account, rateRequest())
+      assert.isFalse(result.ok)
+      if (result.ok) return
+      assert.equal(result.error.code, row.code)
+      // A quote is never retried by the adapter; the caller decides (A-61).
+      assert.lengthOf(sent, 1)
+      assertNoSecrets(assert, result)
+    })
+
+  test('T-FUL-109 quoteRate ends a call that never answers with a timeout', async ({ assert }) => {
+    // The adapter's own timeout ends it; a timeout shorter than the rate's 3 seconds wins.
+    const { ncm } = fakeNcm(['hang'], 50)
+    const result = await ncm.quoteRate(account, rateRequest())
+    assert.isFalse(result.ok)
+    if (result.ok) return
+    assert.equal(result.error.code, 'timeout')
+  })
+
+  test('T-FUL-109 quoteRate waits at most 3 seconds in total; the other reads keep the adapter timeout', async ({
+    assert,
+  }) => {
+    const original = AbortSignal.timeout
+    const waits: number[] = []
+    AbortSignal.timeout = (milliseconds: number) => {
+      waits.push(milliseconds)
+      return original.call(AbortSignal, milliseconds)
+    }
+    try {
+      const { ncm } = fakeNcm([json(200, { charge: '150.00' }), json(200, ['TINKUNE'])])
+      await ncm.quoteRate(account, rateRequest())
+      await ncm.listAssignedBranches(account)
+    } finally {
+      AbortSignal.timeout = original
+    }
+    assert.equal(NCM_RATE_TIMEOUT_MS, 3000)
+    assert.deepEqual(waits, [3000, 10_000])
+  })
+
+  test('T-FUL-109 quoteRate sends nothing when the credentials cannot be used, or for production', async ({
+    assert,
+  }) => {
+    const { ncm, sent } = fakeNcm([])
+    const broken: CourierAccount = {
+      ...account,
+      credentials: async () => {
+        throw new Error('decrypt failed')
+      },
+    }
+    const noCredentials = await ncm.quoteRate(broken, rateRequest())
+    assert.isFalse(noCredentials.ok)
+    if (!noCredentials.ok) assert.equal(noCredentials.error.code, 'credentials_unavailable')
+    const production = await ncm.quoteRate({ ...account, environment: 'production' }, rateRequest())
+    assert.isFalse(production.ok)
+    if (!production.ok) assert.equal(production.error.code, 'not_configured')
+    assert.lengthOf(sent, 0)
+  })
 })
 
 test.group('T-FUL-109 NCM adapter: callbacks and errors', () => {
@@ -824,5 +1080,12 @@ test.group('T-FUL-109 NCM adapter: callbacks and errors', () => {
     assert.isFalse(NCM_CAPABILITIES.reference_lookup)
     assert.isFalse(NCM_CAPABILITIES.signed_callback)
     assert.isTrue(NCM_CAPABILITIES.branches)
+  })
+
+  test('T-FUL-109 NCM declares the rates capability, which the delivery fee asks for', ({
+    assert,
+  }) => {
+    assert.isTrue(NCM_CAPABILITIES.rates)
+    assert.isTrue(ncm.capabilities.rates)
   })
 })

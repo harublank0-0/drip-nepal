@@ -1,0 +1,665 @@
+import { test } from '@japa/runner'
+import db from '@adonisjs/lucid/services/db'
+import { ProviderCallInsideTransaction } from '#exceptions/programming_errors'
+import {
+  COURIER_RATE_TTL_MS,
+  RateCache,
+  deliveryFee,
+  firstBranchByName,
+  resetDeliveryFeeCache,
+  type DeliveryFee,
+} from '#modules/logistics/delivery_fee'
+import type {
+  CourierErrorCode,
+  CourierRateRequest,
+  CourierResult,
+} from '#modules/logistics/providers/courier_provider'
+import { encryptField } from '#modules/platform/crypto/field_encrypter'
+import {
+  NCM_TOKEN,
+  activeShop,
+  fakeCourier,
+  insertNcmAccount,
+  type FakeCourier,
+} from '#tests/support/courier'
+import { captureLogs } from '#tests/support/logs'
+import { next } from '#tests/support/schema_rows'
+
+/*
+ * T-CHK-012 (new): the delivery fee of a shop to a district (docs/05 §3.3,
+ * A-61; R1-S part 4d-ii). The courier's live rate when the shop books on its
+ * own active account, between a branch of its pickup district and a branch of
+ * the address's district; the shop's zone rate otherwise, and when the call
+ * gives no usable charge. The courier is the scripted fake of
+ * tests/support/courier.ts, so nothing leaves the process.
+ *
+ * The branches sit in districts no other test commits a branch to (the
+ * concurrency suite keeps TINKUNE in Kathmandu): the shop picks up in
+ * Bhaktapur and delivers to Kaski, which is in `outside_valley`.
+ */
+
+const PICKUP_DISTRICT = '307'
+const DESTINATION = '405'
+const DECOY_DISTRICT = '308'
+const ZONE = 'outside_valley'
+const OTHER_ZONE = 'ktm_valley'
+const ZONE_FEE = 9000
+const COURIER_FEE = 15050
+const ESTIMATE = { estMinDays: 2, estMaxDays: 5 }
+
+type Options = {
+  settings?: 'vendor' | 'platform' | 'none'
+  enabled?: boolean
+  accountStatus?: 'active' | 'suspended'
+  accountProvider?: 'ncm' | 'test_courier'
+  pickup?: 'default' | 'none' | 'not_default' | 'return_only'
+  originBranches?: string[]
+  destinationBranches?: string[]
+  inactiveDestination?: boolean
+  covered?: boolean
+  rated?: boolean
+  // Another world's branches, shared instead of new ones (a second shop on the same courier).
+  branchesOf?: World
+}
+
+type World = { shopId: string; accountId: string; origin: string[]; destination: string[] }
+
+// A branch with a name that cannot collide with another test's; the prefix sets the order.
+async function insertBranch(
+  prefix: string,
+  districtCode: string | null,
+  values: { provider?: string; active?: boolean } = {}
+) {
+  const name = `${prefix} ${next()}`
+  await db.table('logistics_branches').insert({
+    provider_code: values.provider ?? 'ncm',
+    name,
+    district_code: districtCode,
+    is_active: values.active ?? true,
+  })
+  return name
+}
+
+async function insertPickup(shopId: string, values: Record<string, unknown>) {
+  const level = await db
+    .from('local_levels')
+    .where('district_code', PICKUP_DISTRICT)
+    .orderBy('code')
+    .firstOrFail()
+  const district = await db.from('districts').where('code', PICKUP_DISTRICT).firstOrFail()
+  await db.table('shop_addresses').insert({
+    shop_id: shopId,
+    purpose: 'pickup',
+    contact_name: 'Ram Thapa',
+    contact_phone_enc: encryptField('9812345678', 'shop_addresses.contact_phone_enc'),
+    province_code: district.province_code,
+    district_code: PICKUP_DISTRICT,
+    local_level_code: level.code,
+    ward_no: 1,
+    area_tole_enc: encryptField('Thamel', 'shop_addresses.area_tole_enc'),
+    ...values,
+  })
+}
+
+async function insertPlatformAccount(shopId: string) {
+  const [row] = await db
+    .table('logistics_accounts')
+    .insert({
+      provider_code: 'ncm',
+      owner_type: 'platform',
+      shop_id: null,
+      name: `DripNepal NCM ${next()}`,
+      environment: 'sandbox',
+      credentials_enc: encryptField(
+        JSON.stringify({ token: NCM_TOKEN }),
+        'logistics_accounts.credentials_enc'
+      ),
+      status: 'active',
+      verified_at: db.raw('now()'),
+    })
+    .returning('id')
+  await db.table('logistics_account_shops').insert({
+    account_id: row.id,
+    shop_id: shopId,
+    account_owner_type: 'platform',
+    owner_shop_id: null,
+  })
+  return row.id as string
+}
+
+/*
+ * A shop that is covered and rated for Kaski, books on its own active NCM
+ * account in `vendor` mode, has a default pickup address in Bhaktapur, and has
+ * branches in Bhaktapur and Kaski. Decoys that sort first and must never be
+ * picked: a branch of another district, and one of another courier in Kaski.
+ * `options` takes one of those away, or breaks it.
+ */
+async function world(options: Options = {}): Promise<World> {
+  const { shopId } = await activeShop()
+  const accountProvider = options.accountProvider ?? 'ncm'
+  await db
+    .table('logistics_providers')
+    .insert({ code: 'test_courier', name: 'Test Courier' })
+    .onConflict('code')
+    .ignore()
+  const accountId = await insertNcmAccount(shopId, {
+    provider_code: accountProvider,
+    status: options.accountStatus ?? 'active',
+  })
+
+  const settings = options.settings ?? 'vendor'
+  if (settings === 'vendor') {
+    await db.table('shop_logistics_settings').insert({
+      shop_id: shopId,
+      fulfillment_mode: 'vendor',
+      default_account_id: accountId,
+      default_account_owner_type: 'shop',
+      is_enabled: options.enabled ?? true,
+    })
+  } else if (settings === 'platform') {
+    await db.table('shop_logistics_settings').insert({
+      shop_id: shopId,
+      fulfillment_mode: 'platform',
+      default_account_id: await insertPlatformAccount(shopId),
+      default_account_owner_type: 'platform',
+    })
+  }
+
+  const pickup = options.pickup ?? 'default'
+  if (pickup === 'default') await insertPickup(shopId, { is_default: true })
+  if (pickup === 'not_default') await insertPickup(shopId, { is_default: false })
+  if (pickup === 'return_only') await insertPickup(shopId, { purpose: 'return', is_default: true })
+
+  let origin: string[]
+  let destination: string[]
+  if (options.branchesOf) {
+    origin = options.branchesOf.origin
+    destination = options.branchesOf.destination
+  } else {
+    origin = []
+    for (const prefix of options.originBranches ?? ['ORIGIN']) {
+      origin.push(await insertBranch(prefix, PICKUP_DISTRICT))
+    }
+    destination = []
+    for (const prefix of options.destinationBranches ?? ['DESTINATION']) {
+      destination.push(await insertBranch(prefix, DESTINATION))
+    }
+    if (options.inactiveDestination) {
+      await insertBranch('AAA INACTIVE', DESTINATION, { active: false })
+    }
+    await insertBranch('AAA DECOY', DECOY_DISTRICT)
+    await insertBranch('AAA OTHER COURIER', DESTINATION, { provider: 'test_courier' })
+  }
+
+  if (options.covered !== false) {
+    await db.table('shop_delivery_coverage').insert({ shop_id: shopId, district_code: DESTINATION })
+  }
+  await db.table('shop_shipping_rates').insert({
+    shop_id: shopId,
+    zone_code: options.rated === false ? OTHER_ZONE : ZONE,
+    fee_minor: ZONE_FEE,
+    est_min_days: ESTIMATE.estMinDays,
+    est_max_days: ESTIMATE.estMaxDays,
+  })
+  return { shopId, accountId, origin, destination }
+}
+
+const zoneFee = {
+  available: true,
+  feeMinor: ZONE_FEE,
+  source: 'zone_rate',
+  zoneCode: ZONE,
+  ...ESTIMATE,
+} satisfies DeliveryFee
+const courierFee = {
+  available: true,
+  feeMinor: COURIER_FEE,
+  source: 'courier_rate',
+  zoneCode: ZONE,
+  ...ESTIMATE,
+} satisfies DeliveryFee
+
+const failure = (code: CourierErrorCode): CourierResult<{ chargeMinor: number }> => ({
+  ok: false,
+  error: { code, httpStatus: null, fields: [], retryable: false },
+})
+
+// Moves the clock forward while `run` runs, as ten minutes passing would.
+async function afterMs<T>(milliseconds: number, run: () => Promise<T>): Promise<T> {
+  const real = Date.now
+  Date.now = () => real() + milliseconds
+  try {
+    return await run()
+  } finally {
+    Date.now = real
+  }
+}
+
+test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback', (group) => {
+  let courier: FakeCourier
+  group.each.setup(() => {
+    courier = fakeCourier()
+    resetDeliveryFeeCache()
+    return () => {
+      courier.restore()
+      resetDeliveryFeeCache()
+    }
+  })
+
+  const quotes = () => courier.calls.filter((call) => call.method === 'quoteRate')
+
+  test('T-CHK-012 a covered district with an account, a pickup address and branches costs the courier rate', async ({
+    assert,
+  }) => {
+    const shop = await world()
+    const fee = await deliveryFee(shop.shopId, DESTINATION)
+
+    // The rate is the courier's, the estimate the zone's.
+    assert.deepEqual(fee, courierFee)
+    // One call, on the shop's account with its decrypted token, door to door between the branches
+    // of the pickup district and of the address's district.
+    assert.deepEqual(quotes(), [
+      {
+        method: 'quoteRate',
+        accountId: shop.accountId,
+        token: NCM_TOKEN,
+        args: {
+          originBranchName: shop.origin[0],
+          destinationBranchName: shop.destination[0],
+          serviceCode: 'Door2Door',
+        },
+      },
+    ])
+  })
+
+  test('T-CHK-012 a courier rate below the zone rate is the fee as it is, never mixed with the zone rate', async ({
+    assert,
+  }) => {
+    const shop = await world()
+    courier.script.rates = [{ ok: true, value: { chargeMinor: 100 } }]
+    const fee = await deliveryFee(shop.shopId, DESTINATION)
+    assert.deepEqual(fee, { ...courierFee, feeMinor: 100 })
+  })
+
+  test('T-CHK-012 {name} falls back to the zone rate without a warning')
+    .with([
+      { name: 'a shop with no logistics settings', options: { settings: 'none' }, reason: null },
+      {
+        name: 'a shop in platform mode with an active platform account',
+        options: { settings: 'platform' },
+        reason: null,
+      },
+      {
+        name: 'a shop whose logistics settings are disabled',
+        options: { enabled: false },
+        reason: null,
+      },
+      {
+        name: 'an account that is not active',
+        options: { accountStatus: 'suspended' },
+        reason: 'account_not_active',
+      },
+      {
+        name: 'a provider that declares no rates',
+        options: {},
+        noRates: true,
+        reason: 'no_rate_capability',
+      },
+      {
+        name: 'a provider with no adapter',
+        options: { accountProvider: 'test_courier' },
+        reason: 'no_rate_capability',
+      },
+      {
+        name: 'a shop with no pickup address',
+        options: { pickup: 'none' },
+        reason: 'no_pickup_address',
+      },
+      {
+        name: 'a pickup address that is not the default one',
+        options: { pickup: 'not_default' },
+        reason: 'no_pickup_address',
+      },
+      {
+        name: 'a default address that is a return address',
+        options: { pickup: 'return_only' },
+        reason: 'no_pickup_address',
+      },
+      {
+        name: 'a pickup district with no branch',
+        options: { originBranches: [] },
+        reason: 'no_origin_branch',
+      },
+      {
+        name: 'a destination district with no branch',
+        options: { destinationBranches: [] },
+        reason: 'no_destination_branch',
+      },
+      {
+        name: 'a destination district whose only branch is inactive',
+        options: { destinationBranches: [], inactiveDestination: true },
+        reason: 'no_destination_branch',
+      },
+    ] as {
+      name: string
+      options: Options
+      noRates?: boolean
+      reason: string | null
+    }[])
+    .run(async ({ assert }, row) => {
+      const shop = await world(row.options)
+      if (row.noRates) courier.script.capabilities.rates = false
+
+      const out: { fee: DeliveryFee | null } = { fee: null }
+      const lines = await captureLogs(async () => {
+        out.fee = await deliveryFee(shop.shopId, DESTINATION)
+      })
+
+      assert.deepEqual(out.fee, zoneFee)
+      assert.lengthOf(quotes(), 0)
+      assert.deepEqual(
+        lines.filter((line) => line.level === 'warn' || line.level === 'error'),
+        []
+      )
+      // A gap in the setup is told at `info` with its reason; an ordinary setup is not told at all.
+      const skipped = lines.filter((line) => line.fields.event === 'logistics.rate_quote_skipped')
+      assert.deepEqual(
+        skipped.map((line) => [line.level, line.fields.shop_id, line.fields.reason]),
+        row.reason === null ? [] : [['info', shop.shopId, row.reason]]
+      )
+    })
+
+  test('T-CHK-012 {name} falls back to the zone rate and warns with the code and the shop only')
+    .with([
+      { name: 'a timeout', answer: failure('timeout'), code: 'timeout' },
+      {
+        name: 'a refused connection',
+        answer: failure('connection_failed'),
+        code: 'connection_failed',
+      },
+      {
+        name: 'a courier that rejects the token',
+        answer: failure('auth_failed'),
+        code: 'auth_failed',
+      },
+      {
+        name: 'an unreadable answer',
+        answer: failure('unexpected_response'),
+        code: 'unexpected_response',
+      },
+      {
+        name: 'a zero charge',
+        answer: { ok: true, value: { chargeMinor: 0 } },
+        code: 'unexpected_response',
+      },
+      {
+        name: 'a negative charge',
+        answer: { ok: true, value: { chargeMinor: -100 } },
+        code: 'unexpected_response',
+      },
+      {
+        name: 'a charge that is not a whole number of paisa',
+        answer: { ok: true, value: { chargeMinor: 150.5 } },
+        code: 'unexpected_response',
+      },
+      { name: 'an adapter that throws', answer: new Error('boom'), code: 'courier_error' },
+    ] as {
+      name: string
+      answer: CourierResult<{ chargeMinor: number }> | Error
+      code: string
+    }[])
+    .run(async ({ assert }, row) => {
+      const shop = await world()
+      courier.script.rate = row.answer
+
+      const out: { fee: DeliveryFee | null } = { fee: null }
+      const lines = await captureLogs(async () => {
+        out.fee = await deliveryFee(shop.shopId, DESTINATION)
+      })
+
+      assert.deepEqual(out.fee, zoneFee)
+      assert.lengthOf(quotes(), 1)
+      const warned = lines.filter((line) => line.level === 'warn')
+      assert.lengthOf(warned, 1)
+      assert.deepEqual(warned[0].fields, {
+        event: 'logistics.rate_quote_failed',
+        shop_id: shop.shopId,
+        code: row.code,
+      })
+      // No branch name, token or address reaches a log line.
+      const everything = JSON.stringify(lines)
+      for (const secret of [...shop.origin, ...shop.destination, NCM_TOKEN, 'Thamel']) {
+        assert.notInclude(everything, secret)
+      }
+    })
+
+  test('T-CHK-012 a call made inside a transaction is a bug and is not turned into the zone rate', async ({
+    assert,
+  }) => {
+    const shop = await world()
+    courier.script.rate = new ProviderCallInsideTransaction('NcmCourierProvider', 'GET /rate')
+    await assert.rejects(() => deliveryFee(shop.shopId, DESTINATION), ProviderCallInsideTransaction)
+  })
+
+  test('T-CHK-012 a district the shop does not cover is not_covered, whatever the courier would say', async ({
+    assert,
+  }) => {
+    const uncovered = await world({ covered: false })
+    assert.deepEqual(await deliveryFee(uncovered.shopId, DESTINATION), {
+      available: false,
+      reason: 'not_covered',
+    })
+
+    // Another covered district of the same shop does not cover this one, and one shop's
+    // coverage is not another's.
+    const covered = await world()
+    assert.deepEqual(await deliveryFee(covered.shopId, DECOY_DISTRICT), {
+      available: false,
+      reason: 'not_covered',
+    })
+    assert.deepEqual(await deliveryFee(uncovered.shopId, DESTINATION), {
+      available: false,
+      reason: 'not_covered',
+    })
+    assert.lengthOf(quotes(), 0)
+  })
+
+  test('T-CHK-012 a covered district whose zone has no rate is no_zone_rate, never a free delivery', async ({
+    assert,
+  }) => {
+    // The shop has a rate for the other zone only.
+    const shop = await world({ rated: false })
+    assert.deepEqual(await deliveryFee(shop.shopId, DESTINATION), {
+      available: false,
+      reason: 'no_zone_rate',
+    })
+    assert.lengthOf(quotes(), 0)
+  })
+
+  test('T-CHK-012 of several branches in a district, the first by name is used', async ({
+    assert,
+  }) => {
+    const shop = await world({
+      originBranches: ['ZED ORIGIN', 'MID ORIGIN', 'ALPHA ORIGIN'],
+      destinationBranches: ['ZED DESTINATION', 'ALPHA DESTINATION', 'MID DESTINATION'],
+      inactiveDestination: true,
+    })
+    const fee = await deliveryFee(shop.shopId, DESTINATION)
+
+    assert.deepEqual(fee, courierFee)
+    // The inactive branch, the branch of another district and the one of another courier all
+    // sort before these, and none is a candidate.
+    const asked = quotes().map((call) => call.args as CourierRateRequest)
+    assert.deepEqual(asked, [
+      {
+        originBranchName: shop.origin[2],
+        destinationBranchName: shop.destination[1],
+        serviceCode: 'Door2Door',
+      },
+    ])
+  })
+
+  test('T-CHK-012 firstBranchByName takes the first name in plain order and none from an empty list', ({
+    assert,
+  }) => {
+    assert.isNull(firstBranchByName([]))
+    assert.equal(firstBranchByName(['NEW BANESHWOR']), 'NEW BANESHWOR')
+    assert.equal(firstBranchByName(['POKHARA', 'KATHMANDU', 'BIRGUNJ']), 'BIRGUNJ')
+    // Code-unit order, not the database's collation: capitals before lower case.
+    assert.equal(firstBranchByName(['b', 'B', 'a']), 'B')
+    assert.equal(firstBranchByName(['TINKUNE 2', 'TINKUNE']), 'TINKUNE')
+  })
+})
+
+test.group('T-CHK-012 delivery fee: the cache of courier rates', (group) => {
+  let courier: FakeCourier
+  group.each.setup(() => {
+    courier = fakeCourier()
+    resetDeliveryFeeCache()
+    return () => {
+      courier.restore()
+      resetDeliveryFeeCache()
+    }
+  })
+
+  const quotes = () => courier.calls.filter((call) => call.method === 'quoteRate')
+
+  test('T-CHK-012 a successful rate is kept for ten minutes [A-66]', ({ assert }) => {
+    assert.equal(COURIER_RATE_TTL_MS, 10 * 60_000)
+  })
+
+  test('T-CHK-012 a second quote within 10 minutes makes no provider call and sees the same fee', async ({
+    assert,
+  }) => {
+    const shop = await world()
+    const first = await deliveryFee(shop.shopId, DESTINATION)
+    assert.deepEqual(first, courierFee)
+    assert.lengthOf(quotes(), 1)
+
+    // The courier would now answer differently, or not at all: the quote is not asked again.
+    courier.script.rate = { ok: true, value: { chargeMinor: 99999 } }
+    const second = await deliveryFee(shop.shopId, DESTINATION)
+    courier.script.rate = failure('timeout')
+    const third = await afterMs(9 * 60_000, () => deliveryFee(shop.shopId, DESTINATION))
+
+    assert.deepEqual(second, first)
+    assert.deepEqual(third, first)
+    assert.lengthOf(quotes(), 1)
+  })
+
+  test('T-CHK-012 after the reset the courier is asked again', async ({ assert }) => {
+    const shop = await world()
+    await deliveryFee(shop.shopId, DESTINATION)
+    resetDeliveryFeeCache()
+    courier.script.rate = { ok: true, value: { chargeMinor: 20000 } }
+    const fee = await deliveryFee(shop.shopId, DESTINATION)
+
+    assert.deepEqual(fee, { ...courierFee, feeMinor: 20000 })
+    assert.lengthOf(quotes(), 2)
+  })
+
+  test('T-CHK-012 after 10 minutes the courier is asked again', async ({ assert }) => {
+    const shop = await world()
+    await deliveryFee(shop.shopId, DESTINATION)
+    courier.script.rate = { ok: true, value: { chargeMinor: 20000 } }
+    const fee = await afterMs(10 * 60_000 + 1000, () => deliveryFee(shop.shopId, DESTINATION))
+
+    assert.deepEqual(fee, { ...courierFee, feeMinor: 20000 })
+    assert.lengthOf(quotes(), 2)
+  })
+
+  test('T-CHK-012 a failure is not cached: the next quote asks the courier again', async ({
+    assert,
+  }) => {
+    const shop = await world()
+    courier.script.rates = [failure('timeout')]
+
+    const failed = await deliveryFee(shop.shopId, DESTINATION)
+    assert.deepEqual(failed, zoneFee)
+    assert.lengthOf(quotes(), 1)
+
+    const recovered = await deliveryFee(shop.shopId, DESTINATION)
+    assert.deepEqual(recovered, courierFee)
+    assert.lengthOf(quotes(), 2)
+
+    // Now the success is kept.
+    const kept = await deliveryFee(shop.shopId, DESTINATION)
+    assert.deepEqual(kept, courierFee)
+    assert.lengthOf(quotes(), 2)
+  })
+
+  test('T-CHK-012 the cache is keyed by account: another shop on the same branches is quoted itself', async ({
+    assert,
+  }) => {
+    const first = await world()
+    const second = await world({ branchesOf: first })
+    courier.script.rates = [
+      { ok: true, value: { chargeMinor: 12000 } },
+      { ok: true, value: { chargeMinor: 13000 } },
+    ]
+
+    const one = await deliveryFee(first.shopId, DESTINATION)
+    const two = await deliveryFee(second.shopId, DESTINATION)
+    const oneAgain = await deliveryFee(first.shopId, DESTINATION)
+    const twoAgain = await deliveryFee(second.shopId, DESTINATION)
+
+    assert.deepEqual(one, { ...courierFee, feeMinor: 12000 })
+    assert.deepEqual(two, { ...courierFee, feeMinor: 13000 })
+    assert.deepEqual(oneAgain, one)
+    assert.deepEqual(twoAgain, two)
+    assert.deepEqual(
+      quotes().map((call) => call.accountId),
+      [first.accountId, second.accountId]
+    )
+  })
+
+  test('T-CHK-012 a fallback caused by a gap in the setup is not remembered: once the gap is closed the courier is asked', async ({
+    assert,
+  }) => {
+    const shop = await world({ pickup: 'none' })
+    assert.deepEqual(await deliveryFee(shop.shopId, DESTINATION), zoneFee)
+    assert.deepEqual(await deliveryFee(shop.shopId, DESTINATION), zoneFee)
+    assert.lengthOf(quotes(), 0)
+
+    await insertPickup(shop.shopId, { is_default: true })
+    const fee = await deliveryFee(shop.shopId, DESTINATION)
+    assert.deepEqual(fee, courierFee)
+    assert.lengthOf(quotes(), 1)
+  })
+
+  test('T-CHK-012 RateCache keeps a rate until its time is up and holds a bounded number', ({
+    assert,
+  }) => {
+    const cache = new RateCache(1000, 2)
+    cache.set('a', 100, 0)
+    assert.equal(cache.get('a', 0), 100)
+    assert.equal(cache.get('a', 999), 100)
+    assert.isNull(cache.get('a', 1000))
+    assert.isNull(cache.get('missing', 0))
+
+    // Over the limit, the oldest goes.
+    cache.set('a', 1, 0)
+    cache.set('b', 2, 0)
+    cache.set('c', 3, 0)
+    assert.isNull(cache.get('a', 1))
+    assert.equal(cache.get('b', 1), 2)
+    assert.equal(cache.get('c', 1), 3)
+
+    // An expired entry goes before a live one.
+    const other = new RateCache(1000, 2)
+    other.set('old', 1, 0)
+    other.set('new', 2, 900)
+    other.set('third', 3, 1000)
+    assert.isNull(other.get('old', 1000))
+    assert.equal(other.get('new', 1000), 2)
+    assert.equal(other.get('third', 1000), 3)
+
+    // A key set again takes the new value and a new time.
+    other.set('new', 5, 1000)
+    assert.equal(other.get('new', 1999), 5)
+    assert.isNull(other.get('new', 2000))
+
+    other.clear()
+    assert.isNull(other.get('third', 1000))
+  })
+})

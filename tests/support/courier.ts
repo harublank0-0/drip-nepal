@@ -6,6 +6,7 @@ import type { OwnShopCheck } from '#modules/platform/own_shop'
 import { NCM_CAPABILITIES, NcmCourierProvider } from '#modules/logistics/providers/ncm'
 import { swapCourierProvider } from '#modules/logistics/providers/registry'
 import { clearAssignedBranchCache } from '#modules/logistics/actions/courier_calls'
+import type { CourierCapabilities } from '#modules/logistics/domain/courier_capability'
 import type {
   CourierBookingOutcome,
   CourierBranch,
@@ -299,6 +300,14 @@ export function fakeCourier() {
     branchesResult: null as CourierResult<CourierBranch[]> | null,
     assigned: ['TINKUNE'] as string[] | null,
     assignedError: null as 'auth_failed' | 'timeout' | null,
+    // The capabilities the adapter declares; a test switches one off to see the callers cope.
+    capabilities: { ...NCM_CAPABILITIES } as CourierCapabilities,
+    // `quoteRate` answers: the queue is consumed first, then `rate`, which stays (a charge of
+    // Rs 150.50). An `Error` is thrown, as a broken adapter would.
+    rates: [] as (CourierResult<{ chargeMinor: number }> | Error)[],
+    rate: { ok: true, value: { chargeMinor: 15050 } } as
+      | CourierResult<{ chargeMinor: number }>
+      | Error,
   }
   let nextId = 7000
   const record = async (
@@ -317,7 +326,9 @@ export function fakeCourier() {
   }
   const provider: CourierProvider = {
     code: 'ncm',
-    capabilities: NCM_CAPABILITIES,
+    get capabilities() {
+      return script.capabilities
+    },
     async book(account, request) {
       await record('book', account, request)
       const step = script.book.shift()
@@ -372,6 +383,12 @@ export function fakeCourier() {
         }
       }
       return script.assigned ? { ok: true, value: script.assigned } : notFound()
+    },
+    async quoteRate(account, request) {
+      await record('quoteRate', account, request)
+      const answer = script.rates.shift() ?? script.rate
+      if (answer instanceof Error) throw answer
+      return answer
     },
     parseCallback: (raw) => real.parseCallback(raw),
   }

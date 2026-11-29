@@ -112,6 +112,16 @@ export interface CourierBulkStatuses {
   unanswered: string[]
 }
 
+/*
+ * What a rate quote asks (docs/05 §3.3, A-61): the delivery charge between two
+ * branches for one service. Branches go by name, the courier's own key.
+ */
+export interface CourierRateRequest {
+  originBranchName: string
+  destinationBranchName: string
+  serviceCode: string
+}
+
 export interface CourierBranch {
   name: string
   externalBranchId: string | null
@@ -153,6 +163,15 @@ export interface CourierProvider {
   ): Promise<CourierResult<CourierBulkStatuses>>
   listBranches(account: CourierAccount): Promise<CourierResult<CourierBranch[]>>
   listAssignedBranches(account: CourierAccount): Promise<CourierResult<string[]>>
+  /*
+   * The delivery charge in paisa, for the `rates` capability. A quote that
+   * gives no usable charge (an error, an unreadable body, zero) is an error
+   * result, never a free delivery; the caller then falls back (A-61).
+   */
+  quoteRate(
+    account: CourierAccount,
+    request: CourierRateRequest
+  ): Promise<CourierResult<{ chargeMinor: number }>>
   // Pure: reads a callback body; trusts nothing in it (docs/05 §6.3, `signed_callback`).
   parseCallback(rawBody: string): CourierCallback
 }
