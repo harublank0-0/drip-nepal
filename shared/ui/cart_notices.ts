@@ -248,6 +248,24 @@ export function removedRowOf(
   }
 }
 
+/*
+ * The rows without the one whose line came back (Undo) or can no longer come
+ * back: a row anchored to it takes its anchors instead, so dropping a row
+ * never moves the others. From [A, B, C], remove A, then B, then undo B: A's
+ * row was anchored before B's row, and is now anchored before C, as B's was.
+ */
+export function withoutRow(rows: RemovedRow[], lineId: string): RemovedRow[] {
+  const gone = rows.find((row) => row.lineId === lineId)
+  if (!gone) return rows
+  return rows
+    .filter((row) => row.lineId !== lineId)
+    .map((row) => ({
+      ...row,
+      before: row.before === lineId ? gone.before : row.before,
+      after: row.after === lineId ? gone.after : row.after,
+    }))
+}
+
 export type CartEntry = { type: 'line'; line: CartLine } | { type: 'removed'; row: RemovedRow }
 // `subtotal` is null for a shop whose only entries are removed rows: the server's cart has no group for it now.
 export type DisplayGroup = { shop: CartShopRef; entries: CartEntry[]; subtotal: Money | null }
@@ -294,7 +312,8 @@ function slotOf(entries: CartEntry[], row: RemovedRow, waiting: Set<string>): nu
     if (after >= 0) return after + 1
     if (waiting.has(row.after)) return null
   }
-  return entries.length
+  // A row that was first stays first; any other goes last.
+  return row.after === null ? 0 : entries.length
 }
 
 // Puts each row at its place among `entries` (the shop's lines still shown), in as many passes as anchors need.

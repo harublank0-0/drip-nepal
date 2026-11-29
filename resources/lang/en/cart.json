@@ -40,7 +40,7 @@
   "announce.restored": "{item} is back in your cart. Cart subtotal {total}.",
   "updating": "Updating your cart…",
   "failure.gone": "This item was already removed.",
-  "failure.full": "Your cart is full ({lines} items). Remove something first.",
+  "failure.full": "Your cart is full: it holds {lines} different items at most. Remove one first.",
   "failure.refresh": "Your cart could not be refreshed. Reload the page to see it.",
   "failure.sold_out": "This item just sold out.",
   "dialog.title": "Some items need your attention",

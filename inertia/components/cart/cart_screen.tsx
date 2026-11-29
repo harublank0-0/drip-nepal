@@ -19,6 +19,7 @@ import {
   noticeKey,
   removableLines,
   removedRowOf,
+  withoutRow,
   type Cart,
   type CartLine,
   type CartNotice,
@@ -277,8 +278,7 @@ export function CartScreen({ cart }: { cart: Cart }) {
       })
     )
     if (!outcome) return end()
-    const dropRow = () =>
-      setRemoved((rows) => rows.filter((candidate) => candidate.lineId !== row.lineId))
+    const dropRow = () => setRemoved((rows) => withoutRow(rows, row.lineId))
     if (!outcome.ok) {
       // A product that is gone or sold out cannot come back: its row has nothing left to offer.
       const failure = cartFailure(outcome)

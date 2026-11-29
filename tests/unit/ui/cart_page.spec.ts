@@ -19,6 +19,7 @@ import {
   quantityLocked,
   removableLines,
   removedRowOf,
+  withoutRow,
   type Cart,
   type CartLine,
   type CartNotice,
@@ -518,6 +519,51 @@ test.group('T-UI-016 a removed line keeps an Undo row where it was', () => {
       items_subtotal: npr(1),
     })
     assert.deepEqual(rowsOf(displayGroups(server.shops, rows)[0].entries), ['z', 'removed:b'])
+  })
+
+  test('T-UI-016 an Undo moves no other row: remove A, then B, undo B, and the row of A stays first', ({
+    assert,
+  }) => {
+    const cart = cartOf([])
+    const rows = removeInOrder(cart, ['a', 'b'])
+    // B comes back as a new line at the end of its shop, as the server orders lines by when they were added.
+    const kept = withoutRow(rows, 'b')
+    const server = withoutLines(cart, ['a', 'b'])
+    server.shops[0].items.push(line('b2'))
+    assert.deepEqual(rowsOf(displayGroups(server.shops, kept)[0].entries), ['removed:a', 'c', 'b2'])
+  })
+
+  test('T-UI-016 an Undo hands its anchors on: a row anchored after the undone row stays after the line before it', ({
+    assert,
+  }) => {
+    const cart = cartOf([])
+    cart.shops[0].items.push(line('d'))
+    // Remove B, then C (anchored after the row of B and before D); undo B while another tab removes D.
+    const rows = removeInOrder(cart, ['b', 'c'])
+    const kept = withoutRow(rows, 'b')
+    const server = withoutLines(cart, ['b', 'c', 'd'])
+    server.shops[0].items.push(line('b2'))
+    assert.deepEqual(rowsOf(displayGroups(server.shops, kept)[0].entries), ['a', 'removed:c', 'b2'])
+  })
+
+  test('T-UI-016 an Undo hands its anchors on: a row anchored before the undone row stays before the line after it', ({
+    assert,
+  }) => {
+    const cart = cartOf([])
+    cart.shops[0].items.push(line('d'))
+    // Remove C, then B (anchored before the row of C and after A); undo C while another tab removes A.
+    const rows = removeInOrder(cart, ['c', 'b'])
+    const kept = withoutRow(rows, 'c')
+    const server = withoutLines(cart, ['a', 'b', 'c'])
+    server.shops[0].items.push(line('c2'))
+    assert.deepEqual(rowsOf(displayGroups(server.shops, kept)[0].entries), ['removed:b', 'd', 'c2'])
+  })
+
+  test('T-UI-016 a first row whose next line went in another tab stays first', ({ assert }) => {
+    const cart = cartOf([])
+    const rows = removeInOrder(cart, ['a'])
+    const server = withoutLines(cart, ['a', 'b'])
+    assert.deepEqual(rowsOf(displayGroups(server.shops, rows)[0].entries), ['removed:a', 'c'])
   })
 
   test('T-UI-016 rows of one shop never sit in another', ({ assert }) => {
