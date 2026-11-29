@@ -31,6 +31,9 @@ export const controllers = {
         cart: {
           Cart: () => import('#controllers/api/v1/customer/cart/cart_controller'),
         },
+        checkout: {
+          Checkout: () => import('#controllers/api/v1/customer/checkout/checkout_controller'),
+        },
         identity: {
           Addresses: () => import('#controllers/api/v1/customer/identity/addresses_controller'),
         },

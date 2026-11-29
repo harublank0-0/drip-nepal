@@ -276,6 +276,7 @@ export async function cartView(owner: CartOwner, options: ReadOptions = {}): Pro
     let shop = shops.get(line.shop_id)
     if (!shop) {
       shop = {
+        id: line.shop_id,
         slug: line.shop_slug,
         name: line.shop_name,
         items: [],

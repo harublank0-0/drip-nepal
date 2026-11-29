@@ -71,3 +71,30 @@ export function assertKnownItemMembers(body: unknown, member: string, allowed: r
     throw new DomainError('VALIDATION_FAILED', { detail: 'Some fields need attention.', errors })
   }
 }
+
+/*
+ * `assertKnownMembers` for an object member, such as the `guest` and `address`
+ * of the guest `quoteCheckout`: an unknown member of it answers 422
+ * `unknown_field` on `<member>.<key>`. VineJS drops the unknown properties of
+ * a nested object silently, so this runs first (T-SEC-003). A member that is
+ * not an object is left to the validator.
+ */
+export function assertKnownObjectMembers(
+  body: unknown,
+  member: string,
+  allowed: readonly string[]
+) {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) return
+  const nested = (body as Record<string, unknown>)[member]
+  if (nested === null || typeof nested !== 'object' || Array.isArray(nested)) return
+  const errors = Object.keys(nested)
+    .filter((key) => !allowed.includes(key))
+    .map((key) => ({
+      field: `${member}.${key}`,
+      code: 'unknown_field',
+      message: 'This field is not accepted.',
+    }))
+  if (errors.length > 0) {
+    throw new DomainError('VALIDATION_FAILED', { detail: 'Some fields need attention.', errors })
+  }
+}

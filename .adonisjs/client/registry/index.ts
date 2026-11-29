@@ -192,6 +192,12 @@ const routes = {
     tokens: [{"old":"/api/v1/cart/items/:cartItemId","type":0,"val":"api","end":""},{"old":"/api/v1/cart/items/:cartItemId","type":0,"val":"v1","end":""},{"old":"/api/v1/cart/items/:cartItemId","type":0,"val":"cart","end":""},{"old":"/api/v1/cart/items/:cartItemId","type":0,"val":"items","end":""},{"old":"/api/v1/cart/items/:cartItemId","type":1,"val":"cartItemId","end":""}],
     types: placeholder as Registry['removeCartItem']['types'],
   },
+  'quoteCheckout': {
+    methods: ["POST"],
+    pattern: '/api/v1/checkout/quote',
+    tokens: [{"old":"/api/v1/checkout/quote","type":0,"val":"api","end":""},{"old":"/api/v1/checkout/quote","type":0,"val":"v1","end":""},{"old":"/api/v1/checkout/quote","type":0,"val":"checkout","end":""},{"old":"/api/v1/checkout/quote","type":0,"val":"quote","end":""}],
+    types: placeholder as Registry['quoteCheckout']['types'],
+  },
   'listMyShops': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/seller/shops',

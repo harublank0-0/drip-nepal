@@ -4,6 +4,7 @@ import { middleware } from '#start/kernel'
 const AddressesController = () =>
   import('#controllers/api/v1/customer/identity/addresses_controller')
 const CartController = () => import('#controllers/api/v1/customer/cart/cart_controller')
+const CheckoutController = () => import('#controllers/api/v1/customer/checkout/checkout_controller')
 
 /*
  * Customer JSON operations (docs/06 §13.4). M1 part 6b adds the address
@@ -22,6 +23,12 @@ const CartController = () => import('#controllers/api/v1/customer/cart/cart_cont
  * them (`cart_add`, `cart_guest`, `cart_guest_ip`; see its header).
  * `:cartItemId` must look like a UUID, so anything else answers 404 like a
  * missing line.
+ *
+ * `quoteCheckout` (R1-S part 4e) is in a group of its own for the same reason,
+ * without `auth`: a guest may price a cart with their contact and address in
+ * the body (01 §4.7). A signed-in user takes `api_user` in the API limits
+ * middleware; the controller charges a guest as it charges the cart's calls
+ * (`admit`). CSRF applies, as to every unsafe route here.
  */
 router
   .group(() => {
@@ -45,5 +52,11 @@ router
     router
       .delete('/cart/items/:cartItemId', [CartController, 'removeCartItem'])
       .as('removeCartItem')
+  })
+  .prefix('/api/v1')
+
+router
+  .group(() => {
+    router.post('/checkout/quote', [CheckoutController, 'quoteCheckout']).as('quoteCheckout')
   })
   .prefix('/api/v1')

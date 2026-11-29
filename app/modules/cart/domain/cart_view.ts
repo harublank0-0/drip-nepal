@@ -157,6 +157,8 @@ export type CartViewLine = {
 }
 
 export type CartViewShop = {
+  // `shops.id`: the checkout prices each group's delivery by it; no answer shows it.
+  id: string
   slug: string
   name: string
   items: CartViewLine[]
