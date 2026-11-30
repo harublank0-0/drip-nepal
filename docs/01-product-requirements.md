@@ -1326,7 +1326,7 @@ R1 · **Must** · J-05, J-07, J-12, J-13, J-14, J-19, J-20 · T-NOT area
 - AC-FR-NOT-002-2: The shop owner and shop contact address are emailed on: new order, customer cancellation, SLA reminder, return approved, and refund affecting the shop.
 - AC-FR-NOT-002-3: No email is sent for a transaction that rolls back, and no event produces two emails to the same recipient.
 
-The order-placed emails of AC-FR-NOT-002-1 and the new-order email of AC-FR-NOT-002-2 are built in R1-S part 4f-iii: a guest order's customer email goes to the email given, and none is sent when the guest gave none (AC-FR-CHK-001-6); the new-order email carries no customer contact data ([07 §5.2](07-security-threat-model-and-permissions.md#52-vendor-visibility-of-customer-contact-data)). The other events follow with the parts that build them.
+The order-placed emails of AC-FR-NOT-002-1 and the new-order email of AC-FR-NOT-002-2 are built in R1-S part 4f-iii: a guest order's customer email goes to the email given, and none is sent when the guest gave none (AC-FR-CHK-001-6); a shop whose owner's email is its contact address gets one new-order email; the new-order email carries no customer contact data ([07 §5.2](07-security-threat-model-and-permissions.md#52-vendor-visibility-of-customer-contact-data)). The other events follow with the parts that build them.
 
 #### FR-NOT-003 Seller new-order indicator by polling
 

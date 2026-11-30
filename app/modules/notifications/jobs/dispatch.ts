@@ -60,9 +60,11 @@ import type {
  *   shop order's ID, and the recipients are the shop's owner (their account's
  *   address) and the shop's contact address (`shops.contact_email`, the row's
  *   `shop_id` names the shop). When both addresses are the same, compared
- *   lower-cased, only the owner's row exists, so one event never emails one
- *   address twice. The key's recipient part is the owner's ID, or `shop-` and
- *   the shop's ID.
+ *   lower-cased, only the contact row exists, so one event never emails one
+ *   address twice: that row follows `contact_email` when it is sent, so an
+ *   owner who changes their account email before then does not cost the shop
+ *   its new-order email. The key's recipient part is the owner's ID, or `shop-`
+ *   and the shop's ID.
  * An order or shop order that does not exist gets no row, with a warning, as a
  * missing token does. Log lines carry IDs only, never the address or its hash
  * (docs/09 §7.2).
@@ -309,30 +311,29 @@ function dispatchShopOrderPlaced(payload: ShopOrderPlaced & JobEnvelope): Promis
       return { kind: 'dropped', reason: 'order_missing' } as const
     }
 
-    // The owner first; an account that no longer exists or was anonymised gets no email.
     const recipients: {
       dedupeKey: string
       userId: string | null
       shopId?: string
       email: string
     }[] = []
+    // The owner first; an account that no longer exists or was anonymised gets no email, and an
+    // owner whose address is the shop's contact address is reached by the contact row below.
     const owner = await accountEmail(shop.ownerUserId, { client: trx })
-    if (owner?.reachable) {
+    if (owner?.reachable && owner.email.toLowerCase() !== shop.contactEmail.toLowerCase()) {
       recipients.push({
         dedupeKey: `${shopOrder.id}:${template}:${shop.ownerUserId}`,
         userId: shop.ownerUserId,
         email: owner.email,
       })
     }
-    // The contact address too, unless it is the owner's, which the owner's row already reaches.
-    if (!owner?.reachable || owner.email.toLowerCase() !== shop.contactEmail.toLowerCase()) {
-      recipients.push({
-        dedupeKey: `${shopOrder.id}:${template}:shop-${shop.id}`,
-        userId: null,
-        shopId: shop.id,
-        email: shop.contactEmail,
-      })
-    }
+    // The contact address always has its row, which `send_email` resolves to `contact_email` again.
+    recipients.push({
+      dedupeKey: `${shopOrder.id}:${template}:shop-${shop.id}`,
+      userId: null,
+      shopId: shop.id,
+      email: shop.contactEmail,
+    })
 
     // Each row has its own key, so a replay adds only a row that does not exist yet.
     const rows: string[] = []

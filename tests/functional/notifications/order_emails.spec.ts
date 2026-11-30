@@ -10,6 +10,7 @@ import { resetCheckoutStatusCache } from '#modules/platform/settings'
 import { dispatchNotification } from '#modules/notifications/jobs/dispatch'
 import { sendEmail } from '#modules/notifications/jobs/send_email'
 import { formatNPR } from '#shared/format/money'
+import { world, type World } from '#tests/support/catalog'
 import {
   PHONE,
   PHONE_E164,
@@ -33,6 +34,8 @@ import { key } from '#tests/support/courier_http'
 import { captureEmails } from '#tests/support/email'
 import { queued, useJobBoss } from '#tests/support/jobs'
 import { captureLogs } from '#tests/support/logs'
+import { insertOrder, insertShop, insertShopOrder, insertUser } from '#tests/support/schema_rows'
+import { publishedPlain } from '#tests/support/storefront_products'
 
 /*
  * The order-placed emails (01 AC-FR-NOT-002-1, AC-FR-NOT-002-2, AC-FR-NOT-002-3,
@@ -51,13 +54,19 @@ import { captureLogs } from '#tests/support/logs'
  *   order keeps, whose subject has the order number and whose text and HTML list
  *   the shop, the lines, the fee, the totals and the estimate and name no
  *   recipient, phone or street; a guest who gave no email gets no row.
+ * - T-NOT-002, a two-shop order: one customer email that lists the shops in shop
+ *   order number order, each with its own lines, fee and total, then the grand
+ *   total; an estimate whose two ends are the same prints in its exact form.
  * - T-NOT-002, the shop's email: a row for the shop owner's account and one for
- *   the shop's contact address, each with its email, one row when the two
- *   addresses are the same, and no customer name, phone, email or street in it,
- *   with a link to the shop's seller area.
+ *   the shop's contact address, each with its email, only the contact row when the
+ *   two addresses are the same (it follows `contact_email` when it is sent), and
+ *   no customer name, phone, email or street in it, with a link to the shop's
+ *   seller area.
  * - T-NOT-002, a replayed dispatch inserts nothing new and sends nothing new
  *   (AC-FR-NOT-002-3); an order or shop order that does not exist gets no row; and
- *   a row whose address is gone or changed before the send fails without sending.
+ *   a row whose address is gone or changed before the send fails without sending:
+ *   an order or shop order deleted (`order_missing`), an owner anonymised or no
+ *   longer the shop's owner (`recipient_unreachable`), a contact address that moved.
  *
  * The limiter store commits on its own connection, so each test deletes the keys
  * it made (docs/10 §3.3).
@@ -85,9 +94,15 @@ async function placedOrder(t: Tee, number: string): Promise<Placed> {
   return { t, number, orderId: order.id, shopOrderIds: shopOrders.map((row) => row.id as string) }
 }
 
-// A signed-in customer places the standard order.
-async function signedInOrder() {
+// A signed-in customer places the standard order; `estimate` sets the valley's days first.
+async function signedInOrder(options: { estimate?: [number, number] } = {}) {
   const t = await tee()
+  if (options.estimate) {
+    await db
+      .from('shop_shipping_rates')
+      .where({ shop_id: t.w.shop.shopId, zone_code: 'ktm_valley' })
+      .update({ est_min_days: options.estimate[0], est_max_days: options.estimate[1] })
+  }
   const { user, client } = await customer()
   const bmLine = await addLine(client, t.bm, 2)
   const wmLine = await addLine(client, t.wm, 1)
@@ -99,6 +114,26 @@ async function signedInOrder() {
   })
   if (response.status !== 201) throw new Error(`placeOrder answered ${response.status}`)
   return { ...(await placedOrder(t, response.body.data.number)), user }
+}
+
+// A signed-in customer places the tee shop's two lines and a watch of a second shop (350000), in
+// that cart order: 759700 to pay, the tee shop's parcel first.
+async function twoShopOrder() {
+  const t = await tee()
+  const second: World = await world()
+  const plain = await publishedPlain(second, { priceMinor: 350000, onHand: 5 })
+  const { user, client } = await customer()
+  const bmLine = await addLine(client, t.bm, 2)
+  const wmLine = await addLine(client, t.wm, 1)
+  const plLine = await addLine(client, plain.variants.get('PL')!, 1)
+  await orderLines([bmLine, wmLine, plLine])
+  const addressId = await savedAddress(client)
+  const cart = await cartOfUser(user.id)
+  const response = await call(client, 'POST', PLACE, placeBody(addressId, 759700, cart.version), {
+    'Idempotency-Key': key(),
+  })
+  if (response.status !== 201) throw new Error(`placeOrder answered ${response.status}`)
+  return { ...(await placedOrder(t, response.body.data.number)), second, user }
 }
 
 // A guest places the standard order, with the email they give or none.
@@ -155,6 +190,12 @@ const rowsOf = (eventId: string) =>
     .orderBy('created_at')
     .orderBy('id')
 
+// The row of a shop order's email that names the shop's owner.
+async function ownerRowOf(shopOrderId: string, ownerId: string) {
+  const rows = await rowsOf(shopOrderId)
+  return rows.find((row) => row.recipient_user_id === ownerId)!
+}
+
 const hashOf = (email: string) => keyedHash(hmacKeys.notifyAddress.release(), email)
 
 async function emailOfUser(userId: string) {
@@ -166,6 +207,24 @@ async function emailOfUser(userId: string) {
 async function sendKind(send: Send) {
   const outcome = await sendEmail(send)
   return outcome.kind
+}
+
+// The anonymisation of docs/04 §19.2, as M7's action will write it.
+async function anonymise(userId: string) {
+  await db
+    .from('users')
+    .where('id', userId)
+    .update({
+      status: 'anonymized',
+      anonymized_at: db.raw('now()'),
+      email: `deleted-${userId}@anonymized.invalid`,
+      full_name: null,
+      password_hash: null,
+      phone_enc: null,
+      phone_hash: null,
+      phone_last4: null,
+      age_confirmed_at: null,
+    })
 }
 
 // What an order email must never print of the recipient, who is the one in the address.
@@ -391,22 +450,34 @@ test.group('T-NOT-002 the order-placed emails', (group) => {
     }
   })
 
-  test("T-NOT-002 a shop whose contact address is its owner's gets one row and one email [AC-FR-NOT-002-3]", async ({
+  test("T-NOT-002 a shop whose contact address is its owner's gets the contact row only and one email, even if the owner's email changes before the send [AC-FR-NOT-002-3]", async ({
     assert,
   }) => {
     const placed = await signedInOrder()
     const { shop } = placed.t.w
+    const [shopOrderId] = placed.shopOrderIds
     const ownerEmail = await emailOfUser(shop.ownerId)
     await db.from('shops').where('id', shop.shopId).update({ contact_email: ownerEmail })
     const events = await eventsOf(placed)
 
     const { deliveryIds, sends } = await dispatched(events.shops[0])
     assert.lengthOf(deliveryIds, 1)
-    const rows = await rowsOf(placed.shopOrderIds[0])
+    const rows = await rowsOf(shopOrderId)
     assert.lengthOf(rows, 1)
-    assert.equal(rows[0].recipient_user_id, shop.ownerId)
-    assert.isNull(rows[0].shop_id)
+    assert.deepInclude(rows[0], {
+      dedupe_key: `${shopOrderId}:shop_order.placed.shop:shop-${shop.shopId}`,
+      template: 'shop_order.placed.shop',
+      recipient_user_id: null,
+      shop_id: shop.shopId,
+    })
+    assert.deepEqual(rows[0].to_address_hash, hashOf(ownerEmail))
 
+    // The contact row follows `contact_email`, not the owner's account: the owner may change
+    // their account email before the send without costing the shop its email.
+    await db
+      .from('users')
+      .where('id', shop.ownerId)
+      .update({ email: `moved-${randomUUID()}@example.com` })
     assert.equal(await sendKind(sends[0]), 'sent')
     assert.lengthOf(emails.fake.sent, 1)
     assert.equal(emails.fake.sent[0].to, ownerEmail)
@@ -539,21 +610,7 @@ test.group('T-NOT-002 the order-placed emails', (group) => {
     const placed = await signedInOrder()
     const { shop } = placed.t.w
     const events = await eventsOf(placed)
-    // The anonymisation of docs/04 §19.2, as M7's action will write it.
-    await db
-      .from('users')
-      .where('id', shop.ownerId)
-      .update({
-        status: 'anonymized',
-        anonymized_at: db.raw('now()'),
-        email: `deleted-${shop.ownerId}@anonymized.invalid`,
-        full_name: null,
-        password_hash: null,
-        phone_enc: null,
-        phone_hash: null,
-        phone_last4: null,
-        age_confirmed_at: null,
-      })
+    await anonymise(shop.ownerId)
 
     const { deliveryIds, sends } = await dispatched(events.shops[0])
     assert.lengthOf(deliveryIds, 1)
@@ -562,5 +619,168 @@ test.group('T-NOT-002 the order-placed emails', (group) => {
     assert.equal(rows[0].shop_id, shop.shopId)
     assert.equal(await sendKind(sends[0]), 'sent')
     assert.equal(emails.fake.sent[0].to, shop.contactEmail)
+  })
+
+  test("T-NOT-002 a shop owner anonymised after the dispatch: the owner's row fails at the send with recipient_unreachable and sends nothing; the contact row sends", async ({
+    assert,
+  }) => {
+    const placed = await signedInOrder()
+    const { shop } = placed.t.w
+    const events = await eventsOf(placed)
+    // The shop's contact address is not the owner's (`ownerShopInput`), so there are two rows.
+    const { deliveryIds, sends } = await dispatched(events.shops[0])
+    assert.lengthOf(deliveryIds, 2)
+    const ownerEmail = await emailOfUser(shop.ownerId)
+    await anonymise(shop.ownerId)
+
+    const ownerRow = await ownerRowOf(placed.shopOrderIds[0], shop.ownerId)
+    const ownerSend = sends.find((send) => send.delivery_id === ownerRow.id)!
+    const contactSend = sends.find((send) => send.delivery_id !== ownerRow.id)!
+    assert.deepEqual(await sendEmail(ownerSend), {
+      kind: 'failed',
+      reason: 'recipient_unreachable',
+    })
+    const failed = await db.from('notification_deliveries').where('id', ownerRow.id).firstOrFail()
+    assert.include(failed, { status: 'failed', last_error: 'recipient_unreachable' })
+    assert.lengthOf(emails.fake.sent, 0)
+
+    assert.equal(await sendKind(contactSend), 'sent')
+    assert.lengthOf(emails.fake.sent, 1)
+    assert.equal(emails.fake.sent[0].to, shop.contactEmail)
+    for (const message of emails.fake.sent) assert.notEqual(message.to, ownerEmail)
+  })
+
+  test('T-NOT-002 an owner row whose user no longer owns the shop fails at the send with recipient_unreachable; the contact row sends', async ({
+    assert,
+  }) => {
+    const placed = await signedInOrder()
+    const { shop } = placed.t.w
+    const events = await eventsOf(placed)
+    const { deliveryIds, sends } = await dispatched(events.shops[0])
+    assert.lengthOf(deliveryIds, 2)
+    // Ownership transfer is R2 (FR-SHOP-009): the shop's `owner_user_id` is written directly.
+    await db
+      .from('shops')
+      .where('id', shop.shopId)
+      .update({ owner_user_id: await insertUser() })
+
+    const ownerRow = await ownerRowOf(placed.shopOrderIds[0], shop.ownerId)
+    const ownerSend = sends.find((send) => send.delivery_id === ownerRow.id)!
+    const contactSend = sends.find((send) => send.delivery_id !== ownerRow.id)!
+    assert.deepEqual(await sendEmail(ownerSend), {
+      kind: 'failed',
+      reason: 'recipient_unreachable',
+    })
+    const failed = await db.from('notification_deliveries').where('id', ownerRow.id).firstOrFail()
+    assert.include(failed, { status: 'failed', last_error: 'recipient_unreachable' })
+    assert.lengthOf(emails.fake.sent, 0)
+
+    assert.equal(await sendKind(contactSend), 'sent')
+    assert.lengthOf(emails.fake.sent, 1)
+    assert.equal(emails.fake.sent[0].to, shop.contactEmail)
+  })
+
+  test('T-NOT-002 an order or shop order deleted before the send fails each row with order_missing and sends nothing', async ({
+    assert,
+  }) => {
+    // Rows made by the schema helpers have no events or movements, which are append-only (04 §2.12)
+    // and would keep an order placed through `placeOrder` from being deleted.
+    const envelope = { request_id: null, causation_id: null }
+    const order = await insertOrder()
+    const shopOrder = await insertShopOrder(await insertShop())
+    const customerDispatch = await dispatched({
+      event: 'order.placed',
+      order_id: order.id,
+      ...envelope,
+    })
+    const shopDispatch = await dispatched({
+      event: 'shop_order.placed',
+      shop_order_id: shopOrder.id,
+      ...envelope,
+    })
+    assert.lengthOf(customerDispatch.sends, 1)
+    assert.lengthOf(shopDispatch.sends, 2)
+
+    await db.from('orders').where('id', order.id).delete()
+    await db.from('shop_orders').where('id', shopOrder.id).delete()
+    await db.from('orders').where('id', shopOrder.orderId).delete()
+
+    for (const send of [...customerDispatch.sends, ...shopDispatch.sends]) {
+      assert.deepEqual(await sendEmail(send), { kind: 'failed', reason: 'order_missing' })
+    }
+    const rows = await db
+      .from('notification_deliveries')
+      .whereIn('id', [...customerDispatch.deliveryIds, ...shopDispatch.deliveryIds])
+    assert.lengthOf(rows, 3)
+    for (const row of rows) {
+      assert.include(row, { status: 'failed', last_error: 'order_missing' })
+    }
+    assert.lengthOf(emails.fake.sent, 0)
+  })
+
+  test('T-NOT-002 a two-shop order gives one customer email that lists the shops in shop order number order, each with its own lines, fee and total, then the grand total [AC-FR-NOT-002-1]', async ({
+    assert,
+  }) => {
+    const placed = await twoShopOrder()
+    assert.lengthOf(placed.shopOrderIds, 2)
+    const events = await eventsOf(placed)
+    // One email for the order, and one event for each shop order.
+    assert.lengthOf(events.order, 1)
+    assert.lengthOf(events.shops, 2)
+
+    const { deliveryIds, sends } = await dispatched(events.order[0])
+    assert.lengthOf(deliveryIds, 1)
+    assert.equal(await sendKind(sends[0]), 'sent')
+    assert.lengthOf(emails.fake.sent, 1)
+    const [message] = emails.fake.sent
+    const firstShop = placed.t.w.shop.name
+    const secondShop = placed.second.shop.name
+    const parcelOne = `Parcel ${placed.number}-1`
+    const parcelTwo = `Parcel ${placed.number}-2`
+    const grandTotal = 'Total to pay in cash'
+
+    // The tee shop's parcel, then the watch shop's, then the grand total, in both parts.
+    for (const part of [message.text, message.html]) {
+      const at = [firstShop, parcelOne, secondShop, parcelTwo, grandTotal].map((text) =>
+        part.indexOf(text)
+      )
+      for (const index of at) assert.isAtLeast(index, 0)
+      assert.deepEqual(
+        at,
+        [...at].sort((a, b) => a - b)
+      )
+    }
+
+    const text = message.text
+    const firstSection = text.slice(text.indexOf(parcelOne), text.indexOf(secondShop))
+    const secondSection = text.slice(text.indexOf(parcelTwo), text.indexOf(grandTotal))
+    assert.include(firstSection, `2 x Organic cotton crew tee: ${formatNPR(259800)}`)
+    assert.include(firstSection, 'Colour: Black / Size: M')
+    assert.include(firstSection, `1 x Organic cotton crew tee: ${formatNPR(129900)}`)
+    assert.include(firstSection, 'Colour: White / Size: M')
+    assert.include(firstSection, `Delivery: ${formatNPR(10000)}`)
+    assert.include(firstSection, `To pay when this parcel arrives: ${formatNPR(399700)}`)
+    assert.include(secondSection, `1 x Organic cotton crew tee: ${formatNPR(350000)}`)
+    assert.include(secondSection, `Delivery: ${formatNPR(10000)}`)
+    assert.include(secondSection, `To pay when this parcel arrives: ${formatNPR(360000)}`)
+    // The watch has no variant label, and none of the tee shop's amounts are in its parcel.
+    assert.notInclude(secondSection, 'Colour:')
+    assert.notInclude(secondSection, formatNPR(399700))
+    assert.notInclude(firstSection, formatNPR(360000))
+    assert.include(text, `${grandTotal}: ${formatNPR(759700)}`)
+  })
+
+  test('T-NOT-002 a delivery estimate whose two ends are the same prints in its exact form [AC-FR-CHK-004-4]', async ({
+    assert,
+  }) => {
+    const placed = await signedInOrder({ estimate: [2, 2] })
+    const events = await eventsOf(placed)
+    const { sends } = await dispatched(events.order[0])
+    assert.equal(await sendKind(sends[0]), 'sent')
+    const [message] = emails.fake.sent
+    for (const part of [message.text, message.html]) {
+      assert.include(part, 'Estimated delivery: 2 days')
+      assert.notInclude(part, 'Estimated delivery: 2 to 2')
+    }
   })
 })

@@ -66,7 +66,12 @@ import type {
  * of such a shop would add a line. No branch, address or credential reaches a
  * log (docs/09 §7, docs/07 §5). The lines go through the logger the caller
  * gives (`options.logger`), which is the request's, so they carry its request
- * ID (docs/09 §7.4 item 9); without one, through the module's own.
+ * ID (docs/09 §7.4 item 9); without one, through the module's own. A quote that
+ * concurrent requests share for one route (the in-flight sharing above, A-66)
+ * is made once, so its warning is logged once, with the first caller's logger
+ * and request ID; and while the 60-second failure entry stands, the zone rate
+ * answers that route without a call and no further warning is logged, until the
+ * entry expires.
  */
 
 export type DeliveryFee =

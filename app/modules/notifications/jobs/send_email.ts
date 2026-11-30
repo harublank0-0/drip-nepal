@@ -75,7 +75,8 @@ import { isAccountNotice } from '#modules/notifications/jobs/dispatch'
  *   the order's `customer_email_snapshot`, a signed-in customer's and a
  *   guest's alike; the owner's row of a shop is the owner's account address and
  *   the shop's contact row is `shops.contact_email`. An address that is gone (an
- *   order whose snapshot was redacted, an owner anonymised meanwhile) is
+ *   order whose snapshot was redacted, an owner anonymised meanwhile, or an owner
+ *   row whose user no longer owns the shop) is
  *   `failed` with `recipient_unreachable`, an order or shop order that is gone
  *   is `failed` with `order_missing`, and a changed address is
  *   `address_changed`, all with no send.
@@ -366,7 +367,7 @@ function orderSendable(row: ClaimedRow, order: OrderEmail | null): Ready | { rea
 /*
  * A shop's "new order" email to send, or why it can no longer be sent: to the
  * shop's contact address when the row names the shop, and otherwise to the
- * owner the row names.
+ * owner the row names, who must still be the shop's owner and reachable.
  */
 function shopOrderSendable(
   row: ClaimedRow,
@@ -378,7 +379,11 @@ function shopOrderSendable(
   if (row.shop_id !== null) {
     to = shop.contactEmail
   } else {
-    if (!owner?.reachable) return { reason: 'recipient_unreachable' }
+    // Ownership transfer is R2 (FR-SHOP-009); the check keeps the order's lines and total from
+    // reaching a former owner once it exists.
+    if (row.recipient_user_id !== shop.ownerUserId || !owner?.reachable) {
+      return { reason: 'recipient_unreachable' }
+    }
     to = owner.email
   }
   if (!sameAddress(to, row.to_address_hash)) return { reason: 'address_changed' }
