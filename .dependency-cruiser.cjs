@@ -165,7 +165,8 @@ module.exports = {
     // transformer for the user's own address book (M1 part 6b), and the shop
     // profile transformer for the owner's grievance phone (R1-S part 1a), and
     // the identity helper that hashes a saved address's recipient phone for the
-    // checkout's per-phone COD count (R1-S part 4e).
+    // checkout's per-phone COD count (R1-S part 4e), and the identity helper that
+    // re-encrypts a saved address into an order's snapshot (R1-S part 4f).
     {
       name: 'field-decrypter-allowlist',
       comment: 'Only the docs/07 §5.5 allowlist imports the field decrypter (T-SEC-034)',
@@ -181,6 +182,7 @@ module.exports = {
           '^app/transformers/identity/address_transformer\\.ts$',
           '^app/transformers/seller/shop_transformer\\.ts$',
           '^app/modules/identity/internal/address_phone\\.ts$',
+          '^app/modules/identity/internal/address_snapshot\\.ts$',
         ],
       },
       to: { path: '^app/modules/platform/crypto/field_decrypter\\.ts$' },

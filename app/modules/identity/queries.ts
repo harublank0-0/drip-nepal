@@ -4,6 +4,7 @@ import User from '#models/user'
 import { maySignIn } from '#modules/identity/domain/user_status'
 import { checkPlace, type AddressPlace } from '#modules/identity/internal/address_book'
 import { recipientPhoneHash } from '#modules/identity/internal/address_phone'
+import { addressSnapshot, type AddressSnapshot } from '#modules/identity/internal/address_snapshot'
 import type { UserTokenPurpose } from '#modules/identity/domain/user_token_purpose'
 import { activeStaffRole } from '#modules/identity/staff'
 import {
@@ -24,6 +25,11 @@ export type AccountStanding = 'valid' | 'suspended' | 'signed_out'
 export type { UserTokenPurpose }
 
 export type { AddressPlace }
+
+export type {
+  AddressSnapshot,
+  ShippingAddressSnapshot,
+} from '#modules/identity/internal/address_snapshot'
 
 // The return-path helper of docs/07 TM-14, a pure function the controllers need (docs/09 §2.1).
 export { safeReturnPath } from '#modules/identity/domain/return_path'
@@ -453,6 +459,24 @@ export async function ownAddressDelivery(
     localLevelCode: row.local_level_code,
     recipientPhoneHash: recipientPhoneHash(row.recipient_phone_enc),
   }
+}
+
+/*
+ * One saved address as `placeOrder` snapshots it into `orders.shipping_address`
+ * (docs/04a §11.1; docs/06 §13.4 `placeOrder`; R1-S part 4f): the snapshot with
+ * every encrypted member sealed again for its place in the order, the district
+ * to price the delivery for and name in a refusal, and the blind index of the
+ * recipient phone for the per-phone COD count (A-60). The same owner and
+ * `archived_at` condition as `ownAddress`, in one query, so another user's, an
+ * archived and an unknown ID are all null (T-SEC-006). The phone is decrypted and
+ * hashed inside identity and never returned.
+ */
+export async function ownAddressSnapshot(
+  userId: string,
+  addressId: string,
+  options: { client?: QueryClientContract } = {}
+): Promise<AddressSnapshot | null> {
+  return addressSnapshot(options.client ?? db.connection(), userId, addressId)
 }
 
 /*

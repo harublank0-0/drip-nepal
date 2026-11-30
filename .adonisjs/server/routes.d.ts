@@ -36,6 +36,7 @@ export type ScannedRoutes = {
     'updateCartItem': { paramsTuple: [ParamValue]; params: {'cartItemId': ParamValue} }
     'removeCartItem': { paramsTuple: [ParamValue]; params: {'cartItemId': ParamValue} }
     'quoteCheckout': { paramsTuple?: []; params?: {} }
+    'placeOrder': { paramsTuple?: []; params?: {} }
     'listMyShops': { paramsTuple?: []; params?: {} }
     'getSellerShop': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'updateShopProfile': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
@@ -324,6 +325,7 @@ export type ScannedRoutes = {
     'createAddress': { paramsTuple?: []; params?: {} }
     'addCartItem': { paramsTuple?: []; params?: {} }
     'quoteCheckout': { paramsTuple?: []; params?: {} }
+    'placeOrder': { paramsTuple?: []; params?: {} }
     'createProduct': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'publishProduct': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'productId': ParamValue} }
     'unpublishProduct': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'productId': ParamValue} }

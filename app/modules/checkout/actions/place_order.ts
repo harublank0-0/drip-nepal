@@ -1,0 +1,362 @@
+import { DomainError } from '#exceptions/domain_error'
+import { recordAudit } from '#modules/audit/actions/record_audit'
+import { convertCart, lockCartForCheckout } from '#modules/cart/actions/checkout_cart'
+import { cartView, type CartOwner } from '#modules/cart/queries'
+import { quoteCheckout } from '#modules/checkout/actions/quote_checkout'
+import { mapBounded } from '#modules/checkout/domain/bounded'
+import {
+  newOrderNumber,
+  outOfStock,
+  priceOrder,
+  unavailableProblems,
+  undeliverableProblems,
+  type PlacedOrder,
+} from '#modules/checkout/domain/placement'
+import {
+  codProblems,
+  variantLabel,
+  type CheckoutQuote,
+  type QuotePaymentMethod,
+} from '#modules/checkout/domain/quote'
+import { checkoutLines } from '#modules/checkout/internal/checkout_lines'
+import { ownAddressSnapshot } from '#modules/identity/queries'
+import { recordOrderReservations, reserveStock } from '#modules/inventory/actions/reserve_for_order'
+import { deliveryFee, type DeliveryFee } from '#modules/logistics/delivery_fee'
+import { createPlacedOrder } from '#modules/orders/actions/create_placed_order'
+import { openCodOrdersOfAccount, openCodOrdersOfPhone } from '#modules/orders/queries'
+import { createCodPayments } from '#modules/payments/actions/create_cod_payments'
+import {
+  idempotentTx,
+  type IdempotencyScope,
+  type IdempotentResponse,
+} from '#modules/platform/idempotency'
+import { sendJob } from '#modules/platform/jobs'
+import { codLimits, settingIn, wholeNumberSetting } from '#modules/platform/settings'
+
+/*
+ * `placeOrder` ⚷ for a signed-in customer (docs/05 §4.3, §4.4, §4.5, §4.6, §4.7;
+ * 06 §13.4, §14.4; 01 FR-CHK-003 to FR-CHK-005, FR-CHK-007; 02 AC-J05-01 to
+ * AC-J05-07, AC-J05-16; 00 A-60; R1-S part 4f-i), COD only. The guest path is part
+ * 4f-ii and the order-placed emails 4f-iii, so no `notifications.dispatch` job is
+ * sent here; and no `orders.acceptance_timeout` or `orders.acceptance_reminder`
+ * either, since R1-S ships no acceptance timeout (12 §9 part 6, OD-19), although
+ * every shop order still gets its `acceptance_due_at`.
+ *
+ * The controller has checked the kill switch, charged the `place_order` limit,
+ * refused unknown members and validated the body. This action:
+ *
+ * Before the transaction, with no lock (05 §4.1; each refusal answers with no
+ * transaction and stores no key):
+ * 1. The account is `active` with a verified email (403 `EMAIL_NOT_VERIFIED`) and
+ *    has a mobile number (422 `required` on `phone`).
+ * 2. The address is the caller's own and not archived (404 `NOT_FOUND` for a
+ *    foreign, archived or unknown ID alike, T-SEC-006): one query that also
+ *    builds the snapshot, the district and the phone's blind index.
+ * 3. The delivery fee of every shop in the cart (`deliveryFee`, at most
+ *    `FEE_FAN_OUT` at a time), because it may call the courier, which never runs
+ *    inside a transaction (03 §11.4). A cart that is empty or has another
+ *    version than the customer reviewed is not priced, so no courier is asked
+ *    for it; it is refused in the transaction, after the key, which is what
+ *    lets a replay of a placed order, whose cart is converted by now, answer
+ *    with its stored order (05 §4.6).
+ *
+ * Then one transaction behind the idempotency key (`idempotentTx`, 72 hours; the
+ * key row is its first statement and the response is stored before the commit),
+ * in the order of 05 §4.3:
+ * 4. The cart is locked (level 2 of 05 §4.4); none, or a `version` other than
+ *    `cart_version`, is 409 `CART_CHANGED`, which is also what a second
+ *    submission of a placed cart gets.
+ * 5. Its lines are read (`checkoutLines`). A line whose shop is not `active`,
+ *    product not `published` or variant not `active` or free is a reason: 409
+ *    `CART_CHANGED` with `errors[]` on `lines.N` (`shop_unavailable`,
+ *    `product_unavailable`, `variant_unavailable`). A price that differs from
+ *    the one stored at add is not (step 7's total is the price guard, 05 §8.2).
+ * 6. A shop without delivery to the address district is 422
+ *    `DELIVERY_NOT_AVAILABLE` with an item for each of its lines.
+ * 7. The order is priced from what this transaction read (`priceOrder`); a grand
+ *    total other than `expected_grand_total_minor`, up or down, is 409
+ *    `PRICE_CHANGED` with a fresh quote, which is made after the rollback.
+ * 8. COD (05 §4.3 step 7; 01 AC-FR-CHK-007-1 to -4): the two limits are read in
+ *    this transaction. A transaction-scoped advisory lock on the recipient phone
+ *    serialises the placements for one phone, so the count of its open COD
+ *    orders is exact (the account's are serialised by the cart lock); only
+ *    `placeOrder` takes it, after the cart lock and before any stock row. The
+ *    first reason `codProblems` finds is 422 `COD_LIMIT_EXCEEDED`.
+ * 9. Stock (`reserveStock`, level 7, in `variant_id` order): a line the update
+ *    refuses rolls everything back, and the answer is 409 `OUT_OF_STOCK`, built
+ *    after the rollback from the cart's current availability.
+ * 10. The rows, in the order of 05 §4.3 step 9: the order, shop orders, items
+ *    and events (`createPlacedOrder`), the reservations and `reserve` movements,
+ *    the COD payments and their allocations, the `order.place` audit row, and a
+ *    `catalog.refresh_listing` job for each product, without a `singletonKey`
+ *    (05 §4.7, so a job send never adds a wait to a business transaction).
+ * 11. The cart is `converted` and the answer, 201 with `present(placed)`, is
+ *    stored on the key.
+ *
+ * A lock timeout on a stock row (`55P03`) is 409 `CONFLICT` with `Retry-After`
+ * (the error handler); a deadlock is retried once by `withTx`.
+ */
+export type PlaceOrderCommand = {
+  userId: string
+  // What the controller has loaded: the account's state, its phone and the email the order keeps.
+  account: { status: string; emailVerified: boolean; hasPhone: boolean; email: string }
+  addressId: string
+  paymentMethod: QuotePaymentMethod
+  expectedGrandTotalMinor: number
+  cartVersion: number
+  customerNote: string | null
+}
+
+export type PlaceOrderContext<T> = {
+  requestId: string | null
+  ipHash: Buffer | null
+  idempotency: IdempotencyScope
+  // The stored and returned body (docs/09 §3.4: transformers stay out of modules).
+  present: (placed: PlacedOrder) => T
+}
+
+/*
+ * 409 `PRICE_CHANGED`, with the fresh quote for the controller to render into the
+ * problem's `quote` member (06 §14.4 variant B): the client shows it and resends
+ * with the new total and a new key.
+ */
+export class PriceChanged extends DomainError {
+  constructor(readonly quote: CheckoutQuote) {
+    super('PRICE_CHANGED', {
+      detail: 'Prices changed since you reviewed your order. Please check the new total.',
+    })
+  }
+}
+
+// Thrown inside the transaction so it rolls back; the answer is made after it.
+class PriceChangedMarker extends Error {
+  constructor() {
+    super('the order total is not the one the customer reviewed')
+    this.name = 'PriceChangedMarker'
+  }
+}
+
+class OutOfStockMarker extends Error {
+  constructor(readonly variantId: string) {
+    super('a variant has too few units available')
+    this.name = 'OutOfStockMarker'
+  }
+}
+
+// Shops whose delivery fee is asked for at once, as the quote asks.
+const FEE_FAN_OUT = 4
+
+const COMMISSION_KEY = 'default_commission_rate_bp'
+const COMMISSION_DEFAULT = 1000
+const SLA_KEY = 'vendor_acceptance_sla_hours'
+const SLA_DEFAULT = 48
+
+const cartChanged = () =>
+  new DomainError('CART_CHANGED', {
+    detail: 'Your cart is empty or has changed. Check it and try again.',
+  })
+
+/*
+ * The 409 `OUT_OF_STOCK` of 05 §4.5, from the availability the cart shows after
+ * the rollback (plain reads, no lock). A cart that no longer has the failed line
+ * and has none short is a cart that changed.
+ */
+async function stockRefusal(owner: CartOwner, failedVariantId: string): Promise<DomainError> {
+  const view = await cartView(owner)
+  const lines = view.shops.flatMap((shop) =>
+    shop.items.map((item) => ({
+      cartItemId: item.id,
+      variantId: item.variantId,
+      title: item.product.title,
+      variantLabel: variantLabel(item.options),
+      quantity: item.quantity,
+      available: item.available,
+    }))
+  )
+  const refusal = outOfStock(lines, failedVariantId)
+  return refusal ? new DomainError('OUT_OF_STOCK', refusal) : cartChanged()
+}
+
+export async function placeOrder<T>(
+  command: PlaceOrderCommand,
+  context: PlaceOrderContext<T>
+): Promise<IdempotentResponse<T>> {
+  const { userId, account } = command
+  if (account.status !== 'active' || !account.emailVerified) {
+    throw new DomainError('EMAIL_NOT_VERIFIED', {
+      detail: 'Verify your email address to check out.',
+    })
+  }
+  if (!account.hasPhone) {
+    throw new DomainError('VALIDATION_FAILED', {
+      detail: 'Some fields need attention.',
+      errors: [
+        {
+          field: 'phone',
+          code: 'required',
+          message: 'Add a mobile number to your account to check out.',
+        },
+      ],
+    })
+  }
+  const address = await ownAddressSnapshot(userId, command.addressId)
+  if (!address) throw new DomainError('NOT_FOUND')
+
+  const owner: CartOwner = { kind: 'user', userId }
+  const view = await cartView(owner)
+  const fees = new Map<string, DeliveryFee>(
+    view.shops.length > 0 && view.version === command.cartVersion
+      ? await mapBounded(view.shops, FEE_FAN_OUT, async (shop) => {
+          return [shop.id, await deliveryFee(shop.id, address.districtCode)] as const
+        })
+      : []
+  )
+
+  try {
+    return await idempotentTx(context.idempotency, async (trx, keyId) => {
+      const cart = await lockCartForCheckout(trx, owner)
+      if (!cart || cart.version !== command.cartVersion) throw cartChanged()
+
+      const lines = await checkoutLines(trx, cart.id)
+      if (lines.length === 0) throw cartChanged()
+      const unavailable = unavailableProblems(lines)
+      if (unavailable.length > 0) {
+        throw new DomainError('CART_CHANGED', {
+          detail: 'Some items in your cart are no longer available.',
+          errors: unavailable,
+        })
+      }
+      // The version guard makes this certain: the fees were fetched for this cart's shops.
+      if (lines.some((line) => !fees.has(line.shopId))) throw cartChanged()
+      const undeliverable = undeliverableProblems(lines, fees, address.districtName)
+      if (undeliverable.length > 0) {
+        throw new DomainError('DELIVERY_NOT_AVAILABLE', {
+          detail: 'Some items cannot be delivered to this address.',
+          errors: undeliverable,
+        })
+      }
+
+      const commissionDefault = wholeNumberSetting(
+        COMMISSION_KEY,
+        await settingIn<unknown>(trx, COMMISSION_KEY, COMMISSION_DEFAULT),
+        COMMISSION_DEFAULT
+      )
+      const acceptanceHours = wholeNumberSetting(
+        SLA_KEY,
+        await settingIn<unknown>(trx, SLA_KEY, SLA_DEFAULT),
+        SLA_DEFAULT
+      )
+      const priced = priceOrder(lines, fees, commissionDefault)
+      if (priced.grandTotalMinor !== command.expectedGrandTotalMinor) {
+        throw new PriceChangedMarker()
+      }
+
+      const { maxOrderValueMinor, maxOpenOrders } = await codLimits(trx)
+      await trx.rawQuery('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [
+        `cod_phone:${address.recipientPhoneHash.toString('hex')}`,
+      ])
+      const problems = codProblems({
+        grandTotalMinor: priced.grandTotalMinor,
+        maxOrderValueMinor,
+        maxOpenOrders,
+        openOrdersOfAccount: await openCodOrdersOfAccount(userId, { client: trx }),
+        openOrdersOfPhone: await openCodOrdersOfPhone(address.recipientPhoneHash, { client: trx }),
+      })
+      if (problems.length > 0) {
+        throw new DomainError('COD_LIMIT_EXCEEDED', { detail: problems[0].message })
+      }
+
+      const reserved = await reserveStock(
+        trx,
+        lines.map(({ shopId, variantId, quantity }) => ({ shopId, variantId, quantity }))
+      )
+      if (!reserved.ok) throw new OutOfStockMarker(reserved.variantId)
+
+      const created = await createPlacedOrder(
+        trx,
+        {
+          customerUserId: userId,
+          paymentMethod: command.paymentMethod,
+          itemsSubtotalMinor: priced.itemsSubtotalMinor,
+          shippingTotalMinor: priced.shippingTotalMinor,
+          grandTotalMinor: priced.grandTotalMinor,
+          shippingAddress: address.snapshot,
+          districtCode: address.districtCode,
+          email: account.email,
+          contactPhoneHash: address.recipientPhoneHash,
+          customerNote: command.customerNote,
+          idempotencyKeyId: keyId,
+          requestId: context.requestId,
+          acceptanceHours,
+          shopOrders: priced.shopOrders,
+        },
+        newOrderNumber
+      )
+      await recordOrderReservations(trx, {
+        orderId: created.id,
+        customerUserId: userId,
+        requestId: context.requestId,
+        items: created.items.map((item) => ({
+          orderItemId: item.id,
+          shopId: item.shopId,
+          variantId: item.variantId,
+          quantity: item.quantity,
+        })),
+      })
+      await createCodPayments(trx, { orderId: created.id, shopOrders: created.shopOrders })
+      await recordAudit(trx, {
+        actorType: 'customer',
+        actorUserId: userId,
+        action: 'order.place',
+        subjectType: 'order',
+        subjectId: created.id,
+        requestId: context.requestId,
+        ipHash: context.ipHash,
+        changes: {
+          status: 'placed',
+          payment_method: command.paymentMethod,
+          grand_total_minor: priced.grandTotalMinor,
+          shop_order_numbers: created.shopOrders.map((shopOrder) => shopOrder.number),
+        },
+      })
+      for (const productId of new Set(lines.map((line) => line.productId))) {
+        await sendJob(trx, 'catalog.refresh_listing', {
+          product_id: productId,
+          request_id: context.requestId,
+          causation_id: null,
+        })
+      }
+      await convertCart(trx, cart.id)
+
+      // `created.shopOrders` runs in the order of `priced.shopOrders`.
+      const placed: PlacedOrder = {
+        number: created.number,
+        status: 'placed',
+        paymentMethod: command.paymentMethod,
+        placedAt: created.placedAt,
+        grandTotalMinor: priced.grandTotalMinor,
+        shopOrders: created.shopOrders.map((shopOrder, index) => ({
+          number: shopOrder.number,
+          shopSlug: priced.shopOrders[index].shopSlug,
+          shopName: priced.shopOrders[index].shopName,
+          status: 'awaiting_acceptance',
+          totalMinor: shopOrder.totalMinor,
+        })),
+      }
+      return { status: 201, body: context.present(placed) }
+    })
+  } catch (error) {
+    if (error instanceof PriceChangedMarker) {
+      throw new PriceChanged(
+        await quoteCheckout({
+          kind: 'user',
+          userId,
+          account: { status: account.status, emailVerified: account.emailVerified },
+          addressId: command.addressId,
+        })
+      )
+    }
+    if (error instanceof OutOfStockMarker) throw await stockRefusal(owner, error.variantId)
+    throw error
+  }
+}

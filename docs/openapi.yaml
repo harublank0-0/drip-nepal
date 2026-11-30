@@ -4394,7 +4394,15 @@ paths:
         gateway order the stored body never contains a payment redirect (05 §4.6).
         Kill switch: 503 `PROVIDER_UNAVAILABLE` with the `maintenance_banner` text and no
         `Retry-After` (06 §5.2).
-        Rate limit `place_order` 10/min per user; a replay still consumes a point [Assumption].
+        Rate limit `place_order` 10/min per user, charged on every call after the kill switch; a
+        replay still consumes a point [Assumption].
+        Built for signed-in customers in R1-S part 4f-i (06 note 83): the delivery fees are read
+        before the transaction (05 §4.1); `CART_CHANGED` lists each unavailable line on `lines.N`
+        with `cart_item_id` and the first of `shop_unavailable`, `product_unavailable`,
+        `variant_unavailable`; `DELIVERY_NOT_AVAILABLE` lists each line of a shop that does not
+        deliver; the open-order limit also counts the address's recipient phone (A-60). A price
+        that differs from the cart's `unit_price_minor_at_add` is left to the total comparison, so
+        a price changed after the quote is `PRICE_CHANGED` (05 §4.3). The guest path is part 4f-ii.
         Release R1·M5 (COD); gateway methods R1.1·M8.
       x-release: R1·M5
       x-idempotency: { required: true, retention_hours: 72 }
@@ -4544,6 +4552,20 @@ paths:
                     code: IDEMPOTENCY_KEY_REUSED
                     detail: This request key was already used for a different order request.
                     request_id: 01929a80-0004-7000-8000-000000000004
+                deliveryNotAvailable:
+                  summary: 06 §13.4, a shop that does not deliver to the address district (R1-S part 4f-i)
+                  value:
+                    type: https://dripnepal.com/problems/delivery-not-available
+                    title: Delivery not available
+                    status: 422
+                    code: DELIVERY_NOT_AVAILABLE
+                    detail: Some items cannot be delivered to this address.
+                    request_id: 01929a80-0005-7000-8000-000000000005
+                    errors:
+                      - field: lines.1
+                        code: delivery_not_available
+                        message: Pokhara Kicks does not deliver to Lalitpur.
+                        cart_item_id: 01929a71-0000-7000-8000-000000000012
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
@@ -7846,7 +7868,9 @@ components:
         `shop_frozen` on the `createPayout` and `approvePayout` 409 `CONFLICT` and
         `nothing_to_pay` on the `createPayout` 422, all proposed in 06 §5.2 and §13.6;
         `delivery_not_available` as a `CheckoutQuote.problems` item with `field` `shops.N`, 06
-        §13.4). Allowed on `VALIDATION_FAILED`, `INVALID_QUERY_PARAMETER`, `OUT_OF_STOCK`,
+        §13.4, and as a `placeOrder` 422 `DELIVERY_NOT_AVAILABLE` item on `lines.N`; and
+        `shop_unavailable`, `product_unavailable` and `variant_unavailable` on the `placeOrder` 409
+        `CART_CHANGED`, R1-S part 4f-i). Allowed on `VALIDATION_FAILED`, `INVALID_QUERY_PARAMETER`, `OUT_OF_STOCK`,
         `CART_CHANGED`, `DELIVERY_NOT_AVAILABLE` and `CONFLICT` (06 §5.1, ADR-0018 decision 1).
         Optional code-specific members: `available`, `on_hand` and `reserved` (stock reasons),
         `cart_item_id` (the cart line of a checkout reason, 06 §14.4 example A), and on a
@@ -12317,3 +12341,8 @@ components:
 #     `cod_limit_exceeded`, and the guest's limits; `problems` names the codes and their order. Review: both
 #     requests take `payment_method` `cod` only; the 401 response is gone (a caller without a session is
 #     a guest); the example's `variant_label` puts colour first, as the cart orders options.
+# 73. `placeOrder` is built for signed-in customers (R1-S part 4f-i, 2026-11-30; 06 note 83): the
+#     description adds when `place_order` is charged, the fees read before the transaction, the
+#     `CART_CHANGED` and `DELIVERY_NOT_AVAILABLE` items on `lines.N`, the per-phone count and the
+#     price rule; the 422 gains a `deliveryNotAvailable` example; `ProblemErrorItem` names the new
+#     item codes.
