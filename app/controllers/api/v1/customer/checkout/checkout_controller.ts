@@ -123,7 +123,9 @@ const run = (ctx: HttpContext, command: PlaceOrderCommand, idempotency: Idempote
  *    end frees nothing in the next one, and a failed give-back is logged and never
  *    replaces the answer. A request whose key already holds an answer
  *    (`keyHoldsAnswer`) is a retry and takes no point, so the retry of an order
- *    placed with the network's last point still answers its 201.
+ *    placed with the network's last point still answers its 201; one whose key
+ *    expired between that read and the claim places an order after all, and
+ *    takes its point then.
  * 7. The action. Only a 201 clears the cart cookie: a new order's, since the cart
  *    it named is converted, and a replay's when the token names no active cart
  *    any more. A replay keeps the cookie when the token names a new cart (the
@@ -249,12 +251,14 @@ export default class CheckoutController {
       // past the cap), and a call that does not place a new order gives its point back.
       const cap = rateLimiter('guest_orders', { requests: await guestOrdersPerNetworkHour() })
       const capKey = rateLimitKey('guest_orders', network)
-      const giveBack = async () => {
+      // Gives one point back, only while the window it came from has a second left to run.
+      const giveBack = async (windowEndsAt: number) => {
+        if (Date.now() >= windowEndsAt - CAP_WINDOW_MARGIN_MS) return
         try {
           await cap.decrement(capKey)
-        } catch {
+        } catch (error) {
           ctx.logger.warn(
-            { event: 'checkout.guest_cap_refund_failed' },
+            { err: error, event: 'checkout.guest_cap_refund_failed' },
             'guest order cap point kept'
           )
         }
@@ -263,11 +267,15 @@ export default class CheckoutController {
       const charged = !(await keyHoldsAnswer(idempotency))
       let windowEndsAt = 0
       if (charged) {
+        // Timed from before the call, so the window's end is never estimated late.
+        const before = Date.now()
         try {
           const taken = await cap.consume(capKey)
-          windowEndsAt = Date.now() + taken.availableIn * 1000
+          windowEndsAt = before + taken.availableIn * 1000
         } catch (error) {
-          if (error instanceof limiterErrors.E_TOO_MANY_REQUESTS) await giveBack()
+          if (error instanceof limiterErrors.E_TOO_MANY_REQUESTS) {
+            await giveBack(before + error.response.availableIn * 1000)
+          }
           throw error
         }
       }
@@ -296,13 +304,13 @@ export default class CheckoutController {
           idempotency
         )
         placedNew = !result.replayed
+        // A key that expired between the read and the claim executed after all: count its order.
+        if (placedNew && !charged) await cap.increment(capKey)
         // The cart the cookie named is converted; a replay keeps a new cart the token names since.
         if (placedNew || !caller.cart) clearGuestCookie(ctx)
         return sendIdempotent(ctx, result)
       } finally {
-        if (charged && !placedNew && Date.now() < windowEndsAt - CAP_WINDOW_MARGIN_MS) {
-          await giveBack()
-        }
+        if (charged && !placedNew) await giveBack(windowEndsAt)
       }
     } catch (error) {
       if (error instanceof PriceChanged) {

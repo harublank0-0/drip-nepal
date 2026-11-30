@@ -133,7 +133,8 @@ async function claimKey(trx: TransactionClientContract, scope: IdempotencyScope)
  * it would replay (or be refused as a reused key) and execute nothing. A caller
  * whose limit counts executions, the guest order cap of `placeOrder` (R1-S part
  * 4f-ii), reads it so a retry of a placed order never meets that limit. A plain
- * read: a key committed just after it is still replayed by `idempotentTx`.
+ * read: a key committed just after it is still replayed by `idempotentTx`, and a
+ * key that expires just after it executes, which that caller counts afterwards.
  */
 export async function keyHoldsAnswer(scope: IdempotencyScope): Promise<boolean> {
   const row = await db

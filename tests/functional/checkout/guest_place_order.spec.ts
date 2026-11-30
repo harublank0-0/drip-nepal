@@ -478,7 +478,7 @@ test.group('T-CHK-015 the guest placement', (group) => {
       .where('contact_phone_hash', recipientPhoneHash())
       .whereNull('customer_user_id')
     assert.lengthOf(orders, 1)
-    // The replay took the guest's limit but gave its cap point back: one placed order, two calls.
+    // The replay took the guest's limit but took no cap point: one placed order, two calls.
     assert.equal(await consumed('place_order_guest', network(s.client)), 2)
     assert.equal(await consumed('guest_orders', network(s.client)), 1)
 
@@ -560,7 +560,7 @@ test.group('T-CHK-015 the guest placement', (group) => {
     assert.isNull(await consumed('guest_orders', network(s.client)))
   })
 
-  test('T-CHK-015 a guest with no cart cookie is 409 CART_CHANGED after the key and the members and takes no cart point; a made-up token takes cart_guest_ip, is 409 too and loses the cookie', async ({
+  test('T-CHK-015 a guest with no cart cookie is 409 CART_CHANGED after the key and the members and takes no cart point; a made-up token takes cart_guest_ip, is 409 too and keeps the cookie', async ({
     assert,
   }) => {
     const client = await visitor()
@@ -786,7 +786,7 @@ test.group('T-CHK-016 the limits of a guest placeOrder', (group) => {
     assert.equal(await consumed('place_order_guest', network(other)), 1)
   })
 
-  test('T-CHK-016 guest_orders caps the orders one network places in an hour at the setting: the next placement is 429 with its cart untouched; a refused placement and a replay give their points back; another network is not affected; a raised setting applies at once [A-60]', async ({
+  test('T-CHK-016 guest_orders caps the orders one network places in an hour at the setting: the next placement is 429 with its cart untouched; a refused placement gives its point back and a replay takes none, even at a spent cap; another network is not affected; a raised setting applies at once [A-60]', async ({
     assert,
   }) => {
     await setSetting('guest_orders_per_network_hour', 2)
