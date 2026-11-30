@@ -14,12 +14,13 @@ import type { ShippingFeeSource } from '#modules/orders/domain/shipping_fee_sour
  * shop, an item by its shop order and variant), never by position.
  *
  * - The order is `placed` (COD), with the totals as placed, the address
- *   snapshot, the district it copies, the account's email and the recipient
- *   phone's blind index (A-60), the customer's note, the key row and the
- *   request ID (kept only in the shape `orders_request_id_check` accepts).
- *   `placed_at` is the transaction's `now()`. The number is random: a collision
- *   on `orders_number_key` is retried in a savepoint, up to 3 attempts, so the
- *   transaction survives (04 §2.1).
+ *   snapshot, the district it copies, the account's email (a guest's, if they
+ *   gave one) and the recipient phone's blind index (A-60), the customer's
+ *   note, the key row and the request ID (kept only in the shape
+ *   `orders_request_id_check` accepts). `placed_at` is the transaction's
+ *   `now()`. The number is random: a collision on `orders_number_key` is
+ *   retried in a savepoint, up to 3 attempts, so the transaction survives
+ *   (04 §2.1).
  * - Each shop order is `awaiting_acceptance`, numbered `<order number>-<position>`
  *   (positions 1..N in cart order), with the fee, its source, the zone and the
  *   estimate as priced, and `acceptance_due_at = now() + <hours>`, computed in
@@ -27,7 +28,8 @@ import type { ShippingFeeSource } from '#modules/orders/domain/shipping_fee_sour
  *   discount and no tax (05 §3.4, A-16): each item says so.
  * - The events are `order.placed` (visible to the customer, on the order) and
  *   `shop_order.placed` for each shop order (visible to its shop), by the
- *   customer, each with `{ from: null, to: <status> }`. No contact data.
+ *   customer (a guest's have no user, R1-S part 4f-ii), each with
+ *   `{ from: null, to: <status> }`. No contact data.
  */
 export type NewOrderItem = {
   productId: string
@@ -63,7 +65,8 @@ export type NewShopOrder = {
 }
 
 export type NewOrder = {
-  customerUserId: string
+  // Null for a guest's order, whose events then have the actor `customer` and no user (04a §11.4).
+  customerUserId: string | null
   // COD only until the gateways of R1.1, which place `awaiting_payment` orders (05 §4.3).
   paymentMethod: 'cod'
   itemsSubtotalMinor: number

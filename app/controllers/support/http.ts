@@ -48,16 +48,26 @@ function resolvedParams(ctx: HttpContext) {
   return params
 }
 
-// ⚷: the key of the request, required (400 `IDEMPOTENCY_KEY_REQUIRED`), with its fingerprint.
+// ⚷: the key of the request, required (400 `IDEMPOTENCY_KEY_REQUIRED`).
+export function idempotencyKey(ctx: HttpContext): string {
+  const key = ctx.request.header('idempotency-key')
+  if (!key || !IDEMPOTENCY_KEY_PATTERN.test(key)) throw new DomainError('IDEMPOTENCY_KEY_REQUIRED')
+  return key
+}
+
+/*
+ * ⚷: the key of the request, with its fingerprint, in the scope of the signed-in user, or in
+ * `actorScope` for a caller who has no user (a guest's `placeOrder`, docs/06 §7.1).
+ */
 export function idempotencyScope(
   ctx: HttpContext,
   operation: string,
-  body: unknown
+  body: unknown,
+  actorScope?: string
 ): IdempotencyScope {
-  const key = ctx.request.header('idempotency-key')
-  if (!key || !IDEMPOTENCY_KEY_PATTERN.test(key)) throw new DomainError('IDEMPOTENCY_KEY_REQUIRED')
+  const key = idempotencyKey(ctx)
   return {
-    actorScope: ctx.auth.getUserOrFail().id,
+    actorScope: actorScope ?? ctx.auth.getUserOrFail().id,
     operation,
     key,
     fingerprint: requestFingerprint({

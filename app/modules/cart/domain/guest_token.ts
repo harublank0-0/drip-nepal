@@ -32,3 +32,17 @@ export function guestTokenHash(value: unknown): Buffer | null {
   const bytes = guestTokenBytes(value)
   return bytes ? createHash('sha256').update(bytes).digest() : null
 }
+
+/*
+ * The idempotency scope of a guest's `placeOrder` (docs/06 §7.1, 04a §15.2;
+ * R1-S part 4f-ii): a guest has no user ID, so the key is scoped by the cart
+ * cookie, and a retry from the same cookie shares one scope. It is `guest:` and
+ * the hex SHA-256 of `idempotency_scope:` followed by the token's hash, 64
+ * lowercase hex characters (`idempotency_keys_actor_scope_check`). The prefix
+ * keeps the value from being `carts.guest_token_hash`, so the stored scope is
+ * not the cart's lookup key.
+ */
+export function guestActorScope(tokenHash: Buffer): string {
+  const scope = createHash('sha256').update('idempotency_scope:').update(tokenHash).digest('hex')
+  return `guest:${scope}`
+}

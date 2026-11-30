@@ -19,7 +19,8 @@ import { withTx, type TxOptions } from '#modules/platform/tx'
  */
 
 export type IdempotencyScope = {
-  // The caller's user ID, `provider:<code>` or `system` (idempotency_keys_actor_scope_check).
+  // The caller's user ID, `provider:<code>`, `system` or a guest's `guest:<64 hex>`
+  // (idempotency_keys_actor_scope_check).
   actorScope: string
   // The operationId of docs/06 §13.
   operation: string

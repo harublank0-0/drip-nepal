@@ -1,11 +1,12 @@
 import db from '@adonisjs/lucid/services/db'
 import { UserFactory } from '#database/factories/user_factory'
+import { GUEST_CART_COOKIE, guestTokenHash } from '#modules/cart/queries'
 import { phoneBlindIndex } from '#modules/platform/crypto/blind_index'
 import { encryptField } from '#modules/platform/crypto/field_encrypter'
 import { clientNetwork } from '#modules/platform/rate_limits'
 import { world, type World } from '#tests/support/catalog'
 import { send, signIn } from '#tests/support/courier_http'
-import { forgetKeys, randomIPv4, type Guest } from '#tests/support/identity'
+import { forgetKeys, guest, randomIPv4, type Guest } from '#tests/support/identity'
 import { publishedTee, type Made } from '#tests/support/storefront_products'
 
 /*
@@ -16,8 +17,12 @@ import { publishedTee, type Made } from '#tests/support/storefront_products'
  * tests/support/storefront_products.ts, which covers Kathmandu (306) and Kaski
  * (405) at a zone rate of 10000 for the valley and 15050 outside it.
  *
+ * Guests are browsers with a session, an XSRF cookie and a cart cookie, each on a
+ * client network of its own (`visitor`); a guest's `placeOrder` body is
+ * `guestPlaceBody` (R1-S part 4f-ii).
+ *
  * The limiter store commits on its own connection, so each test deletes the keys
- * its customers made (`forgetMade`, docs/10 §3.3).
+ * its customers and guests made (`forgetMade`, docs/10 §3.3).
  */
 
 export const PLACE = '/api/v1/checkout/orders'
@@ -39,10 +44,20 @@ export const recipientPhoneHash = () => phoneBlindIndex(PHONE_E164)
 
 const customers: string[] = []
 const networks: string[] = []
+// The hex of the cart token hashes of the guests, the keys of their cart limits.
+const tokens: string[] = []
 
-// Deletes the limiter keys the customers and networks made since the last call.
+// Deletes the limiter keys the customers, guests and networks made since the last call.
 export async function forgetMade() {
-  for (const network of networks.splice(0)) await forgetKeys('cart_guest_ip', network)
+  for (const network of networks.splice(0)) {
+    await forgetKeys('cart_guest_ip', network)
+    await forgetKeys('place_order_guest', network)
+    await forgetKeys('guest_orders', network)
+  }
+  for (const hex of tokens.splice(0)) {
+    await forgetKeys('cart_add', hex)
+    await forgetKeys('cart_guest', hex)
+  }
   for (const id of customers.splice(0)) {
     await forgetKeys('api_user', id)
     await forgetKeys('cart_add', id)
@@ -173,6 +188,76 @@ export function placeBody(
 ) {
   return {
     address_id: addressId,
+    payment_method: 'cod',
+    expected_grand_total_minor: total,
+    cart_version: cartVersion,
+    customer_note: null,
+    ...overrides,
+  }
+}
+
+// A guest on a client network of their own, or on `ip` (several guests of one network).
+export async function visitor(ip = randomIPv4()): Promise<Guest> {
+  networks.push(clientNetwork(ip))
+  return guest(ip)
+}
+
+// The cart token the guest's browser holds, and its hash; `forgetMade` deletes the limiter keys it made.
+export function tokenOf(client: Guest) {
+  const token = client.browser.cookie(GUEST_CART_COOKIE)
+  if (!token) throw new Error('the guest holds no cart cookie')
+  const hash = guestTokenHash(token) as Buffer
+  tokens.push(hash.toString('hex'))
+  return { token, hash }
+}
+
+// The `Cookie` header of a browser that still sends `token`, which a response has made the test browser drop.
+export const withCartCookie = (client: Guest, token: string) => ({
+  Cookie: [
+    `dripnepal_session=${client.browser.cookie('dripnepal_session')}`,
+    `XSRF-TOKEN=${client.browser.cookie('XSRF-TOKEN')}`,
+    `${GUEST_CART_COOKIE}=${token}`,
+  ].join('; '),
+})
+
+// The `Set-Cookie` lines of a response that name the cart cookie.
+export const cartCookies = (response: { headers: Headers }) =>
+  response.headers.getSetCookie().filter((cookie) => cookie.startsWith(`${GUEST_CART_COOKIE}=`))
+
+// Whether the response expires the cart cookie, once.
+export function clearsCartCookie(response: { headers: Headers }) {
+  const cookies = cartCookies(response)
+  return (
+    cookies.length === 1 &&
+    cookies[0].startsWith(`${GUEST_CART_COOKIE}=;`) &&
+    /Expires=Thu, 01 Jan 1970/i.test(cookies[0])
+  )
+}
+
+// The guest's cart, as the database has it, found by the token.
+export async function cartOfToken(token: string) {
+  const cart = await db
+    .from('carts')
+    .where('guest_token_hash', guestTokenHash(token) as Buffer)
+    .orderBy('created_at', 'desc')
+    .firstOrFail()
+  return { id: cart.id as string, version: cart.version as number, status: cart.status as string }
+}
+
+// A guest's `placeOrder` body for the cart as the guest's quote prices it (docs/06 §13.4).
+export function guestPlaceBody(
+  total: number,
+  cartVersion: number,
+  overrides: Record<string, unknown> = {}
+) {
+  return {
+    guest: { name: 'Sita Shrestha', phone: PHONE, email: 'sita@example.com', age_confirmed: true },
+    address: {
+      ...KATHMANDU,
+      ward_no: 5,
+      area_tole: 'Thamel',
+      street_landmark: 'Near the Garden of Dreams',
+    },
     payment_method: 'cod',
     expected_grand_total_minor: total,
     cart_version: cartVersion,

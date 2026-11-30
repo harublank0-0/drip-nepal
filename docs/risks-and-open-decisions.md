@@ -243,6 +243,22 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-11-30 by tech lead: a guest's consent is recorded in the order's audit row
+Ruling: A guest accepts the privacy notice and confirms being 18 or older at checkout. The
+        body carries guest.age_confirmed, which must be true; the page links the terms of use
+        and the privacy notice next to the button, as the sign-up page does. The guest's
+        order.place audit row records age_confirmed and the versions of both documents
+        (legal_document_versions), as signUp's user.signup row does. No column is added.
+Evidence: 07 §5.3 and 12 §9 part 4 left this design point to part 4f with no recommendation.
+          The audit row is the existing consent record of sign-up, kept 7 years and kept
+          through anonymisation (04a §15.3), so a guest's record matches an account's. On
+          2026-11-29 the product owner asked to build part 4 with the recommendations; this
+          one was made in the build of part 4f-ii, and the product owner may overrule it.
+ADR: none
+Docs updated: 01 AC-FR-CHK-001-6, 05 §4.1, 06 §13.4, 07 §5.3 (R1-S part 4f-ii)  |  Status: Decided
+```
+
+```text
 Not an OD — Decided 2026-11-30 by tech lead: placeOrder guards a changed price by the total
 Ruling: A cart line whose price differs from the price stored when it was added (the
         `price_changed` notice) does not refuse the placement by itself. placeOrder compares
@@ -1460,3 +1476,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 67. **The delivery fee's rate type and branches decided (2026-11-29, R1-S part 4d-ii).** §2.3 logs the ruling: door to door (`Pickup/Collect`), branches by district, the first by name when several match, and the zone rate for every other case ([05 note 41](05-order-payment-and-inventory-lifecycles.md#consistency-notes-for-editor)).
 68. **A signed-in user never checks out as a guest (2026-11-29, R1-S part 4e).** §2.3 logs FR-IAM-002's design point as decided ([06 note 82](06-api-design.md#consistency-notes-for-editor)).
 69. **A changed price is guarded by the total at placement (2026-11-30, R1-S part 4f-i).** §2.3 logs the ruling that a `price_changed` notice alone does not refuse `placeOrder`, whose total comparison answers `PRICE_CHANGED` ([01 note 51](01-product-requirements.md#consistency-notes-for-editor), [05 note 43](05-order-payment-and-inventory-lifecycles.md#consistency-notes-for-editor)).
+70. **A guest's consent recorded in the audit row (2026-11-30, R1-S part 4f-ii).** §2.3 logs the ruling on 07 §5.3's design point: the guest's `order.place` audit row records the 18+ confirmation and the legal documents' versions, as sign-up does ([07 note 80](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).

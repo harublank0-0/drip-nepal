@@ -3,12 +3,8 @@ import { accountEmail } from '#validators/support/account_email'
 import { nepalMobile } from '#validators/support/nepal_mobile'
 import { newPassword } from '#validators/support/new_password'
 import { nfcText } from '#validators/support/nfc_text'
+import { ticked } from '#validators/support/ticked'
 import { ACCOUNT_LIMITS } from '#shared/constants/limits'
-
-// A box that must be ticked: `false` is refused with the item code `accepted`.
-const ticked = vine.createRule((value, _options, field) => {
-  if (value !== true) field.report('The {{ field }} field must be ticked', 'accepted', field)
-})
 
 /*
  * `signUp` (docs/06 §13.3; 01 FR-IAM-001, FR-IAM-013). The members are the

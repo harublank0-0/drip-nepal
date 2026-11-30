@@ -31,6 +31,7 @@ import {
   savedAddress,
   setSetting,
   tee,
+  visitor,
 } from '#tests/support/checkout'
 import {
   fakeCourier,
@@ -39,7 +40,7 @@ import {
   type FakeCourier,
 } from '#tests/support/courier'
 import { key } from '#tests/support/courier_http'
-import { forgetKeys, guest, postJson } from '#tests/support/identity'
+import { forgetKeys } from '#tests/support/identity'
 import { queued, useJobBoss } from '#tests/support/jobs'
 import { insertGuestOrder, insertOrder, next, shopOrderValues } from '#tests/support/schema_rows'
 import { setShopStatus } from '#tests/support/shops'
@@ -78,8 +79,9 @@ import { act, publishedPlain } from '#tests/support/storefront_products'
  * - T-CHK-006: a district the shop does not cover is 422 `DELIVERY_NOT_AVAILABLE`.
  * - T-CHK-007: the COD cap and the open-order limits of the account and of the phone.
  * - T-SEC-003, T-SEC-006, T-CHK-014: unknown members, another user's or an archived
- *   address, an unverified account. Also 401 for no user, the limit of AC-J05-16 and
- *   the kill switch of AC-J05-14.
+ *   address, an unverified account. Also a request with no user taking the guest path
+ *   (the guest's placement is tests/functional/checkout/guest_place_order.spec.ts),
+ *   the limit of AC-J05-16 and the kill switch of AC-J05-14.
  *
  * The limiter store commits on its own connection, so each test deletes the keys
  * it made (docs/10 §3.3). A functional test's `now()` is one instant, so the tests
@@ -621,13 +623,18 @@ test.group('T-CHK-014 the signed-in placement', (group) => {
     await assertUntouched(assert, s)
   })
 
-  test('T-CHK-014 a request with no signed-in user is 401', async ({ assert }) => {
-    const visitor = await guest()
-    const response = await postJson(visitor, PLACE, placeBody(randomUUID(), TOTAL, 3), {
+  test("T-CHK-014 a request with no signed-in user takes the guest path, where a signed-in customer's body is 422 unknown_field on address_id", async ({
+    assert,
+  }) => {
+    const client = await visitor()
+    const response = await call(client, 'POST', PLACE, placeBody(randomUUID(), TOTAL, 3), {
       'Idempotency-Key': key(),
     })
-    assert.equal(response.status, 401, response.text)
-    assert.equal(response.body.code, 'UNAUTHENTICATED')
+    assert.equal(response.status, 422, response.text)
+    assert.equal(response.body.code, 'VALIDATION_FAILED')
+    assert.deepEqual(response.body.errors, [
+      { field: 'address_id', code: 'unknown_field', message: 'This field is not accepted.' },
+    ])
   })
 
   test('T-CHK-014 the place_order limit is 10 a minute per user, an idempotent replay takes a point too, and the 11th call is 429 [AC-J05-16]', async ({

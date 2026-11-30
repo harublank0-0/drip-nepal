@@ -78,8 +78,15 @@ export const RATE_LIMITS = {
   // token), per client network, so a new token is never a new bucket (06 §9.1; R1-S part 4a).
   cart_guest_ip: { prefix: 'cart:guest_ip', requests: 60, duration: '1 minute' },
   // placeOrder, per user, on every call before any check (06 §9.1, AC-J05-16; R1-S part 4f): an
-  // idempotent replay takes a point too. A guest's key, per client network, joins with part 4f-ii.
+  // idempotent replay takes a point too. A guest has no user, so `place_order_guest` is theirs.
   place_order: { prefix: 'checkout:user', requests: 10, duration: '1 minute' },
+  // A guest's placeOrder, per client network, on every call after the kill switch and the cart
+  // admission (06 §9.1; R1-S part 4f-ii): a replay takes a point too.
+  place_order_guest: { prefix: 'checkout:guest_ip', requests: 10, duration: '1 minute' },
+  // The guest orders one client network places, counted when placed (06 §9.1, A-60; R1-S part
+  // 4f-ii). `requests` is the default of the setting `guest_orders_per_network_hour`, which the
+  // caller passes to `rateLimiter` as it reads it.
+  guest_orders: { prefix: 'checkout:guest_orders_ip', requests: 5, duration: '1 hour' },
   // Every other authenticated /api/v1 call, per user; admin calls use `api_staff` (06 §9.1).
   api_user: { prefix: 'api:user', requests: 300, duration: '1 minute' },
   api_staff: { prefix: 'admin:user', requests: 600, duration: '1 minute' },
@@ -142,10 +149,14 @@ export function rateLimitKey(name: RateLimitName, ...parts: string[]) {
   return `${RATE_LIMITS[name].prefix}:${hash}`
 }
 
-// The limiter of a 06 §9.1 row on the configured store (config/limiter.ts).
-export function rateLimiter(name: RateLimitName) {
+/*
+ * The limiter of a 06 §9.1 row on the configured store (config/limiter.ts). `requests` replaces
+ * the row's value for a limit that a setting sets (`guest_orders`).
+ */
+export function rateLimiter(name: RateLimitName, options: { requests?: number } = {}) {
   const limit: RateLimit = RATE_LIMITS[name]
-  const { requests, duration, blockDuration } = limit
+  const { duration, blockDuration } = limit
+  const requests = options.requests ?? limit.requests
   return limiter.use(blockDuration ? { requests, duration, blockDuration } : { requests, duration })
 }
 

@@ -32,7 +32,8 @@ import { encryptField } from '#modules/platform/crypto/field_encrypter'
 
 export type ShippingAddressSnapshot = {
   schema: 1
-  source_address_id: string
+  // Null for a guest's address, which was never saved (`guest_address_snapshot.ts`).
+  source_address_id: string | null
   recipient_name_enc: string
   recipient_phone_enc: string
   recipient_phone_last4: string

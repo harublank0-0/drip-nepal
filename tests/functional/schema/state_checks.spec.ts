@@ -803,17 +803,18 @@ const CASES: Case[] = [
     missing: ['rejection_reason', 'rejected_at'],
   },
   // docs/04a §11.4 order_events
+  // A `customer` event may have no user: it is a guest's (R1-S part 4f-ii), so a shop member's is the case.
   {
     constraint: 'order_events_actor_check',
     table: 'order_events',
-    state: 'an event by the customer',
+    state: 'an event by a shop member',
     row: async () => {
       const order = await insertOrder()
       return {
         order_id: order.id,
-        type: 'order.placed',
+        type: 'shop_order.accepted',
         visibility: 'customer',
-        actor_type: 'customer',
+        actor_type: 'shop_member',
         actor_user_id: order.customerUserId,
       }
     },

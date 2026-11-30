@@ -30,9 +30,11 @@ const CheckoutController = () => import('#controllers/api/v1/customer/checkout/c
  * middleware; the controller charges a guest as it charges the cart's calls
  * (`admit`). CSRF applies, as to every unsafe route here.
  *
- * `placeOrder` (R1-S part 4f) is in that group too, though 4f-i serves only a
- * signed-in customer (a request without one is 401 from the controller): the
- * guest path of 4f-ii takes the same route without `auth`.
+ * `placeOrder` (R1-S part 4f) is in that group too, without `auth`: a guest may
+ * place a COD order (part 4f-ii), and the controller tells the two callers apart
+ * by whether a user is signed in. A signed-in user takes `place_order`, which the
+ * controller charges; a guest takes the cart admission, `place_order_guest` and
+ * `guest_orders` (06 §9.1).
  */
 router
   .group(() => {

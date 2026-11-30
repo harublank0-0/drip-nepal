@@ -31,6 +31,10 @@ export type {
   ShippingAddressSnapshot,
 } from '#modules/identity/internal/address_snapshot'
 
+// A guest's address at checkout, as an order snapshots it (R1-S part 4f-ii).
+export { guestAddressSnapshot } from '#modules/identity/internal/guest_address_snapshot'
+export type { GuestContact, GuestPlace } from '#modules/identity/internal/guest_address_snapshot'
+
 // The return-path helper of docs/07 TM-14, a pure function the controllers need (docs/09 §2.1).
 export { safeReturnPath } from '#modules/identity/domain/return_path'
 
