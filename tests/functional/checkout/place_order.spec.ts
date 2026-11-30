@@ -21,6 +21,7 @@ import {
   cartOfUser,
   customer,
   forgetMade,
+  giveAccountPhone,
   npr,
   orderLines,
   placeBody,
@@ -74,7 +75,7 @@ import { act, publishedPlain } from '#tests/support/storefront_products'
  * - T-CHK-005: the idempotency key (a replay, a different body, no key).
  * - T-CHK-006: a district the shop does not cover is 422 `DELIVERY_NOT_AVAILABLE`.
  * - T-CHK-007: the COD cap and the open-order limits of the account and of the phone.
- * - T-SEC-003, T-SEC-006, T-SEC-010: unknown members, another user's or an archived
+ * - T-SEC-003, T-SEC-006, T-CHK-014: unknown members, another user's or an archived
  *   address, an unverified account. Also 401 for no user, the limit of AC-J05-16 and
  *   the kill switch of AC-J05-14.
  *
@@ -425,6 +426,11 @@ test.group('T-CHK-014 the signed-in placement', (group) => {
     assert.equal(refreshAfter.length, refreshBefore.length + 1)
     const dispatchAfter = await queued('notifications.dispatch')
     assert.equal(dispatchAfter.length, dispatchBefore.length)
+    // R1-S ships no acceptance timeout (OD-19): no acceptance job either, though the queue names exist in 03 §9.
+    for (const queue of ['orders.acceptance_timeout', 'orders.acceptance_reminder']) {
+      const jobs = await db.from('pgboss.job').where('name', queue).count('* as count').first()
+      assert.equal(Number(jobs?.count ?? 0), 0, queue)
+    }
   })
 
   test("T-CHK-014 the order's address is a snapshot: every encrypted member decrypts with the AAD of the order, the places are named, and the recipient phone's blind index is on the order", async ({
@@ -683,6 +689,51 @@ test.group(
       return () => resetDeliveryFeeCache()
     })
     group.each.teardown(forgetMade)
+
+    test('T-CHK-001 a line sold out before the quote, which the quote leaves out of its total, is 409 OUT_OF_STOCK with that line, not PRICE_CHANGED', async ({
+      assert,
+    }) => {
+      const s = await scenario()
+      // White M sells out (all its units reserved elsewhere) before the customer asks for the quote.
+      await db
+        .from('inventory_items')
+        .where('variant_id', s.wm)
+        .update({ reserved: db.raw('on_hand') })
+      const quoted = await quoteOf(s.client, s.addressId)
+      assert.equal(quoted.status, 200, quoted.text)
+      const quote = quoted.body.data
+      // Black M twice and the fee: the sold-out line is left out of the total.
+      assert.equal(quote.grand_total.amount_minor, 269800)
+
+      const response = await place(
+        s.client,
+        placeBody(s.addressId, quote.grand_total.amount_minor, quote.cart_version)
+      )
+      assert.equal(response.status, 409, response.text)
+      assert.deepEqual(withoutRequestId(response.body), {
+        type: 'https://dripnepal.com/problems/out-of-stock',
+        title: 'Out of stock',
+        status: 409,
+        code: 'OUT_OF_STOCK',
+        detail: '1 item is no longer available in the quantity you chose.',
+        errors: [
+          {
+            field: 'lines.1',
+            code: 'insufficient_stock',
+            message: `${TITLE}, Colour: White / Size: M is sold out.`,
+            cart_item_id: s.wmLine,
+            available: 0,
+          },
+        ],
+      })
+      assert.lengthOf(await db.from('orders').where('customer_user_id', s.user.id), 0)
+      assert.lengthOf(
+        await db
+          .from('idempotency_keys')
+          .where({ actor_scope: s.user.id, operation: 'placeOrder' }),
+        0
+      )
+    })
 
     test("T-CHK-001 the amounts of a two-shop order are the quote's for the same cart and address, shop by shop, line by line", async ({
       assert,
@@ -1063,6 +1114,38 @@ test.group('T-CHK-005 the idempotency key of placeOrder', (group) => {
     assert.lengthOf(await db.from('orders').where('customer_user_id', s.user.id), 1)
   })
 
+  test("T-CHK-005 a retry after the order's address was archived and the account's phone removed still answers the stored 201", async ({
+    assert,
+  }) => {
+    const s = await scenario()
+    const idempotencyKey = key()
+    const body = placeBody(s.addressId, TOTAL, s.cart.version)
+    const first = await place(s.client, body, { key: idempotencyKey })
+    assert.equal(first.status, 201, first.text)
+    await db
+      .from('user_addresses')
+      .where('id', s.addressId)
+      .update({ archived_at: db.raw('now()'), is_default: false })
+    await db
+      .from('users')
+      .where('id', s.user.id)
+      .update({ phone_enc: null, phone_hash: null, phone_last4: null })
+
+    const replay = await place(s.client, body, { key: idempotencyKey })
+    assert.equal(replay.status, 201, replay.text)
+    assert.equal(replay.headers.get('idempotency-replayed'), 'true')
+    assert.deepEqual(replay.body, first.body)
+    // A new key is a new request: the account without a phone is refused first, then the archived
+    // address (T-SEC-006), and nothing is placed.
+    const fresh = await place(s.client, body)
+    assert.equal(fresh.status, 422, fresh.text)
+    assert.equal(fresh.body.errors[0].field, 'phone')
+    await giveAccountPhone(s.user.id)
+    const archived = await place(s.client, body)
+    assert.equal(archived.status, 404, archived.text)
+    assert.lengthOf(await db.from('orders').where('customer_user_id', s.user.id), 1)
+  })
+
   test('T-CHK-005 the same key with another body after a success is 422 IDEMPOTENCY_KEY_REUSED and changes nothing', async ({
     assert,
   }) => {
@@ -1277,7 +1360,7 @@ test.group('T-CHK-007 the COD limits at placement', (group) => {
   })
 })
 
-test.group('T-SEC-003 T-SEC-006 T-SEC-010 who may place which order', (group) => {
+test.group('T-SEC-003 T-SEC-006 T-CHK-014 who may place which order', (group) => {
   group.setup(async () => {
     await useJobBoss()
   })
@@ -1343,7 +1426,7 @@ test.group('T-SEC-003 T-SEC-006 T-SEC-010 who may place which order', (group) =>
     assert.lengthOf(await db.from('orders').where('customer_user_id', owner.user.id), 0)
   })
 
-  test('T-SEC-010 a pending_verification user is 403 EMAIL_NOT_VERIFIED and places nothing', async ({
+  test('T-CHK-014 a pending_verification user is 403 EMAIL_NOT_VERIFIED and places nothing', async ({
     assert,
   }) => {
     const s = await scenario()

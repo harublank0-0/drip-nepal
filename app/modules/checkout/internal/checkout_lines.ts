@@ -27,6 +27,11 @@ import { variantLabel } from '#modules/checkout/domain/quote'
  * - The image is the first ready one of the variant's colour, else the
  *   product's first, as the cart picks it, as a public HTTPS URL
  *   (`imageSnapshotUrl`).
+ * - `available` is `on_hand - reserved` of the variant's stock row (0 without
+ *   one), read without a lock: `placeOrder` refuses a line already short with
+ *   `OUT_OF_STOCK` before it compares the total, because the quote left a
+ *   sold-out line out of that total (05 §4.3, "Step 4 as built"). The
+ *   conditional update of step 8 stays the guard against a sale in between.
  */
 
 type LineRow = {
@@ -47,6 +52,7 @@ type LineRow = {
   sku: string
   brand_name: string | null
   category_path: string
+  available: number
 }
 
 type OptionRow = {
@@ -73,6 +79,7 @@ export async function checkoutLines(
     .join('shops as s', 's.id', 'pv.shop_id')
     .join('categories as c', 'c.id', 'p.category_id')
     .leftJoin('brands as b', 'b.id', 'p.brand_id')
+    .leftJoin('inventory_items as ii', 'ii.variant_id', 'pv.id')
     .where('ci.cart_id', cartId)
     .orderBy([{ column: 'ci.created_at' }, { column: 'ci.id' }])
     .select(
@@ -92,6 +99,7 @@ export async function checkoutLines(
       's.status as shop_status',
       's.commission_rate_bp',
       'b.name as brand_name',
+      trx.raw('COALESCE(ii.on_hand - ii.reserved, 0)::int AS available'),
       trx.raw(
         `(SELECT string_agg(anc.name, ' > ' ORDER BY anc.depth)
             FROM categories anc WHERE c.path LIKE anc.path || '%') AS category_path`
@@ -156,6 +164,7 @@ export async function checkoutLines(
       brandName: row.brand_name,
       categoryPath: row.category_path,
       imageUrl: imageSnapshotUrl(picked?.derived_keys ?? null, mediaPublicUrl),
+      available: row.available,
     }
   })
   return inCartOrder(lines)

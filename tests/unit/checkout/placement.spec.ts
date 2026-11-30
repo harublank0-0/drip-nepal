@@ -46,6 +46,7 @@ const line = (overrides: Partial<CheckoutLine> = {}): CheckoutLine => ({
   brandName: null,
   categoryPath: 'Clothing > Tops > T-Shirts',
   imageUrl: null,
+  available: 10,
   ...overrides,
 })
 

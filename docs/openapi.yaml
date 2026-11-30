@@ -4394,15 +4394,17 @@ paths:
         gateway order the stored body never contains a payment redirect (05 §4.6).
         Kill switch: 503 `PROVIDER_UNAVAILABLE` with the `maintenance_banner` text and no
         `Retry-After` (06 §5.2).
-        Rate limit `place_order` 10/min per user, charged on every call after the kill switch; a
-        replay still consumes a point [Assumption].
+        Rate limit `place_order` 10/min per user, charged on every signed-in call after the kill
+        switch; a replay still consumes a point [Assumption].
         Built for signed-in customers in R1-S part 4f-i (06 note 83): the delivery fees are read
         before the transaction (05 §4.1); `CART_CHANGED` lists each unavailable line on `lines.N`
         with `cart_item_id` and the first of `shop_unavailable`, `product_unavailable`,
         `variant_unavailable`; `DELIVERY_NOT_AVAILABLE` lists each line of a shop that does not
-        deliver; the open-order limit also counts the address's recipient phone (A-60). A price
-        that differs from the cart's `unit_price_minor_at_add` is left to the total comparison, so
-        a price changed after the quote is `PRICE_CHANGED` (05 §4.3). The guest path is part 4f-ii.
+        deliver; a line already short of stock is `OUT_OF_STOCK` before the total is compared; the
+        open-order limit also counts the address's recipient phone (A-60). A price that differs
+        from the cart's `unit_price_minor_at_add` is left to the total comparison, so a price
+        changed after the quote is `PRICE_CHANGED` (05 §4.3). Every refusal comes after the key, so
+        a retry of a placed order keeps its stored answer. The guest path is part 4f-ii.
         Release R1·M5 (COD); gateway methods R1.1·M8.
       x-release: R1·M5
       x-idempotency: { required: true, retention_hours: 72 }
@@ -12343,6 +12345,6 @@ components:
 #     a guest); the example's `variant_label` puts colour first, as the cart orders options.
 # 73. `placeOrder` is built for signed-in customers (R1-S part 4f-i, 2026-11-30; 06 note 83): the
 #     description adds when `place_order` is charged, the fees read before the transaction, the
-#     `CART_CHANGED` and `DELIVERY_NOT_AVAILABLE` items on `lines.N`, the per-phone count and the
-#     price rule; the 422 gains a `deliveryNotAvailable` example; `ProblemErrorItem` names the new
+#     `CART_CHANGED` and `DELIVERY_NOT_AVAILABLE` items on `lines.N`, the early `OUT_OF_STOCK`,
+#     the per-phone count, the price rule and the refusals after the key; the 422 gains a `deliveryNotAvailable` example; `ProblemErrorItem` names the new
 #     item codes.

@@ -45,32 +45,36 @@ import { codLimits, settingIn, wholeNumberSetting } from '#modules/platform/sett
  * The controller has checked the kill switch, charged the `place_order` limit,
  * refused unknown members and validated the body. This action:
  *
- * Before the transaction, with no lock (05 §4.1; each refusal answers with no
- * transaction and stores no key):
- * 1. The account is `active` with a verified email (403 `EMAIL_NOT_VERIFIED`) and
- *    has a mobile number (422 `required` on `phone`).
- * 2. The address is the caller's own and not archived (404 `NOT_FOUND` for a
+ * Before the transaction, with no lock (05 §4.1), the reads:
+ * 1. The account's state, as the controller loaded it: `active` with a verified
+ *    email (else 403 `EMAIL_NOT_VERIFIED`) and a mobile number (else 422
+ *    `required` on `phone`).
+ * 2. The address, the caller's own and not archived (else 404 `NOT_FOUND`, for a
  *    foreign, archived or unknown ID alike, T-SEC-006): one query that also
  *    builds the snapshot, the district and the phone's blind index.
  * 3. The delivery fee of every shop in the cart (`deliveryFee`, at most
  *    `FEE_FAN_OUT` at a time), because it may call the courier, which never runs
- *    inside a transaction (03 §11.4). A cart that is empty or has another
- *    version than the customer reviewed is not priced, so no courier is asked
- *    for it; it is refused in the transaction, after the key, which is what
- *    lets a replay of a placed order, whose cart is converted by now, answer
- *    with its stored order (05 §4.6).
+ *    inside a transaction (03 §11.4). Nothing is priced, so no courier is asked,
+ *    for a refused account or address, or for a cart that is empty or has
+ *    another version than the customer reviewed.
+ * Every refusal is answered inside the transaction, after the key: a retry of
+ * an order already placed then gets its stored answer (05 §4.6), even when its
+ * cart is converted, its address archived or the account's phone removed since.
  *
  * Then one transaction behind the idempotency key (`idempotentTx`, 72 hours; the
  * key row is its first statement and the response is stored before the commit),
  * in the order of 05 §4.3:
- * 4. The cart is locked (level 2 of 05 §4.4); none, or a `version` other than
- *    `cart_version`, is 409 `CART_CHANGED`, which is also what a second
- *    submission of a placed cart gets.
+ * 4. The refusals of steps 1 and 2. The cart is locked (level 2 of 05 §4.4);
+ *    none, or a `version` other than `cart_version`, is 409 `CART_CHANGED`,
+ *    which is also what a second submission of a placed cart gets.
  * 5. Its lines are read (`checkoutLines`). A line whose shop is not `active`,
  *    product not `published` or variant not `active` or free is a reason: 409
  *    `CART_CHANGED` with `errors[]` on `lines.N` (`shop_unavailable`,
  *    `product_unavailable`, `variant_unavailable`). A price that differs from
  *    the one stored at add is not (step 7's total is the price guard, 05 §8.2).
+ *    A line already short of stock in this read is 409 `OUT_OF_STOCK`, as step
+ *    9 answers: the quote left a sold-out line out of its total, so comparing
+ *    the totals would answer `PRICE_CHANGED` for it again and again.
  * 6. A shop without delivery to the address district is 422
  *    `DELIVERY_NOT_AVAILABLE` with an item for each of its lines.
  * 7. The order is priced from what this transaction read (`priceOrder`); a grand
@@ -177,18 +181,15 @@ async function stockRefusal(owner: CartOwner, failedVariantId: string): Promise<
   return refusal ? new DomainError('OUT_OF_STOCK', refusal) : cartChanged()
 }
 
-export async function placeOrder<T>(
-  command: PlaceOrderCommand,
-  context: PlaceOrderContext<T>
-): Promise<IdempotentResponse<T>> {
-  const { userId, account } = command
+// Why the account may not place an order now (05 §4.1), or null.
+function accountRefusal(account: PlaceOrderCommand['account']): DomainError | null {
   if (account.status !== 'active' || !account.emailVerified) {
-    throw new DomainError('EMAIL_NOT_VERIFIED', {
+    return new DomainError('EMAIL_NOT_VERIFIED', {
       detail: 'Verify your email address to check out.',
     })
   }
   if (!account.hasPhone) {
-    throw new DomainError('VALIDATION_FAILED', {
+    return new DomainError('VALIDATION_FAILED', {
       detail: 'Some fields need attention.',
       errors: [
         {
@@ -199,13 +200,21 @@ export async function placeOrder<T>(
       ],
     })
   }
-  const address = await ownAddressSnapshot(userId, command.addressId)
-  if (!address) throw new DomainError('NOT_FOUND')
+  return null
+}
+
+export async function placeOrder<T>(
+  command: PlaceOrderCommand,
+  context: PlaceOrderContext<T>
+): Promise<IdempotentResponse<T>> {
+  const { userId, account } = command
+  const refusal = accountRefusal(account)
+  const address = refusal ? null : await ownAddressSnapshot(userId, command.addressId)
 
   const owner: CartOwner = { kind: 'user', userId }
-  const view = await cartView(owner)
+  const view = address ? await cartView(owner) : null
   const fees = new Map<string, DeliveryFee>(
-    view.shops.length > 0 && view.version === command.cartVersion
+    address && view && view.shops.length > 0 && view.version === command.cartVersion
       ? await mapBounded(view.shops, FEE_FAN_OUT, async (shop) => {
           return [shop.id, await deliveryFee(shop.id, address.districtCode)] as const
         })
@@ -214,6 +223,8 @@ export async function placeOrder<T>(
 
   try {
     return await idempotentTx(context.idempotency, async (trx, keyId) => {
+      if (refusal) throw refusal
+      if (!address) throw new DomainError('NOT_FOUND')
       const cart = await lockCartForCheckout(trx, owner)
       if (!cart || cart.version !== command.cartVersion) throw cartChanged()
 
@@ -226,6 +237,9 @@ export async function placeOrder<T>(
           errors: unavailable,
         })
       }
+      // A line short already: the quote left a sold-out one out of its total (05 §4.3 step 4).
+      const short = lines.find((line) => line.available < line.quantity)
+      if (short) throw new OutOfStockMarker(short.variantId)
       // The version guard makes this certain: the fees were fetched for this cart's shops.
       if (lines.some((line) => !fees.has(line.shopId))) throw cartChanged()
       const undeliverable = undeliverableProblems(lines, fees, address.districtName)

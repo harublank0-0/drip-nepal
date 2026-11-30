@@ -59,6 +59,8 @@ export type CheckoutLine = {
   brandName: string | null
   categoryPath: string
   imageUrl: string | null
+  // `on_hand - reserved` as this transaction read it, without a lock; 0 when the variant has no stock row.
+  available: number
 }
 
 // The lines of each shop, the shops by their earliest line: cart order is these groups in turn.
