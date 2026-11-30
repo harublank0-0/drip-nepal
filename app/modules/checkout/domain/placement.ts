@@ -19,8 +19,10 @@ import { imageSources } from '#shared/ui/image_sources'
  *   `product_unavailable` (not `published`), `variant_unavailable` (not
  *   `active`, or `price_minor` is 0, the backstop of 04a §7.9). A price that
  *   differs from the one stored when the line was added is no reason: the
- *   total comparison of step 6 is the price guard (05 §8.2). Nor is stock:
- *   step 8's conditional update is authoritative.
+ *   total comparison of step 6 is the price guard (05 §8.2). Stock is
+ *   checked apart: a line already short in the read is refused before the
+ *   total (`OUT_OF_STOCK`), and step 8's conditional update stays the guard
+ *   against a sale in between.
  * - Step 5: a line whose shop has no delivery to the address district.
  * - Step 6: a line is worth its current unit price times its quantity (no
  *   discount, no tax in R1); its commission is `roundHalfUp(subtotal × rate /

@@ -4403,8 +4403,9 @@ paths:
         deliver; a line already short of stock is `OUT_OF_STOCK` before the total is compared; the
         open-order limit also counts the address's recipient phone (A-60). A price that differs
         from the cart's `unit_price_minor_at_add` is left to the total comparison, so a price
-        changed after the quote is `PRICE_CHANGED` (05 §4.3). Every refusal comes after the key, so
-        a retry of a placed order keeps its stored answer. The guest path is part 4f-ii.
+        changed after the quote is `PRICE_CHANGED` (05 §4.3). The account, address and cart
+        refusals come after the key, so a retry of a placed order keeps its stored answer. The
+        guest path is part 4f-ii.
         Release R1·M5 (COD); gateway methods R1.1·M8.
       x-release: R1·M5
       x-idempotency: { required: true, retention_hours: 72 }

@@ -3,10 +3,12 @@ import { test } from '@japa/runner'
 import type { Assert } from '@japa/assert'
 import db from '@adonisjs/lucid/services/db'
 import { OPEN_ORDERS_MESSAGE } from '#modules/checkout/domain/quote'
+import { reserveStock } from '#modules/inventory/actions/reserve_for_order'
 import { resetDeliveryFeeCache } from '#modules/logistics/delivery_fee'
 import { decryptField } from '#modules/platform/crypto/field_decrypter'
 import { rateLimitKey, rateLimiter, type RateLimitName } from '#modules/platform/rate_limits'
 import { resetCheckoutStatusCache } from '#modules/platform/settings'
+import { withTx } from '#modules/platform/tx'
 import { formatNPR } from '#shared/format/money'
 import { jobsFor, world, type World } from '#tests/support/catalog'
 import {
@@ -602,7 +604,7 @@ test.group('T-CHK-014 the signed-in placement', (group) => {
     assert.isNull(blankOrder.customer_note)
   })
 
-  test('T-CHK-014 an account without a mobile number is 422 on phone, before anything is read or written', async ({
+  test('T-CHK-014 an account without a mobile number is 422 on phone, and nothing is stored', async ({
     assert,
   }) => {
     const s = await scenario({ phone: false })
@@ -1068,6 +1070,46 @@ test.group('T-CHK-003 a cart that changed', (group) => {
     assert.deepEqual(await cartOfUser(user.id), cart)
     const stock = await db.from('inventory_items').where('variant_id', first.bm).firstOrFail()
     assert.equal(stock.reserved, 1)
+  })
+})
+
+test.group('T-INV-003 the conditional stock update of step 8', (group) => {
+  group.each.teardown(forgetMade)
+
+  test('T-INV-003 reserveStock reserves a line only while its shop has the units, and stops at the first line it cannot', async ({
+    assert,
+  }) => {
+    // Black M: 3 on hand, 1 reserved, so 2 to sell; white M: 15 to sell.
+    const { w, bm, wm } = await tee()
+    const shopId = w.shop.shopId
+    const reserve = (lines: { shopId: string; variantId: string; quantity: number }[]) =>
+      withTx((trx) => reserveStock(trx, lines))
+
+    assert.deepEqual(await reserve([{ shopId, variantId: bm, quantity: 3 }]), {
+      ok: false,
+      variantId: bm,
+    })
+    // Another shop's ID never reaches the row (the tenant guard of 05 §4.5).
+    const other = await world()
+    assert.deepEqual(await reserve([{ shopId: other.shop.shopId, variantId: wm, quantity: 1 }]), {
+      ok: false,
+      variantId: wm,
+    })
+    assert.deepEqual(
+      await reserve([
+        { shopId, variantId: wm, quantity: 1 },
+        { shopId, variantId: bm, quantity: 2 },
+      ]),
+      { ok: true }
+    )
+    const stock = await db
+      .from('inventory_items')
+      .whereIn('variant_id', [bm, wm])
+      .select('variant_id', 'on_hand', 'reserved')
+    assert.deepEqual(
+      Object.fromEntries(stock.map((row) => [row.variant_id, [row.on_hand, row.reserved]])),
+      { [bm]: [3, 3], [wm]: [15, 1] }
+    )
   })
 })
 
@@ -1567,6 +1609,67 @@ test.group('T-CHK-014 the delivery fee of the order', (group) => {
     assert.equal(again.status, 409, again.text)
     assert.lengthOf(quotes(), 1)
     assert.lengthOf(await db.from('orders').where('customer_user_id', user.id), 1)
+  })
+
+  test('T-CHK-014 a refused account, a foreign address and a line already short ask no courier, and the short line is OUT_OF_STOCK before the delivery check', async ({
+    assert,
+  }) => {
+    const { w, bm } = await tee()
+    await bookingShop(w)
+    courier.script.rates = [{ ok: true, value: { chargeMinor: 18000 } }]
+
+    // An account without a mobile number: 422.
+    const phoneless = await customer({ phone: false })
+    await addLine(phoneless.client, bm, 1)
+    const phonelessAddress = await savedAddress(phoneless.client, POKHARA)
+    const phonelessCart = await cartOfUser(phoneless.user.id)
+    const refused = await place(
+      phoneless.client,
+      placeBody(phonelessAddress, 129900 + 18000, phonelessCart.version)
+    )
+    assert.equal(refused.status, 422, refused.text)
+
+    // Another customer's address: 404.
+    const { user, client } = await customer()
+    const lineId = await addLine(client, bm, 2)
+    const cart = await cartOfUser(user.id)
+    const foreign = await place(
+      client,
+      placeBody(phonelessAddress, 2 * 129900 + 18000, cart.version)
+    )
+    assert.equal(foreign.status, 404, foreign.text)
+
+    // Black M had 2 to sell; one more is reserved elsewhere, so the line of 2 is short. The shop has
+    // no rate for the valley either, yet the stock refusal comes first.
+    await db.from('inventory_items').where('variant_id', bm).increment('reserved', 1)
+    // To Pokhara the courier would price the fee; the cart already shows the line short, so it is not asked.
+    const pokharaAddress = await savedAddress(client, POKHARA)
+    const pokhara = await place(client, placeBody(pokharaAddress, 2 * 129900 + 18000, cart.version))
+    assert.equal(pokhara.status, 409, pokhara.text)
+    assert.equal(pokhara.body.code, 'OUT_OF_STOCK')
+    assert.lengthOf(quotes(), 0)
+    await db
+      .from('shop_shipping_rates')
+      .where({ shop_id: w.shop.shopId, zone_code: 'ktm_valley' })
+      .delete()
+    const addressId = await savedAddress(client)
+    const short = await place(client, placeBody(addressId, 2 * 129900 + 10000, cart.version))
+    assert.equal(short.status, 409, short.text)
+    assert.equal(short.body.code, 'OUT_OF_STOCK')
+    assert.deepEqual(short.body.errors, [
+      {
+        field: 'lines.0',
+        code: 'insufficient_stock',
+        message: `Only 1 left of ${TITLE}, Colour: Black / Size: M.`,
+        cart_item_id: lineId,
+        available: 1,
+      },
+    ])
+    assert.lengthOf(quotes(), 0)
+    assert.lengthOf(
+      await db.from('orders').whereIn('customer_user_id', [user.id, phoneless.user.id]),
+      0
+    )
   })
 
   test('T-CHK-002 a courier rate that moved since the quote is PRICE_CHANGED with the new fee in the quote', async ({

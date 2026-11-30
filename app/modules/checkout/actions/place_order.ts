@@ -55,8 +55,9 @@ import { codLimits, settingIn, wholeNumberSetting } from '#modules/platform/sett
  * 3. The delivery fee of every shop in the cart (`deliveryFee`, at most
  *    `FEE_FAN_OUT` at a time), because it may call the courier, which never runs
  *    inside a transaction (03 §11.4). Nothing is priced, so no courier is asked,
- *    for a refused account or address, or for a cart that is empty or has
- *    another version than the customer reviewed.
+ *    for a refused account or address, for a cart that is empty or has another
+ *    version than the customer reviewed, or for one that already shows a line
+ *    gone or short (step 5 refuses it whatever the fees).
  * Every refusal is answered inside the transaction, after the key: a retry of
  * an order already placed then gets its stored answer (05 §4.6), even when its
  * cart is converted, its address archived or the account's phone removed since.
@@ -150,6 +151,13 @@ class OutOfStockMarker extends Error {
 // Shops whose delivery fee is asked for at once, as the quote asks.
 const FEE_FAN_OUT = 4
 
+// The cart notices that step 5 refuses in the transaction (05 §4.3 "Step 4 as built").
+const REFUSED_NOTICE_KINDS: ReadonlySet<string> = new Set([
+  'unavailable',
+  'out_of_stock',
+  'insufficient_stock',
+])
+
 const COMMISSION_KEY = 'default_commission_rate_bp'
 const COMMISSION_DEFAULT = 1000
 const SLA_KEY = 'vendor_acceptance_sla_hours'
@@ -213,8 +221,11 @@ export async function placeOrder<T>(
 
   const owner: CartOwner = { kind: 'user', userId }
   const view = address ? await cartView(owner) : null
+  // A line the cart already shows as gone or short is refused in step 5 whatever the fees, as the
+  // quote asks no courier for a shop with nothing to buy.
+  const refusedLine = view?.notices.some((notice) => REFUSED_NOTICE_KINDS.has(notice.kind)) ?? false
   const fees = new Map<string, DeliveryFee>(
-    address && view && view.shops.length > 0 && view.version === command.cartVersion
+    address && view && !refusedLine && view.shops.length > 0 && view.version === command.cartVersion
       ? await mapBounded(view.shops, FEE_FAN_OUT, async (shop) => {
           return [shop.id, await deliveryFee(shop.id, address.districtCode)] as const
         })

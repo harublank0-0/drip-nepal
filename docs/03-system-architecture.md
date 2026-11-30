@@ -641,7 +641,7 @@ sequenceDiagram
   participant K as worker
   B->>W: POST /api/v1/checkout/orders with Idempotency-Key, cart_version, address_id, expected_grand_total_minor
   W->>W: validate body, rate limit 10 per min per user
-  W->>DB: preconditions without a transaction: user active and email verified, phone present, own address, checkout_enabled
+  W->>DB: precondition reads without a transaction: user active and email verified, phone present, own address, checkout_enabled
   opt checkout disabled
     W-->>B: 503 PROVIDER_UNAVAILABLE
   end
