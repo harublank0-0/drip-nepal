@@ -137,18 +137,20 @@ function notDispatched(ids: Record<string, string>, reason: string, requestId: s
   )
 }
 
-// A row's existing delivery: a replay of an event already dispatched is quiet.
-// Whether the delivery row of `dedupeKey` exists and was made for `email` (its address hash).
+// Whether the delivery row of `dedupeKey` was made for `email` (its address hash) and has not
+// failed: a row that failed never reached that address, so it is no reason to skip another.
 async function rowHoldsAddress(trx: TransactionClientContract, dedupeKey: string, email: string) {
   const existing = await trx
     .from('notification_deliveries')
     .where('dedupe_key', dedupeKey)
     .where('to_address_hash', keyedHash(hmacKeys.notifyAddress.release(), email))
+    .whereNot('status', 'failed')
     .select('id')
     .first()
   return Boolean(existing)
 }
 
+// A row's existing delivery: a replay of an event already dispatched is quiet.
 async function alreadyDispatched(trx: TransactionClientContract, dedupeKey: string) {
   const existing = await trx
     .from('notification_deliveries')
