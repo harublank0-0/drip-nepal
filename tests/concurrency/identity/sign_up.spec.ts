@@ -43,7 +43,7 @@ const command = (email: string): SignUpCommand => ({
   email,
   password: SIGN_UP_PASSWORD,
   fullName: 'Sita Shrestha',
-  phoneE164: null,
+  phoneE164: '+9779841234567',
   marketingEmailConsent: false,
   marketingSmsConsent: false,
 })

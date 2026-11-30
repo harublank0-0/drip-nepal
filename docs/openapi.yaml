@@ -802,7 +802,7 @@ paths:
         refused in the reserved `.invalid` top-level domain (T-IAM-112); the password is 10 to
         128 characters (07 §3.7); the name is normalised to NFC, then 1 to 100 code points
         (`users_full_name_check` counts them after NFC, 04 §2.8); `age_confirmed` must be the
-        JSON value `true`; `phone`, when given, a
+        JSON value `true`; `phone`, required (2026-11-30), a
         Nepali mobile number accepted with or without `+977`, stored in E.164, encrypted, with
         its blind index and last four digits (AC-FR-IAM-001-5, T-IAM-103).
         Answer: the same 202 status and body whether or not the email has an account

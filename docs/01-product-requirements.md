@@ -437,7 +437,7 @@ Each block gives: release · priority · journeys · main operationIds ([06](06-
 
 R1 · **Must** · J-04 · `signUp` · T-IAM-001, T-IAM-104, T-SEC-003, T-SEC-012 · Fixes RF-36, RF-38
 
-A visitor creates an account with full name, email and password, and optionally a mobile number. The account starts as `pending_verification`.
+A visitor creates an account with full name, email, password and a mobile number (required since 2026-11-30). The account starts as `pending_verification`.
 
 - AC-FR-IAM-001-1: A valid request (email ≤ 254 chars, trimmed and lower-cased; password 10–128 chars [A-22]; full name 1–100 chars; a Nepal mobile number, required since 2026-11-30; age confirmation ticked [A-26, OD-24]) creates one `users` row with `status = pending_verification` and queues a verification email in the same transaction.
 - AC-FR-IAM-001-2: Signing up with an email that already exists returns the same response and the same page as a new signup. The existing address receives an "account already exists" email instead of a verification email. No response reveals whether the email is registered.

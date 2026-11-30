@@ -253,7 +253,8 @@ Evidence: A side review of part 4f-i found that a signed-in shopper who skipped 
           the phone of the address. The product owner chose to keep the placement rule, have
           the checkout page ask early, and stop making the phone optional.
 ADR: none
-Docs updated: 01 AC-FR-IAM-001-1 and -5, 06 §13.3, 08 §2.3 and §2.4, openapi.yaml  |  Status: Decided
+Docs updated: 01 FR-IAM-001, 02 J-04, 04a §5.1, 05 §4.1, 06 §9.1 and §13.3, 08 §2.3
+              and §2.4, 10, 12, openapi.yaml  |  Status: Decided
 ```
 
 ```text
