@@ -33,6 +33,17 @@
  *   6a), with a link to the privacy notice and no token: the account is
  *   closed, so a password reset would do nothing, and the holder who did
  *   not ask contacts support.
+ * - `order.placed.customer`: the "order placed" email of `placeOrder` (01
+ *   AC-FR-NOT-002-1; R1-S part 4f-iii), one for the whole order, grouped by
+ *   shop: each shop's lines, delivery fee, total (the cash to pay at the door
+ *   for that parcel) and delivery estimate, then the grand total. It names no
+ *   recipient and no street, and links no order page, which come with launch
+ *   part 5.
+ * - `shop_order.placed.shop`: the "new order" email of one shop order
+ *   (AC-FR-NOT-002-2; part 4f-iii), to the shop owner and to the shop's
+ *   contact address: the shop order's lines and total, the delivery
+ *   district, and a link to the shop's seller area. No customer contact data
+ *   (docs/07 §5.2).
  */
 export const EMAIL_TEMPLATES = [
   'identity.password_reset',
@@ -43,6 +54,8 @@ export const EMAIL_TEMPLATES = [
   'identity.sessions_revoked',
   'identity.mfa_enabled',
   'identity.deletion_requested',
+  'order.placed.customer',
+  'shop_order.placed.shop',
 ] as const
 export type EmailTemplate = (typeof EMAIL_TEMPLATES)[number]
 

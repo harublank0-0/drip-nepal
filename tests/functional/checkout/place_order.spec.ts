@@ -62,12 +62,14 @@ import { act, publishedPlain } from '#tests/support/storefront_products'
  *   shop order with `acceptance_due_at` exactly `placed_at` plus 48 h, its items
  *   with their snapshots and commission, a COD payment and allocation, `committed`
  *   reservations and `reserve` movements, the stock, the `converted` cart, two
- *   events, one audit row, one `catalog.refresh_listing` job a product and no
- *   `notifications.dispatch`); the snapshot of the address (every encrypted member
- *   decrypts with the AAD of the order, and the phone's blind index); the fee, its
- *   source and estimate from the courier's rate and from the zone's; the
- *   commission rate of the shop and of the platform, and the SLA setting; the note
- *   and the validation of the body; no phone on the account is 422 on `phone`.
+ *   events, one audit row, one `catalog.refresh_listing` job a product, and the
+ *   email jobs of part 4f-iii: one `notifications.dispatch` for `order.placed` and
+ *   one for `shop_order.placed` per shop order, with IDs only); the snapshot of the
+ *   address (every encrypted member decrypts with the AAD of the order, and the
+ *   phone's blind index); the fee, its source and estimate from the courier's rate
+ *   and from the zone's; the commission rate of the shop and of the platform, and
+ *   the SLA setting; the note and the validation of the body; no phone on the
+ *   account is 422 on `phone`.
  * - T-CHK-001, T-ORD-102: the placed amounts are the quote's, shop by shop; the
  *   order is the sum of its shop orders, and each is its items plus its fee.
  * - T-CHK-002: a price raised or lowered after the quote is 409 `PRICE_CHANGED` with
@@ -183,7 +185,6 @@ test.group('T-CHK-014 the signed-in placement', (group) => {
     // The owner's shop is bootstrapped at 0% (A-62); no rate of its own makes it the platform's 10%.
     await db.from('shops').where('id', s.w.shop.shopId).update({ commission_rate_bp: null })
     const refreshBefore = await jobsFor(s.made.productId)
-    const dispatchBefore = await queued('notifications.dispatch')
     const requestId = `req-${randomUUID()}`
     const idempotencyKey = key()
     const note = 'Please call before delivery'
@@ -424,12 +425,25 @@ test.group('T-CHK-014 the signed-in placement', (group) => {
       shop_order_numbers: [`${data.number}-1`],
     })
 
-    // The cart is converted and keeps its version; one listing refresh for the product, and no email job.
+    // The cart is converted and keeps its version; one listing refresh for the product.
     assert.deepEqual(await cartOfUser(s.user.id), { ...s.cart, status: 'converted' })
     const refreshAfter = await jobsFor(s.made.productId)
     assert.equal(refreshAfter.length, refreshBefore.length + 1)
-    const dispatchAfter = await queued('notifications.dispatch')
-    assert.equal(dispatchAfter.length, dispatchBefore.length)
+    // The emails: one `order.placed` job and one `shop_order.placed` job for the shop order, which
+    // carry IDs only and the request that placed the order (05 §4.3 step 9, §4.7; docs/07 §3.8).
+    const dispatchJobs = await queued<Record<string, unknown>>('notifications.dispatch')
+    const dispatched = dispatchJobs
+      .map((job) => job.data)
+      .filter((job) => job.order_id === order.id || job.shop_order_id === shopOrder.id)
+    assert.sameDeepMembers(dispatched, [
+      { event: 'order.placed', order_id: order.id, request_id: requestId, causation_id: null },
+      {
+        event: 'shop_order.placed',
+        shop_order_id: shopOrder.id,
+        request_id: requestId,
+        causation_id: null,
+      },
+    ])
     // R1-S ships no acceptance timeout (OD-19): no acceptance job either, though the queue names exist in 03 §9.
     for (const queue of ['orders.acceptance_timeout', 'orders.acceptance_reminder']) {
       const jobs = await db.from('pgboss.job').where('name', queue).count('* as count').first()

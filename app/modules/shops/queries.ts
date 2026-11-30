@@ -351,6 +351,48 @@ export async function shopIdBySlug(slug: string): Promise<string | null> {
 }
 
 /*
+ * Who a shop's emails go to and where they link (01 AC-FR-NOT-002-2; R1-S part
+ * 4f-iii), for the `notifications` jobs: the shop's slug and name, its
+ * owner's account and its contact address (`contact_email`, stored lower-cased,
+ * 04a §6.1). In any shop status: an order placed just before a suspension is
+ * still announced. Null for a missing shop. `client` reads inside the caller's
+ * transaction (docs/09 §3.9).
+ */
+export type ShopContact = {
+  id: string
+  slug: string
+  name: string
+  ownerUserId: string
+  contactEmail: string
+}
+
+export async function shopContact(
+  shopId: string,
+  options: { client?: QueryClientContract } = {}
+): Promise<ShopContact | null> {
+  const client: QueryClientContract = options.client ?? db.connection()
+  const row: {
+    id: string
+    slug: string
+    name: string
+    owner_user_id: string
+    contact_email: string
+  } | null = await client
+    .from('shops')
+    .where('id', shopId)
+    .select('id', 'slug', 'name', 'owner_user_id', 'contact_email')
+    .first()
+  if (!row) return null
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    ownerUserId: row.owner_user_id,
+    contactEmail: row.contact_email,
+  }
+}
+
+/*
  * How the stock history names the people among `userIds` (R1-S part
  * 2f-iv-b): `owner` for the shop's owner, the member's role while the
  * membership is active, `former_member` once it is not, and nothing for

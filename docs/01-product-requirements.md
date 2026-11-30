@@ -1326,6 +1326,8 @@ R1 · **Must** · J-05, J-07, J-12, J-13, J-14, J-19, J-20 · T-NOT area
 - AC-FR-NOT-002-2: The shop owner and shop contact address are emailed on: new order, customer cancellation, SLA reminder, return approved, and refund affecting the shop.
 - AC-FR-NOT-002-3: No email is sent for a transaction that rolls back, and no event produces two emails to the same recipient.
 
+The order-placed emails of AC-FR-NOT-002-1 and the new-order email of AC-FR-NOT-002-2 are built in R1-S part 4f-iii: a guest order's customer email goes to the email given, and none is sent when the guest gave none (AC-FR-CHK-001-6); a shop whose owner's email is its contact address gets one new-order email; the new-order email carries no customer contact data ([07 §5.2](07-security-threat-model-and-permissions.md#52-vendor-visibility-of-customer-contact-data)). The other events follow with the parts that build them.
+
 #### FR-NOT-003 Seller new-order indicator by polling
 
 R1 · **Should** · J-12 · `listShopOrders` · T-NOT area
@@ -2184,3 +2186,4 @@ The single-seller launch (R1-S, section 5.5) needs, before it goes live, the ema
 51. **What `placeOrder` enforces of a cart notice (2026-11-30, R1-S part 4f-i).** AC-FR-CART-002-2 says that the review step blocks every flagged line, while `placeOrder` refuses unavailable and short lines and guards a changed price through the confirmed total, as AC-J05-06 requires ([risks §2.3](risks-and-open-decisions.md#23-decision-log), [05 note 43](05-order-payment-and-inventory-lifecycles.md#consistency-notes-for-editor)).
 52. **The guest's placement criteria (2026-11-30, R1-S part 4f-ii).** AC-FR-CHK-001-6 states the guest placement (the body with `guest.age_confirmed`, the order without an account, the consent in the audit row, the replay and the cleared cookie), and AC-FR-CHK-007-5 the per-network cap on placed guest orders of A-60 ([05 note 44](05-order-payment-and-inventory-lifecycles.md#consistency-notes-for-editor), [07 note 80](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
 53. **The account phone is required (2026-11-30).** AC-FR-IAM-001-1 and -5 say that sign-up requires a Nepal mobile number and that the account page may change it but not remove it, as the product owner decided ([risks §2.3](risks-and-open-decisions.md#23-decision-log)); `placeOrder` keeps refusing an account without one, and the checkout page of launch part 4g asks for it before the review step (AC-FR-CHK-001-2) ([06 note 85](06-api-design.md#consistency-notes-for-editor)).
+54. **The order-placed emails built (2026-11-30, R1-S part 4f-iii).** FR-NOT-002 says which of its emails are built and what a guest without an email gets ([05 note 46](05-order-payment-and-inventory-lifecycles.md#consistency-notes-for-editor)).

@@ -256,3 +256,241 @@ export async function openCodOrdersOfPhone(
     .first()
   return row?.count ?? 0
 }
+
+// Reads inside the caller's transaction when `client` is given.
+type ReadOptions = { client?: Reader }
+
+/*
+ * What the order-placed emails read (01 AC-FR-NOT-002-1, AC-FR-NOT-002-2; 05
+ * §4.3 step 9, §4.7; 04a §14.3; R1-S part 4f-iii), for the `notifications`
+ * jobs. They read when they run, never from the job payload, so the body is
+ * never stored and an address is never copied into a job (docs/07 §3.8).
+ *
+ * - `orderRecipient`: who the customer's email goes to. `customer_email_snapshot`
+ *   is the account email at placement, or the email a guest gave; it is null
+ *   for a guest who gave none, and after the anonymisation or the retention
+ *   redaction of the order (04a §11.1). The customer's ID is null for a
+ *   guest. Null for a missing order.
+ * - `shopOrderRecipient`: the shop a shop order belongs to. Null for a missing
+ *   shop order.
+ * - `orderEmail`: the customer's email, grouped by shop: each shop order's
+ *   snapshots (the shop's name at placement, the fee, the total and the
+ *   estimate as placed) and its lines. The order's lines are the snapshots of
+ *   `order_items`, so a renamed product still prints its old title.
+ * - `shopOrderEmail`: one shop order for its shop's email, with the same line
+ *   snapshots.
+ *
+ * Neither email reads a recipient name, phone or street: those are encrypted
+ * in the order's address snapshot and no email prints them (07 §5.2). The only
+ * place read from it is the district's English name, which the snapshot copies
+ * in the clear (04a §11.1). Amounts are whole paisa. `client` reads inside the
+ * caller's transaction (docs/09 §3.9).
+ */
+export type OrderRecipient = {
+  id: string
+  customerUserId: string | null
+  email: string | null
+}
+
+export async function orderRecipient(
+  orderId: string,
+  options: ReadOptions = {}
+): Promise<OrderRecipient | null> {
+  const client = options.client ?? db
+  const row: {
+    id: string
+    customer_user_id: string | null
+    customer_email_snapshot: string | null
+  } | null = await client
+    .from('orders')
+    .where('id', orderId)
+    .select('id', 'customer_user_id', 'customer_email_snapshot')
+    .first()
+  if (!row) return null
+  return {
+    id: row.id,
+    customerUserId: row.customer_user_id,
+    email: row.customer_email_snapshot,
+  }
+}
+
+export async function shopOrderRecipient(
+  shopOrderId: string,
+  options: ReadOptions = {}
+): Promise<{ id: string; shopId: string } | null> {
+  const client = options.client ?? db
+  const row: { id: string; shop_id: string } | null = await client
+    .from('shop_orders')
+    .where('id', shopOrderId)
+    .select('id', 'shop_id')
+    .first()
+  return row ? { id: row.id, shopId: row.shop_id } : null
+}
+
+export type OrderEmailLine = {
+  title: string
+  // The snapshot's label; an empty string for a default variant (04a §11.3).
+  variantLabel: string
+  quantity: number
+  lineTotalMinor: number
+}
+
+export type OrderEmailShopOrder = {
+  id: string
+  number: string
+  shopName: string
+  shippingFeeMinor: number
+  totalMinor: number
+  estMinDays: number
+  estMaxDays: number
+  lines: OrderEmailLine[]
+}
+
+export type OrderEmail = {
+  id: string
+  number: string
+  customerUserId: string | null
+  email: string | null
+  districtName: string | null
+  grandTotalMinor: number
+  // In the order of the shop orders' positions (`<order number>-1`, `-2`, ...).
+  shopOrders: OrderEmailShopOrder[]
+}
+
+type LineRow = {
+  shop_order_id: string
+  product_title_snapshot: string
+  variant_label_snapshot: string
+  quantity: number
+  line_total_minor: string | number
+}
+
+const toLine = (row: LineRow): OrderEmailLine => ({
+  title: row.product_title_snapshot,
+  variantLabel: row.variant_label_snapshot,
+  quantity: row.quantity,
+  lineTotalMinor: Number(row.line_total_minor),
+})
+
+// The lines of an order or of one shop order, in the order they were inserted (`uuidv7` IDs follow it).
+async function linesOf(client: Reader, column: 'order_id' | 'shop_order_id', id: string) {
+  const rows: LineRow[] = await client
+    .from('order_items')
+    .where(column, id)
+    .orderBy('created_at', 'asc')
+    .orderBy('id', 'asc')
+    .select(
+      'shop_order_id',
+      'product_title_snapshot',
+      'variant_label_snapshot',
+      'quantity',
+      'line_total_minor'
+    )
+  return rows
+}
+
+export async function orderEmail(
+  orderId: string,
+  options: ReadOptions = {}
+): Promise<OrderEmail | null> {
+  const client = options.client ?? db
+  const order: {
+    id: string
+    number: string
+    customer_user_id: string | null
+    customer_email_snapshot: string | null
+    grand_total_minor: string | number
+    district_name: string | null
+  } | null = await client
+    .from('orders')
+    .where('id', orderId)
+    .select('id', 'number', 'customer_user_id', 'customer_email_snapshot', 'grand_total_minor')
+    .select(db.raw(`shipping_address ->> 'district_name_en' AS district_name`))
+    .first()
+  if (!order) return null
+
+  const shopOrders: {
+    id: string
+    number: string
+    shop_name_snapshot: string
+    shipping_fee_minor: string | number
+    total_minor: string | number
+    est_min_days_snapshot: number
+    est_max_days_snapshot: number
+  }[] = await client
+    .from('shop_orders')
+    .where('order_id', orderId)
+    .orderByRaw('length(number), number')
+    .select(
+      'id',
+      'number',
+      'shop_name_snapshot',
+      'shipping_fee_minor',
+      'total_minor',
+      'est_min_days_snapshot',
+      'est_max_days_snapshot'
+    )
+  const lines = await linesOf(client, 'order_id', orderId)
+
+  return {
+    id: order.id,
+    number: order.number,
+    customerUserId: order.customer_user_id,
+    email: order.customer_email_snapshot,
+    districtName: order.district_name,
+    grandTotalMinor: Number(order.grand_total_minor),
+    shopOrders: shopOrders.map((shopOrder) => ({
+      id: shopOrder.id,
+      number: shopOrder.number,
+      shopName: shopOrder.shop_name_snapshot,
+      shippingFeeMinor: Number(shopOrder.shipping_fee_minor),
+      totalMinor: Number(shopOrder.total_minor),
+      estMinDays: shopOrder.est_min_days_snapshot,
+      estMaxDays: shopOrder.est_max_days_snapshot,
+      lines: lines.filter((line) => line.shop_order_id === shopOrder.id).map(toLine),
+    })),
+  }
+}
+
+export type ShopOrderEmail = {
+  id: string
+  number: string
+  shopId: string
+  shopName: string
+  // What the courier collects for this parcel: the shop order's total as placed.
+  totalMinor: number
+  districtName: string | null
+  lines: OrderEmailLine[]
+}
+
+export async function shopOrderEmail(
+  shopOrderId: string,
+  options: ReadOptions = {}
+): Promise<ShopOrderEmail | null> {
+  const client = options.client ?? db
+  const row: {
+    id: string
+    number: string
+    shop_id: string
+    shop_name_snapshot: string
+    total_minor: string | number
+    district_name: string | null
+  } | null = await client
+    .from('shop_orders as so')
+    .join('orders as o', 'o.id', 'so.order_id')
+    .where('so.id', shopOrderId)
+    .select('so.id', 'so.number', 'so.shop_id', 'so.shop_name_snapshot', 'so.total_minor')
+    .select(db.raw(`o.shipping_address ->> 'district_name_en' AS district_name`))
+    .first()
+  if (!row) return null
+  const lines = await linesOf(client, 'shop_order_id', shopOrderId)
+  return {
+    id: row.id,
+    number: row.number,
+    shopId: row.shop_id,
+    shopName: row.shop_name_snapshot,
+    totalMinor: Number(row.total_minor),
+    districtName: row.district_name,
+    lines: lines.map(toLine),
+  }
+}

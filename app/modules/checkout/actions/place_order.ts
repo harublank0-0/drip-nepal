@@ -1,3 +1,4 @@
+import type { Logger } from '@adonisjs/core/logger'
 import { DomainError } from '#exceptions/domain_error'
 import { recordAudit, type AuditValue } from '#modules/audit/actions/record_audit'
 import { convertCart, lockCartForCheckout } from '#modules/cart/actions/checkout_cart'
@@ -44,10 +45,11 @@ import { codLimits, settingIn, wholeNumberSetting } from '#modules/platform/sett
 /*
  * `placeOrder` ⚷ for a signed-in customer or a guest (docs/05 §4.3, §4.4, §4.5,
  * §4.6, §4.7; 06 §13.4, §14.4; 01 FR-CHK-003 to FR-CHK-005, FR-CHK-007, §4.7; 02
- * AC-J05-01 to AC-J05-07, AC-J05-16; 00 A-60; R1-S parts 4f-i and 4f-ii), COD
- * only. The order-placed emails are part 4f-iii, so no `notifications.dispatch`
- * job is sent here; and no `orders.acceptance_timeout` or
- * `orders.acceptance_reminder` either, since R1-S ships no acceptance timeout
+ * AC-J05-01 to AC-J05-07, AC-J05-16; 00 A-60; R1-S parts 4f-i, 4f-ii and 4f-iii),
+ * COD only. The order-placed emails are `notifications.dispatch` jobs sent in
+ * the transaction (step 10), so none exists for an order that rolled back
+ * (01 AC-FR-NOT-002-3); no `orders.acceptance_timeout` or
+ * `orders.acceptance_reminder` is sent, since R1-S ships no acceptance timeout
  * (12 §9 part 6, OD-19), although every shop order still gets its
  * `acceptance_due_at`.
  *
@@ -120,9 +122,13 @@ import { codLimits, settingIn, wholeNumberSetting } from '#modules/platform/sett
  *    after the rollback from the cart's current availability.
  * 10. The rows, in the order of 05 §4.3 step 9: the order, shop orders, items
  *    and events (`createPlacedOrder`), the reservations and `reserve` movements,
- *    the COD payments and their allocations, the `order.place` audit row, and a
- *    `catalog.refresh_listing` job for each product, without a `singletonKey`
- *    (05 §4.7, so a job send never adds a wait to a business transaction). A
+ *    the COD payments and their allocations, the `order.place` audit row, and the
+ *    jobs, without a `singletonKey` (05 §4.7, so a job send never adds a wait to a
+ *    business transaction): a `catalog.refresh_listing` for each product, and the
+ *    emails, one `notifications.dispatch` for the `order.placed` event (the
+ *    customer's email, one for the whole order) and one for the `shop_order.placed`
+ *    event of each shop order (its shop's email), whose payloads carry IDs only
+ *    (docs/07 §3.8; 05 §4.3 step 9 row "Jobs sent in TX"). A
  *    guest has no account to record, so their audit row (actor `customer`, no
  *    user) also says `guest`, `age_confirmed` and the versions of the legal
  *    documents the page links, as `signUp`'s `user.signup` row does (07 §5.3).
@@ -162,6 +168,8 @@ export type PlaceOrderCommand = PlaceOrderUserCommand | PlaceOrderGuestCommand
 
 export type PlaceOrderContext<T> = {
   requestId: string | null
+  // The request's logger, for the fee's lines to carry its request ID (docs/09 §7.4 item 9).
+  logger?: Logger
   ipHash: Buffer | null
   idempotency: IdempotencyScope
   // The stored and returned body (docs/09 §3.4: transformers stay out of modules).
@@ -311,7 +319,8 @@ export async function placeOrder<T>(
   const fees = new Map<string, DeliveryFee>(
     address && view && !refusedLine && view.shops.length > 0 && view.version === command.cartVersion
       ? await mapBounded(view.shops, FEE_FAN_OUT, async (shop) => {
-          return [shop.id, await deliveryFee(shop.id, address.districtCode)] as const
+          const fee = await deliveryFee(shop.id, address.districtCode, { logger: context.logger })
+          return [shop.id, fee] as const
         })
       : []
   )
@@ -456,6 +465,22 @@ export async function placeOrder<T>(
           causation_id: null,
         })
       }
+      // The emails: the dispatch job makes a delivery row for each recipient, and its own key
+      // keeps a replay from making a second (04a §14.3); they leave only when this commits.
+      await sendJob(trx, 'notifications.dispatch', {
+        event: 'order.placed',
+        order_id: created.id,
+        request_id: context.requestId,
+        causation_id: null,
+      })
+      for (const shopOrder of created.shopOrders) {
+        await sendJob(trx, 'notifications.dispatch', {
+          event: 'shop_order.placed',
+          shop_order_id: shopOrder.id,
+          request_id: context.requestId,
+          causation_id: null,
+        })
+      }
       await convertCart(trx, cart.id)
 
       // `created.shopOrders` runs in the order of `priced.shopOrders`.
@@ -494,7 +519,8 @@ export async function placeOrder<T>(
                 tokenHash: command.tokenHash,
                 place: command.place,
                 recipientPhoneE164: command.contact.phoneE164,
-              }
+              },
+          { logger: context.logger }
         )
       )
     }

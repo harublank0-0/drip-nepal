@@ -70,11 +70,12 @@ import {
  *   the guest gave or none, the blind index of their phone, the snapshot of the
  *   address sealed for the order, events and movements with no user, the audit row
  *   with `guest`, `age_confirmed` and the legal document versions, the key scoped
- *   by the cart cookie); a replay with the cookie; the 18+ confirmation; no cookie,
- *   a converted cart and a made-up token (409 `CART_CHANGED`); a bad place; a price
- *   that moved; the per-phone COD limit with signed-in and guest orders counted
- *   together; the kill switch; and, on the database, the CHECKs that let a guest's
- *   key scope and `customer` event without a user in.
+ *   by the cart cookie, and the two email jobs of part 4f-iii, with IDs only); a
+ *   replay with the cookie; the 18+ confirmation; no cookie, a converted cart and a
+ *   made-up token (409 `CART_CHANGED`); a bad place; a price that moved; the
+ *   per-phone COD limit with signed-in and guest orders counted together; the kill
+ *   switch; and, on the database, the CHECKs that let a guest's key scope and
+ *   `customer` event without a user in.
  * - T-CHK-016 (new), the guest limits of 06 §9.1: `place_order_guest`, and
  *   `guest_orders` (the cap on placed orders, given back by a refusal or a
  *   replay).
@@ -193,7 +194,6 @@ test.group('T-CHK-015 the guest placement', (group) => {
   }) => {
     const s = await scenario()
     const refreshBefore = await jobsFor(s.made.productId)
-    const dispatchBefore = await queued('notifications.dispatch')
     const requestId = `req-${randomUUID()}`
     const idempotencyKey = key()
     const note = 'Please call before delivery'
@@ -359,12 +359,25 @@ test.group('T-CHK-015 the guest placement', (group) => {
       legal_document_versions: currentLegalVersions(),
     })
 
-    // The cart is converted; one listing refresh for the product, and no email job yet (part 4f-iii).
+    // The cart is converted; one listing refresh for the product.
     assert.deepEqual(await cartOfToken(s.token), { ...s.cart, status: 'converted' })
     const refreshAfter = await jobsFor(s.made.productId)
     assert.equal(refreshAfter.length, refreshBefore.length + 1)
-    const dispatchAfter = await queued('notifications.dispatch')
-    assert.equal(dispatchAfter.length, dispatchBefore.length)
+    // The emails (part 4f-iii): one `order.placed` job and one `shop_order.placed` job for the shop
+    // order, with IDs only: the guest's email is read from the order when the email is sent.
+    const dispatchJobs = await queued<Record<string, unknown>>('notifications.dispatch')
+    const dispatched = dispatchJobs
+      .map((job) => job.data)
+      .filter((job) => job.order_id === order.id || job.shop_order_id === shopOrders[0].id)
+    assert.sameDeepMembers(dispatched, [
+      { event: 'order.placed', order_id: order.id, request_id: requestId, causation_id: null },
+      {
+        event: 'shop_order.placed',
+        shop_order_id: shopOrders[0].id,
+        request_id: requestId,
+        causation_id: null,
+      },
+    ])
 
     // What the call took: the cart's admission on the token, the guest's limit and one placed order.
     assert.equal(await consumed('cart_guest', s.hash.toString('hex')), 1)

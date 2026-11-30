@@ -35,10 +35,11 @@ import {
   quoteGuestCheckoutValidator,
 } from '#validators/checkout/quote_checkout'
 
-// The action's call for both callers: the request, the key kept 72 hours, and the body it stores.
+// The action's call for both callers: the request's ID and logger, the key kept 72 hours, the stored body.
 const run = (ctx: HttpContext, command: PlaceOrderCommand, idempotency: IdempotencyScope) =>
   placeOrder(command, {
     requestId: ctx.request.id() ?? null,
+    logger: ctx.logger,
     ipHash: auditIpHash(ctx.request.ip()),
     idempotency: { ...idempotency, ttlHours: 72 },
     present: (placed) => ({ data: placedOrderJson(placed) }),
@@ -148,12 +149,15 @@ export default class CheckoutController {
     if (user) {
       assertKnownMembers(body, QUOTE_MEMBERS)
       const input = await ctx.request.validateUsing(quoteCheckoutValidator)
-      const quote = await quoteCheckout({
-        kind: 'user',
-        userId: String(user.id),
-        account: { status: user.status, emailVerified: user.emailVerifiedAt !== null },
-        addressId: input.address_id,
-      })
+      const quote = await quoteCheckout(
+        {
+          kind: 'user',
+          userId: String(user.id),
+          account: { status: user.status, emailVerified: user.emailVerifiedAt !== null },
+          addressId: input.address_id,
+        },
+        { logger: ctx.logger }
+      )
       return { data: quoteJson(quote) }
     }
 
@@ -167,18 +171,21 @@ export default class CheckoutController {
         detail: 'Your cart is empty or has changed. Check it and try again.',
       })
     }
-    const quote = await quoteCheckout({
-      kind: 'guest',
-      tokenHash: caller.guest.hash,
-      cart: caller.cart,
-      place: {
-        provinceCode: input.address.province_code,
-        districtCode: input.address.district_code,
-        localLevelCode: input.address.local_level_code,
-        wardNo: input.address.ward_no,
+    const quote = await quoteCheckout(
+      {
+        kind: 'guest',
+        tokenHash: caller.guest.hash,
+        cart: caller.cart,
+        place: {
+          provinceCode: input.address.province_code,
+          districtCode: input.address.district_code,
+          localLevelCode: input.address.local_level_code,
+          wardNo: input.address.ward_no,
+        },
+        recipientPhoneE164: input.guest.phone,
       },
-      recipientPhoneE164: input.guest.phone,
-    })
+      { logger: ctx.logger }
+    )
     return { data: quoteJson(quote) }
   }
 

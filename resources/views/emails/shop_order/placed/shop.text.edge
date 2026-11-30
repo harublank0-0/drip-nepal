@@ -1,0 +1,30 @@
+{{--
+  shop_order.placed.shop, the plain-text part (AC-FR-NOT-001-3). A text-only
+  template: it prints the raw values, because text/plain has no markup context
+  (docs/07 TM-11, docs/09 §11.2). Values: `t`, `number`, `shopName`, `lines`,
+  `total`, `link`, and `district` when known.
+--}}
+{{{ t('emails.shop_order.placed.shop.intro', { shop: shopName, number: number }) }}}
+
+{{{ t('emails.shop_order.placed.shop.lines') }}}
+@each(line in lines)
+- {{{ t('emails.shop_order.placed.shop.line', { quantity: line.quantity, title: line.title }) }}}: {{{ line.lineTotal }}}
+@if(line.variantLabel)
+  {{{ line.variantLabel }}}
+@end
+@end
+
+{{{ t('emails.shop_order.placed.shop.total_label') }}}: {{{ total }}}
+
+{{{ t('emails.shop_order.placed.shop.cod') }}}
+
+@if(district)
+{{{ t('emails.shop_order.placed.shop.district', { district: district }) }}}
+
+@end
+{{{ t('emails.shop_order.placed.shop.privacy') }}}
+
+{{{ t('emails.shop_order.placed.shop.action') }}}:
+{{{ link }}}
+
+{{{ t('emails.shop_order.placed.shop.footer') }}}

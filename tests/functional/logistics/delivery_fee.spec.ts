@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import app from '@adonisjs/core/services/app'
+import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
 import { ProviderCallInsideTransaction } from '#exceptions/programming_errors'
 import {
@@ -514,6 +515,44 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
         assert.notInclude(everything, secret)
       }
     })
+
+  test('T-CHK-012 the lines go through the logger the caller gives, so they carry the request ID, with the same fields', async ({
+    assert,
+  }) => {
+    const request = logger.child({ request_id: 'req-t-chk-012' })
+
+    // A failed quote warns; a shop whose pickup address is missing is skipped at `debug`.
+    const failing = await world()
+    courier.script.rate = failure('timeout')
+    const skipped = await world({ pickup: 'none' })
+    const lines = await captureLogs(async () => {
+      await deliveryFee(failing.shopId, DESTINATION, { logger: request })
+      await deliveryFee(skipped.shopId, DESTINATION, { logger: request })
+    })
+
+    const told = lines.filter((line) =>
+      String(line.fields.event).startsWith('logistics.rate_quote')
+    )
+    assert.deepEqual(
+      told.map((line) => [line.level, line.fields, line.request_id]),
+      [
+        [
+          'warn',
+          { event: 'logistics.rate_quote_failed', shop_id: failing.shopId, code: 'timeout' },
+          'req-t-chk-012',
+        ],
+        [
+          'debug',
+          {
+            event: 'logistics.rate_quote_skipped',
+            shop_id: skipped.shopId,
+            reason: 'no_pickup_address',
+          },
+          'req-t-chk-012',
+        ],
+      ]
+    )
+  })
 
   test('T-CHK-012 a production account is quoted while the app runs in production', async ({
     assert,

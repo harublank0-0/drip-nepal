@@ -1,3 +1,4 @@
+import type { Logger } from '@adonisjs/core/logger'
 import app from '@adonisjs/core/services/app'
 import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
@@ -63,7 +64,14 @@ import type {
  * reason; a shop that does not book on its own account (no settings, a mode
  * that is not `vendor`, disabled) is not logged at all, because every quote
  * of such a shop would add a line. No branch, address or credential reaches a
- * log (docs/09 §7, docs/07 §5).
+ * log (docs/09 §7, docs/07 §5). The lines go through the logger the caller
+ * gives (`options.logger`), which is the request's, so they carry its request
+ * ID (docs/09 §7.4 item 9); without one, through the module's own. A quote that
+ * concurrent requests share for one route (the in-flight sharing above, A-66)
+ * is made once, so its warning is logged once, with the first caller's logger
+ * and request ID; and while the 60-second failure entry stands, the zone rate
+ * answers that route without a call and no further warning is logged, until the
+ * entry expires.
  */
 
 export type DeliveryFee =
@@ -282,7 +290,8 @@ function failed(code: 'courier_error' | 'unexpected_response'): CourierResult<ne
 async function quoteAndRemember(
   key: string,
   shopId: string,
-  plan: Extract<QuotePlan, { kind: 'quote' }>
+  plan: Extract<QuotePlan, { kind: 'quote' }>,
+  log: Logger
 ): Promise<CourierResult<{ chargeMinor: number }>> {
   try {
     const result = await quote(plan)
@@ -290,7 +299,7 @@ async function quoteAndRemember(
       rateCache.set(key, result.value.chargeMinor)
     } else {
       failureCache.set(key, result.error.code)
-      logger.warn(
+      log.warn(
         { event: 'logistics.rate_quote_failed', shop_id: shopId, code: result.error.code },
         'courier rate quote failed, the zone rate applies'
       )
@@ -302,11 +311,15 @@ async function quoteAndRemember(
 }
 
 // The courier's rate in paisa, or null when the zone rate applies.
-async function courierRate(shopId: string, destinationDistrict: string): Promise<number | null> {
+async function courierRate(
+  shopId: string,
+  destinationDistrict: string,
+  log: Logger
+): Promise<number | null> {
   const plan = await planQuote(shopId, destinationDistrict)
   if (plan.kind === 'skip') {
     if (plan.reason !== 'no_vendor_account') {
-      logger.debug(
+      log.debug(
         { event: 'logistics.rate_quote_skipped', shop_id: shopId, reason: plan.reason },
         'no courier rate for this shop, the zone rate applies'
       )
@@ -321,14 +334,18 @@ async function courierRate(shopId: string, destinationDistrict: string): Promise
 
   let pending = inFlight.get(key)
   if (!pending) {
-    pending = quoteAndRemember(key, shopId, plan)
+    pending = quoteAndRemember(key, shopId, plan, log)
     inFlight.set(key, pending)
   }
   const result = await pending
   return result.ok ? result.value.chargeMinor : null
 }
 
-export async function deliveryFee(shopId: string, districtCode: string): Promise<DeliveryFee> {
+export async function deliveryFee(
+  shopId: string,
+  districtCode: string,
+  options: { logger?: Logger } = {}
+): Promise<DeliveryFee> {
   // First of all: a caller inside a transaction is a bug whatever the cache or the shop holds.
   if (insideTransaction()) {
     throw new ProviderCallInsideTransaction('logistics', 'deliveryFee')
@@ -352,7 +369,7 @@ export async function deliveryFee(shopId: string, districtCode: string): Promise
   if (!zoneCode || !rate) return { available: false, reason: 'no_zone_rate' }
 
   const zone = { zoneCode, estMinDays: rate.est_min_days, estMaxDays: rate.est_max_days }
-  const courier = await courierRate(shopId, districtCode)
+  const courier = await courierRate(shopId, districtCode, options.logger ?? logger)
   return courier === null
     ? { available: true, feeMinor: rate.fee_minor, source: 'zone_rate', ...zone }
     : { available: true, feeMinor: courier, source: 'courier_rate', ...zone }

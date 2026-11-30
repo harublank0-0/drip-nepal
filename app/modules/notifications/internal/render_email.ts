@@ -20,13 +20,17 @@ import type { EmailTemplate } from '#modules/notifications/domain/email_template
  *   made by stripping the HTML part. scripts/check_email_templates.mjs
  *   allows the triple braces only there and in the layouts (T-SEC-014).
  *
- * Values are strings and numbers: links built from `APP_URL` and counts.
- * A subject missing from the catalog throws before anything renders: the
- * translator would return its key, and no email may go out with the
- * subject `emails.<name>.subject`.
+ * Values are strings and numbers (links built from `APP_URL`, counts, text
+ * already formatted for the reader) and lists and records of them, so that
+ * a template can loop over the lines of an order. The subject is a catalog
+ * message too and may print the values that are strings or numbers, such as
+ * an order number. A subject missing from the catalog throws before anything
+ * renders: the translator would return its key, and no email may go out with
+ * the subject `emails.<name>.subject`.
  */
 
-export type EmailValues = Record<string, string | number>
+export type EmailValue = string | number | EmailValue[] | { [key: string]: EmailValue }
+export type EmailValues = Record<string, EmailValue>
 export type RenderedEmail = { subject: string; html: string; text: string }
 
 let translate: Translate<`emails.${string}`> | null = null
@@ -41,6 +45,15 @@ function emailText() {
 // `identity.password_reset` → `emails/identity/password_reset.html`
 const view = (template: EmailTemplate, part: 'html' | 'text') =>
   `emails/${template.replaceAll('.', '/')}.${part}`
+
+// The values a catalog message can print: the strings and the numbers.
+function messageValues(values: EmailValues) {
+  const printable: Record<string, string | number> = {}
+  for (const [name, value] of Object.entries(values)) {
+    if (typeof value === 'string' || typeof value === 'number') printable[name] = value
+  }
+  return printable
+}
 
 // Trailing spaces and the extra blank lines Edge leaves where a tag stood.
 function tidy(text: string) {
@@ -57,7 +70,7 @@ export async function renderEmail(
 ): Promise<RenderedEmail> {
   const t = emailText()
   const subjectKey = `emails.${template}.subject` as const
-  const subject = t(subjectKey)
+  const subject = t(subjectKey, messageValues(values))
   if (subject === subjectKey) {
     throw new InvariantViolation(`${subjectKey} is missing from resources/lang/en/emails.json`)
   }
