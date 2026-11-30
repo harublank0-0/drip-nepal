@@ -99,8 +99,38 @@ export type AccountNotice =
   | MfaEnabled
   | DeletionRequested
 
+/*
+ * An order was placed, by `placeOrder` (01 AC-FR-NOT-002-1 "order placed (one
+ * email, grouped by shop)", AC-FR-CHK-005-3; 05 §4.3 step 9, §4.7; R1-S part
+ * 4f-iii): the customer gets one email for the whole order, whatever the
+ * number of shops. The event is the order's own placement, so its event ID is
+ * the order's ID, and a replay inserts no second delivery row. The payload
+ * carries the order's ID only: the recipient's address and the order's lines
+ * are read when the handlers run, never taken from the job (docs/07 §3.8,
+ * 09 §7.2).
+ */
+export type OrderPlaced = {
+  event: 'order.placed'
+  order_id: string
+}
+
+/*
+ * One shop's part of a placed order (01 AC-FR-NOT-002-2 "the shop owner and
+ * shop contact address are emailed on new order"; 05 §4.3 step 9, §4.7; R1-S
+ * part 4f-iii): `placeOrder` sends one per shop order, so each shop is told
+ * of its own parcel. Its event ID is the shop order's ID; the payload carries
+ * that ID only.
+ */
+export type ShopOrderPlaced = {
+  event: 'shop_order.placed'
+  shop_order_id: string
+}
+
+// The events about a placed order, each with its own template.
+export type OrderNotice = OrderPlaced | ShopOrderPlaced
+
 // The events `notifications.dispatch` turns into emails.
-export type NotificationEvent = UserTokenIssued | AccountNotice
+export type NotificationEvent = UserTokenIssued | AccountNotice | OrderNotice
 
 /*
  * One `notification_deliveries` row to send (docs/04a §14.3): the row's ID

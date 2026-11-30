@@ -13,11 +13,22 @@ import {
   type TokenEmail,
   type UserTokenPurpose,
 } from '#modules/identity/queries'
+import {
+  orderEmail,
+  shopOrderEmail,
+  type OrderEmail,
+  type ShopOrderEmail,
+} from '#modules/orders/queries'
 import { keyedHash } from '#modules/platform/crypto/keyed_hash'
 import type { JobEnvelope, JobPayloads } from '#modules/platform/jobs'
 import { EmailNotSent, EmailSender, type EmailSent } from '#modules/platform/ports/email_sender'
 import { jobTx } from '#modules/platform/tx'
+import { shopContact, type ShopContact } from '#modules/shops/queries'
 import { isEmailTemplate, type EmailTemplate } from '#modules/notifications/domain/email_templates'
+import {
+  customerOrderValues,
+  shopOrderValues,
+} from '#modules/notifications/internal/order_email_values'
 import { renderEmail, type EmailValues } from '#modules/notifications/internal/render_email'
 import { isAccountNotice } from '#modules/notifications/jobs/dispatch'
 
@@ -57,7 +68,17 @@ import { isAccountNotice } from '#modules/notifications/jobs/dispatch'
  *   `user.mfa_enabled`, M1 part 5, or `user.deletion_requested`, M1 part
  *   6a) of an
  *   account that is gone or was anonymised meanwhile: `failed` with
- *   `recipient_unreachable` and no send.
+ *   `recipient_unreachable` and no send;
+ * - an order email (`order.placed` and `shop_order.placed`, R1-S part 4f-iii):
+ *   the address is resolved again when the row is sent, and the email is
+ *   rendered from the order's own rows, never from the job. The customer's is
+ *   the order's `customer_email_snapshot`, a signed-in customer's and a
+ *   guest's alike; the owner's row of a shop is the owner's account address and
+ *   the shop's contact row is `shops.contact_email`. An address that is gone (an
+ *   order whose snapshot was redacted, an owner anonymised meanwhile) is
+ *   `failed` with `recipient_unreachable`, an order or shop order that is gone
+ *   is `failed` with `order_missing`, and a changed address is
+ *   `address_changed`, all with no send.
  * `last_error` holds short reasons, never an address (04a §14.3): a final
  * reason is appended to the transport error before it, within 1,000
  * characters. Log lines hold IDs only (docs/09 §7.2).
@@ -99,7 +120,11 @@ const NOTICE_PAGES: Partial<Record<EmailTemplate, string>> = {
  * the sentence that asks the holder to contact support.
  */
 function noticeValues(template: EmailTemplate): EmailValues {
-  if (template !== 'identity.deletion_requested') return {}
+  return template === 'identity.deletion_requested' ? supportValues() : {}
+}
+
+// The support contact the operator configured; one that is not configured is left out.
+function supportValues(): EmailValues {
   const values: EmailValues = {}
   if (support.email) values.support_email = support.email
   if (support.phone) values.support_phone = support.phone
@@ -119,11 +144,20 @@ type TokenSend = Extract<SendPayload, { event: 'user_token.issued' }>
 type Recipient =
   | { kind: 'token'; token: TokenEmail | null }
   | { kind: 'account'; account: AccountEmail | null }
+  | { kind: 'order'; order: OrderEmail | null }
+  | {
+      kind: 'shop_order'
+      shopOrder: ShopOrderEmail | null
+      shop: ShopContact | null
+      // The owner's account, for the row that names a user; null for the contact address's row.
+      owner: AccountEmail | null
+    }
 
 type ClaimedRow = {
   id: string
   template: string
   recipient_user_id: string | null
+  shop_id: string | null
   to_address_hash: Buffer | null
 }
 
@@ -226,6 +260,7 @@ function sameAddress(email: string, hash: Buffer | null) {
 // The recipient of an event, read inside the claim's transaction.
 async function readRecipient(
   payload: SendPayload,
+  row: ClaimedRow,
   client: TransactionClientContract
 ): Promise<Recipient> {
   if (payload.event === 'user_token.issued') {
@@ -234,19 +269,56 @@ async function readRecipient(
   if (isAccountNotice(payload)) {
     return { kind: 'account', account: await accountEmail(payload.user_id, { client }) }
   }
+  if (payload.event === 'order.placed') {
+    return { kind: 'order', order: await orderEmail(payload.order_id, { client }) }
+  }
+  if (payload.event === 'shop_order.placed') {
+    const shopOrder = await shopOrderEmail(payload.shop_order_id, { client })
+    return {
+      kind: 'shop_order',
+      shopOrder,
+      shop: shopOrder ? await shopContact(shopOrder.shopId, { client }) : null,
+      owner:
+        row.recipient_user_id === null
+          ? null
+          : await accountEmail(row.recipient_user_id, { client }),
+    }
+  }
   // A payload from the queue is not checked by the compiler.
   throw new InvariantViolation('notifications.send_email got an event it has no template for')
 }
 
-// The row and its recipient must name one user; anything else is a bug.
-function assertSameRecipient(row: ClaimedRow, recipient: Recipient) {
-  const userId = recipient.kind === 'token' ? recipient.token?.userId : recipient.account?.userId
-  if (userId !== undefined && userId !== row.recipient_user_id) {
-    throw new InvariantViolation(`notification_deliveries ${row.id} and its event name other users`)
+// The user an event names, null for none (a guest), or undefined while nothing was found to compare.
+function userOf(recipient: Recipient): string | null | undefined {
+  switch (recipient.kind) {
+    case 'token':
+      return recipient.token?.userId
+    case 'account':
+      return recipient.account?.userId
+    case 'order':
+      return recipient.order?.customerUserId
+    case 'shop_order':
+      return undefined
   }
 }
 
-type Ready = { to: string; values: Record<string, string | number> }
+// The row and its recipient must name one user, and a shop's row its own shop; anything else is a bug.
+function assertSameRecipient(row: ClaimedRow, recipient: Recipient) {
+  const userId = userOf(recipient)
+  if (userId !== undefined && userId !== row.recipient_user_id) {
+    throw new InvariantViolation(`notification_deliveries ${row.id} and its event name other users`)
+  }
+  if (
+    recipient.kind === 'shop_order' &&
+    row.shop_id !== null &&
+    recipient.shopOrder !== null &&
+    row.shop_id !== recipient.shopOrder.shopId
+  ) {
+    throw new InvariantViolation(`notification_deliveries ${row.id} and its event name other shops`)
+  }
+}
+
+type Ready = { to: string; values: EmailValues }
 
 // The token email to send, or why it can no longer be sent.
 function tokenSendable(
@@ -278,6 +350,41 @@ function accountSendable(
   }
 }
 
+/*
+ * The customer's "order placed" email to send, or why it can no longer be sent.
+ * The address is the order's own snapshot, so a signed-in customer who changed
+ * their account email since still gets the email at the address they ordered
+ * with, which is the one dispatch hashed.
+ */
+function orderSendable(row: ClaimedRow, order: OrderEmail | null): Ready | { reason: string } {
+  if (!order) return { reason: 'order_missing' }
+  if (order.email === null) return { reason: 'recipient_unreachable' }
+  if (!sameAddress(order.email, row.to_address_hash)) return { reason: 'address_changed' }
+  return { to: order.email, values: { ...customerOrderValues(order), ...supportValues() } }
+}
+
+/*
+ * A shop's "new order" email to send, or why it can no longer be sent: to the
+ * shop's contact address when the row names the shop, and otherwise to the
+ * owner the row names.
+ */
+function shopOrderSendable(
+  row: ClaimedRow,
+  recipient: Extract<Recipient, { kind: 'shop_order' }>
+): Ready | { reason: string } {
+  const { shopOrder, shop, owner } = recipient
+  if (!shopOrder || !shop) return { reason: 'order_missing' }
+  let to: string
+  if (row.shop_id !== null) {
+    to = shop.contactEmail
+  } else {
+    if (!owner?.reachable) return { reason: 'recipient_unreachable' }
+    to = owner.email
+  }
+  if (!sameAddress(to, row.to_address_hash)) return { reason: 'address_changed' }
+  return { to, values: shopOrderValues(shopOrder, shop) }
+}
+
 function sendable(
   row: ClaimedRow,
   recipient: Recipient,
@@ -288,6 +395,12 @@ function sendable(
     return tokenSendable(row, recipient.token, payload)
   }
   if (recipient.kind === 'account') return accountSendable(row, recipient.account, template)
+  if (recipient.kind === 'order' && template === 'order.placed.customer') {
+    return orderSendable(row, recipient.order)
+  }
+  if (recipient.kind === 'shop_order' && template === 'shop_order.placed.shop') {
+    return shopOrderSendable(row, recipient)
+  }
   throw new InvariantViolation('notifications.send_email read a recipient of another event')
 }
 
@@ -311,11 +424,11 @@ export async function sendEmail(payload: SendPayload): Promise<SendOutcome> {
     const claimed = await trx.rawQuery(
       `UPDATE notification_deliveries SET attempts = attempts + 1
         WHERE id = ? AND status = 'queued'
-        RETURNING id, template, recipient_user_id, to_address_hash`,
+        RETURNING id, template, recipient_user_id, shop_id, to_address_hash`,
       [payload.delivery_id]
     )
     const row: ClaimedRow | undefined = claimed.rows[0]
-    if (row) return { row, recipient: await readRecipient(payload, trx) }
+    if (row) return { row, recipient: await readRecipient(payload, row, trx) }
     const found = await trx
       .from('notification_deliveries')
       .where('id', payload.delivery_id)

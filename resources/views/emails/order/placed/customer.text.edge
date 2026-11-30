@@ -1,0 +1,48 @@
+{{--
+  order.placed.customer, the plain-text part (AC-FR-NOT-001-3). A text-only
+  template: it prints the raw values, because text/plain has no markup context
+  (docs/07 TM-11, docs/09 §11.2). Values: `t`, `number`, `grandTotal`,
+  `shopOrders`, `district` when known, and `support_email` and `support_phone`
+  when configured.
+--}}
+{{{ t('emails.order.placed.customer.intro', { number: number }) }}}
+
+{{{ t('emails.order.placed.customer.separate') }}}
+
+@each(shopOrder in shopOrders)
+{{{ shopOrder.shopName }}}
+{{{ t('emails.order.placed.customer.parcel', { number: shopOrder.number }) }}}
+@each(line in shopOrder.lines)
+- {{{ t('emails.order.placed.customer.line', { quantity: line.quantity, title: line.title }) }}}: {{{ line.lineTotal }}}
+@if(line.variantLabel)
+  {{{ line.variantLabel }}}
+@end
+@end
+{{{ t('emails.order.placed.customer.fee_label') }}}: {{{ shopOrder.deliveryFee }}}
+{{{ t('emails.order.placed.customer.total_label') }}}: {{{ shopOrder.total }}}
+@if(shopOrder.estMinDays === shopOrder.estMaxDays)
+{{{ t('emails.order.placed.customer.estimate_exact', { days: shopOrder.estMaxDays }) }}}
+@else
+{{{ t('emails.order.placed.customer.estimate', { min: shopOrder.estMinDays, max: shopOrder.estMaxDays }) }}}
+@end
+
+@end
+{{{ t('emails.order.placed.customer.grand_total_label') }}}: {{{ grandTotal }}}
+
+{{{ t('emails.order.placed.customer.cod') }}}
+
+@if(district)
+{{{ t('emails.order.placed.customer.district', { district: district }) }}}
+
+@end
+{{{ t('emails.order.placed.customer.keep', { number: number }) }}}
+
+{{{ t('emails.order.placed.customer.not_yours') }}}
+@if(support_email)
+{{{ t('emails.order.placed.customer.contact_email', { email: support_email }) }}}
+@end
+@if(support_phone)
+{{{ t('emails.order.placed.customer.contact_phone', { phone: support_phone }) }}}
+@end
+
+{{{ t('emails.order.placed.customer.footer') }}}

@@ -1,3 +1,4 @@
+import type { Logger } from '@adonisjs/core/logger'
 import { DomainError } from '#exceptions/domain_error'
 import { cartView, type ActiveCart, type CartOwner, type CartView } from '#modules/cart/queries'
 import { mapBounded } from '#modules/checkout/domain/bounded'
@@ -51,7 +52,9 @@ import { openCodOrdersOfAccount, openCodOrdersOfPhone } from '#modules/orders/qu
  * connection, as 04a §15.1 reads values that move money where they are used),
  * and the open COD orders of the account (a user only) and of the recipient
  * phone, which is the blind index of the address's phone for a saved address
- * or of the guest's number (A-60).
+ * or of the guest's number (A-60). The request's logger, when the controller
+ * gives it, is passed to `deliveryFee`, so the lines of a failed courier quote
+ * carry the request ID (docs/09 §7.4 item 9).
  */
 export type QuoteCheckoutCommand =
   | {
@@ -70,6 +73,9 @@ export type QuoteCheckoutCommand =
       // The guest's number in E.164; it is the recipient phone of this checkout.
       recipientPhoneE164: string
     }
+
+// What the request gives the action beside the command: its logger, which carries the request ID.
+export type QuoteCheckoutContext = { logger?: Logger }
 
 // Shops whose delivery fee is asked for at once.
 const FEE_FAN_OUT = 4
@@ -100,7 +106,10 @@ function linesOf(shop: CartView['shops'][number], notices: Map<string, QuoteNoti
   )
 }
 
-export async function quoteCheckout(command: QuoteCheckoutCommand): Promise<CheckoutQuote> {
+export async function quoteCheckout(
+  command: QuoteCheckoutCommand,
+  context: QuoteCheckoutContext = {}
+): Promise<CheckoutQuote> {
   let owner: CartOwner
   let admittedCart: ActiveCart | null | undefined
   let districtCode: string
@@ -146,7 +155,7 @@ export async function quoteCheckout(command: QuoteCheckoutCommand): Promise<Chec
   )
   const fees = new Map(
     await mapBounded(priced, FEE_FAN_OUT, async ({ shop, index }) => {
-      const fee = await deliveryFee(shop.id, districtCode)
+      const fee = await deliveryFee(shop.id, districtCode, { logger: context.logger })
       return [index, fee] as const
     })
   )

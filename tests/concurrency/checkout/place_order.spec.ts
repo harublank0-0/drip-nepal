@@ -57,8 +57,10 @@ import { publishedPlain, publishedTee, type Made } from '#tests/support/storefro
  *   in opposite order.
  * - T-CHK-008: a placement that fails after its jobs were sent, forced by a
  *   trigger that refuses the cart's conversion, is 500 `INTERNAL` and leaves no
- *   order, no job, no key, no reservation and the cart and the stock as they were;
- *   the same request goes through once the trigger is gone.
+ *   order, no job (neither the listing refresh nor the `notifications.dispatch` jobs
+ *   of the order emails, R1-S part 4f-iii), no key, no reservation and the cart and
+ *   the stock as they were; the same request goes through once the trigger is gone,
+ *   and then its jobs stay.
  *
  * A customer's orders are marked completed after each round, so the COD limits
  * of the account and of the phone (05 §4.3 step 7) do not decide a round. After
@@ -766,7 +768,14 @@ test.group(
         const jobs = await queued<{ product_id: string }>('catalog.refresh_listing')
         return jobs.filter((job) => job.data.product_id === productId).length
       }
+      // The email jobs of part 4f-iii: `order.placed`, and `shop_order.placed` for each shop order.
+      const emailJobs = async () => {
+        const jobs = await queued<{ event: string }>('notifications.dispatch')
+        return jobs.filter((job) => ['order.placed', 'shop_order.placed'].includes(job.data.event))
+          .length
+      }
       const before = await refreshJobs()
+      const emailsBefore = await emailJobs()
 
       // A trigger that refuses the cart's conversion, the last statement of the transaction: everything
       // before it, the job sends included, is already done when it fails.
@@ -791,6 +800,7 @@ test.group(
         assert.notInclude(failed.text, 'T-CHK-008')
         assert.lengthOf(await db.from('orders').where('customer_user_id', buyer.userId), 0)
         assert.equal(await refreshJobs(), before)
+        assert.equal(await emailJobs(), emailsBefore)
         assert.lengthOf(
           await db
             .from('idempotency_keys')
@@ -812,6 +822,8 @@ test.group(
       assert.equal(retried.status, 201, retried.text)
       assert.lengthOf(await db.from('orders').where('customer_user_id', buyer.userId), 1)
       assert.equal(await refreshJobs(), before + 1)
+      // The shop's one shop order: one email job for the customer and one for the shop.
+      assert.equal(await emailJobs(), emailsBefore + 2)
       assert.deepEqual(await stockOf(variantId), { onHand: 5, reserved: 1 })
     })
   }

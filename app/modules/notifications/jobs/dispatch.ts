@@ -3,11 +3,18 @@ import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { hmacKeys } from '#config/crypto'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { accountEmail, tokenEmail, type UserTokenPurpose } from '#modules/identity/queries'
+import { orderRecipient, shopOrderRecipient } from '#modules/orders/queries'
 import { keyedHash } from '#modules/platform/crypto/keyed_hash'
 import { sendJob, type JobEnvelope, type JobPayloads } from '#modules/platform/jobs'
 import { jobTx } from '#modules/platform/tx'
+import { shopContact } from '#modules/shops/queries'
 import type { EmailTemplate } from '#modules/notifications/domain/email_templates'
-import type { AccountNotice, UserTokenIssued } from '#modules/notifications/events'
+import type {
+  AccountNotice,
+  OrderPlaced,
+  ShopOrderPlaced,
+  UserTokenIssued,
+} from '#modules/notifications/events'
 
 /*
  * `notifications.dispatch` (docs/03 §9, docs/04a §14.3; M1 part 1b): turns
@@ -36,8 +43,29 @@ import type { AccountNotice, UserTokenIssued } from '#modules/notifications/even
  * part 6a), whose template is `identity.deletion_requested`. The event ID
  * is the one the sender
  * gave it, and the recipient the account. An account that no longer exists or
- * was anonymised meanwhile gets no row, with a warning. Log lines carry IDs
- * only, never the address or its hash (docs/09 §7.2).
+ * was anonymised meanwhile gets no row, with a warning.
+ *
+ * The order emails (01 AC-FR-NOT-002-1, AC-FR-NOT-002-2, AC-FR-NOT-002-3; 05
+ * §4.3 step 9, §4.7; R1-S part 4f-iii), sent by `placeOrder` in its
+ * transaction, so no email exists for an order that rolled back:
+ * - `order.placed`, template `order.placed.customer`: the event ID is the
+ *   order's ID and the one recipient the customer. A signed-in order's row
+ *   names the user; a guest's names no user and no shop. The address is the
+ *   order's `customer_email_snapshot`, the email the order keeps (the account's
+ *   at placement, or the one the guest gave). A guest who gave none, and an
+ *   order whose snapshot is gone, get no row, with a warning: the order is
+ *   still placed. The key's recipient part is the customer's ID, or the word
+ *   `guest`.
+ * - `shop_order.placed`, template `shop_order.placed.shop`: the event ID is the
+ *   shop order's ID, and the recipients are the shop's owner (their account's
+ *   address) and the shop's contact address (`shops.contact_email`, the row's
+ *   `shop_id` names the shop). When both addresses are the same, compared
+ *   lower-cased, only the owner's row exists, so one event never emails one
+ *   address twice. The key's recipient part is the owner's ID, or `shop-` and
+ *   the shop's ID.
+ * An order or shop order that does not exist gets no row, with a warning, as a
+ * missing token does. Log lines carry IDs only, never the address or its hash
+ * (docs/09 §7.2).
  */
 
 // The template of each token purpose.
@@ -61,12 +89,22 @@ export const isAccountNotice = <T extends { event: string }>(
   payload: T
 ): payload is Extract<T, AccountNotice> => Object.hasOwn(ACCOUNT_NOTICE_TEMPLATES, payload.event)
 
+/*
+ * `queued`: one row for most events, the rows of every recipient for a shop
+ * order (`deliveryIds`, in the order they were made; `deliveryId` is the first).
+ */
 export type DispatchOutcome =
-  | { kind: 'queued'; deliveryId: string }
+  | { kind: 'queued'; deliveryId: string; deliveryIds: string[] }
   | { kind: 'duplicate' }
   | {
       kind: 'dropped'
-      reason: 'token_missing' | 'token_not_usable' | 'recipient_missing' | 'recipient_unreachable'
+      reason:
+        | 'token_missing'
+        | 'token_not_usable'
+        | 'recipient_missing'
+        | 'recipient_unreachable'
+        | 'order_missing'
+        | 'no_address'
     }
 
 type DispatchPayload = JobPayloads['notifications.dispatch'] & JobEnvelope
@@ -74,6 +112,8 @@ type DispatchPayload = JobPayloads['notifications.dispatch'] & JobEnvelope
 export async function dispatchNotification(payload: DispatchPayload): Promise<DispatchOutcome> {
   if (payload.event === 'user_token.issued') return dispatchTokenEmail(payload)
   if (isAccountNotice(payload)) return dispatchAccountNotice(payload)
+  if (payload.event === 'order.placed') return dispatchOrderPlaced(payload)
+  if (payload.event === 'shop_order.placed') return dispatchShopOrderPlaced(payload)
   // A payload from the queue is not checked by the compiler.
   throw new InvariantViolation('notifications.dispatch got an event it has no template for')
 }
@@ -102,25 +142,36 @@ async function alreadyDispatched(trx: TransactionClientContract, dedupeKey: stri
   return Boolean(existing)
 }
 
-// The delivery row, or null when a concurrent replay inserted it first.
+/*
+ * The delivery row, or null when a row with the key exists already: a replay,
+ * or a concurrent one that inserted it first. A user recipient has `userId`,
+ * a shop's contact address `shopId`, and a guest neither.
+ */
 async function insertDelivery(
   trx: TransactionClientContract,
-  values: { dedupeKey: string; template: EmailTemplate; userId: string; email: string }
+  values: {
+    dedupeKey: string
+    template: EmailTemplate
+    userId: string | null
+    shopId?: string
+    email: string
+  }
 ) {
-  const inserted = await trx.rawQuery(
-    `INSERT INTO notification_deliveries
-       (dedupe_key, channel, template, recipient_user_id, to_address_hash)
-     VALUES (?, 'email', ?, ?, ?)
-     ON CONFLICT (dedupe_key) DO NOTHING
-     RETURNING id`,
-    [
-      values.dedupeKey,
-      values.template,
-      values.userId,
-      keyedHash(hmacKeys.notifyAddress.release(), values.email),
-    ]
-  )
-  const row: { id: string } | undefined = inserted.rows[0]
+  // `ON CONFLICT (dedupe_key) DO NOTHING`: a replayed event inserts nothing.
+  const inserted = (await trx
+    .table('notification_deliveries')
+    .insert({
+      dedupe_key: values.dedupeKey,
+      channel: 'email',
+      template: values.template,
+      recipient_user_id: values.userId,
+      shop_id: values.shopId ?? null,
+      to_address_hash: keyedHash(hmacKeys.notifyAddress.release(), values.email),
+    })
+    .onConflict('dedupe_key')
+    .ignore()
+    .returning('id')) as { id: string }[]
+  const row: { id: string } | undefined = inserted[0]
   return row ?? null
 }
 
@@ -161,7 +212,7 @@ function dispatchTokenEmail(payload: UserTokenIssued & JobEnvelope): Promise<Dis
     })
     // A standard queue never refuses a send; a null ID would lose the email.
     if (!jobId) throw new InvariantViolation('notifications.send_email refused the delivery job')
-    return { kind: 'queued', deliveryId: row.id } as const
+    return { kind: 'queued', deliveryId: row.id, deliveryIds: [row.id] } as const
   })
 }
 
@@ -197,6 +248,101 @@ function dispatchAccountNotice(payload: AccountNotice & JobEnvelope): Promise<Di
       causation_id: payload.event_id,
     })
     if (!jobId) throw new InvariantViolation('notifications.send_email refused the delivery job')
-    return { kind: 'queued', deliveryId: row.id } as const
+    return { kind: 'queued', deliveryId: row.id, deliveryIds: [row.id] } as const
+  })
+}
+
+// The send job of one new row; its cause is the event, whose ID the sender names (docs/03 §10.8).
+async function queueSend(
+  trx: TransactionClientContract,
+  payload: (OrderPlaced | ShopOrderPlaced) & JobEnvelope,
+  deliveryId: string,
+  eventId: string
+) {
+  const jobId = await sendJob(trx, 'notifications.send_email', {
+    ...payload,
+    delivery_id: deliveryId,
+    causation_id: eventId,
+  })
+  // A standard queue never refuses a send; a null ID would lose the email.
+  if (!jobId) throw new InvariantViolation('notifications.send_email refused the delivery job')
+}
+
+function dispatchOrderPlaced(payload: OrderPlaced & JobEnvelope): Promise<DispatchOutcome> {
+  const ids = { order_id: payload.order_id }
+  const template: EmailTemplate = 'order.placed.customer'
+  return jobTx(async (trx) => {
+    const order = await orderRecipient(payload.order_id, { client: trx })
+    if (!order) {
+      notDispatched(ids, 'order_missing', payload.request_id)
+      return { kind: 'dropped', reason: 'order_missing' } as const
+    }
+    const dedupeKey = `${order.id}:${template}:${order.customerUserId ?? 'guest'}`
+
+    if (await alreadyDispatched(trx, dedupeKey)) return { kind: 'duplicate' } as const
+    // A guest may give no email; the order is placed all the same, and nothing is left to send.
+    if (order.email === null) {
+      notDispatched(ids, 'no_address', payload.request_id)
+      return { kind: 'dropped', reason: 'no_address' } as const
+    }
+
+    const row = await insertDelivery(trx, {
+      dedupeKey,
+      template,
+      userId: order.customerUserId,
+      email: order.email,
+    })
+    if (!row) return { kind: 'duplicate' } as const
+    await queueSend(trx, payload, row.id, order.id)
+    return { kind: 'queued', deliveryId: row.id, deliveryIds: [row.id] } as const
+  })
+}
+
+function dispatchShopOrderPlaced(payload: ShopOrderPlaced & JobEnvelope): Promise<DispatchOutcome> {
+  const ids = { shop_order_id: payload.shop_order_id }
+  const template: EmailTemplate = 'shop_order.placed.shop'
+  return jobTx(async (trx) => {
+    const shopOrder = await shopOrderRecipient(payload.shop_order_id, { client: trx })
+    const shop = shopOrder ? await shopContact(shopOrder.shopId, { client: trx }) : null
+    if (!shopOrder || !shop) {
+      notDispatched(ids, 'order_missing', payload.request_id)
+      return { kind: 'dropped', reason: 'order_missing' } as const
+    }
+
+    // The owner first; an account that no longer exists or was anonymised gets no email.
+    const recipients: {
+      dedupeKey: string
+      userId: string | null
+      shopId?: string
+      email: string
+    }[] = []
+    const owner = await accountEmail(shop.ownerUserId, { client: trx })
+    if (owner?.reachable) {
+      recipients.push({
+        dedupeKey: `${shopOrder.id}:${template}:${shop.ownerUserId}`,
+        userId: shop.ownerUserId,
+        email: owner.email,
+      })
+    }
+    // The contact address too, unless it is the owner's, which the owner's row already reaches.
+    if (!owner?.reachable || owner.email.toLowerCase() !== shop.contactEmail.toLowerCase()) {
+      recipients.push({
+        dedupeKey: `${shopOrder.id}:${template}:shop-${shop.id}`,
+        userId: null,
+        shopId: shop.id,
+        email: shop.contactEmail,
+      })
+    }
+
+    // Each row has its own key, so a replay adds only a row that does not exist yet.
+    const rows: string[] = []
+    for (const recipient of recipients) {
+      const row = await insertDelivery(trx, { ...recipient, template })
+      if (!row) continue
+      await queueSend(trx, payload, row.id, shopOrder.id)
+      rows.push(row.id)
+    }
+    if (rows.length === 0) return { kind: 'duplicate' } as const
+    return { kind: 'queued', deliveryId: rows[0], deliveryIds: rows } as const
   })
 }

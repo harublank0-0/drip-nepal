@@ -2,9 +2,11 @@
   The HTML frame of every email (docs/09 §11.2, docs/07 TM-11). A reviewed
   static layout: it prints its main slot raw, because the slot is the
   already escaped output of the email's own HTML template. Every other value
-  is escaped. Props: `t`, the email catalog, and `title`. No images, so it
-  reads the same with images blocked (AC-FR-NOT-001-3); styles are inline,
-  because mail clients drop style blocks.
+  is escaped. Props: `t`, the email catalog, `title`, and `footer`, the
+  closing line, which is the account line of `emails.layout.footer` when an
+  email gives none (an order email may go to someone with no account). No
+  images, so it reads the same with images blocked (AC-FR-NOT-001-3); styles
+  are inline, because mail clients drop style blocks.
 --}}
 <!DOCTYPE html>
 <html lang="en">
@@ -22,7 +24,7 @@
       </p>
       {{{ await $slots.main() }}}
       <p style="margin: 32px 0 0; color: #52525b; font-size: 13px;">
-        {{ t('emails.layout.footer') }}
+        {{ footer || t('emails.layout.footer') }}
       </p>
     </div>
   </body>
