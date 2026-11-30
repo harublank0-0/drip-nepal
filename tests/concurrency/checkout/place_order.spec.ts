@@ -3,24 +3,35 @@ import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import { DomainError } from '#exceptions/domain_error'
 import { addCartItem } from '#modules/cart/actions/add_cart_item'
-import { placeOrder, type PlaceOrderCommand } from '#modules/checkout/actions/place_order'
+import {
+  GUEST_CART_COOKIE,
+  guestActorScope,
+  guestTokenHash,
+  newGuestToken,
+} from '#modules/cart/queries'
+import {
+  placeOrder,
+  type PlaceOrderGuestCommand,
+  type PlaceOrderUserCommand,
+} from '#modules/checkout/actions/place_order'
 import type { PlacedOrder } from '#modules/checkout/domain/placement'
 import { phoneBlindIndex } from '#modules/platform/crypto/blind_index'
 import { encryptField } from '#modules/platform/crypto/field_encrypter'
 import { requestFingerprint, type IdempotencyScope } from '#modules/platform/idempotency'
-import { PLACE, setSetting } from '#tests/support/checkout'
+import { clientNetwork, rateLimitKey, rateLimiter } from '#modules/platform/rate_limits'
+import { PLACE, addLine, cartOfToken, guestPlaceBody, setSetting } from '#tests/support/checkout'
 import { world, type World } from '#tests/support/catalog'
 import { purgeOwnerShop } from '#tests/support/concurrency'
 import { key, send, signIn } from '#tests/support/courier_http'
 import { MIGRATOR_CONNECTION } from '#tests/support/database'
-import { forgetKeys, randomIPv4 } from '#tests/support/identity'
+import { forgetKeys, guest, randomIPv4 } from '#tests/support/identity'
 import { queued, useJobBoss } from '#tests/support/jobs'
 import { captureLogs, type LogLine } from '#tests/support/logs'
 import { publishedPlain, publishedTee, type Made } from '#tests/support/storefront_products'
 
 /*
  * `placeOrder` where real commits matter (docs/10 §3.3; docs/05 §4.3 to §4.6,
- * §4.9; R1-S part 4f-i). The action is called directly for the races and every
+ * §4.9; R1-S parts 4f-i and 4f-ii). The action is called directly for the races and every
  * call commits on its own pool connection, so the cart lock, the conditional
  * stock update, the idempotency key and the advisory lock of the recipient phone
  * are what keep the calls apart. A customer is a committed user with a mobile
@@ -33,7 +44,11 @@ import { publishedPlain, publishedTee, type Made } from '#tests/support/storefro
  *   times (05 §4.9): exactly one order each time, the others 409 `OUT_OF_STOCK`
  *   with `available` 0, and `reserved` never above `on_hand`.
  * - T-CHK-004: the same key and body sent 5 times at once place one order and
- *   every answer is the 201 of the first, none 409 `IDEMPOTENCY_IN_PROGRESS`.
+ *   every answer is the 201 of the first, none 409 `IDEMPOTENCY_IN_PROGRESS`;
+ *   and the same for a guest, whose key is scoped by the cart cookie (04a §15.2).
+ * - T-CHK-016: with `guest_orders_per_network_hour` at 3, six guests of one client
+ *   network place at once over HTTP (the cap lives in the controller): exactly
+ *   three orders and three 429, and the key counts the three placed ones.
  * - T-CHK-009: two customers whose carts hold variants X and Y added in
  *   opposite order place at once, 200 times: no 500, no deadlock (not even the
  *   one `withTx` retries), and the stock and its journal as many reservations as
@@ -59,6 +74,9 @@ const LOCK_ORDER_RUNS = 200
 const DUPLICATES = 5
 const PHONE_BUYERS = 5
 const PHONE_RUNS = 20
+// T-CHK-016: the cap of placed guest orders per client network and hour, and the guests who race for it.
+const CAP = 3
+const CROWD = 6
 
 type Buyer = { userId: string; email: string; addressId: string }
 
@@ -171,8 +189,9 @@ async function totalOf(variantIds: string[]) {
   return rows.reduce((sum, row) => sum + (row.price_minor as number), 0) + 10000
 }
 
-function commandFor(buyer: Buyer, total: number, version: number): PlaceOrderCommand {
+function commandFor(buyer: Buyer, total: number, version: number): PlaceOrderUserCommand {
   return {
+    kind: 'user',
     userId: buyer.userId,
     account: { status: 'active', emailVerified: true, hasPhone: true, email: buyer.email },
     addressId: buyer.addressId,
@@ -186,7 +205,7 @@ function commandFor(buyer: Buyer, total: number, version: number): PlaceOrderCom
 function scopeFor(
   buyer: Buyer,
   idempotencyKey: string,
-  command: PlaceOrderCommand
+  command: PlaceOrderUserCommand
 ): IdempotencyScope {
   return {
     actorScope: buyer.userId,
@@ -275,6 +294,127 @@ async function purgeBuyers() {
   for (const id of ids) await forgetKeys('place_order', id)
 }
 
+type GuestBuyer = { token: string; hash: Buffer; phone: string }
+
+const guestBuyers: GuestBuyer[] = []
+
+// A guest with a token (a new one unless given) and a Nepal mobile number of their own.
+function newGuestBuyer(token = newGuestToken()): GuestBuyer {
+  sequence += 1
+  const buyer = {
+    token,
+    hash: guestTokenHash(token) as Buffer,
+    phone: `+977982${String(1000000 + sequence).slice(-7)}`,
+  }
+  guestBuyers.push(buyer)
+  return buyer
+}
+
+// The guest's cart with one unit of `variantId`, made as `addCartItem` makes it; its version.
+async function guestCart(buyer: GuestBuyer, variantId: string) {
+  await addCartItem({ kind: 'guest', tokenHash: buyer.hash }, { variantId, quantity: 1 })
+  const cart = await cartOfToken(buyer.token)
+  return cart.version
+}
+
+const CONTACT_PLACE = {
+  provinceCode: '3',
+  districtCode: '306',
+  localLevelCode: '30608',
+  wardNo: 5,
+  areaTole: 'Thamel',
+  streetLandmark: null,
+}
+
+function guestCommand(buyer: GuestBuyer, total: number, version: number): PlaceOrderGuestCommand {
+  return {
+    kind: 'guest',
+    tokenHash: buyer.hash,
+    contact: { name: 'Sita Shrestha', phoneE164: buyer.phone, email: null },
+    place: CONTACT_PLACE,
+    paymentMethod: 'cod',
+    expectedGrandTotalMinor: total,
+    cartVersion: version,
+    customerNote: null,
+  }
+}
+
+// The key of a guest's request, scoped by the cart token as the controller scopes it.
+function guestScopeFor(buyer: GuestBuyer, idempotencyKey: string): IdempotencyScope {
+  return {
+    actorScope: guestActorScope(buyer.hash),
+    operation: 'placeOrder',
+    key: idempotencyKey,
+    fingerprint: requestFingerprint({
+      method: 'POST',
+      route: '/api/v1/checkout/orders',
+      params: {},
+      body: { guest: buyer.phone },
+    }),
+    ttlHours: 72,
+  }
+}
+
+const ordersOfGuests = (list: GuestBuyer[]) =>
+  db
+    .from('orders')
+    .whereNull('customer_user_id')
+    .whereIn(
+      'contact_phone_hash',
+      list.map((buyer) => phoneBlindIndex(buyer.phone))
+    )
+
+// Deletes the guests' rows, in the order the keys allow, as the migrator with the retention exemption.
+async function purgeGuests() {
+  if (guestBuyers.length === 0) return
+  const list = guestBuyers.splice(0)
+  const trx = await db.connection(MIGRATOR_CONNECTION).transaction()
+  try {
+    await trx.rawQuery(`SET LOCAL dripnepal.retention_purge = 'on'`)
+    const hashes = list.map((buyer) => phoneBlindIndex(buyer.phone))
+    const orders = () =>
+      trx.from('orders').whereNull('customer_user_id').whereIn('contact_phone_hash', hashes)
+    const orderIds = () => orders().select('id')
+    const reservationIds = () =>
+      trx.from('inventory_reservations').whereIn('order_id', orderIds()).select(trx.raw('id::text'))
+    await trx
+      .from('audit_logs')
+      .where('action', 'order.place')
+      .whereIn('subject_id', orders().select(trx.raw('id::text')))
+      .delete()
+    await trx.from('inventory_movements').whereIn('reference_id', reservationIds()).delete()
+    await trx.from('payment_allocations').whereIn('order_id', orderIds()).delete()
+    await trx.from('payments').whereIn('order_id', orderIds()).delete()
+    await trx.from('inventory_reservations').whereIn('order_id', orderIds()).delete()
+    await trx.from('order_events').whereIn('order_id', orderIds()).delete()
+    await trx.from('order_items').whereIn('order_id', orderIds()).delete()
+    await trx.from('shop_orders').whereIn('order_id', orderIds()).delete()
+    await orders().delete()
+    await trx
+      .from('idempotency_keys')
+      .whereIn(
+        'actor_scope',
+        list.map((buyer) => guestActorScope(buyer.hash))
+      )
+      .delete()
+    await trx
+      .from('carts')
+      .whereIn(
+        'guest_token_hash',
+        list.map((buyer) => buyer.hash)
+      )
+      .delete()
+    await trx.commit()
+  } catch (error) {
+    await trx.rollback()
+    throw error
+  }
+  for (const buyer of list) {
+    await forgetKeys('cart_add', buyer.hash.toString('hex'))
+    await forgetKeys('cart_guest', buyer.hash.toString('hex'))
+  }
+}
+
 // The shop, its delivery settings and everything it holds.
 async function purgeShop() {
   if (!shop) return
@@ -295,7 +435,7 @@ async function purgeShop() {
 }
 
 test.group(
-  'T-INV-003 T-CHK-004 T-CHK-007 T-CHK-008 T-CHK-009 placeOrder against other placements',
+  'T-INV-003 T-CHK-004 T-CHK-007 T-CHK-008 T-CHK-009 T-CHK-016 placeOrder against other placements',
   (group) => {
     group.setup(async () => {
       await useJobBoss()
@@ -303,6 +443,7 @@ test.group(
       return purgeShop
     })
     group.each.teardown(purgeBuyers)
+    group.each.teardown(purgeGuests)
 
     test(`T-INV-003 ${RACE_BUYERS} customers place the last unit at once, ${RACE_RUNS} times: one order each time, the others 409 OUT_OF_STOCK with available 0, and reserved never above on_hand`, async ({
       assert,
@@ -388,6 +529,114 @@ test.group(
         .from('idempotency_keys')
         .where({ actor_scope: buyer.userId, operation: 'placeOrder' })
       assert.lengthOf(keys, 1)
+    })
+
+    test(`T-CHK-004 the same key, body and cart cookie of a guest sent ${DUPLICATES} times at once place one order, and every answer is the 201 of the first`, async ({
+      assert,
+    }) => {
+      const variantId = thePlain().variants.get('PL')!
+      await setStock([variantId], 5)
+      const buyer = newGuestBuyer()
+      const version = await guestCart(buyer, variantId)
+      const total = await totalOf([variantId])
+      const scope = guestScopeFor(buyer, randomUUID())
+      const placeAsGuest = () =>
+        placeOrder(guestCommand(buyer, total, version), {
+          requestId: null,
+          ipHash: null,
+          idempotency: scope,
+          present: (placed: PlacedOrder) => ({ data: placed }),
+        })
+
+      const results = await Promise.allSettled(Array.from({ length: DUPLICATES }, placeAsGuest))
+      assert.equal(reasons(results), '')
+      const answers = results.flatMap((result) =>
+        result.status === 'fulfilled' ? [result.value] : []
+      )
+      assert.lengthOf(answers, DUPLICATES)
+      assert.deepEqual(
+        answers.map((answer) => answer.status),
+        Array.from({ length: DUPLICATES }, () => 201)
+      )
+      const numbers = new Set(answers.map((answer) => answer.body.data.number))
+      assert.equal(numbers.size, 1)
+      assert.equal(answers.filter((answer) => !answer.replayed).length, 1)
+
+      const orders = await ordersOfGuests([buyer])
+      assert.lengthOf(orders, 1)
+      assert.equal(orders[0].number, [...numbers][0])
+      assert.deepEqual(await stockOf(variantId), { onHand: 5, reserved: 1 })
+      const reservations = await db.from('inventory_reservations').where('order_id', orders[0].id)
+      assert.lengthOf(reservations, 1)
+      const keys = await db
+        .from('idempotency_keys')
+        .where({ actor_scope: guestActorScope(buyer.hash), operation: 'placeOrder' })
+      assert.lengthOf(keys, 1)
+    })
+
+    test(`T-CHK-016 with guest_orders_per_network_hour at ${CAP}, ${CROWD} guests of one client network place at once: exactly ${CAP} orders and ${CROWD - CAP} answers 429, and the key counts the ${CAP} placed`, async ({
+      assert,
+    }) => {
+      const variantId = thePlain().variants.get('PL')!
+      await setStock([variantId], 20)
+      const total = await totalOf([variantId])
+      const ip = randomIPv4()
+      const net = clientNetwork(ip)
+      // Six browsers, each with a session, a cart cookie and a cart of one unit, on one client network.
+      const crowd = await Promise.all(
+        Array.from({ length: CROWD }, async () => {
+          const client = await guest(ip)
+          await addLine(client, variantId, 1)
+          // The token the cart cookie holds; the teardown deletes the rows of it, placed or not.
+          const buyer = newGuestBuyer(client.browser.cookie(GUEST_CART_COOKIE))
+          const cart = await cartOfToken(buyer.token)
+          return { client, buyer, version: cart.version }
+        })
+      )
+      await setSetting('guest_orders_per_network_hour', CAP)
+      try {
+        const answers = await Promise.all(
+          crowd.map(({ client, buyer, version }) =>
+            send(
+              client.browser,
+              'POST',
+              PLACE,
+              guestPlaceBody(total, version, {
+                guest: {
+                  name: 'Sita Shrestha',
+                  phone: buyer.phone.slice('+977'.length),
+                  age_confirmed: true,
+                },
+              }),
+              { 'Idempotency-Key': key(), 'X-Forwarded-For': ip }
+            )
+          )
+        )
+        const statuses = answers.map((answer) => answer.status).sort()
+        assert.deepEqual(
+          statuses,
+          [
+            ...Array.from({ length: CAP }, () => 201),
+            ...Array.from({ length: CROWD - CAP }, () => 429),
+          ],
+          answers.map((answer) => answer.text).join('; ')
+        )
+        for (const answer of answers.filter((entry) => entry.status === 429)) {
+          assert.equal(answer.body.code, 'RATE_LIMITED')
+        }
+        const orders = await ordersOfGuests(crowd.map(({ buyer }) => buyer))
+        assert.lengthOf(orders, CAP)
+        // Every refused attempt gave its point back, so the key stands at the placed orders.
+        const state = await rateLimiter('guest_orders').get(rateLimitKey('guest_orders', net))
+        assert.equal(state?.consumed, CAP)
+        const stock = await stockOf(variantId)
+        assert.equal(stock.reserved, CAP)
+      } finally {
+        await setSetting('guest_orders_per_network_hour', 5)
+        await forgetKeys('guest_orders', net)
+        await forgetKeys('place_order_guest', net)
+        await forgetKeys('cart_guest_ip', net)
+      }
     })
 
     const LOCK_ORDER_CASES: {

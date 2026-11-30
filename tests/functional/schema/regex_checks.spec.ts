@@ -114,6 +114,8 @@ const EXAMPLES: Record<string, string[]> = {
     '01a1b452-a64a-7a4f-93a2-be6932153cde',
     'provider:esewa',
     'system',
+    // A guest's `placeOrder` (R1-S part 4f-ii): `guest:` and the hex SHA-256 of the cart token's scope.
+    'guest:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
   ],
   'idempotency_keys.operation': ['placeOrder'],
   'idempotency_keys.key': ['f3b0c442-98fc-1c14-9afb'],

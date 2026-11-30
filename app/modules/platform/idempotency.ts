@@ -19,7 +19,8 @@ import { withTx, type TxOptions } from '#modules/platform/tx'
  */
 
 export type IdempotencyScope = {
-  // The caller's user ID, `provider:<code>` or `system` (idempotency_keys_actor_scope_check).
+  // The caller's user ID, `provider:<code>`, `system` or a guest's `guest:<64 hex>`
+  // (idempotency_keys_actor_scope_check).
   actorScope: string
   // The operationId of docs/06 §13.
   operation: string
@@ -125,6 +126,24 @@ async function claimKey(trx: TransactionClientContract, scope: IdempotencyScope)
   }
   if (inserted.rows.length === 0) throw new ReplayRequested()
   return inserted.rows[0].id
+}
+
+/*
+ * Whether the key already holds an answer that has not expired: a request under
+ * it would replay (or be refused as a reused key) and execute nothing. A caller
+ * whose limit counts executions, the guest order cap of `placeOrder` (R1-S part
+ * 4f-ii), reads it so a retry of a placed order never meets that limit. A plain
+ * read: a key committed just after it is still replayed by `idempotentTx`, and a
+ * key that expires just after it executes, which that caller counts afterwards.
+ */
+export async function keyHoldsAnswer(scope: IdempotencyScope): Promise<boolean> {
+  const row = await db
+    .from('idempotency_keys')
+    .where({ actor_scope: scope.actorScope, operation: scope.operation, key: scope.key })
+    .where('expires_at', '>', db.raw('now()'))
+    .select('id')
+    .first()
+  return Boolean(row)
 }
 
 async function replay<T>(scope: IdempotencyScope): Promise<IdempotentResponse<T>> {

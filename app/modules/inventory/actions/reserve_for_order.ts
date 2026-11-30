@@ -64,7 +64,8 @@ export async function recordOrderReservations(
   trx: TransactionClientContract,
   order: {
     orderId: string
-    customerUserId: string
+    // Null for a guest's order: the movement has no actor (04a §8.3).
+    customerUserId: string | null
     requestId: string | null
     items: readonly OrderReservation[]
   }

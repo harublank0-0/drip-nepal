@@ -1,7 +1,7 @@
 import { DomainError } from '#exceptions/domain_error'
-import { recordAudit } from '#modules/audit/actions/record_audit'
+import { recordAudit, type AuditValue } from '#modules/audit/actions/record_audit'
 import { convertCart, lockCartForCheckout } from '#modules/cart/actions/checkout_cart'
-import { cartView, type CartOwner } from '#modules/cart/queries'
+import { cartView, type ActiveCart, type CartOwner, type CartView } from '#modules/cart/queries'
 import { quoteCheckout } from '#modules/checkout/actions/quote_checkout'
 import { mapBounded } from '#modules/checkout/domain/bounded'
 import {
@@ -19,7 +19,14 @@ import {
   type QuotePaymentMethod,
 } from '#modules/checkout/domain/quote'
 import { checkoutLines } from '#modules/checkout/internal/checkout_lines'
-import { ownAddressSnapshot } from '#modules/identity/queries'
+import {
+  checkAddressPlace,
+  guestAddressSnapshot,
+  ownAddressSnapshot,
+  type AddressSnapshot,
+  type GuestContact,
+  type GuestPlace,
+} from '#modules/identity/queries'
 import { recordOrderReservations, reserveStock } from '#modules/inventory/actions/reserve_for_order'
 import { deliveryFee, type DeliveryFee } from '#modules/logistics/delivery_fee'
 import { createPlacedOrder } from '#modules/orders/actions/create_placed_order'
@@ -31,35 +38,55 @@ import {
   type IdempotentResponse,
 } from '#modules/platform/idempotency'
 import { sendJob } from '#modules/platform/jobs'
+import { currentLegalVersions } from '#modules/platform/legal_documents'
 import { codLimits, settingIn, wholeNumberSetting } from '#modules/platform/settings'
 
 /*
- * `placeOrder` ⚷ for a signed-in customer (docs/05 §4.3, §4.4, §4.5, §4.6, §4.7;
- * 06 §13.4, §14.4; 01 FR-CHK-003 to FR-CHK-005, FR-CHK-007; 02 AC-J05-01 to
- * AC-J05-07, AC-J05-16; 00 A-60; R1-S part 4f-i), COD only. The guest path is part
- * 4f-ii and the order-placed emails 4f-iii, so no `notifications.dispatch` job is
- * sent here; and no `orders.acceptance_timeout` or `orders.acceptance_reminder`
- * either, since R1-S ships no acceptance timeout (12 §9 part 6, OD-19), although
- * every shop order still gets its `acceptance_due_at`.
+ * `placeOrder` ⚷ for a signed-in customer or a guest (docs/05 §4.3, §4.4, §4.5,
+ * §4.6, §4.7; 06 §13.4, §14.4; 01 FR-CHK-003 to FR-CHK-005, FR-CHK-007, §4.7; 02
+ * AC-J05-01 to AC-J05-07, AC-J05-16; 00 A-60; R1-S parts 4f-i and 4f-ii), COD
+ * only. The order-placed emails are part 4f-iii, so no `notifications.dispatch`
+ * job is sent here; and no `orders.acceptance_timeout` or
+ * `orders.acceptance_reminder` either, since R1-S ships no acceptance timeout
+ * (12 §9 part 6, OD-19), although every shop order still gets its
+ * `acceptance_due_at`.
  *
- * The controller has checked the kill switch, charged the `place_order` limit,
+ * Two callers, which the controller tells apart by whether a user is signed in
+ * (decided 2026-11-29: a signed-in user never checks out as a guest, so the
+ * guest path cannot get round the verified email check), as `quoteCheckout`
+ * does:
+ * - `user`: the account, the address and the cart are the user's.
+ * - `guest`: the contact and the address are the ones in the request, and the
+ *   cart is the one the cart cookie names (05 §4.1; 01 §4.7; 00 A-60). The order
+ *   has no account: `customer_user_id` is null, so are the `actor_user_id` of its
+ *   events and of its reservations' movements; it keeps the email the guest gave,
+ *   if any, and the blind index of their phone (07 §5.3). No account check and no
+ *   per-account COD count apply; every other step is the one below.
+ *
+ * The controller has checked the kill switch, charged the limits (the user's
+ * `place_order`; a guest's cart admission, `place_order_guest` and `guest_orders`),
  * refused unknown members and validated the body. This action:
  *
  * Before the transaction, with no lock (05 §4.1), the reads:
- * 1. The account's state, as the controller loaded it: `active` with a verified
- *    email (else 403 `EMAIL_NOT_VERIFIED`) and a mobile number (else 422
+ * 1. A user's account state, as the controller loaded it: `active` with a
+ *    verified email (else 403 `EMAIL_NOT_VERIFIED`) and a mobile number (else 422
  *    `required` on `phone`).
- * 2. The address, the caller's own and not archived (else 404 `NOT_FOUND`, for a
- *    foreign, archived or unknown ID alike, T-SEC-006): one query that also
- *    builds the snapshot, the district and the phone's blind index.
+ * 2. The address. A user's is their own and not archived (else 404 `NOT_FOUND`,
+ *    for a foreign, archived or unknown ID alike, T-SEC-006): one query that also
+ *    builds the snapshot, the district and the phone's blind index. A guest's is
+ *    checked as `createAddress` checks a place (422 `location_mismatch` on
+ *    `address.local_level_code`, `ward_out_of_range` on `address.ward_no`), then
+ *    snapshotted from the request (`guestAddressSnapshot`). That check judges the
+ *    body, which a replay repeats, so it comes before the key and a refusal stores
+ *    none.
  * 3. The delivery fee of every shop in the cart (`deliveryFee`, at most
  *    `FEE_FAN_OUT` at a time), because it may call the courier, which never runs
  *    inside a transaction (03 §11.4). Nothing is priced, so no courier is asked,
  *    for a refused account or address, for a cart that is empty or has another
  *    version than the customer reviewed, or for one that already shows a line
  *    gone or short (step 5 refuses it whatever the fees).
- * Every refusal is answered inside the transaction, after the key: a retry of
- * an order already placed then gets its stored answer (05 §4.6), even when its
+ * Every other refusal is answered inside the transaction, after the key: a retry
+ * of an order already placed then gets its stored answer (05 §4.6), even when its
  * cart is converted, its address archived or the account's phone removed since.
  *
  * Then one transaction behind the idempotency key (`idempotentTx`, 72 hours; the
@@ -85,8 +112,9 @@ import { codLimits, settingIn, wholeNumberSetting } from '#modules/platform/sett
  *    this transaction. A transaction-scoped advisory lock on the recipient phone
  *    serialises the placements for one phone, so the count of its open COD
  *    orders is exact (the account's are serialised by the cart lock); only
- *    `placeOrder` takes it, after the cart lock and before any stock row. The
- *    first reason `codProblems` finds is 422 `COD_LIMIT_EXCEEDED`.
+ *    `placeOrder` takes it, after the cart lock and before any stock row. A
+ *    guest has no account, so only the phone's count applies to them. The first
+ *    reason `codProblems` finds is 422 `COD_LIMIT_EXCEEDED`.
  * 9. Stock (`reserveStock`, level 7, in `variant_id` order): a line the update
  *    refuses rolls everything back, and the answer is 409 `OUT_OF_STOCK`, built
  *    after the rollback from the cart's current availability.
@@ -94,23 +122,43 @@ import { codLimits, settingIn, wholeNumberSetting } from '#modules/platform/sett
  *    and events (`createPlacedOrder`), the reservations and `reserve` movements,
  *    the COD payments and their allocations, the `order.place` audit row, and a
  *    `catalog.refresh_listing` job for each product, without a `singletonKey`
- *    (05 §4.7, so a job send never adds a wait to a business transaction).
+ *    (05 §4.7, so a job send never adds a wait to a business transaction). A
+ *    guest has no account to record, so their audit row (actor `customer`, no
+ *    user) also says `guest`, `age_confirmed` and the versions of the legal
+ *    documents the page links, as `signUp`'s `user.signup` row does (07 §5.3).
  * 11. The cart is `converted` and the answer, 201 with `present(placed)`, is
  *    stored on the key.
  *
  * A lock timeout on a stock row (`55P03`) is 409 `CONFLICT` with `Retry-After`
  * (the error handler); a deadlock is retried once by `withTx`.
  */
-export type PlaceOrderCommand = {
-  userId: string
-  // What the controller has loaded: the account's state, its phone and the email the order keeps.
-  account: { status: string; emailVerified: boolean; hasPhone: boolean; email: string }
-  addressId: string
+// What both callers say about the order.
+type Placement = {
   paymentMethod: QuotePaymentMethod
   expectedGrandTotalMinor: number
   cartVersion: number
   customerNote: string | null
 }
+
+export type PlaceOrderUserCommand = Placement & {
+  kind: 'user'
+  userId: string
+  // What the controller has loaded: the account's state, its phone and the email the order keeps.
+  account: { status: string; emailVerified: boolean; hasPhone: boolean; email: string }
+  addressId: string
+}
+
+export type PlaceOrderGuestCommand = Placement & {
+  kind: 'guest'
+  tokenHash: Buffer
+  // The cart the guest's admission already found for the token (null: none), so it is read once.
+  cart?: ActiveCart | null
+  // The phone in E.164 and the email the guest gave (null: none), as the order keeps them.
+  contact: GuestContact & { email: string | null }
+  place: GuestPlace
+}
+
+export type PlaceOrderCommand = PlaceOrderUserCommand | PlaceOrderGuestCommand
 
 export type PlaceOrderContext<T> = {
   requestId: string | null
@@ -190,7 +238,7 @@ async function stockRefusal(owner: CartOwner, failedVariantId: string): Promise<
 }
 
 // Why the account may not place an order now (05 §4.1), or null.
-function accountRefusal(account: PlaceOrderCommand['account']): DomainError | null {
+function accountRefusal(account: PlaceOrderUserCommand['account']): DomainError | null {
   if (account.status !== 'active' || !account.emailVerified) {
     return new DomainError('EMAIL_NOT_VERIFIED', {
       detail: 'Verify your email address to check out.',
@@ -211,16 +259,52 @@ function accountRefusal(account: PlaceOrderCommand['account']): DomainError | nu
   return null
 }
 
+// What the reads before the transaction found, for either caller (05 §4.1).
+type Prepared = {
+  owner: CartOwner
+  // A user's account refusal, answered inside the transaction; a guest has none.
+  refusal: DomainError | null
+  // Null for a user's address that is not found (404, inside the transaction); a guest's is built.
+  address: AddressSnapshot | null
+  // The cart, read without a lock; null when nothing was priced (a refusal, or no address).
+  view: CartView | null
+  // Null for a guest: their order and the rows of it name no user.
+  customerUserId: string | null
+  // The email the order keeps: the account's, or the one a guest gave.
+  email: string | null
+}
+
+async function prepare(command: PlaceOrderCommand): Promise<Prepared> {
+  if (command.kind === 'user') {
+    const refusal = accountRefusal(command.account)
+    const address = refusal ? null : await ownAddressSnapshot(command.userId, command.addressId)
+    const owner: CartOwner = { kind: 'user', userId: command.userId }
+    return {
+      owner,
+      refusal,
+      address,
+      view: address ? await cartView(owner) : null,
+      customerUserId: command.userId,
+      email: command.account.email,
+    }
+  }
+  await checkAddressPlace(command.place, { fieldPrefix: 'address.' })
+  const owner: CartOwner = { kind: 'guest', tokenHash: command.tokenHash }
+  return {
+    owner,
+    refusal: null,
+    address: await guestAddressSnapshot(command.contact, command.place),
+    view: await cartView(owner, { cart: command.cart }),
+    customerUserId: null,
+    email: command.contact.email,
+  }
+}
+
 export async function placeOrder<T>(
   command: PlaceOrderCommand,
   context: PlaceOrderContext<T>
 ): Promise<IdempotentResponse<T>> {
-  const { userId, account } = command
-  const refusal = accountRefusal(account)
-  const address = refusal ? null : await ownAddressSnapshot(userId, command.addressId)
-
-  const owner: CartOwner = { kind: 'user', userId }
-  const view = address ? await cartView(owner) : null
+  const { owner, refusal, address, view, customerUserId, email } = await prepare(command)
   // A line the cart already shows as gone or short is refused in step 5 whatever the fees, as the
   // quote asks no courier for a shop with nothing to buy.
   const refusedLine = view?.notices.some((notice) => REFUSED_NOTICE_KINDS.has(notice.kind)) ?? false
@@ -295,7 +379,10 @@ export async function placeOrder<T>(
         grandTotalMinor: priced.grandTotalMinor,
         maxOrderValueMinor,
         maxOpenOrders,
-        openOrdersOfAccount: await openCodOrdersOfAccount(userId, { client: trx }),
+        openOrdersOfAccount:
+          customerUserId === null
+            ? 0
+            : await openCodOrdersOfAccount(customerUserId, { client: trx }),
         openOrdersOfPhone: await openCodOrdersOfPhone(address.recipientPhoneHash, { client: trx }),
       })
       if (problems.length > 0) {
@@ -311,14 +398,14 @@ export async function placeOrder<T>(
       const created = await createPlacedOrder(
         trx,
         {
-          customerUserId: userId,
+          customerUserId,
           paymentMethod: command.paymentMethod,
           itemsSubtotalMinor: priced.itemsSubtotalMinor,
           shippingTotalMinor: priced.shippingTotalMinor,
           grandTotalMinor: priced.grandTotalMinor,
           shippingAddress: address.snapshot,
           districtCode: address.districtCode,
-          email: account.email,
+          email,
           contactPhoneHash: address.recipientPhoneHash,
           customerNote: command.customerNote,
           idempotencyKeyId: keyId,
@@ -330,7 +417,7 @@ export async function placeOrder<T>(
       )
       await recordOrderReservations(trx, {
         orderId: created.id,
-        customerUserId: userId,
+        customerUserId,
         requestId: context.requestId,
         items: created.items.map((item) => ({
           orderItemId: item.id,
@@ -340,9 +427,15 @@ export async function placeOrder<T>(
         })),
       })
       await createCodPayments(trx, { orderId: created.id, shopOrders: created.shopOrders })
+      // What only a guest's row says: with no account, it records the 18+ confirmation the
+      // validator checked and the document versions the page links (07 §5.3).
+      const guestRecord: Record<string, AuditValue> =
+        command.kind === 'guest'
+          ? { guest: true, age_confirmed: true, legal_document_versions: currentLegalVersions() }
+          : {}
       await recordAudit(trx, {
         actorType: 'customer',
-        actorUserId: userId,
+        actorUserId: customerUserId,
         action: 'order.place',
         subjectType: 'order',
         subjectId: created.id,
@@ -353,6 +446,7 @@ export async function placeOrder<T>(
           payment_method: command.paymentMethod,
           grand_total_minor: priced.grandTotalMinor,
           shop_order_numbers: created.shopOrders.map((shopOrder) => shopOrder.number),
+          ...guestRecord,
         },
       })
       for (const productId of new Set(lines.map((line) => line.productId))) {
@@ -384,12 +478,24 @@ export async function placeOrder<T>(
   } catch (error) {
     if (error instanceof PriceChangedMarker) {
       throw new PriceChanged(
-        await quoteCheckout({
-          kind: 'user',
-          userId,
-          account: { status: account.status, emailVerified: account.emailVerified },
-          addressId: command.addressId,
-        })
+        await quoteCheckout(
+          command.kind === 'user'
+            ? {
+                kind: 'user',
+                userId: command.userId,
+                account: {
+                  status: command.account.status,
+                  emailVerified: command.account.emailVerified,
+                },
+                addressId: command.addressId,
+              }
+            : {
+                kind: 'guest',
+                tokenHash: command.tokenHash,
+                place: command.place,
+                recipientPhoneE164: command.contact.phoneE164,
+              }
+        )
       )
     }
     if (error instanceof OutOfStockMarker) throw await stockRefusal(owner, error.variantId)

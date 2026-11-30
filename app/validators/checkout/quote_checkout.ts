@@ -44,19 +44,26 @@ export const quoteCheckoutValidator = vine.create({
   payment_method: vine.enum(QUOTE_PAYMENT_METHODS),
 })
 
-export const quoteGuestCheckoutValidator = vine.create({
-  guest: vine.object({
-    name: nfcText(ADDRESS_LIMITS.recipientName),
-    phone: nepalMobile(),
-    email: optionalAccountEmail().nullable().optional(),
-  }),
-  address: vine.object({
+// The rules of the guest's name, number and email, which a guest's `placeOrder` takes too.
+export const guestContactRules = () => ({
+  name: nfcText(ADDRESS_LIMITS.recipientName),
+  phone: nepalMobile(),
+  email: optionalAccountEmail().nullable().optional(),
+})
+
+// The rules of the guest's address, which a guest's `placeOrder` takes too.
+export const guestAddress = () =>
+  vine.object({
     province_code: provinceCode(),
     district_code: districtCode(),
     local_level_code: localLevelCode(),
     ward_no: wardNo(),
     area_tole: nfcText(ADDRESS_LIMITS.areaTole),
     street_landmark: nfcText(ADDRESS_LIMITS.streetLandmark).nullable().optional(),
-  }),
+  })
+
+export const quoteGuestCheckoutValidator = vine.create({
+  guest: vine.object(guestContactRules()),
+  address: guestAddress(),
   payment_method: vine.enum(QUOTE_PAYMENT_METHODS),
 })

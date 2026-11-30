@@ -1,17 +1,31 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import { errors as limiterErrors } from '@adonisjs/limiter'
 import { DomainError } from '#exceptions/domain_error'
 import { admit } from '#controllers/support/cart_admission'
+import { clearGuestCookie } from '#controllers/support/cart_cookie'
 import { closedQuery } from '#controllers/support/cursor'
 import { auditIpHash } from '#modules/audit/actions/record_audit'
-import { placeOrder, PriceChanged } from '#modules/checkout/actions/place_order'
+import { guestActorScope } from '#modules/cart/queries'
+import {
+  placeOrder,
+  PriceChanged,
+  type PlaceOrderCommand,
+} from '#modules/checkout/actions/place_order'
 import { quoteCheckout } from '#modules/checkout/actions/quote_checkout'
-import { rateLimitKey, rateLimiter } from '#modules/platform/rate_limits'
-import { assertCheckoutOpen } from '#modules/platform/settings'
+import { keyHoldsAnswer, type IdempotencyScope } from '#modules/platform/idempotency'
+import { clientNetwork, rateLimitKey, rateLimiter } from '#modules/platform/rate_limits'
+import { assertCheckoutOpen, guestOrdersPerNetworkHour } from '#modules/platform/settings'
 import { placedOrderJson } from '#transformers/checkout/placed_order_transformer'
 import { quoteJson } from '#transformers/checkout/quote_transformer'
-import { idempotencyScope, sendIdempotent } from '#controllers/support/http'
+import { idempotencyKey, idempotencyScope, sendIdempotent } from '#controllers/support/http'
 import { assertKnownMembers, assertKnownObjectMembers } from '#validators/support/strict_keys'
-import { PLACE_ORDER_MEMBERS, placeOrderValidator } from '#validators/checkout/place_order'
+import {
+  PLACE_ORDER_GUEST_CONTACT_MEMBERS,
+  PLACE_ORDER_GUEST_MEMBERS,
+  PLACE_ORDER_MEMBERS,
+  placeOrderGuestValidator,
+  placeOrderValidator,
+} from '#validators/checkout/place_order'
 import {
   QUOTE_GUEST_ADDRESS_MEMBERS,
   QUOTE_GUEST_CONTACT_MEMBERS,
@@ -20,6 +34,15 @@ import {
   quoteCheckoutValidator,
   quoteGuestCheckoutValidator,
 } from '#validators/checkout/quote_checkout'
+
+// The action's call for both callers: the request, the key kept 72 hours, and the body it stores.
+const run = (ctx: HttpContext, command: PlaceOrderCommand, idempotency: IdempotencyScope) =>
+  placeOrder(command, {
+    requestId: ctx.request.id() ?? null,
+    ipHash: auditIpHash(ctx.request.ip()),
+    idempotency: { ...idempotency, ttlHours: 72 },
+    present: (placed) => ({ data: placedOrderJson(placed) }),
+  })
 
 /*
  * Checkout (docs/06 §13.4; 01 FR-CHK-001; R1-S part 4e: `quoteCheckout`; part
@@ -53,26 +76,68 @@ import {
  * The validation comes before the 409 of a missing cart, as `updateCartItem`'s
  * comes before its 404.
  *
- * `placeOrder` ⚷ (R1-S part 4f-i, the signed-in customer; the guest joins in
- * 4f-ii, which is why its route is in the same group and not behind `auth`), in
- * this order:
+ * `placeOrder` ⚷ (R1-S part 4f-i, the signed-in customer; part 4f-ii, the guest,
+ * which is why its route is in the same group and not behind `auth`). The
+ * caller's shape is chosen by whether a user is signed in, as the quote's is, and
+ * the other shape's members are 422 `unknown_field` (T-SEC-003).
+ *
+ * A signed-in customer, in this order:
  * 1. The kill switch, as the quote's: 503, before anything else (02 AC-J05-14).
- * 2. A caller who is not signed in is 401 (`getUserOrFail`).
- * 3. The `place_order` limit, 10 a minute per user (06 §9.1, AC-J05-16), charged
+ * 2. The `place_order` limit, 10 a minute per user (06 §9.1, AC-J05-16), charged
  *    on every call before any check, an idempotent replay included, so a refused
  *    call takes its point too. The operation is in `OWN_LIMIT_OPERATIONS`, so
  *    `api_user` never charges it a second time.
- * 4. No query parameter, and the five members of the body only: a price, a
+ * 3. No query parameter, and the five members of the body only: a price, a
  *    total, `shop_id` or a commission rate is 422 `unknown_field` (T-SEC-003).
- * 5. The `Idempotency-Key` (400 `IDEMPOTENCY_KEY_REQUIRED`), kept 72 hours, with
+ * 4. The `Idempotency-Key` (400 `IDEMPOTENCY_KEY_REQUIRED`), kept 72 hours, with
  *    the fingerprint of the validated body: an omitted, null or blank note is
  *    one request, so a retry replays whichever way it was sent (06 §7.2).
- * 6. The action. A 201 carries `Location` of the new order's `getMyOrder`
+ * 5. The action. A 201 carries `Location` of the new order's `getMyOrder`
  *    (06 §3.7), rebuilt from the stored body on a replay, and a replay carries
- *    `Idempotency-Replayed`. Its `PriceChanged` is rendered here as the 409
- *    problem with the fresh quote as `quote` (06 §14.4 variant B): transformers
- *    stay out of modules (09 §3.4).
+ *    `Idempotency-Replayed`.
+ *
+ * A guest (no user signed in), in this order (06 §9.1, §13.4; 00 A-60):
+ * 1. The kill switch (503).
+ * 2. The cart's admission, charged as the quote's (`admit(ctx, 'place')`): a token
+ *    that names an active cart takes `cart_guest`; one that names none takes
+ *    `cart_guest_ip`; no well-formed cookie takes nothing. Unlike the quote's, it
+ *    never drops the cookie: the guest's key is scoped by it, so a retry after a
+ *    lost 201 must keep it through any refusal (step 7).
+ * 3. `place_order_guest`, 10 a minute per client network, charged on every guest
+ *    call, an idempotent replay included, as `place_order` is a user's.
+ * 4. No query parameter, and the members of a guest's body only (the five of a
+ *    user's with `guest` and `address` in place of `address_id`; `guest` takes
+ *    `age_confirmed` too), then the validator: `guest.age_confirmed` other than
+ *    `true` is 422 `accepted`.
+ * 5. The `Idempotency-Key` (400), scoped by the cart cookie (`guestActorScope`,
+ *    06 §7.1) and fingerprinted on the validated body, an omitted, null or blank
+ *    note, email or landmark being one request. No well-formed cookie has no cart:
+ *    409 `CART_CHANGED`, as the quote answers, after the key's 400.
+ * 6. `guest_orders`: the cap on the guest orders one client network places in an
+ *    hour (the setting `guest_orders_per_network_hour`, 429 `RATE_LIMITED` past
+ *    it). It counts placed orders, so one point is consumed right before the
+ *    action and given back (`decrement`) when the action throws or answers a
+ *    replay, and a refused attempt gives back the point the store counted for it;
+ *    a consume-first count is exact under concurrency. A point is given back only
+ *    inside the window it was taken from, so a request that spans the window's
+ *    end frees nothing in the next one, and a failed give-back is logged and never
+ *    replaces the answer. A request whose key already holds an answer
+ *    (`keyHoldsAnswer`) is a retry and takes no point, so the retry of an order
+ *    placed with the network's last point still answers its 201; one whose key
+ *    expired between that read and the claim places an order after all, and
+ *    takes its point then.
+ * 7. The action. Only a 201 clears the cart cookie: a new order's, since the cart
+ *    it named is converted, and a replay's when the token names no active cart
+ *    any more. A replay keeps the cookie when the token names a new cart (the
+ *    guest went on shopping after a lost answer), and every refusal keeps it.
+ *    There is no `Location`, because `getMyOrder` needs a session.
+ *
+ * `PriceChanged` is rendered here as the 409 problem with the fresh quote as
+ * `quote` (06 §14.4 variant B): transformers stay out of modules (09 §3.4).
  */
+// A point is given back only this long before its window ends, so it is never given to the next window.
+const CAP_WINDOW_MARGIN_MS = 2000
+
 export default class CheckoutController {
   async quoteCheckout(ctx: HttpContext) {
     await assertCheckoutOpen()
@@ -120,41 +185,143 @@ export default class CheckoutController {
   // placeOrder ⚷
   async placeOrder(ctx: HttpContext) {
     await assertCheckoutOpen()
-    const user = ctx.auth.getUserOrFail()
-    const userId = String(user.id)
-    await rateLimiter('place_order').consume(rateLimitKey('place_order', userId))
-    closedQuery(ctx, [])
-    assertKnownMembers(ctx.request.body(), PLACE_ORDER_MEMBERS)
-    const input = await ctx.request.validateUsing(placeOrderValidator)
-    const customerNote = input.customer_note ?? null
+    const user = ctx.auth.user
     try {
-      const result = await placeOrder(
-        {
-          userId,
-          account: {
-            status: user.status,
-            emailVerified: user.emailVerifiedAt !== null,
-            hasPhone: user.phoneEnc !== null,
-            email: user.email,
+      if (user) {
+        const userId = String(user.id)
+        await rateLimiter('place_order').consume(rateLimitKey('place_order', userId))
+        closedQuery(ctx, [])
+        assertKnownMembers(ctx.request.body(), PLACE_ORDER_MEMBERS)
+        const input = await ctx.request.validateUsing(placeOrderValidator)
+        const customerNote = input.customer_note ?? null
+        const result = await run(
+          ctx,
+          {
+            kind: 'user',
+            userId,
+            account: {
+              status: user.status,
+              emailVerified: user.emailVerifiedAt !== null,
+              hasPhone: user.phoneEnc !== null,
+              email: user.email,
+            },
+            addressId: input.address_id,
+            paymentMethod: input.payment_method,
+            expectedGrandTotalMinor: input.expected_grand_total_minor,
+            cartVersion: input.cart_version,
+            customerNote,
           },
-          addressId: input.address_id,
-          paymentMethod: input.payment_method,
-          expectedGrandTotalMinor: input.expected_grand_total_minor,
-          cartVersion: input.cart_version,
-          customerNote,
+          idempotencyScope(ctx, 'placeOrder', { ...input, customer_note: customerNote })
+        )
+        ctx.response.header('Location', `/api/v1/me/orders/${result.body.data.number}`)
+        return sendIdempotent(ctx, result)
+      }
+
+      const caller = await admit(ctx, 'place')
+      const network = clientNetwork(ctx.request.ip())
+      await rateLimiter('place_order_guest').consume(rateLimitKey('place_order_guest', network))
+      closedQuery(ctx, [])
+      const body = ctx.request.body()
+      assertKnownMembers(body, PLACE_ORDER_GUEST_MEMBERS)
+      assertKnownObjectMembers(body, 'guest', PLACE_ORDER_GUEST_CONTACT_MEMBERS)
+      assertKnownObjectMembers(body, 'address', QUOTE_GUEST_ADDRESS_MEMBERS)
+      const input = await ctx.request.validateUsing(placeOrderGuestValidator)
+      const customerNote = input.customer_note ?? null
+      const email = input.guest.email ?? null
+      const streetLandmark = input.address.street_landmark ?? null
+      // The key's 400 comes first, as for any caller; then no cookie is no cart, as the quote says.
+      if (!caller?.guest) {
+        idempotencyKey(ctx)
+        throw new DomainError('CART_CHANGED', {
+          detail: 'Your cart is empty or has changed. Check it and try again.',
+        })
+      }
+      const idempotency = idempotencyScope(
+        ctx,
+        'placeOrder',
+        {
+          ...input,
+          guest: { ...input.guest, email },
+          address: { ...input.address, street_landmark: streetLandmark },
+          customer_note: customerNote,
         },
-        {
-          requestId: ctx.request.id() ?? null,
-          ipHash: auditIpHash(ctx.request.ip()),
-          idempotency: {
-            ...idempotencyScope(ctx, 'placeOrder', { ...input, customer_note: customerNote }),
-            ttlHours: 72,
-          },
-          present: (placed) => ({ data: placedOrderJson(placed) }),
-        }
+        guestActorScope(caller.guest.hash)
       )
-      ctx.response.header('Location', `/api/v1/me/orders/${result.body.data.number}`)
-      return sendIdempotent(ctx, result)
+      // The key counts placed orders only: a refused attempt took its point too (the store counts
+      // past the cap), and a call that does not place a new order gives its point back.
+      const cap = rateLimiter('guest_orders', { requests: await guestOrdersPerNetworkHour() })
+      const capKey = rateLimitKey('guest_orders', network)
+      // Gives one point back, only while the window it came from has time left to run. The
+      // limiter rounds `availableIn` up to a second, so the margin is two.
+      const giveBack = async (windowEndsAt: number) => {
+        if (Date.now() >= windowEndsAt - CAP_WINDOW_MARGIN_MS) return
+        try {
+          await cap.decrement(capKey)
+        } catch (error) {
+          ctx.logger.warn(
+            { err: error, event: 'checkout.guest_cap_refund_failed' },
+            'guest order cap point kept'
+          )
+        }
+      }
+      // A key that holds an answer is a retry of a placed order (or a reused key): no point.
+      const charged = !(await keyHoldsAnswer(idempotency))
+      let windowEndsAt = 0
+      if (charged) {
+        // Timed from before the call; `availableIn` may still overshoot by under a second.
+        const before = Date.now()
+        try {
+          const taken = await cap.consume(capKey)
+          windowEndsAt = before + taken.availableIn * 1000
+        } catch (error) {
+          if (error instanceof limiterErrors.E_TOO_MANY_REQUESTS) {
+            await giveBack(before + error.response.availableIn * 1000)
+          }
+          throw error
+        }
+      }
+      let placedNew = false
+      try {
+        const result = await run(
+          ctx,
+          {
+            kind: 'guest',
+            tokenHash: caller.guest.hash,
+            cart: caller.cart,
+            contact: { name: input.guest.name, phoneE164: input.guest.phone, email },
+            place: {
+              provinceCode: input.address.province_code,
+              districtCode: input.address.district_code,
+              localLevelCode: input.address.local_level_code,
+              wardNo: input.address.ward_no,
+              areaTole: input.address.area_tole,
+              streetLandmark,
+            },
+            paymentMethod: input.payment_method,
+            expectedGrandTotalMinor: input.expected_grand_total_minor,
+            cartVersion: input.cart_version,
+            customerNote,
+          },
+          idempotency
+        )
+        placedNew = !result.replayed
+        // A key that expired between the read and the claim executed after all: count its order.
+        if (placedNew && !charged) {
+          try {
+            await cap.increment(capKey)
+          } catch (error) {
+            ctx.logger.warn(
+              { err: error, event: 'checkout.guest_cap_count_failed' },
+              'guest order left uncounted'
+            )
+          }
+        }
+        // The cart the cookie named is converted; a replay keeps a new cart the token names since.
+        if (placedNew || !caller.cart) clearGuestCookie(ctx)
+        return sendIdempotent(ctx, result)
+      } finally {
+        if (charged && !placedNew) await giveBack(windowEndsAt)
+      }
     } catch (error) {
       if (error instanceof PriceChanged) {
         throw new DomainError('PRICE_CHANGED', {

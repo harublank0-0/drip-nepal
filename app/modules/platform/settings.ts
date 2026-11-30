@@ -77,6 +77,25 @@ export async function codLimits(client: QueryClientContract = db.connection()): 
 }
 
 /*
+ * `guest_orders_per_network_hour` (docs/04a §15.1; 00 A-60; R1-S part 4f-ii): the guest orders
+ * one client network may place in an hour, 1 to 50 (the setting's CHECK), read where it is used
+ * on the plain connection, as the controller of a guest's `placeOrder` builds its limiter. The
+ * default is the seeded value and applies when the key is not seeded.
+ */
+export const GUEST_ORDERS_DEFAULT = 5
+
+export async function guestOrdersPerNetworkHour(
+  client: QueryClientContract = db.connection()
+): Promise<number> {
+  const key = 'guest_orders_per_network_hour'
+  return wholeNumberSetting(
+    key,
+    await settingIn<unknown>(client, key, GUEST_ORDERS_DEFAULT),
+    GUEST_ORDERS_DEFAULT
+  )
+}
+
+/*
  * The kill switch as pages show it (docs/04a §15.1 `checkout_enabled` and
  * `maintenance_banner`; 01 FR-ADM-010, AC-FR-ADM-010-1; 02 AC-J00-11; 08
  * §2.7 "Kill-switch banner"; R1-S part 4b). Not a value that moves money or a

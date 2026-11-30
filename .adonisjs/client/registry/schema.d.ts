@@ -395,10 +395,10 @@ export interface Registry {
     methods: ["POST"]
     pattern: '/api/v1/checkout/orders'
     types: {
-      body: ExtractBody<InferInput<(typeof import('#validators/checkout/place_order').placeOrderValidator)>>
+      body: ExtractBody<InferInput<(typeof import('#validators/checkout/place_order').placeOrderValidator)>|InferInput<(typeof import('#validators/checkout/place_order').placeOrderGuestValidator)>>
       paramsTuple: []
       params: {}
-      query: ExtractQuery<InferInput<(typeof import('#validators/checkout/place_order').placeOrderValidator)>>
+      query: ExtractQuery<InferInput<(typeof import('#validators/checkout/place_order').placeOrderValidator)>|InferInput<(typeof import('#validators/checkout/place_order').placeOrderGuestValidator)>>
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/checkout/checkout_controller').default['placeOrder']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/checkout/checkout_controller').default['placeOrder']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
