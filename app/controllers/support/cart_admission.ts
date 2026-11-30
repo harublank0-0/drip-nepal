@@ -54,9 +54,19 @@ const charge = (name: RateLimitName, key: string) =>
  * guest without a well-formed cookie (null: no cart, nothing to read, no
  * charge).
  */
+/*
+ * `place` is a guest's `placeOrder` (R1-S part 4f-ii): charged as `read`, but it
+ * never drops the cookie. The guest's idempotency key is scoped by the cookie,
+ * so a retry after a lost 201, whose cart is converted by now, must keep it even
+ * when this request is refused (a limit, a 5xx); `placeOrder` drops it only with
+ * a 201.
+ */
 export async function admit(ctx: HttpContext, call: 'add'): Promise<Caller>
-export async function admit(ctx: HttpContext, call: 'read'): Promise<Caller | null>
-export async function admit(ctx: HttpContext, call: 'add' | 'read'): Promise<Caller | null> {
+export async function admit(ctx: HttpContext, call: 'read' | 'place'): Promise<Caller | null>
+export async function admit(
+  ctx: HttpContext,
+  call: 'add' | 'read' | 'place'
+): Promise<Caller | null> {
   const user = ctx.auth.user
   if (user) {
     const userId = String(user.id)
@@ -66,7 +76,7 @@ export async function admit(ctx: HttpContext, call: 'add' | 'read'): Promise<Cal
   const network = () => clientNetwork(ctx.request.ip())
   const held = readGuestToken(ctx)
   if (!held) {
-    if (call === 'read') return null
+    if (call !== 'add') return null
     await charge('cart_guest_ip', network())
     const guest = freshGuestToken()
     return { owner: { kind: 'guest', tokenHash: guest.hash }, guest }

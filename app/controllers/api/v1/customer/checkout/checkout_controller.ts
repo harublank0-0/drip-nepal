@@ -12,7 +12,7 @@ import {
   type PlaceOrderCommand,
 } from '#modules/checkout/actions/place_order'
 import { quoteCheckout } from '#modules/checkout/actions/quote_checkout'
-import type { IdempotencyScope } from '#modules/platform/idempotency'
+import { keyHoldsAnswer, type IdempotencyScope } from '#modules/platform/idempotency'
 import { clientNetwork, rateLimitKey, rateLimiter } from '#modules/platform/rate_limits'
 import { assertCheckoutOpen, guestOrdersPerNetworkHour } from '#modules/platform/settings'
 import { placedOrderJson } from '#transformers/checkout/placed_order_transformer'
@@ -98,9 +98,11 @@ const run = (ctx: HttpContext, command: PlaceOrderCommand, idempotency: Idempote
  *
  * A guest (no user signed in), in this order (06 §9.1, §13.4; 00 A-60):
  * 1. The kill switch (503).
- * 2. The cart's admission, as the quote's (`admit`): a token that names an active
- *    cart takes `cart_guest`; one that names none takes `cart_guest_ip` and its
- *    cookie is dropped; no well-formed cookie takes nothing.
+ * 2. The cart's admission, charged as the quote's (`admit(ctx, 'place')`): a token
+ *    that names an active cart takes `cart_guest`; one that names none takes
+ *    `cart_guest_ip`; no well-formed cookie takes nothing. Unlike the quote's, it
+ *    never drops the cookie: the guest's key is scoped by it, so a retry after a
+ *    lost 201 must keep it through any refusal (step 7).
  * 3. `place_order_guest`, 10 a minute per client network, charged on every guest
  *    call, an idempotent replay included, as `place_order` is a user's.
  * 4. No query parameter, and the members of a guest's body only (the five of a
@@ -116,18 +118,24 @@ const run = (ctx: HttpContext, command: PlaceOrderCommand, idempotency: Idempote
  *    it). It counts placed orders, so one point is consumed right before the
  *    action and given back (`decrement`) when the action throws or answers a
  *    replay, and a refused attempt gives back the point the store counted for it;
- *    a consume-first count is exact under concurrency. A replay of an order
- *    placed when the cap is already spent therefore gets 429, which is accepted.
- * 7. The action. A new order's 201 clears the cart cookie, since the cart it
- *    named is converted. A replay leaves the cookie to the admission of step 2:
- *    a token whose cart is converted names no active cart, so the admission has
- *    cleared it already, and a token that names a new cart (the guest went on
- *    shopping after a lost answer) keeps it. There is no `Location`, because
- *    `getMyOrder` needs a session.
+ *    a consume-first count is exact under concurrency. A point is given back only
+ *    inside the window it was taken from, so a request that spans the window's
+ *    end frees nothing in the next one, and a failed give-back is logged and never
+ *    replaces the answer. A request whose key already holds an answer
+ *    (`keyHoldsAnswer`) is a retry and takes no point, so the retry of an order
+ *    placed with the network's last point still answers its 201.
+ * 7. The action. Only a 201 clears the cart cookie: a new order's, since the cart
+ *    it named is converted, and a replay's when the token names no active cart
+ *    any more. A replay keeps the cookie when the token names a new cart (the
+ *    guest went on shopping after a lost answer), and every refusal keeps it.
+ *    There is no `Location`, because `getMyOrder` needs a session.
  *
  * `PriceChanged` is rendered here as the 409 problem with the fresh quote as
  * `quote` (06 §14.4 variant B): transformers stay out of modules (09 §3.4).
  */
+// A point is given back only this long before its window ends, so it is never given to the next window.
+const CAP_WINDOW_MARGIN_MS = 1000
+
 export default class CheckoutController {
   async quoteCheckout(ctx: HttpContext) {
     await assertCheckoutOpen()
@@ -207,7 +215,7 @@ export default class CheckoutController {
         return sendIdempotent(ctx, result)
       }
 
-      const caller = await admit(ctx, 'read')
+      const caller = await admit(ctx, 'place')
       const network = clientNetwork(ctx.request.ip())
       await rateLimiter('place_order_guest').consume(rateLimitKey('place_order_guest', network))
       closedQuery(ctx, [])
@@ -241,11 +249,27 @@ export default class CheckoutController {
       // past the cap), and a call that does not place a new order gives its point back.
       const cap = rateLimiter('guest_orders', { requests: await guestOrdersPerNetworkHour() })
       const capKey = rateLimitKey('guest_orders', network)
-      try {
-        await cap.consume(capKey)
-      } catch (error) {
-        if (error instanceof limiterErrors.E_TOO_MANY_REQUESTS) await cap.decrement(capKey)
-        throw error
+      const giveBack = async () => {
+        try {
+          await cap.decrement(capKey)
+        } catch {
+          ctx.logger.warn(
+            { event: 'checkout.guest_cap_refund_failed' },
+            'guest order cap point kept'
+          )
+        }
+      }
+      // A key that holds an answer is a retry of a placed order (or a reused key): no point.
+      const charged = !(await keyHoldsAnswer(idempotency))
+      let windowEndsAt = 0
+      if (charged) {
+        try {
+          const taken = await cap.consume(capKey)
+          windowEndsAt = Date.now() + taken.availableIn * 1000
+        } catch (error) {
+          if (error instanceof limiterErrors.E_TOO_MANY_REQUESTS) await giveBack()
+          throw error
+        }
       }
       let placedNew = false
       try {
@@ -272,11 +296,13 @@ export default class CheckoutController {
           idempotency
         )
         placedNew = !result.replayed
-        // The cart the cookie named is converted: the token names no active cart any more.
-        if (placedNew) clearGuestCookie(ctx)
+        // The cart the cookie named is converted; a replay keeps a new cart the token names since.
+        if (placedNew || !caller.cart) clearGuestCookie(ctx)
         return sendIdempotent(ctx, result)
       } finally {
-        if (!placedNew) await cap.decrement(capKey)
+        if (charged && !placedNew && Date.now() < windowEndsAt - CAP_WINDOW_MARGIN_MS) {
+          await giveBack()
+        }
       }
     } catch (error) {
       if (error instanceof PriceChanged) {

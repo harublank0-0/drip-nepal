@@ -4255,6 +4255,8 @@ paths:
         POST because it carries an address and a method, but not ⚷ (no effect to protect).
         T-CHK-013, T-SEC-003, T-SEC-006, T-SEC-013. Release R1·M5, built in R1-S part 4e.
       x-release: R1·M5
+      security:
+        - xsrfHeader: []
       parameters:
         - $ref: '#/components/parameters/RequestId'
       requestBody:
@@ -4409,9 +4411,12 @@ paths:
         cart is the one the cart cookie names (none: 409 `CART_CHANGED`), the key is scoped by
         that cookie (06 §7.1), the limits are the cart admission, `place_order_guest` and
         `guest_orders` (06 §9.1), the order has no account, and the 201 has no `Location` and
-        clears the cart cookie. `guest.age_confirmed` must be `true` (422 `accepted`).
+        clears the cart cookie (a refusal keeps it). `guest.age_confirmed` must be `true`: `false` is
+        422 `accepted`. A request whose key already holds an answer takes no `guest_orders` point.
         Release R1·M5 (COD); gateway methods R1.1·M8.
       x-release: R1·M5
+      security:
+        - xsrfHeader: []
       x-idempotency: { required: true, retention_hours: 72 }
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -4457,7 +4462,9 @@ paths:
       responses:
         '201':
           description: |
-            Order placed. `Location` is the customer order, which `getMyOrder` reads (06 §3.7).
+            Order placed. `Location` is the customer order, which `getMyOrder` reads (06 §3.7), for a
+            signed-in customer only; a guest's 201 has none and a new guest order's expires the cart
+            cookie (R1-S part 4f-ii).
             A replay (same key, same body; example C of 06 §14.4) returns this status and body
             byte-identical, with `Idempotency-Replayed: true`.
           headers:
@@ -7554,7 +7561,8 @@ components:
     Location:
       description: |
         Path of the created resource, sent only when a read operation serves it (06 §3.7:
-        `createProduct` → `getShopProduct`, `placeOrder` → `getMyOrder`, `openSupportCase` →
+        `createProduct` → `getShopProduct`, `placeOrder` → `getMyOrder` for a signed-in customer
+        (none for a guest, R1-S part 4f-ii), `openSupportCase` →
         `getMySupportCase`); on an idempotent replay it is rebuilt from the stored resource only
         when the first response sent one (06 §7.5).
       schema: { type: string, format: uri-reference }
@@ -12419,4 +12427,6 @@ components:
 # 74. `placeOrder` gains the guest path (R1-S part 4f-ii, 2026-11-30; 06 note 84): the request is
 #     `PlaceOrderRequest` or the new `GuestPlaceOrderRequest` (with `guest.age_confirmed`, which
 #     must be true); the description adds the guest's cart, key scope, limits and the 201 without
-#     `Location`; the 401 response is gone, since a caller without a session is a guest.
+#     `Location`; the 401 response is gone, since a caller without a session is a guest. After the
+#     review: `placeOrder` and `quoteCheckout` declare `security: [xsrfHeader]` like the guest
+#     cart operations; the `Location` header and the 201 say a guest's 201 has none.

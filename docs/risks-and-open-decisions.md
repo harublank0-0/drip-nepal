@@ -245,8 +245,8 @@ Newest first. The entry format is in §1.5. A ruling that is not an OD but chang
 ```text
 Not an OD — Decided 2026-11-30 by tech lead: a guest's consent is recorded in the order's audit row
 Ruling: A guest accepts the privacy notice and confirms being 18 or older at checkout. The
-        body carries guest.age_confirmed, which must be true; the page links the terms of use
-        and the privacy notice next to the button, as the sign-up page does. The guest's
+        body carries guest.age_confirmed, which must be true; the checkout page (part 4g) links
+        the terms of use and the privacy notice next to the button, as the sign-up page does. The guest's
         order.place audit row records age_confirmed and the versions of both documents
         (legal_document_versions), as signUp's user.signup row does. No column is added.
 Evidence: 07 §5.3 and 12 §9 part 4 left this design point to part 4f with no recommendation.
@@ -255,7 +255,7 @@ Evidence: 07 §5.3 and 12 §9 part 4 left this design point to part 4f with no r
           2026-11-29 the product owner asked to build part 4 with the recommendations; this
           one was made in the build of part 4f-ii, and the product owner may overrule it.
 ADR: none
-Docs updated: 01 AC-FR-CHK-001-6, 05 §4.1, 06 §13.4, 07 §5.3 (R1-S part 4f-ii)  |  Status: Decided
+Docs updated: 01 AC-FR-CHK-001-6, 04a §15.3, 05 §4.1, 06 §13.4, 07 §5.3, 12 §9 (R1-S part 4f-ii)  |  Status: Decided
 ```
 
 ```text

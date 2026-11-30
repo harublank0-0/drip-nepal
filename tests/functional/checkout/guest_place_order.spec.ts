@@ -586,24 +586,35 @@ test.group('T-CHK-015 the guest placement', (group) => {
     const stale = await place(client, body, { token: madeUp })
     assert.equal(stale.status, 409, stale.text)
     assert.equal(stale.body.code, 'CART_CHANGED')
-    assert.isTrue(clearsCartCookie(stale))
+    // A refusal keeps the cookie: a guest's key is scoped by it (the next cart read drops a made-up one).
+    assert.lengthOf(cartCookies(stale), 0)
     assert.equal(await consumed('cart_guest_ip', net), 1)
     // The cap's point was taken for the call and given back.
     assert.equal((await consumed('guest_orders', net)) ?? 0, 0)
     assert.lengthOf(await db.from('idempotency_keys').where('operation', 'placeOrder'), 0)
   })
 
-  test('T-CHK-015 a cookie whose cart is already converted is 409 CART_CHANGED for a second submission under another key, which places no second order, and the cookie is cleared', async ({
+  test('T-CHK-015 a cookie whose cart is already converted is 409 CART_CHANGED for a second submission under another key, which places no second order and keeps the cookie, so the first key still answers its 201', async ({
     assert,
   }) => {
     const s = await scenario()
-    const first = await place(s.client, guestPlaceBody(TOTAL, s.cart.version))
+    const firstKey = key()
+    const first = await place(s.client, guestPlaceBody(TOTAL, s.cart.version), { key: firstKey })
     assert.equal(first.status, 201, first.text)
 
     const again = await place(s.client, guestPlaceBody(TOTAL, s.cart.version), { token: s.token })
     assert.equal(again.status, 409, again.text)
     assert.equal(again.body.code, 'CART_CHANGED')
-    assert.isTrue(clearsCartCookie(again))
+    assert.lengthOf(cartCookies(again), 0)
+    // The browser kept the cookie through the refusal, so the retry of the lost answer still works.
+    const recovered = await place(s.client, guestPlaceBody(TOTAL, s.cart.version), {
+      key: firstKey,
+      token: s.token,
+    })
+    assert.equal(recovered.status, 201, recovered.text)
+    assert.equal(recovered.headers.get('idempotency-replayed'), 'true')
+    assert.deepEqual(recovered.body, first.body)
+    assert.isTrue(clearsCartCookie(recovered))
     const orders = await db
       .from('orders')
       .where('contact_phone_hash', recipientPhoneHash())
@@ -793,7 +804,7 @@ test.group('T-CHK-016 the limits of a guest placeOrder', (group) => {
     assert.equal(first.status, 201, first.text)
     assert.equal(await consumed('guest_orders', net), 1)
 
-    // A replay gives its point back: the same key and body answer the stored 201 and keep one placed order.
+    // A replay takes no point: the same key and body answer the stored 201 and keep one placed order.
     const replayed = await place(a.client, order(a, 1), { key: keyA, token: a.token })
     assert.equal(replayed.status, 201, replayed.text)
     assert.equal(replayed.headers.get('idempotency-replayed'), 'true')
@@ -818,9 +829,11 @@ test.group('T-CHK-016 the limits of a guest placeOrder', (group) => {
     await assertNoKey(assert, c.hash)
     assert.equal(await consumed('guest_orders', net), 2)
 
-    // A replay of an order placed when the cap is spent gets 429 too: accepted (06 §9.1).
+    // A replay of an order placed when the cap is spent still answers its stored 201 and takes no
+    // point: its key holds an answer (06 §9.1).
     const late = await place(a.client, order(a, 1), { key: keyA, token: a.token })
-    assert.equal(late.status, 429, late.text)
+    assert.equal(late.status, 201, late.text)
+    assert.equal(late.headers.get('idempotency-replayed'), 'true')
     assert.equal(await consumed('guest_orders', net), 2)
 
     // Another network has its own count.
