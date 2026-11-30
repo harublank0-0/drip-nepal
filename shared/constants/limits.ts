@@ -46,6 +46,11 @@ export const CART_LIMITS = {
   maxLines: 50,
 } as const
 
+// The order of docs/06 §13.4 (`placeOrder`; 01 FR-CHK-003; 04a §11.1): the customer's note is at
+// most 500 characters, the bound of `orders_customer_note_check`, counted in code points after NFC
+// (docs/04 §2.8), so the checkout form and the validator read one number.
+export const ORDER_LIMITS = { customerNote: 500 } as const
+
 // The courier account operations of docs/06 §13.8 (`createShopCourierAccount`,
 // `adminCreateLogisticsAccount`, the re-key and status changes).
 export const COURIER_LIMITS = {

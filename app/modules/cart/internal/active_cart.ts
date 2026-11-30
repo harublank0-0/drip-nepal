@@ -6,12 +6,14 @@ import { cartLifetimeDays, type CartOwner } from '#modules/cart/domain/cart_owne
  * What the cart writes share (docs/04a §10.1; 05 §4.4 level 2, `carts`:
  * "checkout and cart mutations only"; 06 §13.4).
  *
- * - `lockActiveCart`: the owner's active cart `FOR UPDATE`, or null. The lock
- *   serialises one cart's writers, so the 50-line count and the quantity cap
- *   are read on rows nobody else changes, and a line's `version` bump is
- *   never lost. A cart row is the only lock a cart write takes (no
- *   `inventory_items` row, which `addCartItem` only reads), so it fits the
- *   order of 05 §4.4 whatever else the transaction holds.
+ * - `lockActiveCart`: the owner's active cart `FOR UPDATE` (its `id` and
+ *   `version`), or null. The lock serialises one cart's writers, so the
+ *   50-line count and the quantity cap are read on rows nobody else changes,
+ *   and a line's `version` bump is never lost. A cart row is the only lock a
+ *   cart write takes (no `inventory_items` row, which `addCartItem` only
+ *   reads), so it fits the order of 05 §4.4 whatever else the transaction
+ *   holds. `placeOrder` takes the same lock (`lockCartForCheckout`) and
+ *   compares the `version` with the one the customer reviewed (05 §4.3 step 3).
  * - `lockOrCreateCart`: `INSERT … ON CONFLICT (…) WHERE status = 'active' DO
  *   NOTHING`, then `lockActiveCart`, so two first writes of one owner end
  *   with one cart: the loser's insert waits for the winner to commit, does
@@ -33,8 +35,8 @@ import { cartLifetimeDays, type CartOwner } from '#modules/cart/domain/cart_owne
  */
 
 const LOCK_CART = {
-  user: `SELECT id FROM carts WHERE user_id = ? AND status = 'active' FOR UPDATE`,
-  guest: `SELECT id FROM carts WHERE guest_token_hash = ? AND status = 'active' FOR UPDATE`,
+  user: `SELECT id, version FROM carts WHERE user_id = ? AND status = 'active' FOR UPDATE`,
+  guest: `SELECT id, version FROM carts WHERE guest_token_hash = ? AND status = 'active' FOR UPDATE`,
 } as const
 
 const ownerValue = (owner: CartOwner) => (owner.kind === 'user' ? owner.userId : owner.tokenHash)
@@ -42,9 +44,9 @@ const ownerValue = (owner: CartOwner) => (owner.kind === 'user' ? owner.userId :
 export async function lockActiveCart(
   trx: TransactionClientContract,
   owner: CartOwner
-): Promise<{ id: string } | null> {
+): Promise<{ id: string; version: number } | null> {
   const result = await trx.rawQuery(LOCK_CART[owner.kind], [ownerValue(owner)])
-  const row: { id: string } | undefined = result.rows[0]
+  const row: { id: string; version: number } | undefined = result.rows[0]
   return row ?? null
 }
 

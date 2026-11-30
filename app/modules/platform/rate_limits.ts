@@ -77,6 +77,9 @@ export const RATE_LIMITS = {
   // Every guest cart call without an active cart for its token (no cookie, a made-up or an old
   // token), per client network, so a new token is never a new bucket (06 §9.1; R1-S part 4a).
   cart_guest_ip: { prefix: 'cart:guest_ip', requests: 60, duration: '1 minute' },
+  // placeOrder, per user, on every call before any check (06 §9.1, AC-J05-16; R1-S part 4f): an
+  // idempotent replay takes a point too. A guest's key, per client network, joins with part 4f-ii.
+  place_order: { prefix: 'checkout:user', requests: 10, duration: '1 minute' },
   // Every other authenticated /api/v1 call, per user; admin calls use `api_staff` (06 §9.1).
   api_user: { prefix: 'api:user', requests: 300, duration: '1 minute' },
   api_staff: { prefix: 'admin:user', requests: 600, duration: '1 minute' },

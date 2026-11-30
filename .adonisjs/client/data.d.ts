@@ -8,6 +8,7 @@ import type { InferData, InferVariants } from '@adonisjs/core/types/transformers
 import type { InferSharedProps, InferFlashData } from '@adonisjs/inertia/types'
 import type CartCartTransformer from '#transformers/cart/cart_transformer'
 import type CatalogStorefrontTransformer from '#transformers/catalog/storefront_transformer'
+import type CheckoutPlacedOrderTransformer from '#transformers/checkout/placed_order_transformer'
 import type CheckoutQuoteTransformer from '#transformers/checkout/quote_transformer'
 import type CourierTransformer from '#transformers/courier_transformer'
 import type DevSignInTransformer from '#transformers/dev_sign_in_transformer'
@@ -38,6 +39,10 @@ export namespace Data {
     }
   }
   export namespace Checkout {
+    export type PlacedOrder = InferData<CheckoutPlacedOrderTransformer>
+    export namespace PlacedOrder {
+      export type Variants = InferVariants<CheckoutPlacedOrderTransformer>
+    }
     export type Quote = InferData<CheckoutQuoteTransformer>
     export namespace Quote {
       export type Variants = InferVariants<CheckoutQuoteTransformer>

@@ -1,0 +1,182 @@
+import db from '@adonisjs/lucid/services/db'
+import { UserFactory } from '#database/factories/user_factory'
+import { phoneBlindIndex } from '#modules/platform/crypto/blind_index'
+import { encryptField } from '#modules/platform/crypto/field_encrypter'
+import { clientNetwork } from '#modules/platform/rate_limits'
+import { world, type World } from '#tests/support/catalog'
+import { send, signIn } from '#tests/support/courier_http'
+import { forgetKeys, randomIPv4, type Guest } from '#tests/support/identity'
+import { publishedTee, type Made } from '#tests/support/storefront_products'
+
+/*
+ * Helpers of the `placeOrder` tests (docs/05 §4; 06 §13.4, §14.4; R1-S part 4f),
+ * for the functional and the concurrency suites: customers who are signed in with
+ * the test sign-in route, hold a mobile number and keep their addresses through
+ * `createAddress`; carts filled through `addCartItem`; the tee shop of
+ * tests/support/storefront_products.ts, which covers Kathmandu (306) and Kaski
+ * (405) at a zone rate of 10000 for the valley and 15050 outside it.
+ *
+ * The limiter store commits on its own connection, so each test deletes the keys
+ * its customers made (`forgetMade`, docs/10 §3.3).
+ */
+
+export const PLACE = '/api/v1/checkout/orders'
+export const QUOTE = '/api/v1/checkout/quote'
+export const ADDRESSES = '/api/v1/me/addresses'
+export const ITEMS = '/api/v1/cart/items'
+
+export const npr = (amountMinor: number) => ({ amount_minor: amountMinor, currency: 'NPR' })
+
+export const KATHMANDU = { province_code: '3', district_code: '306', local_level_code: '30608' }
+export const LALITPUR = { province_code: '3', district_code: '308', local_level_code: '30802' }
+export const POKHARA = { province_code: '4', district_code: '405', local_level_code: '40504' }
+
+// The recipient of the saved addresses: a Nepal mobile number, and as it is stored (E.164).
+export const PHONE = '9841234567'
+export const PHONE_E164 = '+9779841234567'
+// The blind index of that number, which needs the key of the run.
+export const recipientPhoneHash = () => phoneBlindIndex(PHONE_E164)
+
+const customers: string[] = []
+const networks: string[] = []
+
+// Deletes the limiter keys the customers and networks made since the last call.
+export async function forgetMade() {
+  for (const network of networks.splice(0)) await forgetKeys('cart_guest_ip', network)
+  for (const id of customers.splice(0)) {
+    await forgetKeys('api_user', id)
+    await forgetKeys('cart_add', id)
+    await forgetKeys('place_order', id)
+  }
+}
+
+// Gives an account the mobile number `placeOrder` asks for, sealed as `updateMe` seals it.
+export async function giveAccountPhone(userId: string) {
+  const e164 = '+9779812345678'
+  await db
+    .from('users')
+    .where('id', userId)
+    .update({
+      phone_enc: encryptField(e164, 'users.phone_enc'),
+      phone_hash: phoneBlindIndex(e164),
+      phone_last4: e164.slice(-4),
+    })
+}
+
+type CustomerOptions = { state?: 'pending_verification'; phone?: boolean }
+
+// A signed-in user, active with a mobile number unless `options` say otherwise.
+export async function customer(options: CustomerOptions = {}) {
+  const user = options.state
+    ? await UserFactory.apply(options.state).create()
+    : await UserFactory.create()
+  await user.refresh()
+  customers.push(user.id)
+  if (options.phone ?? true) await giveAccountPhone(user.id)
+  const ip = randomIPv4()
+  networks.push(clientNetwork(ip))
+  const client: Guest = { browser: await signIn(user.id), ip }
+  return { user, client }
+}
+
+export function call(
+  client: Guest,
+  method: string,
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {}
+) {
+  return send(client.browser, method, path, body, { 'X-Forwarded-For': client.ip, ...headers })
+}
+
+type Line = { id: string; variant_id: string }
+
+// Adds `variantId` to the customer's cart and answers the ID of its line.
+export async function addLine(client: Guest, variantId: string, quantity = 1) {
+  const response = await call(client, 'POST', ITEMS, { variant_id: variantId, quantity })
+  if (response.status !== 200) throw new Error(`addCartItem answered ${response.status}`)
+  const items: Line[] = response.body.data.shops.flatMap((shop: { items: Line[] }) => shop.items)
+  return items.find((item) => item.variant_id === variantId)!.id
+}
+
+// Distinct creation times in the order of `lineIds`, so the order of lines is not left to chance.
+export async function orderLines(lineIds: string[]) {
+  for (const [index, id] of lineIds.entries()) {
+    await db
+      .from('cart_items')
+      .where('id', id)
+      .update({ created_at: new Date(Date.UTC(2026, 10, 1, 0, index)) })
+  }
+}
+
+export function addressBody(overrides: Record<string, unknown> = {}) {
+  return {
+    label: 'Home',
+    recipient_name: 'Sita Shrestha',
+    recipient_phone: PHONE,
+    ...KATHMANDU,
+    ward_no: 5,
+    area_tole: 'Thamel',
+    street_landmark: null,
+    ...overrides,
+  }
+}
+
+// A saved address of a signed-in customer, made through `createAddress`.
+export async function savedAddress(client: Guest, overrides: Record<string, unknown> = {}) {
+  const response = await call(client, 'POST', ADDRESSES, addressBody(overrides))
+  if (response.status !== 201) throw new Error(`createAddress answered ${response.status}`)
+  return response.body.data.id as string
+}
+
+// The cart of a user, as the database has it.
+export async function cartOfUser(userId: string) {
+  const cart = await db
+    .from('carts')
+    .where({ user_id: userId })
+    .orderBy('created_at', 'desc')
+    .first()
+  return { id: cart.id as string, version: cart.version as number, status: cart.status as string }
+}
+
+export const setSetting = (key: string, value: unknown) =>
+  db.rawQuery(
+    `INSERT INTO platform_settings (key, value) VALUES (?, ?::jsonb)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [key, JSON.stringify(value)]
+  )
+
+export type Tee = { w: World; made: Made; bm: string; bl: string; wm: string }
+
+/*
+ * A shop with the published tee: black M (3 on hand, 1 reserved, so 2 to sell at
+ * 129900, compare-at 159900), black L (none) and white M (15 at 129900).
+ */
+export async function tee(): Promise<Tee> {
+  const w = await world()
+  const made = await publishedTee(w)
+  return {
+    w,
+    made,
+    bm: made.variants.get('BM')!,
+    bl: made.variants.get('BL')!,
+    wm: made.variants.get('WM')!,
+  }
+}
+
+// A `placeOrder` body for the cart as the quote of `addressId` prices it.
+export function placeBody(
+  addressId: string,
+  total: number,
+  cartVersion: number,
+  overrides: Record<string, unknown> = {}
+) {
+  return {
+    address_id: addressId,
+    payment_method: 'cod',
+    expected_grand_total_minor: total,
+    cart_version: cartVersion,
+    customer_note: null,
+    ...overrides,
+  }
+}

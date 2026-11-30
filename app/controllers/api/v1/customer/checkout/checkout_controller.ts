@@ -2,10 +2,16 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
 import { admit } from '#controllers/support/cart_admission'
 import { closedQuery } from '#controllers/support/cursor'
+import { auditIpHash } from '#modules/audit/actions/record_audit'
+import { placeOrder, PriceChanged } from '#modules/checkout/actions/place_order'
 import { quoteCheckout } from '#modules/checkout/actions/quote_checkout'
+import { rateLimitKey, rateLimiter } from '#modules/platform/rate_limits'
 import { assertCheckoutOpen } from '#modules/platform/settings'
+import { placedOrderJson } from '#transformers/checkout/placed_order_transformer'
 import { quoteJson } from '#transformers/checkout/quote_transformer'
+import { idempotencyScope, sendIdempotent } from '#controllers/support/http'
 import { assertKnownMembers, assertKnownObjectMembers } from '#validators/support/strict_keys'
+import { PLACE_ORDER_MEMBERS, placeOrderValidator } from '#validators/checkout/place_order'
 import {
   QUOTE_GUEST_ADDRESS_MEMBERS,
   QUOTE_GUEST_CONTACT_MEMBERS,
@@ -16,10 +22,11 @@ import {
 } from '#validators/checkout/quote_checkout'
 
 /*
- * Checkout (docs/06 §13.4; 01 FR-CHK-001; R1-S part 4e: `quoteCheckout`), on a
- * route group without `auth` (start/routes/api_v1/customer.ts): a guest may
- * check out too (01 §4.7), and `silent_auth` has loaded the user when there is
- * one. The answer is `{ data: quote }` with the quote of
+ * Checkout (docs/06 §13.4; 01 FR-CHK-001; R1-S part 4e: `quoteCheckout`; part
+ * 4f: `placeOrder`), on a route group without `auth`
+ * (start/routes/api_v1/customer.ts): a guest may check out too (01 §4.7), and
+ * `silent_auth` has loaded the user when there is one. The answer of
+ * `quoteCheckout` is `{ data: quote }` with the quote of
  * app/transformers/checkout/quote_transformer.ts, and carries `private,
  * no-store` like every API answer.
  *
@@ -45,6 +52,26 @@ import {
  *    the cart and its prices (docs/09 §3.5: one entry action).
  * The validation comes before the 409 of a missing cart, as `updateCartItem`'s
  * comes before its 404.
+ *
+ * `placeOrder` ⚷ (R1-S part 4f-i, the signed-in customer; the guest joins in
+ * 4f-ii, which is why its route is in the same group and not behind `auth`), in
+ * this order:
+ * 1. The kill switch, as the quote's: 503, before anything else (02 AC-J05-14).
+ * 2. A caller who is not signed in is 401 (`getUserOrFail`).
+ * 3. The `place_order` limit, 10 a minute per user (06 §9.1, AC-J05-16), charged
+ *    on every call before any check, an idempotent replay included, so a refused
+ *    call takes its point too. The operation is in `OWN_LIMIT_OPERATIONS`, so
+ *    `api_user` never charges it a second time.
+ * 4. No query parameter, and the five members of the body only: a price, a
+ *    total, `shop_id` or a commission rate is 422 `unknown_field` (T-SEC-003).
+ * 5. The `Idempotency-Key` (400 `IDEMPOTENCY_KEY_REQUIRED`), kept 72 hours, with
+ *    the fingerprint of the validated body: an omitted, null or blank note is
+ *    one request, so a retry replays whichever way it was sent (06 §7.2).
+ * 6. The action. A 201 carries `Location` of the new order's `getMyOrder`
+ *    (06 §3.7), rebuilt from the stored body on a replay, and a replay carries
+ *    `Idempotency-Replayed`. Its `PriceChanged` is rendered here as the 409
+ *    problem with the fresh quote as `quote` (06 §14.4 variant B): transformers
+ *    stay out of modules (09 §3.4).
  */
 export default class CheckoutController {
   async quoteCheckout(ctx: HttpContext) {
@@ -88,5 +115,54 @@ export default class CheckoutController {
       recipientPhoneE164: input.guest.phone,
     })
     return { data: quoteJson(quote) }
+  }
+
+  // placeOrder ⚷
+  async placeOrder(ctx: HttpContext) {
+    await assertCheckoutOpen()
+    const user = ctx.auth.getUserOrFail()
+    const userId = String(user.id)
+    await rateLimiter('place_order').consume(rateLimitKey('place_order', userId))
+    closedQuery(ctx, [])
+    assertKnownMembers(ctx.request.body(), PLACE_ORDER_MEMBERS)
+    const input = await ctx.request.validateUsing(placeOrderValidator)
+    const customerNote = input.customer_note ?? null
+    try {
+      const result = await placeOrder(
+        {
+          userId,
+          account: {
+            status: user.status,
+            emailVerified: user.emailVerifiedAt !== null,
+            hasPhone: user.phoneEnc !== null,
+            email: user.email,
+          },
+          addressId: input.address_id,
+          paymentMethod: input.payment_method,
+          expectedGrandTotalMinor: input.expected_grand_total_minor,
+          cartVersion: input.cart_version,
+          customerNote,
+        },
+        {
+          requestId: ctx.request.id() ?? null,
+          ipHash: auditIpHash(ctx.request.ip()),
+          idempotency: {
+            ...idempotencyScope(ctx, 'placeOrder', { ...input, customer_note: customerNote }),
+            ttlHours: 72,
+          },
+          present: (placed) => ({ data: placedOrderJson(placed) }),
+        }
+      )
+      ctx.response.header('Location', `/api/v1/me/orders/${result.body.data.number}`)
+      return sendIdempotent(ctx, result)
+    } catch (error) {
+      if (error instanceof PriceChanged) {
+        throw new DomainError('PRICE_CHANGED', {
+          detail: error.options.detail,
+          extensions: { quote: quoteJson(error.quote) },
+        })
+      }
+      throw error
+    }
   }
 }

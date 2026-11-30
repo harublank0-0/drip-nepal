@@ -243,6 +243,22 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-11-30 by tech lead: placeOrder guards a changed price by the total
+Ruling: A cart line whose price differs from the price stored when it was added (the
+        `price_changed` notice) does not refuse the placement by itself. placeOrder compares
+        the order's total with the total the customer confirmed: any difference, up or down,
+        is 409 PRICE_CHANGED with the new quote, and the same total places the order. An
+        unavailable line is still 409 CART_CHANGED and a line short of stock 409
+        OUT_OF_STOCK. The review step keeps blocking every flagged line (AC-FR-CART-002-2).
+Evidence: AC-J05-06 requires PRICE_CHANGED for a price raised after the quote, which a
+          CART_CHANGED refusal of every price notice would never reach, and 05 §8.2 makes the
+          confirmed total the price guard. Made in the build of R1-S part 4f-i and found by its
+          review; the product owner may overrule it.
+ADR: none
+Docs updated: 01 AC-FR-CART-002-2, 05 §4.3, 06 §13.4, 08 §11.3 (R1-S part 4f-i)  |  Status: Decided
+```
+
+```text
 Not an OD — Decided 2026-11-29 by tech lead: a signed-in user never checks out as a guest
 Ruling: A signed-in user always takes the signed-in checkout path. One whose email is not
         verified is answered 403 EMAIL_NOT_VERIFIED, with the offer to verify, and may sign
@@ -1443,3 +1459,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 66. **A-60's open COD orders decided (2026-11-29, R1-S part 4d-i).** §2.3 logs the product owner's ruling on which COD orders a phone has open, with the network setting's name ([00 A-60](00-context-assumptions-and-questions.md#6-proposed-defaults-and-assumptions-register)).
 67. **The delivery fee's rate type and branches decided (2026-11-29, R1-S part 4d-ii).** §2.3 logs the ruling: door to door (`Pickup/Collect`), branches by district, the first by name when several match, and the zone rate for every other case ([05 note 41](05-order-payment-and-inventory-lifecycles.md#consistency-notes-for-editor)).
 68. **A signed-in user never checks out as a guest (2026-11-29, R1-S part 4e).** §2.3 logs FR-IAM-002's design point as decided ([06 note 82](06-api-design.md#consistency-notes-for-editor)).
+69. **A changed price is guarded by the total at placement (2026-11-30, R1-S part 4f-i).** §2.3 logs the ruling that a `price_changed` notice alone does not refuse `placeOrder`, whose total comparison answers `PRICE_CHANGED` ([01 note 51](01-product-requirements.md#consistency-notes-for-editor), [05 note 43](05-order-payment-and-inventory-lifecycles.md#consistency-notes-for-editor)).

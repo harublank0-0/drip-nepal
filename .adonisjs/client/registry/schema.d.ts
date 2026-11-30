@@ -391,6 +391,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/checkout/checkout_controller').default['quoteCheckout']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'placeOrder': {
+    methods: ["POST"]
+    pattern: '/api/v1/checkout/orders'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/checkout/place_order').placeOrderValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/checkout/place_order').placeOrderValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/checkout/checkout_controller').default['placeOrder']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/checkout/checkout_controller').default['placeOrder']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'listMyShops': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/seller/shops'

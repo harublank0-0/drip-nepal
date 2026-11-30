@@ -198,6 +198,12 @@ const routes = {
     tokens: [{"old":"/api/v1/checkout/quote","type":0,"val":"api","end":""},{"old":"/api/v1/checkout/quote","type":0,"val":"v1","end":""},{"old":"/api/v1/checkout/quote","type":0,"val":"checkout","end":""},{"old":"/api/v1/checkout/quote","type":0,"val":"quote","end":""}],
     types: placeholder as Registry['quoteCheckout']['types'],
   },
+  'placeOrder': {
+    methods: ["POST"],
+    pattern: '/api/v1/checkout/orders',
+    tokens: [{"old":"/api/v1/checkout/orders","type":0,"val":"api","end":""},{"old":"/api/v1/checkout/orders","type":0,"val":"v1","end":""},{"old":"/api/v1/checkout/orders","type":0,"val":"checkout","end":""},{"old":"/api/v1/checkout/orders","type":0,"val":"orders","end":""}],
+    types: placeholder as Registry['placeOrder']['types'],
+  },
   'listMyShops': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/seller/shops',

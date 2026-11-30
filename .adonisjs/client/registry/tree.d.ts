@@ -38,6 +38,7 @@ export interface ApiDefinition {
   updateCartItem: typeof routes['updateCartItem']
   removeCartItem: typeof routes['removeCartItem']
   quoteCheckout: typeof routes['quoteCheckout']
+  placeOrder: typeof routes['placeOrder']
   listMyShops: typeof routes['listMyShops']
   getSellerShop: typeof routes['getSellerShop']
   updateShopProfile: typeof routes['updateShopProfile']
