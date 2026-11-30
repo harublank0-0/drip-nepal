@@ -34,7 +34,9 @@ import {
  *   queued verification email, writes the `user.signup` audit row, and
  *   signs nobody in; field rules (email, password 10–128, name, the 18+
  *   confirmation, the consents, the mobile number) answer 422 and write
- *   nothing.
+ *   nothing; the mobile number is required (AC-FR-IAM-001-5): a missing
+ *   one, null, and `""`, which the body parser reads as null, answer 422
+ *   `required` on `phone`.
  * - T-SEC-003: `status`, `email_verified_at`, `security_stamp` or a role in
  *   the body are refused with `unknown_field`; a created row has the
  *   defaults.
@@ -115,10 +117,12 @@ test.group('T-IAM-001 sign-up', (group) => {
       email_verified_at: null,
       marketing_email_consent_at: null,
       marketing_sms_consent_at: null,
-      phone_enc: null,
-      phone_hash: null,
-      phone_last4: null,
+      phone_last4: '4567',
+      phone_verified_at: null,
     })
+    // The signUpBody default number, kept as E.164 ciphertext with its blind index.
+    assert.equal(decryptField(user.phone_enc, 'users.phone_enc'), '+9779841234567')
+    assert.deepEqual(user.phone_hash, phoneBlindIndex('+9779841234567'))
     assert.instanceOf(user.age_confirmed_at, Date)
     // The scrypt PHC string of config/hash.ts, never the password itself.
     assert.match(user.password_hash, /^\$scrypt\$/)
@@ -311,6 +315,31 @@ test.group('T-IAM-001 sign-up', (group) => {
         [['phone', 'nepal_mobile']]
       )
       assert.isNull(await userByEmail(body.email))
+    })
+
+  test(
+    'T-IAM-001 {name} is refused with 422 required on phone and creates no user [AC-FR-IAM-001-1, AC-FR-IAM-001-5]'
+  )
+    .with([
+      { name: 'no mobile number', change: { phone: undefined } },
+      { name: 'a null mobile number', change: { phone: null } },
+      { name: 'an empty mobile number, read as null', change: { phone: '' } },
+    ])
+    .run(async ({ assert }, { change }) => {
+      const body = signUpBody('t-iam-001-no-phone', change)
+      const response = await postJson(client, SIGN_UP_PATH, body)
+      assert.equal(response.status, 422, response.text)
+      assert.equal(response.body.code, 'VALIDATION_FAILED')
+      assert.deepEqual(
+        response.body.errors.map((item: { field: string; code: string }) => [
+          item.field,
+          item.code,
+        ]),
+        [['phone', 'required']]
+      )
+      assert.isNull(await userByEmail(body.email))
+      assert.lengthOf(await queued('notifications.dispatch'), 0)
+      assert.lengthOf(await db.from('audit_logs').where('action', 'user.signup'), 0)
     })
 
   test('T-IAM-103 after sign-up the users row holds the phone only as ciphertext, blind index and last four digits', async ({

@@ -108,7 +108,7 @@ async function signupNotice() {
     email,
     password: SIGN_UP_PASSWORD,
     fullName: 'Sita Shrestha',
-    phoneE164: null,
+    phoneE164: '+9779841234567',
     marketingEmailConsent: false,
     marketingSmsConsent: false,
   }
@@ -639,6 +639,9 @@ test.group('T-NOT-001 notifications.send_email failures', (group) => {
         email: `deleted-${userId}@anonymized.invalid`,
         full_name: null,
         password_hash: null,
+        phone_enc: null,
+        phone_hash: null,
+        phone_last4: null,
         age_confirmed_at: null,
       })
 
@@ -669,6 +672,9 @@ test.group('T-NOT-001 notifications.send_email failures', (group) => {
         email: `deleted-${userId}@anonymized.invalid`,
         full_name: null,
         password_hash: null,
+        phone_enc: null,
+        phone_hash: null,
+        phone_last4: null,
         age_confirmed_at: null,
       })
 

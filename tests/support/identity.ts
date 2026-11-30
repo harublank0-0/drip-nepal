@@ -40,13 +40,15 @@ export const SIGN_UP_PASSWORD = randomBytes(12).toString('base64url')
 
 let sequence = 0
 
-// A valid `signUp` body with a fresh address; `overrides` replaces or adds members.
+// A valid `signUp` body with a fresh address and the mobile number sign-up requires
+// (AC-FR-IAM-001-5); `overrides` replaces or adds members.
 export function signUpBody(prefix: string, overrides: Record<string, unknown> = {}) {
   sequence += 1
   return {
     email: `${prefix}-${sequence}-${randomUUID().slice(0, 8)}@example.com`,
     password: SIGN_UP_PASSWORD,
     full_name: 'Sita Shrestha',
+    phone: '9841234567',
     age_confirmed: true,
     marketing_email_consent: false,
     marketing_sms_consent: false,

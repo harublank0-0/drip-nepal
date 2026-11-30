@@ -18,8 +18,8 @@ import { withTx } from '#modules/platform/tx'
  * 1. `signup_ip` takes a point for the client network before anything else,
  *    so a blocked network costs no hash (docs/06 §9.1; 429 past 5 an hour).
  * 2. The password is hashed before the email is looked up, so both branches
- *    spend one scrypt hash (TM-09). The phone, if any, is encrypted with its
- *    blind index and last four digits (docs/04 §2.9).
+ *    spend one scrypt hash (TM-09). The phone, required since 2026-11-30, is
+ *    encrypted with its blind index and last four digits (docs/04 §2.9).
  * 3. In one transaction, the user is inserted with `ON CONFLICT (email) DO
  *    NOTHING`, whose arbiter is `users_email_key`, the only unique index on
  *    `email`. A concurrent signup for the same email waits for the other
@@ -44,8 +44,8 @@ export type SignUpCommand = {
   email: string
   password: string
   fullName: string
-  // E.164, from the Nepali mobile rule, or null.
-  phoneE164: string | null
+  // E.164, from the Nepali mobile rule; required at sign-up since 2026-11-30 (01 AC-FR-IAM-001-5).
+  phoneE164: string
   marketingEmailConsent: boolean
   marketingSmsConsent: boolean
 }

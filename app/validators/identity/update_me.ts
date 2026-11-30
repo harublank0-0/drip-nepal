@@ -13,14 +13,15 @@ import { nfcText } from '#validators/support/nfc_text'
  * - `full_name`: trimmed and normalised to NFC first, then 1 to 100 code
  *   points, as at sign-up (`nfcText`); never null, because only an
  *   anonymised row may lack a name (`users_identity_required_check`).
- * - `phone`: a Nepali mobile number, handed on in E.164 (`nepalMobile`), or
- *   null to remove the number. The JSON body parser turns `""` into null
- *   (`convertEmptyStringsToNull`), so an empty string removes it too; the
- *   two cannot be told apart once parsed.
+ * - `phone`: a Nepali mobile number, handed on in E.164 (`nepalMobile`); a
+ *   new one replaces the saved number, and a request without one keeps it.
+ *   It cannot be removed: every account holds a number (see `signUp`).
  *
- * `full_name` and the consents may be left out but never sent as null (or
- * `""`): VineJS's `optional()` reads null as missing (vine 4.4), so the
- * controller refuses them first with `assertNotNull`, 422 `required`.
+ * `full_name`, `phone` and the consents may be left out but never sent as
+ * null (or `""`, which the JSON body parser turns into null,
+ * `convertEmptyStringsToNull`): VineJS's `optional()` reads null as missing
+ * (vine 4.4), so the controller refuses them first with `assertNotNull`,
+ * 422 `required`.
  * - `marketing_email_consent`, `marketing_sms_consent`: strict booleans
  *   (AC-FR-IAM-013-1); `"on"` or `1` answer `boolean`.
  */
@@ -33,7 +34,7 @@ export const UPDATE_ME_MEMBERS = [
 
 export const updateMeValidator = vine.create({
   full_name: nfcText(ACCOUNT_LIMITS.fullName).optional(),
-  phone: nepalMobile().nullable().optional(),
+  phone: nepalMobile().optional(),
   marketing_email_consent: vine.boolean({ strict: true }).optional(),
   marketing_sms_consent: vine.boolean({ strict: true }).optional(),
 })
