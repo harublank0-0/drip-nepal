@@ -29,17 +29,17 @@ import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
  *
  * The page never holds the phone itself, only its last four digits
  * (docs/07 §5.5), so the phone field starts empty: a number typed there
- * replaces the saved one, and an empty field keeps it. "Remove my number"
- * sends `phone: null` on its own. The consent boxes start as saved; an
+ * replaces the saved one, and an empty field keeps it. The number can be
+ * changed but not removed (AC-FR-IAM-001-5, 2026-11-30), so there is no
+ * button for that; an account made before the number was required, which
+ * has none saved, can add one here. The consent boxes start as saved; an
  * unticked box withdraws that consent at once (07 §5.3).
  *
  * Save sends only the members that differ from what the page was given
  * (`account`), and nothing when none does, so a tab opened before a consent
  * was withdrawn elsewhere does not grant it again when the user edits only
- * the name (`updateMe` takes no `If-Match`: `users` has no version). Save
- * and "Remove my number" share one request in flight (`useApiMutation`
- * refuses a second), so they never run together, and one `RATE_LIMITED`
- * wait (`profile_update`, 20 an hour) disables both.
+ * the name (`updateMe` takes no `If-Match`: `users` has no version). One
+ * `RATE_LIMITED` wait (`profile_update`, 20 an hour) disables the button.
  *
  * The form pattern of docs/08 §7.1: client rules mirror the server's
  * (shared/constants/limits.ts, shared/format/phone.ts) and run on blur and
@@ -83,7 +83,6 @@ const nameLength = (value: string) => [...value.trim().normalize('NFC')].length
 // The status line after each outcome.
 const DONE_MESSAGES = {
   saved: 'account.profile.saved',
-  phone_removed: 'account.profile.phone_removed',
   unchanged: 'account.profile.unchanged',
 } as const
 
@@ -116,9 +115,7 @@ export function ProfileForm({ account }: { account: Account }) {
   const report = useErrorReport(FIELDS)
   const [problem, setProblem] = useState<Problem | null>(null)
   const [offline, setOffline] = useState(false)
-  const [done, setDone] = useState<'saved' | 'phone_removed' | 'unchanged' | null>(null)
-  // Which button's request is in flight, for its pending label.
-  const [running, setRunning] = useState<'save' | 'remove' | null>(null)
+  const [done, setDone] = useState<'saved' | 'unchanged' | null>(null)
 
   function resetMessages() {
     setProblem(null)
@@ -148,11 +145,9 @@ export function ProfileForm({ account }: { account: Account }) {
         setDone('unchanged')
         return
       }
-      setRunning('save')
       const outcome = await mutation.run(() =>
         client.request('updateMe', { body, timeout: 30_000 })
       )
-      setRunning(null)
       if (!outcome) return
       if (outcome.ok) {
         formApi.setFieldValue('phone', '')
@@ -173,29 +168,6 @@ export function ProfileForm({ account }: { account: Account }) {
       }
     },
   })
-
-  async function removePhone() {
-    if (mutation.pending) return
-    resetMessages()
-    report.clear()
-    setRunning('remove')
-    const outcome = await mutation.run(() =>
-      client.request('updateMe', { body: { phone: null }, timeout: 30_000 })
-    )
-    setRunning(null)
-    if (!outcome) return
-    if (outcome.ok) {
-      setDone('phone_removed')
-      router.reload()
-      return
-    }
-    if ('offline' in outcome) {
-      setOffline(true)
-      return
-    }
-    if (outcome.problem.code === 'RATE_LIMITED') return
-    setProblem(outcome.problem)
-  }
 
   const blocked = mutation.pending || mutation.retryIn > 0
 
@@ -293,34 +265,15 @@ export function ProfileForm({ account }: { account: Account }) {
         )}
         <ProblemAlert problem={problem} offline={offline} />
         <div className="space-y-2">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-            {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}
-            <Button
-              type="submit"
-              className={`h-11 w-full text-base sm:w-auto ${PENDING_BUTTON}`}
-              aria-disabled={blocked || undefined}
-              aria-describedby={mutation.retryIn > 0 ? RATE_LIMIT_ID : undefined}
-            >
-              {running === 'save' ? t('account.profile.submitting') : t('account.profile.submit')}
-            </Button>
-            {account.phone_last4 && (
-              <Button
-                type="button"
-                variant="outline"
-                className={`h-11 w-full text-base sm:w-auto ${PENDING_BUTTON}`}
-                aria-disabled={blocked || undefined}
-                aria-describedby={mutation.retryIn > 0 ? RATE_LIMIT_ID : undefined}
-                onClick={() => {
-                  if (!blocked) void removePhone()
-                }}
-              >
-                {running === 'remove'
-                  ? t('account.profile.removing_phone')
-                  : t('account.profile.remove_phone')}
-              </Button>
-            )}
-          </div>
-          {/* One wait for both buttons: they share one limiter and one request in flight. */}
+          {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}
+          <Button
+            type="submit"
+            className={`h-11 w-full text-base sm:w-auto ${PENDING_BUTTON}`}
+            aria-disabled={blocked || undefined}
+            aria-describedby={mutation.retryIn > 0 ? RATE_LIMIT_ID : undefined}
+          >
+            {mutation.pending ? t('account.profile.submitting') : t('account.profile.submit')}
+          </Button>
           <RateLimitNotice id={RATE_LIMIT_ID} seconds={mutation.retryIn} />
         </div>
       </form>

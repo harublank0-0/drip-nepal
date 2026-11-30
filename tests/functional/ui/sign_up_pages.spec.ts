@@ -15,7 +15,8 @@ import { testBrowser, type Browser } from '#tests/support/browser'
  * does after it renders (the form, the token post, the countdown) is
  * checked in a browser.
  * - T-UI-036: `/signup` renders on the server for a guest, with its fields'
- *   `autocomplete` tokens, the 18+ and marketing boxes unticked, and links
+ *   `autocomplete` tokens, the mobile number not marked optional, the 18+
+ *   and marketing boxes unticked, and links
  *   to the terms of use and the privacy notice in the versions `signUp`
  *   records (AC-FR-IAM-001-6, AC-J04-05); a signed-in user is sent away
  *   (02 J-04 "Permissions"); `/verify-email` opens signed in or not, sends
@@ -76,6 +77,10 @@ test.group('T-UI-036 /signup', () => {
       assert.match(html, new RegExp(`autocomplete="${token}"`, 'i'))
     }
     assert.include(html, 'type="tel"')
+    // The mobile number is required since 2026-11-30 (AC-FR-IAM-001-5): no "optional" on its label.
+    assert.include(html, 'Mobile number')
+    assert.notInclude(html, 'Mobile number (optional)')
+    assert.notInclude(html, 'add it later')
     // The 18+ box and the two marketing boxes, none ticked (FR-IAM-013, OD-24).
     assert.equal(count(html, /role="checkbox"/g), 3)
     assert.notInclude(html, 'aria-checked="true"')

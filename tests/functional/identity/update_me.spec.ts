@@ -22,10 +22,11 @@ import {
  * started with the test sign-in route (`startSession`, as `logIn` does).
  * - T-IAM-007: a name, a mobile number and the consents answer 200 with
  *   the account as `getMe` has it; the name is kept trimmed and in NFC; an
- *   absent member keeps its column; `phone: null` removes the number, and
- *   so does `""`, which the body parser reads as null; a changed or removed
- *   number clears `phone_verified_at`; a granted consent keeps its first
- *   time when sent again; each grant or
+ *   absent member keeps its column; a new number replaces the saved one
+ *   and clears `phone_verified_at`; the number cannot be removed: `phone:
+ *   null`, and `""`, which the body parser reads as null, answer 422
+ *   `required` and leave the saved number; a granted consent keeps its
+ *   first time when sent again; each grant or
  *   withdrawal writes one `user.consent_change` row with the source
  *   `account_page` and the columns by name, and a request that changes no
  *   consent writes none; a `pending_verification` user may edit; a name or
@@ -132,36 +133,44 @@ test.group('T-IAM-007 updateMe', (group) => {
     assert.deepEqual(await userRow(user.id), after)
   })
 
-  test('T-IAM-007 phone null removes the number, its blind index and its last four digits', async ({
+  test('T-IAM-007 a new number replaces the saved one, with its blind index and last four digits', async ({
     assert,
   }) => {
     const { user, client } = await signedIn()
     await patchJson(client, ME_PATH, { phone: '9851234567' })
-    const response = await patchJson(client, ME_PATH, { phone: null })
+    const response = await patchJson(client, ME_PATH, { phone: '9861234567' })
     assert.equal(response.status, 200, response.text)
-    assert.isNull(response.body.data.phone_last4)
+    assert.equal(response.body.data.phone_last4, '4567')
     const row = await userRow(user.id)
-    assert.isNull(row.phone_enc)
-    assert.isNull(row.phone_hash)
-    assert.isNull(row.phone_last4)
+    assert.equal(decryptField(row.phone_enc, 'users.phone_enc'), '+9779861234567')
+    assert.deepEqual(row.phone_hash, phoneBlindIndex('+9779861234567'))
+    assert.equal(row.phone_last4, '4567')
   })
 
-  test('T-IAM-007 an empty phone, which the body parser reads as null, removes the number too', async ({
-    assert,
-  }) => {
-    const { user, client } = await signedIn()
-    await patchJson(client, ME_PATH, { phone: '9851234567' })
-    const response = await patchJson(client, ME_PATH, { phone: '' })
-    assert.equal(response.status, 200, response.text)
-    assert.isNull(response.body.data.phone_last4)
-    const row = await userRow(user.id)
-    assert.isNull(row.phone_enc)
-    assert.isNull(row.phone_last4)
-  })
+  test(
+    'T-IAM-007 {label} answers 422 required on phone and leaves the saved number [AC-FR-IAM-001-5]'
+  )
+    .with([
+      { label: 'phone null', body: { phone: null } },
+      { label: 'an empty phone, which the body parser reads as null', body: { phone: '' } },
+    ])
+    .run(async ({ assert }, { body }) => {
+      const { user, client } = await signedIn()
+      const saved = await patchJson(client, ME_PATH, { phone: '9851234567' })
+      assert.equal(saved.status, 200, saved.text)
+      const before = await userRow(user.id)
 
-  test('T-IAM-007 a changed or removed number clears phone_verified_at [FR-IAM-010]', async ({
-    assert,
-  }) => {
+      const response = await patchJson(client, ME_PATH, { marketing_sms_consent: true, ...body })
+      assert.equal(response.status, 422, response.text)
+      assert.deepEqual(problemFields(response.body), [['phone', 'required']])
+
+      // Nothing was written, the other members of the request included.
+      assert.deepEqual(await userRow(user.id), before)
+      assert.equal(decryptField(before.phone_enc, 'users.phone_enc'), '+9779851234567')
+      assert.lengthOf(await consentRows(user.id), 0)
+    })
+
+  test('T-IAM-007 a changed number clears phone_verified_at [FR-IAM-010]', async ({ assert }) => {
     const { user, client } = await signedIn()
     await patchJson(client, ME_PATH, { phone: '9851234567' })
     const verify = () =>
@@ -176,14 +185,7 @@ test.group('T-IAM-007 updateMe', (group) => {
     const afterChange = await userRow(user.id)
     assert.isNull(afterChange.phone_verified_at)
 
-    await verify()
-    const removed = await patchJson(client, ME_PATH, { phone: null })
-    assert.equal(removed.status, 200, removed.text)
-    const afterRemoval = await userRow(user.id)
-    assert.isNull(afterRemoval.phone_verified_at)
-
     // A request that leaves the phone alone leaves its verification alone.
-    await patchJson(client, ME_PATH, { phone: '9861234567' })
     await verify()
     await patchJson(client, ME_PATH, { full_name: 'Kept Verified' })
     const untouched = await userRow(user.id)

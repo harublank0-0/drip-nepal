@@ -25,7 +25,7 @@ export default class RegistrationController {
         email: input.email,
         password: input.password,
         fullName: input.full_name,
-        phoneE164: input.phone ?? null,
+        phoneE164: input.phone,
         marketingEmailConsent: input.marketing_email_consent,
         marketingSmsConsent: input.marketing_sms_consent,
       },

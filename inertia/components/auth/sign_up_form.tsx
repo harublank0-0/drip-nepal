@@ -24,12 +24,13 @@ import { LegalDocumentLinks, type LegalDocumentLink } from '~/components/auth/le
 
 /*
  * The sign-up form (`signUp`, docs/06 §13.3; docs/08 §3.1 "Sign up, log
- * in"; 02 J-04 steps 1–3). Full name, email, password and an optional
- * Nepali mobile number, each with its `autocomplete` token (08 §6.5, SC
- * 1.3.5); the 18+ box (OD-24, decided for the build) and the two marketing
- * boxes start unticked (FR-IAM-013); the terms of use and the privacy
- * notice are linked in the versions `signUp` records (AC-FR-IAM-001-6).
- * Paste and password managers work (SC 3.3.8).
+ * in"; 02 J-04 steps 1–3). Full name, email, password and a Nepali mobile
+ * number, all required (the number since 2026-11-30, AC-FR-IAM-001-5), each
+ * with its `autocomplete` token (08 §6.5, SC 1.3.5); the 18+ box (OD-24,
+ * decided for the build) and the two marketing boxes start unticked
+ * (FR-IAM-013); the terms of use and the privacy notice are linked in the
+ * versions `signUp` records (AC-FR-IAM-001-6). Paste and password managers
+ * work (SC 3.3.8).
  *
  * The form pattern of docs/08 §7.1: client rules mirror the server's
  * limits (shared/constants/limits.ts, shared/format/phone.ts) and run on
@@ -93,8 +94,8 @@ function emailError(value: string) {
   return shaped && email.length <= emailLimit.max ? undefined : t('auth.signup.email_rule')
 }
 
+// An empty field fails the same rule: the number is required, as the server's `required` says.
 function phoneError(value: string) {
-  if (value.trim() === '') return undefined
   return value.length <= phoneInput.max && toNepalMobileE164(value) !== null
     ? undefined
     : t('auth.signup.phone_rule')
@@ -129,7 +130,7 @@ export function SignUpForm({ legalDocuments }: { legalDocuments: LegalDocumentLi
         password: value.password,
         full_name: value.full_name.trim(),
         // E.164 when the shared rule reads it; anything else goes as typed, for the server to refuse.
-        phone: phone === '' ? null : (toNepalMobileE164(phone) ?? phone),
+        phone: toNepalMobileE164(phone) ?? phone,
         age_confirmed: value.age_confirmed,
         marketing_email_consent: value.marketing_email_consent,
         marketing_sms_consent: value.marketing_sms_consent,

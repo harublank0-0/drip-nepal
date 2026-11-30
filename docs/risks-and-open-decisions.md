@@ -243,6 +243,20 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-11-30 by product owner: a mobile number is required on every account
+Ruling: Sign-up requires a Nepal mobile number, and the account page may change it but not
+        remove it. placeOrder keeps refusing an account without one (05 §4.1), and the
+        checkout page (part 4g) asks such an account for one before the review step
+        (AC-FR-CHK-001-2).
+Evidence: A side review of part 4f-i found that a signed-in shopper who skipped the
+          optional phone at sign-up was refused at "Place order" while a guest only types
+          the phone of the address. The product owner chose to keep the placement rule, have
+          the checkout page ask early, and stop making the phone optional.
+ADR: none
+Docs updated: 01 AC-FR-IAM-001-1 and -5, 06 §13.3, 08 §2.3 and §2.4, openapi.yaml  |  Status: Decided
+```
+
+```text
 Not an OD — Decided 2026-11-30 by tech lead: a guest's consent is recorded in the order's audit row
 Ruling: A guest accepts the privacy notice and confirms being 18 or older at checkout. The
         body carries guest.age_confirmed, which must be true; the checkout page (part 4g) links
@@ -1477,3 +1491,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 68. **A signed-in user never checks out as a guest (2026-11-29, R1-S part 4e).** §2.3 logs FR-IAM-002's design point as decided ([06 note 82](06-api-design.md#consistency-notes-for-editor)).
 69. **A changed price is guarded by the total at placement (2026-11-30, R1-S part 4f-i).** §2.3 logs the ruling that a `price_changed` notice alone does not refuse `placeOrder`, whose total comparison answers `PRICE_CHANGED` ([01 note 51](01-product-requirements.md#consistency-notes-for-editor), [05 note 43](05-order-payment-and-inventory-lifecycles.md#consistency-notes-for-editor)).
 70. **A guest's consent recorded in the audit row (2026-11-30, R1-S part 4f-ii).** §2.3 logs the ruling on 07 §5.3's design point: the guest's `order.place` audit row records the 18+ confirmation and the legal documents' versions, as sign-up does ([07 note 80](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
+71. **A mobile number on every account (2026-11-30).** §2.3 logs the product owner's ruling that sign-up requires a mobile number and that the account page may change it but not remove it ([01 note 53](01-product-requirements.md#consistency-notes-for-editor)).

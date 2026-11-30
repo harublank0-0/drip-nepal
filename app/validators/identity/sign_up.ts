@@ -19,7 +19,12 @@ import { ACCOUNT_LIMITS } from '#shared/constants/limits'
  * - `full_name`: trimmed and normalised to NFC first, then 1 to 100 code
  *   points, as `users_full_name_check` counts them (docs/04 §2.8); NFC can
  *   lengthen Devanagari, so the order matters (`nfcText`).
- * - `phone`: optional; a Nepali mobile number, handed on in E.164.
+ * - `phone`: required; a Nepali mobile number, handed on in E.164
+ *   (`nepalMobile`). A missing member, null, or `""` (which the JSON body
+ *   parser reads as null, `convertEmptyStringsToNull`) answers 422
+ *   `required`, as every other required member does; a number out of rule
+ *   answers `nepal_mobile`. Every account holds a number (01
+ *   AC-FR-IAM-001-1, AC-FR-IAM-001-5): shops and couriers use it for orders.
  * - `age_confirmed`: the unticked 18+ confirmation, which must be the JSON
  *   value `true` (A-26; OD-24, decided 2026-11-22 for the build): a strict
  *   boolean, so `"on"`, `"yes"` or `1` answer `boolean`, and `false`
@@ -41,7 +46,7 @@ export const signUpValidator = vine.create({
   email: accountEmail(),
   password: newPassword(),
   full_name: nfcText(ACCOUNT_LIMITS.fullName),
-  phone: nepalMobile().nullable().optional(),
+  phone: nepalMobile(),
   age_confirmed: vine.boolean({ strict: true }).use(ticked()),
   marketing_email_consent: vine.boolean({ strict: true }),
   marketing_sms_consent: vine.boolean({ strict: true }),

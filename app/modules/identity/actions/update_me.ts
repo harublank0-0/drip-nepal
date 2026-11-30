@@ -16,12 +16,13 @@ import { withTx } from '#modules/platform/tx'
  * - `fullName`: already NFC and within 1–100 code points (the validator).
  * - `phoneE164`: a Nepali mobile in E.164, encrypted with its blind index
  *   and last four digits (docs/04 §2.9, `encryptedPhone`), before the
- *   transaction; null removes the number, all three columns together. Either
- *   way `phone_verified_at` is cleared with them: a verification belongs to
- *   the number it checked (always null in R1; phone OTP is R2, FR-IAM-010),
- *   and a changed number left "verified" would meet
- *   `users_verified_phone_key`. The JSON body parser reads `""` as null, so
- *   an empty `phone` removes the number too.
+ *   transaction; a new number replaces the saved one, all three columns
+ *   together, and clears `phone_verified_at` with them: a verification
+ *   belongs to the number it checked (always null in R1; phone OTP is R2,
+ *   FR-IAM-010), and a changed number left "verified" would meet
+ *   `users_verified_phone_key`. Absent keeps the number. The number cannot
+ *   be removed: every account holds one (`signUp` requires it), so the
+ *   controller refuses a null or empty `phone` before this runs.
  * - The two marketing consents (AC-FR-IAM-013-1): `true` sets the opt-in
  *   time only where none is held, so a repeated `true` keeps the first
  *   time; `false` clears a held one at once (07 §5.3: withdrawal takes
@@ -52,8 +53,8 @@ import { withTx } from '#modules/platform/tx'
 
 export type UpdateMeCommand = {
   fullName?: string
-  // E.164 from the Nepali mobile rule; null removes the number; absent keeps it.
-  phoneE164?: string | null
+  // E.164 from the Nepali mobile rule; a new number replaces the saved one; absent keeps it.
+  phoneE164?: string
   marketingEmailConsent?: boolean
   marketingSmsConsent?: boolean
   // The `security_stamp` the acting session holds, which the account check has just compared.
@@ -103,6 +104,7 @@ export async function updateMe(
     const now = trx.knexRawQuery('now()')
     const values: Record<string, unknown> = {}
     if (command.fullName !== undefined) values.full_name = command.fullName
+    // A new number: the three columns together, and its verification starts over.
     if (phone) {
       values.phone_enc = phone.enc
       values.phone_hash = phone.hash
