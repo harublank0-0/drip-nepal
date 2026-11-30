@@ -508,6 +508,30 @@ test.group('T-NOT-002 the order-placed emails', (group) => {
     assert.isNull(rows[0].recipient_user_id)
   })
 
+  test("T-NOT-002 a replay after a same-address shop's contact row failed does add the owner's row, since that address was never reached [AC-FR-NOT-002-3]", async ({
+    assert,
+  }) => {
+    const placed = await signedInOrder()
+    const { shop } = placed.t.w
+    const [shopOrderId] = placed.shopOrderIds
+    const ownerEmail = await emailOfUser(shop.ownerId)
+    await db.from('shops').where('id', shop.shopId).update({ contact_email: ownerEmail })
+    const events = await eventsOf(placed)
+
+    const first = await dispatched(events.shops[0])
+    assert.lengthOf(first.deliveryIds, 1)
+    // The contact address moves before the send, so the one row fails and the owner is not reached.
+    await db
+      .from('shops')
+      .where('id', shop.shopId)
+      .update({ contact_email: `moved-${randomUUID()}@example.com` })
+    assert.equal(await sendKind(first.sends[0]), 'failed')
+    const replay = await dispatched(events.shops[0])
+    assert.lengthOf(replay.deliveryIds, 1)
+    const owner = await ownerRowOf(shopOrderId, shop.ownerId)
+    assert.deepEqual(owner.to_address_hash, hashOf(ownerEmail))
+  })
+
   test('T-NOT-002 a replayed dispatch inserts no row, queues no job and sends nothing new [AC-FR-NOT-002-3]', async ({
     assert,
   }) => {
