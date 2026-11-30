@@ -61,10 +61,13 @@ import type {
  *   address) and the shop's contact address (`shops.contact_email`, the row's
  *   `shop_id` names the shop). When both addresses are the same, compared
  *   lower-cased, only the contact row exists, so one event never emails one
- *   address twice: that row follows `contact_email` when it is sent, so an
- *   owner who changes their account email before then does not cost the shop
- *   its new-order email. The key's recipient part is the owner's ID, or `shop-`
- *   and the shop's ID.
+ *   address twice: that row is checked against `contact_email`, not the owner's
+ *   account, when it is sent, so an owner who changes their account email
+ *   before then does not cost the shop its new-order email (a changed contact
+ *   address still fails it with `address_changed`, as any row whose address
+ *   changed). A replay after the two addresses diverge adds no owner row for an
+ *   address the contact row already holds. The key's recipient part is the
+ *   owner's ID, or `shop-` and the shop's ID.
  * An order or shop order that does not exist gets no row, with a warning, as a
  * missing token does. Log lines carry IDs only, never the address or its hash
  * (docs/09 §7.2).
@@ -135,6 +138,17 @@ function notDispatched(ids: Record<string, string>, reason: string, requestId: s
 }
 
 // A row's existing delivery: a replay of an event already dispatched is quiet.
+// Whether the delivery row of `dedupeKey` exists and was made for `email` (its address hash).
+async function rowHoldsAddress(trx: TransactionClientContract, dedupeKey: string, email: string) {
+  const existing = await trx
+    .from('notification_deliveries')
+    .where('dedupe_key', dedupeKey)
+    .where('to_address_hash', keyedHash(hmacKeys.notifyAddress.release(), email))
+    .select('id')
+    .first()
+  return Boolean(existing)
+}
+
 async function alreadyDispatched(trx: TransactionClientContract, dedupeKey: string) {
   const existing = await trx
     .from('notification_deliveries')
@@ -318,9 +332,16 @@ function dispatchShopOrderPlaced(payload: ShopOrderPlaced & JobEnvelope): Promis
       email: string
     }[] = []
     // The owner first; an account that no longer exists or was anonymised gets no email, and an
-    // owner whose address is the shop's contact address is reached by the contact row below.
+    // owner whose address is the shop's contact address is reached by the contact row below. On a
+    // replay, an owner whose address an earlier contact row already holds (the contact address
+    // has changed since) gets no second row either, so one event never mails one address twice.
+    const contactKey = `${shopOrder.id}:${template}:shop-${shop.id}`
     const owner = await accountEmail(shop.ownerUserId, { client: trx })
-    if (owner?.reachable && owner.email.toLowerCase() !== shop.contactEmail.toLowerCase()) {
+    if (
+      owner?.reachable &&
+      owner.email.toLowerCase() !== shop.contactEmail.toLowerCase() &&
+      !(await rowHoldsAddress(trx, contactKey, owner.email))
+    ) {
       recipients.push({
         dedupeKey: `${shopOrder.id}:${template}:${shop.ownerUserId}`,
         userId: shop.ownerUserId,
@@ -329,7 +350,7 @@ function dispatchShopOrderPlaced(payload: ShopOrderPlaced & JobEnvelope): Promis
     }
     // The contact address always has its row, which `send_email` resolves to `contact_email` again.
     recipients.push({
-      dedupeKey: `${shopOrder.id}:${template}:shop-${shop.id}`,
+      dedupeKey: contactKey,
       userId: null,
       shopId: shop.id,
       email: shop.contactEmail,

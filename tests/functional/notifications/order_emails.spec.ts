@@ -59,7 +59,8 @@ import { publishedPlain } from '#tests/support/storefront_products'
  *   total; an estimate whose two ends are the same prints in its exact form.
  * - T-NOT-002, the shop's email: a row for the shop owner's account and one for
  *   the shop's contact address, each with its email, only the contact row when the
- *   two addresses are the same (it follows `contact_email` when it is sent), and
+ *   two addresses are the same (checked against `contact_email`, not the owner's
+ *   account, when it is sent), and
  *   no customer name, phone, email or street in it, with a link to the shop's
  *   seller area.
  * - T-NOT-002, a replayed dispatch inserts nothing new and sends nothing new
@@ -481,6 +482,30 @@ test.group('T-NOT-002 the order-placed emails', (group) => {
     assert.equal(await sendKind(sends[0]), 'sent')
     assert.lengthOf(emails.fake.sent, 1)
     assert.equal(emails.fake.sent[0].to, ownerEmail)
+  })
+
+  test("T-NOT-002 a replay after a same-address shop's contact address changed adds no owner row for the address the contact row already reached [AC-FR-NOT-002-3]", async ({
+    assert,
+  }) => {
+    const placed = await signedInOrder()
+    const { shop } = placed.t.w
+    const [shopOrderId] = placed.shopOrderIds
+    const ownerEmail = await emailOfUser(shop.ownerId)
+    await db.from('shops').where('id', shop.shopId).update({ contact_email: ownerEmail })
+    const events = await eventsOf(placed)
+
+    const first = await dispatched(events.shops[0])
+    assert.lengthOf(first.deliveryIds, 1)
+    // The shop moves its contact address; the owner keeps theirs, which the contact row holds.
+    await db
+      .from('shops')
+      .where('id', shop.shopId)
+      .update({ contact_email: `moved-${randomUUID()}@example.com` })
+    const replay = await dispatchNotification(events.shops[0])
+    assert.equal(replay.kind, 'duplicate')
+    const rows = await rowsOf(shopOrderId)
+    assert.lengthOf(rows, 1)
+    assert.isNull(rows[0].recipient_user_id)
   })
 
   test('T-NOT-002 a replayed dispatch inserts no row, queues no job and sends nothing new [AC-FR-NOT-002-3]', async ({
