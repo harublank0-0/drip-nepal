@@ -136,7 +136,7 @@ const run = (ctx: HttpContext, command: PlaceOrderCommand, idempotency: Idempote
  * `quote` (06 §14.4 variant B): transformers stay out of modules (09 §3.4).
  */
 // A point is given back only this long before its window ends, so it is never given to the next window.
-const CAP_WINDOW_MARGIN_MS = 1000
+const CAP_WINDOW_MARGIN_MS = 2000
 
 export default class CheckoutController {
   async quoteCheckout(ctx: HttpContext) {
@@ -251,7 +251,8 @@ export default class CheckoutController {
       // past the cap), and a call that does not place a new order gives its point back.
       const cap = rateLimiter('guest_orders', { requests: await guestOrdersPerNetworkHour() })
       const capKey = rateLimitKey('guest_orders', network)
-      // Gives one point back, only while the window it came from has a second left to run.
+      // Gives one point back, only while the window it came from has time left to run. The
+      // limiter rounds `availableIn` up to a second, so the margin is two.
       const giveBack = async (windowEndsAt: number) => {
         if (Date.now() >= windowEndsAt - CAP_WINDOW_MARGIN_MS) return
         try {
@@ -267,7 +268,7 @@ export default class CheckoutController {
       const charged = !(await keyHoldsAnswer(idempotency))
       let windowEndsAt = 0
       if (charged) {
-        // Timed from before the call, so the window's end is never estimated late.
+        // Timed from before the call; `availableIn` may still overshoot by under a second.
         const before = Date.now()
         try {
           const taken = await cap.consume(capKey)
@@ -305,7 +306,16 @@ export default class CheckoutController {
         )
         placedNew = !result.replayed
         // A key that expired between the read and the claim executed after all: count its order.
-        if (placedNew && !charged) await cap.increment(capKey)
+        if (placedNew && !charged) {
+          try {
+            await cap.increment(capKey)
+          } catch (error) {
+            ctx.logger.warn(
+              { err: error, event: 'checkout.guest_cap_count_failed' },
+              'guest order left uncounted'
+            )
+          }
+        }
         // The cart the cookie named is converted; a replay keeps a new cart the token names since.
         if (placedNew || !caller.cart) clearGuestCookie(ctx)
         return sendIdempotent(ctx, result)
