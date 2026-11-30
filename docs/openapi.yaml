@@ -4471,7 +4471,8 @@ paths:
           description: |
             `CART_CHANGED`, `OUT_OF_STOCK`, `PRICE_CHANGED` (nothing stored; retry or re-quote),
             `IDEMPOTENCY_IN_PROGRESS` (`Retry-After: 2`, retry with the same key), or `CONFLICT`
-            for a checkout lock timeout.
+            for a checkout lock timeout or for a line the unlocked read saw short that is fine
+            again in the transaction (retry with the same key, R1-S part 4f-i).
           headers:
             X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
             Cache-Control: { $ref: '#/components/headers/Cache-Control' }

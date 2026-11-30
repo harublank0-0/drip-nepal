@@ -1095,6 +1095,17 @@ test.group('T-INV-003 the conditional stock update of step 8', (group) => {
       ok: false,
       variantId: wm,
     })
+    // Two lines, the short one first in variant order though second in the input: the update stops
+    // there and never reaches the other line, whose stock stays as it was.
+    const available: Record<string, number> = { [bm]: 2, [wm]: 15 }
+    const [first, second] = [bm, wm].sort()
+    assert.deepEqual(
+      await reserve([
+        { shopId, variantId: second, quantity: 1 },
+        { shopId, variantId: first, quantity: available[first] + 1 },
+      ]),
+      { ok: false, variantId: first }
+    )
     assert.deepEqual(
       await reserve([
         { shopId, variantId: wm, quantity: 1 },
@@ -1639,8 +1650,7 @@ test.group('T-CHK-014 the delivery fee of the order', (group) => {
     )
     assert.equal(foreign.status, 404, foreign.text)
 
-    // Black M had 2 to sell; one more is reserved elsewhere, so the line of 2 is short. The shop has
-    // no rate for the valley either, yet the stock refusal comes first.
+    // Black M had 2 to sell; one more is reserved elsewhere, so the line of 2 is short.
     await db.from('inventory_items').where('variant_id', bm).increment('reserved', 1)
     // To Pokhara the courier would price the fee; the cart already shows the line short, so it is not asked.
     const pokharaAddress = await savedAddress(client, POKHARA)
@@ -1648,6 +1658,7 @@ test.group('T-CHK-014 the delivery fee of the order', (group) => {
     assert.equal(pokhara.status, 409, pokhara.text)
     assert.equal(pokhara.body.code, 'OUT_OF_STOCK')
     assert.lengthOf(quotes(), 0)
+    // The shop has no rate for the valley either, yet the stock refusal comes first.
     await db
       .from('shop_shipping_rates')
       .where({ shop_id: w.shop.shopId, zone_code: 'ktm_valley' })

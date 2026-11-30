@@ -658,8 +658,8 @@ sequenceDiagram
       W-->>B: 409 OUT_OF_STOCK with available quantities read after rollback
     end
   end
-  W->>DB: INSERT orders, shop_orders awaiting_acceptance with acceptance_due_at, order_items with snapshots
-  W->>DB: INSERT reservations committed, movements reserve, COD payments per shop order, order_events, audit
+  W->>DB: INSERT orders, shop_orders awaiting_acceptance with acceptance_due_at, order_items with snapshots, order_events
+  W->>DB: INSERT reservations committed, movements reserve, COD payments per shop order, audit
   W->>Q: send notification, orders.acceptance_timeout, orders.acceptance_reminder and catalog.refresh_listing jobs on the transaction connection
   W->>DB: mark cart converted, store response on idempotency row
   W->>DB: COMMIT

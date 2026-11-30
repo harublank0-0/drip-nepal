@@ -251,8 +251,19 @@ export async function placeOrder<T>(
       // A line short already: the quote left a sold-out one out of its total (05 §4.3 step 4).
       const short = lines.find((line) => line.available < line.quantity)
       if (short) throw new OutOfStockMarker(short.variantId)
-      // The version guard makes this certain: the fees were fetched for this cart's shops.
-      if (lines.some((line) => !fees.has(line.shopId))) throw cartChanged()
+      /*
+       * The fees were fetched for this cart's shops unless the unlocked read saw a line gone or
+       * short. Stock and catalog status change without a cart version, so that line may be fine by
+       * now: the request is answered 409 `CONFLICT` to retry, and a retry with the same key reads
+       * and prices the cart again (05 §4.3, "Step 4 as built").
+       */
+      if (lines.some((line) => !fees.has(line.shopId))) {
+        if (!refusedLine) throw cartChanged()
+        throw new DomainError('CONFLICT', {
+          detail: 'Your cart changed while the order was being placed. Try again.',
+          retryAfterSeconds: 2,
+        })
+      }
       const undeliverable = undeliverableProblems(lines, fees, address.districtName)
       if (undeliverable.length > 0) {
         throw new DomainError('DELIVERY_NOT_AVAILABLE', {
