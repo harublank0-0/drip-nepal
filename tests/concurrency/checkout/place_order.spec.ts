@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { DomainError } from '#exceptions/domain_error'
 import { addCartItem } from '#modules/cart/actions/add_cart_item'
 import {
@@ -266,6 +267,24 @@ const completeOrders = (ids: string[]) =>
 
 const idsOf = (list: Buyer[]) => list.map((buyer) => buyer.userId)
 
+/*
+ * The `notifications.dispatch` jobs the placements of these orders sent: committed, with no worker
+ * to take them, they would stay queued for the email tests that expect an empty queue (T-NOT-001).
+ */
+async function dropEmailJobs(trx: TransactionClientContract, orderRows: { id: string }[]) {
+  const orderIds = orderRows.map((row) => row.id)
+  if (orderIds.length === 0) return
+  const shopOrders: { id: string }[] = await trx
+    .from('shop_orders')
+    .whereIn('order_id', orderIds)
+    .select('id')
+  await trx.rawQuery(
+    `DELETE FROM pgboss.job WHERE name = 'notifications.dispatch'
+       AND (data->>'order_id' = ANY(?::text[]) OR data->>'shop_order_id' = ANY(?::text[]))`,
+    [orderIds, shopOrders.map((row) => row.id)]
+  )
+}
+
 // Deletes the customers' rows, in the order the keys allow, as the migrator with the retention exemption.
 async function purgeBuyers() {
   if (buyers.length === 0) return
@@ -274,6 +293,7 @@ async function purgeBuyers() {
   try {
     await trx.rawQuery(`SET LOCAL dripnepal.retention_purge = 'on'`)
     const orders = () => trx.from('orders').whereIn('customer_user_id', ids).select('id')
+    await dropEmailJobs(trx, await orders())
     await trx.from('payment_allocations').whereIn('order_id', orders()).delete()
     await trx.from('payments').whereIn('order_id', orders()).delete()
     await trx.from('inventory_reservations').whereIn('order_id', orders()).delete()
@@ -377,6 +397,7 @@ async function purgeGuests() {
     const orders = () =>
       trx.from('orders').whereNull('customer_user_id').whereIn('contact_phone_hash', hashes)
     const orderIds = () => orders().select('id')
+    await dropEmailJobs(trx, await orderIds())
     const reservationIds = () =>
       trx.from('inventory_reservations').whereIn('order_id', orderIds()).select(trx.raw('id::text'))
     await trx
