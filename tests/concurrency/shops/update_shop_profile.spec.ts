@@ -16,7 +16,9 @@ import { addMember, createOwnerShop, type OwnerShop } from '#tests/support/shops
  *   refused with 428, the 21st call in the hour gets 429 and writes nothing,
  *   so neither edits nor a loop of bad requests go unbounded;
  * - a role the permission refuses (403) is charged too, and once its window
- *   is used up it gets 429 before the permission check.
+ *   is used up it gets 429 before the permission check;
+ * - past a used-up `api_user` window it still answers 200, because
+ *   `api_user` does not charge it (docs/06 §9.1).
  * Windows are used up with the limiter's `set` where the count is not the
  * point. The shop, its edits and the sessions commit for real, so the test
  * deletes what it wrote, as the migrator, with the retention exemption for
@@ -28,7 +30,10 @@ let made: { shop: OwnerShop; userIds: string[] } | null = null
 async function cleanUp() {
   if (!made) return
   const { shop, userIds } = made
-  for (const id of userIds) await forgetKeys('shop_profile_update', id)
+  for (const id of userIds) {
+    await forgetKeys('shop_profile_update', id)
+    await forgetKeys('api_user', id)
+  }
   const trx = await db.connection(MIGRATOR_CONNECTION).transaction()
   try {
     await trx.rawQuery(`SET LOCAL dripnepal.retention_purge = 'on'`)
@@ -49,6 +54,10 @@ async function cleanUp() {
 const shopPath = (slug: string) => `/api/v1/seller/shops/${slug}`
 const audits = (shopId: string) =>
   db.from('audit_logs').where({ action: 'shop.profile_update', shop_id: shopId })
+
+// The `api_user` window of `userId`, used up, as in api_limits.spec.ts.
+const useUpApiUser = (userId: string) =>
+  rateLimiter('api_user').set(rateLimitKey('api_user', userId), 300, '1 minute')
 
 test.group('T-SEC-011 shop_profile_update', (group) => {
   group.each.teardown(cleanUp)
@@ -116,5 +125,30 @@ test.group('T-SEC-011 shop_profile_update', (group) => {
     )
     assert.equal(limited.status, 429, limited.text)
     assert.equal(limited.body.code, 'RATE_LIMITED')
+  }).timeout(30_000)
+
+  test('T-SEC-011 updateShopProfile is not charged to api_user: past a used-up api_user window it still answers 200', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    made = { shop, userIds: [shop.ownerId] }
+    const browser = await signIn(shop.ownerId)
+    await useUpApiUser(shop.ownerId)
+
+    // This read is charged to api_user, so the window is spent.
+    const refused = await send(browser, 'GET', `${shopPath(shop.slug)}/products`)
+    assert.equal(refused.status, 429, refused.text)
+    assert.equal(refused.body.code, 'RATE_LIMITED')
+
+    // api_user does not charge it, so shop_profile_update alone decides.
+    const saved = await send(
+      browser,
+      'PATCH',
+      shopPath(shop.slug),
+      { description: 'Still saved' },
+      { 'If-Match': '"1"' }
+    )
+    assert.equal(saved.status, 200, saved.text)
+    assert.lengthOf(await audits(shop.shopId), 1)
   }).timeout(30_000)
 })

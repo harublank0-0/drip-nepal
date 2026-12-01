@@ -15,6 +15,9 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  * first, and the cursor pages follow the change time, not the creation
  * order. The shop, its products and the users are deleted after each test,
  * as the migrator with the retention exemption for the append-only rows.
+ * Each product is changed after the inserts, so every change time comes from
+ * the database clock and a database clock behind the host's cannot reorder
+ * them.
  */
 
 let made: OwnerShop | null = null
@@ -53,7 +56,13 @@ test.group('T-CAT-010 listShopProducts in change order', (group) => {
       const product = await ProductFactory.merge({ shopId: shop.shopId, title }).create()
       ids[title] = product.id
     }
-    // Alpha, created first, changes last.
+    // Each product is changed in turn, Alpha last, so every change time comes from the
+    // database clock (the update trigger), never from the app's clock.
+    await db.from('products').where('id', ids['Beta tee']).update({ title: 'Beta tee, washed' })
+    await db
+      .from('products')
+      .where('id', ids['Gamma hoodie'])
+      .update({ title: 'Gamma hoodie, washed' })
     await db.from('products').where('id', ids['Alpha tee']).update({ title: 'Alpha tee, washed' })
     const owner = await signIn(shop.ownerId)
     const path = `/api/v1/seller/shops/${shop.slug}/products`
