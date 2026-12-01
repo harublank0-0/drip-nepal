@@ -19,6 +19,16 @@ import { Button } from '~/components/ui/button'
  * - `VerifyPanel`: the signed-in customer's email is not verified, which the
  *   API would answer 403 `EMAIL_NOT_VERIFIED`; the link goes to `/verify-email`.
  *   Its heading takes focus as `PausedPanel`'s does.
+ * - `SessionEndedPanel`: a signed-in customer's session ended while they were on the
+ *   page (`sessionEnded`, 07 §3.3; 08 §7.1 "Session expiry"; R1-S part 4g-iii-b), so
+ *   the server answered 403, 422 or 401 where it knows the account. The page has
+ *   kept a draft of the address and note (`saveCheckoutDraft`), and this panel says
+ *   so in one polite sentence and offers "Sign in", the link to `/login?return_to=
+ *   /checkout`, which brings the customer back here, where the draft is put back.
+ *   The customer presses it themselves: a redirect on a timer would take the
+ *   sentence away before it could be read, and a timed redirect is a time limit the
+ *   customer cannot extend (WCAG 2.2.1). Its heading takes focus when the panel
+ *   appears, which is its announcement (08 §11.7 rule 4).
  * - `PlacedOrderPanel`: the order was placed, and the page says so with the
  *   server's own facts (`placed_order`: the number and the total), a link to its
  *   confirmation page and one back to the shop. `placed` is "Your order
@@ -70,6 +80,32 @@ export function VerifyPanel({ headingRef }: { headingRef: RefObject<HTMLHeadingE
       <p>{t('checkout.page.verify.body')}</p>
       <Button asChild size="lg" className="min-h-11 w-full sm:w-auto md:min-h-9">
         <Link href="/verify-email">{t('checkout.page.verify.link')}</Link>
+      </Button>
+    </section>
+  )
+}
+
+export function SessionEndedPanel({
+  headingRef,
+}: {
+  headingRef: RefObject<HTMLHeadingElement | null>
+}) {
+  return (
+    <section
+      aria-labelledby="checkout-session-ended-heading"
+      className="space-y-4 rounded-lg border p-6"
+    >
+      <h2
+        id="checkout-session-ended-heading"
+        ref={headingRef}
+        tabIndex={-1}
+        className="font-heading text-xl font-semibold tracking-tight outline-none"
+      >
+        {t('checkout.page.session_ended.heading')}
+      </h2>
+      <p>{t('checkout.page.session_ended.body')}</p>
+      <Button asChild size="lg" className="min-h-11 w-full sm:w-auto md:min-h-9">
+        <Link href="/login?return_to=/checkout">{t('checkout.page.session_ended.sign_in')}</Link>
       </Button>
     </section>
   )

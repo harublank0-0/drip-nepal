@@ -106,5 +106,8 @@
   "page.placed.view": "View your order",
   "page.already.heading": "This order was already placed.",
   "page.already.body": "Your order {number} was placed, so we did not place it again.",
-  "page.refresh_retry": "Check my order again"
+  "page.refresh_retry": "Check my order again",
+  "page.session_ended.heading": "Please sign in again",
+  "page.session_ended.body": "Your session ended, so we need you to sign in again before you can place this order. Your cart is kept.",
+  "page.session_ended.sign_in": "Sign in"
 }

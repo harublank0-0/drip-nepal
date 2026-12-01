@@ -2,7 +2,7 @@ import { router } from '@inertiajs/react'
 import { toast } from 'sonner'
 import { client, urlFor } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
-import { clearCheckoutIntents } from '~/lib/checkout_intent_slots'
+import { clearCheckoutStorage } from '~/lib/checkout_intent_slots'
 import { t } from '~/lib/i18n'
 
 /*
@@ -13,9 +13,9 @@ import { t } from '~/lib/i18n'
  * `clearHistory` too. Back then cannot show the account's pages on a shared
  * phone. A 401, or a 403 `ACCOUNT_SUSPENDED`, means the session was already
  * gone or has just been ended by the account check (docs/07 §3.3): the
- * outcome asked for, handled the same way. The checkout intents in
- * `sessionStorage` (docs/08 §11.4 rule 3) are removed here, before the visit,
- * and so are form drafts (§7.1) once a form keeps one.
+ * outcome asked for, handled the same way. The checkout intents and the
+ * checkout draft in `sessionStorage` (docs/08 §11.4 rule 3, §7.1) are removed
+ * here, before the visit; the other forms' drafts will be once a form keeps one.
  *
  * `afterSignOut` replaces the visit to `/login` for a page that stays where
  * it is: `/mfa` reloads its props in place, so the enrolment token it holds
@@ -37,7 +37,7 @@ export function useSignOut({ afterSignOut }: { afterSignOut?: () => void } = {})
     if (!outcome) return
     // Signed out now, or already: the account check ended the session first (401 or 403).
     if (outcome.ok || ('problem' in outcome && ENDED.has(outcome.problem.code))) {
-      clearCheckoutIntents()
+      clearCheckoutStorage()
       router.clearHistory()
       if (afterSignOut) afterSignOut()
       else router.visit(urlFor('login'), { replace: true })

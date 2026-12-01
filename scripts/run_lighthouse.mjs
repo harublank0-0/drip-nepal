@@ -3,11 +3,25 @@
 //
 //   node scripts/run_lighthouse.mjs --base <url> [--out <dir>] [--runs <n>] [path ...]
 //
-// Without paths it measures the home page `/`, the listing `/men` and the
-// first product page the home page links to. Each page is measured --runs
-// times (default 3) with Lighthouse's mobile defaults (a mid-range phone:
-// simulated slow 4G and a 4× slower CPU), and the run with the median
-// performance score is reported.
+// Without paths it measures the home page `/`, the listing `/men`, the first
+// product page the home page links to, and `/cart` and `/checkout` with a guest
+// cart. Each page is measured --runs times (default 3) with Lighthouse's mobile
+// defaults (a mid-range phone: simulated slow 4G and a 4× slower CPU), and the
+// run with the median performance score is reported.
+//
+// The cart (scripts/lighthouse_cart.mjs): before the first of those two pages
+// the script makes a guest cart through the app, as a browser would: it gets the
+// product page for the session and `XSRF-TOKEN` cookies, reads the first variant
+// that can be bought from the page's Inertia props, posts `addCartItem` with
+// `X-XSRF-TOKEN`, and keeps the `dripnepal_cart` cookie of the answer. Lighthouse
+// then sends all those cookies with every request of the two page loads
+// (`--extra-headers`), so each is measured as a guest with one line in the cart.
+// `/checkout` renders the delivery step, whose forms load on demand after
+// hydration: that is what is measured. The cookie values are written into the
+// reports as part of the run's settings, so they are removed from the report files
+// (the cart is the lab's, in a database that does not outlive the job). A cart that
+// cannot be made is reported on stderr and in the table, and the two pages are
+// skipped: that is not a failure, since the script is report-only.
 //
 // The app is reached through a gzip proxy started here: production's Caddy
 // compresses responses (`encode zstd gzip`, docker/Caddyfile) and the app
@@ -18,14 +32,16 @@
 // It writes <out>/<page>.report.html and .json for each reported run and a
 // Markdown table, to stdout and to $GITHUB_STEP_SUMMARY when set, beside the
 // budgets of docs/08 §10.1. A missed budget is reported, never failed; the
-// script exits 1 only when a page cannot be measured. Lighthouse runs with
-// error reporting off, so nothing is sent to a third party.
+// script exits 1 only when a page cannot be measured (a page skipped for want
+// of a cart was not measured, and does not count). Lighthouse runs with error
+// reporting off, so nothing is sent to a third party.
 import { spawn } from 'node:child_process'
-import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { createGzip } from 'node:zlib'
+import { makeCart } from './lighthouse_cart.mjs'
 
 const { values: args, positionals } = parseArgs({
   options: {
@@ -49,6 +65,9 @@ const LIGHTHOUSE = resolve('node_modules/.bin/lighthouse')
 // docs/08 §10.1. INP needs a person's input, so a lab run reports Total Blocking Time beside it.
 const KB = 1024
 const BUDGETS = { lcp: 2500, tbt: 200, cls: 0.1, transfer: 1024 * KB }
+
+// The pages measured with a guest cart (the default list names them, and so does a path given on the command line).
+const CART_PAGES = new Set(['/cart', '/checkout'])
 
 // Text responses are gzip-compressed for a client that accepts it, as Caddy's `encode` does.
 const COMPRESSIBLE = /^(text\/|application\/(javascript|json|manifest\+json|xml)|image\/svg\+xml)/
@@ -89,9 +108,25 @@ function startProxy() {
   })
 }
 
+// The reports record the run's settings, `extraHeaders` among them, so the cookie values of a
+// cart are replaced in both files before they are read or kept.
+function scrub(prefix, secrets) {
+  for (const extension of ['json', 'html']) {
+    const file = `${prefix}.report.${extension}`
+    try {
+      let text = readFileSync(file, 'utf8')
+      for (const secret of secrets) text = text.split(secret).join('[redacted]')
+      writeFileSync(file, text)
+    } catch {
+      // A report that cannot be read fails the run below, where it is read.
+    }
+  }
+}
+
 // One Lighthouse run of `url`, its report files at `<prefix>.report.{json,html}`. It runs
-// asynchronously: the proxy in this process answers Chrome while it runs.
-async function lighthouse(url, prefix) {
+// asynchronously: the proxy in this process answers Chrome while it runs. `cart`, when the
+// page needs one, is what `makeCart` answered: its cookies go with every request of the load.
+async function lighthouse(url, prefix, cart = null) {
   const child = spawn(
     LIGHTHOUSE,
     [
@@ -102,6 +137,7 @@ async function lighthouse(url, prefix) {
       '--output=html',
       `--output-path=${prefix}`,
       '--no-enable-error-reporting',
+      ...(cart ? [`--extra-headers=${JSON.stringify({ Cookie: cart.cookie })}`] : []),
       '--chrome-flags=--headless=new --no-sandbox',
     ],
     { stdio: ['ignore', 'inherit', 'inherit'] }
@@ -111,6 +147,7 @@ async function lighthouse(url, prefix) {
     child.on('close', (code, signal) => done(code ?? signal))
   })
   if (exit !== 0) return { error: `Lighthouse exited with ${exit}` }
+  if (cart) scrub(prefix, cart.secrets)
   const report = JSON.parse(readFileSync(`${prefix}.report.json`, 'utf8'))
   if (report.runtimeError)
     return { error: `${report.runtimeError.code}: ${report.runtimeError.message}` }
@@ -144,23 +181,67 @@ try {
     name: path.replace(/[^a-z0-9]+/gi, '_') || 'home',
     path,
   }))
-  if (pages.length === 0) {
+  // The first product page the home page links to.
+  let product = null
+  const productOfHome = async () => {
     const home = await fetch(`${proxy}/`).then((response) => response.text())
-    const product = home.match(/href="(\/p\/[^"?#]+)"/)?.[1]
+    return home.match(/href="(\/p\/[^"?#]+)"/)?.[1] ?? null
+  }
+  if (pages.length === 0) {
+    product = await productOfHome()
     if (!product) throw new Error('the home page links to no product: is the catalogue seeded?')
     pages = [
       { name: 'home', path: '/' },
       { name: 'listing', path: '/men' },
       { name: 'product', path: product },
+      { name: 'cart', path: '/cart' },
+      { name: 'checkout', path: '/checkout' },
     ]
+  }
+
+  // The guest cart of the cart pages, made once, when the first of them comes up.
+  let cart = null
+  async function guestCart() {
+    if (cart) return cart
+    try {
+      product ??= await productOfHome()
+      cart = product
+        ? await makeCart(proxy, product)
+        : { ok: false, reason: 'the home page links to no product' }
+    } catch (error) {
+      cart = { ok: false, reason: error instanceof Error ? error.message : String(error) }
+    }
+    if (!cart.ok) {
+      process.stderr.write(
+        `T-PERF-003: no guest cart (${cart.reason}); ${[...CART_PAGES].join(' and ')} are skipped\n`
+      )
+    }
+    return cart
   }
 
   const rows = []
   for (const page of pages) {
+    let held = null
+    if (CART_PAGES.has(page.path)) {
+      held = await guestCart()
+      if (!held.ok) {
+        // Not measured, and not a failure: the figures of the other pages stand.
+        const cells = [
+          `\`${page.path}\``,
+          `skipped: no guest cart (${held.reason})`,
+          '',
+          '',
+          '',
+          '',
+        ]
+        rows.push(`| ${cells.join(' | ')} |`)
+        continue
+      }
+    }
     const measured = []
     for (let run = 1; run <= runs; run++) {
       const prefix = join(out, `${page.name}-${run}`)
-      const result = await lighthouse(`${proxy}${page.path}`, prefix)
+      const result = await lighthouse(`${proxy}${page.path}`, prefix, held)
       if (result.error) {
         failed = true
         rows.push(`| \`${page.path}\` | failed: ${result.error} | | | | | |`)
@@ -196,6 +277,12 @@ try {
     '',
     `Median of ${runs} run(s) per page; simulated slow 4G and a 4× slower CPU. Budgets (docs/08 §10.1): LCP ≤ 2.5 s, CLS ≤ 0.1, the listing's first-load transfer ≤ 1 MB; INP ≤ 200 ms needs real input, so Total Blocking Time stands in for it here.`,
     '',
+    ...(pages.some((page) => CART_PAGES.has(page.path))
+      ? [
+          `\`/cart\` and \`/checkout\` are measured as a guest with one line in the cart: the first variant of the product page that can be bought, added through the app as a browser adds it (the page's cookies, then \`addCartItem\`). \`/checkout\` shows the delivery step, whose forms load on demand after hydration. 08 §10.1 names the cart in its LCP, INP and CLS row and not the checkout, which is reported against the same figures.`,
+          '',
+        ]
+      : []),
     `A lab run, unlike production: HTTP/1.1 without TLS behind a gzip proxy (Caddy serves HTTP/2 over TLS), the runner's Chrome, a synthetic catalogue, and development mode, which has no CSP. Compare its figures from run to run, not with field data.`,
     '',
     '| Page | Score | LCP | TBT | CLS | Transfer |',

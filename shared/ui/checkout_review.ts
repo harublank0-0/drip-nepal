@@ -12,9 +12,11 @@ import type { Money } from './cart_notices.js'
  * `PRICE_CHANGED` carries in its `quote` member, the same shape), says which
  * problems block "Place order" and which group a problem is about, compares two
  * quotes to find what changed, builds the exact `placeOrder` body, says what
- * each failed `placeOrder` or `quoteCheckout` means for the page, and decides
+ * each failed `placeOrder` or `quoteCheckout` means for the page, decides
  * whether an order the server lists is the one the customer asked for (R1-S part
- * 4g-iii-a: the "Checking your order…" panel and "This order was already placed").
+ * 4g-iii-a: the "Checking your order…" panel and "This order was already placed"),
+ * and tells the answers that mean a signed-in customer's session ended from a
+ * guest's stale token (R1-S part 4g-iii-b: `sessionEnded`, `retryAfterRefresh`).
  */
 export type { Money }
 
@@ -358,6 +360,68 @@ export function changesBetween(before: Quote, after: Quote): QuoteChanges {
 // ---- what a failed call means ---------------------------------------------
 
 /*
+ * The answers that mean the server no longer knows the account a checkout page was
+ * rendered for (docs/08 §7.1 "Session expiry", §11.4 rule 4; 07 §3.3 row 2 and the
+ * paragraph on routes a guest may call; R1-S part 4g-iii-b). Since R1-S parts 4e and
+ * 4f-ii `quoteCheckout`, `placeOrder` and the cart writes accept guests, so a session
+ * that ended no longer answers 401 there:
+ * - 403 `FORBIDDEN` ("Your session expired. Reload the page and try again."): the
+ *   page's XSRF token belongs to a session the server no longer has. The codes
+ *   `EMAIL_NOT_VERIFIED` and `ACCOUNT_SUSPENDED` are other answers and are not this;
+ * - 422 `VALIDATION_FAILED` with an `unknown_field` error at `address_id`: the token is
+ *   fresh again, the session is not, so the guest validator refused the signed-in body;
+ * - 401 `UNAUTHENTICATED`, which the operations that still need an account answer
+ *   (`updateMe`, the add-phone form).
+ * Callers ask this only on a page rendered with an account (`account !== null`): the
+ * answer on a guest's page is not the end of a session (`isStaleToken`).
+ */
+export function isStaleToken(problem: Problem): boolean {
+  return problem.code === 'FORBIDDEN'
+}
+
+function refusedAccountBody(problem: Problem): boolean {
+  return (
+    problem.code === 'VALIDATION_FAILED' &&
+    (problem.errors ?? []).some(
+      (item) => item.field === 'address_id' && item.code === 'unknown_field'
+    )
+  )
+}
+
+export function sessionEnded(problem: Problem): boolean {
+  return problem.code === 'UNAUTHENTICATED' || isStaleToken(problem) || refusedAccountBody(problem)
+}
+
+/*
+ * A guest whose session expired after its idle time (2 hours) holds an XSRF token the
+ * server no longer knows, so the call is answered 403 `FORBIDDEN` once (07 §3.3). A guest
+ * has no account to sign in to, so the page asks the server for a fresh token (`refresh`,
+ * one cheap partial reload of the page) and sends the same call once more: for
+ * `placeOrder` the same key and body, which is safe, since the key is idempotent (06 §7).
+ * `retryAfterRefresh(send, …)` is `send` with that behaviour, one refresh for the whole
+ * call (`apiCall` runs `send` again for `IDEMPOTENCY_IN_PROGRESS`, which does not ask for
+ * another refresh). A refresh that fails gives the first error back, and a second
+ * failure of the same call is handled as any other: by `placeOutcomeOf`, `quoteOutcomeOf`.
+ * `isStale` says which error is the stale token. Pure, so a test runs it without a browser.
+ */
+export function retryAfterRefresh<T>(
+  send: () => Promise<T>,
+  options: { isStale: (error: unknown) => boolean; refresh: () => Promise<boolean> }
+): () => Promise<T> {
+  let refreshed = false
+  return async () => {
+    try {
+      return await send()
+    } catch (error) {
+      if (refreshed || !options.isStale(error)) throw error
+      refreshed = true
+      if (!(await options.refresh())) throw error
+      return send()
+    }
+  }
+}
+
+/*
  * What a failed `placeOrder` means for the page (docs/08 §11.4 "Outcomes of
  * 'Place order'"). The kinds are the page's reactions, and `unknown` is the one
  * every other answer falls into (a network error is not a problem at all, so it
@@ -379,6 +443,12 @@ export function changesBetween(before: Quote, after: Quote): QuoteChanges {
  * - `invalid`: 422 `VALIDATION_FAILED`, nothing was stored.
  * - `unverified`, `rate_limited`, `paused`: 403 `EMAIL_NOT_VERIFIED`, 429, 503
  *   `PROVIDER_UNAVAILABLE`.
+ * - `session_ended`: on a page rendered for a signed-in customer, an answer that
+ *   means the server no longer knows the account (`sessionEnded`, below): nothing
+ *   was executed, and the page keeps a draft and sends the customer to sign in
+ *   (R1-S part 4g-iii-b). On a guest's page the same answers are what they were:
+ *   a 403 is retried once with a fresh token (`retryAfterRefresh`) and, failing
+ *   again, is `unknown`.
  */
 export type PlaceOutcome =
   | { kind: 'price_changed'; quote: Quote }
@@ -387,9 +457,15 @@ export type PlaceOutcome =
   | { kind: 'unverified' }
   | { kind: 'rate_limited' }
   | { kind: 'paused' }
+  | { kind: 'session_ended' }
   | { kind: 'unknown' }
 
-export function placeOutcomeOf(problem: Problem): PlaceOutcome {
+/*
+ * `signedIn` is whether the page was rendered with an account (`account !== null`):
+ * only then are the answers of `sessionEnded` the end of a session.
+ */
+export function placeOutcomeOf(problem: Problem, signedIn: boolean): PlaceOutcome {
+  if (signedIn && sessionEnded(problem)) return { kind: 'session_ended' }
   switch (problem.code) {
     case 'PRICE_CHANGED':
       return isQuote(problem.quote)
@@ -426,16 +502,19 @@ export function placeOutcomeOf(problem: Problem): PlaceOutcome {
  *   only, a 503 `PROVIDER_UNAVAILABLE` clears it too: nothing was stored.
  * - `ready`: nothing was stored, so the same key may go out again, or an edit
  *   re-key it (rule 1): for a first send only, a 422 `VALIDATION_FAILED`, a 403
- *   `EMAIL_NOT_VERIFIED`, a 429, or a call that never left.
+ *   `EMAIL_NOT_VERIFIED`, a 429, the end of a signed-in customer's session
+ *   (`session_ended`: the stale token, the refused body and the unknown account
+ *   are all refused before anything runs, 07 §3.3), or a call that never left.
  * - `keep`: the intent stays `sent` and frozen. The outcome of a call may be
  *   unknown (a network failure, a timeout, a 5xx, 409 `IDEMPOTENCY_IN_PROGRESS`
  *   after its retries, 422 `IDEMPOTENCY_KEY_REUSED`, 400
- *   `IDEMPOTENCY_KEY_REQUIRED`, any other 403). And a resend of an intent that was
- *   already `sent` never unfreezes it, whatever it is answered, 403
- *   `EMAIL_NOT_VERIFIED`, 422 `VALIDATION_FAILED` (an expired session can turn a
- *   resend into one), 429, 503 (the kill switch is checked before the idempotent
- *   replay) or "never left" included: an earlier call with this key may have
- *   committed.
+ *   `IDEMPOTENCY_KEY_REQUIRED`, any other 403 on a guest's page). And a resend of
+ *   an intent that was already `sent` never unfreezes it, whatever it is answered,
+ *   403 `EMAIL_NOT_VERIFIED`, 422 `VALIDATION_FAILED` (an expired session can turn
+ *   a resend into one), 429, 503 (the kill switch is checked before the idempotent
+ *   replay), `session_ended` or "never left" included: an earlier call with this
+ *   key may have committed. The customer who signs in again finds the intent of
+ *   their account where it was left (`sent`: "Checking your order…" first).
  */
 export type SendResult =
   | PlaceOutcome
@@ -456,6 +535,7 @@ export function intentActionFor(result: SendResult, context: { wasSent: boolean 
     case 'invalid':
     case 'unverified':
     case 'rate_limited':
+    case 'session_ended':
     case 'not_sent':
       return context.wasSent ? 'keep' : 'ready'
     case 'unknown':
@@ -469,12 +549,23 @@ export function intentActionFor(result: SendResult, context: { wasSent: boolean 
  * `fields` is a guest's 422 with field errors, which land on the step-1 form;
  * `unverified` is 403 `EMAIL_NOT_VERIFIED`; `paused` is 503; `rate_limited` is
  * 429, which `useApiMutation` already shows; `gone` is a signed-in customer's
- * `address_id` that is not theirs any more (404); anything else is `failed`,
- * with the message the problem alert gives it.
+ * `address_id` that is not theirs any more (404); `session_ended` is a signed-in
+ * customer's session that the server no longer knows (`sessionEnded`, R1-S part
+ * 4g-iii-b); anything else is `failed`, with the message the problem alert gives
+ * it. `guest` is whether the body is a guest's, which is whether the page is: only a
+ * signed-in customer's page can have its session end.
  */
-export type QuoteOutcome = 'fields' | 'unverified' | 'paused' | 'rate_limited' | 'gone' | 'failed'
+export type QuoteOutcome =
+  | 'fields'
+  | 'unverified'
+  | 'paused'
+  | 'rate_limited'
+  | 'gone'
+  | 'session_ended'
+  | 'failed'
 
 export function quoteOutcomeOf(problem: Problem, guest: boolean): QuoteOutcome {
+  if (!guest && sessionEnded(problem)) return 'session_ended'
   if (problem.code === 'EMAIL_NOT_VERIFIED') return 'unverified'
   if (problem.code === 'PROVIDER_UNAVAILABLE') return 'paused'
   if (problem.code === 'RATE_LIMITED') return 'rate_limited'
