@@ -16,8 +16,8 @@ import { money } from '#transformers/catalog/storefront_transformer'
  * still ahead, so a page reopened later never shows a promise that has passed;
  * the server decides it, so the server's markup and the browser's agree. A
  * `completed` package still shows its cash and estimate: no package reaches it
- * before the seller's order handling (R1-S part 6), which also brings the
- * customer's order pages that say what happened to it.
+ * before the seller's order handling (R1-S part 6), and the customer's order
+ * pages of part 5 say what happened to it.
  */
 const ENDED: ReadonlySet<string> = new Set(['cancelled', 'rejected'])
 
