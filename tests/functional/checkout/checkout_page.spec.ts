@@ -2,6 +2,7 @@ import { test } from '@japa/runner'
 import type { Assert } from '@japa/assert'
 import db from '@adonisjs/lucid/services/db'
 import { appUrl } from '#config/storefront'
+import { recentPlacedOrder } from '#modules/orders/queries'
 import { LEGAL_DOCUMENTS, LEGAL_DOCUMENT_SLUGS } from '#modules/platform/legal_documents'
 import { legalDocumentLinkJson } from '#transformers/legal_document_transformer'
 import { testBrowser } from '#tests/support/browser'
@@ -9,18 +10,30 @@ import { world } from '#tests/support/catalog'
 import {
   ITEMS,
   PHONE,
+  PLACE,
   addLine,
   call,
   cartCookies,
+  cartOfToken,
+  cartOfUser,
   customer,
   forgetMade,
+  guestPlaceBody,
+  placeBody,
   savedAddress,
   tee,
   tokenOf,
   visitor,
 } from '#tests/support/checkout'
+import { key } from '#tests/support/courier_http'
 import type { Guest } from '#tests/support/identity'
 import { useJobBoss } from '#tests/support/jobs'
+import {
+  insertGuestOrder,
+  insertLocation,
+  insertOrder,
+  orderValues,
+} from '#tests/support/schema_rows'
 import { setShopStatus } from '#tests/support/shops'
 import { publishedPlain } from '#tests/support/storefront_products'
 
@@ -55,6 +68,22 @@ import { publishedPlain } from '#tests/support/storefront_products'
  *   `pending_verification` account is `email_verified` false.
  * - T-CHK-018, two customers: each page holds only that customer's addresses
  *   [T-SEC-001, T-SEC-036].
+ * - T-CHK-019 (new, R1-S part 4g-iii-a), the page's own recovery (02 J-05 Recovery
+ *   row, AC-J05-12; 08 §11.4): `placed_order`, the caller's newest order of the
+ *   last 72 hours as `number`, `placed_at` and `grand_total` and nothing else.
+ *   A signed-in customer whose cart an order just converted gets the page (200,
+ *   not the redirect) with that order, as server HTML, as an Inertia visit and
+ *   as the partial reload the browser asks for; an order older than 72 hours
+ *   gives the redirect, one inside the window the page, and the newest order
+ *   wins; a customer with items again gets the recent order as a prop and the
+ *   cart with it; a guest whose session lists the order gets it after placing,
+ *   and a browser that did not place it gets the redirect; another customer's
+ *   order, a guest's order for an account and an account's order for a guest
+ *   never appear. A partial reload of the page is never redirected, as the
+ *   order check needs: with an empty cart and no recent order it answers 200,
+ *   `placed_order` null and the empty cart, while a full visit still goes to
+ *   `/cart`. `recentPlacedOrder` itself: a guest's list finds only orders
+ *   with no account, the newest in the window, and no list is no order.
  *
  * The limiter store commits on its own connection, so each test deletes the keys
  * it made (docs/10 §3.3).
@@ -118,6 +147,24 @@ async function visit(client: Guest, path: string) {
     headers: {
       'X-Inertia': 'true',
       'X-Inertia-Version': await versionOfBuild(),
+      'X-Forwarded-For': client.ip,
+    },
+  })
+  return {
+    status: response.status,
+    headers: response.headers,
+    page: (await response.json()) as Page,
+  }
+}
+
+// The page as the browser's partial reload gets it: one prop of the checkout page, by name.
+async function partialVisit(client: Guest, path: string, only: string) {
+  const response = await client.browser.request(path, {
+    headers: {
+      'X-Inertia': 'true',
+      'X-Inertia-Version': await versionOfBuild(),
+      'X-Inertia-Partial-Component': 'storefront/checkout',
+      'X-Inertia-Partial-Data': only,
       'X-Forwarded-For': client.ip,
     },
   })
@@ -442,5 +489,299 @@ test.group('T-CHK-018 the checkout page', (group) => {
     }
     // A signed-in customer's own carts differ too, so neither page shows the other's lines.
     assert.notDeepEqual(propsOf(firstView.page).cart, propsOf(secondView.page).cart)
+  })
+})
+
+// What `userWithCart` puts in the cart, priced for Kathmandu: 3 x 129900 plus the valley's fee of 10000.
+const TOTAL = 399700
+const HOUR_MS = 60 * 60 * 1000
+
+type PlacedOrderProps = { number: string; placed_at: string; grand_total: Money }
+const placedOrderOf = (page: Page | null) => propsOf(page).placed_order as PlacedOrderProps | null
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * HOUR_MS)
+
+const place = (client: Guest, body: unknown) =>
+  call(client, 'POST', PLACE, body, { 'Idempotency-Key': key() })
+
+// A signed-in customer's order, placed through the real `placeOrder`: its number.
+async function placeAsUser(s: Awaited<ReturnType<typeof userWithCart>>) {
+  const addressId = await savedAddress(s.client)
+  const cart = await cartOfUser(s.user.id)
+  const response = await place(s.client, placeBody(addressId, TOTAL, cart.version))
+  if (response.status !== 201) throw new Error(`placeOrder answered ${response.status}`)
+  return response.body.data.number as string
+}
+
+// A guest who fills a cart and places it: the browser and the order's number.
+async function guestPlaces() {
+  const t = await tee()
+  const client = await visitor()
+  await addLine(client, t.bm, 2)
+  await addLine(client, t.wm, 1)
+  const { token } = tokenOf(client)
+  const cart = await cartOfToken(token)
+  const response = await place(client, guestPlaceBody(TOTAL, cart.version))
+  if (response.status !== 201) throw new Error(`placeOrder answered ${response.status}`)
+  return { t, client, number: response.body.data.number as string }
+}
+
+test.group('T-CHK-019 the checkout page after an order was placed', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
+  group.each.teardown(forgetMade)
+
+  test('T-CHK-019 a signed-in customer whose cart an order just converted gets the page, with that order as placed_order, as HTML, as a visit and as the partial reload [AC-J05-12]', async ({
+    assert,
+  }) => {
+    const s = await userWithCart()
+    // Before the order there is none, and the page is the checkout.
+    const before = await html(s.client, PATH)
+    assert.equal(before.status, 200)
+    assert.isNull(placedOrderOf(before.page))
+
+    const number = await placeAsUser(s)
+    const row = await db.from('orders').where('number', number).firstOrFail()
+    const expected = {
+      number,
+      placed_at: new Date(row.placed_at).toISOString(),
+      grand_total: { amount_minor: TOTAL, currency: 'NPR' },
+    }
+
+    const view = await html(s.client, PATH)
+    assert.equal(view.status, 200, 'the empty cart of an order just placed is not a redirect')
+    assert.equal(view.page?.component, 'storefront/checkout')
+    assert.equal(cacheControl(view), 'private, no-store')
+    assert.equal(view.headers.get('x-robots-tag'), 'noindex')
+    assert.deepEqual(placedOrderOf(view.page), expected)
+    // Exactly the number, the time and the total: no address, no lines, no contact.
+    assert.deepEqual(Object.keys(placedOrderOf(view.page)!).sort(), [
+      'grand_total',
+      'number',
+      'placed_at',
+    ])
+    assert.equal((propsOf(view.page).cart as CartProps).item_count, 0)
+    // The server's markup already says so, before any script runs.
+    assert.include(view.markup, `Your order ${number} was placed.`)
+
+    const visited = await visit(s.client, PATH)
+    assert.equal(visited.status, 200)
+    assert.deepEqual(visited.page.props.placed_order, expected)
+
+    // The partial reload the browser asks for when an answer was lost: that prop alone.
+    const partial = await partialVisit(s.client, PATH, 'placed_order')
+    assert.equal(partial.status, 200)
+    assert.equal(partial.page.component, 'storefront/checkout')
+    assert.equal(cacheControl(partial), 'private, no-store')
+    assert.deepEqual(partial.page.props.placed_order, expected)
+    assert.notProperty(partial.page.props, 'cart')
+    assert.notProperty(partial.page.props, 'addresses')
+    assert.notProperty(partial.page.props, 'account')
+
+    // With `cart`, as the order check asks: the converted cart has no line, which is what makes
+    // the order this cart's (`cartHasNoLines`).
+    const withCart = await partialVisit(s.client, PATH, 'placed_order,cart')
+    assert.deepEqual(withCart.page.props.placed_order, expected)
+    assert.equal((withCart.page.props.cart as CartProps).item_count, 0)
+  })
+
+  test('T-CHK-019 an order older than 72 hours is not recovered: the empty cart goes to /cart; one inside the window is, and the newest wins [AC-J05-12, A-32]', async ({
+    assert,
+  }) => {
+    const { user, client } = await customer()
+    await insertLocation()
+    const insertAt = async (hours: number) => {
+      const [row] = await db
+        .table('orders')
+        .insert(orderValues(user.id, { placed_at: hoursAgo(hours) }))
+        .returning(['number'])
+      return row.number as string
+    }
+
+    await insertAt(73)
+    assertRedirectsToCart(assert, await html(client, PATH), 'an order placed 73 hours ago')
+
+    const inside = await insertAt(71)
+    const first = await html(client, PATH)
+    assert.equal(first.status, 200, 'an order placed 71 hours ago is still recovered')
+    assert.equal(placedOrderOf(first.page)?.number, inside)
+    assert.equal(placedOrderOf(first.page)?.grand_total.amount_minor, 110000)
+
+    const newest = await insertAt(2)
+    const second = await html(client, PATH)
+    assert.equal(second.status, 200)
+    assert.equal(placedOrderOf(second.page)?.number, newest)
+  })
+
+  test('T-CHK-019 a customer who has items again still gets the recent order as a prop, with the cart; the page decides what to show [AC-J05-12]', async ({
+    assert,
+  }) => {
+    const s = await userWithCart()
+    const number = await placeAsUser(s)
+    // The converted cart is gone, and one more line starts a new cart.
+    await addLine(s.client, s.wm, 1)
+
+    const view = await html(s.client, PATH)
+    assert.equal(view.status, 200)
+    assert.equal((propsOf(view.page).cart as CartProps).item_count, 1)
+    assert.equal(placedOrderOf(view.page)?.number, number)
+    assert.equal(placedOrderOf(view.page)?.grand_total.amount_minor, TOTAL)
+
+    const partial = await partialVisit(s.client, PATH, 'placed_order')
+    assert.equal(partial.status, 200)
+    assert.equal((partial.page.props.placed_order as PlacedOrderProps).number, number)
+  })
+
+  test('T-CHK-019 a partial reload of the page is never redirected: with an empty cart and no recent order it answers placed_order null and the empty cart, while a full visit still goes to /cart [AC-J05-12, 08 §11.4]', async ({
+    assert,
+  }) => {
+    // A signed-in customer with no cart and no order, and a guest with neither.
+    const { client } = await customer()
+    const stranger = await visitor()
+    for (const [who, label] of [
+      [client, 'a signed-in customer'],
+      [stranger, 'a guest'],
+    ] as const) {
+      assertRedirectsToCart(assert, await html(who, PATH), `${label}, a full visit`)
+
+      // What the order check asks for: 200 and the two props, `placed_order` empty and the cart too.
+      const partial = await partialVisit(who, PATH, 'placed_order,cart')
+      assert.equal(partial.status, 200, `${label}, the partial reload`)
+      assert.equal(partial.page.component, 'storefront/checkout')
+      assert.equal(cacheControl(partial), 'private, no-store')
+      assert.isNull(partial.page.props.placed_order)
+      assert.equal((partial.page.props.cart as CartProps).item_count, 0)
+      assert.notProperty(partial.page.props, 'addresses')
+
+      // A reload that names another page's component is no partial reload of this one: it is redirected.
+      const elsewhere = await who.browser.request(PATH, {
+        headers: {
+          'X-Inertia': 'true',
+          'X-Inertia-Version': await versionOfBuild(),
+          'X-Inertia-Partial-Component': 'storefront/cart',
+          'X-Inertia-Partial-Data': 'cart',
+          'X-Forwarded-For': who.ip,
+        },
+      })
+      assert.equal(elsewhere.status, 302, `${label}, a reload of another page`)
+      assert.equal(elsewhere.headers.get('location'), '/cart')
+    }
+
+    // A cart that was emptied without an order: the same.
+    const s = await userWithCart()
+    for (const line of [s.bmLine, s.wmLine]) {
+      const removed = await call(s.client, 'DELETE', `${ITEMS}/${line}`)
+      assert.equal(removed.status, 200, removed.text)
+    }
+    assertRedirectsToCart(assert, await html(s.client, PATH), 'an emptied cart, a full visit')
+    const emptied = await partialVisit(s.client, PATH, 'placed_order,cart')
+    assert.equal(emptied.status, 200)
+    assert.isNull(emptied.page.props.placed_order)
+    assert.equal((emptied.page.props.cart as CartProps).item_count, 0)
+  })
+
+  test('T-CHK-019 a cart that has lines, none of them buyable, still goes to /cart, whatever the customer ordered lately; only an empty cart is an order placed [AC-J05-01 "Empty", AC-J05-12]', async ({
+    assert,
+  }) => {
+    const shop = await world()
+    const plain = await publishedPlain(shop, { priceMinor: 50000, onHand: 5 })
+    const variant = plain.variants.get('PL')!
+    const { user, client } = await customer()
+    await addLine(client, variant, 1)
+    await insertLocation()
+    await db.table('orders').insert(orderValues(user.id, { placed_at: hoursAgo(2) }))
+    // The line can be bought, so the page renders, and the recent order is only data.
+    const buyable = await html(client, PATH)
+    assert.equal(buyable.status, 200)
+    assert.isNotNull(placedOrderOf(buyable.page))
+    // Sold out, the cart has a line and nothing to buy: the cart page says why, as before.
+    await db.from('inventory_items').where('variant_id', variant).update({ on_hand: 0 })
+    assertRedirectsToCart(assert, await html(client, PATH), 'every line sold out, an order lately')
+  })
+
+  test('T-CHK-019 a guest whose session lists the order gets it after placing; a browser that did not place it is sent to /cart [AC-J05-12, T-SEC-001]', async ({
+    assert,
+  }) => {
+    const { client, number } = await guestPlaces()
+
+    const view = await html(client, PATH)
+    assert.equal(view.status, 200, 'the guest who placed the order is not redirected')
+    assert.equal(view.page?.component, 'storefront/checkout')
+    assert.isNull(accountOf(view.page))
+    assert.equal((propsOf(view.page).cart as CartProps).item_count, 0)
+    const order = placedOrderOf(view.page)
+    assert.equal(order?.number, number)
+    assert.equal(order?.grand_total.amount_minor, TOTAL)
+    assert.include(view.markup, `Your order ${number} was placed.`)
+    const partial = await partialVisit(client, PATH, 'placed_order')
+    assert.equal((partial.page.props.placed_order as PlacedOrderProps).number, number)
+
+    // Another browser, which did not place it, has no cart and no order to be shown.
+    const stranger = await visitor()
+    assertRedirectsToCart(assert, await html(stranger, PATH), 'a browser that did not place it')
+  })
+
+  test("T-CHK-019 another customer's order never appears: not for another account, not for a guest, and a guest's order is not an account's [T-SEC-001]", async ({
+    assert,
+  }) => {
+    const first = await userWithCart()
+    const firstNumber = await placeAsUser(first)
+    const guest = await guestPlaces()
+
+    // Another customer with items: no order of theirs, so none.
+    const second = await userWithCart()
+    const secondView = await html(second.client, PATH)
+    assert.equal(secondView.status, 200)
+    assert.isNull(
+      placedOrderOf(secondView.page),
+      "neither the first customer's order nor the guest's"
+    )
+    assert.notInclude(JSON.stringify(secondView.page!.props), firstNumber)
+    assert.notInclude(JSON.stringify(secondView.page!.props), guest.number)
+
+    // A customer with no items and no order of their own is redirected, whoever else ordered.
+    const third = await customer()
+    assertRedirectsToCart(assert, await html(third.client, PATH), 'no order of their own')
+
+    // A guest browser that did not place the first customer's order does not get it either.
+    const stranger = await visitor()
+    assertRedirectsToCart(assert, await html(stranger, PATH), "another browser's session")
+
+    // The first customer's page holds their own order, not the guest's.
+    const firstView = await html(first.client, PATH)
+    assert.equal(placedOrderOf(firstView.page)?.number, firstNumber)
+  })
+
+  test("T-CHK-019 recentPlacedOrder: a guest's list finds only orders with no account, the newest in the window; no list, no order; an account finds its own [T-SEC-001, A-32]", async ({
+    assert,
+  }) => {
+    const old = await insertGuestOrder({ placed_at: hoursAgo(73) })
+    const earlier = await insertGuestOrder({ placed_at: hoursAgo(5) })
+    const newest = await insertGuestOrder({ placed_at: hoursAgo(1) })
+    const account = await insertOrder({ placed_at: hoursAgo(1) })
+    const stranger = await insertOrder({ placed_at: hoursAgo(1) })
+
+    const found = await recentPlacedOrder({
+      kind: 'guest',
+      numbers: [old.number, earlier.number, newest.number, account.number],
+    })
+    assert.equal(found?.number, newest.number)
+    assert.equal(found?.grandTotalMinor, 110000)
+    assert.instanceOf(found?.placedAt, Date)
+
+    // Past the window is no order; an account's order is a miss for a guest; no list, no query.
+    assert.isNull(await recentPlacedOrder({ kind: 'guest', numbers: [old.number] }))
+    assert.isNull(await recentPlacedOrder({ kind: 'guest', numbers: [account.number] }))
+    assert.isNull(await recentPlacedOrder({ kind: 'guest', numbers: ['DN-ZZZZZZZ'] }))
+    assert.isNull(await recentPlacedOrder({ kind: 'guest', numbers: [] }))
+
+    // An account finds its own newest order and nobody else's.
+    const own = await recentPlacedOrder({ kind: 'user', userId: account.customerUserId })
+    assert.equal(own?.number, account.number)
+    const other = await recentPlacedOrder({ kind: 'user', userId: stranger.customerUserId })
+    assert.equal(other?.number, stranger.number)
+    assert.isNull(
+      await recentPlacedOrder({ kind: 'user', userId: '00000000-0000-7000-8000-000000000000' })
+    )
   })
 })

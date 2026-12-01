@@ -22,9 +22,10 @@ import type { PlaceOrderBody } from '#shared/ui/checkout_review'
  * kept in `sessionStorage`: the same body keeps its key while `ready`, a changed
  * body gets a new one, a `sent` intent is never re-keyed, `backToReady` keeps
  * the key, `clearIntent` removes it, an entry older than 72 hours is ignored,
- * storage that throws never throws out of the store, and two owners have two
- * slots. The store is given a Map-based fake of `Storage`. The browser half of
- * the "Checking your order…" flow is the browser test of T-UI-017 (part 4g-iii).
+ * an entry whose body has no total in whole paisa is not an intent (R1-S part
+ * 4g-iii-a: the panel prints it), storage that throws never throws out of the
+ * store, and two owners have two slots. The store is given a Map-based fake of `Storage`. The browser half of
+ * the "Checking your order…" flow is the browser test of T-UI-017.
  */
 class FakeStorage implements IntentStorage {
   data = new Map<string, string>()
@@ -311,6 +312,22 @@ test.group('T-UI-017 the checkout intent: storage', () => {
         label: 'an unknown state',
         raw: '{"key":"x","state":"done","body":{},"created_at":1,"sent_at":null}',
       },
+      {
+        label: 'a body with no total',
+        raw: '{"key":"x","state":"sent","body":{},"created_at":1,"sent_at":2}',
+      },
+      {
+        label: 'a total that is text',
+        raw: '{"key":"x","state":"sent","body":{"expected_grand_total_minor":"634800"},"created_at":1,"sent_at":2}',
+      },
+      {
+        label: 'a total that is null',
+        raw: '{"key":"x","state":"sent","body":{"expected_grand_total_minor":null},"created_at":1,"sent_at":2}',
+      },
+      {
+        label: 'a total that is not whole paisa',
+        raw: '{"key":"x","state":"sent","body":{"expected_grand_total_minor":12.5},"created_at":1,"sent_at":2}',
+      },
     ])
     .run(({ assert }, { raw }) => {
       const storage = new FakeStorage()
@@ -319,6 +336,21 @@ test.group('T-UI-017 the checkout intent: storage', () => {
       assert.isNull(readIntent('u1'))
       assert.equal(intentFor('u1', body()).state, 'ready')
     })
+
+  test('T-UI-017 an entry whose total is not a number never reaches the panel: it is dropped when read, so no "Rs NaN" [08 §11.4]', ({
+    assert,
+  }) => {
+    const storage = new FakeStorage()
+    const first = made(storage)
+    first.markSent('u1', first.intentFor('u1', body(634800)))
+    // The stored entry is edited by hand: the total is no longer a number.
+    const edited = JSON.parse(storage.getItem(intentSlot('u1'))!)
+    edited.body.expected_grand_total_minor = 'NaN'
+    storage.setItem(intentSlot('u1'), JSON.stringify(edited))
+    const reloaded = made(storage)
+    assert.isNull(reloaded.readIntent('u1'))
+    assert.isNull(storage.getItem(intentSlot('u1')))
+  })
 
   test('T-UI-017 clearAllIntents removes every owner and nothing else [08 §11.4 rule 3, logOut]', ({
     assert,

@@ -549,6 +549,58 @@ export async function orderConfirmation(
   }
 }
 
+/*
+ * The order the checkout page's own recovery looks for (docs/08 §11.4
+ * "Checking your order…"; 02 J-05 Recovery row, AC-J05-12, AC-J05-18; 05 §8.3;
+ * R1-S part 4g-iii-a). R1-S has no `listMyOrders` yet, so `/checkout` reads the
+ * customer's latest order itself, as its `placed_order` prop, and the browser
+ * reads it again with a partial reload when an answer was lost. It returns the
+ * number, the time and the total, and nothing else of the order.
+ *
+ * - A signed-in customer: their newest order, through `orders_customer_list_idx`
+ *   (`customer_user_id`, `placed_at DESC`, `id DESC`).
+ * - A guest: the newest of the orders their session lists (`numbers`, the list
+ *   `placeOrder` keeps, controllers/support/guest_orders.ts: five at most),
+ *   among the orders with no account, so a number that names an account's order
+ *   is a miss. A guest whose session lists none has no order and no query is made.
+ * - Only an order placed within `PLACED_ORDER_WINDOW_HOURS` counts, the time a
+ *   `placeOrder` key is kept (A-32): past it the same key could no longer replay
+ *   the order, and the page no longer speaks of it. The window is counted on the
+ *   database's clock, as `placed_at` is.
+ */
+export const PLACED_ORDER_WINDOW_HOURS = 72
+
+export type RecentOrder = { number: string; placedAt: Date; grandTotalMinor: number }
+
+export type RecentOrderOwner =
+  | { kind: 'user'; userId: string }
+  | { kind: 'guest'; numbers: readonly string[] }
+
+export async function recentPlacedOrder(
+  owner: RecentOrderOwner,
+  options: ReadOptions = {}
+): Promise<RecentOrder | null> {
+  if (owner.kind === 'guest' && owner.numbers.length === 0) return null
+  const client = options.client ?? db
+  const query = client
+    .from('orders')
+    .whereRaw('placed_at > now() - make_interval(hours => ?::int)', [PLACED_ORDER_WINDOW_HOURS])
+    .orderBy('placed_at', 'desc')
+    .orderBy('id', 'desc')
+    .select('number', 'placed_at', 'grand_total_minor')
+  if (owner.kind === 'user') query.where('customer_user_id', owner.userId)
+  else query.whereNull('customer_user_id').whereIn('number', [...owner.numbers])
+  const row: { number: string; placed_at: Date; grand_total_minor: string | number } | null =
+    await query.first()
+  return row
+    ? {
+        number: row.number,
+        placedAt: row.placed_at,
+        grandTotalMinor: Number(row.grand_total_minor),
+      }
+    : null
+}
+
 export type ShopOrderEmail = {
   id: string
   number: string

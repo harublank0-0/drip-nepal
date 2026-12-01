@@ -1,34 +1,34 @@
-import type { RefObject } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import { Link } from '@adonisjs/inertia/react'
 import { formatNPR } from '@shared/format/money'
-import type { IntentShown } from '@shared/ui/checkout_intent'
 import { t } from '~/lib/checkout_text'
 import { Button } from '~/components/ui/button'
-import { UnknownOrderAlert } from '~/components/checkout/unknown_order_alert'
 
 /*
- * The three panels that take the place of the checkout steps (docs/08 §2.7,
- * §11.4; 02 J-05, AC-J05-14, AC-FR-CHK-001-2; R1-S part 4g-ii). Each has a
- * heading that takes focus when the panel appears (08 §9.1), and nothing else
- * to do on the page: no quote is asked, no order can be placed.
+ * The panels that take the place of the checkout steps (docs/08 §2.7, §11.4;
+ * 02 J-05, AC-J05-12, AC-J05-14, AC-J05-18, AC-FR-CHK-001-2; R1-S parts 4g-ii and
+ * 4g-iii-a). Each has a heading, and nothing else to do on the page: no quote is
+ * asked, no order can be placed. `CheckingOrderPanel`, "Checking your order…",
+ * is in its own file.
  *
  * - `PausedPanel`: checkout is off (the kill switch, `checkout_enabled`), seen
  *   when the page opens with it off or when a call answers 503
  *   `PROVIDER_UNAVAILABLE` (`detail` is then the banner text the server
- *   sent). The cart is kept, and the link goes back to it.
+ *   sent). The cart is kept, and the link goes back to it. Its heading takes
+ *   focus when the panel appears (08 §9.1).
  * - `VerifyPanel`: the signed-in customer's email is not verified, which the
  *   API would answer 403 `EMAIL_NOT_VERIFIED`; the link goes to `/verify-email`.
- * - `PendingOrderPanel`: this tab holds an intent that was `sent` and never
- *   answered, from an earlier page load (docs/08 §11.4 rules 2 and 3). It is never
- *   re-keyed, so the page offers one thing, resending the same key and body
- *   (`UnknownOrderAlert`), in place of the steps: a review of another address or
- *   total beside a button that sends the stored order would say one thing and do
- *   another. It says which order that is: the total the stored body would place
- *   (`expected_grand_total_minor`) and, for a guest, the name and place their intent
- *   was shown with; a signed-in customer's body holds only an address ID, so the
- *   total is all it shows. "Back to your cart" is the way out of the page; it
- *   discards nothing, since the intent stays frozen (rule 2). Part 4g-iii replaces
- *   it with the "Checking your order…" panel.
+ *   Its heading takes focus as `PausedPanel`'s does.
+ * - `PlacedOrderPanel`: the order was placed, and the page says so with the
+ *   server's own facts (`placed_order`: the number and the total), a link to its
+ *   confirmation page and one back to the shop. `placed` is "Your order
+ *   DN-7Q4K2MX was placed.": the server's recovery when the page opens with
+ *   an empty cart and an order of the last 72 hours (AC-J05-12), and the order
+ *   check's own answer when it found the order (08 §11.4 step 2). `already` is
+ *   "This order was already placed.": a 409 `CART_CHANGED` after another tab
+ *   placed the order (AC-J05-18, 05 §8.3), which is not placed again. The
+ *   heading takes focus when the panel appears after a call (`focus`), and when
+ *   the page opened with it, nothing is moved, as for every first render.
  */
 export function PausedPanel({
   headingRef,
@@ -75,54 +75,54 @@ export function VerifyPanel({ headingRef }: { headingRef: RefObject<HTMLHeadingE
   )
 }
 
-export function PendingOrderPanel({
-  headingRef,
+export function PlacedOrderPanel({
+  kind,
+  number,
   total,
-  shown,
-  placing,
-  retryIn,
-  onRetry,
+  focus,
 }: {
-  headingRef: RefObject<HTMLHeadingElement | null>
-  // What the stored order would place, in paisa; null when the intent is no longer there.
-  total: number | null
-  // A guest's name and place as their order was shown; null for a signed-in customer.
-  shown: IntentShown | null
-  placing: boolean
-  retryIn: number
-  onRetry: () => void
+  kind: 'placed' | 'already'
+  number: string
+  // The order's total in paisa, as the server read it.
+  total: number
+  // The panel just came up after a call, so its heading takes focus, if the customer holds nothing else.
+  focus: boolean
 }) {
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    const active = document.activeElement
+    if (focus && (active === null || active === document.body)) headingRef.current?.focus()
+  }, [focus])
   return (
-    <section aria-labelledby="checkout-pending-heading" className="space-y-4 rounded-lg border p-6">
+    <section aria-labelledby="checkout-placed-heading" className="space-y-4 rounded-lg border p-6">
       <h2
-        id="checkout-pending-heading"
+        id="checkout-placed-heading"
         ref={headingRef}
         tabIndex={-1}
         className="font-heading text-xl font-semibold tracking-tight outline-none"
       >
-        {t('checkout.page.pending.heading')}
+        {kind === 'placed'
+          ? t('checkout.page.placed.heading', { number })
+          : t('checkout.page.already.heading')}
       </h2>
-      <p>{t('checkout.page.pending.body')}</p>
-      {total === null ? null : (
-        <div className="space-y-1 rounded-lg border p-4 text-sm">
-          {shown ? (
-            <>
-              <p className="font-medium break-words">
-                {t('checkout.page.pending.for', { name: shown.name })}
-              </p>
-              <p className="break-words">{t('checkout.page.pending.to', { place: shown.place })}</p>
-            </>
-          ) : null}
-          <p className="flex items-baseline justify-between gap-4 font-semibold">
-            <span>{t('checkout.complete.grand_total_cod')}</span>
-            <span className="text-lg tabular-nums">{formatNPR(total)}</span>
-          </p>
-        </div>
-      )}
-      <UnknownOrderAlert placing={placing} retryIn={retryIn} onRetry={onRetry} />
-      <Button asChild variant="outline" size="lg" className="min-h-11 w-full sm:w-auto md:min-h-9">
-        <Link href="/cart">{t('checkout.page.back_to_cart')}</Link>
-      </Button>
+      {kind === 'already' ? <p>{t('checkout.page.already.body', { number })}</p> : null}
+      <p className="flex items-baseline justify-between gap-4 rounded-lg border p-4 font-semibold">
+        <span>{t('checkout.complete.grand_total')}</span>
+        <span className="text-lg tabular-nums">{formatNPR(total)}</span>
+      </p>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Button asChild size="lg" className="min-h-11 w-full sm:w-auto md:min-h-9">
+          <Link href={`/checkout/complete/${number}`}>{t('checkout.page.placed.view')}</Link>
+        </Button>
+        <Button
+          asChild
+          variant="outline"
+          size="lg"
+          className="min-h-11 w-full sm:w-auto md:min-h-9"
+        >
+          <Link href="/">{t('checkout.complete.continue_shopping')}</Link>
+        </Button>
+      </div>
     </section>
   )
 }

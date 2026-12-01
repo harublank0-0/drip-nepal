@@ -29,7 +29,6 @@ import { TextareaField } from '~/components/forms/textarea_field'
 import { LegalDocumentLinks, type LegalDocumentLink } from '~/components/auth/legal_document_links'
 import type { DeliveryFailure, DeliverySummary } from '~/components/checkout/checkout_types'
 import { DeliveryFailureAlert } from '~/components/checkout/delivery_failure'
-import { UnknownOrderAlert } from '~/components/checkout/unknown_order_alert'
 
 /*
  * Step 2 of the checkout, "Review" (`CheckoutReview`, docs/08 §4.3, §6.4, §11.3
@@ -68,13 +67,13 @@ import { UnknownOrderAlert } from '~/components/checkout/unknown_order_alert'
  *   `aria-disabled` while an order is on its way and while a problem blocks it: a
  *   line the server will refuse, a price the customer has not accepted, a shop
  *   that does not deliver, or no way to pay; the reason is in text next to it
- *   (`aria-describedby`, 08 §11.6). While an order is on its way, its outcome is
- *   not known, a price is being accepted, or a current quote is on its way after
- *   a refusal, the note and the box are locked (a `fieldset`) and so are the
- *   actions ("Change", "Accept the new price", the links back to step 1), so the
- *   body cannot change under a key that has been sent (08 §11.4 rule 2) and one
- *   write runs at a time. When the outcome of an order call is not known,
- *   `UnknownOrderAlert` takes the button's place.
+ *   (`aria-describedby`, 08 §11.6). While an order is on its way, a price is
+ *   being accepted, or a current quote is on its way after a refusal, the note
+ *   and the box are locked (a `fieldset`) and so are the actions ("Change",
+ *   "Accept the new price", the links back to step 1), so the body cannot change
+ *   under a key that has been sent (08 §11.4 rule 2) and one write runs at a
+ *   time. When the outcome of an order call is not known, the whole review gives
+ *   way to "Checking your order…" (`CheckingOrderPanel`), so it is not here.
  * - After a refusal the reason stays at the top. If the current quote cannot be
  *   had, the reason stays, with the failure and "Check my order again", and "Place
  *   order" waits (the quote on the page is no longer the order's).
@@ -120,7 +119,7 @@ type Props = {
   onAge: (value: boolean) => void
   onAgeBlur: () => void
   ageError: string | null
-  // An order is on its way, or its outcome is not known: the fields cannot change.
+  // An order is on its way, a price is being accepted, or a quote is on its way: the fields cannot change.
   locked: boolean
   placing: boolean
   // A current quote is on its way after a refusal or an accepted price: nothing can be placed meanwhile.
@@ -141,10 +140,7 @@ type Props = {
   refreshFailure: DeliveryFailure | null
   refreshRetryIn: number
   onRefresh: () => void
-  // The outcome of the last order call is not known (R1-S part 4g-ii: resend; 4g-iii: check first).
-  unknown: { problem: Problem | null } | null
   onPlace: () => void
-  onResend: () => void
   onChangeDelivery: () => void
 }
 
@@ -372,33 +368,25 @@ function ReviewBody({ noticeRef, ...props }: BodyProps) {
           </div>
         ) : null}
         <ProblemAlert problem={props.problem} />
-        {props.unknown ? (
-          <UnknownOrderAlert
-            placing={props.placing}
-            retryIn={props.retryIn}
-            onRetry={props.onResend}
-          />
-        ) : (
-          <Button
-            type="button"
-            size="lg"
-            className={cn('min-h-11 w-full text-base md:min-h-9', PENDING_BUTTON)}
-            aria-disabled={inactive || undefined}
-            aria-describedby={
-              [blocked ? BLOCKED_ID : null, props.retryIn > 0 ? RATE_LIMIT_ID : null]
-                .filter(Boolean)
-                .join(' ') || undefined
-            }
-            onClick={() => {
-              if (!inactive) props.onPlace()
-            }}
-          >
-            {props.placing && t('checkout.page.placing')}
-            {!props.placing && props.refreshing && t('checkout.page.refreshing')}
-            {!props.placing && !props.refreshing && t('checkout.page.place_order', { total })}
-          </Button>
-        )}
-        {props.unknown ? null : <RateLimitNotice id={RATE_LIMIT_ID} seconds={props.retryIn} />}
+        <Button
+          type="button"
+          size="lg"
+          className={cn('min-h-11 w-full text-base md:min-h-9', PENDING_BUTTON)}
+          aria-disabled={inactive || undefined}
+          aria-describedby={
+            [blocked ? BLOCKED_ID : null, props.retryIn > 0 ? RATE_LIMIT_ID : null]
+              .filter(Boolean)
+              .join(' ') || undefined
+          }
+          onClick={() => {
+            if (!inactive) props.onPlace()
+          }}
+        >
+          {props.placing && t('checkout.page.placing')}
+          {!props.placing && props.refreshing && t('checkout.page.refreshing')}
+          {!props.placing && !props.refreshing && t('checkout.page.place_order', { total })}
+        </Button>
+        <RateLimitNotice id={RATE_LIMIT_ID} seconds={props.retryIn} />
       </div>
     </div>
   )

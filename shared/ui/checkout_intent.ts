@@ -33,6 +33,11 @@ import { clearIntentSlots, INTENT_SLOT_PREFIX, intentSlot } from './checkout_int
  *   `VALIDATION_FAILED`, 429): the customer may fix a field, and an edit then
  *   re-keys it under rule 1.
  *
+ * An entry whose body does not name the total it asked for as a whole number
+ * of paisa (a hand-edited or damaged value) is not an intent: it is dropped when
+ * read, so the panel never prints "Rs NaN" (`formatNPR` throws on it) and the
+ * order check never compares with one.
+ *
  * Storage that is missing, blocked or full never throws out of this module. The
  * store then works from memory for the life of the page, from the first
  * failure on, so a retry on this page still sends the same key; a reload loses
@@ -103,10 +108,16 @@ function isIntent(value: unknown): value is Intent {
     Number.isFinite(candidate.created_at) &&
     (candidate.sent_at === null ||
       (typeof candidate.sent_at === 'number' && Number.isFinite(candidate.sent_at))) &&
-    typeof candidate.body === 'object' &&
-    candidate.body !== null &&
+    hasTotal(candidate.body) &&
     (candidate.shown === undefined || isShown(candidate.shown))
   )
+}
+
+// A body that names the total it asked for, in whole paisa (ADR-0007): the panel prints it with
+// `formatNPR`, which refuses anything else, and the order check compares it with an order's total.
+function hasTotal(body: unknown): boolean {
+  if (typeof body !== 'object' || body === null) return false
+  return Number.isSafeInteger((body as Record<string, unknown>).expected_grand_total_minor)
 }
 
 function isShown(value: unknown): value is IntentShown {

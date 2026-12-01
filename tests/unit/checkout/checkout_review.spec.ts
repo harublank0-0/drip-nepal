@@ -2,7 +2,10 @@ import { test } from '@japa/runner'
 import type { Problem } from '#shared/api/problem'
 import {
   blockersOf,
+  cartHasNoLines,
   changesBetween,
+  checkPhase,
+  CLOCK_TOLERANCE_MS,
   firstAffectedShop,
   groupProblems,
   guestQuoteBody,
@@ -13,16 +16,21 @@ import {
   isQuote,
   lineLabel,
   lineProblems,
+  lookupOf,
+  matchesIntent,
   noteTooLong,
   paymentProblems,
   placeOrderBody,
   placeOutcomeOf,
+  placedOrderOf,
+  placedSince,
   quoteOutcomeOf,
   reviewErrorsOf,
   shopIndexOf,
   undeliverableShops,
   type GuestValues,
   type IntentAction,
+  type PlacedOrder,
   type SendResult,
   type Quote,
   type QuoteBody,
@@ -39,7 +47,11 @@ import {
  * server decides every amount and problem; these only read what it sent. A line
  * the server will refuse blocks and is fixed in the cart, a line whose price
  * changed blocks until the customer accepts the new price on the review step,
- * and the quote that follows the acceptance has no such problem.
+ * and the quote that follows the acceptance has no such problem. R1-S part
+ * 4g-iii-a adds the rule that finds an order whose answer was lost: an order is
+ * the one asked for when it was placed no earlier than the intent's `sent_at`
+ * minus 5 minutes and its total is the one the intent asked for (08 §11.4
+ * "Checking your order…"; 02 AC-J05-12, AC-J05-18).
  */
 const npr = (amountMinor: number) => ({ amount_minor: amountMinor, currency: 'NPR' })
 
@@ -660,6 +672,161 @@ test.group(
         '422 DELIVERY_NOT_AVAILABLE',
         '422 COD_LIMIT_EXCEEDED',
       ])
+    })
+  }
+)
+
+test.group(
+  'T-UI-017 finding the order after an answer was lost [08 §11.4, AC-J05-12, AC-J05-18]',
+  () => {
+    // The intent's first send, and the orders around it.
+    const SENT = Date.parse('2026-12-01T10:00:00.000Z')
+    const TOTAL = 634800
+    const placedAt = (offsetMs: number) => new Date(SENT + offsetMs).toISOString()
+    const order = (offsetMs = 0, total = TOTAL): PlacedOrder => ({
+      number: 'DN-7Q4K2MX',
+      placed_at: placedAt(offsetMs),
+      grand_total: npr(total),
+    })
+    const intent = (sentAt: number | null = SENT, total = TOTAL) => ({
+      sent_at: sentAt,
+      body: { expected_grand_total_minor: total },
+    })
+
+    test('T-UI-017 the clock tolerance is 5 minutes', ({ assert }) => {
+      assert.equal(CLOCK_TOLERANCE_MS, 300_000)
+    })
+
+    test('T-UI-017 an order placed after the send, for the same total, is the one asked for', ({
+      assert,
+    }) => {
+      assert.isTrue(matchesIntent(order(1500), intent()))
+      assert.isTrue(matchesIntent(order(0), intent()))
+      // Placed long after the send (the check ran late) is still the order, since only a lower bound is set.
+      assert.isTrue(matchesIntent(order(60 * 60 * 1000), intent()))
+    })
+
+    test('T-UI-017 the boundary is exact: 5 minutes before the send matches, one millisecond earlier does not', ({
+      assert,
+    }) => {
+      assert.isTrue(matchesIntent(order(-CLOCK_TOLERANCE_MS), intent()))
+      assert.isFalse(matchesIntent(order(-CLOCK_TOLERANCE_MS - 1), intent()))
+      // An order from another device, placed while this review sat open, is not this one.
+      assert.isFalse(matchesIntent(order(-60 * 60 * 1000), intent()))
+    })
+
+    test('T-UI-017 a different total is not the order asked for, however close the time', ({
+      assert,
+    }) => {
+      assert.isFalse(matchesIntent(order(1000, TOTAL + 1), intent()))
+      assert.isFalse(matchesIntent(order(1000, TOTAL - 1), intent()))
+      assert.isTrue(matchesIntent(order(1000, 1), intent(SENT, 1)))
+    })
+
+    test('T-UI-017 no order, an intent that was never sent, and a time that cannot be read match nothing', ({
+      assert,
+    }) => {
+      assert.isFalse(matchesIntent(null, intent()))
+      assert.isFalse(matchesIntent(order(1000), intent(null)))
+      assert.isFalse(matchesIntent({ ...order(1000), placed_at: 'soon' }, intent()))
+      assert.isFalse(matchesIntent(order(1000), intent(Number.NaN)))
+    })
+
+    test('T-UI-017 an order placed since the page opened, with the same tolerance, is already placed [AC-J05-18]', ({
+      assert,
+    }) => {
+      assert.isTrue(placedSince(order(0), SENT))
+      assert.isTrue(placedSince(order(-CLOCK_TOLERANCE_MS), SENT))
+      assert.isFalse(placedSince(order(-CLOCK_TOLERANCE_MS - 1), SENT))
+      assert.isFalse(placedSince(null, SENT))
+      assert.isFalse(placedSince(order(0), null))
+      assert.isFalse(placedSince({ ...order(0), placed_at: '' }, SENT))
+    })
+
+    test('T-UI-017 the prop is read as an order only when it has a number, a time and a total in whole paisa', ({
+      assert,
+    }) => {
+      const good = { number: 'DN-7Q4K2MX', placed_at: placedAt(0), grand_total: npr(TOTAL) }
+      assert.deepEqual(placedOrderOf(good), good)
+      // A member that is not part of the shape does not follow it.
+      assert.deepEqual(placedOrderOf({ ...good, address: 'Thamel' }), good)
+      assert.isNull(placedOrderOf(null))
+      assert.isNull(placedOrderOf('DN-7Q4K2MX'))
+      assert.isNull(placedOrderOf({ ...good, number: '' }))
+      assert.isNull(placedOrderOf({ ...good, number: 7 }))
+      assert.isNull(placedOrderOf({ ...good, placed_at: 7 }))
+      assert.isNull(placedOrderOf({ ...good, grand_total: null }))
+      assert.isNull(placedOrderOf({ ...good, grand_total: { amount_minor: '634800' } }))
+      assert.isNull(placedOrderOf({ ...good, grand_total: { amount_minor: 12.5 } }))
+      assert.isNull(placedOrderOf({ ...good, grand_total: { amount_minor: Number.NaN } }))
+    })
+
+    test('T-UI-017 the read is the order asked for when it matches and the cart has no line, and none when it does not or there is no intent [08 §11.4]', ({
+      assert,
+    }) => {
+      const found = order(2000)
+      const sent = (facts: ReturnType<typeof intent> | null = intent()) => ({
+        kind: 'sent' as const,
+        intent: facts,
+      })
+      assert.deepEqual(lookupOf(found, true, sent()), { kind: 'found', order: found })
+      assert.deepEqual(lookupOf(order(2000, TOTAL + 100), true, sent()), { kind: 'none' })
+      assert.deepEqual(lookupOf(null, true, sent()), { kind: 'none' })
+      assert.deepEqual(lookupOf(found, true, sent(null)), { kind: 'none' })
+      assert.deepEqual(lookupOf(found, true, sent(intent(null))), { kind: 'none' })
+    })
+
+    test('T-UI-017 a cart that still has lines is not the cart the order converted: the matching order is not found [08 §11.4]', ({
+      assert,
+    }) => {
+      // Order 1 for the same total, then the same item added again and sent, its request lost
+      // before the server: time and total match order 1, but the cart is not empty.
+      const earlier = order(60_000)
+      assert.isTrue(matchesIntent(earlier, intent()))
+      assert.deepEqual(lookupOf(earlier, false, { kind: 'sent', intent: intent() }), {
+        kind: 'none',
+      })
+      assert.deepEqual(lookupOf(earlier, true, { kind: 'sent', intent: intent() }), {
+        kind: 'found',
+        order: earlier,
+      })
+    })
+
+    test('T-UI-017 already placed needs an order placed since the page opened and an empty cart [AC-J05-18]', ({
+      assert,
+    }) => {
+      const placed = order(30_000)
+      const opened = (since: number | null = SENT) => ({ kind: 'opened' as const, since })
+      assert.deepEqual(lookupOf(placed, true, opened()), { kind: 'already', order: placed })
+      // The tolerance of 5 minutes before the page opened still counts, and one millisecond more does not.
+      assert.equal(lookupOf(order(-CLOCK_TOLERANCE_MS), true, opened()).kind, 'already')
+      assert.equal(lookupOf(order(-CLOCK_TOLERANCE_MS - 1), true, opened()).kind, 'none')
+      // A quantity changed in another tab, within 5 minutes of an earlier order: lines remain.
+      assert.deepEqual(lookupOf(placed, false, opened()), { kind: 'none' })
+      assert.deepEqual(lookupOf(null, true, opened()), { kind: 'none' })
+      assert.deepEqual(lookupOf(placed, true, opened(null)), { kind: 'none' })
+    })
+
+    test('T-UI-017 only a reloaded cart with item_count 0 has no line; anything unreadable has', ({
+      assert,
+    }) => {
+      assert.isTrue(cartHasNoLines({ item_count: 0, shops: [] }))
+      assert.isFalse(cartHasNoLines({ item_count: 3 }))
+      assert.isFalse(cartHasNoLines({ item_count: '0' }))
+      assert.isFalse(cartHasNoLines({}))
+      assert.isFalse(cartHasNoLines(null))
+      assert.isFalse(cartHasNoLines(undefined))
+      assert.isFalse(cartHasNoLines(0))
+    })
+
+    test('T-UI-017 the panel waits while offline and shows the two ends as they are', ({
+      assert,
+    }) => {
+      assert.equal(checkPhase('checking', true), 'checking')
+      assert.equal(checkPhase('checking', false), 'offline')
+      assert.equal(checkPhase('none', false), 'none')
+      assert.equal(checkPhase('failed', false), 'failed')
+      assert.equal(checkPhase('none', true), 'none')
     })
   }
 )

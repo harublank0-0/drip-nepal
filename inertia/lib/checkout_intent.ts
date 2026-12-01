@@ -21,11 +21,11 @@ import type { PlaceOrderBody } from '@shared/ui/checkout_review'
  * `dn.checkout.intent.<user id>` or `dn.checkout.intent.guest`. A guest's
  * stored body holds the name, phone, optional email and address they typed
  * (07 §5.3), and the name and place the review showed (`shown`, display only, so
- * that `PendingOrderPanel` can say which order it is); it is cleared on a 201, on a
- * business refusal, when the guest unticks the 18+ box or presses "Sign in", when
- * the entry is 72 hours old, and by the checkout page of a signed-in customer
- * (a guest who signed in by any route leaves it behind). The guest has no account
- * to sign out of.
+ * that `CheckingOrderPanel` can say which order it is); it is cleared on a 201, on
+ * a business refusal, when the order check finds the order, when the guest unticks
+ * the 18+ box or presses "Sign in", when the entry is 72 hours old, and by the
+ * checkout page of a signed-in customer (a guest who signed in by any route leaves
+ * it behind). The guest has no account to sign out of.
  */
 export { GUEST_OWNER }
 export type { Intent }
