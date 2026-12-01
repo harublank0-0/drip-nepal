@@ -1429,9 +1429,11 @@ paths:
         be left out but not sent as `null` or `""` (which the JSON body parser turns into `null`):
         422 `required`.
         Order: the `profile_update` limiter (20 per hour per user, proposed, 06 §9.1) takes a
-        point on every call first, because each consent change adds a row to the insert-only
-        `audit_logs`; past it, 429 `RATE_LIMITED` and nothing is written. It has this row of its
-        own, so `api_user` does not charge it.
+        point on every call first, in the API limits middleware before the validator and every
+        check, because each consent change adds a row to the insert-only `audit_logs`, so a call
+        the validator refuses takes a point too (decided 2026-12-01, 06 note 88; built so far
+        inside the action, after the validator); past it, 429 `RATE_LIMITED` and nothing is
+        written. It has this row of its own, so `api_user` does not charge it.
         Side effects, in one transaction: the user's row is locked and the write is a
         compare-and-set on a signed-in status and the acting session's stamp, so a suspension,
         deletion request, password change or "sign out everywhere" that committed after the
@@ -2783,6 +2785,10 @@ paths:
         - name: q
           in: query
           required: false
+          description: |
+            Title or SKU prefix, 1 to 100 characters once trimmed (06 §6.3). A control character
+            is 400 `INVALID_QUERY_PARAMETER`, as on `listProducts` (decided 2026-12-01, 06 note
+            88; not built yet).
           schema: { type: string, minLength: 1, maxLength: 100 }
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
@@ -3660,6 +3666,10 @@ paths:
         - name: q
           in: query
           required: false
+          description: |
+            Title or SKU prefix, 1 to 100 characters once trimmed (06 §6.3). A control character
+            is 400 `INVALID_QUERY_PARAMETER`, as on `listProducts` (decided 2026-12-01, 06 note
+            88; not built yet).
           schema: { type: string, minLength: 1, maxLength: 100 }
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
