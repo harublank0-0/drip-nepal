@@ -7697,9 +7697,10 @@ components:
           schema: { $ref: '#/components/schemas/Problem413' }
     UnprocessableContent:
       description: |
-        422: `VALIDATION_FAILED` (schema, rule, `unknown_field`; also non-JSON or unparseable
-        bodies until `MALFORMED_REQUEST` is adopted, with `errors[0].code =
-        "unsupported_media_type"` for a non-JSON content type, 06 §3.5; also a value too long for
+        422: `VALIDATION_FAILED` (schema, rule, `unknown_field`; also non-JSON, unparseable or
+        non-object bodies until `MALFORMED_REQUEST` is adopted, with `errors[0].code =
+        "malformed_json"` for a body that does not parse or is not an object and
+        `"unsupported_media_type"` for a non-JSON content type, 06 §3.5; also a value too long for
         its column that a validator missed, SQLSTATE 22001, with one `errors[]` item whose `field`
         is `null`, 06 §5.3, tech lead decision 2026-10-01), `IDEMPOTENCY_KEY_REUSED`,
         `DELIVERY_NOT_AVAILABLE`, `COD_LIMIT_EXCEEDED` or `REFUND_EXCEEDS_REFUNDABLE`.
