@@ -14,7 +14,10 @@ import { money } from '#transformers/catalog/storefront_transformer'
  * order the shop rejected or that was cancelled (`cancelled`). `confirm_by` is
  * the shop's deadline only while the shop has not answered and the deadline is
  * still ahead, so a page reopened later never shows a promise that has passed;
- * the server decides it, so the server's markup and the browser's agree.
+ * the server decides it, so the server's markup and the browser's agree. A
+ * `completed` package still shows its cash and estimate: no package reaches it
+ * before the seller's order handling (R1-S part 6), which also brings the
+ * customer's order pages that say what happened to it.
  */
 const ENDED: ReadonlySet<string> = new Set(['cancelled', 'rejected'])
 
