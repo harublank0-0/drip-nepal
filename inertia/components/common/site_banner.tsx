@@ -19,8 +19,8 @@ import { Alert, AlertDescription } from '~/components/ui/alert'
  * assertive announcement on every page load would interrupt the reader each
  * time (08 §7.4 keeps assertive for interruptions). An icon and text carry
  * the meaning, not colour alone (SC 1.4.1). The text is rendered as text,
- * never as HTML. The checkout page shows the message instead of its place-order
- * action (08 §2.7); that part comes with the page, R1-S part 4g.
+ * never as HTML. The checkout page shows a panel in place of its steps, with no
+ * quote call and no "Place order" (`PausedPanel`, 08 §2.7; R1-S part 4g-ii).
  */
 export function SiteBanner() {
   const { checkout } = usePage<Data.SharedProps>().props

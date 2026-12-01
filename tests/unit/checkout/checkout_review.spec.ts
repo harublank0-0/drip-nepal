@@ -1,0 +1,435 @@
+import { test } from '@japa/runner'
+import type { Problem } from '#shared/api/problem'
+import {
+  blockersOf,
+  changesBetween,
+  firstAffectedShop,
+  groupProblems,
+  guestQuoteBody,
+  isBlocked,
+  isQuote,
+  lineProblems,
+  noteTooLong,
+  paymentProblems,
+  placeOrderBody,
+  placeOutcomeOf,
+  quoteOutcomeOf,
+  reviewErrorsOf,
+  undeliverableShops,
+  type GuestValues,
+  type Quote,
+  type QuoteBody,
+  type QuoteProblem,
+  type QuoteShop,
+} from '#shared/ui/checkout_review'
+
+/*
+ * T-UI-017 (the client part, the review step's rules): what blocks "Place order",
+ * which group a problem is about, what a 409 `PRICE_CHANGED` changed, the exact
+ * `placeOrder` body, and what each failed call means for the page (docs/08
+ * §11.3 "At checkout", §11.4 "Outcomes of 'Place order'"; 02 AC-J05-06 to
+ * AC-J05-09, AC-J05-17; R1-S part 4g-ii). The server decides every amount and
+ * problem; these only read what it sent.
+ */
+const npr = (amountMinor: number) => ({ amount_minor: amountMinor, currency: 'NPR' })
+
+function shop(
+  slug: string,
+  lines: { id: string; price: number; quantity?: number }[],
+  fee: number | null = 10000
+): QuoteShop {
+  const subtotal = lines.reduce((sum, line) => sum + line.price * (line.quantity ?? 1), 0)
+  return {
+    shop: { slug, name: slug.toUpperCase() },
+    lines: lines.map((line) => ({
+      cart_item_id: line.id,
+      title: `Tee ${line.id}`,
+      variant_label: 'Size: M',
+      quantity: line.quantity ?? 1,
+      unit_price: npr(line.price),
+      line_total: npr(line.price * (line.quantity ?? 1)),
+    })),
+    items_subtotal: npr(subtotal),
+    shipping_fee: fee === null ? null : npr(fee),
+    total: fee === null ? null : npr(subtotal + fee),
+    delivery_estimate_days: fee === null ? null : { min: 2, max: 4 },
+  }
+}
+
+function quote(shops: QuoteShop[], problems: QuoteProblem[] = [], codAvailable = true): Quote {
+  return {
+    cart_version: 14,
+    payment_methods: [{ method: 'cod', available: codAvailable }],
+    shops,
+    grand_total: npr(shops.reduce((sum, group) => sum + (group.total?.amount_minor ?? 0), 0)),
+    problems,
+  }
+}
+
+const problem = (field: string, code: string, message = code): QuoteProblem => ({
+  field,
+  code,
+  message,
+})
+
+const failure = (code: string, status: number, extra: Partial<Problem> = {}): Problem => ({
+  type: 'about:blank',
+  title: code,
+  status,
+  code,
+  request_id: 'r1',
+  ...extra,
+})
+
+test.group('T-UI-017 the review step: problems and blockers', () => {
+  const clean = quote([shop('a', [{ id: 'l1', price: 129900 }])])
+
+  test('T-UI-017 a clean quote blocks nothing', ({ assert }) => {
+    assert.deepEqual(blockersOf(clean), { lines: false, delivery: false, payment: false })
+    assert.isFalse(isBlocked(blockersOf(clean)))
+  })
+
+  test(
+    'T-UI-017 a line the server will refuse blocks: sold out, no longer offered, short of stock {code}'
+  )
+    .with([{ code: 'out_of_stock' }, { code: 'unavailable' }, { code: 'insufficient_stock' }])
+    .run(({ assert }, { code }) => {
+      const flagged = quote(
+        [shop('a', [{ id: 'l1', price: 1 }])],
+        [problem('shops.0.lines.0', code)]
+      )
+      assert.isTrue(blockersOf(flagged).lines)
+      assert.isTrue(isBlocked(blockersOf(flagged)))
+    })
+
+  test('T-UI-017 a price change does not block: the new total on the button is the confirmation [AC-J05-17]', ({
+    assert,
+  }) => {
+    const changed = quote(
+      [shop('a', [{ id: 'l1', price: 1 }])],
+      [problem('shops.0.lines.0', 'price_changed')]
+    )
+    assert.isFalse(isBlocked(blockersOf(changed)))
+    assert.lengthOf(lineProblems(changed, 0, 0), 1)
+  })
+
+  test('T-UI-017 a shop that does not deliver blocks, and is found by its index [AC-J05-08]', ({
+    assert,
+  }) => {
+    const split = quote(
+      [shop('a', [{ id: 'l1', price: 1 }]), shop('b', [{ id: 'l2', price: 1 }], null)],
+      [problem('shops.1', 'delivery_not_available', 'B does not deliver to Lalitpur.')]
+    )
+    assert.deepEqual(blockersOf(split), { lines: false, delivery: true, payment: false })
+    assert.deepEqual(undeliverableShops(split), [1])
+    assert.lengthOf(groupProblems(split, 0), 0)
+    assert.lengthOf(groupProblems(split, 1), 1)
+  })
+
+  test('T-UI-017 COD over its limit blocks, with the server wording [AC-J05-09]', ({ assert }) => {
+    const over = quote(
+      [shop('a', [{ id: 'l1', price: 1 }])],
+      [
+        problem(
+          'payment_method',
+          'cod_limit_exceeded',
+          'Cash on delivery is available up to Rs 20,000'
+        ),
+      ],
+      false
+    )
+    assert.deepEqual(blockersOf(over), { lines: false, delivery: false, payment: true })
+    assert.deepEqual(
+      paymentProblems(over).map((entry) => entry.message),
+      ['Cash on delivery is available up to Rs 20,000']
+    )
+  })
+
+  test('T-UI-017 COD unavailable without a problem still blocks, and so does no COD at all', ({
+    assert,
+  }) => {
+    assert.isTrue(blockersOf(quote([shop('a', [{ id: 'l1', price: 1 }])], [], false)).payment)
+    assert.isTrue(blockersOf({ ...clean, payment_methods: [] }).payment)
+  })
+
+  test('T-UI-017 the first group a refusal is about is the lowest index with a blocking problem [AC-J05-15]', ({
+    assert,
+  }) => {
+    const refused = quote(
+      [
+        shop('a', [{ id: 'l1', price: 1 }]),
+        shop('b', [{ id: 'l2', price: 1 }]),
+        shop('c', [{ id: 'l3', price: 1 }], null),
+      ],
+      [
+        problem('shops.2', 'delivery_not_available'),
+        problem('shops.1.lines.0', 'out_of_stock'),
+        problem('shops.0.lines.0', 'price_changed'),
+      ]
+    )
+    assert.equal(firstAffectedShop(refused), 1)
+    assert.isNull(firstAffectedShop(clean))
+    assert.isNull(
+      firstAffectedShop(
+        quote([shop('a', [{ id: 'l1', price: 1 }])], [problem('shops.0.lines.0', 'price_changed')])
+      )
+    )
+  })
+})
+
+test.group('T-UI-017 the review step: what a price change changed', () => {
+  test('T-UI-017 the group and line whose price moved are the changed ones, the rest are not [AC-J05-06]', ({
+    assert,
+  }) => {
+    const before = quote([
+      shop('a', [{ id: 'l1', price: 129900, quantity: 2 }]),
+      shop('b', [{ id: 'l2', price: 350000 }], 15000),
+    ])
+    const after = quote([
+      shop('a', [{ id: 'l1', price: 129900, quantity: 2 }]),
+      shop('b', [{ id: 'l2', price: 370000 }], 15000),
+    ])
+    assert.deepEqual(changesBetween(before, after), { shops: [1], lines: ['l2'] })
+  })
+
+  test('T-UI-017 a price that went down is a change too [AC-J05-17]', ({ assert }) => {
+    const before = quote([shop('a', [{ id: 'l1', price: 450000 }])])
+    const after = quote([shop('a', [{ id: 'l1', price: 430000 }])])
+    assert.deepEqual(changesBetween(before, after), { shops: [0], lines: ['l1'] })
+  })
+
+  test('T-UI-017 a new delivery fee changes the group but no line', ({ assert }) => {
+    const before = quote([shop('a', [{ id: 'l1', price: 1000 }], 10000)])
+    const after = quote([shop('a', [{ id: 'l1', price: 1000 }], 15050)])
+    assert.deepEqual(changesBetween(before, after), { shops: [0], lines: [] })
+  })
+
+  test('T-UI-017 a quote that is the same changes nothing, and a new group is a change', ({
+    assert,
+  }) => {
+    const same = quote([shop('a', [{ id: 'l1', price: 1000 }])])
+    assert.deepEqual(changesBetween(same, same), { shops: [], lines: [] })
+    const grown = quote([
+      shop('a', [{ id: 'l1', price: 1000 }]),
+      shop('b', [{ id: 'l2', price: 5 }]),
+    ])
+    assert.deepEqual(changesBetween(same, grown), { shops: [1], lines: ['l2'] })
+  })
+
+  test('T-UI-017 a group that stops being deliverable is a change', ({ assert }) => {
+    const before = quote([shop('a', [{ id: 'l1', price: 1000 }])])
+    const after = quote([shop('a', [{ id: 'l1', price: 1000 }], null)])
+    assert.deepEqual(changesBetween(before, after), { shops: [0], lines: [] })
+  })
+})
+
+test.group('T-UI-017 the placeOrder body', () => {
+  const priced = quote([shop('a', [{ id: 'l1', price: 129900 }])])
+  const signedIn: QuoteBody = { address_id: 'addr-1', payment_method: 'cod' }
+  const guestValues: GuestValues = {
+    guest: { name: '  Sita Shrestha ', phone: '984 123 4567', email: ' sita@example.com ' },
+    address: {
+      province_code: '3',
+      district_code: '306',
+      local_level_code: '30608',
+      ward_no: '5',
+      area_tole: ' Thamel ',
+      street_landmark: ' ',
+    },
+  }
+
+  test('T-UI-017 a signed-in body has the five members, in order, and no note when it is blank', ({
+    assert,
+  }) => {
+    const body = placeOrderBody(signedIn, priced, '   ', false)
+    assert.deepEqual(body, {
+      address_id: 'addr-1',
+      payment_method: 'cod',
+      expected_grand_total_minor: 139900,
+      cart_version: 14,
+    })
+    assert.equal(
+      JSON.stringify(body),
+      '{"address_id":"addr-1","payment_method":"cod","expected_grand_total_minor":139900,"cart_version":14}'
+    )
+  })
+
+  test('T-UI-017 a note is sent trimmed, last', ({ assert }) => {
+    const body = placeOrderBody(signedIn, priced, '  Ring twice  ', false)
+    assert.deepEqual(Object.keys(body!), [
+      'address_id',
+      'payment_method',
+      'expected_grand_total_minor',
+      'cart_version',
+      'customer_note',
+    ])
+    assert.equal((body as { customer_note: string }).customer_note, 'Ring twice')
+  })
+
+  test('T-UI-017 a guest has no body until the 18+ box is ticked, then it carries the confirmation [AC-FR-CHK-001-6]', ({
+    assert,
+  }) => {
+    const quoted = guestQuoteBody(guestValues)
+    assert.isNull(placeOrderBody(quoted, priced, '', false))
+    assert.deepEqual(placeOrderBody(quoted, priced, '', true), {
+      guest: {
+        name: 'Sita Shrestha',
+        phone: '+9779841234567',
+        email: 'sita@example.com',
+        age_confirmed: true,
+      },
+      address: {
+        province_code: '3',
+        district_code: '306',
+        local_level_code: '30608',
+        ward_no: 5,
+        area_tole: 'Thamel',
+      },
+      payment_method: 'cod',
+      expected_grand_total_minor: 139900,
+      cart_version: 14,
+    })
+  })
+
+  test('T-UI-017 a guest quote body trims, converts the phone to E.164 and leaves blanks out', ({
+    assert,
+  }) => {
+    const body = guestQuoteBody({
+      guest: { name: 'Sita', phone: '+977 984-123-4567', email: '' },
+      address: { ...guestValues.address, street_landmark: ' Near the Garden of Dreams ' },
+    })
+    assert.deepEqual(body, {
+      guest: { name: 'Sita', phone: '+9779841234567' },
+      address: {
+        province_code: '3',
+        district_code: '306',
+        local_level_code: '30608',
+        ward_no: 5,
+        area_tole: 'Thamel',
+        street_landmark: 'Near the Garden of Dreams',
+      },
+      payment_method: 'cod',
+    })
+    // A number the rule does not read goes as typed, for the server to refuse.
+    const odd = guestQuoteBody({ ...guestValues, guest: { ...guestValues.guest, phone: '12345' } })
+    assert.equal('guest' in odd && odd.guest.phone, '12345')
+  })
+
+  test('T-UI-017 the note is counted in code points after NFC, at most 500', ({ assert }) => {
+    assert.isFalse(noteTooLong('a'.repeat(500)))
+    assert.isTrue(noteTooLong('a'.repeat(501)))
+    // A character outside the BMP is one code point, though two UTF-16 units.
+    assert.isFalse(noteTooLong('\u{1F600}'.repeat(500)))
+    assert.isTrue(noteTooLong('\u{1F600}'.repeat(501)))
+    // Composed and decomposed forms count alike after NFC.
+    assert.isFalse(noteTooLong('e\u0301'.repeat(500)))
+    assert.isFalse(noteTooLong(`  ${'a'.repeat(500)}  `))
+  })
+})
+
+test.group('T-UI-017 what a failed call means', () => {
+  const fresh = quote([shop('a', [{ id: 'l1', price: 1 }])])
+
+  test('T-UI-017 PRICE_CHANGED with a quote is a price change, without a readable one a refusal [AC-J05-06]', ({
+    assert,
+  }) => {
+    assert.deepEqual(placeOutcomeOf(failure('PRICE_CHANGED', 409, { quote: fresh })), {
+      kind: 'price_changed',
+      quote: fresh,
+    })
+    assert.deepEqual(placeOutcomeOf(failure('PRICE_CHANGED', 409)), { kind: 'refused' })
+    assert.deepEqual(placeOutcomeOf(failure('PRICE_CHANGED', 409, { quote: { shops: 1 } })), {
+      kind: 'refused',
+    })
+    assert.isTrue(isQuote(fresh))
+    assert.isFalse(isQuote(null))
+    assert.isFalse(isQuote({ ...fresh, grand_total: 5 }))
+  })
+
+  test(
+    'T-UI-017 the business refusals the server did not store are refusals: {code} [AC-J05-07 to -09]'
+  )
+    .with([
+      { code: 'OUT_OF_STOCK', status: 409 },
+      { code: 'CART_CHANGED', status: 409 },
+      { code: 'DELIVERY_NOT_AVAILABLE', status: 422 },
+      { code: 'COD_LIMIT_EXCEEDED', status: 422 },
+    ])
+    .run(({ assert }, { code, status }) => {
+      assert.deepEqual(placeOutcomeOf(failure(code, status)), { kind: 'refused' })
+    })
+
+  test('T-UI-017 the other answers with a meaning of their own', ({ assert }) => {
+    assert.deepEqual(placeOutcomeOf(failure('VALIDATION_FAILED', 422)), { kind: 'invalid' })
+    assert.deepEqual(placeOutcomeOf(failure('EMAIL_NOT_VERIFIED', 403)), { kind: 'unverified' })
+    assert.deepEqual(placeOutcomeOf(failure('RATE_LIMITED', 429)), { kind: 'rate_limited' })
+    assert.deepEqual(placeOutcomeOf(failure('PROVIDER_UNAVAILABLE', 503)), { kind: 'paused' })
+  })
+
+  test('T-UI-017 everything else is unknown, and the intent stays sent: {code}')
+    .with([
+      { code: 'INTERNAL', status: 500 },
+      { code: 'IDEMPOTENCY_IN_PROGRESS', status: 409 },
+      { code: 'IDEMPOTENCY_KEY_REUSED', status: 422 },
+      { code: 'IDEMPOTENCY_KEY_REQUIRED', status: 400 },
+      { code: 'ACCOUNT_SUSPENDED', status: 403 },
+      { code: 'UNAUTHENTICATED', status: 401 },
+      { code: 'NOT_FOUND', status: 404 },
+    ])
+    .run(({ assert }, { code, status }) => {
+      assert.deepEqual(placeOutcomeOf(failure(code, status)), { kind: 'unknown' })
+    })
+
+  test('T-UI-017 a failed quote: the verify panel, the paused panel, the wait, a gone address, the guest fields', ({
+    assert,
+  }) => {
+    const invalid = failure('VALIDATION_FAILED', 422, {
+      errors: [{ field: 'guest.phone', code: 'nepal_mobile', message: 'Bad number' }],
+    })
+    assert.equal(quoteOutcomeOf(failure('EMAIL_NOT_VERIFIED', 403), false), 'unverified')
+    assert.equal(quoteOutcomeOf(failure('PROVIDER_UNAVAILABLE', 503), true), 'paused')
+    assert.equal(quoteOutcomeOf(failure('RATE_LIMITED', 429), true), 'rate_limited')
+    assert.equal(quoteOutcomeOf(failure('NOT_FOUND', 404), false), 'gone')
+    assert.equal(quoteOutcomeOf(invalid, true), 'fields')
+    // A signed-in customer's 422 is the saved address, not a form of fields.
+    assert.equal(quoteOutcomeOf(invalid, false), 'failed')
+    assert.equal(quoteOutcomeOf(failure('VALIDATION_FAILED', 422), true), 'failed')
+    assert.equal(quoteOutcomeOf(failure('CART_CHANGED', 409), true), 'failed')
+    assert.equal(quoteOutcomeOf(failure('INTERNAL', 500), true), 'failed')
+  })
+
+  test('T-UI-017 the field errors of a 422 go to the step that has the field', ({ assert }) => {
+    const item = (field: string | null) => ({ field, code: 'x', message: field ?? 'form' })
+    const errors = reviewErrorsOf(
+      failure('VALIDATION_FAILED', 422, {
+        errors: [
+          item('customer_note'),
+          item('guest.age_confirmed'),
+          item('guest.name'),
+          item('guest.phone'),
+          item('address.ward_no'),
+          item('address_id'),
+          item('phone'),
+          item('cart_version'),
+          item(null),
+        ],
+      })
+    )
+    assert.deepEqual(
+      errors.note.map((entry) => entry.field),
+      ['customer_note']
+    )
+    assert.deepEqual(
+      errors.age.map((entry) => entry.field),
+      ['guest.age_confirmed']
+    )
+    assert.deepEqual(
+      errors.delivery.map((entry) => entry.field),
+      ['guest.name', 'guest.phone', 'address.ward_no', 'address_id', 'phone']
+    )
+    assert.deepEqual(
+      errors.other.map((entry) => entry.field),
+      ['cart_version', null]
+    )
+  })
+})

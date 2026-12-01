@@ -1,0 +1,455 @@
+import { useEffect, useEffectEvent, useRef } from 'react'
+import { useForm, useStore } from '@tanstack/react-form'
+import type { Problem } from '@shared/api/problem'
+import { ACCOUNT_LIMITS, ADDRESS_LIMITS } from '@shared/constants/limits'
+import { toNepalMobileE164 } from '@shared/format/phone'
+import type { GuestValues } from '@shared/ui/checkout_review'
+import { useErrorReport } from '~/hooks/use_error_report'
+import { applyServerErrors, changeAndRecheck, PENDING_BUTTON } from '~/lib/forms'
+import { t as accountText } from '~/lib/i18n'
+import { t } from '~/lib/checkout_text'
+import { Button } from '~/components/ui/button'
+import { TextField } from '~/components/forms/text_field'
+import { NepalPhoneInput } from '~/components/forms/nepal_phone_input'
+import { ChoiceField } from '~/components/forms/choice_field'
+import { ComboboxField } from '~/components/forms/combobox_field'
+import { ErrorSummary } from '~/components/forms/error_summary'
+import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
+import {
+  districtsOf,
+  LoadFailed,
+  localLevelsOf,
+  placeholderFor,
+  useCascade,
+  type Place,
+} from '~/components/forms/location_cascade'
+import { boundedError, chosenError, optionalError, TALL } from '~/components/account/address_form'
+import { DeliveryFailureAlert } from '~/components/checkout/delivery_failure'
+import type {
+  DeliveryFailure,
+  GuestDetails,
+  QuoteAnswer,
+} from '~/components/checkout/checkout_types'
+
+/*
+ * A guest's details at step 1 of the checkout (`quoteCheckout`'s guest body,
+ * docs/06 §13.4, quoteGuestCheckoutValidator; docs/08 §3.1, §6.5, §7.1; 01
+ * AC-FR-CHK-001-5, AC-FR-IAM-012-1, -2; 02 J-05 step 2; R1-S part 4g-ii): the
+ * name, the mobile number, an optional email for the order confirmation, then
+ * Province → District → Local level → Ward → area or tole → street or landmark,
+ * each with its `autocomplete` token (08 §6.5, SC 1.3.5).
+ *
+ * The place fields are the address form's, built the same way from the same
+ * parts (`useCascade`, `ChoiceField`, `ComboboxField`, and the client rules and
+ * the select size that `address_form.tsx` exports): each list is read when the
+ * one before it is chosen, only places of the reference data can be chosen,
+ * choosing a place clears the choices after it, and the ward runs from 1 to the
+ * chosen local level's `ward_count`. The form's cascade code is a small
+ * duplicate of `AddressForm`'s, which also edits a saved address and keeps a
+ * retired place; this form never does.
+ *
+ * The form pattern of docs/08 §7.1: client rules mirror the server's
+ * (`ADDRESS_LIMITS`, shared/format/phone.ts) and run on blur and submit; the
+ * choices are checked on submit only, because opening a list moves focus away
+ * from its button; a failed submit focuses the only invalid field or the error
+ * summary. "Continue" does not call the API itself: `onContinue` asks
+ * `quoteCheckout` and answers `fields` for a 422, which lands on the fields of
+ * its paths (`guest.name`, `address.ward_no`, …); any other failure is
+ * `failure`, shown above the button. A `serverProblem` the page sends back (a
+ * 422 of `placeOrder` for these fields) lands on the fields once, when the
+ * form is shown again. Every value is kept when the customer goes to the
+ * review and comes back: the page holds them (`initial`).
+ */
+const EMPTY: GuestValues = {
+  guest: { name: '', phone: '', email: '' },
+  address: {
+    province_code: '',
+    district_code: '',
+    local_level_code: '',
+    ward_no: '',
+    area_tole: '',
+    street_landmark: '',
+  },
+}
+
+// In the form's order, with each input's id, for the error summary (docs/08 §7.1).
+const FIELDS = [
+  { name: 'guest.name', id: 'guest-name' },
+  { name: 'guest.phone', id: 'guest-phone' },
+  { name: 'guest.email', id: 'guest-email' },
+  { name: 'address.province_code', id: 'guest-province' },
+  { name: 'address.district_code', id: 'guest-district' },
+  { name: 'address.local_level_code', id: 'guest-local-level' },
+  { name: 'address.ward_no', id: 'guest-ward' },
+  { name: 'address.area_tole', id: 'guest-area-tole' },
+  { name: 'address.street_landmark', id: 'guest-street-landmark' },
+] as const
+const KNOWN = new Set<string>(FIELDS.map((field) => field.name))
+const PLACE_FIELDS = [
+  'address.province_code',
+  'address.district_code',
+  'address.local_level_code',
+  'address.ward_no',
+] as const
+
+const RATE_LIMIT_ID = 'guest-rate-limit'
+const {
+  recipientName: nameLimit,
+  areaTole: areaLimit,
+  streetLandmark: landmarkLimit,
+} = ADDRESS_LIMITS
+
+// An email is optional; one given is only checked for what the server would refuse too.
+function emailError(value: string) {
+  const email = value.trim()
+  if (email === '') return undefined
+  const at = email.lastIndexOf('@')
+  const shaped = at > 0 && at < email.length - 1
+  return shaped && email.length <= ACCOUNT_LIMITS.email.max
+    ? undefined
+    : accountText('auth.signup.email_rule')
+}
+
+function phoneError(value: string) {
+  return value.length <= ACCOUNT_LIMITS.phoneInput.max && toNepalMobileE164(value) !== null
+    ? undefined
+    : accountText('account.addresses.form.recipient_phone_rule')
+}
+
+const nameOf = (items: Place[], code: string) =>
+  items.find((item) => item.code === code)?.name ?? ''
+
+export function GuestDetailsForm({
+  provinces,
+  initial,
+  serverProblem,
+  failure,
+  pending,
+  retryIn,
+  onContinue,
+}: {
+  provinces: Place[]
+  // What the guest typed before, when they come back from the review.
+  initial: GuestValues | null
+  // A 422 of `placeOrder` for these fields, to show on them.
+  serverProblem: Problem | null
+  failure: DeliveryFailure | null
+  // The quote is on its way, or a `RATE_LIMITED` wait is running (`retryIn` seconds).
+  pending: boolean
+  retryIn: number
+  onContinue: (details: GuestDetails) => Promise<QuoteAnswer>
+}) {
+  const report = useErrorReport(FIELDS)
+  // The lists as the latest render has them, for the names the review shows.
+  const latest = useRef<{ provinces: Place[]; districts: Place[]; localLevels: Place[] }>({
+    provinces,
+    districts: [],
+    localLevels: [],
+  })
+
+  const form = useForm({
+    defaultValues: initial ?? EMPTY,
+    // Submit re-runs every validator on the current values (docs/09 §13.5).
+    canSubmitWhenInvalid: true,
+    onSubmitInvalid: ({ formApi }) => report.failed(formApi),
+    onSubmit: async ({ value, formApi }) => {
+      if (pending) return
+      report.clear()
+      const { provinces: p, districts: d, localLevels: l } = latest.current
+      const answer = await onContinue({
+        values: value,
+        names: {
+          province: nameOf(p, value.address.province_code),
+          district: nameOf(d, value.address.district_code),
+          local_level: nameOf(l, value.address.local_level_code),
+        },
+      })
+      if (answer.kind === 'fields') {
+        report.failed(formApi, applyServerErrors(formApi, answer.problem, KNOWN))
+      }
+    },
+  })
+
+  const showServerProblem = useEffectEvent((problem: Problem) => {
+    report.failed(form, applyServerErrors(form, problem, KNOWN))
+  })
+  useEffect(() => {
+    if (serverProblem) showServerProblem(serverProblem)
+  }, [serverProblem])
+
+  const provinceCode = useStore(form.store, (state) => state.values.address.province_code)
+  const districtCode = useStore(form.store, (state) => state.values.address.district_code)
+  const localLevelCode = useStore(form.store, (state) => state.values.address.local_level_code)
+  const districts = useCascade(provinceCode, districtsOf)
+  const localLevels = useCascade(districtCode, localLevelsOf)
+
+  const districtItems = districts.state.status === 'ready' ? districts.state.items : []
+  const localLevelItems = localLevels.state.status === 'ready' ? localLevels.state.items : []
+  useEffect(() => {
+    latest.current = { provinces, districts: districtItems, localLevels: localLevelItems }
+  })
+  // The chosen local level as the reference data offers it; undefined while loading.
+  const offeredLocalLevel = localLevelItems.find((item) => item.code === localLevelCode)
+  const wards = offeredLocalLevel
+    ? Array.from({ length: offeredLocalLevel.ward_count }, (_, index) => String(index + 1))
+    : []
+
+  // Choosing a place clears every choice after it.
+  function clearAfter(field: (typeof PLACE_FIELDS)[number]) {
+    for (const next of PLACE_FIELDS.slice(PLACE_FIELDS.indexOf(field) + 1)) {
+      form.setFieldValue(next, '')
+    }
+  }
+
+  const blocked = pending || retryIn > 0
+
+  return (
+    <form
+      className="space-y-5"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault()
+        void form.handleSubmit()
+      }}
+    >
+      <ErrorSummary form={form} summary={report.summary} summaryRef={report.summaryRef} />
+      <form.Field
+        name="guest.name"
+        validators={{
+          onBlur: ({ value }) =>
+            boundedError(
+              value,
+              nameLimit,
+              t('checkout.page.guest.name_rule', { max: nameLimit.max })
+            ),
+        }}
+      >
+        {(field) => (
+          <TextField
+            id="guest-name"
+            label={t('checkout.page.guest.name')}
+            autoComplete="shipping name"
+            value={field.state.value}
+            errors={field.state.meta.errors}
+            onChange={(value) => changeAndRecheck(field, value)}
+            onBlur={field.handleBlur}
+          />
+        )}
+      </form.Field>
+      <form.Field name="guest.phone" validators={{ onBlur: ({ value }) => phoneError(value) }}>
+        {(field) => (
+          <NepalPhoneInput
+            id="guest-phone"
+            label={t('checkout.page.guest.phone')}
+            description={accountText('account.addresses.form.recipient_phone_help')}
+            value={field.state.value}
+            errors={field.state.meta.errors}
+            onChange={(value) => changeAndRecheck(field, value)}
+            onBlur={field.handleBlur}
+          />
+        )}
+      </form.Field>
+      <form.Field name="guest.email" validators={{ onBlur: ({ value }) => emailError(value) }}>
+        {(field) => (
+          <TextField
+            id="guest-email"
+            type="email"
+            label={t('checkout.page.guest.email')}
+            description={t('checkout.page.guest.email_help')}
+            autoComplete="email"
+            value={field.state.value}
+            errors={field.state.meta.errors}
+            onChange={(value) => changeAndRecheck(field, value)}
+            onBlur={field.handleBlur}
+          />
+        )}
+      </form.Field>
+      <form.Field
+        name="address.province_code"
+        validators={{
+          onBlur: ({ value }) =>
+            chosenError(value, accountText('account.addresses.form.province_rule')),
+        }}
+      >
+        {(field) => (
+          <ChoiceField
+            id="guest-province"
+            label={accountText('account.addresses.form.province')}
+            value={field.state.value}
+            options={provinces.map((province) => ({ value: province.code, label: province.name }))}
+            placeholder={accountText('account.addresses.form.province_placeholder')}
+            triggerClassName={TALL}
+            errors={field.state.meta.errors}
+            onChange={(value) => {
+              if (value === field.state.value) return
+              changeAndRecheck(field, value)
+              clearAfter('address.province_code')
+            }}
+          />
+        )}
+      </form.Field>
+      <form.Field
+        name="address.district_code"
+        validators={{
+          onBlur: ({ value }) =>
+            chosenError(value, accountText('account.addresses.form.district_rule')),
+        }}
+      >
+        {(field) => (
+          <div className="space-y-2">
+            <ChoiceField
+              id="guest-district"
+              label={accountText('account.addresses.form.district')}
+              value={field.state.value}
+              options={districtItems.map((district) => ({
+                value: district.code,
+                label: district.name,
+              }))}
+              placeholder={placeholderFor(
+                districts.state,
+                accountText('account.addresses.form.district_waiting'),
+                accountText('account.addresses.form.district_placeholder')
+              )}
+              disabled={districts.state.status !== 'ready'}
+              triggerClassName={TALL}
+              errors={field.state.meta.errors}
+              onChange={(value) => {
+                if (value === field.state.value) return
+                changeAndRecheck(field, value)
+                clearAfter('address.district_code')
+              }}
+            />
+            <LoadFailed state={districts.state} onRetry={districts.retry} />
+          </div>
+        )}
+      </form.Field>
+      <form.Field
+        name="address.local_level_code"
+        validators={{
+          onBlur: ({ value }) =>
+            chosenError(value, accountText('account.addresses.form.local_level_rule')),
+        }}
+      >
+        {(field) => (
+          <div className="space-y-2">
+            <ComboboxField
+              id="guest-local-level"
+              label={accountText('account.addresses.form.local_level')}
+              description={accountText('account.addresses.form.local_level_help')}
+              value={field.state.value}
+              options={localLevelItems.map((localLevel) => ({
+                value: localLevel.code,
+                label: localLevel.name,
+              }))}
+              placeholder={placeholderFor(
+                localLevels.state,
+                accountText('account.addresses.form.local_level_waiting'),
+                accountText('account.addresses.form.local_level_placeholder')
+              )}
+              searchLabel={accountText('account.addresses.form.local_level_search')}
+              emptyText={accountText('account.addresses.form.local_level_none')}
+              disabled={localLevels.state.status !== 'ready'}
+              errors={field.state.meta.errors}
+              onChange={(value) => {
+                if (value === field.state.value) return
+                changeAndRecheck(field, value)
+                clearAfter('address.local_level_code')
+              }}
+            />
+            <LoadFailed state={localLevels.state} onRetry={localLevels.retry} />
+          </div>
+        )}
+      </form.Field>
+      <form.Field
+        name="address.ward_no"
+        validators={{
+          onBlur: ({ value }) =>
+            chosenError(value, accountText('account.addresses.form.ward_rule')),
+        }}
+      >
+        {(field) => (
+          <ChoiceField
+            id="guest-ward"
+            label={accountText('account.addresses.form.ward')}
+            value={field.state.value}
+            options={wards.map((ward) => ({ value: ward, label: ward }))}
+            placeholder={
+              localLevelCode === ''
+                ? accountText('account.addresses.form.ward_waiting')
+                : accountText('account.addresses.form.ward_placeholder')
+            }
+            disabled={!offeredLocalLevel}
+            triggerClassName={TALL}
+            errors={field.state.meta.errors}
+            onChange={(value) => changeAndRecheck(field, value)}
+          />
+        )}
+      </form.Field>
+      <form.Field
+        name="address.area_tole"
+        validators={{
+          onBlur: ({ value }) =>
+            boundedError(
+              value,
+              areaLimit,
+              accountText('account.addresses.form.area_tole_rule', {
+                min: areaLimit.min,
+                max: areaLimit.max,
+              })
+            ),
+        }}
+      >
+        {(field) => (
+          <TextField
+            id="guest-area-tole"
+            label={accountText('account.addresses.form.area_tole')}
+            autoComplete="shipping address-line1"
+            value={field.state.value}
+            errors={field.state.meta.errors}
+            onChange={(value) => changeAndRecheck(field, value)}
+            onBlur={field.handleBlur}
+          />
+        )}
+      </form.Field>
+      <form.Field
+        name="address.street_landmark"
+        validators={{
+          onBlur: ({ value }) =>
+            optionalError(
+              value,
+              landmarkLimit,
+              accountText('account.addresses.form.street_landmark_rule', {
+                max: landmarkLimit.max,
+              })
+            ),
+        }}
+      >
+        {(field) => (
+          <TextField
+            id="guest-street-landmark"
+            label={accountText('account.addresses.form.street_landmark')}
+            description={accountText('account.addresses.form.street_landmark_help')}
+            autoComplete="shipping address-line2"
+            value={field.state.value}
+            errors={field.state.meta.errors}
+            onChange={(value) => changeAndRecheck(field, value)}
+            onBlur={field.handleBlur}
+          />
+        )}
+      </form.Field>
+      <DeliveryFailureAlert failure={failure} />
+      <div className="space-y-2">
+        {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}
+        <Button
+          type="submit"
+          className={`h-11 w-full text-base sm:w-auto ${PENDING_BUTTON}`}
+          aria-disabled={blocked || undefined}
+          aria-describedby={retryIn > 0 ? RATE_LIMIT_ID : undefined}
+        >
+          {pending ? t('checkout.page.delivery.continuing') : t('checkout.page.delivery.continue')}
+        </Button>
+        <RateLimitNotice id={RATE_LIMIT_ID} seconds={retryIn} />
+      </div>
+    </form>
+  )
+}

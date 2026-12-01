@@ -32,7 +32,9 @@ import {
 /*
  * `AddressForm` (docs/08 §4.3; 01 FR-IAM-012, AC-FR-IAM-012-1 to -3): adds
  * an address (`createAddress`) or edits a saved one (`updateAddress`,
- * docs/06 §13.4) on `/account/addresses`; checkout reuses it in M5.
+ * docs/06 §13.4) on `/account/addresses`; the checkout page reuses it inline
+ * to add an address (R1-S part 4g-ii), with `focusOnMount` false when the form
+ * is there from the start and no Cancel when there is nothing to cancel to.
  *
  * The fields come in the order of AC-FR-IAM-012-1: Province → District →
  * Local level → Ward → area or tole → street or landmark, after the label
@@ -116,22 +118,32 @@ const KNOWN = new Set<string>(FIELDS.map((field) => field.name))
 const PLACE_FIELDS = ['province_code', 'district_code', 'local_level_code', 'ward_no'] as const
 
 const RATE_LIMIT_ID = 'address-rate-limit'
-const TALL = 'data-[size=default]:h-11 text-base md:text-sm'
+
+/*
+ * The client rules and the select size the guest's details form of the checkout
+ * page (R1-S part 4g-ii) uses too, so a place field is checked in one way
+ * wherever it is typed.
+ */
+export const TALL = 'data-[size=default]:h-11 text-base md:text-sm'
 
 // Code points after NFC, as the server counts them (docs/04 §2.8).
 const codePoints = (value: string) => [...value.trim().normalize('NFC')].length
 const trimmedOrNull = (value: string) => (value.trim() === '' ? null : value.trim())
 
-function boundedError(value: string, bounds: { min: number; max: number }, message: string) {
+export function boundedError(value: string, bounds: { min: number; max: number }, message: string) {
   const count = codePoints(value)
   return count < bounds.min || count > bounds.max ? message : undefined
 }
 
-function optionalError(value: string, bounds: { min: number; max: number }, message: string) {
+export function optionalError(
+  value: string,
+  bounds: { min: number; max: number },
+  message: string
+) {
   return value.trim() === '' ? undefined : boundedError(value, bounds, message)
 }
 
-const chosenError = (value: string, message: string) => (value === '' ? message : undefined)
+export const chosenError = (value: string, message: string) => (value === '' ? message : undefined)
 
 function createBody(value: Values): CreateBody {
   const phone = value.recipient_phone.trim()
@@ -191,6 +203,7 @@ export function AddressForm({
   hasAddresses,
   onDone,
   onCancel,
+  focusOnMount = true,
 }: {
   provinces: Place[]
   // The address being edited, or null to add one.
@@ -198,7 +211,10 @@ export function AddressForm({
   // Whether the user has an address already: the first one is the default whatever is ticked.
   hasAddresses: boolean
   onDone: (outcome: 'created' | 'updated') => void
-  onCancel: () => void
+  // Without it there is no Cancel button: the checkout page's first address has nothing to go back to.
+  onCancel?: () => void
+  // False where the form is on the page from the start, so opening the page moves no focus.
+  focusOnMount?: boolean
 }) {
   const mutation = useApiMutation()
   const report = useErrorReport(FIELDS)
@@ -209,8 +225,8 @@ export function AddressForm({
 
   // The form replaces the list, so focus starts on its heading (docs/08 §9.1).
   useEffect(() => {
-    headingRef.current?.focus()
-  }, [])
+    if (focusOnMount) headingRef.current?.focus()
+  }, [focusOnMount])
 
   function resetMessages() {
     setProblem(null)
@@ -648,16 +664,18 @@ export function AddressForm({
                   ? t('account.addresses.form.submit_edit')
                   : t('account.addresses.form.submit_add'))}
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11 w-full text-base sm:w-auto"
-              onClick={() => {
-                if (!mutation.pending) onCancel()
-              }}
-            >
-              {t('common.form.cancel')}
-            </Button>
+            {onCancel && (
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-full text-base sm:w-auto"
+                onClick={() => {
+                  if (!mutation.pending) onCancel()
+                }}
+              >
+                {t('common.form.cancel')}
+              </Button>
+            )}
           </div>
           <RateLimitNotice id={RATE_LIMIT_ID} seconds={mutation.retryIn} />
         </div>

@@ -1,7 +1,7 @@
 import { Link } from '@adonisjs/inertia/react'
 import { formatDateTime } from '@shared/format/date'
 import { formatNPR } from '@shared/format/money'
-import { t } from '~/lib/checkout_text'
+import { estimateLabel, t } from '~/lib/checkout_text'
 import { Button } from '~/components/ui/button'
 import { Card, CardContent, CardHeader } from '~/components/ui/card'
 import { Separator } from '~/components/ui/separator'
@@ -67,18 +67,6 @@ export type ConfirmedOrder = {
   shop_orders: ConfirmedShopOrder[]
 }
 
-function estimateText(shopOrder: ConfirmedShopOrder) {
-  if (shopOrder.est_min_days === shopOrder.est_max_days) {
-    return t('checkout.complete.estimate_exact', { days: shopOrder.est_max_days })
-  }
-  return shopOrder.est_min_days === 0
-    ? t('checkout.complete.estimate_within', { days: shopOrder.est_max_days })
-    : t('checkout.complete.estimate', {
-        min: shopOrder.est_min_days,
-        max: shopOrder.est_max_days,
-      })
-}
-
 function ShopOrderBlock({ shopOrder }: { shopOrder: ConfirmedShopOrder }) {
   const headingId = `package-${shopOrder.number}`
   return (
@@ -139,7 +127,11 @@ function ShopOrderBlock({ shopOrder }: { shopOrder: ConfirmedShopOrder }) {
               {t('checkout.complete.accept_by', { time: formatDateTime(shopOrder.confirm_by) })}
             </p>
           ) : null}
-          {shopOrder.cancelled ? null : <p className="text-sm">{estimateText(shopOrder)}</p>}
+          {shopOrder.cancelled ? null : (
+            <p className="text-sm">
+              {estimateLabel(shopOrder.est_min_days, shopOrder.est_max_days)}
+            </p>
+          )}
         </CardContent>
       </Card>
     </section>

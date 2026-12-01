@@ -3,6 +3,8 @@ import router from '@adonisjs/core/services/router'
 const CartController = () => import('#controllers/storefront/cart/cart_controller')
 const CheckoutCompleteController = () =>
   import('#controllers/storefront/checkout/checkout_complete_controller')
+const CheckoutPageController = () =>
+  import('#controllers/storefront/checkout/checkout_page_controller')
 const HomeController = () => import('#controllers/storefront/catalog/home_controller')
 const ListingController = () => import('#controllers/storefront/catalog/listing_controller')
 const ProductController = () => import('#controllers/storefront/catalog/product_controller')
@@ -52,6 +54,16 @@ router.get('/p/:segment', [ProductController, 'show']).as('product.show')
  * does. The writes are the cart's JSON operations (06 §13.4), not routes here.
  */
 router.get('/cart', [CartController, 'show']).as('cart.show')
+
+/*
+ * The checkout page (docs/08 §2.2, §3.1, §11.4; 02 J-05; R1-S part 4g-ii), for a
+ * guest or a signed-in customer: open to both (no `auth`, no `guest`), because a
+ * guest places a cash-on-delivery order without an account since part 4f-ii. A
+ * caller whose cart has nothing to buy is redirected to `/cart` by the
+ * controller. The quote and the order are the checkout's JSON operations
+ * (`quoteCheckout`, `placeOrder`, 06 §13.4), not routes here.
+ */
+router.get('/checkout', [CheckoutPageController, 'show']).as('checkout.show')
 
 /*
  * The order-complete page (docs/08 §2.2, §3.1; 02 J-05; R1-S part 4g-i): the

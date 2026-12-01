@@ -1,0 +1,60 @@
+import { Head } from '@inertiajs/react'
+import type { Cart } from '@shared/ui/cart_notices'
+import type { InertiaProps } from '~/types'
+import { t } from '~/lib/checkout_text'
+import { PageSeo } from '~/components/seo/page_seo'
+import type { Place, SavedAddress } from '~/components/account/address_form'
+import type { LegalDocumentLink } from '~/components/auth/legal_document_links'
+import { CheckoutScreen } from '~/components/checkout/checkout_screen'
+import type { CheckoutAccount } from '~/components/checkout/checkout_types'
+
+/*
+ * `/checkout` (docs/08 §2.2 `storefront/checkout`, §3.1; 02 J-05; R1-S part
+ * 4g-ii): a guest or a signed-in customer checks out for a cash-on-delivery
+ * order, in two steps, delivery and review. Server-rendered in the storefront
+ * layout, `noindex` (the page is personal, ADR-0017 decision 8), with encrypted
+ * history (config/inertia.ts). The page renders; `CheckoutScreen` does the work.
+ *
+ * The props are the controller's (app/controllers/storefront/checkout/
+ * checkout_page_controller.ts): the cart, `account` (null for a guest, else
+ * whether the email is verified and whether a mobile number is saved), the
+ * saved addresses (none for a guest), the provinces that start the location
+ * cascade, and the terms of use and privacy notice a guest accepts. There is no
+ * quote in them: the page asks for it once it has rendered. The shared
+ * `checkout.enabled` and `user` come from the layout's props.
+ */
+type Props = InertiaProps<{
+  cart: Cart
+  account: CheckoutAccount | null
+  addresses: SavedAddress[]
+  provinces: Place[]
+  legal_documents: LegalDocumentLink[]
+  seo: { canonical: string }
+}>
+
+export default function CheckoutPage({
+  cart,
+  account,
+  addresses,
+  provinces,
+  legal_documents,
+  seo,
+  user,
+  checkout,
+}: Props) {
+  return (
+    <>
+      <Head title={t('checkout.page.title')} />
+      <PageSeo canonical={seo.canonical} noindex />
+      <CheckoutScreen
+        cart={cart}
+        account={account}
+        addresses={addresses}
+        provinces={provinces}
+        legalDocuments={legal_documents}
+        userId={user ? String(user.id) : null}
+        enabled={checkout.enabled}
+      />
+    </>
+  )
+}
