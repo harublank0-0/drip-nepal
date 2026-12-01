@@ -20,7 +20,6 @@ import {
 import { PENDING_BUTTON } from '~/lib/forms'
 import { estimateLabel, t } from '~/lib/checkout_text'
 import { cn } from '~/lib/utils'
-import { Alert, AlertDescription } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
 import { Spinner } from '~/components/ui/spinner'
 import { CheckboxField } from '~/components/forms/checkbox_field'
@@ -29,6 +28,8 @@ import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import { TextareaField } from '~/components/forms/textarea_field'
 import { LegalDocumentLinks, type LegalDocumentLink } from '~/components/auth/legal_document_links'
 import type { DeliveryFailure, DeliverySummary } from '~/components/checkout/checkout_types'
+import { DeliveryFailureAlert } from '~/components/checkout/delivery_failure'
+import { UnknownOrderAlert } from '~/components/checkout/unknown_order_alert'
 
 /*
  * Step 2 of the checkout, "Review" (`CheckoutReview`, docs/08 §4.3, §6.4, §11.3
@@ -59,18 +60,24 @@ import type { DeliveryFailure, DeliverySummary } from '~/components/checkout/che
  * - The delivery address with "Change", and "Payment: cash on delivery" with
  *   what is paid to which courier (one sentence for one shop, the list for
  *   more); a `cod_limit_exceeded` problem shows the server's own message.
- * - An optional note for the shop (`customer_note`, at most 500 characters), and
- *   for a guest the required 18+ box and, with the button, the terms of use and
- *   privacy notice they accept by ordering (07 §5.3).
- * - The total and one button, "Place order, {total}", at least 44 px high and
- *   full width on phones. It is `aria-disabled` while an order is on its way and
- *   while a problem blocks it: a line the server will refuse, a price the customer
- *   has not accepted, a shop that does not deliver, or no way to pay; the reason
- *   is in text next to it (`aria-describedby`, 08 §11.6). While an order is on
- *   its way, its outcome is not known, or a price is being accepted, the note and
- *   the box are locked (a `fieldset`) and so are the actions, so the body cannot
- *   change under a key that has been sent (08 §11.4 rule 2) and one write runs at
- *   a time.
+ * - An optional note for the shop (`customer_note`, at most 500 characters).
+ * - The total box: the total, and for a guest, right above the button, the
+ *   required 18+ box and the terms of use and privacy notice they accept by
+ *   ordering (07 §5.3), so the consent sits beside the button. Then one button,
+ *   "Place order, {total}", at least 44 px high and full width on phones. It is
+ *   `aria-disabled` while an order is on its way and while a problem blocks it: a
+ *   line the server will refuse, a price the customer has not accepted, a shop
+ *   that does not deliver, or no way to pay; the reason is in text next to it
+ *   (`aria-describedby`, 08 §11.6). While an order is on its way, its outcome is
+ *   not known, a price is being accepted, or a current quote is on its way after
+ *   a refusal, the note and the box are locked (a `fieldset`) and so are the
+ *   actions ("Change", "Accept the new price", the links back to step 1), so the
+ *   body cannot change under a key that has been sent (08 §11.4 rule 2) and one
+ *   write runs at a time. When the outcome of an order call is not known,
+ *   `UnknownOrderAlert` takes the button's place.
+ * - After a refusal the reason stays at the top. If the current quote cannot be
+ *   had, the reason stays, with the failure and "Check my order again", and "Place
+ *   order" waits (the quote on the page is no longer the order's).
  *
  * The note and the box are plain state, not a TanStack form: they are two fields
  * and keep the form library out of the page's initial JavaScript (T-UI-012).
@@ -130,6 +137,10 @@ type Props = {
   notice: string | null
   // A failure with nothing of its own to show (a 422 of a member the form does not have).
   problem: Problem | null
+  // The current quote could not be had after a refusal or an accepted price: why, and the wait if it is a 429.
+  refreshFailure: DeliveryFailure | null
+  refreshRetryIn: number
+  onRefresh: () => void
   // The outcome of the last order call is not known (R1-S part 4g-ii: resend; 4g-iii: check first).
   unknown: { problem: Problem | null } | null
   onPlace: () => void
@@ -175,19 +186,47 @@ function ReviewBody({ noticeRef, ...props }: BodyProps) {
     group.total ? [{ shop: group.shop.name, amount: formatNPR(group.total.amount_minor) }] : []
   )
   const total = formatNPR(quote.grand_total.amount_minor)
-  const inactive = props.placing || props.refreshing || blocked || props.retryIn > 0
+  const inactive =
+    props.placing ||
+    props.refreshing ||
+    props.refreshFailure !== null ||
+    blocked ||
+    props.retryIn > 0
   const payment = paymentProblems(quote)
 
   return (
     <div className="space-y-6">
-      {props.notice ? (
+      {props.notice || props.refreshFailure ? (
         <div
           ref={noticeRef}
           tabIndex={-1}
-          className="focus-visible:ring-ring/50 flex items-start gap-2 rounded-lg border p-3 text-sm outline-none focus-visible:ring-3"
+          className="focus-visible:ring-ring/50 space-y-3 rounded-lg border p-3 text-sm outline-none focus-visible:ring-3"
         >
-          <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          <p>{props.notice}</p>
+          {props.notice ? (
+            <p className="flex items-start gap-2">
+              <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <span>{props.notice}</span>
+            </p>
+          ) : null}
+          {props.refreshFailure ? (
+            <>
+              <DeliveryFailureAlert failure={props.refreshFailure} />
+              <Button
+                type="button"
+                variant="outline"
+                className={cn('min-h-11 md:min-h-8', LOCKABLE)}
+                aria-disabled={props.refreshing || props.refreshRetryIn > 0 || undefined}
+                onClick={() => {
+                  if (!props.refreshing && props.refreshRetryIn === 0) props.onRefresh()
+                }}
+              >
+                {props.refreshing
+                  ? t('checkout.page.refreshing')
+                  : t('checkout.page.refresh_retry')}
+              </Button>
+              <RateLimitNotice seconds={props.refreshRetryIn} />
+            </>
+          ) : null}
         </div>
       ) : null}
 
@@ -269,7 +308,7 @@ function ReviewBody({ noticeRef, ...props }: BodyProps) {
         ))}
       </section>
 
-      <fieldset disabled={locked} className="min-w-0 space-y-6">
+      <fieldset disabled={locked} className="min-w-0">
         <TextareaField
           id={NOTE_ID}
           label={t('checkout.page.note')}
@@ -279,16 +318,6 @@ function ReviewBody({ noticeRef, ...props }: BodyProps) {
           onChange={props.onNote}
           onBlur={props.onNoteBlur}
         />
-        {props.guest ? (
-          <CheckboxField
-            id={AGE_ID}
-            label={t('checkout.page.age')}
-            checked={props.ageConfirmed}
-            errors={props.ageError ? [props.ageError] : []}
-            onChange={props.onAge}
-            onBlur={props.onAgeBlur}
-          />
-        ) : null}
       </fieldset>
 
       <div className="space-y-4 rounded-lg border p-4">
@@ -297,10 +326,22 @@ function ReviewBody({ noticeRef, ...props }: BodyProps) {
           <span className="text-lg tabular-nums">{total}</span>
         </p>
         {props.guest ? (
-          <LegalDocumentLinks
-            documents={props.legalDocuments}
-            intro={t('checkout.page.legal_intro')}
-          />
+          <>
+            <fieldset disabled={locked} className="min-w-0">
+              <CheckboxField
+                id={AGE_ID}
+                label={t('checkout.page.age')}
+                checked={props.ageConfirmed}
+                errors={props.ageError ? [props.ageError] : []}
+                onChange={props.onAge}
+                onBlur={props.onAgeBlur}
+              />
+            </fieldset>
+            <LegalDocumentLinks
+              documents={props.legalDocuments}
+              intro={t('checkout.page.legal_intro')}
+            />
+          </>
         ) : null}
         {blocked ? (
           <div id={BLOCKED_ID} className="text-destructive space-y-1 text-sm">
@@ -332,23 +373,11 @@ function ReviewBody({ noticeRef, ...props }: BodyProps) {
         ) : null}
         <ProblemAlert problem={props.problem} />
         {props.unknown ? (
-          <Alert role="alert" variant="destructive">
-            <AlertDescription>
-              {/* Part 4g-iii replaces this with the "Checking your order…" panel (08 §11.4). */}
-              <p>{t('checkout.page.unknown.message')}</p>
-              <Button
-                type="button"
-                variant="outline"
-                className={`mt-2 h-11 w-full text-base sm:w-auto ${PENDING_BUTTON}`}
-                aria-disabled={props.placing || props.retryIn > 0 || undefined}
-                onClick={() => {
-                  if (!props.placing && props.retryIn === 0) props.onResend()
-                }}
-              >
-                {props.placing ? t('checkout.page.placing') : t('checkout.page.unknown.retry')}
-              </Button>
-            </AlertDescription>
-          </Alert>
+          <UnknownOrderAlert
+            placing={props.placing}
+            retryIn={props.retryIn}
+            onRetry={props.onResend}
+          />
         ) : (
           <Button
             type="button"
@@ -369,7 +398,7 @@ function ReviewBody({ noticeRef, ...props }: BodyProps) {
             {!props.placing && !props.refreshing && t('checkout.page.place_order', { total })}
           </Button>
         )}
-        <RateLimitNotice id={RATE_LIMIT_ID} seconds={props.retryIn} />
+        {props.unknown ? null : <RateLimitNotice id={RATE_LIMIT_ID} seconds={props.retryIn} />}
       </div>
     </div>
   )
@@ -486,7 +515,7 @@ function GroupCard({
                     <Link
                       href="/cart"
                       aria-disabled={locked || undefined}
-                      className="text-link inline-block underline underline-offset-4"
+                      className="text-link inline-flex min-h-11 items-center underline underline-offset-4 md:min-h-8"
                       onClick={(event: MouseEvent) => {
                         if (locked) event.preventDefault()
                       }}
@@ -557,7 +586,7 @@ function GroupCard({
       ) : null}
       {returnPolicy ? (
         <details className="border-t px-4 text-sm">
-          <summary className="min-h-11 cursor-pointer py-3 font-medium">
+          <summary className="min-h-11 cursor-pointer py-3 font-medium md:min-h-8 md:py-1.5">
             {t('checkout.page.returns')}
           </summary>
           <p className="pb-3 whitespace-pre-line">{returnPolicy}</p>

@@ -4,12 +4,12 @@ import type { Problem } from '@shared/api/problem'
 import { ORDER_LIMITS } from '@shared/constants/limits'
 import { formatNPR } from '@shared/format/money'
 import type { Cart } from '@shared/ui/cart_notices'
-import { sameBody } from '@shared/ui/checkout_intent'
 import {
   blockersOf,
   changesBetween,
   firstAffectedShop,
   guestQuoteBody,
+  intentActionFor,
   isBlocked,
   noteTooLong,
   placeOrderBody,
@@ -18,6 +18,7 @@ import {
   reviewErrorsOf,
   shopIndexOf,
   type Quote,
+  type SendResult,
   type QuoteBody,
   type QuoteChanges,
   type GuestValues,
@@ -38,7 +39,7 @@ import { messageFor } from '~/lib/forms'
 import { t } from '~/lib/checkout_text'
 import type { Place, SavedAddress } from '~/components/account/address_form'
 import type { LegalDocumentLink } from '~/components/auth/legal_document_links'
-import { PausedPanel, VerifyPanel } from '~/components/checkout/checkout_panels'
+import { PausedPanel, PendingOrderPanel, VerifyPanel } from '~/components/checkout/checkout_panels'
 import type {
   CheckoutAccount,
   DeliveryFailure,
@@ -55,6 +56,7 @@ import {
   ReviewStep,
   type AcceptedLine,
 } from '~/components/checkout/review_step'
+import { UNKNOWN_RETRY_ID } from '~/components/checkout/unknown_order_alert'
 
 /*
  * The checkout page's content (docs/08 §2.2, §3.1, §4.3 `CheckoutStepper`, §11.3
@@ -101,7 +103,10 @@ import {
  *   effect, never the render); a press checks the note and the 18+ box, marks
  *   the intent `sent` before the request leaves, and sends the stored body under
  *   the stored key, so a retry is byte-identical. While it is on its way the
- *   review is locked. `place()` below is the one place that reads the outcome:
+ *   review is locked. A guest's intent goes when the 18+ box is unticked and when
+ *   they press "Sign in", since its body holds what they typed. `place()` below is
+ *   the one place that reads the outcome, and `intentActionFor` (shared/ui/
+ *   checkout_review.ts) decides what the intent becomes:
  *   - 201 (a replay too): the intent is cleared, the customer goes to
  *     `next_action.url`, where the confirmation page takes focus.
  *   - 409 `PRICE_CHANGED`: the problem's quote replaces the quote, the groups
@@ -114,24 +119,38 @@ import {
  *     `COD_LIMIT_EXCEEDED`: the intent is cleared, the server's reason is shown
  *     and announced, and a current quote is asked for with the same step-1 body,
  *     so the review shows the lines and problems as they are now, with focus on
- *     the first group they are about (AC-J05-07 to AC-J05-09, AC-J05-15).
+ *     the first group they are about (AC-J05-07 to AC-J05-09, AC-J05-15). If that
+ *     quote cannot be had, the reason stays on top of the review, focused, with the
+ *     failure and "Check my order again"; "Place order" waits.
  *   - 422 `VALIDATION_FAILED`: the intent goes back to `ready` under the same
  *     key; the note and 18+ errors show on the review, the contact, address and
- *     saved-address errors on step 1. 403 `EMAIL_NOT_VERIFIED`: the verify panel,
- *     the same key. 429: the same key, the wait beside the button. 503: the
- *     paused panel, the intent cleared.
+ *     saved-address errors on step 1. 403 `EMAIL_NOT_VERIFIED` and 429, on a first
+ *     send: the same key, ready; the verify panel, or the wait beside the button.
+ *     503: the paused panel, the intent cleared.
  *   - Anything else (a network failure, a timeout, a 5xx, 409
  *     `IDEMPOTENCY_IN_PROGRESS` after its retries, any other 403, an idempotency
  *     400 or 422): the intent stays `sent`, and "We couldn't confirm your order.
- *     Try again." resends the same key and the same body, which is safe: the
- *     server replays the first answer or runs the order once (06 §7.4). This is
- *     the branch part 4g-iii replaces with "Checking your order…", the check of
- *     `listMyOrders` and the recovery of a `sent` intent on a later visit; the
- *     "This order was already placed" panel for a converted cart replaces the
- *     `CART_CHANGED` re-quote. A `sent` intent left by an earlier page whose body
- *     is not the review's is dropped at the press, never reused for another body.
+ *     Try again." (`UnknownOrderAlert`) takes the button's place, with focus on its
+ *     button, and resends the same key and the same body, which is safe: the
+ *     server replays the first answer or runs the order once (06 §7.4). A resend
+ *     never unfreezes the intent: a 403, a 429 or a call that never left keeps it
+ *     `sent` and shows the alert again; only a 422 `VALIDATION_FAILED` sets it
+ *     back to `ready`. The alert stays mounted while the resend runs, so focus is
+ *     never dropped to `<body>`.
+ *   - A `sent` intent an earlier page load left in this tab (same owner) is kept,
+ *     never re-keyed, and the page offers its "Try again" first, in
+ *     `PendingOrderPanel`, in place of the steps, with no quote asked: a review of
+ *     another body beside a button that sends the stored one would say one thing
+ *     and do another. Its outcome is handled as above; a refusal or a changed price
+ *     clears the intent and the checkout starts again from step 1 (or the default
+ *     address's quote), with the server's reason shown (`startAgain`).
+ *   This is the branch part 4g-iii replaces with "Checking your order…", the check
+ *     of `listMyOrders`; the "This order was already placed" panel for a converted
+ *     cart replaces the `CART_CHANGED` re-quote.
  * - The forms (guest details, add address, add mobile number) load on demand, so
- *   they are not in the page's initial JavaScript (`lazy_forms.tsx`, T-UI-012).
+ *   they are not in the page's initial JavaScript (`lazy_forms.tsx`, T-UI-012);
+ *   they are rendered only once the page has hydrated (`useHydrated`), because
+ *   the server render does not support Suspense.
  */
 type Panel = { kind: 'verify' } | { kind: 'paused'; detail: string | null }
 
@@ -213,6 +232,10 @@ export function CheckoutScreen({
   const [accepting, setAccepting] = useState<string | null>(null)
   const [acceptFailure, setAcceptFailure] = useState<DeliveryFailure | null>(null)
   const [unknown, setUnknown] = useState<{ problem: Problem | null } | null>(null)
+  // This tab holds a `sent` intent from an earlier page load: its answer was never known.
+  const [pendingSent, setPendingSent] = useState(false)
+  // The current quote could not be had after a refusal or an accepted price; the review stays, with why.
+  const [refreshFailure, setRefreshFailure] = useState<DeliveryFailure | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [changes, setChanges] = useState<QuoteChanges | null>(null)
   const [reviewProblem, setReviewProblem] = useState<Problem | null>(null)
@@ -277,16 +300,31 @@ export function CheckoutScreen({
     if (body) intentFor(owner, body)
   }, [step, quote, quoteBody, note, ageConfirmed, owner])
 
-  // The quote of the default address, once, in the browser only (docs/09 §13.8 rule 1).
+  /*
+   * Once, in the browser only (docs/09 §13.8 rule 1). A `sent` intent an earlier page
+   * load left in this tab is kept, never re-keyed (08 §11.4 rule 2), and the page
+   * offers to resend it before anything else; no quote is asked meanwhile. Otherwise a
+   * customer with a default address gets the quote of that address.
+   */
   const onFirstRender = useEffectEvent(() => {
-    if (started.current || !first || !enabled || needsVerification) return
+    if (started.current) return
     started.current = true
-    const body: QuoteBody = { address_id: first.id, payment_method: 'cod' }
-    void requestQuote(body, summaryOfAddress(first), 'initial')
+    if (readIntent(owner)?.state === 'sent') {
+      setPendingSent(true)
+      return
+    }
+    startReview()
   })
   useEffect(() => {
     onFirstRender()
   }, [])
+
+  // The quote of the default address, for a customer who lands on the review at once.
+  function startReview() {
+    if (!first || !enabled || needsVerification) return
+    const body: QuoteBody = { address_id: first.id, payment_method: 'cod' }
+    void requestQuote(body, summaryOfAddress(first), 'initial')
+  }
 
   function stepBack(failure: DeliveryFailure | null) {
     setDeliveryFailure(failure)
@@ -297,9 +335,12 @@ export function CheckoutScreen({
    * Asks `quoteCheckout` and shows the answer. `continue` is a press of
    * "Continue" on step 1 (a success starts the review afresh); `initial` is the
    * quote of the default address when the page opens; `requote` is the current
-   * quote asked for after a refusal. Whatever else happens, the customer is
-   * back on step 1 with the reason, except for a guest's 422 on `continue`,
-   * which the form that asked puts on its fields.
+   * quote asked for after a refusal or an accepted price. Whatever else happens,
+   * the customer is back on step 1 with the reason, except for a guest's 422 on
+   * `continue`, which the form that asked puts on its fields, and a `requote`
+   * that fails for a reason that is not about step 1's values (the network, a 5xx,
+   * a changed cart, a wait): the review stays, with the reason of the refusal
+   * still on it and "Check my order again" (`refreshFailure`).
    */
   async function requestQuote(
     body: QuoteBody,
@@ -307,6 +348,11 @@ export function CheckoutScreen({
     mode: 'continue' | 'initial' | 'requote'
   ): Promise<QuoteAnswer> {
     const forGuest = !('address_id' in body)
+    // The failure that keeps the review (`requote`), or the step-1 alert (every other mode).
+    const fail = (failure: DeliveryFailure) => {
+      if (mode === 'requote') setRefreshFailure(failure)
+      else stepBack(failure)
+    }
     const outcome = await quoteMutation.run(() =>
       client.request('quoteCheckout', { body, timeout: 30_000 })
     )
@@ -317,11 +363,11 @@ export function CheckoutScreen({
       setSummary(who)
       setQuote(fresh)
       setDeliveryFailure(null)
+      setRefreshFailure(null)
       setStep('review')
       if (mode === 'continue') {
         setChanges(null)
         setNotice(null)
-        setUnknown(null)
         setReviewProblem(null)
       }
       if (mode === 'initial') {
@@ -330,7 +376,7 @@ export function CheckoutScreen({
       return { kind: 'quoted', quote: fresh }
     }
     if ('offline' in outcome) {
-      stepBack({ problem: null, offline: true })
+      fail({ problem: null, offline: true })
       return { kind: 'stopped' }
     }
     const { problem } = outcome
@@ -347,8 +393,9 @@ export function CheckoutScreen({
         setPanel({ kind: 'paused', detail: problem.detail ?? null })
         return { kind: 'stopped' }
       case 'rate_limited':
-        // useApiMutation shows the wait next to step 1's button.
-        if (mode !== 'continue') stepBack(null)
+        // useApiMutation shows the wait next to the button that asked (step 1's, or the review's).
+        if (mode === 'requote') setRefreshFailure({ problem: null, offline: false })
+        else if (mode === 'initial') stepBack(null)
         return { kind: 'stopped' }
       case 'gone':
         // The saved address left the book (another tab): the list catches up.
@@ -356,7 +403,7 @@ export function CheckoutScreen({
         stepBack({ problem, offline: false })
         return { kind: 'stopped' }
       case 'failed':
-        stepBack({ problem, offline: false })
+        fail({ problem, offline: false })
         return { kind: 'stopped' }
     }
   }
@@ -430,6 +477,30 @@ export function CheckoutScreen({
   }
 
   /*
+   * A current quote of the same step-1 body, after a refusal, an accepted price, or
+   * "Check my order again", and where the customer's attention goes: the first group
+   * the problems are about, with the reason announced (the focused heading does not
+   * hold it); or, when there is none or the quote could not be had, the reason on
+   * top of the review, which holds it and the failure.
+   */
+  async function refresh(reason: string | null) {
+    if (!quoteBody || !summary) return null
+    const answer = await requestQuote(quoteBody, summary, 'requote')
+    if (answer.kind !== 'quoted') {
+      aim({ target: 'notice' })
+      return null
+    }
+    const index = firstAffectedShop(answer.quote)
+    if (index === null) {
+      aim({ target: 'notice' })
+    } else {
+      aim({ target: 'group', index })
+      if (reason) announce(reason)
+    }
+    return answer.quote
+  }
+
+  /*
    * "Accept the new price" on a line: the cart page's `accept_price` (`updateCartItem`
    * with the line's unchanged quantity, 06 §13.4), then a new quote of the same
    * step-1 body. The cart's version moved, so the quote has a new `cart_version`
@@ -471,28 +542,24 @@ export function CheckoutScreen({
       // The line left the cart in another tab: the order is shown as it is now.
       gone = true
     }
-    setNotice(gone ? t('checkout.page.accept_gone') : null)
+    const said = gone ? t('checkout.page.accept_gone') : null
+    setNotice(said)
     setChanges(null)
-    const answer = await requestQuote(quoteBody, summary, 'requote')
+    const fresh = await refresh(said)
     endAccept()
-    if (answer.kind !== 'quoted') return
-    if (gone) {
-      aim({ target: 'notice' })
-      return
-    }
-    const index = shopIndexOf(answer.quote, line.shopSlug)
+    if (!fresh || gone) return
+    const index = shopIndexOf(fresh, line.shopSlug)
     if (index !== null) aim({ target: 'group', index })
     announce(
       t('checkout.page.price_accepted', {
         item: line.item,
-        total: formatNPR(answer.quote.grand_total.amount_minor),
+        total: formatNPR(fresh.grand_total.amount_minor),
       })
     )
   }
 
   // 409 `PRICE_CHANGED`: the new quote, what changed in it, and the customer's new confirmation.
   function onPriceChanged(fresh: Quote) {
-    clearIntent(owner)
     const changed = quote ? changesBetween(quote, fresh) : null
     // A line to accept, or only a new total (a delivery fee that moved), which the button names.
     const said = blockersOf(fresh).price
@@ -501,6 +568,7 @@ export function CheckoutScreen({
     setQuote(fresh)
     setChanges(changed)
     setNotice(said)
+    setRefreshFailure(null)
     const index = changed?.shops[0]
     if (index === undefined) {
       aim({ target: 'notice' })
@@ -512,25 +580,32 @@ export function CheckoutScreen({
 
   // A refusal the server did not store: its reason, then a current quote of the same step-1 body.
   async function onRefused(problem: Problem) {
-    clearIntent(owner)
     const reason = problem.detail ?? t('checkout.page.refused_default')
     setNotice(reason)
     setChanges(null)
-    if (!quoteBody || !summary) return
-    const answer = await requestQuote(quoteBody, summary, 'requote')
-    if (answer.kind !== 'quoted') return
-    const index = firstAffectedShop(answer.quote)
-    if (index === null) {
-      aim({ target: 'notice' })
-      return
+    await refresh(reason)
+  }
+
+  /*
+   * An order that was waiting for an answer is settled without a review to go
+   * back to (a `sent` intent an earlier page left, answered by a refusal, a changed
+   * price or a validation error): the checkout starts again from what the page
+   * has. The server's reason is shown on step 1, or on the review of the customer
+   * who lands on one, and the customer's step heading takes focus.
+   */
+  function startAgain(problem: Problem | null) {
+    setPendingSent(false)
+    setUnknown(null)
+    if (problem) {
+      setNotice(problem.detail ?? t('checkout.page.refused_default'))
+      setDeliveryFailure({ problem, offline: false })
     }
-    aim({ target: 'group', index })
-    announce(reason)
+    setHeadingTurn((turn) => turn + 1)
+    startReview()
   }
 
   // 422 `VALIDATION_FAILED`: nothing was stored; each error goes to the step that has its field.
-  function onInvalid(problem: Problem, sent: Intent) {
-    backToReady(owner, sent)
+  function onInvalid(problem: Problem) {
     const errors = reviewErrorsOf(problem)
     if (errors.note.length > 0) setNoteServerError(messageFor(errors.note[0]))
     if (errors.age.length > 0) setAgeServerError(messageFor(errors.age[0]))
@@ -550,20 +625,28 @@ export function CheckoutScreen({
   }
 
   /*
-   * "Place order", and "Try again" after an outcome that was not known (`resend`).
-   * The first checks the note and the 18+ box, takes the intent for the body the
-   * customer is looking at and marks it `sent` before the request leaves; the
-   * second sends the stored `sent` intent as it is.
+   * "Place order", and "Try again" (`resend`) after an outcome that was not known,
+   * on the review or in `PendingOrderPanel`. A press takes the intent, marks it
+   * `sent` before the request leaves, and sends its stored body under its stored key.
+   * "Place order" first checks the note and the 18+ box and takes the intent for the
+   * body the customer is looking at; "Try again" sends the stored `sent` intent as it
+   * is, whatever the review shows. What the intent becomes after the answer is
+   * `intentActionFor`'s: a resend of a `sent` intent never unfreezes it, except for a
+   * 422 `VALIDATION_FAILED`. The unknown alert stays mounted while a resend runs, so
+   * focus stays on its button, and goes where the outcome's rule says once it is over.
    */
   async function place(resend: boolean) {
-    if (!quote || !quoteBody || busy.current || quoteMutation.pending) return
-    if (placeMutation.retryIn > 0) return
+    if (busy.current || quoteMutation.pending || placeMutation.retryIn > 0) return
     const stored = resend ? readIntent(owner) : null
     let intent: Intent
     if (stored && stored.state === 'sent') {
       intent = stored
+    } else if (resend) {
+      // The stored intent is gone (older than 72 hours, or storage cleared): nothing to resend.
+      startAgain(null)
+      return
     } else {
-      if (isBlocked(blockersOf(quote))) return
+      if (!quote || !quoteBody || isBlocked(blockersOf(quote))) return
       setNoteTouched(true)
       if (noteTooLong(note)) {
         aim({ target: 'field', id: NOTE_ID })
@@ -577,21 +660,34 @@ export function CheckoutScreen({
       const body = placeOrderBody(quoteBody, quote, note, ageConfirmed)
       if (!body) return
       intent = intentFor(owner, body)
-      // A `sent` intent an earlier page left holds another review's body: it is dropped, not reused.
-      if (intent.state === 'sent' && !sameBody(intent.body, body)) {
-        clearIntent(owner)
-        intent = intentFor(owner, body)
+      // A `sent` intent is never re-keyed, and no review may send another body under its key: the
+      // customer is taken to the intent's own "Try again".
+      if (intent.state === 'sent') {
+        setPendingSent(true)
+        return
       }
     }
+    const wasSent = intent.state === 'sent'
     const sent = markSent(owner, intent)
     busy.current = true
     setPlacing(true)
-    setUnknown(null)
     setNotice(null)
     setChanges(null)
     setReviewProblem(null)
     setNoteServerError(null)
     setAgeServerError(null)
+    // What the intent becomes (08 §11.4 rules 2 and 3), decided by `intentActionFor`.
+    const settle = (result: SendResult) => {
+      const action = intentActionFor(result, { wasSent })
+      if (action === 'clear') clearIntent(owner)
+      else if (action === 'ready') backToReady(owner, sent)
+      return action
+    }
+    // The outcome is not known: the alert (the page's, or the panel's) stays or appears, with focus on its button.
+    const stillUnknown = (problem: Problem | null) => {
+      setUnknown({ problem })
+      aim({ target: 'field', id: UNKNOWN_RETRY_ID })
+    }
     const outcome = await placeMutation.run(() =>
       client.request('placeOrder', {
         body: sent.body,
@@ -601,12 +697,12 @@ export function CheckoutScreen({
     )
     // One call at a time, or a `RATE_LIMITED` wait still running: nothing was sent.
     if (!outcome) {
-      backToReady(owner, sent)
       release()
+      if (settle({ kind: 'not_sent' }) === 'keep') aim({ target: 'field', id: UNKNOWN_RETRY_ID })
       return
     }
     if (outcome.ok) {
-      clearIntent(owner)
+      settle({ kind: 'placed' })
       // The order-complete page takes focus on its heading; the review stays locked until it opens.
       router.visit(outcome.data.data.next_action.url)
       return
@@ -614,46 +710,69 @@ export function CheckoutScreen({
     release()
     // PART 4g-iii: the unknown outcome ("Checking your order…") replaces both `unknown` branches.
     if ('offline' in outcome) {
-      setUnknown({ problem: null })
+      settle({ kind: 'offline' })
+      stillUnknown(null)
       return
     }
     const { problem } = outcome
     const result = placeOutcomeOf(problem)
+    const action = settle(result)
+    // On the review the order can be shown as it is now; from the panel there is no review to go back to.
+    const inReview = quote !== null && quoteBody !== null && summary !== null && !pendingSent
+    if (action === 'keep' && result.kind !== 'unverified') {
+      stillUnknown(problem)
+      return
+    }
     switch (result.kind) {
       case 'price_changed':
-        onPriceChanged(result.quote)
+        setUnknown(null)
+        if (inReview) onPriceChanged(result.quote)
+        else startAgain(problem)
         return
       case 'refused':
-        await onRefused(problem)
+        setUnknown(null)
+        if (inReview) await onRefused(problem)
+        else startAgain(problem)
         return
       case 'invalid':
-        onInvalid(problem, sent)
+        setUnknown(null)
+        if (inReview) onInvalid(problem)
+        else startAgain(problem)
         return
       case 'unverified':
-        backToReady(owner, sent)
+        // The verify panel takes the page; a `sent` intent stays for the next visit.
         setPanel({ kind: 'verify' })
         return
-      case 'rate_limited':
-        // useApiMutation shows the wait next to the button.
-        backToReady(owner, sent)
-        return
       case 'paused':
-        clearIntent(owner)
+        setUnknown(null)
         setPanel({ kind: 'paused', detail: problem.detail ?? null })
         return
-      case 'unknown':
-        setUnknown({ problem })
+      case 'rate_limited':
+        // A first send: the same key, ready; useApiMutation shows the wait next to the button.
         return
+      default:
+        stillUnknown(problem)
     }
   }
 
-  const locked = placing || accepting !== null || unknown !== null
+  // Nothing on the review changes while an order is on its way, its outcome is not known, a price is
+  // being accepted, or a current quote is on its way after a refusal (08 §11.4 rule 2).
+  const locked = placing || accepting !== null || unknown !== null || quoteMutation.pending
 
   let content: ReactNode
   if (shownPanel?.kind === 'paused') {
     content = <PausedPanel headingRef={panelHeadingRef} detail={shownPanel.detail} />
   } else if (shownPanel?.kind === 'verify') {
     content = <VerifyPanel headingRef={panelHeadingRef} />
+  } else if (pendingSent) {
+    content = (
+      <PendingOrderPanel
+        headingRef={panelHeadingRef}
+        placing={placing}
+        retryIn={placeMutation.retryIn}
+        onRetry={() => void place(true)}
+      />
+    )
   } else if (step === 'delivery') {
     content = (
       <DeliveryStep
@@ -675,6 +794,7 @@ export function CheckoutScreen({
         onGuestContinue={continueAsGuest}
         onContinue={continueWithAddress}
         onPhoneSaved={onPhoneSaved}
+        onSignIn={() => clearIntent(owner)}
         failure={deliveryFailure}
         pending={quoteMutation.pending}
         retryIn={quoteMutation.retryIn}
@@ -702,6 +822,8 @@ export function CheckoutScreen({
         onAge={(value) => {
           setAgeConfirmed(value)
           setAgeServerError(null)
+          // Without the box ticked the guest's body is not one that could be sent: its intent goes (08 §11.4).
+          if (!value && guest) clearIntent(owner)
         }}
         onAgeBlur={() => setAgeTouched(true)}
         ageError={ageError}
@@ -713,6 +835,9 @@ export function CheckoutScreen({
         acceptRetryIn={acceptMutation.retryIn}
         acceptFailure={acceptFailure}
         onAcceptPrice={(line) => void acceptPrice(line)}
+        refreshFailure={refreshFailure}
+        refreshRetryIn={quoteMutation.retryIn}
+        onRefresh={() => void refresh(notice)}
         changes={changes}
         notice={notice}
         problem={reviewProblem}

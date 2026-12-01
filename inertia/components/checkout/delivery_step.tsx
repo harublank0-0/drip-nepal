@@ -32,7 +32,8 @@ import type {
  *
  * - A guest: their details and address in one form (`GuestDetailsForm`) and a
  *   line to sign in instead (`/login?return_to=/checkout`, which brings them
- *   back here with the merged cart, 01 AC-FR-CHK-001-1).
+ *   back here with the merged cart, 01 AC-FR-CHK-001-1); pressing it forgets the
+ *   guest's checkout intent first (`onSignIn`), since its body holds what they typed.
  * - A signed-in customer with no mobile number: "Add your mobile number" before
  *   anything else (`AddPhoneForm`, AC-FR-CHK-001-2).
  * - A signed-in customer: their saved addresses as a group of radio buttons, the
@@ -63,6 +64,8 @@ type Props = {
   onGuestContinue: (details: GuestDetails) => Promise<QuoteAnswer>
   onContinue: () => void
   onPhoneSaved: () => void
+  // The guest presses "Sign in": their order in progress is forgotten before they leave (08 §11.4).
+  onSignIn: () => void
   failure: DeliveryFailure | null
   pending: boolean
   retryIn: number
@@ -141,7 +144,11 @@ export function DeliveryStep({ headingRef, ...props }: Props) {
       <div className="space-y-6">
         <p className="text-sm">
           {t('checkout.page.guest.have_account')}{' '}
-          <a className="text-link underline underline-offset-4" href="/login?return_to=/checkout">
+          <a
+            className="text-link underline underline-offset-4"
+            href="/login?return_to=/checkout"
+            onClick={props.onSignIn}
+          >
             {t('checkout.page.guest.sign_in')}
           </a>
         </p>

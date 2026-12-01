@@ -24,7 +24,10 @@ export function DeliveryFailureAlert({ failure }: { failure: DeliveryFailure | n
       <Alert role="alert" variant="destructive">
         <AlertDescription>
           <p>{problem.detail ?? t('checkout.page.cart_changed')}</p>
-          <Link href="/cart" className="text-link underline underline-offset-4">
+          <Link
+            href="/cart"
+            className="text-link inline-flex min-h-11 items-center underline underline-offset-4 md:min-h-8"
+          >
             {t('checkout.page.back_to_cart')}
           </Link>
         </AlertDescription>

@@ -2,6 +2,7 @@ import type { RefObject } from 'react'
 import { Link } from '@adonisjs/inertia/react'
 import { t } from '~/lib/checkout_text'
 import { Button } from '~/components/ui/button'
+import { UnknownOrderAlert } from '~/components/checkout/unknown_order_alert'
 
 /*
  * The two panels that take the place of the checkout steps (docs/08 §2.7,
@@ -15,6 +16,12 @@ import { Button } from '~/components/ui/button'
  *   sent). The cart is kept, and the link goes back to it.
  * - `VerifyPanel`: the signed-in customer's email is not verified, which the
  *   API would answer 403 `EMAIL_NOT_VERIFIED`; the link goes to `/verify-email`.
+ * - `PendingOrderPanel`: this tab holds an intent that was `sent` and never
+ *   answered, from an earlier page load (docs/08 §11.4 rules 2 and 3). It is never
+ *   re-keyed, so the page offers one thing, resending the same key and body
+ *   (`UnknownOrderAlert`), in place of the steps: a review of another address or
+ *   total beside a button that sends the stored order would say one thing and do
+ *   another. Part 4g-iii replaces it with the "Checking your order…" panel.
  */
 export function PausedPanel({
   headingRef,
@@ -57,6 +64,33 @@ export function VerifyPanel({ headingRef }: { headingRef: RefObject<HTMLHeadingE
       <Button asChild size="lg" className="min-h-11 w-full sm:w-auto md:min-h-9">
         <Link href="/verify-email">{t('checkout.page.verify.link')}</Link>
       </Button>
+    </section>
+  )
+}
+
+export function PendingOrderPanel({
+  headingRef,
+  placing,
+  retryIn,
+  onRetry,
+}: {
+  headingRef: RefObject<HTMLHeadingElement | null>
+  placing: boolean
+  retryIn: number
+  onRetry: () => void
+}) {
+  return (
+    <section aria-labelledby="checkout-pending-heading" className="space-y-4 rounded-lg border p-6">
+      <h2
+        id="checkout-pending-heading"
+        ref={headingRef}
+        tabIndex={-1}
+        className="font-heading text-xl font-semibold tracking-tight outline-none"
+      >
+        {t('checkout.page.pending.heading')}
+      </h2>
+      <p>{t('checkout.page.pending.body')}</p>
+      <UnknownOrderAlert placing={placing} retryIn={retryIn} onRetry={onRetry} />
     </section>
   )
 }

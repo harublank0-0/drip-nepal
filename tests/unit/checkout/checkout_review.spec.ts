@@ -7,6 +7,7 @@ import {
   groupProblems,
   guestQuoteBody,
   hasPriceChange,
+  intentActionFor,
   isBlocked,
   isFixedInCart,
   isQuote,
@@ -21,6 +22,8 @@ import {
   shopIndexOf,
   undeliverableShops,
   type GuestValues,
+  type IntentAction,
+  type SendResult,
   type Quote,
   type QuoteBody,
   type QuoteProblem,
@@ -528,3 +531,119 @@ test.group('T-UI-017 what a failed call means', () => {
     )
   })
 })
+
+test.group(
+  'T-UI-017 what happens to the intent after each outcome [08 §11.4 outcomes table]',
+  () => {
+    const quoted = quote([shop('a', [{ id: 'l1', price: 1 }])])
+    const kindOf = (code: string, status: number, extra: Partial<Problem> = {}): SendResult =>
+      placeOutcomeOf(failure(code, status, extra))
+
+    // One row for each row of the table, and what the intent does on a first send and on a resend.
+    const rows: { row: string; result: SendResult; first: IntentAction; resend: IntentAction }[] = [
+      { row: '201, a replay too', result: { kind: 'placed' }, first: 'clear', resend: 'clear' },
+      {
+        row: '403 EMAIL_NOT_VERIFIED',
+        result: kindOf('EMAIL_NOT_VERIFIED', 403),
+        first: 'ready',
+        resend: 'keep',
+      },
+      {
+        row: '422 VALIDATION_FAILED',
+        result: kindOf('VALIDATION_FAILED', 422),
+        first: 'ready',
+        resend: 'ready',
+      },
+      {
+        row: '429 RATE_LIMITED',
+        result: kindOf('RATE_LIMITED', 429),
+        first: 'ready',
+        resend: 'keep',
+      },
+      {
+        row: '409 IDEMPOTENCY_IN_PROGRESS (after its retries)',
+        result: kindOf('IDEMPOTENCY_IN_PROGRESS', 409),
+        first: 'keep',
+        resend: 'keep',
+      },
+      {
+        row: '409 PRICE_CHANGED',
+        result: kindOf('PRICE_CHANGED', 409, { quote: quoted }),
+        first: 'clear',
+        resend: 'clear',
+      },
+      {
+        row: '409 OUT_OF_STOCK',
+        result: kindOf('OUT_OF_STOCK', 409),
+        first: 'clear',
+        resend: 'clear',
+      },
+      {
+        row: '409 CART_CHANGED',
+        result: kindOf('CART_CHANGED', 409),
+        first: 'clear',
+        resend: 'clear',
+      },
+      {
+        row: '422 DELIVERY_NOT_AVAILABLE',
+        result: kindOf('DELIVERY_NOT_AVAILABLE', 422),
+        first: 'clear',
+        resend: 'clear',
+      },
+      {
+        row: '422 COD_LIMIT_EXCEEDED',
+        result: kindOf('COD_LIMIT_EXCEEDED', 422),
+        first: 'clear',
+        resend: 'clear',
+      },
+      {
+        row: '503 PROVIDER_UNAVAILABLE',
+        result: kindOf('PROVIDER_UNAVAILABLE', 503),
+        first: 'clear',
+        resend: 'clear',
+      },
+      {
+        row: '422 IDEMPOTENCY_KEY_REUSED',
+        result: kindOf('IDEMPOTENCY_KEY_REUSED', 422),
+        first: 'keep',
+        resend: 'keep',
+      },
+      {
+        row: '400 IDEMPOTENCY_KEY_REQUIRED',
+        result: kindOf('IDEMPOTENCY_KEY_REQUIRED', 400),
+        first: 'keep',
+        resend: 'keep',
+      },
+      { row: 'another 403', result: kindOf('FORBIDDEN', 403), first: 'keep', resend: 'keep' },
+      { row: '5xx', result: kindOf('INTERNAL', 500), first: 'keep', resend: 'keep' },
+      {
+        row: 'timeout or network error',
+        result: { kind: 'offline' },
+        first: 'keep',
+        resend: 'keep',
+      },
+      {
+        row: 'a call that never left (one at a time, or a rate wait running)',
+        result: { kind: 'not_sent' },
+        first: 'ready',
+        resend: 'keep',
+      },
+    ]
+
+    for (const { row, result, first, resend } of rows) {
+      test(`T-UI-017 ${row}: a first send is ${first}, a resend of a sent intent is ${resend}`, ({
+        assert,
+      }) => {
+        assert.equal(intentActionFor(result, { wasSent: false }), first, `${row}, first send`)
+        assert.equal(intentActionFor(result, { wasSent: true }), resend, `${row}, resend`)
+      })
+    }
+
+    test('T-UI-017 a resend of a sent intent never unfreezes it, except for a 422 VALIDATION_FAILED', ({
+      assert,
+    }) => {
+      const unfrozen = rows.filter((entry) => entry.resend === 'ready').map((entry) => entry.row)
+      assert.deepEqual(unfrozen, ['422 VALIDATION_FAILED'])
+    })
+  }
+)

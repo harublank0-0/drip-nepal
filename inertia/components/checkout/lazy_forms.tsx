@@ -1,4 +1,5 @@
 import { lazy, Suspense, type ComponentProps } from 'react'
+import { useHydrated } from '~/hooks/use_hydrated'
 import { t } from '~/lib/checkout_text'
 import { LazyAddressForm } from '~/components/account/lazy_address_form'
 import type { AddPhoneForm } from '~/components/checkout/add_phone_form'
@@ -14,9 +15,12 @@ import type { GuestDetailsForm } from '~/components/checkout/guest_details_form'
  * and the add-address form on the page's first render, the phone form and the
  * add-address form for a customer who has addresses only when they are asked
  * for. The add-address form is the account's `LazyAddressForm`, which the
- * address book uses too. The server render holds the fallback line, and the form
- * takes its place once its chunk has loaded. Type-only imports of the forms
- * above, so nothing of them is in the initial chunk.
+ * address book uses too. A lazy component suspends, and the server render
+ * (`renderToString`) does not support Suspense, so each form is rendered only
+ * once the page has hydrated (`useHydrated`): the server render and the
+ * hydrating render hold the fallback line, and so does the wait for the chunk,
+ * after which the form takes its place. Type-only imports of the forms above,
+ * so nothing of them is in the initial chunk.
  */
 const GuestDetailsFormChunk = lazy(() =>
   import('~/components/checkout/guest_details_form').then((module) => ({
@@ -41,6 +45,8 @@ function Loading() {
 export { LazyAddressForm }
 
 export function LazyGuestDetailsForm(props: ComponentProps<typeof GuestDetailsForm>) {
+  const hydrated = useHydrated()
+  if (!hydrated) return <Loading />
   return (
     <Suspense fallback={<Loading />}>
       <GuestDetailsFormChunk {...props} />
@@ -49,6 +55,8 @@ export function LazyGuestDetailsForm(props: ComponentProps<typeof GuestDetailsFo
 }
 
 export function LazyAddPhoneForm(props: ComponentProps<typeof AddPhoneForm>) {
+  const hydrated = useHydrated()
+  if (!hydrated) return <Loading />
   return (
     <Suspense fallback={<Loading />}>
       <AddPhoneFormChunk {...props} />

@@ -92,5 +92,8 @@
   "page.blocked.delivery": "Some shops don't deliver to this address. Remove their items or change the address.",
   "page.blocked.payment": "Cash on delivery isn't available for this order.",
   "page.unknown.message": "We couldn't confirm your order. Try again.",
-  "page.unknown.retry": "Try again"
+  "page.unknown.retry": "Try again",
+  "page.pending.heading": "An order is waiting for an answer",
+  "page.pending.body": "You pressed Place order earlier in this tab, and we never learned whether the order went through. Trying again is safe: it finds the order if it was placed, and places it once if it was not.",
+  "page.refresh_retry": "Check my order again"
 }

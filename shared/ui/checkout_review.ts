@@ -408,6 +408,55 @@ export function placeOutcomeOf(problem: Problem): PlaceOutcome {
 }
 
 /*
+ * What happens to the intent after a press of "Place order" or "Try again"
+ * (docs/08 §11.4 rules 2 and 3, "Outcomes of 'Place order'"), decided in one
+ * place from what came back and from whether the intent was already `sent` when
+ * the press began (`wasSent`: this press is a resend):
+ * - `clear`: the order was placed (201, a replay too), or the server refused it
+ *   for a business reason it did not store (409 `PRICE_CHANGED`, `OUT_OF_STOCK`,
+ *   `CART_CHANGED`; 422 `DELIVERY_NOT_AVAILABLE`, `COD_LIMIT_EXCEEDED`; 503
+ *   `PROVIDER_UNAVAILABLE`): the key is not needed again, and the next body gets
+ *   a new one.
+ * - `ready`: nothing was stored, so the same key may go out again, or an edit
+ *   re-key it (rule 1): a 422 `VALIDATION_FAILED` whatever came before, and, for
+ *   a first send only, a 403 `EMAIL_NOT_VERIFIED`, a 429, or a call that never
+ *   left.
+ * - `keep`: the intent stays `sent` and frozen. The outcome of a call may be
+ *   unknown (a network failure, a timeout, a 5xx, 409 `IDEMPOTENCY_IN_PROGRESS`
+ *   after its retries, 422 `IDEMPOTENCY_KEY_REUSED`, 400
+ *   `IDEMPOTENCY_KEY_REQUIRED`, any other 403), and a resend of an intent that
+ *   was already `sent` never unfreezes it, whatever it is answered, 403
+ *   `EMAIL_NOT_VERIFIED`, 429 or "never left" included: an earlier call with
+ *   this key may have committed.
+ */
+export type SendResult =
+  | PlaceOutcome
+  | { kind: 'placed' }
+  | { kind: 'offline' }
+  | { kind: 'not_sent' }
+
+export type IntentAction = 'clear' | 'ready' | 'keep'
+
+export function intentActionFor(result: SendResult, context: { wasSent: boolean }): IntentAction {
+  switch (result.kind) {
+    case 'placed':
+    case 'price_changed':
+    case 'refused':
+    case 'paused':
+      return 'clear'
+    case 'invalid':
+      return 'ready'
+    case 'unverified':
+    case 'rate_limited':
+    case 'not_sent':
+      return context.wasSent ? 'keep' : 'ready'
+    case 'unknown':
+    case 'offline':
+      return 'keep'
+  }
+}
+
+/*
  * What a failed `quoteCheckout` means (docs/08 §11.4, §7.1; 02 J-05, AC-J05-14):
  * `fields` is a guest's 422 with field errors, which land on the step-1 form;
  * `unverified` is 403 `EMAIL_NOT_VERIFIED`; `paused` is 503; `rate_limited` is
