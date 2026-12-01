@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { useHeadingFocus } from '~/hooks/use_heading_focus'
 import { SkipLink } from '~/components/common/skip_link'
 import { SiteHeader } from '~/components/common/site_header'
 import { SiteFooter } from '~/components/common/site_footer'
@@ -18,8 +17,6 @@ import { t } from '~/lib/i18n'
  * reading them never discards what the user typed.
  */
 export default function AuthLayout({ children }: { children: ReactNode }) {
-  useHeadingFocus()
-
   return (
     <div className="bg-muted/40 flex min-h-svh flex-col">
       <SkipLink href="#main">{t('common.layout.skip_main')}</SkipLink>

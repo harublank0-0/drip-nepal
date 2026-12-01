@@ -16,11 +16,15 @@ import { ChoiceField } from '~/components/forms/choice_field'
  * the list instead of undoing each filter; the cursor is dropped. The search
  * waits 300 ms after the last key and runs only for 0 or at least 2
  * characters (a client rule, 08 §7.2 [Assumption]), and takes at most
- * 100 (06 §6.3). Each change builds on the filters last asked for, so a
- * change made while another visit is in flight never undoes it. The new
- * count is announced politely ("12 products shown", 08 §7.4). The stock
- * page (R1-S part 2f-iv-a) lists products with the same two filters
- * (`listInventory`, 06 §6.3), so `list` names the page and prop it drives.
+ * 100 (06 §6.3). A change made while another visit is in flight never undoes
+ * it: the search builds on the filters last asked for, and a status change
+ * takes the search shown in the box, because a failed search leaves its text
+ * there once the URL goes back to its own filters. A visit that fails or is
+ * cancelled leaves the URL as it was, so the next search builds on the URL
+ * and the same term can be sent again. The new count is announced politely
+ * ("12 products shown", 08 §7.4). The stock page (R1-S part 2f-iv-a) lists
+ * products with the same two filters (`listInventory`, 06 §6.3), so `list`
+ * names the page and prop it drives.
  */
 export const PRODUCT_STATUS_FILTERS = [
   'draft',
@@ -56,8 +60,10 @@ export function ProductFilters({
   const [sent, setSent] = useState(q)
   const [seen, setSeen] = useState(q)
   const timer = useRef<number | null>(null)
-  // The filters last asked for, which a visit still in flight has not brought back yet:
-  // the search timer and the status choice build on these, not on the values of an older render.
+  // The filters the URL holds, and the filters last asked for, which a visit still in flight has
+  // not brought back yet: the search timer builds on the latter, not on the values of an older
+  // render.
+  const shown = useRef({ status, q })
   const chosen = useRef({ status, q })
   // A search the URL brought by another way (a link, a reload) replaces the box's text;
   // the answer to the box's own search leaves alone what was typed since.
@@ -72,6 +78,7 @@ export function ProductFilters({
   // A new URL state (a link, Back) is what the next change builds on.
   useEffect(() => {
     chosen.current = { status, q }
+    shown.current = { status, q }
   }, [status, q])
 
   useEffect(
@@ -88,14 +95,24 @@ export function ProductFilters({
     chosen.current = next
     setSent(next.q)
     const route = list === 'inventory' ? 'seller.inventory' : 'seller.products'
+    let succeeded = false
     router.get(urlFor(route, { shopSlug }), query, {
       preserveState: true,
       preserveScroll: true,
       replace: true,
       only: [list, 'filters'],
       onSuccess: (page) => {
-        const shown = page.props[list] as { items: unknown[] }
-        announce(t('seller.products.shown', { count: shown.items.length }))
+        succeeded = true
+        const listed = page.props[list] as { items: unknown[] }
+        announce(t('seller.products.shown', { count: listed.items.length }))
+      },
+      // A visit that fails or is cancelled leaves the URL as it was, so the next search builds
+      // on the URL and the same term can be sent again; a newer change is left alone.
+      onFinish: () => {
+        if (!succeeded && chosen.current === next) {
+          chosen.current = shown.current
+          setSent(shown.current.q)
+        }
       },
     })
   }
@@ -127,9 +144,11 @@ export function ProductFilters({
         ]}
         triggerClassName="data-[size=default]:h-11 text-base md:text-sm"
         errors={[]}
-        onChange={(value) =>
-          visit({ status: value === NOT_ARCHIVED ? null : value, q: chosen.current.q })
-        }
+        onChange={(value) => {
+          const term = search.trim()
+          const searchTerm = term.length === 1 ? chosen.current.q : term || null
+          visit({ status: value === NOT_ARCHIVED ? null : value, q: searchTerm })
+        }}
       />
       <Field>
         <FieldLabel htmlFor="products-search">{t('seller.products.search')}</FieldLabel>

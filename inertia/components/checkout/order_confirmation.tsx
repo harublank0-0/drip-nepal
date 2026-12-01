@@ -14,7 +14,7 @@ import { Separator } from '~/components/ui/separator'
  * name, phone, street or email address.
  *
  * - The heading says the order is placed and takes focus after a visit
- *   (`tabIndex={-1}`; the layout's `useHeadingFocus`, 08 §9.1).
+ *   (`tabIndex={-1}`; RootLayout's `useHeadingFocus`, 08 §9.1).
  * - The order number is large and selects whole on one press, so it is easy to
  *   copy; the time is the placement time in Kathmandu (`formatDateTime`).
  * - Whether an email was sent: the order holds an address (`has_email`) or it
