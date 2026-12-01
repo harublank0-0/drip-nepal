@@ -1,0 +1,20 @@
+{
+  "complete.title": "Order placed",
+  "complete.heading": "Thank you. Your order is placed.",
+  "complete.number_label": "Order number",
+  "complete.placed_at": "Placed on {time}",
+  "complete.email_sent": "We've sent these details to your email.",
+  "complete.email_none": "We didn't send an email, because you didn't give an email address. Keep your order number.",
+  "complete.separate": "Each shop sends its own package, and you pay each courier for its package.",
+  "complete.package_number": "Package {number}",
+  "complete.quantity": "Qty {count}",
+  "complete.delivery_fee": "Delivery",
+  "complete.package_total": "Package total",
+  "complete.cod": "Pay {amount} in cash when this package arrives.",
+  "complete.accept_by": "The shop confirms your order by {time}.",
+  "complete.estimate": "Estimated delivery: {min} to {max, plural, one {# day} other {# days}}",
+  "complete.estimate_exact": "Estimated delivery: {days, plural, one {# day} other {# days}}",
+  "complete.district": "Delivering to {district}",
+  "complete.grand_total": "Total to pay in cash",
+  "complete.continue_shopping": "Continue shopping"
+}
