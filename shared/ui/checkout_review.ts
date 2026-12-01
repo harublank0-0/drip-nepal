@@ -11,8 +11,10 @@ import type { Money } from './cart_notices.js'
  * derives one. This module reads what `quoteCheckout` answered (and what a 409
  * `PRICE_CHANGED` carries in its `quote` member, the same shape), says which
  * problems block "Place order" and which group a problem is about, compares two
- * quotes to find what changed, builds the exact `placeOrder` body, and says what
- * each failed `placeOrder` or `quoteCheckout` means for the page.
+ * quotes to find what changed, builds the exact `placeOrder` body, says what
+ * each failed `placeOrder` or `quoteCheckout` means for the page, and decides
+ * whether an order the server lists is the one the customer asked for (R1-S part
+ * 4g-iii-a: the "Checking your order…" panel and "This order was already placed").
  */
 export type { Money }
 
@@ -359,17 +361,21 @@ export function changesBetween(before: Quote, after: Quote): QuoteChanges {
  * What a failed `placeOrder` means for the page (docs/08 §11.4 "Outcomes of
  * 'Place order'"). The kinds are the page's reactions, and `unknown` is the one
  * every other answer falls into (a network error is not a problem at all, so it
- * never reaches here): the intent stays `sent`, and the page offers to resend
- * the same key and body. Part 4g-iii replaces that branch with the "Checking
- * your order…" panel, and gives `IDEMPOTENCY_KEY_REUSED` and
- * `IDEMPOTENCY_IN_PROGRESS` their own handling.
+ * never reaches here): the intent stays `sent`, and the page looks for the
+ * order ("Checking your order…", `matchesIntent`) before it offers to resend
+ * the same key and body. 422 `IDEMPOTENCY_KEY_REUSED` and 400
+ * `IDEMPOTENCY_KEY_REQUIRED` are `unknown` too: an earlier call with the key may
+ * have committed. They are client bugs, which the server logs at `warn`
+ * (`CLIENT_BUG_CODES`, app/exceptions/handler.ts, 08 §8.3), so the page has
+ * nothing more to send.
  *
  * - `price_changed`: 409 `PRICE_CHANGED` with a quote the page can read.
  * - `refused`: a business refusal the server did not store, 409 `OUT_OF_STOCK`
  *   or `CART_CHANGED`, 422 `DELIVERY_NOT_AVAILABLE` or `COD_LIMIT_EXCEEDED`:
  *   the key is no longer needed, the page shows the reason and asks for a
- *   current quote. (Part 4g-iii: a `CART_CHANGED` for a cart already converted
- *   is "This order was already placed".)
+ *   current quote. A `CART_CHANGED` for a cart another tab already converted
+ *   is "This order was already placed" instead: the page reads the customer's
+ *   latest order first (`placedSince`).
  * - `invalid`: 422 `VALIDATION_FAILED`, nothing was stored.
  * - `unverified`, `rate_limited`, `paused`: 403 `EMAIL_NOT_VERIFIED`, 429, 503
  *   `PROVIDER_UNAVAILABLE`.
@@ -504,4 +510,106 @@ export function reviewErrorsOf(problem: Problem): ReviewErrors {
     else sorted.other.push(item)
   }
   return sorted
+}
+
+// ---- finding the order after an answer was lost -----------------------------
+
+/*
+ * The order the checkout page's `placed_order` prop holds (docs/08 §11.4
+ * "Checking your order…"; 02 AC-J05-12, AC-J05-18; R1-S part 4g-iii-a): the
+ * caller's newest order of the last 72 hours, as `recentOrderJson` sends it. The
+ * time is RFC 3339 UTC, the total a Money object compared by `amount_minor`.
+ */
+export type PlacedOrder = { number: string; placed_at: string; grand_total: Money }
+
+// The prop's value as the page reads it: an order of the shape above (the total whole paisa, which
+// `formatNPR` needs), or null for anything else.
+export function placedOrderOf(value: unknown): PlacedOrder | null {
+  if (!isRecord(value)) return null
+  const { number, placed_at: placedAt, grand_total: total } = value
+  if (
+    typeof number !== 'string' ||
+    number === '' ||
+    typeof placedAt !== 'string' ||
+    !isRecord(total) ||
+    typeof total.amount_minor !== 'number' ||
+    !Number.isSafeInteger(total.amount_minor)
+  ) {
+    return null
+  }
+  return {
+    number,
+    placed_at: placedAt,
+    grand_total: {
+      amount_minor: total.amount_minor,
+      currency: typeof total.currency === 'string' ? total.currency : 'NPR',
+    },
+  }
+}
+
+// The tolerance for a phone clock that is wrong [Assumption, docs/08 §11.4]: 5 minutes.
+export const CLOCK_TOLERANCE_MS = 5 * 60 * 1000
+
+/*
+ * Whether `order` was placed no earlier than `since` (client time, epoch
+ * milliseconds) minus the clock tolerance. False for no order, for no `since`
+ * and for a time that cannot be read, so a doubtful answer never claims an order.
+ */
+export function placedSince(order: PlacedOrder | null, since: number | null): boolean {
+  if (order === null || since === null || !Number.isFinite(since)) return false
+  const placed = Date.parse(order.placed_at)
+  return Number.isFinite(placed) && placed >= since - CLOCK_TOLERANCE_MS
+}
+
+// What of a stored intent the match reads: the time of its first send and the total it asked for.
+export type IntentFacts = { sent_at: number | null; body: { expected_grand_total_minor: number } }
+
+/*
+ * Whether `order` is the one the intent asked for (08 §11.4 "Checking your
+ * order…" step 2): it was placed no earlier than the intent's `sent_at` minus 5
+ * minutes, and its total is the intent's `expected_grand_total_minor`. `sent_at`
+ * rather than `created_at`, so an order placed earlier from another device while
+ * this review sat open is not mistaken for this one; an intent never sent
+ * (`sent_at` null) matches nothing.
+ */
+export function matchesIntent(order: PlacedOrder | null, intent: IntentFacts): boolean {
+  return (
+    order !== null &&
+    placedSince(order, intent.sent_at) &&
+    order.grand_total.amount_minor === intent.body.expected_grand_total_minor
+  )
+}
+
+/*
+ * What the page knows about its order after an answer was lost (08 §11.4), and
+ * what the panel it shows says:
+ * - `checking`: looking for it; the panel says so, or, while the browser is
+ *   offline, waits for the connection (`checkPhase`);
+ * - `found`: the order the intent asked for exists (`matchesIntent`);
+ * - `none`: the list was read and holds no such order, so "Try again" resends
+ *   the same key and body;
+ * - `failed`: the list could not be read (the network, a 5xx), which leads to
+ *   the same "Try again";
+ * - `already`: a 409 `CART_CHANGED` after an order of the customer's was placed
+ *   since this page opened (AC-J05-18).
+ */
+export type Lookup =
+  | { kind: 'checking' }
+  | { kind: 'none' }
+  | { kind: 'failed' }
+  | { kind: 'found'; order: PlacedOrder }
+  | { kind: 'already'; order: PlacedOrder }
+
+// What the list read shows: the order that was asked for, or none.
+export function lookupOf(order: PlacedOrder | null, intent: IntentFacts | null): Lookup {
+  return order !== null && intent !== null && matchesIntent(order, intent)
+    ? { kind: 'found', order }
+    : { kind: 'none' }
+}
+
+// What the "Checking your order…" panel shows: looking, offline and waiting, or the two ends that offer "Try again".
+export type CheckPhase = 'checking' | 'offline' | 'none' | 'failed'
+
+export function checkPhase(kind: 'checking' | 'none' | 'failed', online: boolean): CheckPhase {
+  return kind === 'checking' && !online ? 'offline' : kind
 }

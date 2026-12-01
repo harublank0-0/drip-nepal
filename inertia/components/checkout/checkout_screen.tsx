@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useHydrated } from '~/hooks/use_hydrated'
+import { useOnline } from '~/hooks/use_online'
 import { router } from '@inertiajs/react'
 import type { Problem } from '@shared/api/problem'
 import { ORDER_LIMITS } from '@shared/constants/limits'
@@ -8,16 +9,22 @@ import type { Cart } from '@shared/ui/cart_notices'
 import {
   blockersOf,
   changesBetween,
+  checkPhase,
   firstAffectedShop,
   guestQuoteBody,
   intentActionFor,
   isBlocked,
+  lookupOf,
+  matchesIntent,
   noteTooLong,
   placeOrderBody,
   placeOutcomeOf,
+  placedSince,
   quoteOutcomeOf,
   reviewErrorsOf,
   shopIndexOf,
+  type Lookup,
+  type PlacedOrder,
   type Quote,
   type SendResult,
   type QuoteBody,
@@ -37,10 +44,12 @@ import {
   type Intent,
 } from '~/lib/checkout_intent'
 import { messageFor } from '~/lib/forms'
+import { readPlacedOrder } from '~/lib/placed_order'
 import { t } from '~/lib/checkout_text'
 import type { Place, SavedAddress } from '~/components/account/address_form'
 import type { LegalDocumentLink } from '~/components/auth/legal_document_links'
-import { PausedPanel, PendingOrderPanel, VerifyPanel } from '~/components/checkout/checkout_panels'
+import { CHECK_RETRY_ID, CheckingOrderPanel } from '~/components/checkout/checking_order_panel'
+import { PausedPanel, PlacedOrderPanel, VerifyPanel } from '~/components/checkout/checkout_panels'
 import type {
   CheckoutAccount,
   DeliveryFailure,
@@ -57,13 +66,13 @@ import {
   ReviewStep,
   type AcceptedLine,
 } from '~/components/checkout/review_step'
-import { UNKNOWN_RETRY_ID } from '~/components/checkout/unknown_order_alert'
 
 /*
  * The checkout page's content (docs/08 §2.2, §3.1, §4.3 `CheckoutStepper`, §11.3
- * "At checkout", §11.4; 02 J-05, AC-J05-06 to AC-J05-09, AC-J05-14, AC-J05-15,
- * AC-J05-17; 01 AC-FR-CHK-001 to -5, AC-FR-CHK-003; R1-S part 4g-ii): the steps,
- * the quote, and "Place order" with every outcome that has a business meaning.
+ * "At checkout", §11.4; 02 J-05, AC-J05-06 to AC-J05-09, AC-J05-12, AC-J05-14,
+ * AC-J05-15, AC-J05-17, AC-J05-18; 01 AC-FR-CHK-001 to -5, AC-FR-CHK-003; R1-S
+ * parts 4g-ii and 4g-iii-a): the steps, the quote, and "Place order" with every
+ * outcome that has a business meaning, and the look for an order whose answer was lost.
  * The customer completes a cash-on-delivery order here, as a guest or signed in.
  * Nothing is worked out in the browser: every amount, problem and total is the
  * server's (`quoteCheckout`, `placeOrder`, T-SEC-003); this component holds the
@@ -122,33 +131,51 @@ import { UNKNOWN_RETRY_ID } from '~/components/checkout/unknown_order_alert'
  *     so the review shows the lines and problems as they are now, with focus on
  *     the first group they are about (AC-J05-07 to AC-J05-09, AC-J05-15). If that
  *     quote cannot be had, the reason stays on top of the review, focused, with the
- *     failure and "Check my order again"; "Place order" waits.
+ *     failure and "Check my order again"; "Place order" waits. A `CART_CHANGED` is
+ *     asked about first: the page reads the customer's latest order again
+ *     (`readPlacedOrder`, a partial reload of `placed_order`), and one placed
+ *     since this page opened (`placedSince`: the time of the first render, less 5
+ *     minutes) means another tab placed this cart, so the panel says "This order
+ *     was already placed." with its number and a link, and no quote is asked
+ *     (AC-J05-18, 05 §8.3). With no such order, or no answer, it is a refusal as above.
  *   - 422 `VALIDATION_FAILED`: the intent goes back to `ready` under the same
  *     key; the note and 18+ errors show on the review, the contact, address and
  *     saved-address errors on step 1. 403 `EMAIL_NOT_VERIFIED` and 429, on a first
  *     send: the same key, ready; the verify panel, or the wait beside the button.
  *     503: the paused panel, the intent cleared.
  *   - Anything else (a network failure, a timeout, a 5xx, 409
- *     `IDEMPOTENCY_IN_PROGRESS` after its retries, any other 403, an idempotency
- *     400 or 422): the intent stays `sent`, and "We couldn't confirm your order.
- *     Try again." (`UnknownOrderAlert`) takes the button's place, with focus on its
- *     button, and resends the same key and the same body, which is safe: the
- *     server replays the first answer or runs the order once (06 §7.4). A resend
- *     never unfreezes the intent: a 403, a 422, a 429, a 503 or a call that never
- *     left keeps it `sent` (the kill switch's 503 shows the paused panel, any
- *     other of these the alert again), because an earlier call with the key may
- *     have committed. The alert stays mounted while the resend runs, so focus is
- *     never dropped to `<body>`.
+ *     `IDEMPOTENCY_IN_PROGRESS` after its retries, any other 403, 422
+ *     `IDEMPOTENCY_KEY_REUSED` and 400 `IDEMPOTENCY_KEY_REQUIRED`, which are client
+ *     bugs the server logs): the outcome is not known, so the intent stays `sent`
+ *     and the page looks for the order before it offers anything (08 §11.4
+ *     "Checking your order…"). `lookup` is that look-up: `CheckingOrderPanel`
+ *     takes the place of the steps, with the total of the stored order and, for a
+ *     guest, who it is for. While the browser is offline it waits for the `online`
+ *     event (`useOnline`); then `readPlacedOrder` asks the server for the latest
+ *     order of the last 72 hours, and `matchesIntent` says whether it is this one:
+ *     placed no earlier than the intent's `sent_at` less 5 minutes, for the total
+ *     the intent asked for. A match clears the intent and says "Your order DN-…
+ *     was placed." with a link to its page. No match, or a look-up that could not
+ *     be made, offers "Try again", which resends the same key and the same body,
+ *     safe either way: the server replays the first answer or runs the order once
+ *     (06 §7.4). A resend never unfreezes the intent: a 403, a 422, a 429, a 503 or
+ *     a call that never left keeps it `sent`, because an earlier call with the key
+ *     may have committed (a 503 shows the paused panel, a 429 only the wait beside
+ *     the button, anything else the look-up again).
  *   - A `sent` intent an earlier page load left in this tab (same owner) is kept,
- *     never re-keyed, and the page offers its "Try again" first, in
- *     `PendingOrderPanel`, in place of the steps, with no quote asked: a review of
- *     another body beside a button that sends the stored one would say one thing
- *     and do another. Its outcome is handled as above; a refusal or a changed price
- *     clears the intent and the checkout starts again from step 1 (or the default
- *     address's quote), with the server's reason shown (`startAgain`).
- *   This is the branch part 4g-iii replaces with "Checking your order…", the check
- *     of `listMyOrders`; the "This order was already placed" panel for a converted
- *     cart replaces the `CART_CHANGED` re-quote.
+ *     never re-keyed, and starts the same look-up at once, in place of the steps,
+ *     with no quote asked: a review of another body beside a button that sends the
+ *     stored one would say one thing and do another. A refusal or a changed price
+ *     in answer to its resend clears the intent and the checkout starts again from
+ *     step 1 (or the default address's quote), with the server's reason shown
+ *     (`startAgain`).
+ * - The server's own recovery (08 §11.4 item 4, AC-J05-12): `placed_order` is the
+ *   latest order of the last 72 hours. When it exists and the cart has no line (the
+ *   order converted it), the page shows "Your order DN-… was placed." with its
+ *   total, a link to it and one back to the shop (`PlacedOrderPanel`) instead of
+ *   the steps, builds no review and asks for no quote, and clears a `sent` intent
+ *   that asked for that order. With items in the cart it is only data: the page
+ *   shows the review, and the look-up reads it again when an answer is lost.
  * - The forms (guest details, add address, add mobile number) load on demand, so
  *   they are not in the page's initial JavaScript (`lazy_forms.tsx`, T-UI-012);
  *   they are rendered only once the page has hydrated (`useHydrated`), because
@@ -172,6 +199,7 @@ function panelFor(asked: Panel | null, enabled: boolean, needsVerification: bool
 
 export function CheckoutScreen({
   cart,
+  placedOrder,
   account,
   addresses,
   provinces,
@@ -181,6 +209,8 @@ export function CheckoutScreen({
   enabled,
 }: {
   cart: Cart
+  // The caller's latest order of the last 72 hours, or null (`placed_order`, 08 §11.4).
+  placedOrder: PlacedOrder | null
   account: CheckoutAccount | null
   addresses: SavedAddress[]
   provinces: Place[]
@@ -233,20 +263,24 @@ export function CheckoutScreen({
   // The `cart_item_id` of the line whose new price is being accepted, until the new quote is in.
   const [accepting, setAccepting] = useState<string | null>(null)
   const [acceptFailure, setAcceptFailure] = useState<DeliveryFailure | null>(null)
-  const [unknown, setUnknown] = useState<{ problem: Problem | null } | null>(null)
-  // This tab holds a `sent` intent from an earlier page load: its answer was never known.
   /*
-   * A `sent` intent an earlier page load left in this tab, read once the page has
-   * hydrated (never on the server, so the server's markup and the first render
-   * agree); the outcome of its "Try again" then decides (`setPendingSent`).
+   * The order the page is looking for, or has found (08 §11.4). A `sent` intent an earlier
+   * page load left in this tab (same owner) starts the look-up at once; it is read once the
+   * page has hydrated (never on the server, so the server's markup and the first render
+   * agree). `lookup` is `null` while it follows that, `false` once the page has settled
+   * the intent another way (`startAgain`), and otherwise what a call or the look-up made of it.
    */
   const hydrated = useHydrated()
+  const online = useOnline()
+  // The cart has no line and an order of the last 72 hours exists: that order converted it (AC-J05-12).
+  const recovered = placedOrder !== null && cart.item_count === 0
   const sentAtLoad = useMemo(
-    () => hydrated && readIntent(owner)?.state === 'sent',
-    [hydrated, owner]
+    () => hydrated && !recovered && readIntent(owner)?.state === 'sent',
+    [hydrated, recovered, owner]
   )
-  const [pendingDecided, setPendingSent] = useState<boolean | null>(null)
-  const pendingSent = pendingDecided ?? sentAtLoad
+  const [lookup, setLookup] = useState<Lookup | false | null>(null)
+  const looking: Lookup | null =
+    lookup === null ? (sentAtLoad ? { kind: 'checking' } : null) : lookup === false ? null : lookup
   // The current quote could not be had after a refusal or an accepted price; the review stays, with why.
   const [refreshFailure, setRefreshFailure] = useState<DeliveryFailure | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -260,6 +294,9 @@ export function CheckoutScreen({
   const noticeRef = useRef<HTMLDivElement>(null)
   const firstStep = useRef(true)
   const started = useRef(false)
+  // Client time of the first render in the browser: an order placed after it (less the clock's
+  // tolerance) was placed while this page was open (AC-J05-18).
+  const openedAt = useRef<number | null>(null)
   const turns = useRef(0)
   // An order call or an accepted price is under way. The ref decides at once (two presses in one
   // tick), the state draws it.
@@ -311,7 +348,7 @@ export function CheckoutScreen({
     if (step !== 'review' || !quote || !quoteBody) return
     const body = placeOrderBody(quoteBody, quote, note, ageConfirmed)
     // A guest's intent also keeps the name and place the review shows, so that an order whose answer
-    // is never known can be recognised on a later load (`PendingOrderPanel`).
+    // is never known can be recognised on a later load (`CheckingOrderPanel`).
     if (body)
       intentFor(owner, body, guest && summary ? { name: summary.name, place: summary.place } : null)
   }, [step, quote, quoteBody, summary, guest, note, ageConfirmed, owner])
@@ -319,21 +356,56 @@ export function CheckoutScreen({
   /*
    * Once, in the browser only (docs/09 §13.8 rule 1). A `sent` intent an earlier page
    * load left in this tab is kept, never re-keyed (08 §11.4 rule 2), and the page
-   * offers to resend it before anything else; no quote is asked meanwhile. Otherwise a
-   * customer with a default address gets the quote of that address. The page of a
-   * signed-in customer also forgets the guest slot, which holds what a guest typed.
+   * looks for its order before anything else (`looking`); no quote is asked
+   * meanwhile. A cart that an order of the last 72 hours converted shows that order
+   * (`recovered`), builds no review, and forgets an intent that asked for it.
+   * Otherwise a customer with a default address gets the quote of that address. The
+   * page of a signed-in customer also forgets the guest slot, which holds what a guest typed.
    */
   const onFirstRender = useEffectEvent(() => {
     if (started.current) return
     started.current = true
+    openedAt.current = Date.now()
     // A guest who signed in by any route left their intent (name, phone, address) in its slot.
     if (!guest) clearIntent(GUEST_OWNER)
-    if (readIntent(owner)?.state === 'sent') return
+    const stored = readIntent(owner)
+    if (recovered) {
+      if (stored?.state === 'sent' && matchesIntent(placedOrder, stored)) clearIntent(owner)
+      return
+    }
+    if (stored?.state === 'sent') return
     startReview()
   })
   useEffect(() => {
     onFirstRender()
   }, [])
+
+  /*
+   * The look-up of an order whose answer was lost (08 §11.4 "Checking your order…"): while
+   * the page is looking, and the browser is online, read the latest order again and say what
+   * it makes of the intent. Offline, nothing is asked, and the `online` event runs this again.
+   * A read that cannot be made while the browser has gone offline is not a failure: the page
+   * keeps waiting. A result that arrives after this effect was cleaned up is dropped.
+   */
+  const searching = looking?.kind === 'checking'
+  useEffect(() => {
+    if (!searching || !online) return
+    let current = true
+    void readPlacedOrder().then((read) => {
+      if (!current || read.kind === 'left') return
+      if (read.kind === 'failed') {
+        if (navigator.onLine) setLookup({ kind: 'failed' })
+        return
+      }
+      const next = lookupOf(read.order, readIntent(owner))
+      // The order that was asked for exists: the intent has done its work.
+      if (next.kind === 'found') clearIntent(owner)
+      setLookup(next)
+    })
+    return () => {
+      current = false
+    }
+  }, [searching, online, owner])
 
   // The quote of the default address, for a customer who lands on the review at once.
   function startReview() {
@@ -610,8 +682,7 @@ export function CheckoutScreen({
    * who lands on one, and the customer's step heading takes focus.
    */
   function startAgain(problem: Problem | null) {
-    setPendingSent(false)
-    setUnknown(null)
+    setLookup(false)
     if (problem) {
       setNotice(problem.detail ?? t('checkout.page.refused_default'))
       setDeliveryFailure({ problem, offline: false })
@@ -642,14 +713,14 @@ export function CheckoutScreen({
 
   /*
    * "Place order", and "Try again" (`resend`) after an outcome that was not known,
-   * on the review or in `PendingOrderPanel`. A press takes the intent, marks it
-   * `sent` before the request leaves, and sends its stored body under its stored key.
+   * in `CheckingOrderPanel`. A press takes the intent, marks it `sent` before the
+   * request leaves, and sends its stored body under its stored key.
    * "Place order" first checks the note and the 18+ box and takes the intent for the
    * body the customer is looking at; "Try again" sends the stored `sent` intent as it
    * is, whatever the review shows. What the intent becomes after the answer is
-   * `intentActionFor`'s: a resend of a `sent` intent never unfreezes it. The unknown
-   * alert stays mounted while a resend runs, so
-   * focus stays on its button, and goes where the outcome's rule says once it is over.
+   * `intentActionFor`'s: a resend of a `sent` intent never unfreezes it. When the
+   * outcome is not known, the look-up begins (`lookup`), and the panel keeps its
+   * button mounted while a resend runs, so focus is never dropped to `<body>`.
    */
   async function place(resend: boolean) {
     if (busy.current || quoteMutation.pending || placeMutation.retryIn > 0) return
@@ -677,10 +748,9 @@ export function CheckoutScreen({
       if (!body) return
       intent = intentFor(owner, body)
       // A `sent` intent is never re-keyed, and no review may send another body under its key: the
-      // customer is taken to the intent's own "Try again".
+      // page looks for its order first, and "Try again" there is the intent's own.
       if (intent.state === 'sent') {
-        setPendingSent(true)
-        aim({ target: 'field', id: UNKNOWN_RETRY_ID })
+        setLookup({ kind: 'checking' })
         return
       }
     }
@@ -700,11 +770,8 @@ export function CheckoutScreen({
       else if (action === 'ready') backToReady(owner, sent)
       return action
     }
-    // The outcome is not known: the alert (the page's, or the panel's) stays or appears, with focus on its button.
-    const stillUnknown = (problem: Problem | null) => {
-      setUnknown({ problem })
-      aim({ target: 'field', id: UNKNOWN_RETRY_ID })
-    }
+    // The outcome is not known: the panel takes the place of the steps and looks for the order.
+    const lookForOrder = () => setLookup({ kind: 'checking' })
     const outcome = await placeMutation.run(() =>
       client.request('placeOrder', {
         body: sent.body,
@@ -715,7 +782,7 @@ export function CheckoutScreen({
     // One call at a time, or a `RATE_LIMITED` wait still running: nothing was sent.
     if (!outcome) {
       release()
-      if (settle({ kind: 'not_sent' }) === 'keep') aim({ target: 'field', id: UNKNOWN_RETRY_ID })
+      if (settle({ kind: 'not_sent' }) === 'keep') aim({ target: 'field', id: CHECK_RETRY_ID })
       return
     }
     if (outcome.ok) {
@@ -724,35 +791,53 @@ export function CheckoutScreen({
       router.visit(outcome.data.data.next_action.url)
       return
     }
-    release()
-    // PART 4g-iii: the unknown outcome ("Checking your order…") replaces both `unknown` branches.
     if ('offline' in outcome) {
+      release()
       settle({ kind: 'offline' })
-      stillUnknown(null)
+      lookForOrder()
       return
     }
     const { problem } = outcome
     const result = placeOutcomeOf(problem)
     const action = settle(result)
-    // On the review the order can be shown as it is now; from the panel there is no review to go back to.
-    const inReview = quote !== null && quoteBody !== null && summary !== null && !pendingSent
+    // A cart another tab already converted: if an order of this customer's was placed since this
+    // page opened, it is that order, which is not placed again, and no quote is asked (AC-J05-18).
+    // The review stays locked meanwhile; with no such order it is a refusal like the others.
+    if (result.kind === 'refused' && problem.code === 'CART_CHANGED') {
+      const read = await readPlacedOrder()
+      const order = read.kind === 'read' ? read.order : null
+      if (order && placedSince(order, openedAt.current)) {
+        release()
+        setLookup({ kind: 'already', order })
+        return
+      }
+      // Sent to another page (nothing to check out): that page is what the customer sees now.
+      if (read.kind === 'left') {
+        release()
+        return
+      }
+    }
+    release()
+    // On the review the order can be shown as it is now; from a page that opened on the panel there is no review.
+    const inReview = quote !== null && quoteBody !== null && summary !== null
     if (action === 'keep' && result.kind !== 'unverified' && result.kind !== 'paused') {
-      stillUnknown(problem)
+      // A 429 never reached the order: the panel stays as it was, with the wait beside its button.
+      if (result.kind !== 'rate_limited') lookForOrder()
       return
     }
     switch (result.kind) {
       case 'price_changed':
-        setUnknown(null)
+        setLookup(false)
         if (inReview) onPriceChanged(result.quote)
         else startAgain(problem)
         return
       case 'refused':
-        setUnknown(null)
+        setLookup(false)
         if (inReview) await onRefused(problem)
         else startAgain(problem)
         return
       case 'invalid':
-        setUnknown(null)
+        setLookup(false)
         if (inReview) onInvalid(problem)
         else startAgain(problem)
         return
@@ -762,35 +847,62 @@ export function CheckoutScreen({
         return
       case 'paused':
         // Checkout is off: nothing can be sent. A `sent` intent (a resend) stays for the next visit.
-        setUnknown(null)
         setPanel({ kind: 'paused', detail: problem.detail ?? null })
         return
       case 'rate_limited':
         // A first send: the same key, ready; useApiMutation shows the wait next to the button.
         return
       default:
-        stillUnknown(problem)
+        lookForOrder()
     }
   }
 
-  // Nothing on the review changes while an order is on its way, its outcome is not known, a price is
-  // being accepted, or a current quote is on its way after a refusal (08 §11.4 rule 2).
-  const locked = placing || accepting !== null || unknown !== null || quoteMutation.pending
+  // Nothing on the review changes while an order is on its way, a price is being accepted, or a
+  // current quote is on its way after a refusal (08 §11.4 rule 2). When an outcome is not known
+  // the review is not on the page at all: "Checking your order…" has taken its place.
+  const locked = placing || accepting !== null || quoteMutation.pending
 
-  // The stored order the panel speaks of, read on the client only: `pendingSent` is false on the server.
-  const pendingIntent = pendingSent ? readIntent(owner) : null
+  // An order that was placed: the one the look-up found, or the one a 409 `CART_CHANGED` came from.
+  const placedLookup = looking?.kind === 'found' || looking?.kind === 'already' ? looking : null
+  // The look-up that is still going, or has ended without the order (read on the client only:
+  // `looking` is null on the server).
+  const waiting =
+    looking?.kind === 'checking' || looking?.kind === 'none' || looking?.kind === 'failed'
+      ? looking.kind
+      : null
+  // The stored order the panel speaks of, read on the client only.
+  const waitingIntent = waiting ? readIntent(owner) : null
 
   let content: ReactNode
-  if (shownPanel?.kind === 'paused') {
+  if (recovered && placedOrder) {
+    // The page opened on an empty cart and an order of the last 72 hours: say so, and move no focus.
+    content = (
+      <PlacedOrderPanel
+        kind="placed"
+        number={placedOrder.number}
+        total={placedOrder.grand_total.amount_minor}
+        focus={false}
+      />
+    )
+  } else if (placedLookup) {
+    content = (
+      <PlacedOrderPanel
+        kind={placedLookup.kind === 'found' ? 'placed' : 'already'}
+        number={placedLookup.order.number}
+        total={placedLookup.order.grand_total.amount_minor}
+        focus
+      />
+    )
+  } else if (shownPanel?.kind === 'paused') {
     content = <PausedPanel headingRef={panelHeadingRef} detail={shownPanel.detail} />
   } else if (shownPanel?.kind === 'verify') {
     content = <VerifyPanel headingRef={panelHeadingRef} />
-  } else if (pendingSent) {
+  } else if (waiting) {
     content = (
-      <PendingOrderPanel
-        headingRef={panelHeadingRef}
-        total={pendingIntent ? pendingIntent.body.expected_grand_total_minor : null}
-        shown={pendingIntent?.shown ?? null}
+      <CheckingOrderPanel
+        phase={checkPhase(waiting, online)}
+        total={waitingIntent ? waitingIntent.body.expected_grand_total_minor : null}
+        shown={waitingIntent?.shown ?? null}
         placing={placing}
         retryIn={placeMutation.retryIn}
         onRetry={() => void place(true)}
@@ -864,9 +976,7 @@ export function CheckoutScreen({
         changes={changes}
         notice={notice}
         problem={reviewProblem}
-        unknown={unknown}
         onPlace={() => void place(false)}
-        onResend={() => void place(true)}
         onChangeDelivery={goToDelivery}
       />
     )

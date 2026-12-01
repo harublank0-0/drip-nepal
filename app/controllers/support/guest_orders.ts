@@ -13,7 +13,9 @@ import { SESSION_KEYS } from '#controllers/support/session'
  * - The list is the newest `GUEST_ORDERS_KEPT` numbers, oldest first, kept in
  *   the session under `SESSION_KEYS.guestOrders`. A value that is not an array
  *   of strings counts as empty, so a stored value of another shape never
- *   grants or breaks anything.
+ *   grants or breaks anything. `guestOrderNumbers` reads it for the checkout
+ *   page's recovery (`recentPlacedOrder`, R1-S part 4g-iii-a), which looks
+ *   among these numbers for the guest's newest order.
  * - `startSession` forgets the key at sign-in, so an account never reads a
  *   guest order through the list; `logOut` clears the whole session.
  */
@@ -41,7 +43,12 @@ export function rememberGuestOrder(ctx: HttpContext, number: string) {
   )
 }
 
+// The numbers this session placed, oldest first; none for a session that placed no order.
+export function guestOrderNumbers(ctx: HttpContext): string[] {
+  return numbersOf(ctx.session.get(SESSION_KEYS.guestOrders))
+}
+
 // Whether this session placed the guest order `number`.
 export function guestMayRead(ctx: HttpContext, number: string): boolean {
-  return numbersOf(ctx.session.get(SESSION_KEYS.guestOrders)).includes(number)
+  return guestOrderNumbers(ctx).includes(number)
 }

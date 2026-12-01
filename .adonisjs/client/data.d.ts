@@ -12,6 +12,7 @@ import type CheckoutCheckoutAccountTransformer from '#transformers/checkout/chec
 import type CheckoutOrderConfirmationTransformer from '#transformers/checkout/order_confirmation_transformer'
 import type CheckoutPlacedOrderTransformer from '#transformers/checkout/placed_order_transformer'
 import type CheckoutQuoteTransformer from '#transformers/checkout/quote_transformer'
+import type CheckoutRecentOrderTransformer from '#transformers/checkout/recent_order_transformer'
 import type CourierTransformer from '#transformers/courier_transformer'
 import type DevSignInTransformer from '#transformers/dev_sign_in_transformer'
 import type IdentityAccountTransformer from '#transformers/identity/account_transformer'
@@ -56,6 +57,10 @@ export namespace Data {
     export type Quote = InferData<CheckoutQuoteTransformer>
     export namespace Quote {
       export type Variants = InferVariants<CheckoutQuoteTransformer>
+    }
+    export type RecentOrder = InferData<CheckoutRecentOrderTransformer>
+    export namespace RecentOrder {
+      export type Variants = InferVariants<CheckoutRecentOrderTransformer>
     }
   }
   export type Courier = InferData<CourierTransformer>
