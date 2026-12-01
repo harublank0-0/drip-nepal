@@ -1,6 +1,7 @@
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { UNFINISHED_COURIER_STATUSES } from '#modules/orders/domain/shipment_machine'
+import type { ShopOrderStatus } from '#modules/orders/domain/shop_order_status'
 
 /*
  * Reads of the `orders` tables for the HTTP layer and the modules that pass
@@ -396,6 +397,7 @@ async function linesOf(client: Reader, column: 'order_id' | 'shop_order_id', id:
 }
 
 export type OrderConfirmationShopOrder = OrderEmailShopOrder & {
+  status: ShopOrderStatus
   // When the shop must answer by; null until the shop order is awaiting acceptance.
   acceptanceDueAt: Date | null
 }
@@ -413,6 +415,7 @@ async function shopOrdersOf(
     total_minor: string | number
     est_min_days_snapshot: number
     est_max_days_snapshot: number
+    status: ShopOrderStatus
     acceptance_due_at: Date | null
   }[] = await client
     .from('shop_orders')
@@ -426,6 +429,7 @@ async function shopOrdersOf(
       'total_minor',
       'est_min_days_snapshot',
       'est_max_days_snapshot',
+      'status',
       'acceptance_due_at'
     )
   const lines = await linesOf(client, 'order_id', orderId)
@@ -437,6 +441,7 @@ async function shopOrdersOf(
     totalMinor: Number(shopOrder.total_minor),
     estMinDays: shopOrder.est_min_days_snapshot,
     estMaxDays: shopOrder.est_max_days_snapshot,
+    status: shopOrder.status,
     acceptanceDueAt: shopOrder.acceptance_due_at,
     lines: lines.filter((line) => line.shop_order_id === shopOrder.id).map(toLine),
   }))

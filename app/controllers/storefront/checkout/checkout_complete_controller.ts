@@ -42,7 +42,7 @@ export default class CheckoutCompleteController {
     })
     if (!order) throw new DomainError('NOT_FOUND')
     return ctx.inertia.render('storefront/checkout_complete', {
-      order: orderConfirmationJson(order, Boolean(user)),
+      order: orderConfirmationJson(order),
       seo: { canonical: `${appUrl}/checkout/complete/${order.number}` },
     })
   }

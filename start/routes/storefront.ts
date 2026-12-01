@@ -58,8 +58,9 @@ router.get('/cart', [CartController, 'show']).as('cart.show')
  * page `placeOrder`'s `next_action` names, for the order's account or for the
  * guest whose session lists the number. The number's shape is the alphabet of
  * `newOrderNumber` (Crockford's: no I, L, O or U), so any other segment is the
- * router's 404 page; every other miss is the controller's, and the two answer
- * alike.
+ * router's 404 page; every other miss is the controller's, the same page, which
+ * only adds `Cache-Control: private, no-store`. A malformed number tells nothing
+ * about any order, so the header gives nothing away.
  */
 router
   .get('/checkout/complete/:orderNumber', [CheckoutCompleteController, 'show'])

@@ -4,6 +4,7 @@ import { appUrl } from '#config/storefront'
 import { FACTORY_PASSWORD, UserFactory } from '#database/factories/user_factory'
 import { resetDeliveryFeeCache } from '#modules/logistics/delivery_fee'
 import { resetCheckoutStatusCache } from '#modules/platform/settings'
+import { orderConfirmation } from '#modules/orders/queries'
 import { formatNPR } from '#shared/format/money'
 import { testBrowser } from '#tests/support/browser'
 import { world } from '#tests/support/catalog'
@@ -75,12 +76,13 @@ type ShopOrderProps = {
   shop_name: string
   total: Money
   cod_amount: Money | null
+  confirm_by: string | null
+  cancelled: boolean
 }
 type OrderProps = {
   number: string
   district_name: string | null
   has_email: boolean
-  signed_in: boolean
   grand_total: Money
   shop_orders: ShopOrderProps[]
 }
@@ -257,10 +259,10 @@ test.group('T-CHK-017 the order-complete page', (group) => {
           cod_amount: npr(TOTAL),
           est_min_days: 0,
           est_max_days: 1,
-          acceptance_due_at: shopOrder.acceptance_due_at.toISOString(),
+          confirm_by: shopOrder.acceptance_due_at.toISOString(),
+          cancelled: false,
         },
       ],
-      signed_in: true,
     }
 
     const visited = await visit(s.client, path)
@@ -301,9 +303,10 @@ test.group('T-CHK-017 the order-complete page', (group) => {
       formatNPR(10000),
       `Pay ${formatNPR(TOTAL)} in cash when this package arrives.`,
       'The shop confirms your order by',
-      'Estimated delivery: 0 to 1 day',
+      'Estimated delivery: within 1 day',
       `Delivering to ${district}`,
-      'sent these details to your email.',
+      'sending these details to your email.',
+      'Total to pay in cash',
     ]) {
       assert.include(text, shown)
     }
@@ -421,14 +424,12 @@ test.group('T-CHK-017 the order-complete page', (group) => {
       {
         number: order.number,
         has_email: order.has_email,
-        signed_in: order.signed_in,
         grand_total: order.grand_total,
         district_name: order.district_name,
       },
       {
         number: placed.number,
         has_email: false,
-        signed_in: false,
         grand_total: npr(TOTAL),
         district_name: district,
       }
@@ -438,7 +439,7 @@ test.group('T-CHK-017 the order-complete page', (group) => {
     assert.equal(view.headers.get('x-robots-tag'), 'noindex')
     // No email was sent, and the page says so; the order number is the way back.
     assert.include(view.markup, 'give an email address. Keep your order number.')
-    assert.notInclude(view.markup, 'sent these details to your email.')
+    assert.notInclude(view.markup, 'sending these details to your email.')
     for (const personal of ['Sita Shrestha', 'Thamel', 'Garden of Dreams', PHONE]) {
       assert.notInclude(view.markup, personal)
     }
@@ -457,7 +458,7 @@ test.group('T-CHK-017 the order-complete page', (group) => {
     const withEmail = await html(s.client, pathOf(secondNumber))
     assert.equal(withEmail.status, 200)
     assert.equal(orderOf(withEmail.page).has_email, true)
-    assert.include(withEmail.markup, 'sent these details to your email.')
+    assert.include(withEmail.markup, 'sending these details to your email.')
     assert.notInclude(withEmail.markup, 'give an email address. Keep your order number.')
     // The first order is still on the list.
     assert.equal(await htmlStatus(s.client, path), 200)
@@ -539,5 +540,68 @@ test.group('T-CHK-017 the order-complete page', (group) => {
     assert.equal(view.page?.component, 'errors/not_found')
     assert.equal(view.status, unknown.status)
     assert.notProperty(view.page!.props, 'order')
+    // Sign-in started a session without the list (startSession forgets every key of SESSION_KEYS).
+    const sessions = await db.from('sessions').where('user_id', user.id)
+    assert.lengthOf(sessions, 1)
+    assert.include(String(sessions[0].data), 'auth_web')
+    assert.notInclude(String(sessions[0].data), 'guest_orders')
+  })
+
+  test('T-CHK-017 a guest read matches only an order with no account, whatever number it is given', async ({
+    assert,
+  }) => {
+    const s = await userScenario()
+    const placed = await placeAsUser(s)
+    assert.isNull(await orderConfirmation(placed.number, { customerUserId: null }))
+    assert.isNotNull(await orderConfirmation(placed.number, { customerUserId: s.user.id }))
+  })
+
+  test('T-CHK-017 the confirmation deadline shows only while the shop has not answered and it is ahead; a cancelled package shows no cash to pay', async ({
+    assert,
+  }) => {
+    const s = await userScenario()
+    const placed = await placeAsUser(s)
+    const path = pathOf(placed.number)
+    const order = await db.from('orders').where('number', placed.number).firstOrFail()
+    const shopOrders = () => db.from('shop_orders').where('order_id', order.id)
+    const first = async () => {
+      const view = await visit(s.client, path)
+      assert.equal(view.status, 200)
+      return orderOf(view.page).shop_orders[0]
+    }
+
+    // The deadline has passed while the shop has not answered: no promise is shown.
+    await shopOrders().update({ acceptance_due_at: new Date(Date.now() - 60_000) })
+    const overdue = await first()
+    assert.isNull(overdue.confirm_by)
+
+    // The shop accepted: no deadline, the cash is still due.
+    await shopOrders().update({
+      status: 'accepted',
+      accepted_at: new Date(),
+      acceptance_due_at: new Date(Date.now() + 3_600_000),
+    })
+    const accepted = await first()
+    assert.isNull(accepted.confirm_by)
+    assert.isFalse(accepted.cancelled)
+    assert.deepEqual(accepted.cod_amount, npr(TOTAL))
+
+    // Cancelled: no cash, no deadline, and the page says so; the total is not "to pay in cash".
+    await shopOrders().update({
+      status: 'cancelled',
+      cancel_reason: 'customer_cancelled',
+      cancelled_at: new Date(),
+      accepted_at: null,
+      acceptance_due_at: null,
+    })
+    const cancelled = await first()
+    assert.isTrue(cancelled.cancelled)
+    assert.isNull(cancelled.cod_amount)
+    assert.isNull(cancelled.confirm_by)
+    const view = await html(s.client, path)
+    assert.include(view.markup, 'This package was cancelled')
+    assert.notInclude(view.markup, 'Total to pay in cash')
+    assert.notInclude(view.markup, 'in cash when this package arrives')
+    assert.notInclude(view.markup, 'Estimated delivery')
   })
 })

@@ -24,8 +24,13 @@ import { Separator } from '~/components/ui/separator'
  * - One block for each shop order, headed by the shop's name: its number, the
  *   lines (title, variant label when there is one, quantity, line total), the
  *   delivery fee, the package total, the cash to pay when it arrives (COD), when the
- *   shop confirms by, and the delivery estimate worded as the customer's email
- *   words it (a single number of days when the range is one day).
+ *   shop confirms by (only while the shop has not answered and the time is ahead,
+ *   `confirm_by`), and the delivery estimate worded as the customer's email words
+ *   it (a single number of days when the range is one day, "within" when it starts
+ *   at 0). A package the shop rejected or that was cancelled says so instead of
+ *   the cash, the deadline and the estimate.
+ * - The grand total says "to pay in cash" only for cash on delivery with no
+ *   package cancelled, since a cancelled package is not paid for.
  * - Then the delivery district when known and the grand total, and a link back to
  *   the shop. There is no link to an account order page: those pages do not exist
  *   yet, and a guest has no account.
@@ -48,7 +53,8 @@ type ConfirmedShopOrder = {
   cod_amount: Money | null
   est_min_days: number
   est_max_days: number
-  acceptance_due_at: string | null
+  confirm_by: string | null
+  cancelled: boolean
 }
 
 export type ConfirmedOrder = {
@@ -59,12 +65,14 @@ export type ConfirmedOrder = {
   district_name: string | null
   has_email: boolean
   shop_orders: ConfirmedShopOrder[]
-  signed_in: boolean
 }
 
 function estimateText(shopOrder: ConfirmedShopOrder) {
-  return shopOrder.est_min_days === shopOrder.est_max_days
-    ? t('checkout.complete.estimate_exact', { days: shopOrder.est_max_days })
+  if (shopOrder.est_min_days === shopOrder.est_max_days) {
+    return t('checkout.complete.estimate_exact', { days: shopOrder.est_max_days })
+  }
+  return shopOrder.est_min_days === 0
+    ? t('checkout.complete.estimate_within', { days: shopOrder.est_max_days })
     : t('checkout.complete.estimate', {
         min: shopOrder.est_min_days,
         max: shopOrder.est_max_days,
@@ -123,14 +131,15 @@ function ShopOrderBlock({ shopOrder }: { shopOrder: ConfirmedShopOrder }) {
               {t('checkout.complete.cod', { amount: formatNPR(shopOrder.cod_amount.amount_minor) })}
             </p>
           ) : null}
-          {shopOrder.acceptance_due_at ? (
+          {shopOrder.cancelled ? (
+            <p className="text-sm font-medium">{t('checkout.complete.cancelled')}</p>
+          ) : null}
+          {shopOrder.confirm_by ? (
             <p className="text-sm">
-              {t('checkout.complete.accept_by', {
-                time: formatDateTime(shopOrder.acceptance_due_at),
-              })}
+              {t('checkout.complete.accept_by', { time: formatDateTime(shopOrder.confirm_by) })}
             </p>
           ) : null}
-          <p className="text-sm">{estimateText(shopOrder)}</p>
+          {shopOrder.cancelled ? null : <p className="text-sm">{estimateText(shopOrder)}</p>}
         </CardContent>
       </Card>
     </section>
@@ -171,7 +180,11 @@ export function OrderConfirmation({ order }: { order: ConfirmedOrder }) {
           </p>
         ) : null}
         <p className="flex items-baseline justify-between gap-4 font-semibold">
-          <span>{t('checkout.complete.grand_total')}</span>
+          <span>
+            {order.payment_method === 'cod' && order.shop_orders.every((each) => !each.cancelled)
+              ? t('checkout.complete.grand_total_cod')
+              : t('checkout.complete.grand_total')}
+          </span>
           <span className="text-lg tabular-nums">{formatNPR(order.grand_total.amount_minor)}</span>
         </p>
       </div>

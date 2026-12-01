@@ -10,10 +10,15 @@ import { money } from '#transformers/catalog/storefront_transformer'
  * it) and no email address, only `has_email`. Prices are integer paisa
  * (ADR-0007); times are RFC 3339 UTC, which the page prints in Kathmandu time.
  * For COD the amount due for a parcel is its shop order's total
- * (`cod_amount`, 05 §4.1); it is `null` for any other method. `signed_in` tells
- * the page whether an account is reading, which decides what it may link to.
+ * (`cod_amount`, 05 §4.1); it is `null` for any other method and for a shop
+ * order the shop rejected or that was cancelled (`cancelled`). `confirm_by` is
+ * the shop's deadline only while the shop has not answered and the deadline is
+ * still ahead, so a page reopened later never shows a promise that has passed;
+ * the server decides it, so the server's markup and the browser's agree.
  */
-export function orderConfirmationJson(order: OrderConfirmation, signedIn: boolean) {
+const ENDED: ReadonlySet<string> = new Set(['cancelled', 'rejected'])
+
+export function orderConfirmationJson(order: OrderConfirmation, now: Date = new Date()) {
   return {
     number: order.number,
     placed_at: order.placedAt.toISOString(),
@@ -32,11 +37,19 @@ export function orderConfirmationJson(order: OrderConfirmation, signedIn: boolea
       })),
       shipping_fee: money(shopOrder.shippingFeeMinor, 'NPR'),
       total: money(shopOrder.totalMinor, 'NPR'),
-      cod_amount: order.paymentMethod === 'cod' ? money(shopOrder.totalMinor, 'NPR') : null,
+      cancelled: ENDED.has(shopOrder.status),
+      cod_amount:
+        order.paymentMethod === 'cod' && !ENDED.has(shopOrder.status)
+          ? money(shopOrder.totalMinor, 'NPR')
+          : null,
       est_min_days: shopOrder.estMinDays,
       est_max_days: shopOrder.estMaxDays,
-      acceptance_due_at: shopOrder.acceptanceDueAt?.toISOString() ?? null,
+      confirm_by:
+        shopOrder.status === 'awaiting_acceptance' &&
+        shopOrder.acceptanceDueAt !== null &&
+        shopOrder.acceptanceDueAt > now
+          ? shopOrder.acceptanceDueAt.toISOString()
+          : null,
     })),
-    signed_in: signedIn,
   }
 }
