@@ -27,14 +27,16 @@ import { addMember, setShopStatus } from '#tests/support/shops'
  *   before and after, and `catalog.refresh_listing` is sent; reordering and
  *   an empty list work; a set equal to the current one writes nothing. One
  *   422 lists every failing item: positions not 1 to n, a repeated asset, an
- *   asset not `ready`, a colour the product is not sold in (also the colour
+ *   asset not `ready` (processing, rejected, pending upload or deleted), a
+ *   colour the product is not sold in (also the colour
  *   of an archived variant); a live product
  *   keeps at least one image; the item bounds (12 items, positions 1 to 12,
  *   150 characters, UUIDs). A `rejected` product returns to `draft`; under
  *   review, archived or blocked is 409; no `If-Match` is 428, a stale one 412
  *   with `current`.
  * - T-SEC-001: another shop's asset, an unknown asset, a KYC document of the
- *   shop, and another shop's product are 404 and change nothing.
+ *   shop, and another shop's product are 404 and change nothing, even when the
+ *   positions are wrong too.
  * - T-SEC-003: any other member, top-level or in an item, is `unknown_field`.
  * - T-SEC-030: a viewer or an order fulfiller cannot set the gallery; a
  *   catalog editor can.
@@ -345,6 +347,32 @@ test.group('T-MED-006 replaceProductMedia', (group) => {
     assert.equal(row.version, 2)
   })
 
+  test('T-MED-006 an own asset still pending_upload, or deleted, is not_ready', async ({
+    assert,
+  }) => {
+    const w = await world()
+    const productId = await blackDraft(w)
+    const pending = await asset(w.shop.shopId, w.shop.ownerId, 'pending_upload')
+    const deleted = await asset(w.shop.shopId, w.shop.ownerId, 'deleted')
+    const response = await replace(
+      w,
+      productId,
+      [
+        { media_asset_id: pending, position: 1, alt_text: null },
+        { media_asset_id: deleted, position: 2, alt_text: null },
+      ],
+      2
+    )
+    assert.equal(response.status, 422, response.text)
+    assert.deepEqual(fields(response.body), [
+      ['items.0.media_asset_id', 'not_ready'],
+      ['items.1.media_asset_id', 'not_ready'],
+    ])
+    assert.lengthOf(await galleryRows(productId), 0)
+    const row = await productRow(productId)
+    assert.equal(row.version, 2)
+  })
+
   test('T-MED-006 an image links only to the colour of an active variant', async ({ assert }) => {
     const w = await world()
     const created = await create(w, await draftBody())
@@ -559,6 +587,30 @@ test.group('T-SEC-001 replaceProductMedia scope', (group) => {
     assert.lengthOf(await galleryRows(otherProduct), 0)
     const row = await productRow(productId)
     assert.equal(row.version, 2)
+  })
+
+  test("T-SEC-001 another shop's asset is 404 even when the positions are wrong too", async ({
+    assert,
+  }) => {
+    const w = await world()
+    const other = await world()
+    const productId = await blackDraft(w)
+    const foreign = await asset(other.shop.shopId, other.shop.ownerId)
+    const own = await asset(w.shop.shopId, w.shop.ownerId)
+    const response = await replace(
+      w,
+      productId,
+      [
+        { media_asset_id: own, position: 1, alt_text: null },
+        { media_asset_id: foreign, position: 3, alt_text: null },
+      ],
+      2
+    )
+    assert.equal(response.status, 404, response.text)
+    assert.equal(response.body.code, 'NOT_FOUND')
+    assert.lengthOf(await galleryRows(productId), 0)
+    const product = await productRow(productId)
+    assert.equal(product.version, 2)
   })
 })
 
