@@ -118,8 +118,13 @@ const MULTIPART = [
   '',
 ].join('\r\n')
 
-// A value each parameter's matcher accepts: a UUID, or a public ID (04a §7.6) for `:publicId`.
-const PARAMETER_VALUES: Record<string, string> = { publicId: 'ZZZZZZZZ', file: 'urls-1.xml' }
+// A value each parameter's matcher accepts: a UUID, a public ID (04a §7.6) for `:publicId`, an
+// order number (04a §11.1) for `:orderNumber`.
+const PARAMETER_VALUES: Record<string, string> = {
+  publicId: 'ZZZZZZZZ',
+  file: 'urls-1.xml',
+  orderNumber: 'DN-ZZZZZZZ',
+}
 
 // Every route the router knows, with each parameter filled in.
 function everyRoute() {
