@@ -414,20 +414,22 @@ export function placeOutcomeOf(problem: Problem): PlaceOutcome {
  * the press began (`wasSent`: this press is a resend):
  * - `clear`: the order was placed (201, a replay too), or the server refused it
  *   for a business reason it did not store (409 `PRICE_CHANGED`, `OUT_OF_STOCK`,
- *   `CART_CHANGED`; 422 `DELIVERY_NOT_AVAILABLE`, `COD_LIMIT_EXCEEDED`; 503
- *   `PROVIDER_UNAVAILABLE`): the key is not needed again, and the next body gets
- *   a new one.
+ *   `CART_CHANGED`; 422 `DELIVERY_NOT_AVAILABLE`, `COD_LIMIT_EXCEEDED`), whatever
+ *   came before: the replay of a key that committed comes before these checks, so
+ *   such an answer means no earlier call with the key committed. For a first send
+ *   only, a 503 `PROVIDER_UNAVAILABLE` clears it too: nothing was stored.
  * - `ready`: nothing was stored, so the same key may go out again, or an edit
- *   re-key it (rule 1): a 422 `VALIDATION_FAILED` whatever came before, and, for
- *   a first send only, a 403 `EMAIL_NOT_VERIFIED`, a 429, or a call that never
- *   left.
+ *   re-key it (rule 1): for a first send only, a 422 `VALIDATION_FAILED`, a 403
+ *   `EMAIL_NOT_VERIFIED`, a 429, or a call that never left.
  * - `keep`: the intent stays `sent` and frozen. The outcome of a call may be
  *   unknown (a network failure, a timeout, a 5xx, 409 `IDEMPOTENCY_IN_PROGRESS`
  *   after its retries, 422 `IDEMPOTENCY_KEY_REUSED`, 400
- *   `IDEMPOTENCY_KEY_REQUIRED`, any other 403), and a resend of an intent that
- *   was already `sent` never unfreezes it, whatever it is answered, 403
- *   `EMAIL_NOT_VERIFIED`, 429 or "never left" included: an earlier call with
- *   this key may have committed.
+ *   `IDEMPOTENCY_KEY_REQUIRED`, any other 403). And a resend of an intent that was
+ *   already `sent` never unfreezes it, whatever it is answered, 403
+ *   `EMAIL_NOT_VERIFIED`, 422 `VALIDATION_FAILED` (an expired session can turn a
+ *   resend into one), 429, 503 (the kill switch is checked before the idempotent
+ *   replay) or "never left" included: an earlier call with this key may have
+ *   committed.
  */
 export type SendResult =
   | PlaceOutcome
@@ -442,10 +444,10 @@ export function intentActionFor(result: SendResult, context: { wasSent: boolean 
     case 'placed':
     case 'price_changed':
     case 'refused':
-    case 'paused':
       return 'clear'
+    case 'paused':
+      return context.wasSent ? 'keep' : 'clear'
     case 'invalid':
-      return 'ready'
     case 'unverified':
     case 'rate_limited':
     case 'not_sent':

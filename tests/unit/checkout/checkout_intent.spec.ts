@@ -256,6 +256,30 @@ test.group('T-UI-017 the checkout intent: storage', () => {
     assert.equal(reloaded.intentFor('u1', body(1)).key, sent.key)
   })
 
+  test('T-UI-017 a guest intent keeps the name and place it was shown with, through sending, a reload and a changed note', ({
+    assert,
+  }) => {
+    const storage = new FakeStorage()
+    const first = made(storage)
+    const shown = { name: 'Sita Shrestha', place: 'Thamel, Kathmandu, ward 5' }
+    const ready = first.intentFor(GUEST_OWNER, guestBody(), shown)
+    assert.deepEqual(ready.shown, shown)
+    // The same body asked for again, with or without `shown`, is the stored intent as it was.
+    assert.deepEqual(first.intentFor(GUEST_OWNER, guestBody()).shown, shown)
+    const sent = first.markSent(GUEST_OWNER, ready)
+    assert.deepEqual(sent.shown, shown)
+    assert.deepEqual(first.backToReady(GUEST_OWNER, sent).shown, shown)
+    const reloaded = made(storage)
+    assert.deepEqual(reloaded.readIntent(GUEST_OWNER)?.shown, shown)
+    // `shown` is not part of the body: a signed-in body has none, and the body's JSON has no such member.
+    assert.notProperty(first.intentFor('u1', body()), 'shown')
+    assert.notProperty(ready.body, 'shown')
+    assert.notInclude(JSON.stringify(ready.body), '"shown"')
+    // An entry whose `shown` is not a name and a place is not an intent.
+    storage.setItem(intentSlot('u9'), JSON.stringify({ ...ready, shown: { name: 5, place: null } }))
+    assert.isNull(reloaded.readIntent('u9'))
+  })
+
   test('T-UI-017 an entry older than 72 hours is ignored, and dropped [A-32]', ({ assert }) => {
     const storage = new FakeStorage()
     const { intentFor, readIntent, clock } = made(storage)

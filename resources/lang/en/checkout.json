@@ -95,5 +95,7 @@
   "page.unknown.retry": "Try again",
   "page.pending.heading": "An order is waiting for an answer",
   "page.pending.body": "You pressed Place order earlier in this tab, and we never learned whether the order went through. Trying again is safe: it finds the order if it was placed, and places it once if it was not.",
+  "page.pending.for": "Order for {name}",
+  "page.pending.to": "Delivering to {place}",
   "page.refresh_retry": "Check my order again"
 }

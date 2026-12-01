@@ -1,11 +1,13 @@
 import type { RefObject } from 'react'
 import { Link } from '@adonisjs/inertia/react'
+import { formatNPR } from '@shared/format/money'
+import type { IntentShown } from '@shared/ui/checkout_intent'
 import { t } from '~/lib/checkout_text'
 import { Button } from '~/components/ui/button'
 import { UnknownOrderAlert } from '~/components/checkout/unknown_order_alert'
 
 /*
- * The two panels that take the place of the checkout steps (docs/08 §2.7,
+ * The three panels that take the place of the checkout steps (docs/08 §2.7,
  * §11.4; 02 J-05, AC-J05-14, AC-FR-CHK-001-2; R1-S part 4g-ii). Each has a
  * heading that takes focus when the panel appears (08 §9.1), and nothing else
  * to do on the page: no quote is asked, no order can be placed.
@@ -21,7 +23,12 @@ import { UnknownOrderAlert } from '~/components/checkout/unknown_order_alert'
  *   re-keyed, so the page offers one thing, resending the same key and body
  *   (`UnknownOrderAlert`), in place of the steps: a review of another address or
  *   total beside a button that sends the stored order would say one thing and do
- *   another. Part 4g-iii replaces it with the "Checking your order…" panel.
+ *   another. It says which order that is: the total the stored body would place
+ *   (`expected_grand_total_minor`) and, for a guest, the name and place their intent
+ *   was shown with; a signed-in customer's body holds only an address ID, so the
+ *   total is all it shows. "Back to your cart" is the way out of the page; it
+ *   discards nothing, since the intent stays frozen (rule 2). Part 4g-iii replaces
+ *   it with the "Checking your order…" panel.
  */
 export function PausedPanel({
   headingRef,
@@ -70,11 +77,17 @@ export function VerifyPanel({ headingRef }: { headingRef: RefObject<HTMLHeadingE
 
 export function PendingOrderPanel({
   headingRef,
+  total,
+  shown,
   placing,
   retryIn,
   onRetry,
 }: {
   headingRef: RefObject<HTMLHeadingElement | null>
+  // What the stored order would place, in paisa; null when the intent is no longer there.
+  total: number | null
+  // A guest's name and place as their order was shown; null for a signed-in customer.
+  shown: IntentShown | null
   placing: boolean
   retryIn: number
   onRetry: () => void
@@ -90,7 +103,26 @@ export function PendingOrderPanel({
         {t('checkout.page.pending.heading')}
       </h2>
       <p>{t('checkout.page.pending.body')}</p>
+      {total === null ? null : (
+        <div className="space-y-1 rounded-lg border p-4 text-sm">
+          {shown ? (
+            <>
+              <p className="font-medium break-words">
+                {t('checkout.page.pending.for', { name: shown.name })}
+              </p>
+              <p className="break-words">{t('checkout.page.pending.to', { place: shown.place })}</p>
+            </>
+          ) : null}
+          <p className="flex items-baseline justify-between gap-4 font-semibold">
+            <span>{t('checkout.complete.grand_total_cod')}</span>
+            <span className="text-lg tabular-nums">{formatNPR(total)}</span>
+          </p>
+        </div>
+      )}
       <UnknownOrderAlert placing={placing} retryIn={retryIn} onRetry={onRetry} />
+      <Button asChild variant="outline" size="lg" className="min-h-11 w-full sm:w-auto md:min-h-9">
+        <Link href="/cart">{t('checkout.page.back_to_cart')}</Link>
+      </Button>
     </section>
   )
 }

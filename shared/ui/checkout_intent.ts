@@ -14,7 +14,10 @@ import { clearIntentSlots, INTENT_SLOT_PREFIX, intentSlot } from './checkout_int
  * - One slot for each owner: `dn.checkout.intent.<user id>`, and
  *   `dn.checkout.intent.guest` for a guest. It holds `key`, `body`, `state`
  *   (`ready`: not sent yet, `sent`: at least one request left the browser),
- *   `created_at` and `sent_at`.
+ *   `created_at` and `sent_at`, and, for a guest only, `shown`: their name and the
+ *   place line the review showed, which is display only (never sent, not part of
+ *   `sameBody`), so that an order whose answer was never known can be recognised
+ *   when the page is opened again.
  * - Rule 1: while `ready`, a different body gets a new key (`intentFor`); the
  *   same body keeps its key. A `sent` intent is never re-keyed by `intentFor`,
  *   because the same key with another body is 422 `IDEMPOTENCY_KEY_REUSED`.
@@ -43,6 +46,9 @@ export type IntentStorage = {
   removeItem(key: string): void
 }
 
+// What a guest's intent shows of its order when it is found again: display only, never sent.
+export type IntentShown = { name: string; place: string }
+
 export type Intent = {
   key: string
   body: PlaceOrderBody
@@ -51,6 +57,10 @@ export type Intent = {
   created_at: number
   // Client time of the first send, or null while `ready`.
   sent_at: number | null
+  // A guest's name and place as the review showed them, so that an order whose answer was never
+  // known can be recognised on a later page load (the signed-in customer's body holds only an
+  // address ID, which cannot be shown without a lookup). Not part of the body, so not compared.
+  shown?: IntentShown
 }
 
 // The slot names are in a module of their own, which the sign-out hook imports (`checkout_intent_slots.ts`).
@@ -94,8 +104,15 @@ function isIntent(value: unknown): value is Intent {
     (candidate.sent_at === null ||
       (typeof candidate.sent_at === 'number' && Number.isFinite(candidate.sent_at))) &&
     typeof candidate.body === 'object' &&
-    candidate.body !== null
+    candidate.body !== null &&
+    (candidate.shown === undefined || isShown(candidate.shown))
   )
+}
+
+function isShown(value: unknown): value is IntentShown {
+  if (typeof value !== 'object' || value === null) return false
+  const candidate = value as Record<string, unknown>
+  return typeof candidate.name === 'string' && typeof candidate.place === 'string'
 }
 
 function parse(raw: string): Intent | null {
@@ -163,7 +180,11 @@ export function createIntentStore(storage: IntentStorage | null, clock: Partial<
   }
 
   // The entry for `body`: a `sent` one as it is (rule 1), the stored one when the body is the same, else a new one.
-  function intentFor(owner: string, body: PlaceOrderBody): Intent {
+  function intentFor(
+    owner: string,
+    body: PlaceOrderBody,
+    shown: IntentShown | null = null
+  ): Intent {
     const stored = readIntent(owner)
     if (stored && stored.state === 'sent') return stored
     if (stored && sameBody(stored.body, body)) return stored
@@ -173,6 +194,7 @@ export function createIntentStore(storage: IntentStorage | null, clock: Partial<
       state: 'ready',
       created_at: now(),
       sent_at: null,
+      ...(shown ? { shown } : {}),
     }
     write(owner, fresh)
     return fresh

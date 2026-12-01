@@ -35,7 +35,7 @@ export function UnknownOrderAlert({
   const inactive = placing || retryIn > 0
   return (
     <div className="space-y-2">
-      <Alert role="group" variant="destructive">
+      <Alert role="group" aria-labelledby={MESSAGE_ID} variant="destructive">
         <AlertDescription>
           <p id={MESSAGE_ID}>{t('checkout.page.unknown.message')}</p>
           <Button

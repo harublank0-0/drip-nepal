@@ -134,9 +134,10 @@ import { UNKNOWN_RETRY_ID } from '~/components/checkout/unknown_order_alert'
  *     Try again." (`UnknownOrderAlert`) takes the button's place, with focus on its
  *     button, and resends the same key and the same body, which is safe: the
  *     server replays the first answer or runs the order once (06 §7.4). A resend
- *     never unfreezes the intent: a 403, a 429 or a call that never left keeps it
- *     `sent` and shows the alert again; only a 422 `VALIDATION_FAILED` sets it
- *     back to `ready`. The alert stays mounted while the resend runs, so focus is
+ *     never unfreezes the intent: a 403, a 422, a 429, a 503 or a call that never
+ *     left keeps it `sent` (the kill switch's 503 shows the paused panel, any
+ *     other of these the alert again), because an earlier call with the key may
+ *     have committed. The alert stays mounted while the resend runs, so focus is
  *     never dropped to `<body>`.
  *   - A `sent` intent an earlier page load left in this tab (same owner) is kept,
  *     never re-keyed, and the page offers its "Try again" first, in
@@ -309,18 +310,24 @@ export function CheckoutScreen({
   useEffect(() => {
     if (step !== 'review' || !quote || !quoteBody) return
     const body = placeOrderBody(quoteBody, quote, note, ageConfirmed)
-    if (body) intentFor(owner, body)
-  }, [step, quote, quoteBody, note, ageConfirmed, owner])
+    // A guest's intent also keeps the name and place the review shows, so that an order whose answer
+    // is never known can be recognised on a later load (`PendingOrderPanel`).
+    if (body)
+      intentFor(owner, body, guest && summary ? { name: summary.name, place: summary.place } : null)
+  }, [step, quote, quoteBody, summary, guest, note, ageConfirmed, owner])
 
   /*
    * Once, in the browser only (docs/09 §13.8 rule 1). A `sent` intent an earlier page
    * load left in this tab is kept, never re-keyed (08 §11.4 rule 2), and the page
    * offers to resend it before anything else; no quote is asked meanwhile. Otherwise a
-   * customer with a default address gets the quote of that address.
+   * customer with a default address gets the quote of that address. The page of a
+   * signed-in customer also forgets the guest slot, which holds what a guest typed.
    */
   const onFirstRender = useEffectEvent(() => {
     if (started.current) return
     started.current = true
+    // A guest who signed in by any route left their intent (name, phone, address) in its slot.
+    if (!guest) clearIntent(GUEST_OWNER)
     if (readIntent(owner)?.state === 'sent') return
     startReview()
   })
@@ -640,8 +647,8 @@ export function CheckoutScreen({
    * "Place order" first checks the note and the 18+ box and takes the intent for the
    * body the customer is looking at; "Try again" sends the stored `sent` intent as it
    * is, whatever the review shows. What the intent becomes after the answer is
-   * `intentActionFor`'s: a resend of a `sent` intent never unfreezes it, except for a
-   * 422 `VALIDATION_FAILED`. The unknown alert stays mounted while a resend runs, so
+   * `intentActionFor`'s: a resend of a `sent` intent never unfreezes it. The unknown
+   * alert stays mounted while a resend runs, so
    * focus stays on its button, and goes where the outcome's rule says once it is over.
    */
   async function place(resend: boolean) {
@@ -673,6 +680,7 @@ export function CheckoutScreen({
       // customer is taken to the intent's own "Try again".
       if (intent.state === 'sent') {
         setPendingSent(true)
+        aim({ target: 'field', id: UNKNOWN_RETRY_ID })
         return
       }
     }
@@ -728,7 +736,7 @@ export function CheckoutScreen({
     const action = settle(result)
     // On the review the order can be shown as it is now; from the panel there is no review to go back to.
     const inReview = quote !== null && quoteBody !== null && summary !== null && !pendingSent
-    if (action === 'keep' && result.kind !== 'unverified') {
+    if (action === 'keep' && result.kind !== 'unverified' && result.kind !== 'paused') {
       stillUnknown(problem)
       return
     }
@@ -753,6 +761,7 @@ export function CheckoutScreen({
         setPanel({ kind: 'verify' })
         return
       case 'paused':
+        // Checkout is off: nothing can be sent. A `sent` intent (a resend) stays for the next visit.
         setUnknown(null)
         setPanel({ kind: 'paused', detail: problem.detail ?? null })
         return
@@ -768,6 +777,9 @@ export function CheckoutScreen({
   // being accepted, or a current quote is on its way after a refusal (08 §11.4 rule 2).
   const locked = placing || accepting !== null || unknown !== null || quoteMutation.pending
 
+  // The stored order the panel speaks of, read on the client only: `pendingSent` is false on the server.
+  const pendingIntent = pendingSent ? readIntent(owner) : null
+
   let content: ReactNode
   if (shownPanel?.kind === 'paused') {
     content = <PausedPanel headingRef={panelHeadingRef} detail={shownPanel.detail} />
@@ -777,6 +789,8 @@ export function CheckoutScreen({
     content = (
       <PendingOrderPanel
         headingRef={panelHeadingRef}
+        total={pendingIntent ? pendingIntent.body.expected_grand_total_minor : null}
+        shown={pendingIntent?.shown ?? null}
         placing={placing}
         retryIn={placeMutation.retryIn}
         onRetry={() => void place(true)}

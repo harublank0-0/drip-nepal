@@ -552,7 +552,7 @@ test.group(
         row: '422 VALIDATION_FAILED',
         result: kindOf('VALIDATION_FAILED', 422),
         first: 'ready',
-        resend: 'ready',
+        resend: 'keep',
       },
       {
         row: '429 RATE_LIMITED',
@@ -600,7 +600,7 @@ test.group(
         row: '503 PROVIDER_UNAVAILABLE',
         result: kindOf('PROVIDER_UNAVAILABLE', 503),
         first: 'clear',
-        resend: 'clear',
+        resend: 'keep',
       },
       {
         row: '422 IDEMPOTENCY_KEY_REUSED',
@@ -639,11 +639,27 @@ test.group(
       })
     }
 
-    test('T-UI-017 a resend of a sent intent never unfreezes it, except for a 422 VALIDATION_FAILED', ({
+    test('T-UI-017 a resend of a sent intent never unfreezes it, whatever it is answered', ({
       assert,
     }) => {
       const unfrozen = rows.filter((entry) => entry.resend === 'ready').map((entry) => entry.row)
-      assert.deepEqual(unfrozen, ['422 VALIDATION_FAILED'])
+      assert.deepEqual(unfrozen, [])
+    })
+
+    test('T-UI-017 only a refusal the server could not have stored after a commit clears a sent intent', ({
+      assert,
+    }) => {
+      // The idempotent replay comes before the business checks, so these mean no earlier call committed;
+      // the kill switch and the validators come before the replay, so their answers say nothing.
+      const cleared = rows.filter((entry) => entry.resend === 'clear').map((entry) => entry.row)
+      assert.deepEqual(cleared, [
+        '201, a replay too',
+        '409 PRICE_CHANGED',
+        '409 OUT_OF_STOCK',
+        '409 CART_CHANGED',
+        '422 DELIVERY_NOT_AVAILABLE',
+        '422 COD_LIMIT_EXCEEDED',
+      ])
     })
   }
 )
