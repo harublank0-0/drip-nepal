@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { useHeadingFocus } from '~/hooks/use_heading_focus'
 import { SiteBanner } from '~/components/common/site_banner'
 import { SkipLink } from '~/components/common/skip_link'
 import { StorefrontHeader } from '~/components/common/storefront_header'
@@ -16,7 +15,6 @@ import { t } from '~/lib/i18n'
  * `<h1>` (`useHeadingFocus`, 08 §9.1).
  */
 export default function StorefrontLayout({ children }: { children: ReactNode }) {
-  useHeadingFocus()
   return (
     <div className="flex min-h-svh flex-col">
       <SkipLink href="#main">{t('common.layout.skip_main')}</SkipLink>

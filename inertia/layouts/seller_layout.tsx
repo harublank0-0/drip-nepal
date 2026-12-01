@@ -6,7 +6,6 @@ import { SellerSidebar, SELLER_NAV_ID } from '~/components/seller/seller_sidebar
 import { ShopSwitcher } from '~/components/seller/shop_switcher'
 import { SkipLink } from '~/components/common/skip_link'
 import { SignOutButton } from '~/components/common/sign_out_button'
-import { useHeadingFocus } from '~/hooks/use_heading_focus'
 import { t } from '~/lib/i18n'
 
 /*
@@ -22,7 +21,6 @@ import { t } from '~/lib/i18n'
  * `seller_context` resolved the shop before the page rendered.
  */
 export default function SellerLayout({ children }: { children: ReactNode }) {
-  useHeadingFocus()
   const { props } = usePage<Data.SharedProps>()
   const shop = props.current_shop
   if (!shop) return <>{children}</>

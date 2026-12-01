@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { useHeadingFocus } from '~/hooks/use_heading_focus'
 import { SkipLink } from '~/components/common/skip_link'
 import { SiteHeader } from '~/components/common/site_header'
 import { SiteFooter } from '~/components/common/site_footer'
@@ -15,7 +14,6 @@ import { t } from '~/lib/i18n'
  * moves to the new page's `<h1>` (`useHeadingFocus`, 08 §9.1).
  */
 export default function AccountLayout({ children }: { children: ReactNode }) {
-  useHeadingFocus()
   return (
     <div className="flex min-h-svh flex-col">
       <SkipLink href="#main">{t('common.layout.skip_main')}</SkipLink>
