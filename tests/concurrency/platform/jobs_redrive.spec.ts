@@ -183,9 +183,12 @@ test.group('T-OPS-025 jobs:redrive applies the dead-letter rule of each queue', 
       command.assertFailed()
       assert.include(output(command), `${dlq} does not exist; run node ace jobs:install`)
     } finally {
-      // The step jobs:install runs puts the dead-letter queue back.
-      await ensureQueues(migrator, { [source]: JOB_QUEUES[source] })
-      await migrator.stop({ graceful: false, close: true })
+      try {
+        // The step jobs:install runs puts the dead-letter queue back.
+        await ensureQueues(migrator, { [source]: JOB_QUEUES[source] })
+      } finally {
+        await migrator.stop({ graceful: false, close: true })
+      }
     }
     assert.isNotNull(await boss.getQueue(dlq))
   }).timeout(30_000)
