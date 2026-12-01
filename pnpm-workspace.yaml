@@ -10,3 +10,7 @@ overrides:
   # fails to boot while commands/ holds a command. Fixed in 14.1.1. Remove
   # once @adonisjs/core requires >=14.1.1.
   '@adonisjs/ace': 14.1.1
+  # GHSA-ghv9-86vm-4v8m (critical): cross-spawn before 7.1.0 allows command
+  # injection on Windows. Every dependent asks for ^7.0.x, so this only moves the
+  # lockfile off 7.0.6 (T-SEC-026). Remove once no dependent can resolve below 7.1.
+  cross-spawn: ^7.1.2
