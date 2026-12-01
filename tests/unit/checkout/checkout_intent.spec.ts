@@ -8,6 +8,11 @@ import {
   sameBody,
   type IntentStorage,
 } from '#shared/ui/checkout_intent'
+import {
+  clearIntentSlots,
+  INTENT_SLOT_PREFIX,
+  intentSlot as slotOf,
+} from '#shared/ui/checkout_intent_slots'
 import type { PlaceOrderBody } from '#shared/ui/checkout_review'
 
 /*
@@ -338,5 +343,42 @@ test.group('T-UI-017 the checkout intent: storage', () => {
     const first = intentFor('u1', body())
     assert.equal(intentFor('u1', body()).key, first.key)
     assert.equal(readIntent('u1')?.key, first.key)
+  })
+})
+
+test.group('T-UI-017 the checkout intent slots (what sign-out clears)', () => {
+  test('T-UI-017 the store and the sign-out share one slot prefix: dn.checkout.intent.', ({
+    assert,
+  }) => {
+    assert.equal(INTENT_SLOT_PREFIX, 'dn.checkout.intent.')
+    assert.equal(slotOf('u1'), 'dn.checkout.intent.u1')
+    assert.equal(slotOf(GUEST_OWNER), 'dn.checkout.intent.guest')
+    // The store writes the very slots the sign-out removes.
+    assert.equal(intentSlot('u1'), slotOf('u1'))
+    const storage = new FakeStorage()
+    made(storage).intentFor('u1', body())
+    assert.deepEqual([...storage.data.keys()], [slotOf('u1')])
+  })
+
+  test('T-UI-017 clearIntentSlots removes every owner and guest slot and nothing else [08 §11.4 rule 3, logOut]', ({
+    assert,
+  }) => {
+    const storage = new FakeStorage()
+    storage.setItem('dn.draft.checkout.u1', 'keep')
+    storage.setItem('dn.checkout', 'keep')
+    storage.setItem('theme', 'keep')
+    const { intentFor } = made(storage)
+    intentFor('u1', body())
+    intentFor('u2', body())
+    intentFor(GUEST_OWNER, guestBody())
+    assert.lengthOf([...storage.data.keys()], 6)
+    clearIntentSlots(storage)
+    assert.sameMembers([...storage.data.keys()], ['dn.draft.checkout.u1', 'dn.checkout', 'theme'])
+  })
+
+  test('T-UI-017 clearIntentSlots on an empty storage does nothing', ({ assert }) => {
+    const storage = new FakeStorage()
+    clearIntentSlots(storage)
+    assert.lengthOf([...storage.data.keys()], 0)
   })
 })

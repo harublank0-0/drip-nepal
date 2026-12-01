@@ -7,6 +7,7 @@ import { cartView, emptyCartView } from '#modules/cart/queries'
 import { ownAccount, ownAddresses } from '#modules/identity/queries'
 import { activeProvinces, placeNames } from '#modules/logistics/queries'
 import { LEGAL_DOCUMENTS, LEGAL_DOCUMENT_SLUGS } from '#modules/platform/legal_documents'
+import { shopReturnPolicies } from '#modules/shops/queries'
 import { cartPageJson } from '#transformers/cart/cart_transformer'
 import { checkoutAccountJson } from '#transformers/checkout/checkout_account_transformer'
 import { addressJson } from '#transformers/identity/address_transformer'
@@ -36,6 +37,11 @@ import { placeJson } from '#transformers/logistics/location_transformer'
  *   none. `provinces` is the first step of the location cascade, as the same
  *   page has it, and the guest's form and the add-address form read the rest
  *   when the customer chooses (`listDistricts`, `listLocalLevels`).
+ * - `return_policies`: the return policy text of each shop in the cart, by shop
+ *   slug, as the product page shows it with the shop (`shopReturnPolicies`); the
+ *   review step shows it in a collapsed "Returns" in each shop group (02 J-05
+ *   step 4), so the customer can read it before placing the order. The product
+ *   page shows no platform text with it.
  * - `legal_documents`: the terms of use and privacy notice links in the
  *   versions the order's audit row records (07 §5.3), read from the registry as
  *   the sign-up page reads it. A guest accepts the privacy notice here.
@@ -66,11 +72,13 @@ export default class CheckoutPageController {
       addresses = rows.map((row) => addressJson(row, names.get(row.local_level_code)))
     }
     const provinces = await activeProvinces()
+    const policies = await shopReturnPolicies(view.shops.map((shop) => shop.slug))
     return ctx.inertia.render('storefront/checkout', {
       cart: cartPageJson(view, mediaPublicUrl),
       account,
       addresses,
       provinces: provinces.map(placeJson),
+      return_policies: Object.fromEntries(policies),
       legal_documents: LEGAL_DOCUMENT_SLUGS.map((slug) =>
         legalDocumentLinkJson(slug, LEGAL_DOCUMENTS[slug])
       ),

@@ -2,7 +2,7 @@ import { router } from '@inertiajs/react'
 import { toast } from 'sonner'
 import { client, urlFor } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
-import { clearAllIntents } from '~/lib/checkout_intent'
+import { clearCheckoutIntents } from '~/lib/checkout_intent_slots'
 import { t } from '~/lib/i18n'
 
 /*
@@ -37,7 +37,7 @@ export function useSignOut({ afterSignOut }: { afterSignOut?: () => void } = {})
     if (!outcome) return
     // Signed out now, or already: the account check ended the session first (401 or 403).
     if (outcome.ok || ('problem' in outcome && ENDED.has(outcome.problem.code))) {
-      clearAllIntents()
+      clearCheckoutIntents()
       router.clearHistory()
       if (afterSignOut) afterSignOut()
       else router.visit(urlFor('login'), { replace: true })

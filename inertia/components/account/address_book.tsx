@@ -13,7 +13,8 @@ import { ConfirmDialog } from '~/components/common/confirm_dialog'
 import { EmptyState } from '~/components/common/empty_state'
 import { ProblemAlert } from '~/components/forms/problem_alert'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
-import { AddressForm, type Place, type SavedAddress } from '~/components/account/address_form'
+import type { Place, SavedAddress } from '~/components/account/address_form'
+import { LazyAddressForm } from '~/components/account/lazy_address_form'
 
 /*
  * The address book of `/account/addresses` (docs/08 §2.4, §3.1
@@ -22,9 +23,10 @@ import { AddressForm, type Place, type SavedAddress } from '~/components/account
  * badge, the phone's last four digits only, and its place by name; the
  * default comes first, as `listAddresses` orders them.
  *
- * - Add and Edit replace the list with `AddressForm`; Cancel brings the
- *   list back and focus to the button that opened the form, and a save
- *   brings it back with a status line and focus on the list's heading.
+ * - Add and Edit replace the list with `AddressForm`, which loads on demand
+ *   (`LazyAddressForm`, T-UI-012) and focuses its heading once it has; Cancel
+ *   brings the list back and focus to the button that opened the form, and a
+ *   save brings it back with a status line and focus on the list's heading.
  * - "Make default" sends `updateAddress` with `is_default: true` at once:
  *   it moves the default and loses nothing.
  * - "Remove" asks first in a tier-1 destructive `ConfirmDialog` (docs/08
@@ -149,7 +151,7 @@ export function AddressBook({
   if (mode.kind !== 'list') {
     const saved = mode.kind === 'edit' ? mode.address : null
     return (
-      <AddressForm
+      <LazyAddressForm
         provinces={provinces}
         saved={saved}
         hasAddresses={addresses.length > 0}

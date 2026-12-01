@@ -107,7 +107,7 @@ function emailError(value: string) {
   const shaped = at > 0 && at < email.length - 1
   return shaped && email.length <= ACCOUNT_LIMITS.email.max
     ? undefined
-    : accountText('auth.signup.email_rule')
+    : t('checkout.page.guest.email_rule')
 }
 
 function phoneError(value: string) {

@@ -198,7 +198,8 @@ test.group('T-UI-034 message catalogs', () => {
         entry.startsWith(join('pages', 'admin')) ||
         entry.startsWith(join('components', 'admin')) ||
         entry === join('layouts', 'admin_layout.tsx'),
-      // The auth pages have no layout of their own: the storefront layout renders around them.
+      // The auth layout (inertia/layouts/auth_layout.tsx) is not listed: it uses only `common.*` keys,
+      // so it renders without the auth catalog, and this test fails the day it uses an `auth.*` key.
       auth: (entry) =>
         entry.startsWith(join('pages', 'auth')) || entry.startsWith(join('components', 'auth')),
     }

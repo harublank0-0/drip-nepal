@@ -1,4 +1,5 @@
 import type { PlaceOrderBody } from './checkout_review.js'
+import { clearIntentSlots, INTENT_SLOT_PREFIX, intentSlot } from './checkout_intent_slots.js'
 
 /*
  * The checkout intent (docs/08 §11.4 "The checkout intent", rules 1 to 5 and the
@@ -19,8 +20,11 @@ import type { PlaceOrderBody } from './checkout_review.js'
  *   because the same key with another body is 422 `IDEMPOTENCY_KEY_REUSED`.
  * - Rule 2: `markSent` sets `sent` and `sent_at` before the request leaves.
  * - Rule 3: `clearIntent` is for a 201 and for the business answers the server
- *   did not store; `clearAllIntents` is for sign-out; an entry older than 72
- *   hours, the `placeOrder` key retention (A-32), is ignored when read.
+ *   did not store; `clearAllIntents` removes every owner's slot and the store's
+ *   memory (the sign-out hook removes the slots itself, through
+ *   `checkout_intent_slots.ts`, so that this store stays out of every page's
+ *   JavaScript); an entry older than 72 hours, the `placeOrder` key retention
+ *   (A-32), is ignored when read.
  * - `backToReady` keeps the key and returns the intent to `ready`, for the
  *   answers where nothing was stored (403 `EMAIL_NOT_VERIFIED`, 422
  *   `VALIDATION_FAILED`, 429): the customer may fix a field, and an edit then
@@ -49,12 +53,11 @@ export type Intent = {
   sent_at: number | null
 }
 
-export const INTENT_SLOT_PREFIX = 'dn.checkout.intent.'
+// The slot names are in a module of their own, which the sign-out hook imports (`checkout_intent_slots.ts`).
+export { INTENT_SLOT_PREFIX, intentSlot }
 export const GUEST_OWNER = 'guest'
 // The `placeOrder` key retention [A-32].
 export const INTENT_MAX_AGE_MS = 72 * 60 * 60 * 1000
-
-export const intentSlot = (owner: string) => `${INTENT_SLOT_PREFIX}${owner}`
 
 // By code unit, so the order is the same in every browser and locale.
 function byName(a: string, b: string) {
@@ -199,12 +202,7 @@ export function createIntentStore(storage: IntentStorage | null, clock: Partial<
     memory.clear()
     if (degraded || !storage) return
     try {
-      const slots: string[] = []
-      for (let index = 0; index < storage.length; index++) {
-        const name = storage.key(index)
-        if (name !== null && name.startsWith(INTENT_SLOT_PREFIX)) slots.push(name)
-      }
-      for (const name of slots) storage.removeItem(name)
+      clearIntentSlots(storage)
     } catch {
       degraded = true
     }

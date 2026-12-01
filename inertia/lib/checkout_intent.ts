@@ -44,4 +44,3 @@ export const intentFor = (owner: string, body: PlaceOrderBody) => current().inte
 export const markSent = (owner: string, intent: Intent) => current().markSent(owner, intent)
 export const backToReady = (owner: string, intent: Intent) => current().backToReady(owner, intent)
 export const clearIntent = (owner: string) => current().clearIntent(owner)
-export const clearAllIntents = () => current().clearAllIntents()

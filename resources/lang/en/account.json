@@ -123,5 +123,6 @@
   "addresses.form.submit_add": "Save address",
   "addresses.form.submit_edit": "Save changes",
   "addresses.form.submitting": "Saving…",
-  "addresses.form.unchanged": "Nothing has changed, so there is nothing to save."
+  "addresses.form.unchanged": "Nothing has changed, so there is nothing to save.",
+  "addresses.form.loading": "Loading the form…"
 }

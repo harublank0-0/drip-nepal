@@ -40,9 +40,13 @@ import { publishedPlain } from '#tests/support/storefront_products'
  *   `noindex`, with the `cart`, an `account` that holds exactly `email_verified`
  *   and `has_phone`, the account's `addresses` (the phone as its last four
  *   digits only, and no full phone anywhere in the props), the `provinces` of the
- *   cascade, the `legal_documents` the sign-up page links, and no quote.
+ *   cascade, the `return_policies` of the shops in the cart, the
+ *   `legal_documents` the sign-up page links, and no quote.
  * - T-CHK-018, the guest with a cart cookie: 200, `account` null, no addresses,
- *   the same provinces and documents; the page makes no cart and sets no cookie.
+ *   the same provinces and documents, and the return policy of the shop in the
+ *   cart; the page makes no cart and sets no cookie.
+ * - T-CHK-018, the return policies: one entry for each shop in the cart, the text
+ *   the shop wrote (a line break kept), and none for a shop that is not in it.
  * - T-CHK-018, the page redirects to `/cart`: a guest without a cart cookie, a
  *   signed-in user without a cart, an empty cart, a cart whose every line is sold
  *   out, and one whose every line is unavailable; a cart with one buyable line
@@ -139,6 +143,12 @@ async function kathmandu() {
   return district.name_en as string
 }
 
+// The return policy text a shop holds, which the product page shows with the shop.
+async function returnPolicyOf(shopId: string) {
+  const row = await db.from('shops').where('id', shopId).firstOrFail()
+  return row.return_policy_text as string
+}
+
 // A signed-in customer with black M twice and white M once in the cart, and one saved address.
 async function userWithCart(options: Parameters<typeof customer>[0] = {}) {
   const t = await tee()
@@ -213,6 +223,10 @@ test.group('T-CHK-018 the checkout page', (group) => {
     assert.isAbove(provinces.length, 0)
     assert.deepEqual(Object.keys(provinces[0]).sort(), ['code', 'name'])
     assert.deepEqual(propsOf(view.page).legal_documents, legalLinks())
+    // The shop's return policy, by shop slug, for the review's "Returns".
+    assert.deepEqual(propsOf(view.page).return_policies, {
+      [s.w.shop.slug]: await returnPolicyOf(s.w.shop.shopId),
+    })
     // The page asks for the quote after it renders, so none is in the props.
     assert.notProperty(propsOf(view.page), 'quote')
 
@@ -234,6 +248,7 @@ test.group('T-CHK-018 the checkout page', (group) => {
     assert.deepEqual(visited.page.props.addresses, addressesOf(view.page))
     assert.deepEqual(visited.page.props.provinces, provinces)
     assert.deepEqual(visited.page.props.legal_documents, legalLinks())
+    assert.deepEqual(visited.page.props.return_policies, propsOf(view.page).return_policies)
   })
 
   test('T-CHK-018 a guest with a cart cookie reads the page: no account, no addresses, and no cart made or cookie set [AC-FR-CHK-001-5]', async ({
@@ -255,6 +270,9 @@ test.group('T-CHK-018 the checkout page', (group) => {
     assert.equal((propsOf(view.page).cart as CartProps).item_count, 1)
     assert.isAbove((propsOf(view.page).provinces as unknown[]).length, 0)
     assert.deepEqual(propsOf(view.page).legal_documents, legalLinks())
+    assert.deepEqual(propsOf(view.page).return_policies, {
+      [t.w.shop.slug]: await returnPolicyOf(t.w.shop.shopId),
+    })
     assert.notProperty(propsOf(view.page), 'quote')
     assert.lengthOf(cartCookies(view), 0)
     assert.equal(await cartCount(), carts)
@@ -263,6 +281,7 @@ test.group('T-CHK-018 the checkout page', (group) => {
     assert.equal(visited.status, 200)
     assert.isNull(visited.page.props.account)
     assert.deepEqual(visited.page.props.addresses, [])
+    assert.deepEqual(visited.page.props.return_policies, propsOf(view.page).return_policies)
   })
 
   test('T-CHK-018 a caller with nothing to check out is sent to /cart: no cookie, no cart, an empty cart [AC-J05-01 "Empty"]', async ({
@@ -328,6 +347,46 @@ test.group('T-CHK-018 the checkout page', (group) => {
     assert.equal(view.status, 200)
     assert.equal(view.page?.component, 'storefront/checkout')
     assert.equal((propsOf(view.page).cart as CartProps).item_count, 2)
+  })
+
+  test('T-CHK-018 the return policies hold the text of each shop in the cart, a line break kept, and of no other shop [AC-J05-01, 02 J-05 step 4]', async ({
+    assert,
+  }) => {
+    const first = await tee()
+    const second = await world()
+    const plain = await publishedPlain(second, { priceMinor: 50000, onHand: 5 })
+    const elsewhere = await world()
+    const written = {
+      first: 'Exchange within 3 days.\nNo refunds on sale items.',
+      second: 'Returns within 7 days, unworn and with tags.',
+      elsewhere: 'This shop is not in the cart.',
+    }
+    for (const [shop, text] of [
+      [first.w.shop, written.first],
+      [second.shop, written.second],
+      [elsewhere.shop, written.elsewhere],
+    ] as const) {
+      await db.from('shops').where('id', shop.shopId).update({ return_policy_text: text })
+    }
+
+    const user = await customer()
+    await addLine(user.client, first.bm, 1)
+    await addLine(user.client, plain.variants.get('PL')!, 1)
+    const signedIn = await html(user.client, PATH)
+    assert.equal(signedIn.status, 200)
+    assert.deepEqual(propsOf(signedIn.page).return_policies, {
+      [first.w.shop.slug]: written.first,
+      [second.shop.slug]: written.second,
+    })
+    assert.notProperty(propsOf(signedIn.page).return_policies as object, elsewhere.shop.slug)
+
+    // A guest with the same shop in the cart reads the same text.
+    const stranger = await visitor()
+    await addLine(stranger, plain.variants.get('PL')!, 1)
+    tokenOf(stranger)
+    const guest = await html(stranger, PATH)
+    assert.equal(guest.status, 200)
+    assert.deepEqual(propsOf(guest.page).return_policies, { [second.shop.slug]: written.second })
   })
 
   test('T-CHK-018 an account without a mobile number has has_phone false, and a pending_verification account has email_verified false [AC-FR-CHK-001-2]', async ({

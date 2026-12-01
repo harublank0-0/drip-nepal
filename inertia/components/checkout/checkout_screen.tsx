@@ -154,6 +154,7 @@ export function CheckoutScreen({
   account,
   addresses,
   provinces,
+  returnPolicies,
   legalDocuments,
   userId,
   enabled,
@@ -162,6 +163,8 @@ export function CheckoutScreen({
   account: CheckoutAccount | null
   addresses: SavedAddress[]
   provinces: Place[]
+  // Each shop's return policy text by shop slug, for the review's "Returns" (02 J-05 step 4).
+  returnPolicies: Record<string, string>
   legalDocuments: LegalDocumentLink[]
   // The signed-in customer's ID, which names the intent's slot; null for a guest.
   userId: string | null
@@ -686,6 +689,7 @@ export function CheckoutScreen({
         itemCount={cart.item_count}
         summary={summary}
         guest={guest}
+        returnPolicies={returnPolicies}
         legalDocuments={legalDocuments}
         note={note}
         onNote={(value) => {

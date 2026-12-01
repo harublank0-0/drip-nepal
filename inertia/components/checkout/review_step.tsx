@@ -54,6 +54,8 @@ import type { DeliveryFailure, DeliverySummary } from '~/components/checkout/che
  *   estimate, and offers "Remove these items" (the cart) and "Change address"
  *   (step 1). After a 409 `PRICE_CHANGED`, the groups and lines that changed are
  *   marked in text.
+ *   Each group ends with the shop's return policy in a collapsed "Returns", the
+ *   text the product page shows with the shop (02 J-05 step 4).
  * - The delivery address with "Change", and "Payment: cash on delivery" with
  *   what is paid to which courier (one sentence for one shop, the list for
  *   more); a `cod_limit_exceeded` problem shows the server's own message.
@@ -100,6 +102,8 @@ type Props = {
   itemCount: number
   summary: DeliverySummary | null
   guest: boolean
+  // Each shop's return policy text by shop slug.
+  returnPolicies: Record<string, string>
   legalDocuments: LegalDocumentLink[]
   note: string
   onNote: (value: string) => void
@@ -199,6 +203,7 @@ function ReviewBody({ noticeRef, ...props }: BodyProps) {
             quote={quote}
             shopIndex={shopIndex}
             district={summary?.district ?? ''}
+            returnPolicy={props.returnPolicies[group.shop.slug] ?? null}
             changes={changes}
             locked={locked}
             accepting={props.accepting}
@@ -374,6 +379,7 @@ function GroupCard({
   quote,
   shopIndex,
   district,
+  returnPolicy,
   changes,
   locked,
   accepting,
@@ -384,6 +390,8 @@ function GroupCard({
   quote: Quote
   shopIndex: number
   district: string
+  // The shop's return policy text, or null when the page was not given one.
+  returnPolicy: string | null
   changes: QuoteChanges | null
   locked: boolean
   accepting: string | null
@@ -546,6 +554,14 @@ function GroupCard({
           </dl>
           {estimate ? <p>{estimateLabel(estimate.min, estimate.max)}</p> : null}
         </div>
+      ) : null}
+      {returnPolicy ? (
+        <details className="border-t px-4 text-sm">
+          <summary className="min-h-11 cursor-pointer py-3 font-medium">
+            {t('checkout.page.returns')}
+          </summary>
+          <p className="pb-3 whitespace-pre-line">{returnPolicy}</p>
+        </details>
       ) : null}
     </section>
   )

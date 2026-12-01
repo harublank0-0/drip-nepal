@@ -19,7 +19,8 @@ import type { CheckoutAccount } from '~/components/checkout/checkout_types'
  * checkout_page_controller.ts): the cart, `account` (null for a guest, else
  * whether the email is verified and whether a mobile number is saved), the
  * saved addresses (none for a guest), the provinces that start the location
- * cascade, and the terms of use and privacy notice a guest accepts. There is no
+ * cascade, the return policy of each shop in the cart (by shop slug), and the
+ * terms of use and privacy notice a guest accepts. There is no
  * quote in them: the page asks for it once it has rendered. The shared
  * `checkout.enabled` and `user` come from the layout's props.
  */
@@ -28,6 +29,7 @@ type Props = InertiaProps<{
   account: CheckoutAccount | null
   addresses: SavedAddress[]
   provinces: Place[]
+  return_policies: Record<string, string>
   legal_documents: LegalDocumentLink[]
   seo: { canonical: string }
 }>
@@ -37,6 +39,7 @@ export default function CheckoutPage({
   account,
   addresses,
   provinces,
+  return_policies,
   legal_documents,
   seo,
   user,
@@ -51,6 +54,7 @@ export default function CheckoutPage({
         account={account}
         addresses={addresses}
         provinces={provinces}
+        returnPolicies={return_policies}
         legalDocuments={legal_documents}
         userId={user ? String(user.id) : null}
         enabled={checkout.enabled}
