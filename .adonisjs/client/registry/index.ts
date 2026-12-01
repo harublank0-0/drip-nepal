@@ -690,6 +690,12 @@ const routes = {
     tokens: [{"old":"/cart","type":0,"val":"cart","end":""}],
     types: placeholder as Registry['cart.show']['types'],
   },
+  'checkout.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/checkout',
+    tokens: [{"old":"/checkout","type":0,"val":"checkout","end":""}],
+    types: placeholder as Registry['checkout.show']['types'],
+  },
   'checkout.complete': {
     methods: ["GET","HEAD"],
     pattern: '/checkout/complete/:orderNumber',

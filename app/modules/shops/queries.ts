@@ -100,6 +100,23 @@ export async function shopLabels(ids: readonly string[]): Promise<Map<string, Sh
   return new Map(rows.map((row) => [row.id, { id: row.id, slug: row.slug, name: row.name }]))
 }
 
+/*
+ * The return policy text of each shop in `slugs`, by slug, as the product page shows
+ * it with the shop (`return_policy_text`, docs/04a §6.1): the
+ * checkout page's review shows it in each shop group (02 J-05 step 4; R1-S part
+ * 4g-ii). It is public text the shop wrote for its customers. A slug with no shop
+ * is left out; the shop's status does not matter, since a customer may still read
+ * the policy of a shop whose lines have become unavailable.
+ */
+export async function shopReturnPolicies(slugs: readonly string[]): Promise<Map<string, string>> {
+  if (slugs.length === 0) return new Map()
+  const rows = await db
+    .from('shops')
+    .whereIn('slug', [...new Set(slugs)])
+    .select('slug', 'return_policy_text')
+  return new Map(rows.map((row) => [row.slug as string, row.return_policy_text as string]))
+}
+
 export type UserShop = { slug: string; name: string; status: string; role: SellerActor }
 
 /*

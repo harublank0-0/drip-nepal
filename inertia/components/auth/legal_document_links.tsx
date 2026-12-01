@@ -7,7 +7,9 @@ import { t } from '~/lib/i18n'
  * AC-FR-IAM-001-6; docs/08 §3.1): each linked with the version `signUp`
  * records, marked "draft" until the final texts come with gate G4 (M7).
  * They open in a new tab, which the link text says, so reading them never
- * loses what the user typed.
+ * loses what the user typed. The checkout page links them for a guest next to
+ * "Place order" with its own `intro` (R1-S part 4g-ii); the sign-up wording is
+ * the default.
  */
 export type LegalDocumentLink = { slug: 'terms' | 'privacy'; version: string; is_final: boolean }
 
@@ -16,10 +18,16 @@ const TITLES = {
   privacy: () => t('common.legal.privacy'),
 } as const
 
-export function LegalDocumentLinks({ documents }: { documents: LegalDocumentLink[] }) {
+export function LegalDocumentLinks({
+  documents,
+  intro,
+}: {
+  documents: LegalDocumentLink[]
+  intro?: string
+}) {
   return (
     <div className="text-muted-foreground space-y-2 text-sm">
-      <p>{t('auth.signup.legal_intro')}</p>
+      <p>{intro ?? t('auth.signup.legal_intro')}</p>
       <ul className="space-y-1">
         {documents.map((entry) => (
           <li key={entry.slug} className="flex flex-wrap items-baseline gap-x-2">

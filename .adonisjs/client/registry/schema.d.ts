@@ -1375,6 +1375,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/cart/cart_controller').default['show']>>>
     }
   }
+  'checkout.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/checkout'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/storefront/checkout/checkout_page_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/checkout/checkout_page_controller').default['show']>>>
+    }
+  }
   'checkout.complete': {
     methods: ["GET","HEAD"]
     pattern: '/checkout/complete/:orderNumber'

@@ -131,6 +131,7 @@ export interface ApiDefinition {
     show: typeof routes['cart.show']
   }
   checkout: {
+    show: typeof routes['checkout.show']
     complete: typeof routes['checkout.complete']
   }
   seo: {
