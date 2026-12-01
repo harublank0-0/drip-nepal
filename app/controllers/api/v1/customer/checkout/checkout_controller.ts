@@ -4,6 +4,7 @@ import { DomainError } from '#exceptions/domain_error'
 import { admit } from '#controllers/support/cart_admission'
 import { clearGuestCookie } from '#controllers/support/cart_cookie'
 import { closedQuery } from '#controllers/support/cursor'
+import { rememberGuestOrder } from '#controllers/support/guest_orders'
 import { auditIpHash } from '#modules/audit/actions/record_audit'
 import { guestActorScope } from '#modules/cart/queries'
 import {
@@ -131,7 +132,11 @@ const run = (ctx: HttpContext, command: PlaceOrderCommand, idempotency: Idempote
  *    it named is converted, and a replay's when the token names no active cart
  *    any more. A replay keeps the cookie when the token names a new cart (the
  *    guest went on shopping after a lost answer), and every refusal keeps it.
- *    There is no `Location`, because `getMyOrder` needs a session.
+ *    There is no `Location`, because `getMyOrder` needs a session. Every 201,
+ *    a replay's too, puts the order's number in the session's list of guest
+ *    orders (`rememberGuestOrder`; R1-S part 4g-i), which lets this browser read
+ *    the order-complete page `/checkout/complete/{number}`; a signed-in customer
+ *    writes nothing, because the page reads their orders by their account.
  *
  * `PriceChanged` is rendered here as the 409 problem with the fresh quote as
  * `quote` (06 §14.4 variant B): transformers stay out of modules (09 §3.4).
@@ -325,6 +330,8 @@ export default class CheckoutController {
         }
         // The cart the cookie named is converted; a replay keeps a new cart the token names since.
         if (placedNew || !caller.cart) clearGuestCookie(ctx)
+        // The order-complete page lets this session read the order, a replay's too.
+        if (result.status === 201) rememberGuestOrder(ctx, result.body.data.number)
         return sendIdempotent(ctx, result)
       } finally {
         if (charged && !placedNew) await giveBack(windowEndsAt)

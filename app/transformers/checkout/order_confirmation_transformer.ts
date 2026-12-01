@@ -1,0 +1,58 @@
+import type { OrderConfirmation } from '#modules/orders/queries'
+import { money } from '#transformers/catalog/storefront_transformer'
+
+/*
+ * The order-complete page's `order` prop (docs/08 §2.2 `storefront/checkout_complete`;
+ * 02 AC-J05-01; R1-S part 4g-i): what the customer placed, from the order's own
+ * snapshots (`orderConfirmation`), so a renamed product or a changed fee never
+ * rewrites it. Every member is listed, so no other column follows into the page:
+ * no shop ID, no commission, no address (the district's name is the only part of
+ * it) and no email address, only `has_email`. Prices are integer paisa
+ * (ADR-0007); times are RFC 3339 UTC, which the page prints in Kathmandu time.
+ * For COD the amount due for a parcel is its shop order's total
+ * (`cod_amount`, 05 §4.1); it is `null` for any other method and for a shop
+ * order the shop rejected or that was cancelled (`cancelled`). `confirm_by` is
+ * the shop's deadline only while the shop has not answered and the deadline is
+ * still ahead, so a page reopened later never shows a promise that has passed;
+ * the server decides it, so the server's markup and the browser's agree. A
+ * `completed` package still shows its cash and estimate: no package reaches it
+ * before the seller's order handling (R1-S part 6), and the customer's order
+ * pages of part 5 say what happened to it.
+ */
+const ENDED: ReadonlySet<string> = new Set(['cancelled', 'rejected'])
+
+export function orderConfirmationJson(order: OrderConfirmation, now: Date = new Date()) {
+  return {
+    number: order.number,
+    placed_at: order.placedAt.toISOString(),
+    payment_method: order.paymentMethod,
+    grand_total: money(order.grandTotalMinor, 'NPR'),
+    district_name: order.districtName,
+    has_email: order.hasEmail,
+    shop_orders: order.shopOrders.map((shopOrder) => ({
+      number: shopOrder.number,
+      shop_name: shopOrder.shopName,
+      lines: shopOrder.lines.map((line) => ({
+        title: line.title,
+        variant_label: line.variantLabel,
+        quantity: line.quantity,
+        line_total: money(line.lineTotalMinor, 'NPR'),
+      })),
+      shipping_fee: money(shopOrder.shippingFeeMinor, 'NPR'),
+      total: money(shopOrder.totalMinor, 'NPR'),
+      cancelled: ENDED.has(shopOrder.status),
+      cod_amount:
+        order.paymentMethod === 'cod' && !ENDED.has(shopOrder.status)
+          ? money(shopOrder.totalMinor, 'NPR')
+          : null,
+      est_min_days: shopOrder.estMinDays,
+      est_max_days: shopOrder.estMaxDays,
+      confirm_by:
+        shopOrder.status === 'awaiting_acceptance' &&
+        shopOrder.acceptanceDueAt !== null &&
+        shopOrder.acceptanceDueAt > now
+          ? shopOrder.acceptanceDueAt.toISOString()
+          : null,
+    })),
+  }
+}

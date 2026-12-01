@@ -130,6 +130,9 @@ export interface ApiDefinition {
   cart: {
     show: typeof routes['cart.show']
   }
+  checkout: {
+    complete: typeof routes['checkout.complete']
+  }
   seo: {
     robots: typeof routes['seo.robots']
     sitemap: typeof routes['seo.sitemap']

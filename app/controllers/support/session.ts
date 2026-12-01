@@ -14,7 +14,9 @@ import type User from '#models/user'
  * The session keys that belong to one sign-in: those of docs/07 §3.2, and the
  * `merge_capped` notices its guest-cart merge leaves for the next cart read
  * (`cart_session.ts`; R1-S part 4b), so one user's unread notices never reach
- * the next user who signs in on the browser.
+ * the next user who signs in on the browser, and the numbers of the guest
+ * orders this browser placed (`guest_orders.ts`; R1-S part 4g-i), so an order
+ * placed as a guest is never read through an account.
  */
 export const SESSION_KEYS = {
   securityStamp: 'security_stamp',
@@ -23,6 +25,7 @@ export const SESSION_KEYS = {
   sellerSeenAt: 'seller_seen_at',
   adminSeenAt: 'admin_seen_at',
   cartMergeNotices: 'cart_merge_notices',
+  guestOrders: 'guest_orders',
 } as const
 
 /*

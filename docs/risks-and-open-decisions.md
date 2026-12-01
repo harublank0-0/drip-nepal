@@ -244,6 +244,25 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-01 by tech lead: a guest opens the order-complete page through the session
+Ruling: placeOrder puts the order number in a guest's session on each 201, new or replayed
+        (session key guest_orders, the newest 5). The page /checkout/complete/{orderNumber}
+        shows a guest order only to a session that lists it; a signed-in user sees only the
+        account's orders. Anything else is the 404 page, as for an unknown number. The page
+        stays readable while the guest session lasts (2 hours idle); after that the guest
+        has the confirmation email, if they gave an address, and the order lookup of part 5.
+Evidence: 12 §9 part 4 asked for an order-complete page a guest can use, and the page read
+          getMyOrder, which needs an account. A token in the URL would leak through history
+          and shared links. Showing the page only from the 201 body would lose it on reload,
+          which 08 §3.1 forbids. The session is already the guest's proof of the browser.
+          The key holds order numbers only. Made in the build of part 4g-i under the
+          product owner's 2026-11-29 approval of recommendations; the product owner may
+          overrule it.
+ADR: none
+Docs updated: 02 J-05, 06 §13.4, 07 §3.2 and §4.6, 08 §2.2 and §3.1, 10, 12 §9 (R1-S part 4g-i)  |  Status: Decided
+```
+
+```text
 Not an OD — Decided 2026-11-30 by product owner: a mobile number is required on every account
 Ruling: Sign-up requires a Nepal mobile number, and the account page may change it but not
         remove it. placeOrder keeps refusing an account without one (05 §4.1), and the
@@ -1495,3 +1514,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 70. **A guest's consent recorded in the audit row (2026-11-30, R1-S part 4f-ii).** §2.3 logs the ruling on 07 §5.3's design point: the guest's `order.place` audit row records the 18+ confirmation and the legal documents' versions, as sign-up does ([07 note 80](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
 71. **A mobile number on every account (2026-11-30).** §2.3 logs the product owner's ruling that sign-up requires a mobile number and that the account page may change it but not remove it ([01 note 53](01-product-requirements.md#consistency-notes-for-editor)).
 72. **OD-68 registered (2026-11-30, R1-S part 4f-iii).** §2.2 adds OD-68: whether a shop's order fulfillers also get the new-order email, which 01 and 02 answered differently; the build follows 01 (owner and contact address) ([02 note 45](02-user-journeys-and-acceptance-criteria.md#8-consistency-notes-for-editor)).
+73. **A guest's order-complete page (2026-12-01, R1-S part 4g-i).** §2.3 logs the decision that a guest opens `/checkout/complete/{orderNumber}` through the session's list of the orders the browser placed ([07 note 83](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).

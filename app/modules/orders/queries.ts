@@ -1,6 +1,7 @@
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { UNFINISHED_COURIER_STATUSES } from '#modules/orders/domain/shipment_machine'
+import type { ShopOrderStatus } from '#modules/orders/domain/shop_order_status'
 
 /*
  * Reads of the `orders` tables for the HTTP layer and the modules that pass
@@ -279,6 +280,12 @@ type ReadOptions = { client?: Reader }
  *   `order_items`, so a renamed product still prints its old title.
  * - `shopOrderEmail`: one shop order for its shop's email, with the same line
  *   snapshots.
+ * - `orderConfirmation`: the order-complete page's read (R1-S part 4g-i), the
+ *   same snapshots as `orderEmail` for the order the caller owns, found by its
+ *   number: a signed-in customer's by their account, a guest's only among
+ *   the orders with no account. The caller proves the guest's right to the
+ *   number (the session's list, `controllers/support/guest_orders.ts`); this
+ *   read only keeps a guest to guest orders and an account to its own.
  *
  * Neither email reads a recipient name, phone or street: those are encrypted
  * in the order's address snapshot and no email prints them (07 §5.2). The only
@@ -389,6 +396,69 @@ async function linesOf(client: Reader, column: 'order_id' | 'shop_order_id', id:
   return rows
 }
 
+export type OrderConfirmationShopOrder = OrderEmailShopOrder & {
+  status: ShopOrderStatus
+  // When the shop must answer by; null until the shop order is awaiting acceptance.
+  acceptanceDueAt: Date | null
+}
+
+// The shop orders of an order in the order of their positions, each with its lines (email and page).
+async function shopOrdersOf(
+  client: Reader,
+  orderId: string
+): Promise<OrderConfirmationShopOrder[]> {
+  const shopOrders: {
+    id: string
+    number: string
+    shop_name_snapshot: string
+    shipping_fee_minor: string | number
+    total_minor: string | number
+    est_min_days_snapshot: number
+    est_max_days_snapshot: number
+    status: ShopOrderStatus
+    acceptance_due_at: Date | null
+  }[] = await client
+    .from('shop_orders')
+    .where('order_id', orderId)
+    .orderByRaw('length(number), number')
+    .select(
+      'id',
+      'number',
+      'shop_name_snapshot',
+      'shipping_fee_minor',
+      'total_minor',
+      'est_min_days_snapshot',
+      'est_max_days_snapshot',
+      'status',
+      'acceptance_due_at'
+    )
+  const lines = await linesOf(client, 'order_id', orderId)
+  return shopOrders.map((shopOrder) => ({
+    id: shopOrder.id,
+    number: shopOrder.number,
+    shopName: shopOrder.shop_name_snapshot,
+    shippingFeeMinor: Number(shopOrder.shipping_fee_minor),
+    totalMinor: Number(shopOrder.total_minor),
+    estMinDays: shopOrder.est_min_days_snapshot,
+    estMaxDays: shopOrder.est_max_days_snapshot,
+    status: shopOrder.status,
+    acceptanceDueAt: shopOrder.acceptance_due_at,
+    lines: lines.filter((line) => line.shop_order_id === shopOrder.id).map(toLine),
+  }))
+}
+
+// What the email prints of a shop order: the snapshots and the lines, not the acceptance time.
+const toEmailShopOrder = (shopOrder: OrderConfirmationShopOrder): OrderEmailShopOrder => ({
+  id: shopOrder.id,
+  number: shopOrder.number,
+  shopName: shopOrder.shopName,
+  shippingFeeMinor: shopOrder.shippingFeeMinor,
+  totalMinor: shopOrder.totalMinor,
+  estMinDays: shopOrder.estMinDays,
+  estMaxDays: shopOrder.estMaxDays,
+  lines: shopOrder.lines,
+})
+
 export async function orderEmail(
   orderId: string,
   options: ReadOptions = {}
@@ -409,29 +479,7 @@ export async function orderEmail(
     .first()
   if (!order) return null
 
-  const shopOrders: {
-    id: string
-    number: string
-    shop_name_snapshot: string
-    shipping_fee_minor: string | number
-    total_minor: string | number
-    est_min_days_snapshot: number
-    est_max_days_snapshot: number
-  }[] = await client
-    .from('shop_orders')
-    .where('order_id', orderId)
-    .orderByRaw('length(number), number')
-    .select(
-      'id',
-      'number',
-      'shop_name_snapshot',
-      'shipping_fee_minor',
-      'total_minor',
-      'est_min_days_snapshot',
-      'est_max_days_snapshot'
-    )
-  const lines = await linesOf(client, 'order_id', orderId)
-
+  const shopOrders = await shopOrdersOf(client, orderId)
   return {
     id: order.id,
     number: order.number,
@@ -439,16 +487,65 @@ export async function orderEmail(
     email: order.customer_email_snapshot,
     districtName: order.district_name,
     grandTotalMinor: Number(order.grand_total_minor),
-    shopOrders: shopOrders.map((shopOrder) => ({
-      id: shopOrder.id,
-      number: shopOrder.number,
-      shopName: shopOrder.shop_name_snapshot,
-      shippingFeeMinor: Number(shopOrder.shipping_fee_minor),
-      totalMinor: Number(shopOrder.total_minor),
-      estMinDays: shopOrder.est_min_days_snapshot,
-      estMaxDays: shopOrder.est_max_days_snapshot,
-      lines: lines.filter((line) => line.shop_order_id === shopOrder.id).map(toLine),
-    })),
+    shopOrders: shopOrders.map(toEmailShopOrder),
+  }
+}
+
+export type OrderConfirmation = {
+  number: string
+  placedAt: Date
+  paymentMethod: string
+  // Whether a confirmation email address is on the order; the address itself is never returned.
+  hasEmail: boolean
+  districtName: string | null
+  grandTotalMinor: number
+  // In the order of the shop orders' positions (`<order number>-1`, `-2`, ...).
+  shopOrders: OrderConfirmationShopOrder[]
+}
+
+/*
+ * The order of `number` that `owner` owns: the customer's own orders, or, when
+ * `customerUserId` is null, the orders placed without an account. Anything else
+ * is null, so an unknown number, another customer's order, a guest order read
+ * by an account and an account order read as a guest's are all the same miss
+ * (T-SEC-001). It reads the order's clear snapshots only; the recipient's name,
+ * phone and street stay sealed (07 §5.2).
+ */
+export async function orderConfirmation(
+  number: string,
+  owner: { customerUserId: string | null },
+  options: ReadOptions = {}
+): Promise<OrderConfirmation | null> {
+  const client = options.client ?? db
+  const order: {
+    id: string
+    number: string
+    placed_at: Date
+    payment_method: string
+    has_email: boolean
+    grand_total_minor: string | number
+    district_name: string | null
+  } | null = await client
+    .from('orders')
+    .where('number', number)
+    .where((owned) => {
+      if (owner.customerUserId === null) owned.whereNull('customer_user_id')
+      else owned.where('customer_user_id', owner.customerUserId)
+    })
+    .select('id', 'number', 'placed_at', 'payment_method', 'grand_total_minor')
+    .select(db.raw('customer_email_snapshot IS NOT NULL AS has_email'))
+    .select(db.raw(`shipping_address ->> 'district_name_en' AS district_name`))
+    .first()
+  if (!order) return null
+
+  return {
+    number: order.number,
+    placedAt: order.placed_at,
+    paymentMethod: order.payment_method,
+    hasEmail: order.has_email,
+    districtName: order.district_name,
+    grandTotalMinor: Number(order.grand_total_minor),
+    shopOrders: await shopOrdersOf(client, order.id),
   }
 }
 

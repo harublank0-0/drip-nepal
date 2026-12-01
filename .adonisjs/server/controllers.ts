@@ -96,6 +96,9 @@ export const controllers = {
       Listing: () => import('#controllers/storefront/catalog/listing_controller'),
       Product: () => import('#controllers/storefront/catalog/product_controller'),
     },
+    checkout: {
+      CheckoutComplete: () => import('#controllers/storefront/checkout/checkout_complete_controller'),
+    },
     platform: {
       LegalDocuments: () => import('#controllers/storefront/platform/legal_documents_controller'),
       Seo: () => import('#controllers/storefront/platform/seo_controller'),

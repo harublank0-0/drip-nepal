@@ -4410,6 +4410,8 @@ paths:
         `guest_orders` (06 §9.1), the order has no account, and the 201 has no `Location` and
         clears the cart cookie (a refusal keeps it). `guest.age_confirmed` must be `true`: `false` is
         422 `accepted`. A request whose key already holds an answer takes no `guest_orders` point.
+        A guest's 201, new or replayed, also puts the order number in the guest's session, so
+        `next_action.url` opens in that browser (R1-S part 4g-i, 06 note 86).
         Release R1·M5 (COD); gateway methods R1.1·M8.
       x-release: R1·M5
       security:
@@ -12438,3 +12440,5 @@ components:
 #     cart operations; the `Location` header and the 201 say a guest's 201 has none.
 # 75. The account phone is required (2026-11-30; 06 note 85): `SignUpRequest` requires `phone`,
 #     and `UpdateMeRequest`'s `phone` is a string that replaces the number and cannot be null.
+# 76. A guest's confirmation page (2026-12-01; 06 note 86): `placeOrder`'s description says that a
+#     guest's 201 puts the order number in the guest's session; the response does not change.

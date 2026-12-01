@@ -1,6 +1,8 @@
 import router from '@adonisjs/core/services/router'
 
 const CartController = () => import('#controllers/storefront/cart/cart_controller')
+const CheckoutCompleteController = () =>
+  import('#controllers/storefront/checkout/checkout_complete_controller')
 const HomeController = () => import('#controllers/storefront/catalog/home_controller')
 const ListingController = () => import('#controllers/storefront/catalog/listing_controller')
 const ProductController = () => import('#controllers/storefront/catalog/product_controller')
@@ -50,6 +52,20 @@ router.get('/p/:segment', [ProductController, 'show']).as('product.show')
  * does. The writes are the cart's JSON operations (06 §13.4), not routes here.
  */
 router.get('/cart', [CartController, 'show']).as('cart.show')
+
+/*
+ * The order-complete page (docs/08 §2.2, §3.1; 02 J-05; R1-S part 4g-i): the
+ * page `placeOrder`'s `next_action` names, for the order's account or for the
+ * guest whose session lists the number. The number's shape is the alphabet of
+ * `newOrderNumber` (Crockford's: no I, L, O or U), so any other segment is the
+ * router's 404 page; every other miss is the controller's, the same page, which
+ * only adds `Cache-Control: private, no-store`. A malformed number tells nothing
+ * about any order, so the header gives nothing away.
+ */
+router
+  .get('/checkout/complete/:orderNumber', [CheckoutCompleteController, 'show'])
+  .as('checkout.complete')
+  .where('orderNumber', { match: /^DN-[0-9A-HJKMNP-TV-Z]{7}$/ })
 
 /*
  * The crawler files (ADR-0017 decision 8; R1-S part 3d-iii-a): `robots.txt`
