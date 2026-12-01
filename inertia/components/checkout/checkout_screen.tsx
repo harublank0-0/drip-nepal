@@ -1,4 +1,5 @@
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useHydrated } from '~/hooks/use_hydrated'
 import { router } from '@inertiajs/react'
 import type { Problem } from '@shared/api/problem'
 import { ORDER_LIMITS } from '@shared/constants/limits'
@@ -233,7 +234,18 @@ export function CheckoutScreen({
   const [acceptFailure, setAcceptFailure] = useState<DeliveryFailure | null>(null)
   const [unknown, setUnknown] = useState<{ problem: Problem | null } | null>(null)
   // This tab holds a `sent` intent from an earlier page load: its answer was never known.
-  const [pendingSent, setPendingSent] = useState(false)
+  /*
+   * A `sent` intent an earlier page load left in this tab, read once the page has
+   * hydrated (never on the server, so the server's markup and the first render
+   * agree); the outcome of its "Try again" then decides (`setPendingSent`).
+   */
+  const hydrated = useHydrated()
+  const sentAtLoad = useMemo(
+    () => hydrated && readIntent(owner)?.state === 'sent',
+    [hydrated, owner]
+  )
+  const [pendingDecided, setPendingSent] = useState<boolean | null>(null)
+  const pendingSent = pendingDecided ?? sentAtLoad
   // The current quote could not be had after a refusal or an accepted price; the review stays, with why.
   const [refreshFailure, setRefreshFailure] = useState<DeliveryFailure | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -309,10 +321,7 @@ export function CheckoutScreen({
   const onFirstRender = useEffectEvent(() => {
     if (started.current) return
     started.current = true
-    if (readIntent(owner)?.state === 'sent') {
-      setPendingSent(true)
-      return
-    }
+    if (readIntent(owner)?.state === 'sent') return
     startReview()
   })
   useEffect(() => {
