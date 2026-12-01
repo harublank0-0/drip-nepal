@@ -62,39 +62,53 @@ test.group('T-SEC-101 limiter keys have a fixed length', () => {
   })
 })
 
-const spec = parse(await readFile('docs/openapi.yaml', 'utf8')) as {
-  'paths'?: Record<string, Record<string, { operationId?: string } | undefined>>
-  'x-pending-operations'?: string[]
-}
-
 const HTTP_METHODS = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'])
 
-const operationIds = Object.values(spec.paths ?? {}).flatMap((path) =>
-  Object.entries(path)
-    .filter(([method]) => HTTP_METHODS.has(method))
-    .flatMap(([, operation]) => (operation?.operationId ? [operation.operationId] : []))
-)
+let knownIds: Promise<Set<string>> | undefined
 
-const knownOperations = new Set<string>([...operationIds, ...(spec['x-pending-operations'] ?? [])])
+/*
+ * The operation IDs of docs/openapi.yaml: every `operationId` of every HTTP
+ * method under `paths`, plus every `x-pending-operations` entry. Read once,
+ * on the first test, so a missing or broken spec fails only this group.
+ */
+function knownOperations(): Promise<Set<string>> {
+  knownIds ??= (async () => {
+    const spec = parse(await readFile('docs/openapi.yaml', 'utf8')) as {
+      'paths'?: Record<string, Record<string, { operationId?: string } | undefined>>
+      'x-pending-operations'?: string[]
+    }
+    const operationIds = Object.values(spec.paths ?? {}).flatMap((path) =>
+      Object.entries(path)
+        .filter(([method]) => HTTP_METHODS.has(method))
+        .flatMap(([, operation]) => (operation?.operationId ? [operation.operationId] : []))
+    )
+    return new Set<string>([...operationIds, ...(spec['x-pending-operations'] ?? [])])
+  })()
+  return knownIds
+}
 
 test.group('T-SEC-011 the limit lists name real operations', () => {
-  test('every OWN_LIMIT_OPERATIONS name is an operation of docs/openapi.yaml', ({ assert }) => {
-    const offending = [...OWN_LIMIT_OPERATIONS].filter((name) => !knownOperations.has(name))
-    assert.deepEqual(offending, [])
-  })
-
-  test('every IP_LIMIT_OPERATIONS key is an operation of docs/openapi.yaml', ({ assert }) => {
-    const offending = [...IP_LIMIT_OPERATIONS.keys()].filter((name) => !knownOperations.has(name))
-    assert.deepEqual(offending, [])
-  })
-
-  test('every USER_LIMIT_OPERATIONS key is an operation and in OWN_LIMIT_OPERATIONS', ({
+  test('every OWN_LIMIT_OPERATIONS name is an operation of docs/openapi.yaml', async ({
     assert,
   }) => {
+    const known = await knownOperations()
+    const offending = [...OWN_LIMIT_OPERATIONS].filter((name) => !known.has(name))
+    assert.deepEqual(offending, [])
+  })
+
+  test('every IP_LIMIT_OPERATIONS key is an operation of docs/openapi.yaml', async ({ assert }) => {
+    const known = await knownOperations()
+    const offending = [...IP_LIMIT_OPERATIONS.keys()].filter((name) => !known.has(name))
+    assert.deepEqual(offending, [])
+  })
+
+  test('every USER_LIMIT_OPERATIONS key is an operation and in OWN_LIMIT_OPERATIONS', async ({
+    assert,
+  }) => {
+    const known = await knownOperations()
     const offending = [...USER_LIMIT_OPERATIONS.keys()].flatMap((name) => {
       const reasons: string[] = []
-      if (!knownOperations.has(name))
-        reasons.push(`${name} is not an operation of docs/openapi.yaml`)
+      if (!known.has(name)) reasons.push(`${name} is not an operation of docs/openapi.yaml`)
       if (!OWN_LIMIT_OPERATIONS.has(name)) reasons.push(`${name} is not in OWN_LIMIT_OPERATIONS`)
       return reasons
     })
