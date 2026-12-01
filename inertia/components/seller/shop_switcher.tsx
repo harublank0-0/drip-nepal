@@ -63,11 +63,14 @@ export function ShopSwitcher({ current, shops }: { current: CurrentShop; shops: 
         {shops.map((shop) => {
           const isCurrent = shop.slug === current.slug
           if (!isCurrent && !memberRoutesOpen(shop.status, shop.role)) {
+            // This shop stays reachable by keyboard and is announced as unavailable,
+            // as the menu pattern requires; use aria-disabled rather than disabled.
             return (
               <DropdownMenuItem
                 key={shop.slug}
-                disabled
-                className="flex flex-col items-start gap-1"
+                aria-disabled="true"
+                onSelect={(event) => event.preventDefault()}
+                className="flex flex-col items-start gap-1 aria-disabled:opacity-50"
               >
                 <ShopLabel shop={shop} isCurrent={false} />
                 <StatusBadge entity="shop" state={shop.status} />
