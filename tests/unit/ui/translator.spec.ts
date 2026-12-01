@@ -173,7 +173,14 @@ test.group('T-UI-034 message catalogs', () => {
     assert.deepEqual(catalogsFor('seller/product_edit'), ['seller'])
     assert.deepEqual(catalogsFor('admin/logistics'), ['admin'])
     assert.deepEqual(catalogsFor('admin/forbidden'), ['admin'])
-    for (const page of ['account/addresses', 'storefront/home', 'auth/login', 'errors/forbidden']) {
+    assert.deepEqual(catalogsFor('auth/login'), ['auth'])
+    assert.deepEqual(catalogsFor('auth/signup'), ['auth'])
+    for (const page of [
+      'account/addresses',
+      'storefront/home',
+      'storefront/checkout',
+      'errors/forbidden',
+    ]) {
       assert.deepEqual(catalogsFor(page), [], page)
     }
   })
@@ -191,6 +198,9 @@ test.group('T-UI-034 message catalogs', () => {
         entry.startsWith(join('pages', 'admin')) ||
         entry.startsWith(join('components', 'admin')) ||
         entry === join('layouts', 'admin_layout.tsx'),
+      // The auth pages have no layout of their own: the storefront layout renders around them.
+      auth: (entry) =>
+        entry.startsWith(join('pages', 'auth')) || entry.startsWith(join('components', 'auth')),
     }
     const all = catalogs()
     // The browser's code: inertia/, and the shared rules it imports.

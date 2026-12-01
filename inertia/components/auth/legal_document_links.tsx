@@ -12,8 +12,8 @@ import { t } from '~/lib/i18n'
 export type LegalDocumentLink = { slug: 'terms' | 'privacy'; version: string; is_final: boolean }
 
 const TITLES = {
-  terms: () => t('auth.legal.terms'),
-  privacy: () => t('auth.legal.privacy'),
+  terms: () => t('common.legal.terms'),
+  privacy: () => t('common.legal.privacy'),
 } as const
 
 export function LegalDocumentLinks({ documents }: { documents: LegalDocumentLink[] }) {
@@ -34,12 +34,12 @@ export function LegalDocumentLinks({ documents }: { documents: LegalDocumentLink
               <span className="sr-only">{t('common.new_tab')}</span>
             </a>
             <span>
-              {t('auth.legal.version', { version: entry.version })}
+              {t('common.legal.version', { version: entry.version })}
               {entry.is_final ? null : (
                 <>
                   {' '}
                   <span className="bg-muted text-foreground rounded-sm px-1.5 py-0.5 text-xs">
-                    {t('auth.legal.draft')}
+                    {t('common.legal.draft')}
                   </span>
                 </>
               )}

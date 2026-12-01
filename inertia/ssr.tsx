@@ -5,6 +5,7 @@ import { createInertiaApp, type usePage } from '@inertiajs/react'
 import { TuyauProvider } from '@adonisjs/inertia/react'
 import { resolvePageComponent } from '@adonisjs/inertia/helpers'
 import { layoutFor } from '~/layouts/layout_for'
+import { loadCatalogsFor } from '~/lib/i18n'
 
 const appName = import.meta.env.VITE_APP_NAME || 'Drip Nepal'
 
@@ -17,6 +18,9 @@ export default function render(page: ReturnType<typeof usePage>) {
     // Inertia 3.11's resolver type takes the component; the adapter's helper
     // returns its module.
     resolve: async (name) => {
+      // The page's surface catalog first (auth.json for the auth pages,
+      // shared/i18n/surface_catalogs.ts), as inertia/app.tsx loads it in the browser.
+      await loadCatalogsFor(name)
       const resolved = await resolvePageComponent(
         `./pages/${name}.tsx`,
         // Only the server-rendered surfaces of config/inertia.ts (docs/09 §13.8 rule 4).

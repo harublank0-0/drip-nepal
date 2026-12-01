@@ -690,6 +690,12 @@ const routes = {
     tokens: [{"old":"/cart","type":0,"val":"cart","end":""}],
     types: placeholder as Registry['cart.show']['types'],
   },
+  'checkout.complete': {
+    methods: ["GET","HEAD"],
+    pattern: '/checkout/complete/:orderNumber',
+    tokens: [{"old":"/checkout/complete/:orderNumber","type":0,"val":"checkout","end":""},{"old":"/checkout/complete/:orderNumber","type":0,"val":"complete","end":""},{"old":"/checkout/complete/:orderNumber","type":1,"val":"orderNumber","end":""}],
+    types: placeholder as Registry['checkout.complete']['types'],
+  },
   'seo.robots': {
     methods: ["GET","HEAD"],
     pattern: '/robots.txt',

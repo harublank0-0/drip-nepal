@@ -39,5 +39,9 @@
   "own_shop_code.body": "You own or work in this shop. Under single-operator mode, each change you make to it here needs a code from your authenticator app, and the audit log flags the change for review.",
   "location.loading": "Loading…",
   "location.load_failed": "This list could not be loaded.",
-  "location.retry": "Try again"
+  "location.retry": "Try again",
+  "legal.terms": "Terms of use",
+  "legal.privacy": "Privacy notice",
+  "legal.version": "version {version}",
+  "legal.draft": "draft"
 }
