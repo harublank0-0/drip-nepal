@@ -44,7 +44,7 @@ import {
   readIntent,
   type Intent,
 } from '~/lib/checkout_intent'
-import { retryOnStaleToken } from '~/lib/fresh_session'
+import { retryOnStaleToken, retryWhileSignedIn } from '~/lib/fresh_session'
 import { messageFor } from '~/lib/forms'
 import { readPlacedOrder } from '~/lib/placed_order'
 import { t } from '~/lib/checkout_text'
@@ -197,7 +197,12 @@ import {
  *   `updateCartItem`: it is 403 `FORBIDDEN` for the stale XSRF token, or 422
  *   `unknown_field` at `address_id` once the token is fresh (the guest validator
  *   refusing the account's body), or 401 from `updateMe` (`sessionEnded`,
- *   `placeOutcomeOf`, `quoteOutcomeOf`). On a page rendered with an account that is the
+ *   `placeOutcomeOf`, `quoteOutcomeOf`). A 403 is not always the end of the session (07
+ *   §3.3: a live one can fail the XSRF check too), so a signed-in page first reloads its
+ *   `account` prop (`retryWhileSignedIn`, which also brings a fresh token): still an
+ *   account, and the same call goes out once more (for `placeOrder` the same key and
+ *   body), its answer read as any other; no account, and the 403 stands. On a page
+ *   rendered with an account that is the
  *   `session_ended` outcome: nothing was executed, the intent is as `intentActionFor`
  *   says (`ready` for a first send, `keep` for a resend), a draft of the chosen saved
  *   address and the note is kept in `sessionStorage` (`saveCheckoutDraft`,
@@ -346,6 +351,9 @@ export function CheckoutScreen({
   // tolerance) was placed while this page was open (AC-J05-18).
   const openedAt = useRef<number | null>(null)
   const turns = useRef(0)
+  // The saved address a draft restored at load (`restoreDraft`), by id: the review asked for after the
+  // order check of a `sent` intent (`startAgain`) quotes it, as the first review does.
+  const restoredId = useRef<string | null>(null)
   // An order call or an accepted price is under way. The ref decides at once (two presses in one
   // tick), the state draws it.
   const busy = useRef(false)
@@ -416,14 +424,14 @@ export function CheckoutScreen({
     openedAt.current = Date.now()
     // A guest who signed in by any route left their intent (name, phone, address) in its slot.
     if (!guest) clearIntent(GUEST_OWNER)
-    const restored = restoreDraft()
+    restoreDraft()
     const stored = readIntent(owner)
     if (recovery) {
       if (stored?.state === 'sent' && matchesIntent(recovery, stored)) clearIntent(owner)
       return
     }
     if (stored?.state === 'sent') return
-    startReview(restored)
+    startReview()
   })
   useEffect(() => {
     onFirstRender()
@@ -465,25 +473,28 @@ export function CheckoutScreen({
    * its field and the saved address, if it is still in the book, is the chosen one. It is read and
    * removed at the same time, so it is put back once and never again, and it fills fields only:
    * the 18+ box is not part of it, nothing is sent, and no order is placed by it. A page that opened
-   * on an order already placed (`recovery`) has no use for it. Returns the saved address, if any,
-   * whose quote the review then asks for in place of the default address's.
+   * on an order already placed (`recovery`) has no use for it. The saved address is kept in
+   * `restoredId`, which `startReview` quotes in place of the default address, whether the review
+   * starts at once or after the order check of a `sent` intent (`startAgain`).
    */
-  function restoreDraft(): SavedAddress | null {
-    if (guest) return null
+  function restoreDraft() {
+    if (guest) return
     const draft = readCheckoutDraft(owner)
-    if (draft === null) return null
+    if (draft === null) return
     clearCheckoutDraft(owner)
-    if (recovery) return null
+    if (recovery) return
     if (draft.note !== '') setNote(draft.note)
-    const address = addresses.find((candidate) => candidate.id === draft.address_id) ?? null
-    if (address) setSelectedId(address.id)
-    return address
+    const address = addresses.find((candidate) => candidate.id === draft.address_id)
+    if (address) {
+      setSelectedId(address.id)
+      restoredId.current = address.id
+    }
   }
 
-  // The quote of the default address (or of the address a draft restored), for a customer who lands on the review at once.
-  function startReview(chosen: SavedAddress | null = null) {
+  // The quote of the address a draft restored, if it is still in the book, else of the default address, for a customer who lands on the review at once.
+  function startReview() {
     if (!first || !enabled || needsVerification) return
-    const address = chosen ?? first
+    const address = addresses.find((candidate) => candidate.id === restoredId.current) ?? first
     const body: QuoteBody = { address_id: address.id, payment_method: 'cod' }
     void requestQuote(body, summaryOfAddress(address), 'initial')
   }
@@ -642,19 +653,22 @@ export function CheckoutScreen({
   }
 
   /*
-   * A call that a guest's expired session refused with 403 for its stale token is sent once more
-   * after one reload that brings a fresh token (`retryOnStaleToken`: the same request, the same
-   * key and body for `placeOrder`). A signed-in customer's call is sent as it is: the same
-   * answer is `onSessionEnded` for them.
+   * A call answered 403 for a stale XSRF token is sent once more after one partial reload that
+   * brings a fresh token, the same request (for `placeOrder` the same key and body, which is
+   * safe, 06 §7). A guest's page reloads `placed_order` and always sends again
+   * (`retryOnStaleToken`). A signed-in customer's page reloads `account` and sends again only if
+   * it is still an account: a live session can fail the check too (07 §3.3), and a 403 that
+   * stands because the account is gone is `onSessionEnded`'s (`retryWhileSignedIn`).
    */
   function guarded<T>(send: () => Promise<T>) {
-    return guest ? retryOnStaleToken(send) : send
+    return guest ? retryOnStaleToken(send) : retryWhileSignedIn(send)
   }
 
   /*
    * The server no longer knows the account this page was rendered for (08 §7.1 "Session expiry",
-   * §11.4 rule 4; 07 §3.3): the answer was 403 for a stale token, 422 `unknown_field` for the
-   * `address_id` the guest validator refuses, or 401 (`sessionEnded`). Nothing was executed. The page
+   * §11.4 rule 4; 07 §3.3): the answer was 403 for a stale token and the reload of `account`
+   * found none (`retryWhileSignedIn`), 422 `unknown_field` for the `address_id` the guest validator
+   * refuses, or 401 (`sessionEnded`). Nothing was executed. The page
    * keeps a draft of the saved address chosen and the note in `sessionStorage`, whatever happens to the
    * intent (`intentActionFor` decides that), and a panel asks the customer to sign in again; the
    * sign-in page brings them back to `/checkout`, where `restoreDraft` puts the draft back. It stays

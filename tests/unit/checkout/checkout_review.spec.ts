@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import type { Problem } from '#shared/api/problem'
 import {
+  accountStillSignedIn,
   blockersOf,
   cartHasNoLines,
   changesBetween,
@@ -26,6 +27,7 @@ import {
   placedSince,
   quoteOutcomeOf,
   retryAfterRefresh,
+  retryIfSessionLives,
   reviewErrorsOf,
   sessionEnded,
   shopIndexOf,
@@ -1072,6 +1074,133 @@ test.group(
       await guarded().catch(() => null)
       assert.equal(refreshes, 1)
       assert.lengthOf(sent, 3)
+    })
+  }
+)
+
+test.group(
+  "T-UI-017 a signed-in customer's 403: only a session that ended is the end of it [07 §3.3, 08 §7.1]",
+  () => {
+    class Stale extends Error {}
+    class Other extends Error {}
+    const isStale = (error: unknown) => error instanceof Stale
+
+    function calls(...outcomes: unknown[]) {
+      const sent: number[] = []
+      const send = async () => {
+        const outcome = outcomes[sent.length]
+        sent.push(sent.length + 1)
+        if (outcome instanceof Error) throw outcome
+        return outcome
+      }
+      return { send, sent }
+    }
+
+    // The `account` prop as the page serves it (`checkoutAccountJson`).
+    const ACCOUNT = { email_verified: true, has_phone: true }
+
+    // A reload of `account` that answers `account`, and counts how often it was asked.
+    function reload(account: unknown) {
+      const state = { asked: 0 }
+      return {
+        state,
+        reloadAccount: async () => {
+          state.asked += 1
+          return account
+        },
+      }
+    }
+
+    test('T-UI-017 an account still there is an account, signed-in or not verified; nothing else is', ({
+      assert,
+    }) => {
+      assert.isTrue(accountStillSignedIn(ACCOUNT))
+      assert.isTrue(accountStillSignedIn({ email_verified: false, has_phone: false }))
+      assert.isFalse(accountStillSignedIn(null))
+      assert.isFalse(accountStillSignedIn(undefined))
+      assert.isFalse(accountStillSignedIn({}))
+      assert.isFalse(accountStillSignedIn({ has_phone: true }))
+      assert.isFalse(accountStillSignedIn({ email_verified: 'yes' }))
+      assert.isFalse(accountStillSignedIn('account'))
+      assert.isFalse(accountStillSignedIn(false))
+    })
+
+    test('T-UI-017 a stale token while the account is still there: one reload of account, the same call again, its answer is the result', async ({
+      assert,
+    }) => {
+      const { send, sent } = calls(new Stale(), 'second')
+      const { state, reloadAccount } = reload(ACCOUNT)
+      assert.equal(await retryIfSessionLives(send, { isStale, reloadAccount })(), 'second')
+      assert.lengthOf(sent, 2)
+      assert.equal(state.asked, 1)
+    })
+
+    test('T-UI-017 a stale token and no account: the session ended, the 403 stands and nothing is sent again', async ({
+      assert,
+    }) => {
+      const first = new Stale()
+      const { send, sent } = calls(first, 'never')
+      const { state, reloadAccount } = reload(null)
+      const caught = await retryIfSessionLives(send, { isStale, reloadAccount })().then(
+        () => null,
+        (error: unknown) => error
+      )
+      assert.strictEqual(caught, first)
+      assert.lengthOf(sent, 1)
+      assert.equal(state.asked, 1)
+    })
+
+    test('T-UI-017 a reload that could not be made leaves the 403 standing, as no account does', async ({
+      assert,
+    }) => {
+      const first = new Stale()
+      const { send, sent } = calls(first, 'never')
+      // `reloadAccount` answers undefined when the network, a 5xx or a redirect away ended the reload.
+      const { reloadAccount } = reload(undefined)
+      const caught = await retryIfSessionLives(send, { isStale, reloadAccount })().then(
+        () => null,
+        (error: unknown) => error
+      )
+      assert.strictEqual(caught, first)
+      assert.lengthOf(sent, 1)
+    })
+
+    test('T-UI-017 a call that works, or fails for another reason, asks nothing of the server', async ({
+      assert,
+    }) => {
+      const works = calls('answer')
+      const still = reload(ACCOUNT)
+      assert.equal(
+        await retryIfSessionLives(works.send, { isStale, reloadAccount: still.reloadAccount })(),
+        'answer'
+      )
+      const other = new Other()
+      const fails = calls(other, 'never')
+      const caught = await retryIfSessionLives(fails.send, {
+        isStale,
+        reloadAccount: still.reloadAccount,
+      })().then(
+        () => null,
+        (error: unknown) => error
+      )
+      assert.strictEqual(caught, other)
+      assert.lengthOf(fails.sent, 1)
+      assert.equal(still.state.asked, 0)
+    })
+
+    test("T-UI-017 a second 403 after the account was seen is the retry's own answer, and is not retried again", async ({
+      assert,
+    }) => {
+      const second = new Stale()
+      const { send, sent } = calls(new Stale(), second, 'never')
+      const { state, reloadAccount } = reload(ACCOUNT)
+      const caught = await retryIfSessionLives(send, { isStale, reloadAccount })().then(
+        () => null,
+        (error: unknown) => error
+      )
+      assert.strictEqual(caught, second)
+      assert.lengthOf(sent, 2)
+      assert.equal(state.asked, 1)
     })
   }
 )

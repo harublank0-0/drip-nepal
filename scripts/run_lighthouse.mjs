@@ -18,10 +18,20 @@
 // (`--extra-headers`), so each is measured as a guest with one line in the cart.
 // `/checkout` renders the delivery step, whose forms load on demand after
 // hydration: that is what is measured. The cookie values are written into the
-// reports as part of the run's settings, so they are removed from the report files
-// (the cart is the lab's, in a database that does not outlive the job). A cart that
-// cannot be made is reported on stderr and in the table, and the two pages are
-// skipped: that is not a failure, since the script is report-only.
+// reports as part of the run's settings, so they are removed from every report
+// file Lighthouse wrote for such a page, before anything else is done with it, a
+// failed run's files included (the job uploads the whole folder); a file that
+// cannot be scrubbed is deleted, and one that cannot be deleted either fails the
+// run (scripts/lighthouse_report.mjs). A cart that cannot be made is reported on
+// stderr and in the table, and the two pages are skipped: that is not a failure,
+// since the script is report-only.
+//
+// A page is measured as the page it was asked for: when the report says the load
+// ended elsewhere (a `/checkout` that redirected to `/cart`, say), its row is
+// "failed" with that reason and shows no figures. That counts as a page that
+// cannot be measured, for any page of the run, so the script exits 1: a redirect
+// the pages were not meant to make is a defect to be seen, like a page that does
+// not load (the job is not a required check, docs/10 §5.4).
 //
 // The app is reached through a gzip proxy started here: production's Caddy
 // compresses responses (`encode zstd gzip`, docker/Caddyfile) and the app
@@ -36,12 +46,13 @@
 // of a cart was not measured, and does not count). Lighthouse runs with error
 // reporting off, so nothing is sent to a third party.
 import { spawn } from 'node:child_process'
-import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { createGzip } from 'node:zlib'
 import { makeCart } from './lighthouse_cart.mjs'
+import { scrubFiles, wrongPage } from './lighthouse_report.mjs'
 
 const { values: args, positionals } = parseArgs({
   options: {
@@ -108,29 +119,15 @@ function startProxy() {
   })
 }
 
-// The reports record the run's settings, `extraHeaders` among them, so the cookie values of a
-// cart are replaced in both files before they are read or kept.
-function scrub(prefix, secrets) {
-  for (const extension of ['json', 'html']) {
-    const file = `${prefix}.report.${extension}`
-    try {
-      let text = readFileSync(file, 'utf8')
-      for (const secret of secrets) text = text.split(secret).join('[redacted]')
-      writeFileSync(file, text)
-    } catch {
-      // A report that cannot be read fails the run below, where it is read.
-    }
-  }
-}
-
-// One Lighthouse run of `url`, its report files at `<prefix>.report.{json,html}`. It runs
+// One Lighthouse run of `path`, its report files at `<prefix>.report.{json,html}`. It runs
 // asynchronously: the proxy in this process answers Chrome while it runs. `cart`, when the
-// page needs one, is what `makeCart` answered: its cookies go with every request of the load.
-async function lighthouse(url, prefix, cart = null) {
+// page needs one, is what `makeCart` answered: its cookies go with every request of the load,
+// and are removed from the report files as soon as the run ends, whatever its exit code.
+async function lighthouse(path, prefix, cart = null) {
   const child = spawn(
     LIGHTHOUSE,
     [
-      url,
+      `${proxy}${path}`,
       '--quiet',
       '--only-categories=performance',
       '--output=json',
@@ -146,11 +143,31 @@ async function lighthouse(url, prefix, cart = null) {
     child.on('error', (error) => done(String(error)))
     child.on('close', (code, signal) => done(code ?? signal))
   })
+  // Before the exit code is looked at: a run that failed can still have written its files.
+  if (cart) {
+    const kept = scrubFiles(
+      ['json', 'html'].map((extension) => `${prefix}.report.${extension}`),
+      [cart.cookie, ...cart.secrets]
+    )
+    if (kept.length > 0) {
+      return { error: `the cookies could not be removed from ${kept.join(' and ')}` }
+    }
+  }
   if (exit !== 0) return { error: `Lighthouse exited with ${exit}` }
-  if (cart) scrub(prefix, cart.secrets)
-  const report = JSON.parse(readFileSync(`${prefix}.report.json`, 'utf8'))
+  let report
+  try {
+    report = JSON.parse(readFileSync(`${prefix}.report.json`, 'utf8'))
+  } catch (error) {
+    // Missing (deleted above, or never written) or not JSON: this page fails, the others go on.
+    return {
+      error: `no readable report: ${error instanceof Error ? error.message : String(error)}`,
+    }
+  }
   if (report.runtimeError)
     return { error: `${report.runtimeError.code}: ${report.runtimeError.message}` }
+  // The page measured is the page named, not one it redirected to.
+  const elsewhere = wrongPage(report, path)
+  if (elsewhere) return { error: elsewhere }
   // A run without a score or one of the metrics is a failed run, never a row of blanks.
   const score = report.categories.performance.score
   if (typeof score !== 'number') return { error: 'no performance score' }
@@ -241,7 +258,7 @@ try {
     const measured = []
     for (let run = 1; run <= runs; run++) {
       const prefix = join(out, `${page.name}-${run}`)
-      const result = await lighthouse(`${proxy}${page.path}`, prefix, held)
+      const result = await lighthouse(page.path, prefix, held)
       if (result.error) {
         failed = true
         rows.push(`| \`${page.path}\` | failed: ${result.error} | | | | | |`)

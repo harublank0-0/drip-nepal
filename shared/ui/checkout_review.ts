@@ -16,7 +16,8 @@ import type { Money } from './cart_notices.js'
  * whether an order the server lists is the one the customer asked for (R1-S part
  * 4g-iii-a: the "Checking your order…" panel and "This order was already placed"),
  * and tells the answers that mean a signed-in customer's session ended from a
- * guest's stale token (R1-S part 4g-iii-b: `sessionEnded`, `retryAfterRefresh`).
+ * guest's stale token (R1-S part 4g-iii-b: `sessionEnded`, `retryAfterRefresh`,
+ * `retryIfSessionLives`).
  */
 export type { Money }
 
@@ -365,13 +366,17 @@ export function changesBetween(before: Quote, after: Quote): QuoteChanges {
  * paragraph on routes a guest may call; R1-S part 4g-iii-b). Since R1-S parts 4e and
  * 4f-ii `quoteCheckout`, `placeOrder` and the cart writes accept guests, so a session
  * that ended no longer answers 401 there:
- * - 403 `FORBIDDEN` ("Your session expired. Reload the page and try again."): the
- *   page's XSRF token belongs to a session the server no longer has. The codes
+ * - 403 `FORBIDDEN` ("This page is out of date. Reload the page and try again.",
+ *   app/exceptions/to_problem.ts): the page's XSRF token is not the one of the session
+ *   the server has. That is the end of the session when the session is gone, but a live
+ *   signed-in session can fail the check too (07 §3.3), so a signed-in page asks first
+ *   whether the account is still there (`retryIfSessionLives`) and sees this answer
+ *   only when it is gone, or when the same call fails the same way again. The codes
  *   `EMAIL_NOT_VERIFIED` and `ACCOUNT_SUSPENDED` are other answers and are not this;
  * - 422 `VALIDATION_FAILED` with an `unknown_field` error at `address_id`: the token is
  *   fresh again, the session is not, so the guest validator refused the signed-in body;
  * - 401 `UNAUTHENTICATED`, which the operations that still need an account answer
- *   (`updateMe`, the add-phone form).
+ *   (`updateMe`, the add-phone form), and a revoked session (07 §3.3 row 3).
  * Callers ask this only on a page rendered with an account (`account !== null`): the
  * answer on a guest's page is not the end of a session (`isStaleToken`).
  */
@@ -393,16 +398,21 @@ export function sessionEnded(problem: Problem): boolean {
 }
 
 /*
- * A guest whose session expired after its idle time (2 hours) holds an XSRF token the
- * server no longer knows, so the call is answered 403 `FORBIDDEN` once (07 §3.3). A guest
- * has no account to sign in to, so the page asks the server for a fresh token (`refresh`,
- * one cheap partial reload of the page) and sends the same call once more: for
- * `placeOrder` the same key and body, which is safe, since the key is idempotent (06 §7).
- * `retryAfterRefresh(send, …)` is `send` with that behaviour, one refresh for the whole
- * call (`apiCall` runs `send` again for `IDEMPOTENCY_IN_PROGRESS`, which does not ask for
- * another refresh). A refresh that fails gives the first error back, and a second
- * failure of the same call is handled as any other: by `placeOutcomeOf`, `quoteOutcomeOf`.
- * `isStale` says which error is the stale token. Pure, so a test runs it without a browser.
+ * A stale XSRF token, 403 `FORBIDDEN` (`isStaleToken`), is answered to a call before it
+ * runs, so the same call may go out again once the page has a fresh token (R1-S part
+ * 4g-iii-b). `retryAfterRefresh(send, …)` is `send` with that behaviour: on the error that
+ * `isStale` recognises it asks `refresh()` for a fresh token, which says whether the call
+ * should go out again, and sends it once more, the same request (for `placeOrder` the
+ * same key and body, which is safe, since the key is idempotent, 06 §7). There is one
+ * refresh for the whole call (`apiCall` runs `send` again for `IDEMPOTENCY_IN_PROGRESS`,
+ * which does not ask for another). A `refresh` that says no gives the first error back,
+ * and a second failure of the same call is handled as any other: by `placeOutcomeOf`,
+ * `quoteOutcomeOf`. Pure, so a test runs it without a browser.
+ *
+ * - A guest (a session expires after 2 hours of idleness): `refresh` is one cheap partial
+ *   reload of the page, which sets a new session and token, and says yes when it worked.
+ *   A guest has no account to sign in to.
+ * - A signed-in customer: `retryIfSessionLives`.
  */
 export function retryAfterRefresh<T>(
   send: () => Promise<T>,
@@ -419,6 +429,33 @@ export function retryAfterRefresh<T>(
       return send()
     }
   }
+}
+
+// Whether a reloaded `account` prop is still an account (`checkoutAccountJson`: null for a guest's page).
+export function accountStillSignedIn(account: unknown): boolean {
+  return isRecord(account) && typeof account.email_verified === 'boolean'
+}
+
+/*
+ * A signed-in customer's 403 is not always the end of the session (07 §3.3: a live
+ * session can fail the XSRF check too, if only its cookie is stale). Before the page
+ * says "Please sign in again" it asks the server who it is talking to: one partial reload
+ * of the page's `account` prop (`reloadAccount`, which also brings a fresh token), and
+ * `accountStillSignedIn` reads the answer. Still an account: the 403 was only a stale
+ * token, and the same call goes out once more (`retryAfterRefresh`). No account, or a
+ * reload that could not be made (`reloadAccount` answers `undefined`), keeps the 403, which
+ * `placeOutcomeOf` and the other classifiers then read as `session_ended`: the draft
+ * is saved and the customer signs in again. The 422 `unknown_field` and the 401 are not
+ * asked about; they say the account is gone.
+ */
+export function retryIfSessionLives<T>(
+  send: () => Promise<T>,
+  options: { isStale: (error: unknown) => boolean; reloadAccount: () => Promise<unknown> }
+): () => Promise<T> {
+  return retryAfterRefresh(send, {
+    isStale: options.isStale,
+    refresh: async () => accountStillSignedIn(await options.reloadAccount()),
+  })
 }
 
 /*
