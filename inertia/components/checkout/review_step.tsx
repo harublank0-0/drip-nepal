@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import type { MouseEvent, RefObject } from 'react'
 import { Link } from '@adonisjs/inertia/react'
 import { CircleAlertIcon, InfoIcon, TriangleAlertIcon } from 'lucide-react'
 import type { Problem } from '@shared/api/problem'
@@ -9,8 +9,11 @@ import {
   blockersOf,
   groupProblems,
   isBlocked,
+  isFixedInCart,
+  lineLabel,
   lineProblems,
   paymentProblems,
+  PRICE_CHANGED_CODE,
   type Quote,
   type QuoteChanges,
 } from '@shared/ui/checkout_review'
@@ -25,7 +28,7 @@ import { ProblemAlert } from '~/components/forms/problem_alert'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import { TextareaField } from '~/components/forms/textarea_field'
 import { LegalDocumentLinks, type LegalDocumentLink } from '~/components/auth/legal_document_links'
-import type { DeliverySummary } from '~/components/checkout/checkout_types'
+import type { DeliveryFailure, DeliverySummary } from '~/components/checkout/checkout_types'
 
 /*
  * Step 2 of the checkout, "Review" (`CheckoutReview`, docs/08 §4.3, §6.4, §11.3
@@ -37,14 +40,20 @@ import type { DeliverySummary } from '~/components/checkout/checkout_types'
  * `CheckoutScreen`'s; this is the view.
  *
  * - One section for each shop group, headed by the shop's name (the heading
- *   takes focus when a refusal or a price change is about that group): its
- *   lines (title, variant, quantity, unit price, line total), each with the
- *   problem the server found on it, then the items subtotal, the delivery fee,
- *   the group's total and its estimated delivery (worded as the order-complete
- *   page words it). A group that does not deliver to the address says "Not
- *   deliverable to {district}", shows no fee, total or estimate, and offers
- *   "Remove these items" (the cart) and "Change address" (step 1). After a 409
- *   `PRICE_CHANGED`, the groups and lines that changed are marked in text.
+ *   takes focus when a refusal, a price change or an accepted price is about that
+ *   group): its lines (title, variant, quantity, unit price, line total), each
+ *   with the problem the server found on it, then the items subtotal, the delivery
+ *   fee, the group's total and its estimated delivery (worded as the order-complete
+ *   page words it). A line the server will refuse (sold out, no longer offered,
+ *   short of stock) says so and links to the cart, where it is fixed ("Fix this in
+ *   your cart"). A line whose price changed says so and has "Accept the new price",
+ *   which does what the cart page's `accept_price` does (`updateCartItem` with the
+ *   unchanged quantity); the page then asks for a new quote, whose total the
+ *   button names (06 §13.4, 01 AC-FR-CART-002-2). A group that does not deliver to
+ *   the address says "Not deliverable to {district}", shows no fee, total or
+ *   estimate, and offers "Remove these items" (the cart) and "Change address"
+ *   (step 1). After a 409 `PRICE_CHANGED`, the groups and lines that changed are
+ *   marked in text.
  * - The delivery address with "Change", and "Payment: cash on delivery" with
  *   what is paid to which courier (one sentence for one shop, the list for
  *   more); a `cod_limit_exceeded` problem shows the server's own message.
@@ -53,11 +62,13 @@ import type { DeliverySummary } from '~/components/checkout/checkout_types'
  *   privacy notice they accept by ordering (07 §5.3).
  * - The total and one button, "Place order, {total}", at least 44 px high and
  *   full width on phones. It is `aria-disabled` while an order is on its way and
- *   while a problem blocks it: a line the server will refuse, a shop that does
- *   not deliver, or no way to pay; the reason is in text next to it
- *   (`aria-describedby`, 08 §11.6). While the order is on its way, or its outcome
- *   is not known, the note and the box are locked (a `fieldset`), so the body
- *   cannot change under a key that has been sent (08 §11.4 rule 2).
+ *   while a problem blocks it: a line the server will refuse, a price the customer
+ *   has not accepted, a shop that does not deliver, or no way to pay; the reason
+ *   is in text next to it (`aria-describedby`, 08 §11.6). While an order is on
+ *   its way, its outcome is not known, or a price is being accepted, the note and
+ *   the box are locked (a `fieldset`) and so are the actions, so the body cannot
+ *   change under a key that has been sent (08 §11.4 rule 2) and one write runs at
+ *   a time.
  *
  * The note and the box are plain state, not a TanStack form: they are two fields
  * and keep the form library out of the page's initial JavaScript (T-UI-012).
@@ -72,6 +83,14 @@ const RATE_LIMIT_ID = 'checkout-place-rate-limit'
 const LOCKABLE = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
 
 export const groupHeadingId = (index: number) => `checkout-shop-${index}`
+
+// What the page needs to accept a line's new price, and to say which line it was.
+export type AcceptedLine = {
+  cartItemId: string
+  quantity: number
+  shopSlug: string
+  item: string
+}
 
 type Props = {
   headingRef: RefObject<HTMLHeadingElement | null>
@@ -93,9 +112,15 @@ type Props = {
   // An order is on its way, or its outcome is not known: the fields cannot change.
   locked: boolean
   placing: boolean
-  // A current quote is on its way after a refusal: nothing can be placed meanwhile.
+  // A current quote is on its way after a refusal or an accepted price: nothing can be placed meanwhile.
   refreshing: boolean
   retryIn: number
+  // The `cart_item_id` of the line whose new price is being accepted, until the new quote is in.
+  accepting: string | null
+  acceptRetryIn: number
+  // The last "Accept the new price" failed: its problem, or offline. Pressing it again tries again.
+  acceptFailure: DeliveryFailure | null
+  onAcceptPrice: (line: AcceptedLine) => void
   changes: QuoteChanges | null
   // Why the quote changed under the customer: a refusal's reason, or the price change.
   notice: string | null
@@ -108,13 +133,14 @@ type Props = {
   onChangeDelivery: () => void
 }
 
-export function ReviewStep(props: Props) {
+// The refs come out of `props` first: the hooks lint treats an object that holds a ref as one.
+export function ReviewStep({ headingRef, noticeRef, ...props }: Props) {
   const { quote } = props
   return (
     <section aria-labelledby="checkout-review-heading" className="space-y-6">
       <h2
         id="checkout-review-heading"
-        ref={props.headingRef}
+        ref={headingRef}
         tabIndex={-1}
         className="font-heading text-xl font-semibold tracking-tight outline-none"
       >
@@ -126,13 +152,18 @@ export function ReviewStep(props: Props) {
           {t('checkout.page.quoting', { count: props.itemCount })}
         </p>
       ) : (
-        <ReviewBody {...props} quote={quote} />
+        <ReviewBody {...props} quote={quote} noticeRef={noticeRef} />
       )}
     </section>
   )
 }
 
-function ReviewBody(props: Props & { quote: Quote }) {
+type BodyProps = Omit<Props, 'headingRef' | 'noticeRef'> & {
+  quote: Quote
+  noticeRef: Props['noticeRef']
+}
+
+function ReviewBody({ noticeRef, ...props }: BodyProps) {
   const { quote, summary, locked, changes } = props
   const blockers = blockersOf(quote)
   const blocked = isBlocked(blockers)
@@ -147,7 +178,7 @@ function ReviewBody(props: Props & { quote: Quote }) {
     <div className="space-y-6">
       {props.notice ? (
         <div
-          ref={props.noticeRef}
+          ref={noticeRef}
           tabIndex={-1}
           className="focus-visible:ring-ring/50 flex items-start gap-2 rounded-lg border p-3 text-sm outline-none focus-visible:ring-3"
         >
@@ -155,6 +186,11 @@ function ReviewBody(props: Props & { quote: Quote }) {
           <p>{props.notice}</p>
         </div>
       ) : null}
+
+      {props.acceptFailure ? (
+        <ProblemAlert problem={props.acceptFailure.problem} offline={props.acceptFailure.offline} />
+      ) : null}
+      <RateLimitNotice seconds={props.acceptRetryIn} />
 
       <div className="flex flex-col gap-4">
         {quote.shops.map((group, shopIndex) => (
@@ -165,6 +201,9 @@ function ReviewBody(props: Props & { quote: Quote }) {
             district={summary?.district ?? ''}
             changes={changes}
             locked={locked}
+            accepting={props.accepting}
+            acceptRetryIn={props.acceptRetryIn}
+            onAcceptPrice={props.onAcceptPrice}
             onChangeDelivery={props.onChangeDelivery}
           />
         ))}
@@ -266,6 +305,12 @@ function ReviewBody(props: Props & { quote: Quote }) {
                 <span>{t('checkout.page.blocked.lines')}</span>
               </p>
             ) : null}
+            {blockers.price ? (
+              <p className="flex items-start gap-2">
+                <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                <span>{t('checkout.page.blocked.price')}</span>
+              </p>
+            ) : null}
             {blockers.delivery ? (
               <p className="flex items-start gap-2">
                 <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -277,11 +322,6 @@ function ReviewBody(props: Props & { quote: Quote }) {
                 <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                 <span>{t('checkout.page.blocked.payment')}</span>
               </p>
-            ) : null}
-            {blockers.lines ? (
-              <Link href="/cart" className="text-link underline underline-offset-4">
-                {t('checkout.page.blocked.cart')}
-              </Link>
             ) : null}
           </div>
         ) : null}
@@ -336,6 +376,9 @@ function GroupCard({
   district,
   changes,
   locked,
+  accepting,
+  acceptRetryIn,
+  onAcceptPrice,
   onChangeDelivery,
 }: {
   quote: Quote
@@ -343,6 +386,9 @@ function GroupCard({
   district: string
   changes: QuoteChanges | null
   locked: boolean
+  accepting: string | null
+  acceptRetryIn: number
+  onAcceptPrice: (line: AcceptedLine) => void
   onChangeDelivery: () => void
 }) {
   const group = quote.shops[shopIndex]
@@ -395,16 +441,52 @@ function GroupCard({
                 </p>
               ) : null}
               {problems.map((problem) => (
-                <p
-                  key={problem.code}
-                  className={cn(
-                    'mt-1 flex items-start gap-2',
-                    BLOCKING_LINE_CODES.includes(problem.code) && 'text-destructive'
-                  )}
-                >
-                  <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                  <span>{problem.message}</span>
-                </p>
+                <div key={problem.code} className="mt-1 space-y-2">
+                  <p
+                    className={cn(
+                      'flex items-start gap-2',
+                      BLOCKING_LINE_CODES.includes(problem.code) && 'text-destructive'
+                    )}
+                  >
+                    <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                    <span>{problem.message}</span>
+                  </p>
+                  {problem.code === PRICE_CHANGED_CODE ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className={cn('min-h-11 md:min-h-8', LOCKABLE)}
+                      aria-disabled={locked || acceptRetryIn > 0 || undefined}
+                      aria-label={t('checkout.page.accept_price_label', { item: lineLabel(line) })}
+                      onClick={() => {
+                        if (locked || acceptRetryIn > 0) return
+                        onAcceptPrice({
+                          cartItemId: line.cart_item_id,
+                          quantity: line.quantity,
+                          shopSlug: group.shop.slug,
+                          item: lineLabel(line),
+                        })
+                      }}
+                    >
+                      {accepting === line.cart_item_id
+                        ? t('checkout.page.accepting')
+                        : t('checkout.page.accept_price')}
+                    </Button>
+                  ) : null}
+                  {isFixedInCart(problem.code) ? (
+                    <Link
+                      href="/cart"
+                      aria-disabled={locked || undefined}
+                      className="text-link inline-block underline underline-offset-4"
+                      onClick={(event: MouseEvent) => {
+                        if (locked) event.preventDefault()
+                      }}
+                    >
+                      {t('checkout.page.fix_in_cart')}
+                    </Link>
+                  ) : null}
+                </div>
               ))}
             </li>
           )
@@ -425,7 +507,7 @@ function GroupCard({
             >
               <Link
                 href="/cart"
-                onClick={(event) => {
+                onClick={(event: MouseEvent) => {
                   if (locked) event.preventDefault()
                 }}
               >

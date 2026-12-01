@@ -98,6 +98,7 @@ export const controllers = {
     },
     checkout: {
       CheckoutComplete: () => import('#controllers/storefront/checkout/checkout_complete_controller'),
+      CheckoutPage: () => import('#controllers/storefront/checkout/checkout_page_controller'),
     },
     platform: {
       LegalDocuments: () => import('#controllers/storefront/platform/legal_documents_controller'),

@@ -192,12 +192,38 @@ export function placeOrderBody(
 const LINE_FIELD = /^shops\.(\d+)\.lines\.(\d+)$/
 const SHOP_FIELD = /^shops\.(\d+)$/
 
-// The cart notices `placeOrder` refuses; `price_changed` is guarded by the total instead (05 §4.3).
-export const BLOCKING_LINE_CODES: readonly string[] = [
+/*
+ * The line problems the customer fixes in the cart (docs/06 §13.4 "Cart notices";
+ * 08 §11.3): the server refuses these lines in `placeOrder` (05 §4.3 step 5), and
+ * what to do about them (a smaller quantity, or removing the line) is the cart
+ * page's, so the review step links to `/cart`.
+ */
+export const CART_LINE_CODES: readonly string[] = [
   'out_of_stock',
   'unavailable',
   'insufficient_stock',
 ]
+
+/*
+ * The one line problem the review step settles itself: a price that moved since
+ * the customer added the line. "Accept the new price" does what the cart page's
+ * `accept_price` does (`updateCartItem` with the unchanged quantity, 06 §13.4),
+ * and the page then asks for a new quote.
+ */
+export const PRICE_CHANGED_CODE = 'price_changed'
+
+// Every line problem that blocks "Place order" until the customer acts (06 §13.4, AC-FR-CART-002-2).
+export const BLOCKING_LINE_CODES: readonly string[] = [...CART_LINE_CODES, PRICE_CHANGED_CODE]
+
+export const isFixedInCart = (code: string) => CART_LINE_CODES.includes(code)
+
+// Whether a line's problems include a price the customer has not accepted.
+export const hasPriceChange = (problems: readonly QuoteProblem[]) =>
+  problems.some((problem) => problem.code === PRICE_CHANGED_CODE)
+
+// What a line is called in a message: its title and, when it has one, its variant.
+export const lineLabel = (line: Pick<QuoteLine, 'title' | 'variant_label'>) =>
+  line.variant_label === '' ? line.title : `${line.title}, ${line.variant_label}`
 
 // The problems of one line, in the order the server sent them (a price change first).
 export function lineProblems(quote: Quote, shopIndex: number, lineIndex: number): QuoteProblem[] {
@@ -225,38 +251,60 @@ export function paymentProblems(quote: Quote): QuoteProblem[] {
 }
 
 /*
- * What stops the order being placed (docs/08 §11.3 "At checkout"; 02 AC-J05-08,
- * AC-J05-09): a line the server will refuse (sold out, no longer offered, short
- * of stock), a shop that does not deliver to the address, or no way to pay.
- * A `price_changed` line does not block: the review shows the new price, the
- * button names the new total, and pressing it is the confirmation; the server
- * answers 409 `PRICE_CHANGED` for any other total (AC-J05-17).
+ * What stops the order being placed (docs/06 §13.4 "The first four block checkout
+ * on the review step until the customer removes or changes the line", §14.4;
+ * docs/08 §11.3 "At checkout"; 01 AC-FR-CART-002-2; 02 AC-J05-08, AC-J05-09):
+ * - `lines`: a line the server will refuse (sold out, no longer offered, short of
+ *   stock), which the customer fixes in the cart;
+ * - `price`: a line whose price changed since it was added, which the customer
+ *   accepts on the review step ("Accept the new price"); the next quote has no
+ *   such problem, and its total is the one the button names;
+ * - `delivery`: a shop that does not deliver to the address;
+ * - `payment`: no way to pay.
+ * The server still guards the total itself: 409 `PRICE_CHANGED` for any other
+ * total than the one reviewed (AC-J05-17).
  */
-export type Blockers = { lines: boolean; delivery: boolean; payment: boolean }
+export type Blockers = { lines: boolean; price: boolean; delivery: boolean; payment: boolean }
 
 export function blockersOf(quote: Quote): Blockers {
   const cod = quote.payment_methods.find((entry) => entry.method === 'cod')
+  const lineCodes = quote.problems
+    .filter((problem) => LINE_FIELD.test(problem.field))
+    .map((problem) => problem.code)
   return {
-    lines: quote.problems.some(
-      (problem) => LINE_FIELD.test(problem.field) && BLOCKING_LINE_CODES.includes(problem.code)
-    ),
+    lines: lineCodes.some(isFixedInCart),
+    price: lineCodes.includes(PRICE_CHANGED_CODE),
     delivery: undeliverableShops(quote).length > 0,
     payment: paymentProblems(quote).length > 0 || cod === undefined || !cod.available,
   }
 }
 
 export const isBlocked = (blockers: Blockers) =>
-  blockers.lines || blockers.delivery || blockers.payment
+  blockers.lines || blockers.price || blockers.delivery || blockers.payment
 
-// The first group that a refusal is about: a line the server will not take, or no delivery.
+/*
+ * The first group that a refusal is about: a line the server will not take or no
+ * delivery; only when there is none, a group with a price to accept. The lowest
+ * index of its kind.
+ */
 export function firstAffectedShop(quote: Quote): number | null {
-  const indexes = quote.problems.flatMap((problem) => {
+  const refused: number[] = []
+  const priced: number[] = []
+  for (const problem of quote.problems) {
     const line = LINE_FIELD.exec(problem.field)
-    if (line && BLOCKING_LINE_CODES.includes(problem.code)) return [Number(line[1])]
+    if (line && isFixedInCart(problem.code)) refused.push(Number(line[1]))
+    else if (line && problem.code === PRICE_CHANGED_CODE) priced.push(Number(line[1]))
     const shop = SHOP_FIELD.exec(problem.field)
-    return shop && problem.code === 'delivery_not_available' ? [Number(shop[1])] : []
-  })
-  return indexes.length === 0 ? null : Math.min(...indexes)
+    if (shop && problem.code === 'delivery_not_available') refused.push(Number(shop[1]))
+  }
+  const found = refused.length > 0 ? refused : priced
+  return found.length === 0 ? null : Math.min(...found)
+}
+
+// The index of a shop's group in a quote, or null when it has none (its lines left the cart).
+export function shopIndexOf(quote: Quote, slug: string): number | null {
+  const index = quote.shops.findIndex((group) => group.shop.slug === slug)
+  return index === -1 ? null : index
 }
 
 // ---- what changed between two quotes --------------------------------------

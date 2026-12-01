@@ -16,6 +16,7 @@ import {
   placeOutcomeOf,
   quoteOutcomeOf,
   reviewErrorsOf,
+  shopIndexOf,
   type Quote,
   type QuoteBody,
   type QuoteChanges,
@@ -47,7 +48,13 @@ import type {
 } from '~/components/checkout/checkout_types'
 import { DeliveryStep } from '~/components/checkout/delivery_step'
 import { summaryOfAddress, summaryOfGuest } from '~/components/checkout/delivery_summary'
-import { AGE_ID, groupHeadingId, NOTE_ID, ReviewStep } from '~/components/checkout/review_step'
+import {
+  AGE_ID,
+  groupHeadingId,
+  NOTE_ID,
+  ReviewStep,
+  type AcceptedLine,
+} from '~/components/checkout/review_step'
 
 /*
  * The checkout page's content (docs/08 §2.2, §3.1, §4.3 `CheckoutStepper`, §11.3
@@ -77,18 +84,32 @@ import { AGE_ID, groupHeadingId, NOTE_ID, ReviewStep } from '~/components/checko
  *   message, back to the choice; 429 → the wait next to the button; anything
  *   else → a problem alert with the reference. The step-1 values stay in state,
  *   so going back never loses them, and so do the note and the 18+ box.
+ * - A line whose price changed (a `price_changed` problem) blocks "Place order"
+ *   until the customer accepts it (06 §13.4, 01 AC-FR-CART-002-2). "Accept the new
+ *   price" on the line sends what the cart page's `accept_price` sends
+ *   (`updateCartItem` with the line's unchanged quantity, which takes the current
+ *   price), then asks for a new quote with the same step-1 body, so the quote has a
+ *   new `cart_version`, the review body is new and its key is new (08 §11.4
+ *   rule 1); focus goes to that line's group and the new total is announced.
+ *   One write runs at a time and the review is locked while it does; a failure
+ *   shows the problem's detail above the groups, and pressing the button again
+ *   tries again. A 404 (the line left the cart in another tab) shows the order as
+ *   it is now. The other blocking lines (sold out, no longer offered, short of
+ *   stock) link to the cart, where they are fixed.
  * - "Place order" and the intent (`~/lib/checkout_intent`, 08 §11.4): the review
  *   makes an intent when it has a quote and whenever its body changes (an
  *   effect, never the render); a press checks the note and the 18+ box, marks
  *   the intent `sent` before the request leaves, and sends the stored body under
  *   the stored key, so a retry is byte-identical. While it is on its way the
- *   review is locked. `onPlaced` below is the one place that reads the outcome:
+ *   review is locked. `place()` below is the one place that reads the outcome:
  *   - 201 (a replay too): the intent is cleared, the customer goes to
  *     `next_action.url`, where the confirmation page takes focus.
  *   - 409 `PRICE_CHANGED`: the problem's quote replaces the quote, the groups
  *     and lines that changed are marked, the button names the new total, focus
  *     goes to the first changed group and the change is announced (AC-J05-06,
- *     AC-J05-17); the body is new, so the key is new.
+ *     AC-J05-17); the body is new, so the key is new. A line whose price differs
+ *     from the one the customer added it at carries a `price_changed` problem in
+ *     that quote, so the customer accepts it as above before ordering.
  *   - 409 `OUT_OF_STOCK`, `CART_CHANGED`, 422 `DELIVERY_NOT_AVAILABLE`,
  *     `COD_LIMIT_EXCEEDED`: the intent is cleared, the server's reason is shown
  *     and announced, and a current quote is asked for with the same step-1 body,
@@ -151,6 +172,7 @@ export function CheckoutScreen({
   const guest = account === null
   const quoteMutation = useApiMutation()
   const placeMutation = useApiMutation()
+  const acceptMutation = useApiMutation()
 
   const defaultAddress = addresses.find((address) => address.is_default) ?? addresses[0] ?? null
   const first = account?.email_verified && account.has_phone ? defaultAddress : null
@@ -184,6 +206,9 @@ export function CheckoutScreen({
   const [ageTouched, setAgeTouched] = useState(false)
   const [ageServerError, setAgeServerError] = useState<string | null>(null)
   const [placing, setPlacing] = useState(false)
+  // The `cart_item_id` of the line whose new price is being accepted, until the new quote is in.
+  const [accepting, setAccepting] = useState<string | null>(null)
+  const [acceptFailure, setAcceptFailure] = useState<DeliveryFailure | null>(null)
   const [unknown, setUnknown] = useState<{ problem: Problem | null } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [changes, setChanges] = useState<QuoteChanges | null>(null)
@@ -197,7 +222,8 @@ export function CheckoutScreen({
   const firstStep = useRef(true)
   const started = useRef(false)
   const turns = useRef(0)
-  // An order call is under way. The ref decides at once (two presses in one tick), the state draws it.
+  // An order call or an accepted price is under way. The ref decides at once (two presses in one
+  // tick), the state draws it.
   const busy = useRef(false)
 
   // The address book changed (a reload after "Save address"): choose the one that was just added.
@@ -394,11 +420,81 @@ export function CheckoutScreen({
     setPlacing(false)
   }
 
+  // The accepted price is done, or never left: the review can be used again.
+  function endAccept() {
+    busy.current = false
+    setAccepting(null)
+  }
+
+  /*
+   * "Accept the new price" on a line: the cart page's `accept_price` (`updateCartItem`
+   * with the line's unchanged quantity, 06 §13.4), then a new quote of the same
+   * step-1 body. The cart's version moved, so the quote has a new `cart_version`
+   * and the review a new body and a new key (08 §11.4 rule 1). One write at a
+   * time: `busy` also stops "Place order" meanwhile.
+   */
+  async function acceptPrice(line: AcceptedLine) {
+    if (!quote || !quoteBody || !summary || busy.current || quoteMutation.pending) return
+    if (acceptMutation.retryIn > 0) return
+    busy.current = true
+    setAccepting(line.cartItemId)
+    setAcceptFailure(null)
+    const outcome = await acceptMutation.run(() =>
+      client.request('updateCartItem', {
+        params: { cartItemId: line.cartItemId },
+        body: { quantity: line.quantity },
+        timeout: 30_000,
+      })
+    )
+    // One call at a time, or a `RATE_LIMITED` wait still running: nothing was sent.
+    if (!outcome) {
+      endAccept()
+      return
+    }
+    let gone = false
+    if (!outcome.ok) {
+      if ('offline' in outcome) {
+        setAcceptFailure({ problem: null, offline: true })
+        endAccept()
+        return
+      }
+      const { problem } = outcome
+      if (problem.code !== 'NOT_FOUND') {
+        // useApiMutation shows a RATE_LIMITED wait above the groups; anything else shows its detail.
+        if (problem.code !== 'RATE_LIMITED') setAcceptFailure({ problem, offline: false })
+        endAccept()
+        return
+      }
+      // The line left the cart in another tab: the order is shown as it is now.
+      gone = true
+    }
+    setNotice(gone ? t('checkout.page.accept_gone') : null)
+    setChanges(null)
+    const answer = await requestQuote(quoteBody, summary, 'requote')
+    endAccept()
+    if (answer.kind !== 'quoted') return
+    if (gone) {
+      aim({ target: 'notice' })
+      return
+    }
+    const index = shopIndexOf(answer.quote, line.shopSlug)
+    if (index !== null) aim({ target: 'group', index })
+    announce(
+      t('checkout.page.price_accepted', {
+        item: line.item,
+        total: formatNPR(answer.quote.grand_total.amount_minor),
+      })
+    )
+  }
+
   // 409 `PRICE_CHANGED`: the new quote, what changed in it, and the customer's new confirmation.
   function onPriceChanged(fresh: Quote) {
     clearIntent(owner)
     const changed = quote ? changesBetween(quote, fresh) : null
-    const said = t('checkout.page.price_changed')
+    // A line to accept, or only a new total (a delivery fee that moved), which the button names.
+    const said = blockersOf(fresh).price
+      ? t('checkout.page.price_changed')
+      : t('checkout.page.total_changed')
     setQuote(fresh)
     setChanges(changed)
     setNotice(said)
@@ -548,7 +644,7 @@ export function CheckoutScreen({
     }
   }
 
-  const locked = placing || unknown !== null
+  const locked = placing || accepting !== null || unknown !== null
 
   let content: ReactNode
   if (shownPanel?.kind === 'paused') {
@@ -609,6 +705,10 @@ export function CheckoutScreen({
         placing={placing}
         refreshing={quoteMutation.pending}
         retryIn={placeMutation.retryIn}
+        accepting={accepting}
+        acceptRetryIn={acceptMutation.retryIn}
+        acceptFailure={acceptFailure}
+        onAcceptPrice={(line) => void acceptPrice(line)}
         changes={changes}
         notice={notice}
         problem={reviewProblem}

@@ -6,8 +6,11 @@ import {
   firstAffectedShop,
   groupProblems,
   guestQuoteBody,
+  hasPriceChange,
   isBlocked,
+  isFixedInCart,
   isQuote,
+  lineLabel,
   lineProblems,
   noteTooLong,
   paymentProblems,
@@ -15,6 +18,7 @@ import {
   placeOutcomeOf,
   quoteOutcomeOf,
   reviewErrorsOf,
+  shopIndexOf,
   undeliverableShops,
   type GuestValues,
   type Quote,
@@ -27,9 +31,12 @@ import {
  * T-UI-017 (the client part, the review step's rules): what blocks "Place order",
  * which group a problem is about, what a 409 `PRICE_CHANGED` changed, the exact
  * `placeOrder` body, and what each failed call means for the page (docs/08
- * §11.3 "At checkout", §11.4 "Outcomes of 'Place order'"; 02 AC-J05-06 to
- * AC-J05-09, AC-J05-17; R1-S part 4g-ii). The server decides every amount and
- * problem; these only read what it sent.
+ * §11.3 "At checkout", §11.4 "Outcomes of 'Place order'"; 06 §13.4; 01
+ * AC-FR-CART-002-2; 02 AC-J05-06 to AC-J05-09, AC-J05-17; R1-S part 4g-ii). The
+ * server decides every amount and problem; these only read what it sent. A line
+ * the server will refuse blocks and is fixed in the cart, a line whose price
+ * changed blocks until the customer accepts the new price on the review step,
+ * and the quote that follows the acceptance has no such problem.
  */
 const npr = (amountMinor: number) => ({ amount_minor: amountMinor, currency: 'NPR' })
 
@@ -85,7 +92,12 @@ test.group('T-UI-017 the review step: problems and blockers', () => {
   const clean = quote([shop('a', [{ id: 'l1', price: 129900 }])])
 
   test('T-UI-017 a clean quote blocks nothing', ({ assert }) => {
-    assert.deepEqual(blockersOf(clean), { lines: false, delivery: false, payment: false })
+    assert.deepEqual(blockersOf(clean), {
+      lines: false,
+      price: false,
+      delivery: false,
+      payment: false,
+    })
     assert.isFalse(isBlocked(blockersOf(clean)))
   })
 
@@ -102,15 +114,74 @@ test.group('T-UI-017 the review step: problems and blockers', () => {
       assert.isTrue(isBlocked(blockersOf(flagged)))
     })
 
-  test('T-UI-017 a price change does not block: the new total on the button is the confirmation [AC-J05-17]', ({
+  test('T-UI-017 a line whose price changed blocks, and is not one to fix in the cart [06 §13.4, AC-FR-CART-002-2]', ({
     assert,
   }) => {
     const changed = quote(
       [shop('a', [{ id: 'l1', price: 1 }])],
       [problem('shops.0.lines.0', 'price_changed')]
     )
-    assert.isFalse(isBlocked(blockersOf(changed)))
+    assert.deepEqual(blockersOf(changed), {
+      lines: false,
+      price: true,
+      delivery: false,
+      payment: false,
+    })
+    assert.isTrue(isBlocked(blockersOf(changed)))
     assert.lengthOf(lineProblems(changed, 0, 0), 1)
+    assert.isTrue(hasPriceChange(lineProblems(changed, 0, 0)))
+    assert.isFalse(isFixedInCart('price_changed'))
+    for (const code of ['out_of_stock', 'unavailable', 'insufficient_stock']) {
+      assert.isTrue(isFixedInCart(code), code)
+    }
+  })
+
+  test('T-UI-017 after the price is accepted the new quote has no such problem, and blocks nothing [AC-J05-06]', ({
+    assert,
+  }) => {
+    const before = quote(
+      [shop('a', [{ id: 'l1', price: 139900 }])],
+      [problem('shops.0.lines.0', 'price_changed')]
+    )
+    // `updateCartItem` takes the current price as the one added; the next quote is clean.
+    const after = quote([shop('a', [{ id: 'l1', price: 139900 }])])
+    assert.isTrue(blockersOf(before).price)
+    assert.deepEqual(blockersOf(after), {
+      lines: false,
+      price: false,
+      delivery: false,
+      payment: false,
+    })
+    assert.isFalse(isBlocked(blockersOf(after)))
+    assert.isFalse(hasPriceChange(lineProblems(after, 0, 0)))
+  })
+
+  test('T-UI-017 a price to accept and a line to fix block together, each on its own flag', ({
+    assert,
+  }) => {
+    const both = quote(
+      [
+        shop('a', [
+          { id: 'l1', price: 1 },
+          { id: 'l2', price: 1 },
+        ]),
+      ],
+      [problem('shops.0.lines.0', 'price_changed'), problem('shops.0.lines.1', 'out_of_stock')]
+    )
+    assert.deepEqual(blockersOf(both), {
+      lines: true,
+      price: true,
+      delivery: false,
+      payment: false,
+    })
+  })
+
+  test('T-UI-017 a line is called by its title and, when it has one, its variant', ({ assert }) => {
+    assert.equal(
+      lineLabel({ title: 'Crew tee', variant_label: 'Colour: Black / Size: M' }),
+      'Crew tee, Colour: Black / Size: M'
+    )
+    assert.equal(lineLabel({ title: 'Watch', variant_label: '' }), 'Watch')
   })
 
   test('T-UI-017 a shop that does not deliver blocks, and is found by its index [AC-J05-08]', ({
@@ -120,7 +191,12 @@ test.group('T-UI-017 the review step: problems and blockers', () => {
       [shop('a', [{ id: 'l1', price: 1 }]), shop('b', [{ id: 'l2', price: 1 }], null)],
       [problem('shops.1', 'delivery_not_available', 'B does not deliver to Lalitpur.')]
     )
-    assert.deepEqual(blockersOf(split), { lines: false, delivery: true, payment: false })
+    assert.deepEqual(blockersOf(split), {
+      lines: false,
+      price: false,
+      delivery: true,
+      payment: false,
+    })
     assert.deepEqual(undeliverableShops(split), [1])
     assert.lengthOf(groupProblems(split, 0), 0)
     assert.lengthOf(groupProblems(split, 1), 1)
@@ -138,7 +214,12 @@ test.group('T-UI-017 the review step: problems and blockers', () => {
       ],
       false
     )
-    assert.deepEqual(blockersOf(over), { lines: false, delivery: false, payment: true })
+    assert.deepEqual(blockersOf(over), {
+      lines: false,
+      price: false,
+      delivery: false,
+      payment: true,
+    })
     assert.deepEqual(
       paymentProblems(over).map((entry) => entry.message),
       ['Cash on delivery is available up to Rs 20,000']
@@ -152,7 +233,7 @@ test.group('T-UI-017 the review step: problems and blockers', () => {
     assert.isTrue(blockersOf({ ...clean, payment_methods: [] }).payment)
   })
 
-  test('T-UI-017 the first group a refusal is about is the lowest index with a blocking problem [AC-J05-15]', ({
+  test('T-UI-017 the first group a refusal is about is the lowest index with a line to fix or no delivery, and only then one with a price to accept [AC-J05-15]', ({
     assert,
   }) => {
     const refused = quote(
@@ -169,11 +250,25 @@ test.group('T-UI-017 the review step: problems and blockers', () => {
     )
     assert.equal(firstAffectedShop(refused), 1)
     assert.isNull(firstAffectedShop(clean))
-    assert.isNull(
+    // With nothing but a price to accept, the group of that line is the one.
+    assert.equal(
       firstAffectedShop(
-        quote([shop('a', [{ id: 'l1', price: 1 }])], [problem('shops.0.lines.0', 'price_changed')])
-      )
+        quote(
+          [shop('a', [{ id: 'l1', price: 1 }]), shop('b', [{ id: 'l2', price: 1 }])],
+          [problem('shops.1.lines.0', 'price_changed')]
+        )
+      ),
+      1
     )
+  })
+
+  test('T-UI-017 a shop is found in a quote by its slug, and is null once its lines have left', ({
+    assert,
+  }) => {
+    const two = quote([shop('a', [{ id: 'l1', price: 1 }]), shop('b', [{ id: 'l2', price: 1 }])])
+    assert.equal(shopIndexOf(two, 'b'), 1)
+    assert.equal(shopIndexOf(two, 'a'), 0)
+    assert.isNull(shopIndexOf(two, 'c'))
   })
 })
 

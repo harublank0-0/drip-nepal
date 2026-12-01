@@ -130,7 +130,8 @@ function AddressChoices({
   )
 }
 
-export function DeliveryStep(props: Props) {
+// The ref comes out of `props` first: the hooks lint treats an object that holds a ref as one.
+export function DeliveryStep({ headingRef, ...props }: Props) {
   const { account, addresses } = props
   const blocked = props.pending || props.retryIn > 0
 
@@ -211,7 +212,7 @@ export function DeliveryStep(props: Props) {
     <section aria-labelledby="checkout-delivery-heading" className="space-y-6">
       <h2
         id="checkout-delivery-heading"
-        ref={props.headingRef}
+        ref={headingRef}
         tabIndex={-1}
         className="font-heading text-xl font-semibold tracking-tight outline-none"
       >
