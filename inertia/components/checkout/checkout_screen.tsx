@@ -21,6 +21,7 @@ import {
   placeOutcomeOf,
   quoteOutcomeOf,
   reviewErrorsOf,
+  sessionEnded,
   shopIndexOf,
   type Lookup,
   type PlacedOrder,
@@ -33,6 +34,7 @@ import {
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { announce } from '~/lib/announce'
+import { clearCheckoutDraft, readCheckoutDraft, saveCheckoutDraft } from '~/lib/checkout_draft'
 import {
   backToReady,
   clearIntent,
@@ -42,13 +44,19 @@ import {
   readIntent,
   type Intent,
 } from '~/lib/checkout_intent'
+import { retryOnStaleToken, retryWhileSignedIn } from '~/lib/fresh_session'
 import { messageFor } from '~/lib/forms'
 import { readPlacedOrder } from '~/lib/placed_order'
 import { t } from '~/lib/checkout_text'
 import type { Place, SavedAddress } from '~/components/account/address_form'
 import type { LegalDocumentLink } from '~/components/auth/legal_document_links'
 import { CHECK_RETRY_ID, CheckingOrderPanel } from '~/components/checkout/checking_order_panel'
-import { PausedPanel, PlacedOrderPanel, VerifyPanel } from '~/components/checkout/checkout_panels'
+import {
+  PausedPanel,
+  PlacedOrderPanel,
+  SessionEndedPanel,
+  VerifyPanel,
+} from '~/components/checkout/checkout_panels'
 import type {
   CheckoutAccount,
   DeliveryFailure,
@@ -145,7 +153,7 @@ import {
  *     send: the same key, ready; the verify panel, or the wait beside the button.
  *     503: the paused panel, the intent cleared.
  *   - Anything else (a network failure, a timeout, a 5xx, 409
- *     `IDEMPOTENCY_IN_PROGRESS` after its retries, any other 403, 422
+ *     `IDEMPOTENCY_IN_PROGRESS` after its retries, any other 403 on a guest's page, 422
  *     `IDEMPOTENCY_KEY_REUSED` and 400 `IDEMPOTENCY_KEY_REQUIRED`, which are client
  *     bugs the server logs): the outcome is not known, so the intent stays `sent`
  *     and the page looks for the order before it offers anything (08 §11.4
@@ -183,12 +191,40 @@ import {
  *   it is only data: the page shows the review, and the look-up reads it again
  *   when an answer is lost. The checking panel that a `sent` intent found at load
  *   brings up moves no focus on that first render (08 §9.1); later phases do.
+ * - An expired session (docs/08 §7.1 "Session expiry", §11.4 rule 4; 07 §3.3; R1-S part
+ *   4g-iii-b). The checkout's operations accept guests, so a signed-in customer whose
+ *   session ended is not answered 401 by `quoteCheckout`, `placeOrder` or the review's
+ *   `updateCartItem`: it is 403 `FORBIDDEN` for the stale XSRF token, or 422
+ *   `unknown_field` at `address_id` once the token is fresh (the guest validator
+ *   refusing the account's body), or 401 from `updateMe` (`sessionEnded`,
+ *   `placeOutcomeOf`, `quoteOutcomeOf`). A 403 is not always the end of the session (07
+ *   §3.3: a live one can fail the XSRF check too), so a signed-in page first reloads its
+ *   `account` prop (`retryWhileSignedIn`, which also brings a fresh token): still an
+ *   account, and the same call goes out once more (for `placeOrder` the same key and
+ *   body), its answer read as any other; no account, and the 403 stands. On a page
+ *   rendered with an account that is the
+ *   `session_ended` outcome: nothing was executed, the intent is as `intentActionFor`
+ *   says (`ready` for a first send, `keep` for a resend), a draft of the chosen saved
+ *   address and the note is kept in `sessionStorage` (`saveCheckoutDraft`,
+ *   `dn.draft.checkout.<user id>`), and `SessionEndedPanel` takes the place of the
+ *   steps with its heading focused, one polite sentence and "Sign in" (`/login?return_to=
+ *   /checkout`). The next render of the page for the same customer puts the draft back
+ *   once, after hydration (`restoreDraft`): the note, and the saved address if it is
+ *   still in the book, whose quote the review then asks for; it fills fields and sends
+ *   nothing. A 201 and the sign-out hook remove it. A guest's page has no account to sign
+ *   in to: its 403 is retried once after one partial reload of `placed_order`, which brings
+ *   a new session and token (`retryOnStaleToken`), with the same request, and for
+ *   `placeOrder` the same key and body, which is safe (06 §7); a second failure is handled
+ *   as any other answer.
  * - The forms (guest details, add address, add mobile number) load on demand, so
  *   they are not in the page's initial JavaScript (`lazy_forms.tsx`, T-UI-012);
  *   they are rendered only once the page has hydrated (`useHydrated`), because
  *   the server render does not support Suspense.
  */
-type Panel = { kind: 'verify' } | { kind: 'paused'; detail: string | null }
+type Panel =
+  | { kind: 'verify' }
+  | { kind: 'paused'; detail: string | null }
+  | { kind: 'session_ended' }
 
 // Where focus goes once the render that shows it has happened; `turn` makes each ask a new one.
 type FocusTarget =
@@ -231,9 +267,11 @@ export function CheckoutScreen({
 }) {
   const owner = userId ?? GUEST_OWNER
   const guest = account === null
-  const quoteMutation = useApiMutation()
-  const placeMutation = useApiMutation()
-  const acceptMutation = useApiMutation()
+  // `UNAUTHENTICATED` is handed back, not turned into a visit to the sign-in page: the page keeps a
+  // draft first when the session ended (`onSessionEnded`), and a guest's page has no sign-in to go to.
+  const quoteMutation = useApiMutation({ signInOnUnauthenticated: false })
+  const placeMutation = useApiMutation({ signInOnUnauthenticated: false })
+  const acceptMutation = useApiMutation({ signInOnUnauthenticated: false })
 
   const defaultAddress = addresses.find((address) => address.is_default) ?? addresses[0] ?? null
   const first = account?.email_verified && account.has_phone ? defaultAddress : null
@@ -313,6 +351,9 @@ export function CheckoutScreen({
   // tolerance) was placed while this page was open (AC-J05-18).
   const openedAt = useRef<number | null>(null)
   const turns = useRef(0)
+  // The saved address a draft restored at load (`restoreDraft`), by id: the review asked for after the
+  // order check of a `sent` intent (`startAgain`) quotes it, as the first review does.
+  const restoredId = useRef<string | null>(null)
   // An order call or an accepted price is under way. The ref decides at once (two presses in one
   // tick), the state draws it.
   const busy = useRef(false)
@@ -383,6 +424,7 @@ export function CheckoutScreen({
     openedAt.current = Date.now()
     // A guest who signed in by any route left their intent (name, phone, address) in its slot.
     if (!guest) clearIntent(GUEST_OWNER)
+    restoreDraft()
     const stored = readIntent(owner)
     if (recovery) {
       if (stored?.state === 'sent' && matchesIntent(recovery, stored)) clearIntent(owner)
@@ -425,11 +467,36 @@ export function CheckoutScreen({
     }
   }, [searching, online, owner])
 
-  // The quote of the default address, for a customer who lands on the review at once.
+  /*
+   * The draft an ended session left (`onSessionEnded`), put back once, when the page next renders
+   * for the same customer (08 §7.1 "Session expiry"; R1-S part 4g-iii-b): the note goes back into
+   * its field and the saved address, if it is still in the book, is the chosen one. It is read and
+   * removed at the same time, so it is put back once and never again, and it fills fields only:
+   * the 18+ box is not part of it, nothing is sent, and no order is placed by it. A page that opened
+   * on an order already placed (`recovery`) has no use for it. The saved address is kept in
+   * `restoredId`, which `startReview` quotes in place of the default address, whether the review
+   * starts at once or after the order check of a `sent` intent (`startAgain`).
+   */
+  function restoreDraft() {
+    if (guest) return
+    const draft = readCheckoutDraft(owner)
+    if (draft === null) return
+    clearCheckoutDraft(owner)
+    if (recovery) return
+    if (draft.note !== '') setNote(draft.note)
+    const address = addresses.find((candidate) => candidate.id === draft.address_id)
+    if (address) {
+      setSelectedId(address.id)
+      restoredId.current = address.id
+    }
+  }
+
+  // The quote of the address a draft restored, if it is still in the book, else of the default address, for a customer who lands on the review at once.
   function startReview() {
     if (!first || !enabled || needsVerification) return
-    const body: QuoteBody = { address_id: first.id, payment_method: 'cod' }
-    void requestQuote(body, summaryOfAddress(first), 'initial')
+    const address = addresses.find((candidate) => candidate.id === restoredId.current) ?? first
+    const body: QuoteBody = { address_id: address.id, payment_method: 'cod' }
+    void requestQuote(body, summaryOfAddress(address), 'initial')
   }
 
   function stepBack(failure: DeliveryFailure | null) {
@@ -459,8 +526,8 @@ export function CheckoutScreen({
       if (mode === 'requote') setRefreshFailure(failure)
       else stepBack(failure)
     }
-    const outcome = await quoteMutation.run(() =>
-      client.request('quoteCheckout', { body, timeout: 30_000 })
+    const outcome = await quoteMutation.run(
+      guarded(() => client.request('quoteCheckout', { body, timeout: 30_000 }))
     )
     if (!outcome) return { kind: 'stopped' }
     if (outcome.ok) {
@@ -502,6 +569,9 @@ export function CheckoutScreen({
         // useApiMutation shows the wait next to the button that asked (step 1's, or the review's).
         if (mode === 'requote') setRefreshFailure({ problem: null, offline: false })
         else if (mode === 'initial') stepBack(null)
+        return { kind: 'stopped' }
+      case 'session_ended':
+        onSessionEnded()
         return { kind: 'stopped' }
       case 'gone':
         // The saved address left the book (another tab): the list catches up.
@@ -583,6 +653,33 @@ export function CheckoutScreen({
   }
 
   /*
+   * A call answered 403 for a stale XSRF token is sent once more after one partial reload that
+   * brings a fresh token, the same request (for `placeOrder` the same key and body, which is
+   * safe, 06 §7). A guest's page reloads `placed_order` and always sends again
+   * (`retryOnStaleToken`). A signed-in customer's page reloads `account` and sends again only if
+   * it is still an account: a live session can fail the check too (07 §3.3), and a 403 that
+   * stands because the account is gone is `onSessionEnded`'s (`retryWhileSignedIn`).
+   */
+  function guarded<T>(send: () => Promise<T>) {
+    return guest ? retryOnStaleToken(send) : retryWhileSignedIn(send)
+  }
+
+  /*
+   * The server no longer knows the account this page was rendered for (08 §7.1 "Session expiry",
+   * §11.4 rule 4; 07 §3.3): the answer was 403 for a stale token and the reload of `account`
+   * found none (`retryWhileSignedIn`), 422 `unknown_field` for the `address_id` the guest validator
+   * refuses, or 401 (`sessionEnded`). Nothing was executed. The page
+   * keeps a draft of the saved address chosen and the note in `sessionStorage`, whatever happens to the
+   * intent (`intentActionFor` decides that), and a panel asks the customer to sign in again; the
+   * sign-in page brings them back to `/checkout`, where `restoreDraft` puts the draft back. It stays
+   * until then: the heading takes focus (`panel`), which is the announcement.
+   */
+  function onSessionEnded() {
+    saveCheckoutDraft(owner, { address_id: chosenId === '' ? null : chosenId, note })
+    setPanel({ kind: 'session_ended' })
+  }
+
+  /*
    * A current quote of the same step-1 body, after a refusal, an accepted price, or
    * "Check my order again", and where the customer's attention goes: the first group
    * the problems are about, with the reason announced (the focused heading does not
@@ -619,12 +716,14 @@ export function CheckoutScreen({
     busy.current = true
     setAccepting(line.cartItemId)
     setAcceptFailure(null)
-    const outcome = await acceptMutation.run(() =>
-      client.request('updateCartItem', {
-        params: { cartItemId: line.cartItemId },
-        body: { quantity: line.quantity },
-        timeout: 30_000,
-      })
+    const outcome = await acceptMutation.run(
+      guarded(() =>
+        client.request('updateCartItem', {
+          params: { cartItemId: line.cartItemId },
+          body: { quantity: line.quantity },
+          timeout: 30_000,
+        })
+      )
     )
     // One call at a time, or a `RATE_LIMITED` wait still running: nothing was sent.
     if (!outcome) {
@@ -639,6 +738,12 @@ export function CheckoutScreen({
         return
       }
       const { problem } = outcome
+      // The account is gone: a draft is kept and the customer signs in again (a guest's 403 was retried).
+      if (!guest && sessionEnded(problem)) {
+        endAccept()
+        onSessionEnded()
+        return
+      }
       if (problem.code !== 'NOT_FOUND') {
         // useApiMutation shows a RATE_LIMITED wait above the groups; anything else shows its detail.
         if (problem.code !== 'RATE_LIMITED') setAcceptFailure({ problem, offline: false })
@@ -790,12 +895,14 @@ export function CheckoutScreen({
     }
     // The outcome is not known: the panel takes the place of the steps and looks for the order.
     const lookForOrder = () => setLookup({ kind: 'checking' })
-    const outcome = await placeMutation.run(() =>
-      client.request('placeOrder', {
-        body: sent.body,
-        headers: { 'Idempotency-Key': sent.key },
-        timeout: 30_000,
-      })
+    const outcome = await placeMutation.run(
+      guarded(() =>
+        client.request('placeOrder', {
+          body: sent.body,
+          headers: { 'Idempotency-Key': sent.key },
+          timeout: 30_000,
+        })
+      )
     )
     // One call at a time, or a `RATE_LIMITED` wait still running: nothing was sent.
     if (!outcome) {
@@ -805,6 +912,8 @@ export function CheckoutScreen({
     }
     if (outcome.ok) {
       settle({ kind: 'placed' })
+      // The order exists: what a session that ended would have put back is of no use now.
+      if (!guest) clearCheckoutDraft(owner)
       // The order-complete page takes focus on its heading; the review stays locked until it opens.
       router.visit(outcome.data.data.next_action.url)
       return
@@ -816,8 +925,16 @@ export function CheckoutScreen({
       return
     }
     const { problem } = outcome
-    const result = placeOutcomeOf(problem)
+    const result = placeOutcomeOf(problem, !guest)
     const action = settle(result)
+    // The server no longer knows the account: nothing was executed (a first send goes back to `ready`,
+    // a resend keeps its `sent` intent for the look-up after the next sign-in). A draft is kept and the
+    // customer is asked to sign in again; no order is looked for, since the server cannot read it now.
+    if (result.kind === 'session_ended') {
+      release()
+      onSessionEnded()
+      return
+    }
     // A cart another tab already converted: if an order of this customer's was placed since this
     // page opened, it is that order, which is not placed again, and no quote is asked (AC-J05-18).
     // The review stays locked meanwhile; with no such order it is a refusal like the others.
@@ -918,6 +1035,8 @@ export function CheckoutScreen({
     content = <PausedPanel headingRef={panelHeadingRef} detail={shownPanel.detail} />
   } else if (shownPanel?.kind === 'verify') {
     content = <VerifyPanel headingRef={panelHeadingRef} />
+  } else if (shownPanel?.kind === 'session_ended') {
+    content = <SessionEndedPanel headingRef={panelHeadingRef} />
   } else if (waiting) {
     content = (
       <CheckingOrderPanel
@@ -951,6 +1070,7 @@ export function CheckoutScreen({
         onGuestContinue={continueAsGuest}
         onContinue={continueWithAddress}
         onPhoneSaved={onPhoneSaved}
+        onSessionEnded={onSessionEnded}
         onSignIn={() => clearIntent(owner)}
         failure={deliveryFailure}
         pending={quoteMutation.pending}

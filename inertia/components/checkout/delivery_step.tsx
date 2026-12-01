@@ -64,6 +64,8 @@ type Props = {
   onGuestContinue: (details: GuestDetails) => Promise<QuoteAnswer>
   onContinue: () => void
   onPhoneSaved: () => void
+  // The account is gone while a form asked for it (the mobile number): the page keeps a draft and asks to sign in.
+  onSessionEnded: () => void
   // The guest presses "Sign in": their order in progress is forgotten before they leave (08 §11.4).
   onSignIn: () => void
   failure: DeliveryFailure | null
@@ -165,7 +167,7 @@ export function DeliveryStep({ headingRef, ...props }: Props) {
       </div>
     )
   } else if (!account.has_phone) {
-    body = <LazyAddPhoneForm onSaved={props.onPhoneSaved} />
+    body = <LazyAddPhoneForm onSaved={props.onPhoneSaved} onSessionEnded={props.onSessionEnded} />
   } else if (addresses.length === 0 || props.adding) {
     body = (
       <LazyAddressForm

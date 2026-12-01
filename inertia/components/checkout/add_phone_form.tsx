@@ -3,9 +3,11 @@ import { useForm } from '@tanstack/react-form'
 import type { Problem } from '@shared/api/problem'
 import { ACCOUNT_LIMITS } from '@shared/constants/limits'
 import { toNepalMobileE164 } from '@shared/format/phone'
+import { sessionEnded } from '@shared/ui/checkout_review'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
+import { retryWhileSignedIn } from '~/lib/fresh_session'
 import { applyServerErrors, changeAndRecheck, PENDING_BUTTON } from '~/lib/forms'
 import { t as accountText } from '~/lib/i18n'
 import { t } from '~/lib/checkout_text'
@@ -28,7 +30,12 @@ import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
  * `onSaved` hands the page the outcome; it reloads `account`, which then says
  * the account has a number. The form pattern of docs/08 §7.1: the rule runs on
  * blur and submit, a failed submit keeps the value, any other problem shows
- * above the button with its reference.
+ * above the button with its reference. `updateMe` still needs an account, so a
+ * session that ended answers it 401 (or 403 for a stale token, which goes out once
+ * more if a reload of `account` finds the session alive, `retryWhileSignedIn`): the
+ * form does not visit the sign-in page itself (`signInOnUnauthenticated: false`) but hands the
+ * page `onSessionEnded`, which keeps its draft and says why the customer must sign
+ * in (07 §3.3, 08 §7.1 "Session expiry"; R1-S part 4g-iii-b).
  */
 const FIELDS = [{ name: 'phone', id: 'checkout-phone' }] as const
 const KNOWN = new Set<string>(FIELDS.map((field) => field.name))
@@ -41,8 +48,14 @@ function phoneError(value: string) {
     : accountText('account.profile.phone_rule')
 }
 
-export function AddPhoneForm({ onSaved }: { onSaved: () => void }) {
-  const mutation = useApiMutation()
+export function AddPhoneForm({
+  onSaved,
+  onSessionEnded,
+}: {
+  onSaved: () => void
+  onSessionEnded: () => void
+}) {
+  const mutation = useApiMutation({ signInOnUnauthenticated: false })
   const report = useErrorReport(FIELDS)
   const [problem, setProblem] = useState<Problem | null>(null)
   const [offline, setOffline] = useState(false)
@@ -64,8 +77,9 @@ export function AddPhoneForm({ onSaved }: { onSaved: () => void }) {
       const phone = value.phone.trim()
       // E.164 when the shared rule reads it; anything else goes as typed, for the server to refuse.
       const body = { phone: toNepalMobileE164(phone) ?? phone }
-      const outcome = await mutation.run(() =>
-        client.request('updateMe', { body, timeout: 30_000 })
+      // A 403 for a stale token goes out once more if the account is still there (07 §3.3).
+      const outcome = await mutation.run(
+        retryWhileSignedIn(() => client.request('updateMe', { body, timeout: 30_000 }))
       )
       if (!outcome) return
       if (outcome.ok) {
@@ -78,6 +92,11 @@ export function AddPhoneForm({ onSaved }: { onSaved: () => void }) {
       }
       // useApiMutation shows the wait next to the button.
       if (outcome.problem.code === 'RATE_LIMITED') return
+      // The account is gone: the page keeps its draft and asks the customer to sign in again.
+      if (sessionEnded(outcome.problem)) {
+        onSessionEnded()
+        return
+      }
       if (outcome.problem.errors?.length) {
         report.failed(formApi, applyServerErrors(formApi, outcome.problem, KNOWN))
       } else {

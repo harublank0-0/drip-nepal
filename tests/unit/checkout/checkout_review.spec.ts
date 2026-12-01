@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import type { Problem } from '#shared/api/problem'
 import {
+  accountStillSignedIn,
   blockersOf,
   cartHasNoLines,
   changesBetween,
@@ -25,7 +26,10 @@ import {
   placedOrderOf,
   placedSince,
   quoteOutcomeOf,
+  retryAfterRefresh,
+  retryIfSessionLives,
   reviewErrorsOf,
+  sessionEnded,
   shopIndexOf,
   undeliverableShops,
   type GuestValues,
@@ -51,7 +55,11 @@ import {
  * 4g-iii-a adds the rule that finds an order whose answer was lost: an order is
  * the one asked for when it was placed no earlier than the intent's `sent_at`
  * minus 5 minutes and its total is the one the intent asked for (08 §11.4
- * "Checking your order…"; 02 AC-J05-12, AC-J05-18).
+ * "Checking your order…"; 02 AC-J05-12, AC-J05-18). R1-S part 4g-iii-b adds the
+ * answers that mean a signed-in customer's session ended (403 `FORBIDDEN`, 422
+ * `unknown_field` at `address_id`, 401), which are not that on a guest's page, and
+ * the guest's one retry after a fresh token (08 §7.1 "Session expiry", §11.4 rule 4;
+ * 07 §3.3).
  */
 const npr = (amountMinor: number) => ({ amount_minor: amountMinor, currency: 'NPR' })
 
@@ -443,14 +451,17 @@ test.group('T-UI-017 what a failed call means', () => {
   test('T-UI-017 PRICE_CHANGED with a quote is a price change, without a readable one a refusal [AC-J05-06]', ({
     assert,
   }) => {
-    assert.deepEqual(placeOutcomeOf(failure('PRICE_CHANGED', 409, { quote: fresh })), {
+    assert.deepEqual(placeOutcomeOf(failure('PRICE_CHANGED', 409, { quote: fresh }), false), {
       kind: 'price_changed',
       quote: fresh,
     })
-    assert.deepEqual(placeOutcomeOf(failure('PRICE_CHANGED', 409)), { kind: 'refused' })
-    assert.deepEqual(placeOutcomeOf(failure('PRICE_CHANGED', 409, { quote: { shops: 1 } })), {
-      kind: 'refused',
-    })
+    assert.deepEqual(placeOutcomeOf(failure('PRICE_CHANGED', 409), false), { kind: 'refused' })
+    assert.deepEqual(
+      placeOutcomeOf(failure('PRICE_CHANGED', 409, { quote: { shops: 1 } }), false),
+      {
+        kind: 'refused',
+      }
+    )
     assert.isTrue(isQuote(fresh))
     assert.isFalse(isQuote(null))
     assert.isFalse(isQuote({ ...fresh, grand_total: 5 }))
@@ -466,14 +477,18 @@ test.group('T-UI-017 what a failed call means', () => {
       { code: 'COD_LIMIT_EXCEEDED', status: 422 },
     ])
     .run(({ assert }, { code, status }) => {
-      assert.deepEqual(placeOutcomeOf(failure(code, status)), { kind: 'refused' })
+      assert.deepEqual(placeOutcomeOf(failure(code, status), false), { kind: 'refused' })
     })
 
   test('T-UI-017 the other answers with a meaning of their own', ({ assert }) => {
-    assert.deepEqual(placeOutcomeOf(failure('VALIDATION_FAILED', 422)), { kind: 'invalid' })
-    assert.deepEqual(placeOutcomeOf(failure('EMAIL_NOT_VERIFIED', 403)), { kind: 'unverified' })
-    assert.deepEqual(placeOutcomeOf(failure('RATE_LIMITED', 429)), { kind: 'rate_limited' })
-    assert.deepEqual(placeOutcomeOf(failure('PROVIDER_UNAVAILABLE', 503)), { kind: 'paused' })
+    assert.deepEqual(placeOutcomeOf(failure('VALIDATION_FAILED', 422), false), { kind: 'invalid' })
+    assert.deepEqual(placeOutcomeOf(failure('EMAIL_NOT_VERIFIED', 403), false), {
+      kind: 'unverified',
+    })
+    assert.deepEqual(placeOutcomeOf(failure('RATE_LIMITED', 429), false), { kind: 'rate_limited' })
+    assert.deepEqual(placeOutcomeOf(failure('PROVIDER_UNAVAILABLE', 503), false), {
+      kind: 'paused',
+    })
   })
 
   test('T-UI-017 everything else is unknown, and the intent stays sent: {code}')
@@ -487,8 +502,84 @@ test.group('T-UI-017 what a failed call means', () => {
       { code: 'NOT_FOUND', status: 404 },
     ])
     .run(({ assert }, { code, status }) => {
-      assert.deepEqual(placeOutcomeOf(failure(code, status)), { kind: 'unknown' })
+      assert.deepEqual(placeOutcomeOf(failure(code, status), false), { kind: 'unknown' })
     })
+
+  // The three answers that mean the server no longer knows the account (docs/07 §3.3).
+  const ended: { row: string; answer: Problem }[] = [
+    { row: '403 FORBIDDEN, the stale token', answer: failure('FORBIDDEN', 403) },
+    {
+      row: '422 unknown_field at address_id, the guest validator refusing the account body',
+      answer: failure('VALIDATION_FAILED', 422, {
+        errors: [
+          { field: 'address_id', code: 'unknown_field', message: 'Unknown field' },
+          { field: 'guest', code: 'required', message: 'Required' },
+        ],
+      }),
+    },
+    { row: '401 UNAUTHENTICATED', answer: failure('UNAUTHENTICATED', 401) },
+  ]
+
+  for (const { row, answer } of ended) {
+    test(`T-UI-017 ${row} is the end of a signed-in customer's session, for placeOrder and quoteCheckout [08 §7.1, 07 §3.3]`, ({
+      assert,
+    }) => {
+      assert.isTrue(sessionEnded(answer))
+      assert.deepEqual(placeOutcomeOf(answer, true), { kind: 'session_ended' })
+      // `guest` is false for a signed-in customer's body.
+      assert.equal(quoteOutcomeOf(answer, false), 'session_ended')
+    })
+
+    test(`T-UI-017 ${row} is not the end of a session on a guest's page`, ({ assert }) => {
+      assert.notDeepEqual(placeOutcomeOf(answer, false), { kind: 'session_ended' })
+      assert.notEqual(quoteOutcomeOf(answer, true), 'session_ended')
+    })
+  }
+
+  test('T-UI-017 on a guest page the stale token and 401 are unknown for placeOrder, a failed quote for quoteCheckout', ({
+    assert,
+  }) => {
+    assert.deepEqual(placeOutcomeOf(failure('FORBIDDEN', 403), false), { kind: 'unknown' })
+    assert.deepEqual(placeOutcomeOf(failure('UNAUTHENTICATED', 401), false), { kind: 'unknown' })
+    assert.equal(quoteOutcomeOf(failure('FORBIDDEN', 403), true), 'failed')
+    assert.equal(quoteOutcomeOf(failure('UNAUTHENTICATED', 401), true), 'failed')
+  })
+
+  test('T-UI-017 the other answers of a signed-in page are what they were, 403 EMAIL_NOT_VERIFIED and ACCOUNT_SUSPENDED first [07 §3.3]', ({
+    assert,
+  }) => {
+    assert.isFalse(sessionEnded(failure('EMAIL_NOT_VERIFIED', 403)))
+    assert.isFalse(sessionEnded(failure('ACCOUNT_SUSPENDED', 403)))
+    assert.deepEqual(placeOutcomeOf(failure('EMAIL_NOT_VERIFIED', 403), true), {
+      kind: 'unverified',
+    })
+    assert.deepEqual(placeOutcomeOf(failure('ACCOUNT_SUSPENDED', 403), true), { kind: 'unknown' })
+    assert.equal(quoteOutcomeOf(failure('EMAIL_NOT_VERIFIED', 403), false), 'unverified')
+    // A 422 about the note, or one that names address_id for another reason, is still a validation error.
+    const note = failure('VALIDATION_FAILED', 422, {
+      errors: [{ field: 'customer_note', code: 'max_length', message: 'Too long' }],
+    })
+    const address = failure('VALIDATION_FAILED', 422, {
+      errors: [{ field: 'address_id', code: 'required', message: 'Required' }],
+    })
+    assert.isFalse(sessionEnded(note))
+    assert.isFalse(sessionEnded(address))
+    assert.deepEqual(placeOutcomeOf(note, true), { kind: 'invalid' })
+    assert.deepEqual(placeOutcomeOf(address, true), { kind: 'invalid' })
+    assert.equal(quoteOutcomeOf(note, false), 'failed')
+    // A 422 for the same field with a different code, or for another field, is not the guest validator's refusal.
+    assert.isFalse(sessionEnded(failure('VALIDATION_FAILED', 422)))
+    assert.isFalse(
+      sessionEnded(
+        failure('VALIDATION_FAILED', 422, {
+          errors: [{ field: 'phone', code: 'unknown_field', message: 'Unknown field' }],
+        })
+      )
+    )
+    // The business answers keep their meaning on a signed-in page.
+    assert.deepEqual(placeOutcomeOf(failure('OUT_OF_STOCK', 409), true), { kind: 'refused' })
+    assert.deepEqual(placeOutcomeOf(failure('RATE_LIMITED', 429), true), { kind: 'rate_limited' })
+  })
 
   test('T-UI-017 a failed quote: the verify panel, the paused panel, the wait, a gone address, the guest fields', ({
     assert,
@@ -548,8 +639,12 @@ test.group(
   'T-UI-017 what happens to the intent after each outcome [08 §11.4 outcomes table]',
   () => {
     const quoted = quote([shop('a', [{ id: 'l1', price: 1 }])])
-    const kindOf = (code: string, status: number, extra: Partial<Problem> = {}): SendResult =>
-      placeOutcomeOf(failure(code, status, extra))
+    const kindOf = (
+      code: string,
+      status: number,
+      extra: Partial<Problem> = {},
+      signedIn = false
+    ): SendResult => placeOutcomeOf(failure(code, status, extra), signedIn)
 
     // One row for each row of the table, and what the intent does on a first send and on a resend.
     const rows: { row: string; result: SendResult; first: IntentAction; resend: IntentAction }[] = [
@@ -626,7 +721,41 @@ test.group(
         first: 'keep',
         resend: 'keep',
       },
-      { row: 'another 403', result: kindOf('FORBIDDEN', 403), first: 'keep', resend: 'keep' },
+      {
+        row: 'another 403 on a guest page',
+        result: kindOf('FORBIDDEN', 403),
+        first: 'keep',
+        resend: 'keep',
+      },
+      {
+        row: '403 FORBIDDEN, the stale token, on a signed-in page (session_ended)',
+        result: kindOf('FORBIDDEN', 403, {}, true),
+        first: 'ready',
+        resend: 'keep',
+      },
+      {
+        row: '422 unknown_field at address_id on a signed-in page (session_ended)',
+        result: kindOf(
+          'VALIDATION_FAILED',
+          422,
+          { errors: [{ field: 'address_id', code: 'unknown_field', message: 'Unknown field' }] },
+          true
+        ),
+        first: 'ready',
+        resend: 'keep',
+      },
+      {
+        row: '401 UNAUTHENTICATED on a signed-in page (session_ended)',
+        result: kindOf('UNAUTHENTICATED', 401, {}, true),
+        first: 'ready',
+        resend: 'keep',
+      },
+      {
+        row: 'session_ended as the page classifies it',
+        result: { kind: 'session_ended' },
+        first: 'ready',
+        resend: 'keep',
+      },
       { row: '5xx', result: kindOf('INTERNAL', 500), first: 'keep', resend: 'keep' },
       {
         row: 'timeout or network error',
@@ -827,6 +956,251 @@ test.group(
       assert.equal(checkPhase('none', false), 'none')
       assert.equal(checkPhase('failed', false), 'failed')
       assert.equal(checkPhase('none', true), 'none')
+    })
+  }
+)
+
+test.group(
+  "T-UI-017 a guest's expired session: one refresh, one retry [07 §3.3, 08 §7.1, 06 §7]",
+  () => {
+    // The stale-token answer, as a thrown error the guard is told to recognise.
+    class Stale extends Error {}
+    class Other extends Error {}
+    const isStale = (error: unknown) => error instanceof Stale
+
+    // A call that fails with each of `outcomes` in turn (an Error) or answers (anything else).
+    function calls(...outcomes: unknown[]) {
+      const sent: number[] = []
+      const send = async () => {
+        const outcome = outcomes[sent.length]
+        sent.push(sent.length + 1)
+        if (outcome instanceof Error) throw outcome
+        return outcome
+      }
+      return { send, sent }
+    }
+
+    test('T-UI-017 a call that works is sent once and asks for no refresh', async ({ assert }) => {
+      const { send, sent } = calls('answer')
+      let refreshes = 0
+      const refresh = async () => {
+        refreshes += 1
+        return true
+      }
+      assert.equal(await retryAfterRefresh(send, { isStale, refresh })(), 'answer')
+      assert.lengthOf(sent, 1)
+      assert.equal(refreshes, 0)
+    })
+
+    test('T-UI-017 the stale-token answer refreshes once and sends the same call again, whose answer is the result', async ({
+      assert,
+    }) => {
+      const { send, sent } = calls(new Stale(), 'second')
+      let refreshes = 0
+      const refresh = async () => {
+        refreshes += 1
+        return true
+      }
+      assert.equal(await retryAfterRefresh(send, { isStale, refresh })(), 'second')
+      assert.lengthOf(sent, 2)
+      assert.equal(refreshes, 1)
+    })
+
+    test('T-UI-017 an error that is not the stale token is not retried and asks for no refresh', async ({
+      assert,
+    }) => {
+      const other = new Other()
+      const { send, sent } = calls(other, 'never')
+      let refreshes = 0
+      const refresh = async () => {
+        refreshes += 1
+        return true
+      }
+      const caught = await retryAfterRefresh(send, { isStale, refresh })().then(
+        () => null,
+        (error: unknown) => error
+      )
+      assert.strictEqual(caught, other)
+      assert.lengthOf(sent, 1)
+      assert.equal(refreshes, 0)
+    })
+
+    test('T-UI-017 a refresh that fails gives the first error back and sends nothing more', async ({
+      assert,
+    }) => {
+      const first = new Stale()
+      const { send, sent } = calls(first, 'never')
+      const guarded = retryAfterRefresh(send, { isStale, refresh: async () => false })
+      const caught = await guarded().then(
+        () => null,
+        (error: unknown) => error
+      )
+      assert.strictEqual(caught, first)
+      assert.lengthOf(sent, 1)
+    })
+
+    test("T-UI-017 a second failure is the retry's own, and it is not retried again", async ({
+      assert,
+    }) => {
+      const second = new Stale()
+      const { send, sent } = calls(new Stale(), second, 'never')
+      let refreshes = 0
+      const refresh = async () => {
+        refreshes += 1
+        return true
+      }
+      const caught = await retryAfterRefresh(send, { isStale, refresh })().then(
+        () => null,
+        (error: unknown) => error
+      )
+      assert.strictEqual(caught, second)
+      assert.lengthOf(sent, 2)
+      assert.equal(refreshes, 1)
+    })
+
+    test('T-UI-017 one refresh serves the whole call, though the guard runs again (IDEMPOTENCY_IN_PROGRESS)', async ({
+      assert,
+    }) => {
+      const { send, sent } = calls(new Stale(), new Stale(), new Stale())
+      let refreshes = 0
+      const refresh = async () => {
+        refreshes += 1
+        return true
+      }
+      const guarded = retryAfterRefresh(send, { isStale, refresh })
+      // The first run refreshes and fails again; a later run of the same guard fails the same way
+      // and asks for no second refresh.
+      await guarded().catch(() => null)
+      await guarded().catch(() => null)
+      assert.equal(refreshes, 1)
+      assert.lengthOf(sent, 3)
+    })
+  }
+)
+
+test.group(
+  "T-UI-017 a signed-in customer's 403: only a session that ended is the end of it [07 §3.3, 08 §7.1]",
+  () => {
+    class Stale extends Error {}
+    class Other extends Error {}
+    const isStale = (error: unknown) => error instanceof Stale
+
+    function calls(...outcomes: unknown[]) {
+      const sent: number[] = []
+      const send = async () => {
+        const outcome = outcomes[sent.length]
+        sent.push(sent.length + 1)
+        if (outcome instanceof Error) throw outcome
+        return outcome
+      }
+      return { send, sent }
+    }
+
+    // The `account` prop as the page serves it (`checkoutAccountJson`).
+    const ACCOUNT = { email_verified: true, has_phone: true }
+
+    // A reload of `account` that answers `account`, and counts how often it was asked.
+    function reload(account: unknown) {
+      const state = { asked: 0 }
+      return {
+        state,
+        reloadAccount: async () => {
+          state.asked += 1
+          return account
+        },
+      }
+    }
+
+    test('T-UI-017 an account still there is an account, signed-in or not verified; nothing else is', ({
+      assert,
+    }) => {
+      assert.isTrue(accountStillSignedIn(ACCOUNT))
+      assert.isTrue(accountStillSignedIn({ email_verified: false, has_phone: false }))
+      assert.isFalse(accountStillSignedIn(null))
+      assert.isFalse(accountStillSignedIn(undefined))
+      assert.isFalse(accountStillSignedIn({}))
+      assert.isFalse(accountStillSignedIn({ has_phone: true }))
+      assert.isFalse(accountStillSignedIn({ email_verified: 'yes' }))
+      assert.isFalse(accountStillSignedIn('account'))
+      assert.isFalse(accountStillSignedIn(false))
+    })
+
+    test('T-UI-017 a stale token while the account is still there: one reload of account, the same call again, its answer is the result', async ({
+      assert,
+    }) => {
+      const { send, sent } = calls(new Stale(), 'second')
+      const { state, reloadAccount } = reload(ACCOUNT)
+      assert.equal(await retryIfSessionLives(send, { isStale, reloadAccount })(), 'second')
+      assert.lengthOf(sent, 2)
+      assert.equal(state.asked, 1)
+    })
+
+    test('T-UI-017 a stale token and no account: the session ended, the 403 stands and nothing is sent again', async ({
+      assert,
+    }) => {
+      const first = new Stale()
+      const { send, sent } = calls(first, 'never')
+      const { state, reloadAccount } = reload(null)
+      const caught = await retryIfSessionLives(send, { isStale, reloadAccount })().then(
+        () => null,
+        (error: unknown) => error
+      )
+      assert.strictEqual(caught, first)
+      assert.lengthOf(sent, 1)
+      assert.equal(state.asked, 1)
+    })
+
+    test('T-UI-017 a reload that could not be made leaves the 403 standing, as no account does', async ({
+      assert,
+    }) => {
+      const first = new Stale()
+      const { send, sent } = calls(first, 'never')
+      // `reloadAccount` answers undefined when the network, a 5xx or a redirect away ended the reload.
+      const { reloadAccount } = reload(undefined)
+      const caught = await retryIfSessionLives(send, { isStale, reloadAccount })().then(
+        () => null,
+        (error: unknown) => error
+      )
+      assert.strictEqual(caught, first)
+      assert.lengthOf(sent, 1)
+    })
+
+    test('T-UI-017 a call that works, or fails for another reason, asks nothing of the server', async ({
+      assert,
+    }) => {
+      const works = calls('answer')
+      const still = reload(ACCOUNT)
+      assert.equal(
+        await retryIfSessionLives(works.send, { isStale, reloadAccount: still.reloadAccount })(),
+        'answer'
+      )
+      const other = new Other()
+      const fails = calls(other, 'never')
+      const caught = await retryIfSessionLives(fails.send, {
+        isStale,
+        reloadAccount: still.reloadAccount,
+      })().then(
+        () => null,
+        (error: unknown) => error
+      )
+      assert.strictEqual(caught, other)
+      assert.lengthOf(fails.sent, 1)
+      assert.equal(still.state.asked, 0)
+    })
+
+    test("T-UI-017 a second 403 after the account was seen is the retry's own answer, and is not retried again", async ({
+      assert,
+    }) => {
+      const second = new Stale()
+      const { send, sent } = calls(new Stale(), second, 'never')
+      const { state, reloadAccount } = reload(ACCOUNT)
+      const caught = await retryIfSessionLives(send, { isStale, reloadAccount })().then(
+        () => null,
+        (error: unknown) => error
+      )
+      assert.strictEqual(caught, second)
+      assert.lengthOf(sent, 2)
+      assert.equal(state.asked, 1)
     })
   }
 )
