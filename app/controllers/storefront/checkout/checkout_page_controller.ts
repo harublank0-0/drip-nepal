@@ -37,6 +37,12 @@ import { placeJson } from '#transformers/logistics/location_transformer'
  *   converted the cart, so the page renders, with the empty cart, and says that
  *   the order was placed (02 J-05 Recovery row, AC-J05-12). A cart that has
  *   lines, none of them buyable, still goes to `/cart`, where each line says why.
+ *   These redirects are for a full visit. An Inertia partial reload of this page
+ *   (`X-Inertia-Partial-Data` with `X-Inertia-Partial-Component` naming it, which
+ *   is what the order check sends for `placed_order` and `cart`, 08 §11.4) is never
+ *   sent away: it answers the props it asks for, with `placed_order` null when
+ *   there is none, so the browser learns that no order was found instead of being
+ *   taken to `/cart` in the middle of its check.
  *   The page reads only: it makes no cart and sets no cookie.
  * - `placed_order`: the caller's newest order of the last 72 hours, the time a
  *   `placeOrder` key is kept (`recentPlacedOrder`): `number`, `placed_at` and
@@ -45,9 +51,10 @@ import { placeJson } from '#transformers/logistics/location_transformer'
  *   (`guestOrderNumbers`) and among the orders with no account, so another
  *   customer's order never appears. R1-S has no `listMyOrders`, so this is what
  *   the page checks when an answer to "Place order" was lost: the browser reads
- *   it again with a partial reload and compares it with what it sent (08 §11.4).
- *   It is on every render, whatever the cart: a customer who still has items
- *   gets their last order too, and the page decides what to show.
+ *   it again, with `cart`, by a partial reload and compares it with what it sent,
+ *   and only an empty cart can mean that an order converted it (08 §11.4). It is
+ *   on every render, whatever the cart: a customer who still has items gets their
+ *   last order too, and the page decides what to show.
  * - `account`: null for a guest; for a signed-in customer `email_verified` and
  *   `has_phone` and nothing else of the account (`checkoutAccountJson`).
  * - `addresses`: a signed-in customer's address book exactly as `/account/addresses`
@@ -70,6 +77,17 @@ import { placeJson } from '#transformers/logistics/location_transformer'
  * - The page is personal: `private, no-store`, so no shared cache keeps one
  *   customer's address book for the next. The redirect carries it too.
  */
+const COMPONENT = 'storefront/checkout'
+
+// Whether the request is an Inertia partial reload of this very page (`router.reload({ only })`).
+function isPartialReload(ctx: HttpContext) {
+  const { request } = ctx
+  return (
+    Boolean(request.header('x-inertia-partial-data')) &&
+    request.header('x-inertia-partial-component') === COMPONENT
+  )
+}
+
 export default class CheckoutPageController {
   async show(ctx: HttpContext) {
     ctx.response.header('Cache-Control', 'private, no-store')
@@ -81,8 +99,9 @@ export default class CheckoutPageController {
         ? { kind: 'user', userId: String(user.id) }
         : { kind: 'guest', numbers: guestOrderNumbers(ctx) }
     )
-    // Nothing to check out goes to the cart, unless the empty cart is an order that was just placed.
-    if (!hasBuyableLine(view) && !(view.itemCount === 0 && recent)) {
+    // A full visit with nothing to check out goes to the cart, unless the empty cart is an order that
+    // was just placed. A partial reload of this page is never sent away: it asks for props.
+    if (!isPartialReload(ctx) && !hasBuyableLine(view) && !(view.itemCount === 0 && recent)) {
       return ctx.response.redirect().toPath('/cart')
     }
 
@@ -99,7 +118,7 @@ export default class CheckoutPageController {
     }
     const provinces = await activeProvinces()
     const policies = await shopReturnPolicies(view.shops.map((shop) => shop.slug))
-    return ctx.inertia.render('storefront/checkout', {
+    return ctx.inertia.render(COMPONENT, {
       cart: cartPageJson(view, mediaPublicUrl),
       placed_order: recent ? recentOrderJson(recent) : null,
       account,

@@ -35,11 +35,14 @@ import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
  *   the intent stays frozen until an answer settles it.
  *
  * Focus (08 §11.7 rule 4, focus or announcement, not both): each phase has a
- * heading that says it, and the heading takes focus when the panel appears and
- * whenever the phase changes (a new element for each phase, `key`), so a screen
- * reader reads the new state once; nothing is written to a live region. The
- * heading is not pulled back when the customer has already moved focus to
- * something else, such as the way back to the cart or the site's navigation.
+ * heading that says it, and the heading takes focus when the panel appears after
+ * a call (`focus`) and whenever the phase changes (a new element for each phase,
+ * `key`), so a screen reader reads the new state once; nothing is written to a
+ * live region. The panel that a `sent` intent found at load brings up (`focus`
+ * false) moves no focus on that first render, as no first render does (08 §9.1);
+ * its later phases do. The heading is not pulled back when the customer has
+ * already moved focus to something else, such as the way back to the cart or the
+ * site's navigation.
  */
 export const CHECK_RETRY_ID = 'checkout-check-retry'
 const HEADING_ID = 'checkout-check-heading'
@@ -78,6 +81,7 @@ export function CheckingOrderPanel({
   placing,
   retryIn,
   onRetry,
+  focus,
 }: {
   phase: CheckPhase
   // What the stored order would place, in paisa; null when the intent is no longer there.
@@ -87,9 +91,15 @@ export function CheckingOrderPanel({
   placing: boolean
   retryIn: number
   onRetry: () => void
+  // The panel came up after a call, so its heading takes focus; false when the page opened on it.
+  focus: boolean
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null)
+  // The phase whose heading has had its turn: a panel that opens with no focus move starts as shown.
+  const turned = useRef<CheckPhase | null>(focus ? null : phase)
   useEffect(() => {
+    if (turned.current === phase) return
+    turned.current = phase
     // Focus is on the page itself when nothing the customer chose holds it: the panel just came
     // up, or the button they pressed has gone. Anything else they moved to stays where it is.
     const active = document.activeElement

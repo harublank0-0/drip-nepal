@@ -375,7 +375,7 @@ export function changesBetween(before: Quote, after: Quote): QuoteChanges {
  *   the key is no longer needed, the page shows the reason and asks for a
  *   current quote. A `CART_CHANGED` for a cart another tab already converted
  *   is "This order was already placed" instead: the page reads the customer's
- *   latest order first (`placedSince`).
+ *   latest order and cart first (`lookupOf`, `already`).
  * - `invalid`: 422 `VALIDATION_FAILED`, nothing was stored.
  * - `unverified`, `rate_limited`, `paused`: 403 `EMAIL_NOT_VERIFIED`, 429, 503
  *   `PROVIDER_UNAVAILABLE`.
@@ -585,13 +585,14 @@ export function matchesIntent(order: PlacedOrder | null, intent: IntentFacts): b
  * what the panel it shows says:
  * - `checking`: looking for it; the panel says so, or, while the browser is
  *   offline, waits for the connection (`checkPhase`);
- * - `found`: the order the intent asked for exists (`matchesIntent`);
- * - `none`: the list was read and holds no such order, so "Try again" resends
- *   the same key and body;
- * - `failed`: the list could not be read (the network, a 5xx), which leads to
+ * - `found`: the order the intent asked for exists (`matchesIntent`) and the
+ *   cart is empty, so it is this cart that the order converted;
+ * - `none`: the read holds no such order, so "Try again" resends the same key
+ *   and body, and the replay decides;
+ * - `failed`: the read could not be made (the network, a 5xx), which leads to
  *   the same "Try again";
  * - `already`: a 409 `CART_CHANGED` after an order of the customer's was placed
- *   since this page opened (AC-J05-18).
+ *   since this page opened, and the cart is empty (AC-J05-18).
  */
 export type Lookup =
   | { kind: 'checking' }
@@ -600,11 +601,44 @@ export type Lookup =
   | { kind: 'found'; order: PlacedOrder }
   | { kind: 'already'; order: PlacedOrder }
 
-// What the list read shows: the order that was asked for, or none.
-export function lookupOf(order: PlacedOrder | null, intent: IntentFacts | null): Lookup {
-  return order !== null && intent !== null && matchesIntent(order, intent)
-    ? { kind: 'found', order }
-    : { kind: 'none' }
+// Whether a reloaded `cart` prop has no line: the cart that an order converted. Anything unreadable is not.
+export function cartHasNoLines(cart: unknown): boolean {
+  return isRecord(cart) && cart.item_count === 0
+}
+
+/*
+ * What an order is looked for as:
+ * - `sent`: the lost answer of an intent, which `matchesIntent` recognises;
+ * - `opened`: a 409 `CART_CHANGED`, for an order placed since the page opened
+ *   at `since` (client time, less the clock tolerance).
+ */
+export type LookupBasis =
+  | { kind: 'sent'; intent: IntentFacts | null }
+  | { kind: 'opened'; since: number | null }
+
+/*
+ * What a read of the customer's latest order shows (08 §11.4 "Checking your
+ * order…", 02 AC-J05-18): `found` for the order the intent asked for, `already`
+ * for an order placed since the page opened, otherwise `none`. In both cases the
+ * cart read with it must have no line (`cartEmpty`): an order that matches by time
+ * and total, or was placed a minute ago, did not necessarily convert this cart.
+ * An earlier order for the same total, with the same item added again since, or a
+ * quantity changed in another tab, leaves lines in the cart, so it says nothing
+ * of this one: the replay of "Try again" decides the first, an ordinary refusal
+ * the second.
+ */
+export function lookupOf(
+  order: PlacedOrder | null,
+  cartEmpty: boolean,
+  basis: LookupBasis
+): Lookup {
+  if (order === null || !cartEmpty) return { kind: 'none' }
+  if (basis.kind === 'sent') {
+    return basis.intent !== null && matchesIntent(order, basis.intent)
+      ? { kind: 'found', order }
+      : { kind: 'none' }
+  }
+  return placedSince(order, basis.since) ? { kind: 'already', order } : { kind: 'none' }
 }
 
 // What the "Checking your order…" panel shows: looking, offline and waiting, or the two ends that offer "Try again".

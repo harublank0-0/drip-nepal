@@ -2,6 +2,7 @@ import { test } from '@japa/runner'
 import type { Problem } from '#shared/api/problem'
 import {
   blockersOf,
+  cartHasNoLines,
   changesBetween,
   checkPhase,
   CLOCK_TOLERANCE_MS,
@@ -760,14 +761,62 @@ test.group(
       assert.isNull(placedOrderOf({ ...good, grand_total: { amount_minor: Number.NaN } }))
     })
 
-    test('T-UI-017 the list read is the order when it matches, and none when it does not or there is no intent', ({
+    test('T-UI-017 the read is the order asked for when it matches and the cart has no line, and none when it does not or there is no intent [08 §11.4]', ({
       assert,
     }) => {
       const found = order(2000)
-      assert.deepEqual(lookupOf(found, intent()), { kind: 'found', order: found })
-      assert.deepEqual(lookupOf(order(2000, TOTAL + 100), intent()), { kind: 'none' })
-      assert.deepEqual(lookupOf(null, intent()), { kind: 'none' })
-      assert.deepEqual(lookupOf(found, null), { kind: 'none' })
+      const sent = (facts: ReturnType<typeof intent> | null = intent()) => ({
+        kind: 'sent' as const,
+        intent: facts,
+      })
+      assert.deepEqual(lookupOf(found, true, sent()), { kind: 'found', order: found })
+      assert.deepEqual(lookupOf(order(2000, TOTAL + 100), true, sent()), { kind: 'none' })
+      assert.deepEqual(lookupOf(null, true, sent()), { kind: 'none' })
+      assert.deepEqual(lookupOf(found, true, sent(null)), { kind: 'none' })
+      assert.deepEqual(lookupOf(found, true, sent(intent(null))), { kind: 'none' })
+    })
+
+    test('T-UI-017 a cart that still has lines is not the cart the order converted: the matching order is not found [08 §11.4]', ({
+      assert,
+    }) => {
+      // Order 1 for the same total, then the same item added again and sent, its request lost
+      // before the server: time and total match order 1, but the cart is not empty.
+      const earlier = order(60_000)
+      assert.isTrue(matchesIntent(earlier, intent()))
+      assert.deepEqual(lookupOf(earlier, false, { kind: 'sent', intent: intent() }), {
+        kind: 'none',
+      })
+      assert.deepEqual(lookupOf(earlier, true, { kind: 'sent', intent: intent() }), {
+        kind: 'found',
+        order: earlier,
+      })
+    })
+
+    test('T-UI-017 already placed needs an order placed since the page opened and an empty cart [AC-J05-18]', ({
+      assert,
+    }) => {
+      const placed = order(30_000)
+      const opened = (since: number | null = SENT) => ({ kind: 'opened' as const, since })
+      assert.deepEqual(lookupOf(placed, true, opened()), { kind: 'already', order: placed })
+      // The tolerance of 5 minutes before the page opened still counts, and one millisecond more does not.
+      assert.equal(lookupOf(order(-CLOCK_TOLERANCE_MS), true, opened()).kind, 'already')
+      assert.equal(lookupOf(order(-CLOCK_TOLERANCE_MS - 1), true, opened()).kind, 'none')
+      // A quantity changed in another tab, within 5 minutes of an earlier order: lines remain.
+      assert.deepEqual(lookupOf(placed, false, opened()), { kind: 'none' })
+      assert.deepEqual(lookupOf(null, true, opened()), { kind: 'none' })
+      assert.deepEqual(lookupOf(placed, true, opened(null)), { kind: 'none' })
+    })
+
+    test('T-UI-017 only a reloaded cart with item_count 0 has no line; anything unreadable has', ({
+      assert,
+    }) => {
+      assert.isTrue(cartHasNoLines({ item_count: 0, shops: [] }))
+      assert.isFalse(cartHasNoLines({ item_count: 3 }))
+      assert.isFalse(cartHasNoLines({ item_count: '0' }))
+      assert.isFalse(cartHasNoLines({}))
+      assert.isFalse(cartHasNoLines(null))
+      assert.isFalse(cartHasNoLines(undefined))
+      assert.isFalse(cartHasNoLines(0))
     })
 
     test('T-UI-017 the panel waits while offline and shows the two ends as they are', ({

@@ -79,7 +79,10 @@ import { publishedPlain } from '#tests/support/storefront_products'
  *   cart with it; a guest whose session lists the order gets it after placing,
  *   and a browser that did not place it gets the redirect; another customer's
  *   order, a guest's order for an account and an account's order for a guest
- *   never appear. `recentPlacedOrder` itself: a guest's list finds only orders
+ *   never appear. A partial reload of the page is never redirected, as the
+ *   order check needs: with an empty cart and no recent order it answers 200,
+ *   `placed_order` null and the empty cart, while a full visit still goes to
+ *   `/cart`. `recentPlacedOrder` itself: a guest's list finds only orders
  *   with no account, the newest in the window, and no list is no order.
  *
  * The limiter store commits on its own connection, so each test deletes the keys
@@ -574,6 +577,12 @@ test.group('T-CHK-019 the checkout page after an order was placed', (group) => {
     assert.notProperty(partial.page.props, 'cart')
     assert.notProperty(partial.page.props, 'addresses')
     assert.notProperty(partial.page.props, 'account')
+
+    // With `cart`, as the order check asks: the converted cart has no line, which is what makes
+    // the order this cart's (`cartHasNoLines`).
+    const withCart = await partialVisit(s.client, PATH, 'placed_order,cart')
+    assert.deepEqual(withCart.page.props.placed_order, expected)
+    assert.equal((withCart.page.props.cart as CartProps).item_count, 0)
   })
 
   test('T-CHK-019 an order older than 72 hours is not recovered: the empty cart goes to /cart; one inside the window is, and the newest wins [AC-J05-12, A-32]', async ({
@@ -621,6 +630,54 @@ test.group('T-CHK-019 the checkout page after an order was placed', (group) => {
     const partial = await partialVisit(s.client, PATH, 'placed_order')
     assert.equal(partial.status, 200)
     assert.equal((partial.page.props.placed_order as PlacedOrderProps).number, number)
+  })
+
+  test('T-CHK-019 a partial reload of the page is never redirected: with an empty cart and no recent order it answers placed_order null and the empty cart, while a full visit still goes to /cart [AC-J05-12, 08 §11.4]', async ({
+    assert,
+  }) => {
+    // A signed-in customer with no cart and no order, and a guest with neither.
+    const { client } = await customer()
+    const stranger = await visitor()
+    for (const [who, label] of [
+      [client, 'a signed-in customer'],
+      [stranger, 'a guest'],
+    ] as const) {
+      assertRedirectsToCart(assert, await html(who, PATH), `${label}, a full visit`)
+
+      // What the order check asks for: 200 and the two props, `placed_order` empty and the cart too.
+      const partial = await partialVisit(who, PATH, 'placed_order,cart')
+      assert.equal(partial.status, 200, `${label}, the partial reload`)
+      assert.equal(partial.page.component, 'storefront/checkout')
+      assert.equal(cacheControl(partial), 'private, no-store')
+      assert.isNull(partial.page.props.placed_order)
+      assert.equal((partial.page.props.cart as CartProps).item_count, 0)
+      assert.notProperty(partial.page.props, 'addresses')
+
+      // A reload that names another page's component is no partial reload of this one: it is redirected.
+      const elsewhere = await who.browser.request(PATH, {
+        headers: {
+          'X-Inertia': 'true',
+          'X-Inertia-Version': await versionOfBuild(),
+          'X-Inertia-Partial-Component': 'storefront/cart',
+          'X-Inertia-Partial-Data': 'cart',
+          'X-Forwarded-For': who.ip,
+        },
+      })
+      assert.equal(elsewhere.status, 302, `${label}, a reload of another page`)
+      assert.equal(elsewhere.headers.get('location'), '/cart')
+    }
+
+    // A cart that was emptied without an order: the same.
+    const s = await userWithCart()
+    for (const line of [s.bmLine, s.wmLine]) {
+      const removed = await call(s.client, 'DELETE', `${ITEMS}/${line}`)
+      assert.equal(removed.status, 200, removed.text)
+    }
+    assertRedirectsToCart(assert, await html(s.client, PATH), 'an emptied cart, a full visit')
+    const emptied = await partialVisit(s.client, PATH, 'placed_order,cart')
+    assert.equal(emptied.status, 200)
+    assert.isNull(emptied.page.props.placed_order)
+    assert.equal((emptied.page.props.cart as CartProps).item_count, 0)
   })
 
   test('T-CHK-019 a cart that has lines, none of them buyable, still goes to /cart, whatever the customer ordered lately; only an empty cart is an order placed [AC-J05-01 "Empty", AC-J05-12]', async ({
