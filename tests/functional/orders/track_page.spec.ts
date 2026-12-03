@@ -36,7 +36,9 @@ import { insertCourierAccount, insertPickupAddress, insertStaff } from '#tests/s
  * - T-ORD-013 (the tracking page), the form: `/track` answers 200 as
  *   `storefront/track` to a guest and to a signed-in customer, as server HTML and as
  *   an Inertia visit, with `X-Robots-Tag: noindex` and the robots tag, never stored
- *   (`no-store`), its canonical URL in `seo`, and its labelled fields in the markup.
+ *   (`no-store`), its canonical URL in `seo`, and its labelled fields in the markup,
+ *   the order number's with `autocapitalize="characters"`, `autocomplete="off"` and
+ *   `spellcheck="false"`.
  * - T-ORD-013, who reads `/track/{number}` (T-SEC-002, the guest tracking case): the
  *   guest browser that placed the order, another guest browser after a successful
  *   lookup with the number and `PHONE`, and the order's account read it, never
@@ -52,7 +54,10 @@ import { insertCourierAccount, insertPickupAddress, insertStaff } from '#tests/s
  *   line that tracking comes later; then the live shipment's stage, courier,
  *   tracking number and link, which opens in a new tab with `noopener`; a cancelled
  *   courier booking of the same shop order, newer than the live one, is not the one
- *   shown, and none of its details reach the page.
+ *   shown, and none of its details reach the page. A shop order the shop rejected
+ *   says nothing about tracking, with no shipment and with a live manual shipment
+ *   still at `preparing` (`packed`): neither "The shop will add tracking when it
+ *   ships." nor "The shop is getting this package ready.".
  * - T-ORD-013, the timeline: a `customer` event is in `events`, oldest first, after
  *   the `order.placed` of `placeOrder`; an `internal` note and the `shop` event that
  *   `placeOrder` writes are in neither the props nor the markup.
@@ -202,6 +207,17 @@ test.group('T-ORD-013 the tracking page', (group) => {
       assert.match(view.markup, /<label[^>]*for="track-number"[^>]*>Order number<\/label>/, label)
       assert.match(view.markup, /<label[^>]*for="track-phone"[^>]*>Mobile number<\/label>/, label)
       assert.include(view.markup, 'Find my order', label)
+      // The order number is typed as printed: capitals on a phone keyboard, no autofill, no spelling marks.
+      // React's server markup keeps these names in camelCase (`autoComplete`); HTML reads them in any case.
+      const numberInput = /<input\b[^>]*\bid="track-number"[^>]*>/.exec(view.markup)?.[0] ?? ''
+      assert.isNotEmpty(numberInput, label)
+      for (const attribute of [
+        /\bautocapitalize="characters"/i,
+        /\bautocomplete="off"/i,
+        /\bspellcheck="false"/i,
+      ]) {
+        assert.match(numberInput, attribute, label)
+      }
 
       const visited = await visit(client, FORM)
       assert.equal(visited.status, 200, label)
@@ -421,6 +437,54 @@ test.group('T-ORD-013 the tracking page', (group) => {
       assert.notInclude(props, detail)
       assert.notInclude(view.markup, detail)
     }
+  })
+
+  test('T-ORD-013 a shop order the shop rejected says nothing about tracking, with no shipment and with a manual shipment still being prepared [AC-J07-06]', async ({
+    assert,
+  }) => {
+    const placed = await placedGuestOrder()
+    const path = pathOf(placed.number)
+    const shopOrder = await shopOrderOf(placed.number)
+    const assertNoTrackingLine = (markup: string, label: string) => {
+      assert.notInclude(markup, 'The shop will add tracking when it ships.', label)
+      assert.notInclude(markup, 'The shop is getting this package ready.', label)
+    }
+
+    // The shop rejected the order: `shop_orders_rejected_check` wants the reason and the time with the
+    // status, and `shop_orders_acceptance_due_check` keeps the deadline of an order that awaited the shop.
+    await db
+      .from('shop_orders')
+      .where('id', shopOrder.id)
+      .update({
+        status: 'rejected',
+        rejection_reason: 'out_of_stock',
+        rejected_at: new Date(),
+        acceptance_due_at: new Date(Date.now() + 3_600_000),
+      })
+    const bare = await html(placed.client, path)
+    assert.equal(bare.status, 200)
+    const [bareShopOrder] = orderOf(bare.page).shop_orders
+    assert.equal(bareShopOrder.status, 'rejected')
+    assert.isNull(bareShopOrder.shipment)
+    assert.include(bare.markup, 'The shop could not fill this package')
+    assertNoTrackingLine(bare.markup, 'no shipment')
+
+    // A manual shipment the shop had packed before it rejected: live, and still at `preparing`.
+    const packedAt = new Date()
+    await db.table('shipments').insert({
+      shop_order_id: shopOrder.id,
+      shop_id: shopOrder.shopId,
+      status: 'packed',
+      created_at: packedAt,
+      updated_at: packedAt,
+    })
+    const packed = await html(placed.client, path)
+    assert.equal(packed.status, 200)
+    const [packedShopOrder] = orderOf(packed.page).shop_orders
+    assert.equal(packedShopOrder.status, 'rejected')
+    assert.equal(packedShopOrder.shipment?.stage, 'preparing')
+    assert.include(packed.markup, 'The shop could not fill this package')
+    assertNoTrackingLine(packed.markup, 'a packed shipment')
   })
 
   test('T-ORD-013 the timeline shows the customer events, oldest first; an internal note and the shop event placeOrder writes are in neither the props nor the markup', async ({

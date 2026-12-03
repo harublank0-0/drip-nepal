@@ -4226,8 +4226,8 @@ paths:
         Proposed name (06 §13.4); built in R1-S part 5a. Anyone may call it. It finds a guest
         order (no account) whose `contact_phone_hash` is the keyed blind index of `phone`, the
         index being computed on every call before the read, so a miss and a hit cost the same.
-        A hit puts the number in the session's `guest_orders`, so this browser reads
-        `/track/{number}` (07 §4.6), and answers the number and that address. Every miss
+        A hit puts the number in the session's `tracked_orders`, so this browser reads
+        `/track/{number}` and nothing else (07 §3.2, §4.6), and answers the number and that address. Every miss
         answers the same 404 `NOT_FOUND` with one `detail`: an unknown number, a wrong phone,
         an account's order, and a signed-in caller, since an account never reads a guest order.
         `order_number` is trimmed and upper-cased before it is checked.

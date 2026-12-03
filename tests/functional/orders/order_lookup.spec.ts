@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
+import { GUEST_ORDERS_KEPT } from '#controllers/support/guest_orders'
 import { resetDeliveryFeeCache } from '#modules/logistics/delivery_fee'
 import { clientNetwork } from '#modules/platform/rate_limits'
 import { resetCheckoutStatusCache } from '#modules/platform/settings'
@@ -19,6 +20,7 @@ import {
 import { forgetKeys, type Guest } from '#tests/support/identity'
 import { html, visit } from '#tests/support/inertia_pages'
 import { useJobBoss } from '#tests/support/jobs'
+import { insertGuestOrder } from '#tests/support/schema_rows'
 
 /*
  * `lookupOrder` (name proposed; `POST /api/v1/orders/lookup`; docs/01 §4.7; 07
@@ -35,6 +37,13 @@ import { useJobBoss } from '#tests/support/jobs'
  *   that did not look the number up still does not (T-SEC-002, the guest tracking
  *   case). It works while `checkout_enabled` is off, because tracking is not
  *   checkout.
+ * - T-ORD-013, what a lookup gives (T-SEC-002): the tracking page only. A browser
+ *   that looked an order up but did not place it gets the 404 page at
+ *   `/checkout/complete/{number}`, and `/checkout` still sends it to `/cart` when
+ *   it has no cart, because the checkout recovery reads only the orders it placed
+ *   (`guest_orders`, while a lookup writes `tracked_orders`). Five lookups of
+ *   other orders in the browser that placed an order do not take its
+ *   order-complete page away.
  * - T-ORD-013, the misses (T-SEC-002): an unknown number, a wrong phone, an
  *   account's order with its recipient's phone and a signed-in caller with the
  *   right pair all answer the same 404 `NOT_FOUND`, with one `detail` and a body
@@ -44,9 +53,13 @@ import { useJobBoss } from '#tests/support/jobs'
  *   does not take and a query parameter are refused before anything is read.
  * - T-ORD-013, the limits (06 §9.1 [Assumption]): the 6th lookup of one number from
  *   one network in an hour is 429 `RATE_LIMITED` with `Retry-After`, while another
- *   network still finds the order; the 21st lookup of one number in an hour, from
- *   four networks and then a fifth with the right pair, is 429; the 31st of one
- *   network is 429 whatever the number, and another network is not affected.
+ *   network still finds the order; a network past its own 5 takes no backstop
+ *   point, so after three networks spent 5 each and one of them was refused 6
+ *   more times, a fourth network's 5 lookups are still read (points 16 to 20), and
+ *   only then is the 21st lookup of the number, from a fifth network with the
+ *   right pair, 429; the 31st call of one network is 429 whatever the number, a
+ *   malformed call (422) having taken its point too, and another network is not
+ *   affected.
  *
  * The limiter store commits on its own connection, so each test deletes the keys
  * it made (docs/10 §3.3): the networks' through `forgetMade`, the numbers' here.
@@ -159,6 +172,63 @@ test.group('T-ORD-013 the order lookup', (group) => {
     assert.equal(response.status, 200, response.text)
     const after = await db.from('orders').where('number', placed.number).firstOrFail()
     assert.deepEqual(after, before)
+  })
+
+  test('T-ORD-013 a lookup opens the tracking page only: the browser that looked the order up but did not place it gets the 404 page at /checkout/complete, and /checkout still sends it to /cart [T-SEC-002]', async ({
+    assert,
+  }) => {
+    const placed = await placedGuestOrder()
+    const finder = await visitor()
+    const completePath = `/checkout/complete/${placed.number}`
+
+    const found = await lookup(finder, { order_number: placed.number, phone: PHONE })
+    assert.equal(found.status, 200, found.text)
+    assert.equal(await pageStatus(finder, `/track/${placed.number}`), 200)
+
+    // The order-complete page is for the browser that placed the order: the lookup does not open it.
+    const complete = await html(finder, completePath)
+    assert.equal(complete.status, 404)
+    assert.equal(complete.page?.component, 'errors/not_found')
+    assert.notProperty(complete.page!.props, 'order')
+    const completeVisit = await visit(finder, completePath)
+    assert.equal(completeVisit.status, 404)
+    assert.notProperty(completeVisit.page.props, 'order')
+
+    // The checkout recovery looks among the orders this browser placed: with no cart and none placed, it is the redirect.
+    const checkout = await html(finder, '/checkout')
+    assert.equal(checkout.status, 302)
+    assert.equal(checkout.headers.get('location'), '/cart')
+
+    // The browser that placed the order still reads both pages.
+    assert.equal(await pageStatus(placed.client, completePath), 200)
+    assert.equal(await pageStatus(placed.client, `/track/${placed.number}`), 200)
+  })
+
+  test('T-ORD-013 five lookups of other orders in the browser that placed an order do not take its order-complete page away [T-SEC-002]', async ({
+    assert,
+  }) => {
+    const placed = await placedGuestOrder()
+    const completePath = `/checkout/complete/${placed.number}`
+    assert.equal(await pageStatus(placed.client, completePath), 200)
+
+    // Five other guest orders whose buyer gave `PHONE`, each looked up from the browser that placed the first.
+    const others: string[] = []
+    for (let n = 0; n < GUEST_ORDERS_KEPT; n++) {
+      const other = await insertGuestOrder({ contact_phone_hash: recipientPhoneHash() })
+      others.push(other.number)
+    }
+    for (const number of others) {
+      const response = await lookup(placed.client, { order_number: number, phone: PHONE })
+      assert.equal(response.status, 200, `${number}: ${response.text}`)
+    }
+
+    // The placed order keeps its pages; the five looked-up ones open their tracking pages and no more.
+    assert.equal(await pageStatus(placed.client, completePath), 200)
+    assert.equal(await pageStatus(placed.client, `/track/${placed.number}`), 200)
+    for (const number of others) {
+      assert.equal(await pageStatus(placed.client, `/track/${number}`), 200, number)
+      assert.equal(await pageStatus(placed.client, `/checkout/complete/${number}`), 404, number)
+    }
   })
 
   test('T-ORD-013 every miss answers the same 404 with one detail and no more than the request ID to tell them apart; none gives the browser the page [T-SEC-002]', async ({
@@ -295,17 +365,32 @@ test.group('T-ORD-013 the order lookup', (group) => {
     assert,
   }) => {
     const placed = await placedGuestOrder()
-    // Four networks spend 5 each, and one of them tries a 6th, which is refused on its own key.
-    const guessers = [await visitor(), await visitor(), await visitor(), await visitor()]
-    for (const guesser of guessers) {
+    const wrongPhone = { order_number: placed.number, phone: '9861234567' }
+    // Three networks spend 5 each: 15 of the number's 20 backstop points.
+    const guessers = [await visitor(), await visitor(), await visitor()]
+    for (const [index, guesser] of guessers.entries()) {
       for (let attempt = 1; attempt <= 5; attempt++) {
-        const response = await lookup(guesser, { order_number: placed.number, phone: '9861234567' })
-        assert.equal(response.status, 404, `attempt ${attempt}: ${response.text}`)
+        const response = await lookup(guesser, wrongPhone)
+        assert.equal(
+          response.status,
+          404,
+          `network ${index + 1}, attempt ${attempt}: ${response.text}`
+        )
       }
     }
-    const refused = await lookup(guessers[0], { order_number: placed.number, phone: PHONE })
-    assert.equal(refused.status, 429, refused.text)
-    // 20 points are spent on the number; the 21st lookup, from a fifth network and the right pair, is refused.
+    // One of them goes on: each call is refused on its own key, before the backstop is charged.
+    for (let attempt = 6; attempt <= 11; attempt++) {
+      const refused = await lookup(guessers[0], { order_number: placed.number, phone: PHONE })
+      assert.equal(refused.status, 429, `network 1, attempt ${attempt}: ${refused.text}`)
+      assert.equal(refused.body.code, 'RATE_LIMITED')
+    }
+    // Those 6 refusals took no backstop point, so a fourth network's 5 lookups (points 16 to 20) are all read.
+    const fourth = await visitor()
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      const response = await lookup(fourth, wrongPhone)
+      assert.equal(response.status, 404, `network 4, attempt ${attempt}: ${response.text}`)
+    }
+    // 20 points are spent on the number; the 21st lookup, from a fifth network with the right pair, is refused.
     const finder = await visitor()
     const twentyFirst = await lookup(finder, { order_number: placed.number, phone: PHONE })
     assert.equal(twentyFirst.status, 429, twentyFirst.text)
@@ -314,13 +399,19 @@ test.group('T-ORD-013 the order lookup', (group) => {
     assert.equal(await pageStatus(finder, `/track/${placed.number}`), 404)
   })
 
-  test('T-ORD-013 the 31st lookup of one network in an hour is 429, whatever the number, and another network is not affected', async ({
+  test('T-ORD-013 the 31st lookup of one network in an hour is 429, whatever the number, a malformed call having taken its point too, and another network is not affected', async ({
     assert,
   }) => {
     const placed = await placedGuestOrder()
     const busy = await visitor()
     const quiet = await visitor()
     for (let attempt = 1; attempt <= 30; attempt++) {
+      // Every third call is malformed (422): it takes the network's point all the same.
+      if (attempt % 3 === 0) {
+        const malformed = await lookup(busy, { order_number: 'DN-BAD', phone: PHONE })
+        assert.equal(malformed.status, 422, `attempt ${attempt}: ${malformed.text}`)
+        continue
+      }
       const response = await lookup(busy, { order_number: unknownNumber(), phone: PHONE })
       assert.equal(response.status, 404, `attempt ${attempt}: ${response.text}`)
     }
@@ -329,7 +420,7 @@ test.group('T-ORD-013 the order lookup', (group) => {
     assert.equal(next.body.code, 'RATE_LIMITED')
     assert.match(retryAfter(next), /^[1-9]\d*$/)
     assert.equal(await pageStatus(busy, `/track/${placed.number}`), 404)
-    // A malformed body counts too: the network's point is taken before the body is read.
+    // Past the limit a malformed body is refused too: the network's point is taken before the body is read.
     const malformed = await lookup(busy, { order_number: 'DN-BAD', phone: PHONE })
     assert.equal(malformed.status, 429, malformed.text)
 

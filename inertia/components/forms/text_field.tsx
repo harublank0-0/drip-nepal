@@ -7,7 +7,9 @@ import { Input } from '~/components/ui/input'
  * input, and the help text and the errors are joined in
  * `aria-describedby`. `errors` are TanStack Form's field errors, client and
  * server alike. `inputMode` picks the phone keyboard (docs/08 §6.5): a
- * rupee amount takes `decimal`, a count of days `numeric`.
+ * rupee amount takes `decimal`, a count of days `numeric`. `autoCapitalize`
+ * and `spellCheck` are for a code typed as printed, such as an order number:
+ * capitals on the phone keyboard and no spelling marks.
  */
 export function TextField({
   id,
@@ -20,6 +22,8 @@ export function TextField({
   type = 'text',
   autoComplete,
   inputMode,
+  autoCapitalize,
+  spellCheck,
 }: {
   id: string
   label: string
@@ -31,6 +35,8 @@ export function TextField({
   type?: HTMLInputTypeAttribute
   autoComplete?: string
   inputMode?: HTMLAttributes<HTMLInputElement>['inputMode']
+  autoCapitalize?: HTMLAttributes<HTMLInputElement>['autoCapitalize']
+  spellCheck?: boolean
 }) {
   const messages = errors.filter((error): error is string => typeof error === 'string')
   const describedBy = [
@@ -49,6 +55,8 @@ export function TextField({
         value={value}
         autoComplete={autoComplete}
         inputMode={inputMode}
+        autoCapitalize={autoCapitalize}
+        spellCheck={spellCheck}
         aria-invalid={messages.length > 0 || undefined}
         aria-describedby={describedBy || undefined}
         onChange={(event) => onChange(event.target.value)}

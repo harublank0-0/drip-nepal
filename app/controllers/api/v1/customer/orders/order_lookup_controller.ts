@@ -1,6 +1,6 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { closedQuery } from '#controllers/support/cursor'
-import { rememberGuestOrder } from '#controllers/support/guest_orders'
+import { rememberTrackedOrder } from '#controllers/support/guest_orders'
 import { DomainError } from '#exceptions/domain_error'
 import { guestOrderNumberByPhone } from '#modules/orders/queries'
 import { clientNetwork, rateLimitKey, rateLimiter } from '#modules/platform/rate_limits'
@@ -38,9 +38,13 @@ const LOOKUP_MISS_DETAIL = "We couldn't find an order with that number and mobil
  * 4. The read (`guestOrderNumberByPhone`): the order with this number, no
  *    account and the blind index of this phone, computed on every call before
  *    the read, so a miss and a hit cost the same.
- * 5. A hit puts the number in the session's list of guest orders
- *    (`rememberGuestOrder`, as `placeOrder` does), which lets this browser read
- *    `/track/{number}`, and answers 200 `{ data: { number, url } }`. Every
+ * 5. A hit puts the number in the session's list of looked-up orders,
+ *    `tracked_orders` (`rememberTrackedOrder`), which lets this browser read
+ *    `/track/{number}` and nothing else, and answers 200
+ *    `{ data: { number, url } }`. It never writes `guest_orders`, the list of
+ *    the orders this browser placed (`placeOrder`'s): a lookup does not open the
+ *    order-complete page `/checkout/complete/{number}` or the checkout page's
+ *    recovery, and it never pushes a placed order off that list. Every
  *    miss answers the same 404 `NOT_FOUND`, with one `detail` and nothing else
  *    that varies but the request ID: an unknown number, a wrong phone, an
  *    account's order (even with its recipient's phone).
@@ -69,7 +73,7 @@ export default class OrderLookupController {
     if (number === null || ctx.auth.user) {
       throw new DomainError('NOT_FOUND', { detail: LOOKUP_MISS_DETAIL })
     }
-    rememberGuestOrder(ctx, number)
+    rememberTrackedOrder(ctx, number)
     return { data: { number, url: `/track/${number}` } }
   }
 }

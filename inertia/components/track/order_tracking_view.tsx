@@ -32,8 +32,11 @@ import {
  *   gave a link (the server keeps only `https://` ones), "Track with {courier}",
  *   which opens in a new tab with `rel="noopener noreferrer"` and says so to a
  *   screen reader. A shop order that has no shipment yet, or none with any detail,
- *   says "The shop will add tracking when it ships" (02 J-07 "Empty" row); a
- *   cancelled or rejected one with no shipment says nothing about tracking.
+ *   says "The shop will add tracking when it ships" (02 J-07 "Empty" row). A
+ *   cancelled or rejected one (`cancelled`) whose shipment is missing or still at
+ *   `preparing` shows nothing here: neither that line nor "getting this package
+ *   ready", since the package will not be sent; a parcel that had already left
+ *   still shows its stage.
  * - The timeline of the customer-visible events, oldest first, each with its label,
  *   the package it concerns when it concerns one, and its time. An event of a type
  *   with no label of its own reads "The order was updated".
@@ -67,9 +70,9 @@ export type TrackedOrder = ConfirmedOrderHead & {
 
 function ShipmentBlock({ shopOrder }: { shopOrder: TrackedShopOrder }) {
   const { shipment } = shopOrder
-  if (!shipment) {
-    return shopOrder.cancelled ? null : <p className="text-sm">{t('track.shipment.none')}</p>
-  }
+  // A package that will not be sent: nothing about tracking or getting it ready.
+  if (shopOrder.cancelled && (!shipment || shipment.stage === 'preparing')) return null
+  if (!shipment) return <p className="text-sm">{t('track.shipment.none')}</p>
   const hasDetail =
     shipment.stage !== 'preparing' ||
     shipment.courier_name !== null ||

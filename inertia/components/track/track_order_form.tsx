@@ -26,11 +26,15 @@ import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
  * and submit (the number's shape, `ORDER_NUMBER_PATTERN` after trimming and
  * upper-casing, and the shared Nepal mobile rule), a failed submit keeps both
  * values and focuses the only invalid field or the error summary, and the body
- * is the normalised number and the phone in E.164 (`toNepalMobileE164`).
+ * is the normalised number and the phone in E.164 (`toNepalMobileE164`). The
+ * number's field asks the phone keyboard for capitals, and has no autofill and
+ * no spelling marks.
  *
  * The answers of `lookupOrder`:
  * - 200: the page goes to the `url` the server gives, `/track/{number}`, with a
- *   visit, so focus moves to its heading (`useHeadingFocus`, 08 §9.1).
+ *   visit, so focus moves to its heading (`useHeadingFocus`, 08 §9.1). The
+ *   button stays blocked, as while the lookup is sent, until that visit
+ *   finishes, so a second press cannot spend another lookup point.
  * - 404 `NOT_FOUND`: one message for an unknown number, a wrong phone and an
  *   account's order, the server's own `detail`, under the form and focused so a
  *   screen reader reads it. It says nothing about which part was wrong.
@@ -70,6 +74,9 @@ export function TrackOrderForm() {
   // The server's words for a lookup that found nothing; cleared by the next submit.
   const [miss, setMiss] = useState<string | null>(null)
   const missRef = useRef<HTMLDivElement>(null)
+  // From a 200 until the visit to its page finishes: the state blocks the button, the ref a second submit.
+  const [opening, setOpening] = useState(false)
+  const openingRef = useRef(false)
 
   useEffect(() => {
     if (miss) missRef.current?.focus()
@@ -86,7 +93,7 @@ export function TrackOrderForm() {
       report.failed(formApi)
     },
     onSubmit: async ({ value, formApi }) => {
-      if (mutation.pending) return
+      if (mutation.pending || openingRef.current) return
       setProblem(null)
       setOffline(false)
       setMiss(null)
@@ -102,7 +109,14 @@ export function TrackOrderForm() {
       )
       if (!outcome) return
       if (outcome.ok) {
-        router.visit(outcome.data.data.url)
+        openingRef.current = true
+        setOpening(true)
+        router.visit(outcome.data.data.url, {
+          onFinish: () => {
+            openingRef.current = false
+            setOpening(false)
+          },
+        })
         return
       }
       if ('offline' in outcome) {
@@ -123,7 +137,8 @@ export function TrackOrderForm() {
     },
   })
 
-  const blocked = mutation.pending || mutation.retryIn > 0
+  const busy = mutation.pending || opening
+  const blocked = busy || mutation.retryIn > 0
 
   return (
     <form
@@ -142,6 +157,8 @@ export function TrackOrderForm() {
             label={t('track.form.number')}
             description={t('track.form.number_help')}
             autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
             value={field.state.value}
             errors={field.state.meta.errors}
             onChange={(value) => changeAndRecheck(field, value)}
@@ -176,7 +193,7 @@ export function TrackOrderForm() {
           aria-disabled={blocked || undefined}
           aria-describedby={mutation.retryIn > 0 ? RATE_LIMIT_ID : undefined}
         >
-          {mutation.pending ? t('track.form.submitting') : t('track.form.submit')}
+          {busy ? t('track.form.submitting') : t('track.form.submit')}
         </Button>
         <RateLimitNotice id={RATE_LIMIT_ID} seconds={mutation.retryIn} />
       </div>
