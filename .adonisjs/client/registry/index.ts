@@ -348,6 +348,18 @@ const routes = {
     tokens: [{"old":"/api/v1/seller/shops/:shopSlug/media/:mediaAssetId","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/media/:mediaAssetId","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/media/:mediaAssetId","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/media/:mediaAssetId","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/media/:mediaAssetId","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/media/:mediaAssetId","type":0,"val":"media","end":""},{"old":"/api/v1/seller/shops/:shopSlug/media/:mediaAssetId","type":1,"val":"mediaAssetId","end":""}],
     types: placeholder as Registry['getMediaUpload']['types'],
   },
+  'listShopOrders': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/seller/shops/:shopSlug/orders',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/orders","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders","type":0,"val":"orders","end":""}],
+    types: placeholder as Registry['listShopOrders']['types'],
+  },
+  'getShopOrder': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber","type":0,"val":"orders","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber","type":1,"val":"shopOrderNumber","end":""}],
+    types: placeholder as Registry['getShopOrder']['types'],
+  },
   'getLogisticsSettings': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/seller/shops/:shopSlug/logistics',
@@ -869,6 +881,18 @@ const routes = {
     pattern: '/seller/:shopSlug/inventory/:variantId',
     tokens: [{"old":"/seller/:shopSlug/inventory/:variantId","type":0,"val":"seller","end":""},{"old":"/seller/:shopSlug/inventory/:variantId","type":1,"val":"shopSlug","end":""},{"old":"/seller/:shopSlug/inventory/:variantId","type":0,"val":"inventory","end":""},{"old":"/seller/:shopSlug/inventory/:variantId","type":1,"val":"variantId","end":""}],
     types: placeholder as Registry['seller.inventory.history']['types'],
+  },
+  'seller.orders': {
+    methods: ["GET","HEAD"],
+    pattern: '/seller/:shopSlug/orders',
+    tokens: [{"old":"/seller/:shopSlug/orders","type":0,"val":"seller","end":""},{"old":"/seller/:shopSlug/orders","type":1,"val":"shopSlug","end":""},{"old":"/seller/:shopSlug/orders","type":0,"val":"orders","end":""}],
+    types: placeholder as Registry['seller.orders']['types'],
+  },
+  'seller.order': {
+    methods: ["GET","HEAD"],
+    pattern: '/seller/:shopSlug/orders/:shopOrderNumber',
+    tokens: [{"old":"/seller/:shopSlug/orders/:shopOrderNumber","type":0,"val":"seller","end":""},{"old":"/seller/:shopSlug/orders/:shopOrderNumber","type":1,"val":"shopSlug","end":""},{"old":"/seller/:shopSlug/orders/:shopOrderNumber","type":0,"val":"orders","end":""},{"old":"/seller/:shopSlug/orders/:shopOrderNumber","type":1,"val":"shopOrderNumber","end":""}],
+    types: placeholder as Registry['seller.order']['types'],
   },
   'admin.logistics': {
     methods: ["GET","HEAD"],

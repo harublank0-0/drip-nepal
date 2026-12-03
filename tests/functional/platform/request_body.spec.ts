@@ -119,11 +119,12 @@ const MULTIPART = [
 ].join('\r\n')
 
 // A value each parameter's matcher accepts: a UUID, a public ID (04a §7.6) for `:publicId`, an
-// order number (04a §11.1) for `:orderNumber`.
+// order number (04a §11.1) for `:orderNumber` and a shop order number for `:shopOrderNumber`.
 const PARAMETER_VALUES: Record<string, string> = {
   publicId: 'ZZZZZZZZ',
   file: 'urls-1.xml',
   orderNumber: 'DN-ZZZZZZZ',
+  shopOrderNumber: 'DN-ZZZZZZZ-1',
 }
 
 // Every route the router knows, with each parameter filled in.

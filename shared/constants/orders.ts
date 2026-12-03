@@ -10,6 +10,14 @@
 export const ORDER_NUMBER_PATTERN = /^DN-[0-9A-HJKMNP-TV-Z]{7}$/
 
 /*
+ * The shape of a shop order's number (docs/04a §11.2 `shop_orders_number_check`):
+ * the order's number, a hyphen and the shop order's position, 1 to 99. The matcher
+ * of the seller's order page (`/seller/{shopSlug}/orders/{shopOrderNumber}`, R1-S
+ * part 6a), so any other segment is the router's 404 page.
+ */
+export const SHOP_ORDER_NUMBER_PATTERN = /^DN-[0-9A-HJKMNP-TV-Z]{7}-[1-9][0-9]?$/
+
+/*
  * The shape of the token of an order's tracking link (`/track/open/{token}`, the
  * link of a guest's order-placed email; 01 §4.7; R1-S part 5b): the order number
  * (`ORDER_NUMBER_PATTERN`'s shape), the expiry in whole epoch seconds (at most 11

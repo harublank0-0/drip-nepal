@@ -3,6 +3,7 @@ import {
   catalogEditable,
   catalogViewable,
   memberRoutesOpen,
+  ordersViewable,
   profileEditable,
 } from '#shared/ui/shop_access'
 import type { SellerActor, SellerContext } from '#modules/shops/queries'
@@ -83,13 +84,18 @@ export function assertShopOwner(shop: SellerContext, detail: string) {
  *   navigation shares, 2f-i);
  * - `products_edit`, the "products edit, publish; inventory" column
  *   (`createProduct`, `updateProduct`): active only (`catalogEditable`,
- *   which the seller product pages share; R1-S part 2f-i).
+ *   which the seller product pages share; R1-S part 2f-i);
+ * - `orders_view`, the "orders view; customer contact" column
+ *   (`listShopOrders`, `getShopOrder`): active, or suspended in either
+ *   mode; refused while `pending_review`, `rejected` or `closed`
+ *   (`ordersViewable`, which the seller navigation shares; R1-S part 6a).
  */
 export type ShopGate =
   | 'member'
   | 'profile'
   | 'courier_accounts'
   | 'logistics'
+  | 'orders_view'
   | 'orders_process'
   | 'products_view'
   | 'products_edit'
@@ -100,6 +106,8 @@ export function shopGateAllows(shop: SellerContext, gate: ShopGate) {
       return memberRoutesOpen(shop.status, shop.actor)
     case 'profile':
       return profileEditable(shop.status, shop.actor)
+    case 'orders_view':
+      return ordersViewable(shop.status)
     case 'orders_process':
       return (
         shop.status === 'active' ||

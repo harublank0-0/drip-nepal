@@ -81,6 +81,42 @@ export function textFilter(ctx: HttpContext, name: string, max: number) {
   return trimmed
 }
 
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
+
+/*
+ * A date-only filter (`from`, `to` of docs/06 §3.3 and §6.3): `YYYY-MM-DD` naming a
+ * real calendar day, which reads back the same through `Date`, so a 13th month or a
+ * 30 February is 400 rather than a 500 from PostgreSQL. Year 0 is refused, as on
+ * cursors. The caller turns it into an instant (Asia/Kathmandu, `kathmanduDayStart`).
+ */
+export function dateFilter(ctx: HttpContext, name: string) {
+  const value = single(ctx, name)
+  if (value === undefined) return undefined
+  const day = new Date(`${value}T00:00:00.000Z`)
+  if (
+    !DATE_ONLY.test(value) ||
+    value.startsWith('0000-') ||
+    Number.isNaN(day.getTime()) ||
+    day.toISOString().slice(0, 10) !== value
+  ) {
+    throw invalidParameter(name, 'Send a date as YYYY-MM-DD.')
+  }
+  return value
+}
+
+// Asia/Kathmandu is UTC+05:45 all year (no daylight saving).
+const KATHMANDU_OFFSET_MS = (5 * 60 + 45) * 60 * 1000
+
+/*
+ * The instant a Kathmandu calendar day starts, `days` days after the `YYYY-MM-DD`
+ * date `day` (a date `dateFilter` accepted): `from` is the start of its day and
+ * `to` the start of the next one, a half-open UTC range (docs/06 §3.3).
+ */
+export function kathmanduDayStart(day: string, days = 0) {
+  const [year, month, date] = day.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, date + days) - KATHMANDU_OFFSET_MS)
+}
+
 export function uuidFilter(ctx: HttpContext, name: string) {
   const value = single(ctx, name)
   if (value !== undefined && !UUID.test(value)) throw invalidParameter(name, 'Send a UUID.')

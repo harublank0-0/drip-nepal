@@ -826,6 +826,8 @@ E-Commerce Act 2081 s16 requires each seller to sign a written or electronic con
 | Preconditions | Shop order exists in `awaiting_acceptance` (COD at placement; gateway after capture)                                                       |
 | Permissions   | `shop.orders.view`; `shop.orders.process` to accept, reject and record events; `shop.customer_contact.view` for the full recipient contact |
 
+Steps 1 and 2 are built in R1-S part 6a (2026-12-03) as read-only pages; accepting, rejecting, the phone confirmation of guest orders, booking and the fulfilment events come with parts 6b to 6d ([12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s)).
+
 #### Main success flow
 
 1. The dashboard polls the count of `awaiting_acceptance` orders every 60 s [Assumption] (FR-NOT-003) and shows a badge.
@@ -1404,3 +1406,4 @@ Checked against 01, 04a, 05 and the [research notes](research/README.md) on 2026
 48. **Checkout recovery (2026-12-01, R1-S part 4g-iii-a).** J-05's Recovery row says how the built page finds the order it shows after a lost answer (AC-J05-12) and in the second tab (AC-J05-18) ([08 note 119](08-ui-ux-and-design-system.md#consistency-notes-for-editor)).
 49. **A guest's tracking (2026-12-01, R1-S part 5a).** J-07 adds a paragraph on the guest's lookup by order number and phone and the tracking page it opens ([08 note 121](08-ui-ux-and-design-system.md#consistency-notes-for-editor)).
 50. **The account's order pages (2026-12-03, R1-S part 5c).** J-07 says that steps 1 and 2 are built for signed-in customers and that cancellation, support and late-delivery help wait ([08 note 123](08-ui-ux-and-design-system.md#consistency-notes-for-editor)).
+51. **The seller's order pages (2026-12-03, R1-S part 6a).** J-12 says that steps 1 and 2 are built read-only ([08 note 124](08-ui-ux-and-design-system.md#consistency-notes-for-editor)).

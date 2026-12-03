@@ -61,6 +61,8 @@ export type ScannedRoutes = {
     'createMediaUpload': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'completeMediaUpload': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'mediaAssetId': ParamValue} }
     'getMediaUpload': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'mediaAssetId': ParamValue} }
+    'listShopOrders': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'getShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'getLogisticsSettings': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'replaceLogisticsSettings': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'createShopCourierAccount': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
@@ -148,6 +150,8 @@ export type ScannedRoutes = {
     'seller.products.edit': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'productId': ParamValue} }
     'seller.inventory': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.inventory.history': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'variantId': ParamValue} }
+    'seller.orders': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'seller.order': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'admin.logistics': { paramsTuple?: []; params?: {} }
     'dev.design_system': { paramsTuple?: []; params?: {} }
     'dev.overlays': { paramsTuple?: []; params?: {} }
@@ -176,6 +180,8 @@ export type ScannedRoutes = {
     'getShopProduct': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'productId': ParamValue} }
     'listInventory': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'getMediaUpload': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'mediaAssetId': ParamValue} }
+    'listShopOrders': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'getShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'getLogisticsSettings': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'getCourierBookingOptions': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'adminListLogisticsAccounts': { paramsTuple?: []; params?: {} }
@@ -241,6 +247,8 @@ export type ScannedRoutes = {
     'seller.products.edit': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'productId': ParamValue} }
     'seller.inventory': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.inventory.history': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'variantId': ParamValue} }
+    'seller.orders': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'seller.order': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'admin.logistics': { paramsTuple?: []; params?: {} }
     'dev.design_system': { paramsTuple?: []; params?: {} }
     'dev.overlays': { paramsTuple?: []; params?: {} }
@@ -267,6 +275,8 @@ export type ScannedRoutes = {
     'getShopProduct': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'productId': ParamValue} }
     'listInventory': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'getMediaUpload': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'mediaAssetId': ParamValue} }
+    'listShopOrders': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'getShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'getLogisticsSettings': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'getCourierBookingOptions': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'adminListLogisticsAccounts': { paramsTuple?: []; params?: {} }
@@ -332,6 +342,8 @@ export type ScannedRoutes = {
     'seller.products.edit': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'productId': ParamValue} }
     'seller.inventory': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.inventory.history': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'variantId': ParamValue} }
+    'seller.orders': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'seller.order': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'admin.logistics': { paramsTuple?: []; params?: {} }
     'dev.design_system': { paramsTuple?: []; params?: {} }
     'dev.overlays': { paramsTuple?: []; params?: {} }

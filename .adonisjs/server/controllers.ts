@@ -63,6 +63,9 @@ export const controllers = {
         media: {
           MediaUploads: () => import('#controllers/api/v1/seller/media/media_uploads_controller'),
         },
+        orders: {
+          ShopOrders: () => import('#controllers/api/v1/seller/orders/shop_orders_controller'),
+        },
         shops: {
           Shipping: () => import('#controllers/api/v1/seller/shops/shipping_controller'),
           Shops: () => import('#controllers/api/v1/seller/shops/shops_controller'),
@@ -90,6 +93,9 @@ export const controllers = {
       Inventory: () => import('#controllers/seller/inventory/inventory_controller'),
     },
     Logistics: () => import('#controllers/seller/logistics_controller'),
+    orders: {
+      Orders: () => import('#controllers/seller/orders/orders_controller'),
+    },
     shops: {
       Shop: () => import('#controllers/seller/shops/shop_controller'),
     },

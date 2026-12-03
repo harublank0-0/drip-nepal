@@ -5,18 +5,25 @@ import { STATUS_TONES, toneOf } from '#shared/ui/status_tones'
 import { LOGISTICS_ACCOUNT_STATUSES } from '#modules/logistics/domain/logistics_account_status'
 import { SHOP_STATUSES } from '#modules/shops/domain/shop_status'
 import { PRODUCT_STATUSES } from '#modules/catalog/domain/product_status'
+import { SHOP_ORDER_STATUSES } from '#modules/orders/domain/shop_order_status'
+import { SHIPMENT_STATUSES } from '#modules/orders/domain/shipment_status'
+import { COD_PAYMENT_STATUSES } from '#modules/payments/domain/payment_status'
 
 /*
  * T-UI-008, every status value has a label (docs/08 §7.5): for each entity
  * `StatusBadge` maps, the map holds exactly the states of its domain
  * vocabulary (the array its 04a CHECK is built from), and status.json has a
- * label for each. Entities join as their pages are built.
+ * label for each. Entities join as their pages are built: shop orders,
+ * shipments and COD payments with the seller's order pages (R1-S part 6a).
  */
 
 const VOCABULARIES: Record<keyof typeof STATUS_TONES, readonly string[]> = {
+  cod_payment: COD_PAYMENT_STATUSES,
   courier_account: LOGISTICS_ACCOUNT_STATUSES,
   product: PRODUCT_STATUSES,
+  shipment: SHIPMENT_STATUSES,
   shop: SHOP_STATUSES,
+  shop_order: SHOP_ORDER_STATUSES,
 }
 
 async function labels() {

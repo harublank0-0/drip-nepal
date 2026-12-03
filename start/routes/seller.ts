@@ -1,9 +1,11 @@
 import router from '@adonisjs/core/services/router'
 import { middleware } from '#start/kernel'
+import { SHOP_ORDER_NUMBER_PATTERN } from '#shared/constants/orders'
 
 const ShopController = () => import('#controllers/seller/shops/shop_controller')
 const ProductsController = () => import('#controllers/seller/catalog/products_controller')
 const InventoryController = () => import('#controllers/seller/inventory/inventory_controller')
+const OrdersController = () => import('#controllers/seller/orders/orders_controller')
 
 /*
  * Seller pages (docs/08 §2.5), GET only (ADR-0004 decision 6), rendered in
@@ -15,7 +17,10 @@ const InventoryController = () => import('#controllers/seller/inventory/inventor
  * 404 page of an unknown slug (T-SEC-001). R1-S part 1a builds the
  * overview, 1b `/settings`, 1c `/shipping`, 2f-i the product list, the
  * new product and the product editor, 2f-iv-a `/inventory` and 2f-iv-b
- * `/inventory/:variantId`, a variant's stock history. Each
+ * `/inventory/:variantId`, a variant's stock history, and 6a the order list
+ * and an order's page, whose number has the shape of a shop order's
+ * (`SHOP_ORDER_NUMBER_PATTERN`), so any other segment is the router's 404
+ * page and every other miss is the controller's, the same page. Each
  * page's controller checks the permission and the status gate of the
  * operation that serves it (docs/07 §4.5 "Page routes"). Page routes keep
  * dotted names (docs/09 §4.3).
@@ -36,6 +41,11 @@ router
       .get('/inventory/:variantId', [InventoryController, 'history'])
       .as('inventory.history')
       .where('variantId', router.matchers.uuid())
+    router.get('/orders', [OrdersController, 'index']).as('orders')
+    router
+      .get('/orders/:shopOrderNumber', [OrdersController, 'show'])
+      .as('order')
+      .where('shopOrderNumber', { match: SHOP_ORDER_NUMBER_PATTERN })
   })
   .prefix('/seller/:shopSlug')
   .as('seller')

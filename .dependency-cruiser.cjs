@@ -168,7 +168,10 @@ module.exports = {
     // checkout's per-phone COD count (R1-S part 4e), and the identity helper that
     // re-encrypts a saved address into an order's snapshot (R1-S part 4f), and the
     // customer order transformer for the caller's own order snapshot (07 §5.5
-    // "Customer order and address transformers"; R1-S part 5c).
+    // "Customer order and address transformers"; R1-S part 5c), and the seller's
+    // order transformer for the recipient of the shop's own shop order, opened on
+    // `getShopOrder` within the 07 §5.2 window, and the name's initial of the masked
+    // form (07 §5.5 `ShopOrderSellerTransformer`; R1-S part 6a).
     {
       name: 'field-decrypter-allowlist',
       comment: 'Only the docs/07 §5.5 allowlist imports the field decrypter (T-SEC-034)',
@@ -186,6 +189,7 @@ module.exports = {
           '^app/modules/identity/internal/address_phone\\.ts$',
           '^app/modules/identity/internal/address_snapshot\\.ts$',
           '^app/transformers/orders/customer_order_transformer\\.ts$',
+          '^app/transformers/seller/shop_order_seller_transformer\\.ts$',
         ],
       },
       to: { path: '^app/modules/platform/crypto/field_decrypter\\.ts$' },

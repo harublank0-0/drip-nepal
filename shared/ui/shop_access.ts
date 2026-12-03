@@ -50,3 +50,15 @@ export function catalogEditable(status: string) {
 export function catalogViewable(status: string) {
   return status === 'active' || status === 'suspended'
 }
+
+/*
+ * Whether the shop's orders may be read (`listShopOrders`, `getShopOrder`): the
+ * "orders view; customer contact" column of docs/07 §4.4, the `orders_view` gate,
+ * open while the shop is `active` or `suspended` (either mode; a `frozen` shop
+ * reads its orders but cannot process them). The server's gate and the seller
+ * navigation, which links the order pages only when they open, use this one rule
+ * (R1-S part 6a).
+ */
+export function ordersViewable(status: string) {
+  return status === 'active' || status === 'suspended'
+}

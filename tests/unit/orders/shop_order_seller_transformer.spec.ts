@@ -1,0 +1,272 @@
+import { test } from '@japa/runner'
+import type { SellerShipment, SellerShopOrder, ShopOrderListItem } from '#modules/orders/queries'
+import { encryptField } from '#modules/platform/crypto/field_encrypter'
+import {
+  recipientMaskedJson,
+  shopOrderListItemJson,
+  shopOrderSellerJson,
+} from '#transformers/seller/shop_order_seller_transformer'
+
+/*
+ * T-ORD-016 and T-SEC-033 (the transformer part): the shop's own shop orders as
+ * `listShopOrders` and `getShopOrder` answer them (06 §13.5, §3.6; 07 §5.2, §5.5;
+ * R1-S part 6a). Every member is listed, so no ID, account, email or commission
+ * follows into an answer; the masked form is the name's initial, the district and
+ * the phone's last four digits, with a redacted member null; the recipient is
+ * opened with the AAD of its place in the order's snapshot only for a member who
+ * may see contact inside the window, else null; a list row never has `recipient`;
+ * a tracking link is kept only when it starts with `https://`; `late` follows 05
+ * §6.1 for the time given (T-ORD-010 has the boundaries). The answers over the
+ * database are tests/functional/orders/shop_orders.spec.ts; the window's boundaries
+ * tests/unit/orders/contact_window.spec.ts.
+ */
+
+const NOW = new Date('2026-12-03T06:00:00.000Z')
+const PLACED = new Date('2026-12-02T06:00:01.250Z')
+const DUE = new Date('2026-12-04T06:00:01.250Z')
+const DAY = 24 * 60 * 60 * 1000
+const member = (name: string) => `orders.shipping_address.${name}`
+
+const shipment = (overrides: Partial<SellerShipment> = {}): SellerShipment => ({
+  status: 'shipped',
+  courierName: 'Nepal Can Move',
+  trackingNumber: 'NCM123456',
+  trackingUrl: 'https://courier.example/track/NCM123456',
+  shippedAt: new Date('2026-12-02T09:12:00.000Z'),
+  deliveredAt: null,
+  attemptCount: 1,
+  ...overrides,
+})
+
+const shopOrder = (overrides: Partial<SellerShopOrder> = {}): SellerShopOrder => ({
+  number: 'DN-4K7Q2M9-1',
+  orderNumber: 'DN-4K7Q2M9',
+  status: 'awaiting_acceptance',
+  placedAt: PLACED,
+  acceptanceDueAt: DUE,
+  estMaxDays: 3,
+  enteredAwaitingAcceptanceAt: PLACED,
+  completedAt: null,
+  cancelledAt: null,
+  rejectedAt: null,
+  shippingFeeMinor: 10000,
+  totalMinor: 269800,
+  customerNote: 'Please call before delivery.',
+  verificationStatus: 'pending',
+  items: [
+    {
+      title: 'Crew tee',
+      variantLabel: 'Colour: Black / Size: M',
+      sku: 'TS-BLK-M',
+      quantity: 2,
+      rejectedQuantity: 0,
+      unitPriceMinor: 129900,
+      lineTotalMinor: 259800,
+    },
+  ],
+  shipment: null,
+  payment: { method: 'cod', status: 'awaiting_collection', amountMinor: 269800 },
+  events: [
+    { type: 'order.placed', at: PLACED },
+    { type: 'shop_order.placed', at: PLACED },
+  ],
+  address: {
+    recipientNameEnc: encryptField('Sita Shrestha', member('recipient_name_enc')),
+    recipientPhoneEnc: encryptField('+9779841234567', member('recipient_phone_enc')),
+    recipientPhoneLast4: '4567',
+    province: 'Bagmati',
+    district: 'Kathmandu',
+    localLevel: 'Kathmandu Metropolitan City',
+    wardNo: 5,
+    areaToleEnc: encryptField('Thamel', member('area_tole_enc')),
+    streetLandmarkEnc: encryptField('Near the Garden of Dreams', member('street_landmark_enc')),
+  },
+  ...overrides,
+})
+
+const listItem = (overrides: Partial<ShopOrderListItem> = {}): ShopOrderListItem => ({
+  number: 'DN-4K7Q2M9-1',
+  orderNumber: 'DN-4K7Q2M9',
+  status: 'awaiting_acceptance',
+  placedAt: PLACED,
+  acceptanceDueAt: DUE,
+  late: false,
+  itemCount: 2,
+  totalMinor: 269800,
+  payment: { method: 'cod', status: 'awaiting_collection' },
+  shipmentStatus: null,
+  recipient: {
+    recipientNameEnc: encryptField('Sita Shrestha', member('recipient_name_enc')),
+    district: 'Kathmandu',
+    recipientPhoneLast4: '4567',
+  },
+  ...overrides,
+})
+
+const MASKED = { name_initial: 'S', district: 'Kathmandu', phone_last4: '4567' }
+
+test.group('T-ORD-016 the seller order transformer', () => {
+  test('T-ORD-016 a list row lists its members, the masked recipient and never recipient [T-SEC-033]', ({
+    assert,
+  }) => {
+    const json = shopOrderListItemJson(listItem({ shipmentStatus: 'pending', late: true }))
+    assert.deepEqual(json, {
+      number: 'DN-4K7Q2M9-1',
+      order_number: 'DN-4K7Q2M9',
+      status: 'awaiting_acceptance',
+      placed_at: '2026-12-02T06:00:01.250Z',
+      acceptance_due_at: '2026-12-04T06:00:01.250Z',
+      late: true,
+      item_count: 2,
+      total: { amount_minor: 269800, currency: 'NPR' },
+      payment: { method: 'cod', status: 'awaiting_collection' },
+      shipment_status: 'pending',
+      recipient_masked: MASKED,
+    })
+    assert.notProperty(json, 'recipient')
+  })
+
+  test('T-ORD-016 the detail lists its members, member by member, for a member who may see contact', ({
+    assert,
+  }) => {
+    const json = shopOrderSellerJson(shopOrder(), { mayViewContact: true }, NOW)
+    assert.deepEqual(json, {
+      number: 'DN-4K7Q2M9-1',
+      order_number: 'DN-4K7Q2M9',
+      status: 'awaiting_acceptance',
+      placed_at: '2026-12-02T06:00:01.250Z',
+      acceptance_due_at: '2026-12-04T06:00:01.250Z',
+      late: false,
+      items: [
+        {
+          title: 'Crew tee',
+          variant_label: 'Colour: Black / Size: M',
+          sku: 'TS-BLK-M',
+          quantity: 2,
+          rejected_quantity: 0,
+          unit_price: { amount_minor: 129900, currency: 'NPR' },
+          line_total: { amount_minor: 259800, currency: 'NPR' },
+        },
+      ],
+      shipping_fee: { amount_minor: 10000, currency: 'NPR' },
+      total: { amount_minor: 269800, currency: 'NPR' },
+      customer_note: 'Please call before delivery.',
+      payment: {
+        method: 'cod',
+        status: 'awaiting_collection',
+        amount_due: { amount_minor: 269800, currency: 'NPR' },
+      },
+      shipment: null,
+      timeline: [
+        { type: 'order.placed', at: '2026-12-02T06:00:01.250Z' },
+        { type: 'shop_order.placed', at: '2026-12-02T06:00:01.250Z' },
+      ],
+      verification: { status: 'pending' },
+      recipient: {
+        name: 'Sita Shrestha',
+        phone: '+9779841234567',
+        address: {
+          province: 'Bagmati',
+          district: 'Kathmandu',
+          local_level: 'Kathmandu Metropolitan City',
+          ward_no: 5,
+          area_tole: 'Thamel',
+          street_landmark: 'Near the Garden of Dreams',
+        },
+      },
+      recipient_masked: MASKED,
+    })
+  })
+
+  test('T-SEC-033 a member who may not see contact gets recipient null and the masked form', ({
+    assert,
+  }) => {
+    const json = shopOrderSellerJson(shopOrder(), { mayViewContact: false }, NOW)
+    assert.isNull(json.recipient)
+    assert.deepEqual(json.recipient_masked, MASKED)
+    const text = JSON.stringify(json)
+    for (const hidden of ['Sita Shrestha', '+9779841234567', 'Thamel', 'Garden of Dreams']) {
+      assert.notInclude(text, hidden)
+    }
+  })
+
+  test('T-SEC-033 a shop order completed 30 days and a minute ago is masked; 29 days ago it is not', ({
+    assert,
+  }) => {
+    const completed = (daysAgo: number) =>
+      shopOrder({
+        status: 'completed',
+        completedAt: new Date(NOW.getTime() - daysAgo * DAY),
+        shipment: shipment({
+          status: 'delivered',
+          deliveredAt: new Date(NOW.getTime() - 40 * DAY),
+        }),
+      })
+    assert.isNotNull(shopOrderSellerJson(completed(29), { mayViewContact: true }, NOW).recipient)
+    const later = new Date(NOW.getTime() + 60 * 1000)
+    assert.isNull(shopOrderSellerJson(completed(30), { mayViewContact: true }, later).recipient)
+  })
+
+  test('T-SEC-033 the masked form: the first character of the name, upper case; a redacted member is null', ({
+    assert,
+  }) => {
+    const source = (name: string | null, last4: string | null) => ({
+      recipientNameEnc: name === null ? null : encryptField(name, member('recipient_name_enc')),
+      district: 'Lalitpur',
+      recipientPhoneLast4: last4,
+    })
+    assert.deepEqual(recipientMaskedJson(source('  gita Tamang', '0001')), {
+      name_initial: 'G',
+      district: 'Lalitpur',
+      phone_last4: '0001',
+    })
+    // A Devanagari name keeps its first letter with its vowel sign.
+    assert.equal(recipientMaskedJson(source('सीता', '0001')).name_initial, 'सी')
+    assert.deepEqual(recipientMaskedJson(source(null, null)), {
+      name_initial: null,
+      district: 'Lalitpur',
+      phone_last4: null,
+    })
+  })
+
+  test('T-ORD-016 the shipment: its members, attempts, and a tracking link only when it is https', ({
+    assert,
+  }) => {
+    const json = shopOrderSellerJson(
+      shopOrder({ status: 'accepted', shipment: shipment() }),
+      { mayViewContact: true },
+      NOW
+    )
+    assert.deepEqual(json.shipment, {
+      status: 'shipped',
+      courier_name: 'Nepal Can Move',
+      tracking_number: 'NCM123456',
+      tracking_url: 'https://courier.example/track/NCM123456',
+      attempt_count: 1,
+      shipped_at: '2026-12-02T09:12:00.000Z',
+      delivered_at: null,
+    })
+    const plain = shopOrderSellerJson(
+      shopOrder({
+        status: 'accepted',
+        shipment: shipment({ trackingUrl: 'http://courier.example/track/1' }),
+      }),
+      { mayViewContact: true },
+      NOW
+    )
+    assert.isNull(plain.shipment!.tracking_url)
+  })
+
+  test('T-ORD-016 late follows 05 §6.1 for the time given [T-ORD-010]', ({ assert }) => {
+    const order = shopOrder({ estMaxDays: 1 })
+    assert.isFalse(shopOrderSellerJson(order, { mayViewContact: true }, PLACED).late)
+    const dayLater = new Date(PLACED.getTime() + DAY)
+    assert.isTrue(shopOrderSellerJson(order, { mayViewContact: true }, dayLater).late)
+    const delivered = shopOrder({
+      status: 'accepted',
+      estMaxDays: 1,
+      shipment: shipment({ status: 'delivered', deliveredAt: dayLater }),
+    })
+    assert.isFalse(shopOrderSellerJson(delivered, { mayViewContact: true }, dayLater).late)
+  })
+})
