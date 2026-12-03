@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { router } from '@inertiajs/react'
 import { urlFor } from '~/client'
 import { announce } from '~/lib/announce'
@@ -27,9 +27,13 @@ import { ChoiceField } from '~/components/forms/choice_field'
  * field loses focus or on Enter, never on each keystroke. What the server would
  * refuse (06 §6.3: a date that is not whole, a year before 2000, a "to" before
  * "from") is never sent: no visit is made, whatever changed, and the field says
- * why in its own message. When the URL's dates change (a clear link, a redirect),
- * the field whose date changed takes it. The new count is announced politely
- * ("12 orders shown", 08 §7.4).
+ * why in its own message. A partly filled date input reports no value, so the
+ * input's own `validity.badInput` says it is incomplete. When the URL's dates
+ * change (a clear link, a redirect), the field whose date changed takes it. A
+ * visit starts from the state the last visit sent while that visit is in flight,
+ * so two quick changes both reach the list; and Enter followed by the blur it
+ * causes sends one visit, not two. The new count is announced politely ("12
+ * orders shown", 08 §7.4).
  *
  * `awaiting_payment` is not offered: the list never holds such a shop order (07
  * §5.2 rule 0).
@@ -82,8 +86,10 @@ type DateProblems = { from: string | null; to: string | null }
 
 const NO_PROBLEMS: DateProblems = { from: null, to: null }
 
-// One field's date as the server would read it; an empty field is no date and no problem.
-function dateProblem(day: string): string | null {
+// One field's date as the server would read it; an empty field is no date and no problem,
+// unless the input holds a partly typed date (`incomplete`).
+function dateProblem(day: string, incomplete: boolean): string | null {
+  if (incomplete) return t('seller.orders.date_invalid')
   if (day === '') return null
   if (!DATE_ONLY.test(day)) return t('seller.orders.date_invalid')
   if (Number(day.slice(0, 4)) < FIRST_YEAR) return t('seller.orders.date_too_early')
@@ -91,9 +97,13 @@ function dateProblem(day: string): string | null {
 }
 
 // Each field's message for what the server would refuse of the dates as typed.
-function dateProblems(from: string, to: string): DateProblems {
-  const fromProblem = dateProblem(from)
-  const toProblem = dateProblem(to)
+function dateProblems(
+  from: string,
+  to: string,
+  incomplete: { from: boolean; to: boolean }
+): DateProblems {
+  const fromProblem = dateProblem(from, incomplete.from)
+  const toProblem = dateProblem(to, incomplete.to)
   // Both are `YYYY-MM-DD`, so the text order is the date order.
   const reversed = fromProblem === null && from !== '' && to !== '' && to < from
   return {
@@ -114,6 +124,10 @@ export function ShopOrderFilters({
   const [to, setTo] = useState(filters.to ?? '')
   const [problems, setProblems] = useState<DateProblems>(NO_PROBLEMS)
   const [seen, setSeen] = useState({ from: filters.from, to: filters.to })
+  const fromInput = useRef<HTMLInputElement>(null)
+  const toInput = useRef<HTMLInputElement>(null)
+  // The state the visit in flight sent, if any: the next change builds on it, not on the stale props.
+  const inFlight = useRef<ShopOrderFiltersState | null>(null)
   if (filters.from !== seen.from || filters.to !== seen.to) {
     if (filters.from !== seen.from) setFrom(filters.from ?? '')
     if (filters.to !== seen.to) setTo(filters.to ?? '')
@@ -123,15 +137,28 @@ export function ShopOrderFilters({
 
   // Visits the list with `change` over the filters in force and the dates as typed, unless a date would be refused.
   function visit(change: Partial<ShopOrderFiltersState>) {
-    const found = dateProblems(from, to)
+    const found = dateProblems(from, to, {
+      from: fromInput.current?.validity.badInput ?? false,
+      to: toInput.current?.validity.badInput ?? false,
+    })
     setProblems(found)
-    if (found.from !== null || found.to !== null) return
-    const next = { ...filters, from: from || null, to: to || null, ...change }
+    const problem = found.from ?? found.to
+    if (problem !== null) {
+      // Nothing is sent, so a select changed meanwhile goes back; say why.
+      announce(problem)
+      return
+    }
+    const next = { ...(inFlight.current ?? filters), from: from || null, to: to || null, ...change }
+    inFlight.current = next
     router.get(urlFor('seller.orders', { shopSlug }), filtersQuery(next), {
       preserveState: true,
       preserveScroll: true,
       replace: true,
       only: ['orders', 'filters'],
+      onFinish: () => {
+        // A later visit replaced this one: its state stays the base until it finishes.
+        if (inFlight.current === next) inFlight.current = null
+      },
       onSuccess: (page) => {
         const listed = page.props.orders as { items: unknown[] }
         announce(t('seller.orders.shown', { count: listed.items.length }))
@@ -139,9 +166,14 @@ export function ShopOrderFilters({
     })
   }
 
-  // A date field lost focus or took Enter: the dates as typed, when they differ from the list's.
+  // A date field lost focus or took Enter: the dates as typed, when they differ from the
+  // list's and from those of the visit in flight (Enter, then the blur it causes).
   function commitDates() {
-    if ((from || null) === filters.from && (to || null) === filters.to) {
+    const incomplete =
+      (fromInput.current?.validity.badInput ?? false) ||
+      (toInput.current?.validity.badInput ?? false)
+    const base = inFlight.current ?? filters
+    if (!incomplete && (from || null) === base.from && (to || null) === base.to) {
       setProblems(NO_PROBLEMS)
       return
     }
@@ -192,6 +224,7 @@ export function ShopOrderFilters({
       <Field data-invalid={problems.from !== null || undefined}>
         <FieldLabel htmlFor="orders-from">{t('seller.orders.filter_from')}</FieldLabel>
         <Input
+          ref={fromInput}
           id="orders-from"
           type="date"
           value={from}
@@ -212,6 +245,7 @@ export function ShopOrderFilters({
       <Field data-invalid={problems.to !== null || undefined}>
         <FieldLabel htmlFor="orders-to">{t('seller.orders.filter_to')}</FieldLabel>
         <Input
+          ref={toInput}
           id="orders-to"
           type="date"
           value={to}

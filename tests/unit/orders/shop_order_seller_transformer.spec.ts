@@ -296,7 +296,7 @@ test.group('T-ORD-016 the seller order transformer', () => {
     assert.deepEqual(warnings[0].fields, {
       event: 'orders.recipient_name_undecryptable',
       shop_order_number: NUMBER,
-      error_class: 'InvariantViolation',
+      reason: 'field orders.shipping_address.recipient_name_enc does not decrypt',
     })
     const logged = JSON.stringify(warnings)
     assert.notInclude(logged, misplaced)

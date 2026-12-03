@@ -75,12 +75,38 @@ export function LateChip() {
   )
 }
 
-function StatusCell({ item }: { item: ShopOrderListItem }) {
+// The status and late chips; on the desktop table, the acceptance deadline under them.
+function StatusCell({ item, withDue = false }: { item: ShopOrderListItem; withDue?: boolean }) {
   return (
-    <span className="flex flex-wrap items-center gap-1.5">
-      <StatusBadge entity="shop_order" state={item.status} />
-      {item.late && <LateChip />}
-    </span>
+    <>
+      <span className="flex flex-wrap items-center gap-1.5">
+        <StatusBadge entity="shop_order" state={item.status} />
+        {item.late && <LateChip />}
+      </span>
+      {withDue && item.status === 'awaiting_acceptance' && (
+        <time
+          dateTime={item.acceptance_due_at}
+          className="text-muted-foreground mt-1 block text-xs"
+        >
+          {t('seller.orders.accept_by_at', { time: formatDateTime(item.acceptance_due_at) })}
+        </time>
+      )}
+    </>
+  )
+}
+
+// The masked recipient on two lines for the desktop table: the place, then the phone.
+function MaskedRecipientLines({ masked }: { masked: RecipientMasked }) {
+  const place = maskedRecipientText({ ...masked, phone_last4: null })
+  return (
+    <>
+      <span className="block whitespace-nowrap">{place}</span>
+      {masked.phone_last4 !== null && (
+        <span className="block whitespace-nowrap">
+          {t('seller.orders.masked_phone', { last4: masked.phone_last4 })}
+        </span>
+      )}
+    </>
   )
 }
 
@@ -135,10 +161,6 @@ export function ShopOrdersTable({
               <TableHead scope="col">{t('seller.orders.column.order')}</TableHead>
               <TableHead scope="col">{t('seller.orders.column.placed')}</TableHead>
               <TableHead scope="col">{t('seller.orders.column.status')}</TableHead>
-              <TableHead scope="col">{t('seller.orders.column.accept_by')}</TableHead>
-              <TableHead scope="col" className="text-end">
-                {t('seller.orders.column.items')}
-              </TableHead>
               <TableHead scope="col" className="text-end">
                 {t('seller.orders.column.total')}
               </TableHead>
@@ -161,14 +183,13 @@ export function ShopOrdersTable({
                   <time dateTime={item.placed_at}>{formatDateTime(item.placed_at)}</time>
                 </TableCell>
                 <TableCell>
-                  <StatusCell item={item} />
+                  <StatusCell item={item} withDue />
                 </TableCell>
-                <TableCell>
-                  <DueCell item={item} />
-                </TableCell>
-                <TableCell className="text-end tabular-nums">{item.item_count}</TableCell>
                 <TableCell className="text-end tabular-nums">
                   {formatNPR(item.total.amount_minor)}
+                  <span className="text-muted-foreground block text-xs">
+                    {t('seller.orders.item_count', { count: item.item_count })}
+                  </span>
                 </TableCell>
                 <TableCell>
                   <PaymentBadge payment={item.payment} />
@@ -176,8 +197,8 @@ export function ShopOrdersTable({
                 <TableCell>
                   <ShipmentCell status={item.shipment_status} />
                 </TableCell>
-                <TableCell className="whitespace-normal">
-                  {maskedRecipientText(item.recipient_masked)}
+                <TableCell>
+                  <MaskedRecipientLines masked={item.recipient_masked} />
                 </TableCell>
               </TableRow>
             ))}

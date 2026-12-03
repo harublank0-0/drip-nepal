@@ -93,7 +93,6 @@ const ENDED: ReadonlySet<string> = new Set(['cancelled', 'rejected'])
 
 // The line an event type is shown as; a type without a line of its own gets a general one.
 const EVENT_LABEL: Record<string, Parameters<typeof t>[0]> = {
-  'order.placed': 'seller.order.event.order_placed',
   'shop_order.placed': 'seller.order.event.shop_order_placed',
   'shop_order.accepted': 'seller.order.event.shop_order_accepted',
   'shop_order.items_rejected': 'seller.order.event.shop_order_items_rejected',
@@ -143,11 +142,13 @@ function Items({ order }: { order: SellerShopOrder }) {
           <TableHeader>
             <TableRow>
               <TableHead scope="col">{t('seller.order.column.item')}</TableHead>
-              <TableHead scope="col">{t('seller.order.column.sku')}</TableHead>
+              <TableHead scope="col" className="hidden sm:table-cell">
+                {t('seller.order.column.sku')}
+              </TableHead>
               <TableHead scope="col" className="text-end">
                 {t('seller.order.column.quantity')}
               </TableHead>
-              <TableHead scope="col" className="text-end">
+              <TableHead scope="col" className="hidden text-end sm:table-cell">
                 {t('seller.order.column.unit_price')}
               </TableHead>
               <TableHead scope="col" className="text-end">
@@ -164,8 +165,17 @@ function Items({ order }: { order: SellerShopOrder }) {
                   {item.variant_label !== '' && (
                     <p className="text-muted-foreground break-words">{item.variant_label}</p>
                   )}
+                  {/* On phones the SKU and unit price columns are hidden; they show here. */}
+                  <p className="text-muted-foreground break-words sm:hidden">
+                    {t('seller.order.item_meta', {
+                      sku: item.sku,
+                      price: formatNPR(item.unit_price.amount_minor),
+                    })}
+                  </p>
                 </TableCell>
-                <TableCell className="break-all whitespace-normal">{item.sku}</TableCell>
+                <TableCell className="hidden break-all whitespace-normal sm:table-cell">
+                  {item.sku}
+                </TableCell>
                 <TableCell className="text-end tabular-nums">
                   <p>{item.quantity}</p>
                   {item.rejected_quantity > 0 && (
@@ -174,7 +184,7 @@ function Items({ order }: { order: SellerShopOrder }) {
                     </p>
                   )}
                 </TableCell>
-                <TableCell className="text-end tabular-nums">
+                <TableCell className="hidden text-end tabular-nums sm:table-cell">
                   {formatNPR(item.unit_price.amount_minor)}
                 </TableCell>
                 <TableCell className="text-end tabular-nums">

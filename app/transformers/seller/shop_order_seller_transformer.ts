@@ -101,7 +101,8 @@ function maskedInitial(
       {
         event: 'orders.recipient_name_undecryptable',
         shop_order_number: shopOrderNumber,
-        error_class: error.constructor.name,
+        // The decrypter's message names the column and the failure (format, key id, decrypt), never a value.
+        reason: error.message,
       },
       'a recipient name did not decrypt; its initial is left out'
     )
