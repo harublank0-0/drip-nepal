@@ -704,9 +704,9 @@ async function liveShipmentsByShopOrder(
 
 /*
  * Customer-visible events the customer's order pages do not list (R1-S part 6b-i):
- * `order.status_changed` is the parent's own status change, written with every shop order
- * decision (05 §6.2), and the shop order's event of the same decision (`shop_order.accepted`,
- * `shop_order.rejected`) already tells the customer, so a line "The order was updated" beside
+ * `order.status_changed` is the parent's own status change, written when a shop order
+ * decision changes the parent's status (05 §6.2), and the shop order's event of the same decision
+ * (`shop_order.accepted`, `shop_order.rejected`) already tells the customer, so a line "The order was updated" beside
  * it would only repeat it. The event stays `customer`-visible for the record (04a §11.4).
  */
 const UNLISTED_CUSTOMER_EVENTS = ['order.status_changed']

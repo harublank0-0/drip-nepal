@@ -13323,7 +13323,7 @@ components:
 #     launch, and refuses them in R1-S (422 `not_available` and `not_allowed`).
 # 81. The customer's timeline without the parent's status change (2026-12-03; 06 note 92):
 #     `getMyOrder`'s `timeline` holds each package's `customer` events and the order-level
-#     `order.placed`, and no longer the parent's `order.status_changed`, which every shop
-#     order decision writes and which the shop order's own event of that decision already
-#     says (R1-S part 6b-i review). No schema changes. `rejectShopOrder`'s 409 says that
+#     `order.placed`, and no longer the parent's `order.status_changed`, which a shop order
+#     decision writes when it changes the parent's status and which the shop order's own
+#     event of that decision already says (R1-S part 6b-i review). No schema changes. `rejectShopOrder`'s 409 says that
 #     `current_status` is the shop order's and `detail` says why, as 06 §5.1 defines it.
