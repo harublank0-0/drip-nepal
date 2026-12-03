@@ -10,7 +10,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from '~/components/ui/sidebar'
-import { catalogViewable } from '@shared/ui/shop_access'
+import { catalogViewable, ordersViewable } from '@shared/ui/shop_access'
 import { t } from '~/lib/i18n'
 import { can, type CurrentShop, type ShopPermission } from '~/lib/permissions'
 
@@ -30,7 +30,12 @@ import { can, type CurrentShop, type ShopPermission } from '~/lib/permissions'
  * `products_view` gate), and current on the list, the new product and the
  * editor. 2f-iv-a adds Stock under the same rule as Products, the stock
  * list reading `listInventory` (`shop.products.view`, `products_view`).
- * Links come from route names through the typed client (docs/08
+ * 6a adds Orders, after Stock in 08 §2.5's order, shown to the roles that
+ * may view orders (`shop.orders.view`) while the shop's status opens them
+ * (`ordersViewable`, the server's `orders_view` gate), current on the list
+ * and an order's page; it opens the new-orders tab
+ * (`status=awaiting_acceptance`, soonest deadline first), the default of 02
+ * J-12 step 2. Links come from route names through the typed client (docs/08
  * §2.1), with the shop's current slug.
  */
 type NavItem = {
@@ -38,6 +43,7 @@ type NavItem = {
     | 'seller.overview'
     | 'seller.products'
     | 'seller.inventory'
+    | 'seller.orders'
     | 'seller.shipping'
     | 'seller.settings'
   // The page components the item is current on.
@@ -46,6 +52,8 @@ type NavItem = {
   permission: ShopPermission | null
   // Whether the shop's status opens the page; every status a member reaches when absent.
   opens?: (status: string) => boolean
+  // The query string the link opens the page with, its default view.
+  qs?: Record<string, string>
 }
 
 const ITEMS: NavItem[] = [
@@ -68,6 +76,14 @@ const ITEMS: NavItem[] = [
     label: 'seller.nav.inventory',
     permission: 'shop.products.view',
     opens: catalogViewable,
+  },
+  {
+    route: 'seller.orders',
+    components: ['seller/orders', 'seller/order'],
+    label: 'seller.nav.orders',
+    permission: 'shop.orders.view',
+    opens: ordersViewable,
+    qs: { status: 'awaiting_acceptance' },
   },
   {
     route: 'seller.shipping',
@@ -112,6 +128,7 @@ export function SellerSidebar({ shop }: { shop: CurrentShop }) {
                         <Link
                           route={item.route}
                           routeParams={{ shopSlug: shop.slug }}
+                          qs={item.qs}
                           aria-current={page ? 'page' : current ? 'true' : undefined}
                         >
                           {t(item.label)}

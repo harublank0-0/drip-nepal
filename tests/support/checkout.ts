@@ -341,12 +341,16 @@ export const SNAPSHOT_RECIPIENT = {
  * it: `SNAPSHOT_RECIPIENT` in Kathmandu, ward 10, with a landmark. Each shop order
  * (one per shop of `shopIds`, numbered `-1`, `-2`, … in that order) awaits
  * acceptance with a promise of `estMaxDays` (default 3), one line of two units at
- * Rs 500 and its COD payment of Rs 1,100 (tests/support/schema_rows.ts).
+ * Rs 500 and its COD payment of Rs 1,100 (tests/support/schema_rows.ts). It is
+ * created at `placedAt`, as `placeOrder` creates it in the placing transaction, so
+ * the seller's newest-first list orders it by placement (R1-S part 6a; the
+ * `shop_orders_guard` trigger forbids changing `created_at` later), and its
+ * deadline is `acceptanceDueAt`, by default 48 hours after `placedAt` (A-07).
  */
 export async function insertAccountOrder(
   userId: string,
   shopIds: readonly string[],
-  options: { placedAt: Date; estMaxDays?: number }
+  options: { placedAt: Date; estMaxDays?: number; acceptanceDueAt?: Date }
 ) {
   await insertLocation()
   const seal = (value: string, member: string) =>
@@ -391,6 +395,9 @@ export async function insertAccountOrder(
         shopOrderValues(order.id, shopId, number, {
           est_min_days_snapshot: 0,
           est_max_days_snapshot: options.estMaxDays ?? 3,
+          created_at: options.placedAt,
+          acceptance_due_at:
+            options.acceptanceDueAt ?? new Date(options.placedAt.getTime() + 48 * 3_600_000),
         })
       )
       .returning('id')

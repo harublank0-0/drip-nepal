@@ -2,6 +2,7 @@ import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import type { OrderStatus } from '#modules/orders/domain/order_status'
+import type { OrderVerificationStatus } from '#modules/orders/domain/order_verification_status'
 import { UNFINISHED_COURIER_STATUSES } from '#modules/orders/domain/shipment_machine'
 import type { ShopOrderStatus } from '#modules/orders/domain/shop_order_status'
 import { phoneBlindIndex } from '#modules/platform/crypto/blind_index'
@@ -25,6 +26,18 @@ export {
 // The late-delivery flag of 05 §6.1 (R1-S part 5c): a pure function the customer's
 // order transformer needs (docs/09 §2.1).
 export { isShopOrderLate, type LateCheck } from '#modules/orders/domain/late_delivery'
+
+// The seller's contact window of 07 §5.2 (R1-S part 6a): pure functions the seller's
+// order transformer needs (docs/09 §2.1).
+export {
+  CONTACT_WINDOW_DAYS,
+  contactWindowOpen,
+  showsRecipient,
+  type ContactWindowCheck,
+} from '#modules/orders/domain/contact_window'
+
+// The values of `shop_orders.status`, the `status` filter of `listShopOrders` (06 §6.3).
+export { SHOP_ORDER_STATUSES } from '#modules/orders/domain/shop_order_status'
 
 export type ShipmentView = {
   id: string
@@ -1175,5 +1188,498 @@ export async function shopOrderEmail(
     totalMinor: Number(row.total_minor),
     districtName: row.district_name,
     lines: lines.map(toLine),
+  }
+}
+
+/*
+ * The seller's order queue (`listShopOrders`, `/seller/{shopSlug}/orders`; 06 §13.5,
+ * §6.3; 02 J-12 step 2; 01 FR-ORD-008; R1-S part 6a): the shop orders of the resolved
+ * shop that reached `awaiting_acceptance` (`acceptance_due_at IS NOT NULL`, 07 §5.2
+ * rule 0), so an `awaiting_payment` shop order, or one cancelled from it, is never
+ * listed and a `status` of `awaiting_payment` matches nothing. One cursor page at a
+ * time (06 §6.2), in one of two orders:
+ *
+ * - `created_desc`, newest first by `(created_at, id)`, the order of
+ *   `shop_orders_seller_list_idx` (with `status`) and `shop_orders_seller_all_idx`
+ *   (without), `seek` below the last row;
+ * - `due_asc`, the new-orders tab (`status = 'awaiting_acceptance'` only, which the
+ *   caller checks), soonest deadline first by `(acceptance_due_at, id)`, `seek` above
+ *   the last row; it reads the `(shop_id, status)` prefix of the partial index and
+ *   sorts in memory (04a §11.2).
+ *
+ * `sort_key` is the sort column as RFC 3339 UTC with microseconds. `createdFrom`
+ * and `createdBefore` bound `created_at` (the caller turns the `from` and `to` dates
+ * into this half-open range, 06 §3.3). `late` is the flag of 05 §6.1 for `now`,
+ * written into the query (`LATE_SQL`), so the `late` filter is a condition of the
+ * page's query and the cursor pages through the filtered rows; each row carries the
+ * flag the same expression gives. It is `isShopOrderLate` in SQL: `awaiting_acceptance`
+ * or `accepted`, no `delivered` shipment (`DELIVERED_SQL`: any shipment of the shop
+ * order, not only the live one; the detail reads the same expression, so the list
+ * and the detail always agree), and `now` at or after `placed_at` plus
+ * `greatest(est_max_days_snapshot, 1)` periods of 24 hours, for a COD order; a
+ * gateway order (R1.1) will read its capture and is never late until then.
+ *
+ * Each row carries what the queue shows and nothing else: the numbers, status,
+ * placement time, deadline, flag, the units ordered (Σ `quantity` of its lines), the
+ * total as placed, the COD payment's method and status, the live shipment's status
+ * (the newest that is not `cancelled`; null before acceptance), and the snapshot
+ * members `recipient_masked` is made from: the name's ciphertext, of which the
+ * seller's order transformer prints only the initial (07 §5.5), the district's
+ * English name (or its code) and the phone's last four digits. Neither the phone's
+ * ciphertext nor the street is read, so no list can hand out contact (07 §5.2 rule 1).
+ * In R1-S every shop order has its COD payment (05 §4.3 step 9), so one without is a
+ * fault (`InvariantViolation`).
+ */
+export const SHOP_ORDER_SORTS = ['created_desc', 'due_asc'] as const
+export type ShopOrderSort = (typeof SHOP_ORDER_SORTS)[number]
+
+/*
+ * The late rule's shipment test, for the list and the detail alike: any `delivered`
+ * shipment of the shop order `so`, not only the live one (a delivered shipment is
+ * never cancelled, 05 §6.3, and R1 has one live shipment, A-28).
+ */
+const DELIVERED_SQL = `EXISTS (SELECT 1 FROM shipments AS ds WHERE ds.shop_order_id = so.id AND ds.status = 'delivered')`
+
+// The late rule as a condition on `so` and `o`, with `now` as its one binding; fixed text only.
+const LATE_SQL = `(so.status IN ('awaiting_acceptance', 'accepted')
+  AND o.payment_method = 'cod'
+  AND NOT ${DELIVERED_SQL}
+  AND ?::timestamptz >= o.placed_at + make_interval(hours => 24 * greatest(so.est_max_days_snapshot, 1)))`
+const LATE_COLUMN_SQL = `${LATE_SQL} AS late`
+const NOT_LATE_SQL = `NOT ${LATE_SQL}`
+const DELIVERED_COLUMN_SQL = `${DELIVERED_SQL} AS has_delivered_shipment`
+
+// Each sort's column as RFC 3339 UTC with microseconds, the cursor's key.
+const SORT_KEY_SQL: Record<ShopOrderSort, string> = {
+  created_desc: `to_char(so.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS sort_key`,
+  due_asc: `to_char(so.acceptance_due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS sort_key`,
+}
+
+// The members of the address snapshot the masked recipient is made from (07 §5.2 rule 2).
+export type RecipientMaskSource = {
+  recipientNameEnc: string | null
+  district: string
+  recipientPhoneLast4: string | null
+}
+
+export type ShopOrderListItem = {
+  number: string
+  orderNumber: string
+  status: ShopOrderStatus
+  placedAt: Date
+  acceptanceDueAt: Date
+  late: boolean
+  itemCount: number
+  totalMinor: number
+  payment: { method: string; status: string }
+  shipmentStatus: string | null
+  recipient: RecipientMaskSource
+}
+
+export type ShopOrderListFilters = {
+  shopId: string
+  status?: ShopOrderStatus
+  createdFrom?: Date
+  createdBefore?: Date
+  late?: boolean
+  sort: ShopOrderSort
+  limit: number
+  seek: { key: string; id: string } | null
+  now: Date
+}
+
+export async function shopOrderList(
+  filters: ShopOrderListFilters,
+  options: ReadOptions = {}
+): Promise<{ items: ShopOrderListItem[]; last: { key: string; id: string } | null }> {
+  const client = options.client ?? db
+  const query = client
+    .from('shop_orders as so')
+    .join('orders as o', 'o.id', 'so.order_id')
+    .where('so.shop_id', filters.shopId)
+    .whereNotNull('so.acceptance_due_at')
+    .select(
+      'so.id',
+      'so.number',
+      'so.status',
+      'so.acceptance_due_at',
+      'so.total_minor',
+      'o.number as order_number',
+      'o.placed_at'
+    )
+    .select(db.raw(LATE_COLUMN_SQL, [filters.now]))
+    .select(db.raw(SORT_KEY_SQL[filters.sort]))
+    .select(
+      db.raw(`o.shipping_address ->> 'recipient_name_enc' AS recipient_name_enc,
+        o.shipping_address ->> 'recipient_phone_last4' AS recipient_phone_last4,
+        coalesce(o.shipping_address ->> 'district_name_en', o.shipping_address ->> 'district_code') AS district`)
+    )
+    .limit(filters.limit + 1)
+  if (filters.status) query.where('so.status', filters.status)
+  if (filters.createdFrom) query.where('so.created_at', '>=', filters.createdFrom)
+  if (filters.createdBefore) query.where('so.created_at', '<', filters.createdBefore)
+  if (filters.late === true) query.whereRaw(LATE_SQL, [filters.now])
+  if (filters.late === false) query.whereRaw(NOT_LATE_SQL, [filters.now])
+  if (filters.sort === 'due_asc') {
+    query.orderBy('so.acceptance_due_at', 'asc').orderBy('so.id', 'asc')
+    if (filters.seek) {
+      query.whereRaw('(so.acceptance_due_at, so.id) > (?::timestamptz, ?::uuid)', [
+        filters.seek.key,
+        filters.seek.id,
+      ])
+    }
+  } else {
+    query.orderBy('so.created_at', 'desc').orderBy('so.id', 'desc')
+    if (filters.seek) {
+      query.whereRaw('(so.created_at, so.id) < (?::timestamptz, ?::uuid)', [
+        filters.seek.key,
+        filters.seek.id,
+      ])
+    }
+  }
+  const rows: {
+    id: string
+    number: string
+    status: ShopOrderStatus
+    acceptance_due_at: Date
+    total_minor: string | number
+    order_number: string
+    placed_at: Date
+    late: boolean
+    sort_key: string
+    recipient_name_enc: string | null
+    recipient_phone_last4: string | null
+    district: string
+  }[] = await query
+  const page = rows.slice(0, filters.limit)
+  const last = rows.length > filters.limit ? rows[filters.limit - 1] : null
+  const ids = page.map((row) => row.id)
+
+  const shipments: { shop_order_id: string; status: string }[] =
+    ids.length === 0
+      ? []
+      : await client
+          .from('shipments')
+          .whereIn('shop_order_id', ids)
+          .whereNot('status', 'cancelled')
+          .orderBy('created_at', 'asc')
+          .orderBy('id', 'asc')
+          .select('shop_order_id', 'status')
+  // Ascending, so a later row replaces an earlier one: the newest live shipment is the one shown.
+  const shipmentStatus = new Map(shipments.map((row) => [row.shop_order_id, row.status]))
+  const payments: { shop_order_id: string; method: string; status: string }[] =
+    ids.length === 0
+      ? []
+      : await client
+          .from('payments')
+          .whereIn('shop_order_id', ids)
+          .where('method', 'cod')
+          .select('shop_order_id', 'method', 'status')
+  const units: { shop_order_id: string; units: number }[] =
+    ids.length === 0
+      ? []
+      : await client
+          .from('order_items')
+          .whereIn('shop_order_id', ids)
+          .groupBy('shop_order_id')
+          .select('shop_order_id')
+          .select(db.raw('sum(quantity)::int AS units'))
+
+  return {
+    items: page.map((row) => {
+      const payment = payments.find((entry) => entry.shop_order_id === row.id)
+      if (!payment) throw new InvariantViolation(`shop order ${row.number} has no payment`)
+      return {
+        number: row.number,
+        orderNumber: row.order_number,
+        status: row.status,
+        placedAt: row.placed_at,
+        acceptanceDueAt: row.acceptance_due_at,
+        late: row.late,
+        itemCount: units.find((entry) => entry.shop_order_id === row.id)?.units ?? 0,
+        totalMinor: Number(row.total_minor),
+        payment: { method: payment.method, status: payment.status },
+        shipmentStatus: shipmentStatus.get(row.id) ?? null,
+        recipient: {
+          recipientNameEnc: row.recipient_name_enc,
+          district: row.district,
+          recipientPhoneLast4: row.recipient_phone_last4,
+        },
+      }
+    }),
+    last: last ? { key: last.sort_key, id: last.id } : null,
+  }
+}
+
+/*
+ * One shop order of the resolved shop (`getShopOrder`, `/seller/{shopSlug}/orders/
+ * {shopOrderNumber}`; 06 §13.5; 02 J-12 step 3; 01 FR-ORD-008; R1-S part 6a), found by
+ * its number with the shop's ID and `acceptance_due_at IS NOT NULL` in the query
+ * (04a §11.2 `shop_orders_number_key`; 07 §5.2 rule 0), so another shop's number, an
+ * unknown one and one that never reached `awaiting_acceptance` are the same null
+ * (T-SEC-001). The caller upper-cases the number.
+ *
+ * - The shop order: its number and its order's, status, placement time, deadline,
+ *   the promise, `enteredAwaitingAcceptanceAt` (`placed_at` for COD, null for a
+ *   gateway order until R1.1 reads its capture) and `hasDeliveredShipment` for the
+ *   late rule (`DELIVERED_SQL`, the list's own shipment test, so the detail's flag is
+ *   the list's), the times it became terminal (for the contact window,
+ *   `contact_window.ts`), the shipping fee and the total as placed, the order's note
+ *   to the shop (`orders.customer_note`, which the transformer sends under the
+ *   recipient's rule, 07 §5.2) and the order's verification status (04a §11.1, OD-57).
+ * - Its lines: the title, label and SKU snapshots, quantity, rejected quantity,
+ *   unit price and line total.
+ * - Its live shipment (the newest that is not `cancelled`; R1 has one, A-28): its
+ *   status, courier, tracking number and link, attempt count, and shipped and
+ *   delivered times. Its COD payment: method, status and the amount the courier
+ *   collects (`amount_minor`, which only an item rejection lowers, 04a §12.1).
+ * - The timeline: the `order_events` of this shop order (`shop_order_id`, through
+ *   `order_events_shop_order_idx`, 04a §11.4) whose visibility is `shop` or
+ *   `customer`, oldest first, each its type and time only; never an order-level row
+ *   (`shop_order_id` null), an `internal` one, the `data` or the actor.
+ * - The address snapshot as ciphertext and clear members: the recipient's name,
+ *   phone, area and landmark sealed, which only the seller's order transformer
+ *   opens, and only inside the window (07 §5.5); the phone's last four digits, the
+ *   ward and the English names of the province, district and local level (the code
+ *   standing in for a name the snapshot does not have).
+ *
+ * Nothing else is read: no ID leaves this function, no `customer_user_id`, no
+ * email, no commission and nothing of the order's other shop orders (07 §5.2 rule
+ * 3). In R1-S every shop order has its COD payment, so one without is a fault.
+ */
+export type SellerShopOrderAddress = {
+  recipientNameEnc: string | null
+  recipientPhoneEnc: string | null
+  recipientPhoneLast4: string | null
+  province: string
+  district: string
+  localLevel: string
+  wardNo: number
+  areaToleEnc: string | null
+  streetLandmarkEnc: string | null
+}
+
+export type SellerShopOrderItem = {
+  title: string
+  // The snapshot's label; an empty string for a default variant (04a §11.3).
+  variantLabel: string
+  sku: string
+  quantity: number
+  rejectedQuantity: number
+  unitPriceMinor: number
+  lineTotalMinor: number
+}
+
+export type SellerShipment = TrackedShipment & { attemptCount: number }
+
+export type SellerShopOrder = {
+  number: string
+  orderNumber: string
+  status: ShopOrderStatus
+  placedAt: Date
+  acceptanceDueAt: Date
+  estMaxDays: number
+  enteredAwaitingAcceptanceAt: Date | null
+  // Whether any shipment of the shop order is `delivered`: `LATE_SQL`'s shipment test.
+  hasDeliveredShipment: boolean
+  completedAt: Date | null
+  cancelledAt: Date | null
+  rejectedAt: Date | null
+  shippingFeeMinor: number
+  totalMinor: number
+  customerNote: string | null
+  verificationStatus: OrderVerificationStatus
+  items: SellerShopOrderItem[]
+  shipment: SellerShipment | null
+  payment: CustomerOrderPayment
+  events: { type: string; at: Date }[]
+  address: SellerShopOrderAddress
+}
+
+export async function sellerShopOrderView(
+  shopId: string,
+  number: string,
+  options: ReadOptions = {}
+): Promise<SellerShopOrder | null> {
+  const client = options.client ?? db
+  const row: {
+    id: string
+    number: string
+    status: ShopOrderStatus
+    acceptance_due_at: Date
+    est_max_days_snapshot: number
+    completed_at: Date | null
+    cancelled_at: Date | null
+    rejected_at: Date | null
+    shipping_fee_minor: string | number
+    total_minor: string | number
+    order_number: string
+    placed_at: Date
+    payment_method: string
+    customer_note: string | null
+    verification_status: OrderVerificationStatus
+    has_delivered_shipment: boolean
+    recipient_name_enc: string | null
+    recipient_phone_enc: string | null
+    recipient_phone_last4: string | null
+    province: string
+    district: string
+    local_level: string
+    ward_no: number
+    area_tole_enc: string | null
+    street_landmark_enc: string | null
+  } | null = await client
+    .from('shop_orders as so')
+    .join('orders as o', 'o.id', 'so.order_id')
+    .where('so.shop_id', shopId)
+    .where('so.number', number)
+    .whereNotNull('so.acceptance_due_at')
+    .select(
+      'so.id',
+      'so.number',
+      'so.status',
+      'so.acceptance_due_at',
+      'so.est_max_days_snapshot',
+      'so.completed_at',
+      'so.cancelled_at',
+      'so.rejected_at',
+      'so.shipping_fee_minor',
+      'so.total_minor',
+      'o.number as order_number',
+      'o.placed_at',
+      'o.payment_method',
+      'o.customer_note',
+      'o.verification_status'
+    )
+    .select(db.raw(DELIVERED_COLUMN_SQL))
+    .select(
+      db.raw(`o.shipping_address ->> 'recipient_name_enc' AS recipient_name_enc,
+        o.shipping_address ->> 'recipient_phone_enc' AS recipient_phone_enc,
+        o.shipping_address ->> 'recipient_phone_last4' AS recipient_phone_last4,
+        coalesce(o.shipping_address ->> 'province_name_en', o.shipping_address ->> 'province_code') AS province,
+        coalesce(o.shipping_address ->> 'district_name_en', o.shipping_address ->> 'district_code') AS district,
+        coalesce(o.shipping_address ->> 'local_level_name_en', o.shipping_address ->> 'local_level_code') AS local_level,
+        (o.shipping_address ->> 'ward_no')::int AS ward_no,
+        o.shipping_address ->> 'area_tole_enc' AS area_tole_enc,
+        o.shipping_address ->> 'street_landmark_enc' AS street_landmark_enc`)
+    )
+    .first()
+  if (!row) return null
+
+  const items: {
+    product_title_snapshot: string
+    variant_label_snapshot: string
+    sku_snapshot: string
+    quantity: number
+    rejected_quantity: number
+    unit_price_minor: string | number
+    line_total_minor: string | number
+  }[] = await client
+    .from('order_items')
+    .where('shop_order_id', row.id)
+    .orderBy('created_at', 'asc')
+    .orderBy('id', 'asc')
+    .select(
+      'product_title_snapshot',
+      'variant_label_snapshot',
+      'sku_snapshot',
+      'quantity',
+      'rejected_quantity',
+      'unit_price_minor',
+      'line_total_minor'
+    )
+  const shipment: {
+    status: string
+    courier_name: string | null
+    tracking_number: string | null
+    tracking_url: string | null
+    attempt_count: number
+    shipped_at: Date | null
+    delivered_at: Date | null
+  } | null = await client
+    .from('shipments')
+    .where('shop_order_id', row.id)
+    .whereNot('status', 'cancelled')
+    .orderBy('created_at', 'desc')
+    .orderBy('id', 'desc')
+    .select(
+      'status',
+      'courier_name',
+      'tracking_number',
+      'tracking_url',
+      'attempt_count',
+      'shipped_at',
+      'delivered_at'
+    )
+    .first()
+  const payment: { method: string; status: string; amount_minor: string | number } | null =
+    await client
+      .from('payments')
+      .where('shop_order_id', row.id)
+      .where('method', 'cod')
+      .select('method', 'status', 'amount_minor')
+      .first()
+  if (!payment) throw new InvariantViolation(`shop order ${row.number} has no payment`)
+  const events: { type: string; created_at: Date }[] = await client
+    .from('order_events')
+    .where('shop_order_id', row.id)
+    .whereIn('visibility', ['shop', 'customer'])
+    .orderBy('created_at', 'asc')
+    .orderBy('id', 'asc')
+    .select('type', 'created_at')
+
+  return {
+    number: row.number,
+    orderNumber: row.order_number,
+    status: row.status,
+    placedAt: row.placed_at,
+    acceptanceDueAt: row.acceptance_due_at,
+    estMaxDays: row.est_max_days_snapshot,
+    enteredAwaitingAcceptanceAt: row.payment_method === 'cod' ? row.placed_at : null,
+    hasDeliveredShipment: row.has_delivered_shipment,
+    completedAt: row.completed_at,
+    cancelledAt: row.cancelled_at,
+    rejectedAt: row.rejected_at,
+    shippingFeeMinor: Number(row.shipping_fee_minor),
+    totalMinor: Number(row.total_minor),
+    customerNote: row.customer_note,
+    verificationStatus: row.verification_status,
+    items: items.map((item) => ({
+      title: item.product_title_snapshot,
+      variantLabel: item.variant_label_snapshot,
+      sku: item.sku_snapshot,
+      quantity: item.quantity,
+      rejectedQuantity: item.rejected_quantity,
+      unitPriceMinor: Number(item.unit_price_minor),
+      lineTotalMinor: Number(item.line_total_minor),
+    })),
+    shipment: shipment
+      ? {
+          status: shipment.status,
+          courierName: shipment.courier_name,
+          trackingNumber: shipment.tracking_number,
+          trackingUrl: shipment.tracking_url,
+          shippedAt: shipment.shipped_at,
+          deliveredAt: shipment.delivered_at,
+          attemptCount: Number(shipment.attempt_count),
+        }
+      : null,
+    payment: {
+      method: payment.method,
+      status: payment.status,
+      amountMinor: Number(payment.amount_minor),
+    },
+    events: events.map((event) => ({ type: event.type, at: event.created_at })),
+    address: {
+      recipientNameEnc: row.recipient_name_enc,
+      recipientPhoneEnc: row.recipient_phone_enc,
+      recipientPhoneLast4: row.recipient_phone_last4,
+      province: row.province,
+      district: row.district,
+      localLevel: row.local_level,
+      wardNo: Number(row.ward_no),
+      areaToleEnc: row.area_tole_enc,
+      streetLandmarkEnc: row.street_landmark_enc,
+    },
   }
 }

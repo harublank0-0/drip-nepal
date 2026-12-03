@@ -6,11 +6,18 @@
  * cannot ship without a label. Entities join with the pages that show them:
  * courier accounts since the admin courier pages (M6), shops since the
  * seller overview (R1-S part 1a), products since the seller product pages
- * (R1-S part 2f-i).
+ * (R1-S part 2f-i), shop orders, shipments and COD payments since the seller's
+ * order pages (R1-S part 6a), with the staff labels of 08 §7.5.
  */
 export type Tone = 'neutral' | 'info' | 'warning' | 'success' | 'destructive'
 
 export const STATUS_TONES = {
+  cod_payment: {
+    awaiting_collection: 'warning',
+    collected: 'success',
+    not_collected: 'destructive',
+    cancelled: 'neutral',
+  },
   courier_account: {
     pending: 'warning',
     active: 'success',
@@ -27,12 +34,35 @@ export const STATUS_TONES = {
     archived: 'neutral',
     blocked: 'destructive',
   },
+  shipment: {
+    pending: 'neutral',
+    packed: 'info',
+    booking_requested: 'info',
+    booked: 'info',
+    booking_failed: 'destructive',
+    needs_reconciliation: 'warning',
+    shipped: 'info',
+    out_for_delivery: 'info',
+    delivered: 'success',
+    delivery_failed: 'warning',
+    returning: 'warning',
+    returned_to_origin: 'destructive',
+    cancelled: 'neutral',
+  },
   shop: {
     pending_review: 'warning',
     active: 'success',
     rejected: 'destructive',
     suspended: 'destructive',
     closed: 'neutral',
+  },
+  shop_order: {
+    awaiting_payment: 'warning',
+    awaiting_acceptance: 'warning',
+    accepted: 'info',
+    completed: 'success',
+    cancelled: 'neutral',
+    rejected: 'destructive',
   },
 } as const satisfies Record<string, Record<string, Tone>>
 

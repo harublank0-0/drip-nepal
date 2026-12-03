@@ -1,7 +1,7 @@
 import { test } from '@japa/runner'
 import { SHOP_STATUSES } from '#modules/shops/domain/shop_status'
 import { SHOP_MEMBER_ROLES } from '#modules/shops/domain/shop_member_role'
-import { memberRoutesOpen, profileEditable } from '#shared/ui/shop_access'
+import { memberRoutesOpen, ordersViewable, profileEditable } from '#shared/ui/shop_access'
 
 /*
  * T-SEC-031, table-driven over every shop status and every actor:
@@ -15,6 +15,11 @@ import { memberRoutesOpen, profileEditable } from '#shared/ui/shop_access'
  *   choice between the form and the read-only profile (R1-S part 1b). Open
  *   in `active`; the owner only in `pending_review` and `rejected`; nobody
  *   while `suspended`, in either mode, or `closed`.
+ * - the "orders view; customer contact" column for `listShopOrders`,
+ *   `getShopOrder` and their pages: `ordersViewable`, behind the server's
+ *   `orders_view` gate and the sidebar's Orders link (R1-S part 6a). Open in
+ *   `active` and `suspended` (a frozen shop still reads its orders); never in
+ *   `pending_review`, `rejected` or `closed`, whatever the actor.
  */
 
 const ACTORS = ['owner', ...SHOP_MEMBER_ROLES] as const
@@ -54,5 +59,17 @@ test.group('T-SEC-031 the profile gate', () => {
 
   test('T-SEC-031 profile edits: an unknown status allows nothing', ({ assert }) => {
     assert.isFalse(profileEditable('archived', 'owner'))
+  })
+})
+
+test.group('T-SEC-031 the orders_view gate', () => {
+  test('T-SEC-031 orders view: {status}')
+    .with(SHOP_STATUSES.map((status) => ({ status })))
+    .run(({ assert }, { status }) => {
+      assert.equal(ordersViewable(status), status === 'active' || status === 'suspended')
+    })
+
+  test('T-SEC-031 orders view: an unknown status opens nothing', ({ assert }) => {
+    assert.isFalse(ordersViewable('archived'))
   })
 })

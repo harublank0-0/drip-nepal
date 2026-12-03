@@ -1,0 +1,400 @@
+import type { ReactNode } from 'react'
+import { Link } from '@adonisjs/inertia/react'
+import { formatDateTime } from '@shared/format/date'
+import { formatNPR } from '@shared/format/money'
+import { t } from '~/lib/i18n'
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table'
+import { StatusBadge } from '~/components/common/status_badge'
+import {
+  LateChip,
+  PaymentBadge,
+  maskedRecipientText,
+  type RecipientMasked,
+} from '~/components/seller/shop_orders_table'
+
+/*
+ * The seller's order page content (docs/08 §2.5 `/orders/{shopOrderNumber}` row;
+ * 02 J-12 step 3, AC-J12-02; 07 §5.2; R1-S part 6a). The shop order is the `order`
+ * prop, exactly what `getShopOrder` answers (`shopOrderSellerJson`): nothing is
+ * worked out here, not a total, not the cash to collect and not whether the
+ * recipient may be shown. Read only: accepting, rejecting, the phone confirmation
+ * and fulfilment come with R1-S parts 6b to 6d.
+ *
+ * - A link back to the list, then the heading "Order {number}", which takes focus
+ *   after a visit (`tabIndex={-1}`; the layout's heading focus, 08 §9.1), with the
+ *   parent order's number and the placement time in Kathmandu (`formatDateTime`);
+ *   the status badge with the "Late" chip (08 §7.5), the deadline while it awaits
+ *   acceptance, and the customer check of OD-57 (`verification.status`).
+ * - The lines (title, label, SKU, quantity, how many the shop rejected, unit price,
+ *   line total), then the shipping fee, the total and, while the COD payment waits
+ *   for collection and the shop order is not cancelled or rejected, the cash to
+ *   collect.
+ * - The customer's note, as plain text, when the server sent it: it follows the
+ *   recipient's rule (07 §5.2), so it is null outside the window, for a `viewer` and
+ *   when there is none, and then nothing is shown, not even its heading.
+ * - The shipment: its status, courier, tracking number and link (https only, the
+ *   server's lock; a new tab), attempts and times; or that nothing has shipped.
+ * - The recipient: name, phone and address when the server sent them; otherwise
+ *   the masked form and one sentence why: the role, for a member who never sees
+ *   contact (`viewer`), else the window of 07 §5.2.
+ * - The timeline of this shop order's own events (none of the order's), oldest
+ *   first, each event as a line and a time.
+ */
+type Money = { amount_minor: number; currency: string }
+
+export type SellerShopOrder = {
+  number: string
+  order_number: string
+  status: string
+  placed_at: string
+  acceptance_due_at: string
+  late: boolean
+  items: {
+    title: string
+    variant_label: string
+    sku: string
+    quantity: number
+    rejected_quantity: number
+    unit_price: Money
+    line_total: Money
+  }[]
+  shipping_fee: Money
+  total: Money
+  // Null outside the recipient's rule (07 §5.2), as well as when the customer left none.
+  customer_note: string | null
+  payment: { method: string; status: string; amount_due: Money }
+  shipment: {
+    status: string
+    courier_name: string | null
+    tracking_number: string | null
+    tracking_url: string | null
+    attempt_count: number
+    shipped_at: string | null
+    delivered_at: string | null
+  } | null
+  timeline: { type: string; at: string }[]
+  verification: { status: string }
+  recipient: {
+    name: string
+    phone: string
+    address: {
+      province: string
+      district: string
+      local_level: string
+      ward_no: number
+      area_tole: string
+      street_landmark: string | null
+    }
+  } | null
+  recipient_masked: RecipientMasked
+}
+
+const ENDED: ReadonlySet<string> = new Set(['cancelled', 'rejected'])
+
+// The line an event type is shown as; a type without a line of its own gets a general one.
+const EVENT_LABEL: Record<string, Parameters<typeof t>[0]> = {
+  'shop_order.placed': 'seller.order.event.shop_order_placed',
+  'shop_order.accepted': 'seller.order.event.shop_order_accepted',
+  'shop_order.items_rejected': 'seller.order.event.shop_order_items_rejected',
+  'shop_order.rejected': 'seller.order.event.shop_order_rejected',
+  'shop_order.cancelled': 'seller.order.event.shop_order_cancelled',
+  'shipment.shipped': 'seller.order.event.shipment_shipped',
+  'shipment.delivered': 'seller.order.event.shipment_delivered',
+  'payment.cod_collected': 'seller.order.event.payment_cod_collected',
+}
+
+const eventLabel = (type: string) =>
+  t(Object.hasOwn(EVENT_LABEL, type) ? EVENT_LABEL[type] : 'seller.order.event.other')
+
+const VERIFICATION_LABEL: Record<string, Parameters<typeof t>[0]> = {
+  pending: 'seller.order.verification_status.pending',
+  verified: 'seller.order.verification_status.verified',
+  review_required: 'seller.order.verification_status.review_required',
+  failed: 'seller.order.verification_status.failed',
+}
+
+function Section({ id, heading, children }: { id: string; heading: string; children: ReactNode }) {
+  return (
+    <section aria-labelledby={id} className="space-y-3 rounded-md border p-4">
+      <h2 id={id} className="font-heading text-base leading-snug font-medium">
+        {heading}
+      </h2>
+      {children}
+    </section>
+  )
+}
+
+function Items({ order }: { order: SellerShopOrder }) {
+  const cashDue = order.payment.status === 'awaiting_collection' && !ENDED.has(order.status)
+  return (
+    <Section id="order-items" heading={t('seller.order.items_heading')}>
+      <div
+        role="region"
+        aria-label={t('seller.order.items_table', { number: order.number })}
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling table region is keyboard-focusable (docs/08 §6.3)
+        tabIndex={0}
+        className="overflow-x-auto"
+      >
+        <table className="w-full caption-bottom text-sm">
+          <caption className="sr-only">
+            {t('seller.order.items_table', { number: order.number })}
+          </caption>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col">{t('seller.order.column.item')}</TableHead>
+              <TableHead scope="col" className="hidden sm:table-cell">
+                {t('seller.order.column.sku')}
+              </TableHead>
+              <TableHead scope="col" className="text-end">
+                {t('seller.order.column.quantity')}
+              </TableHead>
+              <TableHead scope="col" className="hidden text-end sm:table-cell">
+                {t('seller.order.column.unit_price')}
+              </TableHead>
+              <TableHead scope="col" className="text-end">
+                {t('seller.order.column.line_total')}
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {order.items.map((item) => (
+              // A SKU is unique within the shop and a shop order has one line per variant.
+              <TableRow key={item.sku}>
+                <TableCell className="max-w-72 whitespace-normal">
+                  <p className="font-medium break-words">{item.title}</p>
+                  {item.variant_label !== '' && (
+                    <p className="text-muted-foreground break-words">{item.variant_label}</p>
+                  )}
+                  {/* On phones the SKU and unit price columns are hidden; they show here. */}
+                  <p className="text-muted-foreground break-words sm:hidden">
+                    {t('seller.order.item_meta', {
+                      sku: item.sku,
+                      price: formatNPR(item.unit_price.amount_minor),
+                    })}
+                  </p>
+                </TableCell>
+                <TableCell className="hidden break-all whitespace-normal sm:table-cell">
+                  {item.sku}
+                </TableCell>
+                <TableCell className="text-end tabular-nums">
+                  <p>{item.quantity}</p>
+                  {item.rejected_quantity > 0 && (
+                    <p className="text-muted-foreground text-xs">
+                      {t('seller.order.rejected', { count: item.rejected_quantity })}
+                    </p>
+                  )}
+                </TableCell>
+                <TableCell className="hidden text-end tabular-nums sm:table-cell">
+                  {formatNPR(item.unit_price.amount_minor)}
+                </TableCell>
+                <TableCell className="text-end tabular-nums">
+                  {formatNPR(item.line_total.amount_minor)}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </table>
+      </div>
+      <dl className="ms-auto grid max-w-xs grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
+        <dt className="text-muted-foreground">{t('seller.order.shipping_fee')}</dt>
+        <dd className="text-end tabular-nums">{formatNPR(order.shipping_fee.amount_minor)}</dd>
+        <dt className="font-medium">{t('seller.order.total')}</dt>
+        <dd className="text-end font-medium tabular-nums">{formatNPR(order.total.amount_minor)}</dd>
+        {cashDue && (
+          <>
+            <dt className="font-medium">{t('seller.order.cash_to_collect')}</dt>
+            <dd className="text-end font-semibold tabular-nums">
+              {formatNPR(order.payment.amount_due.amount_minor)}
+            </dd>
+          </>
+        )}
+      </dl>
+      <p className="flex flex-wrap items-center gap-2 text-sm">
+        <span>{t('seller.order.payment_cod')}</span>
+        <PaymentBadge payment={order.payment} />
+      </p>
+    </Section>
+  )
+}
+
+function Shipment({ shipment }: { shipment: SellerShopOrder['shipment'] }) {
+  return (
+    <Section id="order-shipment" heading={t('seller.order.shipment_heading')}>
+      {shipment === null ? (
+        <p className="text-muted-foreground text-sm">{t('seller.order.no_shipment')}</p>
+      ) : (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+          <dt className="text-muted-foreground">{t('seller.order.shipment_status')}</dt>
+          <dd>
+            <StatusBadge entity="shipment" state={shipment.status} />
+          </dd>
+          {shipment.courier_name !== null && (
+            <>
+              <dt className="text-muted-foreground">{t('seller.order.courier')}</dt>
+              <dd className="break-words">{shipment.courier_name}</dd>
+            </>
+          )}
+          {shipment.tracking_number !== null && (
+            <>
+              <dt className="text-muted-foreground">{t('seller.order.tracking_number')}</dt>
+              <dd className="break-all">{shipment.tracking_number}</dd>
+            </>
+          )}
+          {shipment.tracking_url !== null && (
+            <>
+              <dt className="text-muted-foreground">{t('seller.order.tracking')}</dt>
+              <dd>
+                <a
+                  href={shipment.tracking_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-link underline-offset-4 hover:underline"
+                >
+                  {t('seller.order.tracking_link')}
+                  <span className="sr-only">{t('seller.order.new_tab')}</span>
+                </a>
+              </dd>
+            </>
+          )}
+          <dt className="text-muted-foreground">{t('seller.order.attempts')}</dt>
+          <dd className="tabular-nums">{shipment.attempt_count}</dd>
+          {shipment.shipped_at !== null && (
+            <>
+              <dt className="text-muted-foreground">{t('seller.order.shipped_at')}</dt>
+              <dd>
+                <time dateTime={shipment.shipped_at}>{formatDateTime(shipment.shipped_at)}</time>
+              </dd>
+            </>
+          )}
+          {shipment.delivered_at !== null && (
+            <>
+              <dt className="text-muted-foreground">{t('seller.order.delivered_at')}</dt>
+              <dd>
+                <time dateTime={shipment.delivered_at}>
+                  {formatDateTime(shipment.delivered_at)}
+                </time>
+              </dd>
+            </>
+          )}
+        </dl>
+      )}
+    </Section>
+  )
+}
+
+function Recipient({ order, roleMasked }: { order: SellerShopOrder; roleMasked: boolean }) {
+  const recipient = order.recipient
+  return (
+    <Section id="order-recipient" heading={t('seller.order.recipient_heading')}>
+      {recipient === null ? (
+        <div className="space-y-1 text-sm">
+          <p>{maskedRecipientText(order.recipient_masked)}</p>
+          <p className="text-muted-foreground">
+            {roleMasked ? t('seller.order.masked_role') : t('seller.order.masked_window')}
+          </p>
+        </div>
+      ) : (
+        <address className="flex flex-col text-sm not-italic">
+          <span className="font-medium break-words">{recipient.name}</span>
+          <span>{t('seller.order.phone', { phone: recipient.phone })}</span>
+          <span className="break-words">{recipient.address.area_tole}</span>
+          {recipient.address.street_landmark !== null && (
+            <span className="break-words">{recipient.address.street_landmark}</span>
+          )}
+          <span>
+            {t('seller.order.ward', {
+              ward: recipient.address.ward_no,
+              local_level: recipient.address.local_level,
+            })}
+          </span>
+          <span>
+            {t('seller.order.district', {
+              district: recipient.address.district,
+              province: recipient.address.province,
+            })}
+          </span>
+        </address>
+      )}
+    </Section>
+  )
+}
+
+function Timeline({ events }: { events: SellerShopOrder['timeline'] }) {
+  if (events.length === 0) return null
+  return (
+    <Section id="order-timeline" heading={t('seller.order.timeline_heading')}>
+      <ol className="flex flex-col gap-2">
+        {events.map((event, index) => (
+          // Events have no ID of their own here; the timeline is oldest first and never reorders.
+          <li key={`${index}-${event.type}-${event.at}`} className="flex flex-col text-sm">
+            <span>{eventLabel(event.type)}</span>
+            <time dateTime={event.at} className="text-muted-foreground">
+              {formatDateTime(event.at)}
+            </time>
+          </li>
+        ))}
+      </ol>
+    </Section>
+  )
+}
+
+export function ShopOrderView({
+  order,
+  shopSlug,
+  roleMasked,
+}: {
+  order: SellerShopOrder
+  shopSlug: string
+  // The member's role never sees contact (`viewer`): the masked form says so instead of the window.
+  roleMasked: boolean
+}) {
+  const verification = Object.hasOwn(VERIFICATION_LABEL, order.verification.status)
+    ? t(VERIFICATION_LABEL[order.verification.status])
+    : order.verification.status
+  return (
+    <div className="max-w-4xl space-y-6">
+      <div className="space-y-4">
+        <Link
+          route="seller.orders"
+          routeParams={{ shopSlug }}
+          className="text-link text-sm underline-offset-4 hover:underline"
+        >
+          {t('seller.order.back')}
+        </Link>
+        <header className="space-y-2">
+          <h1
+            tabIndex={-1}
+            className="font-heading text-2xl font-semibold tracking-tight break-words outline-none md:text-3xl"
+          >
+            {t('seller.order.heading', { number: order.number })}
+          </h1>
+          <p className="text-muted-foreground text-sm">
+            {t('seller.order.part_of', {
+              number: order.order_number,
+              time: formatDateTime(order.placed_at),
+            })}
+          </p>
+          <p className="flex flex-wrap items-center gap-2 text-sm">
+            <StatusBadge entity="shop_order" state={order.status} />
+            {order.late && <LateChip />}
+            {order.status === 'awaiting_acceptance' && (
+              <span>
+                {t('seller.order.accept_by', { time: formatDateTime(order.acceptance_due_at) })}
+              </span>
+            )}
+          </p>
+          <p className="text-sm">{t('seller.order.verification', { status: verification })}</p>
+        </header>
+      </div>
+      <Items order={order} />
+      {order.customer_note !== null && (
+        <Section id="order-note" heading={t('seller.order.note_heading')}>
+          <p className="text-sm break-words whitespace-pre-wrap">{order.customer_note}</p>
+        </Section>
+      )}
+      <Recipient order={order} roleMasked={roleMasked} />
+      <Shipment shipment={order.shipment} />
+      <Timeline events={order.timeline} />
+    </div>
+  )
+}

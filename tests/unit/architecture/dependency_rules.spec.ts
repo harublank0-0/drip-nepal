@@ -15,6 +15,8 @@ import { fixtureTree, runCommand } from '#tests/support/scripts'
  * shop profile transformer (R1-S part 1a), which decrypts the grievance
  * phone for the owner, and the customer order transformer (R1-S part 5c),
  * which opens the caller's own order snapshot, while the tracking page's
+ * transformer may not; and the seller's order transformer (R1-S part 6a),
+ * `ShopOrderSellerTransformer` of 07 §5.5, while the seller product
  * transformer may not.
  */
 
@@ -246,6 +248,26 @@ test.group('T-ARCH-001 module dependency rules (dependency-cruiser)', (group) =>
     try {
       assert.deepEqual(await cruise(tree.root), [
         'field-decrypter-allowlist: app/transformers/orders/tracked_order_transformer.ts → app/modules/platform/crypto/field_decrypter.ts',
+      ])
+    } finally {
+      await tree.cleanup()
+    }
+  })
+
+  test('T-SEC-034 the seller order transformer may import the field decrypter; the seller product transformer may not', async ({
+    assert,
+  }) => {
+    const decrypter = {
+      'app/modules/platform/crypto/field_decrypter.ts': 'export const decryptField = 1\n',
+      'app/transformers/seller/shop_order_seller_transformer.ts':
+        "import { decryptField } from '../../modules/platform/crypto/field_decrypter.js'\nexport const shopOrder = decryptField\n",
+      'app/transformers/seller/product_transformer.ts':
+        "import { decryptField } from '../../modules/platform/crypto/field_decrypter.js'\nexport const product = decryptField\n",
+    }
+    const tree = await fixtureTree({ ...BASE, ...decrypter })
+    try {
+      assert.deepEqual(await cruise(tree.root), [
+        'field-decrypter-allowlist: app/transformers/seller/product_transformer.ts → app/modules/platform/crypto/field_decrypter.ts',
       ])
     } finally {
       await tree.cleanup()

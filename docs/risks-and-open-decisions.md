@@ -245,6 +245,20 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-03 by product owner: the seller records a guest order's phone confirmation
+Ruling: A guest order is confirmed by phone before its courier is booked (01 §4.7, FR-ORD-009,
+        A-55). The shop records the result with a seller operation (proposed, R1-S part 6b),
+        under a shop permission, not the platform action adminRecordOrderVerification
+        under OD-44's exception, which would need single_operator_mode and a fresh TOTP code
+        for each order. Booking stays refused while a guest order is unconfirmed (05 §6.3).
+Evidence: 12 §9 part 6 left this to the part with two routes and recommended the seller
+          operation, which also serves later vendors who are not platform staff; the product
+          owner chose it on 2026-12-03.
+ADR: none
+Docs updated: 12 §9 (R1-S part 6); 05 §6.3, 06 §13.5, 07 §4.3 and §4.5, openapi with part 6b  |  Status: Decided
+```
+
+```text
 OD-69 — Decided 2026-12-01 by product owner
 Ruling: (b) Order messages go by SMS before the R1-S public launch, built after the
         tracking work of part 5 and before part 7's go-live, not now. Every order has a
@@ -1551,3 +1565,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 73. **A guest's order-complete page (2026-12-01, R1-S part 4g-i).** §2.3 logs the decision that a guest opens `/checkout/complete/{orderNumber}` through the session's list of the orders the browser placed ([07 note 83](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
 74. **Guest tracking and SMS (2026-12-01, R1-S part 5a).** §2.3 logs the product owner's decision that a guest tracks an order by its number and phone, with the email's signed link as a second path, and §2.2 adds OD-69, whether and when order messages go by SMS.
 75. **OD-69 decided (2026-12-01).** §2.2 marks OD-69 decided and §2.3 logs it: order messages go by SMS before the R1-S public launch, built after part 5 and before part 7, not now; §5's R1-S row names the SMS among what the launch needs.
+76. **The phone confirmation of guest orders (2026-12-03, R1-S part 6).** §2.3 logs the product owner's choice of a seller operation for recording a guest order's phone confirmation ([12 note 120](12-roadmap-and-backlog.md#consistency-notes-for-editor)).

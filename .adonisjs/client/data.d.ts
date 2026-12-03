@@ -27,6 +27,7 @@ import type SellerMediaTransformer from '#transformers/seller/media_transformer'
 import type SellerProductTransformer from '#transformers/seller/product_transformer'
 import type SellerSellerContextTransformer from '#transformers/seller/seller_context_transformer'
 import type SellerShippingTransformer from '#transformers/seller/shipping_transformer'
+import type SellerShopOrderSellerTransformer from '#transformers/seller/shop_order_seller_transformer'
 import type SellerShopTransformer from '#transformers/seller/shop_transformer'
 import type InertiaMiddleware from '#middleware/inertia_middleware'
 
@@ -127,6 +128,10 @@ export namespace Data {
     export type Shipping = InferData<SellerShippingTransformer>
     export namespace Shipping {
       export type Variants = InferVariants<SellerShippingTransformer>
+    }
+    export type ShopOrderSeller = InferData<SellerShopOrderSellerTransformer>
+    export namespace ShopOrderSeller {
+      export type Variants = InferVariants<SellerShopOrderSellerTransformer>
     }
     export type Shop = InferData<SellerShopTransformer>
     export namespace Shop {

@@ -1,0 +1,87 @@
+import type { HttpContext } from '@adonisjs/core/http'
+import { DomainError } from '#exceptions/domain_error'
+import { sellerShopOrderView, shopOrderList } from '#modules/orders/queries'
+import { assertShopGate, assertShopPermission, shopMay } from '#modules/shops/permissions'
+import {
+  shopOrderListItemJson,
+  shopOrderSellerJson,
+} from '#transformers/seller/shop_order_seller_transformer'
+import { pathWithoutRefused } from '#controllers/support/cursor'
+import {
+  shopOrderListFilters,
+  shopOrderListQuery,
+  type ShopOrderListQuery,
+} from '#controllers/support/shop_order_list'
+
+/*
+ * The seller's order pages of docs/08 §2.5 ("Orders list, order detail"; 02 J-12
+ * steps 2 and 3; R1-S part 6a), behind `auth` then `seller_context` (T-SEC-005),
+ * rendered in the browser in the seller layout with encrypted history (docs/07
+ * §3.11), never stored (`private, no-store`): each holds personal data. GET only
+ * (ADR-0004); this part renders no action, since accepting, rejecting, the phone
+ * confirmation and fulfilment come with R1-S parts 6b to 6d. Each page is gated as
+ * the operation that serves it (docs/07 §4.5 "Page routes": `shop.orders.view` and
+ * the `orders_view` gate) and reads what that operation reads, with the same query
+ * and transformer (06 §2.1, docs/09 §3.9; app/controllers/api/v1/seller/orders/
+ * shop_orders_controller.ts), so a prop and an answer cannot drift:
+ *
+ * - `index`, `/orders` (`seller/orders`): one cursor page of `listShopOrders`
+ *   (`orders`: `items` and `meta`) and the filters the server read from the URL
+ *   (`filters`: `status`, `from`, `to`, `late` and the `sort` in force), with the
+ *   operation's own parameters (08 §7.2 "URL is the state"), so a cursor of one
+ *   works on the other. A parameter the list refuses is dropped by a redirect to
+ *   the page without it.
+ * - `show`, `/orders/{shopOrderNumber}` (`seller/order`): `getShopOrder`'s answer as
+ *   the `order` prop, the recipient unmasked only as 07 §5.2 allows. Another shop's
+ *   number, an unknown one and one that never reached `awaiting_acceptance` are the
+ *   404 page with no data in its props (T-SEC-001); a segment that is not a shop
+ *   order's number never reaches this controller (the route's pattern).
+ *
+ * Routes in start/routes/seller.ts.
+ */
+export default class OrdersController {
+  async index(ctx: HttpContext) {
+    ctx.response.header('Cache-Control', 'private, no-store')
+    assertShopPermission(ctx.shop, 'shop.orders.view')
+    assertShopGate(ctx.shop, 'orders_view')
+    let query: ShopOrderListQuery
+    try {
+      query = shopOrderListQuery(ctx)
+    } catch (error) {
+      const path = pathWithoutRefused(ctx, error)
+      if (path === null) throw error
+      return ctx.response.redirect().toPath(path)
+    }
+    const result = await shopOrderList(shopOrderListFilters(ctx.shop.id, query, new Date()))
+    return ctx.inertia.render('seller/orders', {
+      orders: {
+        items: result.items.map((item) => shopOrderListItemJson(item, { logger: ctx.logger })),
+        meta: query.list.meta(result.last),
+      },
+      filters: {
+        status: query.status ?? null,
+        from: query.from ?? null,
+        to: query.to ?? null,
+        late: query.late ?? null,
+        sort: query.sort,
+      },
+    })
+  }
+
+  async show(ctx: HttpContext) {
+    ctx.response.header('Cache-Control', 'private, no-store')
+    assertShopPermission(ctx.shop, 'shop.orders.view')
+    assertShopGate(ctx.shop, 'orders_view')
+    const number = String(ctx.params.shopOrderNumber)
+    const shopOrder = await sellerShopOrderView(ctx.shop.id, number)
+    if (!shopOrder) throw new DomainError('NOT_FOUND')
+    return ctx.inertia.render('seller/order', {
+      order: shopOrderSellerJson(
+        shopOrder,
+        { mayViewContact: shopMay(ctx.shop.actor, 'shop.customer_contact.view') },
+        new Date(),
+        { logger: ctx.logger }
+      ),
+    })
+  }
+}

@@ -63,6 +63,8 @@ export interface ApiDefinition {
   createMediaUpload: typeof routes['createMediaUpload']
   completeMediaUpload: typeof routes['completeMediaUpload']
   getMediaUpload: typeof routes['getMediaUpload']
+  listShopOrders: typeof routes['listShopOrders']
+  getShopOrder: typeof routes['getShopOrder']
   getLogisticsSettings: typeof routes['getLogisticsSettings']
   replaceLogisticsSettings: typeof routes['replaceLogisticsSettings']
   createShopCourierAccount: typeof routes['createShopCourierAccount']
@@ -170,6 +172,8 @@ export interface ApiDefinition {
     inventory: typeof routes['seller.inventory'] & {
       history: typeof routes['seller.inventory.history']
     }
+    orders: typeof routes['seller.orders']
+    order: typeof routes['seller.order']
   }
   admin: {
     logistics: typeof routes['admin.logistics']
