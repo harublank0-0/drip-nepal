@@ -55,7 +55,7 @@ export default class OrdersController {
     const result = await shopOrderList(shopOrderListFilters(ctx.shop.id, query, new Date()))
     return ctx.inertia.render('seller/orders', {
       orders: {
-        items: result.items.map(shopOrderListItemJson),
+        items: result.items.map((item) => shopOrderListItemJson(item, { logger: ctx.logger })),
         meta: query.list.meta(result.last),
       },
       filters: {
@@ -76,9 +76,12 @@ export default class OrdersController {
     const shopOrder = await sellerShopOrderView(ctx.shop.id, number)
     if (!shopOrder) throw new DomainError('NOT_FOUND')
     return ctx.inertia.render('seller/order', {
-      order: shopOrderSellerJson(shopOrder, {
-        mayViewContact: shopMay(ctx.shop.actor, 'shop.customer_contact.view'),
-      }),
+      order: shopOrderSellerJson(
+        shopOrder,
+        { mayViewContact: shopMay(ctx.shop.actor, 'shop.customer_contact.view') },
+        new Date(),
+        { logger: ctx.logger }
+      ),
     })
   }
 }

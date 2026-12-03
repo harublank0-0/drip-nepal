@@ -1,4 +1,5 @@
 import { test } from '@japa/runner'
+import type { Logger } from '@adonisjs/core/logger'
 import type { SellerShipment, SellerShopOrder, ShopOrderListItem } from '#modules/orders/queries'
 import { encryptField } from '#modules/platform/crypto/field_encrypter'
 import {
@@ -11,17 +12,20 @@ import {
  * T-ORD-016 and T-SEC-033 (the transformer part): the shop's own shop orders as
  * `listShopOrders` and `getShopOrder` answer them (06 §13.5, §3.6; 07 §5.2, §5.5;
  * R1-S part 6a). Every member is listed, so no ID, account, email or commission
- * follows into an answer; the masked form is the name's initial, the district and
- * the phone's last four digits, with a redacted member null; the recipient is
- * opened with the AAD of its place in the order's snapshot only for a member who
- * may see contact inside the window, else null; a list row never has `recipient`;
- * a tracking link is kept only when it starts with `https://`; `late` follows 05
- * §6.1 for the time given (T-ORD-010 has the boundaries). The answers over the
+ * follows into an answer; the masked form is the name's initial (at most 8 UTF-16
+ * code units), the district and the phone's last four digits, with a redacted
+ * member null and a name that does not decrypt null and logged without its value;
+ * the recipient and the customer's note are opened only for a member who may see
+ * contact inside the window, else null, the recipient with the AAD of its place in
+ * the order's snapshot; a list row never has `recipient`; a tracking link is kept
+ * only when it starts with `https://`; `late` follows 05 §6.1 for the time given,
+ * with the list's shipment test (T-ORD-010 has the boundaries). The answers over the
  * database are tests/functional/orders/shop_orders.spec.ts; the window's boundaries
  * tests/unit/orders/contact_window.spec.ts.
  */
 
 const NOW = new Date('2026-12-03T06:00:00.000Z')
+const NUMBER = 'DN-4K7Q2M9-1'
 const PLACED = new Date('2026-12-02T06:00:01.250Z')
 const DUE = new Date('2026-12-04T06:00:01.250Z')
 const DAY = 24 * 60 * 60 * 1000
@@ -46,6 +50,7 @@ const shopOrder = (overrides: Partial<SellerShopOrder> = {}): SellerShopOrder =>
   acceptanceDueAt: DUE,
   estMaxDays: 3,
   enteredAwaitingAcceptanceAt: PLACED,
+  hasDeliveredShipment: false,
   completedAt: null,
   cancelledAt: null,
   rejectedAt: null,
@@ -66,10 +71,7 @@ const shopOrder = (overrides: Partial<SellerShopOrder> = {}): SellerShopOrder =>
   ],
   shipment: null,
   payment: { method: 'cod', status: 'awaiting_collection', amountMinor: 269800 },
-  events: [
-    { type: 'order.placed', at: PLACED },
-    { type: 'shop_order.placed', at: PLACED },
-  ],
+  events: [{ type: 'shop_order.placed', at: PLACED }],
   address: {
     recipientNameEnc: encryptField('Sita Shrestha', member('recipient_name_enc')),
     recipientPhoneEnc: encryptField('+9779841234567', member('recipient_phone_enc')),
@@ -104,6 +106,15 @@ const listItem = (overrides: Partial<ShopOrderListItem> = {}): ShopOrderListItem
 })
 
 const MASKED = { name_initial: 'S', district: 'Kathmandu', phone_last4: '4567' }
+
+// A logger that keeps what is warned, to check that a warning holds no value.
+function recordingLogger() {
+  const warnings: { fields: Record<string, unknown>; message: string }[] = []
+  const logger = {
+    warn: (fields: Record<string, unknown>, message: string) => warnings.push({ fields, message }),
+  } as unknown as Logger
+  return { logger, warnings }
+}
 
 test.group('T-ORD-016 the seller order transformer', () => {
   test('T-ORD-016 a list row lists its members, the masked recipient and never recipient [T-SEC-033]', ({
@@ -157,10 +168,7 @@ test.group('T-ORD-016 the seller order transformer', () => {
         amount_due: { amount_minor: 269800, currency: 'NPR' },
       },
       shipment: null,
-      timeline: [
-        { type: 'order.placed', at: '2026-12-02T06:00:01.250Z' },
-        { type: 'shop_order.placed', at: '2026-12-02T06:00:01.250Z' },
-      ],
+      timeline: [{ type: 'shop_order.placed', at: '2026-12-02T06:00:01.250Z' }],
       verification: { status: 'pending' },
       recipient: {
         name: 'Sita Shrestha',
@@ -178,14 +186,21 @@ test.group('T-ORD-016 the seller order transformer', () => {
     })
   })
 
-  test('T-SEC-033 a member who may not see contact gets recipient null and the masked form', ({
+  test('T-SEC-033 a member who may not see contact gets recipient and customer_note null, and the masked form', ({
     assert,
   }) => {
     const json = shopOrderSellerJson(shopOrder(), { mayViewContact: false }, NOW)
     assert.isNull(json.recipient)
+    assert.isNull(json.customer_note)
     assert.deepEqual(json.recipient_masked, MASKED)
     const text = JSON.stringify(json)
-    for (const hidden of ['Sita Shrestha', '+9779841234567', 'Thamel', 'Garden of Dreams']) {
+    for (const hidden of [
+      'Sita Shrestha',
+      '+9779841234567',
+      'Thamel',
+      'Garden of Dreams',
+      'Please call before delivery.',
+    ]) {
       assert.notInclude(text, hidden)
     }
   })
@@ -197,14 +212,19 @@ test.group('T-ORD-016 the seller order transformer', () => {
       shopOrder({
         status: 'completed',
         completedAt: new Date(NOW.getTime() - daysAgo * DAY),
+        hasDeliveredShipment: true,
         shipment: shipment({
           status: 'delivered',
           deliveredAt: new Date(NOW.getTime() - 40 * DAY),
         }),
       })
-    assert.isNotNull(shopOrderSellerJson(completed(29), { mayViewContact: true }, NOW).recipient)
+    const within = shopOrderSellerJson(completed(29), { mayViewContact: true }, NOW)
+    assert.isNotNull(within.recipient)
+    assert.equal(within.customer_note, 'Please call before delivery.')
     const later = new Date(NOW.getTime() + 60 * 1000)
-    assert.isNull(shopOrderSellerJson(completed(30), { mayViewContact: true }, later).recipient)
+    const after = shopOrderSellerJson(completed(30), { mayViewContact: true }, later)
+    assert.isNull(after.recipient)
+    assert.isNull(after.customer_note)
   })
 
   test('T-SEC-033 the masked form: the first character of the name, upper case; a redacted member is null', ({
@@ -215,18 +235,79 @@ test.group('T-ORD-016 the seller order transformer', () => {
       district: 'Lalitpur',
       recipientPhoneLast4: last4,
     })
-    assert.deepEqual(recipientMaskedJson(source('  gita Tamang', '0001')), {
+    assert.deepEqual(recipientMaskedJson(source('  gita Tamang', '0001'), NUMBER), {
       name_initial: 'G',
       district: 'Lalitpur',
       phone_last4: '0001',
     })
     // A Devanagari name keeps its first letter with its vowel sign.
-    assert.equal(recipientMaskedJson(source('सीता', '0001')).name_initial, 'सी')
-    assert.deepEqual(recipientMaskedJson(source(null, null)), {
+    assert.equal(recipientMaskedJson(source('सीता', '0001'), NUMBER).name_initial, 'सी')
+    assert.deepEqual(recipientMaskedJson(source(null, null), NUMBER), {
       name_initial: null,
       district: 'Lalitpur',
       phone_last4: null,
     })
+  })
+
+  test('T-SEC-033 the initial is cut to 8 UTF-16 code units, whole code points only', ({
+    assert,
+  }) => {
+    const initialOf = (name: string) =>
+      recipientMaskedJson(
+        {
+          recipientNameEnc: encryptField(name, member('recipient_name_enc')),
+          district: 'Lalitpur',
+          recipientPhoneLast4: null,
+        },
+        NUMBER
+      ).name_initial
+    // One grapheme of 21 code units: a letter and twenty combining acute accents.
+    const accents = initialOf(`a${'\u0301'.repeat(20)}bc`)
+    assert.equal(accents, `A${'\u0301'.repeat(7)}`)
+    assert.lengthOf(accents!, 8)
+    // Combining marks of two code units each: the cut never splits a surrogate pair.
+    const astral = initialOf(`a${'\u{1D167}'.repeat(5)}b`)
+    assert.equal(astral, `A${'\u{1D167}'.repeat(3)}`)
+    assert.lengthOf(astral!, 7)
+  })
+
+  test('T-SEC-033 a name that does not decrypt gives a null initial and a warning with the number and the error class only; the unmasked recipient still throws', ({
+    assert,
+  }) => {
+    const { logger, warnings } = recordingLogger()
+    // Sealed for another member of the snapshot, so its AAD does not match.
+    const misplaced = encryptField('Sita Shrestha', member('recipient_phone_enc'))
+    const row = shopOrderListItemJson(
+      listItem({
+        recipient: {
+          recipientNameEnc: misplaced,
+          district: 'Kathmandu',
+          recipientPhoneLast4: '4567',
+        },
+      }),
+      { logger }
+    )
+    assert.deepEqual(row.recipient_masked, {
+      name_initial: null,
+      district: 'Kathmandu',
+      phone_last4: '4567',
+    })
+    assert.lengthOf(warnings, 1)
+    assert.deepEqual(warnings[0].fields, {
+      event: 'orders.recipient_name_undecryptable',
+      shop_order_number: NUMBER,
+      error_class: 'InvariantViolation',
+    })
+    const logged = JSON.stringify(warnings)
+    assert.notInclude(logged, misplaced)
+    assert.notInclude(logged, 'Sita')
+
+    // The detail's masked form follows the same rule; its unmasked recipient does not.
+    const broken = shopOrder({ address: { ...shopOrder().address, recipientNameEnc: misplaced } })
+    const masked = shopOrderSellerJson(broken, { mayViewContact: false }, NOW, { logger })
+    assert.isNull(masked.recipient)
+    assert.isNull(masked.recipient_masked.name_initial)
+    assert.throws(() => shopOrderSellerJson(broken, { mayViewContact: true }, NOW, { logger }))
   })
 
   test('T-ORD-016 the shipment: its members, attempts, and a tracking link only when it is https', ({
@@ -257,7 +338,9 @@ test.group('T-ORD-016 the seller order transformer', () => {
     assert.isNull(plain.shipment!.tracking_url)
   })
 
-  test('T-ORD-016 late follows 05 §6.1 for the time given [T-ORD-010]', ({ assert }) => {
+  test("T-ORD-016 late follows 05 §6.1 for the time given, with the list's shipment test [T-ORD-010]", ({
+    assert,
+  }) => {
     const order = shopOrder({ estMaxDays: 1 })
     assert.isFalse(shopOrderSellerJson(order, { mayViewContact: true }, PLACED).late)
     const dayLater = new Date(PLACED.getTime() + DAY)
@@ -265,8 +348,17 @@ test.group('T-ORD-016 the seller order transformer', () => {
     const delivered = shopOrder({
       status: 'accepted',
       estMaxDays: 1,
+      hasDeliveredShipment: true,
       shipment: shipment({ status: 'delivered', deliveredAt: dayLater }),
     })
     assert.isFalse(shopOrderSellerJson(delivered, { mayViewContact: true }, dayLater).late)
+    // Any delivered shipment counts, as in `LATE_SQL`, whatever the live shipment shows.
+    const deliveredEarlier = shopOrder({
+      status: 'accepted',
+      estMaxDays: 1,
+      hasDeliveredShipment: true,
+      shipment: shipment({ status: 'shipped' }),
+    })
+    assert.isFalse(shopOrderSellerJson(deliveredEarlier, { mayViewContact: true }, dayLater).late)
   })
 })

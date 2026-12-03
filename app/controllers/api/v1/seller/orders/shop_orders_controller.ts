@@ -17,11 +17,14 @@ import { shopOrderListFilters, shopOrderListQuery } from '#controllers/support/s
  * caller who is not the shop's owner or an active member, with the 404 of an
  * unknown one (T-SEC-001). Each checks `shop.orders.view` (403 `FORBIDDEN` for a
  * `catalog_editor`), then the "orders view" status gate of 07 §4.4 (`orders_view`:
- * open while `active` or `suspended`). Accepting, rejecting and fulfilment come
- * with R1-S parts 6b to 6d. The seller's order pages read the same queries and
- * transformer (app/controllers/seller/orders/orders_controller.ts), so a prop and
- * an answer cannot drift. Like every API answer, each is `private, no-store`
- * (the security headers middleware, docs/03 §12.5).
+ * open while `active` or `suspended`), and only then its query parameters, so a
+ * member without the permission gets 403 whatever the query string holds. A masked
+ * name that does not decrypt is logged on the request's logger (the transformer's
+ * `MaskOptions`). Accepting, rejecting and fulfilment come with R1-S parts 6b to
+ * 6d. The seller's order pages read the same queries and transformer
+ * (app/controllers/seller/orders/orders_controller.ts), so a prop and an answer
+ * cannot drift. Like every API answer, each is `private, no-store` (the security
+ * headers middleware, docs/03 §12.5).
  *
  * - `listShopOrders`: a cursor list (06 §6.2) of the shop orders that reached
  *   `awaiting_acceptance` (07 §5.2 rule 0), with the closed parameter list of 06
@@ -30,8 +33,9 @@ import { shopOrderListFilters, shopOrderListQuery } from '#controllers/support/s
  * - `getShopOrder`: one shop order by its number (any case, the router upper-cases
  *   it, 06 §3.1); another shop's number, an unknown one and one that never reached
  *   `awaiting_acceptance` answer the same 404 (T-SEC-001, AC-FR-ORD-008-1).
- *   `recipient` is unmasked for a member with `shop.customer_contact.view` inside
- *   the window of 07 §5.2 rule 2, else null; no query parameter.
+ *   `recipient` and `customer_note` are sent for a member with
+ *   `shop.customer_contact.view` inside the window of 07 §5.2 rule 2, else null; no
+ *   query parameter.
  */
 export default class ShopOrdersController {
   // listShopOrders
@@ -41,23 +45,26 @@ export default class ShopOrdersController {
     const query = shopOrderListQuery(ctx)
     const result = await shopOrderList(shopOrderListFilters(ctx.shop.id, query, new Date()))
     return {
-      data: result.items.map(shopOrderListItemJson),
+      data: result.items.map((item) => shopOrderListItemJson(item, { logger: ctx.logger })),
       meta: query.list.meta(result.last),
     }
   }
 
   // getShopOrder
   async getShopOrder(ctx: HttpContext) {
-    closedQuery(ctx, [])
     assertShopPermission(ctx.shop, 'shop.orders.view')
     assertShopGate(ctx.shop, 'orders_view')
+    closedQuery(ctx, [])
     const number = String(ctx.params.shopOrderNumber)
     const shopOrder = await sellerShopOrderView(ctx.shop.id, number)
     if (!shopOrder) throw new DomainError('NOT_FOUND')
     return {
-      data: shopOrderSellerJson(shopOrder, {
-        mayViewContact: shopMay(ctx.shop.actor, 'shop.customer_contact.view'),
-      }),
+      data: shopOrderSellerJson(
+        shopOrder,
+        { mayViewContact: shopMay(ctx.shop.actor, 'shop.customer_contact.view') },
+        new Date(),
+        { logger: ctx.logger }
+      ),
     }
   }
 }

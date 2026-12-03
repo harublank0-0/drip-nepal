@@ -1213,7 +1213,9 @@ export async function shopOrderEmail(
  * written into the query (`LATE_SQL`), so the `late` filter is a condition of the
  * page's query and the cursor pages through the filtered rows; each row carries the
  * flag the same expression gives. It is `isShopOrderLate` in SQL: `awaiting_acceptance`
- * or `accepted`, no `delivered` shipment, and `now` at or after `placed_at` plus
+ * or `accepted`, no `delivered` shipment (`DELIVERED_SQL`: any shipment of the shop
+ * order, not only the live one; the detail reads the same expression, so the list
+ * and the detail always agree), and `now` at or after `placed_at` plus
  * `greatest(est_max_days_snapshot, 1)` periods of 24 hours, for a COD order; a
  * gateway order (R1.1) will read its capture and is never late until then.
  *
@@ -1231,13 +1233,21 @@ export async function shopOrderEmail(
 export const SHOP_ORDER_SORTS = ['created_desc', 'due_asc'] as const
 export type ShopOrderSort = (typeof SHOP_ORDER_SORTS)[number]
 
+/*
+ * The late rule's shipment test, for the list and the detail alike: any `delivered`
+ * shipment of the shop order `so`, not only the live one (a delivered shipment is
+ * never cancelled, 05 §6.3, and R1 has one live shipment, A-28).
+ */
+const DELIVERED_SQL = `EXISTS (SELECT 1 FROM shipments AS ds WHERE ds.shop_order_id = so.id AND ds.status = 'delivered')`
+
 // The late rule as a condition on `so` and `o`, with `now` as its one binding; fixed text only.
 const LATE_SQL = `(so.status IN ('awaiting_acceptance', 'accepted')
   AND o.payment_method = 'cod'
-  AND NOT EXISTS (SELECT 1 FROM shipments AS ds WHERE ds.shop_order_id = so.id AND ds.status = 'delivered')
+  AND NOT ${DELIVERED_SQL}
   AND ?::timestamptz >= o.placed_at + make_interval(hours => 24 * greatest(so.est_max_days_snapshot, 1)))`
 const LATE_COLUMN_SQL = `${LATE_SQL} AS late`
 const NOT_LATE_SQL = `NOT ${LATE_SQL}`
+const DELIVERED_COLUMN_SQL = `${DELIVERED_SQL} AS has_delivered_shipment`
 
 // Each sort's column as RFC 3339 UTC with microseconds, the cursor's key.
 const SORT_KEY_SQL: Record<ShopOrderSort, string> = {
@@ -1410,20 +1420,23 @@ export async function shopOrderList(
  * (T-SEC-001). The caller upper-cases the number.
  *
  * - The shop order: its number and its order's, status, placement time, deadline,
- *   the promise and `enteredAwaitingAcceptanceAt` for the late rule (`placed_at` for
- *   COD, null for a gateway order until R1.1 reads its capture), the times it became
- *   terminal (for the contact window, `contact_window.ts`), the shipping fee and the
- *   total as placed, the order's note to the shop (`orders.customer_note`) and the
- *   order's verification status (04a §11.1, OD-57).
+ *   the promise, `enteredAwaitingAcceptanceAt` (`placed_at` for COD, null for a
+ *   gateway order until R1.1 reads its capture) and `hasDeliveredShipment` for the
+ *   late rule (`DELIVERED_SQL`, the list's own shipment test, so the detail's flag is
+ *   the list's), the times it became terminal (for the contact window,
+ *   `contact_window.ts`), the shipping fee and the total as placed, the order's note
+ *   to the shop (`orders.customer_note`, which the transformer sends under the
+ *   recipient's rule, 07 §5.2) and the order's verification status (04a §11.1, OD-57).
  * - Its lines: the title, label and SKU snapshots, quantity, rejected quantity,
  *   unit price and line total.
  * - Its live shipment (the newest that is not `cancelled`; R1 has one, A-28): its
  *   status, courier, tracking number and link, attempt count, and shipped and
  *   delivered times. Its COD payment: method, status and the amount the courier
  *   collects (`amount_minor`, which only an item rejection lowers, 04a §12.1).
- * - The timeline: the `order_events` of this shop order and of the order itself
- *   (`shop_order_id` null) whose visibility is `shop` or `customer`, oldest first,
- *   each its type and time only; never an `internal` row, the `data` or the actor.
+ * - The timeline: the `order_events` of this shop order (`shop_order_id`, through
+ *   `order_events_shop_order_idx`, 04a §11.4) whose visibility is `shop` or
+ *   `customer`, oldest first, each its type and time only; never an order-level row
+ *   (`shop_order_id` null), an `internal` one, the `data` or the actor.
  * - The address snapshot as ciphertext and clear members: the recipient's name,
  *   phone, area and landmark sealed, which only the seller's order transformer
  *   opens, and only inside the window (07 §5.5); the phone's last four digits, the
@@ -1467,6 +1480,8 @@ export type SellerShopOrder = {
   acceptanceDueAt: Date
   estMaxDays: number
   enteredAwaitingAcceptanceAt: Date | null
+  // Whether any shipment of the shop order is `delivered`: `LATE_SQL`'s shipment test.
+  hasDeliveredShipment: boolean
   completedAt: Date | null
   cancelledAt: Date | null
   rejectedAt: Date | null
@@ -1489,7 +1504,6 @@ export async function sellerShopOrderView(
   const client = options.client ?? db
   const row: {
     id: string
-    order_id: string
     number: string
     status: ShopOrderStatus
     acceptance_due_at: Date
@@ -1504,6 +1518,7 @@ export async function sellerShopOrderView(
     payment_method: string
     customer_note: string | null
     verification_status: OrderVerificationStatus
+    has_delivered_shipment: boolean
     recipient_name_enc: string | null
     recipient_phone_enc: string | null
     recipient_phone_last4: string | null
@@ -1521,7 +1536,6 @@ export async function sellerShopOrderView(
     .whereNotNull('so.acceptance_due_at')
     .select(
       'so.id',
-      'so.order_id',
       'so.number',
       'so.status',
       'so.acceptance_due_at',
@@ -1537,6 +1551,7 @@ export async function sellerShopOrderView(
       'o.customer_note',
       'o.verification_status'
     )
+    .select(db.raw(DELIVERED_COLUMN_SQL))
     .select(
       db.raw(`o.shipping_address ->> 'recipient_name_enc' AS recipient_name_enc,
         o.shipping_address ->> 'recipient_phone_enc' AS recipient_phone_enc,
@@ -1607,9 +1622,8 @@ export async function sellerShopOrderView(
   if (!payment) throw new InvariantViolation(`shop order ${row.number} has no payment`)
   const events: { type: string; created_at: Date }[] = await client
     .from('order_events')
-    .where('order_id', row.order_id)
+    .where('shop_order_id', row.id)
     .whereIn('visibility', ['shop', 'customer'])
-    .where((own) => own.where('shop_order_id', row.id).orWhereNull('shop_order_id'))
     .orderBy('created_at', 'asc')
     .orderBy('id', 'asc')
     .select('type', 'created_at')
@@ -1622,6 +1636,7 @@ export async function sellerShopOrderView(
     acceptanceDueAt: row.acceptance_due_at,
     estMaxDays: row.est_max_days_snapshot,
     enteredAwaitingAcceptanceAt: row.payment_method === 'cod' ? row.placed_at : null,
+    hasDeliveredShipment: row.has_delivered_shipment,
     completedAt: row.completed_at,
     cancelledAt: row.cancelled_at,
     rejectedAt: row.rejected_at,

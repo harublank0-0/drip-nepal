@@ -175,6 +175,7 @@ test.group('T-ORD-016 the seller order pages', (group) => {
         query: '?from=2026-11-02&to=2026-11-01',
         expected: '?from=2026-11-02',
       },
+      { label: 'a year before 2000', query: '?from=0050-01-01&late=true', expected: '?late=true' },
       { label: 'a foreign cursor', query: '?late=true&cursor=bm9wZQ', expected: '?late=true' },
     ])
     .run(async ({ assert }, { query, expected }) => {

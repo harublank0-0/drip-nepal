@@ -86,20 +86,25 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
 /*
  * A date-only filter (`from`, `to` of docs/06 §3.3 and §6.3): `YYYY-MM-DD` naming a
  * real calendar day, which reads back the same through `Date`, so a 13th month or a
- * 30 February is 400 rather than a 500 from PostgreSQL. Year 0 is refused, as on
- * cursors. The caller turns it into an instant (Asia/Kathmandu, `kathmanduDayStart`).
+ * 30 February is 400 rather than a 500 from PostgreSQL. A year before
+ * `FIRST_FILTER_YEAR` is 400 too: no order is that old, and `Date.UTC` reads a year
+ * from 0 to 99 as 1900 to 1999, so `kathmanduDayStart` would move such a day by
+ * centuries (year 0, which PostgreSQL does not have, included). A year up to 9999 is
+ * taken. The caller turns it into an instant (Asia/Kathmandu, `kathmanduDayStart`).
  */
+const FIRST_FILTER_YEAR = 2000
+
 export function dateFilter(ctx: HttpContext, name: string) {
   const value = single(ctx, name)
   if (value === undefined) return undefined
   const day = new Date(`${value}T00:00:00.000Z`)
   if (
     !DATE_ONLY.test(value) ||
-    value.startsWith('0000-') ||
+    Number(value.slice(0, 4)) < FIRST_FILTER_YEAR ||
     Number.isNaN(day.getTime()) ||
     day.toISOString().slice(0, 10) !== value
   ) {
-    throw invalidParameter(name, 'Send a date as YYYY-MM-DD.')
+    throw invalidParameter(name, `Send a date as YYYY-MM-DD, from ${FIRST_FILTER_YEAR}-01-01.`)
   }
   return value
 }

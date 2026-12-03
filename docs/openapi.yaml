@@ -4847,24 +4847,24 @@ paths:
         `suspended` in either mode. Scope: the shop of `{shopSlug}`, and only shop orders that
         reached `awaiting_acceptance` (`acceptance_due_at IS NOT NULL`, 07 §5.2 rule 0): a shop
         order in `awaiting_payment`, or cancelled from it, is never listed, so a `status` of
-        `awaiting_payment` matches nothing. Filters (06 §6.3): `status`; `from` and `to`,
-        Kathmandu dates, each inclusive, as the half-open UTC range on the shop order's creation
-        (06 §3.3), a `to` before `from` being refused; `late`, the flag of 05 §6.1, a condition of
-        the query, so the cursor pages through the filtered rows. Sorts: `created_desc`, newest
-        first by `(created_at, id)` on `shop_orders_seller_list_idx` (with `status`) or
-        `shop_orders_seller_all_idx`; `due_asc`, soonest deadline first by
-        `(acceptance_due_at, id)`, only with `status=awaiting_acceptance`, where it is the
-        default (06 §6.2: ascending, the cursor seeks above the last row). Pagination: cursor
-        (06 §6.2), `limit` 1–100 (default 25), `meta` `CursorMeta`. The parameter list is closed:
-        an unknown parameter, a value outside these, a repeated parameter, `due_asc` without
+        `awaiting_payment` matches nothing. Filters (06 §6.3): `status`; `from` and `to`, Kathmandu
+        dates, each inclusive, as the half-open UTC range on the shop order's creation (06 §3.3), a
+        `to` before `from` or a year before 2000 being refused; `late`, the flag of 05 §6.1, a
+        condition of the query, so the cursor pages through the filtered rows. Sorts:
+        `created_desc`, newest first by `(created_at, id)` on `shop_orders_seller_list_idx` (with
+        `status`) or `shop_orders_seller_all_idx`; `due_asc`, soonest deadline first by
+        `(acceptance_due_at, id)`, only with `status=awaiting_acceptance`, where it is the default
+        (06 §6.2: ascending, the cursor seeks above the last row). Pagination: cursor (06 §6.2),
+        `limit` 1–100 (default 25), `meta` `CursorMeta`. The parameter list is closed: an unknown
+        parameter, a value outside these, a repeated parameter, `due_asc` without
         `status=awaiting_acceptance` or a cursor made for another sort or other filters is 400
         `INVALID_QUERY_PARAMETER`. Each row carries `recipient_masked` (the name's initial, the
         district and the phone's last four digits) and never `recipient`, for every role, so the
         list cannot hand out contact (07 §5.2 rule 1); `item_count` is the units ordered;
         `shipment_status` is the live shipment's (null before acceptance). The page
-        `/seller/{shopSlug}/orders` reads the same query and transformer. No side effects.
-        Charged to `api_user` (06 §9.1). T-ORD-016, T-SEC-033, T-SEC-001, T-API-003. Release R1·M6,
-        built in R1-S part 6a.
+        `/seller/{shopSlug}/orders` reads the same query and transformer. No side effects. Charged
+        to `api_user` (06 §9.1). T-ORD-016, T-SEC-033, T-SEC-001, T-API-003. Release R1·M6, built in
+        R1-S part 6a.
       x-release: R1·M6
       x-permission: shop.orders.view
       parameters:
@@ -4875,12 +4875,12 @@ paths:
         - name: from
           in: query
           required: false
-          description: First Kathmandu day of placement, inclusive (06 §3.3).
+          description: First Kathmandu day of the shop order's creation (its placement, for COD), inclusive (06 §3.3); from 2000-01-01.
           schema: { type: string, format: date }
         - name: to
           in: query
           required: false
-          description: Last Kathmandu day of placement, inclusive; not before `from`.
+          description: Last Kathmandu day of the shop order's creation, inclusive; not before `from`, from 2000-01-01.
           schema: { type: string, format: date }
         - name: late
           in: query
@@ -4940,34 +4940,35 @@ paths:
       tags: [Seller]
       summary: One of the shop's orders
       description: |
-        Actor and gate: as `listShopOrders`. Scope: `{shopOrderNumber}` (any case, 06 §3.1)
-        inside the shop of `{shopSlug}` with `acceptance_due_at IS NOT NULL` in the query, so
-        another shop's number, an unknown one and one that never reached `awaiting_acceptance`
-        answer the same 404 body (T-SEC-001, 07 §5.2 rule 0, AC-FR-ORD-008-1). The answer: the
-        shop order's lines (title, label, SKU, quantity, rejected quantity, unit price, line
-        total), its shipping fee and total as placed, the customer's note, the COD payment
-        (`amount_due` is what the courier collects, which only an item rejection lowers), the
-        live shipment (not `cancelled`; its `tracking_url` https only), the `late` flag of 05
-        §6.1, the timeline (the `shop` and `customer` events of this shop order and the
-        order-level ones, oldest first, each its type and time) and the order's
-        `verification.status` (OD-57). `recipient` (name, phone in E.164, address) is unmasked
-        only for a member with `shop.customer_contact.view` (never `viewer`) while the shop
-        order is `awaiting_acceptance` or `accepted`, or for 30 days after it became
-        `completed`, `cancelled` or `rejected` [Assumption A-18; Open OD-17] (07 §5.2 rule 2;
-        R1-S has no return requests, so "while a return request is open" does not arise yet);
-        otherwise `recipient` is null. `recipient_masked` is always present. The answer never
-        holds the customer's email, account ID or anything of the order's other shop orders
-        (07 §5.2 rule 3). No query parameter (06 §6.3). The page
-        `/seller/{shopSlug}/orders/{shopOrderNumber}` reads the same query and transformer. No
-        side effects. Charged to `api_user` (06 §9.1). T-ORD-016, T-SEC-033, T-SEC-001. Release
-        R1·M6, built in R1-S part 6a.
+        Actor and gate: as `listShopOrders`. Scope: `{shopOrderNumber}` (any case, 06 §3.1) inside
+        the shop of `{shopSlug}` with `acceptance_due_at IS NOT NULL` in the query, so another
+        shop's number, an unknown one and one that never reached `awaiting_acceptance` answer the
+        same 404 body (T-SEC-001, 07 §5.2 rule 0, AC-FR-ORD-008-1). The answer: the shop order's
+        lines (title, label, SKU, quantity, rejected quantity, unit price, line total), its shipping
+        fee and total as placed, the customer's note (under the same rule as `recipient`, else
+        null), the COD payment (`amount_due` is what the courier collects, which only an item
+        rejection lowers), the live shipment (not `cancelled`; its `tracking_url` https only), the
+        `late` flag of 05 §6.1 (the same test as `listShopOrders`, so the two agree), the timeline
+        (the `shop` and `customer` events of this shop order, never an order-level one, oldest
+        first, each its type and time; 04a §11.4) and the order's `verification.status` (OD-57).
+        `recipient` (name, phone in E.164, address) is unmasked only for a member with
+        `shop.customer_contact.view` (never `viewer`) while the shop order is `awaiting_acceptance`
+        or `accepted`, or for 30 days after it became `completed`, `cancelled` or `rejected`
+        [Assumption A-18; Open OD-17] (07 §5.2 rule 2; R1-S has no return requests, so "while a
+        return request is open" does not arise yet); otherwise `recipient` and `customer_note` are
+        null. `recipient_masked` is always present. The answer never holds the customer's email,
+        account ID or anything of the order's other shop orders (07 §5.2 rule 3). No query parameter
+        (06 §6.3), checked after the permission and the gate, so a member without `shop.orders.view`
+        gets 403 whatever the query string. The page `/seller/{shopSlug}/orders/{shopOrderNumber}`
+        reads the same query and transformer. No side effects. Charged to `api_user` (06 §9.1).
+        T-ORD-016, T-SEC-033, T-SEC-001. Release R1·M6, built in R1-S part 6a.
       x-release: R1·M6
       x-permission: shop.orders.view
       parameters:
         - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
-          description: The shop order; `recipient` null outside the 07 §5.2 rule.
+          description: The shop order; `recipient` and `customer_note` null outside the 07 §5.2 rule.
           headers:
             X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
             Cache-Control: { $ref: '#/components/headers/Cache-Control' }
@@ -5002,7 +5003,6 @@ paths:
                         amount_due: { amount_minor: 269800, currency: NPR }
                       shipment: null
                       timeline:
-                        - { type: order.placed, at: '2026-10-02T06:00:01.250Z' }
                         - { type: shop_order.placed, at: '2026-10-02T06:00:01.250Z' }
                       verification: { status: pending }
                       recipient:
@@ -10969,7 +10969,10 @@ components:
       description: |
         The masked recipient of 07 §5.2 rule 2 (02 AC-J12-02): the name's initial, the district
         and the phone's last four digits. On every `listShopOrders` row and every `getShopOrder`
-        answer, for every role. A member the retention redaction nulled (04 §19.2) is null.
+        answer, for every role. A member the retention redaction nulled (04 §19.2) is null;
+        `name_initial` is also null when the name cannot be decrypted, so one bad row never fails
+        the list. `name_initial` is the name's first character, upper case, cut to 8 UTF-16 code
+        units.
       additionalProperties: false
       required: [name_initial, district, phone_last4]
       properties:
@@ -11123,7 +11126,13 @@ components:
           items: { $ref: '#/components/schemas/SellerShopOrderItem' }
         shipping_fee: { $ref: '#/components/schemas/Money' }
         total: { $ref: '#/components/schemas/Money' }
-        customer_note: { type: [string, 'null'], maxLength: 500 }
+        customer_note:
+          type: [string, 'null']
+          maxLength: 500
+          description: |
+            The customer's note to the shop (`orders.customer_note`), free text that can carry a
+            phone number or an address (04 §19.2): sent under the same rule as `recipient` (07
+            §5.2 rules 1 and 2), else `null`; `null` too when the customer left none.
         payment:
           type: object
           additionalProperties: false
@@ -11140,8 +11149,9 @@ components:
         timeline:
           type: array
           description: |
-            The `order_events` of this shop order and of the order (`shop_order_id` null) whose
-            visibility is `shop` or `customer`, oldest first.
+            The `order_events` of this shop order whose visibility is `shop` or `customer`, oldest
+            first (04a §11.4 `order_events_shop_order_idx`); never an order-level event
+            (`shop_order_id` null).
           items:
             type: object
             additionalProperties: false
@@ -13043,4 +13053,7 @@ components:
 #     `SellerShipment`, `SellerShopOrder` and `SellerShopOrderResponse` schemas and the shared
 #     `Cursor`, `Limit`, `CursorMeta`, `ShopSlug` and `ShopOrderNumber`. `listShopOrders` takes
 #     `status`, `from`, `to`, `late` and `sort` (06 §6.3); its rows carry `recipient_masked` and
-#     never `recipient`; `getShopOrder` carries `recipient` only as 07 §5.2 allows.
+#     never `recipient`; `getShopOrder` carries `recipient` only as 07 §5.2 allows, and
+#     `customer_note` under the same rule (else null); its timeline holds this shop order's
+#     events only. `from` and `to` start at 2000-01-01; `name_initial` is null for a name that
+#     cannot be decrypted and is at most 8 UTF-16 code units.

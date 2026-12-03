@@ -29,13 +29,16 @@ import {
  *   line total), then the shipping fee, the total and, while the COD payment waits
  *   for collection and the shop order is not cancelled or rejected, the cash to
  *   collect.
- * - The customer's note, when there is one, as plain text.
+ * - The customer's note, as plain text, when the server sent it: it follows the
+ *   recipient's rule (07 §5.2), so it is null outside the window, for a `viewer` and
+ *   when there is none, and then nothing is shown, not even its heading.
  * - The shipment: its status, courier, tracking number and link (https only, the
  *   server's lock; a new tab), attempts and times; or that nothing has shipped.
  * - The recipient: name, phone and address when the server sent them; otherwise
  *   the masked form and one sentence why: the role, for a member who never sees
  *   contact (`viewer`), else the window of 07 §5.2.
- * - The timeline, oldest first, each event as a line and a time.
+ * - The timeline of this shop order's own events (none of the order's), oldest
+ *   first, each event as a line and a time.
  */
 type Money = { amount_minor: number; currency: string }
 
@@ -57,6 +60,7 @@ export type SellerShopOrder = {
   }[]
   shipping_fee: Money
   total: Money
+  // Null outside the recipient's rule (07 §5.2), as well as when the customer left none.
   customer_note: string | null
   payment: { method: string; status: string; amount_due: Money }
   shipment: {

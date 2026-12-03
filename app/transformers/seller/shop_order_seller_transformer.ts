@@ -1,3 +1,6 @@
+import type { Logger } from '@adonisjs/core/logger'
+import appLogger from '@adonisjs/core/services/logger'
+import { InvariantViolation } from '#exceptions/programming_errors'
 import { decryptField } from '#modules/platform/crypto/field_decrypter'
 import {
   isShopOrderLate,
@@ -24,18 +27,27 @@ import { money } from '#transformers/catalog/storefront_transformer'
  *
  * - `recipientMaskedJson`, the masked form of 07 §5.2 rule 2, on every list row and
  *   every detail, for every role: the name's initial (its first character, upper
- *   case, which is all the list's decryption yields), the district's English name
- *   and the phone's last four digits from the snapshot's clear member. A member the
- *   retention redaction nulled (04 §19.2) is null.
+ *   case, at most `INITIAL_MAX_UNITS` UTF-16 code units, which is all the list's
+ *   decryption yields), the district's English name and the phone's last four digits
+ *   from the snapshot's clear member. A member the retention redaction nulled (04
+ *   §19.2) is null. A name that does not decrypt (a data fault: a damaged value, a
+ *   value of another member, an unknown key) never fails the list or the detail: its
+ *   initial is null, and a warning names the shop order's number and the error's
+ *   class only, never a value (docs/09 §7), on the request's logger when the caller
+ *   passes it.
  * - `shopOrderSellerJson`, `getShopOrder`'s answer: `recipient` unmasked, the name,
  *   the phone in E.164 and the address, only when `showsRecipient` allows it (the
  *   member's `shop.customer_contact.view`, never the `viewer`'s, and the window of
- *   07 §5.2 rule 2 for `now`), else null; `recipient_masked` always. Each member is
- *   opened with the AAD of its place in the snapshot (`orders.shipping_address.
- *   <member>`, 04a §11.1), and the phone, area and landmark are opened only then.
- *   `late` is the flag of 05 §6.1 for `now` (`isShopOrderLate`); the shipment's
- *   `tracking_url` is kept only when it starts with `https://` (the second lock
- *   after 04a §11.5's CHECK, as on the customer's pages); the timeline is each
+ *   07 §5.2 rule 2 for `now`), else null; `customer_note` under the same rule, since
+ *   the customer's free text can carry a phone number or an address (04 §19.2), else
+ *   null; `recipient_masked` always. Each member is opened with the AAD of its place
+ *   in the snapshot (`orders.shipping_address.<member>`, 04a §11.1), and the phone,
+ *   area and landmark are opened only then; a member of the unmasked `recipient` that
+ *   does not decrypt still throws. `late` is the flag of 05 §6.1 for `now`
+ *   (`isShopOrderLate`) with the list's shipment test (any `delivered` shipment of the
+ *   shop order, `hasDeliveredShipment`), so the detail and the list always agree; the
+ *   shipment's `tracking_url` is kept only when it starts with `https://` (the second
+ *   lock after 04a §11.5's CHECK, as on the customer's pages); the timeline is each
  *   event's type and time.
  * - `shopOrderListItemJson`, one row of `listShopOrders`: never `recipient`, for any
  *   role (07 §5.2 rule 1); `late` as the list's query worked it out, so the row and
@@ -51,21 +63,66 @@ const httpsOnly = (url: string | null) => (url !== null && url.startsWith('https
 // The first user-perceived character, so a Devanagari letter keeps its vowel sign.
 const GRAPHEMES = new Intl.Segmenter('en', { granularity: 'grapheme' })
 
-function initialOf(name: string | null): string | null {
-  if (name === null) return null
+// The longest initial, in UTF-16 code units: openapi `RecipientMasked.name_initial` `maxLength`.
+const INITIAL_MAX_UNITS = 8
+
+/*
+ * The name's first grapheme, upper case, cut to `INITIAL_MAX_UNITS` code units whole
+ * code point by whole code point, so a long run of combining marks is cut and a
+ * surrogate pair is never split.
+ */
+function initialOf(name: string): string | null {
   const [first] = GRAPHEMES.segment(name.trim())
-  return first ? first.segment.toUpperCase() : null
+  if (!first) return null
+  let initial = ''
+  for (const codePoint of first.segment.toUpperCase()) {
+    if (initial.length + codePoint.length > INITIAL_MAX_UNITS) break
+    initial += codePoint
+  }
+  return initial
 }
 
-export function recipientMaskedJson(source: RecipientMaskSource) {
+// Where a name that does not decrypt is logged: the request's logger, else the application's.
+export type MaskOptions = { logger?: Logger }
+
+function maskedInitial(
+  nameEnc: string | null,
+  shopOrderNumber: string,
+  options: MaskOptions
+): string | null {
+  if (nameEnc === null) return null
+  let name: string
+  try {
+    name = decryptField(nameEnc, aad('recipient_name_enc'))
+  } catch (error) {
+    if (!(error instanceof InvariantViolation)) throw error
+    const logger = options.logger ?? appLogger
+    logger.warn(
+      {
+        event: 'orders.recipient_name_undecryptable',
+        shop_order_number: shopOrderNumber,
+        error_class: error.constructor.name,
+      },
+      'a recipient name did not decrypt; its initial is left out'
+    )
+    return null
+  }
+  return initialOf(name)
+}
+
+export function recipientMaskedJson(
+  source: RecipientMaskSource,
+  shopOrderNumber: string,
+  options: MaskOptions = {}
+) {
   return {
-    name_initial: initialOf(opened(source.recipientNameEnc, 'recipient_name_enc')),
+    name_initial: maskedInitial(source.recipientNameEnc, shopOrderNumber, options),
     district: source.district,
     phone_last4: source.recipientPhoneLast4,
   }
 }
 
-export function shopOrderListItemJson(item: ShopOrderListItem) {
+export function shopOrderListItemJson(item: ShopOrderListItem, options: MaskOptions = {}) {
   return {
     number: item.number,
     order_number: item.orderNumber,
@@ -77,7 +134,7 @@ export function shopOrderListItemJson(item: ShopOrderListItem) {
     total: money(item.totalMinor, 'NPR'),
     payment: { method: item.payment.method, status: item.payment.status },
     shipment_status: item.shipmentStatus,
-    recipient_masked: recipientMaskedJson(item.recipient),
+    recipient_masked: recipientMaskedJson(item.recipient, item.number, options),
   }
 }
 
@@ -115,7 +172,8 @@ function recipientJson(shopOrder: SellerShopOrder, visible: boolean) {
 export function shopOrderSellerJson(
   shopOrder: SellerShopOrder,
   viewer: { mayViewContact: boolean },
-  now: Date = new Date()
+  now: Date = new Date(),
+  options: MaskOptions = {}
 ) {
   const visible = showsRecipient(viewer.mayViewContact, shopOrder, now)
   return {
@@ -127,7 +185,8 @@ export function shopOrderSellerJson(
     late: isShopOrderLate(
       {
         status: shopOrder.status,
-        shipmentStatus: shopOrder.shipment?.status ?? null,
+        // `LATE_SQL`'s shipment test: any delivered shipment, not only the live one.
+        shipmentStatus: shopOrder.hasDeliveredShipment ? 'delivered' : null,
         enteredAwaitingAcceptanceAt: shopOrder.enteredAwaitingAcceptanceAt,
         estMaxDays: shopOrder.estMaxDays,
       },
@@ -144,7 +203,7 @@ export function shopOrderSellerJson(
     })),
     shipping_fee: money(shopOrder.shippingFeeMinor, 'NPR'),
     total: money(shopOrder.totalMinor, 'NPR'),
-    customer_note: shopOrder.customerNote,
+    customer_note: visible ? shopOrder.customerNote : null,
     payment: {
       method: shopOrder.payment.method,
       status: shopOrder.payment.status,
@@ -154,11 +213,15 @@ export function shopOrderSellerJson(
     timeline: shopOrder.events.map((event) => ({ type: event.type, at: event.at.toISOString() })),
     verification: { status: shopOrder.verificationStatus },
     recipient: recipientJson(shopOrder, visible),
-    recipient_masked: recipientMaskedJson({
-      recipientNameEnc: shopOrder.address.recipientNameEnc,
-      district: shopOrder.address.district,
-      recipientPhoneLast4: shopOrder.address.recipientPhoneLast4,
-    }),
+    recipient_masked: recipientMaskedJson(
+      {
+        recipientNameEnc: shopOrder.address.recipientNameEnc,
+        district: shopOrder.address.district,
+        recipientPhoneLast4: shopOrder.address.recipientPhoneLast4,
+      },
+      shopOrder.number,
+      options
+    ),
   }
 }
 

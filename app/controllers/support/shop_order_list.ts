@@ -24,9 +24,9 @@ import {
  * - `status`, one shop-order status; `awaiting_payment` is accepted and matches
  *   nothing, because the list only holds shop orders that reached
  *   `awaiting_acceptance` (07 §5.2 rule 0);
- * - `from` and `to`, Kathmandu dates (`YYYY-MM-DD`), each inclusive, turned into
- *   the half-open UTC range `[start of from, start of the day after to)` on the
- *   shop order's creation; a `to` before `from` is refused;
+ * - `from` and `to`, Kathmandu dates (`YYYY-MM-DD`, from the year 2000), each
+ *   inclusive, turned into the half-open UTC range `[start of from, start of the day
+ *   after to)` on the shop order's creation; a `to` before `from` is refused;
  * - `late`, `true` or `false` (05 §6.1's flag);
  * - `sort`, `created_desc` (the default) or `due_asc`, which needs
  *   `status=awaiting_acceptance` and is its default there;

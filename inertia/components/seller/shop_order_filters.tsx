@@ -3,7 +3,7 @@ import { router } from '@inertiajs/react'
 import { urlFor } from '~/client'
 import { announce } from '~/lib/announce'
 import { t } from '~/lib/i18n'
-import { Field, FieldDescription, FieldLabel } from '~/components/ui/field'
+import { Field, FieldDescription, FieldError, FieldLabel } from '~/components/ui/field'
 import { Input } from '~/components/ui/input'
 import { ChoiceField } from '~/components/forms/choice_field'
 
@@ -18,9 +18,18 @@ import { ChoiceField } from '~/components/forms/choice_field'
  * cursor is dropped. A status change drops the sort, which then follows the new
  * status's default (`due_asc` on the new-orders tab, else `created_desc`), so a
  * sort the server refuses is never sent; `sort` is sent only when it is not that
- * default. The dates are Kathmandu days, each inclusive; a "to" before "from" is
- * refused by the server, and the page answers by dropping it (08 §7.2). The new
- * count is announced politely ("12 orders shown", 08 §7.4).
+ * default. A status the select does not offer (`awaiting_payment` typed into the
+ * URL, which matches nothing) shows as "All statuses".
+ *
+ * The dates are Kathmandu days, each inclusive. Each visit carries the dates as
+ * typed (this component's state), not the ones the last answer read, so a visit
+ * still in flight never drops a date typed since. A date is committed when its
+ * field loses focus or on Enter, never on each keystroke. What the server would
+ * refuse (06 §6.3: a date that is not whole, a year before 2000, a "to" before
+ * "from") is never sent: no visit is made, whatever changed, and the field says
+ * why in its own message. When the URL's dates change (a clear link, a redirect),
+ * the field whose date changed takes it. The new count is announced politely
+ * ("12 orders shown", 08 §7.4).
  *
  * `awaiting_payment` is not offered: the list never holds such a shop order (07
  * §5.2 rule 0).
@@ -45,6 +54,9 @@ type StatusChoice = (typeof ORDER_STATUS_FILTERS)[number] | 'all'
 type LateChoice = 'any' | 'true' | 'false'
 type SortChoice = 'due_asc' | 'created_desc'
 
+const isStatusChoice = (status: string | null): status is StatusChoice =>
+  (ORDER_STATUS_FILTERS as readonly (string | null)[]).includes(status)
+
 // The sort a status lists by when the URL names none (06 §6.3).
 export const defaultSortOf = (status: string | null) =>
   status === 'awaiting_acceptance' ? 'due_asc' : 'created_desc'
@@ -60,6 +72,36 @@ export function filtersQuery(state: ShopOrderFiltersState) {
   return query
 }
 
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
+// The first year `listShopOrders` takes (06 §6.3); the date inputs' bounds.
+const FIRST_YEAR = 2000
+const MIN_DATE = '2000-01-01'
+const MAX_DATE = '9999-12-31'
+
+type DateProblems = { from: string | null; to: string | null }
+
+const NO_PROBLEMS: DateProblems = { from: null, to: null }
+
+// One field's date as the server would read it; an empty field is no date and no problem.
+function dateProblem(day: string): string | null {
+  if (day === '') return null
+  if (!DATE_ONLY.test(day)) return t('seller.orders.date_invalid')
+  if (Number(day.slice(0, 4)) < FIRST_YEAR) return t('seller.orders.date_too_early')
+  return null
+}
+
+// Each field's message for what the server would refuse of the dates as typed.
+function dateProblems(from: string, to: string): DateProblems {
+  const fromProblem = dateProblem(from)
+  const toProblem = dateProblem(to)
+  // Both are `YYYY-MM-DD`, so the text order is the date order.
+  const reversed = fromProblem === null && from !== '' && to !== '' && to < from
+  return {
+    from: fromProblem,
+    to: toProblem ?? (reversed ? t('seller.orders.date_before_from') : null),
+  }
+}
+
 export function ShopOrderFilters({
   shopSlug,
   filters,
@@ -67,17 +109,24 @@ export function ShopOrderFilters({
   shopSlug: string
   filters: ShopOrderFiltersState
 }) {
-  // The dates as typed, kept while a visit is in flight; the URL's dates replace them when they change.
+  // The dates as typed; each visit carries them. A date the URL changes replaces its own field only.
   const [from, setFrom] = useState(filters.from ?? '')
   const [to, setTo] = useState(filters.to ?? '')
+  const [problems, setProblems] = useState<DateProblems>(NO_PROBLEMS)
   const [seen, setSeen] = useState({ from: filters.from, to: filters.to })
   if (filters.from !== seen.from || filters.to !== seen.to) {
+    if (filters.from !== seen.from) setFrom(filters.from ?? '')
+    if (filters.to !== seen.to) setTo(filters.to ?? '')
     setSeen({ from: filters.from, to: filters.to })
-    setFrom(filters.from ?? '')
-    setTo(filters.to ?? '')
+    setProblems(NO_PROBLEMS)
   }
 
-  function visit(next: ShopOrderFiltersState) {
+  // Visits the list with `change` over the filters in force and the dates as typed, unless a date would be refused.
+  function visit(change: Partial<ShopOrderFiltersState>) {
+    const found = dateProblems(from, to)
+    setProblems(found)
+    if (found.from !== null || found.to !== null) return
+    const next = { ...filters, from: from || null, to: to || null, ...change }
     router.get(urlFor('seller.orders', { shopSlug }), filtersQuery(next), {
       preserveState: true,
       preserveScroll: true,
@@ -90,13 +139,29 @@ export function ShopOrderFilters({
     })
   }
 
+  // A date field lost focus or took Enter: the dates as typed, when they differ from the list's.
+  function commitDates() {
+    if ((from || null) === filters.from && (to || null) === filters.to) {
+      setProblems(NO_PROBLEMS)
+      return
+    }
+    visit({})
+  }
+
+  const onEnter = (event: { key: string }) => {
+    if (event.key === 'Enter') commitDates()
+  }
+
+  const describedBy = (problem: string | null, errorId: string) =>
+    problem === null ? 'orders-dates-help' : `orders-dates-help ${errorId}`
+
   const newOrdersTab = filters.status === 'awaiting_acceptance'
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <ChoiceField<StatusChoice>
         id="orders-status"
         label={t('seller.orders.filter_status')}
-        value={(filters.status as StatusChoice | null) ?? 'all'}
+        value={isStatusChoice(filters.status) ? filters.status : 'all'}
         options={[
           { value: 'all', label: t('seller.orders.filter_all') },
           ...ORDER_STATUS_FILTERS.map((value) => ({
@@ -108,7 +173,7 @@ export function ShopOrderFilters({
         errors={[]}
         onChange={(value) => {
           const status = value === 'all' ? null : value
-          visit({ ...filters, status, sort: defaultSortOf(status) })
+          visit({ status, sort: defaultSortOf(status) })
         }}
       />
       <ChoiceField<LateChoice>
@@ -122,35 +187,46 @@ export function ShopOrderFilters({
         ]}
         triggerClassName="data-[size=default]:h-11 text-base md:text-sm"
         errors={[]}
-        onChange={(value) => visit({ ...filters, late: value === 'any' ? null : value === 'true' })}
+        onChange={(value) => visit({ late: value === 'any' ? null : value === 'true' })}
       />
-      <Field>
+      <Field data-invalid={problems.from !== null || undefined}>
         <FieldLabel htmlFor="orders-from">{t('seller.orders.filter_from')}</FieldLabel>
         <Input
           id="orders-from"
           type="date"
           value={from}
-          aria-describedby="orders-dates-help"
+          min={MIN_DATE}
+          max={MAX_DATE}
+          aria-invalid={problems.from !== null || undefined}
+          aria-describedby={describedBy(problems.from, 'orders-from-error')}
           className="h-11 text-base md:text-sm"
-          onChange={(event) => {
-            setFrom(event.target.value)
-            visit({ ...filters, from: event.target.value || null })
-          }}
+          onChange={(event) => setFrom(event.target.value)}
+          onBlur={commitDates}
+          onKeyDown={onEnter}
+        />
+        <FieldError
+          id="orders-from-error"
+          errors={problems.from === null ? [] : [{ message: problems.from }]}
         />
       </Field>
-      <Field>
+      <Field data-invalid={problems.to !== null || undefined}>
         <FieldLabel htmlFor="orders-to">{t('seller.orders.filter_to')}</FieldLabel>
         <Input
           id="orders-to"
           type="date"
           value={to}
-          min={from || undefined}
-          aria-describedby="orders-dates-help"
+          min={from || MIN_DATE}
+          max={MAX_DATE}
+          aria-invalid={problems.to !== null || undefined}
+          aria-describedby={describedBy(problems.to, 'orders-to-error')}
           className="h-11 text-base md:text-sm"
-          onChange={(event) => {
-            setTo(event.target.value)
-            visit({ ...filters, to: event.target.value || null })
-          }}
+          onChange={(event) => setTo(event.target.value)}
+          onBlur={commitDates}
+          onKeyDown={onEnter}
+        />
+        <FieldError
+          id="orders-to-error"
+          errors={problems.to === null ? [] : [{ message: problems.to }]}
         />
       </Field>
       <FieldDescription id="orders-dates-help" className="sm:col-span-2 lg:col-span-4">
@@ -167,7 +243,7 @@ export function ShopOrderFilters({
           ]}
           triggerClassName="data-[size=default]:h-11 text-base md:text-sm"
           errors={[]}
-          onChange={(value) => visit({ ...filters, sort: value })}
+          onChange={(value) => visit({ sort: value })}
         />
       )}
     </div>

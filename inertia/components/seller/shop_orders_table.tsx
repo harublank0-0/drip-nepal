@@ -10,8 +10,9 @@ import { StatusBadge } from '~/components/common/status_badge'
  * 02 J-12 step 2; R1-S part 6a): a table from `md`, with a caption and column
  * headers, inside a labelled region that is its own scroll container and is
  * keyboard-focusable, and one card per shop order below `md`, with the same
- * fields. The shop order's number is the row's only link, to its page; no row
- * click handler. Read only: accepting and rejecting come with R1-S part 6b.
+ * fields. The shop order's number is the row's header (`<th scope="row">`) and its
+ * only link, to its page; no row click handler. Read only: accepting and rejecting
+ * come with R1-S part 6b.
  *
  * Each row shows what `listShopOrders` answers and nothing worked out here: the
  * number and its order's, when it was placed, its status with the "Late" chip
@@ -149,12 +150,13 @@ export function ShopOrdersTable({
           <TableBody>
             {orders.map((item) => (
               <TableRow key={item.number}>
-                <TableCell>
+                {/* The shop order's number names its row (WCAG 1.3.1). */}
+                <TableHead scope="row" className="h-auto py-2 font-normal">
                   <OrderLink shopSlug={shopSlug} item={item} />
                   <p className="text-muted-foreground text-xs">
                     {t('seller.orders.order_of', { number: item.order_number })}
                   </p>
-                </TableCell>
+                </TableHead>
                 <TableCell>
                   <time dateTime={item.placed_at}>{formatDateTime(item.placed_at)}</time>
                 </TableCell>

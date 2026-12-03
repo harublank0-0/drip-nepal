@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import { resetDeliveryFeeCache } from '#modules/logistics/delivery_fee'
+import { shopOrderList } from '#modules/orders/queries'
 import { resetCheckoutStatusCache } from '#modules/platform/settings'
 import {
   PHONE,
@@ -33,14 +34,17 @@ import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
  *
  * - T-ORD-016, `listShopOrders`: the shop's orders newest first, member by member,
  *   by cursor; `status` (`awaiting_payment` matches nothing); `due_asc`, the
- *   default with `status=awaiting_acceptance` and refused without it; `late` in
- *   the query, so pages hold late rows only; `from` and `to` as Kathmandu days;
+ *   default with `status=awaiting_acceptance` and refused without it, paging
+ *   through equal deadlines without losing or repeating a row; `late` in the
+ *   query, so pages hold late rows only, with `LATE_SQL`'s boundaries over the
+ *   database (T-ORD-010); `from` and `to` as Kathmandu days, from 2000 to 9999;
  *   every other parameter or value 400 `INVALID_QUERY_PARAMETER`; a cursor of
- *   another shop's list only moves inside this shop's (T-API-003).
+ *   another shop's list only moves inside this shop's (T-API-003); a recipient name
+ *   that does not decrypt leaves its row listed with a null initial.
  * - T-ORD-016, `getShopOrder`: the `SellerShopOrder` contract member by member;
- *   the live shipment, the timeline (this shop order's and the order's own `shop`
- *   and `customer` events, never an `internal` one or another shop order's), the
- *   lines of this shop order only; no query parameter.
+ *   the live shipment, the timeline (this shop order's own `shop` and `customer`
+ *   events, never an order-level one, an `internal` one or another shop order's),
+ *   the lines of this shop order only; no query parameter.
  * - T-SEC-001: another shop's order is missing from the list and 404 on the
  *   detail, with the body of an unknown number; a shop order that never reached
  *   `awaiting_acceptance` (07 §5.2 rule 0) is neither listed nor shown; a
@@ -48,10 +52,12 @@ import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
  * - T-SEC-030 and T-SEC-031: every role with `shop.orders.view` reads, a
  *   `catalog_editor` gets 403; the "orders view" gate opens while `active` or
  *   `suspended`.
- * - T-SEC-033: the recipient unmasked for the owner, a manager and an
- *   `order_fulfiller` while the shop order is open and for 30 days after it ends,
- *   masked for a `viewer` and 30 days and a minute after completion; no list row
- *   has `recipient` for any role; no answer holds the customer's email or account.
+ * - T-SEC-033: the recipient and the customer's note unmasked for the owner, a
+ *   manager and an `order_fulfiller` while the shop order is open and for 30 days
+ *   after it ends, null for a `viewer` and 30 days and a minute after completion; no
+ *   list row has `recipient` for any role; no answer holds the customer's email or
+ *   account; a member without `shop.orders.view` gets 403 before any query
+ *   parameter is read.
  *
  * Each test's shop is its own, signed in as its owner (`createOwnerShop`). The
  * limiter store commits on its own connection, so each test deletes the keys the
@@ -87,6 +93,13 @@ function keysOf(value: unknown): string[] {
 }
 
 const numbersOf = (body: { data: { number: string }[] }) => body.data.map((row) => row.number)
+
+// A note to the shop that carries contact, as a customer may write one (04 §19.2).
+const NOTE = 'Please call 9812345678 before you come.'
+
+async function noteOn(orderId: string) {
+  await db.from('orders').where('id', orderId).update({ customer_note: NOTE })
+}
 
 // A shop of its own, signed in as its owner.
 async function sellerShop() {
@@ -306,6 +319,33 @@ test.group('T-ORD-016 listShopOrders', (group) => {
     assert.equal(crossed.body.errors[0].field, 'cursor')
   })
 
+  test('T-ORD-016 due_asc pages one at a time through two shop orders with the same deadline, neither lost nor repeated', async ({
+    assert,
+  }) => {
+    const { shop, owner } = await sellerShop()
+    const due = hoursFromNow(10)
+    const older = await orderOf(shop.shopId, hoursAgo(2), { acceptanceDueAt: due })
+    const newer = await orderOf(shop.shopId, hoursAgo(1), { acceptanceDueAt: due })
+    const later = await orderOf(shop.shopId, hoursAgo(3), { acceptanceDueAt: hoursFromNow(20) })
+    const tab = `${listPath(shop.slug)}?status=awaiting_acceptance&limit=1`
+
+    const seen: string[] = []
+    let cursor: string | null = null
+    for (let page = 1; page <= 4; page += 1) {
+      const path: string = cursor === null ? tab : `${tab}&cursor=${encodeURIComponent(cursor)}`
+      const response = await send(owner, 'GET', path)
+      assert.equal(response.status, 200, response.text)
+      seen.push(...numbersOf(response.body))
+      cursor = response.body.meta.next_cursor
+      if (cursor === null) break
+    }
+    // The equal deadlines in the order of their IDs (the tie-break), then the later one; each once.
+    const tied = [older.shopOrder, newer.shopOrder]
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+      .map((shopOrder) => shopOrder.number)
+    assert.deepEqual(seen, [...tied, later.shopOrder.number])
+  })
+
   test('T-ORD-016 late is a condition of the query: the flag on each row, its pages, and the detail agree [T-ORD-010]', async ({
     assert,
   }) => {
@@ -356,6 +396,47 @@ test.group('T-ORD-016 listShopOrders', (group) => {
     }
   })
 
+  test('T-ORD-016 LATE_SQL is late from placed_at plus n periods of 24 hours exactly, not a minute before, and counts a same-day promise as one day [T-ORD-010]', async ({
+    assert,
+  }) => {
+    const { shop } = await sellerShop()
+    const placedAt = new Date('2026-11-01T06:00:00.000Z')
+    const threeDays = await orderOf(shop.shopId, placedAt, { estMaxDays: 3 })
+    const sameDay = await orderOf(shop.shopId, placedAt, { estMaxDays: 0 })
+    const at = (hours: number, minutes = 0) =>
+      new Date(placedAt.getTime() + hours * HOUR + minutes * MINUTE)
+
+    // The flag on each row, and the rows the `late=true` condition keeps, at `now`.
+    const read = async (now: Date) => {
+      const filters = { shopId: shop.shopId, sort: 'created_desc' as const, limit: 25, seek: null }
+      const all = await shopOrderList({ ...filters, now })
+      const late = await shopOrderList({ ...filters, late: true, now })
+      return {
+        flags: Object.fromEntries(all.items.map((item) => [item.number, item.late])),
+        late: late.items.map((item) => item.number),
+      }
+    }
+    const three = threeDays.shopOrder.number
+    const same = sameDay.shopOrder.number
+
+    const beforeThree = await read(at(72, -1))
+    assert.isFalse(beforeThree.flags[three])
+    assert.notInclude(beforeThree.late, three)
+    const onThree = await read(at(72))
+    assert.isTrue(onThree.flags[three])
+    assert.include(onThree.late, three)
+
+    // `est_max_days_snapshot = 0`: one day, so not late when placed, late 24 hours after.
+    const placed = await read(placedAt)
+    assert.isFalse(placed.flags[same])
+    const beforeDay = await read(at(24, -1))
+    assert.isFalse(beforeDay.flags[same])
+    assert.notInclude(beforeDay.late, same)
+    const onDay = await read(at(24))
+    assert.isTrue(onDay.flags[same])
+    assert.include(onDay.late, same)
+  })
+
   test('T-ORD-016 from and to are Kathmandu days, each inclusive', async ({ assert }) => {
     const { shop, owner } = await sellerShop()
     // Kathmandu is UTC+05:45: 18:15Z is midnight there.
@@ -378,6 +459,9 @@ test.group('T-ORD-016 listShopOrders', (group) => {
       nov11Late.shopOrder.number,
       nov11Start.shopOrder.number,
     ])
+    // Every day from 2000 to the year 9999 is taken.
+    assert.lengthOf(await between('to=9999-12-31'), 4)
+    assert.lengthOf(await between('from=2000-01-01&to=9999-12-31'), 4)
   })
 
   test('T-ORD-016 listShopOrders refuses {label} with 400 INVALID_QUERY_PARAMETER')
@@ -390,6 +474,8 @@ test.group('T-ORD-016 listShopOrders', (group) => {
       { label: 'a 30 February', query: 'from=2026-02-30', field: 'from' },
       { label: 'a date in another shape', query: 'to=11/01/2026', field: 'to' },
       { label: 'a to before from', query: 'from=2026-11-02&to=2026-11-01', field: 'to' },
+      { label: 'a year before 2000', query: 'from=0050-01-01', field: 'from' },
+      { label: 'the last day of 1999', query: 'to=1999-12-31', field: 'to' },
       { label: 'an unknown sort', query: 'sort=price_asc', field: 'sort' },
       { label: 'due_asc without a status', query: 'sort=due_asc', field: 'sort' },
       {
@@ -442,6 +528,27 @@ test.group('T-ORD-016 listShopOrders', (group) => {
     assert.equal(moved.status, 200, moved.text)
     assert.deepEqual(numbersOf(moved.body), [theirs.shopOrder.number])
   })
+
+  test('T-ORD-016 a recipient name that does not decrypt leaves its row listed, name_initial null [T-SEC-033]', async ({
+    assert,
+  }) => {
+    const { shop, owner } = await sellerShop()
+    const sound = await orderOf(shop.shopId, hoursAgo(1))
+    const broken = await orderOf(shop.shopId, hoursAgo(2))
+    // The phone's ciphertext in the name's place: the CHECK's shape, another member's AAD.
+    await db.rawQuery(
+      `UPDATE orders SET shipping_address = jsonb_set(shipping_address, '{recipient_name_enc}', shipping_address -> 'recipient_phone_enc') WHERE id = ?`,
+      [broken.id]
+    )
+    const response = await send(owner, 'GET', listPath(shop.slug))
+    assert.equal(response.status, 200, response.text)
+    assert.deepEqual(numbersOf(response.body), [sound.shopOrder.number, broken.shopOrder.number])
+    assert.deepEqual(response.body.data[0].recipient_masked, SNAPSHOT_MASKED)
+    assert.deepEqual(response.body.data[1].recipient_masked, {
+      ...SNAPSHOT_MASKED,
+      name_initial: null,
+    })
+  })
 })
 
 test.group('T-ORD-016 getShopOrder', (group) => {
@@ -479,6 +586,12 @@ test.group('T-ORD-016 getShopOrder', (group) => {
     const district = await db.from('districts').where('code', '306').firstOrFail()
     const localLevel = await db.from('local_levels').where('code', '30608').firstOrFail()
 
+    // The seller's timeline: this shop order's own `shop` and `customer` events (04a §11.4).
+    const timeline = events.filter(
+      (event) =>
+        event.shop_order_id === shopOrder.id && ['shop', 'customer'].includes(event.visibility)
+    )
+
     const response = await send(placed.w.owner, 'GET', orderPath(shop.slug, shopOrder.number))
     assert.equal(response.status, 200, response.text)
     assert.include(response.headers.get('cache-control') ?? '', 'no-store')
@@ -504,7 +617,7 @@ test.group('T-ORD-016 getShopOrder', (group) => {
         customer_note: 'Please ring the bell twice.',
         payment: { method: 'cod', status: 'awaiting_collection', amount_due: npr(PLACED_TOTAL) },
         shipment: null,
-        timeline: events.map((event) => ({
+        timeline: timeline.map((event) => ({
           type: event.type,
           at: new Date(event.created_at).toISOString(),
         })),
@@ -532,6 +645,11 @@ test.group('T-ORD-016 getShopOrder', (group) => {
     assert.sameMembers(
       events.map((event) => event.type),
       ['order.placed', 'shop_order.placed']
+    )
+    // `order.placed` is the order's own event (`shop_order_id` null): never on the seller's timeline.
+    assert.deepEqual(
+      timeline.map((event) => event.type),
+      ['shop_order.placed']
     )
 
     // Never an ID, the account or the email (07 §5.2 rule 3).
@@ -633,7 +751,7 @@ test.group('T-ORD-016 getShopOrder', (group) => {
     assert.equal(response.body.code, 'INVALID_QUERY_PARAMETER')
   })
 
-  test("T-ORD-016 the live shipment, the shop order's own lines, and its timeline: its shop and customer events and the order's own, never internal ones or another shop order's", async ({
+  test("T-ORD-016 the live shipment, the shop order's own lines, and its timeline: its own shop and customer events, never the order's own, internal ones or another shop order's", async ({
     assert,
   }) => {
     const { shop, owner } = await sellerShop()
@@ -686,10 +804,10 @@ test.group('T-ORD-016 getShopOrder', (group) => {
       shipped_at: shippedAt.toISOString(),
       delivered_at: null,
     })
-    assert.deepEqual(
-      data.timeline.map((entry: { type: string }) => entry.type),
-      ['order.placed', 'shop_order.placed', 'shop_order.accepted', 'shipment.shipped']
-    )
+    const types = data.timeline.map((entry: { type: string }) => entry.type)
+    assert.deepEqual(types, ['shop_order.placed', 'shop_order.accepted', 'shipment.shipped'])
+    // The order-level `order.placed` (`shop_order_id` null) is not the shop order's (04a §11.4).
+    assert.notInclude(types, 'order.placed')
     // Its own line only, and its own total, not the order's.
     assert.lengthOf(data.items, 1)
     assert.deepEqual(data.total, npr(110000))
@@ -721,7 +839,7 @@ test.group('T-SEC-033 the contact window', (group) => {
   }
 
   test(
-    'T-SEC-033 an open shop order shows the recipient to the {role}; the viewer gets the masked form only [AC-J12-02, T-SEC-030]'
+    'T-SEC-033 an open shop order shows the recipient and the note to the {role}; the viewer gets the masked form and no note [AC-J12-02, T-SEC-030]'
   )
     .with([
       { role: 'owner', unmasked: true },
@@ -736,6 +854,8 @@ test.group('T-SEC-033 the contact window', (group) => {
       const waiting = await orderOf(shop.shopId, hoursAgo(1))
       const accepted = await orderOf(shop.shopId, hoursAgo(2))
       await moveTo(accepted.shopOrder.id, 'accepted', hoursAgo(1))
+      await noteOn(waiting.id)
+      await noteOn(accepted.id)
       for (const number of [waiting.shopOrder.number, accepted.shopOrder.number]) {
         const response = await send(browser, 'GET', orderPath(shop.slug, number))
         assert.equal(response.status, 200, response.text)
@@ -744,6 +864,8 @@ test.group('T-SEC-033 the contact window', (group) => {
           unmasked ? SNAPSHOT_RECIPIENT_JSON : null,
           number
         )
+        // The customer's note follows the recipient's rule (07 §5.2).
+        assert.equal(response.body.data.customer_note, unmasked ? NOTE : null, number)
         assert.deepEqual(response.body.data.recipient_masked, SNAPSHOT_MASKED)
         if (!unmasked) {
           const text = JSON.stringify(response.body)
@@ -751,6 +873,7 @@ test.group('T-SEC-033 the contact window', (group) => {
             SNAPSHOT_RECIPIENT.name,
             SNAPSHOT_RECIPIENT.area,
             SNAPSHOT_RECIPIENT.landmark,
+            NOTE,
           ]) {
             assert.notInclude(text, hidden)
           }
@@ -758,13 +881,20 @@ test.group('T-SEC-033 the contact window', (group) => {
       }
     })
 
-  test('T-SEC-033 a catalog_editor, without shop.orders.view, gets 403 on both operations [T-SEC-030]', async ({
+  test('T-SEC-033 a catalog_editor, without shop.orders.view, gets 403 on both operations, whatever the query string [T-SEC-030]', async ({
     assert,
   }) => {
     const shop = await createOwnerShop()
     const editor = await signIn(await addMember(shop.shopId, 'catalog_editor'))
     const own = await orderOf(shop.shopId, hoursAgo(1))
-    for (const path of [listPath(shop.slug), orderPath(shop.slug, own.shopOrder.number)]) {
+    const detail = orderPath(shop.slug, own.shopOrder.number)
+    // The permission is checked before the query parameters, so `?x=1` is 403, not 400.
+    for (const path of [
+      listPath(shop.slug),
+      detail,
+      `${listPath(shop.slug)}?x=1`,
+      `${detail}?x=1`,
+    ]) {
       const response = await send(editor, 'GET', path)
       assert.equal(response.status, 403, path)
       assert.equal(response.body.code, 'FORBIDDEN', path)
@@ -802,9 +932,11 @@ test.group('T-SEC-033 the contact window', (group) => {
       const { shop, owner } = await sellerShop()
       const ended = await orderOf(shop.shopId, new Date(Date.now() - ago - 10 * DAY))
       await moveTo(ended.shopOrder.id, status, new Date(Date.now() - ago))
+      await noteOn(ended.id)
       const response = await send(owner, 'GET', orderPath(shop.slug, ended.shopOrder.number))
       assert.equal(response.status, 200, response.text)
       assert.deepEqual(response.body.data.recipient, unmasked ? SNAPSHOT_RECIPIENT_JSON : null)
+      assert.equal(response.body.data.customer_note, unmasked ? NOTE : null)
       assert.deepEqual(response.body.data.recipient_masked, SNAPSHOT_MASKED)
     })
 
