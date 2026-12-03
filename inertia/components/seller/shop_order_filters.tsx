@@ -144,21 +144,25 @@ export function ShopOrderFilters({
     setProblems(found)
     const problem = found.from ?? found.to
     if (problem !== null) {
-      // Nothing is sent, so a select changed meanwhile goes back; say why.
-      announce(problem)
+      // Nothing is sent, so a select changed meanwhile goes back; say why. A date
+      // field's own message is an alert already, so a date commit is not announced twice.
+      if (Object.keys(change).length > 0) announce(problem)
       return
     }
     const next = { ...(inFlight.current ?? filters), from: from || null, to: to || null, ...change }
     inFlight.current = next
+    const release = () => {
+      if (inFlight.current === next) inFlight.current = null
+    }
     router.get(urlFor('seller.orders', { shopSlug }), filtersQuery(next), {
       preserveState: true,
       preserveScroll: true,
       replace: true,
       only: ['orders', 'filters'],
-      onFinish: () => {
-        // A later visit replaced this one: its state stays the base until it finishes.
-        if (inFlight.current === next) inFlight.current = null
-      },
+      // However it ends; a later visit that replaced this one stays the base until it ends.
+      onCancel: release,
+      onError: release,
+      onFinish: release,
       onSuccess: (page) => {
         const listed = page.props.orders as { items: unknown[] }
         announce(t('seller.orders.shown', { count: listed.items.length }))

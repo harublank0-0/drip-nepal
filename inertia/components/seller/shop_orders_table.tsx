@@ -57,16 +57,6 @@ export function maskedRecipientText(masked: RecipientMasked) {
   return parts.filter((part): part is string => part !== null).join(t('seller.orders.separator'))
 }
 
-// An empty cell, read "None" (a dash on screen).
-function NoValue() {
-  return (
-    <>
-      <span aria-hidden="true">{t('seller.orders.dash')}</span>
-      <span className="sr-only">{t('seller.orders.none')}</span>
-    </>
-  )
-}
-
 export function LateChip() {
   return (
     <span className="border-warning bg-warning-subtle text-foreground inline-flex items-center rounded-md border px-1.5 text-xs font-medium">
@@ -120,8 +110,8 @@ function ShipmentCell({ status }: { status: string | null }) {
   return <StatusBadge entity="shipment" state={status} />
 }
 
+// The acceptance deadline; the cards show it only while the shop order awaits acceptance.
 function DueCell({ item }: { item: ShopOrderListItem }) {
-  if (item.status !== 'awaiting_acceptance') return <NoValue />
   return <time dateTime={item.acceptance_due_at}>{formatDateTime(item.acceptance_due_at)}</time>
 }
 

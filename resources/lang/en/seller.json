@@ -392,8 +392,6 @@
   "orders.order_of": "Part of {number}",
   "orders.late": "Late",
   "orders.no_shipment": "Not shipped",
-  "orders.dash": "—",
-  "orders.none": "None",
   "orders.masked_initial": "{initial}.",
   "orders.masked_phone": "•••• {last4}",
   "orders.separator": " · ",
