@@ -1296,6 +1296,8 @@ HTTP/1.1 200 OK
       "timeline": [{ "type": "shop_order.placed", "at": "2026-10-02T06:00:01.250Z" }], "can_cancel": true } ] } }
 ```
 
+As built in R1-S part 5c: each package's `timeline` holds its own customer-visible events and the order-level ones (`order.placed`), oldest first; `shop_order.placed` is a shop-visible event and does not appear; `can_cancel` is `false` until `cancelMyShopOrder` ships. `amount_due` is the package's COD amount whatever the payment's `status`, so a client reads `status` to know whether anything is still due. The masked phone is built from the snapshot's clear last four digits; what it shows after the retention redaction of 04 §19.2 is decided with that command.
+
 The recipient phone is masked even for its owner because the order page never needs it in full, and the address snapshot is shown as it was at placement. The payload never contains `customer_user_id`, the vendor's commission, internal notes, `shop_id` or provider references. Another customer's number returns the same 404 body as a nonexistent one (T-SEC-002).
 
 ### 14.6 Vendor fulfilment (`recordFulfillmentEvent`)

@@ -90,6 +90,20 @@ export function uuidFilter(ctx: HttpContext, name: string) {
 // A timestamp sort value as the queries write it: RFC 3339 UTC with microseconds.
 const TIMESTAMP_KEY = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/
 
+/*
+ * Whether `value` has the shape above and names a real instant: the date and time
+ * read back the same through `Date`, so a 13th month, a 30 February or a 25th hour
+ * is refused here as 400 rather than reaching PostgreSQL's `timestamptz` cast as a
+ * 500 (R1-S part 5c review).
+ */
+const isTimestampKey = (value: string) => {
+  if (!TIMESTAMP_KEY.test(value)) return false
+  const instant = new Date(`${value.slice(0, 19)}Z`)
+  return (
+    !Number.isNaN(instant.getTime()) && instant.toISOString().slice(0, 19) === value.slice(0, 19)
+  )
+}
+
 export function listRequest(
   ctx: HttpContext,
   spec: {
@@ -149,7 +163,7 @@ function decode(text: string, sort: string, f: string, keyKind: 'timestamp' | 't
     k.length !== 2 ||
     typeof k[0] !== 'string' ||
     k[0].length > 200 ||
-    (keyKind === 'timestamp' && !TIMESTAMP_KEY.test(k[0])) ||
+    (keyKind === 'timestamp' && !isTimestampKey(k[0])) ||
     typeof k[1] !== 'string' ||
     !UUID.test(k[1])
   ) {

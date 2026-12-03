@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import { resetDeliveryFeeCache } from '#modules/logistics/delivery_fee'
@@ -175,14 +176,27 @@ test.group('T-ORD-015 the account orders API', (group) => {
     assert.deepEqual(response.body, { data: [], meta: { limit: 25, next_cursor: null } })
   })
 
+  // A cursor this list could have made, for the newest-first order with no filters, but with `key` as its date.
+  const forgedCursor = (key: string) =>
+    Buffer.from(
+      JSON.stringify({
+        v: 1,
+        s: 'placed_desc',
+        k: [key, '01929a71-0000-7000-8000-000000000001'],
+        f: createHash('sha256').update(JSON.stringify([])).digest('hex').slice(0, 8),
+      })
+    ).toString('base64url')
+
   test(
-    'T-ORD-015 listMyOrders refuses an unknown parameter, a bad limit and a foreign cursor with 400 INVALID_QUERY_PARAMETER: {query}'
+    'T-ORD-015 listMyOrders refuses an unknown parameter, a bad limit and a foreign cursor and a cursor whose date cannot exist with 400 INVALID_QUERY_PARAMETER: {query}'
   )
     .with([
       { query: 'status=placed', field: 'status' },
       { query: 'limit=0', field: 'limit' },
       { query: 'limit=101', field: 'limit' },
       { query: 'cursor=bm90LWEtY3Vyc29y', field: 'cursor' },
+      { query: `cursor=${forgedCursor('2026-13-45T99:99:99.000000Z')}`, field: 'cursor' },
+      { query: `cursor=${forgedCursor('2026-02-30T10:00:00.000000Z')}`, field: 'cursor' },
     ])
     .run(async ({ assert }, { query, field }) => {
       const { client } = await customer()
@@ -191,6 +205,30 @@ test.group('T-ORD-015 the account orders API', (group) => {
       assert.equal(response.body.code, 'INVALID_QUERY_PARAMETER')
       assert.equal(response.body.errors[0].field, field)
     })
+
+  test('T-ORD-015 two orders placed at the same moment page one at a time in id order, neither lost nor repeated', async ({
+    assert,
+  }) => {
+    const placed = await placedAccountOrder()
+    const shopId = placed.w.shop.shopId
+    const at = new Date(Date.now() - 86_400_000)
+    const first = await insertAccountOrder(placed.user.id, [shopId], { placedAt: at })
+    const second = await insertAccountOrder(placed.user.id, [shopId], { placedAt: at })
+    const byIdDesc = [first, second].sort((a, b) => (a.id < b.id ? 1 : -1)).map((o) => o.number)
+    const seen: string[] = []
+    let next: string | null = null
+    for (let page = 0; page < 4; page++) {
+      const query = next ? `?limit=1&cursor=${encodeURIComponent(next)}` : '?limit=1'
+      const response = await call(placed.client, 'GET', `${LIST}${query}`)
+      assert.equal(response.status, 200, response.text)
+      const rows = response.body.data as { number: string }[]
+      seen.push(...rows.map((row) => row.number))
+      next = response.body.meta.next_cursor
+      if (!next) break
+    }
+    // The placed order is the newest; then the two ties, by id descending.
+    assert.deepEqual(seen, [placed.number, ...byIdDesc])
+  })
 
   test('T-ORD-015 signed out, both operations are 401', async ({ assert }) => {
     const placed = await placedAccountOrder()

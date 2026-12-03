@@ -212,6 +212,10 @@ function DeliveryAddress({ address }: { address: CustomerOrder['shipping_address
 
 export function CustomerOrderView({ order }: { order: CustomerOrder }) {
   const allSent = order.shop_orders.every((shopOrder) => !ENDED.has(shopOrder.status))
+  // Cash is still to pay only while a package's COD payment waits for collection.
+  const cashDue = order.shop_orders.some(
+    (shopOrder) => shopOrder.payment.status === 'awaiting_collection'
+  )
   return (
     <div className="max-w-2xl">
       <Link route="account.orders" className="text-link text-sm underline-offset-4 hover:underline">
@@ -237,7 +241,7 @@ export function CustomerOrderView({ order }: { order: CustomerOrder }) {
       <DeliveryAddress address={order.shipping_address} />
       <p className="mt-6 flex items-baseline justify-between gap-4 rounded-lg border p-4 font-semibold">
         <span>
-          {order.payment_method === 'cod' && allSent
+          {order.payment_method === 'cod' && allSent && cashDue
             ? t('orders.detail.grand_total_cod')
             : t('orders.detail.grand_total')}
         </span>
