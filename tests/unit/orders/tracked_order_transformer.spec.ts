@@ -171,7 +171,9 @@ test.group('T-ORD-013 the tracked order as the page gets it', () => {
     assert.isNull(first(trackedOrderJson(order(), NOW)).shipment)
   })
 
-  test('T-ORD-013 the shipment shows the stage the customer is told, never the status of the row: {status}')
+  test(
+    'T-ORD-013 the shipment shows the stage the customer is told, never the status of the row: {status}'
+  )
     .with([
       { status: 'pending', stage: 'preparing' },
       { status: 'packed', stage: 'preparing' },

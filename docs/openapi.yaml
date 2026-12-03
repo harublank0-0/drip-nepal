@@ -4217,6 +4217,59 @@ paths:
         '422': { $ref: '#/components/responses/UnprocessableContent' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
+  /api/v1/orders/lookup:
+    post:
+      operationId: lookupOrder
+      tags: [Customer Orders]
+      summary: Find a guest order by its number and phone
+      description: |
+        Proposed name (06 §13.4); built in R1-S part 5a. Anyone may call it. It finds a guest
+        order (no account) whose `contact_phone_hash` is the keyed blind index of `phone`, the
+        index being computed on every call before the read, so a miss and a hit cost the same.
+        A hit puts the number in the session's `guest_orders`, so this browser reads
+        `/track/{number}` (07 §4.6), and answers the number and that address. Every miss
+        answers the same 404 `NOT_FOUND` with one `detail`: an unknown number, a wrong phone,
+        an account's order, and a signed-in caller, since an account never reads a guest order.
+        `order_number` is trimmed and upper-cased before it is checked.
+        Limits (06 §9.1, [Assumption A-67]): `order_lookup`, 30 an hour per client network,
+        charged first on every call; `order_lookup_number_ip`, 5 an hour per order number from
+        one network; `order_lookup_number`, 20 an hour per order number from any network, the
+        backstop (07 TM-33). Nothing is refunded. It works whatever `checkout_enabled` says.
+        T-ORD-013, T-SEC-002 (the guest tracking case), T-SEC-003.
+      x-release: R1·M5
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LookupOrderRequest' }
+            examples:
+              lookup:
+                summary: A guest's lookup (placeholders)
+                value: { order_number: DN-7K3M9QX, phone: '9800000001' }
+      responses:
+        '200':
+          description: The order was found; this browser may now read its tracking page.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LookupOrderResponse' }
+              examples:
+                found:
+                  value: { data: { number: DN-7K3M9QX, url: /track/DN-7K3M9QX } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
   /api/v1/checkout/quote:
     post:
       operationId: quoteCheckout
@@ -10201,6 +10254,32 @@ components:
       required: [data]
       properties:
         data: { $ref: '#/components/schemas/Cart' }
+    LookupOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [order_number, phone]
+      properties:
+        order_number:
+          type: string
+          maxLength: 64
+          description: 'The order number, `DN-` and 7 characters; trimmed and upper-cased before the check (422 `regex` otherwise).'
+        phone:
+          type: string
+          description: 'The Nepal mobile number given at checkout, in any form the address book accepts (422 otherwise).'
+    LookupOrderResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [number, url]
+          properties:
+            number: { $ref: '#/components/schemas/OrderNumber' }
+            url:
+              type: string
+              description: The tracking page of the order, `/track/{number}`.
     QuoteCheckoutRequest:
       type: object
       additionalProperties: false
@@ -12453,3 +12532,5 @@ components:
 #     and `UpdateMeRequest`'s `phone` is a string that replaces the number and cannot be null.
 # 76. A guest's confirmation page (2026-12-01; 06 note 86): `placeOrder`'s description says that a
 #     guest's 201 puts the order number in the guest's session; the response does not change.
+# 77. The guest order lookup (2026-12-01; 06 note 89): `lookupOrder` (proposed name) is added
+#     under `paths`, built in R1-S part 5a, with `LookupOrderRequest` and `LookupOrderResponse`.

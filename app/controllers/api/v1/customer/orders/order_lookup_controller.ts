@@ -8,7 +8,7 @@ import { LOOKUP_ORDER_MEMBERS, lookupOrderValidator } from '#validators/orders/l
 import { assertKnownMembers } from '#validators/support/strict_keys'
 
 // The one answer to every lookup that finds nothing; it says nothing about which part was wrong.
-const LOOKUP_MISS_DETAIL ="We couldn't find an order with that number and mobile number."
+const LOOKUP_MISS_DETAIL = "We couldn't find an order with that number and mobile number."
 
 /*
  * `lookupOrder` (name proposed; `POST /api/v1/orders/lookup`; 01 §4.7, 07 §4.6;
@@ -27,10 +27,14 @@ const LOOKUP_MISS_DETAIL ="We couldn't find an order with that number and mobile
  * 2. No query parameter, and the two members of the body only (T-SEC-003), then
  *    the validator (`order_number` normalised, `phone` in E.164): a malformed
  *    body is 422 as usual.
- * 3. `order_lookup_number`, 10 an hour per normalised number, whatever the
- *    network, charged before anything is read so nobody can try phone numbers
- *    against a number they know. Nothing is refunded: a hit costs a point as a
- *    miss does. Both limiters answer 429 `RATE_LIMITED` with `Retry-After`.
+ * 3. `order_lookup_number_ip`, 5 an hour per normalised number from one client
+ *    network, then `order_lookup_number`, 20 an hour per number from any
+ *    network, the backstop, both charged before anything is read, so nobody can
+ *    try phone numbers against a number they know, and nobody can lock the real
+ *    buyer out of the lookup with fewer than four networks in one hour (product
+ *    owner, 2026-12-01). A network past its own 5 takes no backstop point.
+ *    Nothing is refunded: a hit costs a point as a miss does. Every limiter
+ *    answers 429 `RATE_LIMITED` with `Retry-After`.
  * 4. The read (`guestOrderNumberByPhone`): the order with this number, no
  *    account and the blind index of this phone, computed on every call before
  *    the read, so a miss and a hit cost the same.
@@ -55,6 +59,9 @@ export default class OrderLookupController {
     closedQuery(ctx, [])
     assertKnownMembers(ctx.request.body(), LOOKUP_ORDER_MEMBERS)
     const input = await ctx.request.validateUsing(lookupOrderValidator)
+    await rateLimiter('order_lookup_number_ip').consume(
+      rateLimitKey('order_lookup_number_ip', input.order_number, clientNetwork(ctx.request.ip()))
+    )
     await rateLimiter('order_lookup_number').consume(
       rateLimitKey('order_lookup_number', input.order_number)
     )

@@ -204,6 +204,12 @@ const routes = {
     tokens: [{"old":"/api/v1/checkout/orders","type":0,"val":"api","end":""},{"old":"/api/v1/checkout/orders","type":0,"val":"v1","end":""},{"old":"/api/v1/checkout/orders","type":0,"val":"checkout","end":""},{"old":"/api/v1/checkout/orders","type":0,"val":"orders","end":""}],
     types: placeholder as Registry['placeOrder']['types'],
   },
+  'lookupOrder': {
+    methods: ["POST"],
+    pattern: '/api/v1/orders/lookup',
+    tokens: [{"old":"/api/v1/orders/lookup","type":0,"val":"api","end":""},{"old":"/api/v1/orders/lookup","type":0,"val":"v1","end":""},{"old":"/api/v1/orders/lookup","type":0,"val":"orders","end":""},{"old":"/api/v1/orders/lookup","type":0,"val":"lookup","end":""}],
+    types: placeholder as Registry['lookupOrder']['types'],
+  },
   'listMyShops': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/seller/shops',
@@ -701,6 +707,18 @@ const routes = {
     pattern: '/checkout/complete/:orderNumber',
     tokens: [{"old":"/checkout/complete/:orderNumber","type":0,"val":"checkout","end":""},{"old":"/checkout/complete/:orderNumber","type":0,"val":"complete","end":""},{"old":"/checkout/complete/:orderNumber","type":1,"val":"orderNumber","end":""}],
     types: placeholder as Registry['checkout.complete']['types'],
+  },
+  'track.form': {
+    methods: ["GET","HEAD"],
+    pattern: '/track',
+    tokens: [{"old":"/track","type":0,"val":"track","end":""}],
+    types: placeholder as Registry['track.form']['types'],
+  },
+  'track.order': {
+    methods: ["GET","HEAD"],
+    pattern: '/track/:orderNumber',
+    tokens: [{"old":"/track/:orderNumber","type":0,"val":"track","end":""},{"old":"/track/:orderNumber","type":1,"val":"orderNumber","end":""}],
+    types: placeholder as Registry['track.order']['types'],
   },
   'seo.robots': {
     methods: ["GET","HEAD"],

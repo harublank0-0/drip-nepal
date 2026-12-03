@@ -135,10 +135,7 @@ export function TrackOrderForm() {
       }}
     >
       <ErrorSummary form={form} summary={report.summary} summaryRef={report.summaryRef} />
-      <form.Field
-        name="order_number"
-        validators={{ onBlur: ({ value }) => numberError(value) }}
-      >
+      <form.Field name="order_number" validators={{ onBlur: ({ value }) => numberError(value) }}>
         {(field) => (
           <TextField
             id="track-number"

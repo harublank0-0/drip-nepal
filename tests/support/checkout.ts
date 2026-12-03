@@ -156,11 +156,11 @@ export async function cartOfUser(userId: string) {
   return { id: cart.id as string, version: cart.version as number, status: cart.status as string }
 }
 
-export const setSetting = (key: string, value: unknown) =>
+export const setSetting = (name: string, value: unknown) =>
   db.rawQuery(
     `INSERT INTO platform_settings (key, value) VALUES (?, ?::jsonb)
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
-    [key, JSON.stringify(value)]
+    [name, JSON.stringify(value)]
   )
 
 export type Tee = { w: World; made: Made; bm: string; bl: string; wm: string }
