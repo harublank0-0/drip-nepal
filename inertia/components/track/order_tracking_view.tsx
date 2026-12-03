@@ -43,7 +43,7 @@ import {
  * - Then the delivery district and the grand total, as the order-complete page has
  *   them (`OrderTotals`), and a link back to the shop.
  */
-type TrackedShipment = {
+export type TrackedShipment = {
   stage: ShipmentStage
   courier_name: string | null
   tracking_number: string | null
@@ -68,10 +68,21 @@ export type TrackedOrder = ConfirmedOrderHead & {
   events: TrackedEvent[]
 }
 
-function ShipmentBlock({ shopOrder }: { shopOrder: TrackedShopOrder }) {
-  const { shipment } = shopOrder
+/*
+ * One package's shipment, or the line that tracking comes later; nothing for a
+ * package that will not be sent (`cancelled`). The account's order page shows its
+ * packages' shipments with it too (R1-S part 5c), so the two pages word a shipment
+ * alike.
+ */
+export function ShipmentBlock({
+  shipment,
+  cancelled,
+}: {
+  shipment: TrackedShipment | null
+  cancelled: boolean
+}) {
   // A package that will not be sent: nothing about tracking or getting it ready.
-  if (shopOrder.cancelled && (!shipment || shipment.stage === 'preparing')) return null
+  if (cancelled && (!shipment || shipment.stage === 'preparing')) return null
   if (!shipment) return <p className="text-sm">{t('track.shipment.none')}</p>
   const hasDetail =
     shipment.stage !== 'preparing' ||
@@ -162,7 +173,7 @@ export function OrderTrackingView({ order }: { order: TrackedOrder }) {
             shopOrder={shopOrder}
             status={statusLabel(shopOrder.status)}
           >
-            <ShipmentBlock shopOrder={shopOrder} />
+            <ShipmentBlock shipment={shopOrder.shipment} cancelled={shopOrder.cancelled} />
           </ShopOrderBlock>
         ))}
       </div>

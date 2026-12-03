@@ -1,4 +1,6 @@
+import { usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
+import type { Data } from '@generated/data'
 import { formatDateTime } from '@shared/format/date'
 import { t } from '~/lib/checkout_text'
 import {
@@ -22,17 +24,19 @@ export type { ConfirmedOrder } from '~/components/checkout/order_parts'
  * - The order number is large and selects whole on one press, so it is easy to
  *   copy; the time is the placement time in Kathmandu (`formatDateTime`). Under
  *   them a link to the order's tracking page, `/track/{number}` (part 5a), which
- *   the browser that placed the order may read.
+ *   the browser that placed the order may read, and for a signed-in customer (the
+ *   shared `user`) "View your order", to the account's order page
+ *   `/account/orders/{number}` (part 5c). A guest has no account, so no such link.
  * - Whether an email was sent: the order holds an address (`has_email`) or it
  *   does not, as a guest may give none, and then the page says to keep the number.
  * - With two or more shop orders, a line says each shop sends its own package and
  *   each courier is paid for its own.
  * - One block for each shop order, and the district and the grand total after
  *   them, as the tracking page prints them (`order_parts.tsx`), then a link back to
- *   the shop. There is no link to an account order page: those pages do not exist
- *   yet, and a guest has no account.
+ *   the shop.
  */
 export function OrderConfirmation({ order }: { order: ConfirmedOrder }) {
+  const { user } = usePage<Data.SharedProps>().props
   return (
     <div className="mx-auto max-w-2xl py-4">
       <h1
@@ -56,6 +60,17 @@ export function OrderConfirmation({ order }: { order: ConfirmedOrder }) {
             {t('checkout.complete.track')}
           </Link>
         </p>
+        {user ? (
+          <p className="text-sm">
+            <Link
+              className="text-link underline underline-offset-4"
+              route="account.order"
+              routeParams={{ orderNumber: order.number }}
+            >
+              {t('checkout.complete.view_order')}
+            </Link>
+          </p>
+        ) : null}
       </div>
       <p className="mb-4 text-sm">
         {order.has_email ? t('checkout.complete.email_sent') : t('checkout.complete.email_none')}

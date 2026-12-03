@@ -8,6 +8,9 @@ export const controllers = {
     identity: {
       Account: () => import('#controllers/account/identity/account_controller'),
     },
+    orders: {
+      Orders: () => import('#controllers/account/orders/orders_controller'),
+    },
   },
   admin: {
     CourierBookings: () => import('#controllers/admin/courier_bookings_controller'),
@@ -38,6 +41,7 @@ export const controllers = {
           Addresses: () => import('#controllers/api/v1/customer/identity/addresses_controller'),
         },
         orders: {
+          MyOrders: () => import('#controllers/api/v1/customer/orders/my_orders_controller'),
           OrderLookup: () => import('#controllers/api/v1/customer/orders/order_lookup_controller'),
         },
       },

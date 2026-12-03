@@ -7,6 +7,13 @@ import { clientNetwork } from '#modules/platform/rate_limits'
 import { world, type World } from '#tests/support/catalog'
 import { key, send, signIn } from '#tests/support/courier_http'
 import { forgetKeys, guest, randomIPv4, type Guest } from '#tests/support/identity'
+import {
+  insertCodPayment,
+  insertLocation,
+  insertOrderLine,
+  orderValues,
+  shopOrderValues,
+} from '#tests/support/schema_rows'
 import { publishedTee, type Made } from '#tests/support/storefront_products'
 
 /*
@@ -315,4 +322,88 @@ export async function placedAccountOrder() {
   )
   if (response.status !== 201) throw new Error(`placeOrder answered ${response.status}`)
   return { ...t, user, client, number: response.body.data.number as string }
+}
+
+// What `insertAccountOrder` seals in the order's address snapshot (the account order tests, R1-S part 5c).
+export const SNAPSHOT_RECIPIENT = {
+  name: 'Gita Tamang',
+  area: 'Baneshwor',
+  landmark: 'Opposite the temple',
+  last4: '4567',
+}
+
+/*
+ * An account order inserted row by row, as `placeOrder` would leave it (the account
+ * order tests, R1-S part 5c), when the test needs what `placeOrder` cannot give: an
+ * explicit `placed_at` (the `orders_guard` trigger forbids changing it later), many
+ * orders for one customer, or several shop orders. The address snapshot is sealed
+ * with the run's key and the AAD of each member (04a §11.1), so `getMyOrder` opens
+ * it: `SNAPSHOT_RECIPIENT` in Kathmandu, ward 10, with a landmark. Each shop order
+ * (one per shop of `shopIds`, numbered `-1`, `-2`, … in that order) awaits
+ * acceptance with a promise of `estMaxDays` (default 3), one line of two units at
+ * Rs 500 and its COD payment of Rs 1,100 (tests/support/schema_rows.ts).
+ */
+export async function insertAccountOrder(
+  userId: string,
+  shopIds: readonly string[],
+  options: { placedAt: Date; estMaxDays?: number }
+) {
+  await insertLocation()
+  const seal = (value: string, member: string) =>
+    encryptField(value, `orders.shipping_address.${member}`)
+  const snapshot = {
+    schema: 1,
+    source_address_id: null,
+    recipient_name_enc: seal(SNAPSHOT_RECIPIENT.name, 'recipient_name_enc'),
+    recipient_phone_enc: seal(`+977981234${SNAPSHOT_RECIPIENT.last4}`, 'recipient_phone_enc'),
+    recipient_phone_last4: SNAPSHOT_RECIPIENT.last4,
+    province_code: '3',
+    province_name_en: 'Bagmati',
+    province_name_ne: 'बागमती',
+    district_code: '306',
+    district_name_en: 'Kathmandu',
+    district_name_ne: 'काठमाडौँ',
+    local_level_code: '30608',
+    local_level_name_en: 'Kathmandu Metropolitan City',
+    ward_no: 10,
+    postal_code: '3060810',
+    area_tole_enc: seal(SNAPSHOT_RECIPIENT.area, 'area_tole_enc'),
+    street_landmark_enc: seal(SNAPSHOT_RECIPIENT.landmark, 'street_landmark_enc'),
+  }
+  const [order] = await db
+    .table('orders')
+    .insert(
+      orderValues(userId, {
+        placed_at: options.placedAt,
+        shipping_address: JSON.stringify(snapshot),
+        items_subtotal_minor: 100000 * shopIds.length,
+        shipping_total_minor: 10000 * shopIds.length,
+        grand_total_minor: 110000 * shopIds.length,
+      })
+    )
+    .returning(['id', 'number'])
+  const shopOrders: { id: string; number: string }[] = []
+  for (const [index, shopId] of shopIds.entries()) {
+    const number = `${order.number}-${index + 1}`
+    const [row] = await db
+      .table('shop_orders')
+      .insert(
+        shopOrderValues(order.id, shopId, number, {
+          est_min_days_snapshot: 0,
+          est_max_days_snapshot: options.estMaxDays ?? 3,
+        })
+      )
+      .returning('id')
+    const ref = {
+      id: row.id as string,
+      orderId: order.id as string,
+      shopId,
+      number,
+      customerUserId: userId,
+    }
+    await insertOrderLine(ref)
+    await insertCodPayment(ref, false)
+    shopOrders.push({ id: ref.id, number })
+  }
+  return { id: order.id as string, number: order.number as string, shopOrders }
 }

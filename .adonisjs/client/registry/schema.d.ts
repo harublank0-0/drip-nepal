@@ -331,6 +331,30 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/identity/addresses_controller').default['deleteAddress']>>>
     }
   }
+  'listMyOrders': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/me/orders'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/orders/my_orders_controller').default['listMyOrders']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/orders/my_orders_controller').default['listMyOrders']>>>
+    }
+  }
+  'getMyOrder': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/me/orders/:orderNumber'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { orderNumber: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/orders/my_orders_controller').default['getMyOrder']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/orders/my_orders_controller').default['getMyOrder']>>>
+    }
+  }
   'getCart': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/cart'
@@ -1565,6 +1589,30 @@ export interface Registry {
       query: {}
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/account/identity/account_controller').default['overview']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/account/identity/account_controller').default['overview']>>>
+    }
+  }
+  'account.orders': {
+    methods: ["GET","HEAD"]
+    pattern: '/account/orders'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/account/orders/orders_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/account/orders/orders_controller').default['index']>>>
+    }
+  }
+  'account.order': {
+    methods: ["GET","HEAD"]
+    pattern: '/account/orders/:orderNumber'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { orderNumber: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/account/orders/orders_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/account/orders/orders_controller').default['show']>>>
     }
   }
   'account.addresses': {

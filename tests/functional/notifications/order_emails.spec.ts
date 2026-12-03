@@ -59,8 +59,8 @@ import { publishedPlain } from '#tests/support/storefront_products'
  *   guest's email (text and HTML) links `/track/open/{token}`, whose token
  *   `verifyOrderLink` accepts for the order's number and is the one signed for
  *   `placed_at` plus 90 days, with the sentence that the link works for 90 days;
- *   a signed-in order's links `/track/{number}` and nothing else, without that
- *   sentence.
+ *   a signed-in order's links its account order page `/account/orders/{number}`
+ *   (R1-S part 5c) and nothing else, without that sentence.
  * - T-NOT-002, a two-shop order: one customer email that lists the shops in shop
  *   order number order, each with its own lines, fee and total, then the grand
  *   total; an estimate whose two ends are the same prints in its exact form.
@@ -325,14 +325,14 @@ test.group('T-NOT-002 the order-placed emails', (group) => {
     for (const part of [message.subject, message.text, message.html]) {
       for (const text of forbidden) assert.notInclude(part, text)
     }
-    // One link, after the intro: the order's tracking page, which opens once the customer signs in.
-    const trackUrl = new URL(`/track/${placed.number}`, appUrl).toString()
+    // One link, after the intro: the account's order page, which opens once the customer signs in.
+    const trackUrl = new URL(`/account/orders/${placed.number}`, appUrl).toString()
     assert.include(message.text, `Track your order: ${trackUrl}`)
     assert.deepEqual(message.text.match(/https?:\/\/\S+/g), [trackUrl])
     assert.deepEqual(message.html.match(/href="[^"]*"/g), [`href="${trackUrl}"`])
     assert.isBelow(message.text.indexOf('Your order number is'), message.text.indexOf(trackUrl))
     for (const part of [message.text, message.html]) {
-      assert.notInclude(part, '/track/open/')
+      assert.notInclude(part, '/track/')
       assert.notInclude(part, 'The link works for')
     }
 

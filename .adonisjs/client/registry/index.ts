@@ -168,6 +168,18 @@ const routes = {
     tokens: [{"old":"/api/v1/me/addresses/:addressId","type":0,"val":"api","end":""},{"old":"/api/v1/me/addresses/:addressId","type":0,"val":"v1","end":""},{"old":"/api/v1/me/addresses/:addressId","type":0,"val":"me","end":""},{"old":"/api/v1/me/addresses/:addressId","type":0,"val":"addresses","end":""},{"old":"/api/v1/me/addresses/:addressId","type":1,"val":"addressId","end":""}],
     types: placeholder as Registry['deleteAddress']['types'],
   },
+  'listMyOrders': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/me/orders',
+    tokens: [{"old":"/api/v1/me/orders","type":0,"val":"api","end":""},{"old":"/api/v1/me/orders","type":0,"val":"v1","end":""},{"old":"/api/v1/me/orders","type":0,"val":"me","end":""},{"old":"/api/v1/me/orders","type":0,"val":"orders","end":""}],
+    types: placeholder as Registry['listMyOrders']['types'],
+  },
+  'getMyOrder': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/me/orders/:orderNumber',
+    tokens: [{"old":"/api/v1/me/orders/:orderNumber","type":0,"val":"api","end":""},{"old":"/api/v1/me/orders/:orderNumber","type":0,"val":"v1","end":""},{"old":"/api/v1/me/orders/:orderNumber","type":0,"val":"me","end":""},{"old":"/api/v1/me/orders/:orderNumber","type":0,"val":"orders","end":""},{"old":"/api/v1/me/orders/:orderNumber","type":1,"val":"orderNumber","end":""}],
+    types: placeholder as Registry['getMyOrder']['types'],
+  },
   'getCart': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/cart',
@@ -785,6 +797,18 @@ const routes = {
     pattern: '/account',
     tokens: [{"old":"/account","type":0,"val":"account","end":""}],
     types: placeholder as Registry['account.overview']['types'],
+  },
+  'account.orders': {
+    methods: ["GET","HEAD"],
+    pattern: '/account/orders',
+    tokens: [{"old":"/account/orders","type":0,"val":"account","end":""},{"old":"/account/orders","type":0,"val":"orders","end":""}],
+    types: placeholder as Registry['account.orders']['types'],
+  },
+  'account.order': {
+    methods: ["GET","HEAD"],
+    pattern: '/account/orders/:orderNumber',
+    tokens: [{"old":"/account/orders/:orderNumber","type":0,"val":"account","end":""},{"old":"/account/orders/:orderNumber","type":0,"val":"orders","end":""},{"old":"/account/orders/:orderNumber","type":1,"val":"orderNumber","end":""}],
+    types: placeholder as Registry['account.order']['types'],
   },
   'account.addresses': {
     methods: ["GET","HEAD"],

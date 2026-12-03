@@ -33,6 +33,8 @@ export interface ApiDefinition {
   createAddress: typeof routes['createAddress']
   updateAddress: typeof routes['updateAddress']
   deleteAddress: typeof routes['deleteAddress']
+  listMyOrders: typeof routes['listMyOrders']
+  getMyOrder: typeof routes['getMyOrder']
   getCart: typeof routes['getCart']
   addCartItem: typeof routes['addCartItem']
   updateCartItem: typeof routes['updateCartItem']
@@ -152,6 +154,8 @@ export interface ApiDefinition {
   mfa: typeof routes['mfa']
   account: {
     overview: typeof routes['account.overview']
+    orders: typeof routes['account.orders']
+    order: typeof routes['account.order']
     addresses: typeof routes['account.addresses']
     security: typeof routes['account.security']
   }
