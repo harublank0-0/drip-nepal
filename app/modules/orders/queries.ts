@@ -2,6 +2,7 @@ import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { UNFINISHED_COURIER_STATUSES } from '#modules/orders/domain/shipment_machine'
 import type { ShopOrderStatus } from '#modules/orders/domain/shop_order_status'
+import { phoneBlindIndex } from '#modules/platform/crypto/blind_index'
 
 /*
  * Reads of the `orders` tables for the HTTP layer and the modules that pass
@@ -286,6 +287,10 @@ type ReadOptions = { client?: Reader }
  *   the orders with no account. The caller proves the guest's right to the
  *   number (the session's list, `controllers/support/guest_orders.ts`); this
  *   read only keeps a guest to guest orders and an account to its own.
+ * - `trackedOrder`: the tracking page's read (R1-S part 5a), `orderConfirmation`
+ *   plus each shop order's live shipment and the order's customer-visible
+ *   timeline, found by the same rule. `guestOrderNumberByPhone` is the order
+ *   lookup that gives a guest's session the right to read such a page.
  *
  * Neither email reads a recipient name, phone or street: those are encrypted
  * in the order's address snapshot and no email prints them (07 §5.2). The only
@@ -491,7 +496,8 @@ export async function orderEmail(
   }
 }
 
-export type OrderConfirmation = {
+// What the order-complete and tracking pages print of the order itself, before its shop orders.
+export type OrderHead = {
   number: string
   placedAt: Date
   paymentMethod: string
@@ -499,24 +505,27 @@ export type OrderConfirmation = {
   hasEmail: boolean
   districtName: string | null
   grandTotalMinor: number
+}
+
+export type OrderConfirmation = OrderHead & {
   // In the order of the shop orders' positions (`<order number>-1`, `-2`, ...).
   shopOrders: OrderConfirmationShopOrder[]
 }
 
 /*
- * The order of `number` that `owner` owns: the customer's own orders, or, when
- * `customerUserId` is null, the orders placed without an account. Anything else
- * is null, so an unknown number, another customer's order, a guest order read
- * by an account and an account order read as a guest's are all the same miss
- * (T-SEC-001). It reads the order's clear snapshots only; the recipient's name,
- * phone and street stay sealed (07 §5.2).
+ * The order of `number` that `owner` owns, without its shop orders: the customer's
+ * own orders, or, when `customerUserId` is null, the orders placed without an
+ * account. Anything else is null, so an unknown number, another customer's
+ * order, a guest order read by an account and an account order read as a guest's
+ * are all the same miss (T-SEC-001). It reads the order's clear snapshots only;
+ * the recipient's name, phone and street stay sealed (07 §5.2). The head of
+ * `orderConfirmation` and of `trackedOrder`, which differ only in what they add.
  */
-export async function orderConfirmation(
+async function ownedOrderHead(
+  client: Reader,
   number: string,
-  owner: { customerUserId: string | null },
-  options: ReadOptions = {}
-): Promise<OrderConfirmation | null> {
-  const client = options.client ?? db
+  owner: { customerUserId: string | null }
+): Promise<{ id: string; head: OrderHead } | null> {
   const order: {
     id: string
     number: string
@@ -537,16 +546,184 @@ export async function orderConfirmation(
     .select(db.raw(`shipping_address ->> 'district_name_en' AS district_name`))
     .first()
   if (!order) return null
-
   return {
-    number: order.number,
-    placedAt: order.placed_at,
-    paymentMethod: order.payment_method,
-    hasEmail: order.has_email,
-    districtName: order.district_name,
-    grandTotalMinor: Number(order.grand_total_minor),
-    shopOrders: await shopOrdersOf(client, order.id),
+    id: order.id,
+    head: {
+      number: order.number,
+      placedAt: order.placed_at,
+      paymentMethod: order.payment_method,
+      hasEmail: order.has_email,
+      districtName: order.district_name,
+      grandTotalMinor: Number(order.grand_total_minor),
+    },
   }
+}
+
+export async function orderConfirmation(
+  number: string,
+  owner: { customerUserId: string | null },
+  options: ReadOptions = {}
+): Promise<OrderConfirmation | null> {
+  const client = options.client ?? db
+  const order = await ownedOrderHead(client, number, owner)
+  if (!order) return null
+  return { ...order.head, shopOrders: await shopOrdersOf(client, order.id) }
+}
+
+/*
+ * The tracking page's read (`/track/{orderNumber}`, 02 J-07 steps 1 and 2; 01
+ * §4.7; 07 §4.6; R1-S part 5a): everything `orderConfirmation` has, the same
+ * head and the same shop orders with their lines, found the same way (`owner`
+ * as there; the caller proves a guest's right to the number), plus, for each
+ * shop order, its live shipment and, for the order, its customer-visible
+ * timeline.
+ *
+ * - The live shipment is the one `liveShipmentOf` finds, for every shop order
+ *   in one read: not `cancelled`, one per shop order in R1 (A-28; the newest
+ *   if a later release keeps more). Only what the customer is shown is read:
+ *   the status, the courier's name, the tracking number and link, and the
+ *   shipped and delivered times. The status is the row's own; the page's
+ *   transformer reduces it to what the customer is told.
+ * - The timeline is the order's `order_events` with `visibility = 'customer'`
+ *   (04a §11.4), oldest first (`created_at`, then `id`, which follows time):
+ *   each one's `type`, its time and the number of the shop order it concerns,
+ *   null for an order-level event. Neither `data`, nor the actor, nor a
+ *   `shop` or `internal` row is read, so no free text and no contact data can
+ *   reach the page.
+ */
+export type TrackedShipment = {
+  status: string
+  courierName: string | null
+  trackingNumber: string | null
+  trackingUrl: string | null
+  shippedAt: Date | null
+  deliveredAt: Date | null
+}
+
+export type TrackedShopOrder = OrderConfirmationShopOrder & {
+  shipment: TrackedShipment | null
+}
+
+export type TrackedEvent = {
+  type: string
+  at: Date
+  shopOrderNumber: string | null
+}
+
+export type TrackedOrder = OrderHead & {
+  shopOrders: TrackedShopOrder[]
+  events: TrackedEvent[]
+}
+
+async function liveShipmentsByShopOrder(
+  client: Reader,
+  shopOrderIds: string[]
+): Promise<Map<string, TrackedShipment>> {
+  if (shopOrderIds.length === 0) return new Map()
+  const rows: {
+    shop_order_id: string
+    status: string
+    courier_name: string | null
+    tracking_number: string | null
+    tracking_url: string | null
+    shipped_at: Date | null
+    delivered_at: Date | null
+  }[] = await client
+    .from('shipments')
+    .whereIn('shop_order_id', shopOrderIds)
+    .whereNot('status', 'cancelled')
+    .orderBy('created_at', 'asc')
+    .orderBy('id', 'asc')
+    .select(
+      'shop_order_id',
+      'status',
+      'courier_name',
+      'tracking_number',
+      'tracking_url',
+      'shipped_at',
+      'delivered_at'
+    )
+  // Ascending, so a later row replaces an earlier one: the newest live shipment is the one shown.
+  return new Map(
+    rows.map((row) => [
+      row.shop_order_id,
+      {
+        status: row.status,
+        courierName: row.courier_name,
+        trackingNumber: row.tracking_number,
+        trackingUrl: row.tracking_url,
+        shippedAt: row.shipped_at,
+        deliveredAt: row.delivered_at,
+      },
+    ])
+  )
+}
+
+async function customerEventsOf(client: Reader, orderId: string): Promise<TrackedEvent[]> {
+  const rows: { type: string; created_at: Date; shop_order_number: string | null }[] = await client
+    .from('order_events as e')
+    .leftJoin('shop_orders as so', 'so.id', 'e.shop_order_id')
+    .where('e.order_id', orderId)
+    .where('e.visibility', 'customer')
+    .orderBy('e.created_at', 'asc')
+    .orderBy('e.id', 'asc')
+    .select('e.type', 'e.created_at', 'so.number as shop_order_number')
+  return rows.map((row) => ({
+    type: row.type,
+    at: row.created_at,
+    shopOrderNumber: row.shop_order_number,
+  }))
+}
+
+export async function trackedOrder(
+  number: string,
+  owner: { customerUserId: string | null },
+  options: ReadOptions = {}
+): Promise<TrackedOrder | null> {
+  const client = options.client ?? db
+  const order = await ownedOrderHead(client, number, owner)
+  if (!order) return null
+  const shopOrders = await shopOrdersOf(client, order.id)
+  const shipments = await liveShipmentsByShopOrder(
+    client,
+    shopOrders.map((shopOrder) => shopOrder.id)
+  )
+  return {
+    ...order.head,
+    shopOrders: shopOrders.map((shopOrder) => ({
+      ...shopOrder,
+      shipment: shipments.get(shopOrder.id) ?? null,
+    })),
+    events: await customerEventsOf(client, order.id),
+  }
+}
+
+/*
+ * The guest order a buyer finds with its number and the phone number given at
+ * checkout (`lookupOrder`, 01 §4.7, 07 §4.6; R1-S part 5a): the number of the
+ * order that has this `number`, no account, and a `contact_phone_hash` equal to
+ * the blind index of `phoneE164` (A-60: the hash `placeOrder` stores for a
+ * guest's number). An account's order is never found, even with its recipient's
+ * phone: its `customer_user_id` is set. Anything else is null, so an unknown
+ * number and a wrong phone are the same miss. The blind index is computed first,
+ * on every call, so a miss costs what a hit does. `number` is normalised by the
+ * caller.
+ */
+export async function guestOrderNumberByPhone(
+  number: string,
+  phoneE164: string,
+  options: ReadOptions = {}
+): Promise<string | null> {
+  const phoneHash = phoneBlindIndex(phoneE164)
+  const client = options.client ?? db
+  const row: { number: string } | null = await client
+    .from('orders')
+    .where('number', number)
+    .whereNull('customer_user_id')
+    .where('contact_phone_hash', phoneHash)
+    .select('number')
+    .first()
+  return row ? row.number : null
 }
 
 /*

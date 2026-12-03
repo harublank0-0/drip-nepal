@@ -19,7 +19,8 @@ import { REPORT_GROUP, serializePolicy } from '#modules/platform/content_securit
 /*
  * The pages search engines must not index (ADR-0017 decision 8, docs/03
  * §6.1; R1-S part 3d-iii-a): the seller, account and admin surfaces, the
- * cart and checkout, the sign-in pages and the payment return. Each answer
+ * cart and checkout, the order-tracking pages (R1-S part 5a), the sign-in pages
+ * and the payment return. Each answer
  * there carries `X-Robots-Tag: noindex`, redirects and errors included,
  * and `robots.txt` does not disallow them, so a crawler sees the header.
  */
@@ -29,6 +30,7 @@ export const NOINDEX_PREFIXES = [
   '/admin',
   '/cart',
   '/checkout',
+  '/track',
   '/payments',
   '/login',
   '/signup',

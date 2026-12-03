@@ -20,6 +20,16 @@ type RateLimit = {
 }
 
 /*
+ * The order lookup's limits (`lookupOrder`, 01 §4.7, 07 §4.6; R1-S part 5a): per
+ * client network, and per order number so that nobody can try phone numbers
+ * against a number they know. Both are [Assumption] values that 06 §9.1 records
+ * and tunes from metrics; the lookup charges both before it reads anything, and
+ * refunds neither, so a hit costs a point as a miss does.
+ */
+export const ORDER_LOOKUP_PER_NETWORK_HOUR = 30
+export const ORDER_LOOKUP_PER_NUMBER_HOUR = 10
+
+/*
  * The limiters built so far, with the 06 §9.1 values [Assumption]. The
  * other rows of that table join with their operations (M1 and later).
  */
@@ -87,6 +97,21 @@ export const RATE_LIMITS = {
   // 4f-ii). `requests` is the default of the setting `guest_orders_per_network_hour`, which the
   // caller passes to `rateLimiter` as it reads it.
   guest_orders: { prefix: 'checkout:guest_orders_ip', requests: 5, duration: '1 hour' },
+  // lookupOrder, per client network, on every call before the body is checked or anything is read
+  // (06 §9.1; R1-S part 5a): bounds the guesses one network can make across all numbers.
+  order_lookup: {
+    prefix: 'order_lookup:ip',
+    requests: ORDER_LOOKUP_PER_NETWORK_HOUR,
+    duration: '1 hour',
+  },
+  // lookupOrder, per normalised order number, whoever asks, on every call with a well-formed
+  // body and before anything is read (06 §9.1; R1-S part 5a): bounds the phone numbers anyone
+  // can try against one number, whatever networks they come from.
+  order_lookup_number: {
+    prefix: 'order_lookup:number',
+    requests: ORDER_LOOKUP_PER_NUMBER_HOUR,
+    duration: '1 hour',
+  },
   // Every other authenticated /api/v1 call, per user; admin calls use `api_staff` (06 §9.1).
   api_user: { prefix: 'api:user', requests: 300, duration: '1 minute' },
   api_staff: { prefix: 'admin:user', requests: 600, duration: '1 minute' },
@@ -189,6 +214,7 @@ export const OWN_LIMIT_OPERATIONS: ReadonlySet<string> = new Set([
   'rekeyShopCourierAccount',
   'disableShopCourierAccount',
   'placeOrder',
+  'lookupOrder',
   'addCartItem',
   'createMediaUpload',
   'receiveCourierCallback',

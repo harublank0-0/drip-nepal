@@ -1,0 +1,171 @@
+import { ExternalLinkIcon } from 'lucide-react'
+import { formatDateTime } from '@shared/format/date'
+import type { ShipmentStage, TrackedOrderStatus } from '@shared/ui/order_tracking'
+import { t as commonText } from '~/lib/i18n'
+import { eventLabel, stageLabel, statusLabel, t } from '~/lib/track_text'
+import {
+  ContinueShopping,
+  OrderTotals,
+  ShopOrderBlock,
+  type ConfirmedOrderHead,
+  type ConfirmedShopOrder,
+} from '~/components/checkout/order_parts'
+
+/*
+ * The tracking page's content (docs/08 §2.2 `storefront/track_order`; 02 J-07
+ * steps 1 and 2, AC-J07-06; 01 §4.7; R1-S part 5a). The order is the `order`
+ * prop (`trackedOrderJson`): the snapshots of what was placed, and for each shop
+ * order its status and its shipment, then the customer-visible timeline.
+ * Nothing is worked out here, and the page prints no name, phone, street or
+ * email address.
+ *
+ * - The heading is "Order {number}" and takes focus after a visit (`tabIndex={-1}`;
+ *   the layout's `useHeadingFocus`, 08 §9.1), with the placement time in
+ *   Kathmandu (`formatDateTime`) under it.
+ * - One card for each shop order, the order-complete page's (`ShopOrderBlock`:
+ *   shop name, package number, lines, delivery fee, package total, the cash to pay
+ *   unless it was cancelled, the confirm-by line and the estimate), with a plain
+ *   label of its status under the package number and its shipment after the
+ *   estimate.
+ * - The shipment (AC-J07-06): what the customer is told (`stage`), the courier, the
+ *   tracking number, when it was handed over and delivered, and, when the vendor
+ *   gave a link (the server keeps only `https://` ones), "Track with {courier}",
+ *   which opens in a new tab with `rel="noopener noreferrer"` and says so to a
+ *   screen reader. A shop order that has no shipment yet, or none with any detail,
+ *   says "The shop will add tracking when it ships" (02 J-07 "Empty" row); a
+ *   cancelled or rejected one with no shipment says nothing about tracking.
+ * - The timeline of the customer-visible events, oldest first, each with its label,
+ *   the package it concerns when it concerns one, and its time. An event of a type
+ *   with no label of its own reads "The order was updated".
+ * - Then the delivery district and the grand total, as the order-complete page has
+ *   them (`OrderTotals`), and a link back to the shop.
+ */
+type TrackedShipment = {
+  stage: ShipmentStage
+  courier_name: string | null
+  tracking_number: string | null
+  tracking_url: string | null
+  shipped_at: string | null
+  delivered_at: string | null
+}
+
+type TrackedShopOrder = ConfirmedShopOrder & {
+  status: TrackedOrderStatus
+  shipment: TrackedShipment | null
+}
+
+type TrackedEvent = {
+  type: string
+  at: string
+  shop_order_number: string | null
+}
+
+export type TrackedOrder = ConfirmedOrderHead & {
+  shop_orders: TrackedShopOrder[]
+  events: TrackedEvent[]
+}
+
+function ShipmentBlock({ shopOrder }: { shopOrder: TrackedShopOrder }) {
+  const { shipment } = shopOrder
+  if (!shipment) {
+    return shopOrder.cancelled ? null : <p className="text-sm">{t('track.shipment.none')}</p>
+  }
+  const hasDetail =
+    shipment.stage !== 'preparing' ||
+    shipment.courier_name !== null ||
+    shipment.tracking_number !== null ||
+    shipment.tracking_url !== null
+  if (!hasDetail) return <p className="text-sm">{t('track.shipment.none')}</p>
+  return (
+    <div className="flex flex-col gap-1 rounded-md border p-3 text-sm">
+      <p className="font-medium">{stageLabel(shipment.stage)}</p>
+      {shipment.courier_name ? (
+        <p>{t('track.shipment.courier', { courier: shipment.courier_name })}</p>
+      ) : null}
+      {shipment.tracking_number ? (
+        <p className="break-words">
+          {t('track.shipment.number', { number: shipment.tracking_number })}
+        </p>
+      ) : null}
+      {shipment.shipped_at ? (
+        <p>{t('track.shipment.shipped_at', { time: formatDateTime(shipment.shipped_at) })}</p>
+      ) : null}
+      {shipment.delivered_at ? (
+        <p>{t('track.shipment.delivered_at', { time: formatDateTime(shipment.delivered_at) })}</p>
+      ) : null}
+      {shipment.tracking_url ? (
+        <p>
+          <a
+            className="text-link inline-flex items-center gap-1 underline underline-offset-4"
+            href={shipment.tracking_url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {shipment.courier_name
+              ? t('track.shipment.track_with', { courier: shipment.courier_name })
+              : t('track.shipment.track')}
+            <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
+            <span className="sr-only">{commonText('common.new_tab')}</span>
+          </a>
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+function Timeline({ events }: { events: TrackedEvent[] }) {
+  if (events.length === 0) return null
+  return (
+    <section aria-labelledby="track-timeline" className="mt-6 rounded-lg border p-4">
+      <h2 id="track-timeline" className="font-heading text-base leading-snug font-medium">
+        {t('track.timeline.heading')}
+      </h2>
+      <ol className="mt-3 flex flex-col gap-3">
+        {events.map((event, index) => (
+          // Events have no ID of their own here; the timeline is oldest first and never reorders.
+          <li key={`${index}-${event.type}-${event.at}`} className="flex flex-col text-sm">
+            <span className="font-medium">{eventLabel(event.type)}</span>
+            {event.shop_order_number ? (
+              <span className="text-muted-foreground">
+                {t('track.timeline.package', { number: event.shop_order_number })}
+              </span>
+            ) : null}
+            <time dateTime={event.at} className="text-muted-foreground">
+              {formatDateTime(event.at)}
+            </time>
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+export function OrderTrackingView({ order }: { order: TrackedOrder }) {
+  return (
+    <div className="mx-auto max-w-2xl py-4">
+      <h1
+        tabIndex={-1}
+        className="font-heading mb-1 text-2xl font-semibold tracking-tight break-words outline-none md:text-3xl"
+      >
+        {t('track.view.heading', { number: order.number })}
+      </h1>
+      <p className="text-muted-foreground mb-4 text-sm">
+        {t('track.view.placed_at', { time: formatDateTime(order.placed_at) })}
+      </p>
+      <div className="flex flex-col gap-4">
+        {order.shop_orders.map((shopOrder) => (
+          <ShopOrderBlock
+            key={shopOrder.number}
+            shopOrder={shopOrder}
+            status={statusLabel(shopOrder.status)}
+          >
+            <ShipmentBlock shopOrder={shopOrder} />
+          </ShopOrderBlock>
+        ))}
+      </div>
+      <Timeline events={order.events} />
+      <OrderTotals order={order} />
+      <ContinueShopping />
+    </div>
+  )
+}

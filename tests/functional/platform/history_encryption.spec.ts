@@ -8,7 +8,7 @@ import type { Browser } from '#tests/support/browser'
 /*
  * T-SEC-043, the encryption part (docs/07 §3.11, RF-34): pages of the
  * signed-in surfaces (Account: `/account`, `/sell`, `/invitations`; Seller,
- * Admin and Checkout) render with Inertia's `encryptHistory`, so the back
+ * Admin, Checkout and the order-tracking pages) render with Inertia's `encryptHistory`, so the back
  * button on a shared phone cannot show the previous user's pages once their
  * history key is cleared. Other pages are not encrypted. A surface counts
  * only as a whole first path segment (`/accounts` is not `/account`; the
@@ -31,6 +31,7 @@ const PAGES = [
   { path: '/seller/__test__/t-sec-043', encrypted: true },
   { path: '/admin/__test__/t-sec-043', encrypted: true },
   { path: '/checkout/__test__/t-sec-043', encrypted: true },
+  { path: '/track/__test__/t-sec-043', encrypted: true },
   { path: '/__test__/t-sec-043', encrypted: false },
   { path: '/accounts/__test__/t-sec-043', encrypted: false },
 ]

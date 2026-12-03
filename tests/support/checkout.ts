@@ -5,7 +5,7 @@ import { phoneBlindIndex } from '#modules/platform/crypto/blind_index'
 import { encryptField } from '#modules/platform/crypto/field_encrypter'
 import { clientNetwork } from '#modules/platform/rate_limits'
 import { world, type World } from '#tests/support/catalog'
-import { send, signIn } from '#tests/support/courier_http'
+import { key, send, signIn } from '#tests/support/courier_http'
 import { forgetKeys, guest, randomIPv4, type Guest } from '#tests/support/identity'
 import { publishedTee, type Made } from '#tests/support/storefront_products'
 
@@ -47,12 +47,14 @@ const networks: string[] = []
 // The hex of the cart token hashes of the guests, the keys of their cart limits.
 const tokens: string[] = []
 
-// Deletes the limiter keys the customers, guests and networks made since the last call.
+// Deletes the limiter keys the customers, guests and networks made since the last call (an order
+// lookup's per-number key is the lookup test's own: `tests/functional/orders/order_lookup.spec.ts`).
 export async function forgetMade() {
   for (const network of networks.splice(0)) {
     await forgetKeys('cart_guest_ip', network)
     await forgetKeys('place_order_guest', network)
     await forgetKeys('guest_orders', network)
+    await forgetKeys('order_lookup', network)
   }
   for (const hex of tokens.splice(0)) {
     await forgetKeys('cart_add', hex)
@@ -264,4 +266,53 @@ export function guestPlaceBody(
     customer_note: null,
     ...overrides,
   }
+}
+
+// What the standard cart below costs to pay: black M twice and white M once at the valley's zone rate.
+export const PLACED_TOTAL = 399700
+
+/*
+ * A guest order placed through the real `placeOrder` (the order-lookup and tracking-page
+ * tests, R1-S part 5a): the standard cart of the tee shop, under a cart cookie, from a
+ * browser on a client network of its own, which keeps the session that placed it. The
+ * guest is `guestPlaceBody`'s (a name, `PHONE`, an email, the Thamel address); `overrides`
+ * replaces members of the body.
+ */
+export async function placedGuestOrder(overrides: Record<string, unknown> = {}) {
+  const t = await tee()
+  const client = await visitor()
+  const bmLine = await addLine(client, t.bm, 2)
+  const wmLine = await addLine(client, t.wm, 1)
+  await orderLines([bmLine, wmLine])
+  const { token } = tokenOf(client)
+  const cart = await cartOfToken(token)
+  const response = await call(
+    client,
+    'POST',
+    PLACE,
+    guestPlaceBody(PLACED_TOTAL, cart.version, overrides),
+    { 'Idempotency-Key': key() }
+  )
+  if (response.status !== 201) throw new Error(`placeOrder answered ${response.status}`)
+  return { ...t, client, number: response.body.data.number as string }
+}
+
+// The same cart placed by a signed-in customer with one saved address (recipient phone `PHONE`).
+export async function placedAccountOrder() {
+  const t = await tee()
+  const { user, client } = await customer()
+  const bmLine = await addLine(client, t.bm, 2)
+  const wmLine = await addLine(client, t.wm, 1)
+  await orderLines([bmLine, wmLine])
+  const addressId = await savedAddress(client)
+  const cart = await cartOfUser(user.id)
+  const response = await call(
+    client,
+    'POST',
+    PLACE,
+    placeBody(addressId, PLACED_TOTAL, cart.version),
+    { 'Idempotency-Key': key() }
+  )
+  if (response.status !== 201) throw new Error(`placeOrder answered ${response.status}`)
+  return { ...t, user, client, number: response.body.data.number as string }
 }

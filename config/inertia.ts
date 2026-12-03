@@ -7,8 +7,10 @@ export const SSR_SURFACES = ['storefront/', 'auth/', 'payments/', 'errors/'] as 
  * (docs/07 §3.11, RF-34), so the back button on a shared phone cannot show
  * the previous user's pages once their history key is cleared: Account
  * (`/account`, `/sell`, `/invitations`, docs/03 §6.1), Seller, Admin and
- * Checkout. Storefront pages are not encrypted. History encryption needs a
- * secure context: HTTPS, or a loopback origin such as http://localhost.
+ * Checkout, and the order-tracking pages (`/track`, R1-S part 5a), which show
+ * a guest's order to whoever holds the browser. Other storefront pages are not
+ * encrypted. History encryption needs a secure context: HTTPS, or a loopback
+ * origin such as http://localhost.
  */
 export const ENCRYPTED_HISTORY_SURFACES = [
   '/account',
@@ -17,6 +19,7 @@ export const ENCRYPTED_HISTORY_SURFACES = [
   '/seller',
   '/admin',
   '/checkout',
+  '/track',
 ] as const
 
 /** Whether a request path belongs to a surface: a whole first segment, so `/accounts` does not. */
