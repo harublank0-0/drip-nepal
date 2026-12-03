@@ -2,9 +2,11 @@ import type { ReactNode } from 'react'
 import { Link } from '@adonisjs/inertia/react'
 import { formatDateTime } from '@shared/format/date'
 import { formatNPR } from '@shared/format/money'
+import { shopOrderActions, shownShipmentStatus } from '@shared/ui/shop_order_actions'
 import { t } from '~/lib/i18n'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table'
 import { StatusBadge } from '~/components/common/status_badge'
+import { OrderActionButtons, type OrderOutcome } from '~/components/seller/shop_order_actions'
 import {
   LateChip,
   PaymentBadge,
@@ -14,17 +16,21 @@ import {
 
 /*
  * The seller's order page content (docs/08 §2.5 `/orders/{shopOrderNumber}` row;
- * 02 J-12 step 3, AC-J12-02; 07 §5.2; R1-S part 6a). The shop order is the `order`
- * prop, exactly what `getShopOrder` answers (`shopOrderSellerJson`): nothing is
- * worked out here, not a total, not the cash to collect and not whether the
- * recipient may be shown. Read only: accepting, rejecting, the phone confirmation
- * and fulfilment come with R1-S parts 6b to 6d.
+ * 02 J-12 steps 3 to 5, AC-J12-02; 07 §5.2; R1-S parts 6a and 6b-i). The shop order
+ * is the `order` prop, exactly what `getShopOrder` answers (`shopOrderSellerJson`):
+ * nothing is worked out here, not a total, not the cash to collect and not whether
+ * the recipient may be shown. Accepting and rejecting are the header's buttons
+ * (shop_order_actions.tsx), offered by `shopOrderActions` when the page says the
+ * caller may process orders (`canProcess`); the page reads the order again after
+ * one and shows the toast (`onProcessed`). The phone confirmation and fulfilment
+ * come with R1-S parts 6c and 6d.
  *
  * - A link back to the list, then the heading "Order {number}", which takes focus
  *   after a visit (`tabIndex={-1}`; the layout's heading focus, 08 §9.1), with the
  *   parent order's number and the placement time in Kathmandu (`formatDateTime`);
  *   the status badge with the "Late" chip (08 §7.5), the deadline while it awaits
- *   acceptance, and the customer check of OD-57 (`verification.status`).
+ *   acceptance, and the customer check of OD-57 (`verification.status`), then the
+ *   buttons "Accept order" and "Reject order" for the actions the order offers.
  * - The lines (title, label, SKU, quantity, how many the shop rejected, unit price,
  *   line total), then the shipping fee, the total and, while the COD payment waits
  *   for collection and the shop order is not cancelled or rejected, the cash to
@@ -33,7 +39,10 @@ import {
  *   recipient's rule (07 §5.2), so it is null outside the window, for a `viewer` and
  *   when there is none, and then nothing is shown, not even its heading.
  * - The shipment: its status, courier, tracking number and link (https only, the
- *   server's lock; a new tab), attempts and times; or that nothing has shipped.
+ *   server's lock; a new tab), attempts and times; or that nothing has shipped. A
+ *   manual shipment that is still `pending` or `packed` when its shop order was
+ *   rejected or cancelled keeps that status in the data (05 §6.3), but is no parcel
+ *   any more: the section says nothing was shipped (`shownShipmentStatus`).
  * - The recipient: name, phone and address when the server sent them; otherwise
  *   the masked form and one sentence why: the role, for a member who never sees
  *   contact (`viewer`), else the window of 07 §5.2.
@@ -217,11 +226,23 @@ function Items({ order }: { order: SellerShopOrder }) {
   )
 }
 
-function Shipment({ shipment }: { shipment: SellerShopOrder['shipment'] }) {
+function Shipment({
+  shipment,
+  orderStatus,
+}: {
+  shipment: SellerShopOrder['shipment']
+  orderStatus: string
+}) {
+  // A never-shipped manual parcel of an ended order is no parcel (`shownShipmentStatus`).
+  const none = shipment === null || shownShipmentStatus(orderStatus, shipment.status) === null
   return (
     <Section id="order-shipment" heading={t('seller.order.shipment_heading')}>
-      {shipment === null ? (
-        <p className="text-muted-foreground text-sm">{t('seller.order.no_shipment')}</p>
+      {none ? (
+        <p className="text-muted-foreground text-sm">
+          {ENDED.has(orderStatus)
+            ? t('seller.order.no_shipment_ended')
+            : t('seller.order.no_shipment')}
+        </p>
       ) : (
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
           <dt className="text-muted-foreground">{t('seller.order.shipment_status')}</dt>
@@ -342,11 +363,17 @@ export function ShopOrderView({
   order,
   shopSlug,
   roleMasked,
+  canProcess,
+  onProcessed,
 }: {
   order: SellerShopOrder
   shopSlug: string
   // The member's role never sees contact (`viewer`): the masked form says so instead of the window.
   roleMasked: boolean
+  // The caller has `shop.orders.process` and the shop's status opens the `orders_process` gate.
+  canProcess: boolean
+  // An accepted or rejected order: the page shows the toast, reads the order again and moves focus.
+  onProcessed: (outcome: OrderOutcome) => void
 }) {
   const verification = Object.hasOwn(VERIFICATION_LABEL, order.verification.status)
     ? t(VERIFICATION_LABEL[order.verification.status])
@@ -384,6 +411,15 @@ export function ShopOrderView({
             )}
           </p>
           <p className="text-sm">{t('seller.order.verification', { status: verification })}</p>
+          <OrderActionButtons
+            shopSlug={shopSlug}
+            number={order.number}
+            actions={shopOrderActions(
+              { status: order.status, shipmentStatus: order.shipment?.status ?? null },
+              canProcess
+            )}
+            onDone={onProcessed}
+          />
         </header>
       </div>
       <Items order={order} />
@@ -393,7 +429,7 @@ export function ShopOrderView({
         </Section>
       )}
       <Recipient order={order} roleMasked={roleMasked} />
-      <Shipment shipment={order.shipment} />
+      <Shipment shipment={order.shipment} orderStatus={order.status} />
       <Timeline events={order.timeline} />
     </div>
   )

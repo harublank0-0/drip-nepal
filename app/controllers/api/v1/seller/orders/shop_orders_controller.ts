@@ -1,18 +1,24 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
+import { acceptShopOrder } from '#modules/orders/actions/accept_shop_order'
+import { rejectShopOrder } from '#modules/orders/actions/reject_shop_order'
 import { sellerShopOrderView, shopOrderList } from '#modules/orders/queries'
 import { assertShopGate, assertShopPermission, shopMay } from '#modules/shops/permissions'
+import { shopOrderOutcomeJson } from '#transformers/seller/shop_order_outcome_transformer'
 import {
   shopOrderListItemJson,
   shopOrderSellerJson,
 } from '#transformers/seller/shop_order_seller_transformer'
 import { closedQuery } from '#controllers/support/cursor'
+import { idempotencyScope, sellerActor, sendIdempotent } from '#controllers/support/http'
 import { shopOrderListFilters, shopOrderListQuery } from '#controllers/support/shop_order_list'
+import { assertKnownMembers } from '#validators/support/strict_keys'
+import { REJECT_SHOP_ORDER_MEMBERS, rejectShopOrderValidator } from '#validators/seller/orders'
 
 /*
- * The shop's orders, read only (docs/06 §13.5 `listShopOrders`, `getShopOrder`;
- * 02 J-12 steps 1 to 3, AC-J12-01, AC-J12-02; 01 FR-ORD-008; 07 §5.2; R1-S part
- * 6a). Routes in start/routes/api_v1/seller.ts, named by their operationIds,
+ * The shop's orders (docs/06 §13.5 `listShopOrders`, `getShopOrder`, `acceptShopOrder`,
+ * `rejectShopOrder`; 02 J-12 steps 1 to 5, AC-J12-01, AC-J12-02; 01 FR-ORD-003,
+ * FR-ORD-008; 07 §5.2; R1-S parts 6a and 6b-i). Routes in start/routes/api_v1/seller.ts, named by their operationIds,
  * behind `auth` and `seller_context`, which answers another shop's slug, or a
  * caller who is not the shop's owner or an active member, with the 404 of an
  * unknown one (T-SEC-001). Each checks `shop.orders.view` (403 `FORBIDDEN` for a
@@ -20,8 +26,8 @@ import { shopOrderListFilters, shopOrderListQuery } from '#controllers/support/s
  * open while `active` or `suspended`), and only then its query parameters, so a
  * member without the permission gets 403 whatever the query string holds. A masked
  * name that does not decrypt is logged on the request's logger (the transformer's
- * `MaskOptions`). Accepting, rejecting and fulfilment come with R1-S parts 6b to
- * 6d. The seller's order pages read the same queries and transformer
+ * `MaskOptions`). Fulfilment comes with R1-S part 6d. The seller's order pages read the
+ * same queries and transformer
  * (app/controllers/seller/orders/orders_controller.ts), so a prop and an answer
  * cannot drift. Like every API answer, each is `private, no-store` (the security
  * headers middleware, docs/03 §12.5).
@@ -36,6 +42,14 @@ import { shopOrderListFilters, shopOrderListQuery } from '#controllers/support/s
  *   `recipient` and `customer_note` are sent for a member with
  *   `shop.customer_contact.view` inside the window of 07 §5.2 rule 2, else null; no
  *   query parameter.
+ * - `acceptShopOrder` ⚷ and `rejectShopOrder` ⚷ (R1-S part 6b-i), under
+ *   `shop.orders.process` and the `orders_process` gate (open while `active`, and while
+ *   `suspended` in `fulfill_existing` mode, 07 §4.4): no query parameter, and only the
+ *   body members of the operation (`unknown_field` otherwise, T-SEC-003). Accepting
+ *   takes no body. Rejecting takes `scope`, `reason` and `note`; only `scope: "all"`
+ *   is built, so `scope: "items"` is 422 `not_available` and `items` with `all` is 422
+ *   `not_allowed` (01 §5.5). Both answer `ShopOrderOutcome`, never a recipient, since
+ *   the answer is stored with the key.
  */
 export default class ShopOrdersController {
   // listShopOrders
@@ -66,5 +80,74 @@ export default class ShopOrdersController {
         { logger: ctx.logger }
       ),
     }
+  }
+
+  // acceptShopOrder ⚷
+  async acceptShopOrder(ctx: HttpContext) {
+    closedQuery(ctx, [])
+    assertShopPermission(ctx.shop, 'shop.orders.process')
+    assertShopGate(ctx.shop, 'orders_process')
+    assertKnownMembers(ctx.request.body(), [])
+    const result = await acceptShopOrder(
+      { shopId: ctx.shop.id, shopOrderNumber: String(ctx.params.shopOrderNumber) },
+      {
+        actor: sellerActor(ctx),
+        idempotency: idempotencyScope(ctx, 'acceptShopOrder', {}),
+        present: (outcome) => ({ data: shopOrderOutcomeJson(outcome) }),
+      }
+    )
+    return sendIdempotent(ctx, result)
+  }
+
+  // rejectShopOrder ⚷
+  async rejectShopOrder(ctx: HttpContext) {
+    closedQuery(ctx, [])
+    assertShopPermission(ctx.shop, 'shop.orders.process')
+    assertShopGate(ctx.shop, 'orders_process')
+    assertKnownMembers(ctx.request.body(), REJECT_SHOP_ORDER_MEMBERS)
+    const input = await ctx.request.validateUsing(rejectShopOrderValidator)
+    if (input.scope === 'items') {
+      throw new DomainError('VALIDATION_FAILED', {
+        detail: 'Some fields need attention.',
+        errors: [
+          {
+            field: 'scope',
+            code: 'not_available',
+            message: 'Rejecting some items is not available yet. Reject the whole order.',
+          },
+        ],
+      })
+    }
+    if (input.items !== undefined) {
+      throw new DomainError('VALIDATION_FAILED', {
+        detail: 'Some fields need attention.',
+        errors: [
+          {
+            field: 'items',
+            code: 'not_allowed',
+            message: 'Items are for rejecting some items; this rejects the whole order.',
+          },
+        ],
+      })
+    }
+    const result = await rejectShopOrder(
+      {
+        shopId: ctx.shop.id,
+        shopOrderNumber: String(ctx.params.shopOrderNumber),
+        reason: input.reason,
+        note: input.note ?? null,
+      },
+      {
+        actor: sellerActor(ctx),
+        // An omitted, null or blank note is one request (06 §7.2), so a retry replays either way.
+        idempotency: idempotencyScope(ctx, 'rejectShopOrder', {
+          scope: input.scope,
+          reason: input.reason,
+          note: input.note ?? null,
+        }),
+        present: (outcome) => ({ data: shopOrderOutcomeJson(outcome) }),
+      }
+    )
+    return sendIdempotent(ctx, result)
   }
 }

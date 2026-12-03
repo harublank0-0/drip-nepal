@@ -11,7 +11,8 @@ import { renderEmail, type EmailValues } from '#modules/notifications/internal/r
  * comes from the `emails` catalog, so no key is left unrendered. The two order
  * emails (R1-S part 4f-iii) take their values from the lines of an order, so
  * each of those gets a shop, a line and a district that hold markup, and the
- * customer's its tracking link too (R1-S part 5b). The grep
+ * customer's its tracking link too (R1-S part 5b); so do the customer's emails of
+ * a shop order's acceptance and rejection (part 6b-i). The grep
  * half is tests/unit/scripts/check_email_templates.spec.ts.
  *
  * T-UI-034, the email case of the message catalogs (docs/08 §11.8): where
@@ -61,11 +62,39 @@ const ORDER_VALUES: Partial<Record<EmailTemplate, EmailValues>> = {
     district: MARKUP,
     link: MARKUP,
   },
+  // The customer's emails of one shop order's decision (R1-S part 6b-i): a guest's order, so the
+  // sentence on the link's expiry renders too.
+  'shop_order.accepted.customer': {
+    number: 'DN-ABC1234-1',
+    orderNumber: 'DN-ABC1234',
+    shopName: MARKUP,
+    lines: [MARKUP_LINE],
+    total: 'Rs 3,997',
+    trackUrl: MARKUP,
+    trackUntil: '1 Jan 2027, 12:00 am',
+    district: MARKUP,
+    support_email: MARKUP,
+    support_phone: MARKUP,
+  },
+  'shop_order.rejected.customer': {
+    number: 'DN-ABC1234-1',
+    orderNumber: 'DN-ABC1234',
+    shopName: MARKUP,
+    lines: [MARKUP_LINE],
+    total: 'Rs 3,997',
+    reason: 'out_of_stock',
+    trackUrl: MARKUP,
+    trackUntil: '1 Jan 2027, 12:00 am',
+    district: MARKUP,
+    support_email: MARKUP,
+    support_phone: MARKUP,
+  },
 }
 
 // A text part has an apostrophe that Edge's escaping would have turned into `&#x27;`.
 const APOSTROPHES: Partial<Record<EmailTemplate, string>> = {
   'shop_order.placed.shop': "customer's",
+  'shop_order.rejected.customer': "shop's",
 }
 
 test.group('T-SEC-014 email templates escape HTML and keep plain text raw', () => {

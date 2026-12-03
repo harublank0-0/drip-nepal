@@ -1,23 +1,40 @@
-import { Head } from '@inertiajs/react'
+import { Head, router } from '@inertiajs/react'
+import { toast } from 'sonner'
+import { ordersProcessable } from '@shared/ui/shop_access'
 import type { InertiaProps } from '~/types'
 import { t } from '~/lib/i18n'
 import { can } from '~/lib/permissions'
 import { ShopOrderView, type SellerShopOrder } from '~/components/seller/shop_order_view'
+import { focusPageHeading, type OrderOutcome } from '~/components/seller/shop_order_actions'
 
 /*
  * `/seller/{shopSlug}/orders/{shopOrderNumber}` (docs/08 §2.5 `seller/order`; 02
- * J-12 step 3, AC-J12-02; 07 §5.2; R1-S part 6a): one of the shop's orders,
- * rendered in the browser in the seller layout. `order` is the controller's one
- * prop, what `getShopOrder` answers (app/controllers/seller/orders/
- * orders_controller.ts). Read only: no action button in this part. Whether the
- * masked recipient's note names the role or the window is the `current_shop`
- * permission (`shop.customer_contact.view`); the server alone decides what is
- * sent. The page renders; `ShopOrderView` does the work.
+ * J-12 steps 3 to 5, AC-J12-02; 07 §5.2; R1-S parts 6a and 6b-i): one of the shop's
+ * orders, rendered in the browser in the seller layout. `order` is the controller's
+ * one prop, what `getShopOrder` answers (app/controllers/seller/orders/
+ * orders_controller.ts). Whether the masked recipient's note names the role or the
+ * window is the `current_shop` permission (`shop.customer_contact.view`); the server
+ * alone decides what is sent.
+ *
+ * Accept and reject are offered to a role with `shop.orders.process` while the shop's
+ * status opens the `orders_process` gate (`ordersProcessable`: `active`, or `suspended`
+ * in `fulfill_existing` mode). After one a toast says what happened, the page is read
+ * again so the order shows its new status, and focus goes to the heading, since the
+ * button that was pressed may be gone (08 §7.3 rule 1). The page renders;
+ * `ShopOrderView` does the work.
  */
 type Props = InertiaProps<{ order: SellerShopOrder }>
 
 export default function SellerOrder({ order, current_shop: current }: Props) {
   if (!current) return null
+
+  function onProcessed(outcome: OrderOutcome) {
+    const message =
+      outcome === 'accepted' ? 'seller.order.accepted_done' : 'seller.order.rejected_done'
+    toast.success(t(message, { number: order.number }))
+    router.reload({ onFinish: focusPageHeading })
+  }
+
   return (
     <>
       <Head title={t('seller.order.page_title', { number: order.number, name: current.name })} />
@@ -25,6 +42,11 @@ export default function SellerOrder({ order, current_shop: current }: Props) {
         order={order}
         shopSlug={current.slug}
         roleMasked={!can(current, 'shop.customer_contact.view')}
+        canProcess={
+          can(current, 'shop.orders.process') &&
+          ordersProcessable(current.status, current.suspension_mode)
+        }
+        onProcessed={onProcessed}
       />
     </>
   )

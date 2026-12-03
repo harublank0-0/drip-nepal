@@ -627,7 +627,8 @@ export async function orderConfirmation(
  *   shipped and delivered times. The status is the row's own; the page's
  *   transformer reduces it to what the customer is told.
  * - The timeline is the order's `order_events` with `visibility = 'customer'`
- *   (04a §11.4), oldest first (`created_at`, then `id`, which follows time):
+ *   (04a §11.4), except the parent's own `order.status_changed` (`UNLISTED_CUSTOMER_EVENTS`),
+ *   oldest first (`created_at`, then `id`, which follows time):
  *   each one's `type`, its time and the number of the shop order it concerns,
  *   null for an order-level event. Neither `data`, nor the actor, nor a
  *   `shop` or `internal` row is read, so no free text and no contact data can
@@ -701,12 +702,22 @@ async function liveShipmentsByShopOrder(
   )
 }
 
+/*
+ * Customer-visible events the customer's order pages do not list (R1-S part 6b-i):
+ * `order.status_changed` is the parent's own status change, written when a shop order
+ * decision changes the parent's status (05 §6.2), and the shop order's event of the same decision
+ * (`shop_order.accepted`, `shop_order.rejected`) already tells the customer, so a line "The order was updated" beside
+ * it would only repeat it. The event stays `customer`-visible for the record (04a §11.4).
+ */
+const UNLISTED_CUSTOMER_EVENTS = ['order.status_changed']
+
 async function customerEventsOf(client: Reader, orderId: string): Promise<TrackedEvent[]> {
   const rows: { type: string; created_at: Date; shop_order_number: string | null }[] = await client
     .from('order_events as e')
     .leftJoin('shop_orders as so', 'so.id', 'e.shop_order_id')
     .where('e.order_id', orderId)
     .where('e.visibility', 'customer')
+    .whereNotIn('e.type', UNLISTED_CUSTOMER_EVENTS)
     .orderBy('e.created_at', 'asc')
     .orderBy('e.id', 'asc')
     .select('e.type', 'e.created_at', 'so.number as shop_order_number')
@@ -995,6 +1006,7 @@ export async function customerOrder(
     .from('order_events')
     .where('order_id', order.id)
     .where('visibility', 'customer')
+    .whereNotIn('type', UNLISTED_CUSTOMER_EVENTS)
     .orderBy('created_at', 'asc')
     .orderBy('id', 'asc')
     .select('shop_order_id', 'type', 'created_at')
@@ -1680,6 +1692,170 @@ export async function sellerShopOrderView(
       wardNo: Number(row.ward_no),
       areaToleEnc: row.area_tole_enc,
       streetLandmarkEnc: row.street_landmark_enc,
+    },
+  }
+}
+
+/*
+ * What `acceptShopOrder` and `rejectShopOrder` answer (docs/06 §13.5; R1-S part
+ * 6b-i), read in the action's transaction after the change: the shop order's number
+ * and its order's, status, the times it was accepted or rejected, the rejection's
+ * reason code, the COD payment's method and status and the live shipment's status.
+ * The answer is stored with the idempotency key and replayed (06 §7.5), so it holds
+ * nothing personal: no recipient, no note, no email and no ID. It is a few members of
+ * what `getShopOrder` answers, which the page then reads again.
+ */
+export type ShopOrderOutcome = {
+  number: string
+  orderNumber: string
+  status: ShopOrderStatus
+  acceptedAt: Date | null
+  rejectedAt: Date | null
+  rejectionReason: string | null
+  payment: { method: string; status: string }
+  shipmentStatus: string | null
+}
+
+export async function shopOrderOutcome(
+  shopOrderId: string,
+  options: ReadOptions = {}
+): Promise<ShopOrderOutcome> {
+  const client = options.client ?? db
+  const row: {
+    number: string
+    order_number: string
+    status: ShopOrderStatus
+    accepted_at: Date | null
+    rejected_at: Date | null
+    rejection_reason: string | null
+  } | null = await client
+    .from('shop_orders as so')
+    .join('orders as o', 'o.id', 'so.order_id')
+    .where('so.id', shopOrderId)
+    .select('so.number', 'so.status', 'so.accepted_at', 'so.rejected_at', 'so.rejection_reason')
+    .select('o.number as order_number')
+    .first()
+  if (!row) throw new InvariantViolation(`shop order ${shopOrderId} is gone`)
+  const payment: { method: string; status: string } | null = await client
+    .from('payments')
+    .where({ shop_order_id: shopOrderId, method: 'cod' })
+    .select('method', 'status')
+    .first()
+  if (!payment) throw new InvariantViolation(`shop order ${row.number} has no payment`)
+  const shipment: { status: string } | null = await client
+    .from('shipments')
+    .where('shop_order_id', shopOrderId)
+    .whereNot('status', 'cancelled')
+    .orderBy('created_at', 'desc')
+    .orderBy('id', 'desc')
+    .select('status')
+    .first()
+  return {
+    number: row.number,
+    orderNumber: row.order_number,
+    status: row.status,
+    acceptedAt: row.accepted_at,
+    rejectedAt: row.rejected_at,
+    rejectionReason: row.rejection_reason,
+    payment,
+    shipmentStatus: shipment?.status ?? null,
+  }
+}
+
+/*
+ * The customer a shop order's email goes to (`shop_order.accepted`, `shop_order.rejected`;
+ * 01 AC-FR-NOT-002-1; R1-S part 6b-i): the shop order, its order and the order's own
+ * email snapshot (the account's at placement, or the one a guest gave; null for a guest
+ * who gave none, and once the retention redaction has cleared it). It is the address
+ * the order-placed email used, so a customer who changed their account email since is
+ * still written to at the address they ordered with.
+ */
+export type ShopOrderCustomer = {
+  shopOrderId: string
+  orderId: string
+  customerUserId: string | null
+  email: string | null
+}
+
+export async function shopOrderCustomer(
+  shopOrderId: string,
+  options: ReadOptions = {}
+): Promise<ShopOrderCustomer | null> {
+  const client = options.client ?? db
+  const row: {
+    id: string
+    order_id: string
+    customer_user_id: string | null
+    customer_email_snapshot: string | null
+  } | null = await client
+    .from('shop_orders as so')
+    .join('orders as o', 'o.id', 'so.order_id')
+    .where('so.id', shopOrderId)
+    .select('so.id', 'so.order_id', 'o.customer_user_id', 'o.customer_email_snapshot')
+    .first()
+  return row
+    ? {
+        shopOrderId: row.id,
+        orderId: row.order_id,
+        customerUserId: row.customer_user_id,
+        email: row.customer_email_snapshot,
+      }
+    : null
+}
+
+/*
+ * What the customer's "accepted" and "rejected" emails print (R1-S part 6b-i): the
+ * shop order as the order-placed email lists it (`ShopOrderEmail`: its number, shop
+ * name, total and lines, and the delivery district), the order's number and
+ * placement time (the tracking link is built from them, as for the order-placed
+ * email), whether the order is an account's, and the rejection's reason code. The
+ * seller's own rejection note is not read: it is for the record, not for the customer.
+ * No recipient name, phone or street.
+ */
+export type ShopOrderCustomerEmail = {
+  shopOrder: ShopOrderEmail
+  status: ShopOrderStatus
+  rejectionReason: string | null
+  // `email` is the order's own snapshot, which `send_email` compares with the delivery row's hash.
+  order: { number: string; placedAt: Date; customerUserId: string | null; email: string | null }
+}
+
+export async function shopOrderCustomerEmail(
+  shopOrderId: string,
+  options: ReadOptions = {}
+): Promise<ShopOrderCustomerEmail | null> {
+  const client = options.client ?? db
+  const shopOrder = await shopOrderEmail(shopOrderId, options)
+  if (!shopOrder) return null
+  const row: {
+    status: ShopOrderStatus
+    rejection_reason: string | null
+    order_number: string
+    placed_at: Date
+    customer_user_id: string | null
+    customer_email_snapshot: string | null
+  } | null = await client
+    .from('shop_orders as so')
+    .join('orders as o', 'o.id', 'so.order_id')
+    .where('so.id', shopOrderId)
+    .select('so.status', 'so.rejection_reason')
+    .select(
+      'o.number as order_number',
+      'o.placed_at',
+      'o.customer_user_id',
+      'o.customer_email_snapshot'
+    )
+    .first()
+  if (!row) return null
+  return {
+    shopOrder,
+    status: row.status,
+    rejectionReason: row.rejection_reason,
+    order: {
+      number: row.order_number,
+      placedAt: row.placed_at,
+      customerUserId: row.customer_user_id,
+      email: row.customer_email_snapshot,
     },
   }
 }

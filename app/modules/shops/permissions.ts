@@ -3,6 +3,7 @@ import {
   catalogEditable,
   catalogViewable,
   memberRoutesOpen,
+  ordersProcessable,
   ordersViewable,
   profileEditable,
 } from '#shared/ui/shop_access'
@@ -76,8 +77,10 @@ export function assertShopOwner(shop: SellerContext, detail: string) {
  *   shipping" column without its `pending_review` and `rejected` cell,
  *   which allows named operations only (`getShopShipping` and
  *   `replaceShopShipping` among them, not these), so active only;
- * - courier booking like orders process (active, or suspended in
- *   `fulfill_existing` mode);
+ * - `orders_process`, the "orders process" column (`acceptShopOrder`,
+ *   `rejectShopOrder`, R1-S part 6b-i, and courier booking): active, or
+ *   suspended in `fulfill_existing` mode, refused `frozen` and otherwise
+ *   (`ordersProcessable`, which the seller order pages share);
  * - `products_view` (`listShopProducts`, `getShopProduct`): active, or
  *   suspended in either mode; refused while `pending_review`, `rejected`
  *   or `closed` (R1-S part 2a; `catalogViewable`, which the seller
@@ -109,10 +112,7 @@ export function shopGateAllows(shop: SellerContext, gate: ShopGate) {
     case 'orders_view':
       return ordersViewable(shop.status)
     case 'orders_process':
-      return (
-        shop.status === 'active' ||
-        (shop.status === 'suspended' && shop.suspensionMode === 'fulfill_existing')
-      )
+      return ordersProcessable(shop.status, shop.suspensionMode)
     case 'products_view':
       return catalogViewable(shop.status)
     case 'products_edit':

@@ -62,3 +62,18 @@ export function catalogViewable(status: string) {
 export function ordersViewable(status: string) {
   return status === 'active' || status === 'suspended'
 }
+
+/*
+ * Whether the shop's orders may be processed (`acceptShopOrder`, `rejectShopOrder`, and
+ * from the later parts of R1-S 6 the fulfilment and courier booking operations): the
+ * "orders process" column of docs/07 §4.4, the `orders_process` gate, open while the shop
+ * is `active`, and while it is `suspended` in `fulfill_existing` mode, which keeps
+ * serving the orders it already has; refused `frozen` (the admin handles those) and in
+ * every other status. `suspensionMode` is null for a shop that is not suspended. The
+ * permission (`shop.orders.process`) is checked besides. The server's gate and the seller
+ * order pages, which offer the actions or leave them out, use this one rule (R1-S part
+ * 6b-i).
+ */
+export function ordersProcessable(status: string, suspensionMode: string | null) {
+  return status === 'active' || (status === 'suspended' && suspensionMode === 'fulfill_existing')
+}

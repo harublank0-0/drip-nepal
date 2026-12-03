@@ -145,8 +145,6 @@ x-pending-operations:
   - getPayoutAccount
   - replacePayoutAccount
   - submitProductForReview
-  - acceptShopOrder
-  - rejectShopOrder
   - recordCodCollection
   - listShopLedgerEntries
   - getShopBalance
@@ -4747,7 +4745,8 @@ paths:
         same-day promise counts as one day); `shipment` is the live one (not `cancelled`) with
         its own status; `payment.amount_due` is the COD payment's `amount_minor`, what the
         courier collects; `timeline` holds the shop order's `customer` events and the
-        order-level ones (`order.placed`), oldest first; `can_cancel` is false until
+        order-level ones (`order.placed`; not the parent's `order.status_changed`, which the
+        shop order's event of the same decision already says, R1-S part 6b-i), oldest first; `can_cancel` is false until
         `cancelMyShopOrder` is built. No query parameter (06 §6.3). Charged to `api_user` (06
         §9.1). T-ORD-015, T-SEC-002.
       x-release: R1·M5
@@ -6145,6 +6144,168 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /api/v1/seller/shops/{shopSlug}/orders/{shopOrderNumber}/accept:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+      - $ref: '#/components/parameters/ShopOrderNumber'
+    post:
+      operationId: acceptShopOrder
+      tags: [Seller]
+      summary: Accept a shop order
+      description: |
+        Actor: `shop.orders.process` (the owner, a manager, an `order_fulfiller`; 07 §4.3), then
+        the status gate `orders_process` of 07 §4.4: open while the shop is `active` and while it
+        is `suspended` with `suspension_mode = fulfill_existing`, else 403 `SHOP_NOT_ACTIVE`.
+        Scope: `{shopOrderNumber}` inside the shop with `acceptance_due_at IS NOT NULL` (07 §5.2
+        rule 0), so another shop's number, an unknown one and one that never reached
+        `awaiting_acceptance` answer the same 404 body (T-SEC-001). No body and no query
+        parameter: a body member is 422 `unknown_field` (T-SEC-003), a query parameter 400
+        `INVALID_QUERY_PARAMETER`.
+        Rules (05 §6.1): the shop order is `awaiting_acceptance`; any other status is 409
+        `INVALID_STATE_TRANSITION` with `current_status` (a second request with another key, a
+        shop order already accepted or rejected).
+        Side effects, in one transaction with the order, shop order and shipment rows locked
+        (05 §4.4): the shop order's compare-and-set to `accepted` with `accepted_at`; one
+        `pending` shipment (05 §6.3); the `shop_order.accepted` event, visible to the customer;
+        the parent order's status recomputed (`placed` to `in_progress` for its first accepted
+        shop order, with an `order.status_changed` event, 05 §3.8); audit `shop_order.accept`;
+        and the job `notifications.dispatch` for `shop_order.accepted`, which emails the customer
+        (AC-FR-NOT-002-1). R1-S has no acceptance-timeout job (OD-19), so none is cancelled.
+        The answer is the `ShopOrderOutcome`, not the order, because it is stored with the key
+        (06 §7.5) and so holds nothing personal; the seller's page reads `getShopOrder` again.
+        Idempotency: ⚷, 24 h; the same key replays the stored answer with `Idempotency-Replayed:
+        true`, another key after the acceptance is 409 (AC-J12-10). T-ORD-017, T-ORD-009,
+        T-NOT-003, T-SEC-001, T-SEC-003, T-SEC-030, T-SEC-031. Release R1·M6, built in R1-S part
+        6b-i.
+      x-release: R1·M6
+      x-permission: shop.orders.process
+      x-idempotency: { required: true, retention_hours: 24 }
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The shop order is `accepted`; its `pending` shipment exists.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Idempotency-Replayed: { $ref: '#/components/headers/Idempotency-Replayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopOrderOutcomeResponse' }
+              examples:
+                accepted:
+                  summary: A new order accepted
+                  value:
+                    data:
+                      number: DN-7K3M9QX-1
+                      order_number: DN-7K3M9QX
+                      status: accepted
+                      accepted_at: '2026-10-02T09:15:30.120Z'
+                      rejected_at: null
+                      rejection_reason: null
+                      payment: { method: cod, status: awaiting_collection }
+                      shipment_status: pending
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /api/v1/seller/shops/{shopSlug}/orders/{shopOrderNumber}/reject:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+      - $ref: '#/components/parameters/ShopOrderNumber'
+    post:
+      operationId: rejectShopOrder
+      tags: [Seller]
+      summary: Reject a shop order
+      description: |
+        Actor, gate and scope as `acceptShopOrder`. The body members are the whole input
+        (`unknown_field` otherwise, T-SEC-003); no query parameter.
+        R1-S builds the whole-order rejection only (01 §5.5: FR-ORD-003 is partly built):
+        `scope: "all"` rejects every remaining unit. `scope: "items"` is part of the contract
+        but waits until after the launch: 422 `VALIDATION_FAILED` with `not_available` on
+        `scope`; `items` sent with `all` is 422 `not_allowed` on `items`. `reason` is one of the
+        four of 04a §11.2 (422 `enum` otherwise); `note` is optional, at most 500 characters
+        after NFC, a blank one is none, and is kept for the record's life under the
+        no-contact-data rule (04 §19.1).
+        Rules (05 §6.1, §6.3): the shop order is `awaiting_acceptance`, or `accepted` while its
+        live shipment is `pending` or `packed` (a late rejection, counted for the shop's metrics
+        by the event's `from`). Any other status, a shipment that has left, or a courier booking
+        that has been requested, is 409 `INVALID_STATE_TRANSITION` whose `current_status` is the
+        shop order's (`accepted`, 06 §5.1) and whose `detail` says why: cancel the booking while
+        the parcel is not yet picked up, else that the parcel has shipped.
+        Side effects, in one transaction with the order, shop order, shipment, COD payment,
+        stock and reservation rows locked in the order of 05 §4.4: the shop order's compare-and-set
+        to `rejected` with `rejection_reason` and `rejected_at`; every line's `rejected_quantity`
+        set to its remaining units; the COD payment `awaiting_collection` to `cancelled`, its
+        amount unchanged (refunds of a gateway payment are R1.1's); every open reservation
+        `released` with one `release` movement each (`reason_code` `rejected_by_shop`,
+        `reserved_delta` the units, `on_hand` unchanged, 05 §5.5), `inventory_items.reserved`
+        lowered by the same units, and one `catalog.refresh_listing` job for each product that
+        got stock back (05 §4.7); the `shop_order.rejected` event, visible to the customer, with
+        `{from, to, reason, note?}`; the parent order's status recomputed (`cancelled` when no
+        shop order is live, with an `order.status_changed` event); audit `shop_order.reject`
+        with the reason code and never the note; and the job `notifications.dispatch` for
+        `shop_order.rejected`, whose email gives the reason as a sentence and never the note. A
+        manual shipment of a shop order rejected after acceptance keeps its last state (05 §6.3).
+        The answer is the `ShopOrderOutcome`, as for `acceptShopOrder`. Idempotency: ⚷, 24 h; a
+        replay returns the same 200 and the stock is released once; the same key with another
+        body is 422 `IDEMPOTENCY_KEY_REUSED`. T-ORD-017, T-ORD-004 (the COD part), T-ORD-009,
+        T-NOT-003, T-SEC-001, T-SEC-003, T-SEC-030, T-SEC-031. Release R1·M6, built in R1-S part
+        6b-i.
+      x-release: R1·M6
+      x-permission: shop.orders.process
+      x-idempotency: { required: true, retention_hours: 24 }
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RejectShopOrderRequest' }
+            examples:
+              outOfStock:
+                summary: The whole order, with a note for the record
+                value: { scope: all, reason: out_of_stock, note: Sold the last pair in the shop }
+      responses:
+        '200':
+          description: The shop order is `rejected`; its stock is released and its COD payment `cancelled`.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Idempotency-Replayed: { $ref: '#/components/headers/Idempotency-Replayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopOrderOutcomeResponse' }
+              examples:
+                rejected:
+                  summary: A new order rejected
+                  value:
+                    data:
+                      number: DN-7K3M9QX-1
+                      order_number: DN-7K3M9QX
+                      status: rejected
+                      accepted_at: null
+                      rejected_at: '2026-10-02T09:20:11.804Z'
+                      rejection_reason: out_of_stock
+                      payment: { method: cod, status: cancelled }
+                      shipment_status: null
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
 
   /api/v1/seller/shops/{shopSlug}/orders/{shopOrderNumber}/courier-booking-options:
@@ -10894,7 +11055,10 @@ components:
             amount_due: { $ref: '#/components/schemas/Money' }
         timeline:
           type: array
-          description: Customer-visible `order_events` (`visibility = customer`), oldest first.
+          description: |
+            Customer-visible `order_events` (`visibility = customer`), oldest first, except the
+            parent's `order.status_changed`, which the shop order's own event of the same decision
+            already says (R1-S part 6b-i).
           items:
             type: object
             additionalProperties: false
@@ -11180,6 +11344,98 @@ components:
       required: [data]
       properties:
         data: { $ref: '#/components/schemas/SellerShopOrder' }
+
+    # ---------- acceptShopOrder, rejectShopOrder ----------
+    ShopOrderRejectionReason:
+      type: string
+      description: '`shop_orders_rejection_reason_check` (04a §11.2).'
+      enum: [out_of_stock, cannot_fulfil, pricing_error, other]
+    RejectShopOrderRequest:
+      type: object
+      description: |
+        `rejectShopOrder` (06 §13.5). R1-S builds `scope: "all"` only (01 §5.5): `items` is
+        422 `not_allowed` with it, and `scope: "items"` is 422 `not_available`.
+      additionalProperties: false
+      required: [scope, reason]
+      properties:
+        scope:
+          type: string
+          enum: [all, items]
+          description: |
+            `all` rejects every remaining unit. `items` (some lines or units, the rest accepted)
+            is specified for later and refused in R1-S.
+        reason: { $ref: '#/components/schemas/ShopOrderRejectionReason' }
+        note:
+          type: [string, 'null']
+          maxLength: 500
+          description: |
+            The vendor's remark, trimmed and NFC-normalised; blank or `null` is none. Kept for
+            the record's life in the `shop_order.rejected` event, never in an email or the audit
+            row, so it must not hold contact data (04 §19.1).
+        items:
+          type: array
+          description: 'The lines of an item-level rejection, for `scope: "items"`; not built in R1-S.'
+          items:
+            type: object
+            additionalProperties: false
+            required: [order_item_id, quantity]
+            properties:
+              order_item_id: { $ref: '#/components/schemas/Uuid' }
+              quantity: { type: integer, minimum: 1 }
+    ShopOrderOutcome:
+      type: object
+      description: |
+        What `acceptShopOrder` and `rejectShopOrder` answer (`ShopOrderOutcomeTransformer`): a few
+        members of the shop order, never a recipient, a note, an email or an ID, because the answer
+        is stored with the idempotency key and replayed (06 §7.5).
+      additionalProperties: false
+      required:
+        [
+          number,
+          order_number,
+          status,
+          accepted_at,
+          rejected_at,
+          rejection_reason,
+          payment,
+          shipment_status,
+        ]
+      properties:
+        number: { $ref: '#/components/schemas/ShopOrderNumber' }
+        order_number: { $ref: '#/components/schemas/OrderNumber' }
+        status: { $ref: '#/components/schemas/ShopOrderStatus' }
+        accepted_at:
+          description: When the shop order was accepted; `null` if it never was.
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        rejected_at:
+          description: When the shop order was rejected; `null` if it was not.
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        rejection_reason:
+          oneOf:
+            - $ref: '#/components/schemas/ShopOrderRejectionReason'
+            - type: 'null'
+        payment:
+          type: object
+          additionalProperties: false
+          required: [method, status]
+          properties:
+            method: { $ref: '#/components/schemas/PaymentMethod' }
+            status: { $ref: '#/components/schemas/PaymentStatus' }
+        shipment_status:
+          description: The live shipment's status (not `cancelled`); `null` when there is none.
+          oneOf:
+            - $ref: '#/components/schemas/ShipmentStatus'
+            - type: 'null'
+    ShopOrderOutcomeResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/ShopOrderOutcome' }
 
     # ---------- recordFulfillmentEvent ----------
     FulfillmentEventRequest:
@@ -13057,3 +13313,17 @@ components:
 #     `customer_note` under the same rule (else null); its timeline holds this shop order's
 #     events only. `from` and `to` start at 2000-01-01; `name_initial` is null for a name that
 #     cannot be decrypted and is at most 8 UTF-16 code units.
+# 80. Accepting and rejecting a shop order (2026-12-03; 06 note 92): `acceptShopOrder` and
+#     `rejectShopOrder` move from `x-pending-operations` to `paths` (`POST …/seller/shops/
+#     {shopSlug}/orders/{shopOrderNumber}/accept` and `…/reject`), built in R1-S part 6b-i with the
+#     new `ShopOrderRejectionReason`, `RejectShopOrderRequest`, `ShopOrderOutcome` and
+#     `ShopOrderOutcomeResponse` schemas. Both are ⚷ and answer the outcome, never the order or a
+#     recipient, because the answer is stored with the key. `rejectShopOrder` keeps `scope:
+#     "items"` and `items[]` in its request for the item-level rejection that follows the
+#     launch, and refuses them in R1-S (422 `not_available` and `not_allowed`).
+# 81. The customer's timeline without the parent's status change (2026-12-03; 06 note 92):
+#     `getMyOrder`'s `timeline` holds each package's `customer` events and the order-level
+#     `order.placed`, and no longer the parent's `order.status_changed`, which a shop order
+#     decision writes when it changes the parent's status and which the shop order's own
+#     event of that decision already says (R1-S part 6b-i review). No schema changes. `rejectShopOrder`'s 409 says that
+#     `current_status` is the shop order's and `detail` says why, as 06 §5.1 defines it.

@@ -57,7 +57,8 @@ function invalid(field: string, code: string, message: string) {
   return new DomainError('VALIDATION_FAILED', { errors: [{ field, code, message }] })
 }
 
-function conflict(current: string, detail: string) {
+// A 409 `INVALID_STATE_TRANSITION` with a plain-English detail; `rejectShopOrder` shares it (R1-S part 6b-i).
+export function conflict(current: string, detail: string) {
   return new DomainError('INVALID_STATE_TRANSITION', {
     detail,
     extensions: { current_status: current, allowed_events: [] },

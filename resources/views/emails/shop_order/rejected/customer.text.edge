@@ -1,0 +1,41 @@
+{{--
+  shop_order.rejected.customer, the plain-text part (AC-FR-NOT-001-3). A text-only
+  template: it prints the raw values, because text/plain has no markup context
+  (docs/07 TM-11, docs/09 §11.2). Values: `t`, `number`, `orderNumber`, `shopName`,
+  `lines`, `total`, `reason`, `trackUrl`, `trackUntil` for a guest's order, `district`
+  when known, and `support_email` and `support_phone` when configured.
+--}}
+{{{ t('emails.shop_order.rejected.customer.intro', { shop: shopName, number: number, order: orderNumber }) }}}
+
+{{{ t('emails.shop_order.rejected.customer.reason.' + reason) }}}
+
+{{{ t('emails.shop_order.rejected.customer.nothing_owed') }}}
+
+{{{ t('emails.shop_order.rejected.customer.lines') }}}
+@each(line in lines)
+- {{{ t('emails.shop_order.rejected.customer.line', { quantity: line.quantity, title: line.title }) }}}: {{{ line.lineTotal }}}
+@if(line.variantLabel)
+  {{{ line.variantLabel }}}
+@end
+@end
+
+{{{ t('emails.shop_order.rejected.customer.total_label') }}}: {{{ total }}}
+
+@if(district)
+{{{ t('emails.shop_order.rejected.customer.district', { district: district }) }}}
+
+@end
+{{{ t('emails.shop_order.rejected.customer.track_action') }}}: {{{ trackUrl }}}
+@if(trackUntil)
+{{{ t('emails.shop_order.rejected.customer.track_expiry', { until: trackUntil }) }}}
+@end
+
+{{{ t('emails.shop_order.rejected.customer.help', { order: orderNumber }) }}}
+@if(support_email)
+{{{ t('emails.shop_order.rejected.customer.contact_email', { email: support_email }) }}}
+@end
+@if(support_phone)
+{{{ t('emails.shop_order.rejected.customer.contact_phone', { phone: support_phone }) }}}
+@end
+
+{{{ t('emails.shop_order.rejected.customer.footer') }}}

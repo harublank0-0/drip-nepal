@@ -18,8 +18,8 @@ const ShopOrdersController = () =>
  * 1a, the profile edit of part 1b, the shipping of part 1c, the product
  * drafts of part 2a, the variants of part 2b, the stock of part 2c, the
  * uploads and the product gallery of part 2d, the publish lifecycle of part
- * 2e, the upload state read of part 2g-i, the order list and detail of part 6a
- * and the M6 courier work.
+ * 2e, the upload state read of part 2g-i, the order list and detail of part 6a,
+ * accepting and rejecting an order of part 6b-i and the M6 courier work.
  * `listMyShops` is the one seller route outside `{shopSlug}`: `auth` only,
  * the `session` requirement of docs/07 §4.5.
  * `:shopOrderNumber` has the global matcher of start/routes.ts, which
@@ -97,6 +97,12 @@ router
     router
       .get('/orders/:shopOrderNumber', [ShopOrdersController, 'getShopOrder'])
       .as('getShopOrder')
+    router
+      .post('/orders/:shopOrderNumber/accept', [ShopOrdersController, 'acceptShopOrder'])
+      .as('acceptShopOrder')
+    router
+      .post('/orders/:shopOrderNumber/reject', [ShopOrdersController, 'rejectShopOrder'])
+      .as('rejectShopOrder')
     router.get('/logistics', [LogisticsController, 'show']).as('getLogisticsSettings')
     router.put('/logistics', [LogisticsController, 'replace']).as('replaceLogisticsSettings')
     router
