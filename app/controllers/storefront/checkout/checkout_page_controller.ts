@@ -49,7 +49,8 @@ import { placeJson } from '#transformers/logistics/location_transformer'
  *   `grand_total` and nothing else, or null. A signed-in customer's is found by
  *   their account, a guest's among the numbers their session lists
  *   (`guestOrderNumbers`) and among the orders with no account, so another
- *   customer's order never appears. R1-S has no `listMyOrders`, so this is what
+ *   customer's order never appears. A guest cannot call `listMyOrders` (R1-S part
+ *   5c), so this, for either caller, is what
  *   the page checks when an answer to "Place order" was lost: the browser reads
  *   it again, with `cart`, by a partial reload and compares it with what it sent,
  *   and only an empty cart can mean that an order converted it (08 §11.4). It is

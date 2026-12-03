@@ -1,5 +1,7 @@
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import { InvariantViolation } from '#exceptions/programming_errors'
+import type { OrderStatus } from '#modules/orders/domain/order_status'
 import { UNFINISHED_COURIER_STATUSES } from '#modules/orders/domain/shipment_machine'
 import type { ShopOrderStatus } from '#modules/orders/domain/shop_order_status'
 import { phoneBlindIndex } from '#modules/platform/crypto/blind_index'
@@ -19,6 +21,10 @@ export {
   signOrderLink,
   verifyOrderLink,
 } from '#modules/orders/domain/order_link'
+
+// The late-delivery flag of 05 §6.1 (R1-S part 5c): a pure function the customer's
+// order transformer needs (docs/09 §2.1).
+export { isShopOrderLate, type LateCheck } from '#modules/orders/domain/late_delivery'
 
 export type ShipmentView = {
   id: string
@@ -722,6 +728,315 @@ export async function trackedOrder(
 }
 
 /*
+ * The signed-in customer's orders (`listMyOrders`, `/account/orders`; 06 §13.4; 02
+ * J-07 step 1; 01 FR-ORD-001; R1-S part 5c): the orders whose `customer_user_id`
+ * is the caller's, in the query (07 §4.6), so another customer's order and a guest
+ * order are never read (T-SEC-002). Newest first by `(placed_at, id)`, the order of
+ * `orders_customer_list_idx`, one cursor page at a time (06 §6.2): `seek` is the
+ * last row's `placed_at` (RFC 3339 UTC with microseconds, `sort_key`) and ID.
+ * Each order carries its number, time, derived status (05 §6.2), grand total and
+ * its shop orders' numbers and statuses, in the order of their positions; nothing
+ * of the address, the lines or the account.
+ */
+export type MyOrderShopOrder = { number: string; status: ShopOrderStatus }
+
+export type MyOrder = {
+  number: string
+  placedAt: Date
+  status: OrderStatus
+  grandTotalMinor: number
+  shopOrders: MyOrderShopOrder[]
+}
+
+export async function myOrders(
+  filters: {
+    customerUserId: string
+    limit: number
+    seek: { key: string; id: string } | null
+  },
+  options: ReadOptions = {}
+): Promise<{ items: MyOrder[]; last: { key: string; id: string } | null }> {
+  const client = options.client ?? db
+  const query = client
+    .from('orders')
+    .where('customer_user_id', filters.customerUserId)
+    .select('id', 'number', 'placed_at', 'status', 'grand_total_minor')
+    .select(
+      db.raw(`to_char(placed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS sort_key`)
+    )
+    .orderBy('placed_at', 'desc')
+    .orderBy('id', 'desc')
+    .limit(filters.limit + 1)
+  if (filters.seek) {
+    query.whereRaw('(placed_at, id) < (?::timestamptz, ?::uuid)', [
+      filters.seek.key,
+      filters.seek.id,
+    ])
+  }
+  const rows: {
+    id: string
+    number: string
+    placed_at: Date
+    status: OrderStatus
+    grand_total_minor: string | number
+    sort_key: string
+  }[] = await query
+  const page = rows.slice(0, filters.limit)
+  const last = rows.length > filters.limit ? rows[filters.limit - 1] : null
+  const shopOrders: { order_id: string; number: string; status: ShopOrderStatus }[] =
+    page.length === 0
+      ? []
+      : await client
+          .from('shop_orders')
+          .whereIn(
+            'order_id',
+            page.map((row) => row.id)
+          )
+          .orderByRaw('length(number), number')
+          .select('order_id', 'number', 'status')
+  return {
+    items: page.map((row) => ({
+      number: row.number,
+      placedAt: row.placed_at,
+      status: row.status,
+      grandTotalMinor: Number(row.grand_total_minor),
+      shopOrders: shopOrders
+        .filter((shopOrder) => shopOrder.order_id === row.id)
+        .map((shopOrder) => ({ number: shopOrder.number, status: shopOrder.status })),
+    })),
+    last: last ? { key: last.sort_key, id: last.id } : null,
+  }
+}
+
+/*
+ * One order of the signed-in customer (`getMyOrder`, `/account/orders/{orderNumber}`;
+ * 06 §13.4, §14.5; 02 J-07 step 2; R1-S part 5c), found by its number with
+ * `customer_user_id` in the query (07 §4.6), so another customer's order, a guest
+ * order and an unknown number are the same null (T-SEC-002). `customerUserId` is
+ * required: a guest never reads through here.
+ *
+ * - The order: its number, derived status, time, method and grand total, and the
+ *   members of its address snapshot (04a §11.1) that the customer is shown: the
+ *   recipient's name, area and landmark as ciphertext, which only the customer's
+ *   order transformer opens (07 §5.5), the phone's last four digits, the ward, and
+ *   the English names of the province, district and local level, the code
+ *   standing in for a name the snapshot does not have. The recipient phone's
+ *   ciphertext is not read. A member the retention redaction nulled (04 §19.2) is
+ *   null.
+ * - Each shop order, in the order of its position: its number, status and promise
+ *   (`est_max_days_snapshot`), the shop's current slug and name (`ShopSummary`), its
+ *   lines (title and label snapshots, quantity, rejected quantity, unit price), its
+ *   live shipment (`liveShipmentsByShopOrder`, as the tracking page reads it), its
+ *   COD payment (method, status and the amount the courier collects, 04a §12.1)
+ *   and its customer-visible timeline: the `customer` events of the shop order
+ *   and the order-level ones (`order.placed`), oldest first, each its type and
+ *   time only. `enteredAwaitingAcceptanceAt` is the start of 05 §6.1's late rule:
+ *   `placed_at` for COD; a gateway order (R1.1) will read its capture, and is null
+ *   until then.
+ *
+ * Nothing else is read: no IDs leave this function, no `customer_user_id`, no
+ * commission, no `data` or actor of an event, no `internal` or `shop` event. In
+ * R1-S every order is COD and every shop order has its COD payment (05 §4.3 step
+ * 9), so one without is a fault (`InvariantViolation`).
+ */
+export type CustomerOrderAddress = {
+  recipientNameEnc: string | null
+  recipientPhoneLast4: string | null
+  province: string
+  district: string
+  localLevel: string
+  wardNo: number
+  areaToleEnc: string | null
+  streetLandmarkEnc: string | null
+}
+
+export type CustomerOrderItem = {
+  title: string
+  // The snapshot's label; an empty string for a default variant (04a §11.3).
+  variantLabel: string
+  quantity: number
+  rejectedQuantity: number
+  unitPriceMinor: number
+}
+
+export type CustomerOrderPayment = { method: string; status: string; amountMinor: number }
+
+export type CustomerShopOrder = {
+  number: string
+  status: ShopOrderStatus
+  shopSlug: string
+  shopName: string
+  estMaxDays: number
+  enteredAwaitingAcceptanceAt: Date | null
+  items: CustomerOrderItem[]
+  shipment: TrackedShipment | null
+  payment: CustomerOrderPayment
+  events: { type: string; at: Date }[]
+}
+
+export type CustomerOrder = {
+  number: string
+  status: OrderStatus
+  placedAt: Date
+  paymentMethod: string
+  grandTotalMinor: number
+  address: CustomerOrderAddress
+  // In the order of the shop orders' positions (`<order number>-1`, `-2`, ...).
+  shopOrders: CustomerShopOrder[]
+}
+
+export async function customerOrder(
+  number: string,
+  customerUserId: string,
+  options: ReadOptions = {}
+): Promise<CustomerOrder | null> {
+  const client = options.client ?? db
+  const order: {
+    id: string
+    number: string
+    status: OrderStatus
+    placed_at: Date
+    payment_method: string
+    grand_total_minor: string | number
+    recipient_name_enc: string | null
+    recipient_phone_last4: string | null
+    province: string
+    district: string
+    local_level: string
+    ward_no: number
+    area_tole_enc: string | null
+    street_landmark_enc: string | null
+  } | null = await client
+    .from('orders')
+    .where('number', number)
+    .where('customer_user_id', customerUserId)
+    .select('id', 'number', 'status', 'placed_at', 'payment_method', 'grand_total_minor')
+    .select(
+      db.raw(`shipping_address ->> 'recipient_name_enc' AS recipient_name_enc,
+        shipping_address ->> 'recipient_phone_last4' AS recipient_phone_last4,
+        coalesce(shipping_address ->> 'province_name_en', shipping_address ->> 'province_code') AS province,
+        coalesce(shipping_address ->> 'district_name_en', shipping_address ->> 'district_code') AS district,
+        coalesce(shipping_address ->> 'local_level_name_en', shipping_address ->> 'local_level_code') AS local_level,
+        (shipping_address ->> 'ward_no')::int AS ward_no,
+        shipping_address ->> 'area_tole_enc' AS area_tole_enc,
+        shipping_address ->> 'street_landmark_enc' AS street_landmark_enc`)
+    )
+    .first()
+  if (!order) return null
+
+  const shopOrders: {
+    id: string
+    number: string
+    status: ShopOrderStatus
+    est_max_days_snapshot: number
+    shop_slug: string
+    shop_name: string
+  }[] = await client
+    .from('shop_orders as so')
+    .join('shops as s', 's.id', 'so.shop_id')
+    .where('so.order_id', order.id)
+    .orderByRaw('length(so.number), so.number')
+    .select(
+      'so.id',
+      'so.number',
+      'so.status',
+      'so.est_max_days_snapshot',
+      's.slug as shop_slug',
+      's.name as shop_name'
+    )
+  const items: {
+    shop_order_id: string
+    product_title_snapshot: string
+    variant_label_snapshot: string
+    quantity: number
+    rejected_quantity: number
+    unit_price_minor: string | number
+  }[] = await client
+    .from('order_items')
+    .where('order_id', order.id)
+    .orderBy('created_at', 'asc')
+    .orderBy('id', 'asc')
+    .select(
+      'shop_order_id',
+      'product_title_snapshot',
+      'variant_label_snapshot',
+      'quantity',
+      'rejected_quantity',
+      'unit_price_minor'
+    )
+  const shipments = await liveShipmentsByShopOrder(
+    client,
+    shopOrders.map((shopOrder) => shopOrder.id)
+  )
+  const payments: {
+    shop_order_id: string
+    method: string
+    status: string
+    amount_minor: string | number
+  }[] = await client
+    .from('payments')
+    .where('order_id', order.id)
+    .where('method', 'cod')
+    .select('shop_order_id', 'method', 'status', 'amount_minor')
+  const events: { shop_order_id: string | null; type: string; created_at: Date }[] = await client
+    .from('order_events')
+    .where('order_id', order.id)
+    .where('visibility', 'customer')
+    .orderBy('created_at', 'asc')
+    .orderBy('id', 'asc')
+    .select('shop_order_id', 'type', 'created_at')
+
+  const entered = order.payment_method === 'cod' ? order.placed_at : null
+  return {
+    number: order.number,
+    status: order.status,
+    placedAt: order.placed_at,
+    paymentMethod: order.payment_method,
+    grandTotalMinor: Number(order.grand_total_minor),
+    address: {
+      recipientNameEnc: order.recipient_name_enc,
+      recipientPhoneLast4: order.recipient_phone_last4,
+      province: order.province,
+      district: order.district,
+      localLevel: order.local_level,
+      wardNo: Number(order.ward_no),
+      areaToleEnc: order.area_tole_enc,
+      streetLandmarkEnc: order.street_landmark_enc,
+    },
+    shopOrders: shopOrders.map((shopOrder) => {
+      const payment = payments.find((row) => row.shop_order_id === shopOrder.id)
+      if (!payment) throw new InvariantViolation(`shop order ${shopOrder.number} has no payment`)
+      return {
+        number: shopOrder.number,
+        status: shopOrder.status,
+        shopSlug: shopOrder.shop_slug,
+        shopName: shopOrder.shop_name,
+        estMaxDays: shopOrder.est_max_days_snapshot,
+        enteredAwaitingAcceptanceAt: entered,
+        items: items
+          .filter((item) => item.shop_order_id === shopOrder.id)
+          .map((item) => ({
+            title: item.product_title_snapshot,
+            variantLabel: item.variant_label_snapshot,
+            quantity: item.quantity,
+            rejectedQuantity: item.rejected_quantity,
+            unitPriceMinor: Number(item.unit_price_minor),
+          })),
+        shipment: shipments.get(shopOrder.id) ?? null,
+        payment: {
+          method: payment.method,
+          status: payment.status,
+          amountMinor: Number(payment.amount_minor),
+        },
+        events: events
+          .filter((event) => event.shop_order_id === null || event.shop_order_id === shopOrder.id)
+          .map((event) => ({ type: event.type, at: event.created_at })),
+      }
+    }),
+  }
+}
+
+/*
  * The guest order a buyer finds with its number and the phone number given at
  * checkout (`lookupOrder`, 01 §4.7, 07 §4.6; R1-S part 5a): the number of the
  * order that has this `number`, no account, and a `contact_phone_hash` equal to
@@ -770,8 +1085,9 @@ export async function isGuestOrder(number: string, options: ReadOptions = {}): P
 /*
  * The order the checkout page's own recovery looks for (docs/08 §11.4
  * "Checking your order…"; 02 J-05 Recovery row, AC-J05-12, AC-J05-18; 05 §8.3;
- * R1-S part 4g-iii-a). R1-S has no `listMyOrders` yet, so `/checkout` reads the
- * customer's latest order itself, as its `placed_order` prop, and the browser
+ * R1-S part 4g-iii-a). `/checkout` reads the customer's latest order itself, not
+ * through `listMyOrders` (part 5c), which a guest cannot call and which has no
+ * time window, as its `placed_order` prop, and the browser
  * reads it again with a partial reload when an answer was lost. It returns the
  * number, the time and the total, and nothing else of the order.
  *

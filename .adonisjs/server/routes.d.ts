@@ -31,6 +31,8 @@ export type ScannedRoutes = {
     'createAddress': { paramsTuple?: []; params?: {} }
     'updateAddress': { paramsTuple: [ParamValue]; params: {'addressId': ParamValue} }
     'deleteAddress': { paramsTuple: [ParamValue]; params: {'addressId': ParamValue} }
+    'listMyOrders': { paramsTuple?: []; params?: {} }
+    'getMyOrder': { paramsTuple: [ParamValue]; params: {'orderNumber': ParamValue} }
     'getCart': { paramsTuple?: []; params?: {} }
     'addCartItem': { paramsTuple?: []; params?: {} }
     'updateCartItem': { paramsTuple: [ParamValue]; params: {'cartItemId': ParamValue} }
@@ -134,6 +136,8 @@ export type ScannedRoutes = {
     'reset_password': { paramsTuple?: []; params?: {} }
     'mfa': { paramsTuple?: []; params?: {} }
     'account.overview': { paramsTuple?: []; params?: {} }
+    'account.orders': { paramsTuple?: []; params?: {} }
+    'account.order': { paramsTuple: [ParamValue]; params: {'orderNumber': ParamValue} }
     'account.addresses': { paramsTuple?: []; params?: {} }
     'account.security': { paramsTuple?: []; params?: {} }
     'seller.overview': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
@@ -162,6 +166,8 @@ export type ScannedRoutes = {
     'listProducts': { paramsTuple?: []; params?: {} }
     'getProduct': { paramsTuple: [ParamValue]; params: {'publicId': ParamValue} }
     'listAddresses': { paramsTuple?: []; params?: {} }
+    'listMyOrders': { paramsTuple?: []; params?: {} }
+    'getMyOrder': { paramsTuple: [ParamValue]; params: {'orderNumber': ParamValue} }
     'getCart': { paramsTuple?: []; params?: {} }
     'listMyShops': { paramsTuple?: []; params?: {} }
     'getSellerShop': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
@@ -223,6 +229,8 @@ export type ScannedRoutes = {
     'reset_password': { paramsTuple?: []; params?: {} }
     'mfa': { paramsTuple?: []; params?: {} }
     'account.overview': { paramsTuple?: []; params?: {} }
+    'account.orders': { paramsTuple?: []; params?: {} }
+    'account.order': { paramsTuple: [ParamValue]; params: {'orderNumber': ParamValue} }
     'account.addresses': { paramsTuple?: []; params?: {} }
     'account.security': { paramsTuple?: []; params?: {} }
     'seller.overview': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
@@ -249,6 +257,8 @@ export type ScannedRoutes = {
     'listProducts': { paramsTuple?: []; params?: {} }
     'getProduct': { paramsTuple: [ParamValue]; params: {'publicId': ParamValue} }
     'listAddresses': { paramsTuple?: []; params?: {} }
+    'listMyOrders': { paramsTuple?: []; params?: {} }
+    'getMyOrder': { paramsTuple: [ParamValue]; params: {'orderNumber': ParamValue} }
     'getCart': { paramsTuple?: []; params?: {} }
     'listMyShops': { paramsTuple?: []; params?: {} }
     'getSellerShop': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
@@ -310,6 +320,8 @@ export type ScannedRoutes = {
     'reset_password': { paramsTuple?: []; params?: {} }
     'mfa': { paramsTuple?: []; params?: {} }
     'account.overview': { paramsTuple?: []; params?: {} }
+    'account.orders': { paramsTuple?: []; params?: {} }
+    'account.order': { paramsTuple: [ParamValue]; params: {'orderNumber': ParamValue} }
     'account.addresses': { paramsTuple?: []; params?: {} }
     'account.security': { paramsTuple?: []; params?: {} }
     'seller.overview': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }

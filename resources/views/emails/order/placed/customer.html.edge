@@ -6,8 +6,9 @@
   delivery estimate; then the grand total, and the notes that each shop ships
   separately and that payment is cash on delivery. It names no recipient and no
   street, only the delivery district. After the intro it links the order's
-  tracking page (`trackUrl`, R1-S part 5b): a guest's signed link, with the
-  sentence that it works for `trackDays` days, or an account's `/track/{number}`.
+  page (`trackUrl`, R1-S parts 5b and 5c): a guest's signed tracking link, with
+  the sentence that it works for `trackDays` days, or an account's
+  `/account/orders/{number}`.
   Every value is printed escaped. Values: `t`, `number`, `grandTotal`,
   `trackUrl`, `shopOrders`, `trackDays` for a guest's order, `district` when
   known, and `support_email` and `support_phone` when configured.

@@ -6,7 +6,8 @@ import { cartHasNoLines, placedOrderOf, type PlacedOrder } from '@shared/ui/chec
  * (docs/08 §11.4 "Checking your order…", "Outcomes of 'Place order'"; 02
  * AC-J05-12, AC-J05-18; R1-S part 4g-iii-a): a partial reload of the checkout
  * page's `placed_order` and `cart` props (`router.reload({ only })`, a GET that
- * changes nothing). R1-S has no `listMyOrders`, so this is the order check. The
+ * changes nothing). A guest cannot call `listMyOrders` (R1-S part 5c), so this,
+ * for either caller, is the order check. The
  * cart comes with the order because an order proves nothing about this cart
  * unless the cart is empty: `cartEmpty` says it has no line. The server never
  * redirects a partial reload of this page, so a customer with nothing to check

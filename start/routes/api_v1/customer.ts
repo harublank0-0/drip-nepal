@@ -5,15 +5,20 @@ const AddressesController = () =>
   import('#controllers/api/v1/customer/identity/addresses_controller')
 const CartController = () => import('#controllers/api/v1/customer/cart/cart_controller')
 const CheckoutController = () => import('#controllers/api/v1/customer/checkout/checkout_controller')
+const MyOrdersController = () => import('#controllers/api/v1/customer/orders/my_orders_controller')
 const OrderLookupController = () =>
   import('#controllers/api/v1/customer/orders/order_lookup_controller')
 
 /*
  * Customer JSON operations (docs/06 §13.4). M1 part 6b adds the address
  * book (`listAddresses`, `createAddress`, `updateAddress`, `deleteAddress`),
- * behind `auth`; orders, shop applications and support cases come with their
- * milestones. `:addressId` must look like a UUID (the matcher of
+ * behind `auth`, and R1-S part 5c the account's orders (`listMyOrders`,
+ * `getMyOrder`) in the same group; shop applications and support cases come
+ * with their milestones. `:addressId` must look like a UUID (the matcher of
  * start/routes.ts), so anything else answers 404 like a missing address.
+ * `:orderNumber` has the global matcher of start/routes.ts, which upper-cases
+ * it (06 §3.1: any case matches); a number that names no order of the caller's
+ * is the controller's 404.
  * Route names are the operationIds (docs/09 §3.3). CSRF applies to every
  * unsafe route here.
  *
@@ -54,6 +59,8 @@ router
     router
       .delete('/me/addresses/:addressId', [AddressesController, 'deleteAddress'])
       .as('deleteAddress')
+    router.get('/me/orders', [MyOrdersController, 'listMyOrders']).as('listMyOrders')
+    router.get('/me/orders/:orderNumber', [MyOrdersController, 'getMyOrder']).as('getMyOrder')
   })
   .prefix('/api/v1')
   .use(middleware.auth())

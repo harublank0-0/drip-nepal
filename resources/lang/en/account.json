@@ -1,6 +1,7 @@
 {
   "nav.label": "Your account",
   "nav.overview": "Profile",
+  "nav.orders": "Orders",
   "nav.addresses": "Addresses",
   "nav.security": "Security",
   "overview.title": "Your account",

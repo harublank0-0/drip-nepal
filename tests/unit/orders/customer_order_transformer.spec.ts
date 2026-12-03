@@ -1,0 +1,282 @@
+import { test } from '@japa/runner'
+import type {
+  CustomerOrder,
+  CustomerShopOrder,
+  MyOrder,
+  TrackedShipment,
+} from '#modules/orders/queries'
+import { encryptField } from '#modules/platform/crypto/field_encrypter'
+import {
+  customerOrderJson,
+  maskedPhone,
+  myOrderJson,
+} from '#transformers/orders/customer_order_transformer'
+
+/*
+ * T-ORD-015 (the transformer part): the account's orders as `listMyOrders` and
+ * `getMyOrder` answer them (06 §13.4, §14.5; R1-S part 5c). Every member is
+ * listed, so no ID, account or commission follows into an answer; the recipient's
+ * name, area and landmark are opened with the AAD of their place in the order's
+ * snapshot, and a member the retention redaction nulled prints empty; the phone is
+ * masked from its last four digits; a tracking link is kept only when it starts
+ * with `https://`; `late` follows 05 §6.1 for the time given (T-ORD-010 has the
+ * boundaries); `can_cancel` is false in R1-S. The answers over the database are
+ * tests/functional/orders/my_orders.spec.ts.
+ */
+
+const NOW = new Date('2026-12-03T06:00:00.000Z')
+const PLACED = new Date('2026-11-30T06:00:01.250Z')
+const member = (name: string) => `orders.shipping_address.${name}`
+
+const shipment = (overrides: Partial<TrackedShipment> = {}): TrackedShipment => ({
+  status: 'shipped',
+  courierName: 'Nepal Can Move',
+  trackingNumber: 'NCM123456',
+  trackingUrl: 'https://courier.example/track/NCM123456',
+  shippedAt: new Date('2026-12-01T09:12:00.000Z'),
+  deliveredAt: null,
+  ...overrides,
+})
+
+const shopOrder = (overrides: Partial<CustomerShopOrder> = {}): CustomerShopOrder => ({
+  number: 'DN-4K7Q2M9-1',
+  status: 'accepted',
+  shopSlug: 'thulo-pasal',
+  shopName: 'Thulo Pasal',
+  estMaxDays: 5,
+  enteredAwaitingAcceptanceAt: PLACED,
+  items: [
+    {
+      title: 'Crew tee',
+      variantLabel: 'Colour: Black / Size: M',
+      quantity: 2,
+      rejectedQuantity: 1,
+      unitPriceMinor: 129900,
+    },
+  ],
+  shipment: null,
+  payment: { method: 'cod', status: 'awaiting_collection', amountMinor: 269800 },
+  events: [{ type: 'order.placed', at: PLACED }],
+  ...overrides,
+})
+
+const order = (overrides: Partial<CustomerOrder> = {}): CustomerOrder => ({
+  number: 'DN-4K7Q2M9',
+  status: 'in_progress',
+  placedAt: PLACED,
+  paymentMethod: 'cod',
+  grandTotalMinor: 269800,
+  address: {
+    recipientNameEnc: encryptField('Sita Shrestha', member('recipient_name_enc')),
+    recipientPhoneLast4: '4567',
+    province: 'Bagmati',
+    district: 'Kathmandu',
+    localLevel: 'Kathmandu Metropolitan City',
+    wardNo: 10,
+    areaToleEnc: encryptField('Thamel', member('area_tole_enc')),
+    streetLandmarkEnc: encryptField('Near the Garden of Dreams', member('street_landmark_enc')),
+  },
+  shopOrders: [shopOrder()],
+  ...overrides,
+})
+
+test.group('T-ORD-015 the account order as the answer gets it', () => {
+  test('T-ORD-015 every member is listed: nothing else of the order, a shop order, a line or a shipment follows', ({
+    assert,
+  }) => {
+    const json = customerOrderJson(
+      order({ shopOrders: [shopOrder({ shipment: shipment() })] }),
+      NOW
+    )
+    assert.sameMembers(Object.keys(json), [
+      'number',
+      'status',
+      'placed_at',
+      'payment_method',
+      'shipping_address',
+      'grand_total',
+      'shop_orders',
+    ])
+    assert.sameMembers(Object.keys(json.shipping_address), [
+      'recipient_name',
+      'recipient_phone_masked',
+      'province',
+      'district',
+      'local_level',
+      'ward_no',
+      'area_tole',
+      'street_landmark',
+    ])
+    const [first] = json.shop_orders
+    assert.sameMembers(Object.keys(first), [
+      'number',
+      'shop',
+      'status',
+      'late',
+      'items',
+      'shipment',
+      'payment',
+      'timeline',
+      'can_cancel',
+    ])
+    assert.sameMembers(Object.keys(first.shop), ['slug', 'name'])
+    assert.sameMembers(Object.keys(first.items[0]), [
+      'title',
+      'variant_label',
+      'quantity',
+      'rejected_quantity',
+      'unit_price',
+    ])
+    assert.sameMembers(Object.keys(first.shipment!), [
+      'status',
+      'courier_name',
+      'tracking_number',
+      'tracking_url',
+      'shipped_at',
+      'delivered_at',
+    ])
+    assert.sameMembers(Object.keys(first.payment), ['method', 'status', 'amount_due'])
+    assert.sameMembers(Object.keys(first.timeline[0]), ['type', 'at'])
+  })
+
+  test('T-ORD-015 the address is opened for its owner, with the phone masked', ({ assert }) => {
+    const json = customerOrderJson(order(), NOW)
+    assert.deepEqual(json.shipping_address, {
+      recipient_name: 'Sita Shrestha',
+      recipient_phone_masked: '******4567',
+      province: 'Bagmati',
+      district: 'Kathmandu',
+      local_level: 'Kathmandu Metropolitan City',
+      ward_no: 10,
+      area_tole: 'Thamel',
+      street_landmark: 'Near the Garden of Dreams',
+    })
+  })
+
+  test('T-ORD-015 a member the retention redaction nulled prints as an empty name or area and a null landmark', ({
+    assert,
+  }) => {
+    const redacted = order()
+    const json = customerOrderJson(
+      {
+        ...redacted,
+        address: {
+          ...redacted.address,
+          recipientNameEnc: null,
+          areaToleEnc: null,
+          streetLandmarkEnc: null,
+        },
+      },
+      NOW
+    )
+    assert.equal(json.shipping_address.recipient_name, '')
+    assert.equal(json.shipping_address.area_tole, '')
+    assert.isNull(json.shipping_address.street_landmark)
+  })
+
+  test('T-ORD-015 the phone mask is six stars and the last four digits', ({ assert }) => {
+    assert.equal(maskedPhone('4321'), '******4321')
+    assert.match(maskedPhone('0001'), /^\*{6}[0-9]{4}$/)
+  })
+
+  test('T-ORD-015 amounts are integer paisa in NPR, times RFC 3339 UTC, and can_cancel is false', ({
+    assert,
+  }) => {
+    const json = customerOrderJson(
+      order({ shopOrders: [shopOrder({ shipment: shipment() })] }),
+      NOW
+    )
+    const [first] = json.shop_orders
+    assert.deepEqual(json.grand_total, { amount_minor: 269800, currency: 'NPR' })
+    assert.equal(json.placed_at, '2026-11-30T06:00:01.250Z')
+    assert.deepEqual(first.shop, { slug: 'thulo-pasal', name: 'Thulo Pasal' })
+    assert.deepEqual(first.items[0], {
+      title: 'Crew tee',
+      variant_label: 'Colour: Black / Size: M',
+      quantity: 2,
+      rejected_quantity: 1,
+      unit_price: { amount_minor: 129900, currency: 'NPR' },
+    })
+    assert.deepEqual(first.payment, {
+      method: 'cod',
+      status: 'awaiting_collection',
+      amount_due: { amount_minor: 269800, currency: 'NPR' },
+    })
+    assert.deepEqual(first.shipment, {
+      status: 'shipped',
+      courier_name: 'Nepal Can Move',
+      tracking_number: 'NCM123456',
+      tracking_url: 'https://courier.example/track/NCM123456',
+      shipped_at: '2026-12-01T09:12:00.000Z',
+      delivered_at: null,
+    })
+    assert.deepEqual(first.timeline, [{ type: 'order.placed', at: '2026-11-30T06:00:01.250Z' }])
+    assert.isFalse(first.can_cancel)
+  })
+
+  test('T-ORD-015 the shipment keeps its own status: {status}')
+    .with([{ status: 'booking_requested' }, { status: 'packed' }, { status: 'delivered' }])
+    .run(({ assert }, { status }) => {
+      const json = customerOrderJson(
+        order({ shopOrders: [shopOrder({ shipment: shipment({ status }) })] }),
+        NOW
+      )
+      assert.equal(json.shop_orders[0].shipment!.status, status)
+    })
+
+  test('T-ORD-015 a tracking link is kept only when it starts with https://: {label}')
+    .with([
+      { label: 'https', url: 'https://courier.example/track/1', kept: true },
+      { label: 'http', url: 'http://courier.example/track/1', kept: false },
+      { label: 'javascript', url: 'javascript:alert(1)', kept: false },
+      { label: 'none', url: null, kept: false },
+    ])
+    .run(({ assert }, { url, kept }) => {
+      const json = customerOrderJson(
+        order({ shopOrders: [shopOrder({ shipment: shipment({ trackingUrl: url }) })] }),
+        NOW
+      )
+      assert.equal(json.shop_orders[0].shipment!.tracking_url, kept ? url : null)
+    })
+
+  test('T-ORD-015 late follows 05 §6.1 for the time given [T-ORD-010]', ({ assert }) => {
+    const threeDays = order({ shopOrders: [shopOrder({ estMaxDays: 3 })] })
+    // Placed 2026-11-30T06:00:01.250Z with a 3-day promise: due 2026-12-03T06:00:01.250Z.
+    assert.isFalse(customerOrderJson(threeDays, NOW).shop_orders[0].late)
+    assert.isTrue(
+      customerOrderJson(threeDays, new Date('2026-12-03T06:00:01.250Z')).shop_orders[0].late
+    )
+    const delivered = order({
+      shopOrders: [shopOrder({ estMaxDays: 0, shipment: shipment({ status: 'delivered' }) })],
+    })
+    assert.isFalse(customerOrderJson(delivered, NOW).shop_orders[0].late)
+  })
+})
+
+test.group('T-ORD-015 the account order list item', () => {
+  test('T-ORD-015 an item has the number, time, status, total, package count and each package number and status, nothing else', ({
+    assert,
+  }) => {
+    const item: MyOrder = {
+      number: 'DN-4K7Q2M9',
+      placedAt: PLACED,
+      status: 'placed',
+      grandTotalMinor: 634800,
+      shopOrders: [
+        { number: 'DN-4K7Q2M9-1', status: 'accepted' },
+        { number: 'DN-4K7Q2M9-2', status: 'awaiting_acceptance' },
+      ],
+    }
+    assert.deepEqual(myOrderJson(item), {
+      number: 'DN-4K7Q2M9',
+      placed_at: '2026-11-30T06:00:01.250Z',
+      status: 'placed',
+      grand_total: { amount_minor: 634800, currency: 'NPR' },
+      shop_order_count: 2,
+      shop_orders: [
+        { number: 'DN-4K7Q2M9-1', status: 'accepted' },
+        { number: 'DN-4K7Q2M9-2', status: 'awaiting_acceptance' },
+      ],
+    })
+  })
+})

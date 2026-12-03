@@ -35,16 +35,19 @@ function lineValues(line: OrderEmailLine) {
 }
 
 /*
- * The order's tracking page as the email links it (01 §4.7; R1-S part 5b). A
+ * The order's page as the email links it (01 §4.7; R1-S parts 5b and 5c). A
  * guest has no account to sign in with, so a guest's order gets the signed link
- * `/track/open/{token}` (orders/domain/order_link.ts), which opens the page in
- * any browser until `ORDER_LINK_DAYS` after the order was placed. An account's
- * order gets the page itself, `/track/{number}`, which opens once its customer
- * signs in. Both depend on the order alone, so a retried send renders the same
- * link.
+ * `/track/open/{token}` (orders/domain/order_link.ts), which opens the tracking
+ * page in any browser until `ORDER_LINK_DAYS` after the order was placed. An
+ * account's order gets its account order page, `/account/orders/{number}` (part
+ * 5c), which asks a signed-out customer to sign in and then returns them there
+ * (`auth`'s `return_to`). Both depend on the order alone, so a retried send
+ * renders the same link.
  */
 function trackUrlOf(order: OrderEmail): string {
-  if (order.customerUserId !== null) return new URL(`/track/${order.number}`, appUrl).toString()
+  if (order.customerUserId !== null) {
+    return new URL(`/account/orders/${order.number}`, appUrl).toString()
+  }
   const token = signOrderLink(
     hmacKeys.orderLink.release(),
     order.number,

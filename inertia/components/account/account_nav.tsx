@@ -5,8 +5,9 @@ import { cn } from '~/lib/utils'
 
 /*
  * The account navigation (docs/08 §2.4, §6.2): the account pages built so
- * far, profile and security (M1 part 6a) and the address book (part 6b);
- * orders, shops and support join with their milestones. Below `lg` it is a
+ * far, in 08 §2.4's order: profile (M1 part 6a), orders (R1-S part 5c; an
+ * order's own page counts as Orders), the address book (part 6b) and security
+ * (part 6a); shops and support join with their milestones. Below `lg` it is a
  * row of links at the top, from `lg` a list on the left. Links, not a
  * select that navigates on change, which would move the user on input
  * (WCAG 2.2 SC 3.2.2). The current page is marked with `aria-current` and
@@ -19,6 +20,9 @@ const CURRENT = 'border-border bg-muted font-semibold'
 export function AccountNav() {
   const { component } = usePage()
   const onOverview = component === 'account/overview'
+  // An order's own page is inside Orders: the link is marked current, as the section, not the page.
+  const onOrderList = component === 'account/orders'
+  const onOrders = onOrderList || component === 'account/order'
   const onAddresses = component === 'account/addresses'
   const onSecurity = component === 'account/security'
   return (
@@ -31,6 +35,15 @@ export function AccountNav() {
             aria-current={onOverview ? 'page' : undefined}
           >
             {t('account.nav.overview')}
+          </Link>
+        </li>
+        <li>
+          <Link
+            route="account.orders"
+            className={cn(ITEM, onOrders && CURRENT)}
+            aria-current={onOrderList ? 'page' : onOrders ? 'true' : undefined}
+          >
+            {t('account.nav.orders')}
           </Link>
         </li>
         <li>

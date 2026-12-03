@@ -126,7 +126,6 @@ x-pending-operations:
   - getPublicShop # closed response schema when specified (06 §13.2, 07 TM-29)
   - getCurrentSellerAgreement
   # Customer (06 §13.4)
-  - listMyOrders # x-release R1·M5 when specified (06 §13.4): the 08 §11.4 checkout recovery reads it
   - cancelMyShopOrder
   - startOrderPayment
   - applyForShop
@@ -4670,6 +4669,66 @@ paths:
         '500': { $ref: '#/components/responses/Internal' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
+  /api/v1/me/orders:
+    get:
+      operationId: listMyOrders
+      tags: [Customer Orders]
+      summary: The signed-in customer's orders, newest first
+      description: |
+        Actor: a signed-in customer (`auth`); a guest gets 401. Scope: `orders.customer_user_id =
+        auth.user.id` is part of the query (06 §4.5, 07 §4.6), so another customer's order and a
+        guest order never appear (T-SEC-002, AC-J07-01). Newest first by `(placed_at, id)`, the
+        sort `placed_desc` on `orders_customer_list_idx` (06 §6.2), with `cursor` and `limit`
+        only: any other parameter, a `limit` outside 1 to 100 or a cursor this list did not make
+        is 400 `INVALID_QUERY_PARAMETER` (06 §6.3). Each item: the number, `placed_at`, the
+        derived parent `status` (05 §6.2), `grand_total`, `shop_order_count` and each shop
+        order's number and status, in the order of their numbers (02 J-07 step 1); no ID,
+        address or line. The page `/account/orders` reads the same query and transformer. Side
+        effects: none. Charged to `api_user` (06 §9.1). T-ORD-015, T-SEC-002. Release R1·M5
+        (the 08 §11.4 checkout recovery may read it), built in R1-S part 5c.
+      x-release: R1·M5
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: One page of the caller's orders; an empty list when there are none.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerOrderListResponse' }
+              examples:
+                onePage:
+                  summary: Two orders, the newest first
+                  value:
+                    data:
+                      - number: DN-7K3M9QX
+                        placed_at: '2026-10-02T06:00:01.250Z'
+                        status: in_progress
+                        grand_total: { amount_minor: 634800, currency: NPR }
+                        shop_order_count: 2
+                        shop_orders:
+                          - { number: DN-7K3M9QX-1, status: accepted }
+                          - { number: DN-7K3M9QX-2, status: awaiting_acceptance }
+                      - number: DN-4K7Q2M9
+                        placed_at: '2026-09-20T11:30:00.000Z'
+                        status: completed
+                        grand_total: { amount_minor: 139900, currency: NPR }
+                        shop_order_count: 1
+                        shop_orders:
+                          - { number: DN-4K7Q2M9-1, status: completed }
+                    meta: { limit: 25, next_cursor: null }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
   /api/v1/me/orders/{orderNumber}:
     parameters:
       - $ref: '#/components/parameters/OrderNumber'
@@ -4685,6 +4744,14 @@ paths:
         for its owner. The payload never contains `customer_user_id`, commission, internal
         notes, `shop_id` or provider references. Side effects: none. Release R1·M5, because
         the order-complete page `/checkout/complete/{orderNumber}` reads it (06 §13.4, 02 J-05).
+        Built in R1-S part 5c with the page `/account/orders/{orderNumber}`, which reads the
+        same query and transformer: `late` is the 05 §6.1 flag (COD: from `placed_at`; a
+        same-day promise counts as one day); `shipment` is the live one (not `cancelled`) with
+        its own status; `payment.amount_due` is the COD payment's `amount_minor`, what the
+        courier collects; `timeline` holds the shop order's `customer` events and the
+        order-level ones (`order.placed`), oldest first; `can_cancel` is false until
+        `cancelMyShopOrder` is built. No query parameter (06 §6.3). Charged to `api_user` (06
+        §9.1). T-ORD-015, T-SEC-002.
       x-release: R1·M5
       security:
         - cookieAuth: []
@@ -10675,6 +10742,39 @@ components:
       properties:
         data: { $ref: '#/components/schemas/CustomerOrder' }
 
+    # ---------- listMyOrders (R1-S part 5c) ----------
+    CustomerOrderListItem:
+      type: object
+      description: One order of `listMyOrders` (02 J-07 step 1); no ID, address or line.
+      additionalProperties: false
+      required: [number, placed_at, status, grand_total, shop_order_count, shop_orders]
+      properties:
+        number: { $ref: '#/components/schemas/OrderNumber' }
+        placed_at: { $ref: '#/components/schemas/Timestamp' }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        grand_total: { $ref: '#/components/schemas/Money' }
+        shop_order_count: { type: integer, minimum: 1 }
+        shop_orders:
+          type: array
+          description: The order's shop orders in the order of their numbers (`-1`, `-2`, …).
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [number, status]
+            properties:
+              number: { $ref: '#/components/schemas/ShopOrderNumber' }
+              status: { $ref: '#/components/schemas/ShopOrderStatus' }
+    CustomerOrderListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/CustomerOrderListItem' }
+        meta: { $ref: '#/components/schemas/CursorMeta' }
+
     # ---------- recordFulfillmentEvent ----------
     FulfillmentEventRequest:
       type: object
@@ -12534,3 +12634,9 @@ components:
 #     guest's 201 puts the order number in the guest's session; the response does not change.
 # 77. The guest order lookup (2026-12-01; 06 note 89): `lookupOrder` (proposed name) is added
 #     under `paths`, built in R1-S part 5a, with `LookupOrderRequest` and `LookupOrderResponse`.
+# 78. The account's orders (2026-12-03; 06 note 90): `listMyOrders` moves from
+#     `x-pending-operations` to `paths` (`GET /api/v1/me/orders`), built in R1-S part 5c with
+#     the new `CustomerOrderListItem` and `CustomerOrderListResponse` schemas and the shared
+#     `Cursor`, `Limit` and `CursorMeta`; `getMyOrder`, built in the same part, says what its
+#     `late`, `shipment`, `payment.amount_due`, `timeline` and `can_cancel` hold as built. Its
+#     schemas do not change.

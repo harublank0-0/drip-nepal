@@ -19,6 +19,7 @@ import type IdentityAccountTransformer from '#transformers/identity/account_tran
 import type IdentityAddressTransformer from '#transformers/identity/address_transformer'
 import type LegalDocumentTransformer from '#transformers/legal_document_transformer'
 import type LogisticsLocationTransformer from '#transformers/logistics/location_transformer'
+import type OrdersCustomerOrderTransformer from '#transformers/orders/customer_order_transformer'
 import type OrdersTrackedOrderTransformer from '#transformers/orders/tracked_order_transformer'
 import type SellerInventoryTransformer from '#transformers/seller/inventory_transformer'
 import type SellerLogisticsTransformer from '#transformers/seller/logistics_transformer'
@@ -93,6 +94,10 @@ export namespace Data {
     }
   }
   export namespace Orders {
+    export type CustomerOrder = InferData<OrdersCustomerOrderTransformer>
+    export namespace CustomerOrder {
+      export type Variants = InferVariants<OrdersCustomerOrderTransformer>
+    }
     export type TrackedOrder = InferData<OrdersTrackedOrderTransformer>
     export namespace TrackedOrder {
       export type Variants = InferVariants<OrdersTrackedOrderTransformer>
