@@ -197,6 +197,7 @@ test.group('T-ORD-015 the account orders API', (group) => {
       { query: 'cursor=bm90LWEtY3Vyc29y', field: 'cursor' },
       { query: `cursor=${forgedCursor('2026-13-45T99:99:99.000000Z')}`, field: 'cursor' },
       { query: `cursor=${forgedCursor('2026-02-30T10:00:00.000000Z')}`, field: 'cursor' },
+      { query: `cursor=${forgedCursor('0000-01-01T00:00:00.000000Z')}`, field: 'cursor' },
     ])
     .run(async ({ assert }, { query, field }) => {
       const { client } = await customer()

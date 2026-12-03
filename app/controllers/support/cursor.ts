@@ -97,7 +97,8 @@ const TIMESTAMP_KEY = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/
  * 500 (R1-S part 5c review).
  */
 const isTimestampKey = (value: string) => {
-  if (!TIMESTAMP_KEY.test(value)) return false
+  // PostgreSQL has no year 0, which `Date` would accept.
+  if (!TIMESTAMP_KEY.test(value) || value.startsWith('0000-')) return false
   const instant = new Date(`${value.slice(0, 19)}Z`)
   return (
     !Number.isNaN(instant.getTime()) && instant.toISOString().slice(0, 19) === value.slice(0, 19)
