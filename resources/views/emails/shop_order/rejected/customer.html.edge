@@ -7,7 +7,7 @@
   tells the customer that nothing was charged, lists the lines and links the order's
   page (`trackUrl`, as the order-placed email does). It names no recipient and no
   street. Every value is printed escaped. Values: `t`, `number` (the shop order's),
-  `orderNumber`, `shopName`, `lines`, `total`, `reason`, `trackUrl`, `trackDays` for a
+  `orderNumber`, `shopName`, `lines`, `total`, `reason`, `trackUrl`, `trackUntil` for a
   guest's order, `district` when known, and `support_email` and `support_phone` when
   configured.
 --}}
@@ -89,11 +89,11 @@
     <br />
     {{ trackUrl }}
   </p>
-  @if(trackDays)
+  @if(trackUntil)
     <p style="margin: 0 0 16px;">
       {{
         t('emails.shop_order.rejected.customer.track_expiry', {
-          days: trackDays,
+          until: trackUntil,
         })
       }}
     </p>

@@ -77,8 +77,9 @@ import type {
  *   AC-FR-NOT-002-1): the event ID is the shop order's ID and the one recipient the
  *   order's customer, at the order's `customer_email_snapshot`, as for `order.placed`
  *   (a guest who gave none gets no row, with a warning). The key's recipient part is
- *   the customer's ID, or the word `guest`; one shop order has one of the two
- *   templates at most, since a shop order is accepted or rejected once.
+ *   the customer's ID, or the word `guest`. A shop order that is accepted and then
+ *   rejected (a late rejection, 05 §6.1) has both templates; `send_email` fails the
+ *   "accepted" row of a shop order rejected meanwhile as `superseded`.
  * An order or shop order that does not exist gets no row, with a warning, as a
  * missing token does. Log lines carry IDs only, never the address or its hash
  * (docs/09 §7.2).

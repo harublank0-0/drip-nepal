@@ -25,9 +25,11 @@ import { shopOrderOutcome, type ShopOrderOutcome } from '#modules/orders/queries
  * From `accepted`, the live shipment must still be `pending` or `packed`: once a
  * courier booking is requested, or the parcel has left, the rejection answers 409
  * `INVALID_STATE_TRANSITION` until the booking is cancelled (05 §6.3 "Rejection after
- * booking"), so `cod_amount_minor` and the `shipment_items` rows stay true. A manual
- * shipment of a rejected shop order keeps its last state and is shown as cancelled
- * because its shop order is terminal (05 §6.3).
+ * booking"), so `cod_amount_minor` and the `shipment_items` rows stay true. The 409
+ * says `current_status` of the shop order, as 06 §5.1 defines it, and why in its
+ * `detail`: cancel the booking while one can still be cancelled (before the pickup),
+ * else that the parcel has shipped. A manual shipment of a rejected shop order keeps
+ * its last state, and the seller's pages show it as no parcel (05 §6.3).
  *
  * In that transaction: the shop order's compare-and-set from its current status,
  * setting `rejection_reason` and `rejected_at`; every line's `rejected_quantity` set
@@ -41,6 +43,26 @@ import { shopOrderOutcome, type ShopOrderOutcome } from '#modules/orders/queries
  * customer's email, sent as a job in the same transaction. A rejection from
  * `accepted` is a late rejection for the shop's metrics: its event's `from` says so.
  */
+// The live shipment states in which an accepted shop order can still be rejected (05 §6.1).
+const REJECTABLE_SHIPMENTS: ReadonlySet<string> = new Set(['pending', 'packed'])
+
+// The courier booking states a cancellation can still end (05 §6.3: before the pickup).
+const OPEN_BOOKINGS: ReadonlySet<string> = new Set([
+  'booking_requested',
+  'booked',
+  'booking_failed',
+  'needs_reconciliation',
+])
+
+// What the vendor can do about a refused late rejection, by the shipment's state.
+function refusalDetail(shipmentStatus: string | null) {
+  if (shipmentStatus === null) return 'This order has no parcel, so it cannot be rejected now.'
+  if (OPEN_BOOKINGS.has(shipmentStatus)) {
+    return 'Cancel the courier booking before rejecting this order.'
+  }
+  return 'This order has already shipped, so it can no longer be rejected.'
+}
+
 export async function rejectShopOrder<T>(
   command: {
     shopId: string
@@ -63,13 +85,9 @@ export async function rejectShopOrder<T>(
     )
     const from: string = shopOrder.status
     assertTransition(SHOP_ORDER, shopOrder.status, 'rejected')
-    if (from === 'accepted' && (!shipment || !['pending', 'packed'].includes(shipment.status))) {
-      throw conflict(
-        shipment?.status ?? 'none',
-        shipment?.logistics_account_id
-          ? 'Cancel the courier booking before rejecting this order.'
-          : 'This order has already shipped, so it can no longer be rejected.'
-      )
+    if (from === 'accepted' && (!shipment || !REJECTABLE_SHIPMENTS.has(shipment.status))) {
+      // `current_status` is the shop order's (06 §5.1); the shipment is why, in the detail.
+      throw conflict(from, refusalDetail(shipment?.status ?? null))
     }
 
     const moved = await trx

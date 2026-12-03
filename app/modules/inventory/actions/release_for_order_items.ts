@@ -1,5 +1,6 @@
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { InvariantViolation } from '#exceptions/programming_errors'
+import { sendJob } from '#modules/platform/jobs'
 
 /*
  * `releaseForOrderItems` (docs/05 §5.5; 04a §8.1 to §8.3; R1-S part 6b-i): gives
@@ -17,6 +18,12 @@ import { InvariantViolation } from '#exceptions/programming_errors'
  * compare-and-set in `id` order (level 8). Each released reservation writes one
  * `release` movement (`reserved_delta = −quantity`, `on_hand` unchanged) that
  * references it, which the exactly-once index of 04a §8.3 backs.
+ *
+ * The released units are available again, so `in_stock` and the size and colour
+ * filters of the product's listing may change: one `catalog.refresh_listing` job is
+ * sent for each product that got stock back, in the same transaction and without a
+ * `singletonKey`, as every other reservation change does (05 §4.7, which sends it
+ * "on any reservation change on a product").
  *
  * A projection that has fewer reserved units than the reservations hold, or a
  * reservation that another writer moved, means the stock and its journal disagree
@@ -87,6 +94,18 @@ export async function releaseForOrderItems(
         request_id: command.requestId,
       }))
     )
+    const variants: { product_id: string }[] = await trx
+      .from('product_variants')
+      .where('shop_id', command.shopId)
+      .whereIn('id', [...perVariant.keys()])
+      .distinct('product_id')
+    for (const variant of variants) {
+      await sendJob(trx, 'catalog.refresh_listing', {
+        product_id: variant.product_id,
+        request_id: command.requestId,
+        causation_id: null,
+      })
+    }
   }
   return open.length
 }

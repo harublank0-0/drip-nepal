@@ -9,9 +9,11 @@ import {
   type RejectionReason,
   type ShopOrderAction,
 } from '@shared/ui/shop_order_actions'
+import { splitServerErrors } from '@shared/api/problem'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useIntentKey } from '~/hooks/use_intent_key'
+import { messageFor } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Button } from '~/components/ui/button'
 import { ConfirmDialog } from '~/components/common/confirm_dialog'
@@ -89,12 +91,14 @@ export function focusPageHeading() {
   document.querySelector<HTMLElement>('#main h1')?.focus()
 }
 
-// A refusal that tells the page its data is out of date: the order or the shop's status changed.
+// A refusal that tells the page its data is out of date: the order, the shop's status or the
+// caller's role changed, so the actions it offers (08 §8.3, 06 §5.2 "hide the action") are read again.
 function reloadFor(problem: Problem) {
   if (
     problem.code === 'INVALID_STATE_TRANSITION' ||
     problem.code === 'NOT_FOUND' ||
-    problem.code === 'SHOP_NOT_ACTIVE'
+    problem.code === 'SHOP_NOT_ACTIVE' ||
+    problem.code === 'FORBIDDEN'
   ) {
     router.reload()
   }
@@ -207,12 +211,15 @@ export function RejectOrderDialog({
   const [reason, setReason] = useState<RejectionReason | ''>('')
   const [note, setNote] = useState('')
   const [reasonMissing, setReasonMissing] = useState(false)
+  // What the server said about the two fields (a note NFC made too long, say): under the field.
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({})
   const [problem, setProblem] = useState<Problem | null>(null)
   const [offline, setOffline] = useState(false)
 
   async function reject() {
     setProblem(null)
     setOffline(false)
+    setFieldErrors({})
     // Nothing is sent without a reason (AC-J12-05); the field says so and takes focus.
     if (reason === '') {
       setReasonMissing(true)
@@ -242,7 +249,10 @@ export function RejectOrderDialog({
     }
     const found = outcome.problem
     if (found.code === 'RATE_LIMITED') return
-    setProblem(found)
+    const split = splitServerErrors(found, new Set(['reason', 'note']), messageFor)
+    setFieldErrors(Object.fromEntries(split.fields))
+    // Only what no field took goes to the alert; a refusal without field items shows as it is.
+    setProblem(split.fields.size > 0 && split.formLevel.length === 0 ? null : found)
     reloadFor(found)
   }
 
@@ -268,7 +278,9 @@ export function RejectOrderDialog({
           value,
           label: t(REJECTION_LABEL[value]),
         }))}
-        errors={reasonMissing ? [t('seller.order.reject_reason_required')] : []}
+        errors={
+          reasonMissing ? [t('seller.order.reject_reason_required')] : (fieldErrors.reason ?? [])
+        }
         onChange={(next) => {
           setReason(next)
           setReasonMissing(false)
@@ -280,8 +292,11 @@ export function RejectOrderDialog({
         description={t('common.form.permanent_note')}
         maxLength={ORDER_LIMITS.rejectionNote}
         value={note}
-        errors={[]}
-        onChange={setNote}
+        errors={fieldErrors.note ?? []}
+        onChange={(next) => {
+          setNote(next)
+          setFieldErrors((previous) => ({ ...previous, note: [] }))
+        }}
         onBlur={() => undefined}
       />
       <ProblemAlert problem={problem} offline={offline} entity="shop_order" />
@@ -351,46 +366,68 @@ export function OrderActionButtons({
 }
 
 /*
- * The list's row shortcut: "Accept", named "Accept order <number>", opening
- * the same dialog as the order page's button. The list offers no rejection:
- * it asks for a reason, which the order's own page has room for (08 §2.5).
+ * The list's row shortcut: "Accept", named "Accept order <number>" (a table of buttons all
+ * named "Accept" would be ambiguous, 08 §1.4, §7.2), which only asks `onPress` to open the
+ * list's one dialog (`useRowAccept`). The list offers no rejection: it asks for a reason,
+ * which the order's own page has room for (08 §2.5).
  */
 export function AcceptRowButton({
-  shopSlug,
   number,
+  onPress,
+}: {
+  number: string
+  onPress: (number: string, button: HTMLElement) => void
+}) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      aria-label={t('seller.orders.accept_order', { number })}
+      className={ACTION_BUTTON}
+      onClick={(event) => onPress(number, event.currentTarget)}
+    >
+      {t('seller.orders.accept')}
+    </Button>
+  )
+}
+
+/*
+ * The list's one acceptance dialog, which the rows' buttons open for their order. It lives
+ * outside the rows: a refusal reads the list again, and the row it came from may leave the
+ * filtered list or stop offering Accept, but the dialog must stay to say why (08 §7.3),
+ * as it does on the order's page. Returns what the rows call to open it (`press`) and the
+ * dialog to render once, beside the table; each opening mounts its own (a `key`), so it
+ * starts with its own idempotency key. `onDone` gets the number that was accepted.
+ */
+export function useRowAccept({
+  shopSlug,
   onDone,
 }: {
   shopSlug: string
-  number: string
-  onDone: (outcome: OrderOutcome) => void
+  onDone: (number: string) => void
 }) {
   const control = useOrderDialog()
-  return (
-    <>
-      <Button
-        type="button"
-        variant="outline"
-        aria-label={t('seller.orders.accept_order', { number })}
-        className={ACTION_BUTTON}
-        onClick={(event) => control.show(event.currentTarget)}
-      >
-        {t('seller.orders.accept')}
-      </Button>
-      {/* Mounted per opening: the first press makes `turn` 1. */}
-      {control.turn > 0 && (
-        <AcceptOrderDialog
-          key={control.turn}
-          shopSlug={shopSlug}
-          number={number}
-          open={control.open}
-          onOpenChange={control.setOpen}
-          onDone={(outcome) => {
-            control.finish()
-            onDone(outcome)
-          }}
-          onCloseAutoFocus={control.onCloseAutoFocus}
-        />
-      )}
-    </>
-  )
+  const [target, setTarget] = useState<string | null>(null)
+  const dialog =
+    target !== null && control.turn > 0 ? (
+      <AcceptOrderDialog
+        key={control.turn}
+        shopSlug={shopSlug}
+        number={target}
+        open={control.open}
+        onOpenChange={control.setOpen}
+        onDone={() => {
+          control.finish()
+          onDone(target)
+        }}
+        onCloseAutoFocus={control.onCloseAutoFocus}
+      />
+    ) : null
+  return {
+    press: (number: string, button: HTMLElement) => {
+      setTarget(number)
+      control.show(button)
+    },
+    dialog,
+  }
 }

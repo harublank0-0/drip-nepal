@@ -2,7 +2,7 @@
   shop_order.rejected.customer, the plain-text part (AC-FR-NOT-001-3). A text-only
   template: it prints the raw values, because text/plain has no markup context
   (docs/07 TM-11, docs/09 §11.2). Values: `t`, `number`, `orderNumber`, `shopName`,
-  `lines`, `total`, `reason`, `trackUrl`, `trackDays` for a guest's order, `district`
+  `lines`, `total`, `reason`, `trackUrl`, `trackUntil` for a guest's order, `district`
   when known, and `support_email` and `support_phone` when configured.
 --}}
 {{{ t('emails.shop_order.rejected.customer.intro', { shop: shopName, number: number, order: orderNumber }) }}}
@@ -26,8 +26,8 @@
 
 @end
 {{{ t('emails.shop_order.rejected.customer.track_action') }}}: {{{ trackUrl }}}
-@if(trackDays)
-{{{ t('emails.shop_order.rejected.customer.track_expiry', { days: trackDays }) }}}
+@if(trackUntil)
+{{{ t('emails.shop_order.rejected.customer.track_expiry', { until: trackUntil }) }}}
 @end
 
 {{{ t('emails.shop_order.rejected.customer.help', { order: orderNumber }) }}}

@@ -7,7 +7,11 @@ import { shopOrderActions, shownShipmentStatus } from '@shared/ui/shop_order_act
 import { t } from '~/lib/i18n'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table'
 import { StatusBadge } from '~/components/common/status_badge'
-import { AcceptRowButton, focusPageHeading } from '~/components/seller/shop_order_actions'
+import {
+  AcceptRowButton,
+  focusPageHeading,
+  useRowAccept,
+} from '~/components/seller/shop_order_actions'
 
 /*
  * The order queue of `/seller/{shopSlug}/orders` (docs/08 §2.5, §6.3, §7.2, §7.5;
@@ -22,9 +26,10 @@ import { AcceptRowButton, focusPageHeading } from '~/components/seller/shop_orde
  * button, the row shortcut of 08 §2.5, named with the order's number; rejecting
  * is on the order's page. The table has an "Actions" column, its header read by
  * screen readers only, when a row on the page has the button, and a card has its
- * own button row. After an acceptance a toast says so, the list is read again and
- * focus goes to the page's heading, since the row may have left the filtered list
- * (08 §7.3 rule 1).
+ * own button row. One acceptance dialog serves the whole list and lives outside its
+ * rows, so a refusal that reads the list again, and takes the row away, still shows
+ * why. After an acceptance a toast says so, the list is read again and focus goes to
+ * the page's heading, since the row may have left the filtered list (08 §7.3 rule 1).
  *
  * Each row shows what `listShopOrders` answers and nothing worked out here: the
  * number and its order's, when it was placed, its status with the "Late" chip
@@ -165,6 +170,8 @@ export function ShopOrdersTable({
   canProcess: boolean
 }) {
   const withActions = orders.some((item) => offersAccept(item, canProcess))
+  // One acceptance dialog for the whole list, outside its rows (`useRowAccept`).
+  const accept = useRowAccept({ shopSlug, onDone: accepted })
   return (
     <>
       <div
@@ -229,11 +236,7 @@ export function ShopOrdersTable({
                 {withActions && (
                   <TableCell>
                     {offersAccept(item, canProcess) && (
-                      <AcceptRowButton
-                        shopSlug={shopSlug}
-                        number={item.number}
-                        onDone={() => accepted(item.number)}
-                      />
+                      <AcceptRowButton number={item.number} onPress={accept.press} />
                     )}
                   </TableCell>
                 )}
@@ -285,16 +288,13 @@ export function ShopOrdersTable({
             </dl>
             {offersAccept(item, canProcess) && (
               <div className="pt-1">
-                <AcceptRowButton
-                  shopSlug={shopSlug}
-                  number={item.number}
-                  onDone={() => accepted(item.number)}
-                />
+                <AcceptRowButton number={item.number} onPress={accept.press} />
               </div>
             )}
           </li>
         ))}
       </ul>
+      {accept.dialog}
     </>
   )
 }

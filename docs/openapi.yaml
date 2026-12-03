@@ -6237,16 +6237,18 @@ paths:
         Rules (05 §6.1, §6.3): the shop order is `awaiting_acceptance`, or `accepted` while its
         live shipment is `pending` or `packed` (a late rejection, counted for the shop's metrics
         by the event's `from`). Any other status, a shipment that has left, or a courier booking
-        that has been requested, is 409 `INVALID_STATE_TRANSITION` with `current_status` and, for
-        a booking, the advice to cancel it first.
+        that has been requested, is 409 `INVALID_STATE_TRANSITION` whose `current_status` is the
+        shop order's (`accepted`, 06 §5.1) and whose `detail` says why: cancel the booking while
+        it can still be cancelled (before the pickup), else that the parcel has shipped.
         Side effects, in one transaction with the order, shop order, shipment, COD payment,
         stock and reservation rows locked in the order of 05 §4.4: the shop order's compare-and-set
         to `rejected` with `rejection_reason` and `rejected_at`; every line's `rejected_quantity`
         set to its remaining units; the COD payment `awaiting_collection` to `cancelled`, its
         amount unchanged (refunds of a gateway payment are R1.1's); every open reservation
         `released` with one `release` movement each (`reason_code` `rejected_by_shop`,
-        `reserved_delta` the units, `on_hand` unchanged, 05 §5.5) and `inventory_items.reserved`
-        lowered by the same units; the `shop_order.rejected` event, visible to the customer, with
+        `reserved_delta` the units, `on_hand` unchanged, 05 §5.5), `inventory_items.reserved`
+        lowered by the same units, and one `catalog.refresh_listing` job for each product that
+        got stock back (05 §4.7); the `shop_order.rejected` event, visible to the customer, with
         `{from, to, reason, note?}`; the parent order's status recomputed (`cancelled` when no
         shop order is live, with an `order.status_changed` event); audit `shop_order.reject`
         with the reason code and never the note; and the job `notifications.dispatch` for

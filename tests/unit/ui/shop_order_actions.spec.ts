@@ -14,7 +14,7 @@ import {
  * T-ORD-017 (docs/10 §6; R1-S part 6b-i): the actions the seller's order page and list
  * offer, table-driven over every shop order status and shipment status
  * (05 §6.1: accept and reject from `awaiting_acceptance`; a late rejection from
- * `accepted` while the live shipment is absent, `pending` or `packed`; 02 J-12
+ * `accepted` while the live shipment is `pending` or `packed`; 02 J-12
  * steps 4 and 5, AC-J12-03, AC-J12-14), and the body of a whole rejection. The
  * page only offers: the server decides.
  */
@@ -45,10 +45,10 @@ test.group('T-ORD-017 the actions an order offers', () => {
     }
   })
 
-  test('T-ORD-017 an accepted order offers a late rejection while its shipment is absent, pending or packed', ({
+  test('T-ORD-017 an accepted order offers a late rejection while its shipment is pending or packed', ({
     assert,
   }) => {
-    for (const shipmentStatus of [null, 'pending', 'packed']) {
+    for (const shipmentStatus of ['pending', 'packed']) {
       assert.deepEqual(
         shopOrderActions({ status: 'accepted', shipmentStatus }, true),
         ['reject'],
@@ -57,9 +57,10 @@ test.group('T-ORD-017 the actions an order offers', () => {
     }
   })
 
-  test('T-ORD-017 an accepted order whose parcel is booked, shipped or beyond offers nothing', ({
+  test('T-ORD-017 an accepted order whose parcel is booked, shipped or beyond, or that has none, offers nothing', ({
     assert,
   }) => {
+    assert.deepEqual(shopOrderActions({ status: 'accepted', shipmentStatus: null }, true), [])
     for (const shipmentStatus of SHIPMENT_STATUSES) {
       if (shipmentStatus === 'pending' || shipmentStatus === 'packed') continue
       assert.deepEqual(
@@ -81,7 +82,6 @@ test.group('T-ORD-017 the actions an order offers', () => {
       }
     }
     const expected: Record<string, ShopOrderAction[]> = {
-      'accepted/null': ['reject'],
       'accepted/pending': ['reject'],
       'accepted/packed': ['reject'],
     }

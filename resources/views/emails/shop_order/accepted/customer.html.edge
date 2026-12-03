@@ -4,10 +4,10 @@
   customer, for one shop order. It says the shop accepted the parcel, lists its lines
   and the total, which is the cash to pay when the parcel arrives, and links the
   order's page (`trackUrl`, as the order-placed email does: a guest's signed link
-  with the sentence that it works for `trackDays` days, or an account's
+  with the sentence that it works until `trackUntil`, or an account's
   `/account/orders/{number}`). It names no recipient and no street, only the delivery
   district. Every value is printed escaped. Values: `t`, `number` (the shop order's),
-  `orderNumber`, `shopName`, `lines`, `total`, `trackUrl`, `trackDays` for a guest's
+  `orderNumber`, `shopName`, `lines`, `total`, `trackUrl`, `trackUntil` for a guest's
   order, `district` when known, and `support_email` and `support_phone` when
   configured.
 --}}
@@ -42,11 +42,11 @@
     <br />
     {{ trackUrl }}
   </p>
-  @if(trackDays)
+  @if(trackUntil)
     <p style="margin: 0 0 16px;">
       {{
         t('emails.shop_order.accepted.customer.track_expiry', {
-          days: trackDays,
+          until: trackUntil,
         })
       }}
     </p>

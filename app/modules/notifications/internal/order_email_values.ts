@@ -11,6 +11,7 @@ import {
 } from '#modules/orders/queries'
 import type { ShopContact } from '#modules/shops/queries'
 import type { EmailValues } from '#modules/notifications/internal/render_email'
+import { formatDateTime } from '#shared/format/date'
 import { formatNPR } from '#shared/format/money'
 
 /*
@@ -110,7 +111,9 @@ export function shopOrderValues(shopOrder: ShopOrderEmail, shop: ShopContact): E
  * AC-FR-NOT-002-1; R1-S part 6b-i): one shop order's email to the order's customer.
  * Values: `number` (the shop order's), `orderNumber`, `shopName`, `lines`, `total` (what
  * the courier collects for the parcel), `trackUrl` (`trackUrlOf`, the same link as the
- * order-placed email), `trackDays` for a guest's order only, `district` when the
+ * order-placed email), `trackUntil` for a guest's order only, while its link has not
+ * expired: the Kathmandu time it expires, `ORDER_LINK_DAYS` after the order was placed,
+ * which is sooner than 90 days from this email (R1-S part 6b-i review), `district` when the
  * order's snapshot has it and, for the rejection, `reason`, the code of
  * `shop_orders.rejection_reason` that the template turns into a sentence. The vendor's
  * note is never read, and no recipient name, phone or street either.
@@ -125,7 +128,10 @@ export function shopOrderCustomerValues(data: ShopOrderCustomerEmail): EmailValu
     total: formatNPR(shopOrder.totalMinor),
     trackUrl: trackUrlOf(order),
   }
-  if (order.customerUserId === null) values.trackDays = ORDER_LINK_DAYS
+  if (order.customerUserId === null) {
+    const expiry = orderLinkExpiry(order.placedAt)
+    if (expiry.getTime() > Date.now()) values.trackUntil = formatDateTime(expiry.toISOString())
+  }
   if (shopOrder.districtName) values.district = shopOrder.districtName
   if (data.rejectionReason !== null) values.reason = data.rejectionReason
   return values

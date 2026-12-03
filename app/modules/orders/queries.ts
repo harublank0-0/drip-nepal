@@ -627,7 +627,8 @@ export async function orderConfirmation(
  *   shipped and delivered times. The status is the row's own; the page's
  *   transformer reduces it to what the customer is told.
  * - The timeline is the order's `order_events` with `visibility = 'customer'`
- *   (04a §11.4), oldest first (`created_at`, then `id`, which follows time):
+ *   (04a §11.4), except the parent's own `order.status_changed` (`UNLISTED_CUSTOMER_EVENTS`),
+ *   oldest first (`created_at`, then `id`, which follows time):
  *   each one's `type`, its time and the number of the shop order it concerns,
  *   null for an order-level event. Neither `data`, nor the actor, nor a
  *   `shop` or `internal` row is read, so no free text and no contact data can
@@ -701,12 +702,22 @@ async function liveShipmentsByShopOrder(
   )
 }
 
+/*
+ * Customer-visible events the customer's order pages do not list (R1-S part 6b-i):
+ * `order.status_changed` is the parent's own status change, written with every shop order
+ * decision (05 §6.2), and the shop order's event of the same decision (`shop_order.accepted`,
+ * `shop_order.rejected`) already tells the customer, so a line "The order was updated" beside
+ * it would only repeat it. The event stays `customer`-visible for the record (04a §11.4).
+ */
+const UNLISTED_CUSTOMER_EVENTS = ['order.status_changed']
+
 async function customerEventsOf(client: Reader, orderId: string): Promise<TrackedEvent[]> {
   const rows: { type: string; created_at: Date; shop_order_number: string | null }[] = await client
     .from('order_events as e')
     .leftJoin('shop_orders as so', 'so.id', 'e.shop_order_id')
     .where('e.order_id', orderId)
     .where('e.visibility', 'customer')
+    .whereNotIn('e.type', UNLISTED_CUSTOMER_EVENTS)
     .orderBy('e.created_at', 'asc')
     .orderBy('e.id', 'asc')
     .select('e.type', 'e.created_at', 'so.number as shop_order_number')
@@ -995,6 +1006,7 @@ export async function customerOrder(
     .from('order_events')
     .where('order_id', order.id)
     .where('visibility', 'customer')
+    .whereNotIn('type', UNLISTED_CUSTOMER_EVENTS)
     .orderBy('created_at', 'asc')
     .orderBy('id', 'asc')
     .select('shop_order_id', 'type', 'created_at')

@@ -25,8 +25,9 @@ export type RejectionReason = (typeof REJECTION_REASONS)[number]
 
 export type ShopOrderAction = 'accept' | 'reject'
 
-// The shipment states, or none, in which an accepted order can still be rejected.
-const LATE_REJECTION_SHIPMENTS: ReadonlySet<string | null> = new Set([null, 'pending', 'packed'])
+// The live shipment states in which an accepted order can still be rejected. An accepted order
+// always has a live shipment (05 §6.3), so "none" is not offered, as the server refuses it.
+const LATE_REJECTION_SHIPMENTS: ReadonlySet<string | null> = new Set(['pending', 'packed'])
 
 export function shopOrderActions(
   order: { status: string; shipmentStatus: string | null },

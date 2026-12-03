@@ -2,6 +2,7 @@ import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import { resetDeliveryFeeCache } from '#modules/logistics/delivery_fee'
 import { bookCourierShipment } from '#modules/orders/actions/book_courier_shipment'
+import { trackedOrder } from '#modules/orders/queries'
 import { deriveOrderStatus } from '#modules/orders/domain/derive_order_status'
 import { resetCheckoutStatusCache } from '#modules/platform/settings'
 import { world } from '#tests/support/catalog'
@@ -16,6 +17,7 @@ import {
   insertAccountOrder,
   orderLines,
   placeBody,
+  placedAccountOrder,
   placedGuestOrder,
   savedAddress,
   tee,
@@ -137,6 +139,12 @@ async function statusOf(order: Placed & { shopOrderNumber: string }) {
   return rows.shopOrder.status as string
 }
 
+// How many `catalog.refresh_listing` jobs name the product, sent so far in the test's transaction.
+async function refreshesOf(productId: string) {
+  const jobs = await queued<{ product_id: string }>('catalog.refresh_listing')
+  return jobs.filter((job) => job.data.product_id === productId).length
+}
+
 const auditOf = (shopOrderId: string, action: string) =>
   db.from('audit_logs').where({ subject_id: shopOrderId, action })
 
@@ -165,6 +173,7 @@ test.group('T-ORD-017 acceptShopOrder', (group) => {
     const before = await rowsOf(order)
     assert.equal(before.shipments.length, 0)
     const reservedBefore = before.reservations.map((row) => row.status)
+    const refreshesBefore = await refreshesOf(order.made.productId)
 
     const response = await send(
       order.w.owner,
@@ -223,6 +232,8 @@ test.group('T-ORD-017 acceptShopOrder', (group) => {
 
     assert.lengthOf(await dispatchedFor('shop_order.accepted', after.shopOrder.id), 1)
     assert.lengthOf(await dispatchedFor('shop_order.rejected', after.shopOrder.id), 0)
+    // The reservations stay committed, so the listing needs no refresh.
+    assert.equal(await refreshesOf(order.made.productId), refreshesBefore)
     // The answer holds nothing of the recipient (06 §7.5: it is stored with the key).
     assert.notMatch(response.text, /Sita|9841|Thamel|@/)
   })
@@ -293,6 +304,52 @@ test.group('T-ORD-017 acceptShopOrder', (group) => {
     assert.lengthOf(after.shipments, 0)
   })
 
+  test("T-ORD-017 the customer's timelines list the shop order's decision and not the parent's own status change (T-ORD-015)", async ({
+    assert,
+  }) => {
+    const account = await placedAccountOrder()
+    const accountNumber = `${account.number}-1`
+    const accepted = await send(
+      account.w.owner,
+      'POST',
+      acceptPath(account.w.shop.slug, accountNumber),
+      undefined,
+      withKey()
+    )
+    assert.equal(accepted.status, 200, accepted.text)
+    // Both events are `customer`-visible and written, for the record (04a §11.4)...
+    const written = await db
+      .from('order_events')
+      .join('orders', 'orders.id', 'order_events.order_id')
+      .where('orders.number', account.number)
+      .select('order_events.type')
+    const types = written.map((row) => row.type as string)
+    assert.include(types, 'order.status_changed')
+    // ...but the account's order page lists the shop order's own event once, and not the parent's.
+    const read = await call(account.client, 'GET', `/api/v1/me/orders/${account.number}`)
+    assert.equal(read.status, 200, read.text)
+    const timeline = read.body.data.shop_orders[0].timeline.map(
+      (event: { type: string }) => event.type
+    )
+    assert.include(timeline, 'shop_order.accepted')
+    assert.notInclude(timeline, 'order.status_changed')
+
+    // The guest's tracking page reads the same events through `trackedOrder`.
+    const guest = await placed()
+    const guestAccepted = await send(
+      guest.w.owner,
+      'POST',
+      acceptPath(guest.slug, guest.shopOrderNumber),
+      undefined,
+      withKey()
+    )
+    assert.equal(guestAccepted.status, 200, guestAccepted.text)
+    const tracked = await trackedOrder(guest.number, { customerUserId: null })
+    const trackedTypes = (tracked?.events ?? []).map((event) => event.type)
+    assert.include(trackedTypes, 'shop_order.accepted')
+    assert.notInclude(trackedTypes, 'order.status_changed')
+  })
+
   test('T-ORD-017 a body member is 422 unknown_field and a query parameter 400, before anything is written', async ({
     assert,
   }) => {
@@ -328,6 +385,7 @@ test.group('T-ORD-017 rejectShopOrder and T-ORD-004 the COD part', (group) => {
     const variants = [order.bm, order.wm]
     const reservedBefore = await Promise.all(variants.map(reservedOf))
     const onHandBefore = await Promise.all(variants.map(onHandOf))
+    const refreshesBefore = await refreshesOf(order.made.productId)
     const note = 'Sold the last pair in the shop'
 
     const response = await send(
@@ -414,6 +472,9 @@ test.group('T-ORD-017 rejectShopOrder and T-ORD-004 the COD part', (group) => {
     assert.notInclude(JSON.stringify(audits[0]), 'last pair')
 
     assert.lengthOf(await dispatchedFor('shop_order.rejected', after.shopOrder.id), 1)
+    // The released units are for sale again, so the product's listing is refreshed, once for the
+    // product whatever the number of its variants in the order (05 §4.7).
+    assert.equal(await refreshesOf(order.made.productId), refreshesBefore + 1)
     assert.notMatch(response.text, /last pair|Sita|9841|Thamel/)
   })
 
@@ -549,7 +610,9 @@ test.group('T-ORD-017 rejectShopOrder and T-ORD-004 the COD part', (group) => {
     )
     assert.equal(response.status, 409)
     assert.equal(response.body.code, 'INVALID_STATE_TRANSITION')
-    assert.equal(response.body.current_status, 'shipped')
+    // `current_status` is the shop order's (06 §5.1); the shipment is why, in the detail.
+    assert.equal(response.body.current_status, 'accepted')
+    assert.include(response.body.detail, 'already shipped')
     const after = await rowsOf(order)
     assert.equal(after.shopOrder.status, 'accepted')
     assert.equal(after.payment.status, 'awaiting_collection')
@@ -557,46 +620,65 @@ test.group('T-ORD-017 rejectShopOrder and T-ORD-004 the COD part', (group) => {
     assert.lengthOf(await dispatchedFor('shop_order.rejected', after.shopOrder.id), 0)
   })
 
-  test('T-ORD-017 a shop order with a courier booking cannot be rejected until the booking is cancelled: 409 with that advice (05 §6.3)', async ({
-    assert,
-  }) => {
-    const courier = await courierWorld()
-    await bookCourierShipment(
-      {
-        shopId: courier.shopId,
-        shopOrderNumber: courier.shopOrder.number,
-        accountId: courier.accountId,
-        pickupAddressId: courier.addressId,
-        serviceCode: 'Door2Door',
-        originBranchId: courier.originBranchId,
-        destinationBranchId: courier.destinationBranchId,
-      },
-      {
-        actor: {
-          type: 'shop_member',
-          userId: courier.ownerId,
-          role: `shop:${courier.shopId}:owner`,
-          requestId: null,
+  test(
+    'T-ORD-017 a courier parcel cannot be rejected: before its pickup the advice is to cancel the booking, after it the parcel has shipped (05 §6.3)'
+  )
+    .with([
+      { state: 'booking_requested', advice: 'Cancel the courier booking' },
+      { state: 'booked', advice: 'Cancel the courier booking' },
+      { state: 'shipped', advice: 'already shipped' },
+    ])
+    .run(async ({ assert }, { state, advice }) => {
+      const courier = await courierWorld()
+      await bookCourierShipment(
+        {
+          shopId: courier.shopId,
+          shopOrderNumber: courier.shopOrder.number,
+          accountId: courier.accountId,
+          pickupAddressId: courier.addressId,
+          serviceCode: 'Door2Door',
+          originBranchId: courier.originBranchId,
+          destinationBranchId: courier.destinationBranchId,
         },
-        idempotency: null,
-        present: (shipment) => shipment,
+        {
+          actor: {
+            type: 'shop_member',
+            userId: courier.ownerId,
+            role: `shop:${courier.shopId}:owner`,
+            requestId: null,
+          },
+          idempotency: null,
+          present: (shipment) => shipment,
+        }
+      )
+      // The courier's later answers, written as the booking job and the pickup will write them.
+      if (state !== 'booking_requested') {
+        await db
+          .from('shipments')
+          .where('shop_order_id', courier.shopOrder.id)
+          .update({
+            status: state,
+            external_shipment_id: '9001',
+            booked_at: new Date(),
+            ...(state === 'shipped' ? { shipped_at: new Date(), attempt_count: 1 } : {}),
+          })
       }
-    )
-    const owner = await signIn(courier.ownerId)
-    const response = await send(
-      owner,
-      'POST',
-      rejectPath(courier.slug, courier.shopOrder.number),
-      REJECT_WHOLE,
-      withKey()
-    )
-    assert.equal(response.status, 409)
-    assert.equal(response.body.code, 'INVALID_STATE_TRANSITION')
-    assert.equal(response.body.current_status, 'booking_requested')
-    assert.include(response.body.detail, 'courier booking')
-    const row = await db.from('shop_orders').where('id', courier.shopOrder.id).firstOrFail()
-    assert.equal(row.status, 'accepted')
-  })
+      const owner = await signIn(courier.ownerId)
+      const response = await send(
+        owner,
+        'POST',
+        rejectPath(courier.slug, courier.shopOrder.number),
+        REJECT_WHOLE,
+        withKey()
+      )
+      assert.equal(response.status, 409)
+      assert.equal(response.body.code, 'INVALID_STATE_TRANSITION')
+      // The shop order's status, not the shipment's (06 §5.1); the shipment is why, in the detail.
+      assert.equal(response.body.current_status, 'accepted')
+      assert.include(response.body.detail, advice)
+      const row = await db.from('shop_orders').where('id', courier.shopOrder.id).firstOrFail()
+      assert.equal(row.status, 'accepted')
+    })
 
   test('T-ORD-017 scope "items" is 422 not_available, items with scope "all" is 422 not_allowed, and the other bad bodies are refused before anything is written', async ({
     assert,

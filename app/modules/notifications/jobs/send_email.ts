@@ -87,7 +87,8 @@ import { isAccountNotice } from '#modules/notifications/jobs/dispatch'
  *   `shop_order.rejected`, R1-S part 6b-i): the same address as the order-placed
  *   email, the order's `customer_email_snapshot`, and the same three failures; a
  *   rejection email whose shop order has no rejection reason is `order_missing` too,
- *   because there is nothing true to print.
+ *   because there is nothing true to print, and an "accepted" email whose shop order
+ *   was rejected meanwhile (a late rejection) is `failed` with `superseded`.
  * `last_error` holds short reasons, never an address (04a §14.3): a final
  * reason is appended to the transport error before it, within 1,000
  * characters. Log lines hold IDs only (docs/09 §7.2).
@@ -393,6 +394,12 @@ function shopOrderCustomerSendable(
   template: EmailTemplate
 ): Ready | { reason: string } {
   if (!data) return { reason: 'order_missing' }
+  // A late rejection follows an acceptance (05 §6.1): an "accepted" email that has not left yet
+  // when the shop order is rejected would reach the customer after, or without, the news that
+  // matters, so the rejected email alone says it.
+  if (template === 'shop_order.accepted.customer' && data.status === 'rejected') {
+    return { reason: 'superseded' }
+  }
   if (template === 'shop_order.rejected.customer' && data.rejectionReason === null) {
     return { reason: 'order_missing' }
   }

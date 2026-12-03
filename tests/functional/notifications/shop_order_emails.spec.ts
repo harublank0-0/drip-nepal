@@ -10,6 +10,7 @@ import type { JobEnvelope, JobPayloads } from '#modules/platform/jobs'
 import { resetCheckoutStatusCache } from '#modules/platform/settings'
 import { dispatchNotification } from '#modules/notifications/jobs/dispatch'
 import { sendEmail } from '#modules/notifications/jobs/send_email'
+import { formatDateTime } from '#shared/format/date'
 import { formatNPR } from '#shared/format/money'
 import { world } from '#tests/support/catalog'
 import {
@@ -245,16 +246,11 @@ test.group('T-NOT-003 the customer emails of a shop order', (group) => {
     assert.equal(new URL(trackUrl).origin, new URL(appUrl).origin)
     assert.equal(verifyOrderLink(hmacKeys.orderLink.release(), token, new Date()), placed.number)
     const order = await db.from('orders').where('number', placed.number).firstOrFail()
-    assert.equal(
-      token,
-      signOrderLink(
-        hmacKeys.orderLink.release(),
-        placed.number,
-        orderLinkExpiry(order.placed_at as Date)
-      )
-    )
+    const expiresAt = orderLinkExpiry(order.placed_at as Date)
+    assert.equal(token, signOrderLink(hmacKeys.orderLink.release(), placed.number, expiresAt))
     for (const part of [message.text, message.html]) {
-      assert.include(part, 'The link works for 90 days')
+      // The expiry itself, not a day count: it is 90 days after the placement, not after this email.
+      assert.include(part, `The link works until ${formatDateTime(expiresAt.toISOString())}`)
     }
 
     const sent = await db.from('notification_deliveries').where('id', deliveryIds[0]).firstOrFail()
@@ -341,6 +337,28 @@ test.group('T-NOT-003 the customer emails of a shop order', (group) => {
       }
       assert.match(message.text, /View your order: https?:\/\/\S+\/track\/open\//)
     })
+
+  test('T-NOT-003 an accepted email still unsent when the shop order is rejected is failed as superseded, and the rejected email goes out alone (05 §6.1)', async ({
+    assert,
+  }) => {
+    const placed = await guestOrder(GUEST_EMAIL)
+    const accepted = await accept(placed.w, placed.shopOrderNumber)
+    const first = await dispatched(await eventOf('shop_order.accepted', accepted.id))
+    // A late rejection, before the first email has left.
+    const rejected = await reject(placed.w, placed.shopOrderNumber, 'out_of_stock')
+    const second = await dispatched(await eventOf('shop_order.rejected', rejected.id))
+
+    assert.deepEqual(await sendEmail(first.sends[0]), { kind: 'failed', reason: 'superseded' })
+    const row = await db
+      .from('notification_deliveries')
+      .where('id', first.deliveryIds[0])
+      .firstOrFail()
+    assert.equal(row.status, 'failed')
+    assert.include(row.last_error as string, 'superseded')
+    assert.equal(await sendKind(second.sends[0]), 'sent')
+    assert.lengthOf(emails.fake.sent, 1)
+    assert.equal(emails.fake.sent[0].template, 'shop_order.rejected.customer')
+  })
 
   test('T-NOT-003 a replayed dispatch inserts no second row and sends no second email [AC-FR-NOT-002-3]', async ({
     assert,
