@@ -1,0 +1,120 @@
+{{--
+  shop_order.accepted.customer, the HTML part (docs/09 §11.2): the "accepted" email
+  of acceptShopOrder (01 AC-FR-NOT-002-1; 02 J-12 step 4; R1-S part 6b-i), to the
+  customer, for one shop order. It says the shop accepted the parcel, lists its lines
+  and the total, which is the cash to pay when the parcel arrives, and links the
+  order's page (`trackUrl`, as the order-placed email does: a guest's signed link
+  with the sentence that it works for `trackDays` days, or an account's
+  `/account/orders/{number}`). It names no recipient and no street, only the delivery
+  district. Every value is printed escaped. Values: `t`, `number` (the shop order's),
+  `orderNumber`, `shopName`, `lines`, `total`, `trackUrl`, `trackDays` for a guest's
+  order, `district` when known, and `support_email` and `support_phone` when
+  configured.
+--}}
+@component('emails/layouts/html', {
+  t: t,
+  title: t('emails.shop_order.accepted.customer.subject', {
+    shopName: shopName,
+    orderNumber: orderNumber,
+  }),
+  footer: t('emails.shop_order.accepted.customer.footer'),
+})
+  <p style="margin: 0 0 16px;">
+    {{
+      t('emails.shop_order.accepted.customer.intro', {
+        shop: shopName,
+        number: number,
+        order: orderNumber,
+      })
+    }}
+  </p>
+  <p style="margin: 0 0 16px;">{{ t('emails.shop_order.accepted.customer.next') }}</p>
+  <p style="margin: 0 0 16px;">
+    <a
+      href="{{ trackUrl }}"
+      style="display: inline-block; padding: 12px 20px; border-radius: 6px; background-color: #18181b; color: #ffffff; font-weight: bold; text-decoration: none;"
+    >
+      {{ t('emails.shop_order.accepted.customer.track_action') }}
+    </a>
+  </p>
+  <p style="margin: 0 0 16px; color: #52525b; font-size: 14px; word-break: break-all;">
+    {{ t('emails.shop_order.accepted.customer.track_link_hint') }}
+    <br />
+    {{ trackUrl }}
+  </p>
+  @if(trackDays)
+    <p style="margin: 0 0 16px;">
+      {{
+        t('emails.shop_order.accepted.customer.track_expiry', {
+          days: trackDays,
+        })
+      }}
+    </p>
+  @end
+
+  <p style="margin: 0 0 8px; font-weight: bold;">
+    {{ t('emails.shop_order.accepted.customer.lines') }}
+  </p>
+  <table role="presentation" width="100%" style="border-collapse: collapse; margin: 0 0 16px;">
+    @each(line in lines)
+      <tr>
+        <td style="padding: 4px 12px 4px 0; vertical-align: top;">
+          {{
+            t('emails.shop_order.accepted.customer.line', {
+              quantity: line.quantity,
+              title: line.title,
+            })
+          }}
+          @if(line.variantLabel)
+            <br />
+            <span style="color: #52525b; font-size: 14px;">{{ line.variantLabel }}</span>
+          @end
+        </td>
+        <td style="padding: 4px 0; text-align: right; vertical-align: top; white-space: nowrap;">
+          {{ line.lineTotal }}
+        </td>
+      </tr>
+    @end
+
+    <tr>
+      <td style="padding: 8px 12px 4px 0; border-top: 1px solid #d4d4d8; font-weight: bold;">
+        {{ t('emails.shop_order.accepted.customer.total_label') }}
+      </td>
+      <td
+        style="padding: 8px 0 4px; border-top: 1px solid #d4d4d8; text-align: right; white-space: nowrap; font-weight: bold;"
+      >
+        {{ total }}
+      </td>
+    </tr>
+  </table>
+  <p style="margin: 0 0 16px;">{{ t('emails.shop_order.accepted.customer.cod') }}</p>
+  @if(district)
+    <p style="margin: 0 0 16px;">
+      {{
+        t('emails.shop_order.accepted.customer.district', {
+          district: district,
+        })
+      }}
+    </p>
+  @end
+
+  <p style="margin: 0 0 8px;">{{ t('emails.shop_order.accepted.customer.not_yours') }}</p>
+  @if(support_email)
+    <p style="margin: 0 0 8px;">
+      {{
+        t('emails.shop_order.accepted.customer.contact_email', {
+          email: support_email,
+        })
+      }}
+    </p>
+  @end
+  @if(support_phone)
+    <p style="margin: 0 0 8px;">
+      {{
+        t('emails.shop_order.accepted.customer.contact_phone', {
+          phone: support_phone,
+        })
+      }}
+    </p>
+  @end
+@end

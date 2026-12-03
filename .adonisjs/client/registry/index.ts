@@ -360,6 +360,18 @@ const routes = {
     tokens: [{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber","type":0,"val":"orders","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber","type":1,"val":"shopOrderNumber","end":""}],
     types: placeholder as Registry['getShopOrder']['types'],
   },
+  'acceptShopOrder': {
+    methods: ["POST"],
+    pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/accept',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/accept","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/accept","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/accept","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/accept","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/accept","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/accept","type":0,"val":"orders","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/accept","type":1,"val":"shopOrderNumber","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/accept","type":0,"val":"accept","end":""}],
+    types: placeholder as Registry['acceptShopOrder']['types'],
+  },
+  'rejectShopOrder': {
+    methods: ["POST"],
+    pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/reject',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/reject","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/reject","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/reject","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/reject","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/reject","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/reject","type":0,"val":"orders","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/reject","type":1,"val":"shopOrderNumber","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/reject","type":0,"val":"reject","end":""}],
+    types: placeholder as Registry['rejectShopOrder']['types'],
+  },
   'getLogisticsSettings': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/seller/shops/:shopSlug/logistics',

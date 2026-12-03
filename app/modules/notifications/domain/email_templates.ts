@@ -45,6 +45,14 @@
  *   contact address: the shop order's lines and total, the delivery
  *   district, and a link to the shop's seller area. No customer contact data
  *   (docs/07 §5.2).
+ * - `shop_order.accepted.customer`: the "accepted" email of `acceptShopOrder`
+ *   (01 AC-FR-NOT-002-1; R1-S part 6b-i), to the customer of the order, for one
+ *   shop order: its lines and total (the cash to pay when the parcel arrives),
+ *   and the same order link as the order-placed email.
+ * - `shop_order.rejected.customer`: the "rejected" email of `rejectShopOrder`,
+ *   to the customer, for one shop order: the reason as a label, its lines, the
+ *   assurance that nothing is owed, and the order link. The vendor's note is not
+ *   in it.
  */
 export const EMAIL_TEMPLATES = [
   'identity.password_reset',
@@ -57,6 +65,8 @@ export const EMAIL_TEMPLATES = [
   'identity.deletion_requested',
   'order.placed.customer',
   'shop_order.placed.shop',
+  'shop_order.accepted.customer',
+  'shop_order.rejected.customer',
 ] as const
 export type EmailTemplate = (typeof EMAIL_TEMPLATES)[number]
 

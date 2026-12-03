@@ -126,8 +126,32 @@ export type ShopOrderPlaced = {
   shop_order_id: string
 }
 
+/*
+ * The vendor accepted a shop order, by `acceptShopOrder` (01 AC-FR-NOT-002-1
+ * "accepted"; 02 J-12 step 4, AC-J12-03; R1-S part 6b-i): the customer gets one
+ * email for that shop order, so a two-shop order that two shops accept sends two.
+ * Its event ID is the shop order's ID, which the sender's transaction makes once, so
+ * a replay inserts no second delivery row. The payload carries that ID only: the
+ * address and the lines are read when the handlers run (docs/07 §3.8, 09 §7.2).
+ */
+export type ShopOrderAccepted = {
+  event: 'shop_order.accepted'
+  shop_order_id: string
+}
+
+/*
+ * The vendor rejected a shop order, whole, by `rejectShopOrder` (01 AC-FR-NOT-002-1
+ * "fully or partly rejected"; 02 J-12 step 5; R1-S part 6b-i): the customer gets one
+ * email for that shop order, with the reason as a label, never the vendor's note.
+ * The event ID and the payload are as for `shop_order.accepted`.
+ */
+export type ShopOrderRejected = {
+  event: 'shop_order.rejected'
+  shop_order_id: string
+}
+
 // The events about a placed order, each with its own template.
-export type OrderNotice = OrderPlaced | ShopOrderPlaced
+export type OrderNotice = OrderPlaced | ShopOrderPlaced | ShopOrderAccepted | ShopOrderRejected
 
 // The events `notifications.dispatch` turns into emails.
 export type NotificationEvent = UserTokenIssued | AccountNotice | OrderNotice

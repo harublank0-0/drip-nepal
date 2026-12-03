@@ -1,18 +1,30 @@
 import { Link } from '@adonisjs/inertia/react'
+import { router } from '@inertiajs/react'
+import { toast } from 'sonner'
 import { formatDateTime } from '@shared/format/date'
 import { formatNPR } from '@shared/format/money'
+import { shopOrderActions, shownShipmentStatus } from '@shared/ui/shop_order_actions'
 import { t } from '~/lib/i18n'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table'
 import { StatusBadge } from '~/components/common/status_badge'
+import { AcceptRowButton, focusPageHeading } from '~/components/seller/shop_order_actions'
 
 /*
  * The order queue of `/seller/{shopSlug}/orders` (docs/08 §2.5, §6.3, §7.2, §7.5;
- * 02 J-12 step 2; R1-S part 6a): a table from `md`, with a caption and column
- * headers, inside a labelled region that is its own scroll container and is
- * keyboard-focusable, and one card per shop order below `md`, with the same
+ * 02 J-12 steps 2 and 4; R1-S parts 6a and 6b-i): a table from `md`, with a caption
+ * and column headers, inside a labelled region that is its own scroll container and
+ * is keyboard-focusable, and one card per shop order below `md`, with the same
  * fields. The shop order's number is the row's header (`<th scope="row">`) and its
- * only link, to its page; no row click handler. Read only: accepting and rejecting
- * come with R1-S part 6b.
+ * only link, to its page; no row click handler.
+ *
+ * With `canProcess` (the caller has `shop.orders.process` and the shop's status
+ * opens the `orders_process` gate), a row that awaits acceptance has an "Accept"
+ * button, the row shortcut of 08 §2.5, named with the order's number; rejecting
+ * is on the order's page. The table has an "Actions" column, its header read by
+ * screen readers only, when a row on the page has the button, and a card has its
+ * own button row. After an acceptance a toast says so, the list is read again and
+ * focus goes to the page's heading, since the row may have left the filtered list
+ * (08 §7.3 rule 1).
  *
  * Each row shows what `listShopOrders` answers and nothing worked out here: the
  * number and its order's, when it was placed, its status with the "Late" chip
@@ -127,13 +139,32 @@ function OrderLink({ shopSlug, item }: { shopSlug: string; item: ShopOrderListIt
   )
 }
 
+// Whether the row offers "Accept": the order awaits acceptance and the caller may process orders.
+function offersAccept(item: ShopOrderListItem, canProcess: boolean) {
+  const actions = shopOrderActions(
+    { status: item.status, shipmentStatus: item.shipment_status },
+    canProcess
+  )
+  return actions.includes('accept')
+}
+
+// An acceptance from a row: a toast, the list read again, then the heading, since the row may have left it.
+function accepted(number: string) {
+  toast.success(t('seller.order.accepted_done', { number }))
+  router.reload({ onFinish: focusPageHeading })
+}
+
 export function ShopOrdersTable({
   shopSlug,
   orders,
+  canProcess,
 }: {
   shopSlug: string
   orders: ShopOrderListItem[]
+  // The caller has `shop.orders.process` and the shop's status opens the `orders_process` gate.
+  canProcess: boolean
 }) {
+  const withActions = orders.some((item) => offersAccept(item, canProcess))
   return (
     <>
       <div
@@ -157,6 +188,11 @@ export function ShopOrdersTable({
               <TableHead scope="col">{t('seller.orders.column.payment')}</TableHead>
               <TableHead scope="col">{t('seller.orders.column.shipment')}</TableHead>
               <TableHead scope="col">{t('seller.orders.column.deliver_to')}</TableHead>
+              {withActions && (
+                <TableHead scope="col">
+                  <span className="sr-only">{t('seller.orders.column.actions')}</span>
+                </TableHead>
+              )}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -185,11 +221,22 @@ export function ShopOrdersTable({
                   <PaymentBadge payment={item.payment} />
                 </TableCell>
                 <TableCell>
-                  <ShipmentCell status={item.shipment_status} />
+                  <ShipmentCell status={shownShipmentStatus(item.status, item.shipment_status)} />
                 </TableCell>
                 <TableCell>
                   <MaskedRecipientLines masked={item.recipient_masked} />
                 </TableCell>
+                {withActions && (
+                  <TableCell>
+                    {offersAccept(item, canProcess) && (
+                      <AcceptRowButton
+                        shopSlug={shopSlug}
+                        number={item.number}
+                        onDone={() => accepted(item.number)}
+                      />
+                    )}
+                  </TableCell>
+                )}
               </TableRow>
             ))}
           </TableBody>
@@ -231,11 +278,20 @@ export function ShopOrdersTable({
               </dd>
               <dt className="text-muted-foreground">{t('seller.orders.column.shipment')}</dt>
               <dd>
-                <ShipmentCell status={item.shipment_status} />
+                <ShipmentCell status={shownShipmentStatus(item.status, item.shipment_status)} />
               </dd>
               <dt className="text-muted-foreground">{t('seller.orders.column.deliver_to')}</dt>
               <dd className="break-words">{maskedRecipientText(item.recipient_masked)}</dd>
             </dl>
+            {offersAccept(item, canProcess) && (
+              <div className="pt-1">
+                <AcceptRowButton
+                  shopSlug={shopSlug}
+                  number={item.number}
+                  onDone={() => accepted(item.number)}
+                />
+              </div>
+            )}
           </li>
         ))}
       </ul>

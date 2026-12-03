@@ -65,6 +65,8 @@ export interface ApiDefinition {
   getMediaUpload: typeof routes['getMediaUpload']
   listShopOrders: typeof routes['listShopOrders']
   getShopOrder: typeof routes['getShopOrder']
+  acceptShopOrder: typeof routes['acceptShopOrder']
+  rejectShopOrder: typeof routes['rejectShopOrder']
   getLogisticsSettings: typeof routes['getLogisticsSettings']
   replaceLogisticsSettings: typeof routes['replaceLogisticsSettings']
   createShopCourierAccount: typeof routes['createShopCourierAccount']

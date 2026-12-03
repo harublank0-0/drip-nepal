@@ -15,8 +15,10 @@ import {
 } from '#modules/identity/queries'
 import {
   orderEmail,
+  shopOrderCustomerEmail,
   shopOrderEmail,
   type OrderEmail,
+  type ShopOrderCustomerEmail,
   type ShopOrderEmail,
 } from '#modules/orders/queries'
 import { keyedHash } from '#modules/platform/crypto/keyed_hash'
@@ -27,6 +29,7 @@ import { shopContact, type ShopContact } from '#modules/shops/queries'
 import { isEmailTemplate, type EmailTemplate } from '#modules/notifications/domain/email_templates'
 import {
   customerOrderValues,
+  shopOrderCustomerValues,
   shopOrderValues,
 } from '#modules/notifications/internal/order_email_values'
 import { renderEmail, type EmailValues } from '#modules/notifications/internal/render_email'
@@ -80,6 +83,11 @@ import { isAccountNotice } from '#modules/notifications/jobs/dispatch'
  *   `failed` with `recipient_unreachable`, an order or shop order that is gone
  *   is `failed` with `order_missing`, and a changed address is
  *   `address_changed`, all with no send.
+ * - the customer's emails of one shop order (`shop_order.accepted` and
+ *   `shop_order.rejected`, R1-S part 6b-i): the same address as the order-placed
+ *   email, the order's `customer_email_snapshot`, and the same three failures; a
+ *   rejection email whose shop order has no rejection reason is `order_missing` too,
+ *   because there is nothing true to print.
  * `last_error` holds short reasons, never an address (04a §14.3): a final
  * reason is appended to the transport error before it, within 1,000
  * characters. Log lines hold IDs only (docs/09 §7.2).
@@ -146,6 +154,7 @@ type Recipient =
   | { kind: 'token'; token: TokenEmail | null }
   | { kind: 'account'; account: AccountEmail | null }
   | { kind: 'order'; order: OrderEmail | null }
+  | { kind: 'shop_order_customer'; data: ShopOrderCustomerEmail | null }
   | {
       kind: 'shop_order'
       shopOrder: ShopOrderEmail | null
@@ -285,6 +294,12 @@ async function readRecipient(
           : await accountEmail(row.recipient_user_id, { client }),
     }
   }
+  if (payload.event === 'shop_order.accepted' || payload.event === 'shop_order.rejected') {
+    return {
+      kind: 'shop_order_customer',
+      data: await shopOrderCustomerEmail(payload.shop_order_id, { client }),
+    }
+  }
   // A payload from the queue is not checked by the compiler.
   throw new InvariantViolation('notifications.send_email got an event it has no template for')
 }
@@ -298,6 +313,8 @@ function userOf(recipient: Recipient): string | null | undefined {
       return recipient.account?.userId
     case 'order':
       return recipient.order?.customerUserId
+    case 'shop_order_customer':
+      return recipient.data?.order.customerUserId
     case 'shop_order':
       return undefined
   }
@@ -365,6 +382,26 @@ function orderSendable(row: ClaimedRow, order: OrderEmail | null): Ready | { rea
 }
 
 /*
+ * The customer's "accepted" or "rejected" email of one shop order, or why it can no
+ * longer be sent. The address is the order's own snapshot, as for the order-placed
+ * email. A rejection email needs the shop order's rejection reason, which a shop
+ * order that was rejected always has (`shop_orders_rejected_check`).
+ */
+function shopOrderCustomerSendable(
+  row: ClaimedRow,
+  data: ShopOrderCustomerEmail | null,
+  template: EmailTemplate
+): Ready | { reason: string } {
+  if (!data) return { reason: 'order_missing' }
+  if (template === 'shop_order.rejected.customer' && data.rejectionReason === null) {
+    return { reason: 'order_missing' }
+  }
+  if (data.order.email === null) return { reason: 'recipient_unreachable' }
+  if (!sameAddress(data.order.email, row.to_address_hash)) return { reason: 'address_changed' }
+  return { to: data.order.email, values: { ...shopOrderCustomerValues(data), ...supportValues() } }
+}
+
+/*
  * A shop's "new order" email to send, or why it can no longer be sent: to the
  * shop's contact address when the row names the shop, and otherwise to the
  * owner the row names, who must still be the shop's owner and reachable.
@@ -405,6 +442,12 @@ function sendable(
   }
   if (recipient.kind === 'shop_order' && template === 'shop_order.placed.shop') {
     return shopOrderSendable(row, recipient)
+  }
+  if (
+    recipient.kind === 'shop_order_customer' &&
+    (template === 'shop_order.accepted.customer' || template === 'shop_order.rejected.customer')
+  ) {
+    return shopOrderCustomerSendable(row, recipient.data, template)
   }
   throw new InvariantViolation('notifications.send_email read a recipient of another event')
 }

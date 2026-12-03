@@ -3,7 +3,7 @@ import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { hmacKeys } from '#config/crypto'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { accountEmail, tokenEmail, type UserTokenPurpose } from '#modules/identity/queries'
-import { orderRecipient, shopOrderRecipient } from '#modules/orders/queries'
+import { orderRecipient, shopOrderCustomer, shopOrderRecipient } from '#modules/orders/queries'
 import { keyedHash } from '#modules/platform/crypto/keyed_hash'
 import { sendJob, type JobEnvelope, type JobPayloads } from '#modules/platform/jobs'
 import { jobTx } from '#modules/platform/tx'
@@ -11,8 +11,11 @@ import { shopContact } from '#modules/shops/queries'
 import type { EmailTemplate } from '#modules/notifications/domain/email_templates'
 import type {
   AccountNotice,
+  OrderNotice,
   OrderPlaced,
+  ShopOrderAccepted,
   ShopOrderPlaced,
+  ShopOrderRejected,
   UserTokenIssued,
 } from '#modules/notifications/events'
 
@@ -68,6 +71,14 @@ import type {
  *   changed). A replay after the two addresses diverge adds no owner row for an
  *   address the contact row already holds. The key's recipient part is the
  *   owner's ID, or `shop-` and the shop's ID.
+ * - `shop_order.accepted` and `shop_order.rejected` (R1-S part 6b-i), sent by
+ *   `acceptShopOrder` and `rejectShopOrder` in their transactions, templates
+ *   `shop_order.accepted.customer` and `shop_order.rejected.customer` (01
+ *   AC-FR-NOT-002-1): the event ID is the shop order's ID and the one recipient the
+ *   order's customer, at the order's `customer_email_snapshot`, as for `order.placed`
+ *   (a guest who gave none gets no row, with a warning). The key's recipient part is
+ *   the customer's ID, or the word `guest`; one shop order has one of the two
+ *   templates at most, since a shop order is accepted or rejected once.
  * An order or shop order that does not exist gets no row, with a warning, as a
  * missing token does. Log lines carry IDs only, never the address or its hash
  * (docs/09 §7.2).
@@ -119,6 +130,9 @@ export async function dispatchNotification(payload: DispatchPayload): Promise<Di
   if (isAccountNotice(payload)) return dispatchAccountNotice(payload)
   if (payload.event === 'order.placed') return dispatchOrderPlaced(payload)
   if (payload.event === 'shop_order.placed') return dispatchShopOrderPlaced(payload)
+  if (payload.event === 'shop_order.accepted' || payload.event === 'shop_order.rejected') {
+    return dispatchShopOrderCustomerNotice(payload)
+  }
   // A payload from the queue is not checked by the compiler.
   throw new InvariantViolation('notifications.dispatch got an event it has no template for')
 }
@@ -273,7 +287,7 @@ function dispatchAccountNotice(payload: AccountNotice & JobEnvelope): Promise<Di
 // The send job of one new row; its cause is the event, whose ID the sender names (docs/03 §10.8).
 async function queueSend(
   trx: TransactionClientContract,
-  payload: (OrderPlaced | ShopOrderPlaced) & JobEnvelope,
+  payload: OrderNotice & JobEnvelope,
   deliveryId: string,
   eventId: string
 ) {
@@ -368,5 +382,46 @@ function dispatchShopOrderPlaced(payload: ShopOrderPlaced & JobEnvelope): Promis
     }
     if (rows.length === 0) return { kind: 'duplicate' } as const
     return { kind: 'queued', deliveryId: rows[0], deliveryIds: rows } as const
+  })
+}
+
+// The template of each shop order notice that goes to the order's customer.
+const SHOP_ORDER_CUSTOMER_TEMPLATES: Record<
+  (ShopOrderAccepted | ShopOrderRejected)['event'],
+  EmailTemplate
+> = {
+  'shop_order.accepted': 'shop_order.accepted.customer',
+  'shop_order.rejected': 'shop_order.rejected.customer',
+}
+
+function dispatchShopOrderCustomerNotice(
+  payload: (ShopOrderAccepted | ShopOrderRejected) & JobEnvelope
+): Promise<DispatchOutcome> {
+  const ids = { shop_order_id: payload.shop_order_id }
+  const template = SHOP_ORDER_CUSTOMER_TEMPLATES[payload.event]
+  return jobTx(async (trx) => {
+    const customer = await shopOrderCustomer(payload.shop_order_id, { client: trx })
+    if (!customer) {
+      notDispatched(ids, 'order_missing', payload.request_id)
+      return { kind: 'dropped', reason: 'order_missing' } as const
+    }
+    const dedupeKey = `${customer.shopOrderId}:${template}:${customer.customerUserId ?? 'guest'}`
+
+    if (await alreadyDispatched(trx, dedupeKey)) return { kind: 'duplicate' } as const
+    // A guest may give no email; the shop order is accepted or rejected all the same.
+    if (customer.email === null) {
+      notDispatched(ids, 'no_address', payload.request_id)
+      return { kind: 'dropped', reason: 'no_address' } as const
+    }
+
+    const row = await insertDelivery(trx, {
+      dedupeKey,
+      template,
+      userId: customer.customerUserId,
+      email: customer.email,
+    })
+    if (!row) return { kind: 'duplicate' } as const
+    await queueSend(trx, payload, row.id, customer.shopOrderId)
+    return { kind: 'queued', deliveryId: row.id, deliveryIds: [row.id] } as const
   })
 }
