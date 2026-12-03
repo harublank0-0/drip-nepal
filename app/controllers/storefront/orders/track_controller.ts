@@ -56,8 +56,10 @@ import { trackedOrderJson } from '#transformers/orders/tracked_order_transformer
  *   orders (`rememberTrackedOrder`, as a lookup's hit does), so it opens
  *   `/track/{number}` and nothing else (not the order-complete page), and the
  *   answer is a 302 to that page, which takes the token out of the address bar.
- *   A token of the wrong shape never reaches this controller: the route's
- *   pattern (`ORDER_LINK_TOKEN_PATTERN`) answers 404 for it.
+ *   The route takes any one segment, so a token of the wrong shape (a link a
+ *   mail client mangled) reaches this controller too: `verifyOrderLink` refuses
+ *   its shape (`ORDER_LINK_TOKEN_PATTERN`) before any signature or database
+ *   work, and the form renders with `link_expired`, with the same headers.
  *
  * `form` and `open` render the same form page; `link_expired` is true only on
  * `open`'s miss.

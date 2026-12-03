@@ -14,9 +14,10 @@ export const ORDER_NUMBER_PATTERN = /^DN-[0-9A-HJKMNP-TV-Z]{7}$/
  * link of a guest's order-placed email; 01 §4.7; R1-S part 5b): the order number
  * (`ORDER_NUMBER_PATTERN`'s shape), the expiry in whole epoch seconds (at most 11
  * digits) and the signature, 43 characters of unpadded base64url (32 bytes),
- * joined by dots. One rule for the route's matcher and `verifyOrderLink`
- * (app/modules/orders/domain/order_link.ts), so a token of another shape is the
- * router's 404 page and is never verified.
+ * joined by dots. `verifyOrderLink` (app/modules/orders/domain/order_link.ts)
+ * refuses any other shape before it computes a signature; the route
+ * `/track/open/:token` takes any one segment, so a mangled link still gets the
+ * lookup form with its notice.
  */
 export const ORDER_LINK_TOKEN_PATTERN = /^DN-[0-9A-HJKMNP-TV-Z]{7}\.\d{1,11}\.[A-Za-z0-9_-]{43}$/
 
