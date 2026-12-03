@@ -4,6 +4,7 @@ import db from '@adonisjs/lucid/services/db'
 import { appUrl } from '#config/app'
 import { hmacKeys } from '#config/crypto'
 import { resetDeliveryFeeCache } from '#modules/logistics/delivery_fee'
+import { orderLinkExpiry, signOrderLink, verifyOrderLink } from '#modules/orders/queries'
 import { keyedHash } from '#modules/platform/crypto/keyed_hash'
 import type { JobEnvelope, JobPayloads } from '#modules/platform/jobs'
 import { resetCheckoutStatusCache } from '#modules/platform/settings'
@@ -54,6 +55,12 @@ import { publishedPlain } from '#tests/support/storefront_products'
  *   order keeps, whose subject has the order number and whose text and HTML list
  *   the shop, the lines, the fee, the totals and the estimate and name no
  *   recipient, phone or street; a guest who gave no email gets no row.
+ * - T-NOT-002, the tracking link (01 §4.7; R1-S part 5b): after the intro, a
+ *   guest's email (text and HTML) links `/track/open/{token}`, whose token
+ *   `verifyOrderLink` accepts for the order's number and is the one signed for
+ *   `placed_at` plus 90 days, with the sentence that the link works for 90 days;
+ *   a signed-in order's links `/track/{number}` and nothing else, without that
+ *   sentence.
  * - T-NOT-002, a two-shop order: one customer email that lists the shops in shop
  *   order number order, each with its own lines, fee and total, then the grand
  *   total; an estimate whose two ends are the same prints in its exact form.
@@ -313,13 +320,21 @@ test.group('T-NOT-002 the order-placed emails', (group) => {
     assert.include(message.text, 'Each shop sends its own parcel')
     assert.include(message.text, 'cash')
 
-    // No recipient, phone or street; no link, since no order page exists yet.
+    // No recipient, phone or street.
     const forbidden = [...RECIPIENT_DATA, ...(user.fullName ? [user.fullName] : [])]
     for (const part of [message.subject, message.text, message.html]) {
       for (const text of forbidden) assert.notInclude(part, text)
     }
-    assert.notMatch(message.text, /https?:\/\//)
-    assert.notInclude(message.html, 'href=')
+    // One link, after the intro: the order's tracking page, which opens once the customer signs in.
+    const trackUrl = new URL(`/track/${placed.number}`, appUrl).toString()
+    assert.include(message.text, `Track your order: ${trackUrl}`)
+    assert.deepEqual(message.text.match(/https?:\/\/\S+/g), [trackUrl])
+    assert.deepEqual(message.html.match(/href="[^"]*"/g), [`href="${trackUrl}"`])
+    assert.isBelow(message.text.indexOf('Your order number is'), message.text.indexOf(trackUrl))
+    for (const part of [message.text, message.html]) {
+      assert.notInclude(part, '/track/open/')
+      assert.notInclude(part, 'The link works for')
+    }
 
     const sent = await db.from('notification_deliveries').where('id', deliveryIds[0]).firstOrFail()
     assert.include(sent, { status: 'sent', attempts: 1, provider_message_id: 'fake-1' })
@@ -355,6 +370,26 @@ test.group('T-NOT-002 the order-placed emails', (group) => {
     assert.include(message.text, `To pay when this parcel arrives: ${formatNPR(TOTAL)}`)
     for (const part of [message.text, message.html]) {
       for (const text of RECIPIENT_DATA) assert.notInclude(part, text)
+    }
+
+    // The signed tracking link, after the intro, in both parts: its token opens this order.
+    const trackUrl = /https?:\/\/\S+\/track\/open\/[^\s"<]+/.exec(message.text)?.[0] ?? ''
+    assert.isNotEmpty(trackUrl)
+    assert.include(message.text, `Track your order: ${trackUrl}`)
+    assert.isBelow(message.text.indexOf('Your order number is'), message.text.indexOf(trackUrl))
+    assert.deepEqual(message.html.match(/href="[^"]*"/g), [`href="${trackUrl}"`])
+    const token = new URL(trackUrl).pathname.slice('/track/open/'.length)
+    assert.equal(new URL(trackUrl).origin, new URL(appUrl).origin)
+    assert.equal(verifyOrderLink(hmacKeys.orderLink.release(), token, new Date()), placed.number)
+    // Signed for 90 days after the order was placed, so a retried send renders the same link.
+    const order = await db.from('orders').where('id', placed.orderId).firstOrFail()
+    const expiresAt = orderLinkExpiry(order.placed_at as Date)
+    assert.equal(token, signOrderLink(hmacKeys.orderLink.release(), placed.number, expiresAt))
+    for (const part of [message.text, message.html]) {
+      assert.include(
+        part,
+        'The link works for 90 days; after that, find your order with its number and mobile number on DripNepal.'
+      )
     }
   })
 

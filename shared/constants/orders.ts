@@ -10,6 +10,18 @@
 export const ORDER_NUMBER_PATTERN = /^DN-[0-9A-HJKMNP-TV-Z]{7}$/
 
 /*
+ * The shape of the token of an order's tracking link (`/track/open/{token}`, the
+ * link of a guest's order-placed email; 01 §4.7; R1-S part 5b): the order number
+ * (`ORDER_NUMBER_PATTERN`'s shape), the expiry in whole epoch seconds (at most 11
+ * digits) and the signature, 43 characters of unpadded base64url (32 bytes),
+ * joined by dots. `verifyOrderLink` (app/modules/orders/domain/order_link.ts)
+ * refuses any other shape before it computes a signature; the route
+ * `/track/open/:token` takes any one segment, so a mangled link still gets the
+ * lookup form with its notice.
+ */
+export const ORDER_LINK_TOKEN_PATTERN = /^DN-[0-9A-HJKMNP-TV-Z]{7}\.\d{1,11}\.[A-Za-z0-9_-]{43}$/
+
+/*
  * A number as a buyer types it: trimmed and upper-cased, because the numbers
  * are upper-case and a reader copying from an email or a parcel slip may type
  * either case. It does not check the shape.

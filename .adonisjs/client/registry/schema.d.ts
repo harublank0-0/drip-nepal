@@ -1435,6 +1435,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/orders/track_controller').default['show']>>>
     }
   }
+  'track.open': {
+    methods: ["GET","HEAD"]
+    pattern: '/track/open/:token'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { token: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/storefront/orders/track_controller').default['open']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/orders/track_controller').default['open']>>>
+    }
+  }
   'seo.robots': {
     methods: ["GET","HEAD"]
     pattern: '/robots.txt'

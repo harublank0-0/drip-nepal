@@ -11,6 +11,15 @@ import { phoneBlindIndex } from '#modules/platform/crypto/blind_index'
  * (docs/04a §11 "Access"): anything else is simply not found (T-SEC-001).
  */
 
+// The signed tracking link of a guest's order (R1-S part 5b): pure functions the
+// order email and the tracking controller need (docs/09 §2.1).
+export {
+  ORDER_LINK_DAYS,
+  orderLinkExpiry,
+  signOrderLink,
+  verifyOrderLink,
+} from '#modules/orders/domain/order_link'
+
 export type ShipmentView = {
   id: string
   shopOrderId: string
@@ -278,7 +287,8 @@ type ReadOptions = { client?: Reader }
  * - `orderEmail`: the customer's email, grouped by shop: each shop order's
  *   snapshots (the shop's name at placement, the fee, the total and the
  *   estimate as placed) and its lines. The order's lines are the snapshots of
- *   `order_items`, so a renamed product still prints its old title.
+ *   `order_items`, so a renamed product still prints its old title. It also
+ *   returns `placed_at`, from which a guest's tracking link expires (R1-S part 5b).
  * - `shopOrderEmail`: one shop order for its shop's email, with the same line
  *   snapshots.
  * - `orderConfirmation`: the order-complete page's read (R1-S part 4g-i), the
@@ -290,7 +300,9 @@ type ReadOptions = { client?: Reader }
  * - `trackedOrder`: the tracking page's read (R1-S part 5a), `orderConfirmation`
  *   plus each shop order's live shipment and the order's customer-visible
  *   timeline, found by the same rule. `guestOrderNumberByPhone` is the order
- *   lookup that gives a guest's session the right to read such a page.
+ *   lookup that gives a guest's session the right to read such a page, and
+ *   `isGuestOrder` the check of the email's signed link that gives the same
+ *   right (part 5b).
  *
  * Neither email reads a recipient name, phone or street: those are encrypted
  * in the order's address snapshot and no email prints them (07 §5.2). The only
@@ -361,6 +373,8 @@ export type OrderEmailShopOrder = {
 export type OrderEmail = {
   id: string
   number: string
+  // When the order was placed; a guest's tracking link expires `ORDER_LINK_DAYS` after it.
+  placedAt: Date
   customerUserId: string | null
   email: string | null
   districtName: string | null
@@ -472,6 +486,7 @@ export async function orderEmail(
   const order: {
     id: string
     number: string
+    placed_at: Date
     customer_user_id: string | null
     customer_email_snapshot: string | null
     grand_total_minor: string | number
@@ -479,7 +494,14 @@ export async function orderEmail(
   } | null = await client
     .from('orders')
     .where('id', orderId)
-    .select('id', 'number', 'customer_user_id', 'customer_email_snapshot', 'grand_total_minor')
+    .select(
+      'id',
+      'number',
+      'placed_at',
+      'customer_user_id',
+      'customer_email_snapshot',
+      'grand_total_minor'
+    )
     .select(db.raw(`shipping_address ->> 'district_name_en' AS district_name`))
     .first()
   if (!order) return null
@@ -488,6 +510,7 @@ export async function orderEmail(
   return {
     id: order.id,
     number: order.number,
+    placedAt: order.placed_at,
     customerUserId: order.customer_user_id,
     email: order.customer_email_snapshot,
     districtName: order.district_name,
@@ -724,6 +747,24 @@ export async function guestOrderNumberByPhone(
     .select('number')
     .first()
   return row ? row.number : null
+}
+
+/*
+ * Whether `number` names an order placed without an account: the check of a
+ * guest's signed tracking link (`TrackController.open`, 01 §4.7, 07 §4.6; R1-S
+ * part 5b) before it gives the session the right to read the order. The token
+ * proves the number was signed for a guest's email; this read keeps an account's
+ * order, or a number that is no longer an order, from being opened by one.
+ */
+export async function isGuestOrder(number: string, options: ReadOptions = {}): Promise<boolean> {
+  const client = options.client ?? db
+  const row = await client
+    .from('orders')
+    .where('number', number)
+    .whereNull('customer_user_id')
+    .select('id')
+    .first()
+  return Boolean(row)
 }
 
 /*

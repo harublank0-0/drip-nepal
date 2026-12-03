@@ -720,6 +720,12 @@ const routes = {
     tokens: [{"old":"/track/:orderNumber","type":0,"val":"track","end":""},{"old":"/track/:orderNumber","type":1,"val":"orderNumber","end":""}],
     types: placeholder as Registry['track.order']['types'],
   },
+  'track.open': {
+    methods: ["GET","HEAD"],
+    pattern: '/track/open/:token',
+    tokens: [{"old":"/track/open/:token","type":0,"val":"track","end":""},{"old":"/track/open/:token","type":0,"val":"open","end":""},{"old":"/track/open/:token","type":1,"val":"token","end":""}],
+    types: placeholder as Registry['track.open']['types'],
+  },
   'seo.robots': {
     methods: ["GET","HEAD"],
     pattern: '/robots.txt',

@@ -174,6 +174,7 @@ export const envSchema = {
   HMAC_KEY_LIMITER: key32,
   HMAC_KEY_AUDIT_IP: key32,
   HMAC_KEY_NOTIFY_ADDRESS: key32,
+  HMAC_KEY_ORDER_LINK: key32,
   // The hashed user reference of tracker events (docs/09 §5.6); required with SENTRY_DSN.
   HMAC_KEY_TELEMETRY: optionalKey32,
   // The error tracker; no transport reads it until the Sentry adapter lands (docs/09 §5.6).

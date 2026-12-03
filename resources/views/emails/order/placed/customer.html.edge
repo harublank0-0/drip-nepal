@@ -5,9 +5,11 @@
   the total, which is the cash to pay when that parcel arrives, and the
   delivery estimate; then the grand total, and the notes that each shop ships
   separately and that payment is cash on delivery. It names no recipient and no
-  street, only the delivery district, and links no order page: the order number
-  and the support contact stand in until launch part 5. Every value is printed
-  escaped. Values: `t`, `number`, `grandTotal`, `shopOrders`, `district` when
+  street, only the delivery district. After the intro it links the order's
+  tracking page (`trackUrl`, R1-S part 5b): a guest's signed link, with the
+  sentence that it works for `trackDays` days, or an account's `/track/{number}`.
+  Every value is printed escaped. Values: `t`, `number`, `grandTotal`,
+  `trackUrl`, `shopOrders`, `trackDays` for a guest's order, `district` when
   known, and `support_email` and `support_phone` when configured.
 --}}
 @component('emails/layouts/html', {
@@ -16,6 +18,25 @@
   footer: t('emails.order.placed.customer.footer'),
 })
   <p style="margin: 0 0 16px;">{{ t('emails.order.placed.customer.intro', { number: number }) }}</p>
+  <p style="margin: 0 0 16px;">
+    <a
+      href="{{ trackUrl }}"
+      style="display: inline-block; padding: 12px 20px; border-radius: 6px; background-color: #18181b; color: #ffffff; font-weight: bold; text-decoration: none;"
+    >
+      {{ t('emails.order.placed.customer.track_action') }}
+    </a>
+  </p>
+  <p style="margin: 0 0 16px; color: #52525b; font-size: 14px; word-break: break-all;">
+    {{ t('emails.order.placed.customer.track_link_hint') }}
+    <br />
+    {{ trackUrl }}
+  </p>
+  @if(trackDays)
+    <p style="margin: 0 0 16px;">
+      {{ t('emails.order.placed.customer.track_expiry', { days: trackDays }) }}
+    </p>
+  @end
+
   <p style="margin: 0 0 16px;">{{ t('emails.order.placed.customer.separate') }}</p>
   @each(shopOrder in shopOrders)
     <div style="margin: 0 0 16px; padding: 16px; border: 1px solid #d4d4d8; border-radius: 6px;">

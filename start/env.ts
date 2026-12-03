@@ -73,6 +73,7 @@ const violations = environmentPolicyViolations({
     HMAC_KEY_LIMITER: base64(env.get('HMAC_KEY_LIMITER')),
     HMAC_KEY_AUDIT_IP: base64(env.get('HMAC_KEY_AUDIT_IP')),
     HMAC_KEY_NOTIFY_ADDRESS: base64(env.get('HMAC_KEY_NOTIFY_ADDRESS')),
+    HMAC_KEY_ORDER_LINK: base64(env.get('HMAC_KEY_ORDER_LINK')),
     HMAC_KEY_TELEMETRY: base64(env.get('HMAC_KEY_TELEMETRY')),
   },
 })

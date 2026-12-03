@@ -10,7 +10,8 @@ import { renderEmail, type EmailValues } from '#modules/notifications/internal/r
  * text-only template and not stripped HTML (AC-FR-NOT-001-3). Every word
  * comes from the `emails` catalog, so no key is left unrendered. The two order
  * emails (R1-S part 4f-iii) take their values from the lines of an order, so
- * each of those gets a shop, a line and a district that hold markup. The grep
+ * each of those gets a shop, a line and a district that hold markup, and the
+ * customer's its tracking link too (R1-S part 5b). The grep
  * half is tests/unit/scripts/check_email_templates.spec.ts.
  *
  * T-UI-034, the email case of the message catalogs (docs/08 §11.8): where
@@ -33,6 +34,9 @@ const MARKUP_LINE = {
 const ORDER_VALUES: Partial<Record<EmailTemplate, EmailValues>> = {
   'order.placed.customer': {
     number: 'DN-ABC1234',
+    trackUrl: MARKUP,
+    // A guest's order, so the sentence on the link's expiry renders too.
+    trackDays: 90,
     grandTotal: 'Rs 3,997',
     district: MARKUP,
     support_email: MARKUP,

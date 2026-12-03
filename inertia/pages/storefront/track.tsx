@@ -1,6 +1,7 @@
 import { Head } from '@inertiajs/react'
 import type { InertiaProps } from '~/types'
 import { t } from '~/lib/track_text'
+import { Alert, AlertDescription } from '~/components/ui/alert'
 import { PageSeo } from '~/components/seo/page_seo'
 import { TrackOrderForm } from '~/components/track/track_order_form'
 
@@ -10,16 +11,27 @@ import { TrackOrderForm } from '~/components/track/track_order_form'
  * given at checkout. Server-rendered in the storefront layout, `noindex`: the
  * page is personal, and so is what it leads to (ADR-0017 decision 8). The page
  * renders; `TrackOrderForm` does the work.
+ *
+ * `link_expired` is true when the signed link of an order email,
+ * `/track/open/{token}` (R1-S part 5b), did not open the order: the link has
+ * expired or is not valid. A notice above the form says so and asks for the
+ * number and the mobile number instead. It is not focused: the first render
+ * moves no focus, and the notice is read after the heading and the intro.
  */
 type Props = InertiaProps<{
   seo: { canonical: string }
+  link_expired: boolean
 }>
 
-export default function TrackPage({ seo }: Props) {
+export default function TrackPage({ seo, link_expired }: Props) {
   return (
     <>
       <Head title={t('track.form.title')} />
       <PageSeo canonical={seo.canonical} noindex />
+      {/* The link page renders this form with its token in the URL: no referrer, as the server header says. */}
+      <Head>
+        <meta name="referrer" content="no-referrer" />
+      </Head>
       <div className="mx-auto max-w-md py-4">
         <h1
           tabIndex={-1}
@@ -28,6 +40,11 @@ export default function TrackPage({ seo }: Props) {
           {t('track.form.heading')}
         </h1>
         <p className="mb-6 text-sm">{t('track.form.intro')}</p>
+        {link_expired && (
+          <Alert role="status" className="mb-6">
+            <AlertDescription>{t('track.form.link_expired')}</AlertDescription>
+          </Alert>
+        )}
         <TrackOrderForm />
       </div>
     </>

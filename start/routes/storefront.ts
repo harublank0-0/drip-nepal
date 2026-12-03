@@ -99,6 +99,24 @@ router
   .where('orderNumber', { match: ORDER_NUMBER_PATTERN })
 
 /*
+ * The signed tracking link of a guest's order-placed email (01 §4.7; 07 §4.6;
+ * R1-S part 5b), open to everyone, as the other `/track` pages. A token that
+ * verifies and names a guest order puts the number in the session's looked-up
+ * orders and redirects to `/track/{orderNumber}`; one that does not renders the
+ * lookup form with a notice; a signed-in caller gets the 404 page. The token's
+ * route takes any one segment and `verifyOrderLink` checks its shape
+ * (`ORDER_LINK_TOKEN_PATTERN`: the order number, the expiry and the signature),
+ * so a link a mail client mangled still gets the form, and every answer here
+ * carries the headers below. The answers are
+ * `noindex`, `private, no-store` and `Referrer-Policy: no-referrer`, since the
+ * URL holds the token.
+ */
+router
+  .get('/track/open/:token', [TrackController, 'open'])
+  .as('track.open')
+  .where('token', { match: /^[^/]{1,200}$/ })
+
+/*
  * The crawler files (ADR-0017 decision 8; R1-S part 3d-iii-a): `robots.txt`
  * and the sitemap the nightly job writes, an index and its numbered files.
  */

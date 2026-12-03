@@ -14,6 +14,7 @@ const keys = (prefix: string) => ({
   'HMAC_KEY_LIMITER': `${prefix}-limiter`,
   'HMAC_KEY_AUDIT_IP': `${prefix}-audit-ip`,
   'HMAC_KEY_NOTIFY_ADDRESS': `${prefix}-notify`,
+  'HMAC_KEY_ORDER_LINK': `${prefix}-order-link`,
   'HMAC_KEY_TELEMETRY': undefined,
 })
 

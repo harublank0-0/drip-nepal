@@ -15,8 +15,9 @@ import { SESSION_KEYS } from '#controllers/support/session'
  *   `recentPlacedOrder` searches for the guest's newest order; R1-S part
  *   4g-iii-a) and the tracking page read it.
  * - `SESSION_KEYS.trackedOrders` (`tracked_orders`): the orders this browser
- *   LOOKED UP. `lookupOrder` records the number of every hit
- *   (`rememberTrackedOrder`), and only the tracking page `/track/{number}` reads
+ *   LOOKED UP, by number and phone (`lookupOrder`, R1-S part 5a) or by the
+ *   signed link of a guest's order email (`/track/open/{token}`, part 5b):
+ *   both record the number (`rememberTrackedOrder`), and only the tracking page `/track/{number}` reads
  *   it (`trackedMayRead`). A lookup proves that the buyer knows the number and
  *   the phone, not that this browser placed the order, so it never opens the
  *   order-complete page or the checkout recovery, and it never pushes a placed
@@ -57,7 +58,7 @@ export function rememberGuestOrder(ctx: HttpContext, number: string) {
   remember(ctx, SESSION_KEYS.guestOrders, number)
 }
 
-// After a hit of `lookupOrder` for `number`.
+// After a hit of `lookupOrder`, or a valid tracking link, for `number`.
 export function rememberTrackedOrder(ctx: HttpContext, number: string) {
   remember(ctx, SESSION_KEYS.trackedOrders, number)
 }
