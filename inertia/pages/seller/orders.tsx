@@ -1,10 +1,12 @@
-import { Head, usePage } from '@inertiajs/react'
+import { Head, router, usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
+import { toast } from 'sonner'
 import { ordersProcessable } from '@shared/ui/shop_access'
 import type { InertiaProps } from '~/types'
 import { t } from '~/lib/i18n'
 import { can } from '~/lib/permissions'
 import { EmptyState } from '~/components/common/empty_state'
+import { focusPageHeading, useRowAccept } from '~/components/seller/shop_order_actions'
 import {
   ShopOrderFilters,
   filtersQuery,
@@ -39,6 +41,16 @@ type Props = InertiaProps<{
 export default function SellerOrders({ orders, filters, current_shop: current }: Props) {
   // A later page carries a cursor in its URL; 08 §7.2 offers the way back.
   const onLaterPage = usePage().url.includes('cursor=')
+  // The rows' acceptance dialog is this page's: it must outlive the table, which a refusal that
+  // reads the list again can replace with the empty state (08 §7.3). After an acceptance a toast
+  // says so, the list is read again and focus goes to the heading, since the row may have left it.
+  const accept = useRowAccept({
+    shopSlug: current?.slug ?? '',
+    onDone: (number) => {
+      toast.success(t('seller.order.accepted_done', { number }))
+      router.reload({ onFinish: focusPageHeading })
+    },
+  })
   if (!current) return null
   const query = filtersQuery(filters)
   const filtered = Object.keys(query).length > 0
@@ -111,7 +123,12 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
         {orders.items.length === 0 ? (
           emptyState(current.slug)
         ) : (
-          <ShopOrdersTable shopSlug={current.slug} orders={orders.items} canProcess={canProcess} />
+          <ShopOrdersTable
+            shopSlug={current.slug}
+            orders={orders.items}
+            canProcess={canProcess}
+            onAccept={accept.press}
+          />
         )}
         {(next || onLaterPage) && (
           <nav className="flex gap-4" aria-label={t('seller.orders.pages')}>
@@ -138,6 +155,7 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
           </nav>
         )}
       </div>
+      {accept.dialog}
     </>
   )
 }

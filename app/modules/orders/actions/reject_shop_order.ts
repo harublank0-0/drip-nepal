@@ -27,7 +27,7 @@ import { shopOrderOutcome, type ShopOrderOutcome } from '#modules/orders/queries
  * `INVALID_STATE_TRANSITION` until the booking is cancelled (05 §6.3 "Rejection after
  * booking"), so `cod_amount_minor` and the `shipment_items` rows stay true. The 409
  * says `current_status` of the shop order, as 06 §5.1 defines it, and why in its
- * `detail`: cancel the booking while one can still be cancelled (before the pickup),
+ * `detail`: cancel the booking while the parcel is not yet picked up,
  * else that the parcel has shipped. A manual shipment of a rejected shop order keeps
  * its last state, and the seller's pages show it as no parcel (05 §6.3).
  *
@@ -46,7 +46,8 @@ import { shopOrderOutcome, type ShopOrderOutcome } from '#modules/orders/queries
 // The live shipment states in which an accepted shop order can still be rejected (05 §6.1).
 const REJECTABLE_SHIPMENTS: ReadonlySet<string> = new Set(['pending', 'packed'])
 
-// The courier booking states a cancellation can still end (05 §6.3: before the pickup).
+// The booking states before the pickup (05 §6.3): the vendor cancels the booking first, which may wait
+// for the courier's answer while its outcome is unknown.
 const OPEN_BOOKINGS: ReadonlySet<string> = new Set([
   'booking_requested',
   'booked',

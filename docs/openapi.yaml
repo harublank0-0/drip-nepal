@@ -4745,7 +4745,8 @@ paths:
         same-day promise counts as one day); `shipment` is the live one (not `cancelled`) with
         its own status; `payment.amount_due` is the COD payment's `amount_minor`, what the
         courier collects; `timeline` holds the shop order's `customer` events and the
-        order-level ones (`order.placed`), oldest first; `can_cancel` is false until
+        order-level ones (`order.placed`; not the parent's `order.status_changed`, which the
+        shop order's event of the same decision already says, R1-S part 6b-i), oldest first; `can_cancel` is false until
         `cancelMyShopOrder` is built. No query parameter (06 §6.3). Charged to `api_user` (06
         §9.1). T-ORD-015, T-SEC-002.
       x-release: R1·M5
@@ -6239,7 +6240,7 @@ paths:
         by the event's `from`). Any other status, a shipment that has left, or a courier booking
         that has been requested, is 409 `INVALID_STATE_TRANSITION` whose `current_status` is the
         shop order's (`accepted`, 06 §5.1) and whose `detail` says why: cancel the booking while
-        it can still be cancelled (before the pickup), else that the parcel has shipped.
+        the parcel is not yet picked up, else that the parcel has shipped.
         Side effects, in one transaction with the order, shop order, shipment, COD payment,
         stock and reservation rows locked in the order of 05 §4.4: the shop order's compare-and-set
         to `rejected` with `rejection_reason` and `rejected_at`; every line's `rejected_quantity`
@@ -11054,7 +11055,10 @@ components:
             amount_due: { $ref: '#/components/schemas/Money' }
         timeline:
           type: array
-          description: Customer-visible `order_events` (`visibility = customer`), oldest first.
+          description: |
+            Customer-visible `order_events` (`visibility = customer`), oldest first, except the
+            parent's `order.status_changed`, which the shop order's own event of the same decision
+            already says (R1-S part 6b-i).
           items:
             type: object
             additionalProperties: false
@@ -13317,3 +13321,9 @@ components:
 #     recipient, because the answer is stored with the key. `rejectShopOrder` keeps `scope:
 #     "items"` and `items[]` in its request for the item-level rejection that follows the
 #     launch, and refuses them in R1-S (422 `not_available` and `not_allowed`).
+# 81. The customer's timeline without the parent's status change (2026-12-03; 06 note 92):
+#     `getMyOrder`'s `timeline` holds each package's `customer` events and the order-level
+#     `order.placed`, and no longer the parent's `order.status_changed`, which every shop
+#     order decision writes and which the shop order's own event of that decision already
+#     says (R1-S part 6b-i review). No schema changes. `rejectShopOrder`'s 409 says that
+#     `current_status` is the shop order's and `detail` says why, as 06 §5.1 defines it.

@@ -45,17 +45,21 @@ import { ProblemAlert } from '~/components/forms/problem_alert'
  * starts empty and with its own key. A refusal keeps the dialog open and
  * says why in `ProblemAlert`, and the page reads the order again when it
  * is out of date (409 `INVALID_STATE_TRANSITION`, `NOT_FOUND`,
- * `SHOP_NOT_ACTIVE`); a `RATE_LIMITED` wait shows next to the confirm
- * button. A success closes the dialog and calls `onDone`; the page shows
+ * `SHOP_NOT_ACTIVE`, or `FORBIDDEN` for a caller whose role changed); what
+ * the server says about the rejection's reason or note shows under that
+ * field; a `RATE_LIMITED` wait shows next to the confirm button. A success closes the dialog and calls `onDone`; the page shows
  * the toast, reads the order again and moves focus to its heading (the
  * pressed button may be gone by then).
  *
  * `OrderActionButtons` is the order page's pair of buttons, `AcceptRowButton`
  * the list's row shortcut, named with the order's number because a table of
- * "Accept" buttons is ambiguous (08 §1.4, §7.2). Both remember the button
- * that was pressed and give focus back to it when the dialog closes without
- * a change (08 §7.3 rule 1), since a dialog opened from a button of its own
- * has no trigger for the primitive to return to.
+ * "Accept" buttons is ambiguous (08 §1.4, §7.2). The row buttons share one
+ * dialog, which `useRowAccept` makes and the list's page renders (a refusal
+ * can take the table away, and the dialog must stay). Each remembers the
+ * button that was pressed and gives focus back to it when the dialog closes
+ * without a change (08 §7.3 rule 1), or to the heading when that button has
+ * gone, since a dialog opened from a button of its own has no trigger for
+ * the primitive to return to.
  */
 export type OrderOutcome = 'accepted' | 'rejected'
 
@@ -284,6 +288,7 @@ export function RejectOrderDialog({
         onChange={(next) => {
           setReason(next)
           setReasonMissing(false)
+          setFieldErrors((previous) => ({ ...previous, reason: [] }))
         }}
       />
       <TextareaField
