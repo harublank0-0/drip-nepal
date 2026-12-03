@@ -1340,6 +1340,8 @@ R2 · **Should** · J-05, J-07
 
 - AC-FR-NOT-004-1: Order placed, shipped and delivery-failed messages go by SMS through a provider adapter with a fallback provider. Delivery reports are stored, and marketing SMS needs consent (FR-IAM-013).
 
+Edited 2026-12-01 ([risks §2.3](risks-and-open-decisions.md#23-decision-log), OD-69): order SMS moves ahead of R2, to before the R1-S public launch, because a guest may give no email while every order has a mobile number. The SMS carries the order number and the tracking page's address, never a signed link. Which messages, the provider and the sender ID are settled in the part that builds it ([12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s)); the fallback provider and the delivery reports may wait for R2.
+
 #### FR-NOT-005 Notification preferences
 
 R2 · **Could** · J-07
@@ -2187,3 +2189,4 @@ The single-seller launch (R1-S, section 5.5) needs, before it goes live, the ema
 52. **The guest's placement criteria (2026-11-30, R1-S part 4f-ii).** AC-FR-CHK-001-6 states the guest placement (the body with `guest.age_confirmed`, the order without an account, the consent in the audit row, the replay and the cleared cookie), and AC-FR-CHK-007-5 the per-network cap on placed guest orders of A-60 ([05 note 44](05-order-payment-and-inventory-lifecycles.md#consistency-notes-for-editor), [07 note 80](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
 53. **The account phone is required (2026-11-30).** AC-FR-IAM-001-1 and -5 say that sign-up requires a Nepal mobile number and that the account page may change it but not remove it, as the product owner decided ([risks §2.3](risks-and-open-decisions.md#23-decision-log)); `placeOrder` keeps refusing an account without one, and the checkout page of launch part 4g asks for it before the review step (AC-FR-CHK-001-2) ([06 note 85](06-api-design.md#consistency-notes-for-editor)).
 54. **The order-placed emails built (2026-11-30, R1-S part 4f-iii).** FR-NOT-002 says which of its emails are built and what a guest without an email gets ([05 note 46](05-order-payment-and-inventory-lifecycles.md#consistency-notes-for-editor)).
+55. **Order SMS before the R1-S public launch (2026-12-01).** FR-NOT-004 gains a dated note: the product owner decided OD-69, so order SMS comes before the R1-S public launch instead of R2 ([risks note 75](risks-and-open-decisions.md#consistency-notes-for-editor)).

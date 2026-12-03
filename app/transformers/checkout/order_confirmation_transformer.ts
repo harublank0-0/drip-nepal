@@ -1,4 +1,8 @@
-import type { OrderConfirmation } from '#modules/orders/queries'
+import type {
+  OrderConfirmation,
+  OrderConfirmationShopOrder,
+  OrderHead,
+} from '#modules/orders/queries'
 import { money } from '#transformers/catalog/storefront_transformer'
 
 /*
@@ -18,10 +22,15 @@ import { money } from '#transformers/catalog/storefront_transformer'
  * `completed` package still shows its cash and estimate: no package reaches it
  * before the seller's order handling (R1-S part 6), and the customer's order
  * pages of part 5 say what happened to it.
+ *
+ * `orderHeadJson` and `confirmationShopOrderJson` are the parts the tracking page
+ * shares (`trackedOrderJson`, R1-S part 5a), so its shop orders follow the same
+ * `cancelled`, `cod_amount` and `confirm_by` rules.
  */
 const ENDED: ReadonlySet<string> = new Set(['cancelled', 'rejected'])
 
-export function orderConfirmationJson(order: OrderConfirmation, now: Date = new Date()) {
+// The order itself, before its shop orders.
+export function orderHeadJson(order: OrderHead) {
   return {
     number: order.number,
     placed_at: order.placedAt.toISOString(),
@@ -29,30 +38,47 @@ export function orderConfirmationJson(order: OrderConfirmation, now: Date = new 
     grand_total: money(order.grandTotalMinor, 'NPR'),
     district_name: order.districtName,
     has_email: order.hasEmail,
-    shop_orders: order.shopOrders.map((shopOrder) => ({
-      number: shopOrder.number,
-      shop_name: shopOrder.shopName,
-      lines: shopOrder.lines.map((line) => ({
-        title: line.title,
-        variant_label: line.variantLabel,
-        quantity: line.quantity,
-        line_total: money(line.lineTotalMinor, 'NPR'),
-      })),
-      shipping_fee: money(shopOrder.shippingFeeMinor, 'NPR'),
-      total: money(shopOrder.totalMinor, 'NPR'),
-      cancelled: ENDED.has(shopOrder.status),
-      cod_amount:
-        order.paymentMethod === 'cod' && !ENDED.has(shopOrder.status)
-          ? money(shopOrder.totalMinor, 'NPR')
-          : null,
-      est_min_days: shopOrder.estMinDays,
-      est_max_days: shopOrder.estMaxDays,
-      confirm_by:
-        shopOrder.status === 'awaiting_acceptance' &&
-        shopOrder.acceptanceDueAt !== null &&
-        shopOrder.acceptanceDueAt > now
-          ? shopOrder.acceptanceDueAt.toISOString()
-          : null,
+  }
+}
+
+// One shop order: its snapshots and lines, and what is due and by when.
+export function confirmationShopOrderJson(
+  paymentMethod: string,
+  shopOrder: OrderConfirmationShopOrder,
+  now: Date
+) {
+  return {
+    number: shopOrder.number,
+    shop_name: shopOrder.shopName,
+    lines: shopOrder.lines.map((line) => ({
+      title: line.title,
+      variant_label: line.variantLabel,
+      quantity: line.quantity,
+      line_total: money(line.lineTotalMinor, 'NPR'),
     })),
+    shipping_fee: money(shopOrder.shippingFeeMinor, 'NPR'),
+    total: money(shopOrder.totalMinor, 'NPR'),
+    cancelled: ENDED.has(shopOrder.status),
+    cod_amount:
+      paymentMethod === 'cod' && !ENDED.has(shopOrder.status)
+        ? money(shopOrder.totalMinor, 'NPR')
+        : null,
+    est_min_days: shopOrder.estMinDays,
+    est_max_days: shopOrder.estMaxDays,
+    confirm_by:
+      shopOrder.status === 'awaiting_acceptance' &&
+      shopOrder.acceptanceDueAt !== null &&
+      shopOrder.acceptanceDueAt > now
+        ? shopOrder.acceptanceDueAt.toISOString()
+        : null,
+  }
+}
+
+export function orderConfirmationJson(order: OrderConfirmation, now: Date = new Date()) {
+  return {
+    ...orderHeadJson(order),
+    shop_orders: order.shopOrders.map((shopOrder) =>
+      confirmationShopOrderJson(order.paymentMethod, shopOrder, now)
+    ),
   }
 }

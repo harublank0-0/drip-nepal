@@ -1,4 +1,5 @@
 import router from '@adonisjs/core/services/router'
+import { ORDER_NUMBER_PATTERN } from '#shared/constants/orders'
 
 const CartController = () => import('#controllers/storefront/cart/cart_controller')
 const CheckoutCompleteController = () =>
@@ -8,6 +9,7 @@ const CheckoutPageController = () =>
 const HomeController = () => import('#controllers/storefront/catalog/home_controller')
 const ListingController = () => import('#controllers/storefront/catalog/listing_controller')
 const ProductController = () => import('#controllers/storefront/catalog/product_controller')
+const TrackController = () => import('#controllers/storefront/orders/track_controller')
 import { NAVIGATION } from '#modules/catalog/navigation'
 const LegalDocumentsController = () =>
   import('#controllers/storefront/platform/legal_documents_controller')
@@ -77,7 +79,24 @@ router.get('/checkout', [CheckoutPageController, 'show']).as('checkout.show')
 router
   .get('/checkout/complete/:orderNumber', [CheckoutCompleteController, 'show'])
   .as('checkout.complete')
-  .where('orderNumber', { match: /^DN-[0-9A-HJKMNP-TV-Z]{7}$/ })
+  .where('orderNumber', { match: ORDER_NUMBER_PATTERN })
+
+/*
+ * Order tracking (docs/08 §2.2; 02 J-07 steps 1 and 2; 01 §4.7; 07 §4.6; R1-S part
+ * 5a), for a guest or a signed-in customer: open to both (no `auth`, no `guest`).
+ * `/track` is the form a guest finds an order with, from its number and the mobile
+ * number given at checkout (`lookupOrder`, 06 §13.4, a JSON operation, not a route
+ * here). `/track/{orderNumber}` is the order's tracking page, for the order's
+ * account or for the guest whose session lists the number, which the lookup (and
+ * `placeOrder`) puts there; it has the order-complete page's matcher, so any other
+ * segment is the router's 404 page and every other miss is the controller's, the
+ * same page. Both are personal pages: `noindex` and `private, no-store`.
+ */
+router.get('/track', [TrackController, 'form']).as('track.form')
+router
+  .get('/track/:orderNumber', [TrackController, 'show'])
+  .as('track.order')
+  .where('orderNumber', { match: ORDER_NUMBER_PATTERN })
 
 /*
  * The crawler files (ADR-0017 decision 8; R1-S part 3d-iii-a): `robots.txt`

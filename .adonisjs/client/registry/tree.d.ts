@@ -39,6 +39,7 @@ export interface ApiDefinition {
   removeCartItem: typeof routes['removeCartItem']
   quoteCheckout: typeof routes['quoteCheckout']
   placeOrder: typeof routes['placeOrder']
+  lookupOrder: typeof routes['lookupOrder']
   listMyShops: typeof routes['listMyShops']
   getSellerShop: typeof routes['getSellerShop']
   updateShopProfile: typeof routes['updateShopProfile']
@@ -133,6 +134,10 @@ export interface ApiDefinition {
   checkout: {
     show: typeof routes['checkout.show']
     complete: typeof routes['checkout.complete']
+  }
+  track: {
+    form: typeof routes['track.form']
+    order: typeof routes['track.order']
   }
   seo: {
     robots: typeof routes['seo.robots']

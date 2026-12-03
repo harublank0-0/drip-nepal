@@ -403,6 +403,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/checkout/checkout_controller').default['placeOrder']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'lookupOrder': {
+    methods: ["POST"]
+    pattern: '/api/v1/orders/lookup'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/orders/lookup_order').lookupOrderValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/orders/lookup_order').lookupOrderValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/orders/order_lookup_controller').default['lookupOrder']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/orders/order_lookup_controller').default['lookupOrder']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'listMyShops': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/seller/shops'
@@ -1397,6 +1409,30 @@ export interface Registry {
       query: {}
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/storefront/checkout/checkout_complete_controller').default['show']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/checkout/checkout_complete_controller').default['show']>>>
+    }
+  }
+  'track.form': {
+    methods: ["GET","HEAD"]
+    pattern: '/track'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/storefront/orders/track_controller').default['form']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/orders/track_controller').default['form']>>>
+    }
+  }
+  'track.order': {
+    methods: ["GET","HEAD"]
+    pattern: '/track/:orderNumber'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { orderNumber: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/storefront/orders/track_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/orders/track_controller').default['show']>>>
     }
   }
   'seo.robots': {

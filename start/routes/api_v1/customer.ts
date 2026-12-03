@@ -5,6 +5,8 @@ const AddressesController = () =>
   import('#controllers/api/v1/customer/identity/addresses_controller')
 const CartController = () => import('#controllers/api/v1/customer/cart/cart_controller')
 const CheckoutController = () => import('#controllers/api/v1/customer/checkout/checkout_controller')
+const OrderLookupController = () =>
+  import('#controllers/api/v1/customer/orders/order_lookup_controller')
 
 /*
  * Customer JSON operations (docs/06 §13.4). M1 part 6b adds the address
@@ -35,6 +37,12 @@ const CheckoutController = () => import('#controllers/api/v1/customer/checkout/c
  * by whether a user is signed in. A signed-in user takes `place_order`, which the
  * controller charges; a guest takes the cart admission, `place_order_guest` and
  * `guest_orders` (06 §9.1).
+ *
+ * `lookupOrder` (name proposed; R1-S part 5a) is in a group of its own, without
+ * `auth`: a guest finds an order with its number and the mobile number given at
+ * checkout (01 §4.7, 07 §4.6). The controller charges `order_lookup` and
+ * `order_lookup_number` itself, so the operation is in `OWN_LIMIT_OPERATIONS`.
+ * CSRF applies, as to every unsafe route here.
  */
 router
   .group(() => {
@@ -65,5 +73,11 @@ router
   .group(() => {
     router.post('/checkout/quote', [CheckoutController, 'quoteCheckout']).as('quoteCheckout')
     router.post('/checkout/orders', [CheckoutController, 'placeOrder']).as('placeOrder')
+  })
+  .prefix('/api/v1')
+
+router
+  .group(() => {
+    router.post('/orders/lookup', [OrderLookupController, 'lookupOrder']).as('lookupOrder')
   })
   .prefix('/api/v1')

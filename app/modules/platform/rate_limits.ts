@@ -20,6 +20,24 @@ type RateLimit = {
 }
 
 /*
+ * The order lookup's limits (`lookupOrder`, 01 §4.7, 07 §4.6; R1-S part 5a), all
+ * [Assumption] values that 06 §9.1 records and tunes from metrics:
+ * - per client network, whatever the number: the guesses one network makes;
+ * - per order number from one client network: the phone numbers one network may
+ *   try against a number it knows;
+ * - per order number from any network, a backstop four times the one above: the
+ *   phone numbers everyone together may try against one number (a phone takes
+ *   centuries to guess at that rate), while locking the real buyer out of the
+ *   lookup takes at least four networks in the same hour (product owner,
+ *   2026-12-01).
+ * The lookup charges each before it reads anything and refunds none, so a hit
+ * costs a point as a miss does.
+ */
+export const ORDER_LOOKUP_PER_NETWORK_HOUR = 30
+export const ORDER_LOOKUP_PER_NUMBER_NETWORK_HOUR = 5
+export const ORDER_LOOKUP_PER_NUMBER_HOUR = 20
+
+/*
  * The limiters built so far, with the 06 §9.1 values [Assumption]. The
  * other rows of that table join with their operations (M1 and later).
  */
@@ -87,6 +105,30 @@ export const RATE_LIMITS = {
   // 4f-ii). `requests` is the default of the setting `guest_orders_per_network_hour`, which the
   // caller passes to `rateLimiter` as it reads it.
   guest_orders: { prefix: 'checkout:guest_orders_ip', requests: 5, duration: '1 hour' },
+  // lookupOrder, per client network, on every call before the body is checked or anything is read
+  // (06 §9.1; R1-S part 5a): bounds the guesses one network can make across all numbers.
+  order_lookup: {
+    prefix: 'order_lookup:ip',
+    requests: ORDER_LOOKUP_PER_NETWORK_HOUR,
+    duration: '1 hour',
+  },
+  // lookupOrder, per normalised order number and client network, on every call with a
+  // well-formed body and before anything is read (06 §9.1; R1-S part 5a): bounds the phone
+  // numbers one network can try against one number. Charged before `order_lookup_number`, so
+  // a network past it takes no backstop point.
+  order_lookup_number_ip: {
+    prefix: 'order_lookup:number_ip',
+    requests: ORDER_LOOKUP_PER_NUMBER_NETWORK_HOUR,
+    duration: '1 hour',
+  },
+  // lookupOrder, per normalised order number, whoever asks, after `order_lookup_number_ip`
+  // and before anything is read (06 §9.1; R1-S part 5a): the backstop on the phone numbers
+  // everyone together can try against one number, whatever networks they come from.
+  order_lookup_number: {
+    prefix: 'order_lookup:number',
+    requests: ORDER_LOOKUP_PER_NUMBER_HOUR,
+    duration: '1 hour',
+  },
   // Every other authenticated /api/v1 call, per user; admin calls use `api_staff` (06 §9.1).
   api_user: { prefix: 'api:user', requests: 300, duration: '1 minute' },
   api_staff: { prefix: 'admin:user', requests: 600, duration: '1 minute' },
@@ -189,6 +231,7 @@ export const OWN_LIMIT_OPERATIONS: ReadonlySet<string> = new Set([
   'rekeyShopCourierAccount',
   'disableShopCourierAccount',
   'placeOrder',
+  'lookupOrder',
   'addCartItem',
   'createMediaUpload',
   'receiveCourierCallback',

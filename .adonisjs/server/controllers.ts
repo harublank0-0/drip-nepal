@@ -37,6 +37,9 @@ export const controllers = {
         identity: {
           Addresses: () => import('#controllers/api/v1/customer/identity/addresses_controller'),
         },
+        orders: {
+          OrderLookup: () => import('#controllers/api/v1/customer/orders/order_lookup_controller'),
+        },
       },
       public: {
         catalog: {
@@ -99,6 +102,9 @@ export const controllers = {
     checkout: {
       CheckoutComplete: () => import('#controllers/storefront/checkout/checkout_complete_controller'),
       CheckoutPage: () => import('#controllers/storefront/checkout/checkout_page_controller'),
+    },
+    orders: {
+      Track: () => import('#controllers/storefront/orders/track_controller'),
     },
     platform: {
       LegalDocuments: () => import('#controllers/storefront/platform/legal_documents_controller'),
