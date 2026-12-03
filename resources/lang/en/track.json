@@ -2,6 +2,7 @@
   "form.title": "Track an order",
   "form.heading": "Track your order",
   "form.intro": "Enter your order number and the mobile number you gave when you ordered. You can find the order number on your confirmation page and in your confirmation email.",
+  "form.link_expired": "This tracking link has expired or is not valid. Find your order with its number and mobile number.",
   "form.number": "Order number",
   "form.number_help": "It looks like DN-4K7Q2M9.",
   "form.number_rule": "Enter your order number, like DN-4K7Q2M9.",

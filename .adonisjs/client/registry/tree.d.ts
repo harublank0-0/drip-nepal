@@ -138,6 +138,7 @@ export interface ApiDefinition {
   track: {
     form: typeof routes['track.form']
     order: typeof routes['track.order']
+    open: typeof routes['track.open']
   }
   seo: {
     robots: typeof routes['seo.robots']

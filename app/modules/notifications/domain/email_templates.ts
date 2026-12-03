@@ -37,8 +37,9 @@
  *   AC-FR-NOT-002-1; R1-S part 4f-iii), one for the whole order, grouped by
  *   shop: each shop's lines, delivery fee, total (the cash to pay at the door
  *   for that parcel) and delivery estimate, then the grand total. It names no
- *   recipient and no street, and links no order page, which come with launch
- *   part 5.
+ *   recipient and no street. It links the order's tracking page (R1-S part
+ *   5b): a guest's order by a signed link that works for 90 days
+ *   (`/track/open/{token}`), an account's by `/track/{number}`.
  * - `shop_order.placed.shop`: the "new order" email of one shop order
  *   (AC-FR-NOT-002-2; part 4f-iii), to the shop owner and to the shop's
  *   contact address: the shop order's lines and total, the delivery

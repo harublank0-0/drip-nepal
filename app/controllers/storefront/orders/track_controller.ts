@@ -1,15 +1,20 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import { hmacKeys } from '#config/crypto'
 import { appUrl } from '#config/storefront'
-import { guestMayRead, trackedMayRead } from '#controllers/support/guest_orders'
+import {
+  guestMayRead,
+  rememberTrackedOrder,
+  trackedMayRead,
+} from '#controllers/support/guest_orders'
 import { DomainError } from '#exceptions/domain_error'
-import { trackedOrder } from '#modules/orders/queries'
+import { isGuestOrder, trackedOrder, verifyOrderLink } from '#modules/orders/queries'
 import { trackedOrderJson } from '#transformers/orders/tracked_order_transformer'
 
 /*
  * The order-tracking pages (docs/08 §2.2; 02 J-07 steps 1 and 2; 01 §4.7; 07 §4.6;
- * R1-S part 5a), server-rendered in the storefront layout. Neither has `auth`: a
- * guest has no account, so the right to read an order is decided here
- * (T-SEC-001). Both are personal: `private, no-store`, so no shared cache keeps
+ * R1-S parts 5a and 5b), server-rendered in the storefront layout. None has
+ * `auth`: a guest has no account, so the right to read an order is decided here
+ * (T-SEC-001). All are personal: `private, no-store`, so no shared cache keeps
  * one customer's order for the next; `noindex` (the header of
  * `security_headers_middleware`, which covers `/track`, and the tag); and
  * `/track` is an encrypted-history surface (`config/inertia.ts`), so a signed-in
@@ -37,13 +42,53 @@ import { trackedOrderJson } from '#transformers/orders/tracked_order_transformer
  *   the route's pattern answers 404 for it.
  *   `order`: the order's snapshots, shipment and timeline (`trackedOrderJson`),
  *   never the recipient's name, street, phone or email; `seo`: the canonical URL.
+ * - `open`, `/track/open/{token}` (R1-S part 5b): the signed link of a guest's
+ *   order-placed email (01 §4.7; `orders/domain/order_link.ts`), which opens the
+ *   order's tracking page in any browser. Its answers carry the token in their
+ *   URL, so each is `private, no-store` and sends no referrer (docs/07 TM-14,
+ *   §7.3), as the other token pages do. A signed-in caller gets the 404 page and
+ *   nothing is written: an account never reads a guest order (07 §4.6), as with
+ *   the lookup. A token that does not verify (a changed number, expiry or
+ *   signature, another key's, or past its expiry) or whose number is not a guest
+ *   order (`isGuestOrder`: no such order, or an account's) renders the lookup
+ *   form with `link_expired`, which says the link has expired or is not valid,
+ *   and writes nothing. Otherwise the number joins the session's looked-up
+ *   orders (`rememberTrackedOrder`, as a lookup's hit does), so it opens
+ *   `/track/{number}` and nothing else (not the order-complete page), and the
+ *   answer is a 302 to that page, which takes the token out of the address bar.
+ *   A token of the wrong shape never reaches this controller: the route's
+ *   pattern (`ORDER_LINK_TOKEN_PATTERN`) answers 404 for it.
+ *
+ * `form` and `open` render the same form page; `link_expired` is true only on
+ * `open`'s miss.
  */
+
+// The lookup form; `linkExpired` when a tracking link did not open the order.
+function renderForm(ctx: HttpContext, linkExpired: boolean) {
+  return ctx.inertia.render('storefront/track', {
+    seo: { canonical: `${appUrl}/track` },
+    link_expired: linkExpired,
+  })
+}
+
 export default class TrackController {
   form(ctx: HttpContext) {
     ctx.response.header('Cache-Control', 'private, no-store')
-    return ctx.inertia.render('storefront/track', {
-      seo: { canonical: `${appUrl}/track` },
-    })
+    return renderForm(ctx, false)
+  }
+
+  async open(ctx: HttpContext) {
+    ctx.response.header('Cache-Control', 'private, no-store')
+    ctx.response.header('Referrer-Policy', 'no-referrer')
+    if (ctx.auth.user) throw new DomainError('NOT_FOUND')
+    const number = verifyOrderLink(
+      hmacKeys.orderLink.release(),
+      String(ctx.params.token),
+      new Date()
+    )
+    if (number === null || !(await isGuestOrder(number))) return renderForm(ctx, true)
+    rememberTrackedOrder(ctx, number)
+    return ctx.response.redirect().toPath(`/track/${number}`)
   }
 
   async show(ctx: HttpContext) {

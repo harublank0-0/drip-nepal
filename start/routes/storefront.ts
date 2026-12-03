@@ -1,5 +1,5 @@
 import router from '@adonisjs/core/services/router'
-import { ORDER_NUMBER_PATTERN } from '#shared/constants/orders'
+import { ORDER_LINK_TOKEN_PATTERN, ORDER_NUMBER_PATTERN } from '#shared/constants/orders'
 
 const CartController = () => import('#controllers/storefront/cart/cart_controller')
 const CheckoutCompleteController = () =>
@@ -97,6 +97,22 @@ router
   .get('/track/:orderNumber', [TrackController, 'show'])
   .as('track.order')
   .where('orderNumber', { match: ORDER_NUMBER_PATTERN })
+
+/*
+ * The signed tracking link of a guest's order-placed email (01 §4.7; 07 §4.6;
+ * R1-S part 5b), open to everyone, as the other `/track` pages. A token that
+ * verifies and names a guest order puts the number in the session's looked-up
+ * orders and redirects to `/track/{orderNumber}`; one that does not renders the
+ * lookup form with a notice; a signed-in caller gets the 404 page. The token's
+ * shape is `ORDER_LINK_TOKEN_PATTERN` (the order number, the expiry and the
+ * signature), so any other segment is the router's 404 page. The answers are
+ * `noindex`, `private, no-store` and `Referrer-Policy: no-referrer`, since the
+ * URL holds the token.
+ */
+router
+  .get('/track/open/:token', [TrackController, 'open'])
+  .as('track.open')
+  .where('token', { match: ORDER_LINK_TOKEN_PATTERN })
 
 /*
  * The crawler files (ADR-0017 decision 8; R1-S part 3d-iii-a): `robots.txt`

@@ -16,6 +16,8 @@ export const hmacKeys = {
   limiter: env.get('HMAC_KEY_LIMITER'),
   auditIp: env.get('HMAC_KEY_AUDIT_IP'),
   notifyAddress: env.get('HMAC_KEY_NOTIFY_ADDRESS'),
+  // Signs the tracking link of a guest's order email (orders/domain/order_link.ts; R1-S part 5b).
+  orderLink: env.get('HMAC_KEY_ORDER_LINK'),
   // Unset until the error tracker is (docs/09 §5.6).
   telemetry: env.get('HMAC_KEY_TELEMETRY'),
 }

@@ -1,5 +1,13 @@
 import { appUrl } from '#config/app'
-import type { OrderEmail, OrderEmailLine, ShopOrderEmail } from '#modules/orders/queries'
+import { hmacKeys } from '#config/crypto'
+import {
+  ORDER_LINK_DAYS,
+  orderLinkExpiry,
+  signOrderLink,
+  type OrderEmail,
+  type OrderEmailLine,
+  type ShopOrderEmail,
+} from '#modules/orders/queries'
 import type { ShopContact } from '#modules/shops/queries'
 import type { EmailValues } from '#modules/notifications/internal/render_email'
 import { formatNPR } from '#shared/format/money'
@@ -27,16 +35,37 @@ function lineValues(line: OrderEmailLine) {
 }
 
 /*
+ * The order's tracking page as the email links it (01 §4.7; R1-S part 5b). A
+ * guest has no account to sign in with, so a guest's order gets the signed link
+ * `/track/open/{token}` (orders/domain/order_link.ts), which opens the page in
+ * any browser until `ORDER_LINK_DAYS` after the order was placed. An account's
+ * order gets the page itself, `/track/{number}`, which opens once its customer
+ * signs in. Both depend on the order alone, so a retried send renders the same
+ * link.
+ */
+function trackUrlOf(order: OrderEmail): string {
+  if (order.customerUserId !== null) return new URL(`/track/${order.number}`, appUrl).toString()
+  const token = signOrderLink(
+    hmacKeys.orderLink.release(),
+    order.number,
+    orderLinkExpiry(order.placedAt)
+  )
+  return new URL(`/track/open/${token}`, appUrl).toString()
+}
+
+/*
  * `order.placed.customer`: one email for the order, grouped by shop. Each shop
  * order lists its lines, the delivery fee, its total (the cash to pay when that
  * parcel arrives) and the estimate as placed; the grand total follows. Values:
- * `number`, `grandTotal`, `shopOrders` (each `number`, `shopName`, `lines`,
- * `deliveryFee`, `total`, `estMinDays`, `estMaxDays`) and, when the order's
- * snapshot has it, `district`.
+ * `number`, `grandTotal`, `trackUrl` (`trackUrlOf`), `shopOrders` (each
+ * `number`, `shopName`, `lines`, `deliveryFee`, `total`, `estMinDays`,
+ * `estMaxDays`), `trackDays` (`ORDER_LINK_DAYS`) for a guest's order only, whose
+ * link expires, and, when the order's snapshot has it, `district`.
  */
 export function customerOrderValues(order: OrderEmail): EmailValues {
   const values: EmailValues = {
     number: order.number,
+    trackUrl: trackUrlOf(order),
     grandTotal: formatNPR(order.grandTotalMinor),
     shopOrders: order.shopOrders.map((shopOrder) => ({
       number: shopOrder.number,
@@ -48,6 +77,7 @@ export function customerOrderValues(order: OrderEmail): EmailValues {
       estMaxDays: shopOrder.estMaxDays,
     })),
   }
+  if (order.customerUserId === null) values.trackDays = ORDER_LINK_DAYS
   if (order.districtName) values.district = order.districtName
   return values
 }
