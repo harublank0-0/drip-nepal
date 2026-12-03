@@ -28,6 +28,10 @@ export default function TrackPage({ seo, link_expired }: Props) {
     <>
       <Head title={t('track.form.title')} />
       <PageSeo canonical={seo.canonical} noindex />
+      {/* The link page renders this form with its token in the URL: no referrer, as the server header says. */}
+      <Head>
+        <meta name="referrer" content="no-referrer" />
+      </Head>
       <div className="mx-auto max-w-md py-4">
         <h1
           tabIndex={-1}

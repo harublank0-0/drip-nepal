@@ -43,7 +43,8 @@ import { useJobBoss } from '#tests/support/jobs'
  *   cannot read the guest order (07 §4.6); a browser whose sign-in went stale is
  *   signed out and opens the link as a guest, with no sign-in redirect that could
  *   carry the token (07 §3.3 row 3, §3.8).
- * - T-ORD-014, a token of the wrong shape is the router's 404 page.
+ * - T-ORD-014, a token of the wrong shape (a link a mail client mangled) shows the
+ *   lookup form with the notice and the headers, and gives the browser nothing.
  *
  * The limiter store commits on its own connection, so each test deletes the keys
  * it made (docs/10 §3.3) through `forgetMade`.
@@ -251,7 +252,7 @@ test.group('T-ORD-014 the signed tracking link of a guest order', (group) => {
     assert.isNull(view.page?.props.user)
   })
 
-  test('T-ORD-014 a token of the wrong shape is the router 404 page, and gives the browser nothing', async ({
+  test('T-ORD-014 a token of the wrong shape shows the lookup form with the notice and the headers, and gives the browser nothing', async ({
     assert,
   }) => {
     const placed = await placedGuestOrder()
@@ -269,8 +270,11 @@ test.group('T-ORD-014 the signed tracking link of a guest order', (group) => {
     for (const [label, shape] of shapes) {
       assert.notEqual(shape, token, label)
       const view = await html(reader, linkPath(shape))
-      assert.equal(view.status, 404, label)
-      assert.notEqual(view.page?.component, 'storefront/track', label)
+      assert.equal(view.status, 200, label)
+      assert.equal(view.page?.component, 'storefront/track', label)
+      assert.isTrue(view.page?.props.link_expired, label)
+      assert.include(view.headers.get('cache-control') ?? '', 'no-store', label)
+      assert.equal(view.headers.get('referrer-policy'), 'no-referrer', label)
     }
     assert.equal(await pageStatus(reader, trackPath(placed.number)), 404)
   })
