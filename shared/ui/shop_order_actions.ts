@@ -65,6 +65,60 @@ export function offersPhoneConfirmation(
 }
 
 /*
+ * The courier actions the order page offers (docs/08 §2.5 orders row and §4.3
+ * `CourierBookingDialog`; 05 §6.3; 02 J-12 step 9, AC-J12-20, AC-J12-21; R1-S part 6c-ii),
+ * pure so the page and its test share one rule (T-UI-035). The page only offers; the server
+ * decides (`bookCourierShipment`, `cancelCourierBooking`).
+ *
+ * - "Book Nepal Can Move" for an accepted shop order whose live shipment is `pending` or
+ *   `packed`, in a shop whose mode books on a courier account (`vendor`, `platform`) with
+ *   booking switched on, while the order's verification allows dispatch: not
+ *   `review_required` or `failed`, and not a guest order still `pending`, which is
+ *   confirmed by phone first (the server's `assertDispatchAllowed`).
+ * - "Cancel booking" for a booking that failed (it closes, and a new parcel can be booked)
+ *   or one that is `booked` and not asked to be cancelled yet (the courier picks it up
+ *   otherwise). Not while the outcome is not known (`booking_requested`,
+ *   `needs_reconciliation`), and not once the parcel has left.
+ * - Nothing for a caller who may not process orders, or without the courier settings.
+ */
+export type CourierAction = 'book_courier' | 'cancel_booking'
+
+export type CourierSettingsView = { fulfillment_mode: string; is_enabled: boolean }
+
+const BOOKABLE_SHIPMENTS: ReadonlySet<string | null> = new Set(['pending', 'packed'])
+const VERIFICATION_HOLDS: ReadonlySet<string> = new Set(['review_required', 'failed'])
+
+export function courierActions(
+  order: {
+    status: string
+    shipmentStatus: string | null
+    cancelRequested: boolean
+    verificationStatus: string
+    phoneConfirmationRequired: boolean
+  },
+  settings: CourierSettingsView | null,
+  mayProcess: boolean
+): CourierAction[] {
+  if (!mayProcess || settings === null) return []
+  if (order.shipmentStatus === 'booking_failed') return ['cancel_booking']
+  if (order.shipmentStatus === 'booked') return order.cancelRequested ? [] : ['cancel_booking']
+  const dispatchHeld =
+    VERIFICATION_HOLDS.has(order.verificationStatus) ||
+    (order.phoneConfirmationRequired && order.verificationStatus === 'pending')
+  const books = settings.fulfillment_mode === 'vendor' || settings.fulfillment_mode === 'platform'
+  if (
+    order.status === 'accepted' &&
+    BOOKABLE_SHIPMENTS.has(order.shipmentStatus) &&
+    books &&
+    settings.is_enabled &&
+    !dispatchHeld
+  ) {
+    return ['book_courier']
+  }
+  return []
+}
+
+/*
  * The body of `rejectShopOrder` for a whole rejection (06 §13.5): the note is
  * sent trimmed, and only when it holds something, since the server reads a
  * blank note as none.

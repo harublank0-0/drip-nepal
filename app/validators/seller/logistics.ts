@@ -111,6 +111,11 @@ export const bookCourierShipmentValidator = vine.create({
   destination_branch_id: uuid().nullable().optional(),
 })
 
+// `getCourierBookingOptions`' optional `account_id`; one that is not a UUID is ignored, not refused.
+export const courierBookingOptionsValidator = vine.create({
+  account_id: uuid().optional(),
+})
+
 export const CANCEL_MEMBERS = ['reason'] as const
 export const cancelCourierBookingValidator = vine.create({
   reason: vine.string().trim().minLength(1).maxLength(200).nullable().optional(),

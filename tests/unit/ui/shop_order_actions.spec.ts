@@ -5,6 +5,7 @@ import { SHOP_ORDER_STATUSES } from '#modules/orders/domain/shop_order_status'
 import { ORDER_VERIFICATION_STATUSES } from '#modules/orders/domain/order_verification_status'
 import {
   REJECTION_REASONS,
+  courierActions,
   offersPhoneConfirmation,
   rejectionBody,
   shopOrderActions,
@@ -181,4 +182,122 @@ test.group('T-ORD-018 the phone confirmation an order offers', () => {
         )
       }
     })
+})
+
+/*
+ * T-UI-035 (docs/10 §6; R1-S part 6c-ii): the courier actions the order page offers
+ * (`courierActions`), table-driven over every shop order status and shipment status: booking
+ * for an accepted order whose live shipment is `pending` or `packed`, in a mode that books on
+ * an account with booking on, while the verification allows dispatch; cancelling a failed
+ * booking or a `booked` one not asked to be cancelled yet; nothing without the permission
+ * or the settings.
+ */
+const VENDOR = { fulfillment_mode: 'vendor', is_enabled: true }
+const order = (overrides: Partial<Parameters<typeof courierActions>[0]> = {}) => ({
+  status: 'accepted',
+  shipmentStatus: 'pending' as string | null,
+  cancelRequested: false,
+  verificationStatus: 'verified',
+  phoneConfirmationRequired: true,
+  ...overrides,
+})
+
+test.group('T-UI-035 the courier actions an order offers', () => {
+  test('T-UI-035 exactly these states offer anything, in vendor mode with booking on', ({
+    assert,
+  }) => {
+    const offered: Record<string, string[]> = {}
+    for (const status of SHOP_ORDER_STATUSES) {
+      for (const shipmentStatus of SHIPMENTS) {
+        const actions = courierActions(order({ status, shipmentStatus }), VENDOR, true)
+        if (actions.length > 0) offered[`${status}/${shipmentStatus}`] = actions
+      }
+    }
+    const expected: Record<string, string[]> = {
+      'accepted/pending': ['book_courier'],
+      'accepted/packed': ['book_courier'],
+    }
+    for (const status of SHOP_ORDER_STATUSES) {
+      expected[`${status}/booked`] = ['cancel_booking']
+      expected[`${status}/booking_failed`] = ['cancel_booking']
+    }
+    assert.deepEqual(offered, expected)
+  })
+
+  test('T-UI-035 a booked parcel already asked to be cancelled offers nothing more', ({
+    assert,
+  }) => {
+    assert.deepEqual(
+      courierActions(order({ shipmentStatus: 'booked', cancelRequested: true }), VENDOR, true),
+      []
+    )
+  })
+
+  test('T-UI-035 booking needs a courier mode with booking on: {label}')
+    .with([
+      {
+        label: 'manual',
+        settings: { fulfillment_mode: 'manual', is_enabled: true },
+        offered: false,
+      },
+      {
+        label: 'vendor, switched off',
+        settings: { fulfillment_mode: 'vendor', is_enabled: false },
+        offered: false,
+      },
+      {
+        label: 'platform',
+        settings: { fulfillment_mode: 'platform', is_enabled: true },
+        offered: true,
+      },
+    ])
+    .run(({ assert }, { settings, offered }) => {
+      assert.deepEqual(courierActions(order(), settings, true), offered ? ['book_courier'] : [])
+    })
+
+  test('T-UI-035 booking waits for the verification: {label}')
+    .with([
+      {
+        label: 'staff review',
+        verificationStatus: 'review_required',
+        guest: false,
+        offered: false,
+      },
+      { label: 'staff failed', verificationStatus: 'failed', guest: false, offered: false },
+      {
+        label: 'a guest order not confirmed by phone',
+        verificationStatus: 'pending',
+        guest: true,
+        offered: false,
+      },
+      {
+        label: 'an account order still pending',
+        verificationStatus: 'pending',
+        guest: false,
+        offered: true,
+      },
+      {
+        label: 'a guest order confirmed',
+        verificationStatus: 'verified',
+        guest: true,
+        offered: true,
+      },
+    ])
+    .run(({ assert }, { verificationStatus, guest, offered }) => {
+      assert.deepEqual(
+        courierActions(
+          order({ verificationStatus, phoneConfirmationRequired: guest }),
+          VENDOR,
+          true
+        ),
+        offered ? ['book_courier'] : []
+      )
+    })
+
+  test('T-UI-035 nothing without the permission or the settings', ({ assert }) => {
+    for (const shipmentStatus of ['pending', 'booked', 'booking_failed']) {
+      assert.deepEqual(courierActions(order({ shipmentStatus }), VENDOR, false), [])
+      assert.deepEqual(courierActions(order({ shipmentStatus }), null, true), [])
+    }
+  })
 })

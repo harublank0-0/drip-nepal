@@ -460,7 +460,8 @@ export async function recordOrderVerification(
  * accounts of the owner type the shop's mode names, its pickup addresses (read by the caller from
  * `shops`), the courier's services, the account's assigned origin branches
  * (read live and cached, null when the courier did not answer) and the
- * destination branches suggested from the delivery district.
+ * destination branches suggested from the delivery district, and every active branch of the
+ * courier, since the district only suggests the destination (R1-S part 6c-ii).
  */
 export async function courierBookingOptions(command: {
   shopId: string
@@ -496,9 +497,13 @@ export async function courierBookingOptions(command: {
   let destinations: Awaited<ReturnType<typeof activeBranches>> = []
   let services: readonly string[] = []
   let branches: Awaited<ReturnType<typeof activeBranches>> = []
+  // Whether the chosen account's courier books by branch, so both branches are required.
+  const branchesRequired = chosen
+    ? Boolean(courierCapabilitiesOf(chosen.providerCode)?.branches)
+    : false
   if (chosen) {
     services = courierServices(chosen.providerCode)
-    if (courierCapabilitiesOf(chosen.providerCode)?.branches) {
+    if (branchesRequired) {
       branches = await activeBranches(chosen.providerCode)
       origin = await assignedPickupBranches(chosen.id)
       destinations = branches.filter(
@@ -513,10 +518,14 @@ export async function courierBookingOptions(command: {
     accounts,
     accountId: chosen?.id ?? null,
     services,
+    branchesRequired,
     assignedBranchesAvailable: origin !== null,
     originBranches: assigned
       ? branches.filter((branch) => assigned.has(branch.name.toLowerCase()))
       : [],
     destinationBranches: destinations,
+    // Every active branch of the courier: the district only suggests the destination (04a
+    // §9.12), and the booking takes any of them (R1-S part 6c-ii).
+    allBranches: branches,
   }
 }

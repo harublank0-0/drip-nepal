@@ -20,6 +20,7 @@ import {
   CANCEL_MEMBERS,
   bookCourierShipmentValidator,
   cancelCourierBookingValidator,
+  courierBookingOptionsValidator,
 } from '#validators/seller/logistics'
 
 /*
@@ -31,12 +32,12 @@ export default class CourierBookingsController {
   // getCourierBookingOptions
   async options(ctx: HttpContext) {
     this.#guards(ctx)
-    const accountId = ctx.request.input('account_id')
+    // An `account_id` that is not a UUID is ignored, as before: the options of the default.
+    const [, input] = await ctx.request.tryValidateUsing(courierBookingOptionsValidator)
     const options = await courierBookingOptions({
       shopId: ctx.shop.id,
       shopOrderNumber: ctx.params.shopOrderNumber,
-      accountId:
-        typeof accountId === 'string' && /^[\da-f-]{36}$/i.test(accountId) ? accountId : null,
+      accountId: input?.account_id ?? null,
     })
     const addresses = await livePickupAddresses(ctx.shop.id)
     return {
@@ -47,9 +48,11 @@ export default class CourierBookingsController {
         account_id: options.accountId,
         pickup_addresses: addresses.map(pickupAddressJson),
         services: options.services,
+        branches_required: options.branchesRequired,
         assigned_branches_available: options.assignedBranchesAvailable,
         origin_branches: options.originBranches.map(branchJson),
         destination_branches: options.destinationBranches.map(branchJson),
+        branches: options.allBranches.map(branchJson),
       },
     }
   }

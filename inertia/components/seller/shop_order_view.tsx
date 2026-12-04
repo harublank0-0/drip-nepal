@@ -3,15 +3,23 @@ import { Link } from '@adonisjs/inertia/react'
 import { formatDateTime } from '@shared/format/date'
 import { formatNPR } from '@shared/format/money'
 import {
+  courierActions,
   offersPhoneConfirmation,
   shopOrderActions,
   shownShipmentStatus,
+  type CourierAction,
+  type CourierSettingsView,
   type ShopOrderAction,
 } from '@shared/ui/shop_order_actions'
 import { t } from '~/lib/i18n'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table'
 import { StatusBadge } from '~/components/common/status_badge'
 import { OrderActionButtons, type OrderOutcome } from '~/components/seller/shop_order_actions'
+import {
+  CourierShipmentActions,
+  CourierShipmentNote,
+  type CourierOutcome,
+} from '~/components/seller/courier_shipment_actions'
 import {
   LateChip,
   PaymentBadge,
@@ -90,6 +98,10 @@ export type SellerShopOrder = {
     attempt_count: number
     shipped_at: string | null
     delivered_at: string | null
+    // The reference the courier was sent, a cancellation asked, why a booking failed (6c-ii).
+    courier_reference: string | null
+    cancel_requested_at: string | null
+    booking_failure: { code: string | null; fields: string[] } | null
   } | null
   timeline: { type: string; at: string }[]
   verification: {
@@ -245,14 +257,41 @@ function Items({ order }: { order: SellerShopOrder }) {
 function Shipment({
   shipment,
   orderStatus,
+  courier,
 }: {
   shipment: SellerShopOrder['shipment']
   orderStatus: string
+  // The courier lines and actions (R1-S part 6c-ii); null for a member who may not book.
+  courier: {
+    shopSlug: string
+    number: string
+    actions: CourierAction[]
+    bookingOff: boolean
+    codAmountMinor: number
+    onDone: (outcome: CourierOutcome) => void
+  } | null
 }) {
   // A never-shipped manual parcel of an ended order is no parcel (`shownShipmentStatus`).
   const none = shipment === null || shownShipmentStatus(orderStatus, shipment.status) === null
   return (
     <Section id="order-shipment" heading={t('seller.order.shipment_heading')}>
+      {!none && (
+        <CourierShipmentNote
+          shipment={shipment}
+          bookingOff={courier?.bookingOff ?? false}
+          canCancel={courier?.actions.includes('cancel_booking') ?? false}
+        />
+      )}
+      {courier && (
+        <CourierShipmentActions
+          shopSlug={courier.shopSlug}
+          number={courier.number}
+          actions={courier.actions}
+          failed={shipment?.status === 'booking_failed'}
+          codAmountMinor={courier.codAmountMinor}
+          onDone={courier.onDone}
+        />
+      )}
       {none ? (
         <p className="text-muted-foreground text-sm">
           {ENDED.has(orderStatus)
@@ -380,6 +419,7 @@ export function ShopOrderView({
   shopSlug,
   roleMasked,
   canProcess,
+  courierSettings,
   onProcessed,
 }: {
   order: SellerShopOrder
@@ -388,8 +428,10 @@ export function ShopOrderView({
   roleMasked: boolean
   // The caller has `shop.orders.process` and the shop's status opens the `orders_process` gate.
   canProcess: boolean
-  // An accepted or rejected order: the page shows the toast, reads the order again and moves focus.
-  onProcessed: (outcome: OrderOutcome) => void
+  // The shop's courier mode and whether booking is on, for a member who may book (6c-ii).
+  courierSettings: CourierSettingsView | null
+  // A decision or a courier action: the page shows the toast, reads the order again, moves focus.
+  onProcessed: (outcome: OrderOutcome | CourierOutcome) => void
 }) {
   const verification = Object.hasOwn(VERIFICATION_LABEL, order.verification.status)
     ? t(VERIFICATION_LABEL[order.verification.status])
@@ -468,7 +510,33 @@ export function ShopOrderView({
         </Section>
       )}
       <Recipient order={order} roleMasked={roleMasked} />
-      <Shipment shipment={order.shipment} orderStatus={order.status} />
+      <Shipment
+        shipment={order.shipment}
+        orderStatus={order.status}
+        courier={
+          canProcess && courierSettings
+            ? {
+                shopSlug,
+                number: order.number,
+                actions: courierActions(
+                  {
+                    status: order.status,
+                    shipmentStatus: order.shipment?.status ?? null,
+                    cancelRequested: (order.shipment?.cancel_requested_at ?? null) !== null,
+                    verificationStatus: order.verification.status,
+                    phoneConfirmationRequired: order.verification.phone_confirmation_required,
+                  },
+                  courierSettings,
+                  canProcess
+                ),
+                bookingOff:
+                  courierSettings.fulfillment_mode !== 'manual' && !courierSettings.is_enabled,
+                codAmountMinor: order.payment.amount_due.amount_minor,
+                onDone: onProcessed,
+              }
+            : null
+        }
+      />
       <Timeline events={order.timeline} />
     </div>
   )
