@@ -37,9 +37,10 @@ import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
  * offers only what that returns: the accounts of the mode's owner type (the shop's default
  * first), the live pickup addresses (the default first), the courier's services and, for a
  * courier that books by branch (`branches_required`), the account's assigned origin
- * branches and the destination branches of the delivery district. It says when the courier
- * did not answer for the assigned branches (with a retry), and when no branch serves the
- * district. It shows the cash the courier collects, the order's COD amount.
+ * branches and, for the destination, the branches suggested for the delivery district first
+ * and then every other active branch, since the district only suggests it (04a §9.12). It says
+ * when the courier did not answer for the assigned branches (with a retry), and when no
+ * branch is suggested for the district (choose the nearest). It shows the cash the courier collects, the order's COD amount.
  *
  * `bookCourierShipment` ⚷ goes with one `Idempotency-Key` per intent, kept across retries
  * of the same values (06 §7.1). A 422 shows under its field and keeps the form (08 §7.1);
@@ -102,11 +103,6 @@ async function loadOptions(shopSlug: string, number: string, accountId: string |
 
 type Options = Extract<Awaited<ReturnType<typeof loadOptions>>, { ok: true }>['data']['data']
 
-type Load =
-  | { status: 'loading' }
-  | { status: 'failed'; problem: Problem | null }
-  | { status: 'ready'; options: Options }
-
 // Each field says what to choose, so the error summary names it (08 §7.1).
 const REQUIRED: Record<keyof Values, Parameters<typeof t>[0]> = {
   account_id: 'seller.order.booking.required.account',
@@ -114,6 +110,31 @@ const REQUIRED: Record<keyof Values, Parameters<typeof t>[0]> = {
   service_code: 'seller.order.booking.required.service',
   origin_branch_id: 'seller.order.booking.required.origin',
   destination_branch_id: 'seller.order.booking.required.destination',
+}
+
+// A courier that books by branch needs one at each end; without one the form cannot book.
+const missingBranch = (options: Options) =>
+  options.branches_required &&
+  (options.origin_branches.length === 0 || options.branches.length === 0)
+
+/*
+ * The destination choices: the branches suggested for the delivery district first, then every
+ * other active branch of the courier, named with its district, since the district only
+ * suggests the destination and the booking takes any of them (04a §9.12).
+ */
+function destinationChoices(options: Options) {
+  const suggested = new Set(options.destination_branches.map((branch) => branch.id))
+  return [
+    ...options.destination_branches.map((branch) => ({ value: branch.id, label: branch.name })),
+    ...options.branches
+      .filter((branch) => !suggested.has(branch.id))
+      .map((branch) => ({
+        value: branch.id,
+        label: branch.courier_district
+          ? `${branch.name} (${branch.courier_district})`
+          : branch.name,
+      })),
+  ]
 }
 
 const required = (name: keyof Values) => (value: string) =>
@@ -139,7 +160,7 @@ function valuesFor(options: Options, kept: Partial<Values> = {}): Values {
           ? 'Door2Door'
           : (options.services[0] ?? ''),
     origin_branch_id: only(options.origin_branches),
-    destination_branch_id: has(options.destination_branches, kept.destination_branch_id)
+    destination_branch_id: has(options.branches, kept.destination_branch_id)
       ? (kept.destination_branch_id as string)
       : only(options.destination_branches),
   }
@@ -166,7 +187,12 @@ export function CourierBookingDialog({
   const mutation = useApiMutation()
   const intentKey = useIntentKey<BookBody>()
   const report = useErrorReport(FIELDS)
-  const [load, setLoad] = useState<Load>({ status: 'loading' })
+  // The options last read, kept while they are read again for another account, so the form
+  // (and the control that has focus) stays on the page (08 §7.1).
+  const [options, setOptions] = useState<Options | null>(null)
+  const [reading, setReading] = useState(true)
+  // The last read failed: its problem, or null when the network failed.
+  const [readFailure, setReadFailure] = useState<{ problem: Problem | null } | null>(null)
   // The values the form starts from: `useForm` applies its `defaultValues` again on each render,
   // so the ones the options gave are kept here, not only passed to `reset`.
   const [defaults, setDefaults] = useState<Values>(EMPTY)
@@ -182,11 +208,11 @@ export function CourierBookingDialog({
       report.failed(formApi)
     },
     onSubmit: async ({ value, formApi }) => {
-      if (load.status !== 'ready') return
+      if (options === null || reading || readFailure !== null || missingBranch(options)) return
       setProblem(null)
       setOffline(false)
       report.clear()
-      const byBranch = load.options.branches_required
+      const byBranch = options.branches_required
       const body: BookBody = {
         account_id: value.account_id,
         pickup_address_id: value.pickup_address_id,
@@ -240,13 +266,15 @@ export function CourierBookingDialog({
   // The options read, then the form restarted from them, keeping what still fits.
   const applyOptions = useCallback(
     (outcome: Awaited<ReturnType<typeof loadOptions>>, kept: Partial<Values>) => {
+      setReading(false)
       if (!outcome.ok) {
-        setLoad({ status: 'failed', problem: 'problem' in outcome ? outcome.problem : null })
+        setReadFailure({ problem: 'problem' in outcome ? outcome.problem : null })
         return
       }
-      const options = outcome.data.data
-      const values = valuesFor(options, kept)
-      setLoad({ status: 'ready', options })
+      const read = outcome.data.data
+      const values = valuesFor(read, kept)
+      setReadFailure(null)
+      setOptions(read)
       setDefaults(values)
       form.reset(values)
     },
@@ -255,7 +283,8 @@ export function CourierBookingDialog({
 
   // Read again for another account, or after a failure; the first read is the effect's.
   async function fetchOptions(accountId: string | null, kept: Partial<Values>) {
-    setLoad({ status: 'loading' })
+    setReading(true)
+    setReadFailure(null)
     applyOptions(await loadOptions(shopSlug, number, accountId), kept)
   }
 
@@ -276,11 +305,19 @@ export function CourierBookingDialog({
     onOpenChange(false)
   }
 
-  const ready = load.status === 'ready' ? load.options : null
+  const ready = options
   const byBranch = ready?.branches_required ?? false
   const noOrigin = ready !== null && byBranch && ready.origin_branches.length === 0
-  const noDestination = ready !== null && byBranch && ready.destination_branches.length === 0
-  const blocked = mutation.pending || mutation.retryIn > 0
+  // No branch suggested for the district: the seller chooses the nearest from the whole list.
+  const noSuggestion = ready !== null && byBranch && ready.destination_branches.length === 0
+  const noDestination = ready !== null && byBranch && ready.branches.length === 0
+  // Nothing can be booked until the options are read and a branch exists for each end.
+  const blocked =
+    mutation.pending ||
+    mutation.retryIn > 0 ||
+    reading ||
+    readFailure !== null ||
+    (ready !== null && missingBranch(ready))
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : requestClose())}>
@@ -294,14 +331,14 @@ export function CourierBookingDialog({
             {t('seller.order.booking.cod', { amount: formatNPR(codAmountMinor) })}
           </DialogDescription>
         </DialogHeader>
-        {load.status === 'loading' && (
+        {reading && (
           <p role="status" className="text-muted-foreground text-sm">
             {t('seller.order.booking.loading')}
           </p>
         )}
-        {load.status === 'failed' && (
+        {readFailure && (
           <div className="space-y-3">
-            <ProblemAlert problem={load.problem} offline={load.problem === null} />
+            <ProblemAlert problem={readFailure.problem} offline={readFailure.problem === null} />
             <Button
               type="button"
               variant="outline"
@@ -320,6 +357,7 @@ export function CourierBookingDialog({
         {ready && ready.accounts.length > 0 && (
           <form
             className="space-y-4"
+            aria-busy={reading || undefined}
             noValidate
             onSubmit={(event) => {
               event.preventDefault()
@@ -408,9 +446,33 @@ export function CourierBookingDialog({
                     </AlertDescription>
                   </Alert>
                 )}
+                {ready.assigned_branches_available && noOrigin && (
+                  <Alert role="status">
+                    <AlertDescription>
+                      {t('seller.order.booking.origin_none_help')}
+                    </AlertDescription>
+                  </Alert>
+                )}
+                {noDestination && (
+                  <Alert role="status">
+                    <AlertDescription>
+                      {t('seller.order.booking.destination_none_help')}
+                    </AlertDescription>
+                  </Alert>
+                )}
+                {!noDestination && noSuggestion && (
+                  <Alert role="status">
+                    <AlertDescription>
+                      {t('seller.order.booking.destination_unsuggested')}
+                    </AlertDescription>
+                  </Alert>
+                )}
                 <form.Field
                   name="origin_branch_id"
-                  validators={{ onSubmit: ({ value }) => required('origin_branch_id')(value) }}
+                  validators={{
+                    onSubmit: ({ value }) =>
+                      noOrigin ? undefined : required('origin_branch_id')(value),
+                  }}
                 >
                   {(field) => (
                     <ComboboxField
@@ -439,7 +501,10 @@ export function CourierBookingDialog({
                 </form.Field>
                 <form.Field
                   name="destination_branch_id"
-                  validators={{ onSubmit: ({ value }) => required('destination_branch_id')(value) }}
+                  validators={{
+                    onSubmit: ({ value }) =>
+                      noDestination ? undefined : required('destination_branch_id')(value),
+                  }}
                 >
                   {(field) => (
                     <ComboboxField
@@ -454,10 +519,7 @@ export function CourierBookingDialog({
                       searchLabel={t('seller.order.booking.search_branch')}
                       emptyText={t('seller.order.booking.no_branch_match')}
                       value={field.state.value}
-                      options={ready.destination_branches.map((branch) => ({
-                        value: branch.id,
-                        label: branch.name,
-                      }))}
+                      options={destinationChoices(ready)}
                       errors={field.state.meta.errors}
                       disabled={noDestination}
                       onChange={(next) => field.handleChange(next)}
@@ -486,7 +548,7 @@ export function CourierBookingDialog({
             <RateLimitNotice id={RATE_LIMIT_ID} seconds={mutation.retryIn} />
           </form>
         )}
-        {(load.status !== 'ready' || (ready && ready.accounts.length === 0)) && (
+        {(ready === null || ready.accounts.length === 0) && (
           <DialogFooter>
             <Button type="button" variant="outline" onClick={requestClose}>
               {t('common.form.cancel')}

@@ -1488,9 +1488,10 @@ export type SellerShopOrderItem = {
 /*
  * The seller's view of the live shipment (R1-S parts 6a and 6c-ii): what tracking shows,
  * the attempt count, the reference the courier was sent (`merchantReference`), when the
- * seller asked to cancel a booking, and, while a booking is `booking_failed`, why the courier
- * refused it: the latest refused `book` attempt's normalised code and the fields it named,
- * never the courier's message (04a §9.13, AC-J12-20).
+ * seller asked to cancel a booking, and, while a booking is `booking_failed`, why: the newest
+ * `book` attempt's normalised code and the fields it named when the courier refused it, else
+ * a null code (staff failed an unknown outcome), never the courier's message (04a §9.13,
+ * AC-J12-20).
  */
 export type SellerShipment = TrackedShipment & {
   attemptCount: number
@@ -1656,16 +1657,22 @@ export async function sellerShopOrderView(
       'cancel_requested_at'
     )
     .first()
-  // Why the courier refused the booking, while it is `booking_failed` (AC-J12-20).
-  const refusal: { error_code: string | null; error_fields: string | null } | null =
+  // Why the booking failed, while it is `booking_failed` (AC-J12-20): the newest `book`
+  // attempt's reason, when the courier refused it; staff may have failed an unknown outcome.
+  const lastAttempt: {
+    outcome: string
+    error_code: string | null
+    error_fields: string | null
+  } | null =
     shipment?.status === 'booking_failed'
       ? await client
           .from('shipment_booking_attempts')
-          .where({ shipment_id: shipment.id, kind: 'book', outcome: 'refused' })
+          .where({ shipment_id: shipment.id, kind: 'book' })
           .orderBy('attempt_no', 'desc')
-          .select('error_code', 'error_fields')
+          .select('outcome', 'error_code', 'error_fields')
           .first()
       : null
+  const refusal = lastAttempt?.outcome === 'refused' ? lastAttempt : null
   const payment: { method: string; status: string; amount_minor: string | number } | null =
     await client
       .from('payments')

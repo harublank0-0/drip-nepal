@@ -357,6 +357,11 @@ test.group('T-SEC-041 courier-account permissions', (group) => {
     )
     // NCM books by branch, so the form asks for both (R1-S part 6c-ii, T-FUL-006).
     assert.isTrue(options.body.data.branches_required)
+    // The district suggests the destination; every active branch can be chosen, one matched to
+    // no district included (POKHARA), so no district is left unbookable.
+    const names = (list: { name: string }[]) => list.map((branch) => branch.name)
+    assert.deepEqual(names(options.body.data.destination_branches), ['TINKUNE'])
+    assert.includeMembers(names(options.body.data.branches), ['TINKUNE', 'POKHARA'])
     // An `account_id` that is not a UUID is ignored: the options of the default account.
     const loose = await send(
       fulfiller,

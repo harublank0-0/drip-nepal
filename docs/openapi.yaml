@@ -6414,8 +6414,9 @@ paths:
         05 §6.3). The assigned branches are read through the adapter outside any transaction
         (03 §11.4) and cached per account for 15 minutes [Assumption A-58];
         `assigned_branches_available` is `false`, with no `origin_branches`, when the courier did
-        not answer. `branches_required` says whether the chosen account's courier books by branch
-        (R1-S part 6c-ii). An `account_id` that is not a UUID is ignored. Side effects: none.
+        not answer. `branches_required` says whether the chosen account's courier books by branch,
+        and `branches` lists every active branch of that courier, since the district only
+        suggests the destination (R1-S part 6c-ii). An `account_id` that is not a UUID is ignored. Side effects: none.
         Release R1·M6.
       x-release: R1·M6
       x-proposed: true
@@ -6512,6 +6513,29 @@ paths:
                           is_active: true
                           synced_at: '2026-11-21T00:30:00.000Z'
                       destination_branches:
+                        - id: 01929c13-0000-7000-8000-0000000000d2
+                          provider_code: ncm
+                          name: Example Branch B
+                          external_branch_id: null
+                          code: null
+                          courier_district: Example District B
+                          district_code: '404'
+                          covered_areas: null
+                          phone: null
+                          is_active: true
+                          synced_at: '2026-11-21T00:30:00.000Z'
+                      branches:
+                        - id: 01929c13-0000-7000-8000-0000000000d1
+                          provider_code: ncm
+                          name: Example Branch A
+                          external_branch_id: null
+                          code: null
+                          courier_district: Example District A
+                          district_code: '305'
+                          covered_areas: null
+                          phone: null
+                          is_active: true
+                          synced_at: '2026-11-21T00:30:00.000Z'
                         - id: 01929c13-0000-7000-8000-0000000000d2
                           provider_code: ncm
                           name: Example Branch B
@@ -11354,9 +11378,10 @@ components:
             - type: 'null'
         booking_failure:
           description: |
-            While the shipment is `booking_failed`: the latest refused `book` attempt's normalised
-            reason and the request fields the courier named (04a §9.13; AC-J12-20), never the
-            courier's message; else `null` (R1-S part 6c-ii).
+            While the shipment is `booking_failed`: the newest `book` attempt's normalised reason
+            and the request fields the courier named when the courier refused it, else a `null`
+            `code` (staff failed an unknown outcome) (04a §9.13; AC-J12-20), never the courier's
+            message; `null` in any other state (R1-S part 6c-ii).
           oneOf:
             - type: object
               additionalProperties: false
@@ -12530,6 +12555,7 @@ components:
           assigned_branches_available,
           origin_branches,
           destination_branches,
+          branches,
         ]
       properties:
         shipment:
@@ -12568,7 +12594,14 @@ components:
           items: { $ref: '#/components/schemas/LogisticsBranch' }
         destination_branches:
           type: array
-          description: The courier's active branches mapped to the order's delivery district.
+          description: The courier's active branches mapped to the order's delivery district, suggested as the destination.
+          items: { $ref: '#/components/schemas/LogisticsBranch' }
+        branches:
+          type: array
+          description: |
+            Every active branch of the chosen account's courier, for a courier that books by
+            branch; the district only suggests the destination and the booking takes any of
+            them (04a §9.12; R1-S part 6c-ii). Empty for a courier that does not book by branch.
           items: { $ref: '#/components/schemas/LogisticsBranch' }
     CourierBookingOptionsResponse:
       type: object
@@ -13500,5 +13533,7 @@ components:
 #     add that a guest order still `pending` is not booked.
 # 83. The courier booking on the order page (2026-12-04; 06 note 94): `SellerShipment` gains
 #     `courier_reference`, `cancel_requested_at` and `booking_failure` (`code`, `fields`), and
-#     `CourierBookingOptions` gains `branches_required`, so the order page can show a booking's
-#     state and the booking form knows to ask for both branches (R1-S part 6c-ii).
+#     `CourierBookingOptions` gains `branches_required` and `branches` (every active branch of
+#     the courier, the district's suggestion aside), so the order page can show a booking's
+#     state, the booking form knows to ask for both branches, and an order whose district has
+#     no matched branch can still be booked (R1-S part 6c-ii).

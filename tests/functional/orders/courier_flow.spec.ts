@@ -457,6 +457,35 @@ test.group('T-FUL-111 an unknown booking outcome is never sent again by itself',
     assert.deepEqual([resolved.status, resolved.external_shipment_id], ['booked', '9001'])
   })
 
+  test('T-FUL-006 a booking staff fail after an unknown outcome is not shown as a courier refusal (R1-S part 6c-ii)', async ({
+    assert,
+  }) => {
+    const world = await courierWorld()
+    courier.script.book.push({
+      outcome: 'unknown',
+      error: { code: 'timeout', httpStatus: null, fields: [], retryable: false },
+    })
+    await book(world)
+    assert.equal(await runBookingJob(world), 'needs_reconciliation')
+    const staffUser = await db
+      .table('users')
+      .insert({ email: `staff-${Date.now()}@example.com`, full_name: 'Staff', password_hash: 'x' })
+      .returning('id')
+    await resolveCourierBooking(
+      {
+        shopOrderNumber: world.shopOrder.number,
+        outcome: 'booking_failed',
+        externalShipmentId: null,
+        note: 'Not on the NCM portal',
+      },
+      { actor: staff(staffUser[0].id), ownShop: notOwnShop, idempotency: null, present: (s) => s }
+    )
+    assert.equal(await pick(shipment(world.shipmentId), 'status'), 'booking_failed')
+    // The newest attempt was not a refusal: no courier reason (AC-J12-20 says what happened).
+    const view = await sellerShopOrderView(world.shopId, world.shopOrder.number)
+    assert.deepEqual(view?.shipment?.bookingFailure, { code: null, fields: [] })
+  })
+
   test('T-FUL-111 a late success after the sweeper gave up books the shipment and upgrades the attempt', async ({
     assert,
   }) => {

@@ -1,4 +1,9 @@
 import { useRef, useState } from 'react'
+import {
+  bookingFailureLine,
+  retryAsIs,
+  type BookingFailureLine,
+} from '@shared/ui/courier_booking_failure'
 import type { CourierAction } from '@shared/ui/shop_order_actions'
 import { t } from '~/lib/i18n'
 import { Button } from '~/components/ui/button'
@@ -14,8 +19,9 @@ import {
  * - `CourierShipmentNote`: one line on what happens next for a courier shipment: the
  *   booking is being sent, it waits for the courier's pickup (with the reference the
  *   courier was sent), its outcome is being checked, a cancellation is asked, or why the
- *   courier refused it (its normalised reason, never the courier's message) with "cancel it
- *   to book again"; and, while staff have switched booking off, that.
+ *   booking failed (`bookingFailureLine`, shared/ui/courier_booking_failure.ts; the
+ *   normalised reason, never the courier's message) with, for a member offered "Cancel
+ *   booking", the next step; and, while staff have switched booking off, that.
  * - `CourierShipmentActions`: "Book Nepal Can Move" and "Cancel booking", as `courierActions`
  *   (shared/ui/shop_order_actions.ts) offers them, each opening its dialog. A dialog lives
  *   here, not under its button, and focus goes back to the button, or to the page heading
@@ -23,20 +29,23 @@ import {
  */
 export type CourierOutcome = 'booked' | 'booking_cancelled'
 
-const FAILURE_REASON: Record<string, Parameters<typeof t>[0]> = {
+const FAILURE_LINE: Record<BookingFailureLine, Parameters<typeof t>[0]> = {
   invalid_branch: 'seller.order.booking_failure.invalid_branch',
   invalid_phone: 'seller.order.booking_failure.invalid_phone',
   invalid_cod_amount: 'seller.order.booking_failure.invalid_cod_amount',
+  invalid_name: 'seller.order.booking_failure.invalid_name',
+  invalid_address: 'seller.order.booking_failure.invalid_address',
   auth_failed: 'seller.order.booking_failure.auth_failed',
-  credentials_unavailable: 'seller.order.booking_failure.auth_failed',
-  rate_limited: 'seller.order.booking_failure.busy',
-  connection_failed: 'seller.order.booking_failure.busy',
-  timeout: 'seller.order.booking_failure.busy',
+  credentials_unavailable: 'seller.order.booking_failure.credentials_unavailable',
+  unreachable: 'seller.order.booking_failure.unreachable',
+  refused: 'seller.order.booking_failure.refused',
+  not_refused: 'seller.order.booking_failure.not_refused',
 }
 
 export function CourierShipmentNote({
   shipment,
   bookingOff,
+  canCancel,
 }: {
   shipment: {
     status: string
@@ -46,9 +55,15 @@ export function CourierShipmentNote({
   } | null
   // Staff switched the shop's courier booking off, in a mode that books on an account.
   bookingOff: boolean
+  // The page offers "Cancel booking" to this member, so the next step can name it.
+  canCancel: boolean
 }) {
   const lines: string[] = []
   const status = shipment?.status ?? null
+  const reference =
+    shipment?.courier_reference && (status === 'booked' || status === 'needs_reconciliation')
+      ? shipment.courier_reference
+      : null
   if (status === 'booking_requested') lines.push(t('seller.order.courier_note.requested'))
   if (status === 'needs_reconciliation') lines.push(t('seller.order.courier_note.checking'))
   if (status === 'booked') {
@@ -59,24 +74,23 @@ export function CourierShipmentNote({
     )
   }
   if (status === 'booking_failed') {
-    const code = shipment?.booking_failure?.code ?? null
-    lines.push(
-      code !== null && Object.hasOwn(FAILURE_REASON, code)
-        ? t(FAILURE_REASON[code])
-        : t('seller.order.booking_failure.other')
-    )
-    lines.push(t('seller.order.courier_note.failed_next'))
+    const line = bookingFailureLine(shipment?.booking_failure?.code ?? null)
+    lines.push(t(FAILURE_LINE[line]))
+    if (canCancel) {
+      lines.push(
+        retryAsIs(line)
+          ? t('seller.order.courier_note.failed_retry')
+          : t('seller.order.courier_note.failed_next')
+      )
+    }
   }
   if (bookingOff && (status === 'pending' || status === 'packed')) {
     lines.push(t('seller.order.courier_note.booking_off'))
   }
-  if (lines.length === 0 && !shipment?.courier_reference) return null
+  if (lines.length === 0 && reference === null) return null
   return (
     <div className="space-y-1 text-sm">
-      {shipment?.courier_reference &&
-        (status === 'booked' || status === 'needs_reconciliation') && (
-          <p>{t('seller.order.courier_reference', { reference: shipment.courier_reference })}</p>
-        )}
+      {reference !== null && <p>{t('seller.order.courier_reference', { reference })}</p>}
       {lines.map((line) => (
         <p key={line}>{line}</p>
       ))}

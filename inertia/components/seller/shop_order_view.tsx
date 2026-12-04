@@ -276,7 +276,11 @@ function Shipment({
   return (
     <Section id="order-shipment" heading={t('seller.order.shipment_heading')}>
       {!none && (
-        <CourierShipmentNote shipment={shipment} bookingOff={courier?.bookingOff ?? false} />
+        <CourierShipmentNote
+          shipment={shipment}
+          bookingOff={courier?.bookingOff ?? false}
+          canCancel={courier?.actions.includes('cancel_booking') ?? false}
+        />
       )}
       {courier && (
         <CourierShipmentActions

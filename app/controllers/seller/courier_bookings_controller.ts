@@ -52,6 +52,7 @@ export default class CourierBookingsController {
         assigned_branches_available: options.assignedBranchesAvailable,
         origin_branches: options.originBranches.map(branchJson),
         destination_branches: options.destinationBranches.map(branchJson),
+        branches: options.allBranches.map(branchJson),
       },
     }
   }
