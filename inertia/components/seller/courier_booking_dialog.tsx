@@ -270,10 +270,10 @@ export function CourierBookingDialog({
     },
   })
 
-  // The options read, then the form restarted from them, keeping what still fits.
   // The number of the newest read; an older answer is dropped (the seller chose again since).
   const latestRead = useRef(0)
 
+  // The options read, then the form restarted from them, keeping what still fits.
   const applyOptions = useCallback(
     (outcome: Awaited<ReturnType<typeof loadOptions>>, turn: number) => {
       if (turn !== latestRead.current) return
