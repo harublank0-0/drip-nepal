@@ -22,8 +22,8 @@ export const BOOKING_FAILURE_LINES = {
   connection_failed: 'unreachable',
   timeout: 'unreachable',
   not_configured: 'unreachable',
-  unexpected_response: 'refused',
-  courier_error: 'refused',
+  unexpected_response: 'courier_fault',
+  courier_error: 'courier_fault',
 } as const
 
 export type BookingFailureLine =
@@ -33,6 +33,7 @@ export type BookingFailureLine =
 // The lines whose cause is not in the booking's details: booking again as it was may work.
 const RETRY_AS_IS: ReadonlySet<BookingFailureLine> = new Set([
   'unreachable',
+  'courier_fault',
   'credentials_unavailable',
   'not_refused',
 ])

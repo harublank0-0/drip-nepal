@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useForm, useStore } from '@tanstack/react-form'
 import { router } from '@inertiajs/react'
 import type { Route } from '@tuyau/core/types'
@@ -40,7 +40,10 @@ import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
  * branches and, for the destination, the branches suggested for the delivery district first
  * and then every other active branch, since the district only suggests it (04a §9.12). It says
  * when the courier did not answer for the assigned branches (with a retry), and when no
- * branch is suggested for the district (choose the nearest). It shows the cash the courier collects, the order's COD amount.
+ * branch is suggested for the district (choose the nearest). It shows the cash the courier
+ * collects, the order's COD amount. Reads are numbered: only the newest is applied, and it
+ * keeps what the seller chose while it ran, so choosing accounts quickly never books an
+ * account the seller left.
  *
  * `bookCourierShipment` ⚷ goes with one `Idempotency-Key` per intent, kept across retries
  * of the same values (06 §7.1). A 422 shows under its field and keeps the form (08 §7.1);
@@ -80,6 +83,10 @@ const FIELDS = [
 ] as const
 const KNOWN = new Set(FIELDS.map((field) => field.name))
 const RATE_LIMIT_ID = 'booking-rate-limit'
+// The alerts that say why the Book button cannot be pressed (`aria-describedby`).
+const READ_FAILURE_ID = 'booking-read-failure'
+const ORIGIN_BLOCK_ID = 'booking-origin-block'
+const DESTINATION_BLOCK_ID = 'booking-destination-block'
 
 const SERVICE_LABEL: Record<string, Parameters<typeof t>[0]> = {
   Door2Door: 'seller.order.booking.service.door2door',
@@ -264,15 +271,20 @@ export function CourierBookingDialog({
   })
 
   // The options read, then the form restarted from them, keeping what still fits.
+  // The number of the newest read; an older answer is dropped (the seller chose again since).
+  const latestRead = useRef(0)
+
   const applyOptions = useCallback(
-    (outcome: Awaited<ReturnType<typeof loadOptions>>, kept: Partial<Values>) => {
+    (outcome: Awaited<ReturnType<typeof loadOptions>>, turn: number) => {
+      if (turn !== latestRead.current) return
       setReading(false)
       if (!outcome.ok) {
         setReadFailure({ problem: 'problem' in outcome ? outcome.problem : null })
         return
       }
       const read = outcome.data.data
-      const values = valuesFor(read, kept)
+      // What the seller has chosen now, not when the read began.
+      const values = valuesFor(read, form.state.values)
       setReadFailure(null)
       setOptions(read)
       setDefaults(values)
@@ -282,19 +294,19 @@ export function CourierBookingDialog({
   )
 
   // Read again for another account, or after a failure; the first read is the effect's.
-  async function fetchOptions(accountId: string | null, kept: Partial<Values>) {
+  async function fetchOptions(accountId: string | null) {
+    const turn = ++latestRead.current
     setReading(true)
     setReadFailure(null)
-    applyOptions(await loadOptions(shopSlug, number, accountId), kept)
+    applyOptions(await loadOptions(shopSlug, number, accountId), turn)
   }
 
   useEffect(() => {
-    let current = true
-    void loadOptions(shopSlug, number, null).then((outcome) => {
-      if (current) applyOptions(outcome, {})
-    })
+    const turn = ++latestRead.current
+    void loadOptions(shopSlug, number, null).then((outcome) => applyOptions(outcome, turn))
     return () => {
-      current = false
+      // A read still running when the dialog closes is never applied.
+      latestRead.current += 1
     }
   }, [applyOptions, number, shopSlug])
 
@@ -337,13 +349,13 @@ export function CourierBookingDialog({
           </p>
         )}
         {readFailure && (
-          <div className="space-y-3">
+          <div id={READ_FAILURE_ID} className="space-y-3">
             <ProblemAlert problem={readFailure.problem} offline={readFailure.problem === null} />
             <Button
               type="button"
               variant="outline"
               className="h-11 text-base md:h-9 md:text-sm"
-              onClick={() => void fetchOptions(accountId || null, form.state.values)}
+              onClick={() => void fetchOptions(accountId || null)}
             >
               {t('seller.order.booking.retry')}
             </Button>
@@ -383,7 +395,7 @@ export function CourierBookingDialog({
                   onChange={(next) => {
                     field.handleChange(next)
                     // The origin branches are the account's: read the options for it.
-                    void fetchOptions(next, form.state.values)
+                    void fetchOptions(next)
                   }}
                 />
               )}
@@ -432,14 +444,14 @@ export function CourierBookingDialog({
             {byBranch && (
               <>
                 {!ready.assigned_branches_available && (
-                  <Alert role="status">
+                  <Alert id={ORIGIN_BLOCK_ID} role="status">
                     <AlertDescription className="space-y-2">
                       <p>{t('seller.order.booking.origin_unavailable')}</p>
                       <Button
                         type="button"
                         variant="outline"
                         className="h-11 text-base md:h-9 md:text-sm"
-                        onClick={() => void fetchOptions(accountId || null, form.state.values)}
+                        onClick={() => void fetchOptions(accountId || null)}
                       >
                         {t('seller.order.booking.retry')}
                       </Button>
@@ -447,14 +459,14 @@ export function CourierBookingDialog({
                   </Alert>
                 )}
                 {ready.assigned_branches_available && noOrigin && (
-                  <Alert role="status">
+                  <Alert id={ORIGIN_BLOCK_ID} role="status">
                     <AlertDescription>
                       {t('seller.order.booking.origin_none_help')}
                     </AlertDescription>
                   </Alert>
                 )}
                 {noDestination && (
-                  <Alert role="status">
+                  <Alert id={DESTINATION_BLOCK_ID} role="status">
                     <AlertDescription>
                       {t('seller.order.booking.destination_none_help')}
                     </AlertDescription>
@@ -537,7 +549,16 @@ export function CourierBookingDialog({
               <Button
                 type="submit"
                 aria-disabled={blocked || undefined}
-                aria-describedby={mutation.retryIn > 0 ? RATE_LIMIT_ID : undefined}
+                aria-describedby={
+                  [
+                    mutation.retryIn > 0 ? RATE_LIMIT_ID : null,
+                    readFailure ? READ_FAILURE_ID : null,
+                    noOrigin ? ORIGIN_BLOCK_ID : null,
+                    noDestination ? DESTINATION_BLOCK_ID : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' ') || undefined
+                }
                 className={PENDING_BUTTON}
               >
                 {mutation.pending

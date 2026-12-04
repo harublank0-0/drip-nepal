@@ -463,6 +463,7 @@
   "order.booking_failure.credentials_unavailable": "DripNepal couldn't use the account's token. Try again, or contact DripNepal.",
   "order.booking_failure.unreachable": "Nepal Can Move couldn't be reached to make the booking.",
   "order.booking_failure.refused": "Nepal Can Move refused the booking.",
+  "order.booking_failure.courier_fault": "Nepal Can Move had a problem with the booking on their side.",
   "order.booking_failure.not_refused": "The booking didn't go through.",
   "order.booking.open": "Book Nepal Can Move",
   "order.booking.title": "Book Nepal Can Move for order {number}",

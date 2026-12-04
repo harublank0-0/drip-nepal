@@ -39,6 +39,7 @@ const FAILURE_LINE: Record<BookingFailureLine, Parameters<typeof t>[0]> = {
   credentials_unavailable: 'seller.order.booking_failure.credentials_unavailable',
   unreachable: 'seller.order.booking_failure.unreachable',
   refused: 'seller.order.booking_failure.refused',
+  courier_fault: 'seller.order.booking_failure.courier_fault',
   not_refused: 'seller.order.booking_failure.not_refused',
 }
 
