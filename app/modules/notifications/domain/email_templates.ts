@@ -53,6 +53,16 @@
  *   to the customer, for one shop order: the reason as a label, its lines, the
  *   assurance that nothing is owed, and the order link. The vendor's note is not
  *   in it.
+ * - The customer's emails of a parcel's steps (01 AC-FR-NOT-002-1; 05 §6.3; R1-S part
+ *   6d-iii), each for one shop order and with the same order link and lines:
+ *   `shipment.shipped.customer` (the courier and the tracking number and link),
+ *   `shipment.tracking_updated.customer` (the corrected ones), `shipment.delivered.customer`
+ *   (the last day to ask for a return), `shipment.delivery_failed.customer` (why, and to
+ *   contact the shop), `shipment.reattempt.customer`, `shipment.returning.customer`.
+ * - `shop_order.cancelled.customer`: a shop order cancelled after acceptance; in R1-S the
+ *   return to origin, which says the parcel went back and nothing is owed.
+ * - `payment.cod_collected.customer`: the receipt of the cash paid at the door (01
+ *   AC-FR-NOT-002-1): the order number, the lines, the amount paid and the shop.
  */
 export const EMAIL_TEMPLATES = [
   'identity.password_reset',
@@ -67,8 +77,46 @@ export const EMAIL_TEMPLATES = [
   'shop_order.placed.shop',
   'shop_order.accepted.customer',
   'shop_order.rejected.customer',
+  'shipment.shipped.customer',
+  'shipment.tracking_updated.customer',
+  'shipment.delivered.customer',
+  'shipment.delivery_failed.customer',
+  'shipment.reattempt.customer',
+  'shipment.returning.customer',
+  'shop_order.cancelled.customer',
+  'payment.cod_collected.customer',
 ] as const
 export type EmailTemplate = (typeof EMAIL_TEMPLATES)[number]
 
 export const isEmailTemplate = (value: string): value is EmailTemplate =>
   (EMAIL_TEMPLATES as readonly string[]).includes(value)
+
+/*
+ * The customer's email of a parcel's step (R1-S part 6d-iii; 05 §6.3): by the
+ * `shipment_events` row's `event`, the shop's own (`shipped`, its correction marked
+ * `tracking_corrected`, `delivered`, `delivery_failed`, `reattempt`, `returning`) or a
+ * courier's (`picked_up` is the parcel leaving with the courier). Any other step has none:
+ * `packed` (05 §6.3: no email), a booking's, `in_transit`, `out_for_delivery`, and
+ * `returned_to_origin`, whose news is the shop order's cancellation email.
+ */
+export function shipmentTemplateOf(
+  event: string,
+  trackingCorrected: boolean
+): EmailTemplate | null {
+  switch (event) {
+    case 'shipped':
+      return trackingCorrected ? 'shipment.tracking_updated.customer' : 'shipment.shipped.customer'
+    case 'picked_up':
+      return 'shipment.shipped.customer'
+    case 'delivered':
+      return 'shipment.delivered.customer'
+    case 'delivery_failed':
+      return 'shipment.delivery_failed.customer'
+    case 'reattempt':
+      return 'shipment.reattempt.customer'
+    case 'returning':
+      return 'shipment.returning.customer'
+    default:
+      return null
+  }
+}

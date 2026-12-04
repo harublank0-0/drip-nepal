@@ -26,7 +26,7 @@ import {
 } from '#modules/logistics/actions/courier_calls'
 import { COURIER_SHIPMENT, MAX_DELIVERY_ATTEMPTS } from '#modules/orders/domain/shipment_machine'
 import type { ShipmentStatus } from '#modules/orders/domain/shipment_status'
-import type { JobPayloads } from '#modules/platform/jobs'
+import { sendJob, type JobPayloads } from '#modules/platform/jobs'
 import type { ShipmentRow } from '#modules/orders/queries'
 
 /*
@@ -341,6 +341,14 @@ function notice(
   }
 }
 
+// The courier steps the customer is emailed of; `out_for_delivery` and `in_transit` are not.
+const CUSTOMER_STEPS: ReadonlySet<ShipmentStatus> = new Set([
+  'shipped',
+  'delivered',
+  'delivery_failed',
+  'returning',
+])
+
 async function applyStatus(
   trx: TransactionClientContract,
   current: ShipmentRow,
@@ -394,11 +402,12 @@ async function applyStatus(
     .where({ id: current.id, status: current.status })
     .update({ ...patch, status: to, version: trx.raw('version + 1'), updated_at: trx.raw('now()') })
     .returning('*')
-  await trx.rawQuery(
+  const inserted = await trx.rawQuery(
     `INSERT INTO shipment_events (shipment_id, shop_id, event, status, reason_code, actor_type, raw_status,
        provider_event_key, occurred_at)
      VALUES (?, ?, ?, ?, CASE WHEN ? = 'delivery_failed' THEN 'other' END, 'provider', ?, ?, ?)
-     ON CONFLICT (shipment_id, provider_event_key) WHERE provider_event_key IS NOT NULL DO NOTHING`,
+     ON CONFLICT (shipment_id, provider_event_key) WHERE provider_event_key IS NOT NULL DO NOTHING
+     RETURNING id`,
     [
       current.id,
       current.shop_id,
@@ -410,11 +419,17 @@ async function applyStatus(
       occurred,
     ]
   )
-  if (to === 'delivered' || to === 'shipped' || to === 'returning' || to === 'delivery_failed') {
-    logger.info(
-      { event: 'courier.customer_notice', status: to, shipment_id: current.id },
-      'customer notice'
-    )
+  // The customer's email of the step, as for the shop's own (05 §6.3 courier rows: "as the
+  // manual"; R1-S part 6d-iii), sent once with the row it is about: a repeated update adds no row.
+  const row = inserted.rows[0] as { id: string } | undefined
+  if (row && CUSTOMER_STEPS.has(to)) {
+    await sendJob(trx, 'notifications.dispatch', {
+      event: 'shipment.updated',
+      shop_order_id: current.shop_order_id,
+      shipment_event_id: row.id,
+      request_id: requestId,
+      causation_id: null,
+    })
   }
   return updated
 }

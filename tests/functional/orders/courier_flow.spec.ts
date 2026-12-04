@@ -82,6 +82,19 @@ async function pick<T extends Record<string, unknown>>(row: Promise<T>, column: 
 }
 
 const shipment = (id: string) => db.from('shipments').where('id', id).first()
+
+// The `shipment_events` rows the customer's `shipment.updated` emails were queued for.
+async function customerSteps(world: CourierWorld) {
+  const jobs = await queued<{ event: string; shop_order_id?: string; shipment_event_id?: string }>(
+    'notifications.dispatch'
+  )
+  return jobs
+    .map((job) => job.data)
+    .filter(
+      (data) => data.event === 'shipment.updated' && data.shop_order_id === world.shopOrder.id
+    )
+    .map((data) => data.shipment_event_id)
+}
 const liveShipment = (world: CourierWorld) =>
   db
     .from('shipments')
@@ -237,6 +250,12 @@ test.group('T-FUL-006 courier path: a verified COD order from booking to deliver
       .where({ shipment_id: world.shipmentId, source: 'callback' })
       .first()
     assert.equal(trigger.processing_status, 'looked_up')
+    // The customer is emailed of the pickup and the delivery, not of `out_for_delivery`
+    // (T-NOT-004; R1-S part 6d-iii): one `shipment.updated` job per step, naming its row.
+    assert.deepEqual(
+      await customerSteps(world),
+      events.filter((e) => ['picked_up', 'delivered'].includes(e.event)).map((e) => e.id)
+    )
   })
 
   test('T-FUL-110 the same callback twice stores one row, sends one job and moves nothing again', async ({
@@ -259,6 +278,7 @@ test.group('T-FUL-006 courier path: a verified COD order from booking to deliver
       .from('shipment_events')
       .where({ shipment_id: world.shipmentId, event: 'picked_up' })
     assert.lengthOf(pickups, 1)
+    assert.deepEqual(await customerSteps(world), [pickups[0].id])
     const movements = await db
       .from('inventory_movements')
       .where({ reference_id: world.shipmentId, kind: 'ship' })

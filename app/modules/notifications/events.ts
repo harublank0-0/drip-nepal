@@ -150,8 +150,41 @@ export type ShopOrderRejected = {
   shop_order_id: string
 }
 
+/*
+ * A step of a parcel's journey the customer is told of (01 AC-FR-NOT-002-1; 05 §6.3; R1-S
+ * part 6d-iii): its `shipment_events` row, from the shop's `recordFulfillmentEvent` or a
+ * courier's update. The template follows from the row (`shipmentTemplateOf`): shipped, the
+ * tracking corrected, delivered, a failed attempt, another attempt, on its way back; a row of
+ * another step (packed, a booking's) gives no email. Its event ID is the row's ID, so each
+ * failed attempt has its own email.
+ */
+export type ShipmentUpdated = {
+  event: 'shipment.updated'
+  shop_order_id: string
+  shipment_event_id: string
+}
+
+// A shop order cancelled after acceptance; in R1-S only the return to origin (`undeliverable`).
+export type ShopOrderCancelled = {
+  event: 'shop_order.cancelled'
+  shop_order_id: string
+}
+
+// The COD payment recorded as collected: the customer's receipt.
+export type CodCollected = {
+  event: 'payment.cod_collected'
+  shop_order_id: string
+}
+
 // The events about a placed order, each with its own template.
-export type OrderNotice = OrderPlaced | ShopOrderPlaced | ShopOrderAccepted | ShopOrderRejected
+export type OrderNotice =
+  | OrderPlaced
+  | ShopOrderPlaced
+  | ShopOrderAccepted
+  | ShopOrderRejected
+  | ShipmentUpdated
+  | ShopOrderCancelled
+  | CodCollected
 
 // The events `notifications.dispatch` turns into emails.
 export type NotificationEvent = UserTokenIssued | AccountNotice | OrderNotice

@@ -1912,6 +1912,10 @@ export type ShopOrderCustomerEmail = {
   shopOrder: ShopOrderEmail
   status: ShopOrderStatus
   rejectionReason: string | null
+  // The cancellation's reason (R1-S part 6d-iii: the return to origin's `undeliverable`).
+  cancelReason: string | null
+  // The cash paid at the door, while the COD payment is `collected`; else null (part 6d-iii).
+  codCollectedMinor: number | null
   // `email` is the order's own snapshot, which `send_email` compares with the delivery row's hash.
   order: { number: string; placedAt: Date; customerUserId: string | null; email: string | null }
 }
@@ -1926,6 +1930,7 @@ export async function shopOrderCustomerEmail(
   const row: {
     status: ShopOrderStatus
     rejection_reason: string | null
+    cancel_reason: string | null
     order_number: string
     placed_at: Date
     customer_user_id: string | null
@@ -1934,7 +1939,7 @@ export async function shopOrderCustomerEmail(
     .from('shop_orders as so')
     .join('orders as o', 'o.id', 'so.order_id')
     .where('so.id', shopOrderId)
-    .select('so.status', 'so.rejection_reason')
+    .select('so.status', 'so.rejection_reason', 'so.cancel_reason')
     .select(
       'o.number as order_number',
       'o.placed_at',
@@ -1943,15 +1948,73 @@ export async function shopOrderCustomerEmail(
     )
     .first()
   if (!row) return null
+  const cod: { captured_minor: string | number } | null = await client
+    .from('payments')
+    .where({ shop_order_id: shopOrderId, method: 'cod', status: 'collected' })
+    .select('captured_minor')
+    .first()
   return {
     shopOrder,
     status: row.status,
     rejectionReason: row.rejection_reason,
+    cancelReason: row.cancel_reason,
+    codCollectedMinor: cod ? Number(cod.captured_minor) : null,
     order: {
       number: row.order_number,
       placedAt: row.placed_at,
       customerUserId: row.customer_user_id,
       email: row.customer_email_snapshot,
     },
+  }
+}
+
+/*
+ * One step of a parcel's journey, as the customer's email of it prints it (R1-S part
+ * 6d-iii): which step (`shipment_events.event`, and whether it was the tracking
+ * correction), the failure's reason, and the parcel's courier, tracking and stored end of
+ * the return window as they are when the email is sent. Null when the row is gone.
+ */
+export type ShipmentEventEmail = {
+  shopOrderId: string
+  event: string
+  reasonCode: string | null
+  trackingCorrected: boolean
+  courierName: string | null
+  trackingNumber: string | null
+  trackingUrl: string | null
+  returnWindowEndsAt: Date | null
+}
+
+export async function shipmentEventEmail(
+  shipmentEventId: string,
+  options: ReadOptions = {}
+): Promise<ShipmentEventEmail | null> {
+  const client = options.client ?? db
+  const row: {
+    shop_order_id: string
+    event: string
+    reason_code: string | null
+    metadata: { tracking_corrected?: boolean } | null
+    courier_name: string | null
+    tracking_number: string | null
+    tracking_url: string | null
+    return_window_ends_at: Date | null
+  } | null = await client
+    .from('shipment_events as e')
+    .join('shipments as s', 's.id', 'e.shipment_id')
+    .where('e.id', shipmentEventId)
+    .select('s.shop_order_id', 'e.event', 'e.reason_code', 'e.metadata')
+    .select('s.courier_name', 's.tracking_number', 's.tracking_url', 's.return_window_ends_at')
+    .first()
+  if (!row) return null
+  return {
+    shopOrderId: row.shop_order_id,
+    event: row.event,
+    reasonCode: row.reason_code,
+    trackingCorrected: row.metadata?.tracking_corrected === true,
+    courierName: row.courier_name,
+    trackingNumber: row.tracking_number,
+    trackingUrl: row.tracking_url,
+    returnWindowEndsAt: row.return_window_ends_at,
   }
 }

@@ -1,0 +1,56 @@
+{{--
+  shipment.shipped.customer, the HTML part (docs/09 §11.2; R1-S part 6d-iii): the "on its way" email of a parcel handed to the courier, by the shop's `shipped` or a courier's pickup (01 AC-FR-NOT-002-1 "shipped (with tracking)"; 05 §6.3), to the
+  order's customer, for one shop order, with the parcel block (emails/partials/parcel).
+  It names no recipient and no street, and never the shop's note. Every value is printed
+  escaped. Values: `t`, `number` (the shop order's), `orderNumber`, `shopName`, `lines`, `total`, `trackUrl`, `trackUntil` for a guest's order, `district` when known, `support_email` and `support_phone` when configured, and `courierName`, `trackingNumber` and `trackingLink` when set.
+--}}
+@component('emails/layouts/html', {
+  t: t,
+  title: t('emails.shipment.shipped.customer.subject', {
+    number: number,
+    shopName: shopName,
+  }),
+  footer: t('emails.parcel.footer'),
+})
+  @if(courierName)
+    <p style="margin: 0 0 16px;">
+      {{
+        t('emails.shipment.shipped.customer.intro_courier', {
+          shop: shopName,
+          number: number,
+          order: orderNumber,
+          courier: courierName,
+        })
+      }}
+    </p>
+  @else
+    <p style="margin: 0 0 16px;">
+      {{
+        t('emails.shipment.shipped.customer.intro', {
+          shop: shopName,
+          number: number,
+          order: orderNumber,
+        })
+      }}
+    </p>
+  @end
+  @if(trackingNumber)
+    <p style="margin: 0 0 16px;">
+      {{
+        t('emails.shipment.shipped.customer.tracking_number', {
+          tracking: trackingNumber,
+        })
+      }}
+    </p>
+  @end
+  @if(trackingLink)
+    <p style="margin: 0 0 16px;">
+      <a href="{{ trackingLink }}" style="color: #18181b;">
+        {{ t('emails.shipment.shipped.customer.track_courier') }}
+      </a>
+    </p>
+  @end
+
+  <p style="margin: 0 0 16px;">{{ t('emails.shipment.shipped.customer.cod', { total: total }) }}</p>
+  @include('emails/partials/parcel')
+@end

@@ -89,6 +89,43 @@ const ORDER_VALUES: Partial<Record<EmailTemplate, EmailValues>> = {
     support_email: MARKUP,
     support_phone: MARKUP,
   },
+  // The customer's emails of a parcel's steps, a cancellation and the cash (R1-S part 6d-iii),
+  // each with every value it may print, so a branch that prints one raw would show.
+  ...Object.fromEntries(
+    (
+      [
+        'shipment.shipped.customer',
+        'shipment.tracking_updated.customer',
+        'shipment.delivered.customer',
+        'shipment.delivery_failed.customer',
+        'shipment.reattempt.customer',
+        'shipment.returning.customer',
+        'shop_order.cancelled.customer',
+        'payment.cod_collected.customer',
+      ] as const
+    ).map((template) => [
+      template,
+      {
+        number: 'DN-ABC1234-1',
+        orderNumber: 'DN-ABC1234',
+        shopName: MARKUP,
+        lines: [MARKUP_LINE],
+        total: 'Rs 3,997',
+        trackUrl: MARKUP,
+        trackUntil: '1 Jan 2027, 12:00 am',
+        district: MARKUP,
+        support_email: MARKUP,
+        support_phone: MARKUP,
+        courierName: MARKUP,
+        trackingNumber: MARKUP,
+        trackingLink: MARKUP,
+        returnUntil: '8 Jan 2027, 12:00 am',
+        failureReason: 'refused',
+        cancelReason: 'undeliverable',
+        amountPaid: 'Rs 3,997',
+      },
+    ])
+  ),
 }
 
 // A text part has an apostrophe that Edge's escaping would have turned into `&#x27;`.

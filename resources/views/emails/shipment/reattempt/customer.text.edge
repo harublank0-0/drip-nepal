@@ -1,0 +1,10 @@
+{{--
+  shipment.reattempt.customer, the plain-text part (AC-FR-NOT-001-3; R1-S part 6d-iii). A text-only template:
+  it prints the raw values, because text/plain has no markup context (docs/07 TM-11,
+  docs/09 §11.2). Values: those of the HTML part.
+--}}
+{{{ t('emails.shipment.reattempt.customer.intro', { shop: shopName, number: number }) }}}
+
+{{{ t('emails.shipment.reattempt.customer.cod', { total: total }) }}}
+
+@include('emails/partials/parcel.text')

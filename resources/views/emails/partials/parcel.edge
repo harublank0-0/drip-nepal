@@ -1,0 +1,69 @@
+{{--
+  The parcel block of the customer's shipment, cancellation and receipt emails (R1-S part
+  6d-iii), the HTML part: the order link (`trackUrl`, as the order-placed email links it,
+  with `trackUntil` for a guest's order), the parcel's lines and total, the delivery
+  district, and whom to tell if the order is not the reader's. Every value is printed
+  escaped. Values: `t`, `lines`, `total`, `trackUrl`, `trackUntil`, `district`,
+  `support_email` and `support_phone`.
+--}}
+<p style="margin: 0 0 16px;">
+  <a
+    href="{{ trackUrl }}"
+    style="display: inline-block; padding: 12px 20px; border-radius: 6px; background-color: #18181b; color: #ffffff; font-weight: bold; text-decoration: none;"
+  >
+    {{ t('emails.parcel.track_action') }}
+  </a>
+</p>
+<p style="margin: 0 0 16px; color: #52525b; font-size: 14px; word-break: break-all;">
+  {{ t('emails.parcel.track_link_hint') }}
+  <br />
+  {{ trackUrl }}
+</p>
+@if(trackUntil)
+  <p style="margin: 0 0 16px;">{{ t('emails.parcel.track_expiry', { until: trackUntil }) }}</p>
+@end
+
+<p style="margin: 0 0 8px; font-weight: bold;">{{ t('emails.parcel.lines') }}</p>
+<table role="presentation" width="100%" style="border-collapse: collapse; margin: 0 0 16px;">
+  @each(line in lines)
+    <tr>
+      <td style="padding: 4px 12px 4px 0; vertical-align: top;">
+        {{
+          t('emails.parcel.line', {
+            quantity: line.quantity,
+            title: line.title,
+          })
+        }}
+        @if(line.variantLabel)
+          <br />
+          <span style="color: #52525b; font-size: 14px;">{{ line.variantLabel }}</span>
+        @end
+      </td>
+      <td style="padding: 4px 0; text-align: right; vertical-align: top; white-space: nowrap;">
+        {{ line.lineTotal }}
+      </td>
+    </tr>
+  @end
+
+  <tr>
+    <td style="padding: 8px 12px 4px 0; border-top: 1px solid #d4d4d8; font-weight: bold;">
+      {{ t('emails.parcel.total_label') }}
+    </td>
+    <td
+      style="padding: 8px 0 4px; border-top: 1px solid #d4d4d8; text-align: right; white-space: nowrap; font-weight: bold;"
+    >
+      {{ total }}
+    </td>
+  </tr>
+</table>
+@if(district)
+  <p style="margin: 0 0 16px;">{{ t('emails.parcel.district', { district: district }) }}</p>
+@end
+
+<p style="margin: 0 0 8px;">{{ t('emails.parcel.not_yours') }}</p>
+@if(support_email)
+  <p style="margin: 0 0 8px;">{{ t('emails.parcel.contact_email', { email: support_email }) }}</p>
+@end
+@if(support_phone)
+  <p style="margin: 0 0 8px;">{{ t('emails.parcel.contact_phone', { phone: support_phone }) }}</p>
+@end

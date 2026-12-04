@@ -6,6 +6,7 @@ import {
   signOrderLink,
   type OrderEmail,
   type OrderEmailLine,
+  type ShipmentEventEmail,
   type ShopOrderCustomerEmail,
   type ShopOrderEmail,
 } from '#modules/orders/queries'
@@ -116,7 +117,9 @@ export function shopOrderValues(shopOrder: ShopOrderEmail, shop: ShopContact): E
  * which is sooner than 90 days from this email (R1-S part 6b-i review), `district` when the
  * order's snapshot has it and, for the rejection, `reason`, the code of
  * `shop_orders.rejection_reason` that the template turns into a sentence. The vendor's
- * note is never read, and no recipient name, phone or street either.
+ * note is never read, and no recipient name, phone or street either. Since R1-S part
+ * 6d-iii the same values serve `shop_order.cancelled.customer`, with `cancelReason`, and
+ * `payment.cod_collected.customer`, with `amountPaid`, the cash recorded as collected.
  */
 export function shopOrderCustomerValues(data: ShopOrderCustomerEmail): EmailValues {
   const { shopOrder, order } = data
@@ -134,5 +137,35 @@ export function shopOrderCustomerValues(data: ShopOrderCustomerEmail): EmailValu
   }
   if (shopOrder.districtName) values.district = shopOrder.districtName
   if (data.rejectionReason !== null) values.reason = data.rejectionReason
+  if (data.cancelReason !== null) values.cancelReason = data.cancelReason
+  if (data.codCollectedMinor !== null) values.amountPaid = formatNPR(data.codCollectedMinor)
+  return values
+}
+
+// The courier's tracking link when it is an https one (`shipments_tracking_url_check`).
+const httpsOnly = (url: string | null) => (url !== null && url.startsWith('https://') ? url : null)
+
+/*
+ * The customer's email of a parcel's step (R1-S part 6d-iii): the shop order's values as
+ * above, and the step's own: `courierName`, `trackingNumber` and `trackingLink` for the
+ * shipped and corrected emails (each only when set, the link only when https),
+ * `returnUntil` for the delivered email (the Kathmandu time of the stored
+ * `return_window_ends_at`, never recomputed from the setting), and `failureReason`, the
+ * code of `shipment_events.reason_code` that the failed-attempt email turns into a
+ * sentence. Never the shop's note.
+ */
+export function shipmentCustomerValues(
+  data: ShopOrderCustomerEmail,
+  step: ShipmentEventEmail
+): EmailValues {
+  const values = shopOrderCustomerValues(data)
+  if (step.courierName) values.courierName = step.courierName
+  if (step.trackingNumber) values.trackingNumber = step.trackingNumber
+  const link = httpsOnly(step.trackingUrl)
+  if (link) values.trackingLink = link
+  if (step.returnWindowEndsAt) {
+    values.returnUntil = formatDateTime(step.returnWindowEndsAt.toISOString())
+  }
+  if (step.reasonCode) values.failureReason = step.reasonCode
   return values
 }
