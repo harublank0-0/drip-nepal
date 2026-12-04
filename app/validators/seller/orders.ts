@@ -69,6 +69,9 @@ export const FULFILLMENT_EVENT_MEMBERS = [
   'items',
 ] as const
 
+// The members of each `items[]` line (`returned_to_origin`); any other is `unknown_field`.
+export const FULFILLMENT_ITEM_MEMBERS = ['order_item_id', 'restock_quantity'] as const
+
 const TRACKING_URL_MAX = 500
 
 // An absolute https link (`shipments_tracking_url_check`: `^https://`, at most 500 characters).
@@ -157,5 +160,49 @@ export function assertFulfillmentEventFields(input: {
   }
   if (errors.length > 0) {
     throw new DomainError('VALIDATION_FAILED', { detail: 'Some fields need attention.', errors })
+  }
+}
+
+/*
+ * `recordCodCollection` (docs/06 §13.5; `CodCollectionRequest` in openapi.yaml; 05 §6.5;
+ * R1-S part 6d-ii). The members are the whole input (`assertKnownMembers`, T-SEC-003).
+ *
+ * - `outcome`: `collected` or `not_collected`.
+ * - `amount_minor`: required with `collected` and must equal the amount due, which the
+ *   action checks (422 `amount_mismatch`); not allowed with `not_collected` [Assumption;
+ *   06 §13.5 does not say], since no cash changed hands.
+ * - `note`: optional NFC text of at most 500 characters, kept as the audit row's
+ *   reason and never shown to the customer.
+ */
+export const COD_COLLECTION_MEMBERS = ['outcome', 'amount_minor', 'note'] as const
+
+export const recordCodCollectionValidator = vine.create({
+  outcome: vine.enum(['collected', 'not_collected'] as const),
+  amount_minor: vine.number({ strict: true }).withoutDecimals().min(1).nullable().optional(),
+  note: clearableNfcText({ min: 1, max: ORDER_LIMITS.codNote }).nullable().optional(),
+})
+
+export function assertCodCollectionFields(input: {
+  outcome: 'collected' | 'not_collected'
+  amount_minor?: number | null
+}) {
+  const sent = input.amount_minor !== undefined && input.amount_minor !== null
+  if (input.outcome === 'collected' && !sent) {
+    throw new DomainError('VALIDATION_FAILED', {
+      detail: 'Some fields need attention.',
+      errors: [{ field: 'amount_minor', code: 'required', message: 'This field is required.' }],
+    })
+  }
+  if (input.outcome === 'not_collected' && sent) {
+    throw new DomainError('VALIDATION_FAILED', {
+      detail: 'Some fields need attention.',
+      errors: [
+        {
+          field: 'amount_minor',
+          code: 'not_allowed',
+          message: 'No amount goes with cash that was not collected.',
+        },
+      ],
+    })
   }
 }

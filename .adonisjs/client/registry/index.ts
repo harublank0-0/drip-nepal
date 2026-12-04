@@ -384,6 +384,12 @@ const routes = {
     tokens: [{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/fulfillment-events","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/fulfillment-events","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/fulfillment-events","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/fulfillment-events","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/fulfillment-events","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/fulfillment-events","type":0,"val":"orders","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/fulfillment-events","type":1,"val":"shopOrderNumber","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/fulfillment-events","type":0,"val":"fulfillment-events","end":""}],
     types: placeholder as Registry['recordFulfillmentEvent']['types'],
   },
+  'recordCodCollection': {
+    methods: ["POST"],
+    pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/cod-collection',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/cod-collection","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/cod-collection","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/cod-collection","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/cod-collection","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/cod-collection","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/cod-collection","type":0,"val":"orders","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/cod-collection","type":1,"val":"shopOrderNumber","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/cod-collection","type":0,"val":"cod-collection","end":""}],
+    types: placeholder as Registry['recordCodCollection']['types'],
+  },
   'getLogisticsSettings': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/seller/shops/:shopSlug/logistics',

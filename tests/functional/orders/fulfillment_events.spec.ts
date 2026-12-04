@@ -5,7 +5,7 @@ import type { Actor } from '#modules/platform/actor'
 import { courierWorld, type CourierWorld } from '#tests/support/courier'
 import { insertOrderLine } from '#tests/support/schema_rows'
 import { key, send, signIn } from '#tests/support/courier_http'
-import { useJobBoss } from '#tests/support/jobs'
+import { queued, useJobBoss } from '#tests/support/jobs'
 import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
 
 /*
@@ -310,21 +310,6 @@ test.group('T-FUL-001 the manual shipment steps', (group) => {
       assert.lengthOf(await shipmentEvents(world), eventsBefore)
     })
 
-  test('T-FUL-001 returned_to_origin is not recorded yet (R1-S part 6d-ii)', async ({ assert }) => {
-    const { world, record } = await manualWorld()
-    await record(SHIPPED)
-    await record({ event: 'delivery_failed', failure_reason: 'refused' })
-    await record({ event: 'returning' })
-    const response = await record({
-      event: 'returned_to_origin',
-      items: [{ order_item_id: world.itemId, restock_quantity: 2 }],
-    })
-    assert.equal(response.status, 409, response.text)
-    assert.equal(response.body.current_status, 'returning')
-    assert.deepEqual(response.body.allowed_events, [])
-    assert.equal(await pick(shipmentOf(world), 'status'), 'returning')
-  })
-
   test('T-FUL-001 a shop order that is not accepted is 409 with its own status', async ({
     assert,
   }) => {
@@ -414,6 +399,25 @@ test.group('T-FUL-002 shipping consumes only committed reservations', (group) =>
 
 test.group('T-FUL-002 shipping takes the kept units only', (group) => {
   useJobs(group)
+
+  test('T-FUL-002 the order page then lists each line with its ID and the units the parcel carries', async ({
+    assert,
+  }) => {
+    const { world, owner, record } = await manualWorld()
+    const before = await send(
+      owner,
+      'GET',
+      `/api/v1/seller/shops/${world.slug}/orders/${world.shopOrder.number}`
+    )
+    assert.include(before.body.data.items[0], { id: world.itemId, shipped_quantity: null })
+    await record(SHIPPED)
+    const after = await send(
+      owner,
+      'GET',
+      `/api/v1/seller/shops/${world.slug}/orders/${world.shopOrder.number}`
+    )
+    assert.include(after.body.data.items[0], { id: world.itemId, shipped_quantity: 2 })
+  })
 
   test('T-FUL-002 a line rejected in full is skipped, and a line with units rejected ships the rest', async ({
     assert,
@@ -695,6 +699,283 @@ test.group('T-FUL-001 the shop’s note stays on the parcel’s record', (group)
   })
 })
 
+/*
+ * T-FUL-003, T-INV-007 (the RTO case), AC-J13-06, AC-J13-13 (R1-S part 6d-ii): the return
+ * to origin restocks the units the shop marks resaleable only, cancels the shop order
+ * with `undeliverable`, sets the COD payment `not_collected` and recomputes the parent.
+ */
+test.group('T-FUL-003 the return to origin', (group) => {
+  useJobs(group)
+
+  const DAMAGED = 'One unit came back torn'
+
+  async function sentBack(options: Parameters<typeof manualWorld>[0] = {}) {
+    const made = await manualWorld(options)
+    await made.record(SHIPPED)
+    await made.record({ event: 'delivery_failed', failure_reason: 'refused' })
+    assert200(await made.record({ event: 'returning' }))
+    return made
+  }
+
+  function assert200(response: { status: number; text: string }) {
+    if (response.status !== 200) throw new Error(`expected 200, got ${response.text}`)
+  }
+
+  const movesOf = (world: CourierWorld) =>
+    db
+      .from('inventory_movements')
+      .where({ reference_type: 'shipment', reference_id: world.shipmentId, kind: 'rto_restock' })
+
+  test('T-FUL-003 every unit resaleable: back on the shelf, the order cancelled as undeliverable, the cash not collected', async ({
+    assert,
+  }) => {
+    const { world, record } = await sentBack()
+    const refreshBefore = await countOf(queued('catalog.refresh_listing'))
+    const response = await record({
+      event: 'returned_to_origin',
+      items: [{ order_item_id: world.itemId, restock_quantity: 2 }],
+    })
+    assert.equal(response.status, 200, response.text)
+    assert.equal(response.body.data.shipment.status, 'returned_to_origin')
+    assert.equal(response.body.data.shop_order.status, 'cancelled')
+    const shopOrder = await shopOrderOf(world)
+    assert.include(shopOrder, { status: 'cancelled', cancel_reason: 'undeliverable' })
+    assert.isNotNull(shopOrder.cancelled_at)
+    // Every line's remaining units are cancelled (05 §3.6).
+    const line = await db.from('order_items').where('id', world.itemId).firstOrFail()
+    assert.equal(Number(line.cancelled_quantity), 2)
+    assert.equal(
+      await pick(db.from('orders').where('id', world.orderId).firstOrFail(), 'status'),
+      'cancelled'
+    )
+    assert.equal(
+      await pick(db.from('payments').where('id', world.paymentId).firstOrFail(), 'status'),
+      'not_collected'
+    )
+    // 5 on hand, 2 shipped, 2 back.
+    assert.equal(Number(await pick(stockOf(world), 'on_hand')), 5)
+    const moves = await movesOf(world)
+    assert.lengthOf(moves, 1)
+    assert.include(moves[0], {
+      on_hand_delta: 2,
+      reserved_delta: 0,
+      reason_code: 'returned_to_origin',
+    })
+    assert.isAbove(await countOf(queued('catalog.refresh_listing')), refreshBefore)
+    const timeline = await db.from('order_events').where('order_id', world.orderId).orderBy('id')
+    const types = timeline.map((row) => row.type)
+    assert.includeMembers(types, [
+      'shipment.returned_to_origin',
+      'shop_order.cancelled',
+      'order.status_changed',
+    ])
+    const audited = await db
+      .from('audit_logs')
+      .whereIn('subject_id', [world.shipmentId, world.shopOrder.id])
+    const actions = audited.map((row) => row.action)
+    assert.includeMembers(actions, ['shipment.return_to_origin', 'shop_order.cancel'])
+    const ledger = await db.from('ledger_entries').where('shop_order_id', world.shopOrder.id)
+    assert.lengthOf(ledger, 0)
+  })
+
+  test('T-FUL-003 one unit resaleable, one damaged with a note: one unit back, the reason kept (AC-J13-06)', async ({
+    assert,
+  }) => {
+    const { world, record } = await sentBack()
+    const response = await record({
+      event: 'returned_to_origin',
+      items: [{ order_item_id: world.itemId, restock_quantity: 1 }],
+      note: DAMAGED,
+    })
+    assert.equal(response.status, 200, response.text)
+    assert.equal(Number(await pick(stockOf(world), 'on_hand')), 4)
+    const moves = await movesOf(world)
+    assert.lengthOf(moves, 1)
+    assert.equal(moves[0].on_hand_delta, 1)
+    const recorded = await shipmentEvents(world)
+    assert.include(recorded.at(-1)!, { event: 'returned_to_origin', note: DAMAGED })
+    const timeline = await db.from('order_events').where('order_id', world.orderId)
+    assert.isFalse(timeline.some((row) => JSON.stringify(row.data).includes(DAMAGED)))
+  })
+
+  test('T-FUL-003 nothing resaleable: no stock change and no movement', async ({ assert }) => {
+    const { world, record } = await sentBack()
+    const response = await record({
+      event: 'returned_to_origin',
+      items: [{ order_item_id: world.itemId, restock_quantity: 0 }],
+      note: DAMAGED,
+    })
+    assert.equal(response.status, 200, response.text)
+    assert.equal(Number(await pick(stockOf(world), 'on_hand')), 3)
+    assert.lengthOf(await movesOf(world), 0)
+  })
+
+  test('T-FUL-003 {name} is 422 on {field}, and nothing changes')
+    .with([
+      {
+        name: 'a damaged unit without a note',
+        restock: 1,
+        note: null,
+        field: 'note',
+        code: 'required',
+      },
+      {
+        name: 'more units than were sent',
+        restock: 3,
+        note: null,
+        field: 'items.0.restock_quantity',
+        code: 'max',
+      },
+    ])
+    .run(async ({ assert }, row) => {
+      const { world, record } = await sentBack()
+      const response = await record({
+        event: 'returned_to_origin',
+        items: [{ order_item_id: world.itemId, restock_quantity: row.restock }],
+        note: row.note,
+      })
+      assert.equal(response.status, 422, response.text)
+      const error = response.body.errors.find((item: { field: string }) => item.field === row.field)
+      assert.equal(error?.code, row.code)
+      assert.equal(await pick(shipmentOf(world), 'status'), 'returning')
+      assert.equal(await pick(shopOrderOf(world), 'status'), 'accepted')
+      assert.equal(Number(await pick(stockOf(world), 'on_hand')), 3)
+    })
+
+  test('T-FUL-003 a line the parcel did not carry, a line named twice and a carried line left out are each 422', async ({
+    assert,
+  }) => {
+    const { world, record } = await sentBack()
+    // A line of this order rejected in full, so the parcel never carried it.
+    const gone = await insertOrderLine(world.shopOrder)
+    await db.from('order_items').where('id', gone.id).update({ rejected_quantity: 2 })
+    const response = await record({
+      event: 'returned_to_origin',
+      items: [
+        { order_item_id: gone.id, restock_quantity: 0 },
+        { order_item_id: gone.id, restock_quantity: 0 },
+      ],
+      note: DAMAGED,
+    })
+    assert.equal(response.status, 422, response.text)
+    const codes = response.body.errors.map(
+      (item: { field: string; code: string }) => `${item.field}:${item.code}`
+    )
+    assert.includeMembers(codes, [
+      'items.0.order_item_id:not_shipped',
+      'items.1.order_item_id:duplicate',
+      'items:missing_line',
+    ])
+    assert.equal(await pick(shipmentOf(world), 'status'), 'returning')
+  })
+
+  test("T-SEC-001 another shop's line in items is 404, and nothing changes", async ({ assert }) => {
+    const { world, record } = await sentBack()
+    const other = await courierWorld({ mode: 'manual' })
+    const response = await record({
+      event: 'returned_to_origin',
+      items: [
+        { order_item_id: world.itemId, restock_quantity: 2 },
+        { order_item_id: other.itemId, restock_quantity: 0 },
+      ],
+    })
+    assert.equal(response.status, 404, response.text)
+    assert.equal(response.body.code, 'NOT_FOUND')
+    assert.equal(await pick(shipmentOf(world), 'status'), 'returning')
+  })
+
+  test('AC-J13-13 a COD payment the shop already marked not collected stays as it is', async ({
+    assert,
+  }) => {
+    const { world, record } = await sentBack()
+    await db.from('payments').where('id', world.paymentId).update({ status: 'not_collected' })
+    const version = Number(
+      await pick(db.from('payments').where('id', world.paymentId).firstOrFail(), 'version')
+    )
+    const response = await record({
+      event: 'returned_to_origin',
+      items: [{ order_item_id: world.itemId, restock_quantity: 2 }],
+    })
+    assert.equal(response.status, 200, response.text)
+    const payment = await db.from('payments').where('id', world.paymentId).firstOrFail()
+    assert.equal(payment.status, 'not_collected')
+    assert.equal(Number(payment.version), version)
+  })
+
+  test('T-FUL-004 while the COD payment is collected, returned_to_origin is 409 and nothing changes', async ({
+    assert,
+  }) => {
+    const { world, record } = await sentBack()
+    await collectCash(world)
+    const response = await record({
+      event: 'returned_to_origin',
+      items: [{ order_item_id: world.itemId, restock_quantity: 2 }],
+    })
+    assert.equal(response.status, 409, response.text)
+    assert.deepEqual(response.body.allowed_events, [])
+    assert.match(response.body.detail, /Cash is recorded as collected/)
+    assert.equal(await pick(shopOrderOf(world), 'status'), 'accepted')
+    assert.equal(Number(await pick(stockOf(world), 'on_hand')), 3)
+  })
+
+  test('T-FUL-006 a parcel booked with a courier is confirmed back by the shop too', async ({
+    assert,
+  }) => {
+    const world = await courierWorld()
+    const actor: Actor = {
+      type: 'shop_member',
+      userId: world.ownerId,
+      role: `shop:${world.shopId}:owner`,
+      requestId: null,
+    }
+    await bookCourierShipment(
+      {
+        shopId: world.shopId,
+        shopOrderNumber: world.shopOrder.number,
+        accountId: world.accountId,
+        pickupAddressId: world.addressId,
+        serviceCode: 'Door2Door',
+        originBranchId: world.originBranchId,
+        destinationBranchId: world.destinationBranchId,
+      },
+      { actor, idempotency: null, present: (shipment) => shipment }
+    )
+    // As the courier's updates leave it: picked up (stock consumed), then on its way back.
+    await db
+      .from('inventory_reservations')
+      .where('order_item_id', world.itemId)
+      .update({ status: 'consumed', resolved_at: db.raw('now()') })
+    await db
+      .from('inventory_items')
+      .where('variant_id', world.variantId)
+      .update({ on_hand: 3, reserved: 0 })
+    await db
+      .from('shipments')
+      .where('id', world.shipmentId)
+      .update({
+        status: 'returning',
+        external_shipment_id: '900200',
+        booked_at: db.raw(`now() - interval '2 hours'`),
+        shipped_at: db.raw(`now() - interval '1 hour'`),
+        attempt_count: 1,
+      })
+    const owner = await signIn(world.ownerId)
+    const response = await send(
+      owner,
+      'POST',
+      path(world),
+      {
+        event: 'returned_to_origin',
+        items: [{ order_item_id: world.itemId, restock_quantity: 2 }],
+      },
+      withKey()
+    )
+    assert.equal(response.status, 200, response.text)
+    assert.equal(await pick(shipmentOf(world), 'status'), 'returned_to_origin')
+    assert.equal(Number(await pick(stockOf(world), 'on_hand')), 5)
+  })
+})
+
 test.group('T-SEC recordFulfillmentEvent access and input', (group) => {
   useJobs(group)
 
@@ -764,6 +1045,21 @@ test.group('T-SEC recordFulfillmentEvent access and input', (group) => {
         body: { event: 'packed', failure_reason: 'refused' },
         field: 'failure_reason',
         code: 'not_allowed',
+      },
+      {
+        name: 'an unknown member of an items line',
+        body: {
+          event: 'returned_to_origin',
+          items: [
+            {
+              order_item_id: '01929a40-0000-7000-8000-0000000000a1',
+              restock_quantity: 1,
+              variant_id: 'x',
+            },
+          ],
+        },
+        field: 'items.0.variant_id',
+        code: 'unknown_field',
       },
       {
         name: 'a courier with packed',

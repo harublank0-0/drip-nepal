@@ -66,11 +66,13 @@ const shopOrder = (overrides: Partial<SellerShopOrder> = {}): SellerShopOrder =>
   phoneConfirmationRequired: true,
   items: [
     {
+      id: '01938a00-0000-7000-8000-0000000000a1',
       title: 'Crew tee',
       variantLabel: 'Colour: Black / Size: M',
       sku: 'TS-BLK-M',
       quantity: 2,
       rejectedQuantity: 0,
+      shippedQuantity: null,
       unitPriceMinor: 129900,
       lineTotalMinor: 259800,
     },
@@ -156,11 +158,13 @@ test.group('T-ORD-016 the seller order transformer', () => {
       late: false,
       items: [
         {
+          id: '01938a00-0000-7000-8000-0000000000a1',
           title: 'Crew tee',
           variant_label: 'Colour: Black / Size: M',
           sku: 'TS-BLK-M',
           quantity: 2,
           rejected_quantity: 0,
+          shipped_quantity: null,
           unit_price: { amount_minor: 129900, currency: 'NPR' },
           line_total: { amount_minor: 259800, currency: 'NPR' },
         },

@@ -3,6 +3,7 @@ import { Link } from '@adonisjs/inertia/react'
 import { formatDateTime } from '@shared/format/date'
 import { formatNPR } from '@shared/format/money'
 import {
+  codOutcomes,
   courierActions,
   fulfillmentActions,
   offersPhoneConfirmation,
@@ -24,7 +25,9 @@ import {
 } from '~/components/seller/courier_shipment_actions'
 import {
   FulfillmentActions,
+  type CashView,
   type FulfillmentOutcome,
+  type ParcelLine,
 } from '~/components/seller/fulfillment_actions'
 import {
   LateChip,
@@ -67,8 +70,9 @@ import {
  *   server's lock; a new tab), attempts and times; or that nothing has shipped. Above
  *   them, for a caller who may process orders, the buttons of the steps the parcel
  *   allows: on a parcel the shop ships itself, mark packed or shipped, delivered or
- *   failed, try again or send it back, correct the tracking; outlined after "Book
- *   Nepal Can Move", which stays the main action there. A
+ *   failed, try again or send it back, correct the tracking; on either path, confirm it
+ *   came back and record the cash (R1-S part 6d-ii); outlined after "Book Nepal Can
+ *   Move", which stays the main action there. A
  *   manual shipment that is still `pending` or `packed` when its shop order was
  *   rejected or cancelled keeps that status in the data (05 §6.3), but is no parcel
  *   any more: the section says nothing was shipped (`shownShipmentStatus`).
@@ -88,11 +92,14 @@ export type SellerShopOrder = {
   acceptance_due_at: string
   late: boolean
   items: {
+    id: string
     title: string
     variant_label: string
     sku: string
     quantity: number
     rejected_quantity: number
+    // The units the live shipment carries; null while it lists none (R1-S part 6d-ii).
+    shipped_quantity: number | null
     unit_price: Money
     line_total: Money
   }[]
@@ -153,8 +160,10 @@ const EVENT_LABEL: Record<string, Parameters<typeof t>[0]> = {
   'shipment.delivery_failed': 'seller.order.event.shipment_delivery_failed',
   'shipment.reattempt': 'seller.order.event.shipment_reattempt',
   'shipment.returning': 'seller.order.event.shipment_returning',
+  'shipment.returned_to_origin': 'seller.order.event.shipment_returned_to_origin',
   'payment.cod_collected': 'seller.order.event.payment_cod_collected',
   'shop_order.completed': 'seller.order.event.shop_order_completed',
+  'payment.cod_not_collected': 'seller.order.event.payment_cod_not_collected',
 }
 
 const eventLabel = (type: string) =>
@@ -284,6 +293,8 @@ function Shipment({
     shopSlug: string
     number: string
     actions: FulfillmentAction[]
+    lines: ParcelLine[]
+    cash: CashView | null
     outlined: boolean
     onDone: (outcome: FulfillmentOutcome) => void
   } | null
@@ -329,6 +340,8 @@ function Shipment({
             tracking_number: shipment.tracking_number,
             tracking_url: shipment.tracking_url,
           }}
+          lines={fulfillment.lines}
+          cash={fulfillment.cash}
           outlined={fulfillment.outlined}
           onDone={fulfillment.onDone}
         />
@@ -599,6 +612,23 @@ export function ShopOrderView({
                 shopSlug,
                 number: order.number,
                 actions: steps,
+                lines: order.items,
+                cash:
+                  order.payment.method === 'cod'
+                    ? {
+                        amountMinor: order.payment.amount_due.amount_minor,
+                        awaiting: order.payment.status === 'awaiting_collection',
+                        outcomes: codOutcomes(
+                          {
+                            status: order.status,
+                            shipmentStatus: order.shipment?.status ?? null,
+                            paymentMethod: order.payment.method,
+                            paymentStatus: order.payment.status,
+                          },
+                          canProcess
+                        ),
+                      }
+                    : null,
                 outlined: courierOffered.includes('book_courier'),
                 onDone: onProcessed,
               }

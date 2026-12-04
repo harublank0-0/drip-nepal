@@ -11,11 +11,10 @@
  *   while fewer than `MAX_DELIVERY_ATTEMPTS` attempts were made, or `returning`.
  * - While the COD payment is `collected` the parcel was handed over, so only `delivered`
  *   (and the correction) follow `shipped`, and `returning` is refused (05 §6.3).
- * - The courier path (a booked parcel): the courier reports its way, so none of these
- *   events is the shop's.
- *
- * The return to the shop (`returned_to_origin`, with its restock, 05 §5.8) is part of the
- * contract and comes with R1-S part 6d-ii; until then no state allows it.
+ * - `returning` → `returned_to_origin`: the shop confirms the parcel came back, with its
+ *   restock (05 §5.8; R1-S part 6d-ii), also refused while the COD payment is `collected`.
+ * - The courier path (a booked parcel): the courier reports its way, so of these events
+ *   only `returned_to_origin` is the shop's (05 §6.3 "The courier owns the transit states").
  */
 export const FULFILLMENT_EVENTS = [
   'packed',
@@ -53,6 +52,7 @@ export type ParcelFacts = {
 
 // The events the shop may record now, in the order the order page offers them.
 export function fulfillmentEventsFrom(parcel: ParcelFacts): FulfillmentEvent[] {
+  if (parcel.status === 'returning') return parcel.codCollected ? [] : ['returned_to_origin']
   if (parcel.courierPath) return []
   switch (parcel.status) {
     case 'pending':

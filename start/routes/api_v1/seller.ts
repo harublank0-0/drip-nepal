@@ -115,6 +115,12 @@ router
         'recordFulfillmentEvent',
       ])
       .as('recordFulfillmentEvent')
+    router
+      .post('/orders/:shopOrderNumber/cod-collection', [
+        ShopOrdersController,
+        'recordCodCollection',
+      ])
+      .as('recordCodCollection')
     router.get('/logistics', [LogisticsController, 'show']).as('getLogisticsSettings')
     router.put('/logistics', [LogisticsController, 'replace']).as('replaceLogisticsSettings')
     router

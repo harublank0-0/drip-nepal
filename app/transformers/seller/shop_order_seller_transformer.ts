@@ -200,11 +200,13 @@ export function shopOrderSellerJson(
       now
     ),
     items: shopOrder.items.map((item) => ({
+      id: item.id,
       title: item.title,
       variant_label: item.variantLabel,
       sku: item.sku,
       quantity: item.quantity,
       rejected_quantity: item.rejectedQuantity,
+      shipped_quantity: item.shippedQuantity,
       unit_price: money(item.unitPriceMinor, 'NPR'),
       line_total: money(item.lineTotalMinor, 'NPR'),
     })),

@@ -134,10 +134,12 @@ export function courierActions(
  * - Once shipped: "Mark delivered", "Delivery failed" and "Correct tracking"; after a
  *   failed attempt: "Try delivery again" while fewer than three attempts were made, and
  *   "Send back to shop".
- * - While the COD payment is `collected`, "Delivery failed" and "Send back to shop" are
- *   hidden, because the server refuses them (05 §6.3).
- * - A parcel booked with a courier (`courierPath`) offers none of these: the courier
- *   reports its way. The shop order must be `accepted`.
+ * - While it is on its way back: "Confirm it came back" (R1-S part 6d-ii), which asks how
+ *   many units of each line can be sold again (05 §5.8), on either path.
+ * - While the COD payment is `collected`, "Delivery failed", "Send back to shop" and
+ *   "Confirm it came back" are hidden, because the server refuses them (05 §6.3).
+ * - A parcel booked with a courier (`courierPath`) offers only "Confirm it came back": the
+ *   courier reports the rest of its way. The shop order must be `accepted`.
  * - Nothing for a caller who may not process orders.
  */
 // The reasons of a failed delivery attempt (`shipment_events_reason_check`, 04a §11.6), in the
@@ -158,6 +160,7 @@ export type FulfillmentAction =
   | 'fail_delivery'
   | 'reattempt'
   | 'send_back'
+  | 'confirm_returned'
 
 const ACTION_OF: Partial<Record<FulfillmentEvent, FulfillmentAction>> = {
   packed: 'pack',
@@ -165,6 +168,7 @@ const ACTION_OF: Partial<Record<FulfillmentEvent, FulfillmentAction>> = {
   delivery_failed: 'fail_delivery',
   reattempt: 'reattempt',
   returning: 'send_back',
+  returned_to_origin: 'confirm_returned',
 }
 
 export function fulfillmentActions(
@@ -200,6 +204,48 @@ export function fulfillmentActions(
     }
   }
   return actions
+}
+
+/*
+ * The cash outcomes the order page offers for a COD shop order (`recordCodCollection`;
+ * docs/08 §2.5 orders row; 05 §6.5; 02 J-13; R1-S part 6d-ii), pure so the page and its
+ * test share one rule (T-UI-053). While the shop order is `accepted` and its COD payment
+ * awaits collection: `collected` once the parcel has shipped (`shipped`,
+ * `out_for_delivery`, `delivered`), `not_collected` once it is on its way back or after a
+ * delivery (`returning`, `delivered`); never while a delivery failed, since another attempt
+ * may still deliver. Nothing for a caller who may not process orders. The page only
+ * offers: the server decides.
+ */
+export type CodOutcome = 'collected' | 'not_collected'
+
+const COLLECTABLE: ReadonlySet<string | null> = new Set([
+  'shipped',
+  'out_for_delivery',
+  'delivered',
+])
+const UNCOLLECTABLE: ReadonlySet<string | null> = new Set(['returning', 'delivered'])
+
+export function codOutcomes(
+  order: {
+    status: string
+    shipmentStatus: string | null
+    paymentMethod: string
+    paymentStatus: string
+  },
+  mayProcess: boolean
+): CodOutcome[] {
+  if (
+    !mayProcess ||
+    order.status !== 'accepted' ||
+    order.paymentMethod !== 'cod' ||
+    order.paymentStatus !== 'awaiting_collection'
+  ) {
+    return []
+  }
+  const outcomes: CodOutcome[] = []
+  if (COLLECTABLE.has(order.shipmentStatus)) outcomes.push('collected')
+  if (UNCOLLECTABLE.has(order.shipmentStatus)) outcomes.push('not_collected')
+  return outcomes
 }
 
 /*

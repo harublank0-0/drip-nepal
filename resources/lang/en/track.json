@@ -48,6 +48,7 @@
   "event.shipment_delivery_failed": "A delivery attempt failed",
   "event.shipment_reattempt": "The package is out for delivery again",
   "event.shipment_returning": "The package is being returned to the shop",
+  "event.shipment_returned_to_origin": "The package came back to the shop",
   "event.payment_cod_collected": "Cash was collected on delivery",
   "event.shop_order_completed": "The return period ended. This package is complete.",
   "event.other": "The order was updated"

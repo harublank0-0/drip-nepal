@@ -145,7 +145,6 @@ x-pending-operations:
   - getPayoutAccount
   - replacePayoutAccount
   - submitProductForReview
-  - recordCodCollection
   - listShopLedgerEntries
   - getShopBalance
   - listShopPayouts
@@ -4988,11 +4987,13 @@ paths:
                       acceptance_due_at: '2026-10-04T06:00:01.250Z'
                       late: false
                       items:
-                        - title: Organic cotton crew tee
+                        - id: 01929a40-0000-7000-8000-0000000000a1
+                          title: Organic cotton crew tee
                           variant_label: 'Colour: Black / Size: M'
                           sku: TS-BLK-M
                           quantity: 2
                           rejected_quantity: 0
+                          shipped_quantity: null
                           unit_price: { amount_minor: 129900, currency: NPR }
                           line_total: { amount_minor: 259800, currency: NPR }
                       shipping_fee: { amount_minor: 10000, currency: NPR }
@@ -5066,7 +5067,11 @@ paths:
         A disallowed event is 409 `INVALID_STATE_TRANSITION` with `current_status` and
         `allowed_events`. Idempotency: ⚷, 24 h. Release R1·M6.
         Built in R1-S part 6d-i (2026-12-04) for every event but `returned_to_origin`, which
-        answers 409 `INVALID_STATE_TRANSITION` until part 6d-ii builds it with its restock. A
+        part 6d-ii built on the same day with its restock: from `returning`, on either path
+        (a booked parcel too), each line the parcel carried (`shipment_items`) named once; a
+        line named twice, a line of the order the parcel did not carry, a `restock_quantity`
+        above the units carried, a carried line left out, or no `note` while a unit is not
+        restocked is 422 (`duplicate`, `not_shipped`, `max`, `missing_line`, `required`). A
         repeated `packed` is a 200 that writes nothing; the tracking correction replaces the
         three tracking fields as sent, so an omitted or blank one is cleared. A detail member
         sent with another event is 422 `not_allowed`, a missing one 422 `required`.
@@ -5175,6 +5180,92 @@ paths:
                     request_id: 01929a90-0004-7000-8000-000000000004
                     current_status: shipped
                     allowed_events: [delivered, shipped]
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /api/v1/seller/shops/{shopSlug}/orders/{shopOrderNumber}/cod-collection:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+      - $ref: '#/components/parameters/ShopOrderNumber'
+    post:
+      operationId: recordCodCollection
+      tags: [Seller]
+      summary: Record the COD outcome
+      description: |
+        Actor: `shop.orders.process` (owner, manager, `order_fulfiller`); allowed while the
+        shop is `active` or `suspended` with `suspension_mode = fulfill_existing` (06 §4.4).
+        Scope: `{shopOrderNumber}` inside the shop, else 404 (T-SEC-001). The two rows of the
+        05 §6.5 COD table the shop records, by compare-and-set on the payment:
+        `collected` with `amount_minor` equal to the amount due (partial collection is not
+        allowed [Assumption OD-07]; another amount is 422 `amount_mismatch`), while the
+        shipment is `shipped`, `out_for_delivery` or `delivered`; `not_collected`, with no
+        amount, while the shipment is `returning`, `returned_to_origin` or `delivered` (a
+        dispute), never while `delivery_failed` (409: another attempt may deliver). The same
+        outcome again is a 200 that changes nothing; any other payment state, a shop order
+        that is not `accepted`, or one not paid in cash on delivery is 409
+        `INVALID_STATE_TRANSITION` with the payment's status. `note` (at most 500 characters)
+        is kept as the audit row's reason and never shown to the customer. Once collected,
+        the shipment can only move to `delivered` (05 §6.3). In R1-S nothing posts to the
+        ledger (05 §7.3); the receipt email, the reminder to record a delivery and the
+        support case of a disputed delivery follow in later parts. Idempotency: ⚷, 24 h.
+        Release R1·M6; built in R1-S part 6d-ii (2026-12-04).
+      x-release: R1·M6
+      x-permission: shop.orders.process
+      x-idempotency: { required: true, retention_hours: 24 }
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CodCollectionRequest' }
+            examples:
+              collected:
+                summary: 02 J-13 step 3, the whole amount due
+                value: { outcome: collected, amount_minor: 250000 }
+              notCollected:
+                summary: 02 J-13 alternate flow step 3, while the parcel goes back
+                value: { outcome: not_collected }
+      responses:
+        '200':
+          description: The shop order and its COD payment after the outcome.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Idempotency-Replayed: { $ref: '#/components/headers/Idempotency-Replayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CodCollectionResultResponse' }
+              examples:
+                collectedBeforeDelivery:
+                  summary: Cash recorded while the parcel is still `shipped`
+                  value:
+                    data:
+                      shop_order: { number: DN-7Q4K2MX-1, status: accepted, version: 6 }
+                      payment:
+                        {
+                          method: cod,
+                          status: collected,
+                          amount_minor: 250000,
+                          captured_minor: 250000,
+                        }
+                      next_steps: [mark_delivered]
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`INVALID_STATE_TRANSITION` (the payment or the shipment does not allow the outcome) or an idempotency conflict.'
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Retry-After: { $ref: '#/components/headers/Retry-After' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem409' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '422': { $ref: '#/components/responses/UnprocessableContent' }
         '429': { $ref: '#/components/responses/RateLimited' }
@@ -11331,13 +11422,31 @@ components:
     SellerShopOrderItem:
       type: object
       additionalProperties: false
-      required: [title, variant_label, sku, quantity, rejected_quantity, unit_price, line_total]
+      required:
+        [
+          id,
+          title,
+          variant_label,
+          sku,
+          quantity,
+          rejected_quantity,
+          shipped_quantity,
+          unit_price,
+          line_total,
+        ]
       properties:
+        id:
+          description: The line's ID, which `recordFulfillmentEvent` `returned_to_origin` names in `items[].order_item_id` (R1-S part 6d-ii).
+          allOf: [{ $ref: '#/components/schemas/Uuid' }]
         title: { type: string, maxLength: 150 }
         variant_label: { type: string, maxLength: 200 }
         sku: { type: string, minLength: 1, maxLength: 64 }
         quantity: { type: integer, minimum: 1 }
         rejected_quantity: { type: integer, minimum: 0 }
+        shipped_quantity:
+          description: The units of this line the live shipment carries (`shipment_items`, written when it was booked or shipped); null while it lists none (R1-S part 6d-ii).
+          type: [integer, 'null']
+          minimum: 0
         unit_price: { $ref: '#/components/schemas/Money' }
         line_total: { $ref: '#/components/schemas/Money' }
     SellerShipment:
@@ -11735,6 +11844,54 @@ components:
       required: [data]
       properties:
         data: { $ref: '#/components/schemas/FulfillmentResult' }
+
+    # ---------- recordCodCollection ----------
+    CodCollectionRequest:
+      type: object
+      description: |
+        `amount_minor` is required with `collected` and must equal the amount due (422
+        `amount_mismatch`); it is not allowed with `not_collected` (422 `not_allowed`)
+        [Assumption; 06 §13.5 does not say]. `note` is kept as the audit row's reason for
+        the record's life, so it must never hold contact data (04 §19.1); an empty one is read
+        as null (06 §3.5).
+      additionalProperties: false
+      required: [outcome]
+      properties:
+        outcome: { type: string, enum: [collected, not_collected] }
+        amount_minor: { type: [integer, 'null'], minimum: 1 }
+        note: { type: [string, 'null'], maxLength: 500 }
+    CodCollectionResult:
+      type: object
+      additionalProperties: false
+      required: [shop_order, payment, next_steps]
+      properties:
+        shop_order:
+          type: object
+          additionalProperties: false
+          required: [number, status, version]
+          properties:
+            number: { $ref: '#/components/schemas/ShopOrderNumber' }
+            status: { $ref: '#/components/schemas/ShopOrderStatus' }
+            version: { type: integer, minimum: 1 }
+        payment:
+          type: object
+          additionalProperties: false
+          required: [method, status, amount_minor, captured_minor]
+          properties:
+            method: { type: string, enum: [cod] }
+            status: { $ref: '#/components/schemas/PaymentStatus' }
+            amount_minor: { type: integer, minimum: 1 }
+            captured_minor: { type: integer, minimum: 0 }
+        next_steps:
+          type: array
+          description: Follow-up actions for the seller UI, `mark_delivered` when the cash is collected while the parcel is still on its way.
+          items: { type: string, pattern: '^[a-z_]+$' }
+    CodCollectionResultResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/CodCollectionResult' }
 
     # ---------- receivePaymentWebhook ----------
     WebhookReceivedResponse:
@@ -13550,3 +13707,9 @@ components:
 #     a repeated `packed` writes nothing, that the tracking correction replaces the three fields
 #     as sent, and the 422 codes of the per-event members. `FulfillmentEventRequest` says that an
 #     empty optional string is read as null (06 §3.5).
+# 85. The return to origin and the COD outcome built (2026-12-04; 06 note 96): the
+#     `recordFulfillmentEvent` description says how `returned_to_origin` is built and its 422
+#     codes; `recordCodCollection` moves from `x-pending-operations` to `paths` with
+#     `CodCollectionRequest`, `CodCollectionResult` and `CodCollectionResultResponse`;
+#     `SellerShopOrderItem` gains `id` and `shipped_quantity`, which the return dialog sends
+#     and shows (R1-S part 6d-ii).

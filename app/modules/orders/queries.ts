@@ -1475,12 +1475,17 @@ export type SellerShopOrderAddress = {
 }
 
 export type SellerShopOrderItem = {
+  // The line's ID, which the return to origin names (`items[].order_item_id`, R1-S part 6d-ii).
+  id: string
   title: string
   // The snapshot's label; an empty string for a default variant (04a §11.3).
   variantLabel: string
   sku: string
   quantity: number
   rejectedQuantity: number
+  // The units of this line the live shipment carries (`shipment_items`, written when it was
+  // booked or shipped); null while it lists none yet (R1-S part 6d-ii).
+  shippedQuantity: number | null
   unitPriceMinor: number
   lineTotalMinor: number
 }
@@ -1606,6 +1611,7 @@ export async function sellerShopOrderView(
   if (!row) return null
 
   const items: {
+    id: string
     product_title_snapshot: string
     variant_label_snapshot: string
     sku_snapshot: string
@@ -1619,6 +1625,7 @@ export async function sellerShopOrderView(
     .orderBy('created_at', 'asc')
     .orderBy('id', 'asc')
     .select(
+      'id',
       'product_title_snapshot',
       'variant_label_snapshot',
       'sku_snapshot',
@@ -1673,6 +1680,13 @@ export async function sellerShopOrderView(
           .first()
       : null
   const refusal = lastAttempt?.outcome === 'refused' ? lastAttempt : null
+  const shipped: { order_item_id: string; quantity: number }[] = shipment
+    ? await client
+        .from('shipment_items')
+        .where('shipment_id', shipment.id)
+        .select('order_item_id', 'quantity')
+    : []
+  const shippedOf = new Map(shipped.map((line) => [line.order_item_id, Number(line.quantity)]))
   const payment: { method: string; status: string; amount_minor: string | number } | null =
     await client
       .from('payments')
@@ -1709,11 +1723,13 @@ export async function sellerShopOrderView(
     verifiedAt: row.verified_at,
     phoneConfirmationRequired: row.phone_confirmation_required,
     items: items.map((item) => ({
+      id: item.id,
       title: item.product_title_snapshot,
       variantLabel: item.variant_label_snapshot,
       sku: item.sku_snapshot,
       quantity: item.quantity,
       rejectedQuantity: item.rejected_quantity,
+      shippedQuantity: shipped.length === 0 ? null : (shippedOf.get(item.id) ?? 0),
       unitPriceMinor: Number(item.unit_price_minor),
       lineTotalMinor: Number(item.line_total_minor),
     })),
