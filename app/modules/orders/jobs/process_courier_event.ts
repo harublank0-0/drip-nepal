@@ -26,7 +26,7 @@ import {
 } from '#modules/logistics/actions/courier_calls'
 import { COURIER_SHIPMENT, MAX_DELIVERY_ATTEMPTS } from '#modules/orders/domain/shipment_machine'
 import type { ShipmentStatus } from '#modules/orders/domain/shipment_status'
-import type { JobPayloads } from '#modules/platform/jobs'
+import { sendJob, type JobPayloads } from '#modules/platform/jobs'
 import type { ShipmentRow } from '#modules/orders/queries'
 
 /*
@@ -234,7 +234,26 @@ async function replay(
     .first()
   const codCollected = cod?.status === 'collected'
 
+  // The customer is emailed of the last step this run applies, not of each one: a reading that
+  // maps to `delivery_failed` then `returning`, or a catch-up of pickup and delivery, would
+  // otherwise send two emails at once, the first already out of date (AC-FR-NOT-002-3; R1-S
+  // part 6d-iii). Sent before every return, since whatever was applied commits.
+  const steps: string[] = []
+  const flush = async () => {
+    const last = steps.at(-1)
+    steps.length = 0
+    if (last === undefined) return
+    await sendJob(trx, 'notifications.dispatch', {
+      event: 'shipment.updated',
+      shop_order_id: head.shop_order_id,
+      shipment_event_id: last,
+      request_id: requestId,
+      causation_id: null,
+    })
+  }
+
   const hold = async (reading: Reading, reason: string) => {
+    await flush()
     await setEventOutcome(trx, reading.id, { status: 'held', holdReason: reason })
     raiseAlert(
       'courier.reading_held',
@@ -270,6 +289,7 @@ async function replay(
     if (statuses.includes('delivered')) {
       if (detail === null || detail === 'unavailable') {
         if (lastTry) return hold(reading, 'return_check_failed')
+        await flush()
         return 'detail_unavailable'
       }
       const returned =
@@ -302,13 +322,14 @@ async function replay(
       if (codCollected && (to === 'delivery_failed' || to === 'returning'))
         return hold(reading, 'cod_collected')
       const key = statuses.length > 1 ? `${reading.event_key}#${index + 1}` : reading.event_key
-      current = await applyStatus(trx, current, to, reading, key, requestId)
+      current = await applyStatus(trx, current, to, reading, key, requestId, steps)
     }
     await setEventOutcome(trx, reading.id, {
       status: 'applied',
       mappedStatus: statuses[statuses.length - 1],
     })
   }
+  await flush()
   return 'replayed'
 }
 
@@ -341,13 +362,23 @@ function notice(
   }
 }
 
+// The courier steps the customer is emailed of; `out_for_delivery` and `in_transit` are not.
+const CUSTOMER_STEPS: ReadonlySet<ShipmentStatus> = new Set([
+  'shipped',
+  'delivered',
+  'delivery_failed',
+  'returning',
+])
+
 async function applyStatus(
   trx: TransactionClientContract,
   current: ShipmentRow,
   to: ShipmentStatus,
   reading: Reading,
   key: string,
-  requestId: string | null
+  requestId: string | null,
+  // The customer steps' new rows, for the run's one email (`flush` in `replay`).
+  steps: string[]
 ) {
   const occurred = reading.occurred_at ? new Date(reading.occurred_at) : new Date()
   const patch: Record<string, unknown> = {}
@@ -394,11 +425,12 @@ async function applyStatus(
     .where({ id: current.id, status: current.status })
     .update({ ...patch, status: to, version: trx.raw('version + 1'), updated_at: trx.raw('now()') })
     .returning('*')
-  await trx.rawQuery(
+  const inserted = await trx.rawQuery(
     `INSERT INTO shipment_events (shipment_id, shop_id, event, status, reason_code, actor_type, raw_status,
        provider_event_key, occurred_at)
      VALUES (?, ?, ?, ?, CASE WHEN ? = 'delivery_failed' THEN 'other' END, 'provider', ?, ?, ?)
-     ON CONFLICT (shipment_id, provider_event_key) WHERE provider_event_key IS NOT NULL DO NOTHING`,
+     ON CONFLICT (shipment_id, provider_event_key) WHERE provider_event_key IS NOT NULL DO NOTHING
+     RETURNING id`,
     [
       current.id,
       current.shop_id,
@@ -410,11 +442,10 @@ async function applyStatus(
       occurred,
     ]
   )
-  if (to === 'delivered' || to === 'shipped' || to === 'returning' || to === 'delivery_failed') {
-    logger.info(
-      { event: 'courier.customer_notice', status: to, shipment_id: current.id },
-      'customer notice'
-    )
-  }
+  // A step the customer is emailed of, as for the shop's own (05 §6.3 courier rows: "as the
+  // manual"; R1-S part 6d-iii), counted once with the row it is about: a repeated update adds
+  // no row. The run sends one email, for its last step.
+  const row = inserted.rows[0] as { id: string } | undefined
+  if (row && CUSTOMER_STEPS.has(to)) steps.push(row.id)
   return updated
 }

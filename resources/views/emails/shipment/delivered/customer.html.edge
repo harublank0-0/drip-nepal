@@ -1,0 +1,34 @@
+{{--
+  shipment.delivered.customer, the HTML part (docs/09 §11.2; R1-S part 6d-iii): the "delivered" email (01 AC-FR-NOT-002-1; 02 J-13 step 2), with the last day to ask for a return from the stored end of the return window, to the
+  order's customer, for one shop order, with the parcel block (emails/partials/parcel).
+  It names no recipient and no street, and never the shop's note. Every value is printed
+  escaped. Values: `t`, `number` (the shop order's), `orderNumber`, `shopName`, `lines`, `total`, `trackUrl`, `trackUntil` for a guest's order, `district` when known, `support_email` and `support_phone` when configured, and `returnUntil` when the window is stored.
+--}}
+@component('emails/layouts/html', {
+  t: t,
+  title: t('emails.shipment.delivered.customer.subject', {
+    number: number,
+    shopName: shopName,
+  }),
+  footer: t('emails.parcel.footer'),
+})
+  <p style="margin: 0 0 16px;">
+    {{
+      t('emails.shipment.delivered.customer.intro', {
+        shop: shopName,
+        number: number,
+        order: orderNumber,
+      })
+    }}
+  </p>
+  @if(returnUntil)
+    <p style="margin: 0 0 16px;">
+      {{
+        t('emails.shipment.delivered.customer.return_until', {
+          until: returnUntil,
+        })
+      }}
+    </p>
+  @end
+  @include('emails/partials/parcel')
+@end

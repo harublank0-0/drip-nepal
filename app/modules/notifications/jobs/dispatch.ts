@@ -3,17 +3,28 @@ import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { hmacKeys } from '#config/crypto'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { accountEmail, tokenEmail, type UserTokenPurpose } from '#modules/identity/queries'
-import { orderRecipient, shopOrderCustomer, shopOrderRecipient } from '#modules/orders/queries'
+import {
+  orderRecipient,
+  shipmentEventEmail,
+  shopOrderCustomer,
+  shopOrderRecipient,
+} from '#modules/orders/queries'
 import { keyedHash } from '#modules/platform/crypto/keyed_hash'
 import { sendJob, type JobEnvelope, type JobPayloads } from '#modules/platform/jobs'
 import { jobTx } from '#modules/platform/tx'
 import { shopContact } from '#modules/shops/queries'
-import type { EmailTemplate } from '#modules/notifications/domain/email_templates'
+import {
+  shipmentTemplateOf,
+  type EmailTemplate,
+} from '#modules/notifications/domain/email_templates'
 import type {
   AccountNotice,
+  CodCollected,
   OrderNotice,
   OrderPlaced,
+  ShipmentUpdated,
   ShopOrderAccepted,
+  ShopOrderCancelled,
   ShopOrderPlaced,
   ShopOrderRejected,
   UserTokenIssued,
@@ -80,6 +91,15 @@ import type {
  *   the customer's ID, or the word `guest`. A shop order that is accepted and then
  *   rejected (a late rejection, 05 §6.1) has both templates; `send_email` fails the
  *   "accepted" row of a shop order rejected meanwhile as `superseded`.
+ * - `shop_order.cancelled` and `payment.cod_collected` (R1-S part 6d-iii), sent by the
+ *   return to origin and by `recordCodCollection` `collected`, templates
+ *   `shop_order.cancelled.customer` and `payment.cod_collected.customer`: as the two
+ *   above, once per shop order.
+ * - `shipment.updated` (R1-S part 6d-iii), sent by `recordFulfillmentEvent` and by the
+ *   courier job for a step the customer is told of: the template follows from the
+ *   `shipment_events` row (`shipmentTemplateOf`), the event ID is that row's ID, the
+ *   recipient the order's customer as above. A row of a step with no email gives no row
+ *   (`no_template`).
  * An order or shop order that does not exist gets no row, with a warning, as a
  * missing token does. Log lines carry IDs only, never the address or its hash
  * (docs/09 §7.2).
@@ -122,6 +142,7 @@ export type DispatchOutcome =
         | 'recipient_unreachable'
         | 'order_missing'
         | 'no_address'
+        | 'no_template'
     }
 
 type DispatchPayload = JobPayloads['notifications.dispatch'] & JobEnvelope
@@ -131,9 +152,15 @@ export async function dispatchNotification(payload: DispatchPayload): Promise<Di
   if (isAccountNotice(payload)) return dispatchAccountNotice(payload)
   if (payload.event === 'order.placed') return dispatchOrderPlaced(payload)
   if (payload.event === 'shop_order.placed') return dispatchShopOrderPlaced(payload)
-  if (payload.event === 'shop_order.accepted' || payload.event === 'shop_order.rejected') {
+  if (
+    payload.event === 'shop_order.accepted' ||
+    payload.event === 'shop_order.rejected' ||
+    payload.event === 'shop_order.cancelled' ||
+    payload.event === 'payment.cod_collected'
+  ) {
     return dispatchShopOrderCustomerNotice(payload)
   }
+  if (payload.event === 'shipment.updated') return dispatchShipmentNotice(payload)
   // A payload from the queue is not checked by the compiler.
   throw new InvariantViolation('notifications.dispatch got an event it has no template for')
 }
@@ -386,17 +413,22 @@ function dispatchShopOrderPlaced(payload: ShopOrderPlaced & JobEnvelope): Promis
   })
 }
 
+type ShopOrderCustomerNotice =
+  | ShopOrderAccepted
+  | ShopOrderRejected
+  | ShopOrderCancelled
+  | CodCollected
+
 // The template of each shop order notice that goes to the order's customer.
-const SHOP_ORDER_CUSTOMER_TEMPLATES: Record<
-  (ShopOrderAccepted | ShopOrderRejected)['event'],
-  EmailTemplate
-> = {
+const SHOP_ORDER_CUSTOMER_TEMPLATES: Record<ShopOrderCustomerNotice['event'], EmailTemplate> = {
   'shop_order.accepted': 'shop_order.accepted.customer',
   'shop_order.rejected': 'shop_order.rejected.customer',
+  'shop_order.cancelled': 'shop_order.cancelled.customer',
+  'payment.cod_collected': 'payment.cod_collected.customer',
 }
 
 function dispatchShopOrderCustomerNotice(
-  payload: (ShopOrderAccepted | ShopOrderRejected) & JobEnvelope
+  payload: ShopOrderCustomerNotice & JobEnvelope
 ): Promise<DispatchOutcome> {
   const ids = { shop_order_id: payload.shop_order_id }
   const template = SHOP_ORDER_CUSTOMER_TEMPLATES[payload.event]
@@ -423,6 +455,46 @@ function dispatchShopOrderCustomerNotice(
     })
     if (!row) return { kind: 'duplicate' } as const
     await queueSend(trx, payload, row.id, customer.shopOrderId)
+    return { kind: 'queued', deliveryId: row.id, deliveryIds: [row.id] } as const
+  })
+}
+
+/*
+ * The customer's email of a parcel's step (R1-S part 6d-iii; 01 AC-FR-NOT-002-1; 05 §6.3),
+ * by its `shipment_events` row, from the shop's `recordFulfillmentEvent` or a courier's
+ * update. The row says which email (`shipmentTemplateOf`); a step that has none, such as
+ * `packed`, gives no row, which is no error. The key is the row's ID, the template and the
+ * customer or `guest`, so a second failed attempt, a second reattempt or another tracking
+ * correction each has its own email, and a replay of one has none. As for the shop order's
+ * other notices, the address is the order's own, and a guest without one gets nothing.
+ */
+function dispatchShipmentNotice(payload: ShipmentUpdated & JobEnvelope): Promise<DispatchOutcome> {
+  const ids = { shop_order_id: payload.shop_order_id, shipment_event_id: payload.shipment_event_id }
+  return jobTx(async (trx) => {
+    const step = await shipmentEventEmail(payload.shipment_event_id, { client: trx })
+    const customer = await shopOrderCustomer(payload.shop_order_id, { client: trx })
+    if (!step || !customer || step.shopOrderId !== customer.shopOrderId) {
+      notDispatched(ids, 'order_missing', payload.request_id)
+      return { kind: 'dropped', reason: 'order_missing' } as const
+    }
+    const template = shipmentTemplateOf(step.event, step.trackingCorrected)
+    if (template === null) return { kind: 'dropped', reason: 'no_template' } as const
+    const dedupeKey = `${payload.shipment_event_id}:${template}:${customer.customerUserId ?? 'guest'}`
+
+    if (await alreadyDispatched(trx, dedupeKey)) return { kind: 'duplicate' } as const
+    if (customer.email === null) {
+      notDispatched(ids, 'no_address', payload.request_id)
+      return { kind: 'dropped', reason: 'no_address' } as const
+    }
+
+    const row = await insertDelivery(trx, {
+      dedupeKey,
+      template,
+      userId: customer.customerUserId,
+      email: customer.email,
+    })
+    if (!row) return { kind: 'duplicate' } as const
+    await queueSend(trx, payload, row.id, payload.shipment_event_id)
     return { kind: 'queued', deliveryId: row.id, deliveryIds: [row.id] } as const
   })
 }

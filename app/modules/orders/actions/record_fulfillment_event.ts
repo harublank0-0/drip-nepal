@@ -6,6 +6,7 @@ import { restockReturnedUnits } from '#modules/inventory/actions/restock_returne
 import { markCodNotCollected } from '#modules/payments/actions/record_cod_outcome'
 import type { Actor } from '#modules/platform/actor'
 import { idempotentTx, type IdempotencyScope } from '#modules/platform/idempotency'
+import { sendJob } from '#modules/platform/jobs'
 import { settingIn } from '#modules/platform/settings'
 import { assertTransition } from '#modules/platform/state_machine'
 import {
@@ -84,8 +85,10 @@ import {
  * note; 04a §11.4) and one audit row (`shipment.pack`, `shipment.ship`,
  * `shipment.update_tracking`, `shipment.deliver`, `shipment.delivery_fail`,
  * `shipment.reattempt`, `shipment.return_start`). The shop order's status does not
- * change, so the parent order is not recomputed. The customer's emails come with R1-S
- * part 6d-iii. The caller has checked `shop.orders.process` and the `orders_process`
+ * change, so the parent order is not recomputed. Each step but `packed` and
+ * `returned_to_origin` sends `notifications.dispatch` (`shipment.updated`, naming its
+ * `shipment_events` row) in the transaction for the customer's email, and the return sends
+ * `shop_order.cancelled` (R1-S part 6d-iii). The caller has checked `shop.orders.process` and the `orders_process`
  * gate (07 §4.4).
  */
 export type FulfillmentEventCommand = {
@@ -365,17 +368,32 @@ export async function recordFulfillmentEvent<T>(
         .update({ version: trx.raw('version + 1'), updated_at: trx.raw('now()') })
     }
 
-    await trx.table('shipment_events').insert({
-      shipment_id: shipment.id,
-      shop_id: command.shopId,
-      event: command.event,
-      status: to,
-      reason_code: command.event === 'delivery_failed' ? command.failureReason : null,
-      actor_type: 'shop_member',
-      actor_user_id: actor.userId,
-      note: correction ? (command.note ?? CORRECTION_NOTE) : command.note,
-      metadata: correction ? JSON.stringify({ tracking_corrected: true }) : null,
-    })
+    const [stepRow]: { id: string }[] = await trx
+      .table('shipment_events')
+      .returning('id')
+      .insert({
+        shipment_id: shipment.id,
+        shop_id: command.shopId,
+        event: command.event,
+        status: to,
+        reason_code: command.event === 'delivery_failed' ? command.failureReason : null,
+        actor_type: 'shop_member',
+        actor_user_id: actor.userId,
+        note: correction ? (command.note ?? CORRECTION_NOTE) : command.note,
+        metadata: correction ? JSON.stringify({ tracking_corrected: true }) : null,
+      })
+    // The customer's email of the step (R1-S part 6d-iii): `shipment.updated` names this row,
+    // and its template follows from it; `packed` has none, and the return's news is the
+    // cancellation email below.
+    if (command.event !== 'packed' && !returned) {
+      await sendJob(trx, 'notifications.dispatch', {
+        event: 'shipment.updated',
+        shop_order_id: shopOrder.id,
+        shipment_event_id: stepRow.id,
+        request_id: actor.requestId,
+        causation_id: null,
+      })
+    }
     await trx.table('order_events').insert({
       order_id: order.id,
       shop_order_id: shopOrder.id,
@@ -408,6 +426,12 @@ export async function recordFulfillmentEvent<T>(
         actor_user_id: actor.userId,
       })
       await recomputeOrderStatus(trx, order, actor)
+      await sendJob(trx, 'notifications.dispatch', {
+        event: 'shop_order.cancelled',
+        shop_order_id: shopOrder.id,
+        request_id: actor.requestId,
+        causation_id: null,
+      })
       await recordAudit(trx, {
         actorType: actor.type,
         actorUserId: actor.userId,

@@ -82,6 +82,19 @@ async function pick<T extends Record<string, unknown>>(row: Promise<T>, column: 
 }
 
 const shipment = (id: string) => db.from('shipments').where('id', id).first()
+
+// The `shipment_events` rows the customer's `shipment.updated` emails were queued for.
+async function customerSteps(world: CourierWorld) {
+  const jobs = await queued<{ event: string; shop_order_id?: string; shipment_event_id?: string }>(
+    'notifications.dispatch'
+  )
+  return jobs
+    .map((job) => job.data)
+    .filter(
+      (data) => data.event === 'shipment.updated' && data.shop_order_id === world.shopOrder.id
+    )
+    .map((data) => data.shipment_event_id)
+}
 const liveShipment = (world: CourierWorld) =>
   db
     .from('shipments')
@@ -237,6 +250,12 @@ test.group('T-FUL-006 courier path: a verified COD order from booking to deliver
       .where({ shipment_id: world.shipmentId, source: 'callback' })
       .first()
     assert.equal(trigger.processing_status, 'looked_up')
+    // The run applied pickup, out for delivery and delivery at once: the customer is emailed of
+    // the last step only, not of each (T-NOT-004; R1-S part 6d-iii; AC-FR-NOT-002-3).
+    assert.deepEqual(
+      await customerSteps(world),
+      events.filter((e) => e.event === 'delivered').map((e) => e.id)
+    )
   })
 
   test('T-FUL-110 the same callback twice stores one row, sends one job and moves nothing again', async ({
@@ -259,6 +278,7 @@ test.group('T-FUL-006 courier path: a verified COD order from booking to deliver
       .from('shipment_events')
       .where({ shipment_id: world.shipmentId, event: 'picked_up' })
     assert.lengthOf(pickups, 1)
+    assert.deepEqual(await customerSteps(world), [pickups[0].id])
     const movements = await db
       .from('inventory_movements')
       .where({ reference_id: world.shipmentId, kind: 'ship' })
@@ -586,6 +606,10 @@ test.group('T-FUL-108 replay, the return check and holds', (group) => {
       .orderBy('id')
     const keys = rows.map((e) => `${e.event}:${String(e.provider_event_key).slice(-2)}`)
     assert.deepEqual(keys.slice(1), ['delivery_failed:#1', 'returning:#2'])
+    // One email for the run, the send-back: not also "we couldn't deliver, arrange another try"
+    // (T-NOT-004; AC-FR-NOT-002-3).
+    const returning = rows.find((e) => e.event === 'returning')
+    assert.deepEqual(await customerSteps(world), [returning.id])
   })
 
   test('T-FUL-108 a Delivered with the return flag is the end of a return, not a delivery', async ({

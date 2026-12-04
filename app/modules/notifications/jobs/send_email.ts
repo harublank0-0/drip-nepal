@@ -15,9 +15,11 @@ import {
 } from '#modules/identity/queries'
 import {
   orderEmail,
+  shipmentEventEmail,
   shopOrderCustomerEmail,
   shopOrderEmail,
   type OrderEmail,
+  type ShipmentEventEmail,
   type ShopOrderCustomerEmail,
   type ShopOrderEmail,
 } from '#modules/orders/queries'
@@ -26,9 +28,14 @@ import type { JobEnvelope, JobPayloads } from '#modules/platform/jobs'
 import { EmailNotSent, EmailSender, type EmailSent } from '#modules/platform/ports/email_sender'
 import { jobTx } from '#modules/platform/tx'
 import { shopContact, type ShopContact } from '#modules/shops/queries'
-import { isEmailTemplate, type EmailTemplate } from '#modules/notifications/domain/email_templates'
+import {
+  isEmailTemplate,
+  shipmentTemplateOf,
+  type EmailTemplate,
+} from '#modules/notifications/domain/email_templates'
 import {
   customerOrderValues,
+  shipmentCustomerValues,
   shopOrderCustomerValues,
   shopOrderValues,
 } from '#modules/notifications/internal/order_email_values'
@@ -89,10 +96,26 @@ import { isAccountNotice } from '#modules/notifications/jobs/dispatch'
  *   rejection email whose shop order has no rejection reason is `order_missing` too,
  *   because there is nothing true to print, and an "accepted" email whose shop order
  *   was rejected meanwhile (a late rejection) is `failed` with `superseded`.
+ * - the customer's emails of a parcel's steps, of a cancellation and of the cash
+ *   collected (`shipment.updated`, `shop_order.cancelled`, `payment.cod_collected`,
+ *   R1-S part 6d-iii): the same address and failures; a step's email reads its
+ *   `shipment_events` row, whose template must still be the row's (`shipmentTemplateOf`),
+ *   and prints the parcel's courier, tracking and return window as they are now; a
+ *   cancellation email whose shop order is not cancelled, a receipt whose payment is no
+ *   longer `collected` (a hand correction, 11 §10.15), and a step's email whose shop order
+ *   was cancelled meanwhile (the return to origin) are `failed` with `superseded`.
  * `last_error` holds short reasons, never an address (04a §14.3): a final
  * reason is appended to the transport error before it, within 1,000
  * characters. Log lines hold IDs only (docs/09 §7.2).
  */
+
+// The templates of the customer's notices of one shop order (`shopOrderCustomerSendable`).
+const SHOP_ORDER_CUSTOMER_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
+  'shop_order.accepted.customer',
+  'shop_order.rejected.customer',
+  'shop_order.cancelled.customer',
+  'payment.cod_collected.customer',
+])
 
 // Below the queue's `expireInSeconds` (120 s, docs/03 §9) [Assumption].
 const SEND_TIMEOUT_MS = 30_000
@@ -156,6 +179,11 @@ type Recipient =
   | { kind: 'account'; account: AccountEmail | null }
   | { kind: 'order'; order: OrderEmail | null }
   | { kind: 'shop_order_customer'; data: ShopOrderCustomerEmail | null }
+  | {
+      kind: 'shipment_customer'
+      data: ShopOrderCustomerEmail | null
+      step: ShipmentEventEmail | null
+    }
   | {
       kind: 'shop_order'
       shopOrder: ShopOrderEmail | null
@@ -295,10 +323,22 @@ async function readRecipient(
           : await accountEmail(row.recipient_user_id, { client }),
     }
   }
-  if (payload.event === 'shop_order.accepted' || payload.event === 'shop_order.rejected') {
+  if (
+    payload.event === 'shop_order.accepted' ||
+    payload.event === 'shop_order.rejected' ||
+    payload.event === 'shop_order.cancelled' ||
+    payload.event === 'payment.cod_collected'
+  ) {
     return {
       kind: 'shop_order_customer',
       data: await shopOrderCustomerEmail(payload.shop_order_id, { client }),
+    }
+  }
+  if (payload.event === 'shipment.updated') {
+    return {
+      kind: 'shipment_customer',
+      data: await shopOrderCustomerEmail(payload.shop_order_id, { client }),
+      step: await shipmentEventEmail(payload.shipment_event_id, { client }),
     }
   }
   // A payload from the queue is not checked by the compiler.
@@ -315,6 +355,7 @@ function userOf(recipient: Recipient): string | null | undefined {
     case 'order':
       return recipient.order?.customerUserId
     case 'shop_order_customer':
+    case 'shipment_customer':
       return recipient.data?.order.customerUserId
     case 'shop_order':
       return undefined
@@ -403,9 +444,42 @@ function shopOrderCustomerSendable(
   if (template === 'shop_order.rejected.customer' && data.rejectionReason === null) {
     return { reason: 'order_missing' }
   }
+  // The cancellation and the receipt say what holds now; a hand correction may undo the cash.
+  if (template === 'shop_order.cancelled.customer' && data.status !== 'cancelled') {
+    return { reason: 'superseded' }
+  }
+  if (template === 'payment.cod_collected.customer' && data.codCollectedMinor === null) {
+    return { reason: 'superseded' }
+  }
   if (data.order.email === null) return { reason: 'recipient_unreachable' }
   if (!sameAddress(data.order.email, row.to_address_hash)) return { reason: 'address_changed' }
   return { to: data.order.email, values: { ...shopOrderCustomerValues(data), ...supportValues() } }
+}
+
+/*
+ * The customer's email of a parcel's step, or why it can no longer be sent: its row and
+ * shop order must still exist, and the row must still give this template (a row is never
+ * changed, so anything else is a bug); then the order's address, as above.
+ */
+function shipmentCustomerSendable(
+  row: ClaimedRow,
+  recipient: Extract<Recipient, { kind: 'shipment_customer' }>,
+  template: EmailTemplate
+): Ready | { reason: string } {
+  const { data, step } = recipient
+  if (!data || !step || step.shopOrderId !== data.shopOrder.id) return { reason: 'order_missing' }
+  if (shipmentTemplateOf(step.event, step.trackingCorrected) !== template) {
+    throw new InvariantViolation(`notification_deliveries ${row.id} names another step's template`)
+  }
+  // A step's email still queued when the parcel's journey ended in a cancellation (the return
+  // to origin) would reach the customer after the news that matters, as for 6b-i's "accepted".
+  if (data.status === 'cancelled') return { reason: 'superseded' }
+  if (data.order.email === null) return { reason: 'recipient_unreachable' }
+  if (!sameAddress(data.order.email, row.to_address_hash)) return { reason: 'address_changed' }
+  return {
+    to: data.order.email,
+    values: { ...shipmentCustomerValues(data, step), ...supportValues() },
+  }
 }
 
 /*
@@ -450,11 +524,11 @@ function sendable(
   if (recipient.kind === 'shop_order' && template === 'shop_order.placed.shop') {
     return shopOrderSendable(row, recipient)
   }
-  if (
-    recipient.kind === 'shop_order_customer' &&
-    (template === 'shop_order.accepted.customer' || template === 'shop_order.rejected.customer')
-  ) {
+  if (recipient.kind === 'shop_order_customer' && SHOP_ORDER_CUSTOMER_TEMPLATES.has(template)) {
     return shopOrderCustomerSendable(row, recipient.data, template)
+  }
+  if (recipient.kind === 'shipment_customer') {
+    return shipmentCustomerSendable(row, recipient, template)
   }
   throw new InvariantViolation('notifications.send_email read a recipient of another event')
 }

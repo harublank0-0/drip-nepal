@@ -2,6 +2,7 @@ import { DomainError } from '#exceptions/domain_error'
 import { recordAudit } from '#modules/audit/actions/record_audit'
 import type { Actor } from '#modules/platform/actor'
 import { idempotentTx, type IdempotencyScope } from '#modules/platform/idempotency'
+import { sendJob } from '#modules/platform/jobs'
 import { conflict, lockShipmentChain } from '#modules/orders/actions/book_courier_shipment'
 import { markCodCollected, markCodNotCollected } from '#modules/payments/actions/record_cod_outcome'
 
@@ -33,8 +34,9 @@ import { markCodCollected, markCodNotCollected } from '#modules/payments/actions
  * `payment.cod_not_collected` (the shop's own, `{from, to}`; 04a §11.4) and the audit row
  * `payment.cod_collect` or `payment.cod_not_collected`, with the shop's `note` as its
  * `reason`; the note is never shown to the customer. In R1-S nothing posts to the ledger
- * (05 §7.3). Waiting for later parts: the customer's receipt email (6d-iii), the reminder to
- * record the delivery (`orders.cod_outcome_reminder`, 6e), and the support case a
+ * (05 §7.3). `collected` sends `notifications.dispatch` (`payment.cod_collected`) in the
+ * transaction for the customer's receipt (R1-S part 6d-iii). Waiting for later parts: the
+ * reminder to record the delivery (`orders.cod_outcome_reminder`, 6e), and the support case a
  * `not_collected` on a delivered parcel opens (support cases follow the launch), so
  * until then that order simply does not complete (6e's auto-complete needs `collected`).
  * The caller has checked `shop.orders.process` and the `orders_process` gate (07 §4.4).
@@ -160,6 +162,13 @@ export async function recordCodCollection<T>(
         throw amountMismatch(Number(cod.amount_minor))
       }
       await markCodCollected(trx, { id: cod.id, shopOrderId: shopOrder.id })
+      // The customer's receipt (01 AC-FR-NOT-002-1; R1-S part 6d-iii).
+      await sendJob(trx, 'notifications.dispatch', {
+        event: 'payment.cod_collected',
+        shop_order_id: shopOrder.id,
+        request_id: actor.requestId,
+        causation_id: null,
+      })
     } else {
       await markCodNotCollected(trx, cod)
     }

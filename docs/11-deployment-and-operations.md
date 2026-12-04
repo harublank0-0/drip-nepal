@@ -1895,7 +1895,7 @@ VALUES ('platform_staff', :'staff', 'platform:platform_admin', 'shipment.correct
 COMMIT;
 ```
 
-**B1. `collected` recorded while the cash was not collected.** Only while the shop order is `accepted` (a completed one needed the cash collected: stop and escalate). The payment and its allocation go back to `awaiting_collection` with nothing captured, so the shop records the right outcome again from the order page. Each statement is tied to the state the one before it left, so a block pasted after an `UPDATE 0` changes nothing.
+**B1. `collected` recorded while the cash was not collected.** Only while the shop order is `accepted` (a completed one needed the cash collected: stop and escalate). The payment and its allocation go back to `awaiting_collection` with nothing captured, so the shop records the right outcome again from the order page. The customer's receipt is not sent a second time when the shop records the cash again (it is keyed once per shop order, [04a §14.3](04a-data-dictionary-tables.md#143-notification_deliveries)); if one went out, tell the customer it was a mistake. Each statement is tied to the state the one before it left, so a block pasted after an `UPDATE 0` changes nothing.
 
 ```sql
 UPDATE shop_orders SET version = version + 1

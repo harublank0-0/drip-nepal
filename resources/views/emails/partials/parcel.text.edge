@@ -1,0 +1,31 @@
+{{--
+  The parcel block of the customer's shipment, cancellation and receipt emails (R1-S part
+  6d-iii), the plain-text part: the values of parcel.edge, printed raw, because text/plain
+  has no markup context (docs/07 TM-11, docs/09 §11.2).
+--}}
+{{{ t('emails.parcel.track_action') }}}: {{{ trackUrl }}}
+@if(trackUntil)
+{{{ t('emails.parcel.track_expiry', { until: trackUntil }) }}}
+@end
+
+{{{ t('emails.parcel.lines') }}}
+@each(line in lines)
+- {{{ t('emails.parcel.line', { quantity: line.quantity, title: line.title }) }}}: {{{ line.lineTotal }}}
+@if(line.variantLabel)
+  {{{ line.variantLabel }}}
+@end
+@end
+
+{{{ t('emails.parcel.total_label') }}}: {{{ total }}}
+
+@if(district)
+{{{ t('emails.parcel.district', { district: district }) }}}
+
+@end
+{{{ t('emails.parcel.not_yours') }}}
+@if(support_email)
+{{{ t('emails.parcel.contact_email', { email: support_email }) }}}
+@end
+@if(support_phone)
+{{{ t('emails.parcel.contact_phone', { phone: support_phone }) }}}
+@end
