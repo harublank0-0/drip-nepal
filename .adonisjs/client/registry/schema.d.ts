@@ -763,6 +763,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['recordFulfillmentEvent']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'recordCodCollection': {
+    methods: ["POST"]
+    pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/cod-collection'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/seller/orders').recordCodCollectionValidator)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; shopOrderNumber: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/seller/orders').recordCodCollectionValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['recordCodCollection']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['recordCodCollection']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'getLogisticsSettings': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/seller/shops/:shopSlug/logistics'

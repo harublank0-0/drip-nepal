@@ -3,19 +3,23 @@ import { router } from '@inertiajs/react'
 import type { Route } from '@tuyau/core/types'
 import { splitServerErrors, type Problem } from '@shared/api/problem'
 import { ORDER_LIMITS } from '@shared/constants/limits'
+import { formatNPR } from '@shared/format/money'
 import { MAX_DELIVERY_ATTEMPTS } from '@shared/orders/fulfillment_events'
 import {
   DELIVERY_FAILURE_REASONS,
+  type CodOutcome,
   type DeliveryFailureReason,
   type FulfillmentAction,
 } from '@shared/ui/shop_order_actions'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useIntentKey } from '~/hooks/use_intent_key'
+import { apiCall } from '~/lib/api'
 import { messageFor } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Button } from '~/components/ui/button'
 import { ConfirmDialog } from '~/components/common/confirm_dialog'
+import { CheckboxField } from '~/components/forms/checkbox_field'
 import { ChoiceField } from '~/components/forms/choice_field'
 import { ProblemAlert } from '~/components/forms/problem_alert'
 import { TextField } from '~/components/forms/text_field'
@@ -36,6 +40,17 @@ import { TextareaField } from '~/components/forms/textarea_field'
  *   sends them all, so a cleared field is removed (06 §13.8).
  * - "Delivery failed" asks for the reason (required) and an optional note, which is kept
  *   with the parcel's record for good (`common.form.permanent_note`).
+ * - "Confirm it came back" (R1-S part 6d-ii) asks, for each line the parcel carried, how
+ *   many units can be sold again (all of them to start with), and a note, required once
+ *   any unit is not, saying why (05 §5.8). It says that the order is then cancelled.
+ * - "Record cash" (`recordCodCollection` ⚷, R1-S part 6d-ii) offers the outcomes
+ *   `codOutcomes` allows: collected (the whole amount due, which it states and sends) or
+ *   not collected, with an optional note kept with the record.
+ * - For a COD order whose cash is not recorded yet, "Mark delivered" also asks whether the
+ *   courier collected the amount due, ticked to start with, so both are recorded in one
+ *   step (01 AC-FR-FUL-002-1): `delivered`, then `recordCodCollection` `collected`. If the
+ *   second fails, the delivery stands, the toast says the cash is still to record, and
+ *   the page offers "Record cash".
  *
  * A 422 puts each message under its field and keeps the form; a 409 shows the server's
  * reason with the parcel's status and reads the order again (`reloadFor`); after a timeout
@@ -48,9 +63,25 @@ export type FulfillmentOutcome =
   | 'shipped'
   | 'tracking_corrected'
   | 'delivered'
+  | 'delivered_and_collected'
+  | 'delivered_cash_pending'
   | 'delivery_failed'
   | 'reattempted'
   | 'sent_back'
+  | 'returned'
+  | 'cash_collected'
+  | 'cash_not_collected'
+
+// A line of the order as the return dialog needs it (`getShopOrder` `items[]`).
+export type ParcelLine = {
+  id: string
+  title: string
+  variant_label: string
+  shipped_quantity: number | null
+}
+
+// The COD payment, for the cash dialogs; null for an order paid another way.
+export type CashView = { amountMinor: number; awaiting: boolean; outcomes: CodOutcome[] }
 
 type Body = Route.Body<'recordFulfillmentEvent'>
 
@@ -77,6 +108,7 @@ const BUTTON_LABEL: Record<FulfillmentAction, Parameters<typeof t>[0]> = {
   fail_delivery: 'seller.order.fulfil.fail_delivery',
   reattempt: 'seller.order.fulfil.reattempt',
   send_back: 'seller.order.fulfil.send_back',
+  confirm_returned: 'seller.order.fulfil.confirm_returned',
 }
 
 const REASON_LABEL: Record<DeliveryFailureReason, Parameters<typeof t>[0]> = {
@@ -195,24 +227,43 @@ const PLAIN_STEP: Record<
 
 const NO_FIELDS: ReadonlySet<string> = new Set()
 
+const CASH_ID = 'deliver-cash'
+
 function PlainStepDialog({
   step,
   attemptCount,
+  cash,
   shopSlug,
   number,
   open,
   onOpenChange,
   onDone,
   onCloseAutoFocus,
-}: DialogProps & { step: PlainStep; attemptCount: number }) {
+}: DialogProps & { step: PlainStep; attemptCount: number; cash: CashView | null }) {
   const request = useStepRequest(shopSlug, number, NO_FIELDS)
+  const cashKey = useIntentKey<{ number: string }>()
   const spec = PLAIN_STEP[step]
+  // Delivery and the cash in one step, for a COD order whose cash is not recorded yet.
+  const asksCash = step === 'deliver' && cash !== null && cash.awaiting
+  const [collected, setCollected] = useState(true)
 
   async function confirm() {
-    if (await request.send({ event: spec.event })) {
-      onOpenChange(false)
+    if (!(await request.send({ event: spec.event }))) return
+    onOpenChange(false)
+    if (!asksCash || !collected) {
       onDone(spec.outcome)
+      return
     }
+    // The delivery stands whatever happens next; a failed cash record is offered again.
+    const outcome = await apiCall(() =>
+      client.request('recordCodCollection', {
+        params: { shopSlug, shopOrderNumber: number },
+        body: { outcome: 'collected', amount_minor: cash.amountMinor },
+        headers: { 'Idempotency-Key': cashKey.for({ number }) },
+        timeout: 30_000,
+      })
+    )
+    onDone(outcome.ok ? 'delivered_and_collected' : 'delivered_cash_pending')
   }
 
   return (
@@ -232,6 +283,17 @@ function PlainStepDialog({
       onConfirm={() => void confirm()}
       onCloseAutoFocus={onCloseAutoFocus}
     >
+      {asksCash && (
+        <CheckboxField
+          id={CASH_ID}
+          label={t('seller.order.fulfil.deliver_cash', { amount: formatNPR(cash.amountMinor) })}
+          description={t('seller.order.fulfil.deliver_cash_help')}
+          checked={collected}
+          onChange={setCollected}
+          onBlur={() => undefined}
+          errors={[]}
+        />
+      )}
       <ProblemAlert problem={request.problem} offline={request.offline} entity="shipment" />
     </ConfirmDialog>
   )
@@ -449,12 +511,256 @@ function DeliveryFailedDialog({
   )
 }
 
+const RETURN_NOTE_ID = 'returned-note'
+const returnedCountId = (lineId: string) => `returned-${lineId}`
+
+function ReturnedDialog({
+  lines,
+  shopSlug,
+  number,
+  open,
+  onOpenChange,
+  onDone,
+  onCloseAutoFocus,
+}: DialogProps & { lines: ParcelLine[] }) {
+  const request = useStepRequest(shopSlug, number, new Set(['note']))
+  const sent = lines.filter((line) => (line.shipped_quantity ?? 0) > 0)
+  const [counts, setCounts] = useState<Record<string, string>>(() =>
+    Object.fromEntries(sent.map((line) => [line.id, String(line.shipped_quantity)]))
+  )
+  const [note, setNote] = useState('')
+  const [countErrors, setCountErrors] = useState<Record<string, string>>({})
+  const [noteMissing, setNoteMissing] = useState(false)
+
+  async function confirm() {
+    const errors: Record<string, string> = {}
+    const items = sent.map((line) => {
+      const shipped = line.shipped_quantity ?? 0
+      const value = counts[line.id]?.trim() ?? ''
+      const count = /^\d+$/.test(value) ? Number(value) : Number.NaN
+      if (!(count >= 0 && count <= shipped)) {
+        errors[line.id] = t('seller.order.fulfil.returned_count_invalid', { most: shipped })
+      }
+      return { order_item_id: line.id, restock_quantity: count, shipped }
+    })
+    setCountErrors(errors)
+    const firstBad = sent.find((line) => errors[line.id])
+    if (firstBad) {
+      document.getElementById(returnedCountId(firstBad.id))?.focus()
+      return
+    }
+    // A unit that is not sold again needs its reason (05 §5.8); the field says so and takes focus.
+    const damaged = items.some((item) => item.restock_quantity < item.shipped)
+    if (damaged && note.trim() === '') {
+      setNoteMissing(true)
+      document.getElementById(RETURN_NOTE_ID)?.focus()
+      return
+    }
+    const body = {
+      event: 'returned_to_origin',
+      items: items.map((item) => ({
+        order_item_id: item.order_item_id,
+        restock_quantity: item.restock_quantity,
+      })),
+      note: orNull(note),
+    } satisfies Body
+    if (await request.send(body)) {
+      onOpenChange(false)
+      onDone('returned')
+    }
+  }
+
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t('seller.order.fulfil.returned_title', { number })}
+      consequence={t('seller.order.fulfil.returned_consequence')}
+      confirmLabel={t('seller.order.fulfil.returned_confirm')}
+      pendingLabel={t('seller.order.fulfil.saving')}
+      destructive={false}
+      pending={request.mutation.pending}
+      retryIn={request.mutation.retryIn}
+      onConfirm={() => void confirm()}
+      onCloseAutoFocus={onCloseAutoFocus}
+    >
+      {sent.map((line) => (
+        <TextField
+          key={line.id}
+          id={returnedCountId(line.id)}
+          label={t('seller.order.fulfil.returned_line', {
+            item: line.variant_label === '' ? line.title : `${line.title}, ${line.variant_label}`,
+            sent: line.shipped_quantity ?? 0,
+          })}
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          value={counts[line.id] ?? ''}
+          errors={countErrors[line.id] ? [countErrors[line.id]] : []}
+          onChange={(next) => {
+            setCounts((previous) => ({ ...previous, [line.id]: next }))
+            setCountErrors((previous) => ({ ...previous, [line.id]: '' }))
+          }}
+          onBlur={() => undefined}
+        />
+      ))}
+      <TextareaField
+        id={RETURN_NOTE_ID}
+        label={t('seller.order.fulfil.returned_note_label')}
+        description={t('common.form.permanent_note')}
+        maxLength={ORDER_LIMITS.fulfillmentNote}
+        value={note}
+        errors={
+          noteMissing
+            ? [t('seller.order.fulfil.returned_note_required')]
+            : (request.fieldErrors.note ?? [])
+        }
+        onChange={(next) => {
+          setNote(next)
+          setNoteMissing(false)
+          request.clearField('note')
+        }}
+        onBlur={() => undefined}
+      />
+      <ProblemAlert problem={request.problem} offline={request.offline} entity="shipment" />
+    </ConfirmDialog>
+  )
+}
+
+type CashBody = Route.Body<'recordCodCollection'>
+
+const CASH_FIELDS: ReadonlySet<string> = new Set(['outcome', 'amount_minor', 'note'])
+const CASH_OUTCOME_ID = 'cash-outcome'
+const CASH_NOTE_ID = 'cash-note'
+
+function CashDialog({
+  cash,
+  shopSlug,
+  number,
+  open,
+  onOpenChange,
+  onDone,
+  onCloseAutoFocus,
+}: DialogProps & { cash: CashView }) {
+  const mutation = useApiMutation()
+  const intentKey = useIntentKey<{ number: string; body: CashBody }>()
+  const [outcome, setOutcome] = useState<CodOutcome | ''>(
+    cash.outcomes.length === 1 ? cash.outcomes[0] : ''
+  )
+  const [note, setNote] = useState('')
+  const [outcomeMissing, setOutcomeMissing] = useState(false)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({})
+  const [problem, setProblem] = useState<Problem | null>(null)
+  const [offline, setOffline] = useState(false)
+  const amount = formatNPR(cash.amountMinor)
+
+  async function confirm() {
+    setProblem(null)
+    setOffline(false)
+    setFieldErrors({})
+    if (outcome === '') {
+      setOutcomeMissing(true)
+      document.getElementById(CASH_OUTCOME_ID)?.focus()
+      return
+    }
+    const body = (
+      outcome === 'collected'
+        ? { outcome, amount_minor: cash.amountMinor, note: orNull(note) }
+        : { outcome, note: orNull(note) }
+    ) satisfies CashBody
+    const key = intentKey.for({ number, body })
+    const result = await mutation.run(() =>
+      client.request('recordCodCollection', {
+        params: { shopSlug, shopOrderNumber: number },
+        body,
+        headers: { 'Idempotency-Key': key },
+        timeout: 30_000,
+      })
+    )
+    if (!result) return
+    if (result.ok) {
+      onOpenChange(false)
+      onDone(outcome === 'collected' ? 'cash_collected' : 'cash_not_collected')
+      return
+    }
+    // After a timeout the outcome may be recorded: the values and the key stay, so a retry replays.
+    if ('offline' in result) {
+      setOffline(true)
+      return
+    }
+    const found = result.problem
+    if (found.code === 'RATE_LIMITED') return
+    const split = splitServerErrors(found, CASH_FIELDS, messageFor)
+    setFieldErrors(Object.fromEntries(split.fields))
+    setProblem(split.fields.size > 0 && split.formLevel.length === 0 ? null : found)
+    reloadFor(found)
+  }
+
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t('seller.order.fulfil.cash_title', { number })}
+      consequence={t('seller.order.fulfil.cash_consequence', { amount })}
+      confirmLabel={t('seller.order.fulfil.cash_confirm')}
+      pendingLabel={t('seller.order.fulfil.saving')}
+      destructive={false}
+      pending={mutation.pending}
+      retryIn={mutation.retryIn}
+      onConfirm={() => void confirm()}
+      onCloseAutoFocus={onCloseAutoFocus}
+    >
+      <ChoiceField
+        id={CASH_OUTCOME_ID}
+        label={t('seller.order.fulfil.cash_outcome_label')}
+        placeholder={t('seller.order.fulfil.cash_outcome_placeholder')}
+        value={outcome}
+        options={cash.outcomes.map((value) => ({
+          value,
+          label:
+            value === 'collected'
+              ? t('seller.order.fulfil.cash_collected', { amount })
+              : t('seller.order.fulfil.cash_not_collected'),
+        }))}
+        errors={
+          outcomeMissing
+            ? [t('seller.order.fulfil.cash_outcome_required')]
+            : [...(fieldErrors.outcome ?? []), ...(fieldErrors.amount_minor ?? [])]
+        }
+        onChange={(next) => {
+          setOutcome(next)
+          setOutcomeMissing(false)
+          setFieldErrors((previous) => ({ ...previous, outcome: [], amount_minor: [] }))
+        }}
+      />
+      <TextareaField
+        id={CASH_NOTE_ID}
+        label={t('seller.order.fulfil.note_label')}
+        description={t('common.form.permanent_note')}
+        maxLength={ORDER_LIMITS.codNote}
+        value={note}
+        errors={fieldErrors.note ?? []}
+        onChange={(next) => {
+          setNote(next)
+          setFieldErrors((previous) => ({ ...previous, note: [] }))
+        }}
+        onBlur={() => undefined}
+      />
+      <ProblemAlert problem={problem} offline={offline} entity="cod_payment" />
+    </ConfirmDialog>
+  )
+}
+
+type Dialog = FulfillmentAction | 'record_cash'
+
 export function FulfillmentActions({
   shopSlug,
   number,
   actions,
   attemptCount,
   tracking,
+  lines,
+  cash,
   outlined,
   onDone,
 }: {
@@ -463,17 +769,19 @@ export function FulfillmentActions({
   actions: readonly FulfillmentAction[]
   attemptCount: number
   tracking: Tracking
+  lines: ParcelLine[]
+  cash: CashView | null
   // Another primary action (the courier booking) is offered beside these.
   outlined: boolean
   onDone: (outcome: FulfillmentOutcome) => void
 }) {
-  const [dialog, setDialog] = useState<FulfillmentAction | null>(null)
+  const [dialog, setDialog] = useState<Dialog | null>(null)
   const [open, setOpen] = useState(false)
   const [turn, setTurn] = useState(0)
   const pressed = useRef<HTMLElement | null>(null)
   const done = useRef(false)
 
-  function show(action: FulfillmentAction, button: HTMLElement) {
+  function show(action: Dialog, button: HTMLElement) {
     pressed.current = button
     done.current = false
     setDialog(action)
@@ -495,6 +803,7 @@ export function FulfillmentActions({
     onDone(outcome)
   }
 
+  const recordsCash = cash !== null && cash.outcomes.length > 0
   const common = {
     shopSlug,
     number,
@@ -506,7 +815,7 @@ export function FulfillmentActions({
 
   return (
     <>
-      {actions.length > 0 && (
+      {(actions.length > 0 || recordsCash) && (
         <div className="flex flex-wrap gap-2">
           {actions.map((action) => (
             <Button
@@ -519,13 +828,29 @@ export function FulfillmentActions({
               {t(BUTTON_LABEL[action])}
             </Button>
           ))}
+          {recordsCash && (
+            <Button
+              type="button"
+              variant="outline"
+              className={ACTION_BUTTON}
+              onClick={(event) => show('record_cash', event.currentTarget)}
+            >
+              {t('seller.order.fulfil.record_cash')}
+            </Button>
+          )}
         </div>
       )}
       {(dialog === 'pack' ||
         dialog === 'deliver' ||
         dialog === 'reattempt' ||
         dialog === 'send_back') && (
-        <PlainStepDialog key={turn} step={dialog} attemptCount={attemptCount} {...common} />
+        <PlainStepDialog
+          key={turn}
+          step={dialog}
+          attemptCount={attemptCount}
+          cash={cash}
+          {...common}
+        />
       )}
       {(dialog === 'ship' || dialog === 'correct_tracking') && (
         <ShipDialog
@@ -536,6 +861,10 @@ export function FulfillmentActions({
         />
       )}
       {dialog === 'fail_delivery' && <DeliveryFailedDialog key={turn} {...common} />}
+      {dialog === 'confirm_returned' && <ReturnedDialog key={turn} lines={lines} {...common} />}
+      {dialog === 'record_cash' && cash !== null && (
+        <CashDialog key={turn} cash={cash} {...common} />
+      )}
     </>
   )
 }

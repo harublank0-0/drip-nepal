@@ -71,6 +71,7 @@ export const EVENT_KEYS = {
   'shipment.delivery_failed': 'shipment_delivery_failed',
   'shipment.reattempt': 'shipment_reattempt',
   'shipment.returning': 'shipment_returning',
+  'shipment.returned_to_origin': 'shipment_returned_to_origin',
   'payment.cod_collected': 'payment_cod_collected',
   'shop_order.completed': 'shop_order_completed',
 } as const

@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
+import { recordCodCollection } from '#modules/orders/actions/record_cod_collection'
 import { recordFulfillmentEvent } from '#modules/orders/actions/record_fulfillment_event'
 import { rejectShopOrder } from '#modules/orders/actions/reject_shop_order'
 import type { Actor } from '#modules/platform/actor'
@@ -19,6 +20,11 @@ import { useJobBoss } from '#tests/support/jobs'
  * - T-FUL-001, `shipped` against a late rejection: either the parcel ships and the
  *   rejection is 409, or the order is rejected and `shipped` is 409; stock is consumed
  *   only when the parcel shipped, and released only when the order was rejected.
+ * - T-PAY-011, two `collected` at once (R1-S part 6d-ii): the payment is collected once,
+ *   with one event; the second is the same outcome again, which changes nothing.
+ * - T-FUL-004, `collected` against `returned_to_origin` on a parcel on its way back
+ *   (`not_collected` is the only outcome allowed there, so `collected` is refused either
+ *   way): the return always wins, and the stock comes back once.
  */
 
 const ROUNDS = 6
@@ -40,6 +46,36 @@ const ship = (world: CourierWorld) =>
       trackingNumber: 'SJ-100200',
       trackingUrl: null,
       failureReason: null,
+      note: null,
+      items: null,
+    },
+    { actor: vendor(world), idempotency: null, present: (outcome) => outcome }
+  )
+
+const step = (world: CourierWorld, event: string, extra: Record<string, unknown> = {}) =>
+  recordFulfillmentEvent(
+    {
+      shopId: world.shopId,
+      shopOrderNumber: world.shopOrder.number,
+      event: event as never,
+      courierName: null,
+      trackingNumber: null,
+      trackingUrl: null,
+      failureReason: null,
+      note: null,
+      items: null,
+      ...extra,
+    },
+    { actor: vendor(world), idempotency: null, present: (outcome) => outcome }
+  )
+
+const collect = (world: CourierWorld) =>
+  recordCodCollection(
+    {
+      shopId: world.shopId,
+      shopOrderNumber: world.shopOrder.number,
+      outcome: 'collected',
+      amountMinor: 110000,
       note: null,
     },
     { actor: vendor(world), idempotency: null, present: (outcome) => outcome }
@@ -124,6 +160,55 @@ test.group('T-FUL-002 T-FUL-001 the shipment step races', (group) => {
         assert.equal(Number(stock.on_hand), 5, `round ${round}`)
       }
       assert.equal(Number(stock.reserved), 0, `round ${round}`)
+    }
+  })
+
+  test('T-PAY-011 two collected at once record the cash once', async ({ assert }) => {
+    for (let round = 1; round <= ROUNDS; round++) {
+      const world = await courierWorld({ mode: 'manual' })
+      await ship(world)
+      const results = await Promise.allSettled([collect(world), collect(world)])
+      const lost = results.filter(
+        (result): result is PromiseRejectedResult => result.status === 'rejected'
+      )
+      assert.lengthOf(lost, 0, `round ${round}: ${lost.map(codeOf).join(', ')}`)
+      const payment = await db.from('payments').where('id', world.paymentId).firstOrFail()
+      assert.equal(payment.status, 'collected', `round ${round}`)
+      const events = await db
+        .from('order_events')
+        .where({ shop_order_id: world.shopOrder.id, type: 'payment.cod_collected' })
+      assert.lengthOf(events, 1, `round ${round}`)
+    }
+  })
+
+  test('T-FUL-004 collected against the return to origin: the return wins, the stock comes back once', async ({
+    assert,
+  }) => {
+    for (let round = 1; round <= ROUNDS; round++) {
+      const world = await courierWorld({ mode: 'manual' })
+      await ship(world)
+      await step(world, 'delivery_failed', { failureReason: 'refused' })
+      await step(world, 'returning')
+      const [returned, collected] = await Promise.allSettled([
+        step(world, 'returned_to_origin', {
+          items: [{ orderItemId: world.itemId, restockQuantity: 2 }],
+        }),
+        collect(world),
+      ])
+      assert.equal(returned.status, 'fulfilled', `round ${round}`)
+      assert.equal(collected.status, 'rejected', `round ${round}`)
+      assert.equal(codeOf(collected as PromiseRejectedResult), 'INVALID_STATE_TRANSITION')
+      const payment = await db.from('payments').where('id', world.paymentId).firstOrFail()
+      assert.equal(payment.status, 'not_collected', `round ${round}`)
+      const stock = await db
+        .from('inventory_items')
+        .where('variant_id', world.variantId)
+        .firstOrFail()
+      assert.equal(Number(stock.on_hand), 5, `round ${round}`)
+      const moves = await db
+        .from('inventory_movements')
+        .where({ reference_type: 'shipment', reference_id: world.shipmentId, kind: 'rto_restock' })
+      assert.lengthOf(moves, 1, `round ${round}`)
     }
   })
 })

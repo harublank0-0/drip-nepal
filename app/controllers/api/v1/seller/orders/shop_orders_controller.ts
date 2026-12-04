@@ -1,12 +1,16 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
 import { acceptShopOrder } from '#modules/orders/actions/accept_shop_order'
+import { recordCodCollection } from '#modules/orders/actions/record_cod_collection'
 import { recordFulfillmentEvent } from '#modules/orders/actions/record_fulfillment_event'
 import { recordPhoneConfirmation } from '#modules/orders/actions/record_phone_confirmation'
 import { rejectShopOrder } from '#modules/orders/actions/reject_shop_order'
 import { sellerShopOrderView, shopOrderList } from '#modules/orders/queries'
 import { assertShopGate, assertShopPermission, shopMay } from '#modules/shops/permissions'
-import { fulfillmentResultJson } from '#transformers/seller/fulfillment_result_transformer'
+import {
+  codCollectionResultJson,
+  fulfillmentResultJson,
+} from '#transformers/seller/fulfillment_result_transformer'
 import { shopOrderOutcomeJson } from '#transformers/seller/shop_order_outcome_transformer'
 import {
   shopOrderListItemJson,
@@ -17,8 +21,11 @@ import { idempotencyScope, sellerActor, sendIdempotent } from '#controllers/supp
 import { shopOrderListFilters, shopOrderListQuery } from '#controllers/support/shop_order_list'
 import { assertKnownMembers } from '#validators/support/strict_keys'
 import {
+  assertCodCollectionFields,
   assertFulfillmentEventFields,
+  COD_COLLECTION_MEMBERS,
   FULFILLMENT_EVENT_MEMBERS,
+  recordCodCollectionValidator,
   recordFulfillmentEventValidator,
   REJECT_SHOP_ORDER_MEMBERS,
   rejectShopOrderValidator,
@@ -67,6 +74,10 @@ import {
  *   manual path (05 §6.3), under the same permission, gate and rules as accepting. The
  *   body is `FulfillmentEventRequest`; which members go with which event is
  *   `assertFulfillmentEventFields`. It answers `FulfillmentResult`, with no recipient.
+ *   `returned_to_origin` with its restock lines since R1-S part 6d-ii.
+ * - `recordCodCollection` ⚷ (R1-S part 6d-ii): the COD outcome (05 §6.5), under the same
+ *   permission, gate and rules. The body is `CodCollectionRequest` (`outcome`,
+ *   `amount_minor` with `collected` only, `note`); it answers `CodCollectionResult`.
  */
 export default class ShopOrdersController {
   // listShopOrders
@@ -212,12 +223,47 @@ export default class ShopOrdersController {
         trackingUrl: values.tracking_url,
         failureReason: values.failure_reason,
         note: values.note,
+        items:
+          values.items?.map((item) => ({
+            orderItemId: item.order_item_id,
+            restockQuantity: item.restock_quantity,
+          })) ?? null,
       },
       {
         actor: sellerActor(ctx),
         // An omitted, null or blank optional member is one request (06 §7.2).
         idempotency: idempotencyScope(ctx, 'recordFulfillmentEvent', values),
         present: (outcome) => ({ data: fulfillmentResultJson(outcome) }),
+      }
+    )
+    return sendIdempotent(ctx, result)
+  }
+
+  // recordCodCollection ⚷
+  async recordCodCollection(ctx: HttpContext) {
+    closedQuery(ctx, [])
+    assertShopPermission(ctx.shop, 'shop.orders.process')
+    assertShopGate(ctx.shop, 'orders_process')
+    assertKnownMembers(ctx.request.body(), COD_COLLECTION_MEMBERS)
+    const input = await ctx.request.validateUsing(recordCodCollectionValidator)
+    assertCodCollectionFields(input)
+    const values = {
+      outcome: input.outcome,
+      amount_minor: input.amount_minor ?? null,
+      note: input.note ?? null,
+    }
+    const result = await recordCodCollection(
+      {
+        shopId: ctx.shop.id,
+        shopOrderNumber: String(ctx.params.shopOrderNumber),
+        outcome: values.outcome,
+        amountMinor: values.amount_minor,
+        note: values.note,
+      },
+      {
+        actor: sellerActor(ctx),
+        idempotency: idempotencyScope(ctx, 'recordCodCollection', values),
+        present: (outcome) => ({ data: codCollectionResultJson(outcome) }),
       }
     )
     return sendIdempotent(ctx, result)

@@ -1,3 +1,4 @@
+import type { CodCollectionResult } from '#modules/orders/actions/record_cod_collection'
 import type { FulfillmentOutcome } from '#modules/orders/actions/record_fulfillment_event'
 
 /*
@@ -29,5 +30,29 @@ export function fulfillmentResultJson(outcome: FulfillmentOutcome) {
       return_window_ends_at: shipment.returnWindowEndsAt?.toISOString() ?? null,
     },
     next_steps: outcome.nextSteps,
+  }
+}
+
+/*
+ * What `recordCodCollection` answers (docs/06 §13.5; openapi.yaml `CodCollectionResult`;
+ * R1-S part 6d-ii): the shop order's number, status and version, the COD payment's
+ * method, status, amount due and amount captured, and `next_steps` (`mark_delivered` when
+ * the cash is collected while the parcel is still on its way). Nothing personal; the
+ * answer is stored with the key.
+ */
+export function codCollectionResultJson(result: CodCollectionResult) {
+  return {
+    shop_order: {
+      number: result.shopOrder.number,
+      status: result.shopOrder.status,
+      version: result.shopOrder.version,
+    },
+    payment: {
+      method: result.payment.method,
+      status: result.payment.status,
+      amount_minor: result.payment.amountMinor,
+      captured_minor: result.payment.capturedMinor,
+    },
+    next_steps: result.nextSteps,
   }
 }

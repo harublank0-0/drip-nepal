@@ -14,7 +14,7 @@ import {
  * T-FUL-001 (docs/10 §6; 05 §6.3 manual path; R1-S part 6d-i): the shipment state table
  * of the shop's own steps, as a pure rule. Every event the rule allows is a transition of
  * `MANUAL_SHIPMENT`; the COD-collected guard and the attempt limit hold; a booked
- * parcel offers none of them; `returned_to_origin` waits for part 6d-ii.
+ * parcel offers only `returned_to_origin` (R1-S part 6d-ii).
  */
 const parcel = (
   status: string,
@@ -59,7 +59,8 @@ test.group('T-FUL-001 the shop’s shipment steps', () => {
     assert.deepEqual(parcel('packed'), ['shipped'])
     assert.deepEqual(parcel('shipped'), ['delivered', 'delivery_failed', 'shipped'])
     assert.deepEqual(parcel('delivery_failed'), ['reattempt', 'returning'])
-    for (const status of ['delivered', 'returning', 'returned_to_origin', 'cancelled']) {
+    assert.deepEqual(parcel('returning'), ['returned_to_origin'])
+    for (const status of ['delivered', 'returned_to_origin', 'cancelled']) {
       assert.deepEqual(parcel(status), [], status)
     }
   })
@@ -76,11 +77,19 @@ test.group('T-FUL-001 the shop’s shipment steps', () => {
   }) => {
     assert.deepEqual(parcel('shipped', { codCollected: true }), ['delivered', 'shipped'])
     assert.deepEqual(parcel('delivery_failed', { codCollected: true }), ['reattempt'])
+    assert.deepEqual(parcel('returning', { codCollected: true }), [])
+    assert.deepEqual(parcel('returning', { codCollected: true, courierPath: true }), [])
   })
 
-  test('T-FUL-006 a parcel booked with a courier offers none of the shop’s steps', ({ assert }) => {
+  test('T-FUL-006 a parcel booked with a courier offers only its return to the shop', ({
+    assert,
+  }) => {
     for (const status of SHIPMENT_STATUSES) {
-      assert.deepEqual(parcel(status, { courierPath: true }), [], status)
+      assert.deepEqual(
+        parcel(status, { courierPath: true }),
+        status === 'returning' ? ['returned_to_origin'] : [],
+        status
+      )
     }
   })
 })

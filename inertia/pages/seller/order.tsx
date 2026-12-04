@@ -46,6 +46,11 @@ const DONE_MESSAGE: Record<
   delivery_failed: 'seller.order.fulfil.delivery_failed_done',
   reattempted: 'seller.order.fulfil.reattempted_done',
   sent_back: 'seller.order.fulfil.sent_back_done',
+  delivered_and_collected: 'seller.order.fulfil.delivered_and_collected_done',
+  delivered_cash_pending: 'seller.order.fulfil.delivered_cash_pending_done',
+  returned: 'seller.order.fulfil.returned_done',
+  cash_collected: 'seller.order.fulfil.cash_collected_done',
+  cash_not_collected: 'seller.order.fulfil.cash_not_collected_done',
 }
 
 export default function SellerOrder({
@@ -56,7 +61,9 @@ export default function SellerOrder({
   if (!current) return null
 
   function onProcessed(outcome: OrderOutcome | CourierOutcome | FulfillmentOutcome) {
-    toast.success(t(DONE_MESSAGE[outcome], { number: order.number }))
+    // A delivery whose cash could not be recorded is a warning: the cash is still to record.
+    const notify = outcome === 'delivered_cash_pending' ? toast.warning : toast.success
+    notify(t(DONE_MESSAGE[outcome], { number: order.number }))
     router.reload({ onFinish: focusPageHeading })
   }
 

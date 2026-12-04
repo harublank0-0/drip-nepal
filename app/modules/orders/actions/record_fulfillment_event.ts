@@ -2,6 +2,8 @@ import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { DomainError } from '#exceptions/domain_error'
 import { recordAudit } from '#modules/audit/actions/record_audit'
 import { consumeForShipment } from '#modules/inventory/actions/consume_for_shipment'
+import { restockReturnedUnits } from '#modules/inventory/actions/restock_returned_units'
+import { markCodNotCollected } from '#modules/payments/actions/record_cod_outcome'
 import type { Actor } from '#modules/platform/actor'
 import { idempotentTx, type IdempotencyScope } from '#modules/platform/idempotency'
 import { settingIn } from '#modules/platform/settings'
@@ -11,6 +13,7 @@ import {
   dispatchHold,
   lockShipmentChain,
 } from '#modules/orders/actions/book_courier_shipment'
+import { recomputeOrderStatus } from '#modules/orders/actions/recompute_order_status'
 import type { DeliveryFailureReason } from '#modules/orders/domain/delivery_failure_reason'
 import { MANUAL_SHIPMENT } from '#modules/orders/domain/shipment_machine'
 import type { ShipmentStatus } from '#modules/orders/domain/shipment_status'
@@ -30,10 +33,11 @@ import {
  *
  * Locks follow docs/05 §4.4: the parent order (3), the shop order (4) and its live
  * shipment (5) through `lockShipmentChain`, then the COD payment (6), then, for
- * `shipped`, the stock rows and reservations (7, 8) inside `consumeForShipment`. Each
- * shipment change is a compare-and-set on its status and on the manual path
- * (`logistics_account_id IS NULL`), bumping `version`; the shop order's `version` moves
- * with it, as 06 §14.6 shows. The shop order is looked up in the caller's shop among
+ * `shipped`, the stock rows and reservations (7, 8) inside `consumeForShipment`, and for
+ * `returned_to_origin` the stock rows (7) inside `restockReturnedUnits`. Each shipment
+ * change is a compare-and-set on its status and, but for `returned_to_origin`, on the
+ * manual path (`logistics_account_id IS NULL`), bumping `version`; the shop order's
+ * `version` moves with it, as 06 §14.6 shows. The shop order is looked up in the caller's shop among
  * those that reached `awaiting_acceptance`, so anything else is 404 (T-SEC-001).
  *
  * - `packed`: the step only; `packed` again is a 200 that changes nothing.
@@ -57,7 +61,19 @@ import {
  * - While the COD payment is `collected`, `delivery_failed` and `returning` are refused:
  *   cash recorded at the door means the parcel was handed over (05 §6.3, T-FUL-004).
  * - A booked parcel's progress is the courier's (OD-56), so these events are refused
- *   on it. `returned_to_origin` comes with R1-S part 6d-ii and is refused until then.
+ *   on it, but for `returned_to_origin`.
+ * - `returned_to_origin` (R1-S part 6d-ii; 05 §5.8, §6.3; 01 FR-FUL-003): from
+ *   `returning`, on either path, refused while the COD payment is `collected`. `items[]`
+ *   names every line the parcel carried (`shipment_items`) once, each with a
+ *   `restock_quantity` from 0 to the units it carried, and a `note` is required when any
+ *   unit is not restocked; a line of another shop order is 404, the rest 422
+ *   (`checkRestock`). In the same transaction: the resaleable units back on the shelf
+ *   (`restockReturnedUnits`, `rto_restock` movements), the shop order `accepted →
+ *   cancelled` with `undeliverable`, the COD payment `awaiting_collection →
+ *   not_collected` (left as it is when the shop already recorded `not_collected`,
+ *   `markCodNotCollected`), the parent order recomputed, the customer's
+ *   `shop_order.cancelled` event and the audit row `shop_order.cancel` beside the
+ *   shipment's. Nothing posts to the ledger, since nothing was posted before delivery.
  *
  * Every refusal is 409 `INVALID_STATE_TRANSITION` with the shipment's (or, before
  * acceptance and after the order ended, the shop order's) status, `allowed_events` from
@@ -80,6 +96,8 @@ export type FulfillmentEventCommand = {
   trackingUrl: string | null
   failureReason: DeliveryFailureReason | null
   note: string | null
+  // `returned_to_origin`: the units of each line the parcel carried that can be sold again.
+  items: { orderItemId: string; restockQuantity: number }[] | null
 }
 
 export type FulfillmentOutcome = {
@@ -122,8 +140,11 @@ function refusalDetail(
   if (event === 'reattempt' && status === 'delivery_failed') {
     return `This parcel has had ${MAX_DELIVERY_ATTEMPTS} delivery attempts, the most allowed. Send it back to the shop.`
   }
+  if (codCollected && event === 'returned_to_origin') {
+    return 'Cash is recorded as collected for this parcel, so it cannot come back. Contact support if the collection was recorded by mistake.'
+  }
   if (event === 'returned_to_origin') {
-    return 'Recording a parcel that came back to the shop is not available yet.'
+    return 'Send the parcel back to the shop first, then record that it came back.'
   }
   if (status === 'delivered') return 'This parcel is already delivered.'
   return 'This step does not follow from where the parcel is now.'
@@ -269,11 +290,16 @@ export async function recordFulfillmentEvent<T>(
       default:
         break
     }
+    const returned = command.event === 'returned_to_origin'
+    const restock = returned
+      ? await checkRestock(trx, shopOrder.id, shipment.id, command.items ?? [], command.note)
+      : []
 
-    const changed = await trx
+    const cas = trx
       .from('shipments')
       .where({ id: shipment.id, shop_id: command.shopId, status: from })
-      .whereNull('logistics_account_id')
+    if (!returned) cas.whereNull('logistics_account_id')
+    const changed = await cas
       .update({
         ...patch,
         status: to,
@@ -284,10 +310,46 @@ export async function recordFulfillmentEvent<T>(
     if (changed.length !== 1) {
       throw refused(from, allowed, 'This parcel changed. Reload the order and try again.')
     }
-    await trx
-      .from('shop_orders')
-      .where('id', shopOrder.id)
-      .update({ version: trx.raw('version + 1'), updated_at: trx.raw('now()') })
+    if (returned) {
+      const cancelled = await trx
+        .from('shop_orders')
+        .where({ id: shopOrder.id, status: 'accepted' })
+        .update({
+          status: 'cancelled',
+          cancel_reason: 'undeliverable',
+          cancelled_at: trx.raw('now()'),
+          version: trx.raw('version + 1'),
+          updated_at: trx.raw('now()'),
+        })
+        .returning('id')
+      if (cancelled.length !== 1) {
+        throw refused(from, allowed, 'This order changed. Reload it and try again.')
+      }
+      // The payment (05 §4.4 level 6), then the stock (level 7).
+      const codMoved = cod ? await markCodNotCollected(trx, cod) : false
+      await restockReturnedUnits(trx, {
+        shopId: command.shopId,
+        shipmentId: shipment.id,
+        lines: restock.map((line) => ({ variantId: line.variantId, quantity: line.restock })),
+        actorUserId: actor.userId,
+        requestId: actor.requestId,
+      })
+      eventData = { from, to }
+      auditChanges = {
+        status: { from, to },
+        restock: restock.map((line) => ({
+          order_item_id: line.orderItemId,
+          shipped: line.shipped,
+          restocked: line.restock,
+        })),
+        ...(codMoved ? { cod: { from: 'awaiting_collection', to: 'not_collected' } } : {}),
+      }
+    } else {
+      await trx
+        .from('shop_orders')
+        .where('id', shopOrder.id)
+        .update({ version: trx.raw('version + 1'), updated_at: trx.raw('now()') })
+    }
 
     await trx.table('shipment_events').insert({
       shipment_id: shipment.id,
@@ -321,8 +383,124 @@ export async function recordFulfillmentEvent<T>(
       shopId: command.shopId,
       changes: { ...auditChanges, shop_order_number: shopOrder.number },
     })
+    if (returned) {
+      await trx.table('order_events').insert({
+        order_id: order.id,
+        shop_order_id: shopOrder.id,
+        type: 'shop_order.cancelled',
+        visibility: 'customer',
+        data: JSON.stringify({ from: 'accepted', to: 'cancelled', cancel_reason: 'undeliverable' }),
+        actor_type: actor.type,
+        actor_user_id: actor.userId,
+      })
+      await recomputeOrderStatus(trx, order, actor)
+      await recordAudit(trx, {
+        actorType: actor.type,
+        actorUserId: actor.userId,
+        actorRole: actor.role,
+        requestId: actor.requestId,
+        ipHash: actor.ipHash ?? null,
+        action: 'shop_order.cancel',
+        subjectType: 'shop_order',
+        subjectId: shopOrder.id,
+        shopId: command.shopId,
+        changes: {
+          status: { from: 'accepted', to: 'cancelled' },
+          cancel_reason: 'undeliverable',
+        },
+      })
+    }
     return finish()
   })
+}
+
+type RestockPlan = {
+  orderItemId: string
+  variantId: string
+  shipped: number
+  restock: number
+}
+
+function invalid(errors: { field: string; code: string; message: string }[]) {
+  return new DomainError('VALIDATION_FAILED', { detail: 'Some fields need attention.', errors })
+}
+
+/*
+ * The restock decision of `returned_to_origin` against the parcel (05 §5.8; 06 §13.5):
+ * the lines the parcel carried are its `shipment_items`. A named line that is not a line
+ * of this shop order at all (another shop's, or none) is 404 `NOT_FOUND` (T-SEC-001 case
+ * (c)); then, as 422 `VALIDATION_FAILED` with every problem: a line named twice, a line of
+ * the order the parcel did not carry, a `restock_quantity` above the units it carried, a
+ * carried line left out, and no `note` while any unit is not restocked.
+ */
+async function checkRestock(
+  trx: TransactionClientContract,
+  shopOrderId: string,
+  shipmentId: string,
+  items: { orderItemId: string; restockQuantity: number }[],
+  note: string | null
+): Promise<RestockPlan[]> {
+  const ownLines: { id: string }[] = await trx
+    .from('order_items')
+    .where('shop_order_id', shopOrderId)
+    .select('id')
+  const own = new Set(ownLines.map((line) => line.id))
+  if (items.some((item) => !own.has(item.orderItemId))) throw new DomainError('NOT_FOUND')
+
+  const carried: { order_item_id: string; quantity: number; variant_id: string }[] = await trx
+    .from('shipment_items as si')
+    .join('order_items as oi', 'oi.id', 'si.order_item_id')
+    .where('si.shipment_id', shipmentId)
+    .orderBy('si.order_item_id', 'asc')
+    .select('si.order_item_id', 'si.quantity', 'oi.variant_id')
+  const byLine = new Map(carried.map((line) => [line.order_item_id, line]))
+  const errors: { field: string; code: string; message: string }[] = []
+  const seen = new Set<string>()
+  items.forEach((item, index) => {
+    const line = byLine.get(item.orderItemId)
+    if (seen.has(item.orderItemId)) {
+      errors.push({
+        field: `items.${index}.order_item_id`,
+        code: 'duplicate',
+        message: 'This line is named twice.',
+      })
+    } else if (!line) {
+      errors.push({
+        field: `items.${index}.order_item_id`,
+        code: 'not_shipped',
+        message: 'This line was not in the parcel.',
+      })
+    } else if (item.restockQuantity > Number(line.quantity)) {
+      errors.push({
+        field: `items.${index}.restock_quantity`,
+        code: 'max',
+        message: `At most ${Number(line.quantity)} units of this line were in the parcel.`,
+      })
+    }
+    seen.add(item.orderItemId)
+  })
+  if (carried.some((line) => !seen.has(line.order_item_id))) {
+    errors.push({
+      field: 'items',
+      code: 'missing_line',
+      message: 'Say how many units of every line in the parcel can be sold again.',
+    })
+  }
+  const plan = carried.map((line) => ({
+    orderItemId: line.order_item_id,
+    variantId: line.variant_id,
+    shipped: Number(line.quantity),
+    restock: items.find((item) => item.orderItemId === line.order_item_id)?.restockQuantity ?? 0,
+  }))
+  if (errors.length === 0 && plan.some((line) => line.restock < line.shipped) && note === null) {
+    errors.push({
+      field: 'note',
+      code: 'required',
+      message: 'Say why the units that are not restocked cannot be sold again.',
+    })
+  }
+  if (errors.length > 0) throw invalid(errors)
+  return plan
 }
 
 /*

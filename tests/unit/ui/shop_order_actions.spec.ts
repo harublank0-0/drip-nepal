@@ -7,6 +7,7 @@ import { DELIVERY_FAILURE_REASONS as SERVER_FAILURE_REASONS } from '#modules/ord
 import {
   DELIVERY_FAILURE_REASONS,
   REJECTION_REASONS,
+  codOutcomes,
   courierActions,
   fulfillmentActions,
   offersPhoneConfirmation,
@@ -335,7 +336,8 @@ test.group('T-UI-053 the shipment steps an order offers', () => {
     assert.deepEqual(offered('shipped'), ['deliver', 'fail_delivery', 'correct_tracking'])
     assert.deepEqual(offered('delivery_failed'), ['reattempt', 'send_back'])
     assert.deepEqual(offered('delivery_failed', 3), ['send_back'])
-    for (const status of ['delivered', 'returning', 'returned_to_origin']) {
+    assert.deepEqual(offered('returning'), ['confirm_returned'])
+    for (const status of ['delivered', 'returned_to_origin']) {
       assert.deepEqual(offered(status), [], status)
     }
   })
@@ -350,6 +352,7 @@ test.group('T-UI-053 the shipment steps an order offers', () => {
       )
     assert.deepEqual(collected('shipped'), ['deliver', 'correct_tracking'])
     assert.deepEqual(collected('delivery_failed'), ['reattempt'])
+    assert.deepEqual(collected('returning'), [])
   })
 
   test('T-UI-053 shipping is held back while the dispatch rule holds the order: {label}')
@@ -388,7 +391,7 @@ test.group('T-UI-053 the shipment steps an order offers', () => {
     for (const shipmentStatus of SHIPMENT_STATUSES) {
       assert.deepEqual(
         fulfillmentActions(parcel({ shipmentStatus, courierPath: true }), true),
-        [],
+        shipmentStatus === 'returning' ? ['confirm_returned'] : [],
         shipmentStatus
       )
       assert.deepEqual(fulfillmentActions(parcel({ shipmentStatus }), false), [], shipmentStatus)
@@ -401,5 +404,46 @@ test.group('T-UI-053 the shipment steps an order offers', () => {
 
   test('T-UI-053 the dialog lists the reasons the server takes', ({ assert }) => {
     assert.sameMembers([...DELIVERY_FAILURE_REASONS], [...SERVER_FAILURE_REASONS])
+  })
+})
+
+test.group('T-UI-053 the cash outcomes an order offers', () => {
+  const cod = (values: Partial<Parameters<typeof codOutcomes>[0]> = {}) => ({
+    status: 'accepted',
+    shipmentStatus: 'shipped',
+    paymentMethod: 'cod',
+    paymentStatus: 'awaiting_collection',
+    ...values,
+  })
+
+  test('T-UI-053 the outcomes by the parcel’s state', ({ assert }) => {
+    const offered = (shipmentStatus: string | null) => codOutcomes(cod({ shipmentStatus }), true)
+    assert.deepEqual(offered('shipped'), ['collected'])
+    assert.deepEqual(offered('out_for_delivery'), ['collected'])
+    assert.deepEqual(offered('delivered'), ['collected', 'not_collected'])
+    assert.deepEqual(offered('returning'), ['not_collected'])
+    for (const status of [
+      null,
+      'pending',
+      'packed',
+      'booked',
+      'delivery_failed',
+      'returned_to_origin',
+    ]) {
+      assert.deepEqual(offered(status), [], String(status))
+    }
+  })
+
+  test('T-UI-053 nothing once the cash is recorded, outside an accepted order, or without the permission', ({
+    assert,
+  }) => {
+    for (const paymentStatus of ['collected', 'not_collected', 'cancelled']) {
+      assert.deepEqual(codOutcomes(cod({ paymentStatus }), true), [], paymentStatus)
+    }
+    for (const status of SHOP_ORDER_STATUSES.filter((value) => value !== 'accepted')) {
+      assert.deepEqual(codOutcomes(cod({ status, shipmentStatus: 'delivered' }), true), [], status)
+    }
+    assert.deepEqual(codOutcomes(cod({ paymentMethod: 'khalti' }), true), [])
+    assert.deepEqual(codOutcomes(cod(), false), [])
   })
 })

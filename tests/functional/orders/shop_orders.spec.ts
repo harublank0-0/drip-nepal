@@ -604,11 +604,13 @@ test.group('T-ORD-016 getShopOrder', (group) => {
         acceptance_due_at: new Date(shopOrder.acceptance_due_at).toISOString(),
         late: false,
         items: lines.map((line) => ({
+          id: line.id,
           title: line.product_title_snapshot,
           variant_label: line.variant_label_snapshot,
           sku: line.sku_snapshot,
           quantity: line.quantity,
           rejected_quantity: 0,
+          shipped_quantity: null,
           unit_price: npr(Number(line.unit_price_minor)),
           line_total: npr(Number(line.line_total_minor)),
         })),
@@ -657,10 +659,14 @@ test.group('T-ORD-016 getShopOrder', (group) => {
       ['shop_order.placed']
     )
 
-    // Never an ID, the account or the email (07 §5.2 rule 3).
+    // Never the account or the email (07 §5.2 rule 3), nor an ID but the order's own lines',
+    // which the return to origin names (R1-S part 6d-ii).
     const keys = keysOf(response.body)
+    assert.lengthOf(
+      keys.filter((key) => key === 'id'),
+      lines.length
+    )
     for (const hidden of [
-      'id',
       'order_id',
       'shop_id',
       'customer_user_id',
