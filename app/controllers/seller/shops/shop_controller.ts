@@ -19,6 +19,7 @@ import { pickupAddressPlaceJson } from '#transformers/seller/logistics_transform
 import { placeJson } from '#transformers/logistics/location_transformer'
 import { deliveryAreasJson, shopShippingJson } from '#transformers/seller/shipping_transformer'
 import { sellerShopJson } from '#transformers/seller/shop_transformer'
+import { shopLogistics } from '#controllers/support/shop_logistics'
 
 /*
  * The seller pages of docs/08 §2.5 built in R1-S parts 1a to 1c: the
@@ -115,9 +116,12 @@ export default class ShopController {
    *   `listProvinces` answers, the pickup form's first step (a pickup
    *   address takes any active district, as an address does, not only the
    *   delivery areas'); both only with `shop.shipping.manage` while the shop
-   *   is `active` (the `logistics` gate), left out otherwise.
-   * The rest of the Courier section (the logistics settings and the courier
-   * accounts) comes with R1-S part 6. Whether the coverage form can be saved
+   *   is `active` (the `logistics` gate), left out otherwise;
+   * - `logistics`, under the same rule: the Courier section's settings and the
+   *   accounts the shop may use, what `getLogisticsSettings` answers without
+   *   its pickup addresses (`shopLogistics`, the one builder of both), each
+   *   account's `callback_url` for the owner only (R1-S part 6c-i).
+   * Whether the coverage form can be saved
    * is the `current_shop` permissions and the shared profile gate
    * (`profileEditable`), which the page reads; `replaceShopShipping`
    * decides.
@@ -132,8 +136,10 @@ export default class ShopController {
       const rows = await livePickupAddresses(ctx.shop.id)
       const names = await placeNames(rows.map((row) => row.local_level_code))
       const provinces = await activeProvinces()
+      const logistics = await shopLogistics(ctx.shop.id, ctx.shop.actor === 'owner')
       return ctx.inertia.render('seller/shipping', {
         ...props,
+        logistics: logistics.json,
         pickup_addresses: rows.map((row) =>
           pickupAddressPlaceJson(row, names.get(row.local_level_code))
         ),

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Head } from '@inertiajs/react'
 import { formatNPR } from '@shared/format/money'
 import { profileEditable } from '@shared/ui/shop_access'
@@ -13,6 +14,8 @@ import { can } from '~/lib/permissions'
 import { Alert, AlertDescription } from '~/components/ui/alert'
 import { ShopShippingForm } from '~/components/seller/shop_shipping_form'
 import { PickupAddresses } from '~/components/seller/pickup_addresses'
+import { CourierSettingsForm } from '~/components/seller/courier_settings_form'
+import { CourierAccounts, type ShopLogistics } from '~/components/seller/courier_accounts'
 import type { PickupAddress } from '~/components/seller/pickup_address_form'
 import type { Place } from '~/components/forms/location_cascade'
 
@@ -24,7 +27,9 @@ import type { Place } from '~/components/forms/location_cascade'
  * and the districts by province (public reference data); and, for members
  * with `shop.shipping.manage` while the shop is `active`, `pickup_addresses`
  * and `provinces` (what `listProvinces` answers, the pickup form's first
- * step: an address cascade, not the delivery areas).
+ * step: an address cascade, not the delivery areas), and `logistics`, the
+ * Courier section's settings and accounts (what `getLogisticsSettings`
+ * answers without its pickup addresses; R1-S part 6c-i).
  *
  * - Delivery areas and rates: whether shipping is set up (the overview's
  *   "Shipping zones and rates set" item and the publish gate's condition),
@@ -33,8 +38,12 @@ import type { Place } from '~/components/forms/location_cascade'
  *   (`profileEditable`, the server's "profile, shipping" gate: the owner
  *   alone while `pending_review` or `rejected`, OD-47), else the saved
  *   coverage and rates read-only, with a line saying why.
- * - Pickup addresses (`PickupAddresses`), when the props are there. The rest
- *   of the Courier section waits for R1-S part 6.
+ * - Courier (docs/08 §2.5 "Courier section of Shipping" row), when `logistics`
+ *   is there: "How you send parcels" (`CourierSettingsForm`, mounted per
+ *   settings version so a reload starts it from what is saved), then the
+ *   Nepal Can Move accounts (`CourierAccounts`), whose add, re-key and
+ *   disable are the owner's (`shop.courier_accounts.manage`).
+ * - Pickup addresses (`PickupAddresses`), when the props are there.
  * The UI hides; the server decides (docs/08 §11.6).
  */
 type Props = InertiaProps<{
@@ -42,6 +51,7 @@ type Props = InertiaProps<{
   delivery_areas: DeliveryAreas
   pickup_addresses?: PickupAddress[]
   provinces?: Place[]
+  logistics?: ShopLogistics
 }>
 
 export default function SellerShipping({
@@ -49,8 +59,11 @@ export default function SellerShipping({
   delivery_areas: areas,
   pickup_addresses: pickups,
   provinces,
+  logistics,
   current_shop: current,
 }: Props) {
+  // "Saved" outlives the settings form, which is mounted again once the props catch up.
+  const [courierSaved, setCourierSaved] = useState(false)
   if (!current) return null
   const permitted = can(current, 'shop.shipping.manage')
   const editable = permitted && profileEditable(current.status, current.role)
@@ -95,6 +108,42 @@ export default function SellerShipping({
             <ShippingSummary shipping={shipping} areas={areas} />
           )}
         </section>
+        {logistics && (
+          <section aria-labelledby="shipping-courier-heading" className="space-y-6">
+            <div className="space-y-1">
+              <h2
+                id="shipping-courier-heading"
+                className="font-heading text-xl font-semibold tracking-tight"
+              >
+                {t('seller.shipping.courier.heading')}
+              </h2>
+              <p className="text-muted-foreground">{t('seller.shipping.courier.intro')}</p>
+            </div>
+            <div className="space-y-4">
+              <h3 className="font-heading text-lg font-semibold tracking-tight">
+                {t('seller.shipping.courier.mode_heading')}
+              </h3>
+              {courierSaved && (
+                <Alert role="status">
+                  <AlertDescription>{t('seller.shipping.courier.saved')}</AlertDescription>
+                </Alert>
+              )}
+              <CourierSettingsForm
+                key={logistics.settings.version}
+                settings={logistics.settings}
+                accounts={logistics.accounts}
+                slug={current.slug}
+                onSaved={() => setCourierSaved(true)}
+                onEdited={() => setCourierSaved(false)}
+              />
+            </div>
+            <CourierAccounts
+              accounts={logistics.accounts}
+              slug={current.slug}
+              isOwner={can(current, 'shop.courier_accounts.manage')}
+            />
+          </section>
+        )}
         {pickups && provinces && (
           <section aria-labelledby="shipping-pickup-heading" className="space-y-4">
             <div className="space-y-1">

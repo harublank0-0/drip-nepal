@@ -1,7 +1,9 @@
 import { test } from '@japa/runner'
 import { UserFactory } from '#database/factories/user_factory'
 import { send, signIn } from '#tests/support/courier_http'
-import { insertEncryptedPickupAddress } from '#tests/support/courier'
+import db from '@adonisjs/lucid/services/db'
+import { courierCallbackToken } from '#modules/logistics/actions/courier_calls'
+import { insertEncryptedPickupAddress, insertNcmAccount, NCM_TOKEN } from '#tests/support/courier'
 import { insertLocation } from '#tests/support/schema_rows'
 import { testBrowser, type Browser } from '#tests/support/browser'
 import { sellerShopsOf } from '#middleware/inertia_middleware'
@@ -550,7 +552,7 @@ test.group('T-UI-041 the seller shipping page', () => {
     assert.equal(await pageText(other, theirs.slug), expected)
   })
 
-  test('T-SEC-036 the owner’s shipping page sends the shipping, the delivery areas and the pickup addresses', async ({
+  test('T-SEC-036 the owner’s shipping page sends the shipping, the delivery areas, the pickup addresses and the courier settings', async ({
     assert,
   }) => {
     const shop = await createOwnerShop()
@@ -564,6 +566,7 @@ test.group('T-UI-041 the seller shipping page', () => {
       'delivery_areas',
       'pickup_addresses',
       'provinces',
+      'logistics',
     ])
     // The pickup form's first step is every active province, as the address book's is.
     assert.lengthOf(props.provinces as unknown[], 7)
@@ -601,6 +604,7 @@ test.group('T-UI-041 the seller shipping page', () => {
     .with([
       { label: 'a viewer', role: 'viewer', status: null },
       { label: 'an order fulfiller', role: 'order_fulfiller', status: null },
+      { label: 'a catalog editor', role: 'catalog_editor', status: null },
       { label: 'the owner of a suspended shop', role: 'owner', status: 'suspended' as const },
       {
         label: 'the owner of a pending_review shop',
@@ -612,11 +616,14 @@ test.group('T-UI-041 the seller shipping page', () => {
       const shop = await createOwnerShop()
       await insertLocation()
       await insertEncryptedPickupAddress(shop.shopId)
+      // The courier settings and accounts follow the same rule (R1-S part 6c-i, T-UI-035).
+      const accountId = await insertNcmAccount(shop.shopId)
       const userId = role === 'owner' ? shop.ownerId : await addMember(shop.shopId, role)
       if (status) await setShopStatus(shop.shopId, status)
       const props = await pageProps(await signIn(userId), shippingPath(shop.slug))
       assert.sameMembers(Object.keys(props), [...SHARED_PROPS, 'shipping', 'delivery_areas'])
       assert.notInclude(JSON.stringify(props), '9812345678')
+      assert.notInclude(JSON.stringify(props), accountId)
     })
 
   test('T-UI-041 the overview’s shipping and pickup items turn done once they are saved', async ({
@@ -663,5 +670,70 @@ test.group('T-UI-041 the seller shipping page', () => {
     const [address] = page.pickup_addresses as Record<string, unknown>[]
     assert.equal(address.contact_phone, '014123456')
     assert.equal(address.postal_code, '3060804')
+  })
+})
+
+test.group('T-UI-035 the Courier section of the seller shipping page', () => {
+  const shippingPath = (slug: string) => `/seller/${slug}/shipping`
+
+  test('T-UI-035 the logistics prop is what getLogisticsSettings answers, without its pickup addresses', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    await insertLocation()
+    await insertNcmAccount(shop.shopId)
+    await insertNcmAccount(shop.shopId, { status: 'pending', verified_at: null })
+    const browser = await signIn(shop.ownerId)
+    const props = await pageProps(browser, shippingPath(shop.slug))
+    const read = await send(browser, 'GET', `/api/v1/seller/shops/${shop.slug}/logistics`)
+    assert.equal(read.status, 200)
+    const answer = read.body.data as Record<string, unknown>
+    assert.deepEqual(props.logistics, { settings: answer.settings, accounts: answer.accounts })
+    const logistics = props.logistics as { settings: unknown; accounts: unknown[] }
+    // A shop with no settings row reads as manual, enabled, version 0 (a first save sends "0").
+    assert.deepEqual(logistics.settings, {
+      fulfillment_mode: 'manual',
+      default_account_id: null,
+      is_enabled: true,
+      version: 0,
+    })
+    assert.lengthOf(logistics.accounts, 2)
+  })
+
+  test("T-UI-035 the owner gets each own account's callback address; a manager gets none", async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    await insertLocation()
+    const accountId = await insertNcmAccount(shop.shopId)
+    const owner = await pageProps(await signIn(shop.ownerId), shippingPath(shop.slug))
+    const [mine] = (owner.logistics as { accounts: Record<string, unknown>[] }).accounts
+    assert.equal(mine.id, accountId)
+    const url = new URL(String(mine.callback_url))
+    assert.equal(url.pathname, `/api/v1/webhooks/couriers/ncm/${accountId}`)
+    assert.equal(url.searchParams.get('token'), courierCallbackToken(accountId))
+
+    const managerId = await addMember(shop.shopId, 'manager')
+    const manager = await pageProps(await signIn(managerId), shippingPath(shop.slug))
+    const accounts = (manager.logistics as { accounts: Record<string, unknown>[] }).accounts
+    assert.lengthOf(accounts, 1)
+    assert.isNull(accounts[0].callback_url)
+    assert.notInclude(JSON.stringify(manager), String(courierCallbackToken(accountId)))
+  })
+
+  test('T-SEC-040 the shipping page never carries a courier token or its ciphertext', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    await insertLocation()
+    const accountId = await insertNcmAccount(shop.shopId)
+    const row = await db.from('logistics_accounts').where('id', accountId).firstOrFail()
+    const ciphertext = String(row.credentials_enc)
+    const { status, html } = await htmlPage(await signIn(shop.ownerId), shippingPath(shop.slug))
+    assert.equal(status, 200)
+    assert.include(html, accountId)
+    assert.notInclude(html, NCM_TOKEN)
+    assert.notInclude(html, ciphertext)
+    assert.notInclude(html, 'credentials')
   })
 })
