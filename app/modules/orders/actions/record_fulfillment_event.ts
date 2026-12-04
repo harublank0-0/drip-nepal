@@ -7,8 +7,8 @@ import { idempotentTx, type IdempotencyScope } from '#modules/platform/idempoten
 import { settingIn } from '#modules/platform/settings'
 import { assertTransition } from '#modules/platform/state_machine'
 import {
-  assertDispatchAllowed,
   conflict,
+  dispatchHold,
   lockShipmentChain,
 } from '#modules/orders/actions/book_courier_shipment'
 import type { DeliveryFailureReason } from '#modules/orders/domain/delivery_failure_reason'
@@ -108,7 +108,14 @@ function refused(current: string, allowed: string[], detail: string) {
   })
 }
 
-function refusalDetail(event: FulfillmentEvent, status: string, codCollected: boolean) {
+function refusalDetail(
+  event: FulfillmentEvent,
+  parcel: { status: string; courierPath: boolean; codCollected: boolean }
+) {
+  const { status, codCollected } = parcel
+  if (parcel.courierPath && event !== 'returned_to_origin') {
+    return 'Nepal Can Move reports this parcel’s progress, so it is not recorded here.'
+  }
   if (codCollected && (event === 'delivery_failed' || event === 'returning')) {
     return 'Cash is recorded as collected for this parcel. Record it as delivered, or contact support if the collection was recorded by mistake.'
   }
@@ -182,15 +189,8 @@ export async function recordFulfillmentEvent<T>(
 
     // A repeated `packed` changes nothing (05 §6.3: "CAS no-op if already packed").
     if (command.event === 'packed' && from === 'packed') return finish()
-    if (parcel.courierPath && command.event !== 'returned_to_origin') {
-      throw refused(
-        from,
-        allowed,
-        'Nepal Can Move reports this parcel’s progress, so it is not recorded here.'
-      )
-    }
     if (!allowed.includes(command.event)) {
-      throw refused(from, allowed, refusalDetail(command.event, from, parcel.codCollected))
+      throw refused(from, allowed, refusalDetail(command.event, parcel))
     }
     const to = EVENT_TARGET[command.event] as ShipmentStatus
     assertTransition(MANUAL_SHIPMENT, from, to)
@@ -223,8 +223,19 @@ export async function recordFulfillmentEvent<T>(
           eventData = tracking
           auditChanges = { tracking: { from: before, to: tracking } }
         } else {
-          assertDispatchAllowed(order, from, 'ship')
-          await consumeKeptUnits(trx, command.shopId, shopOrder.id, shipment.id, actor, from)
+          // Under the dispatch rule the parcel may still be packed: the 409 says so.
+          const stayed = allowed.filter((event) => event !== 'shipped')
+          const hold = dispatchHold(order, 'ship')
+          if (hold !== null) throw refused(from, stayed, hold)
+          await consumeKeptUnits(
+            trx,
+            command.shopId,
+            shopOrder.id,
+            shipment.id,
+            actor,
+            from,
+            stayed
+          )
           patch = {
             ...tracking,
             shipped_at: trx.raw('now()'),
@@ -236,9 +247,13 @@ export async function recordFulfillmentEvent<T>(
         break
       case 'delivered': {
         const days = Number(await settingIn(trx, 'return_window_days', 7))
+        // Never before `shipped_at` (`shipments_delivered_check`): a shipped request that
+        // committed after this transaction began set it later than this transaction's now().
         patch = {
-          delivered_at: trx.raw('now()'),
-          return_window_ends_at: trx.raw(`now() + make_interval(days => ?)`, [days]),
+          delivered_at: trx.raw('greatest(now(), shipped_at)'),
+          return_window_ends_at: trx.raw(`greatest(now(), shipped_at) + make_interval(days => ?)`, [
+            days,
+          ]),
         }
         break
       }
@@ -322,7 +337,9 @@ async function consumeKeptUnits(
   shopOrderId: string,
   shipmentId: string,
   actor: Actor,
-  from: string
+  from: string,
+  // The events still allowed if nothing ships, for the 409.
+  stayed: string[]
 ) {
   const lines = await trx
     .from('order_items')
@@ -336,7 +353,7 @@ async function consumeKeptUnits(
         Number(line.quantity) - Number(line.rejected_quantity) - Number(line.cancelled_quantity),
     }))
     .filter((line) => line.quantity > 0)
-  if (kept.length === 0) throw conflict(from, 'No units of this order are left to ship.')
+  if (kept.length === 0) throw refused(from, stayed, 'No units of this order are left to ship.')
   await trx.table('shipment_items').insert(
     kept.map((line) => ({
       shipment_id: shipmentId,
@@ -352,8 +369,9 @@ async function consumeKeptUnits(
     requestId: actor.requestId,
   })
   if (problems.length > 0) {
-    throw conflict(
+    throw refused(
       from,
+      stayed,
       'The stock for this parcel is not reserved as the order says, so it cannot be shipped. Contact DripNepal.'
     )
   }

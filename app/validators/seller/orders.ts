@@ -83,7 +83,7 @@ const httpsUrl = vine.createRule((value, _options, field) => {
       valid = false
     }
   }
-  if (!valid) field.report('Enter a link that starts with https://', 'url', field)
+  if (!valid) field.report('Enter a link that starts with https://.', 'https_url', field)
 })
 
 export const recordFulfillmentEventValidator = vine.create({

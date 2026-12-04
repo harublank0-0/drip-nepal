@@ -67,7 +67,7 @@ import {
  *   server's lock; a new tab), attempts and times; or that nothing has shipped. Above
  *   them, for a caller who may process orders, the buttons of the steps the parcel
  *   allows: on a parcel the shop ships itself, mark packed or shipped, delivered or
- *   failed, try again or send it back, correct the tracking; outlined beside "Book
+ *   failed, try again or send it back, correct the tracking; outlined after "Book
  *   Nepal Can Move", which stays the main action there. A
  *   manual shipment that is still `pending` or `packed` when its shop order was
  *   rejected or cancelled keeps that status in the data (05 §6.3), but is no parcel
@@ -307,6 +307,16 @@ function Shipment({
           canCancel={courier?.actions.includes('cancel_booking') ?? false}
         />
       )}
+      {courier && (
+        <CourierShipmentActions
+          shopSlug={courier.shopSlug}
+          number={courier.number}
+          actions={courier.actions}
+          failed={shipment?.status === 'booking_failed'}
+          codAmountMinor={courier.codAmountMinor}
+          onDone={courier.onDone}
+        />
+      )}
       {fulfillment && shipment && (
         <FulfillmentActions
           shopSlug={fulfillment.shopSlug}
@@ -320,16 +330,6 @@ function Shipment({
           }}
           outlined={fulfillment.outlined}
           onDone={fulfillment.onDone}
-        />
-      )}
-      {courier && (
-        <CourierShipmentActions
-          shopSlug={courier.shopSlug}
-          number={courier.number}
-          actions={courier.actions}
-          failed={shipment?.status === 'booking_failed'}
-          codAmountMinor={courier.codAmountMinor}
-          onDone={courier.onDone}
         />
       )}
       {none ? (

@@ -3,6 +3,7 @@ import db from '@adonisjs/lucid/services/db'
 import { bookCourierShipment } from '#modules/orders/actions/book_courier_shipment'
 import type { Actor } from '#modules/platform/actor'
 import { courierWorld, type CourierWorld } from '#tests/support/courier'
+import { insertOrderLine } from '#tests/support/schema_rows'
 import { key, send, signIn } from '#tests/support/courier_http'
 import { useJobBoss } from '#tests/support/jobs'
 import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
@@ -411,6 +412,57 @@ test.group('T-FUL-002 shipping consumes only committed reservations', (group) =>
   })
 })
 
+test.group('T-FUL-002 shipping takes the kept units only', (group) => {
+  useJobs(group)
+
+  test('T-FUL-002 a line rejected in full is skipped, and a line with units rejected ships the rest', async ({
+    assert,
+  }) => {
+    const { world, record } = await manualWorld()
+    // The world's line keeps 1 of its 2 units: one rejected, its reservation down to 1.
+    await db.from('order_items').where('id', world.itemId).update({ rejected_quantity: 1 })
+    await db
+      .from('inventory_reservations')
+      .where('order_item_id', world.itemId)
+      .update({ quantity: 1 })
+    await db.from('inventory_items').where('variant_id', world.variantId).update({ reserved: 1 })
+    // A second line rejected in full: its reservation was released and holds nothing.
+    const gone = await insertOrderLine(world.shopOrder)
+    await db.from('order_items').where('id', gone.id).update({ rejected_quantity: 2 })
+    await db
+      .table('inventory_items')
+      .insert({ variant_id: gone.variantId, shop_id: world.shopId, on_hand: 4, reserved: 0 })
+    await db.table('inventory_reservations').insert({
+      order_id: world.orderId,
+      order_item_id: gone.id,
+      shop_id: world.shopId,
+      variant_id: gone.variantId,
+      quantity: 2,
+      status: 'released',
+      resolved_at: db.raw('now()'),
+    })
+
+    const response = await record(SHIPPED)
+    assert.equal(response.status, 200, response.text)
+    const items = await db.from('shipment_items').where('shipment_id', world.shipmentId)
+    assert.lengthOf(items, 1)
+    assert.include(items[0], { order_item_id: world.itemId, quantity: 1 })
+    const moves = await db
+      .from('inventory_movements')
+      .where({ reference_type: 'shipment', reference_id: world.shipmentId, kind: 'ship' })
+    assert.lengthOf(moves, 1)
+    assert.include(moves[0], { variant_id: world.variantId, on_hand_delta: -1, reserved_delta: -1 })
+    const kept = await stockOf(world)
+    assert.equal(Number(kept.on_hand), 4)
+    assert.equal(Number(kept.reserved), 0)
+    const untouched = await db
+      .from('inventory_items')
+      .where('variant_id', gone.variantId)
+      .firstOrFail()
+    assert.equal(Number(untouched.on_hand), 4)
+  })
+})
+
 test.group('T-FUL-005 the tracking correction', (group) => {
   useJobs(group)
 
@@ -525,6 +577,8 @@ test.group('T-ORD-011 the dispatch rule on shipped', (group) => {
       response.body.detail,
       'Call the customer to confirm this order, and record it, before shipping it.'
     )
+    // The parcel may still be packed under the hold (05 §6.3 dispatch rule).
+    assert.deepEqual(response.body.allowed_events, ['packed'])
     assert.equal(await pick(shipmentOf(world), 'status'), 'pending')
   })
 
@@ -566,8 +620,78 @@ test.group('T-FUL-006 a booked parcel is the courier’s', (group) => {
       assert.equal(response.status, 409, response.text)
       assert.equal(response.body.current_status, 'booking_requested')
       assert.deepEqual(response.body.allowed_events, [])
+      assert.match(response.body.detail, /Nepal Can Move reports this parcel/)
     }
     assert.equal(await pick(shipmentOf(world), 'status'), 'booking_requested')
+
+    // Once the courier picked it up, its transit states are the courier's too.
+    await db
+      .from('shipments')
+      .where('id', world.shipmentId)
+      .update({
+        status: 'shipped',
+        external_shipment_id: '900100',
+        booked_at: db.raw(`now() - interval '1 hour'`),
+        shipped_at: db.raw('now()'),
+        attempt_count: 1,
+      })
+    for (const body of [
+      { event: 'delivered' },
+      { event: 'delivery_failed', failure_reason: 'refused' },
+      SHIPPED,
+    ]) {
+      const response = await send(owner, 'POST', path(world), body, withKey())
+      assert.equal(response.status, 409, response.text)
+      assert.equal(response.body.current_status, 'shipped')
+      assert.deepEqual(response.body.allowed_events, [])
+      assert.match(response.body.detail, /Nepal Can Move reports this parcel/)
+    }
+    assert.equal(await pick(shipmentOf(world), 'status'), 'shipped')
+  })
+})
+
+test.group('T-FUL-001 the shop’s note stays on the parcel’s record', (group) => {
+  useJobs(group)
+
+  const NOTE = 'Gate was locked; will try after five'
+
+  async function noteLeaks(world: CourierWorld, body: unknown) {
+    const timeline = await db.from('order_events').where('order_id', world.orderId)
+    const rows = await db.from('audit_logs').where('subject_id', world.shipmentId)
+    return [
+      ...timeline.map((row) => JSON.stringify(row.data)),
+      ...rows.map((row) => JSON.stringify(row.changes)),
+      JSON.stringify(body),
+    ].some((text) => text.includes(NOTE))
+  }
+
+  test('T-FUL-001 a failed delivery’s note is kept on its shipment event, and nowhere the customer reads', async ({
+    assert,
+  }) => {
+    const { world, record } = await manualWorld()
+    await record(SHIPPED)
+    const response = await record({
+      event: 'delivery_failed',
+      failure_reason: 'customer_unreachable',
+      note: NOTE,
+    })
+    assert.equal(response.status, 200, response.text)
+    const recorded = await shipmentEvents(world)
+    const failed = recorded.at(-1)!
+    assert.include(failed, { event: 'delivery_failed', note: NOTE })
+    assert.isFalse(await noteLeaks(world, response.body))
+  })
+
+  test('T-FUL-005 a correction’s note replaces the default one, and stays off the timeline', async ({
+    assert,
+  }) => {
+    const { world, record } = await manualWorld()
+    await record(SHIPPED)
+    const response = await record({ ...SHIPPED, tracking_number: 'SJ-100299', note: NOTE })
+    assert.equal(response.status, 200, response.text)
+    const recorded = await shipmentEvents(world)
+    assert.include(recorded.at(-1)!, { event: 'shipped', note: NOTE })
+    assert.isFalse(await noteLeaks(world, response.body))
   })
 })
 
@@ -627,7 +751,7 @@ test.group('T-SEC recordFulfillmentEvent access and input', (group) => {
         name: 'an http tracking link',
         body: { ...SHIPPED, tracking_url: 'http://track.example.com.np/1' },
         field: 'tracking_url',
-        code: 'url',
+        code: 'https_url',
       },
       {
         name: 'delivery_failed without a reason',

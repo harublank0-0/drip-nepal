@@ -96,28 +96,33 @@ export async function lockShipmentChain(
  * still `pending`, which the shop confirms by phone first (01 FR-ORD-009, §4.7;
  * `recordPhoneConfirmation`, R1-S part 6b-ii). An account order that is
  * `pending` is dispatched. The caller holds the parent order's lock, so the
- * check cannot race a confirmation or a staff change.
+ * check cannot race a confirmation or a staff change. `dispatchHold` gives the
+ * reason, or null; the booking throws it as a 409 (`assertDispatchAllowed`), and
+ * the shop's own `shipped` (`recordFulfillmentEvent`, R1-S part 6d-i) with the
+ * steps still allowed, since the parcel may be packed.
  */
-export function assertDispatchAllowed(
+export function dispatchHold(
   order: { verification_status: string; customer_user_id: string | null },
-  current: string,
   // Which dispatch the detail names: a courier booking, or the shop's own `shipped` (part 6d).
-  step: 'book' | 'ship' = 'book'
-) {
+  step: 'book' | 'ship'
+): string | null {
   if (VERIFICATION_HOLDS.has(order.verification_status)) {
-    throw conflict(
-      current,
-      'This order is waiting for the platform to verify it. It can be packed but not shipped yet.'
-    )
+    return 'This order is waiting for the platform to verify it. It can be packed but not shipped yet.'
   }
   if (order.customer_user_id === null && order.verification_status === 'pending') {
-    throw conflict(
-      current,
-      step === 'book'
-        ? 'Call the customer to confirm this order, and record it, before booking a courier.'
-        : 'Call the customer to confirm this order, and record it, before shipping it.'
-    )
+    return step === 'book'
+      ? 'Call the customer to confirm this order, and record it, before booking a courier.'
+      : 'Call the customer to confirm this order, and record it, before shipping it.'
   }
+  return null
+}
+
+export function assertDispatchAllowed(
+  order: { verification_status: string; customer_user_id: string | null },
+  current: string
+) {
+  const hold = dispatchHold(order, 'book')
+  if (hold !== null) throw conflict(current, hold)
 }
 
 export async function bookCourierShipment<T>(

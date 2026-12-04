@@ -11640,6 +11640,9 @@ components:
         (05 §5.8, §6.3); an `order_item_id` that is not a line of this shop order is 404
         `NOT_FOUND` (06 §13.5). `note` is stored in `shipment_events.note` (`shipment_events_note_check`,
         04a §11.6) and kept for the record's life, so it must never hold contact data (04 §19.1).
+        As everywhere (06 §3.5), strings are trimmed and an empty optional `tracking_number`,
+        `tracking_url` or `note` is read as null, so the length and pattern rules apply to a
+        value that holds something.
       additionalProperties: false
       required: [event]
       properties:
@@ -13545,4 +13548,5 @@ components:
 # 84. `recordFulfillmentEvent` built (2026-12-04; 06 note 95): the description says what R1-S
 #     part 6d-i builds (every event but `returned_to_origin`, which follows in part 6d-ii), that
 #     a repeated `packed` writes nothing, that the tracking correction replaces the three fields
-#     as sent, and the 422 codes of the per-event members. The schemas are unchanged.
+#     as sent, and the 422 codes of the per-event members. `FulfillmentEventRequest` says that an
+#     empty optional string is read as null (06 §3.5).
