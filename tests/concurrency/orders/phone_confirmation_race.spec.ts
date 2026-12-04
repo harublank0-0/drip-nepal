@@ -104,6 +104,9 @@ test.group('T-ORD-018 T-ORD-011 the phone confirmation races', (group) => {
         assert.equal(shipment.status, 'booking_requested', `round ${round}`)
       } else {
         assert.equal(codeOf(booking), 'INVALID_STATE_TRANSITION', `round ${round}`)
+        // Refused for the guest hold, not for anything else about the world.
+        const refusal = booking.reason as { options?: { detail?: string } }
+        assert.match(refusal.options?.detail ?? '', /confirm this order/, `round ${round}`)
         assert.equal(shipment.status, 'pending', `round ${round}`)
       }
       const order = await db.from('orders').where('id', world.orderId).firstOrFail()
