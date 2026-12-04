@@ -38,7 +38,7 @@ import {
  *
  * - `packed`: the step only; `packed` again is a 200 that changes nothing.
  * - `shipped`: refused while the dispatch rule holds the order (OD-57; a guest order
- *   still `pending`, `assertDispatchAllowed`). Writes `shipment_items` for every line
+ *   still `pending`, `dispatchHold`; the 409 lists `packed` when it is still allowed). Writes `shipment_items` for every line
  *   with kept units and consumes their `committed` reservations with `ship` movements
  *   (05 §5.6, `consumeForShipment`; any line it cannot consume rolls the whole request
  *   back as 409), sets the courier and tracking fields, `shipped_at` and
