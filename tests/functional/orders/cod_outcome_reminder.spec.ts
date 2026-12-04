@@ -334,6 +334,11 @@ test.group('T-NOT-005 the shop is reminded of a COD outcome it has not recorded'
     const world = await courierWorld({ mode: 'manual' })
     await ship(world.shipmentId)
     await collect(world.paymentId)
+    // Hours back, so the email's date is the collection's and not the send's.
+    await db
+      .from('payments')
+      .where('id', world.paymentId)
+      .update({ captured_at: db.raw("now() - interval '5 hours'") })
     const payment = await db.from('payments').where('id', world.paymentId).firstOrFail()
     const collectedOn = formatDateTime(new Date(payment.captured_at).toISOString())
 
