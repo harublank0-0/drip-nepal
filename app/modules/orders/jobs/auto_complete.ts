@@ -50,6 +50,8 @@ export async function autoComplete(
         failed++
         lastError = error
         // The error's class and codes only: a database error's detail can hold row values.
+        // A `DomainError`'s `code` is its problem code; an `InvariantViolation`'s message
+        // names IDs only (09 §7.3), so it is kept to tell two such failures apart.
         const failure = error as { name?: string; code?: string; constraint?: string }
         logger.warn(
           {
@@ -57,6 +59,7 @@ export async function autoComplete(
             error: failure.name,
             code: failure.code,
             constraint: failure.constraint,
+            message: error instanceof InvariantViolation ? error.message : undefined,
             request_id: requestId,
           },
           'orders.auto_complete_failed'

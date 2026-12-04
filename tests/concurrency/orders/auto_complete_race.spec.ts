@@ -106,16 +106,19 @@ test.group('T-ORD-006 the auto-complete races', () => {
     }
   })
 
-  test('T-ORD-006 a shop order held past the lock timeout fails alone, and the next run completes it', async ({
+  test('T-ORD-006 a shop order held past the lock timeout fails alone, the run pages past it, and the next run completes it', async ({
     assert,
   }) => {
-    const held = await deliveredOrder()
-    const free = await deliveredOrder()
+    // The held one is the first candidate by ID, and the run reads pages of one, so a
+    // cursor that did not move past a failed shop order would read it again forever.
+    const [held, free] = [await deliveredOrder(), await deliveredOrder()].sort((a, b) =>
+      a.shopOrder.id < b.shopOrder.id ? -1 : 1
+    )
     const writer = await db.transaction()
     let error: unknown = null
     try {
       await writer.from('orders').where('id', held.orderId).forUpdate().select('id')
-      const run = autoComplete(null).then(
+      const run = autoComplete(null, 1).then(
         () => null,
         (e) => e
       )

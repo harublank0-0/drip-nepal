@@ -49,6 +49,6 @@
   "event.shipment_reattempt": "The package is out for delivery again",
   "event.shipment_returning": "The package is being returned to the shop",
   "event.payment_cod_collected": "Cash was collected on delivery",
-  "event.shop_order_completed": "The return period ended and the package is complete",
+  "event.shop_order_completed": "The return period ended. This package is complete.",
   "event.other": "The order was updated"
 }
