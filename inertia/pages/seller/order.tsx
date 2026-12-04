@@ -25,13 +25,17 @@ import { focusPageHeading, type OrderOutcome } from '~/components/seller/shop_or
  */
 type Props = InertiaProps<{ order: SellerShopOrder }>
 
+const DONE_MESSAGE: Record<OrderOutcome, Parameters<typeof t>[0]> = {
+  accepted: 'seller.order.accepted_done',
+  rejected: 'seller.order.rejected_done',
+  phone_confirmed: 'seller.order.phone_confirmed_done',
+}
+
 export default function SellerOrder({ order, current_shop: current }: Props) {
   if (!current) return null
 
   function onProcessed(outcome: OrderOutcome) {
-    const message =
-      outcome === 'accepted' ? 'seller.order.accepted_done' : 'seller.order.rejected_done'
-    toast.success(t(message, { number: order.number }))
+    toast.success(t(DONE_MESSAGE[outcome], { number: order.number }))
     router.reload({ onFinish: focusPageHeading })
   }
 

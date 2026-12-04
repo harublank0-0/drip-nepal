@@ -1,6 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
 import { acceptShopOrder } from '#modules/orders/actions/accept_shop_order'
+import { recordPhoneConfirmation } from '#modules/orders/actions/record_phone_confirmation'
 import { rejectShopOrder } from '#modules/orders/actions/reject_shop_order'
 import { sellerShopOrderView, shopOrderList } from '#modules/orders/queries'
 import { assertShopGate, assertShopPermission, shopMay } from '#modules/shops/permissions'
@@ -17,8 +18,9 @@ import { REJECT_SHOP_ORDER_MEMBERS, rejectShopOrderValidator } from '#validators
 
 /*
  * The shop's orders (docs/06 §13.5 `listShopOrders`, `getShopOrder`, `acceptShopOrder`,
- * `rejectShopOrder`; 02 J-12 steps 1 to 5, AC-J12-01, AC-J12-02; 01 FR-ORD-003,
- * FR-ORD-008; 07 §5.2; R1-S parts 6a and 6b-i). Routes in start/routes/api_v1/seller.ts, named by their operationIds,
+ * `rejectShopOrder`, `recordPhoneConfirmation`; 02 J-12 steps 1 to 5, AC-J12-01,
+ * AC-J12-02; 01 FR-ORD-003, FR-ORD-008, FR-ORD-009; 07 §5.2; R1-S parts 6a, 6b-i and
+ * 6b-ii). Routes in start/routes/api_v1/seller.ts, named by their operationIds,
  * behind `auth` and `seller_context`, which answers another shop's slug, or a
  * caller who is not the shop's owner or an active member, with the 404 of an
  * unknown one (T-SEC-001). Each checks `shop.orders.view` (403 `FORBIDDEN` for a
@@ -50,6 +52,9 @@ import { REJECT_SHOP_ORDER_MEMBERS, rejectShopOrderValidator } from '#validators
  *   is built, so `scope: "items"` is 422 `not_available` and `items` with `all` is 422
  *   `not_allowed` (01 §5.5). Both answer `ShopOrderOutcome`, never a recipient, since
  *   the answer is stored with the key.
+ * - `recordPhoneConfirmation` ⚷ (proposed; R1-S part 6b-ii): the shop records that
+ *   the customer of a guest order confirmed it on the phone, under the same permission,
+ *   gate and rules as accepting; no body. It answers `ShopOrderOutcome`.
  */
 export default class ShopOrdersController {
   // listShopOrders
@@ -145,6 +150,23 @@ export default class ShopOrdersController {
           reason: input.reason,
           note: input.note ?? null,
         }),
+        present: (outcome) => ({ data: shopOrderOutcomeJson(outcome) }),
+      }
+    )
+    return sendIdempotent(ctx, result)
+  }
+
+  // recordPhoneConfirmation ⚷ (proposed)
+  async recordPhoneConfirmation(ctx: HttpContext) {
+    closedQuery(ctx, [])
+    assertShopPermission(ctx.shop, 'shop.orders.process')
+    assertShopGate(ctx.shop, 'orders_process')
+    assertKnownMembers(ctx.request.body(), [])
+    const result = await recordPhoneConfirmation(
+      { shopId: ctx.shop.id, shopOrderNumber: String(ctx.params.shopOrderNumber) },
+      {
+        actor: sellerActor(ctx),
+        idempotency: idempotencyScope(ctx, 'recordPhoneConfirmation', {}),
         present: (outcome) => ({ data: shopOrderOutcomeJson(outcome) }),
       }
     )

@@ -2,6 +2,7 @@ import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import type { OrderStatus } from '#modules/orders/domain/order_status'
+import type { OrderVerificationMethod } from '#modules/orders/domain/order_verification_method'
 import type { OrderVerificationStatus } from '#modules/orders/domain/order_verification_status'
 import { UNFINISHED_COURIER_STATUSES } from '#modules/orders/domain/shipment_machine'
 import type { ShopOrderStatus } from '#modules/orders/domain/shop_order_status'
@@ -1438,7 +1439,9 @@ export async function shopOrderList(
  *   the list's), the times it became terminal (for the contact window,
  *   `contact_window.ts`), the shipping fee and the total as placed, the order's note
  *   to the shop (`orders.customer_note`, which the transformer sends under the
- *   recipient's rule, 07 §5.2) and the order's verification status (04a §11.1, OD-57).
+ *   recipient's rule, 07 §5.2), the order's verification status, method and time (04a
+ *   §11.1, OD-57) and whether it is a guest order the shop confirms by phone (R1-S part
+ *   6b-ii).
  * - Its lines: the title, label and SKU snapshots, quantity, rejected quantity,
  *   unit price and line total.
  * - Its live shipment (the newest that is not `cancelled`; R1 has one, A-28): its
@@ -1501,6 +1504,11 @@ export type SellerShopOrder = {
   totalMinor: number
   customerNote: string | null
   verificationStatus: OrderVerificationStatus
+  verificationMethod: OrderVerificationMethod | null
+  verifiedAt: Date | null
+  // A guest order (no `customer_user_id`), which the shop confirms by phone before
+  // booking (01 FR-ORD-009; R1-S part 6b-ii). The flag, never the user ID, leaves here.
+  phoneConfirmationRequired: boolean
   items: SellerShopOrderItem[]
   shipment: SellerShipment | null
   payment: CustomerOrderPayment
@@ -1530,6 +1538,9 @@ export async function sellerShopOrderView(
     payment_method: string
     customer_note: string | null
     verification_status: OrderVerificationStatus
+    verification_method: OrderVerificationMethod | null
+    verified_at: Date | null
+    phone_confirmation_required: boolean
     has_delivered_shipment: boolean
     recipient_name_enc: string | null
     recipient_phone_enc: string | null
@@ -1561,8 +1572,11 @@ export async function sellerShopOrderView(
       'o.placed_at',
       'o.payment_method',
       'o.customer_note',
-      'o.verification_status'
+      'o.verification_status',
+      'o.verification_method',
+      'o.verified_at'
     )
+    .select(db.raw('(o.customer_user_id IS NULL) AS phone_confirmation_required'))
     .select(db.raw(DELIVERED_COLUMN_SQL))
     .select(
       db.raw(`o.shipping_address ->> 'recipient_name_enc' AS recipient_name_enc,
@@ -1656,6 +1670,9 @@ export async function sellerShopOrderView(
     totalMinor: Number(row.total_minor),
     customerNote: row.customer_note,
     verificationStatus: row.verification_status,
+    verificationMethod: row.verification_method,
+    verifiedAt: row.verified_at,
+    phoneConfirmationRequired: row.phone_confirmation_required,
     items: items.map((item) => ({
       title: item.product_title_snapshot,
       variantLabel: item.variant_label_snapshot,
@@ -1697,10 +1714,12 @@ export async function sellerShopOrderView(
 }
 
 /*
- * What `acceptShopOrder` and `rejectShopOrder` answer (docs/06 §13.5; R1-S part
- * 6b-i), read in the action's transaction after the change: the shop order's number
- * and its order's, status, the times it was accepted or rejected, the rejection's
- * reason code, the COD payment's method and status and the live shipment's status.
+ * What `acceptShopOrder`, `rejectShopOrder` and `recordPhoneConfirmation` answer
+ * (docs/06 §13.5; R1-S parts 6b-i and 6b-ii), read in the action's transaction after
+ * the change: the shop order's number and its order's, status, the times it was
+ * accepted or rejected, the rejection's reason code, the COD payment's method and
+ * status, the live shipment's status and the order's verification (its status, method
+ * and time; never the staff notes, 01 AC-FR-ORD-009-4).
  * The answer is stored with the idempotency key and replayed (06 §7.5), so it holds
  * nothing personal: no recipient, no note, no email and no ID. It is a few members of
  * what `getShopOrder` answers, which the page then reads again.
@@ -1714,6 +1733,11 @@ export type ShopOrderOutcome = {
   rejectionReason: string | null
   payment: { method: string; status: string }
   shipmentStatus: string | null
+  verification: {
+    status: OrderVerificationStatus
+    method: OrderVerificationMethod | null
+    verifiedAt: Date | null
+  }
 }
 
 export async function shopOrderOutcome(
@@ -1728,12 +1752,16 @@ export async function shopOrderOutcome(
     accepted_at: Date | null
     rejected_at: Date | null
     rejection_reason: string | null
+    verification_status: OrderVerificationStatus
+    verification_method: OrderVerificationMethod | null
+    verified_at: Date | null
   } | null = await client
     .from('shop_orders as so')
     .join('orders as o', 'o.id', 'so.order_id')
     .where('so.id', shopOrderId)
     .select('so.number', 'so.status', 'so.accepted_at', 'so.rejected_at', 'so.rejection_reason')
-    .select('o.number as order_number')
+    .select('o.number as order_number', 'o.verification_status', 'o.verification_method')
+    .select('o.verified_at')
     .first()
   if (!row) throw new InvariantViolation(`shop order ${shopOrderId} is gone`)
   const payment: { method: string; status: string } | null = await client
@@ -1759,6 +1787,11 @@ export async function shopOrderOutcome(
     rejectionReason: row.rejection_reason,
     payment,
     shipmentStatus: shipment?.status ?? null,
+    verification: {
+      status: row.verification_status,
+      method: row.verification_method,
+      verifiedAt: row.verified_at,
+    },
   }
 }
 

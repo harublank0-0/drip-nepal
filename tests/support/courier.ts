@@ -21,6 +21,7 @@ import {
   insertOrderLine,
   insertUser,
   next,
+  phoneHash,
   orderNumber,
   shopOrderValues,
   shopValues,
@@ -177,6 +178,9 @@ export async function courierWorld(
   options: {
     verification?: 'pending' | 'verified' | 'review_required' | 'failed'
     mode?: 'vendor' | 'manual'
+    // A guest's order: no `customer_user_id`, the phone's blind index instead (R1-S part
+    // 6b-ii). The `orders_guard` trigger forbids changing that column later.
+    guest?: boolean
   } = {}
 ): Promise<CourierWorld> {
   const { ownerId, shopId, slug } = await activeShop()
@@ -198,7 +202,8 @@ export async function courierWorld(
     .table('orders')
     .insert({
       number: orderNumber(),
-      customer_user_id: customerId,
+      customer_user_id: options.guest ? null : customerId,
+      contact_phone_hash: options.guest ? phoneHash() : null,
       status: 'placed',
       payment_method: 'cod',
       items_subtotal_minor: 100000,

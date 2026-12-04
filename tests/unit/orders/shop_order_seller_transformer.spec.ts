@@ -58,6 +58,9 @@ const shopOrder = (overrides: Partial<SellerShopOrder> = {}): SellerShopOrder =>
   totalMinor: 269800,
   customerNote: 'Please call before delivery.',
   verificationStatus: 'pending',
+  verificationMethod: null,
+  verifiedAt: null,
+  phoneConfirmationRequired: true,
   items: [
     {
       title: 'Crew tee',
@@ -169,7 +172,12 @@ test.group('T-ORD-016 the seller order transformer', () => {
       },
       shipment: null,
       timeline: [{ type: 'shop_order.placed', at: '2026-12-02T06:00:01.250Z' }],
-      verification: { status: 'pending' },
+      verification: {
+        status: 'pending',
+        method: null,
+        verified_at: null,
+        phone_confirmation_required: true,
+      },
       recipient: {
         name: 'Sita Shrestha',
         phone: '+9779841234567',

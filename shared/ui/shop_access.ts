@@ -64,7 +64,8 @@ export function ordersViewable(status: string) {
 }
 
 /*
- * Whether the shop's orders may be processed (`acceptShopOrder`, `rejectShopOrder`, and
+ * Whether the shop's orders may be processed (`acceptShopOrder`, `rejectShopOrder`,
+ * `recordPhoneConfirmation`, and
  * from the later parts of R1-S 6 the fulfilment and courier booking operations): the
  * "orders process" column of docs/07 §4.4, the `orders_process` gate, open while the shop
  * is `active`, and while it is `suspended` in `fulfill_existing` mode, which keeps

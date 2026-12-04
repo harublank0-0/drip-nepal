@@ -739,6 +739,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['rejectShopOrder']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'recordPhoneConfirmation': {
+    methods: ["POST"]
+    pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/phone-confirmation'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; shopOrderNumber: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['recordPhoneConfirmation']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['recordPhoneConfirmation']>>>
+    }
+  }
   'getLogisticsSettings': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/seller/shops/:shopSlug/logistics'

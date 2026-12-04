@@ -8,6 +8,7 @@ import {
   resolveCourierEvent,
 } from '#modules/orders/actions/courier_bookings'
 import { storeCourierCallback } from '#modules/orders/actions/receive_courier_callback'
+import { recordPhoneConfirmation } from '#modules/orders/actions/record_phone_confirmation'
 import {
   bookCourierShipmentJob,
   RetryableBookingRefusal,
@@ -355,10 +356,46 @@ test.group('T-ORD-011 the dispatch rule (OD-57)', (group) => {
       assert.lengthOf(await queued('orders.book_courier_shipment'), 0)
     })
 
-  test('T-ORD-011 an order still pending verification is dispatched normally', async ({
+  test('T-ORD-011 an account order still pending verification is dispatched normally', async ({
     assert,
   }) => {
     const world = await courierWorld({ verification: 'pending' })
+    const result = await book(world)
+    assert.equal(result.body.status, 'booking_requested')
+  })
+
+  test('T-ORD-011 a guest order the shop has not confirmed by phone answers 409 and changes nothing (R1-S part 6b-ii)', async ({
+    assert,
+  }) => {
+    const world = await courierWorld({ verification: 'pending', guest: true })
+    const error = await book(world).then(
+      () => null,
+      (e) => e
+    )
+    assert.equal(error?.problemCode, 'INVALID_STATE_TRANSITION')
+    assert.equal(error?.options.extensions.current_status, 'pending')
+    assert.match(error?.options.detail, /confirm this order/)
+    assert.equal(await pick(shipment(world.shipmentId), 'status'), 'pending')
+    assert.lengthOf(await db.from('shipment_items').where('shipment_id', world.shipmentId), 0)
+    assert.lengthOf(await queued('orders.book_courier_shipment'), 0)
+  })
+
+  test('T-ORD-011 a guest order is booked once the shop records its phone confirmation (R1-S part 6b-ii)', async ({
+    assert,
+  }) => {
+    const world = await courierWorld({ verification: 'pending', guest: true })
+    await recordPhoneConfirmation(
+      { shopId: world.shopId, shopOrderNumber: world.shopOrder.number },
+      { actor: vendor(world), idempotency: null, present: (outcome) => outcome }
+    )
+    const result = await book(world)
+    assert.equal(result.body.status, 'booking_requested')
+  })
+
+  test('T-ORD-011 a guest order staff verified another way is booked (R1-S part 6b-ii)', async ({
+    assert,
+  }) => {
+    const world = await courierWorld({ verification: 'verified', guest: true })
     const result = await book(world)
     assert.equal(result.body.status, 'booking_requested')
   })

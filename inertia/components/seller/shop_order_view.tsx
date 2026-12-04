@@ -2,7 +2,12 @@ import type { ReactNode } from 'react'
 import { Link } from '@adonisjs/inertia/react'
 import { formatDateTime } from '@shared/format/date'
 import { formatNPR } from '@shared/format/money'
-import { shopOrderActions, shownShipmentStatus } from '@shared/ui/shop_order_actions'
+import {
+  offersPhoneConfirmation,
+  shopOrderActions,
+  shownShipmentStatus,
+  type ShopOrderAction,
+} from '@shared/ui/shop_order_actions'
 import { t } from '~/lib/i18n'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table'
 import { StatusBadge } from '~/components/common/status_badge'
@@ -16,21 +21,26 @@ import {
 
 /*
  * The seller's order page content (docs/08 §2.5 `/orders/{shopOrderNumber}` row;
- * 02 J-12 steps 3 to 5, AC-J12-02; 07 §5.2; R1-S parts 6a and 6b-i). The shop order
+ * 02 J-12 steps 3 to 5, AC-J12-02; 07 §5.2; R1-S parts 6a, 6b-i and 6b-ii). The shop order
  * is the `order` prop, exactly what `getShopOrder` answers (`shopOrderSellerJson`):
  * nothing is worked out here, not a total, not the cash to collect and not whether
  * the recipient may be shown. Accepting and rejecting are the header's buttons
  * (shop_order_actions.tsx), offered by `shopOrderActions` when the page says the
  * caller may process orders (`canProcess`); the page reads the order again after
- * one and shows the toast (`onProcessed`). The phone confirmation and fulfilment
- * come with R1-S parts 6c and 6d.
+ * one and shows the toast (`onProcessed`). A guest order still `pending` also offers
+ * "Record phone confirmation" (`offersPhoneConfirmation`, R1-S part 6b-ii). Booking and
+ * fulfilment come with R1-S parts 6c and 6d.
  *
  * - A link back to the list, then the heading "Order {number}", which takes focus
  *   after a visit (`tabIndex={-1}`; the layout's heading focus, 08 §9.1), with the
  *   parent order's number and the placement time in Kathmandu (`formatDateTime`);
  *   the status badge with the "Late" chip (08 §7.5), the deadline while it awaits
- *   acceptance, and the customer check of OD-57 (`verification.status`), then the
- *   buttons "Accept order" and "Reject order" for the actions the order offers.
+ *   acceptance, and the customer check of OD-57 (`verification.status`; "Confirmed by
+ *   phone" with its time once the shop recorded it), with, for a guest order still
+ *   `pending` that is open and a caller who may process orders, the reminder to call
+ *   before booking a courier; then the
+ *   buttons "Accept order", "Record phone confirmation" and "Reject order" for the
+ *   actions the order offers.
  * - The lines (title, label, SKU, quantity, how many the shop rejected, unit price,
  *   line total), then the shipping fee, the total and, while the COD payment waits
  *   for collection and the shop order is not cancelled or rejected, the cash to
@@ -82,7 +92,13 @@ export type SellerShopOrder = {
     delivered_at: string | null
   } | null
   timeline: { type: string; at: string }[]
-  verification: { status: string }
+  verification: {
+    status: string
+    method: string | null
+    verified_at: string | null
+    // A guest order, which the shop confirms by phone before booking (R1-S part 6b-ii).
+    phone_confirmation_required: boolean
+  }
   recipient: {
     name: string
     phone: string
@@ -378,6 +394,25 @@ export function ShopOrderView({
   const verification = Object.hasOwn(VERIFICATION_LABEL, order.verification.status)
     ? t(VERIFICATION_LABEL[order.verification.status])
     : order.verification.status
+  const confirmedByPhone =
+    order.verification.status === 'verified' &&
+    order.verification.method === 'phone_call' &&
+    order.verification.verified_at !== null
+  // The reminder and the button go together: only a caller who may record the call sees either.
+  const needsCall = offersPhoneConfirmation(
+    {
+      status: order.status,
+      verificationStatus: order.verification.status,
+      phoneConfirmationRequired: order.verification.phone_confirmation_required,
+    },
+    canProcess
+  )
+  const actions: ShopOrderAction[] = shopOrderActions(
+    { status: order.status, shipmentStatus: order.shipment?.status ?? null },
+    canProcess
+  )
+  // The call comes before booking, so its button follows "Accept order" and precedes "Reject order".
+  if (needsCall) actions.splice(actions[0] === 'accept' ? 1 : 0, 0, 'confirm_phone')
   return (
     <div className="max-w-4xl space-y-6">
       <div className="space-y-4">
@@ -410,14 +445,18 @@ export function ShopOrderView({
               </span>
             )}
           </p>
-          <p className="text-sm">{t('seller.order.verification', { status: verification })}</p>
+          <p className="text-sm">
+            {confirmedByPhone && order.verification.verified_at
+              ? t('seller.order.verification_phone', {
+                  time: formatDateTime(order.verification.verified_at),
+                })
+              : t('seller.order.verification', { status: verification })}
+          </p>
+          {needsCall && <p className="text-sm">{t('seller.order.confirm_phone_hint')}</p>}
           <OrderActionButtons
             shopSlug={shopSlug}
             number={order.number}
-            actions={shopOrderActions(
-              { status: order.status, shipmentStatus: order.shipment?.status ?? null },
-              canProcess
-            )}
+            actions={actions}
             onDone={onProcessed}
           />
         </header>

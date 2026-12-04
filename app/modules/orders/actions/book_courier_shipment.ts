@@ -17,7 +17,8 @@ import { shipmentById, type ShipmentView } from '#modules/orders/queries'
  * `bookCourierShipment` (docs/06 §13.8, docs/05 §6.3; M6, OD-56): the vendor
  * books the parcel with a courier, `pending` or `packed` → `booking_requested`,
  * in one request transaction behind its idempotency key. Locks follow docs/05
- * §4.4: the parent order (3, which also carries the OD-57 verification),
+ * §4.4: the parent order (3, which also carries the OD-57 verification and,
+ * for a guest order, the shop's phone confirmation),
  * the shop order (4), the shipment (5), the COD payment (6). The account, its
  * row for the shop and the settings are read `FOR SHARE` (INV-29), the pickup
  * address `FOR KEY SHARE`, so a concurrent disable, suspension or archive
@@ -89,12 +90,28 @@ export async function lockShipmentChain(
   return { order, shopOrder, shipment }
 }
 
-// docs/05 §6.3 "Dispatch rule" (OD-57, T-ORD-011).
-export function assertDispatchAllowed(order: { verification_status: string }, current: string) {
+/*
+ * docs/05 §6.3 "Dispatch rule" (OD-57, T-ORD-011): an order staff marked
+ * `review_required` or `failed` is not dispatched, and neither is a guest order
+ * still `pending`, which the shop confirms by phone first (01 FR-ORD-009, §4.7;
+ * `recordPhoneConfirmation`, R1-S part 6b-ii). An account order that is
+ * `pending` is dispatched. The caller holds the parent order's lock, so the
+ * check cannot race a confirmation or a staff change.
+ */
+export function assertDispatchAllowed(
+  order: { verification_status: string; customer_user_id: string | null },
+  current: string
+) {
   if (VERIFICATION_HOLDS.has(order.verification_status)) {
     throw conflict(
       current,
       'This order is waiting for the platform to verify it. It can be packed but not shipped yet.'
+    )
+  }
+  if (order.customer_user_id === null && order.verification_status === 'pending') {
+    throw conflict(
+      current,
+      'Call the customer to confirm this order, and record it, before booking a courier.'
     )
   }
 }

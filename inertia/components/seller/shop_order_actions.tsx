@@ -24,9 +24,10 @@ import { ProblemAlert } from '~/components/forms/problem_alert'
 /*
  * Accepting and rejecting a shop order (docs/08 §2.5 `/orders` and
  * `/orders/{shopOrderNumber}` rows, §7.1, §7.3 tier 1; 02 J-12 steps 4 and
- * 5, AC-J12-03, AC-J12-05, AC-J12-10, AC-J12-14; R1-S part 6b-i). Which
- * actions an order offers is `shopOrderActions` (shared/ui/shop_order_actions.ts);
- * the server decides.
+ * 5, AC-J12-03, AC-J12-05, AC-J12-10, AC-J12-14; R1-S part 6b-i), and recording
+ * a guest order's phone confirmation (R1-S part 6b-ii). Which actions an order
+ * offers is `shopOrderActions` and `offersPhoneConfirmation`
+ * (shared/ui/shop_order_actions.ts); the server decides.
  *
  * - "Accept order" sends `acceptShopOrder` ⚷ after a tier 1 `ConfirmDialog`
  *   that says the customer is told and the seller cannot undo it. It has no
@@ -38,6 +39,10 @@ import { ProblemAlert } from '~/components/forms/problem_alert'
  *   dialog (08 §7.3 rule 3); the note is kept permanently, so it shows the
  *   permanent-note text (08 §7.1), and it is sent only when it holds
  *   something.
+ * - "Record phone confirmation" sends `recordPhoneConfirmation` ⚷ (proposed)
+ *   after a tier 1 `ConfirmDialog` that asks whether the customer confirmed the
+ *   order on the phone and says it cannot be undone. It has no fields: the
+ *   staff's verification notes are not the shop's (01 AC-FR-ORD-009-4).
  *
  * Each dialog makes one `Idempotency-Key` per intent (08 §7.3 rule 4): a
  * retry of the same values replays, and a changed reason or note starts a
@@ -61,7 +66,7 @@ import { ProblemAlert } from '~/components/forms/problem_alert'
  * gone, since a dialog opened from a button of its own has no trigger for
  * the primitive to return to.
  */
-export type OrderOutcome = 'accepted' | 'rejected'
+export type OrderOutcome = 'accepted' | 'rejected' | 'phone_confirmed'
 
 type RejectBody = Route.Body<'rejectShopOrder'>
 
@@ -85,6 +90,7 @@ const REJECTION_LABEL: Record<RejectionReason, Parameters<typeof t>[0]> = {
 const BUTTON_LABEL: Record<ShopOrderAction, Parameters<typeof t>[0]> = {
   accept: 'seller.order.accept',
   reject: 'seller.order.reject',
+  confirm_phone: 'seller.order.confirm_phone',
 }
 
 const REJECT_REASON_ID = 'reject-reason'
@@ -198,6 +204,68 @@ export function AcceptOrderDialog({
       onCloseAutoFocus={onCloseAutoFocus}
     >
       <ProblemAlert problem={problem} offline={offline} entity="shop_order" />
+    </ConfirmDialog>
+  )
+}
+
+export function PhoneConfirmationDialog({
+  shopSlug,
+  number,
+  open,
+  onOpenChange,
+  onDone,
+  onCloseAutoFocus,
+}: DialogProps) {
+  const mutation = useApiMutation()
+  const intentKey = useIntentKey<{ number: string }>()
+  const [problem, setProblem] = useState<Problem | null>(null)
+  const [offline, setOffline] = useState(false)
+
+  async function confirm() {
+    setProblem(null)
+    setOffline(false)
+    const key = intentKey.for({ number })
+    const outcome = await mutation.run(() =>
+      client.request('recordPhoneConfirmation', {
+        params: { shopSlug, shopOrderNumber: number },
+        headers: { 'Idempotency-Key': key },
+        timeout: 30_000,
+      })
+    )
+    if (!outcome) return
+    if (outcome.ok) {
+      onOpenChange(false)
+      onDone('phone_confirmed')
+      return
+    }
+    // After a timeout the confirmation may be recorded: the key stays, so a retry replays.
+    if ('offline' in outcome) {
+      setOffline(true)
+      return
+    }
+    const found = outcome.problem
+    if (found.code === 'RATE_LIMITED') return
+    setProblem(found)
+    reloadFor(found)
+  }
+
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t('seller.order.confirm_phone_title', { number })}
+      consequence={t('seller.order.confirm_phone_consequence')}
+      confirmLabel={t('seller.order.confirm_phone_confirm')}
+      pendingLabel={t('seller.order.confirming_phone')}
+      destructive={false}
+      pending={mutation.pending}
+      retryIn={mutation.retryIn}
+      onConfirm={() => void confirm()}
+      onCloseAutoFocus={onCloseAutoFocus}
+    >
+      {/* A refusal's `current_status` may be the order's verification status, which has no
+          badge: the server's detail says why instead. */}
+      <ProblemAlert problem={problem} offline={offline} />
     </ConfirmDialog>
   )
 }
@@ -366,6 +434,9 @@ export function OrderActionButtons({
       )}
       {dialog === 'accept' && <AcceptOrderDialog key={control.turn} {...dialogProps} />}
       {dialog === 'reject' && <RejectOrderDialog key={control.turn} {...dialogProps} />}
+      {dialog === 'confirm_phone' && (
+        <PhoneConfirmationDialog key={control.turn} {...dialogProps} />
+      )}
     </>
   )
 }

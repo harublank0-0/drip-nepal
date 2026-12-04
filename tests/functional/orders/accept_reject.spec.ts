@@ -194,6 +194,7 @@ test.group('T-ORD-017 acceptShopOrder', (group) => {
         rejection_reason: null,
         payment: { method: 'cod', status: 'awaiting_collection' },
         shipment_status: 'pending',
+        verification: { status: 'pending', method: null, verified_at: null },
       },
     })
 
@@ -407,6 +408,7 @@ test.group('T-ORD-017 rejectShopOrder and T-ORD-004 the COD part', (group) => {
         rejection_reason: 'cannot_fulfil',
         payment: { method: 'cod', status: 'cancelled' },
         shipment_status: null,
+        verification: { status: 'pending', method: null, verified_at: null },
       },
     })
 

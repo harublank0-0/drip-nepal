@@ -23,7 +23,7 @@ export const REJECTION_REASONS = [
 ] as const
 export type RejectionReason = (typeof REJECTION_REASONS)[number]
 
-export type ShopOrderAction = 'accept' | 'reject'
+export type ShopOrderAction = 'accept' | 'reject' | 'confirm_phone'
 
 // The live shipment states in which an accepted order can still be rejected. An accepted order
 // always has a live shipment (05 §6.3), so "none" is not offered, as the server refuses it.
@@ -39,6 +39,29 @@ export function shopOrderActions(
     return ['reject']
   }
   return []
+}
+
+/*
+ * Whether the order page offers "Record phone confirmation" (`recordPhoneConfirmation`,
+ * proposed; 05 §6.3, 01 FR-ORD-009, §4.7; R1-S part 6b-ii): a guest order
+ * (`phone_confirmation_required`, which `getShopOrder` sends) whose verification is
+ * still `pending`, while its shop order awaits acceptance or is accepted, for a caller
+ * who may process orders. Until it is recorded the courier booking is refused. An
+ * account order, and an order staff marked `review_required` or `failed`, offer nothing:
+ * the server refuses them (409). The list does not offer it.
+ */
+const CONFIRMABLE_SHOP_ORDERS: ReadonlySet<string> = new Set(['awaiting_acceptance', 'accepted'])
+
+export function offersPhoneConfirmation(
+  order: { status: string; verificationStatus: string; phoneConfirmationRequired: boolean },
+  mayProcess: boolean
+): boolean {
+  return (
+    mayProcess &&
+    order.phoneConfirmationRequired &&
+    order.verificationStatus === 'pending' &&
+    CONFIRMABLE_SHOP_ORDERS.has(order.status)
+  )
 }
 
 /*
