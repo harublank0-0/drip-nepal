@@ -5,8 +5,8 @@ import type { ShipmentStatus } from '#modules/orders/domain/shipment_status'
  * The shipment machines of docs/05 §6.3. The courier path: the vendor books,
  * the courier confirms, refuses or leaves the outcome unknown, picks the
  * parcel up and reports its way; the vendor still records the return to
- * origin. The manual path's own transitions arrive with
- * `recordFulfillmentEvent`.
+ * origin. The manual path (`MANUAL_SHIPMENT`, below) is the vendor's own
+ * entries through `recordFulfillmentEvent` (R1-S part 6d).
  */
 export const COURIER_SHIPMENT = defineMachine<ShipmentStatus>('shipment_courier', [
   ['pending', 'booking_requested'],
@@ -49,5 +49,22 @@ export const MOVING_COURIER_STATUSES = [
   'returning',
 ] as const
 
-// Most delivery attempts (A-47).
-export const MAX_DELIVERY_ATTEMPTS = 3
+// Most delivery attempts (A-47); the order page's rule shares it.
+export { MAX_DELIVERY_ATTEMPTS } from '#shared/orders/fulfillment_events'
+
+/*
+ * The manual path of docs/05 §6.3 (`logistics_account_id` null): every step is
+ * the vendor's `recordFulfillmentEvent`. `shipped` → `shipped` is the tracking
+ * correction, and `delivery_failed` → `shipped` the `reattempt` event.
+ */
+export const MANUAL_SHIPMENT = defineMachine<ShipmentStatus>('shipment_manual', [
+  ['pending', 'packed'],
+  ['pending', 'shipped'],
+  ['packed', 'shipped'],
+  ['shipped', 'shipped'],
+  ['shipped', 'delivered'],
+  ['shipped', 'delivery_failed'],
+  ['delivery_failed', 'shipped'],
+  ['delivery_failed', 'returning'],
+  ['returning', 'returned_to_origin'],
+])

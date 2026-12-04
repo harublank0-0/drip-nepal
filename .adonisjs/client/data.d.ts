@@ -21,6 +21,7 @@ import type LegalDocumentTransformer from '#transformers/legal_document_transfor
 import type LogisticsLocationTransformer from '#transformers/logistics/location_transformer'
 import type OrdersCustomerOrderTransformer from '#transformers/orders/customer_order_transformer'
 import type OrdersTrackedOrderTransformer from '#transformers/orders/tracked_order_transformer'
+import type SellerFulfillmentResultTransformer from '#transformers/seller/fulfillment_result_transformer'
 import type SellerInventoryTransformer from '#transformers/seller/inventory_transformer'
 import type SellerLogisticsTransformer from '#transformers/seller/logistics_transformer'
 import type SellerMediaTransformer from '#transformers/seller/media_transformer'
@@ -106,6 +107,10 @@ export namespace Data {
     }
   }
   export namespace Seller {
+    export type FulfillmentResult = InferData<SellerFulfillmentResultTransformer>
+    export namespace FulfillmentResult {
+      export type Variants = InferVariants<SellerFulfillmentResultTransformer>
+    }
     export type Inventory = InferData<SellerInventoryTransformer>
     export namespace Inventory {
       export type Variants = InferVariants<SellerInventoryTransformer>

@@ -43,6 +43,11 @@
   "event.shop_order_cancelled": "The package was cancelled",
   "event.shipment_shipped": "The package was handed to the courier",
   "event.shipment_delivered": "The package was delivered",
+  "event.shipment_packed": "The shop packed the package",
+  "event.shipment_tracking_updated": "The courier details were corrected",
+  "event.shipment_delivery_failed": "A delivery attempt failed",
+  "event.shipment_reattempt": "The package is out for delivery again",
+  "event.shipment_returning": "The package is being returned to the shop",
   "event.payment_cod_collected": "Cash was collected on delivery",
   "event.other": "The order was updated"
 }

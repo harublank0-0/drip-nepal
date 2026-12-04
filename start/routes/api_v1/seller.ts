@@ -109,6 +109,12 @@ router
         'recordPhoneConfirmation',
       ])
       .as('recordPhoneConfirmation')
+    router
+      .post('/orders/:shopOrderNumber/fulfillment-events', [
+        ShopOrdersController,
+        'recordFulfillmentEvent',
+      ])
+      .as('recordFulfillmentEvent')
     router.get('/logistics', [LogisticsController, 'show']).as('getLogisticsSettings')
     router.put('/logistics', [LogisticsController, 'replace']).as('replaceLogisticsSettings')
     router

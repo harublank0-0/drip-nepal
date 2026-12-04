@@ -3,9 +3,12 @@ import { SHIPMENT_STATUSES } from '#modules/orders/domain/shipment_status'
 import { SHOP_ORDER_REJECTION_REASONS } from '#modules/orders/domain/shop_order_rejection_reason'
 import { SHOP_ORDER_STATUSES } from '#modules/orders/domain/shop_order_status'
 import { ORDER_VERIFICATION_STATUSES } from '#modules/orders/domain/order_verification_status'
+import { DELIVERY_FAILURE_REASONS as SERVER_FAILURE_REASONS } from '#modules/orders/domain/delivery_failure_reason'
 import {
+  DELIVERY_FAILURE_REASONS,
   REJECTION_REASONS,
   courierActions,
+  fulfillmentActions,
   offersPhoneConfirmation,
   rejectionBody,
   shopOrderActions,
@@ -299,5 +302,104 @@ test.group('T-UI-035 the courier actions an order offers', () => {
       assert.deepEqual(courierActions(order({ shipmentStatus }), VENDOR, false), [])
       assert.deepEqual(courierActions(order({ shipmentStatus }), null, true), [])
     }
+  })
+})
+
+/*
+ * T-UI-053 (docs/10 §6; R1-S part 6d-i): the shop's own shipment steps the order page
+ * offers (08 §2.5 orders row; 05 §6.3 manual path), from `fulfillmentEventsFrom`, the rule
+ * of the server's 409: packed and shipped before the parcel leaves (shipped held back by
+ * the dispatch rule), then delivered, failed and the tracking correction, then a retry
+ * below three attempts and the send-back; failed and send-back hidden while the cash is
+ * recorded as collected; nothing on a booked parcel, before acceptance or after the order
+ * ended, or for a caller who may not process orders. The page only offers: the server
+ * decides.
+ */
+const parcel = (values: Partial<Parameters<typeof fulfillmentActions>[0]> = {}) => ({
+  status: 'accepted',
+  shipmentStatus: 'pending',
+  courierPath: false,
+  attemptCount: 0,
+  paymentStatus: 'awaiting_collection',
+  verificationStatus: 'verified',
+  phoneConfirmationRequired: false,
+  ...values,
+})
+
+test.group('T-UI-053 the shipment steps an order offers', () => {
+  test('T-UI-053 the steps from each state of a parcel the shop ships itself', ({ assert }) => {
+    const offered = (shipmentStatus: string, attemptCount = 1) =>
+      fulfillmentActions(parcel({ shipmentStatus, attemptCount }), true)
+    assert.deepEqual(offered('pending', 0), ['pack', 'ship'])
+    assert.deepEqual(offered('packed', 0), ['ship'])
+    assert.deepEqual(offered('shipped'), ['deliver', 'fail_delivery', 'correct_tracking'])
+    assert.deepEqual(offered('delivery_failed'), ['reattempt', 'send_back'])
+    assert.deepEqual(offered('delivery_failed', 3), ['send_back'])
+    for (const status of ['delivered', 'returning', 'returned_to_origin']) {
+      assert.deepEqual(offered(status), [], status)
+    }
+  })
+
+  test('T-UI-053 while the cash is recorded as collected, failed and send-back are hidden', ({
+    assert,
+  }) => {
+    const collected = (shipmentStatus: string) =>
+      fulfillmentActions(
+        parcel({ shipmentStatus, attemptCount: 1, paymentStatus: 'collected' }),
+        true
+      )
+    assert.deepEqual(collected('shipped'), ['deliver', 'correct_tracking'])
+    assert.deepEqual(collected('delivery_failed'), ['reattempt'])
+  })
+
+  test('T-UI-053 shipping is held back while the dispatch rule holds the order: {label}')
+    .with([
+      { label: 'staff review', verificationStatus: 'review_required', guest: false, ships: false },
+      { label: 'staff failed', verificationStatus: 'failed', guest: false, ships: false },
+      {
+        label: 'a guest order not confirmed',
+        verificationStatus: 'pending',
+        guest: true,
+        ships: false,
+      },
+      {
+        label: 'an account order still pending',
+        verificationStatus: 'pending',
+        guest: false,
+        ships: true,
+      },
+      {
+        label: 'a guest order confirmed',
+        verificationStatus: 'verified',
+        guest: true,
+        ships: true,
+      },
+    ])
+    .run(({ assert }, { verificationStatus, guest, ships }) => {
+      assert.deepEqual(
+        fulfillmentActions(parcel({ verificationStatus, phoneConfirmationRequired: guest }), true),
+        ships ? ['pack', 'ship'] : ['pack']
+      )
+    })
+
+  test('T-UI-053 nothing on a booked parcel, outside an accepted order, or without the permission', ({
+    assert,
+  }) => {
+    for (const shipmentStatus of SHIPMENT_STATUSES) {
+      assert.deepEqual(
+        fulfillmentActions(parcel({ shipmentStatus, courierPath: true }), true),
+        [],
+        shipmentStatus
+      )
+      assert.deepEqual(fulfillmentActions(parcel({ shipmentStatus }), false), [], shipmentStatus)
+    }
+    for (const status of SHOP_ORDER_STATUSES.filter((value) => value !== 'accepted')) {
+      assert.deepEqual(fulfillmentActions(parcel({ status }), true), [], status)
+    }
+    assert.deepEqual(fulfillmentActions(parcel({ shipmentStatus: null }), true), [])
+  })
+
+  test('T-UI-053 the dialog lists the reasons the server takes', ({ assert }) => {
+    assert.sameMembers([...DELIVERY_FAILURE_REASONS], [...SERVER_FAILURE_REASONS])
   })
 })

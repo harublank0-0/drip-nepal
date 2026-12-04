@@ -1,10 +1,12 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
 import { acceptShopOrder } from '#modules/orders/actions/accept_shop_order'
+import { recordFulfillmentEvent } from '#modules/orders/actions/record_fulfillment_event'
 import { recordPhoneConfirmation } from '#modules/orders/actions/record_phone_confirmation'
 import { rejectShopOrder } from '#modules/orders/actions/reject_shop_order'
 import { sellerShopOrderView, shopOrderList } from '#modules/orders/queries'
 import { assertShopGate, assertShopPermission, shopMay } from '#modules/shops/permissions'
+import { fulfillmentResultJson } from '#transformers/seller/fulfillment_result_transformer'
 import { shopOrderOutcomeJson } from '#transformers/seller/shop_order_outcome_transformer'
 import {
   shopOrderListItemJson,
@@ -14,7 +16,13 @@ import { closedQuery } from '#controllers/support/cursor'
 import { idempotencyScope, sellerActor, sendIdempotent } from '#controllers/support/http'
 import { shopOrderListFilters, shopOrderListQuery } from '#controllers/support/shop_order_list'
 import { assertKnownMembers } from '#validators/support/strict_keys'
-import { REJECT_SHOP_ORDER_MEMBERS, rejectShopOrderValidator } from '#validators/seller/orders'
+import {
+  assertFulfillmentEventFields,
+  FULFILLMENT_EVENT_MEMBERS,
+  recordFulfillmentEventValidator,
+  REJECT_SHOP_ORDER_MEMBERS,
+  rejectShopOrderValidator,
+} from '#validators/seller/orders'
 
 /*
  * The shop's orders (docs/06 §13.5 `listShopOrders`, `getShopOrder`, `acceptShopOrder`,
@@ -28,7 +36,7 @@ import { REJECT_SHOP_ORDER_MEMBERS, rejectShopOrderValidator } from '#validators
  * open while `active` or `suspended`), and only then its query parameters, so a
  * member without the permission gets 403 whatever the query string holds. A masked
  * name that does not decrypt is logged on the request's logger (the transformer's
- * `MaskOptions`). Fulfilment comes with R1-S part 6d. The seller's order pages read the
+ * `MaskOptions`). Fulfilment events since R1-S part 6d-i. The seller's order pages read the
  * same queries and transformer
  * (app/controllers/seller/orders/orders_controller.ts), so a prop and an answer
  * cannot drift. Like every API answer, each is `private, no-store` (the security
@@ -55,6 +63,10 @@ import { REJECT_SHOP_ORDER_MEMBERS, rejectShopOrderValidator } from '#validators
  * - `recordPhoneConfirmation` ⚷ (proposed; R1-S part 6b-ii): the shop records that
  *   the customer of a guest order confirmed it on the phone, under the same permission,
  *   gate and rules as accepting; no body. It answers `ShopOrderOutcome`.
+ * - `recordFulfillmentEvent` ⚷ (R1-S part 6d-i): one step of the parcel's journey on the
+ *   manual path (05 §6.3), under the same permission, gate and rules as accepting. The
+ *   body is `FulfillmentEventRequest`; which members go with which event is
+ *   `assertFulfillmentEventFields`. It answers `FulfillmentResult`, with no recipient.
  */
 export default class ShopOrdersController {
   // listShopOrders
@@ -168,6 +180,44 @@ export default class ShopOrdersController {
         actor: sellerActor(ctx),
         idempotency: idempotencyScope(ctx, 'recordPhoneConfirmation', {}),
         present: (outcome) => ({ data: shopOrderOutcomeJson(outcome) }),
+      }
+    )
+    return sendIdempotent(ctx, result)
+  }
+
+  // recordFulfillmentEvent ⚷
+  async recordFulfillmentEvent(ctx: HttpContext) {
+    closedQuery(ctx, [])
+    assertShopPermission(ctx.shop, 'shop.orders.process')
+    assertShopGate(ctx.shop, 'orders_process')
+    assertKnownMembers(ctx.request.body(), FULFILLMENT_EVENT_MEMBERS)
+    const input = await ctx.request.validateUsing(recordFulfillmentEventValidator)
+    assertFulfillmentEventFields(input)
+    const values = {
+      event: input.event,
+      courier_name: input.courier_name ?? null,
+      tracking_number: input.tracking_number ?? null,
+      tracking_url: input.tracking_url ?? null,
+      failure_reason: input.failure_reason ?? null,
+      note: input.note ?? null,
+      items: input.items ?? null,
+    }
+    const result = await recordFulfillmentEvent(
+      {
+        shopId: ctx.shop.id,
+        shopOrderNumber: String(ctx.params.shopOrderNumber),
+        event: values.event,
+        courierName: values.courier_name,
+        trackingNumber: values.tracking_number,
+        trackingUrl: values.tracking_url,
+        failureReason: values.failure_reason,
+        note: values.note,
+      },
+      {
+        actor: sellerActor(ctx),
+        // An omitted, null or blank optional member is one request (06 §7.2).
+        idempotency: idempotencyScope(ctx, 'recordFulfillmentEvent', values),
+        present: (outcome) => ({ data: fulfillmentResultJson(outcome) }),
       }
     )
     return sendIdempotent(ctx, result)

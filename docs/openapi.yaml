@@ -5065,6 +5065,11 @@ paths:
         customer; identical values are a 200 no-op with no event row (05 §6.3).
         A disallowed event is 409 `INVALID_STATE_TRANSITION` with `current_status` and
         `allowed_events`. Idempotency: ⚷, 24 h. Release R1·M6.
+        Built in R1-S part 6d-i (2026-12-04) for every event but `returned_to_origin`, which
+        answers 409 `INVALID_STATE_TRANSITION` until part 6d-ii builds it with its restock. A
+        repeated `packed` is a 200 that writes nothing; the tracking correction replaces the
+        three tracking fields as sent, so an omitted or blank one is cleared. A detail member
+        sent with another event is 422 `not_allowed`, a missing one 422 `required`.
       x-release: R1·M6
       x-permission: shop.orders.process
       x-idempotency: { required: true, retention_hours: 24 }
@@ -13537,3 +13542,7 @@ components:
 #     the courier, the district's suggestion aside), so the order page can show a booking's
 #     state, the booking form knows to ask for both branches, and an order whose district has
 #     no matched branch can still be booked (R1-S part 6c-ii).
+# 84. `recordFulfillmentEvent` built (2026-12-04; 06 note 95): the description says what R1-S
+#     part 6d-i builds (every event but `returned_to_origin`, which follows in part 6d-ii), that
+#     a repeated `packed` writes nothing, that the tracking correction replaces the three fields
+#     as sent, and the 422 codes of the per-event members. The schemas are unchanged.

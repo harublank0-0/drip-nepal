@@ -7,6 +7,7 @@ import { can } from '~/lib/permissions'
 import { ShopOrderView, type SellerShopOrder } from '~/components/seller/shop_order_view'
 import { focusPageHeading, type OrderOutcome } from '~/components/seller/shop_order_actions'
 import type { CourierOutcome } from '~/components/seller/courier_shipment_actions'
+import type { FulfillmentOutcome } from '~/components/seller/fulfillment_actions'
 import type { CourierSettingsView } from '@shared/ui/shop_order_actions'
 
 /*
@@ -18,7 +19,8 @@ import type { CourierSettingsView } from '@shared/ui/shop_order_actions'
  * window is the `current_shop` permission (`shop.customer_contact.view`); the server
  * alone decides what is sent.
  *
- * Accept and reject are offered to a role with `shop.orders.process` while the shop's
+ * Accept and reject, the courier booking (R1-S part 6c-ii) and the shop's own shipment
+ * steps (R1-S part 6d-i) are offered to a role with `shop.orders.process` while the shop's
  * status opens the `orders_process` gate (`ordersProcessable`: `active`, or `suspended`
  * in `fulfill_existing` mode). After one a toast says what happened, the page is read
  * again so the order shows its new status, and focus goes to the heading, since the
@@ -28,12 +30,22 @@ import type { CourierSettingsView } from '@shared/ui/shop_order_actions'
 // `courier_settings` only for a member who may book (`shop.orders.process`, R1-S part 6c-ii).
 type Props = InertiaProps<{ order: SellerShopOrder; courier_settings?: CourierSettingsView }>
 
-const DONE_MESSAGE: Record<OrderOutcome | CourierOutcome, Parameters<typeof t>[0]> = {
+const DONE_MESSAGE: Record<
+  OrderOutcome | CourierOutcome | FulfillmentOutcome,
+  Parameters<typeof t>[0]
+> = {
   accepted: 'seller.order.accepted_done',
   rejected: 'seller.order.rejected_done',
   phone_confirmed: 'seller.order.phone_confirmed_done',
   booked: 'seller.order.booked_done',
   booking_cancelled: 'seller.order.booking_cancelled_done',
+  packed: 'seller.order.fulfil.packed_done',
+  shipped: 'seller.order.fulfil.shipped_done',
+  tracking_corrected: 'seller.order.fulfil.tracking_corrected_done',
+  delivered: 'seller.order.fulfil.delivered_done',
+  delivery_failed: 'seller.order.fulfil.delivery_failed_done',
+  reattempted: 'seller.order.fulfil.reattempted_done',
+  sent_back: 'seller.order.fulfil.sent_back_done',
 }
 
 export default function SellerOrder({
@@ -43,7 +55,7 @@ export default function SellerOrder({
 }: Props) {
   if (!current) return null
 
-  function onProcessed(outcome: OrderOutcome | CourierOutcome) {
+  function onProcessed(outcome: OrderOutcome | CourierOutcome | FulfillmentOutcome) {
     toast.success(t(DONE_MESSAGE[outcome], { number: order.number }))
     router.reload({ onFinish: focusPageHeading })
   }

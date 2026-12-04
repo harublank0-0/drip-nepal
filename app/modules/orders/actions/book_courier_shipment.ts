@@ -100,7 +100,9 @@ export async function lockShipmentChain(
  */
 export function assertDispatchAllowed(
   order: { verification_status: string; customer_user_id: string | null },
-  current: string
+  current: string,
+  // Which dispatch the detail names: a courier booking, or the shop's own `shipped` (part 6d).
+  step: 'book' | 'ship' = 'book'
 ) {
   if (VERIFICATION_HOLDS.has(order.verification_status)) {
     throw conflict(
@@ -111,7 +113,9 @@ export function assertDispatchAllowed(
   if (order.customer_user_id === null && order.verification_status === 'pending') {
     throw conflict(
       current,
-      'Call the customer to confirm this order, and record it, before booking a courier.'
+      step === 'book'
+        ? 'Call the customer to confirm this order, and record it, before booking a courier.'
+        : 'Call the customer to confirm this order, and record it, before shipping it.'
     )
   }
 }
