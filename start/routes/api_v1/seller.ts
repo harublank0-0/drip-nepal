@@ -103,6 +103,12 @@ router
     router
       .post('/orders/:shopOrderNumber/reject', [ShopOrdersController, 'rejectShopOrder'])
       .as('rejectShopOrder')
+    router
+      .post('/orders/:shopOrderNumber/phone-confirmation', [
+        ShopOrdersController,
+        'recordPhoneConfirmation',
+      ])
+      .as('recordPhoneConfirmation')
     router.get('/logistics', [LogisticsController, 'show']).as('getLogisticsSettings')
     router.put('/logistics', [LogisticsController, 'replace']).as('replaceLogisticsSettings')
     router

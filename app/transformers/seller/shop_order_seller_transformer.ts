@@ -212,7 +212,12 @@ export function shopOrderSellerJson(
     },
     shipment: shipmentJson(shopOrder.shipment),
     timeline: shopOrder.events.map((event) => ({ type: event.type, at: event.at.toISOString() })),
-    verification: { status: shopOrder.verificationStatus },
+    verification: {
+      status: shopOrder.verificationStatus,
+      method: shopOrder.verificationMethod,
+      verified_at: shopOrder.verifiedAt?.toISOString() ?? null,
+      phone_confirmation_required: shopOrder.phoneConfirmationRequired,
+    },
     recipient: recipientJson(shopOrder, visible),
     recipient_masked: recipientMaskedJson(
       {

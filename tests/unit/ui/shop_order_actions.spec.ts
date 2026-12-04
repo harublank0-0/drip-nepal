@@ -2,8 +2,10 @@ import { test } from '@japa/runner'
 import { SHIPMENT_STATUSES } from '#modules/orders/domain/shipment_status'
 import { SHOP_ORDER_REJECTION_REASONS } from '#modules/orders/domain/shop_order_rejection_reason'
 import { SHOP_ORDER_STATUSES } from '#modules/orders/domain/shop_order_status'
+import { ORDER_VERIFICATION_STATUSES } from '#modules/orders/domain/order_verification_status'
 import {
   REJECTION_REASONS,
+  offersPhoneConfirmation,
   rejectionBody,
   shopOrderActions,
   shownShipmentStatus,
@@ -151,5 +153,32 @@ test.group('T-ORD-017 the shipment the pages show', () => {
         )
       }
       assert.isNull(shownShipmentStatus(status, null))
+    })
+})
+
+/*
+ * T-ORD-018 (docs/10 §6; R1-S part 6b-ii): the order page offers "Record phone
+ * confirmation" for a guest order still `pending` while its shop order awaits acceptance
+ * or is accepted, to a caller who may process orders, table-driven over every shop order
+ * status and verification status.
+ */
+test.group('T-ORD-018 the phone confirmation an order offers', () => {
+  test('T-ORD-018 offered exactly for a guest order still pending: {status}')
+    .with(SHOP_ORDER_STATUSES.map((status) => ({ status })))
+    .run(({ assert }, { status }) => {
+      const open = status === 'awaiting_acceptance' || status === 'accepted'
+      for (const verificationStatus of ORDER_VERIFICATION_STATUSES) {
+        const guest = { status, verificationStatus, phoneConfirmationRequired: true }
+        assert.equal(
+          offersPhoneConfirmation(guest, true),
+          open && verificationStatus === 'pending',
+          `${status} ${verificationStatus}`
+        )
+        assert.isFalse(offersPhoneConfirmation(guest, false), 'never without the permission')
+        assert.isFalse(
+          offersPhoneConfirmation({ ...guest, phoneConfirmationRequired: false }, true),
+          'never for an account order'
+        )
+      }
     })
 })

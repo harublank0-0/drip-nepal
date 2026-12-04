@@ -78,7 +78,8 @@ export function assertShopOwner(shop: SellerContext, detail: string) {
  *   which allows named operations only (`getShopShipping` and
  *   `replaceShopShipping` among them, not these), so active only;
  * - `orders_process`, the "orders process" column (`acceptShopOrder`,
- *   `rejectShopOrder`, R1-S part 6b-i, and courier booking): active, or
+ *   `rejectShopOrder`, R1-S part 6b-i, `recordPhoneConfirmation`, part 6b-ii,
+ *   and courier booking): active, or
  *   suspended in `fulfill_existing` mode, refused `frozen` and otherwise
  *   (`ordersProcessable`, which the seller order pages share);
  * - `products_view` (`listShopProducts`, `getShopProduct`): active, or

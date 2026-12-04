@@ -7,7 +7,8 @@ import { clearableNfcText } from '#validators/support/nfc_text'
  * `rejectShopOrder` (docs/06 §13.5; `RejectShopOrderRequest` in openapi.yaml; 05 §6.1;
  * 02 J-12 steps 5 and 6; R1-S part 6b-i). The members are the whole input: anything
  * else, `shop_id` included, is refused with `unknown_field` before this runs
- * (`assertKnownMembers`, T-SEC-003). `acceptShopOrder` takes no body.
+ * (`assertKnownMembers`, T-SEC-003). `acceptShopOrder` and `recordPhoneConfirmation` take
+ * no body.
  *
  * - `scope`: `all` rejects every remaining unit. `items`, which rejects some lines or
  *   units and keeps the rest, is part of the contract but waits until after the launch

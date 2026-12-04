@@ -621,7 +621,12 @@ test.group('T-ORD-016 getShopOrder', (group) => {
           type: event.type,
           at: new Date(event.created_at).toISOString(),
         })),
-        verification: { status: 'pending' },
+        verification: {
+          status: 'pending',
+          method: null,
+          verified_at: null,
+          phone_confirmation_required: true,
+        },
         recipient: {
           name: 'Sita Shrestha',
           phone: PHONE_E164,

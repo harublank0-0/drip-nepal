@@ -256,6 +256,12 @@ Evidence: 12 §9 part 6 left this to the part with two routes and recommended th
           owner chose it on 2026-12-03.
 ADR: none
 Docs updated: 12 §9 (R1-S part 6); 05 §6.3, 06 §13.5, 07 §4.3 and §4.5, openapi with part 6b  |  Status: Decided
+Edited 2026-12-04: built in R1-S part 6b-ii as recordPhoneConfirmation (proposed), listed in
+        06 §13.8 with the other proposed operations (§13.5 points to it); 07 §4.3 needed no
+        change, as shop.orders.process already exists. Docs updated: 01 (FR-ORD-009, note 59),
+        02 (J-12, note 53), 04a §11.1 (04 note 69), 05 (§6.3, note 50), 06 (§7.7, §13.5,
+        §13.8, note 93), 07 (§4.4, §4.5, note 92), 08 (§2.5, note 126), 10 (§6, note 141),
+        12 (§9, note 122), openapi (note 82).
 ```
 
 ```text
@@ -1566,3 +1572,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 74. **Guest tracking and SMS (2026-12-01, R1-S part 5a).** §2.3 logs the product owner's decision that a guest tracks an order by its number and phone, with the email's signed link as a second path, and §2.2 adds OD-69, whether and when order messages go by SMS.
 75. **OD-69 decided (2026-12-01).** §2.2 marks OD-69 decided and §2.3 logs it: order messages go by SMS before the R1-S public launch, built after part 5 and before part 7, not now; §5's R1-S row names the SMS among what the launch needs.
 76. **The phone confirmation of guest orders (2026-12-03, R1-S part 6).** §2.3 logs the product owner's choice of a seller operation for recording a guest order's phone confirmation ([12 note 120](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
+77. **The phone confirmation of guest orders built (2026-12-04, R1-S part 6b-ii).** §2.3's entry of 2026-12-03 gains an edit line: the operation is built as `recordPhoneConfirmation` (proposed) and listed in 06 §13.8 with the other proposed operations, and the documents it changed ([12 note 122](12-roadmap-and-backlog.md#consistency-notes-for-editor)).

@@ -5003,7 +5003,11 @@ paths:
                       shipment: null
                       timeline:
                         - { type: shop_order.placed, at: '2026-10-02T06:00:01.250Z' }
-                      verification: { status: pending }
+                      verification:
+                        status: pending
+                        method: null
+                        verified_at: null
+                        phone_confirmation_required: true
                       recipient:
                         name: Sita Shrestha
                         phone: '+9779841234567'
@@ -6208,6 +6212,7 @@ paths:
                       rejection_reason: null
                       payment: { method: cod, status: awaiting_collection }
                       shipment_status: pending
+                      verification: { status: pending, method: null, verified_at: null }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -6298,12 +6303,86 @@ paths:
                       rejection_reason: out_of_stock
                       payment: { method: cod, status: cancelled }
                       shipment_status: null
+                      verification: { status: pending, method: null, verified_at: null }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /api/v1/seller/shops/{shopSlug}/orders/{shopOrderNumber}/phone-confirmation:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+      - $ref: '#/components/parameters/ShopOrderNumber'
+    post:
+      operationId: recordPhoneConfirmation
+      tags: [Seller]
+      summary: Record a guest order's phone confirmation (proposed)
+      description: |
+        Proposed (06 §13.8; risks §2.3, decided 2026-12-03); waits for the product owner's
+        approval. The shop records that it called the customer of a guest order and the customer
+        confirmed it (01 §4.7, FR-ORD-009): the order's `verification_status` `pending` to
+        `verified`, `verification_method` `phone_call`, `verified_at`. Until then a guest order's
+        courier booking is refused (05 §6.3 dispatch rule, T-ORD-011).
+        Actor, gate and scope as `acceptShopOrder`: `shop.orders.process`, the status gate
+        `orders_process` (07 §4.4), `{shopOrderNumber}` inside the shop with `acceptance_due_at IS
+        NOT NULL` (07 §5.2 rule 0), else the one 404 body (T-SEC-001). No body and no query
+        parameter: a body member is 422 `unknown_field` (T-SEC-003), a query parameter 400
+        `INVALID_QUERY_PARAMETER`.
+        Rules, each 409 `INVALID_STATE_TRANSITION` with a `detail`: the shop order is
+        `awaiting_acceptance` or `accepted` (else `current_status` is the shop order's); the order
+        is a guest order, with no `customer_user_id`; its verification is `pending` (staff's
+        `review_required` and `failed` included, `current_status` is the verification status).
+        Side effects, in one transaction with the order, shop order and shipment rows locked (05
+        §4.4): the order's compare-and-set on `verification_status = 'pending'`, and audit
+        `order.verify`; no event, email or job. The confirmation belongs to the order, so it
+        covers every shop order of it. The answer is the `ShopOrderOutcome`.
+        Idempotency: ⚷, 24 h; the same key replays the stored answer, another key after the
+        confirmation is 409. T-ORD-018, T-SEC-001, T-SEC-003, T-SEC-030, T-SEC-031. Release R1·M6,
+        built in R1-S part 6b-ii.
+      x-release: R1·M6
+      x-proposed: true
+      x-permission: shop.orders.process
+      x-idempotency: { required: true, retention_hours: 24 }
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The order is `verified` by `phone_call`.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Idempotency-Replayed: { $ref: '#/components/headers/Idempotency-Replayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopOrderOutcomeResponse' }
+              examples:
+                confirmed:
+                  summary: A guest order confirmed on the phone before it was accepted
+                  value:
+                    data:
+                      number: DN-7K3M9QX-1
+                      order_number: DN-7K3M9QX
+                      status: awaiting_acceptance
+                      accepted_at: null
+                      rejected_at: null
+                      rejection_reason: null
+                      payment: { method: cod, status: awaiting_collection }
+                      shipment_status: null
+                      verification:
+                        status: verified
+                        method: phone_call
+                        verified_at: '2026-10-02T09:12:04.310Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/UnprocessableContent' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
@@ -6459,7 +6538,9 @@ paths:
         shop and released to the vendor, else 404; the account, pickup address and branches are
         checked below.
         Rules (05 §6.3), each 409 `INVALID_STATE_TRANSITION` unless marked 422: the parent
-        order's verification allows dispatch (the OD-57 dispatch rule, T-ORD-011); the shop
+        order's verification allows dispatch (the OD-57 dispatch rule, T-ORD-011: not
+        `review_required` or `failed`, and for a guest order not `pending` until the shop records
+        its phone confirmation, `recordPhoneConfirmation`, R1-S part 6b-ii); the shop
         order is `accepted`; its live shipment is `pending` or `packed` (`pending|packed →
         booking_requested`); the shop's `fulfillment_mode` is `vendor` or `platform` (`manual`
         refuses it) and courier booking is
@@ -11326,12 +11407,31 @@ components:
         verification:
           type: object
           additionalProperties: false
-          required: [status]
+          required: [status, method, verified_at, phone_confirmation_required]
           properties:
             status:
               type: string
               description: '`orders.verification_status` (04a §11.1; OD-57).'
               enum: [pending, verified, review_required, failed]
+            method:
+              description: |
+                `orders.verification_method`: `phone_call`, `sms_otp` or `manual` (A-55); `null`
+                while `pending` (R1-S part 6b-ii).
+              oneOf:
+                - type: string
+                  enum: [phone_call, sms_otp, manual]
+                - type: 'null'
+            verified_at:
+              description: When it was verified; set exactly while `status` is `verified`.
+              oneOf:
+                - $ref: '#/components/schemas/Timestamp'
+                - type: 'null'
+            phone_confirmation_required:
+              type: boolean
+              description: |
+                A guest order, which the shop confirms by phone before booking a courier (01 §4.7,
+                FR-ORD-009; `recordPhoneConfirmation`, R1-S part 6b-ii). The flag stands in for
+                `customer_user_id`, which is never sent.
         recipient:
           description: Unmasked only as 07 §5.2 rules 1 and 2 allow, else `null`.
           oneOf:
@@ -11385,9 +11485,10 @@ components:
     ShopOrderOutcome:
       type: object
       description: |
-        What `acceptShopOrder` and `rejectShopOrder` answer (`ShopOrderOutcomeTransformer`): a few
-        members of the shop order, never a recipient, a note, an email or an ID, because the answer
-        is stored with the idempotency key and replayed (06 §7.5).
+        What `acceptShopOrder`, `rejectShopOrder` and `recordPhoneConfirmation` answer
+        (`ShopOrderOutcomeTransformer`): a few members of the shop order and its order's
+        verification, never a recipient, a note, an email or an ID, because the answer is stored
+        with the idempotency key and replayed (06 §7.5).
       additionalProperties: false
       required:
         [
@@ -11399,6 +11500,7 @@ components:
           rejection_reason,
           payment,
           shipment_status,
+          verification,
         ]
       properties:
         number: { $ref: '#/components/schemas/ShopOrderNumber' }
@@ -11430,6 +11532,28 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ShipmentStatus'
             - type: 'null'
+        verification:
+          type: object
+          description: |
+            The order's verification (04a §11.1; OD-57; R1-S part 6b-ii), never the staff notes
+            (01 AC-FR-ORD-009-4).
+          additionalProperties: false
+          required: [status, method, verified_at]
+          properties:
+            status:
+              type: string
+              enum: [pending, verified, review_required, failed]
+            method:
+              description: '`phone_call`, `sms_otp` or `manual` (A-55); `null` while `pending`.'
+              oneOf:
+                - type: string
+                  enum: [phone_call, sms_otp, manual]
+                - type: 'null'
+            verified_at:
+              description: Set exactly while `status` is `verified`.
+              oneOf:
+                - $ref: '#/components/schemas/Timestamp'
+                - type: 'null'
     ShopOrderOutcomeResponse:
       type: object
       additionalProperties: false
@@ -13327,3 +13451,10 @@ components:
 #     decision writes when it changes the parent's status and which the shop order's own
 #     event of that decision already says (R1-S part 6b-i review). No schema changes. `rejectShopOrder`'s 409 says that
 #     `current_status` is the shop order's and `detail` says why, as 06 §5.1 defines it.
+# 82. The seller's phone confirmation of a guest order (2026-12-04; 06 note 93): the path
+#     `recordPhoneConfirmation` (`POST /api/v1/seller/shops/{shopSlug}/orders/{shopOrderNumber}/
+#     phone-confirmation`), proposed (`x-proposed`) and built in R1-S part 6b-ii, ⚷ with no body.
+#     `ShopOrderOutcome` gains the required `verification` (`status`, `method`, `verified_at`)
+#     for the three operations that answer it, and the seller order's `verification` gains
+#     `method`, `verified_at` and `phone_confirmation_required`. `bookCourierShipment`'s rules
+#     add that a guest order still `pending` is not booked.

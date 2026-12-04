@@ -67,6 +67,7 @@ export interface ApiDefinition {
   getShopOrder: typeof routes['getShopOrder']
   acceptShopOrder: typeof routes['acceptShopOrder']
   rejectShopOrder: typeof routes['rejectShopOrder']
+  recordPhoneConfirmation: typeof routes['recordPhoneConfirmation']
   getLogisticsSettings: typeof routes['getLogisticsSettings']
   replaceLogisticsSettings: typeof routes['replaceLogisticsSettings']
   createShopCourierAccount: typeof routes['createShopCourierAccount']
