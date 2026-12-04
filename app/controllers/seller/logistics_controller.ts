@@ -1,14 +1,12 @@
 import type { HttpContext } from '@adonisjs/core/http'
-import { appUrl } from '#config/app'
 import { DomainError } from '#exceptions/domain_error'
 import {
   createShopCourierAccount,
   disableShopCourierAccount,
   rekeyShopCourierAccount,
 } from '#modules/logistics/actions/courier_accounts'
-import { courierCallbackToken } from '#modules/logistics/actions/courier_calls'
 import { replaceLogisticsSettings } from '#modules/logistics/actions/logistics_settings'
-import { accountsUsableByShop, logisticsSettings, shopAccount } from '#modules/logistics/queries'
+import { shopAccount } from '#modules/logistics/queries'
 import { confirmPassword } from '#modules/identity/actions/confirm_password'
 import { accountHasUnfinishedShipments, pickupAddressReferenced } from '#modules/orders/queries'
 import {
@@ -29,6 +27,7 @@ import {
   sendIdempotent,
   setEtag,
 } from '#controllers/support/http'
+import { shopLogistics } from '#controllers/support/shop_logistics'
 import { assertKnownMembers } from '#validators/support/strict_keys'
 import {
   COURIER_ACCOUNT_MEMBERS,
@@ -58,24 +57,11 @@ export default class LogisticsController {
   async show(ctx: HttpContext) {
     assertShopPermission(ctx.shop, 'shop.shipping.manage')
     assertShopGate(ctx.shop, 'logistics')
-    const settings = await logisticsSettings(ctx.shop.id)
-    const accounts = await accountsUsableByShop(ctx.shop.id)
+    const logistics = await shopLogistics(ctx.shop.id, ctx.shop.actor === 'owner')
     const addresses = await livePickupAddresses(ctx.shop.id)
-    const owner = ctx.shop.actor === 'owner'
-    setEtag(ctx, settings.version)
+    setEtag(ctx, logistics.settings.version)
     return {
-      data: {
-        settings: settingsJson(settings),
-        accounts: accounts.map((account) => ({
-          ...accountJson(account),
-          // Only the shop's own accounts: staff register a platform-owned account's callback.
-          callback_url:
-            owner && account.ownerType === 'shop'
-              ? callbackUrl(account.providerCode, account.id)
-              : null,
-        })),
-        pickup_addresses: addresses.map(pickupAddressJson),
-      },
+      data: { ...logistics.json, pickup_addresses: addresses.map(pickupAddressJson) },
     }
   }
 
@@ -233,12 +219,6 @@ export default class LogisticsController {
     assertShopPermission(ctx.shop, 'shop.shipping.manage')
     assertShopGate(ctx.shop, 'logistics')
   }
-}
-
-function callbackUrl(providerCode: string, accountId: string) {
-  const token = courierCallbackToken(accountId)
-  if (!token) return null
-  return `${appUrl.replace(/\/$/, '')}/api/v1/webhooks/couriers/${providerCode}/${accountId}?token=${token}`
 }
 
 function fieldsFrom(input: {
