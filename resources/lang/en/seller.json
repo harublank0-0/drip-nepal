@@ -551,6 +551,8 @@
   "shipping.courier.mode.platform_unavailable": "DripNepal's account can't be chosen now: your shop has its own active account, or DripNepal no longer allows it.",
   "shipping.courier.default_account": "Account to book with (required)",
   "shipping.courier.default_account_placeholder": "Choose an account",
+  "shipping.courier.saved_account_unusable": "The account you book with can't be used now: Nepal Can Move is checking it, refused it, or it is suspended. Choose another account or ship parcels yourself, then save.",
+  "shipping.courier.disable_parcels_moving": "A parcel booked on this account is still on its way. You can disable the account once every parcel on it is delivered or back with you.",
   "shipping.courier.booking_off": "DripNepal has switched courier booking off for your shop. Contact DripNepal to turn it back on.",
   "shipping.courier.save": "Save",
   "shipping.courier.saving": "Saving…",

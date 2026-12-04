@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Head } from '@inertiajs/react'
 import { formatNPR } from '@shared/format/money'
 import { profileEditable } from '@shared/ui/shop_access'
@@ -62,8 +62,19 @@ export default function SellerShipping({
   logistics,
   current_shop: current,
 }: Props) {
-  // "Saved" outlives the settings form, which is mounted again once the props catch up.
+  // "Saved" outlives the settings form, which is mounted again once the props catch up, so
+  // focus goes to it after a save, and to the heading after a discard (08 §7.3 rule 1).
   const [courierSaved, setCourierSaved] = useState(false)
+  const [courierFocus, setCourierFocus] = useState<{ target: 'saved' | 'heading'; turn: number }>()
+  const savedRef = useRef<HTMLDivElement>(null)
+  const modeHeadingRef = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (!courierFocus) return
+    if (courierFocus.target === 'saved') savedRef.current?.focus()
+    else modeHeadingRef.current?.focus()
+  }, [courierFocus])
+  const focusCourier = (target: 'saved' | 'heading') =>
+    setCourierFocus((previous) => ({ target, turn: (previous?.turn ?? 0) + 1 }))
   if (!current) return null
   const permitted = can(current, 'shop.shipping.manage')
   const editable = permitted && profileEditable(current.status, current.role)
@@ -120,11 +131,15 @@ export default function SellerShipping({
               <p className="text-muted-foreground">{t('seller.shipping.courier.intro')}</p>
             </div>
             <div className="space-y-4">
-              <h3 className="font-heading text-lg font-semibold tracking-tight">
+              <h3
+                ref={modeHeadingRef}
+                tabIndex={-1}
+                className="font-heading text-lg font-semibold tracking-tight outline-none"
+              >
                 {t('seller.shipping.courier.mode_heading')}
               </h3>
               {courierSaved && (
-                <Alert role="status">
+                <Alert ref={savedRef} tabIndex={-1} role="status" className="outline-none">
                   <AlertDescription>{t('seller.shipping.courier.saved')}</AlertDescription>
                 </Alert>
               )}
@@ -133,7 +148,14 @@ export default function SellerShipping({
                 settings={logistics.settings}
                 accounts={logistics.accounts}
                 slug={current.slug}
-                onSaved={() => setCourierSaved(true)}
+                onSaved={() => {
+                  setCourierSaved(true)
+                  focusCourier('saved')
+                }}
+                onDiscarded={() => {
+                  setCourierSaved(false)
+                  focusCourier('heading')
+                }}
                 onEdited={() => setCourierSaved(false)}
               />
             </div>

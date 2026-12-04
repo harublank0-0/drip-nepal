@@ -94,13 +94,15 @@ test.group('T-UI-035 the courier modes the Shipping page offers', () => {
     assert.deepEqual(accountsForMode('manual', all), [])
   })
 
-  test('T-UI-035 the form starts with the saved account while it is listed, else the only one, else none', ({
+  test('T-UI-035 the form starts with the saved account while it is listed, else none; with none saved, the only one', ({
     assert,
   }) => {
     const second = { id: 'own-4', owner_type: 'shop', status: 'active' }
     assert.equal(initialDefaultAccount('vendor', 'own-4', [OWN_ACTIVE, second]), 'own-4')
     assert.equal(initialDefaultAccount('vendor', null, [OWN_ACTIVE]), 'own-1')
     assert.equal(initialDefaultAccount('vendor', 'own-9', [OWN_ACTIVE, second]), '')
+    // A saved account out of use is never replaced by another, even the only one left.
+    assert.equal(initialDefaultAccount('vendor', 'own-9', [OWN_ACTIVE]), '')
     assert.equal(initialDefaultAccount('vendor', null, [OWN_ACTIVE, second]), '')
     assert.equal(initialDefaultAccount('manual', 'own-1', [OWN_ACTIVE]), '')
   })

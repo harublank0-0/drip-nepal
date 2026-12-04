@@ -51,7 +51,11 @@ import type { CourierAccount } from '~/components/seller/courier_accounts'
  *   says the account changed and reads the list again.
  * - `DisableCourierAccountDialog`: `disableShopCourierAccount`, irreversible, so a tier 2
  *   `ConfirmDialog` with the account's name typed to confirm (08 §7.3 rule 6) and the
- *   password. A parcel still moving on the account is 409, shown with the server's reason.
+ *   password. A parcel still moving on the account is 409, which the dialog explains in the
+ *   seller's terms (the server's detail names a staff remedy); an account disabled
+ *   meanwhile closes the dialog and reads the list again. The token fields are plain text
+ *   that is not spell-checked, so a password manager never pairs a token with the
+ *   password field and offers to save it.
  * The row dialogs are opened from the list's buttons, which pass `onCloseAutoFocus`.
  */
 type CreateBody = Route.Body<'createShopCourierAccount'>
@@ -260,8 +264,8 @@ export function AddCourierAccountDialog({ slug }: { slug: string }) {
             {(field) => (
               <TextField
                 id="courier-account-token"
-                type="password"
                 autoComplete="off"
+                spellCheck={false}
                 label={t('seller.shipping.courier.token')}
                 description={t('seller.shipping.courier.token_help')}
                 value={field.state.value}
@@ -426,8 +430,8 @@ export function RekeyCourierAccountDialog({
             {(field) => (
               <TextField
                 id="courier-rekey-token"
-                type="password"
                 autoComplete="off"
+                spellCheck={false}
                 label={t('seller.shipping.courier.token')}
                 description={t('seller.shipping.courier.token_help')}
                 value={field.state.value}
@@ -525,10 +529,27 @@ export function DisableCourierAccountDialog({
       router.reload()
       return
     }
+    // Disabled already, or gone: the account changed since the page opened.
+    if (
+      found.code === 'NOT_FOUND' ||
+      (found.code === 'INVALID_STATE_TRANSITION' && found.current_status === 'disabled')
+    ) {
+      onOpenChange(false)
+      toast.error(t('seller.shipping.courier.account_changed'))
+      reload()
+      return
+    }
+    // A parcel still moving on it: the server's detail names a staff remedy, so say the seller's.
+    if (found.code === 'INVALID_STATE_TRANSITION') {
+      setProblem({ ...found, detail: t('seller.shipping.courier.disable_parcels_moving') })
+      return
+    }
     const split = splitServerErrors(found, new Set(['password']), messageFor)
-    setPasswordErrors(split.fields.get('password') ?? [])
+    const wrong = split.fields.get('password') ?? []
+    setPasswordErrors(wrong)
     setProblem(split.fields.size > 0 && split.formLevel.length === 0 ? null : found)
-    if (found.code === 'INVALID_STATE_TRANSITION' || found.code === 'NOT_FOUND') reload()
+    // One field error moves focus to that field (08 §7.1).
+    if (wrong.length > 0) document.getElementById(DISABLE_PASSWORD_ID)?.focus()
   }
 
   return (

@@ -57,8 +57,10 @@ export function accountsForMode<T extends CourierAccountChoice>(
 }
 
 /*
- * The default account the form starts with for `mode`: the saved one while it is still
- * listed, else the only one there is, else none (the seller chooses).
+ * The default account the form starts with for `mode`. With an account saved for that
+ * mode (`savedDefault`): that one while it is still listed, else none, so the form never
+ * shows another account as if it were in force (the page says the saved one is out of
+ * use). With none saved: the only account there is, else none (the seller chooses).
  */
 export function initialDefaultAccount(
   mode: FulfillmentMode,
@@ -66,8 +68,8 @@ export function initialDefaultAccount(
   accounts: readonly CourierAccountChoice[]
 ): string {
   const listed = accountsForMode(mode, accounts)
-  if (savedDefault !== null && listed.some((account) => account.id === savedDefault)) {
-    return savedDefault
+  if (savedDefault !== null) {
+    return listed.some((account) => account.id === savedDefault) ? savedDefault : ''
   }
   return listed.length === 1 ? listed[0].id : ''
 }
