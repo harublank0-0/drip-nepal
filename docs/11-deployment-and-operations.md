@@ -1208,7 +1208,7 @@ All crons are registered at worker start with `tz: 'Asia/Kathmandu'` (03 §9, §
 | `orders.poll_courier_statuses`            | `*/30 * * * *`        | 03 §9, 05 §6.3 (M6)                          | R1                        |
 | `logistics.sync_branches`                 | `30 2 * * *`          | 03 §9, 04a §9.12 (M6)                        | R1                        |
 | `platform.purge_idempotency_keys`         | `5 * * * *`           | 05 §9.4                                      | R1                        |
-| `orders.auto_complete`                    | `15 * * * *`          | 05 §9.4                                      | R1; built in R1-S 6e-i    |
+| `orders.auto_complete`                    | `15 * * * *`          | 05 §9.4                                      | R1; built in R1-S part 6e-i |
 | `platform.support_case_sla`               | `25 * * * *`          | 03 §9                                        | R1                        |
 | `refunds.sla_monitor`                     | `35 * * * *`          | 05 §9.4 (hourly; minute proposed here)       | R1                        |
 | `identity.purge_sessions`                 | `45 * * * *`          | 03 §9 (hourly; minute proposed here)         | R1                        |
