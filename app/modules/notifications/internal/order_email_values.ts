@@ -150,9 +150,10 @@ const httpsOnly = (url: string | null) => (url !== null && url.startsWith('https
  * above, and the step's own: `courierName`, `trackingNumber` and `trackingLink` for the
  * shipped and corrected emails (each only when set, the link only when https),
  * `returnUntil` for the delivered email (the Kathmandu time of the stored
- * `return_window_ends_at`, never recomputed from the setting), and `failureReason`, the
+ * `return_window_ends_at`, never recomputed from the setting), `failureReason`, the
  * code of `shipment_events.reason_code` that the failed-attempt email turns into a
- * sentence. Never the shop's note.
+ * sentence, and `cashDue`, the COD payment's amount while it awaits collection, which the
+ * shipped and reattempt emails ask the customer to have ready. Never the shop's note.
  */
 export function shipmentCustomerValues(
   data: ShopOrderCustomerEmail,
@@ -167,5 +168,7 @@ export function shipmentCustomerValues(
     values.returnUntil = formatDateTime(step.returnWindowEndsAt.toISOString())
   }
   if (step.reasonCode) values.failureReason = step.reasonCode
+  // The cash to have ready is the COD payment's amount due (05 §6.5), not the total as placed.
+  if (data.codDueMinor !== null) values.cashDue = formatNPR(data.codDueMinor)
   return values
 }

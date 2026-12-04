@@ -250,11 +250,11 @@ test.group('T-FUL-006 courier path: a verified COD order from booking to deliver
       .where({ shipment_id: world.shipmentId, source: 'callback' })
       .first()
     assert.equal(trigger.processing_status, 'looked_up')
-    // The customer is emailed of the pickup and the delivery, not of `out_for_delivery`
-    // (T-NOT-004; R1-S part 6d-iii): one `shipment.updated` job per step, naming its row.
+    // The run applied pickup, out for delivery and delivery at once: the customer is emailed of
+    // the last step only, not of each (T-NOT-004; R1-S part 6d-iii; AC-FR-NOT-002-3).
     assert.deepEqual(
       await customerSteps(world),
-      events.filter((e) => ['picked_up', 'delivered'].includes(e.event)).map((e) => e.id)
+      events.filter((e) => e.event === 'delivered').map((e) => e.id)
     )
   })
 
@@ -606,6 +606,10 @@ test.group('T-FUL-108 replay, the return check and holds', (group) => {
       .orderBy('id')
     const keys = rows.map((e) => `${e.event}:${String(e.provider_event_key).slice(-2)}`)
     assert.deepEqual(keys.slice(1), ['delivery_failed:#1', 'returning:#2'])
+    // One email for the run, the send-back: not also "we couldn't deliver, arrange another try"
+    // (T-NOT-004; AC-FR-NOT-002-3).
+    const returning = rows.find((e) => e.event === 'returning')
+    assert.deepEqual(await customerSteps(world), [returning.id])
   })
 
   test('T-FUL-108 a Delivered with the return flag is the end of a return, not a delivery', async ({

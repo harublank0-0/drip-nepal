@@ -2,7 +2,7 @@
   shipment.shipped.customer, the HTML part (docs/09 §11.2; R1-S part 6d-iii): the "on its way" email of a parcel handed to the courier, by the shop's `shipped` or a courier's pickup (01 AC-FR-NOT-002-1 "shipped (with tracking)"; 05 §6.3), to the
   order's customer, for one shop order, with the parcel block (emails/partials/parcel).
   It names no recipient and no street, and never the shop's note. Every value is printed
-  escaped. Values: `t`, `number` (the shop order's), `orderNumber`, `shopName`, `lines`, `total`, `trackUrl`, `trackUntil` for a guest's order, `district` when known, `support_email` and `support_phone` when configured, and `courierName`, `trackingNumber` and `trackingLink` when set.
+  escaped. Values: `t`, `number` (the shop order's), `orderNumber`, `shopName`, `lines`, `total`, `trackUrl`, `trackUntil` for a guest's order, `district` when known, `support_email` and `support_phone` when configured, `courierName`, `trackingNumber` and `trackingLink` when set, and `cashDue` while the cash is due.
 --}}
 @component('emails/layouts/html', {
   t: t,
@@ -50,7 +50,10 @@
       </a>
     </p>
   @end
-
-  <p style="margin: 0 0 16px;">{{ t('emails.shipment.shipped.customer.cod', { total: total }) }}</p>
+  @if(cashDue)
+    <p style="margin: 0 0 16px;">
+      {{ t('emails.shipment.shipped.customer.cod', { total: cashDue }) }}
+    </p>
+  @end
   @include('emails/partials/parcel')
 @end

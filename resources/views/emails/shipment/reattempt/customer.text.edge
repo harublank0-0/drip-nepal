@@ -5,6 +5,9 @@
 --}}
 {{{ t('emails.shipment.reattempt.customer.intro', { shop: shopName, number: number }) }}}
 
-{{{ t('emails.shipment.reattempt.customer.cod', { total: total }) }}}
+@if(cashDue)
+{{{ t('emails.shipment.reattempt.customer.cod', { total: cashDue }) }}}
+
+@end
 
 @include('emails/partials/parcel.text')

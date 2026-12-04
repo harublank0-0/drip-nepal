@@ -2,7 +2,7 @@
   shipment.reattempt.customer, the HTML part (docs/09 §11.2; R1-S part 6d-iii): the "out for delivery again" email of the shop's `reattempt` (05 §6.3), to the
   order's customer, for one shop order, with the parcel block (emails/partials/parcel).
   It names no recipient and no street, and never the shop's note. Every value is printed
-  escaped. Values: `t`, `number` (the shop order's), `orderNumber`, `shopName`, `lines`, `total`, `trackUrl`, `trackUntil` for a guest's order, `district` when known, `support_email` and `support_phone` when configured, and none of its own.
+  escaped. Values: `t`, `number` (the shop order's), `orderNumber`, `shopName`, `lines`, `total`, `trackUrl`, `trackUntil` for a guest's order, `district` when known, `support_email` and `support_phone` when configured, and `cashDue` while the cash is due.
 --}}
 @component('emails/layouts/html', {
   t: t,
@@ -20,8 +20,10 @@
       })
     }}
   </p>
-  <p style="margin: 0 0 16px;">
-    {{ t('emails.shipment.reattempt.customer.cod', { total: total }) }}
-  </p>
+  @if(cashDue)
+    <p style="margin: 0 0 16px;">
+      {{ t('emails.shipment.reattempt.customer.cod', { total: cashDue }) }}
+    </p>
+  @end
   @include('emails/partials/parcel')
 @end

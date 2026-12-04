@@ -177,30 +177,26 @@ test.group('T-NOT-004 the customer emails of a parcel and its cash', (group) => 
     assert,
   }) => {
     const world = await courierWorld({ mode: 'manual' })
-    await step(world, 'shipped', SHIP)
-    await step(world, 'shipped', { ...SHIP, trackingNumber: 'SJ-100299' })
-    await step(world, 'delivery_failed', { failureReason: 'customer_unreachable', note: NOTE })
-    await step(world, 'reattempt')
-    await step(world, 'delivery_failed', { failureReason: 'refused' })
-    await step(world, 'returning')
-    await step(world, 'returned_to_origin', {
+    const delivered = new Set<Dispatch>()
+    const sent: Awaited<ReturnType<typeof deliver>>[] = []
+    // Each step's email is dispatched and sent before the next step, as the jobs run in practice.
+    const record = async (event: string, extra: Record<string, unknown> = {}) => {
+      await step(world, event, extra)
+      for (const job of await dispatchesOf(world)) {
+        if ([...delivered].some((done) => JSON.stringify(done) === JSON.stringify(job))) continue
+        delivered.add(job)
+        sent.push(await deliver(job, emails))
+      }
+    }
+    await record('shipped', SHIP)
+    await record('shipped', { ...SHIP, trackingNumber: 'SJ-100299' })
+    await record('delivery_failed', { failureReason: 'customer_unreachable', note: NOTE })
+    await record('reattempt')
+    await record('delivery_failed', { failureReason: 'refused' })
+    await record('returning')
+    await record('returned_to_origin', {
       items: [{ orderItemId: world.itemId, restockQuantity: 2 }],
     })
-    const dispatches = await dispatchesOf(world)
-    assert.deepEqual(
-      dispatches.map((data) => data.event),
-      [
-        'shipment.updated',
-        'shipment.updated',
-        'shipment.updated',
-        'shipment.updated',
-        'shipment.updated',
-        'shipment.updated',
-        'shop_order.cancelled',
-      ]
-    )
-    const sent = []
-    for (const event of dispatches) sent.push(await deliver(event, emails))
     assert.deepEqual(
       sent.map(({ row }) => row.template),
       [
@@ -217,6 +213,7 @@ test.group('T-NOT-004 the customer emails of a parcel and its cash', (group) => 
     assert.notEqual(sent[2].row.dedupe_key, sent[4].row.dedupe_key)
     assert.include(sent[1].message.text, 'SJ-100299')
     assert.include(sent[2].message.text, "The courier couldn't reach you.")
+    assert.include(sent[3].message.text, `Have ${formatNPR(110000)} ready in cash`)
     assert.include(sent[4].message.text, 'The parcel was refused at the door.')
     assert.include(sent[5].message.text, 'You owe nothing for it.')
     assert.equal(
@@ -225,6 +222,116 @@ test.group('T-NOT-004 the customer emails of a parcel and its cash', (group) => 
     )
     assert.include(sent[6].message.text, "couldn't be delivered and is back with")
     for (const { message } of sent) assertNoPersonal(assert, message)
+  })
+
+  test('T-NOT-004 a step email still queued when the return cancels the order is superseded', async ({
+    assert,
+  }) => {
+    const world = await courierWorld({ mode: 'manual' })
+    await step(world, 'shipped', SHIP)
+    await step(world, 'delivery_failed', { failureReason: 'refused' })
+    const pending = await dispatchesOf(world)
+    const failed = pending[1]
+    const outcome = await dispatchNotification(failed)
+    if (outcome.kind !== 'queued') throw new Error(outcome.kind)
+    await step(world, 'returning')
+    await step(world, 'returned_to_origin', {
+      items: [{ orderItemId: world.itemId, restockQuantity: 2 }],
+    })
+    const sent = await sendEmail(await sendJobOf(outcome.deliveryId))
+    assert.deepEqual(sent, { kind: 'failed', reason: 'superseded' })
+    assert.lengthOf(emails.fake.sent, 0)
+  })
+
+  test('T-NOT-004 a cancellation email whose shop order is no longer cancelled is superseded', async ({
+    assert,
+  }) => {
+    const world = await courierWorld({ mode: 'manual' })
+    await step(world, 'shipped', SHIP)
+    await step(world, 'delivery_failed', { failureReason: 'refused' })
+    await step(world, 'returning')
+    await step(world, 'returned_to_origin', {
+      items: [{ orderItemId: world.itemId, restockQuantity: 2 }],
+    })
+    const dispatches = await dispatchesOf(world)
+    const cancelled = dispatches.find((data) => data.event === 'shop_order.cancelled')!
+    const outcome = await dispatchNotification(cancelled)
+    if (outcome.kind !== 'queued') throw new Error(outcome.kind)
+    await db
+      .from('shop_orders')
+      .where('id', world.shopOrder.id)
+      .update({ status: 'accepted', cancel_reason: null, cancelled_at: null })
+    const sent = await sendEmail(await sendJobOf(outcome.deliveryId))
+    assert.deepEqual(sent, { kind: 'failed', reason: 'superseded' })
+  })
+
+  test("T-NOT-004 a courier's pickup gives the shipped email with the courier's name, and a guest's email is keyed to guest", async ({
+    assert,
+  }) => {
+    const world = await courierWorld({ guest: true })
+    // The parcel as a courier's pickup leaves it: booked on the shop's account, then shipped.
+    await db
+      .from('shipments')
+      .where('id', world.shipmentId)
+      .update({
+        status: 'shipped',
+        logistics_account_id: world.accountId,
+        pickup_address_id: world.addressId,
+        merchant_reference: `${world.shopOrder.number}-S1`,
+        service_code: 'Door2Door',
+        courier_name: 'Nepal Can Move',
+        cod_amount_minor: 110000,
+        external_shipment_id: '900300',
+        booked_at: db.raw(`now() - interval '1 hour'`),
+        shipped_at: db.raw('now()'),
+        attempt_count: 1,
+      })
+    const [row] = await db
+      .table('shipment_events')
+      .insert({
+        shipment_id: world.shipmentId,
+        shop_id: world.shopId,
+        event: 'picked_up',
+        status: 'shipped',
+        actor_type: 'provider',
+        raw_status: 'Pickup Complete',
+        provider_event_key: 'walk:pickup',
+      })
+      .returning('id')
+    const { row: delivery, message } = await deliver(
+      {
+        event: 'shipment.updated',
+        shop_order_id: world.shopOrder.id,
+        shipment_event_id: row.id,
+        request_id: null,
+        causation_id: null,
+      },
+      emails
+    )
+    assert.include(delivery, {
+      dedupe_key: `${row.id}:shipment.shipped.customer:guest`,
+      template: 'shipment.shipped.customer',
+      recipient_user_id: null,
+    })
+    assert.include(message.text, 'to Nepal Can Move.')
+  })
+
+  test('T-NOT-004 a step named with another shop order is dropped as order_missing', async ({
+    assert,
+  }) => {
+    const world = await courierWorld({ mode: 'manual' })
+    const other = await courierWorld({ mode: 'manual' })
+    await step(world, 'shipped', SHIP)
+    const [event] = await dispatchesOf(world)
+    const stepId = 'shipment_event_id' in event ? event.shipment_event_id : ''
+    const outcome = await dispatchNotification({
+      event: 'shipment.updated',
+      shop_order_id: other.shopOrder.id,
+      shipment_event_id: stepId,
+      request_id: null,
+      causation_id: null,
+    })
+    assert.deepEqual(outcome, { kind: 'dropped', reason: 'order_missing' })
   })
 
   test('T-NOT-004 delivered gives the last day for a return, and the cash gives a receipt with the amount paid', async ({

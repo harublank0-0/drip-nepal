@@ -101,8 +101,9 @@ import { isAccountNotice } from '#modules/notifications/jobs/dispatch'
  *   R1-S part 6d-iii): the same address and failures; a step's email reads its
  *   `shipment_events` row, whose template must still be the row's (`shipmentTemplateOf`),
  *   and prints the parcel's courier, tracking and return window as they are now; a
- *   cancellation email whose shop order is not cancelled, and a receipt whose payment is
- *   no longer `collected` (a hand correction, 11 §10.15), are `failed` with `superseded`.
+ *   cancellation email whose shop order is not cancelled, a receipt whose payment is no
+ *   longer `collected` (a hand correction, 11 §10.15), and a step's email whose shop order
+ *   was cancelled meanwhile (the return to origin) are `failed` with `superseded`.
  * `last_error` holds short reasons, never an address (04a §14.3): a final
  * reason is appended to the transport error before it, within 1,000
  * characters. Log lines hold IDs only (docs/09 §7.2).
@@ -470,6 +471,9 @@ function shipmentCustomerSendable(
   if (shipmentTemplateOf(step.event, step.trackingCorrected) !== template) {
     throw new InvariantViolation(`notification_deliveries ${row.id} names another step's template`)
   }
+  // A step's email still queued when the parcel's journey ended in a cancellation (the return
+  // to origin) would reach the customer after the news that matters, as for 6b-i's "accepted".
+  if (data.status === 'cancelled') return { reason: 'superseded' }
   if (data.order.email === null) return { reason: 'recipient_unreachable' }
   if (!sameAddress(data.order.email, row.to_address_hash)) return { reason: 'address_changed' }
   return {

@@ -123,6 +123,7 @@ const ORDER_VALUES: Partial<Record<EmailTemplate, EmailValues>> = {
         failureReason: 'refused',
         cancelReason: 'undeliverable',
         amountPaid: 'Rs 3,997',
+        cashDue: 'Rs 3,997',
       },
     ])
   ),

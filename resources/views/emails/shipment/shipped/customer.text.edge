@@ -17,6 +17,9 @@
 {{{ t('emails.shipment.shipped.customer.track_courier') }}}: {{{ trackingLink }}}
 
 @end
-{{{ t('emails.shipment.shipped.customer.cod', { total: total }) }}}
+@if(cashDue)
+{{{ t('emails.shipment.shipped.customer.cod', { total: cashDue }) }}}
+
+@end
 
 @include('emails/partials/parcel.text')

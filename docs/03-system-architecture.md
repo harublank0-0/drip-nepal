@@ -295,7 +295,7 @@ flowchart BT
   ledger --> shops
   notifications["notifications"] -.->|reads queries of any module| orders
 
-  orders -.->|"event: shop_order.accepted, shipment.delivered"| notifications
+  orders -.->|"event: shop_order.accepted, shipment.updated"| notifications
   inventory -.->|"event: inventory.availability_changed"| catalog
   media -.->|"event: media.ready"| catalog
   shops -.->|"event: shop.suspended, reinstated"| catalog
@@ -1542,3 +1542,4 @@ ADR files live in [docs/adr](adr/README.md). Status is the "Decision status" fie
 52. **The guest's address snapshot (2026-11-30, R1-S part 4f-ii).** §4.4's identity row adds `guestAddressSnapshot`, which builds a guest order's snapshot from the request body ([05 note 44](05-order-payment-and-inventory-lifecycles.md#consistency-notes-for-editor)).
 53. **The order emails' failure reasons (2026-11-30, R1-S part 4f-iii).** §9's `notifications.send_email` row adds the order emails' permanent outcomes, `order_missing` and `recipient_unreachable` ([05 note 46](05-order-payment-and-inventory-lifecycles.md#consistency-notes-for-editor)).
 54. **`orders.auto_complete` built (2026-12-04, R1-S part 6e-i).** §9's row records the build: `app/modules/orders/jobs/auto_complete.ts` lists the shop orders whose return window has ended and completes each in its own transaction, which reads the predicate again under the locks; a shop order that fails is left for the retry and does not stop the others. Its queue has 5 retries with backoff and `expireInSeconds` 900, since one run may complete many shop orders ([05 note 52](05-order-payment-and-inventory-lifecycles.md#consistency-notes-for-editor)).
+55. **The parcel step event (2026-12-04, R1-S part 6d-iii).** The module diagram names `shipment.updated`, the event the orders module sends for the customer's email of a parcel step, which names its `shipment_events` row; the template follows from that row ([04a §14.3](04a-data-dictionary-tables.md#143-notification_deliveries)).

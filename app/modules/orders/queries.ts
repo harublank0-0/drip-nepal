@@ -1916,6 +1916,8 @@ export type ShopOrderCustomerEmail = {
   cancelReason: string | null
   // The cash paid at the door, while the COD payment is `collected`; else null (part 6d-iii).
   codCollectedMinor: number | null
+  // The cash to pay at the door, while the COD payment awaits collection; else null (part 6d-iii).
+  codDueMinor: number | null
   // `email` is the order's own snapshot, which `send_email` compares with the delivery row's hash.
   order: { number: string; placedAt: Date; customerUserId: string | null; email: string | null }
 }
@@ -1948,17 +1950,22 @@ export async function shopOrderCustomerEmail(
     )
     .first()
   if (!row) return null
-  const cod: { captured_minor: string | number } | null = await client
+  const cod: {
+    status: string
+    amount_minor: string | number
+    captured_minor: string | number
+  } | null = await client
     .from('payments')
-    .where({ shop_order_id: shopOrderId, method: 'cod', status: 'collected' })
-    .select('captured_minor')
+    .where({ shop_order_id: shopOrderId, method: 'cod' })
+    .select('status', 'amount_minor', 'captured_minor')
     .first()
   return {
     shopOrder,
     status: row.status,
     rejectionReason: row.rejection_reason,
     cancelReason: row.cancel_reason,
-    codCollectedMinor: cod ? Number(cod.captured_minor) : null,
+    codCollectedMinor: cod?.status === 'collected' ? Number(cod.captured_minor) : null,
+    codDueMinor: cod?.status === 'awaiting_collection' ? Number(cod.amount_minor) : null,
     order: {
       number: row.order_number,
       placedAt: row.placed_at,
