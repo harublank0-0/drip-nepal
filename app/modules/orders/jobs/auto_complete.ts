@@ -50,8 +50,9 @@ export async function autoComplete(
         failed++
         lastError = error
         // The error's class and codes only: a database error's detail can hold row values.
-        // A `DomainError`'s `code` is its problem code; an `InvariantViolation`'s message
-        // names IDs only (09 §7.3), so it is kept to tell two such failures apart.
+        // A `DomainError`'s `code` is its problem code; an `InvariantViolation`'s message is
+        // a developer message with no personal value (09 §5.1; identifiers only, 09 §7.3),
+        // so it is kept to tell two such failures apart.
         const failure = error as { name?: string; code?: string; constraint?: string }
         logger.warn(
           {

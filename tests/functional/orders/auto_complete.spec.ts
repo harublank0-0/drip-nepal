@@ -277,7 +277,7 @@ test.group('T-ORD-006 orders.auto_complete', () => {
     }
   })
 
-  test('T-ORD-006 the job is registered hourly at :15, retried 5 times, its dead letters discarded', ({
+  test('T-ORD-006 the job is registered hourly at :15, retried 5 times, expires after 900 s, its dead letters discarded', ({
     assert,
   }) => {
     assert.deepInclude(JOB_SCHEDULES, {
@@ -288,6 +288,7 @@ test.group('T-ORD-006 orders.auto_complete', () => {
     assert.isFunction(JOB_HANDLERS['orders.auto_complete'])
     assert.equal(JOB_QUEUES['orders.auto_complete'].retryLimit, 5)
     assert.isTrue(JOB_QUEUES['orders.auto_complete'].retryBackoff)
+    assert.equal(JOB_QUEUES['orders.auto_complete'].expireInSeconds, 900)
     assert.equal(DEAD_LETTER_RULES['orders.auto_complete'], 'discard')
   })
 })
