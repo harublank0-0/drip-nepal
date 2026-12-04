@@ -154,6 +154,7 @@ const EVENT_LABEL: Record<string, Parameters<typeof t>[0]> = {
   'shipment.reattempt': 'seller.order.event.shipment_reattempt',
   'shipment.returning': 'seller.order.event.shipment_returning',
   'payment.cod_collected': 'seller.order.event.payment_cod_collected',
+  'shop_order.completed': 'seller.order.event.shop_order_completed',
 }
 
 const eventLabel = (type: string) =>

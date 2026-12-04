@@ -72,6 +72,7 @@ export const EVENT_KEYS = {
   'shipment.reattempt': 'shipment_reattempt',
   'shipment.returning': 'shipment_returning',
   'payment.cod_collected': 'payment_cod_collected',
+  'shop_order.completed': 'shop_order_completed',
 } as const
 export type EventKey = (typeof EVENT_KEYS)[keyof typeof EVENT_KEYS] | 'other'
 

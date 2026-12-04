@@ -16,6 +16,7 @@ import {
   sweepCourierBookings,
   sweepCourierEvents,
 } from '#modules/orders/jobs/courier_schedules'
+import { autoComplete } from '#modules/orders/jobs/auto_complete'
 import type { JobEnvelope, JobPayloads, QueueName } from '#modules/platform/jobs'
 
 /*
@@ -58,12 +59,16 @@ export const JOB_HANDLERS: { [Q in QueueName]?: Handler<Q> } = {
   'orders.poll_courier_statuses': (_payload, attempt) => pollCourierStatuses(attempt.requestId),
   'orders.sweep_courier_bookings': (_payload, attempt) => sweepCourierBookings(attempt.requestId),
   'orders.sweep_courier_events': (_payload, attempt) => sweepCourierEvents(attempt.requestId),
+  // R1-S part 6e-i: the completion after the return window (05 §6.1).
+  'orders.auto_complete': (_payload, attempt) => autoComplete(attempt.requestId),
 }
 
 export const JOB_SCHEDULES: { queue: QueueName; cron: string; data: object }[] = [
   { queue: 'orders.poll_courier_statuses', cron: '*/30 * * * *', data: {} },
   { queue: 'orders.sweep_courier_bookings', cron: '*/5 * * * *', data: {} },
   { queue: 'orders.sweep_courier_events', cron: '*/15 * * * *', data: {} },
+  // Hourly at :15 (docs/03 §9, 05 §9.4, 11 §8.4).
+  { queue: 'orders.auto_complete', cron: '15 * * * *', data: {} },
   // Daily at 02:00 (docs/03 §9, docs/04a §10.1).
   { queue: 'cart.expire_abandoned', cron: '0 2 * * *', data: {} },
   // Daily at 02:30 (docs/04a §9.12).

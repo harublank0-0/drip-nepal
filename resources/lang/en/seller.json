@@ -531,6 +531,7 @@
   "order.event.shipment_reattempt": "Out for delivery again",
   "order.event.shipment_returning": "Sent back to the shop",
   "order.event.payment_cod_collected": "Cash collected",
+  "order.event.shop_order_completed": "Completed after the return period",
   "order.event.other": "Order updated",
   "order.accept": "Accept order",
   "order.accepting": "Accepting…",
