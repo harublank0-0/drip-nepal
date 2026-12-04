@@ -89,20 +89,27 @@ export function CourierAccounts({
   const [open, setOpen] = useState(false)
   const [turn, setTurn] = useState(0)
   const pressed = useRef<HTMLElement | null>(null)
+  // The account the dialog acted on is going away (disabled): its row and button with it.
+  const gone = useRef(false)
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   function show(kind: 'rekey' | 'disable', account: CourierAccount, button: HTMLElement) {
     pressed.current = button
+    gone.current = false
     setOpened({ kind, account })
     setTurn((previous) => previous + 1)
     setOpen(true)
   }
 
-  // Back to the button that opened the dialog, or to the list's heading once it is gone (08 §7.3 rule 1).
+  /*
+   * Back to the button that opened the dialog, or to the list's heading when that button is
+   * gone or about to go (08 §7.3 rule 1): a disabled account's row leaves the list when the
+   * reload lands, after the dialog has closed, so its button is still there at this moment.
+   */
   function onCloseAutoFocus(event: Event) {
     event.preventDefault()
     const button = pressed.current
-    if (button?.isConnected) button.focus()
+    if (button?.isConnected && !gone.current) button.focus()
     else headingRef.current?.focus()
   }
 
@@ -238,6 +245,9 @@ export function CourierAccounts({
           open={open}
           onOpenChange={setOpen}
           onCloseAutoFocus={onCloseAutoFocus}
+          onGone={() => {
+            gone.current = true
+          }}
         />
       )}
     </div>

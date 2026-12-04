@@ -486,7 +486,11 @@ export function DisableCourierAccountDialog({
   open,
   onOpenChange,
   onCloseAutoFocus,
-}: RowDialogProps) {
+  onGone,
+}: RowDialogProps & {
+  // The account leaves the list (disabled now or already): focus then goes to the list's heading.
+  onGone: () => void
+}) {
   const mutation = useApiMutation()
   const [password, setPassword] = useState('')
   const [passwordErrors, setPasswordErrors] = useState<string[]>([])
@@ -512,6 +516,7 @@ export function DisableCourierAccountDialog({
     )
     if (!outcome) return
     if (outcome.ok) {
+      onGone()
       onOpenChange(false)
       toast.success(t('seller.shipping.courier.disabled', { name: account.name }))
       reload()
@@ -534,6 +539,7 @@ export function DisableCourierAccountDialog({
       found.code === 'NOT_FOUND' ||
       (found.code === 'INVALID_STATE_TRANSITION' && found.current_status === 'disabled')
     ) {
+      onGone()
       onOpenChange(false)
       toast.error(t('seller.shipping.courier.account_changed'))
       reload()
