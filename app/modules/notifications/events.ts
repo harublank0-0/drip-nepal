@@ -176,6 +176,20 @@ export type CodCollected = {
   shop_order_id: string
 }
 
+/*
+ * The shop's reminder of a COD outcome it has not recorded (01 AC-FR-PAY-001-3; 02 AC-J13-11,
+ * AC-J13-14; 05 §8.9; R1-S part 6e-ii), sent by `orders.cod_outcome_reminder` 24 hours
+ * after the step that left it open. `missing` names the step: the cash of a delivered
+ * parcel (`collection`), or the delivery of a parcel whose cash is recorded (`delivery`);
+ * each has its own template. Its event ID is the shop order's ID, so each step reaches
+ * each of the shop's addresses at most once.
+ */
+export type ShopOrderCodReminder = {
+  event: 'shop_order.cod_outcome_reminder'
+  shop_order_id: string
+  missing: 'collection' | 'delivery'
+}
+
 // The events about a placed order, each with its own template.
 export type OrderNotice =
   | OrderPlaced
@@ -185,6 +199,7 @@ export type OrderNotice =
   | ShipmentUpdated
   | ShopOrderCancelled
   | CodCollected
+  | ShopOrderCodReminder
 
 // The events `notifications.dispatch` turns into emails.
 export type NotificationEvent = UserTokenIssued | AccountNotice | OrderNotice

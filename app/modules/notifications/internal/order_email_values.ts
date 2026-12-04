@@ -1,9 +1,11 @@
 import { appUrl } from '#config/app'
 import { hmacKeys } from '#config/crypto'
+import { InvariantViolation } from '#exceptions/programming_errors'
 import {
   ORDER_LINK_DAYS,
   orderLinkExpiry,
   signOrderLink,
+  type CodOutcome,
   type OrderEmail,
   type OrderEmailLine,
   type ShipmentEventEmail,
@@ -105,6 +107,34 @@ export function shopOrderValues(shopOrder: ShopOrderEmail, shop: ShopContact): E
   }
   if (shopOrder.districtName) values.district = shopOrder.districtName
   return values
+}
+
+/*
+ * `shop_order.record_cash_reminder.shop` and `shop_order.record_delivery_reminder.shop`
+ * (R1-S part 6e-ii): `number`, `shopName`, `total` (the cash due on the COD payment),
+ * `date` (when the parcel was delivered, or the cash recorded) and `link` (the order's page
+ * in the seller area). Nothing about the customer (docs/07 §5.2).
+ */
+export function codReminderValues(
+  shopOrder: ShopOrderEmail,
+  shop: ShopContact,
+  cod: CodOutcome
+): EmailValues {
+  const at = cod.missing === 'collection' ? cod.deliveredAt : cod.collectedAt
+  // `shipments_delivered_check` and `payments_captured_state_check` keep both dates with their state.
+  if (!at || cod.codAmountMinor === null) {
+    throw new InvariantViolation(
+      `shop_orders ${cod.shopOrderId}: a missing COD step without its row`
+    )
+  }
+  const path = `/seller/${encodeURIComponent(shop.slug)}/orders/${encodeURIComponent(shopOrder.number)}`
+  return {
+    number: shopOrder.number,
+    shopName: shopOrder.shopName,
+    total: formatNPR(cod.codAmountMinor),
+    date: formatDateTime(new Date(at).toISOString()),
+    link: new URL(path, appUrl).toString(),
+  }
 }
 
 /*

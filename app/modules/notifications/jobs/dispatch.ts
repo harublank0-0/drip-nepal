@@ -12,7 +12,7 @@ import {
 import { keyedHash } from '#modules/platform/crypto/keyed_hash'
 import { sendJob, type JobEnvelope, type JobPayloads } from '#modules/platform/jobs'
 import { jobTx } from '#modules/platform/tx'
-import { shopContact } from '#modules/shops/queries'
+import { shopContact, type ShopContact } from '#modules/shops/queries'
 import {
   shipmentTemplateOf,
   type EmailTemplate,
@@ -25,6 +25,7 @@ import type {
   ShipmentUpdated,
   ShopOrderAccepted,
   ShopOrderCancelled,
+  ShopOrderCodReminder,
   ShopOrderPlaced,
   ShopOrderRejected,
   UserTokenIssued,
@@ -161,6 +162,9 @@ export async function dispatchNotification(payload: DispatchPayload): Promise<Di
     return dispatchShopOrderCustomerNotice(payload)
   }
   if (payload.event === 'shipment.updated') return dispatchShipmentNotice(payload)
+  if (payload.event === 'shop_order.cod_outcome_reminder') {
+    return dispatchShopOrderCodReminder(payload)
+  }
   // A payload from the queue is not checked by the compiler.
   throw new InvariantViolation('notifications.dispatch got an event it has no template for')
 }
@@ -368,48 +372,90 @@ function dispatchShopOrderPlaced(payload: ShopOrderPlaced & JobEnvelope): Promis
       notDispatched(ids, 'order_missing', payload.request_id)
       return { kind: 'dropped', reason: 'order_missing' } as const
     }
+    return dispatchToShop(trx, payload, shopOrder.id, template, shop)
+  })
+}
 
-    const recipients: {
-      dedupeKey: string
-      userId: string | null
-      shopId?: string
-      email: string
-    }[] = []
-    // The owner first; an account that no longer exists or was anonymised gets no email, and an
-    // owner whose address is the shop's contact address is reached by the contact row below. On a
-    // replay, an owner whose address an earlier contact row already holds (the contact address
-    // has changed since) gets no second row either, so one event never mails one address twice.
-    const contactKey = `${shopOrder.id}:${template}:shop-${shop.id}`
-    const owner = await accountEmail(shop.ownerUserId, { client: trx })
-    if (
-      owner?.reachable &&
-      owner.email.toLowerCase() !== shop.contactEmail.toLowerCase() &&
-      !(await rowHoldsAddress(trx, contactKey, owner.email))
-    ) {
-      recipients.push({
-        dedupeKey: `${shopOrder.id}:${template}:${shop.ownerUserId}`,
-        userId: shop.ownerUserId,
-        email: owner.email,
-      })
-    }
-    // The contact address always has its row, which `send_email` resolves to `contact_email` again.
+/*
+ * The rows of one shop email, to the shop's owner and its contact address (01
+ * AC-FR-NOT-002-2), and their send jobs; `eventId` is the event's ID in each
+ * `dedupe_key`. The owner first; an account that no longer exists or was anonymised gets
+ * no email, and an owner whose address is the shop's contact address is reached by the
+ * contact row. On a replay, an owner whose address an earlier contact row already holds
+ * (the contact address has changed since) gets no second row either, so one event never
+ * mails one address twice. The contact address always has its row, which `send_email`
+ * resolves to `contact_email` again.
+ */
+async function dispatchToShop(
+  trx: TransactionClientContract,
+  payload: OrderNotice & JobEnvelope,
+  eventId: string,
+  template: EmailTemplate,
+  shop: ShopContact
+): Promise<DispatchOutcome> {
+  const recipients: {
+    dedupeKey: string
+    userId: string | null
+    shopId?: string
+    email: string
+  }[] = []
+  const contactKey = `${eventId}:${template}:shop-${shop.id}`
+  const owner = await accountEmail(shop.ownerUserId, { client: trx })
+  if (
+    owner?.reachable &&
+    owner.email.toLowerCase() !== shop.contactEmail.toLowerCase() &&
+    !(await rowHoldsAddress(trx, contactKey, owner.email))
+  ) {
     recipients.push({
-      dedupeKey: contactKey,
-      userId: null,
-      shopId: shop.id,
-      email: shop.contactEmail,
+      dedupeKey: `${eventId}:${template}:${shop.ownerUserId}`,
+      userId: shop.ownerUserId,
+      email: owner.email,
     })
+  }
+  recipients.push({
+    dedupeKey: contactKey,
+    userId: null,
+    shopId: shop.id,
+    email: shop.contactEmail,
+  })
 
-    // Each row has its own key, so a replay adds only a row that does not exist yet.
-    const rows: string[] = []
-    for (const recipient of recipients) {
-      const row = await insertDelivery(trx, { ...recipient, template })
-      if (!row) continue
-      await queueSend(trx, payload, row.id, shopOrder.id)
-      rows.push(row.id)
+  // Each row has its own key, so a replay adds only a row that does not exist yet.
+  const rows: string[] = []
+  for (const recipient of recipients) {
+    const row = await insertDelivery(trx, { ...recipient, template })
+    if (!row) continue
+    await queueSend(trx, payload, row.id, eventId)
+    rows.push(row.id)
+  }
+  if (rows.length === 0) return { kind: 'duplicate' } as const
+  return { kind: 'queued', deliveryId: rows[0], deliveryIds: rows } as const
+}
+
+// The template of each step the shop's COD-outcome reminder asks for (R1-S part 6e-ii).
+const COD_REMINDER_TEMPLATES: Record<ShopOrderCodReminder['missing'], EmailTemplate> = {
+  collection: 'shop_order.record_cash_reminder.shop',
+  delivery: 'shop_order.record_delivery_reminder.shop',
+}
+
+/*
+ * The shop's reminder of a COD outcome it has not recorded (05 §8.9; R1-S part 6e-ii), to
+ * the shop's addresses as the "new order" email. Whether the step is still missing is
+ * checked when the email is sent (05 §8.14), not here: `orders.cod_outcome_reminder` has
+ * just read it.
+ */
+function dispatchShopOrderCodReminder(
+  payload: ShopOrderCodReminder & JobEnvelope
+): Promise<DispatchOutcome> {
+  const ids = { shop_order_id: payload.shop_order_id }
+  const template = COD_REMINDER_TEMPLATES[payload.missing]
+  return jobTx(async (trx) => {
+    const shopOrder = await shopOrderRecipient(payload.shop_order_id, { client: trx })
+    const shop = shopOrder ? await shopContact(shopOrder.shopId, { client: trx }) : null
+    if (!shopOrder || !shop) {
+      notDispatched(ids, 'order_missing', payload.request_id)
+      return { kind: 'dropped', reason: 'order_missing' } as const
     }
-    if (rows.length === 0) return { kind: 'duplicate' } as const
-    return { kind: 'queued', deliveryId: rows[0], deliveryIds: rows } as const
+    return dispatchToShop(trx, payload, shopOrder.id, template, shop)
   })
 }
 

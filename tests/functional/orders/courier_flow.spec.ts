@@ -17,6 +17,7 @@ import {
 import { processCourierEventJob } from '#modules/orders/jobs/process_courier_event'
 import { sweepCourierBookings } from '#modules/orders/jobs/courier_schedules'
 import type { Actor } from '#modules/platform/actor'
+import { JOB_SCHEMA } from '#modules/platform/jobs'
 import {
   courierWorld,
   fakeCourier,
@@ -997,5 +998,40 @@ test.group('T-FUL-110 and T-FUL-111 the courier tables keep what they recorded',
       .from('courier_events')
       .where({ shipment_id: world.shipmentId, processing_status: 'held' })
     assert.lengthOf(held, 0)
+  })
+})
+
+test.group('T-NOT-005 a courier delivery with the cash not recorded reminds the shop', (group) => {
+  let courier: FakeCourier
+  group.setup(async () => {
+    await useJobBoss()
+  })
+  group.each.setup(() => {
+    courier = fakeCourier()
+    return () => courier.restore()
+  })
+
+  test("T-NOT-005 the courier's Delivered queues one reminder for 24 hours later, keyed by the shop order (05 §6.3, AC-J13-11)", async ({
+    assert,
+  }) => {
+    const { world, externalId } = await bookedWorld(courier)
+    courier.script.history.set(externalId, [
+      reading(externalId, 'Pickup Complete', 20),
+      reading(externalId, 'Delivered', 10),
+    ])
+    courier.script.detail.set(externalId, { externalShipmentId: externalId, ...NO_RETURN })
+    await deliverCallback(world, externalId, 'delivery_completed')
+    await processLatest(world)
+    assert.equal(await pick(shipment(world.shipmentId), 'status'), 'delivered')
+
+    const jobs = await db
+      .from(`${JOB_SCHEMA}.job`)
+      .where('name', 'orders.cod_outcome_reminder')
+      .whereRaw(`data ->> 'shop_order_id' = ?`, [world.shopOrder.id])
+      .select('singleton_key', 'start_after', 'created_on')
+    assert.lengthOf(jobs, 1)
+    assert.equal(jobs[0].singleton_key, world.shopOrder.id)
+    const delay = (jobs[0].start_after.getTime() - jobs[0].created_on.getTime()) / 1000
+    assert.closeTo(delay, 24 * 60 * 60, 60)
   })
 })

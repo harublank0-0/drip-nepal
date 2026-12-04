@@ -12,6 +12,8 @@
  *   `orders.sweep_courier_events`: scheduled.
  * - `orders.auto_complete`: scheduled hourly; completes the shop orders whose return
  *   window has ended (05 §6.1; R1-S part 6e-i).
+ * - `orders.cod_outcome_reminder`: sent 24 h ahead by the transactions that leave a COD
+ *   outcome open, keyed by the shop order (05 §8.9; R1-S part 6e-ii).
  */
 declare module '#modules/platform/jobs' {
   interface JobPayloads {
@@ -25,6 +27,7 @@ declare module '#modules/platform/jobs' {
     'orders.sweep_courier_bookings': Record<string, never>
     'orders.sweep_courier_events': Record<string, never>
     'orders.auto_complete': Record<string, never>
+    'orders.cod_outcome_reminder': { shop_order_id: string }
   }
 }
 

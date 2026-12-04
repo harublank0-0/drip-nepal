@@ -62,6 +62,21 @@ const ORDER_VALUES: Partial<Record<EmailTemplate, EmailValues>> = {
     district: MARKUP,
     link: MARKUP,
   },
+  // The shop's COD-outcome reminders (R1-S part 6e-ii).
+  'shop_order.record_cash_reminder.shop': {
+    number: 'DN-ABC1234-1',
+    shopName: MARKUP,
+    total: 'Rs 3,997',
+    date: '1 Jan 2027, 12:00 am',
+    link: MARKUP,
+  },
+  'shop_order.record_delivery_reminder.shop': {
+    number: 'DN-ABC1234-1',
+    shopName: MARKUP,
+    total: 'Rs 3,997',
+    date: '1 Jan 2027, 12:00 am',
+    link: MARKUP,
+  },
   // The customer's emails of one shop order's decision (R1-S part 6b-i): a guest's order, so the
   // sentence on the link's expiry renders too.
   'shop_order.accepted.customer': {
@@ -133,6 +148,8 @@ const ORDER_VALUES: Partial<Record<EmailTemplate, EmailValues>> = {
 const APOSTROPHES: Partial<Record<EmailTemplate, string>> = {
   'shop_order.placed.shop': "customer's",
   'shop_order.rejected.customer': "shop's",
+  'shop_order.record_cash_reminder.shop': "can't",
+  'shop_order.record_delivery_reminder.shop': "can't",
 }
 
 test.group('T-SEC-014 email templates escape HTML and keep plain text raw', () => {
