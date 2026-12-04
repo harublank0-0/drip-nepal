@@ -7,6 +7,7 @@ import { sendCodOutcomeReminder } from '#modules/orders/jobs/cod_outcome_reminde
 import { JOB_SCHEMA, type JobEnvelope, type JobPayloads } from '#modules/platform/jobs'
 import { dispatchNotification } from '#modules/notifications/jobs/dispatch'
 import { sendEmail } from '#modules/notifications/jobs/send_email'
+import { formatDateTime } from '#shared/format/date'
 import { formatNPR } from '#shared/format/money'
 import { collect, deliver } from '#tests/support/completion'
 import { courierWorld, RECIPIENT, type CourierWorld } from '#tests/support/courier'
@@ -72,6 +73,23 @@ async function ship(shipmentId: string) {
       shipped_at: db.raw("now() - interval '1 hour'"),
       attempt_count: 1,
     })
+}
+
+// The shop order ended under the reminder (any terminal status will do for the rule).
+async function cancel(world: CourierWorld) {
+  await db
+    .from('shop_orders')
+    .where('id', world.shopOrder.id)
+    .update({
+      status: 'cancelled',
+      cancel_reason: 'undeliverable',
+      cancelled_at: db.raw('now()'),
+    })
+}
+
+async function shopNameOf(world: CourierWorld) {
+  const row = await db.from('shop_orders').where('id', world.shopOrder.id).firstOrFail()
+  return row.shop_name_snapshot as string
 }
 
 async function reminders(world: CourierWorld) {
@@ -236,16 +254,7 @@ test.group('T-NOT-005 the shop is reminded of a COD outcome it has not recorded'
       const world = await courierWorld({ mode: 'manual' })
       await deliver(world.shipmentId)
       if (row.state === 'both') await collect(world.paymentId)
-      else {
-        await db
-          .from('shop_orders')
-          .where('id', world.shopOrder.id)
-          .update({
-            status: 'cancelled',
-            cancel_reason: 'undeliverable',
-            cancelled_at: db.raw('now()'),
-          })
-      }
+      else await cancel(world)
 
       assert.equal(await sendCodOutcomeReminder(world.shopOrder.id, null), 'stale')
       assert.lengthOf(await dispatchesOf(world), 0)
@@ -264,6 +273,9 @@ test.group('T-NOT-005 the shop is reminded of a COD outcome it has not recorded'
     await deliver(world.shipmentId)
     const shop = await db.from('shops').where('id', world.shopId).firstOrFail()
     const owner = await db.from('users').where('id', world.ownerId).firstOrFail()
+    const parcel = await db.from('shipments').where('id', world.shipmentId).firstOrFail()
+    const deliveredOn = formatDateTime(new Date(parcel.delivered_at).toISOString())
+    const shopName = await shopNameOf(world)
 
     const { sends } = await dispatched(reminderEvent(world, 'collection'))
     const rows = await rowsOf(world)
@@ -305,7 +317,9 @@ test.group('T-NOT-005 the shop is reminded of a COD outcome it has not recorded'
       assert.equal(message.subject, `Record the cash for order ${world.shopOrder.number}`)
       for (const part of [message.text, message.html]) {
         assert.include(part, world.shopOrder.number)
+        assert.include(part, shopName)
         assert.include(part, formatNPR(DUE))
+        assert.include(part, deliveredOn, 'the delivery date')
         assert.include(part, link)
         assert.notInclude(part, RECIPIENT.name)
         assert.notInclude(part, RECIPIENT.phone)
@@ -320,6 +334,8 @@ test.group('T-NOT-005 the shop is reminded of a COD outcome it has not recorded'
     const world = await courierWorld({ mode: 'manual' })
     await ship(world.shipmentId)
     await collect(world.paymentId)
+    const payment = await db.from('payments').where('id', world.paymentId).firstOrFail()
+    const collectedOn = formatDateTime(new Date(payment.captured_at).toISOString())
 
     const { sends } = await dispatched(reminderEvent(world, 'delivery'))
     assert.lengthOf(sends, 2)
@@ -328,24 +344,40 @@ test.group('T-NOT-005 the shop is reminded of a COD outcome it has not recorded'
     const [message] = emails.fake.sent
     assert.equal(message.template, 'shop_order.record_delivery_reminder.shop')
     assert.equal(message.subject, `Mark order ${world.shopOrder.number} as delivered`)
-    assert.include(message.text, formatNPR(DUE))
-  })
-
-  test('T-NOT-005 a step recorded between dispatch and send fails the row as superseded, and nothing is sent (05 §8.14)', async ({
-    assert,
-  }) => {
-    const world = await courierWorld({ mode: 'manual' })
-    await deliver(world.shipmentId)
-    const { deliveryIds, sends } = await dispatched(reminderEvent(world, 'collection'))
-    await collect(world.paymentId)
-
-    for (const job of sends) {
-      assert.deepEqual(await sendEmail(job), { kind: 'failed', reason: 'superseded' })
+    for (const part of [message.text, message.html]) {
+      assert.include(part, formatNPR(DUE))
+      assert.include(part, collectedOn, 'the date the cash was recorded')
     }
-    assert.lengthOf(emails.fake.sent, 0)
-    const rows = await db.from('notification_deliveries').whereIn('id', deliveryIds)
-    assert.isTrue(rows.every((row) => row.status === 'failed' && row.last_error === 'superseded'))
   })
+
+  test(
+    'T-NOT-005 a reminder whose step moved on before the send fails its rows as superseded, and nothing is sent (05 §8.14): {case}'
+  )
+    .with([
+      { case: 'the cash recorded', missing: 'collection', change: 'collect' },
+      { case: 'the delivery recorded', missing: 'delivery', change: 'deliver' },
+      { case: 'the shop order ended', missing: 'collection', change: 'cancel' },
+    ] as const)
+    .run(async ({ assert }, row) => {
+      const world = await courierWorld({ mode: 'manual' })
+      if (row.missing === 'collection') {
+        await deliver(world.shipmentId)
+      } else {
+        await ship(world.shipmentId)
+        await collect(world.paymentId)
+      }
+      const { deliveryIds, sends } = await dispatched(reminderEvent(world, row.missing))
+      if (row.change === 'collect') await collect(world.paymentId)
+      else if (row.change === 'deliver') await deliver(world.shipmentId)
+      else await cancel(world)
+
+      for (const job of sends) {
+        assert.deepEqual(await sendEmail(job), { kind: 'failed', reason: 'superseded' })
+      }
+      assert.lengthOf(emails.fake.sent, 0)
+      const rows = await db.from('notification_deliveries').whereIn('id', deliveryIds)
+      assert.isTrue(rows.every((r) => r.status === 'failed' && r.last_error === 'superseded'))
+    })
 
   test('T-NOT-005 a contact address changed before the send fails its row as address_changed', async ({
     assert,

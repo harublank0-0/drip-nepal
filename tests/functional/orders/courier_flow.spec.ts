@@ -15,6 +15,8 @@ import {
   RetryableBookingRefusal,
 } from '#modules/orders/jobs/book_courier_shipment'
 import { processCourierEventJob } from '#modules/orders/jobs/process_courier_event'
+import { sendCodOutcomeReminder } from '#modules/orders/jobs/cod_outcome_reminder'
+import { recordCodCollection } from '#modules/orders/actions/record_cod_collection'
 import { sweepCourierBookings } from '#modules/orders/jobs/courier_schedules'
 import type { Actor } from '#modules/platform/actor'
 import { JOB_SCHEMA } from '#modules/platform/jobs'
@@ -1033,5 +1035,33 @@ test.group('T-NOT-005 a courier delivery with the cash not recorded reminds the 
     assert.equal(jobs[0].singleton_key, world.shopOrder.id)
     const delay = (jobs[0].start_after.getTime() - jobs[0].created_on.getTime()) / 1000
     assert.closeTo(delay, 24 * 60 * 60, 60)
+  })
+
+  test('T-NOT-005 cash recorded while a booked parcel is on its way asks nothing: the courier records the delivery (05 §8.9)', async ({
+    assert,
+  }) => {
+    const { world, externalId } = await bookedWorld(courier)
+    courier.script.history.set(externalId, [reading(externalId, 'Pickup Complete', 20)])
+    await deliverCallback(world, externalId, 'pickup_completed')
+    await processLatest(world)
+    assert.equal(await pick(shipment(world.shipmentId), 'status'), 'shipped')
+
+    await recordCodCollection(
+      {
+        shopId: world.shopId,
+        shopOrderNumber: world.shopOrder.number,
+        outcome: 'collected',
+        amountMinor: 110000,
+        note: null,
+      },
+      { actor: vendor(world), idempotency: null, present: (result) => result }
+    )
+    const jobs = await db
+      .from(`${JOB_SCHEMA}.job`)
+      .where('name', 'orders.cod_outcome_reminder')
+      .whereRaw(`data ->> 'shop_order_id' = ?`, [world.shopOrder.id])
+    assert.lengthOf(jobs, 0, 'no reminder is queued')
+    // And a reminder that runs anyway (a stray or redriven job) finds nothing to ask for.
+    assert.equal(await sendCodOutcomeReminder(world.shopOrder.id, null), 'stale')
   })
 })
