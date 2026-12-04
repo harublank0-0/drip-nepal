@@ -149,6 +149,12 @@ function shipmentJson(shipment: SellerShipment | null) {
     attempt_count: shipment.attemptCount,
     shipped_at: shipment.shippedAt?.toISOString() ?? null,
     delivered_at: shipment.deliveredAt?.toISOString() ?? null,
+    // The reference the courier was sent, without its hyphens (OD-61), to find it in the
+    // courier's portal; when the seller asked to cancel a booking; and, while a booking has
+    // failed, the courier's normalised reason and the fields it named (R1-S part 6c-ii).
+    courier_reference: shipment.merchantReference?.replaceAll('-', '') ?? null,
+    cancel_requested_at: shipment.cancelRequestedAt?.toISOString() ?? null,
+    booking_failure: shipment.bookingFailure,
   }
 }
 

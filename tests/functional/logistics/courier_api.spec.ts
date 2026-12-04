@@ -355,6 +355,16 @@ test.group('T-SEC-041 courier-account permissions', (group) => {
       options.body.data.origin_branches.map((b: { name: string }) => b.name),
       ['TINKUNE']
     )
+    // NCM books by branch, so the form asks for both (R1-S part 6c-ii, T-FUL-006).
+    assert.isTrue(options.body.data.branches_required)
+    // An `account_id` that is not a UUID is ignored: the options of the default account.
+    const loose = await send(
+      fulfiller,
+      'GET',
+      `/api/v1/seller/shops/${world.slug}/orders/${world.shopOrder.number}/courier-booking-options?account_id=nope`
+    )
+    assert.equal(loose.status, 200, loose.text)
+    assert.equal(loose.body.data.account_id, options.body.data.account_id)
   })
 
   test('T-SEC-041 only a platform admin with step-up changes an account status', async ({

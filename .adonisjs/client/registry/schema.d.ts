@@ -854,9 +854,9 @@ export interface Registry {
       body: {}
       paramsTuple: [ParamValue, ParamValue]
       params: { shopSlug: ParamValue; shopOrderNumber: ParamValue }
-      query: {}
+      query: ExtractQueryForGet<InferInput<(typeof import('#validators/seller/logistics').courierBookingOptionsValidator)>>
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/seller/courier_bookings_controller').default['options']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/seller/courier_bookings_controller').default['options']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/seller/courier_bookings_controller').default['options']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'bookCourierShipment': {

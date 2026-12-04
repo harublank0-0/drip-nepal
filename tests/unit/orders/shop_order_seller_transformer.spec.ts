@@ -39,6 +39,9 @@ const shipment = (overrides: Partial<SellerShipment> = {}): SellerShipment => ({
   shippedAt: new Date('2026-12-02T09:12:00.000Z'),
   deliveredAt: null,
   attemptCount: 1,
+  merchantReference: 'DN-4K7Q2M9-1-S1',
+  cancelRequestedAt: null,
+  bookingFailure: null,
   ...overrides,
 })
 
@@ -334,6 +337,9 @@ test.group('T-ORD-016 the seller order transformer', () => {
       attempt_count: 1,
       shipped_at: '2026-12-02T09:12:00.000Z',
       delivered_at: null,
+      courier_reference: 'DN4K7Q2M91S1',
+      cancel_requested_at: null,
+      booking_failure: null,
     })
     const plain = shopOrderSellerJson(
       shopOrder({

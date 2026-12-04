@@ -1485,7 +1485,19 @@ export type SellerShopOrderItem = {
   lineTotalMinor: number
 }
 
-export type SellerShipment = TrackedShipment & { attemptCount: number }
+/*
+ * The seller's view of the live shipment (R1-S parts 6a and 6c-ii): what tracking shows,
+ * the attempt count, the reference the courier was sent (`merchantReference`), when the
+ * seller asked to cancel a booking, and, while a booking is `booking_failed`, why the courier
+ * refused it: the latest refused `book` attempt's normalised code and the fields it named,
+ * never the courier's message (04a §9.13, AC-J12-20).
+ */
+export type SellerShipment = TrackedShipment & {
+  attemptCount: number
+  merchantReference: string | null
+  cancelRequestedAt: Date | null
+  bookingFailure: { code: string | null; fields: string[] } | null
+}
 
 export type SellerShopOrder = {
   number: string
@@ -1615,6 +1627,7 @@ export async function sellerShopOrderView(
       'line_total_minor'
     )
   const shipment: {
+    id: string
     status: string
     courier_name: string | null
     tracking_number: string | null
@@ -1622,6 +1635,8 @@ export async function sellerShopOrderView(
     attempt_count: number
     shipped_at: Date | null
     delivered_at: Date | null
+    merchant_reference: string | null
+    cancel_requested_at: Date | null
   } | null = await client
     .from('shipments')
     .where('shop_order_id', row.id)
@@ -1629,15 +1644,28 @@ export async function sellerShopOrderView(
     .orderBy('created_at', 'desc')
     .orderBy('id', 'desc')
     .select(
+      'id',
       'status',
       'courier_name',
       'tracking_number',
       'tracking_url',
       'attempt_count',
       'shipped_at',
-      'delivered_at'
+      'delivered_at',
+      'merchant_reference',
+      'cancel_requested_at'
     )
     .first()
+  // Why the courier refused the booking, while it is `booking_failed` (AC-J12-20).
+  const refusal: { error_code: string | null; error_fields: string | null } | null =
+    shipment?.status === 'booking_failed'
+      ? await client
+          .from('shipment_booking_attempts')
+          .where({ shipment_id: shipment.id, kind: 'book', outcome: 'refused' })
+          .orderBy('attempt_no', 'desc')
+          .select('error_code', 'error_fields')
+          .first()
+      : null
   const payment: { method: string; status: string; amount_minor: string | number } | null =
     await client
       .from('payments')
@@ -1691,6 +1719,18 @@ export async function sellerShopOrderView(
           shippedAt: shipment.shipped_at,
           deliveredAt: shipment.delivered_at,
           attemptCount: Number(shipment.attempt_count),
+          merchantReference: shipment.merchant_reference,
+          cancelRequestedAt: shipment.cancel_requested_at,
+          bookingFailure:
+            shipment.status === 'booking_failed'
+              ? {
+                  code: refusal?.error_code ?? null,
+                  fields: (refusal?.error_fields ?? '')
+                    .split(',')
+                    .map((field) => field.trim())
+                    .filter((field) => field !== ''),
+                }
+              : null,
         }
       : null,
     payment: {

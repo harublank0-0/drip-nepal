@@ -1,7 +1,14 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
+import { logisticsSettings } from '#modules/logistics/queries'
 import { sellerShopOrderView, shopOrderList } from '#modules/orders/queries'
-import { assertShopGate, assertShopPermission, shopMay } from '#modules/shops/permissions'
+import {
+  assertShopGate,
+  assertShopPermission,
+  shopGateAllows,
+  shopMay,
+} from '#modules/shops/permissions'
+import { settingsJson } from '#transformers/courier_transformer'
 import {
   shopOrderListItemJson,
   shopOrderSellerJson,
@@ -18,8 +25,8 @@ import {
  * steps 2 and 3; R1-S part 6a), behind `auth` then `seller_context` (T-SEC-005),
  * rendered in the browser in the seller layout with encrypted history (docs/07
  * §3.11), never stored (`private, no-store`): each holds personal data. GET only
- * (ADR-0004); this part renders no action, since accepting, rejecting, the phone
- * confirmation and fulfilment come with R1-S parts 6b to 6d. Each page is gated as
+ * (ADR-0004); the actions on an order are JSON writes from the page (R1-S parts 6b
+ * and 6c-ii), and fulfilment comes with part 6d. Each page is gated as
  * the operation that serves it (docs/07 §4.5 "Page routes": `shop.orders.view` and
  * the `orders_view` gate) and reads what that operation reads, with the same query
  * and transformer (06 §2.1, docs/09 §3.9; app/controllers/api/v1/seller/orders/
@@ -32,7 +39,11 @@ import {
  *   works on the other. A parameter the list refuses is dropped by a redirect to
  *   the page without it.
  * - `show`, `/orders/{shopOrderNumber}` (`seller/order`): `getShopOrder`'s answer as
- *   the `order` prop, the recipient unmasked only as 07 §5.2 allows. Another shop's
+ *   the `order` prop, the recipient unmasked only as 07 §5.2 allows; and, for a member
+ *   with `shop.orders.process` while the `orders_process` gate is open, the
+ *   `courier_settings` prop (the mode and whether booking is on, what
+ *   `getCourierBookingOptions` answers as `settings`), from which the page offers a
+ *   courier booking (R1-S part 6c-ii). Another shop's
  *   number, an unknown one and one that never reached `awaiting_acceptance` are the
  *   404 page with no data in its props (T-SEC-001); a segment that is not a shop
  *   order's number never reaches this controller (the route's pattern).
@@ -75,13 +86,25 @@ export default class OrdersController {
     const number = String(ctx.params.shopOrderNumber)
     const shopOrder = await sellerShopOrderView(ctx.shop.id, number)
     if (!shopOrder) throw new DomainError('NOT_FOUND')
-    return ctx.inertia.render('seller/order', {
-      order: shopOrderSellerJson(
-        shopOrder,
-        { mayViewContact: shopMay(ctx.shop.actor, 'shop.customer_contact.view') },
-        new Date(),
-        { logger: ctx.logger }
-      ),
-    })
+    const order = shopOrderSellerJson(
+      shopOrder,
+      { mayViewContact: shopMay(ctx.shop.actor, 'shop.customer_contact.view') },
+      new Date(),
+      { logger: ctx.logger }
+    )
+    // The courier settings, what `getCourierBookingOptions` answers as `settings`, only for a
+    // member who may book (R1-S part 6c-ii): the page offers the booking from them.
+    if (
+      shopMay(ctx.shop.actor, 'shop.orders.process') &&
+      shopGateAllows(ctx.shop, 'orders_process')
+    ) {
+      const settings = await logisticsSettings(ctx.shop.id)
+      const { fulfillment_mode: mode, is_enabled: enabled } = settingsJson(settings)
+      return ctx.inertia.render('seller/order', {
+        order,
+        courier_settings: { fulfillment_mode: mode, is_enabled: enabled },
+      })
+    }
+    return ctx.inertia.render('seller/order', { order })
   }
 }

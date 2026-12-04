@@ -6414,7 +6414,9 @@ paths:
         05 §6.3). The assigned branches are read through the adapter outside any transaction
         (03 §11.4) and cached per account for 15 minutes [Assumption A-58];
         `assigned_branches_available` is `false`, with no `origin_branches`, when the courier did
-        not answer. Side effects: none. Release R1·M6.
+        not answer. `branches_required` says whether the chosen account's courier books by branch
+        (R1-S part 6c-ii). An `account_id` that is not a UUID is ignored. Side effects: none.
+        Release R1·M6.
       x-release: R1·M6
       x-proposed: true
       x-permission: shop.orders.process
@@ -6495,6 +6497,7 @@ paths:
                           postal_code: '3050104'
                           is_default: true
                       services: [Door2Door, Branch2Door, Door2Branch, Branch2Branch]
+                      branches_required: true
                       assigned_branches_available: true
                       origin_branches:
                         - id: 01929c13-0000-7000-8000-0000000000d1
@@ -11320,6 +11323,9 @@ components:
           attempt_count,
           shipped_at,
           delivered_at,
+          courier_reference,
+          cancel_requested_at,
+          booking_failure,
         ]
       properties:
         status: { $ref: '#/components/schemas/ShipmentStatus' }
@@ -11334,6 +11340,32 @@ components:
         delivered_at:
           oneOf:
             - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        courier_reference:
+          type: [string, 'null']
+          maxLength: 32
+          description: |
+            The reference the courier was sent for a booking, without its hyphens (OD-61), to find
+            the parcel in the courier's portal; `null` without a booking (R1-S part 6c-ii).
+        cancel_requested_at:
+          description: When the seller asked to cancel a `booked` parcel (05 §6.3); else `null`.
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        booking_failure:
+          description: |
+            While the shipment is `booking_failed`: the latest refused `book` attempt's normalised
+            reason and the request fields the courier named (04a §9.13; AC-J12-20), never the
+            courier's message; else `null` (R1-S part 6c-ii).
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [code, fields]
+              properties:
+                code: { type: [string, 'null'], pattern: '^[a-z][a-z0-9_]{1,39}$' }
+                fields:
+                  type: array
+                  items: { type: string, minLength: 1, maxLength: 40 }
             - type: 'null'
     SellerShopOrder:
       type: object
@@ -12494,6 +12526,7 @@ components:
           account_id,
           pickup_addresses,
           services,
+          branches_required,
           assigned_branches_available,
           origin_branches,
           destination_branches,
@@ -12521,6 +12554,11 @@ components:
           type: array
           description: The chosen courier's service codes, for NCM its `delivery_type` values [Verify-external VX-16].
           items: { type: string, minLength: 1, maxLength: 40 }
+        branches_required:
+          type: boolean
+          description: |
+            Whether the chosen account's courier books by branch, so a booking needs both branch
+            IDs (R1-S part 6c-ii); `false` when there is no account.
         assigned_branches_available:
           type: boolean
           description: '`false` when the courier did not answer the assigned-branch read.'
@@ -13460,3 +13498,7 @@ components:
 #     for the three operations that answer it, and the seller order's `verification` gains
 #     `method`, `verified_at` and `phone_confirmation_required`. `bookCourierShipment`'s rules
 #     add that a guest order still `pending` is not booked.
+# 83. The courier booking on the order page (2026-12-04; 06 note 94): `SellerShipment` gains
+#     `courier_reference`, `cancel_requested_at` and `booking_failure` (`code`, `fields`), and
+#     `CourierBookingOptions` gains `branches_required`, so the order page can show a booking's
+#     state and the booking form knows to ask for both branches (R1-S part 6c-ii).

@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import { bookCourierShipment } from '#modules/orders/actions/book_courier_shipment'
+import { sellerShopOrderView } from '#modules/orders/queries'
 import {
   cancelCourierBooking,
   recordOrderVerification,
@@ -282,6 +283,9 @@ test.group('T-FUL-006 courier path: a verified COD order from booking to deliver
       [attempt.outcome, attempt.error_code, attempt.error_fields],
       ['refused', 'invalid_phone', 'phone']
     )
+    // The seller's order page says why (AC-J12-20; R1-S part 6c-ii): the code and the fields.
+    const failed = await sellerShopOrderView(world.shopId, world.shopOrder.number)
+    assert.deepEqual(failed?.shipment?.bookingFailure, { code: 'invalid_phone', fields: ['phone'] })
     await cancelCourierBooking(
       { shopId: world.shopId, shopOrderNumber: world.shopOrder.number, reason: null },
       { actor: vendor(world), idempotency: null, present: (s) => s }
@@ -289,6 +293,9 @@ test.group('T-FUL-006 courier path: a verified COD order from booking to deliver
     assert.equal(await pick(shipment(world.shipmentId), 'status'), 'cancelled')
     const fresh = await liveShipment(world)
     assert.equal(fresh.status, 'pending')
+    // The new parcel carries no failure of the old one.
+    const reopened = await sellerShopOrderView(world.shopId, world.shopOrder.number)
+    assert.isNull(reopened?.shipment?.bookingFailure)
     await book(world)
     assert.equal(
       await pick(liveShipment(world), 'merchant_reference'),
@@ -489,6 +496,11 @@ test.group('T-FUL-111 an unknown booking outcome is never sent again by itself',
     )
     const requested = await shipment(world.shipmentId)
     assert.deepEqual([requested.status, requested.cancel_requested_by], ['booked', 'vendor'])
+    // The seller's order page shows the request and the reference the courier got (6c-ii).
+    const view = await sellerShopOrderView(world.shopId, world.shopOrder.number)
+    assert.isNotNull(view?.shipment?.cancelRequestedAt)
+    assert.equal(view?.shipment?.merchantReference, `${world.shopOrder.number}-S1`)
+    assert.isNull(view?.shipment?.bookingFailure)
     const second = await cancelCourierBooking(
       { shopId: world.shopId, shopOrderNumber: world.shopOrder.number, reason: null },
       { actor: vendor(world), idempotency: null, present: (s) => s }

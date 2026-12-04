@@ -808,6 +808,9 @@ test.group('T-ORD-016 getShopOrder', (group) => {
       attempt_count: 1,
       shipped_at: shippedAt.toISOString(),
       delivered_at: null,
+      courier_reference: null,
+      cancel_requested_at: null,
+      booking_failure: null,
     })
     const types = data.timeline.map((entry: { type: string }) => entry.type)
     assert.deepEqual(types, ['shop_order.placed', 'shop_order.accepted', 'shipment.shipped'])

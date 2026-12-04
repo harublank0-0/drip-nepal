@@ -186,7 +186,7 @@ test.group('T-ORD-016 the seller order pages', (group) => {
       assert.equal(answer.target, `${listPage(shop.slug)}${expected}`)
     })
 
-  test("T-ORD-016 /orders/{number} opens for the owner, never stored, its one prop exactly getShopOrder's answer [T-SEC-036, T-SEC-043]", async ({
+  test("T-ORD-016 /orders/{number} opens for the owner, never stored, its props exactly getShopOrder's answer and the courier settings [T-SEC-036, T-SEC-043]", async ({
     assert,
   }) => {
     const shop = await createOwnerShop()
@@ -202,8 +202,17 @@ test.group('T-ORD-016 the seller order pages', (group) => {
     assert.equal(view.page?.component, 'seller/order')
     assert.equal(cacheControl(view), 'private, no-store')
     assert.isTrue(encryptsHistory(view.page), 'T-SEC-043')
-    assert.sameMembers(Object.keys(view.page!.props), [...SHARED_PROPS, 'order'])
+    assert.sameMembers(Object.keys(view.page!.props), [
+      ...SHARED_PROPS,
+      'order',
+      'courier_settings',
+    ])
     assert.deepEqual(view.page?.props.order, api.body.data)
+    // The settings part of getCourierBookingOptions: a shop with no settings row ships itself.
+    assert.deepEqual(view.page?.props.courier_settings, {
+      fulfillment_mode: 'manual',
+      is_enabled: true,
+    })
 
     const visited = await visit(owner, path)
     assert.equal(visited.status, 200)
@@ -223,9 +232,43 @@ test.group('T-ORD-016 the seller order pages', (group) => {
     const visited = await visit(viewer, orderPage(shop.slug, own.shopOrder.number))
     assert.equal(visited.status, 200)
     assert.deepEqual(visited.page.props.order, api.body.data)
+    // A viewer may not book: no courier settings (T-SEC-030, R1-S part 6c-ii).
+    assert.notProperty(visited.page.props, 'courier_settings')
     const order = (visited.page.props.order as { recipient_masked: unknown }).recipient_masked
     assert.deepEqual(order, api.body.data.recipient_masked)
   })
+
+  test(
+    'T-SEC-030 the courier settings go to every role that may book, under the orders process gate: {label}'
+  )
+    .with([
+      { label: 'a manager', role: 'manager', status: null, mode: null, expected: true },
+      {
+        label: 'an order fulfiller',
+        role: 'order_fulfiller',
+        status: null,
+        mode: null,
+        expected: true,
+      },
+      { label: 'a viewer', role: 'viewer', status: null, mode: null, expected: false },
+      {
+        label: 'the owner of a frozen shop',
+        role: 'owner',
+        status: 'suspended' as const,
+        mode: 'frozen' as const,
+        expected: false,
+      },
+    ])
+    .run(async ({ assert }, { role, status, mode, expected }) => {
+      const shop = await createOwnerShop()
+      const own = await orderOf(shop.shopId, hoursAgo(1))
+      const userId = role === 'owner' ? shop.ownerId : await addMember(shop.shopId, role)
+      if (status) await setShopStatus(shop.shopId, status, mode)
+      const view = await html(await member(userId), orderPage(shop.slug, own.shopOrder.number))
+      assert.equal(view.status, 200)
+      if (expected) assert.property(view.page!.props, 'courier_settings')
+      else assert.notProperty(view.page!.props, 'courier_settings')
+    })
 
   test("T-SEC-001 /orders/{number} is the 404 page for another shop's number, an unknown one, one the shop never saw and a malformed one", async ({
     assert,
