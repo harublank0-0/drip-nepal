@@ -37,7 +37,8 @@ import {
  *   the status badge with the "Late" chip (08 §7.5), the deadline while it awaits
  *   acceptance, and the customer check of OD-57 (`verification.status`; "Confirmed by
  *   phone" with its time once the shop recorded it), with, for a guest order still
- *   `pending` that is open, the reminder to call before booking a courier; then the
+ *   `pending` that is open and a caller who may process orders, the reminder to call
+ *   before booking a courier; then the
  *   buttons "Accept order", "Record phone confirmation" and "Reject order" for the
  *   actions the order offers.
  * - The lines (title, label, SKU, quantity, how many the shop rejected, unit price,
@@ -397,20 +398,21 @@ export function ShopOrderView({
     order.verification.status === 'verified' &&
     order.verification.method === 'phone_call' &&
     order.verification.verified_at !== null
+  // The reminder and the button go together: only a caller who may record the call sees either.
   const needsCall = offersPhoneConfirmation(
     {
       status: order.status,
       verificationStatus: order.verification.status,
       phoneConfirmationRequired: order.verification.phone_confirmation_required,
     },
-    true
+    canProcess
   )
   const actions: ShopOrderAction[] = shopOrderActions(
     { status: order.status, shipmentStatus: order.shipment?.status ?? null },
     canProcess
   )
   // The call comes before booking, so its button follows "Accept order" and precedes "Reject order".
-  if (needsCall && canProcess) actions.splice(actions[0] === 'accept' ? 1 : 0, 0, 'confirm_phone')
+  if (needsCall) actions.splice(actions[0] === 'accept' ? 1 : 0, 0, 'confirm_phone')
   return (
     <div className="max-w-4xl space-y-6">
       <div className="space-y-4">

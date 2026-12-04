@@ -52,7 +52,7 @@ export async function recordPhoneConfirmation<T>(
       command.shopId
     )
     if (!CONFIRMABLE_SHOP_ORDERS.has(shopOrder.status)) {
-      throw conflict(shopOrder.status, 'This order has ended, so it needs no confirmation.')
+      throw conflict(shopOrder.status, 'This order is no longer open, so it needs no confirmation.')
     }
     if (order.customer_user_id !== null) {
       throw conflict(

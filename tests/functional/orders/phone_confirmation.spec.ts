@@ -295,7 +295,7 @@ test.group('T-ORD-018 recordPhoneConfirmation', (group) => {
     assert.equal(response.status, 409)
     assert.equal(response.body.code, 'INVALID_STATE_TRANSITION')
     assert.equal(response.body.current_status, 'rejected')
-    assert.match(response.body.detail, /has ended/)
+    assert.match(response.body.detail, /no longer open/)
     const after = await rowsOf(order)
     assert.equal(after.parent.verification_status, 'pending')
   })

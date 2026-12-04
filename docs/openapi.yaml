@@ -4949,7 +4949,9 @@ paths:
         rejection lowers), the live shipment (not `cancelled`; its `tracking_url` https only), the
         `late` flag of 05 §6.1 (the same test as `listShopOrders`, so the two agree), the timeline
         (the `shop` and `customer` events of this shop order, never an order-level one, oldest
-        first, each its type and time; 04a §11.4) and the order's `verification.status` (OD-57).
+        first, each its type and time; 04a §11.4) and the order's `verification` (OD-57): its
+        `status`, `method` and `verified_at`, and `phone_confirmation_required`, true for a guest
+        order, which stands in for `customer_user_id`; never the staff notes (R1-S part 6b-ii).
         `recipient` (name, phone in E.164, address) is unmasked only for a member with
         `shop.customer_contact.view` (never `viewer`) while the shop order is `awaiting_acceptance`
         or `accepted`, or for 30 days after it became `completed`, `cancelled` or `rejected`
