@@ -69,6 +69,9 @@ export const FULFILLMENT_EVENT_MEMBERS = [
   'items',
 ] as const
 
+// The members of each `items[]` line (`returned_to_origin`); any other is `unknown_field`.
+export const FULFILLMENT_ITEM_MEMBERS = ['order_item_id', 'restock_quantity'] as const
+
 const TRACKING_URL_MAX = 500
 
 // An absolute https link (`shipments_tracking_url_check`: `^https://`, at most 500 characters).

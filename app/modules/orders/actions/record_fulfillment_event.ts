@@ -69,7 +69,8 @@ import {
  *   unit is not restocked; a line of another shop order is 404, the rest 422
  *   (`checkRestock`). In the same transaction: the resaleable units back on the shelf
  *   (`restockReturnedUnits`, `rto_restock` movements), the shop order `accepted →
- *   cancelled` with `undeliverable`, the COD payment `awaiting_collection →
+ *   cancelled` with `undeliverable` and each line's remaining units `cancelled_quantity`
+ *   (05 §3.6), the COD payment `awaiting_collection →
  *   not_collected` (left as it is when the shop already recorded `not_collected`,
  *   `markCodNotCollected`), the parent order recomputed, the customer's
  *   `shop_order.cancelled` event and the audit row `shop_order.cancel` beside the
@@ -131,7 +132,17 @@ function refusalDetail(
   parcel: { status: string; courierPath: boolean; codCollected: boolean }
 ) {
   const { status, codCollected } = parcel
-  if (parcel.courierPath && event !== 'returned_to_origin') {
+  if (event === 'returned_to_origin') {
+    if (codCollected) {
+      return 'Cash is recorded as collected for this parcel, so it cannot come back. Contact support if the collection was recorded by mistake.'
+    }
+    if (status === 'delivered') return 'This parcel is already delivered.'
+    if (status === 'returned_to_origin') return 'This parcel is already back at the shop.'
+    return parcel.courierPath
+      ? 'Record that the parcel came back once Nepal Can Move returns it to you.'
+      : 'Send the parcel back to the shop first, then record that it came back.'
+  }
+  if (parcel.courierPath) {
     return 'Nepal Can Move reports this parcel’s progress, so it is not recorded here.'
   }
   if (codCollected && (event === 'delivery_failed' || event === 'returning')) {
@@ -139,12 +150,6 @@ function refusalDetail(
   }
   if (event === 'reattempt' && status === 'delivery_failed') {
     return `This parcel has had ${MAX_DELIVERY_ATTEMPTS} delivery attempts, the most allowed. Send it back to the shop.`
-  }
-  if (codCollected && event === 'returned_to_origin') {
-    return 'Cash is recorded as collected for this parcel, so it cannot come back. Contact support if the collection was recorded by mistake.'
-  }
-  if (event === 'returned_to_origin') {
-    return 'Send the parcel back to the shop first, then record that it came back.'
   }
   if (status === 'delivered') return 'This parcel is already delivered.'
   return 'This step does not follow from where the parcel is now.'
@@ -325,6 +330,15 @@ export async function recordFulfillmentEvent<T>(
       if (cancelled.length !== 1) {
         throw refused(from, allowed, 'This order changed. Reload it and try again.')
       }
+      // Every line's remaining units are cancelled, so the shop order's effective total is 0
+      // (05 §3.6 "Parcel returned to origin").
+      await trx
+        .from('order_items')
+        .where('shop_order_id', shopOrder.id)
+        .update({
+          cancelled_quantity: trx.raw('quantity - rejected_quantity - returned_quantity'),
+          updated_at: trx.raw('now()'),
+        })
       // The payment (05 §4.4 level 6), then the stock (level 7).
       const codMoved = cod ? await markCodNotCollected(trx, cod) : false
       await restockReturnedUnits(trx, {

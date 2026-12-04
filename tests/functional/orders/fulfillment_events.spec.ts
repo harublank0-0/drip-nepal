@@ -741,6 +741,9 @@ test.group('T-FUL-003 the return to origin', (group) => {
     const shopOrder = await shopOrderOf(world)
     assert.include(shopOrder, { status: 'cancelled', cancel_reason: 'undeliverable' })
     assert.isNotNull(shopOrder.cancelled_at)
+    // Every line's remaining units are cancelled (05 §3.6).
+    const line = await db.from('order_items').where('id', world.itemId).firstOrFail()
+    assert.equal(Number(line.cancelled_quantity), 2)
     assert.equal(
       await pick(db.from('orders').where('id', world.orderId).firstOrFail(), 'status'),
       'cancelled'
@@ -1042,6 +1045,21 @@ test.group('T-SEC recordFulfillmentEvent access and input', (group) => {
         body: { event: 'packed', failure_reason: 'refused' },
         field: 'failure_reason',
         code: 'not_allowed',
+      },
+      {
+        name: 'an unknown member of an items line',
+        body: {
+          event: 'returned_to_origin',
+          items: [
+            {
+              order_item_id: '01929a40-0000-7000-8000-0000000000a1',
+              restock_quantity: 1,
+              variant_id: 'x',
+            },
+          ],
+        },
+        field: 'items.0.variant_id',
+        code: 'unknown_field',
       },
       {
         name: 'a courier with packed',

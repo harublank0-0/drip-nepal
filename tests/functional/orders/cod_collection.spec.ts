@@ -38,11 +38,17 @@ const SHIPPED = { event: 'shipped', courier_name: 'Sajilo Courier' }
 async function codWorld() {
   const world = await courierWorld({ mode: 'manual' })
   const owner = await signIn(world.ownerId)
-  const step = (body: Record<string, unknown>) =>
+  const tryStep = (body: Record<string, unknown>) =>
     send(owner, 'POST', `${base(world)}/fulfillment-events`, body, withKey())
+  // A setup step: it must be recorded, or the test would check the wrong state.
+  const step = async (body: Record<string, unknown>) => {
+    const response = await tryStep(body)
+    if (response.status !== 200) throw new Error(`setup step failed: ${response.text}`)
+    return response
+  }
   const cash = (body: Record<string, unknown>, headers: Record<string, string> = withKey()) =>
     send(owner, 'POST', `${base(world)}/cod-collection`, body, headers)
-  return { world, owner, step, cash }
+  return { world, owner, step, tryStep, cash }
 }
 
 async function paymentOf(world: CourierWorld) {
@@ -114,7 +120,7 @@ test.group('T-PAY-011 recordCodCollection', (group) => {
     await first.step(SHIPPED)
     const cashed = await first.cash({ outcome: 'collected', amount_minor: DUE })
     assert.equal(cashed.status, 200)
-    const failed = await first.step({ event: 'delivery_failed', failure_reason: 'refused' })
+    const failed = await first.tryStep({ event: 'delivery_failed', failure_reason: 'refused' })
     assert.equal(failed.status, 409)
     const delivered = await first.step({ event: 'delivered' })
     assert.equal(delivered.status, 200)

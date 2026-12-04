@@ -246,15 +246,21 @@ function PlainStepDialog({
   // Delivery and the cash in one step, for a COD order whose cash is not recorded yet.
   const asksCash = step === 'deliver' && cash !== null && cash.awaiting
   const [collected, setCollected] = useState(true)
+  // The cash request after the delivery: the dialog stays open and pending until it settles.
+  const [recordingCash, setRecordingCash] = useState(false)
+  const pending = request.mutation.pending || recordingCash
 
   async function confirm() {
+    if (pending) return
     if (!(await request.send({ event: spec.event }))) return
-    onOpenChange(false)
     if (!asksCash || !collected) {
+      onOpenChange(false)
       onDone(spec.outcome)
       return
     }
-    // The delivery stands whatever happens next; a failed cash record is offered again.
+    // The delivery stands whatever happens next; a failed cash record is offered again, and a
+    // retry with the same key lands on the server's same-outcome no-op.
+    setRecordingCash(true)
     const outcome = await apiCall(() =>
       client.request('recordCodCollection', {
         params: { shopSlug, shopOrderNumber: number },
@@ -263,6 +269,8 @@ function PlainStepDialog({
         timeout: 30_000,
       })
     )
+    setRecordingCash(false)
+    onOpenChange(false)
     onDone(outcome.ok ? 'delivered_and_collected' : 'delivered_cash_pending')
   }
 
@@ -278,7 +286,7 @@ function PlainStepDialog({
       confirmLabel={t(spec.confirm)}
       pendingLabel={t('seller.order.fulfil.saving')}
       destructive={false}
-      pending={request.mutation.pending}
+      pending={pending}
       retryIn={request.mutation.retryIn}
       onConfirm={() => void confirm()}
       onCloseAutoFocus={onCloseAutoFocus}

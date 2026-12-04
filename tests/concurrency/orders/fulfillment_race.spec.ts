@@ -22,9 +22,10 @@ import { useJobBoss } from '#tests/support/jobs'
  *   only when the parcel shipped, and released only when the order was rejected.
  * - T-PAY-011, two `collected` at once (R1-S part 6d-ii): the payment is collected once,
  *   with one event; the second is the same outcome again, which changes nothing.
- * - T-FUL-004, `collected` against `returned_to_origin` on a parcel on its way back
- *   (`not_collected` is the only outcome allowed there, so `collected` is refused either
- *   way): the return always wins, and the stock comes back once.
+ * - T-PAY-011, `not_collected` against `returned_to_origin` on a parcel on its way back:
+ *   both succeed in either order (the return leaves a `not_collected` payment as it is, and
+ *   `not_collected` after the return is the same outcome again), the payment moves once,
+ *   and the stock comes back once.
  */
 
 const ROUNDS = 6
@@ -65,6 +66,18 @@ const step = (world: CourierWorld, event: string, extra: Record<string, unknown>
       note: null,
       items: null,
       ...extra,
+    },
+    { actor: vendor(world), idempotency: null, present: (outcome) => outcome }
+  )
+
+const notCollected = (world: CourierWorld) =>
+  recordCodCollection(
+    {
+      shopId: world.shopId,
+      shopOrderNumber: world.shopOrder.number,
+      outcome: 'not_collected',
+      amountMinor: null,
+      note: null,
     },
     { actor: vendor(world), idempotency: null, present: (outcome) => outcome }
   )
@@ -181,7 +194,7 @@ test.group('T-FUL-002 T-FUL-001 the shipment step races', (group) => {
     }
   })
 
-  test('T-FUL-004 collected against the return to origin: the return wins, the stock comes back once', async ({
+  test('T-PAY-011 not collected against the return to origin: both succeed, the payment moves once', async ({
     assert,
   }) => {
     for (let round = 1; round <= ROUNDS; round++) {
@@ -189,22 +202,25 @@ test.group('T-FUL-002 T-FUL-001 the shipment step races', (group) => {
       await ship(world)
       await step(world, 'delivery_failed', { failureReason: 'refused' })
       await step(world, 'returning')
-      const [returned, collected] = await Promise.allSettled([
+      const before = await db.from('payments').where('id', world.paymentId).firstOrFail()
+      const versionBefore = Number(before.version)
+      const results = await Promise.allSettled([
         step(world, 'returned_to_origin', {
           items: [{ orderItemId: world.itemId, restockQuantity: 2 }],
         }),
-        collect(world),
+        notCollected(world),
       ])
-      assert.equal(returned.status, 'fulfilled', `round ${round}`)
-      assert.equal(collected.status, 'rejected', `round ${round}`)
-      assert.equal(codeOf(collected as PromiseRejectedResult), 'INVALID_STATE_TRANSITION')
+      const lost = results.filter(
+        (result): result is PromiseRejectedResult => result.status === 'rejected'
+      )
+      assert.lengthOf(lost, 0, `round ${round}: ${lost.map(codeOf).join(', ')}`)
       const payment = await db.from('payments').where('id', world.paymentId).firstOrFail()
       assert.equal(payment.status, 'not_collected', `round ${round}`)
-      const stock = await db
-        .from('inventory_items')
-        .where('variant_id', world.variantId)
-        .firstOrFail()
-      assert.equal(Number(stock.on_hand), 5, `round ${round}`)
+      assert.equal(Number(payment.version), versionBefore + 1, `round ${round}`)
+      const events = await db
+        .from('order_events')
+        .where({ shop_order_id: world.shopOrder.id, type: 'payment.cod_not_collected' })
+      assert.isAtMost(events.length, 1, `round ${round}`)
       const moves = await db
         .from('inventory_movements')
         .where({ reference_type: 'shipment', reference_id: world.shipmentId, kind: 'rto_restock' })

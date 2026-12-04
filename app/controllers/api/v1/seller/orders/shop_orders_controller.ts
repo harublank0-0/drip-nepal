@@ -19,12 +19,13 @@ import {
 import { closedQuery } from '#controllers/support/cursor'
 import { idempotencyScope, sellerActor, sendIdempotent } from '#controllers/support/http'
 import { shopOrderListFilters, shopOrderListQuery } from '#controllers/support/shop_order_list'
-import { assertKnownMembers } from '#validators/support/strict_keys'
+import { assertKnownItemMembers, assertKnownMembers } from '#validators/support/strict_keys'
 import {
   assertCodCollectionFields,
   assertFulfillmentEventFields,
   COD_COLLECTION_MEMBERS,
   FULFILLMENT_EVENT_MEMBERS,
+  FULFILLMENT_ITEM_MEMBERS,
   recordCodCollectionValidator,
   recordFulfillmentEventValidator,
   REJECT_SHOP_ORDER_MEMBERS,
@@ -202,6 +203,7 @@ export default class ShopOrdersController {
     assertShopPermission(ctx.shop, 'shop.orders.process')
     assertShopGate(ctx.shop, 'orders_process')
     assertKnownMembers(ctx.request.body(), FULFILLMENT_EVENT_MEMBERS)
+    assertKnownItemMembers(ctx.request.body(), 'items', FULFILLMENT_ITEM_MEMBERS)
     const input = await ctx.request.validateUsing(recordFulfillmentEventValidator)
     assertFulfillmentEventFields(input)
     const values = {

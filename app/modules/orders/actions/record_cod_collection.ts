@@ -136,7 +136,12 @@ export async function recordCodCollection<T>(
       return finish()
     }
     if (shopOrder.status !== 'accepted') {
-      throw conflict(cod.status, 'This order is closed, so its cash outcome cannot change.')
+      throw conflict(
+        cod.status,
+        shopOrder.status === 'awaiting_acceptance'
+          ? 'Accept the order and ship it before recording its cash.'
+          : 'This order is closed, so its cash outcome cannot change.'
+      )
     }
     if (cod.status !== 'awaiting_collection') {
       throw conflict(

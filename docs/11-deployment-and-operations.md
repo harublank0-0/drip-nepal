@@ -1877,12 +1877,14 @@ SELECT p.id AS payment_id, p.status, p.amount_minor, p.captured_minor FROM payme
 -- then one of the blocks below, with the IDs read here
 ```
 
-**A. `delivered` recorded while the courier still has the parcel.** Only while the shop order is `accepted` (if `orders.auto_complete` completed it, stop and escalate to the product owner). The shipment goes back to `shipped`; its stored return window goes with the delivery.
+**A. `delivered` recorded while the courier still has the parcel.** Only while the shop order is `accepted` (if `orders.auto_complete` completed it, stop and escalate to the product owner). The shipment goes back to `shipped`; its stored return window goes with the delivery. The shop order's `version` moves, as every recorded step moves it ([06 §14.6](06-api-design.md#146-vendor-fulfilment-recordfulfillmentevent)).
 
 ```sql
+UPDATE shop_orders SET version = version + 1
+ WHERE id = '<shop_order_id>' AND status = 'accepted';            -- UPDATE 1, else ROLLBACK
 UPDATE shipments SET status = 'shipped', delivered_at = NULL, return_window_ends_at = NULL,
        version = version + 1
- WHERE id = '<shipment_id>' AND status = 'delivered';
+ WHERE id = '<shipment_id>' AND status = 'delivered';             -- UPDATE 1, else ROLLBACK
 INSERT INTO shipment_events (shipment_id, shop_id, event, status, actor_type, actor_user_id, note)
 VALUES ('<shipment_id>', '<shop_id>', 'shipped', 'shipped', 'platform_staff', :'staff',
         'delivered was recorded by mistake; corrected by DripNepal');
@@ -1893,30 +1895,44 @@ VALUES ('platform_staff', :'staff', 'platform:platform_admin', 'shipment.correct
 COMMIT;
 ```
 
-**B. The cash recorded the wrong way.** B1, `collected` while the cash was not collected: the payment goes back to `awaiting_collection`, so the shop records the right outcome again from the order page. B2, `not_collected` while the cash was collected after all (the dispute of 05 §6.5): the payment becomes `collected`, as the proposed admin correction would do.
+**B1. `collected` recorded while the cash was not collected.** Only while the shop order is `accepted` (a completed one needed the cash collected: stop and escalate). The payment and its allocation go back to `awaiting_collection` with nothing captured, so the shop records the right outcome again from the order page. Each statement is tied to the state the one before it left, so a block pasted after an `UPDATE 0` changes nothing.
 
 ```sql
--- B1
+UPDATE shop_orders SET version = version + 1
+ WHERE id = '<shop_order_id>' AND status = 'accepted';            -- UPDATE 1, else ROLLBACK
 UPDATE payments SET status = 'awaiting_collection', captured_minor = 0, captured_at = NULL,
        version = version + 1
- WHERE id = '<payment_id>' AND status = 'collected' AND refunded_minor = 0;
+ WHERE id = '<payment_id>' AND status = 'collected' AND refunded_minor = 0;   -- UPDATE 1
 UPDATE payment_allocations SET captured_minor = 0
- WHERE payment_id = '<payment_id>' AND refunded_minor = 0;
--- B2
-UPDATE payments SET status = 'collected', captured_minor = amount_minor, captured_at = now(),
-       version = version + 1
- WHERE id = '<payment_id>' AND status = 'not_collected';
-UPDATE payment_allocations SET captured_minor = amount_minor WHERE payment_id = '<payment_id>';
--- both
+ WHERE payment_id = '<payment_id>' AND refunded_minor = 0
+   AND EXISTS (SELECT 1 FROM payments WHERE id = '<payment_id>' AND status = 'awaiting_collection');
 INSERT INTO audit_logs (actor_type, actor_user_id, actor_role, action, subject_type, subject_id,
                         shop_id, changes, reason)
 VALUES ('platform_staff', :'staff', 'platform:platform_admin', 'payment.cod_correct', 'payment',
         '<payment_id>', '<shop_id>', '{"status": {"from": "collected", "to": "awaiting_collection"}}',
-        :'why');   -- B2: {"from": "not_collected", "to": "collected"}
+        :'why');
 COMMIT;
 ```
 
-B2 on a shop order that the return to origin cancelled is not done: its parcel came back, so no cash was collected for it.
+**B2. `not_collected` recorded while the cash was collected after all.** The dispute of [05 §6.5](05-order-payment-and-inventory-lifecycles.md#65-payment-cod): only while the shop order is `accepted` and the shipment `delivered`, its precondition. Not on a parcel on its way back or returned to the shop: no cash was collected for it. The payment becomes `collected`, as the proposed admin correction would do.
+
+```sql
+-- the SELECT above showed the shipment `delivered`
+UPDATE shop_orders SET version = version + 1
+ WHERE id = '<shop_order_id>' AND status = 'accepted';            -- UPDATE 1, else ROLLBACK
+UPDATE payments SET status = 'collected', captured_minor = amount_minor, captured_at = now(),
+       version = version + 1
+ WHERE id = '<payment_id>' AND status = 'not_collected'
+   AND EXISTS (SELECT 1 FROM shipments WHERE id = '<shipment_id>' AND status = 'delivered');  -- UPDATE 1
+UPDATE payment_allocations SET captured_minor = amount_minor
+ WHERE payment_id = '<payment_id>'
+   AND EXISTS (SELECT 1 FROM payments WHERE id = '<payment_id>' AND status = 'collected');
+INSERT INTO audit_logs (actor_type, actor_user_id, actor_role, action, subject_type, subject_id,
+                        shop_id, changes, reason)
+VALUES ('platform_staff', :'staff', 'platform:platform_admin', 'payment.cod_correct', 'payment',
+        '<payment_id>', '<shop_id>', '{"status": {"from": "not_collected", "to": "collected"}}', :'why');
+COMMIT;
+```
 
 **C. `returned_to_origin` recorded by mistake.** Not reversed by hand: the return cancelled the shop order, restocked units and may have changed the payment in one transaction, and putting all of it back would need statements this runbook does not name. If the parcel did come back but the restock counts were wrong, the shop corrects its stock on the stock page (`adjustInventory`, reason `found` or `damaged`), which writes its own movement. If the parcel did not come back, or was delivered after all, stop: the product owner decides with the shop; the shop order stays cancelled, any cash is kept in the hand records of REG-18 until the ledger ships ([05 §7.3](05-order-payment-and-inventory-lifecycles.md#73-delivery-posting)), and units restocked that are not on the shelf are taken off with an adjustment (`lost`).
 
