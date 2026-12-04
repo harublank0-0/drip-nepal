@@ -24,6 +24,7 @@ import {
   readParcelHistory,
   type CourierParcelDetail,
 } from '#modules/logistics/actions/courier_calls'
+import { remindCodOutcome } from '#modules/orders/actions/remind_cod_outcome'
 import { COURIER_SHIPMENT, MAX_DELIVERY_ATTEMPTS } from '#modules/orders/domain/shipment_machine'
 import type { ShipmentStatus } from '#modules/orders/domain/shipment_status'
 import { sendJob, type JobPayloads } from '#modules/platform/jobs'
@@ -323,6 +324,21 @@ async function replay(
         return hold(reading, 'cod_collected')
       const key = statuses.length > 1 ? `${reading.event_key}#${index + 1}` : reading.event_key
       current = await applyStatus(trx, current, to, reading, key, requestId, steps)
+      // As the shop's own `delivered` (05 §6.3): with the cash not recorded, the shop is
+      // reminded in 24 hours (R1-S part 6e-ii).
+      if (to === 'delivered') {
+        await remindCodOutcome(
+          trx,
+          shopOrder.id,
+          {
+            shopOrderStatus: shopOrder.status,
+            shipmentStatus: to,
+            codStatus: cod?.status ?? null,
+            courierPath: true,
+          },
+          requestId
+        )
+      }
     }
     await setEventOutcome(trx, reading.id, {
       status: 'applied',

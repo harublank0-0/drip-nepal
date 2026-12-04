@@ -14,10 +14,12 @@ import {
   type UserTokenPurpose,
 } from '#modules/identity/queries'
 import {
+  codOutcomeOf,
   orderEmail,
   shipmentEventEmail,
   shopOrderCustomerEmail,
   shopOrderEmail,
+  type CodOutcome,
   type OrderEmail,
   type ShipmentEventEmail,
   type ShopOrderCustomerEmail,
@@ -34,6 +36,7 @@ import {
   type EmailTemplate,
 } from '#modules/notifications/domain/email_templates'
 import {
+  codReminderValues,
   customerOrderValues,
   shipmentCustomerValues,
   shopOrderCustomerValues,
@@ -191,6 +194,14 @@ type Recipient =
       // The owner's account, for the row that names a user; null for the contact address's row.
       owner: AccountEmail | null
     }
+  | {
+      // The shop's COD-outcome reminder (R1-S part 6e-ii): a shop email, and the outcome now.
+      kind: 'shop_reminder'
+      shopOrder: ShopOrderEmail | null
+      shop: ShopContact | null
+      owner: AccountEmail | null
+      cod: CodOutcome | null
+    }
 
 type ClaimedRow = {
   id: string
@@ -334,6 +345,19 @@ async function readRecipient(
       data: await shopOrderCustomerEmail(payload.shop_order_id, { client }),
     }
   }
+  if (payload.event === 'shop_order.cod_outcome_reminder') {
+    const shopOrder = await shopOrderEmail(payload.shop_order_id, { client })
+    return {
+      kind: 'shop_reminder',
+      shopOrder,
+      shop: shopOrder ? await shopContact(shopOrder.shopId, { client }) : null,
+      owner:
+        row.recipient_user_id === null
+          ? null
+          : await accountEmail(row.recipient_user_id, { client }),
+      cod: await codOutcomeOf(payload.shop_order_id, { client }),
+    }
+  }
   if (payload.event === 'shipment.updated') {
     return {
       kind: 'shipment_customer',
@@ -358,6 +382,7 @@ function userOf(recipient: Recipient): string | null | undefined {
     case 'shipment_customer':
       return recipient.data?.order.customerUserId
     case 'shop_order':
+    case 'shop_reminder':
       return undefined
   }
 }
@@ -369,7 +394,7 @@ function assertSameRecipient(row: ClaimedRow, recipient: Recipient) {
     throw new InvariantViolation(`notification_deliveries ${row.id} and its event name other users`)
   }
   if (
-    recipient.kind === 'shop_order' &&
+    (recipient.kind === 'shop_order' || recipient.kind === 'shop_reminder') &&
     row.shop_id !== null &&
     recipient.shopOrder !== null &&
     row.shop_id !== recipient.shopOrder.shopId
@@ -493,6 +518,18 @@ function shopOrderSendable(
 ): Ready | { reason: string } {
   const { shopOrder, shop, owner } = recipient
   if (!shopOrder || !shop) return { reason: 'order_missing' }
+  const address = shopAddress(row, shop, owner)
+  if ('reason' in address) return address
+  return { to: address.to, values: shopOrderValues(shopOrder, shop) }
+}
+
+// A shop email's address: the contact address for the row that names the shop, otherwise
+// the owner the row names, who must still be the shop's owner and reachable.
+function shopAddress(
+  row: ClaimedRow,
+  shop: ShopContact,
+  owner: AccountEmail | null
+): { to: string } | { reason: string } {
   let to: string
   if (row.shop_id !== null) {
     to = shop.contactEmail
@@ -505,7 +542,26 @@ function shopOrderSendable(
     to = owner.email
   }
   if (!sameAddress(to, row.to_address_hash)) return { reason: 'address_changed' }
-  return { to, values: shopOrderValues(shopOrder, shop) }
+  return { to }
+}
+
+/*
+ * The shop's COD-outcome reminder to send, or why it can no longer be sent (R1-S part
+ * 6e-ii). It is time-bound (05 §8.14): when the step it asks for has been recorded since,
+ * or the shop order has ended, the row fails `superseded` and nothing is sent. Its
+ * addresses are those of the "new order" email.
+ */
+function codReminderSendable(
+  row: ClaimedRow,
+  recipient: Extract<Recipient, { kind: 'shop_reminder' }>,
+  missing: 'collection' | 'delivery'
+): Ready | { reason: string } {
+  const { shopOrder, shop, owner, cod } = recipient
+  if (!shopOrder || !shop || !cod) return { reason: 'order_missing' }
+  if (cod.missing !== missing) return { reason: 'superseded' }
+  const address = shopAddress(row, shop, owner)
+  if ('reason' in address) return address
+  return { to: address.to, values: codReminderValues(shopOrder, shop, cod) }
 }
 
 function sendable(
@@ -529,6 +585,9 @@ function sendable(
   }
   if (recipient.kind === 'shipment_customer') {
     return shipmentCustomerSendable(row, recipient, template)
+  }
+  if (recipient.kind === 'shop_reminder' && payload.event === 'shop_order.cod_outcome_reminder') {
+    return codReminderSendable(row, recipient, payload.missing)
   }
   throw new InvariantViolation('notifications.send_email read a recipient of another event')
 }

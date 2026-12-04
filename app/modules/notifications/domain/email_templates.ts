@@ -63,6 +63,12 @@
  *   return to origin, which says the parcel went back and nothing is owed.
  * - `payment.cod_collected.customer`: the receipt of the cash paid at the door (01
  *   AC-FR-NOT-002-1): the order number, the lines, the amount paid and the shop.
+ * - `shop_order.record_cash_reminder.shop` and `shop_order.record_delivery_reminder.shop`:
+ *   the shop's reminder of a COD outcome not recorded 24 hours after the step that left it
+ *   open (01 AC-FR-PAY-001-3; 05 §8.9; R1-S part 6e-ii), to the owner and the contact
+ *   address as the "new order" email: the cash of a delivered parcel, or the delivery of a
+ *   parcel whose cash is recorded. The order number, the cash due, the date of the step,
+ *   and a link to the order's page. No customer contact data (docs/07 §5.2).
  */
 export const EMAIL_TEMPLATES = [
   'identity.password_reset',
@@ -85,6 +91,8 @@ export const EMAIL_TEMPLATES = [
   'shipment.returning.customer',
   'shop_order.cancelled.customer',
   'payment.cod_collected.customer',
+  'shop_order.record_cash_reminder.shop',
+  'shop_order.record_delivery_reminder.shop',
 ] as const
 export type EmailTemplate = (typeof EMAIL_TEMPLATES)[number]
 

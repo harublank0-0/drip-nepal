@@ -15,6 +15,7 @@ import {
   lockShipmentChain,
 } from '#modules/orders/actions/book_courier_shipment'
 import { recomputeOrderStatus } from '#modules/orders/actions/recompute_order_status'
+import { remindCodOutcome } from '#modules/orders/actions/remind_cod_outcome'
 import type { DeliveryFailureReason } from '#modules/orders/domain/delivery_failure_reason'
 import { MANUAL_SHIPMENT } from '#modules/orders/domain/shipment_machine'
 import type { ShipmentStatus } from '#modules/orders/domain/shipment_status'
@@ -55,7 +56,9 @@ import {
  * - `delivered`: `delivered_at = now()` (the client never sends it, AC-J13 step 2) and
  *   `return_window_ends_at = delivered_at + return_window_days`, the setting read in this
  *   transaction and stored for good (04a §11.5). No ledger posting in R1-S (05 §7.3).
- *   `next_steps` names `record_cod_collection` while the COD payment awaits collection.
+ *   `next_steps` names `record_cod_collection` while the COD payment awaits collection,
+ *   and `orders.cod_outcome_reminder` is sent for 24 hours later (`remindCodOutcome`,
+ *   R1-S part 6e-ii).
  * - `delivery_failed` with its reason (`shipment_events.reason_code`); `reattempt` back
  *   to `shipped` with `attempt_count + 1` while fewer than `MAX_DELIVERY_ATTEMPTS` were
  *   made; `returning` to send the parcel back.
@@ -393,6 +396,21 @@ export async function recordFulfillmentEvent<T>(
         request_id: actor.requestId,
         causation_id: null,
       })
+    }
+    // A COD parcel delivered with its cash not recorded: the shop is reminded in 24 hours
+    // (05 §6.3 `delivered`, §8.9; R1-S part 6e-ii).
+    if (to === 'delivered') {
+      await remindCodOutcome(
+        trx,
+        shopOrder.id,
+        {
+          shopOrderStatus: shopOrder.status,
+          shipmentStatus: to,
+          codStatus: cod?.status ?? null,
+          courierPath: false,
+        },
+        actor.requestId
+      )
     }
     await trx.table('order_events').insert({
       order_id: order.id,

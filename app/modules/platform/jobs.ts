@@ -126,11 +126,15 @@ export function hasJobBoss() {
 const QUEUE_DEFAULTS = { retryBackoff: true, retryDelayMax: 3600, expireInSeconds: 120 }
 const TOKEN_RETENTION = { deleteAfterSeconds: 86_400, retentionSeconds: 604_800 }
 
-// `standard` policy, no partition (docs/09 §2.3: both would need DDL at runtime).
+/*
+ * No partition (docs/09 §2.3: it would need DDL at runtime). The policy is `standard`
+ * unless a queue names `stately` (docs/03 §9 Queue policies); pg-boss sets a policy only
+ * when it creates a queue, so `ensureQueues` passes it to `createQueue` alone.
+ */
 export type QueueSettings = Omit<
   Queue,
   'name' | 'policy' | 'partition' | 'deadLetter' | 'heartbeatSeconds'
->
+> & { policy?: 'stately' }
 
 // Queues declared in `JobPayloads`; tests name their own `t_<test id>.*` queues and create them.
 export type ApplicationQueueName = Exclude<QueueName, `t_${string}`>
@@ -175,6 +179,8 @@ export const JOB_QUEUES = {
   // Each shop order whose lock is held costs the 10 s lock timeout, so about 90 of them
   // would outlast 900 s: the expired run is retried, harmlessly (re-check and CAS).
   'orders.auto_complete': { ...QUEUE_DEFAULTS, retryLimit: 5, expireInSeconds: 900 },
+  // R1-S part 6e-ii: 03 §9's 3 retries; `stately`, keyed by the shop order (03 §9 Queue policies).
+  'orders.cod_outcome_reminder': { ...QUEUE_DEFAULTS, retryLimit: 3, policy: 'stately' },
 } satisfies Record<ApplicationQueueName, QueueSettings>
 
 export const deadLetterQueue = (queue: string) => `dlq.${queue}`
@@ -210,13 +216,16 @@ export const DEAD_LETTER_RULES = {
   'orders.sweep_courier_bookings': 'discard',
   'orders.sweep_courier_events': 'discard',
   'orders.auto_complete': 'discard',
+  'orders.cod_outcome_reminder': 'redrive',
 } as const satisfies Record<ApplicationQueueName, DeadLetterRule>
 
 /*
  * Creates each queue of `queues` and its dead-letter queue, or updates
- * their settings. pg-boss refuses an option key whose value is undefined
- * (`retentionSeconds` must then be >= 1), so the dead-letter queue gets
- * the key only when its queue sets it.
+ * their settings. A queue's policy is set when it is created and checked
+ * afterwards: a queue that exists with another policy stops the step.
+ * pg-boss refuses an option key whose value is undefined (`retentionSeconds`
+ * must then be >= 1), so the dead-letter queue gets the key only when its
+ * queue sets it.
  */
 export async function ensureQueues(
   boss: PgBoss,
@@ -229,9 +238,18 @@ export async function ensureQueues(
     // `updateQueue` refuses an empty update, so a dead-letter queue with defaults is left as it is.
     if (!(await boss.getQueue(dlq))) await boss.createQueue(dlq, parking)
     else if (Object.keys(parking).length > 0) await boss.updateQueue(dlq, parking)
-    const settings = { ...options, deadLetter: dlq }
-    if (await boss.getQueue(name)) await boss.updateQueue(name, settings)
-    else await boss.createQueue(name, settings)
+    const { policy, ...rest } = options
+    const settings = { ...rest, deadLetter: dlq }
+    const existing = await boss.getQueue(name)
+    if (!existing) {
+      await boss.createQueue(name, policy ? { ...settings, policy } : settings)
+      continue
+    }
+    // pg-boss cannot change a queue's policy; a queue made with another one is recreated by hand.
+    const want = policy ?? 'standard'
+    const has = existing.policy ?? 'standard'
+    if (has !== want) throw new Error(`queue ${name} has the ${has} policy, not ${want}`)
+    await boss.updateQueue(name, settings)
   }
 }
 

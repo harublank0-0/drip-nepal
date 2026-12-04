@@ -17,6 +17,7 @@ import {
   sweepCourierEvents,
 } from '#modules/orders/jobs/courier_schedules'
 import { autoComplete } from '#modules/orders/jobs/auto_complete'
+import { sendCodOutcomeReminder } from '#modules/orders/jobs/cod_outcome_reminder'
 import type { JobEnvelope, JobPayloads, QueueName } from '#modules/platform/jobs'
 
 /*
@@ -61,6 +62,9 @@ export const JOB_HANDLERS: { [Q in QueueName]?: Handler<Q> } = {
   'orders.sweep_courier_events': (_payload, attempt) => sweepCourierEvents(attempt.requestId),
   // R1-S part 6e-i: the completion after the return window (05 §6.1).
   'orders.auto_complete': (_payload, attempt) => autoComplete(attempt.requestId),
+  // R1-S part 6e-ii: the shop's reminder of a COD outcome still open (05 §8.9).
+  'orders.cod_outcome_reminder': (payload, attempt) =>
+    sendCodOutcomeReminder(payload.shop_order_id, attempt.requestId),
 }
 
 export const JOB_SCHEDULES: { queue: QueueName; cron: string; data: object }[] = [

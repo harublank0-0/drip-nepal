@@ -5208,8 +5208,10 @@ paths:
         `INVALID_STATE_TRANSITION` with the payment's status. `note` (at most 500 characters)
         is kept as the audit row's reason and never shown to the customer. Once collected,
         the shipment can only move to `delivered` (05 §6.3). In R1-S nothing posts to the
-        ledger (05 §7.3); the receipt email, the reminder to record a delivery and the
-        support case of a disputed delivery follow in later parts. Idempotency: ⚷, 24 h.
+        ledger (05 §7.3). `collected` sends the customer's receipt email (R1-S part 6d-iii)
+        and, while the parcel is still on its way on the manual path, the job
+        `orders.cod_outcome_reminder` for 24 h later (05 §8.9, part 6e-ii); the support case
+        of a disputed delivery follows in a later part. Idempotency: ⚷, 24 h.
         Release R1·M6; built in R1-S part 6d-ii (2026-12-04).
       x-release: R1·M6
       x-permission: shop.orders.process
@@ -13713,3 +13715,7 @@ components:
 #     `CodCollectionRequest`, `CodCollectionResult` and `CodCollectionResultResponse`;
 #     `SellerShopOrderItem` gains `id` and `shipped_quantity`, which the return dialog sends
 #     and shows (R1-S part 6d-ii).
+# 86. The COD-outcome reminder (2026-12-04; 06 note 98): the `recordCodCollection`
+#     description says that `collected` sends the customer's receipt email and, while the
+#     parcel is still on its way on the manual path, `orders.cod_outcome_reminder` for 24 h
+#     later (R1-S part 6e-ii); only the dispute's support case follows later.

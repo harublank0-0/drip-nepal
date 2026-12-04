@@ -1,0 +1,38 @@
+{{--
+  shop_order.record_cash_reminder.shop, the HTML part (docs/09 §11.2): the reminder
+  to record the cash of a delivered COD parcel, 24 hours after the delivery (01
+  AC-FR-PAY-001-3; 05 §8.9; R1-S part 6e-ii), to the shop's owner and to its contact
+  address. It names the order, the cash due and the delivery date, and links the
+  order's page in the seller area. No customer contact data (docs/07 §5.2). Every
+  value is printed escaped. Values: `t`, `number`, `shopName`, `total`, `date`, `link`.
+--}}
+@component('emails/layouts/html', {
+  t: t,
+  title: t('emails.shop_order.record_cash_reminder.shop.subject', { number: number }),
+  footer: t('emails.shop_order.placed.shop.footer'),
+})
+  <p style="margin: 0 0 16px;">
+    {{
+      t('emails.shop_order.record_cash_reminder.shop.intro', {
+        number: number,
+        shop: shopName,
+        date: date,
+        amount: total,
+      })
+    }}
+  </p>
+  <p style="margin: 0 0 16px;">{{ t('emails.shop_order.record_cash_reminder.shop.ask') }}</p>
+  <p style="margin: 16px 0;">
+    <a
+      href="{{ link }}"
+      style="display: inline-block; padding: 12px 20px; border-radius: 6px; background-color: #18181b; color: #ffffff; font-weight: bold; text-decoration: none;"
+    >
+      {{ t('emails.shop_order.record_cash_reminder.shop.action') }}
+    </a>
+  </p>
+  <p style="margin: 0; color: #52525b; font-size: 14px; word-break: break-all;">
+    {{ t('emails.shop_order.placed.shop.link_hint') }}
+    <br />
+    {{ link }}
+  </p>
+@end

@@ -4,6 +4,7 @@ import { InvariantViolation } from '#exceptions/programming_errors'
 import type { OrderStatus } from '#modules/orders/domain/order_status'
 import type { OrderVerificationMethod } from '#modules/orders/domain/order_verification_method'
 import type { OrderVerificationStatus } from '#modules/orders/domain/order_verification_status'
+import { missingCodStep, type CodMissingStep } from '#modules/orders/domain/cod_outcome'
 import { UNFINISHED_COURIER_STATUSES } from '#modules/orders/domain/shipment_machine'
 import type { ShopOrderStatus } from '#modules/orders/domain/shop_order_status'
 import { phoneBlindIndex } from '#modules/platform/crypto/blind_index'
@@ -2023,5 +2024,68 @@ export async function shipmentEventEmail(
     trackingNumber: row.tracking_number,
     trackingUrl: row.tracking_url,
     returnWindowEndsAt: row.return_window_ends_at,
+  }
+}
+
+/*
+ * What `orders.cod_outcome_reminder` and its email read about a shop order (docs/05 §8.9;
+ * R1-S part 6e-ii): the step of its COD outcome still missing (`missingCodStep`, null
+ * once the shop recorded it, or the shop order ended), the cash due, and when the parcel
+ * was delivered or the cash recorded, for the email. The live shipment is the one that is
+ * not `cancelled` (04a §11.5). Null for a shop order that does not exist.
+ */
+export type CodOutcome = {
+  shopOrderId: string
+  shopId: string
+  number: string
+  missing: CodMissingStep | null
+  codAmountMinor: number | null
+  deliveredAt: Date | null
+  collectedAt: Date | null
+}
+
+export async function codOutcomeOf(
+  shopOrderId: string,
+  options: ReadOptions = {}
+): Promise<CodOutcome | null> {
+  const client = options.client ?? db
+  const row: {
+    id: string
+    shop_id: string
+    number: string
+    status: string
+    shipment_status: string | null
+    logistics_account_id: string | null
+    delivered_at: Date | null
+    cod_status: string | null
+    amount_minor: string | number | null
+    captured_at: Date | null
+  } | null = await client
+    .from('shop_orders as so')
+    .leftJoin('shipments as s', (join) =>
+      join.on('s.shop_order_id', 'so.id').andOnVal('s.status', '<>', 'cancelled')
+    )
+    .leftJoin('payments as p', (join) =>
+      join.on('p.shop_order_id', 'so.id').andOnVal('p.method', '=', 'cod')
+    )
+    .where('so.id', shopOrderId)
+    .select('so.id', 'so.shop_id', 'so.number', 'so.status')
+    .select('s.status as shipment_status', 's.logistics_account_id', 's.delivered_at')
+    .select('p.status as cod_status', 'p.amount_minor', 'p.captured_at')
+    .first()
+  if (!row) return null
+  return {
+    shopOrderId: row.id,
+    shopId: row.shop_id,
+    number: row.number,
+    missing: missingCodStep({
+      shopOrderStatus: row.status,
+      shipmentStatus: row.shipment_status,
+      codStatus: row.cod_status,
+      courierPath: row.logistics_account_id !== null,
+    }),
+    codAmountMinor: row.amount_minor === null ? null : Number(row.amount_minor),
+    deliveredAt: row.delivered_at,
+    collectedAt: row.captured_at,
   }
 }

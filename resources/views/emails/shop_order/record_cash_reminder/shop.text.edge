@@ -1,0 +1,14 @@
+{{--
+  shop_order.record_cash_reminder.shop, the plain-text part (AC-FR-NOT-001-3; R1-S
+  part 6e-ii). A text-only template: it prints the raw values, because text/plain
+  has no markup context (docs/07 TM-11, docs/09 §11.2). Values: `t`, `number`,
+  `shopName`, `total`, `date`, `link`.
+--}}
+{{{ t('emails.shop_order.record_cash_reminder.shop.intro', { number: number, shop: shopName, date: date, amount: total }) }}}
+
+{{{ t('emails.shop_order.record_cash_reminder.shop.ask') }}}
+
+{{{ t('emails.shop_order.record_cash_reminder.shop.action') }}}:
+{{{ link }}}
+
+{{{ t('emails.shop_order.placed.shop.footer') }}}

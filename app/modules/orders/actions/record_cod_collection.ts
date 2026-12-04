@@ -4,6 +4,7 @@ import type { Actor } from '#modules/platform/actor'
 import { idempotentTx, type IdempotencyScope } from '#modules/platform/idempotency'
 import { sendJob } from '#modules/platform/jobs'
 import { conflict, lockShipmentChain } from '#modules/orders/actions/book_courier_shipment'
+import { remindCodOutcome } from '#modules/orders/actions/remind_cod_outcome'
 import { markCodCollected, markCodNotCollected } from '#modules/payments/actions/record_cod_outcome'
 
 /*
@@ -35,10 +36,12 @@ import { markCodCollected, markCodNotCollected } from '#modules/payments/actions
  * `payment.cod_collect` or `payment.cod_not_collected`, with the shop's `note` as its
  * `reason`; the note is never shown to the customer. In R1-S nothing posts to the ledger
  * (05 §7.3). `collected` sends `notifications.dispatch` (`payment.cod_collected`) in the
- * transaction for the customer's receipt (R1-S part 6d-iii). Waiting for later parts: the
- * reminder to record the delivery (`orders.cod_outcome_reminder`, 6e), and the support case a
- * `not_collected` on a delivered parcel opens (support cases follow the launch), so
- * until then that order simply does not complete (6e's auto-complete needs `collected`).
+ * transaction for the customer's receipt (R1-S part 6d-iii), and, while the parcel is
+ * still on its way on the manual path, `orders.cod_outcome_reminder` for 24 hours later,
+ * which reminds the shop to record the delivery (`remindCodOutcome`, R1-S part 6e-ii).
+ * Waiting for a later part: the support case a `not_collected` on a delivered parcel
+ * opens (support cases follow the launch), so until then that order simply does not
+ * complete (6e's auto-complete needs `collected`).
  * The caller has checked `shop.orders.process` and the `orders_process` gate (07 §4.4).
  */
 export type CodOutcome = 'collected' | 'not_collected'
@@ -169,6 +172,19 @@ export async function recordCodCollection<T>(
         request_id: actor.requestId,
         causation_id: null,
       })
+      // Cash recorded while the parcel is still on its way: the shop is reminded in 24 hours
+      // to record the delivery (05 §6.5 `collected`, §8.9; R1-S part 6e-ii).
+      await remindCodOutcome(
+        trx,
+        shopOrder.id,
+        {
+          shopOrderStatus: shopOrder.status,
+          shipmentStatus,
+          codStatus: 'collected',
+          courierPath: shipment.logistics_account_id !== null,
+        },
+        actor.requestId
+      )
     } else {
       await markCodNotCollected(trx, cod)
     }
