@@ -10,6 +10,8 @@
  *   and the lost-event sweeper. `courier_event_id` is the trigger row, if any.
  * - `orders.poll_courier_statuses`, `orders.sweep_courier_bookings`,
  *   `orders.sweep_courier_events`: scheduled.
+ * - `orders.auto_complete`: scheduled hourly; completes the shop orders whose return
+ *   window has ended (05 §6.1; R1-S part 6e-i).
  */
 declare module '#modules/platform/jobs' {
   interface JobPayloads {
@@ -22,6 +24,7 @@ declare module '#modules/platform/jobs' {
     'orders.poll_courier_statuses': Record<string, never>
     'orders.sweep_courier_bookings': Record<string, never>
     'orders.sweep_courier_events': Record<string, never>
+    'orders.auto_complete': Record<string, never>
   }
 }
 

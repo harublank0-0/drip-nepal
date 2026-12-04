@@ -171,6 +171,10 @@ export const JOB_QUEUES = {
   'orders.poll_courier_statuses': { ...QUEUE_DEFAULTS, retryLimit: 1 },
   'orders.sweep_courier_bookings': { ...QUEUE_DEFAULTS, retryLimit: 1 },
   'orders.sweep_courier_events': { ...QUEUE_DEFAULTS, retryLimit: 1 },
+  // R1-S part 6e-i: 03 §9's 5 retries with backoff; one run may complete many shop orders.
+  // Each shop order whose lock is held costs the 10 s lock timeout, so about 90 of them
+  // would outlast 900 s: the expired run is retried, harmlessly (re-check and CAS).
+  'orders.auto_complete': { ...QUEUE_DEFAULTS, retryLimit: 5, expireInSeconds: 900 },
 } satisfies Record<ApplicationQueueName, QueueSettings>
 
 export const deadLetterQueue = (queue: string) => `dlq.${queue}`
@@ -205,6 +209,7 @@ export const DEAD_LETTER_RULES = {
   'orders.poll_courier_statuses': 'discard',
   'orders.sweep_courier_bookings': 'discard',
   'orders.sweep_courier_events': 'discard',
+  'orders.auto_complete': 'discard',
 } as const satisfies Record<ApplicationQueueName, DeadLetterRule>
 
 /*
