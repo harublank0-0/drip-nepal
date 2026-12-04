@@ -4,11 +4,13 @@ import { formatDateTime } from '@shared/format/date'
 import { formatNPR } from '@shared/format/money'
 import {
   courierActions,
+  fulfillmentActions,
   offersPhoneConfirmation,
   shopOrderActions,
   shownShipmentStatus,
   type CourierAction,
   type CourierSettingsView,
+  type FulfillmentAction,
   type ShopOrderAction,
 } from '@shared/ui/shop_order_actions'
 import { t } from '~/lib/i18n'
@@ -20,6 +22,10 @@ import {
   CourierShipmentNote,
   type CourierOutcome,
 } from '~/components/seller/courier_shipment_actions'
+import {
+  FulfillmentActions,
+  type FulfillmentOutcome,
+} from '~/components/seller/fulfillment_actions'
 import {
   LateChip,
   PaymentBadge,
@@ -36,8 +42,9 @@ import {
  * (shop_order_actions.tsx), offered by `shopOrderActions` when the page says the
  * caller may process orders (`canProcess`); the page reads the order again after
  * one and shows the toast (`onProcessed`). A guest order still `pending` also offers
- * "Record phone confirmation" (`offersPhoneConfirmation`, R1-S part 6b-ii). Booking and
- * fulfilment come with R1-S parts 6c and 6d.
+ * "Record phone confirmation" (`offersPhoneConfirmation`, R1-S part 6b-ii). The Shipment
+ * section offers the courier booking (R1-S part 6c-ii, `courierActions`) and the shop's own
+ * shipment steps (R1-S part 6d-i, `fulfillmentActions`, fulfillment_actions.tsx).
  *
  * - A link back to the list, then the heading "Order {number}", which takes focus
  *   after a visit (`tabIndex={-1}`; the layout's heading focus, 08 §9.1), with the
@@ -57,7 +64,11 @@ import {
  *   recipient's rule (07 §5.2), so it is null outside the window, for a `viewer` and
  *   when there is none, and then nothing is shown, not even its heading.
  * - The shipment: its status, courier, tracking number and link (https only, the
- *   server's lock; a new tab), attempts and times; or that nothing has shipped. A
+ *   server's lock; a new tab), attempts and times; or that nothing has shipped. Above
+ *   them, for a caller who may process orders, the buttons of the steps the parcel
+ *   allows: on a parcel the shop ships itself, mark packed or shipped, delivered or
+ *   failed, try again or send it back, correct the tracking; outlined after "Book
+ *   Nepal Can Move", which stays the main action there. A
  *   manual shipment that is still `pending` or `packed` when its shop order was
  *   rejected or cancelled keeps that status in the data (05 §6.3), but is no parcel
  *   any more: the section says nothing was shipped (`shownShipmentStatus`).
@@ -135,8 +146,13 @@ const EVENT_LABEL: Record<string, Parameters<typeof t>[0]> = {
   'shop_order.items_rejected': 'seller.order.event.shop_order_items_rejected',
   'shop_order.rejected': 'seller.order.event.shop_order_rejected',
   'shop_order.cancelled': 'seller.order.event.shop_order_cancelled',
+  'shipment.packed': 'seller.order.event.shipment_packed',
   'shipment.shipped': 'seller.order.event.shipment_shipped',
+  'shipment.tracking_updated': 'seller.order.event.shipment_tracking_updated',
   'shipment.delivered': 'seller.order.event.shipment_delivered',
+  'shipment.delivery_failed': 'seller.order.event.shipment_delivery_failed',
+  'shipment.reattempt': 'seller.order.event.shipment_reattempt',
+  'shipment.returning': 'seller.order.event.shipment_returning',
   'payment.cod_collected': 'seller.order.event.payment_cod_collected',
 }
 
@@ -258,9 +274,18 @@ function Shipment({
   shipment,
   orderStatus,
   courier,
+  fulfillment,
 }: {
   shipment: SellerShopOrder['shipment']
   orderStatus: string
+  // The shop's own steps (R1-S part 6d-i); null for a member who may not process orders.
+  fulfillment: {
+    shopSlug: string
+    number: string
+    actions: FulfillmentAction[]
+    outlined: boolean
+    onDone: (outcome: FulfillmentOutcome) => void
+  } | null
   // The courier lines and actions (R1-S part 6c-ii); null for a member who may not book.
   courier: {
     shopSlug: string
@@ -290,6 +315,21 @@ function Shipment({
           failed={shipment?.status === 'booking_failed'}
           codAmountMinor={courier.codAmountMinor}
           onDone={courier.onDone}
+        />
+      )}
+      {fulfillment && shipment && (
+        <FulfillmentActions
+          shopSlug={fulfillment.shopSlug}
+          number={fulfillment.number}
+          actions={fulfillment.actions}
+          attemptCount={shipment.attempt_count}
+          tracking={{
+            courier_name: shipment.courier_name,
+            tracking_number: shipment.tracking_number,
+            tracking_url: shipment.tracking_url,
+          }}
+          outlined={fulfillment.outlined}
+          onDone={fulfillment.onDone}
         />
       )}
       {none ? (
@@ -431,7 +471,7 @@ export function ShopOrderView({
   // The shop's courier mode and whether booking is on, for a member who may book (6c-ii).
   courierSettings: CourierSettingsView | null
   // A decision or a courier action: the page shows the toast, reads the order again, moves focus.
-  onProcessed: (outcome: OrderOutcome | CourierOutcome) => void
+  onProcessed: (outcome: OrderOutcome | CourierOutcome | FulfillmentOutcome) => void
 }) {
   const verification = Object.hasOwn(VERIFICATION_LABEL, order.verification.status)
     ? t(VERIFICATION_LABEL[order.verification.status])
@@ -455,6 +495,32 @@ export function ShopOrderView({
   )
   // The call comes before booking, so its button follows "Accept order" and precedes "Reject order".
   if (needsCall) actions.splice(actions[0] === 'accept' ? 1 : 0, 0, 'confirm_phone')
+  const courierOffered =
+    canProcess && courierSettings
+      ? courierActions(
+          {
+            status: order.status,
+            shipmentStatus: order.shipment?.status ?? null,
+            cancelRequested: (order.shipment?.cancel_requested_at ?? null) !== null,
+            verificationStatus: order.verification.status,
+            phoneConfirmationRequired: order.verification.phone_confirmation_required,
+          },
+          courierSettings,
+          canProcess
+        )
+      : []
+  const steps = fulfillmentActions(
+    {
+      status: order.status,
+      shipmentStatus: order.shipment?.status ?? null,
+      courierPath: (order.shipment?.courier_reference ?? null) !== null,
+      attemptCount: order.shipment?.attempt_count ?? 0,
+      paymentStatus: order.payment.status,
+      verificationStatus: order.verification.status,
+      phoneConfirmationRequired: order.verification.phone_confirmation_required,
+    },
+    canProcess
+  )
   return (
     <div className="max-w-4xl space-y-6">
       <div className="space-y-4">
@@ -518,20 +584,21 @@ export function ShopOrderView({
             ? {
                 shopSlug,
                 number: order.number,
-                actions: courierActions(
-                  {
-                    status: order.status,
-                    shipmentStatus: order.shipment?.status ?? null,
-                    cancelRequested: (order.shipment?.cancel_requested_at ?? null) !== null,
-                    verificationStatus: order.verification.status,
-                    phoneConfirmationRequired: order.verification.phone_confirmation_required,
-                  },
-                  courierSettings,
-                  canProcess
-                ),
+                actions: courierOffered,
                 bookingOff:
                   courierSettings.fulfillment_mode !== 'manual' && !courierSettings.is_enabled,
                 codAmountMinor: order.payment.amount_due.amount_minor,
+                onDone: onProcessed,
+              }
+            : null
+        }
+        fulfillment={
+          canProcess
+            ? {
+                shopSlug,
+                number: order.number,
+                actions: steps,
+                outlined: courierOffered.includes('book_courier'),
                 onDone: onProcessed,
               }
             : null

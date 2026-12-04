@@ -64,8 +64,13 @@ export const EVENT_KEYS = {
   'shop_order.items_rejected': 'shop_order_items_rejected',
   'shop_order.rejected': 'shop_order_rejected',
   'shop_order.cancelled': 'shop_order_cancelled',
+  'shipment.packed': 'shipment_packed',
   'shipment.shipped': 'shipment_shipped',
+  'shipment.tracking_updated': 'shipment_tracking_updated',
   'shipment.delivered': 'shipment_delivered',
+  'shipment.delivery_failed': 'shipment_delivery_failed',
+  'shipment.reattempt': 'shipment_reattempt',
+  'shipment.returning': 'shipment_returning',
   'payment.cod_collected': 'payment_cod_collected',
 } as const
 export type EventKey = (typeof EVENT_KEYS)[keyof typeof EVENT_KEYS] | 'other'

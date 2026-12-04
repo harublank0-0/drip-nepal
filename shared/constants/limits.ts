@@ -51,7 +51,7 @@ export const CART_LIMITS = {
 // (docs/04 §2.8), so the checkout form and the validator read one number. `rejectionNote` is the
 // vendor's optional remark on `rejectShopOrder` (04a §11.4, R1-S part 6b-i), at most 500 characters
 // [Assumption], read by the validator and the rejection dialog.
-export const ORDER_LIMITS = { customerNote: 500, rejectionNote: 500 } as const
+export const ORDER_LIMITS = { customerNote: 500, rejectionNote: 500, fulfillmentNote: 500 } as const
 
 // The courier account operations of docs/06 §13.8 (`createShopCourierAccount`,
 // `adminCreateLogisticsAccount`, the re-key and status changes).

@@ -1,3 +1,5 @@
+import { fulfillmentEventsFrom, type FulfillmentEvent } from '../orders/fulfillment_events.js'
+
 /*
  * The actions on a shop order that the seller's pages offer (docs/08 §2.5
  * `/orders` and `/orders/{shopOrderNumber}` rows, §7.3 tier 1; 02 J-12 steps
@@ -116,6 +118,88 @@ export function courierActions(
     return ['book_courier']
   }
   return []
+}
+
+/*
+ * The shop's own shipment steps the order page offers (docs/08 §2.5 orders row; 05 §6.3
+ * manual path; 02 J-12 steps 7 and 8, J-13; R1-S part 6d-i), pure so the page and its test
+ * share one rule (T-UI-053). The steps are `fulfillmentEventsFrom`
+ * (shared/orders/fulfillment_events.ts), the rule the server's 409 uses, so the page offers
+ * what the server allows:
+ *
+ * - "Mark packed" and "Mark shipped" while the parcel is `pending` (only "Mark shipped"
+ *   once packed); "Mark shipped" is held back while the dispatch rule holds the order, as
+ *   for the courier booking (`courierActions`), so a guest order is confirmed by phone
+ *   first.
+ * - Once shipped: "Mark delivered", "Delivery failed" and "Correct tracking"; after a
+ *   failed attempt: "Try delivery again" while fewer than three attempts were made, and
+ *   "Send back to shop".
+ * - While the COD payment is `collected`, "Delivery failed" and "Send back to shop" are
+ *   hidden, because the server refuses them (05 §6.3).
+ * - A parcel booked with a courier (`courierPath`) offers none of these: the courier
+ *   reports its way. The shop order must be `accepted`.
+ * - Nothing for a caller who may not process orders.
+ */
+// The reasons of a failed delivery attempt (`shipment_events_reason_check`, 04a §11.6), in the
+// order the dialog lists them; the unit test holds them equal to the server's list.
+export const DELIVERY_FAILURE_REASONS = [
+  'customer_unreachable',
+  'refused',
+  'address_problem',
+  'other',
+] as const
+export type DeliveryFailureReason = (typeof DELIVERY_FAILURE_REASONS)[number]
+
+export type FulfillmentAction =
+  | 'pack'
+  | 'ship'
+  | 'correct_tracking'
+  | 'deliver'
+  | 'fail_delivery'
+  | 'reattempt'
+  | 'send_back'
+
+const ACTION_OF: Partial<Record<FulfillmentEvent, FulfillmentAction>> = {
+  packed: 'pack',
+  delivered: 'deliver',
+  delivery_failed: 'fail_delivery',
+  reattempt: 'reattempt',
+  returning: 'send_back',
+}
+
+export function fulfillmentActions(
+  order: {
+    status: string
+    shipmentStatus: string | null
+    courierPath: boolean
+    attemptCount: number
+    paymentStatus: string
+    verificationStatus: string
+    phoneConfirmationRequired: boolean
+  },
+  mayProcess: boolean
+): FulfillmentAction[] {
+  if (!mayProcess || order.status !== 'accepted' || order.shipmentStatus === null) return []
+  const dispatchHeld =
+    VERIFICATION_HOLDS.has(order.verificationStatus) ||
+    (order.phoneConfirmationRequired && order.verificationStatus === 'pending')
+  const events = fulfillmentEventsFrom({
+    status: order.shipmentStatus,
+    courierPath: order.courierPath,
+    codCollected: order.paymentStatus === 'collected',
+    attemptCount: order.attemptCount,
+  })
+  const actions: FulfillmentAction[] = []
+  for (const event of events) {
+    if (event === 'shipped') {
+      if (order.shipmentStatus === 'shipped') actions.push('correct_tracking')
+      else if (!dispatchHeld) actions.push('ship')
+    } else {
+      const action = ACTION_OF[event]
+      if (action) actions.push(action)
+    }
+  }
+  return actions
 }
 
 /*
