@@ -798,6 +798,26 @@ test.group('T-CAT-010 listShopProducts', (group) => {
       assert.equal(response.body.code, 'INVALID_QUERY_PARAMETER')
     }
   })
+
+  test('T-CAT-010 a control character in q is 400 on q, as on the public listing', async ({
+    assert,
+  }) => {
+    const w = await world()
+    // A NUL is what PostgreSQL refuses in text and what used to answer 500.
+    for (const q of ['%00', 'a%00b', 'a%0Ab', 'a%09b', 'a%7Fb']) {
+      const response = await send(w.owner, 'GET', `${productsPath(w.shop.slug)}?q=${q}`)
+      assert.equal(response.status, 400, q)
+      assert.equal(response.body.code, 'INVALID_QUERY_PARAMETER', q)
+      assert.deepEqual(
+        response.body.errors.map((item: { field: string; code: string }) => [
+          item.field,
+          item.code,
+        ]),
+        [['q', 'invalid']],
+        q
+      )
+    }
+  })
 })
 
 test.group('T-CAT-007 and T-CAT-108 the draft insert and the listing job', (group) => {

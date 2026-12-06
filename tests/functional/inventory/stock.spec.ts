@@ -718,6 +718,17 @@ test.group('T-INV-009 listInventory', (group) => {
       assert.equal(refused.status, 400, query)
       assert.equal(refused.body.code, 'INVALID_QUERY_PARAMETER', query)
     }
+    // A control character in q (a NUL used to answer 500) is 400 on q, as on the public listing.
+    for (const q of ['%00', 'a%00b', 'a%0Ab', 'a%09b', 'a%7Fb']) {
+      const refused = await list(w, `?q=${q}`)
+      assert.equal(refused.status, 400, q)
+      assert.equal(refused.body.code, 'INVALID_QUERY_PARAMETER', q)
+      assert.deepEqual(
+        refused.body.errors.map((item: { field: string; code: string }) => [item.field, item.code]),
+        [['q', 'invalid']],
+        q
+      )
+    }
   })
 })
 
