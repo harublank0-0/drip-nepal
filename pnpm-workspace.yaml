@@ -14,3 +14,46 @@ overrides:
   # injection on Windows. Every dependent asks for ^7.0.x, so this only moves the
   # lockfile off 7.0.6 (T-SEC-026). Remove once no dependent can resolve below 7.1.
   cross-spawn: ^7.1.2
+  # Advisories found on 2026-12-06 (Dependabot, and `pnpm audit`). pnpm applies a
+  # `package@range` override to every requester whose declared range can resolve inside the
+  # selector's range, and replaces that range with the target. So each target is a range, as
+  # `cross-spawn` is, which a weekly update can still move forward. Remove an entry once
+  # every requester's declared range starts at or above its patched version.
+  #
+  # Development tools, which `pnpm install --prod` leaves out of the image: the shadcn CLI
+  # and the MCP SDK it uses, the TanStack devtools, and the lint tools.
+  # Inside the range each requester declares: hono (MCP SDK ^4.11.4), @hono/node-server (MCP
+  # SDK ^1.19.9 || ^2.0.5; the advisory's patched release is 2.x only), qs (express
+  # ^6.14.0), postcss-selector-parser (shadcn ^7.1.0), ws (devtools event bus ^8.18.3).
+  # Outside it, with the tool's use of the package checked: seroval 1.6 (solid-js asks
+  # ~1.5.0, and only its server-render module imports seroval, which the browser devtools
+  # do not run) and minimatch 11 (eslint, @eslint/config-array, typescript-estree and
+  # @ts-morph/common ask ^10 and only call `new Minimatch(pattern, options).match(path)` and
+  # `minimatch(path, pattern, options)`; the advisory has no release inside 10). The
+  # minimatch floor is 7.0.0, where the advisory's range starts, so minimatch 3, which
+  # eslint-plugin-react and eslint-plugin-jsx-a11y need, is not affected and is left alone.
+  #
+  # hono: 12 advisories, medium or low (GHSA-hxh3-vqpv-xpqv and 11 more).
+  'hono@<4.13.16': ^4.13.16
+  # @hono/node-server: GHSA-frvp-7c67-39w9, GHSA-jpvv-r467-5p4w, GHSA-rmxm-3fg6-px4f (medium).
+  '@hono/node-server@<2.1.6': ^2.1.6
+  # qs: GHSA-6pq8-jhm2-2vcw (medium).
+  'qs@<6.16.1': ^6.16.1
+  # postcss-selector-parser: GHSA-rj75-hqrm-r3gf (medium).
+  'postcss-selector-parser@<7.1.6': ^7.1.6
+  # seroval: GHSA-p6vx-979v-rg4c (critical), GHSA-7rv5-mrxv-xcr9 and GHSA-97r2-qh9m-474h
+  # (high), GHSA-9wx9-5pv9-3349 and GHSA-f86p-h4j2-7qgj (medium). A tilde, so it stays on
+  # the 1.6 line that solid-js's ~1.5.0 is closest to.
+  'seroval@<1.6.11': ~1.6.11
+  # ws (devtools event bus): GHSA-37g9-w4hg-h9qr (high).
+  'ws@<8.23.0': ^8.23.0
+  # In production dependencies, installed but not run in production. fast-copy through
+  # pino-pretty (production logs are JSON, config/logger.ts): GHSA-jggr-w7fw-pc2j (medium).
+  'fast-copy@<4.1.0': ^4.1.0
+  # minimatch: GHSA-g3hv-75wg-m249 (medium, before 11.0.1: the lint tools' 10.x above) and
+  # GHSA-3924-r96c-gp9w (11.0.6 to 11.0.9, through ts-morph at build time).
+  'minimatch@>=7.0.0 <11.0.10': ^11.0.10
+  #
+  # Not moved: zod 3.25.76 (GHSA-mrhx-c7xc-m3w5, high), which shadcn asks for as ^3.24.1 and
+  # whose own major has no patched release; it validates the shadcn registry's JSON in a
+  # development tool.
