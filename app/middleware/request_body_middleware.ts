@@ -16,6 +16,16 @@ import { DomainError } from '#exceptions/domain_error'
  *   larger limit of its operation below; past it, 413 `PAYLOAD_TOO_LARGE`.
  *   The JSON, form and text parsers' own limit (512 KB, config/bodyparser.ts)
  *   refuses anything larger from its Content-Length, before reading it.
+ * - A JSON body is an object (06 §3.5), on every `/api/v1` operation, one that
+ *   takes no body included, except the two webhook receivers (from the array check
+ *   only: the parser's strict mode refuses a scalar on them too), whose raw
+ *   provider payloads 06 §12.4 and §12.6 check in their own order. The body
+ *   parser (strict mode) already refuses a string, a number, `true`, `false` and
+ *   `null` as 422 `malformed_json` (`to_problem.ts`); it lets an array through,
+ *   and every operation then ignored it. This answers the same 422 for an array,
+ *   before the validator and the session. 06 §3.5 proposes a 400 code for this;
+ *   until it is adopted the answer is 422 `VALIDATION_FAILED` with the item code
+ *   `malformed_json` (09 §5.4).
  */
 
 const KB = 1024
@@ -29,6 +39,12 @@ export const BODY_LIMIT_BYTES_BY_OPERATION: Readonly<Record<string, number>> = {
   replaceProductVariants: 512 * KB,
 }
 
+// The operations whose body is the provider's own payload, checked by the receiver (06 §12.4, §12.6).
+export const RAW_BODY_OPERATIONS: ReadonlySet<string> = new Set([
+  'receivePaymentWebhook',
+  'receiveCourierCallback',
+])
+
 function mediaType(ctx: HttpContext) {
   return (ctx.request.header('content-type') ?? '').split(';')[0].trim().toLowerCase()
 }
@@ -38,6 +54,20 @@ export function bodyLimitFor(routeName: string | undefined) {
     return BODY_LIMIT_BYTES_BY_OPERATION[routeName]
   }
   return DEFAULT_BODY_LIMIT_BYTES
+}
+
+function isApiOperation(ctx: HttpContext) {
+  const route = ctx.route
+  return (
+    route !== undefined &&
+    route.pattern.startsWith('/api/v1/') &&
+    !(route.name !== undefined && RAW_BODY_OPERATIONS.has(route.name))
+  )
+}
+
+// What the parser leaves for a request without a body is `{}`; an array is what it lets through.
+function isPlainObject(body: unknown) {
+  return body === undefined || (body !== null && typeof body === 'object' && !Array.isArray(body))
 }
 
 export default class RequestBodyMiddleware {
@@ -58,6 +88,19 @@ export default class RequestBodyMiddleware {
     const raw = ctx.request.raw()
     if (raw && Buffer.byteLength(raw, 'utf8') > bodyLimitFor(ctx.route?.name)) {
       throw new DomainError('PAYLOAD_TOO_LARGE', { detail: 'The request is too large.' })
+    }
+
+    if (isApiOperation(ctx) && !isPlainObject(ctx.request.body())) {
+      throw new DomainError('VALIDATION_FAILED', {
+        detail: 'Some fields need attention.',
+        errors: [
+          {
+            field: null,
+            code: 'malformed_json',
+            message: 'The request body must be a JSON object.',
+          },
+        ],
+      })
     }
 
     return next()

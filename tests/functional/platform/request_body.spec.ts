@@ -3,7 +3,11 @@ import { request as httpRequest } from 'node:http'
 import router from '@adonisjs/core/services/router'
 import db from '@adonisjs/lucid/services/db'
 import env from '#start/env'
-import { bodyLimitFor, DEFAULT_BODY_LIMIT_BYTES } from '#middleware/request_body_middleware'
+import {
+  bodyLimitFor,
+  DEFAULT_BODY_LIMIT_BYTES,
+  RAW_BODY_OPERATIONS,
+} from '#middleware/request_body_middleware'
 
 /*
  * Request body shape and size (docs/06 §9.2, ADR-0013):
@@ -13,6 +17,12 @@ import { bodyLimitFor, DEFAULT_BODY_LIMIT_BYTES } from '#middleware/request_body
  *   the session or CSRF check, so it writes no session row.
  * - T-API-013: a JSON body over the route's limit (256 KB, 512 KB for the
  *   catalog writes) is 413 `PAYLOAD_TOO_LARGE`, also before the session.
+ * - T-SEC-003: a JSON body that is not an object (an array, a string, a number,
+ *   `true`, `false`, `null`) is refused on every `/api/v1` operation with an unsafe
+ *   method, one that takes no body included, 422 `VALIDATION_FAILED`
+ *   (`malformed_json`) until 06 adopts the proposed 400 code, before the session.
+ *   The two webhook receivers are exempt from the array check only (06 §3.5,
+ *   notes 88 and 99).
  *
  * The routes below exist only in this test run.
  */
@@ -263,4 +273,114 @@ test.group('T-API-013 JSON body limits', () => {
       assert.equal(JSON.parse(answer.body).code, 'PAYLOAD_TOO_LARGE')
       assert.equal(await sessionCount(), before)
     })
+})
+
+// The operations of the router a JSON body can reach: `/api/v1`, an unsafe method (the body
+// parser reads only those), whether or not the operation takes a body.
+function bodyOperations() {
+  const routes: { method: string; path: string; name: string | undefined }[] = []
+  for (const list of Object.values(router.toJSON())) {
+    for (const route of list) {
+      if (!route.pattern.startsWith('/api/v1/')) continue
+      const path = route.pattern.replace(
+        /:([^/]+)/g,
+        (_match: string, name: string) =>
+          PARAMETER_VALUES[name] ?? '0195f3a0-0000-7000-8000-000000000001'
+      )
+      for (const method of route.methods) {
+        if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+          routes.push({ method, path, name: route.name })
+        }
+      }
+    }
+  }
+  return routes
+}
+
+test.group('T-SEC-003 a JSON body is an object on every /api/v1 operation', () => {
+  const NOT_AN_OBJECT = ['[]', '[{"shop_id":"x"}]', '"text"', '1', 'null', 'false']
+
+  test('T-SEC-003 every operation answers 422 malformed_json to a non-object body and writes no session', async ({
+    assert,
+  }) => {
+    const operations = bodyOperations().filter(
+      (operation) => !RAW_BODY_OPERATIONS.has(operation.name ?? '')
+    )
+    // The application's operations, one that takes no body among them, and this run's test route.
+    assert.isAbove(operations.length, 40)
+    assert.deepInclude(
+      operations.map(({ method, path }) => ({ method, path })),
+      { method: 'POST', path: '/api/v1/__test__/body-echo' }
+    )
+    assert.isTrue(operations.some((operation) => operation.name === 'publishProduct'))
+    const before = await sessionCount()
+
+    for (const { method, path } of operations) {
+      for (const body of NOT_AN_OBJECT) {
+        const answer = await send(
+          method,
+          path,
+          { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body
+        )
+        assert.equal(answer.status, 422, `${method} ${path} ${body}`)
+        const problem = JSON.parse(answer.body)
+        assert.equal(problem.code, 'VALIDATION_FAILED', `${method} ${path} ${body}`)
+        assert.deepEqual(
+          problem.errors.map((item: { field: unknown; code: string }) => [item.field, item.code]),
+          [[null, 'malformed_json']],
+          `${method} ${path} ${body}`
+        )
+        assert.isUndefined(
+          ([] as string[])
+            .concat(answer.headers['set-cookie'] ?? [])
+            .find((c) => c.startsWith('dripnepal_session=')),
+          `${method} ${path} ${body} set a session cookie`
+        )
+      }
+    }
+    assert.equal(await sessionCount(), before)
+  })
+
+  test('T-SEC-003 an object, an empty object and no body at all pass the check', async ({
+    assert,
+  }) => {
+    for (const body of ['{}', '{"text":"x"}', '']) {
+      const answer = await send(
+        'POST',
+        '/api/v1/__test__/body-echo',
+        { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body
+      )
+      // Past the body checks, the CSRF check (no token here) is what refuses it.
+      assert.equal(answer.status, 403, `body ${JSON.stringify(body)}`)
+      assert.equal(JSON.parse(answer.body).code, 'FORBIDDEN', `body ${JSON.stringify(body)}`)
+    }
+  })
+
+  test('T-SEC-003 the two webhook receivers are exempt: their raw payload is theirs to check', ({
+    assert,
+  }) => {
+    assert.sameMembers(
+      [...RAW_BODY_OPERATIONS],
+      ['receivePaymentWebhook', 'receiveCourierCallback']
+    )
+    const names = bodyOperations().map((operation) => operation.name)
+    assert.include(names, 'receiveCourierCallback')
+  })
+
+  test('T-SEC-003 the courier callback receiver gets an array body, which is its own to refuse', async ({
+    assert,
+  }) => {
+    const callback = bodyOperations().find(
+      (operation) => operation.name === 'receiveCourierCallback'
+    )!
+    const answer = await send(
+      callback.method,
+      callback.path,
+      { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      '[]'
+    )
+    assert.isFalse(answer.body.includes('malformed_json'), answer.body)
+  })
 })

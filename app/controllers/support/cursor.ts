@@ -70,13 +70,24 @@ export function oneOf<T extends string>(
   return value as T
 }
 
-// A free-text filter, trimmed, of 1 to `max` characters (`q` of docs/06 §6.3).
+// PostgreSQL refuses a NUL in text, which used to answer 500; the other controls are never typed into a search.
+// eslint-disable-next-line no-control-regex -- control characters are what this refuses
+const CONTROL = /[\u0000-\u001f\u007f]/
+
+/*
+ * A free-text filter, trimmed, of 1 to `max` characters (`q` of docs/06 §6.3), without a
+ * control character, as the public listing's `q` (400 `INVALID_QUERY_PARAMETER`, T-CAT-010,
+ * T-INV-009). The trim removes the ones that end the value, such as a trailing newline.
+ */
 export function textFilter(ctx: HttpContext, name: string, max: number) {
   const value = single(ctx, name)
   if (value === undefined) return undefined
   const trimmed = value.trim()
   if (trimmed.length < 1 || [...trimmed].length > max) {
     throw invalidParameter(name, `Send 1 to ${max} characters.`)
+  }
+  if (CONTROL.test(trimmed)) {
+    throw invalidParameter(name, 'Send letters, numbers and punctuation only.')
   }
   return trimmed
 }

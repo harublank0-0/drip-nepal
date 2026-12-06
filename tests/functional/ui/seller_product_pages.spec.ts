@@ -244,6 +244,8 @@ test.group('T-UI-042 the seller product list', (group) => {
       { label: 'limit out of range', query: '?limit=500', expected: '' },
       { label: 'bracketed status', query: '?status[]=draft&q=tee', expected: '?q=tee' },
       { label: 'nested parameter', query: '?utm[source]=mail&q=tee', expected: '?q=tee' },
+      { label: 'NUL in the search', query: '?q=a%00b&status=draft', expected: '?status=draft' },
+      { label: 'newline in the search', query: '?q=a%0Ab', expected: '' },
     ])
     .run(async ({ assert }, { query, expected }) => {
       const shop = await createOwnerShop()

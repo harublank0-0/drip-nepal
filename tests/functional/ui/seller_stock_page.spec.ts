@@ -156,6 +156,8 @@ test.group('T-UI-045 the seller stock page', (group) => {
       { label: 'unknown status', query: '?status=paused&q=tee', expected: '?q=tee' },
       { label: 'unknown parameter', query: '?low_stock=true', expected: '' },
       { label: 'foreign cursor', query: '?status=draft&cursor=bm9wZQ', expected: '?status=draft' },
+      { label: 'NUL in the search', query: '?q=a%00b&status=draft', expected: '?status=draft' },
+      { label: 'newline in the search', query: '?q=a%0Ab', expected: '' },
     ])
     .run(async ({ assert }, { query, expected }) => {
       const shop = await createOwnerShop()
