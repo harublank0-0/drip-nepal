@@ -161,7 +161,10 @@ export function listRequest(
   ctx: HttpContext,
   spec: {
     sort: string
-    // `timestamp` keys are checked before they reach SQL; `text` keys are bound as they are.
+    // `timestamp` keys are checked before they reach SQL; `text` keys are bound as they are, once
+    // `decode` has refused a NUL in them (PostgreSQL refuses it in text and the request would
+    // answer 500). Other control characters pass: a key is a stored value, such as a branch name
+    // the courier sent, and its own cursor must still page.
     keyKind: 'timestamp' | 'text'
     parameters: readonly string[]
     filters: Record<string, unknown>
@@ -216,6 +219,7 @@ function decode(text: string, sort: string, f: string, keyKind: 'timestamp' | 't
     k.length !== 2 ||
     typeof k[0] !== 'string' ||
     k[0].length > 200 ||
+    k[0].includes('\u0000') ||
     (keyKind === 'timestamp' && !isTimestampKey(k[0])) ||
     typeof k[1] !== 'string' ||
     !UUID.test(k[1])

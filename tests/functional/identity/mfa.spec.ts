@@ -23,6 +23,7 @@ import {
   dispatchJobsFor,
   enrolledStaff,
   forgetLogin,
+  forgetKeys,
   forgetMfa,
   forgetReauth,
   getJson,
@@ -121,6 +122,7 @@ test.group('T-SEC-008 staff MFA', (group) => {
       for (const { userId, email, ips } of charged) {
         await forgetMfa(userId, ...ips)
         await forgetReauth(userId)
+        await forgetKeys('api_user', userId)
         for (const ip of ips) await forgetLogin(email, ip)
       }
     }

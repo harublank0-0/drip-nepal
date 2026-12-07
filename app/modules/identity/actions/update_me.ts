@@ -4,7 +4,6 @@ import { recordAudit } from '#modules/audit/actions/record_audit'
 import { SIGNED_IN_STATUSES, maySignIn } from '#modules/identity/domain/user_status'
 import { encryptedPhone } from '#modules/identity/internal/phone'
 import { selfActor } from '#modules/identity/internal/self_actor'
-import { rateLimitKey, rateLimiter } from '#modules/platform/rate_limits'
 import { withTx } from '#modules/platform/tx'
 
 /*
@@ -33,11 +32,14 @@ import { withTx } from '#modules/platform/tx'
  *   write no audit row: 06 §13.3 audits the consents only, and the row
  *   would hold no value of either.
  *
- * First the `profile_update` limiter (20 per hour per user, proposed,
- * docs/06 §9.1) takes a point on every call: each consent change adds an
- * audit row to the insert-only `audit_logs`, kept 7 years, so this bounds
- * what one account can add. Past it, 429 `RATE_LIMITED` and nothing is
- * written. `updateMe` has this row of its own, so `api_user` does not
+ * The `profile_update` limiter (20 per hour per user, proposed, docs/06
+ * §9.1) is not taken here: the API limits middleware takes it on every call
+ * by a signed-in user, before the route's middleware, the controller and the validator
+ * (`USER_LIMIT_OPERATIONS`, since 2026-12-07, 06 note 88), as for
+ * `updateShopProfile`. Each consent change adds an audit row to the
+ * insert-only `audit_logs`, kept 7 years, so a call the validator refuses
+ * takes a point too, and past the limit the answer is 429 `RATE_LIMITED` with
+ * nothing written. `updateMe` has this row of its own, so `api_user` does not
  * charge it.
  *
  * In one transaction the row is locked `FOR NO KEY UPDATE` and read; the
@@ -87,7 +89,6 @@ export async function updateMe(
   command: UpdateMeCommand,
   context: UpdateMeContext
 ): Promise<void> {
-  await rateLimiter('profile_update').consume(rateLimitKey('profile_update', userId))
   const phone = command.phoneE164 === undefined ? null : encryptedPhone(command.phoneE164)
 
   await withTx(async (trx) => {

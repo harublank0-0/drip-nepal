@@ -7,6 +7,7 @@ import { clientNetwork, rateLimitKey, rateLimiter } from '#modules/platform/rate
 import {
   activeShop,
   courierWorld,
+  ensureBranches,
   fakeCourier,
   insertNcmAccount,
   NCM_TOKEN,
@@ -684,6 +685,42 @@ test.group('T-SEC-008 and T-API-003 on the admin courier lists', (group) => {
       const answer = await send(admin, 'GET', `/api/v1/admin/courier-bookings?${query}`)
       assert.equal(answer.status, 400, query)
       assert.equal(answer.body.code, 'INVALID_QUERY_PARAMETER', query)
+    }
+  })
+
+  test('T-API-003 a text cursor key with a NUL is 400 on cursor; one with another control character still pages', async ({
+    assert,
+  }) => {
+    // The branch list is the one list keyed on text (its name); its cursors are unsigned, so a
+    // staff caller can put a NUL in the key, which PostgreSQL refuses in text and used to answer 500.
+    // A branch name is a stored value the courier sent, trimmed only, so a tab or a newline inside
+    // it is possible and its own cursor must keep paging.
+    await ensureBranches()
+    const admin = await signIn(await staffUser('platform_admin'), minutesAgo(1))
+    const path = '/api/v1/admin/logistics/branches?limit=1'
+    const first = await send(admin, 'GET', path)
+    assert.equal(first.status, 200, first.text)
+    const next = first.body.meta.next_cursor as string
+    assert.isString(next)
+    const decoded = JSON.parse(Buffer.from(next, 'base64url').toString('utf8'))
+    const cursorFor = (text: string) =>
+      Buffer.from(JSON.stringify({ ...decoded, k: [text, decoded.k[1]] })).toString('base64url')
+    const second = await send(admin, 'GET', `${path}&cursor=${next}`)
+    assert.equal(second.status, 200, second.text)
+
+    for (const text of ['a\u0000b', '\u0000', `${decoded.k[0]}\u0000`]) {
+      const answer = await send(admin, 'GET', `${path}&cursor=${cursorFor(text)}`)
+      assert.equal(answer.status, 400, `${JSON.stringify(text)}: ${answer.text}`)
+      assert.equal(answer.body.code, 'INVALID_QUERY_PARAMETER', JSON.stringify(text))
+      assert.deepEqual(
+        answer.body.errors.map((item: { field: string }) => item.field),
+        ['cursor'],
+        JSON.stringify(text)
+      )
+    }
+    for (const text of ['a\tb', 'a\nb', 'a\u007fb']) {
+      const answer = await send(admin, 'GET', `${path}&cursor=${cursorFor(text)}`)
+      assert.equal(answer.status, 200, `${JSON.stringify(text)}: ${answer.text}`)
     }
   })
 

@@ -203,13 +203,21 @@ export function rateLimiter(name: RateLimitName, options: { requests?: number } 
 }
 
 /*
- * The operations of docs/06 §9.1 that a row of their own names, built or
- * not, so `api_user` and `api_staff` never charge them a second time (the
- * table's "every other authenticated call"), and `logOut`, which always
- * goes through: refusing it would keep a session alive that its holder is
- * ending (M1 part 6a). The API limits middleware reads it by route name,
- * which is the operationId (docs/09 §4.3). The per-network public reads are
- * in `IP_LIMIT_OPERATIONS` below, which the middleware checks first.
+ * The operations of docs/06 §9.1 that another row bounds on every call or on
+ * every success, built or not, so `api_user` and `api_staff` never charge
+ * them a second time (the table's "every other authenticated call"), and
+ * `logOut`, which always goes through: refusing it would keep a session
+ * alive that its holder is ending (M1 part 6a). A row that counts only
+ * failures (`login_acct_ip`, `reauth`, `mfa_user`, `mfa`) gives a success its
+ * point back, so an operation whose own rows are only such rows is not in
+ * this set and takes `api_user` as well: `replacePayoutAccount`,
+ * `requestAccountDeletion`, the three shop courier-account operations,
+ * `verifyMfaChallenge` and `confirmTotpEnrollment` (06 note 88, built
+ * 2026-12-07). `changePassword` and `startTotpEnrollment` stay in:
+ * `password_change` and `totp_start` bound every call that passes the
+ * re-entry. The API limits middleware reads it by route name, which is the
+ * operationId (docs/09 §4.3). The per-network public reads are in
+ * `IP_LIMIT_OPERATIONS` below, which the middleware checks first.
  */
 export const OWN_LIMIT_OPERATIONS: ReadonlySet<string> = new Set([
   'logIn',
@@ -220,16 +228,9 @@ export const OWN_LIMIT_OPERATIONS: ReadonlySet<string> = new Set([
   'resetPassword',
   'changePassword',
   'revokeAllSessions',
-  'requestAccountDeletion',
   'updateMe',
   'updateShopProfile',
   'startTotpEnrollment',
-  'confirmTotpEnrollment',
-  'verifyMfaChallenge',
-  'replacePayoutAccount',
-  'createShopCourierAccount',
-  'rekeyShopCourierAccount',
-  'disableShopCourierAccount',
   'placeOrder',
   'lookupOrder',
   'addCartItem',
@@ -259,12 +260,14 @@ export const IP_LIMIT_OPERATIONS: ReadonlyMap<string, RateLimitName> = new Map([
 
 /*
  * The writes whose own per-user row of docs/06 §9.1 is charged by the API
- * limits middleware, before the route's middleware and every check, so a
+ * limits middleware, before the route's middleware, the controller and the validator, so a
  * refused call (403, 404, 422, 428) takes a point too and a loop of them
  * meets 429 (R1-S part 1b review). Each is also in `OWN_LIMIT_OPERATIONS`,
- * so `api_user` never charges it. `updateMe`'s `profile_update` is still
- * taken inside its action, after the validator (a follow-up, 06 note 64).
+ * so `api_user` never charges it. `updateMe`'s `profile_update` joined
+ * `shop_profile_update` here on 2026-12-07 (06 note 88), after being taken
+ * inside its action, after the validator (06 note 64).
  */
 export const USER_LIMIT_OPERATIONS: ReadonlyMap<string, RateLimitName> = new Map([
   ['updateShopProfile', 'shop_profile_update'],
+  ['updateMe', 'profile_update'],
 ])

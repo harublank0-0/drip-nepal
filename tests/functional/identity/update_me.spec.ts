@@ -40,10 +40,11 @@ import {
  * - T-SEC-003: `email`, `status`, `security_stamp`, a password, a role or
  *   an encrypted column answer 422 `unknown_field` and change nothing.
  * - T-SEC-102: the consent row holds no name, email or phone.
- * Each call charges the user's `profile_update` key, which the limiter
- * store commits on its own connection, so each test deletes the keys of the
- * users it made (docs/10 §3.3); the limit itself is in
- * tests/concurrency/identity/account_deletion.spec.ts (T-SEC-011).
+ * Each call charges the user's `profile_update` key, in the API limits
+ * middleware before the validator (since 2026-12-07, 06 note 88), which the
+ * limiter store commits on its own connection, so each test deletes the keys
+ * of the users it made (docs/10 §3.3); the limit itself is in
+ * tests/concurrency/identity/api_limits.spec.ts (T-SEC-011).
  */
 
 const userRow = (userId: string) => db.from('users').where('id', userId).firstOrFail()

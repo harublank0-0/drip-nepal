@@ -1149,6 +1149,7 @@ paths:
         (T-SEC-017). A dialog's step-up calls it without `return_to` and then retries its
         action with the same `Idempotency-Key` (08 §7.3 rule 5). Not ⚷ (06 §7.7).
         T-SEC-008, T-SEC-011. Release R1·M1.
+        Also charged to `api_user` (300 per minute per user): the `mfa_user` and `mfa` limiters above count only failures, so on their own they bound nothing that succeeds (06 §9.1, note 100).
       x-release: R1·M1
       parameters:
         - $ref: '#/components/parameters/RequestId'
@@ -1423,10 +1424,10 @@ paths:
         be left out but not sent as `null` or `""` (which the JSON body parser turns into `null`):
         422 `required`.
         Order: the `profile_update` limiter (20 per hour per user, proposed, 06 §9.1) takes a
-        point on every call first, in the API limits middleware before the validator and every
-        check, because each consent change adds a row to the insert-only `audit_logs`, so a call
-        the validator refuses takes a point too (decided 2026-12-01, 06 note 88; built so far
-        inside the action, after the validator); past it, 429 `RATE_LIMITED` and nothing is
+        point on every call first, in the API limits middleware before the route's middleware, the
+        controller and the validator, because each consent change adds a row to the insert-only `audit_logs`, so a call
+        the validator refuses takes a point too (built 2026-12-07, 06 notes 88 and 100; it was
+        taken inside the action, after the validator, before); past it, 429 `RATE_LIMITED` and nothing is
         written. It has this row of its own, so `api_user` does not charge it.
         Side effects, in one transaction: the user's row is locked and the write is a
         compare-and-set on a signed-in status and the acting session's stamp, so a suspension,
@@ -1744,6 +1745,7 @@ paths:
         after the commit (11 §9.7). The session is left as it is: only `verifyMfaChallenge`
         writes the MFA proof (07 §3.2), so the client asks for the next code. Not ⚷ (06 §7.7).
         T-SEC-008, T-IAM-105. Release R1·M1.
+        Also charged to `api_user` (300 per minute per user): the `mfa_user` and `mfa` limiters above count only failures, so on their own they bound nothing that succeeds (06 §9.1, note 100).
       x-release: R1·M1
       parameters:
         - $ref: '#/components/parameters/RequestId'
@@ -1828,6 +1830,7 @@ paths:
         the request succeeds once per deactivation and the session it came from ends with it.
         Not ⚷ (a status compare-and-set: a repeat changes nothing, 06 §7.7). T-IAM-008,
         T-IAM-110. Release R1·M1.
+        Also charged to `api_user` (300 per minute per user): the `reauth` limiters above count only failures, so on their own they bound nothing that succeeds (06 §9.1, note 100).
       x-release: R1·M1
       parameters:
         - $ref: '#/components/parameters/RequestId'
@@ -5853,6 +5856,7 @@ paths:
         Idempotency: ⚷, 24 h; the fingerprint leaves out `password`, and the stored response
         holds no credentials. Returns 201 without `Location` (no read operation serves one
         account, 06 §3.7). Release R1·M6.
+        Also charged to `api_user` (300 per minute per user): the `reauth` limiters above count only failures, so on their own they bound nothing that succeeds (06 §9.1, note 100).
       x-release: R1·M6
       x-proposed: true
       x-permission: shop.courier_accounts.manage
@@ -5934,6 +5938,7 @@ paths:
         `version` + 1; the account goes back to `pending` and job `logistics.verify_account` is
         sent, except a `suspended` account, which stays `suspended` with no job, because only
         staff resume it (decided 2026-11-21); audit `logistics_account.rekey`. Release R1·M6.
+        Also charged to `api_user` (300 per minute per user): the `reauth` limiters above count only failures, so on their own they bound nothing that succeeds (06 §9.1, note 100).
       x-release: R1·M6
       x-proposed: true
       x-permission: shop.courier_accounts.manage
@@ -6009,6 +6014,7 @@ paths:
         `logistics_account_shops` rows deactivated; a shop whose default it was returns to
         `manual` (its settings `version` + 1); audit `logistics_account.disable`. Not ⚷, not ⟳.
         Release R1·M6.
+        Also charged to `api_user` (300 per minute per user): the `reauth` limiters above count only failures, so on their own they bound nothing that succeeds (06 §9.1, note 100).
       x-release: R1·M6
       x-proposed: true
       x-permission: shop.courier_accounts.manage
@@ -13723,3 +13729,8 @@ components:
 #     422 `malformed_json` on every operation except the two webhook receivers, and a control
 #     character in `q` of `listShopProducts` and `listInventory` is 400
 #     `INVALID_QUERY_PARAMETER`; the two `q` descriptions say "built" in place of "not built yet".
+# 88. The two limit rules built (2026-12-07; 06 note 100): `updateMe`'s `profile_update` point is
+#     taken by the API limits middleware, before the validator, and the descriptions of
+#     `verifyMfaChallenge`, `requestAccountDeletion`, `confirmTotpEnrollment` and the three shop
+#     courier-account operations say that `api_user` charges them as well. A NUL in a list
+#     cursor's key is 400 `INVALID_QUERY_PARAMETER` on `cursor` (`adminListLogisticsBranches`).
