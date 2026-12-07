@@ -102,6 +102,34 @@ test.group('T-SEC-011 the limit lists name real operations', () => {
     assert.deepEqual(offending, [])
   })
 
+  test('an operation whose own rows count only failures is charged to api_user too (06 note 88)', ({
+    assert,
+  }) => {
+    // `login_acct_ip`, `reauth`, `mfa_user` and `mfa` give a success its point back.
+    for (const name of [
+      'replacePayoutAccount',
+      'requestAccountDeletion',
+      'createShopCourierAccount',
+      'rekeyShopCourierAccount',
+      'disableShopCourierAccount',
+      'verifyMfaChallenge',
+      'confirmTotpEnrollment',
+    ]) {
+      assert.isFalse(OWN_LIMIT_OPERATIONS.has(name), `${name} bounds nothing that succeeds`)
+    }
+    // `password_change` and `totp_start` bound every call that passes the re-entry.
+    for (const name of ['changePassword', 'startTotpEnrollment']) {
+      assert.isTrue(OWN_LIMIT_OPERATIONS.has(name), name)
+    }
+  })
+
+  test('updateMe is charged its own row by the middleware, as updateShopProfile is', ({
+    assert,
+  }) => {
+    assert.equal(USER_LIMIT_OPERATIONS.get('updateMe'), 'profile_update')
+    assert.equal(USER_LIMIT_OPERATIONS.get('updateShopProfile'), 'shop_profile_update')
+  })
+
   test('every USER_LIMIT_OPERATIONS key is an operation and in OWN_LIMIT_OPERATIONS', async ({
     assert,
   }) => {

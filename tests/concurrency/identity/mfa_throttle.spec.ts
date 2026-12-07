@@ -119,6 +119,7 @@ test.group('T-SEC-011 TOTP throttling', (group) => {
         await forgetMfa(userId, ...ips)
         await forgetReauth(userId)
         await forgetKeys('totp_start', userId)
+        await forgetKeys('api_user', userId)
       }
       await cleanUp()
     }

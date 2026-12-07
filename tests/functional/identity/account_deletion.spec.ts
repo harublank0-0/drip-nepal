@@ -19,6 +19,7 @@ import {
   DELETION_REQUEST_PATH,
   ME_PATH,
   deletionRequestedJobsFor,
+  forgetKeys,
   forgetReauth,
   getJson,
   guest,
@@ -115,7 +116,10 @@ test.group('T-IAM-008 requestAccountDeletion', (group) => {
   group.each.setup(() => {
     userIds = []
     return async () => {
-      for (const id of userIds) await forgetReauth(id)
+      for (const id of userIds) {
+        await forgetReauth(id)
+        await forgetKeys('api_user', id)
+      }
     }
   })
 
@@ -374,7 +378,10 @@ test.group('T-NOT-101 the deletion request email', (group) => {
     userIds = []
     return async () => {
       emails.restore()
-      for (const id of userIds) await forgetReauth(id)
+      for (const id of userIds) {
+        await forgetReauth(id)
+        await forgetKeys('api_user', id)
+      }
     }
   })
 

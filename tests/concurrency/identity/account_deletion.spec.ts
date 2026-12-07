@@ -7,7 +7,12 @@ import { DomainError } from '#exceptions/domain_error'
 import { requestAccountDeletion } from '#modules/identity/actions/request_account_deletion'
 import { JOB_SCHEMA } from '#modules/platform/jobs'
 import { MIGRATOR_CONNECTION } from '#tests/support/database'
-import { countingScrypt, deletionRequestedJobsFor, forgetReauth } from '#tests/support/identity'
+import {
+  countingScrypt,
+  deletionRequestedJobsFor,
+  forgetKeys,
+  forgetReauth,
+} from '#tests/support/identity'
 import { useJobBoss } from '#tests/support/jobs'
 
 /*
@@ -130,6 +135,8 @@ test.group('T-IAM-110 the last active admin under concurrent deletion requests',
       } finally {
         await forgetReauth(first.id)
         await forgetReauth(second.id)
+        await forgetKeys('api_user', first.id)
+        await forgetKeys('api_user', second.id)
       }
       // The next round starts with no active admin from this one.
       await db
@@ -170,6 +177,7 @@ test.group('T-IAM-008 one account, two requests at once', (group) => {
       assert.lengthOf(await deletionRequestedJobsFor(user.id), 1)
     } finally {
       await forgetReauth(user.id)
+      await forgetKeys('api_user', user.id)
     }
   }).timeout(30_000)
 })
@@ -205,6 +213,7 @@ test.group('T-SEC-011 password re-entry on requestAccountDeletion', (group) => {
       assert.isNull(row.deletion_requested_at)
     } finally {
       await forgetReauth(user.id)
+      await forgetKeys('api_user', user.id)
     }
   }).timeout(30_000)
 })

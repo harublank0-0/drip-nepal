@@ -21,7 +21,7 @@ import { sellerShop, type SellerContext, type SellerShopRow } from '#modules/sho
  *
  * The `shop_profile_update` limiter (20 per hour per user, proposed,
  * docs/06 §9.1) has already taken its point in the API limits middleware,
- * before every check, because each change writes an audit row to the
+ * before the route's middleware, the controller and the validator, because each change writes an audit row to the
  * insert-only `audit_logs`, kept 7 years. The grievance phone is encrypted
  * before the transaction (AAD `shops.grievance_contact_phone_enc`, docs/04
  * §2.9); it has no blind index (04a §6.1).

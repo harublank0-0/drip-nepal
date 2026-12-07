@@ -29,9 +29,10 @@ import {
  * them.
  *
  * The writes of `USER_LIMIT_OPERATIONS` (R1-S part 1b: `updateShopProfile`
- * on `shop_profile_update`) take a point of their own row instead, keyed on
- * the signed-in user, here and so before the route's middleware and every
- * check, so a refused call is charged like an accepted one.
+ * on `shop_profile_update`; `updateMe` on `profile_update` since 2026-12-07)
+ * take a point of their own row instead, keyed on the signed-in user, here
+ * and so before the route's middleware, the controller and the validator, so a refused call is
+ * charged like an accepted one.
  */
 export default class ApiLimitsMiddleware {
   async handle(ctx: HttpContext, next: NextFn) {
