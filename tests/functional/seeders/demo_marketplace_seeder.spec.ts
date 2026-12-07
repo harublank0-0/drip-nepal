@@ -11,14 +11,24 @@ import DemoMarketplaceSeeder, {
   DEMO_SHOPS,
 } from '#database/seeders/dev/01_demo_marketplace_seeder'
 import { UserFactory } from '#database/factories/user_factory'
+import { FACTORY_AGREEMENT_VERSION, ShopFactory } from '#database/factories/shop_factory'
+import { placeholderCiphertext } from '#database/factories/placeholder_ciphertext'
 import { DEMO_EMAIL_DOMAIN } from '#modules/identity/queries'
+import { replaceShippingRows } from '#modules/logistics/actions/shop_shipping'
+import { offeredDistrictZones } from '#modules/logistics/queries'
+import { decryptField } from '#modules/platform/crypto/field_decrypter'
+import { encryptField } from '#modules/platform/crypto/field_encrypter'
+import { holdsAcceptedAgreement } from '#modules/shops/queries'
 import { staffUser } from '#tests/support/courier_http'
 
 /*
  * T-ARCH-036, the demo marketplace seeder (docs/09 §8.8). Its guards are
  * T-ARCH-019 and T-ARCH-020. Each run writes its credentials file to a
  * temporary path, so a developer's tmp/dev_credentials.json is never
- * touched.
+ * touched. The active shop gets what it needs to publish and to take an
+ * order (delivery, the current agreement, `post` mode, an encrypted phone),
+ * and an older run's shop is brought up to date without overwriting what a
+ * developer changed.
  */
 
 class SeederUnderTest extends DemoMarketplaceSeeder {
@@ -63,8 +73,35 @@ async function counts() {
     shops: await total('shops'),
     shop_memberships: await total('shop_memberships'),
     shop_agreements: await total('shop_agreements'),
+    shop_delivery_coverage: await total('shop_delivery_coverage'),
+    shop_shipping_rates: await total('shop_shipping_rates'),
   }
 }
+
+const PHONE_AAD = 'shops.grievance_contact_phone_enc'
+const demoShop = (slug: string) => db.from('shops').where('slug', slug).firstOrFail()
+
+async function delivery(shopId: string) {
+  const coverage = await db.from('shop_delivery_coverage').where('shop_id', shopId)
+  const rates = await db
+    .from('shop_shipping_rates')
+    .where('shop_id', shopId)
+    .orderBy('zone_code')
+    .select('zone_code', 'fee_minor', 'est_min_days', 'est_max_days')
+  return { coverage: coverage.map((row) => row.district_code as string).sort(), rates }
+}
+
+// Every district the platform offers, as the seeder covers them.
+async function offeredDistricts() {
+  const districts = await db.from('districts').where('is_active', true).select('code')
+  const offered = await offeredDistrictZones(districts.map((row) => row.code as string))
+  return [...offered.keys()].sort()
+}
+
+const DEMO_RATES = [
+  { zone_code: 'ktm_valley', fee_minor: 10000, est_min_days: 1, est_max_days: 2 },
+  { zone_code: 'outside_valley', fee_minor: 20000, est_min_days: 3, est_max_days: 5 },
+]
 
 test.group('T-ARCH-036 demo marketplace seeder', (group) => {
   group.teardown(async () => {
@@ -103,6 +140,19 @@ test.group('T-ARCH-036 demo marketplace seeder', (group) => {
     const approver = DEMO_ACCOUNTS.find((account) => account.key === 'approver')!
     assert.equal(shop('demo-pasal').approved_by, byEmail.get(approver.email))
     assert.lengthOf(await db.from('shop_agreements').where('shop_id', shop('demo-pasal').id), 1)
+
+    // The active shop delivers everywhere the platform offers, at the demo rates; the pending one has no delivery.
+    const everywhere = await offeredDistricts()
+    assert.isAbove(everywhere.length, 70)
+    assert.deepEqual(await delivery(shop('demo-pasal').id), {
+      coverage: everywhere,
+      rates: DEMO_RATES,
+    })
+    assert.deepEqual(await delivery(shop('demo-pasal-2').id), { coverage: [], rates: [] })
+    // Both grievance phones decrypt, as the settings page needs.
+    for (const row of shops) {
+      assert.match(decryptField(row.grievance_contact_phone_enc, PHONE_AAD), /^\+97798\d{8}$/)
+    }
 
     const members = await db
       .from('shop_memberships')
@@ -176,6 +226,121 @@ test.group('T-ARCH-036 demo marketplace seeder', (group) => {
     assert.isFalse(await hash.verify(owner.password_hash, first.seeder.runPassword))
     // A new password comes with a new security stamp, as a password change does.
     assert.notEqual(await stamp(), firstStamp)
+  })
+
+  test('T-ARCH-036 brings a demo shop that an older run left behind up to date', async ({
+    assert,
+  }) => {
+    // What an older run left: the demo owner and approver, and `demo-pasal` active in `pre` mode, with a
+    // placeholder phone, no delivery and only an old agreement version (`shop_agreements` is append-only,
+    // so the shop is built this way instead of by taking the current row away).
+    const emailOf = (key: string) => DEMO_ACCOUNTS.find((account) => account.key === key)!.email
+    const owner = await UserFactory.merge({ email: emailOf('owner') }).create()
+    const approver = await UserFactory.merge({ email: emailOf('approver') }).create()
+    const stale = await ShopFactory.merge({
+      slug: 'demo-pasal',
+      name: 'Demo Pasal',
+      contactEmail: `demo-pasal@${DEMO_EMAIL_DOMAIN}`,
+      ownerUserId: owner.id,
+    }).create()
+    await db.table('shop_agreements').insert({
+      shop_id: stale.id,
+      agreement_version: '2026-01-01',
+      accepted_by_user_id: owner.id,
+      ip_hash: randomBytes(32),
+      request_id: 'older-run',
+    })
+    await db
+      .from('shops')
+      .where('id', stale.id)
+      .update({
+        status: 'active',
+        approved_at: db.raw('now()'),
+        approved_by: approver.id,
+        product_review_mode: 'pre',
+        grievance_contact_phone_enc: placeholderCiphertext(),
+      })
+    // The pending shop an older run made holds a placeholder phone too.
+    const pending = await ShopFactory.merge({
+      slug: 'demo-pasal-2',
+      name: 'Demo Pasal 2',
+      contactEmail: `demo-pasal-2@${DEMO_EMAIL_DOMAIN}`,
+      ownerUserId: owner.id,
+    }).create()
+    await db
+      .from('shops')
+      .where('id', pending.id)
+      .update({ grievance_contact_phone_enc: placeholderCiphertext() })
+    assert.isFalse(await holdsAcceptedAgreement(stale.id))
+
+    await seed()
+
+    const repaired = await demoShop('demo-pasal')
+    assert.equal(repaired.id, stale.id, 'the shop is repaired, not replaced')
+    assert.equal(repaired.product_review_mode, 'post')
+    assert.match(decryptField(repaired.grievance_contact_phone_enc, PHONE_AAD), /^\+97798\d{8}$/)
+    assert.isTrue(await holdsAcceptedAgreement(stale.id))
+    const versions = await db
+      .from('shop_agreements')
+      .where('shop_id', stale.id)
+      .select('agreement_version')
+    assert.sameMembers(
+      versions.map((row) => row.agreement_version),
+      ['2026-01-01', FACTORY_AGREEMENT_VERSION],
+      'the old acceptance stays'
+    )
+    assert.deepEqual(await delivery(stale.id), {
+      coverage: await offeredDistricts(),
+      rates: DEMO_RATES,
+    })
+
+    // The pending shop's phone is repaired, and only its phone: no `post` mode, agreement or delivery.
+    const waiting = await demoShop('demo-pasal-2')
+    assert.equal(waiting.id, pending.id)
+    assert.equal(waiting.status, 'pending_review')
+    assert.match(decryptField(waiting.grievance_contact_phone_enc, PHONE_AAD), /^\+97798\d{8}$/)
+    assert.equal(waiting.product_review_mode, 'pre')
+    assert.lengthOf(await db.from('shop_agreements').where('shop_id', pending.id), 0)
+    assert.deepEqual(await delivery(pending.id), { coverage: [], rates: [] })
+
+    // A further run changes nothing.
+    const before = await counts()
+    const phone = repaired.grievance_contact_phone_enc
+    await seed()
+    assert.deepEqual(await counts(), before)
+    const again = await demoShop('demo-pasal')
+    assert.equal(again.grievance_contact_phone_enc, phone)
+  })
+
+  test('T-ARCH-036 leaves what a developer changed alone', async ({ assert }) => {
+    await seed()
+    const shop = await demoShop('demo-pasal')
+    const second = await demoShop('demo-pasal-2')
+    // A developer's own delivery (one district, one rate) and a real phone.
+    await db.transaction((trx) =>
+      replaceShippingRows(trx, shop.id, {
+        coverage: ['306'],
+        rates: [{ zoneCode: 'ktm_valley', feeMinor: 5000, estMinDays: 1, estMaxDays: 1 }],
+      })
+    )
+    const ownPhone = encryptField('+9779811111111', PHONE_AAD)
+    await db.from('shops').where('id', shop.id).update({ grievance_contact_phone_enc: ownPhone })
+    assert.lengthOf(await db.from('shop_agreements').where('shop_id', second.id), 0)
+
+    await seed()
+
+    assert.deepEqual(await delivery(shop.id), {
+      coverage: ['306'],
+      rates: [{ zone_code: 'ktm_valley', fee_minor: 5000, est_min_days: 1, est_max_days: 1 }],
+    })
+    const kept = await demoShop('demo-pasal')
+    assert.equal(kept.grievance_contact_phone_enc, ownPhone)
+    // The pending shop is not the active one: no `post` mode, no agreement, no delivery.
+    const secondAfter = await demoShop('demo-pasal-2')
+    assert.equal(secondAfter.product_review_mode, 'pre')
+    assert.equal(secondAfter.grievance_contact_phone_enc, second.grievance_contact_phone_enc)
+    assert.lengthOf(await db.from('shop_agreements').where('shop_id', second.id), 0)
+    assert.deepEqual(await delivery(second.id), { coverage: [], rates: [] })
   })
 
   test('T-ARCH-036 gives active staff without TOTP a placeholder enrolment', async ({ assert }) => {
