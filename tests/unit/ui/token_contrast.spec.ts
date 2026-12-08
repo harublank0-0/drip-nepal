@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { test } from '@japa/runner'
 import { THEME_COLORS } from '#shared/ui/theme'
 
@@ -16,7 +17,8 @@ import { THEME_COLORS } from '#shared/ui/theme'
  * a full-strength border plus a 3 px `ring-ring/50` halo, and fill with
  * `bg-input/30`, so the 50 % ring and the 30 % input over each surface are
  * checked too. Outside `inertia/components/ui/`, oxblood text is `text-link`,
- * never `text-primary` (3.67:1 in the dark theme).
+ * never `text-primary` (3.83:1 in the dark theme), and a `link` variant of `Button` or
+ * `Badge` carries `text-link`.
  */
 
 type Rgb = [number, number, number]
@@ -223,18 +225,28 @@ test('T-UI-003: the hydration check (T-ARCH-002) expects the same THEME_COLORS',
 })
 
 test('T-UI-003: no component outside ui/ sets text in --primary', ({ assert }) => {
-  const root = new URL('../../../inertia/', import.meta.url).pathname
+  const root = fileURLToPath(new URL('../../../inertia/', import.meta.url))
   const offenders: string[] = []
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name)
       if (entry.isDirectory()) {
         if (path !== join(root, 'components', 'ui')) walk(path)
-      } else if (
-        entry.name.endsWith('.tsx') &&
-        /(?<![-\w])text-primary(?![-\w])/.test(readFileSync(path, 'utf8'))
-      ) {
-        offenders.push(path.slice(root.length))
+        continue
+      }
+      if (!/\.tsx?$/.test(entry.name)) continue
+      const source = readFileSync(path, 'utf8')
+      if (/(?<![-\w])text-primary(?![-\w])/.test(source))
+        offenders.push(`${path.slice(root.length)}: text-primary`)
+      // `variant="link"` is `text-primary` upstream (3.83:1 in the dark theme): the element adds `text-link`.
+      for (const match of source.matchAll(/variant="link"/g)) {
+        const start = source.lastIndexOf('<', match.index)
+        const tail = source.slice(match.index)
+        const end =
+          match.index + (tail.search(/(?<!=)>/) < 0 ? tail.length : tail.search(/(?<!=)>/))
+        if (!source.slice(start, end).includes('text-link')) {
+          offenders.push(`${path.slice(root.length)}: variant="link" without text-link`)
+        }
       }
     }
   }
@@ -252,6 +264,5 @@ test('T-UI-003: the two themes define the same colour tokens', ({ assert }) => {
 test('T-UI-003: the check can fail (a pale grey on the page is below 4.5:1)', ({ assert }) => {
   const pale = srgb('oklch(0.75 0.012 65)')
   const page = srgb(resolve('light', '--background'))
-  const [hi, lo] = [luminance(pale), luminance(page)].sort((x, y) => y - x)
-  assert.isBelow((hi + 0.05) / (lo + 0.05), TEXT)
+  assert.isBelow(contrast(pale, page), TEXT)
 })
