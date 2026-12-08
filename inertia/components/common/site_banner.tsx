@@ -26,7 +26,7 @@ export function SiteBanner() {
   const { checkout } = usePage<Data.SharedProps>().props
   if (checkout.enabled) return null
   return (
-    <div className="mx-auto w-full max-w-7xl px-4 pt-3 md:px-6">
+    <div className="mx-auto w-full max-w-7xl px-4 pt-3 md:px-6 lg:px-8">
       <Alert role="status" className="border-primary/40">
         <InfoIcon aria-hidden="true" />
         <AlertDescription className="text-foreground">

@@ -47,7 +47,7 @@ export function SiteFooter({ legalInNewTab = false }: { legalInNewTab?: boolean 
   const { support } = usePage<Data.SharedProps>().props
   const help = support.email ? `mailto:${support.email}` : support.whatsapp
   return (
-    <footer className="text-muted-foreground border-t px-4 py-6 text-sm md:px-6">
+    <footer className="text-muted-foreground border-t px-4 py-6 text-sm md:px-6 lg:px-8">
       <nav aria-label={t('common.footer.label')}>
         <ul className="flex flex-wrap gap-x-6 gap-y-3">
           {help && (

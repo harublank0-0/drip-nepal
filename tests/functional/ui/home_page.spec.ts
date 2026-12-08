@@ -13,7 +13,9 @@ import { activeShop, listed } from '#tests/support/listings'
  *
  * - T-UI-051: `/` renders on the server with its heading, the two audience
  *   pages, the canonical URL and a tile per top-level category; the newest
- *   listed products, at most eight, newest first, and no row without any;
+ *   listed products, at most eight, newest first, and no row without any,
+ *   the last two hidden at three columns (the photo priority is in
+ *   `tests/unit/ui/home_grid.spec.ts`);
  *   the header's sign-out button for a signed-in user; staff whose role may
  *   open the admin pages get a link to them once the session holds fresh
  *   MFA, other roles never.
@@ -106,6 +108,11 @@ test.group('T-UI-051 the storefront home', () => {
     const body = markup(html)
     assert.include(body, 'New arrivals')
     assert.include(body, `href="${cards[0].href}"`)
+
+    // With three columns the last two cards are hidden by the CSS, not left as a short
+    // row (`homeCardPlacement`, T-UI-051 unit); the tests have no public media store, so
+    // the photos themselves are not in this markup.
+    assert.lengthOf(body.match(/sm:max-lg:hidden/g) ?? [], 2)
   })
 
   test('T-UI-051 a signed-in user gets the header with the sign-out button', async ({ assert }) => {

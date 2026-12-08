@@ -1,4 +1,5 @@
 import { Link } from '@adonisjs/inertia/react'
+import { MediaPlate } from '~/components/catalog/media_plate'
 import { PriceTag } from '~/components/catalog/price_tag'
 import { t } from '~/lib/i18n'
 
@@ -16,10 +17,12 @@ export type ListingCard = {
 }
 
 /*
- * A product on a listing (docs/08 §4 `ProductCard`): the whole card is one
- * link to the product page; the image keeps a square box so the grid does
- * not move while it loads (§10.4); nothing appears only on hover. A sold
- * out product says so in text, not by colour alone.
+ * A product on a listing (docs/08 §4.3 `ProductCard`): the whole card is one
+ * link to the product page; the photo sits on the 4:5 `MediaPlate` so the
+ * grid does not move while it loads (§10.4), with the brand (or the shop),
+ * the title and the price below it and nothing over it; nothing appears only
+ * on hover. A sold out product says so in text, under the price, not by
+ * colour alone. `priority` marks the page's one LCP image.
  */
 // The image's displayed width in the listing grid beside its filter sidebar (08 §10.4).
 export const LISTING_CARD_SIZES =
@@ -28,37 +31,38 @@ export const LISTING_CARD_SIZES =
 export function ProductCard({
   card,
   eager = false,
+  priority = false,
   sizes = LISTING_CARD_SIZES,
 }: {
   card: ListingCard
   eager?: boolean
+  // The first card of a page whose LCP element is a card (the home page).
+  priority?: boolean
   // A grid without the sidebar (the home page) passes its own widths.
   sizes?: string
 }) {
   return (
     <Link
       href={card.href}
-      className="group focus-visible:ring-ring block rounded-lg outline-none focus-visible:ring-2"
+      className="group focus-visible:ring-ring ring-offset-background block rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
     >
-      <div className="bg-muted aspect-square overflow-hidden rounded-lg">
-        {card.image.src ? (
-          <img
-            src={card.image.src}
-            srcSet={card.image.srcset}
-            sizes={sizes}
-            alt={card.image.alt}
-            loading={eager ? 'eager' : 'lazy'}
-            decoding="async"
-            className="h-full w-full object-cover"
-          />
-        ) : null}
-      </div>
-      <div className="space-y-1 pt-2">
+      <MediaPlate
+        image={card.image}
+        sizes={sizes}
+        loading={eager ? 'eager' : 'lazy'}
+        priority={priority}
+      />
+      <div className="space-y-1 pt-3">
         <p className="text-muted-foreground truncate text-xs">
           {card.brand?.name ?? card.shop.name}
         </p>
         <h2 className="line-clamp-2 text-sm font-medium group-hover:underline">{card.title}</h2>
-        <PriceTag min={card.price_min} max={card.price_max} compareAt={card.compare_at} />
+        <PriceTag
+          min={card.price_min}
+          max={card.price_max}
+          compareAt={card.compare_at}
+          className="text-sm"
+        />
         {card.in_stock ? null : (
           <p className="text-muted-foreground text-xs">{t('storefront.price.sold_out')}</p>
         )}
