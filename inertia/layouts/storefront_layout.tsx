@@ -20,7 +20,7 @@ export default function StorefrontLayout({ children }: { children: ReactNode }) 
       <SkipLink href="#main">{t('common.layout.skip_main')}</SkipLink>
       <StorefrontHeader />
       <SiteBanner />
-      <main id="main" tabIndex={-1} className="flex-1 px-4 pt-2 pb-12 outline-none md:px-6">
+      <main id="main" tabIndex={-1} className="flex-1 px-4 pt-2 pb-12 outline-none md:px-6 lg:px-8">
         {children}
       </main>
       <SiteFooter />

@@ -62,7 +62,7 @@ export function StorefrontHeader() {
 
   return (
     <header className="border-b">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 px-4 py-3 md:px-6">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 px-4 py-3 md:px-6 lg:px-8">
         <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
           <SheetTrigger asChild>
             <Button type="button" variant="ghost" size="icon" className="lg:hidden">

@@ -1,5 +1,6 @@
 import { formatNPR } from '@shared/format/money'
 import { t } from '~/lib/i18n'
+import { cn } from '~/lib/utils'
 
 type Money = { amount_minor: number; currency: string }
 
@@ -12,10 +13,13 @@ export function PriceTag({
   min,
   max,
   compareAt,
+  className,
 }: {
   min: Money
   max?: Money | null
   compareAt?: Money | null
+  // The size of the amount, for a context that is not body text (a card: `text-sm`).
+  className?: string
 }) {
   const range = max && max.amount_minor !== min.amount_minor
   const price = range
@@ -26,7 +30,7 @@ export function PriceTag({
     : formatNPR(min.amount_minor)
   const was = compareAt && compareAt.amount_minor > min.amount_minor ? compareAt : null
   return (
-    <span className="inline-flex flex-wrap items-baseline gap-x-2">
+    <span className={cn('inline-flex flex-wrap items-baseline gap-x-2', className)}>
       <span className="font-semibold tabular-nums">{price}</span>
       {was ? (
         <s className="text-muted-foreground text-sm tabular-nums">

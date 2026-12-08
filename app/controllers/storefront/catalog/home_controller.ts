@@ -3,6 +3,7 @@ import { appUrl, mediaPublicUrl } from '#config/storefront'
 import { mfaWithin } from '#middleware/platform_staff_middleware'
 import { activeCategoryTree, newestListings } from '#modules/catalog/queries'
 import { MFA_WINDOW_MS, activeStaffRole, staffMay } from '#modules/identity/staff'
+import { HOME_ARRIVALS } from '#shared/ui/home_grid'
 import { listingPageCardJson } from '#transformers/catalog/storefront_transformer'
 
 /*
@@ -24,7 +25,6 @@ import { listingPageCardJson } from '#transformers/catalog/storefront_transforme
  *   hides, the server decides, docs/08 §11.6).
  * - `seo`: the canonical URL. Featured shops wait for other vendors.
  */
-export const HOME_ARRIVALS = 8
 
 export default class HomeController {
   async show(ctx: HttpContext) {

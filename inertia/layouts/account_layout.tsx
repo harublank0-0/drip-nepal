@@ -18,7 +18,7 @@ export default function AccountLayout({ children }: { children: ReactNode }) {
     <div className="flex min-h-svh flex-col">
       <SkipLink href="#main">{t('common.layout.skip_main')}</SkipLink>
       <SiteHeader />
-      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 pt-2 pb-12 md:px-6 lg:flex-row lg:gap-10">
+      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 pt-2 pb-12 md:px-6 lg:flex-row lg:gap-10 lg:px-8">
         <AccountNav />
         <main id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
           {children}

@@ -24,7 +24,7 @@ export function SiteHeader() {
   // Only a shop whose overview opens for this user (docs/07 §4.4) gets the link.
   const shop = shops?.find((candidate) => memberRoutesOpen(candidate.status, candidate.role))
   return (
-    <header className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 md:px-6">
+    <header className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 md:px-6 lg:px-8">
       <a href="/" className="font-brand text-link rounded-sm text-xl font-medium tracking-tight">
         {t('common.brand')}
       </a>
