@@ -268,13 +268,14 @@ test('T-UI-003: no component outside ui/ sets text in --primary', ({ assert }) =
       if (/(?<![-\w])text-primary(?![-\w])/.test(source))
         offenders.push(`${path.slice(root.length)}: text-primary`)
       // `variant="link"` is `text-primary` upstream (3.83:1 in the dark theme): the element adds `text-link`.
-      for (const match of source.matchAll(/variant\s*[:=]\s*\{?\s*(['"])link\1/g)) {
+      for (const match of source.matchAll(/variant\s*[:=]\s*\{?\s*(['"`])link\1/g)) {
         const start = source.lastIndexOf('<', match.index)
         const tail = source.slice(match.index)
         const end =
           match.index + (tail.search(/(?<!=)>/) < 0 ? tail.length : tail.search(/(?<!=)>/))
-        // A `text-link` of its own, not `hover:text-link` or `text-link-foreground`.
-        if (!/(?<![-:\w])text-link(?![-\w])/.test(source.slice(start, end))) {
+        // A `text-link` of its own, not `hover:text-link`, `text-link-foreground` or `text-link/50`.
+        // (A JSX-valued prop before `variant` would move the window start; none exists.)
+        if (!/(?<![-:\w])text-link(?![-\w/])/.test(source.slice(start, end))) {
           offenders.push(`${path.slice(root.length)}: variant="link" without text-link`)
         }
       }
