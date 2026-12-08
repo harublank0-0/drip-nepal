@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState, type RefObject } from 'react'
 import { router } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import { CheckIcon, CircleAlertIcon } from 'lucide-react'
@@ -54,7 +54,7 @@ export function selectPrompt(axis: AddAxis) {
   return t('cart.add.select_axis', { axis: axisNameInSentence(axis) })
 }
 
-const LOOK_DISABLED = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
+export const LOOK_DISABLED = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
 
 function resultText(result: AddResult, axes: AddAxis[]) {
   switch (result.kind) {
@@ -77,7 +77,15 @@ function resultText(result: AddResult, axes: AddAxis[]) {
   }
 }
 
-export function AddToCart({
+/*
+ * The state of the page's add control, in a hook so that the control under
+ * the options and the phone's sticky bar (`StickyBuyBar`) share one quantity,
+ * one request in flight and one result: a press on either is the same press.
+ * `buttonRef` is the page's own button, which the bar watches; it is returned
+ * beside the control, not in it, so reading the control never touches a ref
+ * during render.
+ */
+export function useAddToCart({
   axes,
   variants,
   selection,
@@ -90,6 +98,7 @@ export function AddToCart({
   onIncomplete: (axis: AddAxis) => void
 }) {
   const quantityId = useId()
+  const buttonRef = useRef<HTMLButtonElement>(null)
   const [wanted, setWanted] = useState(1)
   const [shown, setShown] = useState<{ result: AddResult; signature: string } | null>(null)
   const mutation = useApiMutation()
@@ -133,6 +142,33 @@ export function AddToCart({
     }
   }
 
+  const buy = {
+    state,
+    quantityId,
+    wanted,
+    setWanted,
+    quantities: state.kind === 'ready' ? state.quantities : [1],
+    pending: mutation.pending,
+    retryIn: mutation.retryIn,
+    // Pressing still works while incomplete (it leads to the axis); it does nothing while a request runs.
+    blocked: state.kind === 'incomplete' || mutation.pending || mutation.retryIn > 0,
+    result,
+    failure,
+    press,
+  }
+  return { buy, buttonRef }
+}
+
+export type AddToCartControl = ReturnType<typeof useAddToCart>['buy']
+
+export function AddToCart({
+  buy,
+  buttonRef,
+}: {
+  buy: AddToCartControl
+  buttonRef: RefObject<HTMLButtonElement | null>
+}) {
+  const { state, quantityId, quantities, failure, result } = buy
   if (state.kind === 'sold_out') {
     return (
       <div className="flex flex-col gap-2">
@@ -142,8 +178,6 @@ export function AddToCart({
     )
   }
 
-  const quantities = state.kind === 'ready' ? state.quantities : [1]
-  const blocked = state.kind === 'incomplete' || mutation.pending || mutation.retryIn > 0
   const rateLimitId = `${quantityId}-rate-limit`
   return (
     <div className="flex flex-col gap-3">
@@ -153,10 +187,10 @@ export function AddToCart({
         </label>
         <select
           id={quantityId}
-          value={state.kind === 'ready' ? heldQuantity(wanted, quantities) : 1}
+          value={state.kind === 'ready' ? heldQuantity(buy.wanted, quantities) : 1}
           disabled={state.kind !== 'ready'}
-          onChange={(event) => setWanted(Number(event.target.value))}
-          className="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-9 rounded-md border px-2 text-sm outline-none focus-visible:ring-3 disabled:opacity-50 dark:bg-input/30"
+          onChange={(event) => buy.setWanted(Number(event.target.value))}
+          className="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-11 rounded-md border px-2 text-sm outline-none focus-visible:ring-3 disabled:opacity-50 dark:bg-input/30"
         >
           {quantities.map((quantity) => (
             <option key={quantity} value={quantity}>
@@ -166,33 +200,19 @@ export function AddToCart({
         </select>
       </div>
       <Button
+        ref={buttonRef}
         type="button"
         size="lg"
-        aria-disabled={blocked || undefined}
-        aria-describedby={mutation.retryIn > 0 ? rateLimitId : undefined}
-        className={cn(LOOK_DISABLED, 'min-h-11 w-full sm:w-auto md:min-h-9')}
-        onClick={() => void press()}
+        aria-disabled={buy.blocked || undefined}
+        aria-describedby={buy.retryIn > 0 ? rateLimitId : undefined}
+        className={cn(LOOK_DISABLED, 'h-12 w-full text-base')}
+        onClick={() => void buy.press()}
       >
-        {mutation.pending ? t('cart.add.adding') : t('cart.add.button')}
+        {buy.pending ? t('cart.add.adding') : t('cart.add.button')}
       </Button>
-      <RateLimitNotice id={rateLimitId} seconds={mutation.retryIn} />
+      <RateLimitNotice id={rateLimitId} seconds={buy.retryIn} />
       {result?.kind === 'added' ? (
-        <div className="flex flex-col gap-1 text-sm">
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              <CheckIcon aria-hidden="true" className="size-4" />
-              {t('cart.add.added')}
-            </span>
-            <Link href="/cart" className="text-link rounded-sm underline underline-offset-4">
-              {t('cart.add.view_cart')}
-            </Link>
-          </p>
-          {result.capped ? (
-            <p className="text-muted-foreground">
-              {t('cart.add.capped', { max: CART_LIMITS.quantity.max })}
-            </p>
-          ) : null}
-        </div>
+        <AddedLine capped={result.capped} />
       ) : failure ? (
         <Failure text={failure} />
       ) : null}
@@ -200,8 +220,30 @@ export function AddToCart({
   )
 }
 
+// "Added to cart" with a way to the cart, and the cap when the add hit it.
+export function AddedLine({ capped }: { capped: boolean }) {
+  return (
+    <div className="flex flex-col gap-1 text-sm">
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="inline-flex items-center gap-1.5 font-medium">
+          <CheckIcon aria-hidden="true" className="size-4" />
+          {t('cart.add.added')}
+        </span>
+        <Link href="/cart" className="text-link rounded-sm underline underline-offset-4">
+          {t('cart.add.view_cart')}
+        </Link>
+      </p>
+      {capped ? (
+        <p className="text-muted-foreground">
+          {t('cart.add.capped', { max: CART_LIMITS.quantity.max })}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
 // A refusal or failure next to the button: an icon and text, never colour alone (SC 1.4.1).
-function Failure({ text }: { text: string }) {
+export function Failure({ text }: { text: string }) {
   return (
     <p className="text-destructive flex items-start gap-1.5 text-sm">
       <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />

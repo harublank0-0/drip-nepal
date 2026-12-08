@@ -1,0 +1,115 @@
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import { stickyBar } from '@shared/ui/buy_bar'
+import { t } from '~/lib/cart_text'
+import { cn } from '~/lib/utils'
+import { Button } from '~/components/ui/button'
+import { PriceTag } from '~/components/catalog/price_tag'
+import {
+  AddedLine,
+  Failure,
+  LOOK_DISABLED,
+  selectPrompt,
+  type AddToCartControl,
+} from '~/components/catalog/add_to_cart'
+
+/*
+ * The phone's bottom bar on the product page (docs/08 §6.2, §5.9 z-30; 08
+ * §6.1 items 4 and 5; T-UI-054): the price and the add button, shown while
+ * the page's own button is out of view and hidden while it is in view, so
+ * there are never two visible buttons. Below `md` only. It shares the page
+ * control's state (`useAddToCart`), so a press is the same press: before every
+ * axis is chosen it says "Select a size" and leads to the first axis without
+ * a value, and the answer ("Added to cart", "View cart", a refusal) shows in
+ * the bar too, because the page's own line is out of view. It is not in the
+ * server HTML and is out of the page (not just hidden) while it does not show.
+ * While it shows it sets `--bottom-bar-h` on the root, which `scroll-padding-
+ * bottom` uses so a focused field is not hidden behind it (SC 2.4.11), and
+ * leaves a spacer of its height at the end of the page. The safe area of a
+ * notched phone is added by `bottom-bar-safe` (`viewport-fit=cover`). Nothing
+ * animates.
+ */
+type Money = { amount_minor: number; currency: string }
+
+// Whether the element is in view: null until the browser has said, so the first render shows nothing.
+function useInView(ref: RefObject<Element | null>, watch: boolean) {
+  const [inView, setInView] = useState<boolean | null>(null)
+  useEffect(() => {
+    const element = ref.current
+    if (!watch || !element || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [ref, watch])
+  return inView
+}
+
+export function StickyBuyBar({
+  buy,
+  buttonRef,
+  price,
+}: {
+  buy: AddToCartControl
+  // The page's own add button, which decides whether the bar shows.
+  buttonRef: RefObject<HTMLButtonElement | null>
+  price: { min: Money; max: Money; compareAt: Money | null }
+}) {
+  const inView = useInView(buttonRef, buy.state.kind !== 'sold_out')
+  const bar = stickyBar(buy.state, inView)
+  const barRef = useRef<HTMLDivElement>(null)
+  const shown = bar.kind !== 'hidden'
+
+  useEffect(() => {
+    const element = barRef.current
+    if (!shown || !element) return
+    const root = document.documentElement
+    const publish = () => root.style.setProperty('--bottom-bar-h', `${element.offsetHeight}px`)
+    publish()
+    const observer = new ResizeObserver(publish)
+    observer.observe(element)
+    return () => {
+      observer.disconnect()
+      root.style.removeProperty('--bottom-bar-h')
+    }
+  }, [shown])
+
+  if (bar.kind === 'hidden') return null
+
+  const answer =
+    buy.result?.kind === 'added' ? (
+      <AddedLine capped={buy.result.capped} />
+    ) : buy.failure ? (
+      <Failure text={buy.failure} />
+    ) : null
+  return (
+    <>
+      <div aria-hidden="true" className="h-bottom-bar md:hidden" />
+      <div
+        ref={barRef}
+        data-sticky-buy-bar
+        className="bottom-bar-safe bg-background fixed inset-x-0 bottom-0 z-30 border-t shadow-xs md:hidden"
+      >
+        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-3">
+          {answer}
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1 text-base">
+              <PriceTag min={price.min} max={price.max} compareAt={price.compareAt} />
+            </div>
+            <Button
+              type="button"
+              size="lg"
+              aria-disabled={buy.pending || buy.retryIn > 0 || undefined}
+              className={cn(LOOK_DISABLED, 'h-12 shrink-0 px-6 text-base')}
+              onClick={() => void buy.press()}
+            >
+              {bar.kind === 'select'
+                ? selectPrompt(bar.axis)
+                : buy.pending
+                  ? t('cart.add.adding')
+                  : t('cart.add.button')}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}

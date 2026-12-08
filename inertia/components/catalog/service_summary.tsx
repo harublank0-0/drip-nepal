@@ -1,0 +1,98 @@
+import type { ReactNode } from 'react'
+import { ChevronDownIcon, ChevronUpIcon } from 'lucide-react'
+import { formatNPR } from '@shared/format/money'
+import { t } from '~/lib/i18n'
+
+/*
+ * Delivery, payment and returns on the product page, before "Add to cart"
+ * (docs/08 §1.1, §4.3, §6.2): what a cash-on-delivery buyer asks before
+ * deciding, in one list under the options. Delivery is a line per zone with
+ * its fee and estimate (the server's `delivery`), payment is cash on
+ * delivery, and returns is the shop's own policy, which can run to 5,000
+ * characters: one of a line or two (140 characters, no line break) is shown
+ * as it is, a longer one is a native `<details>` that shows its first two
+ * lines and opens to all of it, so it works without JavaScript and by
+ * keyboard. Strings are the page's existing ones, and three new ones for the
+ * fold.
+ */
+type Money = { amount_minor: number; currency: string }
+export type DeliveryZone = {
+  zone_code: string
+  zone_name: string
+  fee: Money
+  est_min_days: number
+  est_max_days: number
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 py-3">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="min-w-0">{children}</dd>
+    </div>
+  )
+}
+
+// A policy of a line or two is shown as it is; a longer one is folded (about three lines on a phone).
+const FOLDED_AFTER = 140
+const isLong = (text: string) => text.length > FOLDED_AFTER || text.includes('\n')
+
+export function ServiceSummary({
+  delivery,
+  returnPolicy,
+}: {
+  delivery: DeliveryZone[]
+  returnPolicy: string
+}) {
+  return (
+    <dl className="divide-y border-y text-sm">
+      {delivery.length > 0 ? (
+        <Row label={t('storefront.product.delivery_heading')}>
+          <ul className="flex flex-col gap-1">
+            {delivery.map((zone) => (
+              <li key={zone.zone_code}>
+                {t('storefront.product.delivery_zone', {
+                  zone: zone.zone_name,
+                  fee: formatNPR(zone.fee.amount_minor),
+                })}{' '}
+                <span className="text-muted-foreground">
+                  {zone.est_min_days === zone.est_max_days
+                    ? t('storefront.product.delivery_days_exact', { days: zone.est_max_days })
+                    : t('storefront.product.delivery_days', {
+                        min: zone.est_min_days,
+                        max: zone.est_max_days,
+                      })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Row>
+      ) : null}
+      <Row label={t('storefront.product.payment_heading')}>
+        {t('storefront.product.payment_cod')}
+      </Row>
+      <Row label={t('storefront.product.returns_heading')}>
+        {isLong(returnPolicy) ? (
+          <details className="group">
+            <summary className="focus-visible:outline-ring flex cursor-pointer list-none flex-col items-start gap-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
+              <span className="line-clamp-2 whitespace-pre-line group-open:hidden">
+                {returnPolicy}
+              </span>
+              <span className="text-link inline-flex items-center gap-1 font-medium group-open:hidden">
+                {t('storefront.product.returns_more')}
+                <ChevronDownIcon aria-hidden="true" className="size-4" />
+              </span>
+              <span className="text-link hidden items-center gap-1 font-medium group-open:inline-flex">
+                {t('storefront.product.returns_less')}
+                <ChevronUpIcon aria-hidden="true" className="size-4" />
+              </span>
+            </summary>
+            <p className="mt-2 whitespace-pre-line">{returnPolicy}</p>
+          </details>
+        ) : (
+          <p>{returnPolicy}</p>
+        )}
+      </Row>
+    </dl>
+  )
+}

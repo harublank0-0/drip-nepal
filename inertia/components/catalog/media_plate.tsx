@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { cn } from '~/lib/utils'
 
 export type PlateImage = { alt: string; src: string; srcset: string }
@@ -10,7 +11,8 @@ export type PlateImage = { alt: string; src: string; srcset: string }
  * nothing moves while an image loads (CLS, §10.4). Classes only, no inline
  * style (OD-52). `cover` fills the plate (the cards); `contain` shows the
  * whole garment (the gallery). Nothing is drawn over the photo. Without a
- * photo the plate says so in text (`emptyLabel`) instead of leaving a gap.
+ * photo the plate says so in text (`emptyLabel`, a string or, for a photo
+ * whose file is not served, a screen-reader-only alt) instead of leaving a gap.
  * `priority` is for the one image of a page that is the LCP element
  * (`fetchpriority="high"`, eager); `loading` is `eager` for the first row.
  */
@@ -28,7 +30,7 @@ export function MediaPlate({
   fit?: 'cover' | 'contain'
   loading?: 'eager' | 'lazy'
   priority?: boolean
-  emptyLabel?: string
+  emptyLabel?: ReactNode
   className?: string
 }) {
   return (
@@ -47,9 +49,9 @@ export function MediaPlate({
           className={cn('h-full w-full', fit === 'cover' ? 'object-cover' : 'object-contain')}
         />
       ) : emptyLabel ? (
-        <p className="text-muted-foreground flex h-full items-center justify-center p-4 text-center text-sm">
+        <div className="text-muted-foreground flex h-full items-center justify-center p-4 text-center text-sm">
           {emptyLabel}
-        </p>
+        </div>
       ) : null}
     </div>
   )
