@@ -15,8 +15,9 @@ import { THEME_COLORS } from '#shared/ui/theme'
  * colour, is the `--background` of each theme and the copy in
  * `scripts/check_hydration.mjs` (T-ARCH-002). The `ui/` controls draw focus as
  * a full-strength border plus a 3 px `ring-ring/50` halo, and fill with
- * `bg-input/30`, so the 50 % ring and the 30 % input over each surface are
- * checked too. Outside `inertia/components/ui/`, oxblood text is `text-link`,
+ * `bg-input/30` (`dark:hover:bg-input/50` on a select, `dark:data-unchecked:bg-input/80`
+ * on a switch track), so the 50 % ring and those input fills over each surface
+ * are checked too. Outside `inertia/components/ui/`, oxblood text is `text-link`,
  * never `text-primary` (3.83:1 in the dark theme), and a `link` variant of `Button` or
  * `Badge` carries `text-link`.
  */
@@ -209,6 +210,34 @@ for (const theme of ['light', 'dark'] as const) {
     }
   })
 
+  if (theme === 'dark') {
+    test('T-UI-003: placeholder text on the 50% hover fill of a dark select is at least 4.5:1', ({
+      assert,
+    }) => {
+      for (const surface of ['--background', '--card']) {
+        const fill = overSurface(theme, '--input', 50, surface)
+        const value = contrast(srgb(resolve(theme, '--muted-foreground')), fill)
+        assert.isAtLeast(
+          value,
+          TEXT,
+          `--muted-foreground on --input/50 over ${surface}: ${value.toFixed(2)}:1`
+        )
+      }
+    })
+
+    test('T-UI-003: the 80% unchecked switch track of the dark theme is at least 3:1', ({
+      assert,
+    }) => {
+      for (const surface of ['--background', '--card']) {
+        const value = contrast(
+          overSurface(theme, '--input', 80, surface),
+          srgb(resolve(theme, surface))
+        )
+        assert.isAtLeast(value, NON_TEXT, `--input/80 on ${surface}: ${value.toFixed(2)}:1`)
+      }
+    })
+  }
+
   test(`T-UI-003: THEME_COLORS.${theme} is the ${theme} --background`, ({ assert }) => {
     assert.equal(hex(srgb(resolve(theme, '--background'))), THEME_COLORS[theme])
   })
@@ -239,12 +268,13 @@ test('T-UI-003: no component outside ui/ sets text in --primary', ({ assert }) =
       if (/(?<![-\w])text-primary(?![-\w])/.test(source))
         offenders.push(`${path.slice(root.length)}: text-primary`)
       // `variant="link"` is `text-primary` upstream (3.83:1 in the dark theme): the element adds `text-link`.
-      for (const match of source.matchAll(/variant="link"/g)) {
+      for (const match of source.matchAll(/variant\s*[:=]\s*\{?\s*(['"])link\1/g)) {
         const start = source.lastIndexOf('<', match.index)
         const tail = source.slice(match.index)
         const end =
           match.index + (tail.search(/(?<!=)>/) < 0 ? tail.length : tail.search(/(?<!=)>/))
-        if (!source.slice(start, end).includes('text-link')) {
+        // A `text-link` of its own, not `hover:text-link` or `text-link-foreground`.
+        if (!/(?<![-:\w])text-link(?![-\w])/.test(source.slice(start, end))) {
           offenders.push(`${path.slice(root.length)}: variant="link" without text-link`)
         }
       }
