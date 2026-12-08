@@ -75,7 +75,10 @@ export function ServiceSummary({
         {isLong(returnPolicy) ? (
           <details className="group">
             <summary className="focus-visible:outline-ring flex cursor-pointer list-none flex-col items-start gap-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
-              <span className="line-clamp-2 whitespace-pre-line group-open:hidden">
+              <span
+                aria-hidden="true"
+                className="line-clamp-2 whitespace-pre-line group-open:hidden"
+              >
                 {returnPolicy}
               </span>
               <span className="text-link inline-flex items-center gap-1 font-medium group-open:hidden">

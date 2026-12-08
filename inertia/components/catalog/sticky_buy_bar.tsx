@@ -3,6 +3,7 @@ import { stickyBar } from '@shared/ui/buy_bar'
 import { t } from '~/lib/cart_text'
 import { cn } from '~/lib/utils'
 import { Button } from '~/components/ui/button'
+import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import { PriceTag } from '~/components/catalog/price_tag'
 import {
   AddedLine,
@@ -24,7 +25,8 @@ import {
  * server HTML and is out of the page (not just hidden) while it does not show.
  * While it shows it sets `--bottom-bar-h` on the root, which `scroll-padding-
  * bottom` uses so a focused field is not hidden behind it (SC 2.4.11), and
- * leaves a spacer of its height at the end of the page. The safe area of a
+ * the layout leaves a spacer of its height after the footer (`h-bottom-bar`),
+ * so the footer's links are never under the bar. The safe area of a
  * notched phone is added by `bottom-bar-safe` (`viewport-fit=cover`). Nothing
  * animates.
  */
@@ -74,6 +76,7 @@ export function StickyBuyBar({
 
   if (bar.kind === 'hidden') return null
 
+  const rateLimitId = `${buy.quantityId}-bar-rate-limit`
   const answer =
     buy.result?.kind === 'added' ? (
       <AddedLine capped={buy.result.capped} />
@@ -82,7 +85,6 @@ export function StickyBuyBar({
     ) : null
   return (
     <>
-      <div aria-hidden="true" className="h-bottom-bar md:hidden" />
       <div
         ref={barRef}
         data-sticky-buy-bar
@@ -90,6 +92,7 @@ export function StickyBuyBar({
       >
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-3">
           {answer}
+          <RateLimitNotice id={rateLimitId} seconds={buy.retryIn} />
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1 text-base">
               <PriceTag min={price.min} max={price.max} compareAt={price.compareAt} />
@@ -98,6 +101,7 @@ export function StickyBuyBar({
               type="button"
               size="lg"
               aria-disabled={buy.pending || buy.retryIn > 0 || undefined}
+              aria-describedby={buy.retryIn > 0 ? rateLimitId : undefined}
               className={cn(LOOK_DISABLED, 'h-12 shrink-0 px-6 text-base')}
               onClick={() => void buy.press()}
             >

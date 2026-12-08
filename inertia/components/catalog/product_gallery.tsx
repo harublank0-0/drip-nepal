@@ -10,8 +10,8 @@ import { MediaPlate } from '~/components/catalog/media_plate'
  * named by their alt text: a row under the photo, a column beside it from
  * `lg`. Left and Right, Up and Down (Home, End) move between them, Enter,
  * Space or a click shows the image. No swipe is needed and nothing moves by
- * itself (SC 2.5.7). The shown thumbnail is marked by a foreground ring and
- * focus by an offset outline, so a focused shown thumbnail still shows focus
+ * itself (SC 2.5.7). The shown thumbnail is marked by a foreground ring on its
+ * edge and focus by an outline 2 px outside it, so a focused shown thumbnail still shows focus
  * (SC 2.4.7). The plate keeps its 4:5 box, so the page does not shift as it
  * loads, and the main photo is the page's one high-priority image. From `lg`
  * the gallery stays in view beside the long buy column. Without a public
@@ -106,7 +106,7 @@ export function ProductGallery({
               tabIndex={index === focus ? 0 : -1}
               aria-pressed={index === shown}
               aria-label={image.alt}
-              className="bg-surface-media aria-pressed:ring-foreground ring-offset-background focus-visible:outline-ring aspect-[4/5] w-14 shrink-0 overflow-hidden rounded-sm ring-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:ring-2 lg:w-full"
+              className="bg-surface-media aria-pressed:ring-foreground focus-visible:outline-ring aspect-[4/5] w-14 shrink-0 overflow-hidden rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:ring-2 lg:w-full"
               onFocus={() => setFocus(index)}
               onClick={() => setShown(index)}
             >

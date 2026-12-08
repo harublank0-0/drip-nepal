@@ -75,7 +75,7 @@ export function VariantPicker({
             aria-describedby={described.length > 0 ? described.join(' ') : undefined}
           >
             <legend className="mb-2 flex gap-2 text-sm">
-              <span className="font-medium">{axis.name}</span>
+              <span className="font-medium">{axis.name}</span>{' '}
               {selection[axis.code] !== undefined ? (
                 <span className="text-muted-foreground">
                   {values.find((state) => state.code === selection[axis.code])?.label}
