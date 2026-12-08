@@ -178,6 +178,21 @@
   --sidebar-ring: var(--ring);
 }
 
+/*
+ * The phone's sticky bar on the product page (docs/08 §6.1 items 4 and 5):
+ * `--bottom-bar-h` is its height while it shows, set by the bar itself, so
+ * `scroll-padding-bottom` keeps a focused field clear of it and a spacer
+ * (`h-bottom-bar`) leaves room at the end of the page; `bottom-bar-safe`
+ * adds the safe area of a notched phone (`viewport-fit=cover`).
+ */
+@utility h-bottom-bar {
+  height: var(--bottom-bar-h, 0px);
+}
+
+@utility bottom-bar-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring;
@@ -187,6 +202,7 @@
   }
   html {
     @apply font-sans;
+    scroll-padding-bottom: var(--bottom-bar-h, 0px);
   }
 }
 

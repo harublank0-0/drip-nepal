@@ -2,8 +2,9 @@
 import { useState, type ReactNode } from 'react'
 import { Head, router } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
-import { ChevronRightIcon } from 'lucide-react'
+import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react'
 import { discountPercent, formatNPR } from '@shared/format/money'
+import { LOW_STOCK } from '@shared/ui/buy_bar'
 import {
   axisStates,
   choose,
@@ -19,7 +20,10 @@ import { SocialMeta } from '~/components/seo/social_meta'
 import { PriceTag } from '~/components/catalog/price_tag'
 import { ProductGallery, type GalleryImage } from '~/components/catalog/product_gallery'
 import { VariantPicker } from '~/components/catalog/variant_picker'
-import { AddToCart, selectPrompt } from '~/components/catalog/add_to_cart'
+import { AddToCart, selectPrompt, useAddToCart } from '~/components/catalog/add_to_cart'
+import { ServiceSummary } from '~/components/catalog/service_summary'
+import { StickyBuyBar } from '~/components/catalog/sticky_buy_bar'
+import { StockBadge } from '~/components/catalog/stock_badge'
 
 /*
  * The storefront product page `/p/{slug}-{publicId}` (docs/08 §2.2, §3.1,
@@ -48,6 +52,14 @@ import { AddToCart, selectPrompt } from '~/components/catalog/add_to_cart'
  * focus to the first axis without a value and shows "Select a size" under it,
  * with no API call (`prompt`, below); a sold-out product shows the text "Sold
  * out" in its place.
+ *
+ * Composition (redesign stage 1; 08 §1.1, §6.2): the gallery on the 4:5 plate
+ * (a column beside the buy column from `lg`, which stays in view), then the
+ * shop, title and price, the options, the stock line of the chosen variant,
+ * delivery, payment and returns (`ServiceSummary`, before the button, as 08
+ * §1.1 asks), and the quantity and "Add to cart"; on a phone a bar with the
+ * price and the button (`StickyBuyBar`) shows while that button is out of view.
+ * The description and the details are native disclosures below.
  */
 type Money = { amount_minor: number; currency: string }
 
@@ -98,15 +110,27 @@ type Props = InertiaProps<{
   seo: { canonical: string; json_ld: string }
 }>
 
-// "Only 2 left" at 3 or fewer available (08 §11.2 [Assumption from J-02 step 4]).
-const LOW_STOCK = 3
-
-function Section({ heading, children }: { heading: string; children: ReactNode }) {
+// A section below the buy area that opens and closes by itself, without JavaScript.
+function Disclosure({
+  heading,
+  open = false,
+  children,
+}: {
+  heading: string
+  open?: boolean
+  children: ReactNode
+}) {
   return (
-    <section className="border-t pt-4">
-      <h2 className="mb-2 text-base font-semibold">{heading}</h2>
-      {children}
-    </section>
+    <details open={open} className="group border-b">
+      <summary className="focus-visible:outline-ring flex cursor-pointer list-none items-center justify-between rounded-sm py-4 focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
+        <h2 className="text-base font-semibold">{heading}</h2>
+        <ChevronDownIcon
+          aria-hidden="true"
+          className="text-muted-foreground size-5 group-open:rotate-180"
+        />
+      </summary>
+      <div className="pb-5">{children}</div>
+    </details>
   )
 }
 
@@ -154,6 +178,18 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
   const linkedSoldOut = product.variants.find(
     (variant) => variant.id === linked.sold_out_variant_id
   )
+  const { buy, buttonRef, soldOutRef } = useAddToCart({
+    axes,
+    variants: product.variants,
+    selection,
+    onIncomplete: (axis) => {
+      setPromptAxis(axis.code)
+      // The first value that can be chosen, so a keyboard user lands in the group.
+      document
+        .querySelector<HTMLInputElement>(`input[name="axis-${axis.code}"]:not(:disabled)`)
+        ?.focus()
+    },
+  })
 
   function onChoose(axisCode: string, valueCode: string) {
     const result = choose(axes, product.variants, selection, axisCode, valueCode)
@@ -274,12 +310,13 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
             </li>
           </ol>
         </nav>
-        <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-12 lg:gap-x-12">
           <ProductGallery
             media={product.media}
             color={primary?.code === 'color' ? (selection.color ?? null) : null}
+            className="lg:col-span-7"
           />
-          <div className="flex min-w-0 flex-col gap-4">
+          <div className="flex min-w-0 flex-col gap-5 lg:col-span-5">
             <div>
               {product.brand ? (
                 <p className="text-muted-foreground text-sm">{product.brand.name}</p>
@@ -295,11 +332,12 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
               </p>
             </div>
             <div className="flex flex-col gap-1">
-              <div className="flex flex-wrap items-baseline gap-x-3 text-xl">
+              <div className="flex flex-wrap items-baseline gap-x-3">
                 <PriceTag
                   min={{ amount_minor: min, currency }}
                   max={{ amount_minor: max, currency }}
                   compareAt={single?.compare_at ?? null}
+                  className="text-xl"
                 />
                 {saving === null ? null : (
                   <span className="text-link text-sm font-medium">
@@ -310,11 +348,6 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
               <p className="text-muted-foreground text-xs">
                 {t('storefront.product.tax_included')}
               </p>
-              {chosen && chosen.in_stock && chosen.available_capped <= LOW_STOCK ? (
-                <p className="text-sm font-medium">
-                  {t('storefront.product.only_left', { count: chosen.available_capped })}
-                </p>
-              ) : null}
             </div>
             {linkedSoldOut && axes.length > 0 ? (
               <p role="status" className="bg-muted rounded-md px-3 py-2 text-sm">
@@ -339,53 +372,16 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
                 onChoose={onChoose}
               />
             ) : null}
-            <AddToCart
-              axes={axes}
-              variants={product.variants}
-              selection={selection}
-              onIncomplete={(axis) => {
-                setPromptAxis(axis.code)
-                // The first value that can be chosen, so a keyboard user lands in the group.
-                document
-                  .querySelector<HTMLInputElement>(`input[name="axis-${axis.code}"]:not(:disabled)`)
-                  ?.focus()
-              }}
-            />
-            {product.delivery.length > 0 ? (
-              <Section heading={t('storefront.product.delivery_heading')}>
-                <ul className="flex flex-col gap-1 text-sm">
-                  {product.delivery.map((zone) => (
-                    <li key={zone.zone_code}>
-                      {t('storefront.product.delivery_zone', {
-                        zone: zone.zone_name,
-                        fee: formatNPR(zone.fee.amount_minor),
-                      })}{' '}
-                      <span className="text-muted-foreground">
-                        {zone.est_min_days === zone.est_max_days
-                          ? t('storefront.product.delivery_days_exact', { days: zone.est_max_days })
-                          : t('storefront.product.delivery_days', {
-                              min: zone.est_min_days,
-                              max: zone.est_max_days,
-                            })}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </Section>
-            ) : null}
-            <Section heading={t('storefront.product.payment_heading')}>
-              <p className="text-sm">{t('storefront.product.payment_cod')}</p>
-            </Section>
-            <Section heading={t('storefront.product.returns_heading')}>
-              <p className="text-sm whitespace-pre-line">{product.shop.return_policy}</p>
-            </Section>
+            <StockBadge variant={chosen} />
+            <ServiceSummary delivery={product.delivery} returnPolicy={product.shop.return_policy} />
+            <AddToCart buy={buy} buttonRef={buttonRef} soldOutRef={soldOutRef} />
           </div>
         </div>
-        <div className="mt-10 grid grid-cols-1 gap-8 md:grid-cols-2">
-          <Section heading={t('storefront.product.description_heading')}>
+        <div className="mt-10 max-w-3xl border-t md:mt-14">
+          <Disclosure heading={t('storefront.product.description_heading')} open>
             <p className="text-sm whitespace-pre-line">{product.description}</p>
-          </Section>
-          <Section heading={t('storefront.product.details_heading')}>
+          </Disclosure>
+          <Disclosure heading={t('storefront.product.details_heading')}>
             <dl className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
               {details.map((row) => (
                 <div key={row.label} className="contents">
@@ -394,8 +390,18 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
                 </div>
               ))}
             </dl>
-          </Section>
+          </Disclosure>
         </div>
+        <StickyBuyBar
+          buy={buy}
+          buttonRef={buttonRef}
+          soldOutRef={soldOutRef}
+          price={{
+            min: { amount_minor: min, currency },
+            max: { amount_minor: max, currency },
+            compareAt: single?.compare_at ?? null,
+          }}
+        />
       </div>
     </>
   )

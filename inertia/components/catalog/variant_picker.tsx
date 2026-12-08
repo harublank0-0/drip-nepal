@@ -18,6 +18,14 @@ import { t } from '~/lib/i18n'
  * After a press of "Add to cart" before every axis is chosen, `prompt` puts
  * "Select a size" under the first axis without a value and joins it to the
  * group's description (08 §11.2; R1-S part 4c).
+ *
+ * Drawn for the storefront redesign (stage 1): the legend carries the chosen
+ * value ("Size  M"), a value is a flat 44 px rectangle with the input colour
+ * as its edge, the chosen one is filled in the foreground colour (17:1 with
+ * its label), one that cannot be chosen has a dashed edge and its reason in
+ * words (the label's colour at 80 %, so it reads on a filled chip too: the
+ * chosen value can be one that has since sold out), and focus is an offset
+ * outline.
  */
 // "Not available in White" inside a name: only its first letter is lowered.
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
@@ -68,7 +76,14 @@ export function VariantPicker({
             key={axis.code}
             aria-describedby={described.length > 0 ? described.join(' ') : undefined}
           >
-            <legend className="mb-2 text-sm font-medium">{axis.name}</legend>
+            <legend className="mb-2 flex gap-2 text-sm">
+              <span className="font-medium">{axis.name}</span>{' '}
+              {selection[axis.code] !== undefined ? (
+                <span className="text-muted-foreground">
+                  {values.find((state) => state.code === selection[axis.code])?.label}
+                </span>
+              ) : null}
+            </legend>
             <div className="flex flex-wrap gap-2">
               {values.map((state) => {
                 const swatch =
@@ -97,20 +112,20 @@ export function VariantPicker({
                     />
                     <label
                       htmlFor={id}
-                      className="peer-checked:border-primary peer-checked:bg-primary/10 peer-checked:ring-primary peer-focus-visible:outline-ring flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-md border px-3 py-1.5 text-sm peer-checked:ring-2 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-disabled:cursor-not-allowed peer-disabled:border-dashed md:min-h-9"
+                      className="border-input hover:border-foreground peer-checked:border-foreground peer-checked:bg-foreground peer-checked:text-background peer-focus-visible:outline-ring flex min-h-11 min-w-12 cursor-pointer flex-col items-center justify-center rounded-sm border px-3 py-1.5 text-sm peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-disabled:cursor-not-allowed peer-disabled:border-dashed peer-disabled:hover:border-input"
                     >
                       <span className="inline-flex items-center gap-1.5">
                         {swatch ? (
                           <span
                             aria-hidden="true"
-                            className="size-3.5 rounded-full border"
+                            className="border-border size-4 rounded-full border"
                             style={{ backgroundColor: swatch }}
                           />
                         ) : null}
                         {state.label}
                       </span>
                       {state.reason ? (
-                        <span className="text-muted-foreground text-xs">{reasonOf(state)}</span>
+                        <span className="text-xs opacity-80">{reasonOf(state)}</span>
                       ) : null}
                     </label>
                   </div>

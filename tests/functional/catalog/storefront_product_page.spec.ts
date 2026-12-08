@@ -19,6 +19,9 @@ import { act, publishedPlain, publishedTee } from '#tests/support/storefront_pro
  *   `Offer` at the default variant's price for a product without axes, an
  *   `AggregateOffer` from the lowest to the highest price for one with
  *   axes, in stock or not as at render time, its text escaped.
+ * - T-UI-054 (the buy area): delivery, payment and returns come before "Add to
+ *   cart" in the server HTML, and the sticky bar is not in it (the stock line and
+ *   the bar's states are `tests/unit/ui/buy_bar.spec.ts`).
  * - T-UI-015 (add to cart, R1-S part 4c): the server HTML has the button
  *   "Add to cart" with `aria-disabled="true"` and not `disabled` until every
  *   axis is chosen, and enabled with a preselected `?variant=`; a product
@@ -112,6 +115,17 @@ test.group('T-UI-048 the storefront product page', (group) => {
     ]) {
       assert.include(markup(html), text)
     }
+    // T-UI-054: delivery, payment and returns come before "Add to cart" (08 §1.1), and the
+    // phone's sticky bar is not in the server HTML: only a browser that has measured the
+    // page's own button shows it.
+    const text = markup(html)
+    const buttonAt = text.indexOf('Add to cart')
+    assert.isAbove(buttonAt, 0)
+    for (const before of ['Delivery', 'Cash on delivery', 'Returns within 7 days']) {
+      assert.isAbove(text.indexOf(before), 0, before)
+      assert.isBelow(text.indexOf(before), buttonAt, `${before} comes before Add to cart`)
+    }
+    assert.notInclude(html, 'data-sticky-buy-bar')
     assert.deepEqual(jsonLd(html), {
       '@context': 'https://schema.org',
       '@type': 'Product',
