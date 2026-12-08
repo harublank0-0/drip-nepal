@@ -3,7 +3,8 @@ import { cn } from '~/lib/utils'
 export type PlateImage = { alt: string; src: string; srcset: string }
 
 /*
- * The plate every product photo sits on (docs/08 §1.1, §5.2, §10.4): a 4:5
+ * The plate every product photo sits on (docs/08 §1.1, §5.2, §10.4; the
+ * cards use it now, the gallery joins with the product page): a 4:5
  * portrait box on the `--surface-media` colour, in both themes, so photos
  * shot on white, on colour or on the street look like one catalogue and
  * nothing moves while an image loads (CLS, §10.4). Classes only, no inline

@@ -1,5 +1,5 @@
 import { test } from '@japa/runner'
-import { homeCardPlacement } from '#shared/ui/home_grid'
+import { HOME_ARRIVALS, HOME_CARDS_IN_THREE_COLUMNS, homeCardPlacement } from '#shared/ui/home_grid'
 
 /*
  * T-UI-051 (the unit part, the home grid; docs/08 §6.2, §10.4): of the eight
@@ -9,7 +9,7 @@ import { homeCardPlacement } from '#shared/ui/home_grid'
  * columns, so no row is short at two, three or four columns.
  */
 test('T-UI-051 one high-priority photo, four eager, the rest lazy', ({ assert }) => {
-  const cards = Array.from({ length: 8 }, (_, index) => homeCardPlacement(index))
+  const cards = Array.from({ length: HOME_ARRIVALS }, (_, index) => homeCardPlacement(index))
   assert.deepEqual(
     cards.map((card) => card.priority),
     [true, false, false, false, false, false, false, false]
@@ -21,13 +21,13 @@ test('T-UI-051 one high-priority photo, four eager, the rest lazy', ({ assert })
 })
 
 test('T-UI-051 the grid has no short row at two, three or four columns', ({ assert }) => {
-  const cards = Array.from({ length: 8 }, (_, index) => homeCardPlacement(index))
-  const shownInThree = cards.filter((card) => !card.hiddenInThreeColumns).length
-  assert.equal(shownInThree % 3, 0)
-  assert.equal(cards.length % 2, 0)
-  assert.equal(cards.length % 4, 0)
-  assert.deepEqual(
-    cards.map((card) => card.hiddenInThreeColumns),
-    [false, false, false, false, false, false, true, true]
+  const cards = Array.from({ length: HOME_ARRIVALS }, (_, index) => homeCardPlacement(index))
+  // Two and four columns fill every row of what the page shows; three columns show a multiple of three.
+  assert.equal(HOME_ARRIVALS % 4, 0)
+  assert.equal(HOME_CARDS_IN_THREE_COLUMNS % 3, 0)
+  assert.isAtMost(HOME_CARDS_IN_THREE_COLUMNS, HOME_ARRIVALS)
+  assert.equal(
+    cards.filter((card) => !card.hiddenInThreeColumns).length,
+    HOME_CARDS_IN_THREE_COLUMNS
   )
 })

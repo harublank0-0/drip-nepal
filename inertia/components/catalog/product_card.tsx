@@ -51,6 +51,7 @@ export function ProductCard({
         sizes={sizes}
         loading={eager ? 'eager' : 'lazy'}
         priority={priority}
+        emptyLabel={t('storefront.product.no_image')}
       />
       <div className="space-y-1 pt-3">
         <p className="text-muted-foreground truncate text-xs">
