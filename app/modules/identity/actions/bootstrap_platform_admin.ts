@@ -33,8 +33,8 @@ import { maskEmail } from '#modules/identity/domain/mask_email'
  * 6. one `platform_staff.bootstrap` audit row by the system, with the role
  *    and the mode, never the email or a token.
  *
- * Verified by T-OPS-019. The `--recover` reset of 11 §14.6 comes with the
- * MFA enrolment path in M1. The transaction is a plain `db.transaction`,
+ * Verified by T-OPS-019. The `--recover` reset of 11 §14.6 is `ResetStaffMfa`
+ * (reset_staff_mfa.ts). The transaction is a plain `db.transaction`,
  * because the `withTx` helper of docs/09 §3.8 does not exist yet.
  */
 

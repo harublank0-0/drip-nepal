@@ -21,3 +21,21 @@ export const createPlatformAdminValidator = vine.create({
 
 // The email alone, checked before the command asks whether the account exists.
 export const platformAdminEmailValidator = vine.create({ email: accountEmail() })
+
+/*
+ * The input of `--recover` (docs/09 §9.1, docs/11 §14.6): the staff member's
+ * e-mail by the shared account rule, and the reason the audit row records,
+ * 10–500 characters after trimming (the audit column allows 2000) and no
+ * control character. A reason names the case, never a person's address or
+ * number: it is kept 7 years.
+ */
+export const recoverStaffMfaValidator = vine.create({
+  email: accountEmail(),
+  reason: vine
+    .string()
+    .trim()
+    .minLength(10)
+    .maxLength(500)
+    // eslint-disable-next-line no-control-regex -- control characters are what this refuses
+    .regex(/^[^\u0000-\u001f\u007f]+$/),
+})

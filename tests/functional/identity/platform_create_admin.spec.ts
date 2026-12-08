@@ -13,8 +13,15 @@ import PlatformCreateAdmin, {
 } from '../../../commands/platform_create_admin.js'
 import type { PgBoss } from 'pg-boss'
 import { InvariantViolation } from '#exceptions/programming_errors'
+import { placeholderCiphertext } from '#database/factories/placeholder_ciphertext'
+import { UserFactory } from '#database/factories/user_factory'
 import { issueUserToken } from '#modules/identity/actions/issue_user_token'
+import { maskEmail } from '#modules/identity/domain/mask_email'
 import { JOB_SCHEMA, setJobBoss } from '#modules/platform/jobs'
+import { withTx } from '#modules/platform/tx'
+import { enrolledStaff, staffWithoutTotp } from '#tests/support/identity'
+import { useJobBoss } from '#tests/support/jobs'
+import { captureLogs } from '#tests/support/logs'
 import { insertUser } from '#tests/support/schema_rows'
 
 /*
@@ -28,7 +35,18 @@ import { insertUser } from '#tests/support/schema_rows'
  *   existing account is granted the role only after confirmation and keeps
  *   its password. The concurrent case is in
  *   tests/concurrency/identity/platform_create_admin.spec.ts; the
- *   `/admin` enrolment gate comes with M1.
+ *   `/admin` enrolment gate is tested in tests/functional/identity/mfa.spec.ts.
+ * - T-OPS-019, `--recover` (docs/09 §9.1, docs/11 §14.6, AC-FR-IAM-007-5):
+ *   it clears the MFA columns of an enrolled staff member, rotates the
+ *   `security_stamp`, keeps the password, replaces the live `mfa_enrollment`
+ *   token and queues its email, writes one `platform_staff.mfa_reset` audit
+ *   row with the reason and raises `staff_privilege_change`; it works for any
+ *   role with another admin present, for a staff member who never enrolled,
+ *   and, for one still `pending_verification`, also issues the invitation
+ *   again; it asks nothing, prints no token, address or reason, and refuses
+ *   an unknown address, an account without a staff role, revoked or suspended
+ *   staff and bad flags without changing a row. The end-to-end enrolment
+ *   afterwards is in tests/functional/identity/mfa.spec.ts.
  * - T-IAM-112, the `platform:create-admin` part: an `anonymized.invalid`
  *   email is refused, and so is any address in the reserved `.invalid` TLD.
  *
@@ -283,7 +301,7 @@ test.group('T-OPS-019 platform:create-admin', () => {
 
   test('T-OPS-019 the command has no flag or argument that takes a password', ({ assert }) => {
     const names = PlatformCreateAdmin.flags.map((flag) => flag.flagName)
-    assert.sameMembers(names, ['email', 'full-name', 'interactive'])
+    assert.sameMembers(names, ['email', 'full-name', 'interactive', 'recover', 'reason'])
     assert.isEmpty(PlatformCreateAdmin.args)
     for (const flag of PlatformCreateAdmin.flags) {
       assert.notMatch(`${flag.flagName} ${flag.alias ?? ''}`, /pass|secret|pw/i)
@@ -453,4 +471,259 @@ test.group('T-IAM-112 anonymized.invalid refused by platform:create-admin', () =
       assert.deepEqual(await counts(), before)
       assert.match(logsOf(command).join('\n'), /email: .*reserved domain/)
     })
+})
+
+const REASON = 'Phone lost; identity confirmed on a video call (incident 2026-12-08)'
+const CLEARED = ['mfa_totp_secret_enc', 'mfa_enabled_at', 'mfa_last_used_step']
+const recoverArgs = (email: string, reason = REASON) => [
+  '--recover',
+  `--email=${email}`,
+  `--reason=${reason}`,
+]
+const resetAudit = (userId: string) =>
+  db.from('audit_logs').where({ action: 'platform_staff.mfa_reset', subject_id: userId })
+
+test.group('T-OPS-019 platform:create-admin --recover', (group) => {
+  // These tests issue a token themselves first, so the shared send-only queue runs.
+  group.setup(async () => {
+    await useJobBoss()
+  })
+
+  test('T-OPS-019 --recover clears an enrolled admin’s MFA, ends the sessions, keeps the password and queues a fresh enrolment link', async ({
+    assert,
+  }) => {
+    const { user } = await enrolledStaff()
+    const old = await withTx((trx) => issueUserToken(trx, user.id, 'mfa_enrollment'))
+    const row = await userByEmail(user.email)
+    const before = await counts()
+
+    let command!: PlatformCreateAdmin
+    const lines = await captureLogs(async () => {
+      command = await createAdmin(recoverArgs(user.email))
+    })
+
+    command.assertSucceeded()
+    const after = await userByEmail(user.email)
+    for (const column of CLEARED) assert.isNull(after[column], column)
+    assert.notEqual(after.security_stamp, row.security_stamp)
+    assert.equal(after.password_hash, row.password_hash, 'the password is never changed')
+    assert.equal(after.status, 'active')
+    const staff = await db.from('platform_staff').where('user_id', user.id).firstOrFail()
+    assert.equal(staff.role, 'platform_admin')
+    assert.isNull(staff.revoked_at)
+
+    // The live token was replaced: the old one is consumed, one new one waits, and one job carries it.
+    const tokens = await tokensOf(user.id)
+    assert.deepEqual(
+      tokens.map((token) => token.purpose),
+      ['mfa_enrollment', 'mfa_enrollment']
+    )
+    const live = tokens.filter((token) => token.consumed_at === null)
+    assert.lengthOf(live, 1)
+    assert.notEqual(live[0].id, old.id)
+    assert.isNotNull(tokens.find((token) => token.id === old.id)!.consumed_at)
+    const jobs = await dispatchJobs([live[0].id])
+    assert.lengthOf(jobs, 1)
+    const plain = encryption.decrypt<string>(
+      jobs[0].token_enc as string,
+      'email_token:mfa_enrollment'
+    )
+    assert.isString(plain)
+    assert.deepEqual(createHash('sha256').update(plain!).digest(), live[0].token_hash)
+
+    const audit = await resetAudit(user.id)
+    assert.lengthOf(audit, 1)
+    assert.equal(audit[0].actor_type, 'system')
+    assert.isNull(audit[0].actor_user_id)
+    assert.equal(audit[0].subject_type, 'user')
+    assert.equal(audit[0].reason, REASON)
+    assert.deepEqual(audit[0].changes, {
+      role: 'platform_admin',
+      mode: 'recover',
+      had_mfa: true,
+      invitation_reissued: false,
+      cleared: CLEARED,
+    })
+    assert.notInclude(JSON.stringify(audit[0]), user.email)
+    assert.notInclude(JSON.stringify(audit[0]), plain!)
+
+    assert.deepEqual(await counts(), {
+      users: before.users,
+      staff: before.staff,
+      tokens: before.tokens + 1,
+      audits: before.audits + 1,
+      jobs: before.jobs + 1,
+    })
+
+    const alerts = lines.filter((line) => line.fields.alert === 'staff_privilege_change')
+    assert.lengthOf(alerts, 1)
+    assert.include(alerts[0].fields, { user_id: user.id, change: 'mfa_reset' })
+
+    // The output names the address masked, and never a token, the full address or the reason.
+    const output = logsOf(command).join('\n')
+    assert.include(output, `MFA reset for ${maskEmail(user.email)}`)
+    assert.include(output, 'TOTP enrolment link queued; expires in 24 hours')
+    assert.notInclude(output, user.email)
+    assert.notInclude(output, plain!)
+    assert.notInclude(output, REASON)
+  })
+
+  test('T-OPS-019 --recover works for any role while another admin exists, and leaves that admin alone', async ({
+    assert,
+  }) => {
+    const other = await enrolledStaff('platform_admin')
+    const agent = await enrolledStaff('support_agent')
+    const otherBefore = await userByEmail(other.user.email)
+
+    const command = await createAdmin(recoverArgs(agent.user.email))
+
+    command.assertSucceeded()
+    const row = await userByEmail(agent.user.email)
+    for (const column of CLEARED) assert.isNull(row[column], column)
+    const [audit] = await resetAudit(agent.user.id)
+    assert.equal(audit.changes.role, 'support_agent')
+    const otherAfter = await userByEmail(other.user.email)
+    assert.equal(otherAfter.mfa_totp_secret_enc, otherBefore.mfa_totp_secret_enc)
+    assert.equal(otherAfter.security_stamp, otherBefore.security_stamp)
+    assert.lengthOf(await resetAudit(other.user.id), 0)
+  })
+
+  test('T-OPS-019 --recover for a staff member who never confirmed an enrolment issues a fresh link and clears a started secret', async ({
+    assert,
+  }) => {
+    const staff = await staffWithoutTotp()
+    // A started but unconfirmed enrolment: a pending secret, TOTP not on.
+    await db
+      .from('users')
+      .where('id', staff.id)
+      .update({ mfa_totp_secret_enc: placeholderCiphertext() })
+    const old = await withTx((trx) => issueUserToken(trx, staff.id, 'mfa_enrollment'))
+    // The window has run out: its 24 hours ended an hour ago.
+    await db
+      .from('user_tokens')
+      .where('id', old.id)
+      .update({
+        created_at: db.raw("now() - interval '25 hours'"),
+        expires_at: db.raw("now() - interval '1 hour'"),
+      })
+
+    const command = await createAdmin(recoverArgs(staff.email))
+
+    command.assertSucceeded()
+    const row = await userByEmail(staff.email)
+    for (const column of CLEARED) assert.isNull(row[column], column)
+    const tokens = await tokensOf(staff.id)
+    const live = tokens.filter((token) => token.consumed_at === null)
+    assert.lengthOf(live, 1)
+    assert.isAbove(live[0].expires_at.getTime(), Date.now())
+    const [audit] = await resetAudit(staff.id)
+    assert.equal(audit.changes.had_mfa, false)
+  })
+
+  test('T-OPS-019 --recover for a staff member still pending verification issues the invitation again as well', async ({
+    assert,
+  }) => {
+    const pending = await UserFactory.apply('pending_verification').create()
+    await pending.refresh()
+    await db.table('platform_staff').insert({ user_id: pending.id, role: 'platform_admin' })
+
+    const command = await createAdmin(recoverArgs(pending.email))
+
+    command.assertSucceeded()
+    const row = await userByEmail(pending.email)
+    assert.equal(row.status, 'pending_verification', 'only redeeming the link verifies it')
+    const tokens = await tokensOf(pending.id)
+    assert.deepEqual(
+      tokens.map((token) => token.purpose),
+      ['mfa_enrollment', 'password_reset']
+    )
+    const [audit] = await resetAudit(pending.id)
+    assert.equal(audit.changes.invitation_reissued, true)
+    const output = logsOf(command).join('\n')
+    assert.include(output, 'admin invitation queued for')
+    assert.include(output, 'TOTP enrolment link queued; expires in 24 hours')
+  })
+
+  test('T-OPS-019 --recover refuses an unknown address, an account without a staff role, revoked or suspended staff and bad flags, and changes nothing', async ({
+    assert,
+  }) => {
+    const target = await enrolledStaff()
+    const customer = await insertActiveUser()
+    const customerRow = await db.from('users').where('id', customer).firstOrFail()
+    const revoked = await staffWithoutTotp()
+    const revoker = await UserFactory.create()
+    await db
+      .from('platform_staff')
+      .where('user_id', revoked.id)
+      .update({ revoked_at: db.raw('now()'), revoked_by: revoker.id })
+    const suspended = await UserFactory.apply('suspended').create()
+    await suspended.refresh()
+    await db.table('platform_staff').insert({ user_id: suspended.id, role: 'support_agent' })
+    const deactivated = await UserFactory.apply('deactivated').create()
+    await deactivated.refresh()
+    await db.table('platform_staff').insert({ user_id: deactivated.id, role: 'support_agent' })
+    const targetBefore = await userByEmail(target.user.email)
+    const before = await counts()
+
+    const noStaff = 'No unrevoked staff account has this e-mail'
+    const cases = [
+      { label: 'unknown address', argv: recoverArgs('nobody@example.com'), message: noStaff },
+      { label: 'no staff role', argv: recoverArgs(customerRow.email), message: noStaff },
+      { label: 'revoked staff', argv: recoverArgs(revoked.email), message: noStaff },
+      {
+        label: 'suspended account',
+        argv: recoverArgs(suspended.email),
+        message: 'The staff account is suspended; it cannot be reset',
+      },
+      {
+        label: 'deactivated account',
+        argv: recoverArgs(deactivated.email),
+        message: 'The staff account is deactivated; it cannot be reset',
+      },
+      {
+        label: 'a reason without --recover',
+        argv: [`--email=${target.user.email}`, `--reason=${REASON}`],
+        message: '--reason is only for --recover',
+      },
+      {
+        label: 'no reason',
+        argv: ['--recover', `--email=${target.user.email}`],
+        message: '--recover needs --email and --reason',
+      },
+      {
+        label: 'no address',
+        argv: ['--recover', `--reason=${REASON}`],
+        message: '--recover needs --email and --reason',
+      },
+      {
+        label: 'a reason too short',
+        argv: recoverArgs(target.user.email, 'lost it'),
+        message: 'reason:',
+      },
+      {
+        label: 'a control character in the reason',
+        argv: recoverArgs(target.user.email, 'a long enough reason\nwith a line break'),
+        message: 'reason:',
+      },
+      {
+        label: 'with --interactive',
+        argv: [...recoverArgs(target.user.email), '--interactive'],
+        message: '--recover takes --email and --reason only',
+      },
+      {
+        label: 'with --full-name',
+        argv: [...recoverArgs(target.user.email), '--full-name=Ram Admin'],
+        message: '--recover takes --email and --reason only',
+      },
+    ]
+    for (const { label, argv, message } of cases) {
+      const command = await createAdmin(argv)
+      assert.equal(command.exitCode, 1, label)
+      assert.include(logsOf(command).join('\n'), message, label)
+      assert.deepEqual(await counts(), before, label)
+    }
+    const targetAfter = await userByEmail(target.user.email)
+    assert.equal(targetAfter.mfa_totp_secret_enc, targetBefore.mfa_totp_secret_enc)
+    assert.equal(targetAfter.security_stamp, targetBefore.security_stamp)
+  })
 })
