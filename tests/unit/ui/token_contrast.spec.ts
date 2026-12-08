@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from '@japa/runner'
 import { THEME_COLORS } from '#shared/ui/theme'
 
@@ -10,7 +11,12 @@ import { THEME_COLORS } from '#shared/ui/theme'
  * dark theme: 4.5:1 for text (SC 1.4.3) and 3:1 for the boundary of a
  * control, a focus indicator and the oxblood fill (SC 1.4.11). It also checks
  * that `THEME_COLORS`, which the root view writes as the browser chrome
- * colour, is the `--background` of each theme.
+ * colour, is the `--background` of each theme and the copy in
+ * `scripts/check_hydration.mjs` (T-ARCH-002). The `ui/` controls draw focus as
+ * a full-strength border plus a 3 px `ring-ring/50` halo, and fill with
+ * `bg-input/30`, so the 50 % ring and the 30 % input over each surface are
+ * checked too. Outside `inertia/components/ui/`, oxblood text is `text-link`,
+ * never `text-primary` (3.67:1 in the dark theme).
  */
 
 type Rgb = [number, number, number]
@@ -71,11 +77,21 @@ function luminance(rgb: Rgb): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
+function contrast(a: Rgb, b: Rgb): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
 function ratio(theme: Theme, foreground: string, background: string): number {
   const back = srgb(resolve(theme, background))
-  const fore = srgb(resolve(theme, foreground), back)
-  const [hi, lo] = [luminance(fore), luminance(back)].sort((x, y) => y - x)
-  return (hi + 0.05) / (lo + 0.05)
+  return contrast(srgb(resolve(theme, foreground), back), back)
+}
+
+// A token laid over a surface at a Tailwind opacity (`ring-ring/50`, `bg-input/30`).
+function overSurface(theme: Theme, token: string, percent: number, surface: string): Rgb {
+  const back = srgb(resolve(theme, surface))
+  const colour = srgb(resolve(theme, token), back)
+  return colour.map((c, i) => c * (percent / 100) + back[i] * (1 - percent / 100)) as Rgb
 }
 
 function hex(rgb: Rgb): string {
@@ -136,11 +152,13 @@ const textPairs: [string, string][] = [
 const nonTextPairs: [string, string][] = [
   ['--input', '--background'],
   ['--input', '--card'],
+  ['--input', '--muted'],
   ['--ring', '--background'],
   ['--ring', '--card'],
   ['--ring', '--muted'],
   ['--primary', '--background'],
   ['--primary', '--card'],
+  ['--primary', '--muted'],
   ['--success', '--success-subtle'],
   ['--warning', '--warning-subtle'],
   ['--info', '--info-subtle'],
@@ -163,10 +181,66 @@ for (const theme of ['light', 'dark'] as const) {
     }
   })
 
+  test(`T-UI-003: the 50% focus halo of the ${theme} theme is at least 3:1 on each surface`, ({
+    assert,
+  }) => {
+    for (const surface of ['--background', '--card', '--muted']) {
+      const value = contrast(
+        overSurface(theme, '--ring', 50, surface),
+        srgb(resolve(theme, surface))
+      )
+      assert.isAtLeast(value, NON_TEXT, `--ring at 50% on ${surface} is ${value.toFixed(2)}:1`)
+    }
+  })
+
+  test(`T-UI-003: placeholder text on the 30% input fill of the ${theme} theme is at least 4.5:1`, ({
+    assert,
+  }) => {
+    for (const surface of ['--background', '--card']) {
+      const fill = overSurface(theme, '--input', 30, surface)
+      const value = contrast(srgb(resolve(theme, '--muted-foreground')), fill)
+      assert.isAtLeast(
+        value,
+        TEXT,
+        `--muted-foreground on --input/30 over ${surface}: ${value.toFixed(2)}:1`
+      )
+    }
+  })
+
   test(`T-UI-003: THEME_COLORS.${theme} is the ${theme} --background`, ({ assert }) => {
     assert.equal(hex(srgb(resolve(theme, '--background'))), THEME_COLORS[theme])
   })
 }
+
+test('T-UI-003: the hydration check (T-ARCH-002) expects the same THEME_COLORS', ({ assert }) => {
+  const script = readFileSync(
+    new URL('../../../scripts/check_hydration.mjs', import.meta.url),
+    'utf8'
+  )
+  const match = script.match(/const COLORS = \{ light: '(#[0-9a-f]{6})', dark: '(#[0-9a-f]{6})' \}/)
+  assert.isNotNull(match, 'scripts/check_hydration.mjs has no COLORS constant')
+  assert.deepEqual({ light: match![1], dark: match![2] }, { ...THEME_COLORS })
+})
+
+test('T-UI-003: no component outside ui/ sets text in --primary', ({ assert }) => {
+  const root = new URL('../../../inertia/', import.meta.url).pathname
+  const offenders: string[] = []
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        if (path !== join(root, 'components', 'ui')) walk(path)
+      } else if (
+        entry.name.endsWith('.tsx') &&
+        /(?<![-\w])text-primary(?![-\w])/.test(readFileSync(path, 'utf8'))
+      ) {
+        offenders.push(path.slice(root.length))
+      }
+    }
+  }
+  walk(root)
+  assert.deepEqual(offenders, [], 'use text-link for oxblood text (docs/08 §5.2)')
+})
 
 test('T-UI-003: the two themes define the same colour tokens', ({ assert }) => {
   // `--radius` is not a colour and is set once, in the light block.
