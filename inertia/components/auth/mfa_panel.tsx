@@ -366,7 +366,7 @@ function CodeStep({
           onInvalidLink={onInvalidLink}
         />
       </section>
-      <Button type="button" variant="link" className="px-0" onClick={onRestart}>
+      <Button type="button" variant="link" className="text-link px-0" onClick={onRestart}>
         {t('auth.mfa.enrol.restart')}
       </Button>
     </div>

@@ -26,8 +26,9 @@ const { values: args } = parseArgs({
   options: { base: { type: 'string', default: 'http://127.0.0.1:3399' } },
 })
 const url = new URL('/t-arch-002-no-such-page', args.base).href
-// THEME_COLORS of shared/ui/theme.ts, which T-UI-001 ties to the root view.
-const COLORS = { light: '#ffffff', dark: '#09090b' }
+// THEME_COLORS of shared/ui/theme.ts, which T-UI-001 ties to the root view and
+// T-UI-003 ties to this copy and to the `--background` tokens.
+const COLORS = { light: '#fbfaf7', dark: '#110f0d' }
 const CASES = [
   { label: 'no cookie', cookie: null, scheme: 'light', expected: 'light' },
   { label: 'dark', cookie: 'dark', scheme: 'light', expected: 'dark' },
