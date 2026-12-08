@@ -34,17 +34,17 @@ type Money = { amount_minor: number; currency: string }
 
 // Whether the element is in view: null until the browser has said (and again when `ref` changes
 // to another element), so the first render shows nothing.
-function useInView(ref: RefObject<Element | null>, watch: boolean) {
+function useInView(ref: RefObject<Element | null>) {
   const [seen, setSeen] = useState<{ ref: RefObject<Element | null>; inView: boolean } | null>(null)
   useEffect(() => {
     const element = ref.current
-    if (!watch || !element || typeof IntersectionObserver === 'undefined') return
+    if (!element || typeof IntersectionObserver === 'undefined') return
     const observer = new IntersectionObserver(([entry]) =>
       setSeen({ ref, inView: entry.isIntersecting })
     )
     observer.observe(element)
     return () => observer.disconnect()
-  }, [ref, watch])
+  }, [ref])
   return seen && seen.ref === ref ? seen.inView : null
 }
 
@@ -61,7 +61,7 @@ export function StickyBuyBar({
   soldOutRef: RefObject<HTMLDivElement | null>
   price: { min: Money; max: Money; compareAt: Money | null }
 }) {
-  const inView = useInView(buy.state.kind === 'sold_out' ? soldOutRef : buttonRef, true)
+  const inView = useInView(buy.state.kind === 'sold_out' ? soldOutRef : buttonRef)
   const bar = stickyBar(buy.state, inView, buy.failure !== null)
   const barRef = useRef<HTMLDivElement>(null)
   const noticeRef = useRef<HTMLDivElement>(null)
@@ -81,10 +81,12 @@ export function StickyBuyBar({
     }
   }, [shown])
 
-  // The button that had focus is gone when the bar turns into the notice: focus follows the answer.
+  // The button that was pressed is gone when the bar turns into the notice, and focus fell to the
+  // page: focus follows the answer. It is never taken from an element the customer has reached.
   const isNotice = bar.kind === 'notice'
   useEffect(() => {
-    if (isNotice) noticeRef.current?.focus()
+    const active = document.activeElement
+    if (isNotice && (!active || active === document.body)) noticeRef.current?.focus()
   }, [isNotice])
 
   if (bar.kind === 'hidden') return null
