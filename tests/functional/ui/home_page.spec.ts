@@ -12,7 +12,7 @@ import { activeShop, listed } from '#tests/support/listings'
  * The sign-out itself is in tests/functional/identity/log_in.spec.ts.
  *
  * - T-UI-051: `/` renders on the server with its heading, the two audience
- *   pages, the canonical URL and a tile per top-level category; the newest
+ *   pages, the canonical URL and a link per top-level category; the newest
  *   listed products, at most eight, newest first, and no row without any,
  *   the last two hidden at three columns (the photo priority is in
  *   `tests/unit/ui/home_grid.spec.ts`);
@@ -70,7 +70,7 @@ test.group('T-UI-051 the storefront home', () => {
     assert.include(body, 'href="/login"')
     assert.notInclude(body, 'Sign out')
     assert.notInclude(body, 'href="/admin/logistics"')
-    // Every top-level category the storefront lists, as a tile, and only those.
+    // Every top-level category the storefront lists, as a link, and only those.
     const tiles = page?.props.categories as { slug: string }[]
     assert.deepEqual(
       tiles.map((tile) => tile.slug),
