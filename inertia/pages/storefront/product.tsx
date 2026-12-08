@@ -178,7 +178,7 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
   const linkedSoldOut = product.variants.find(
     (variant) => variant.id === linked.sold_out_variant_id
   )
-  const { buy, buttonRef } = useAddToCart({
+  const { buy, buttonRef, soldOutRef } = useAddToCart({
     axes,
     variants: product.variants,
     selection,
@@ -374,7 +374,7 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
             ) : null}
             <StockBadge variant={chosen} />
             <ServiceSummary delivery={product.delivery} returnPolicy={product.shop.return_policy} />
-            <AddToCart buy={buy} buttonRef={buttonRef} />
+            <AddToCart buy={buy} buttonRef={buttonRef} soldOutRef={soldOutRef} />
           </div>
         </div>
         <div className="mt-10 max-w-3xl border-t md:mt-14">
@@ -395,6 +395,7 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
         <StickyBuyBar
           buy={buy}
           buttonRef={buttonRef}
+          soldOutRef={soldOutRef}
           price={{
             min: { amount_minor: min, currency },
             max: { amount_minor: max, currency },

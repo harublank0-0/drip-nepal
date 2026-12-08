@@ -10,9 +10,9 @@ import { LOW_STOCK, stickyBar, stockLevel } from '#shared/ui/buy_bar'
  * whether the page's own button is in view, and while it is in view, shows
  * "Select a size" (naming the first axis without a value) before every axis
  * is chosen and the add button after, so two buttons are never visible at once;
- * a press from the bar that found the chosen variant sold out leaves a notice
- * with the answer (the page reloads its stock, so the state is sold out) instead
- * of vanishing with the button.
+ * an add that was answered "sold out" leaves a notice with the answer (the page
+ * reloads its stock, so the state is sold out) instead of vanishing with the
+ * button, until the page's own "Sold out" line comes into view.
  */
 const size: AddAxis = { code: 'apparel_size', name: 'Size', values: [] } as unknown as AddAxis
 const ready = {
@@ -51,14 +51,16 @@ test('T-UI-054 out of view, the bar names the first axis to choose, then adds', 
   assert.deepEqual(stickyBar(ready, false), { kind: 'add' })
 })
 
-test('T-UI-054 a sold-out answer to a press from the bar stays as a notice until the choice changes', ({
+test("T-UI-054 a sold-out answer stays as a notice while the page's own line is out of view", ({
   assert,
 }) => {
-  for (const visible of [true, false, null]) {
-    assert.deepEqual(stickyBar(soldOut, visible, true), { kind: 'notice' }, `sold out, ${visible}`)
-  }
-  // Not answered, or still choosing: the rules above stand.
+  assert.deepEqual(stickyBar(soldOut, false, true), { kind: 'notice' })
+  // The line is in view, or not measured yet: the page says it, and so no bar.
+  assert.deepEqual(stickyBar(soldOut, true, true), { kind: 'hidden' })
+  assert.deepEqual(stickyBar(soldOut, null, true), { kind: 'hidden' })
+  // No answer: nothing to keep.
   assert.deepEqual(stickyBar(soldOut, false, false), { kind: 'hidden' })
+  // Still choosing: the rules above stand.
   assert.deepEqual(stickyBar(ready, false, true), { kind: 'add' })
   assert.deepEqual(stickyBar(incomplete, true, true), { kind: 'hidden' })
 })

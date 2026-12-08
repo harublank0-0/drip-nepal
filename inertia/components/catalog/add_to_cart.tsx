@@ -81,9 +81,10 @@ function resultText(result: AddResult, axes: AddAxis[]) {
  * The state of the page's add control, in a hook so that the control under
  * the options and the phone's sticky bar (`StickyBuyBar`) share one quantity,
  * one request in flight and one result: a press on either is the same press.
- * `buttonRef` is the page's own button, which the bar watches; it is returned
- * beside the control, not in it, so reading the control never touches a ref
- * during render.
+ * `buttonRef` is the page's own button and `soldOutRef` the "Sold out" line
+ * that stands in its place, which the bar watches; they are returned beside
+ * the control, not in it, so reading the control never touches a ref during
+ * render.
  */
 export function useAddToCart({
   axes,
@@ -99,6 +100,8 @@ export function useAddToCart({
 }) {
   const quantityId = useId()
   const buttonRef = useRef<HTMLButtonElement>(null)
+  // The "Sold out" line that stands where the button was, which the bar watches when it keeps an answer.
+  const soldOutRef = useRef<HTMLDivElement>(null)
   const [wanted, setWanted] = useState(1)
   const [shown, setShown] = useState<{ result: AddResult; signature: string } | null>(null)
   const mutation = useApiMutation()
@@ -156,7 +159,7 @@ export function useAddToCart({
     failure,
     press,
   }
-  return { buy, buttonRef }
+  return { buy, buttonRef, soldOutRef }
 }
 
 export type AddToCartControl = ReturnType<typeof useAddToCart>['buy']
@@ -164,14 +167,16 @@ export type AddToCartControl = ReturnType<typeof useAddToCart>['buy']
 export function AddToCart({
   buy,
   buttonRef,
+  soldOutRef,
 }: {
   buy: AddToCartControl
   buttonRef: RefObject<HTMLButtonElement | null>
+  soldOutRef: RefObject<HTMLDivElement | null>
 }) {
   const { state, quantityId, quantities, failure, result } = buy
   if (state.kind === 'sold_out') {
     return (
-      <div className="flex flex-col gap-2">
+      <div ref={soldOutRef} className="flex flex-col gap-2">
         <p className="text-sm font-medium">{t('storefront.product.sold_out')}</p>
         {failure ? <Failure text={failure} /> : null}
       </div>

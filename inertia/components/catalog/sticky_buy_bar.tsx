@@ -32,30 +32,36 @@ import {
  */
 type Money = { amount_minor: number; currency: string }
 
-// Whether the element is in view: null until the browser has said, so the first render shows nothing.
+// Whether the element is in view: null until the browser has said (and again when `ref` changes
+// to another element), so the first render shows nothing.
 function useInView(ref: RefObject<Element | null>, watch: boolean) {
-  const [inView, setInView] = useState<boolean | null>(null)
+  const [seen, setSeen] = useState<{ ref: RefObject<Element | null>; inView: boolean } | null>(null)
   useEffect(() => {
     const element = ref.current
     if (!watch || !element || typeof IntersectionObserver === 'undefined') return
-    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting))
+    const observer = new IntersectionObserver(([entry]) =>
+      setSeen({ ref, inView: entry.isIntersecting })
+    )
     observer.observe(element)
     return () => observer.disconnect()
   }, [ref, watch])
-  return inView
+  return seen && seen.ref === ref ? seen.inView : null
 }
 
 export function StickyBuyBar({
   buy,
   buttonRef,
+  soldOutRef,
   price,
 }: {
   buy: AddToCartControl
-  // The page's own add button, which decides whether the bar shows.
+  // The page's own add button, which decides whether the bar shows, and, when the choice is sold
+  // out, the "Sold out" line that stands in its place.
   buttonRef: RefObject<HTMLButtonElement | null>
+  soldOutRef: RefObject<HTMLDivElement | null>
   price: { min: Money; max: Money; compareAt: Money | null }
 }) {
-  const inView = useInView(buttonRef, buy.state.kind !== 'sold_out')
+  const inView = useInView(buy.state.kind === 'sold_out' ? soldOutRef : buttonRef, true)
   const bar = stickyBar(buy.state, inView, buy.failure !== null)
   const barRef = useRef<HTMLDivElement>(null)
   const noticeRef = useRef<HTMLDivElement>(null)
