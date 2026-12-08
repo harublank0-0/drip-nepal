@@ -23,7 +23,9 @@ import { t } from '~/lib/i18n'
  * value ("Size  M"), a value is a flat 44 px rectangle with the input colour
  * as its edge, the chosen one is filled in the foreground colour (17:1 with
  * its label), one that cannot be chosen has a dashed edge and its reason in
- * words, and focus is an offset outline.
+ * words (the label's colour at 80 %, so it reads on a filled chip too: the
+ * chosen value can be one that has since sold out), and focus is an offset
+ * outline.
  */
 // "Not available in White" inside a name: only its first letter is lowered.
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
@@ -123,7 +125,7 @@ export function VariantPicker({
                         {state.label}
                       </span>
                       {state.reason ? (
-                        <span className="text-muted-foreground text-xs">{reasonOf(state)}</span>
+                        <span className="text-xs opacity-80">{reasonOf(state)}</span>
                       ) : null}
                     </label>
                   </div>

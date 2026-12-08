@@ -13,7 +13,9 @@ import type { AddAxis, AddToCartState } from './add_to_cart.js'
  * The bar: a phone's long page puts "Add to cart" far from the price, so a
  * bar with the price and the button shows while the page's own button is out
  * of view and hides while it is in view, so there are never two visible
- * buttons. It is hidden for a sold-out product, and until the browser has
+ * buttons. It is hidden for a sold-out product (unless a press just got the
+ * answer that the choice sold out: then it shows that answer, because the
+ * page's own line is out of view), and until the browser has
  * said whether the button is in view (`null`, what the server HTML and the
  * first client render know), so it is never in the server markup. Before
  * every axis is chosen it says "Select a size" and a press leads to the first
@@ -30,9 +32,20 @@ export function stockLevel(
   return variant.available_capped <= LOW_STOCK ? 'low' : 'in_stock'
 }
 
-export type StickyBar = { kind: 'hidden' } | { kind: 'select'; axis: AddAxis } | { kind: 'add' }
+export type StickyBar =
+  | { kind: 'hidden' }
+  | { kind: 'select'; axis: AddAxis }
+  | { kind: 'add' }
+  | { kind: 'notice' }
 
-export function stickyBar(state: AddToCartState, inlineButtonVisible: boolean | null): StickyBar {
-  if (state.kind === 'sold_out' || inlineButtonVisible !== false) return { kind: 'hidden' }
+export function stickyBar(
+  state: AddToCartState,
+  inlineButtonVisible: boolean | null,
+  answered = false
+): StickyBar {
+  // A press from the bar that found the choice sold out: the page reloaded its stock, the choice
+  // is now sold out, and the answer must not disappear with the button.
+  if (state.kind === 'sold_out') return answered ? { kind: 'notice' } : { kind: 'hidden' }
+  if (inlineButtonVisible !== false) return { kind: 'hidden' }
   return state.kind === 'incomplete' ? { kind: 'select', axis: state.missing } : { kind: 'add' }
 }

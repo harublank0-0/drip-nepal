@@ -9,7 +9,10 @@ import { LOW_STOCK, stickyBar, stockLevel } from '#shared/ui/buy_bar'
  * sticky bar is hidden for a sold-out product, until the browser has said
  * whether the page's own button is in view, and while it is in view, shows
  * "Select a size" (naming the first axis without a value) before every axis
- * is chosen and the add button after, so two buttons are never visible at once.
+ * is chosen and the add button after, so two buttons are never visible at once;
+ * a press from the bar that found the chosen variant sold out leaves a notice
+ * with the answer (the page reloads its stock, so the state is sold out) instead
+ * of vanishing with the button.
  */
 const size: AddAxis = { code: 'apparel_size', name: 'Size', values: [] } as unknown as AddAxis
 const ready = {
@@ -46,4 +49,16 @@ test('T-UI-054 the sticky bar is hidden for a sold-out product and while the but
 test('T-UI-054 out of view, the bar names the first axis to choose, then adds', ({ assert }) => {
   assert.deepEqual(stickyBar(incomplete, false), { kind: 'select', axis: size })
   assert.deepEqual(stickyBar(ready, false), { kind: 'add' })
+})
+
+test('T-UI-054 a sold-out answer to a press from the bar stays as a notice until the choice changes', ({
+  assert,
+}) => {
+  for (const visible of [true, false, null]) {
+    assert.deepEqual(stickyBar(soldOut, visible, true), { kind: 'notice' }, `sold out, ${visible}`)
+  }
+  // Not answered, or still choosing: the rules above stand.
+  assert.deepEqual(stickyBar(soldOut, false, false), { kind: 'hidden' })
+  assert.deepEqual(stickyBar(ready, false, true), { kind: 'add' })
+  assert.deepEqual(stickyBar(incomplete, true, true), { kind: 'hidden' })
 })

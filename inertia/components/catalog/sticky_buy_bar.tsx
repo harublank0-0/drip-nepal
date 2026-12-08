@@ -56,8 +56,9 @@ export function StickyBuyBar({
   price: { min: Money; max: Money; compareAt: Money | null }
 }) {
   const inView = useInView(buttonRef, buy.state.kind !== 'sold_out')
-  const bar = stickyBar(buy.state, inView)
+  const bar = stickyBar(buy.state, inView, buy.failure !== null)
   const barRef = useRef<HTMLDivElement>(null)
+  const noticeRef = useRef<HTMLDivElement>(null)
   const shown = bar.kind !== 'hidden'
 
   useEffect(() => {
@@ -73,6 +74,12 @@ export function StickyBuyBar({
       root.style.removeProperty('--bottom-bar-h')
     }
   }, [shown])
+
+  // The button that had focus is gone when the bar turns into the notice: focus follows the answer.
+  const isNotice = bar.kind === 'notice'
+  useEffect(() => {
+    if (isNotice) noticeRef.current?.focus()
+  }, [isNotice])
 
   if (bar.kind === 'hidden') return null
 
@@ -91,27 +98,36 @@ export function StickyBuyBar({
         className="bottom-bar-safe bg-background fixed inset-x-0 bottom-0 z-30 border-t shadow-xs md:hidden"
       >
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-3">
-          {answer}
-          <RateLimitNotice id={rateLimitId} seconds={buy.retryIn} />
-          <div className="flex items-center gap-3">
-            <div className="min-w-0 flex-1 text-base">
-              <PriceTag min={price.min} max={price.max} compareAt={price.compareAt} />
+          {bar.kind === 'notice' ? (
+            <div ref={noticeRef} tabIndex={-1} className="flex flex-col gap-1 outline-none">
+              <p className="text-sm font-medium">{t('storefront.product.sold_out')}</p>
+              {answer}
             </div>
-            <Button
-              type="button"
-              size="lg"
-              aria-disabled={buy.pending || buy.retryIn > 0 || undefined}
-              aria-describedby={buy.retryIn > 0 ? rateLimitId : undefined}
-              className={cn(LOOK_DISABLED, 'h-12 shrink-0 px-6 text-base')}
-              onClick={() => void buy.press()}
-            >
-              {bar.kind === 'select'
-                ? selectPrompt(bar.axis)
-                : buy.pending
-                  ? t('cart.add.adding')
-                  : t('cart.add.button')}
-            </Button>
-          </div>
+          ) : (
+            answer
+          )}
+          <RateLimitNotice id={rateLimitId} seconds={buy.retryIn} />
+          {bar.kind === 'notice' ? null : (
+            <div className="flex items-center gap-3">
+              <div className="min-w-0 flex-1 text-base">
+                <PriceTag min={price.min} max={price.max} compareAt={price.compareAt} />
+              </div>
+              <Button
+                type="button"
+                size="lg"
+                aria-disabled={buy.pending || buy.retryIn > 0 || undefined}
+                aria-describedby={buy.retryIn > 0 ? rateLimitId : undefined}
+                className={cn(LOOK_DISABLED, 'h-12 shrink-0 px-6 text-base')}
+                onClick={() => void buy.press()}
+              >
+                {bar.kind === 'select'
+                  ? selectPrompt(bar.axis)
+                  : buy.pending
+                    ? t('cart.add.adding')
+                    : t('cart.add.button')}
+              </Button>
+            </div>
+          )}
         </div>
       </div>
     </>

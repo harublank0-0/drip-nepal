@@ -12,7 +12,7 @@ import { t } from '~/lib/i18n'
  * characters: one of a line or two (140 characters, no line break) is shown
  * as it is, a longer one is a native `<details>` that shows its first two
  * lines and opens to all of it, so it works without JavaScript and by
- * keyboard. Strings are the page's existing ones, and three new ones for the
+ * keyboard. Strings are the page's existing ones, and two new ones for the
  * fold.
  */
 type Money = { amount_minor: number; currency: string }
