@@ -39,7 +39,7 @@ export default function Home({ admin_link, new_arrivals, categories, seo }: Prop
         <section className="flex flex-col gap-4">
           <h1
             tabIndex={-1}
-            className="font-heading max-w-2xl text-3xl font-semibold tracking-tight outline-none md:text-5xl"
+            className="font-brand max-w-2xl text-3xl font-medium tracking-tight outline-none md:text-5xl"
           >
             {t('storefront.home.title')}
           </h1>

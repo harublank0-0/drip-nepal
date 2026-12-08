@@ -25,10 +25,7 @@ export function SiteHeader() {
   const shop = shops?.find((candidate) => memberRoutesOpen(candidate.status, candidate.role))
   return (
     <header className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 md:px-6">
-      <a
-        href="/"
-        className="font-heading text-primary rounded-sm text-xl font-semibold tracking-tight"
-      >
+      <a href="/" className="font-brand text-link rounded-sm text-xl font-medium tracking-tight">
         {t('common.brand')}
       </a>
       {user && (

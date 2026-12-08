@@ -113,7 +113,7 @@ export function StorefrontHeader() {
         </Sheet>
         <Link
           href="/"
-          className="font-heading text-primary me-2 rounded-sm text-xl font-semibold tracking-tight"
+          className="font-brand text-link me-2 rounded-sm text-xl font-medium tracking-tight"
         >
           {t('common.brand')}
         </Link>

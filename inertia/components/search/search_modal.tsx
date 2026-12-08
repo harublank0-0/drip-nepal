@@ -93,7 +93,7 @@ export function SearchModal() {
               <Button
                 type="button"
                 variant="link"
-                className="h-auto p-0 text-sm"
+                className="text-link h-auto p-0 text-sm"
                 onClick={() => {
                   forgetRecentSearches()
                   setRecent([])

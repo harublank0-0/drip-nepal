@@ -302,7 +302,7 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
                   compareAt={single?.compare_at ?? null}
                 />
                 {saving === null ? null : (
-                  <span className="text-primary text-sm font-medium">
+                  <span className="text-link text-sm font-medium">
                     {t('storefront.product.discount', { percent: saving })}
                   </span>
                 )}
