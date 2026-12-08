@@ -1,8 +1,10 @@
 import { test } from '@japa/runner'
+import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import encryption from '@adonisjs/core/services/encryption'
 import { CookieClient } from '@adonisjs/core/http'
 import { MessageBuilder } from '@adonisjs/core/helpers'
+import PlatformCreateAdmin from '../../../commands/platform_create_admin.js'
 import { FACTORY_PASSWORD, UserFactory } from '#database/factories/user_factory'
 import BootstrapPlatformAdmin from '#modules/identity/actions/bootstrap_platform_admin'
 import { issueUserToken } from '#modules/identity/actions/issue_user_token'
@@ -65,7 +67,9 @@ import {
  * - T-API-002: an extra member on each operation is 422.
  * - T-OPS-019, the `/admin` enrolment gate of docs/09 §9.1: an admin made
  *   by `platform:create-admin` signs in, is sent to `/mfa`, cannot use the
- *   admin API, enrols with the emailed token and then opens it.
+ *   admin API, enrols with the emailed token and then opens it; after
+ *   `platform:create-admin --recover` the enrolled admin's session ends, the
+ *   old code no longer passes, and the emailed token enrols a new secret.
  * The limiter and race cases (T-SEC-011) are in
  * tests/concurrency/identity/mfa_throttle.spec.ts.
  */
@@ -556,6 +560,63 @@ test.group('T-SEC-008 staff MFA', (group) => {
     const confirm = await postJson(client, TOTP_CONFIRM_PATH, { code: codeAt(secret), token: raw })
     assert.equal(confirm.status, 200, confirm.text)
     const verify = await postJson(client, MFA_CHALLENGE_PATH, { code: codeAt(secret, 1) })
+    assert.equal(verify.status, 200, verify.text)
+    assert.equal(await statusOf(getJson(client, ADMIN_API)), 200)
+  })
+
+  test('T-OPS-019 after platform:create-admin --recover the open session and the old code are dead, and the emailed token enrols a new secret', async ({
+    assert,
+  }) => {
+    const { user, secret } = await enrolledStaff()
+    const open = await device(user, new Date().toISOString())
+    assert.equal(await statusOf(getJson(open, ADMIN_API)), 200)
+
+    const ace = await app.container.make('ace')
+    ace.ui.switchMode('raw')
+    const command = await ace.create(PlatformCreateAdmin, [
+      '--recover',
+      `--email=${user.email}`,
+      '--reason=Phone lost; identity confirmed on a video call',
+    ])
+    command.interactiveTerminal = false
+    await command.exec()
+    command.assertSucceeded()
+
+    // The stamp rotated: the session that held the proof is no longer a session at all
+    // (UNAUTHENTICATED, not the MFA_REQUIRED an unenrolled staff session would get).
+    const ended = await getJson(open, ADMIN_API)
+    assert.equal(ended.status, 401)
+    assert.equal(ended.body.code, 'UNAUTHENTICATED')
+
+    // A new sign-in has no TOTP and is sent to enrolment.
+    const client = await guest()
+    charged.push({ userId: user.id, email: user.email, ips: [client.ip] })
+    const login = await postJson(client, LOG_IN_PATH, {
+      email: user.email,
+      password: FACTORY_PASSWORD,
+    })
+    assert.equal(login.status, 200, login.text)
+    assert.equal(login.body.data.redirect_to, '/mfa')
+    const gate = await getJson(client, ADMIN_API)
+    assert.include(gate.body, { code: 'MFA_REQUIRED', mfa: 'enrollment_required' })
+
+    // The emailed token and the password enrol a new secret; the old secret's code never passes.
+    const tokens = await db
+      .from('user_tokens')
+      .where({ user_id: user.id, purpose: 'mfa_enrollment' })
+      .whereNull('consumed_at')
+    assert.lengthOf(tokens, 1)
+    const raw = await rawTokenOf(tokens[0].id, 'mfa_enrollment')
+    const next = await started(client, raw)
+    assert.notEqual(next.secret, secret)
+    const confirm = await postJson(client, TOTP_CONFIRM_PATH, {
+      code: codeAt(next.secret),
+      token: raw,
+    })
+    assert.equal(confirm.status, 200, confirm.text)
+    const stale = await postJson(client, MFA_CHALLENGE_PATH, { code: codeAt(secret, 1) })
+    assert.equal(stale.status, 422, stale.text)
+    const verify = await postJson(client, MFA_CHALLENGE_PATH, { code: codeAt(next.secret, 1) })
     assert.equal(verify.status, 200, verify.text)
     assert.equal(await statusOf(getJson(client, ADMIN_API)), 200)
   })

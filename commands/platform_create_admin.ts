@@ -9,11 +9,16 @@ import BootstrapPlatformAdmin, {
   ExistingAccountNeedsConfirmation,
   type BootstrapInput,
 } from '#modules/identity/actions/bootstrap_platform_admin'
+import ResetStaffMfa, {
+  StaffAccountNotFound,
+  StaffAccountNotRecoverable,
+} from '#modules/identity/actions/reset_staff_mfa'
 import { accountExistsWithEmail, platformAdminExists } from '#modules/identity/queries'
 import { createJobBoss, hasJobBoss, jobDatabaseOf, setJobBoss } from '#modules/platform/jobs'
 import {
   createPlatformAdminValidator,
   platformAdminEmailValidator,
+  recoverStaffMfaValidator,
 } from '#validators/identity/create_platform_admin'
 
 /*
@@ -28,6 +33,14 @@ import {
  * - Every mode queues an `mfa_enrollment` link (docs/07 §3.9).
  * - An email that belongs to an existing account is granted the role only
  *   after the operator confirms, and its password is never changed.
+ * - `--recover --email <staff email> --reason "<why>"`: the reset of a staff
+ *   member's two-step sign-in (docs/11 §14.6, AC-FR-IAM-007-5), for any staff
+ *   member and with any number of admins. It asks nothing, so it runs over
+ *   `ssh host cmd` without a terminal, and it takes no other flag. It clears
+ *   the MFA columns, ends the person's sessions and queues a fresh
+ *   `mfa_enrollment` link (and, for a staff account that never set its
+ *   password, the invitation again); the audit row keeps the reason. The
+ *   person's password is never changed.
  *
  * There is no password flag, so no password reaches shell history or the
  * process list (AC-FR-ADM-005-1). The output names the address masked and
@@ -55,7 +68,8 @@ function lifetime(seconds: number) {
 
 export default class PlatformCreateAdmin extends BaseCommand {
   static commandName = 'platform:create-admin'
-  static description = 'Create the first platform admin (invitation and TOTP enrolment e-mails)'
+  static description =
+    'Create the first platform admin (invitation and TOTP enrolment e-mails), or --recover a staff member'
   static options: CommandOptions = { startApp: true }
 
   @flags.string({ description: 'E-mail of the first admin' })
@@ -66,6 +80,14 @@ export default class PlatformCreateAdmin extends BaseCommand {
 
   @flags.boolean({ description: 'Ask for a password at a masked prompt instead of an invitation' })
   declare interactive?: boolean
+
+  @flags.boolean({
+    description: "Reset a staff member's two-step sign-in (needs --email, --reason)",
+  })
+  declare recover?: boolean
+
+  @flags.string({ description: 'Why the reset is made, for the audit row (with --recover)' })
+  declare reason?: string
 
   // Field names and messages only: vine's messages never repeat the value.
   #refuse(error: unknown) {
@@ -200,7 +222,76 @@ export default class PlatformCreateAdmin extends BaseCommand {
     }
   }
 
+  /*
+   * `--recover`: validates its two flags, asks nothing and calls
+   * `ResetStaffMfa`. Prints the masked address and the lifetimes of the links
+   * queued, never a token or the reason.
+   */
+  async #recover() {
+    if (this.interactive || this.fullName !== undefined) {
+      this.logger.error('--recover takes --email and --reason only')
+      this.exitCode = 1
+      return
+    }
+    if (!this.email || !this.reason) {
+      this.logger.error('--recover needs --email and --reason')
+      this.exitCode = 1
+      return
+    }
+    let input: { email: string; reason: string }
+    try {
+      input = await recoverStaffMfaValidator.validate({ email: this.email, reason: this.reason })
+    } catch (error) {
+      this.#refuse(error)
+      return
+    }
+
+    const boss = await this.#startJobBoss()
+    try {
+      const action = await this.app.container.make(ResetStaffMfa)
+      const outcome = await action.execute(input)
+      this.logger.success(`MFA reset for ${outcome.maskedEmail}`)
+      for (const token of outcome.tokens) {
+        if (token.purpose === 'password_reset') {
+          this.logger.success(
+            `admin invitation queued for ${outcome.maskedEmail}; expires in ${lifetime(token.lifetimeSeconds)}`
+          )
+        }
+      }
+      for (const token of outcome.tokens) {
+        if (token.purpose === 'mfa_enrollment') {
+          this.logger.success(
+            `TOTP enrolment link queued; expires in ${lifetime(token.lifetimeSeconds)}`
+          )
+        }
+      }
+    } catch (error) {
+      if (error instanceof StaffAccountNotFound) {
+        this.logger.error('No unrevoked staff account has this e-mail')
+      } else if (error instanceof StaffAccountNotRecoverable) {
+        this.logger.error(`The staff account is ${error.status}; it cannot be reset`)
+      } else {
+        throw error
+      }
+      this.exitCode = 1
+    } finally {
+      if (boss) {
+        setJobBoss(null)
+        await boss.stop({ graceful: true, close: true })
+      }
+    }
+  }
+
   async run() {
+    if (this.recover) {
+      await this.#recover()
+      return
+    }
+    if (this.reason !== undefined) {
+      this.logger.error('--reason is only for --recover')
+      this.exitCode = 1
+      return
+    }
     const input = await this.#input()
     if (!input) return
 
