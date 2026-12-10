@@ -31,6 +31,7 @@ import { useListingFilters } from '~/hooks/use_listing_filters'
 import { useModalDialog } from '~/hooks/use_modal_dialog'
 import { Button } from '~/components/ui/button'
 import { EmptyState } from '~/components/common/empty_state'
+import { DialogLiveRegions } from '~/components/common/live_regions'
 import { PageSeo } from '~/components/seo/page_seo'
 import { SocialMeta } from '~/components/seo/social_meta'
 import { FilterChips, type FilterChip } from '~/components/catalog/filter_chips'
@@ -272,7 +273,11 @@ export default function Listing({
     wide.addEventListener('change', onChange)
     return () => wide.removeEventListener('change', onChange)
   }, [sheetOpen, closeSheet])
-  // "Clear all" mounts the panels again, so a typed amount and its error go too.
+  /*
+   * "Clear all" mounts the panels again, so a typed amount and its error go too, and the
+   * groups return to their arrival state (only the first open): the one visit that may fold
+   * a group the shopper opened, on purpose (08 note 141).
+   */
   const [panels, setPanels] = useState(0)
   function clearAll() {
     setPanels((count) => count + 1)
@@ -348,7 +353,7 @@ export default function Listing({
           tabIndex={-1}
           className={
             isSearch
-              ? 'font-display mb-3 text-4xl leading-tight font-semibold break-words outline-none md:text-5xl'
+              ? 'font-display mb-3 text-4xl leading-tight font-semibold outline-none md:text-5xl'
               : 'font-display mb-4 text-5xl leading-none font-semibold outline-none md:text-7xl'
           }
         >
@@ -497,10 +502,12 @@ export default function Listing({
       <dialog
         ref={sheetRef}
         aria-labelledby={sheetTitleId}
-        className="bg-background text-foreground open:animate-in open:fade-in-0 open:slide-in-from-left-10 m-0 h-dvh max-h-none w-[22rem] max-w-[90vw] border-r p-0 duration-200 backdrop:bg-black/50"
+        className="bg-background text-foreground open:animate-in open:fade-in-0 open:slide-in-from-left-10 m-0 h-dvh max-h-none w-[22rem] max-w-[90vw] overflow-hidden border-r p-0 duration-200 backdrop:bg-black/50"
       >
         {sheetOpen ? (
           <div className="flex h-full flex-col">
+            {/* The page behind is inert while the sheet is open: the new count is read from here. */}
+            <DialogLiveRegions />
             <div className="flex shrink-0 items-center justify-between border-b py-1 ps-4 pe-2">
               <h2 id={sheetTitleId} className="text-base font-semibold">
                 {t('storefront.filters.heading')}
@@ -516,7 +523,9 @@ export default function Listing({
                 <span className="sr-only">{t('storefront.filters.close')}</span>
               </Button>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4">
+            {/* `relative`: the panel's visually hidden labels and inputs are placed against the
+                scroller, so they scroll with it and the dialog itself never scrolls. */}
+            <div className="relative min-h-0 flex-1 overflow-y-auto px-4">
               {filterPanel(`${FILTER_FORM}-sheet`)}
             </div>
             <div className="shrink-0 border-t p-4">

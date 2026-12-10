@@ -83,7 +83,7 @@ function Group({
   return (
     <details open={open} className="group border-b last-of-type:border-b-0">
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
-        {legend}
+        {legend}{' '}
         <span className="flex items-center gap-2">
           {count > 0 ? (
             <span className="text-muted-foreground text-xs font-normal">
@@ -150,7 +150,8 @@ function ToggleBox({
   children: ReactNode
 }) {
   return (
-    <label className="block cursor-pointer">
+    // `relative`: the hidden checkbox is placed against its label, so it scrolls with the panel.
+    <label className="relative block cursor-pointer">
       <input
         type="checkbox"
         name={name}
@@ -159,7 +160,9 @@ function ToggleBox({
         onChange={(event) => onChange(event.target.checked)}
         className="peer sr-only"
       />
-      <span className="peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:ring-ring peer-focus-visible:ring-offset-background hover:border-foreground flex min-h-10 items-center justify-center border px-1 text-center text-sm tabular-nums peer-focus-visible:ring-2 peer-focus-visible:ring-offset-2">
+      {/* 44 px high on phones, 36 px from `lg` (08 §6.4). In forced colours a ticked box takes
+          the system's selection colours, and the focus outline (not a shadow) stays. */}
+      <span className="peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:outline-ring hover:border-foreground forced-colors:peer-checked:bg-[Highlight] forced-colors:peer-checked:text-[HighlightText] forced-colors:peer-checked:forced-color-adjust-none flex min-h-11 items-center justify-center border px-1 text-center text-sm tabular-nums peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 lg:min-h-9">
         {children}
       </span>
     </label>

@@ -57,7 +57,7 @@ export function ProductCard({
         loading={eager ? 'eager' : 'lazy'}
         priority={priority}
         emptyLabel={t('storefront.product.no_image')}
-        className={card.in_stock ? undefined : 'opacity-60 grayscale'}
+        imageClassName={card.in_stock ? undefined : 'opacity-60 grayscale'}
       />
       <div className="space-y-1 pt-3">
         <p className="text-muted-foreground truncate text-xs">
