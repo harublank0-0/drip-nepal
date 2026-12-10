@@ -6,9 +6,10 @@ import { testBrowser } from '#tests/support/browser'
  * On every storefront page the server HTML opens with the black notice bar
  * (cash on delivery, "Track an order") before the header, and ends with the
  * storefront footer: the sentence about the marketplace, then the audience
- * pages, help ("Track an order"; the support contact when one is configured)
- * and the legal documents, in that order, and the wordmark, hidden from screen
- * readers. The sign-in pages keep the compact footer, whose links open in a
+ * pages, help ("Track an order"; the support contact when one is configured,
+ * which the test environment has not) and the legal documents, in that order,
+ * and the wordmark, hidden from screen readers. The account pages use the same
+ * footer but render in the browser, so their server HTML cannot show it. The sign-in pages keep the compact footer, whose links open in a
  * new tab, and no notice bar.
  */
 async function html(path: string) {
@@ -44,9 +45,9 @@ test.group('T-UI-055 the storefront notice bar and footer', () => {
       const page = await html(path)
       const body = markup(page.body)
       const footer = body.slice(body.indexOf('<footer'), body.indexOf('</footer>'))
-      assert.include(footer, 'aria-label="Help and legal"', path)
+      assert.include(footer, '<nav aria-label="Footer"', path)
       const order = [
-        footer.indexOf('Clothing from Nepali shops, paid in cash when it arrives.'),
+        footer.indexOf('Fashion from Nepali shops, paid in cash when it arrives.'),
         footer.indexOf('href="/men"'),
         footer.indexOf('href="/women"'),
         footer.indexOf('href="/track"'),
@@ -59,9 +60,10 @@ test.group('T-UI-055 the storefront notice bar and footer', () => {
         [...order].sort((a, b) => a - b),
         `${path}: ${order}`
       )
-      assert.include(footer, `© ${new Date().getFullYear()} DripNepal`, path)
+      assert.include(footer, '© DripNepal', path)
       // The wordmark at the bottom is decoration: hidden, with no text of its own for a reader.
-      assert.match(footer, /<span aria-hidden="true" class="font-display[^"]*text-giant/, path)
+      const giant = footer.match(/<span[^>]*text-giant[^>]*>/)?.[0] ?? ''
+      assert.include(giant, 'aria-hidden="true"', path)
     }
   })
 
@@ -72,7 +74,7 @@ test.group('T-UI-055 the storefront notice bar and footer', () => {
     const body = markup(login.body)
     assert.notInclude(body, 'Cash on delivery. No card needed.')
     const footer = body.slice(body.indexOf('<footer'), body.indexOf('</footer>'))
-    assert.notInclude(footer, 'Clothing from Nepali shops')
+    assert.notInclude(footer, 'Fashion from Nepali shops')
     assert.include(footer, 'target="_blank"')
   })
 })

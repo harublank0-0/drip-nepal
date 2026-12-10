@@ -215,14 +215,14 @@
 /*
  * The footer's wordmark at the width of the page (docs/08 §5.3 "Display"):
  * "DRIPNEPAL" in Antonio (700 and 300) is about 3.6 em wide, so 25vw fills a
- * phone's content box and 21rem the `max-w-7xl` one; the line box is tighter than the
- * glyphs and the bottom margin lets the band's edge crop the letters.
+ * phone's content box and 21rem the `max-w-7xl` one. Antonio's ascent and
+ * descent put the baseline about 1.03 em down a 1.04 em line box, so the
+ * capitals stand on the band's bottom edge, whole.
  */
 @utility text-giant {
   font-size: min(25vw, 21rem);
-  line-height: 0.74;
+  line-height: 1.04;
   letter-spacing: -0.01em;
-  margin-bottom: -0.12em;
 }
 
 @utility bottom-bar-safe {

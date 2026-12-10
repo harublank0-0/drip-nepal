@@ -12,8 +12,8 @@ import { Wordmark } from '~/components/common/wordmark'
  * 08 §5.2), with one sentence about the marketplace, the audience pages, help
  * (the configured support contact, hidden when none is set, then "Track an
  * order") and the legal documents, in that order on every page so help keeps
- * its place (WCAG 2.2 SC 3.2.6). Below them the year and the payment fact, and
- * last the wordmark in the display face at the width of the page, cropped by
+ * its place (WCAG 2.2 SC 3.2.6). Below them the brand and the payment fact, and
+ * last the wordmark in the display face at the width of the page, standing on
  * the band's bottom edge: decoration, so hidden from screen readers. The
  * sign-in pages keep the compact `SiteFooter`, whose legal links open in a new
  * tab. On the black band the focus indicator is the band's own ink.
@@ -35,7 +35,6 @@ function Column({ title, children }: { title: string; children: ReactNode }) {
 export function StorefrontFooter() {
   const { support } = usePage<Data.SharedProps>().props
   const help = support.email ? `mailto:${support.email}` : support.whatsapp
-  const year = new Date().getFullYear()
   return (
     <footer className="bg-inverse text-inverse-foreground overflow-hidden">
       <div className="mx-auto max-w-7xl px-4 pt-12 md:px-6 md:pt-16 lg:px-8">
@@ -43,7 +42,10 @@ export function StorefrontFooter() {
           <p className="text-inverse-muted-foreground col-span-2 max-w-xs text-sm md:col-span-1">
             {t('common.footer.tagline')}
           </p>
-          <nav aria-label={t('common.footer.label')} className="contents">
+          <nav
+            aria-label={t('common.footer.nav_label')}
+            className="col-span-2 grid grid-cols-2 gap-x-6 gap-y-10 md:col-span-3 md:grid-cols-3"
+          >
             <Column title={t('common.footer.shop')}>
               {AUDIENCE_PAGES.map((page) => (
                 <li key={page.path}>
@@ -90,7 +92,7 @@ export function StorefrontFooter() {
           </nav>
         </div>
         <div className="border-inverse-border text-inverse-muted-foreground mt-12 flex flex-wrap justify-between gap-x-6 gap-y-1 border-t py-4 text-sm">
-          <p>{t('common.footer.copyright', { year })}</p>
+          <p>{t('common.footer.copyright', { brand: t('common.brand') })}</p>
           <p>{t('common.notice.cod')}</p>
         </div>
         <Wordmark className="text-giant block whitespace-nowrap" />
