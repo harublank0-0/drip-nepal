@@ -21,8 +21,10 @@ export type ListingCard = {
  * link to the product page; the photo sits on the 4:5 `MediaPlate` so the
  * grid does not move while it loads (§10.4), with the brand (or the shop),
  * the title and the price below it and nothing over it; nothing appears only
- * on hover. A sold out product says so in text, under the price, not by
- * colour alone. `priority` marks the page's one LCP image.
+ * on hover. A sale price is crimson (`PriceTag`). A sold out product says so
+ * in text, under the price, and its photo is dimmed and grey (`opacity-60
+ * grayscale`), so colour is never the only signal. `priority` marks the
+ * page's one LCP image.
  */
 // The image's displayed width in the listing grid (08 §10.4): two columns with a 16 px gap
 // inside the layout's 16 px gutters, three from `sm` (24 px gutters from `md`), then beside the
@@ -55,6 +57,7 @@ export function ProductCard({
         loading={eager ? 'eager' : 'lazy'}
         priority={priority}
         emptyLabel={t('storefront.product.no_image')}
+        className={card.in_stock ? undefined : 'opacity-60 grayscale'}
       />
       <div className="space-y-1 pt-3">
         <p className="text-muted-foreground truncate text-xs">

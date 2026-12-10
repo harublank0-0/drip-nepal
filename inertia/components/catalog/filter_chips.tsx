@@ -8,7 +8,7 @@ import { t } from '~/lib/i18n'
  * removal focus moves to the chip now in its place, the next one, or the
  * one before when it was the last, and to the results heading when none is
  * left; "Clear all" moves it to the heading. On narrow screens the chips
- * scroll sideways.
+ * scroll sideways. A chip is an outline box (redesign 2), not a filled pill.
  */
 export type FilterChip = { key: string; label: string }
 
@@ -49,7 +49,7 @@ export function FilterChips({
             <button
               type="button"
               data-chip
-              className="bg-secondary text-secondary-foreground hover:bg-secondary/80 focus-visible:ring-ring/50 inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm outline-none focus-visible:ring-3"
+              className="bg-background hover:border-foreground focus-visible:ring-ring/50 inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-sm outline-none focus-visible:ring-3"
               onClick={() => {
                 if (onRemove(chip)) removedAt.current = index
               }}

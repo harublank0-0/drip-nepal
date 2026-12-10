@@ -122,6 +122,34 @@ export function hasRefinements(state: ListingUrlState) {
   )
 }
 
+export type FilterGroup =
+  | { kind: 'category' }
+  | { kind: 'facet'; code: string }
+  | { kind: 'brand' }
+  | { kind: 'price' }
+  | { kind: 'availability' }
+
+/*
+ * How many values of one filter group the state applies, for the count its
+ * header shows and for whether the group starts open: the ticked values of a
+ * facet or the brands, 1 for the category, 1 for a price with either bound,
+ * 1 for "in stock only".
+ */
+export function appliedInGroup(state: ListingUrlState, group: FilterGroup): number {
+  switch (group.kind) {
+    case 'category':
+      return state.category === null ? 0 : 1
+    case 'facet':
+      return (state.values[group.code] ?? []).length
+    case 'brand':
+      return state.brand.length
+    case 'price':
+      return state.priceMinMinor === null && state.priceMaxMinor === null ? 0 : 1
+    case 'availability':
+      return state.inStock ? 1 : 0
+  }
+}
+
 // "Clear all": every refinement goes; the search, the sort and the page size stay.
 export function clearRefinements(state: ListingUrlState): ListingUrlState {
   return { ...EMPTY_LISTING_STATE, q: state.q, sort: state.sort, perPage: state.perPage }

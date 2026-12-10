@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import {
+  appliedInGroup,
   clearRefinements,
   EMPTY_LISTING_STATE,
   hasRefinements,
@@ -18,7 +19,9 @@ import {
  * sorted list and unticked leaves it; "Clear all" removes every refinement
  * and keeps the search, the sort and the page size; a new search keeps the
  * refinements and takes an explicit relevance sort with it when cleared;
- * a sort equal to the search's default is held as the default.
+ * a sort equal to the search's default is held as the default; each filter
+ * group counts what it applies (its header says "n selected", and a group
+ * that holds a value starts open).
  */
 const state = (patch: Partial<ListingUrlState>): ListingUrlState => ({
   ...EMPTY_LISTING_STATE,
@@ -106,5 +109,39 @@ test.group('T-UI-047 the filter changes', () => {
     assert.equal(searchedTerm('t-shirt -red'), 't-shirt red')
     assert.equal(searchedTerm('कु-र्ता'), 'कु-र्ता')
     assert.equal(searchedTerm('--'), '')
+  })
+
+  test('T-UI-047 each filter group counts the values it applies', ({ assert }) => {
+    const refined = state({
+      category: 'footwear',
+      values: { apparel_size: ['l', 'm'], color: [] },
+      brand: ['nike', 'puma', 'adidas'],
+      priceMinMinor: 100000,
+      inStock: true,
+    })
+    assert.equal(appliedInGroup(refined, { kind: 'category' }), 1)
+    assert.equal(appliedInGroup(refined, { kind: 'facet', code: 'apparel_size' }), 2)
+    // An empty list, and a code the URL does not name, apply nothing.
+    assert.equal(appliedInGroup(refined, { kind: 'facet', code: 'color' }), 0)
+    assert.equal(appliedInGroup(refined, { kind: 'facet', code: 'shoe_size_eu' }), 0)
+    assert.equal(appliedInGroup(refined, { kind: 'brand' }), 3)
+    // One price range is one value, with a minimum, a maximum or both.
+    assert.equal(appliedInGroup(refined, { kind: 'price' }), 1)
+    assert.equal(appliedInGroup(state({ priceMaxMinor: 5000 }), { kind: 'price' }), 1)
+    assert.equal(
+      appliedInGroup(state({ priceMinMinor: 1000, priceMaxMinor: 5000 }), { kind: 'price' }),
+      1
+    )
+    assert.equal(appliedInGroup(refined, { kind: 'availability' }), 1)
+    // Nothing applied: every group counts none.
+    for (const group of [
+      { kind: 'category' },
+      { kind: 'facet', code: 'apparel_size' },
+      { kind: 'brand' },
+      { kind: 'price' },
+      { kind: 'availability' },
+    ] as const) {
+      assert.equal(appliedInGroup(state({}), group), 0, group.kind)
+    }
   })
 })

@@ -13,12 +13,17 @@ import { router } from '@inertiajs/react'
  * was focused before. The hook adds closing by a click on the backdrop (a
  * press and a release that both land outside the dialog's box, so a drag that
  * ends there closes nothing), and by a link followed or a move in history:
- * Inertia's `start` and `navigate` events. The dialog's `close` event is
+ * Inertia's `start` and `navigate` events (a dialog that holds a form making
+ * visits of its own, the listing's filter sheet, passes `closeOnVisit: false`
+ * and is closed by a move in history only). The dialog's `close` event is
  * where `open` ends, however it closed; when the browser left nothing focused
  * the focus goes to `trigger`. It reads `document` only in effects and
  * handlers (docs/09 §13.8 rule 1).
  */
-export function useModalDialog(trigger: RefObject<HTMLElement | null>) {
+export function useModalDialog(
+  trigger: RefObject<HTMLElement | null>,
+  { closeOnVisit = true }: { closeOnVisit?: boolean } = {}
+) {
   const ref = useRef<HTMLDialogElement>(null)
   const [open, setOpen] = useState(false)
 
@@ -76,13 +81,13 @@ export function useModalDialog(trigger: RefObject<HTMLElement | null>) {
   // first and the new page's heading can take focus (08 §9.1).
   useEffect(() => {
     if (!open) return
-    const offs = [router.on('start', close), router.on('navigate', close)]
+    const offs = closeOnVisit ? [router.on('start', close), router.on('navigate', close)] : []
     window.addEventListener('popstate', close)
     return () => {
       for (const off of offs) off()
       window.removeEventListener('popstate', close)
     }
-  }, [open, close])
+  }, [open, close, closeOnVisit])
 
   return { ref, open, show, close }
 }
