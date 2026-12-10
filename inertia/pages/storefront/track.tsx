@@ -35,7 +35,7 @@ export default function TrackPage({ seo, link_expired }: Props) {
       <div className="mx-auto max-w-md py-4">
         <h1
           tabIndex={-1}
-          className="font-heading mb-3 text-2xl font-semibold tracking-tight outline-none md:text-3xl"
+          className="font-display mb-3 text-4xl leading-tight font-semibold break-words outline-none md:text-5xl"
         >
           {t('track.form.heading')}
         </h1>
