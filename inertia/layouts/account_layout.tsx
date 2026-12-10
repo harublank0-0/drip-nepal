@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { SkipLink } from '~/components/common/skip_link'
 import { SiteHeader } from '~/components/common/site_header'
-import { SiteFooter } from '~/components/common/site_footer'
+import { StorefrontFooter } from '~/components/common/storefront_footer'
 import { AccountNav } from '~/components/account/account_nav'
 import { t } from '~/lib/i18n'
 
@@ -9,7 +9,7 @@ import { t } from '~/lib/i18n'
  * The account surface (docs/08 §2.4, §6.2 "Account and legal pages"; docs/09
  * §13.1), rendered in the browser (ADR-0003). One column on phones, with
  * the account navigation at the top; from `lg` the navigation is a list on
- * the left. The header and footer are the public pages' (08 §2.7). The skip
+ * the left. The header is the public pages'; the footer is the storefront's black one (08 §2.7). The skip
  * link targets `<main id="main">`, and after a client-side visit focus
  * moves to the new page's `<h1>` (`useHeadingFocus`, 08 §9.1).
  */
@@ -24,7 +24,7 @@ export default function AccountLayout({ children }: { children: ReactNode }) {
           {children}
         </main>
       </div>
-      <SiteFooter />
+      <StorefrontFooter />
     </div>
   )
 }

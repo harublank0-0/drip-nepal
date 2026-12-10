@@ -54,6 +54,11 @@
   /* The crimson accent, used sparingly: cart count, low stock, a reduced price (docs/08 §1.1). */
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
+  /* The black bands of the storefront (notice bar, footer), black in both themes (docs/08 §5.2). */
+  --color-inverse: var(--inverse);
+  --color-inverse-foreground: var(--inverse-foreground);
+  --color-inverse-muted-foreground: var(--inverse-muted-foreground);
+  --color-inverse-border: var(--inverse-border);
   /* The plate behind every product photo, in both themes (docs/08 §1.1, §5.2). */
   --color-surface-media: var(--surface-media);
   --color-accent-foreground: var(--accent-foreground);
@@ -115,6 +120,10 @@
   --link: var(--foreground);
   --brand: oklch(0.491 0.189 20.5);
   --brand-foreground: oklch(1 0 0);
+  --inverse: oklch(0 0 0);
+  --inverse-foreground: oklch(1 0 0);
+  --inverse-muted-foreground: oklch(0.68 0.006 85);
+  --inverse-border: oklch(1 0 0 / 16%);
   --surface-media: oklch(0.94 0.004 91);
   --border: oklch(0.891 0.006 95);
   --input: oklch(0.58 0.008 89);
@@ -169,6 +178,10 @@
   --link: var(--foreground);
   --brand: oklch(0.715 0.18 15.5);
   --brand-foreground: oklch(0.182 0 0);
+  --inverse: oklch(0 0 0);
+  --inverse-foreground: oklch(1 0 0);
+  --inverse-muted-foreground: oklch(0.68 0.006 85);
+  --inverse-border: oklch(1 0 0 / 16%);
   --surface-media: oklch(0.281 0.004 85);
   --border: oklch(1 0 0 / 12%);
   --input: oklch(0.627 0.006 85);
@@ -197,6 +210,19 @@
  */
 @utility h-bottom-bar {
   height: var(--bottom-bar-h, 0px);
+}
+
+/*
+ * The footer's wordmark at the width of the page (docs/08 §5.3 "Display"):
+ * "DRIPNEPAL" in Antonio (700 and 300) is about 3.6 em wide, so 25vw fills a
+ * phone's content box and 21rem the `max-w-7xl` one; the line box is tighter than the
+ * glyphs and the bottom margin lets the band's edge crop the letters.
+ */
+@utility text-giant {
+  font-size: min(25vw, 21rem);
+  line-height: 0.74;
+  letter-spacing: -0.01em;
+  margin-bottom: -0.12em;
 }
 
 @utility bottom-bar-safe {
