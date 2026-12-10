@@ -10,6 +10,7 @@ import {
   cartLines,
   checkoutBlocked,
   displayGroups,
+  priorityPhotoLine,
   flaggedLines,
   infoText,
   itemLabel,
@@ -125,6 +126,7 @@ export function CartScreen({ cart }: { cart: Cart }) {
   const flagged = flaggedLines(cart)
   const lines = cartLines(cart)
   const groups = displayGroups(cart.shops, removed)
+  const photoFirst = priorityPhotoLine(cart)
   const blocked = writeGate(updating, mutation.retryIn) !== 'open'
 
   // The summary is announced once, when the page loads (08 §11.3 "Placement").
@@ -465,6 +467,7 @@ export function CartScreen({ cart }: { cart: Cart }) {
                       <CartLineItem
                         key={entry.line.id}
                         line={entry.line}
+                        priority={entry.line.id === photoFirst}
                         notices={blockingNotices(cart, entry.line.id)}
                         quantity={chosen[entry.line.id] ?? entry.line.quantity}
                         blocked={blocked}

@@ -24,9 +24,12 @@ export type ListingCard = {
  * on hover. A sold out product says so in text, under the price, not by
  * colour alone. `priority` marks the page's one LCP image.
  */
-// The image's displayed width in the listing grid beside its filter sidebar (08 §10.4).
+// The image's displayed width in the listing grid (08 §10.4): two columns with a 16 px gap
+// inside the layout's 16 px gutters, three from `sm` (24 px gutters from `md`), then beside the
+// 15rem filter sidebar and its 32 px gap inside 32 px gutters from `lg`, four columns from `xl`,
+// and at most `max-w-7xl` wide.
 export const LISTING_CARD_SIZES =
-  '(min-width: 1280px) 228px, (min-width: 1024px) calc((100vw - 320px) / 3), (min-width: 640px) 33vw, 50vw'
+  '(min-width: 1344px) 240px, (min-width: 1280px) calc((100vw - 384px) / 4), (min-width: 1024px) calc((100vw - 368px) / 3), (min-width: 768px) calc((100vw - 80px) / 3), (min-width: 640px) calc((100vw - 64px) / 3), calc((100vw - 48px) / 2)'
 
 export function ProductCard({
   card,

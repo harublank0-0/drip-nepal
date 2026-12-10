@@ -188,7 +188,9 @@ test.group('T-MED-001 media.process_upload validates and derives', (group) => {
     const prefix = sha.toString('hex').slice(0, 16)
     assert.deepEqual(row.derived_keys, {
       320: `p/${asset.id}/${prefix}-320.webp`,
+      480: `p/${asset.id}/${prefix}-480.webp`,
       640: `p/${asset.id}/${prefix}-640.webp`,
+      800: `p/${asset.id}/${prefix}-800.webp`,
       1024: `p/${asset.id}/${prefix}-1024.webp`,
     })
     for (const [width, key] of Object.entries(row.derived_keys as Record<string, string>)) {

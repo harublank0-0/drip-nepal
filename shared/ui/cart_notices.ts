@@ -65,6 +65,11 @@ export const blocksCheckout = (kind: CartNoticeKind) => BLOCKING_KINDS.includes(
 
 export const cartLines = (cart: Cart): CartLine[] => cart.shops.flatMap((group) => group.items)
 
+// The line whose photo is the cart page's LCP element: the first line that has one (docs/08
+// §10.4). That photo alone loads eagerly at high priority; every other line's loads lazily.
+export const priorityPhotoLine = (cart: Cart): string | null =>
+  cartLines(cart).find((line) => line.image?.src)?.id ?? null
+
 // The id a line's element carries, which the summary's links point to.
 export const lineAnchor = (lineId: string) => `cart-line-${lineId}`
 

@@ -67,6 +67,7 @@ export function noticeSentence(text: NoticeText) {
 
 export function CartLineItem({
   line,
+  priority = false,
   notices,
   quantity,
   blocked,
@@ -75,6 +76,8 @@ export function CartLineItem({
   onRemove,
 }: {
   line: Line
+  // Its photo is the page's LCP element (`priorityPhotoLine`): eager and high priority.
+  priority?: boolean
   // The line's blocking notices (`blockingNotices`).
   notices: CartNotice[]
   // The quantity shown: the customer's pick while its write is under way, else the line's.
@@ -105,7 +108,8 @@ export function CartLineItem({
             srcSet={line.image.srcset}
             sizes="96px"
             alt={line.image.alt}
-            loading="lazy"
+            loading={priority ? 'eager' : 'lazy'}
+            fetchPriority={priority ? 'high' : undefined}
             decoding="async"
             className={cn('h-full w-full object-cover', locked && 'opacity-60')}
           />

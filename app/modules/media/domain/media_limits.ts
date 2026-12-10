@@ -26,7 +26,7 @@ export type ImageMimeType = (typeof IMAGE_MIME_TYPES)[number]
  */
 export const MAX_IMAGE_PIXELS = 40_000_000
 export const MAX_INTERLACED_PIXELS = 12_000_000
-export const DERIVED_WIDTHS = [320, 640, 1024, 1600] as const
+export const DERIVED_WIDTHS = [320, 480, 640, 800, 1024, 1280, 1600] as const
 export const DERIVED_CACHE_CONTROL = 'public, max-age=31536000, immutable'
 
 // The widths to write for an image `width` pixels wide (as displayed).
