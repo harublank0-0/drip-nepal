@@ -142,10 +142,9 @@ export default function Home({ admin_link, hero, new_arrivals, categories, seo }
           <ol className="mt-10 grid gap-8 md:mt-14 md:grid-cols-3 md:gap-12">
             {steps.map((step, index) => (
               <li key={step.title} className="border-inverse-border border-t pt-5">
-                <span
-                  aria-hidden="true"
-                  className="font-display block text-6xl leading-none font-semibold"
-                >
+                {/* Read aloud too: Safari drops the list role of a list without markers, and
+                    the project's lint keeps `role="list"` off lists, so the digit carries the order. */}
+                <span className="font-display block text-6xl leading-none font-semibold">
                   {index + 1}
                 </span>
                 <p className="mt-3 text-lg font-semibold">{step.title}</p>

@@ -26,7 +26,8 @@ export type HeroData = { men: HeroPanelData; women: HeroPanelData }
  *   a phone. `sizes` is 60 % of the window from `lg` (a tall panel crops a
  *   4:5 photo wider than its half), half from `md`, all of it below.
  * - The lower two thirds of a photo darken (75 % black at the foot, 55 % at
- *   the middle of the gradient, about where the word's top is) so the white
+ *   65 % of the gradient's height, above the word's top even on a short laptop
+ *   window, where the word reaches higher) so the white
  *   word holds 3:1 and the call to action 4.5:1 on a light studio photo
  *   (SC 1.4.3).
  * - Motion is CSS only: the words rise from a clip once on load (the
@@ -85,7 +86,7 @@ function HeroPanel({
           />
           <span
             aria-hidden="true"
-            className="from-inverse/75 via-inverse/55 absolute inset-x-0 bottom-0 h-2/3 bg-linear-to-t to-transparent"
+            className="from-inverse/75 via-inverse/55 absolute inset-x-0 bottom-0 h-2/3 bg-linear-to-t via-65% to-transparent"
           />
         </>
       ) : null}
