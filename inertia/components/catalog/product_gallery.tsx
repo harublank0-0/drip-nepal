@@ -13,8 +13,10 @@ import { MediaPlate } from '~/components/catalog/media_plate'
  * itself (SC 2.5.7). The shown thumbnail is marked by a foreground ring on its
  * edge and focus by an outline 2 px outside it, so a focused shown thumbnail still shows focus
  * (SC 2.4.7). The plate keeps its 4:5 box, so the page does not shift as it
- * loads, and the main photo is the page's one high-priority image. From `lg`
- * the gallery stays in view beside the long buy column. Without a public
+ * loads, and the main photo is the page's one high-priority image. From `lg`,
+ * and from `md` on a window at least 50rem tall (one shorter, a phone on its
+ * side, could not show the pinned photo and its thumbnails whole), the gallery
+ * stays in view beside the long buy column. Without a public
  * image store (the tests, a local server) the plate is empty.
  */
 export type GalleryImage = { alt: string; src: string; srcset: string; color: string | null }
@@ -71,7 +73,7 @@ export function ProductGallery({
   return (
     <div
       className={cn(
-        'flex min-w-0 flex-col gap-3 lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:flex-row-reverse lg:items-start lg:self-start',
+        'flex min-w-0 flex-col gap-3 md:top-[calc(var(--header-h)+1.5rem)] md:self-start lg:sticky lg:flex-row-reverse lg:items-start [@media(min-width:48rem)_and_(min-height:50rem)]:sticky',
         className
       )}
     >
@@ -87,7 +89,8 @@ export function ProductGallery({
             t('storefront.product.no_image')
           )
         }
-        className="lg:flex-1"
+        // Edge to edge on a phone (the layout's 16 px gutters), on the page's grid from `md`.
+        className="-mx-4 md:mx-0 lg:flex-1"
       />
       {media.length > 1 ? (
         <div

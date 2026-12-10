@@ -126,6 +126,21 @@ test.group('T-UI-048 the storefront product page', (group) => {
       assert.isBelow(text.indexOf(before), buttonAt, `${before} comes before Add to cart`)
     }
     assert.notInclude(html, 'data-sticky-buy-bar')
+    // Redesign 2 (08 note 142): the title is set in the display face, and the description and
+    // the details close the buy column, after "Add to cart", leaving the other column to the photos.
+    assert.match(html, /<h1[^>]*class="[^"]*font-display[^"]*"[^>]*>Organic cotton crew tee<\/h1>/)
+    for (const after of ['Description', 'Details']) {
+      assert.isAbove(text.indexOf(after), buttonAt, `${after} comes after Add to cart`)
+    }
+    // Inside the buy column, not merely after it: between the column's opening and the
+    // description's heading no more <div>s close than open.
+    const columnAt = html.indexOf('lg:col-span-5')
+    const headingAt = html.indexOf('>Description</h2>')
+    assert.isAbove(columnAt, 0)
+    assert.isAbove(headingAt, columnAt)
+    const between = html.slice(columnAt, headingAt)
+    const depth = (between.match(/<div/g) ?? []).length - (between.match(/<\/div>/g) ?? []).length
+    assert.isAtLeast(depth, 0, 'the description is inside the buy column')
     assert.deepEqual(jsonLd(html), {
       '@context': 'https://schema.org',
       '@type': 'Product',

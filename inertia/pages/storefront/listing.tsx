@@ -353,8 +353,8 @@ export default function Listing({
           tabIndex={-1}
           className={
             isSearch
-              ? 'font-display mb-3 text-4xl leading-tight font-semibold outline-none md:text-5xl'
-              : 'font-display mb-4 text-5xl leading-none font-semibold outline-none md:text-7xl'
+              ? 'font-display mb-3 text-4xl leading-tight font-semibold break-words outline-none md:text-5xl'
+              : 'font-display mb-4 text-5xl leading-none font-semibold break-words outline-none md:text-7xl'
           }
         >
           {heading}
