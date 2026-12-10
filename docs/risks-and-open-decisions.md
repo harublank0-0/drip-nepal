@@ -252,12 +252,12 @@ Ruling: NFR-PERF-001's LCP p75 ≤ 2.5 s, INP p75 ≤ 200 ms and CLS ≤ 0.1 [A-
         regression guard with its own budget: LCP ≤ 4.5 s and CLS ≤ 0.1 per page, the
         listing's 1 MB transfer unchanged [Assumption], tightened after the storefront
         redesign cuts JavaScript. Real-user collection stays undefined (07 §5.8).
-Evidence: On the lab profile the JavaScript every storefront page loads (about 210 KB
-          compressed) puts LCP over 2.5 s: the home page reached 2.6 s with no JavaScript
-          at all, and about 3 s with it held until the page had loaded, which leaves
-          buttons dead for longer on a slow phone. The same pages paint LCP in 0.7 to
-          0.9 s on a 10 Mbps, 40 ms profile with the same CPU. The job measured 2.7 to
-          4.3 s after the photo work (08 notes 135, 136). The tech lead recommended this.
+Evidence: The lab profile alone puts the home page over 2.5 s (2.6 s with no JavaScript
+          at all), and the JavaScript every storefront page loads (about 210 KB compressed)
+          adds most of the rest; holding it until the page had loaded gave about 3 s and
+          leaves buttons dead for longer on a slow phone. The same pages paint LCP in 0.7 to
+          0.9 s on a 10 Mbps, 40 ms profile with the same CPU. The CI job measured 2.7 s
+          (/cart) to 4.3 s (/men) on #305, after the photo work (08 notes 135, 136). The tech lead recommended this.
 ADR: none
 Docs updated: 01 NFR-PERF-001 (note 62); 02 AC-J01-08 (note 59); 08 §10.1 (note 136);
               10 T-PERF-003 (note 157); 11 §12.3 (note 138); 12 §9 part 7 (note 131);
