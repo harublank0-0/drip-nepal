@@ -4,6 +4,7 @@ import { MenuIcon, XIcon } from 'lucide-react'
 import { t } from '~/lib/i18n'
 import { useModalDialog } from '~/hooks/use_modal_dialog'
 import { AUDIENCES, type CurrentPage } from '~/components/common/category_menu'
+import { ThemeChoice } from '~/components/common/theme_menu'
 import { Button } from '~/components/ui/button'
 
 /*
@@ -107,6 +108,10 @@ export function MobileMenu({ current, account }: { current: CurrentPage; account
                 }}
               >
                 {account}
+              </div>
+              {/* The rule is on a wrapper: on the fieldset it would run through the legend. */}
+              <div className="border-t px-4 py-4">
+                <ThemeChoice />
               </div>
             </div>
           </div>

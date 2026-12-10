@@ -7,6 +7,7 @@ import { SellerSidebar, SELLER_NAV_ID } from '~/components/seller/seller_sidebar
 import { ShopSwitcher } from '~/components/seller/shop_switcher'
 import { SkipLink } from '~/components/common/skip_link'
 import { SignOutButton } from '~/components/common/sign_out_button'
+import { ThemeMenu } from '~/components/common/theme_menu'
 import { t } from '~/lib/i18n'
 
 /*
@@ -45,8 +46,10 @@ export default function SellerLayout({ children }: { children: ReactNode }) {
                 <span className="text-muted-foreground ms-auto truncate text-sm max-sm:hidden">
                   {t('seller.layout.signed_in_as', { email: props.user.email })}
                 </span>
+                {/* The email is hidden below `sm`, so the theme menu takes the push to the end there. */}
+                <ThemeMenu className="ms-auto shrink-0 sm:ms-0" />
                 {/* `logOut`, then history cleared and `/login` (docs/07 §3.11). */}
-                <SignOutButton className="ms-auto shrink-0 sm:ms-0" />
+                <SignOutButton className="shrink-0" />
               </>
             )}
           </div>

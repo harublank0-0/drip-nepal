@@ -4,6 +4,7 @@ import type { Data } from '@generated/data'
 import { memberRoutesOpen } from '@shared/ui/shop_access'
 import { t } from '~/lib/i18n'
 import { SignOutButton } from '~/components/common/sign_out_button'
+import { ThemeMenu } from '~/components/common/theme_menu'
 
 /*
  * The header of the auth and account pages, which the storefront pages
@@ -16,7 +17,8 @@ import { SignOutButton } from '~/components/common/sign_out_button'
  * the `seller_shops` shared prop, ordered by name), where the seller
  * layout's switcher reaches the others. The brand links `/`,
  * the interim home page until M4's (pages/storefront/home.tsx), as a plain
- * link. The wordmark is set in the display face (08 §1.1).
+ * link. The wordmark is set in the display face (08 §1.1). The theme menu
+ * (08 §1.2) ends the row for everyone, signed in or not.
  */
 export function SiteHeader() {
   const { user, seller_shops: shops } = usePage<Data.SharedProps>().props
@@ -30,26 +32,29 @@ export function SiteHeader() {
       >
         {t('common.brand')}
       </a>
-      {user && (
-        <div className="flex flex-wrap items-center gap-3">
-          {shop && (
-            <Link
-              route="seller.overview"
-              routeParams={{ shopSlug: shop.slug }}
-              className="text-link rounded-sm text-sm underline underline-offset-4"
-            >
-              {t('common.account.shop_link')}
-            </Link>
-          )}
+      <div className="flex flex-wrap items-center gap-3">
+        {user && shop && (
           <Link
-            route="account.overview"
+            route="seller.overview"
+            routeParams={{ shopSlug: shop.slug }}
             className="text-link rounded-sm text-sm underline underline-offset-4"
           >
-            {t('common.account.link')}
+            {t('common.account.shop_link')}
           </Link>
-          <SignOutButton />
-        </div>
-      )}
+        )}
+        {user && (
+          <>
+            <Link
+              route="account.overview"
+              className="text-link rounded-sm text-sm underline underline-offset-4"
+            >
+              {t('common.account.link')}
+            </Link>
+            <SignOutButton />
+          </>
+        )}
+        <ThemeMenu />
+      </div>
     </header>
   )
 }
