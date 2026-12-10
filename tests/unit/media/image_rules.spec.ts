@@ -13,8 +13,8 @@ import { DERIVED_WIDTHS, derivedWidthsFor } from '#modules/media/domain/media_li
  * - T-SEC-018: the magic bytes decide before sharp: JPEG, PNG and WebP are
  *   known; SVG, HTML, GIF, TIFF, HEIC, AVIF, PDF and too-short input are
  *   not; and the lockfile resolves sharp at 0.35.4 or later (09 §10.6).
- * - T-MED-001: derivatives at 320, 640, 1024 and 1600 px, never wider than
- *   the image, and one at its own width when it is narrower than 320; the
+ * - T-MED-001: derivatives at 320, 480, 640, 800, 1024, 1280 and 1600 px,
+ *   never wider than the image, and one at its own width when it is narrower than 320; the
  *   final key differs from the upload key, and the derived keys are
  *   content-addressed.
  */
@@ -85,9 +85,11 @@ test.group('T-MED-001 derivative widths and keys', () => {
   test('T-MED-001 an image {width} px wide gets derivatives at {widths}')
     .with([
       { width: 4000, widths: [...DERIVED_WIDTHS] },
-      { width: 1600, widths: [320, 640, 1024, 1600] },
-      { width: 1599, widths: [320, 640, 1024] },
-      { width: 640, widths: [320, 640] },
+      { width: 1600, widths: [320, 480, 640, 800, 1024, 1280, 1600] },
+      { width: 1599, widths: [320, 480, 640, 800, 1024, 1280] },
+      { width: 800, widths: [320, 480, 640, 800] },
+      { width: 640, widths: [320, 480, 640] },
+      { width: 479, widths: [320] },
       { width: 320, widths: [320] },
       { width: 200, widths: [200] },
       { width: 1, widths: [1] },

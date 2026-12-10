@@ -399,7 +399,7 @@ export default function Listing({
                 <ul className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 xl:grid-cols-4">
                   {listing.cards.map((card, index) => (
                     <li key={card.public_id}>
-                      <ProductCard card={card} eager={index < 4} />
+                      <ProductCard card={card} eager={index < 4} priority={index === 0} />
                     </li>
                   ))}
                 </ul>

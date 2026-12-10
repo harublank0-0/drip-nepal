@@ -31,7 +31,8 @@ import { act, configureShipping } from '#tests/support/storefront_products'
  * so the home page's first card and the product page measured, is a tee in
  * four sizes and two colours, so that page renders its variant picker; the
  * others are accessories with one variant. The photos are synthetic, sized like product photos (about 20,
- * 50, 100 and 165 KB of WebP at 320, 640, 1024 and 1600 px), and go through
+ * 50, 100 and 165 KB of WebP at 320, 640, 1024 and 1600 px, with the widths
+ * between), and go through
  * `processUpload` into the public bucket of an S3 server, which serves them
  * to the browser at `MEDIA_PUBLIC_URL`.
  *

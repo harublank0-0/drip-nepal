@@ -16,6 +16,7 @@ import {
   neighboursOf,
   noticeKey,
   noticeText,
+  priorityPhotoLine,
   quantityLocked,
   removableLines,
   removedRowOf,
@@ -38,6 +39,8 @@ import { cartFailure, cartPropsToReload, quantityOptions, writeGate } from '#sha
  * page keeps until they are dismissed, where a removed line's row sits, and
  * what a failed write means. Two shops: the first with a price change, low
  * stock and a plain line, the second with a sold-out and an unavailable line.
+ * T-UI-052 (its unit part): the one line photo that loads eagerly at high
+ * priority, the cart page's LCP element (docs/08 §10.4).
  */
 const npr = (amountMinor: number) => ({ amount_minor: amountMinor, currency: 'NPR' })
 
@@ -649,4 +652,31 @@ test.group('T-UI-016 what a failed cart write means', () => {
     .run(({ assert }, { outcome, expected }) => {
       assert.equal(cartFailure(outcome), expected)
     })
+})
+
+test.group('T-UI-052 the line photo that loads first', () => {
+  const photo = (id: string) => ({
+    alt: id,
+    src: `https://media.example/${id}-320.webp`,
+    srcset: '',
+  })
+
+  test('T-UI-052 the first line with a photo, across the shops, is the one high-priority photo', ({
+    assert,
+  }) => {
+    const cart = cartOf([])
+    cart.shops[0].items = [
+      line('a'),
+      line('b', { image: photo('b') }),
+      line('c', { image: photo('c') }),
+    ]
+    cart.shops[1].items = [line('d', { image: photo('d') })]
+    assert.equal(priorityPhotoLine(cart), 'b')
+    cart.shops[0].items = [line('a'), line('b', { image: { alt: 'b', src: '', srcset: '' } })]
+    assert.equal(priorityPhotoLine(cart), 'd')
+  })
+
+  test('T-UI-052 a cart without photos has none', ({ assert }) => {
+    assert.isNull(priorityPhotoLine(cartOf([])))
+  })
 })
