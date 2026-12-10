@@ -290,7 +290,10 @@ test.group('T-SEC-101 limiter keys and the client address', () => {
     const row = await db.from('rate_limits').where('key', `rlflx:${key}`).firstOrFail()
     assert.equal(row.points, 1)
     assert.isAtMost(row.key.length, 255)
-    for (const leak of [local, 'example.com', ip, ip.split(':')[2]]) {
+    // The client network (the first four groups) in its written form: a single group is one to
+    // four hex digits, which a 64-digit hash contains by chance (about 1 run in 70 for three).
+    const network = ip.split(':').slice(0, 4).join(':')
+    for (const leak of [local, 'example.com', ip, network]) {
       assert.notInclude(row.key, leak)
     }
     await forget('login_acct_ip', email, clientNetwork(ip))
