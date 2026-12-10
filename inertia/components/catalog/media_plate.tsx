@@ -24,6 +24,7 @@ export function MediaPlate({
   priority = false,
   emptyLabel,
   className,
+  imageClassName,
 }: {
   image: PlateImage
   sizes: string
@@ -32,6 +33,8 @@ export function MediaPlate({
   priority?: boolean
   emptyLabel?: ReactNode
   className?: string
+  // On the photo only (a sold-out card greys it; the "no image" text keeps its contrast).
+  imageClassName?: string
 }) {
   return (
     <div
@@ -46,7 +49,11 @@ export function MediaPlate({
           loading={priority ? 'eager' : loading}
           fetchPriority={priority ? 'high' : undefined}
           decoding="async"
-          className={cn('h-full w-full', fit === 'cover' ? 'object-cover' : 'object-contain')}
+          className={cn(
+            'h-full w-full',
+            fit === 'cover' ? 'object-cover' : 'object-contain',
+            imageClassName
+          )}
         />
       ) : emptyLabel ? (
         <div className="text-muted-foreground flex h-full items-center justify-center p-4 text-center text-sm">

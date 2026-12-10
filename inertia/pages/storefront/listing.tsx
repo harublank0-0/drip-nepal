@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type CSSProperties,
@@ -9,7 +10,7 @@ import {
 } from 'react'
 import { Head } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
-import { ChevronRightIcon, SlidersHorizontalIcon } from 'lucide-react'
+import { ChevronRightIcon, SlidersHorizontalIcon, XIcon } from 'lucide-react'
 import { formatNPR } from '@shared/format/money'
 import { listingCardPlacement } from '@shared/ui/listing_grid'
 import {
@@ -27,9 +28,10 @@ import type { InertiaProps } from '~/types'
 import { announce } from '~/lib/announce'
 import { t } from '~/lib/i18n'
 import { useListingFilters } from '~/hooks/use_listing_filters'
+import { useModalDialog } from '~/hooks/use_modal_dialog'
 import { Button } from '~/components/ui/button'
-import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from '~/components/ui/sheet'
 import { EmptyState } from '~/components/common/empty_state'
+import { DialogLiveRegions } from '~/components/common/live_regions'
 import { PageSeo } from '~/components/seo/page_seo'
 import { SocialMeta } from '~/components/seo/social_meta'
 import { FilterChips, type FilterChip } from '~/components/catalog/filter_chips'
@@ -50,9 +52,10 @@ import { SortSelect } from '~/components/catalog/sort_select'
  * `/men`, `/women`, the navigation entries, `/c/{categorySlug}` and
  * `/search`. The server reads every filter from the URL and decides the
  * canonical link and robots tag (part 3d-i-a). This page renders the
- * heading, the filter panel (a sidebar on wide screens, a sheet on phones),
- * the toolbar (on `/search` the search field; the count, the sort and the
- * applied filters as chips), the grid and the page links (part 3d-i-b).
+ * heading, the filter panel (a sidebar on wide screens, a sheet on phones, a
+ * native modal `<dialog>` as the header's menu is; redesign 2), the toolbar
+ * (on `/search` the search field; the count, the sort and the applied
+ * filters as chips), the grid and the page links (part 3d-i-b).
  *
  * - A filter, sort or search change is a filter visit (`applyFilters`):
  *   focus stays on the control, and the new count is announced politely
@@ -248,10 +251,33 @@ export default function Listing({
   const headingRef = useRef<HTMLHeadingElement>(null)
   const focusHeading = useCallback(() => headingRef.current?.focus(), [])
 
-  const [sheetOpen, setSheetOpen] = useState(false)
-  // "Show results" closes the sheet onto the results heading, not the Filters button.
-  const closeToHeading = useRef(false)
-  // "Clear all" mounts the panels again, so a typed amount and its error go too.
+  /*
+   * The phone sheet. Its filter visits keep it open (`closeOnVisit: false`); "Show results"
+   * closes it onto the results heading, not the Filters button.
+   */
+  const filtersButton = useRef<HTMLButtonElement>(null)
+  const {
+    ref: sheetRef,
+    open: sheetOpen,
+    show: showSheet,
+    close: closeSheet,
+  } = useModalDialog(filtersButton, { closeOnVisit: false })
+  const sheetTitleId = useId()
+  // The sheet belongs to narrow screens: past `lg` the Filters button is hidden, so it closes.
+  useEffect(() => {
+    if (!sheetOpen) return
+    const wide = window.matchMedia('(min-width: 64rem)')
+    const onChange = () => {
+      if (wide.matches) closeSheet()
+    }
+    wide.addEventListener('change', onChange)
+    return () => wide.removeEventListener('change', onChange)
+  }, [sheetOpen, closeSheet])
+  /*
+   * "Clear all" mounts the panels again, so a typed amount and its error go too, and the
+   * groups return to their arrival state (only the first open): the one visit that may fold
+   * a group the shopper opened, on purpose (08 note 141).
+   */
   const [panels, setPanels] = useState(0)
   function clearAll() {
     setPanels((count) => count + 1)
@@ -283,8 +309,8 @@ export default function Listing({
         id === FILTER_FORM
           ? undefined
           : () => {
-              closeToHeading.current = true
-              setSheetOpen(false)
+              closeSheet()
+              focusHeading()
             }
       }
       footer={footer}
@@ -327,8 +353,8 @@ export default function Listing({
           tabIndex={-1}
           className={
             isSearch
-              ? 'font-heading mb-3 text-xl font-semibold tracking-tight outline-none'
-              : 'font-heading mb-4 text-2xl font-semibold tracking-tight outline-none md:text-3xl'
+              ? 'font-display mb-3 text-4xl leading-tight font-semibold outline-none md:text-5xl'
+              : 'font-display mb-4 text-5xl leading-none font-semibold outline-none md:text-7xl'
           }
         >
           {heading}
@@ -354,10 +380,13 @@ export default function Listing({
                 <p className="text-muted-foreground text-sm">{countText(meta, query.q)}</p>
                 <div className="flex items-center gap-2">
                   <Button
+                    ref={filtersButton}
                     type="button"
                     variant="outline"
+                    aria-haspopup="dialog"
+                    aria-expanded={sheetOpen}
                     className="h-9 lg:hidden"
-                    onClick={() => setSheetOpen(true)}
+                    onClick={showSheet}
                   >
                     <SlidersHorizontalIcon aria-hidden="true" />
                     {t('storefront.filters.open', { count: chips.length })}
@@ -470,33 +499,51 @@ export default function Listing({
           </div>
         </div>
       </div>
-      <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-        <SheetContent
-          side="left"
-          className="w-[22rem] max-w-[90vw]"
-          onCloseAutoFocus={(event) => {
-            if (!closeToHeading.current) return
-            closeToHeading.current = false
-            event.preventDefault()
-            focusHeading()
-          }}
-        >
-          <SheetHeader className="border-b">
-            <SheetTitle>{t('storefront.filters.heading')}</SheetTitle>
-          </SheetHeader>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4">
-            {filterPanel(`${FILTER_FORM}-sheet`)}
+      <dialog
+        ref={sheetRef}
+        aria-labelledby={sheetTitleId}
+        className="bg-background text-foreground open:animate-in open:fade-in-0 open:slide-in-from-left-10 m-0 h-dvh max-h-none w-[22rem] max-w-[90vw] overflow-hidden border-r p-0 duration-200 backdrop:bg-black/50"
+      >
+        {sheetOpen ? (
+          <div className="flex h-full flex-col">
+            {/* The page behind is inert while the sheet is open: the new count is read from here. */}
+            <DialogLiveRegions />
+            <div className="flex shrink-0 items-center justify-between border-b py-1 ps-4 pe-2">
+              <h2 id={sheetTitleId} className="text-base font-semibold">
+                {t('storefront.filters.heading')}
+              </h2>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-11"
+                onClick={closeSheet}
+              >
+                <XIcon aria-hidden="true" className="size-5" />
+                <span className="sr-only">{t('storefront.filters.close')}</span>
+              </Button>
+            </div>
+            {/* `relative`: the panel's visually hidden labels and inputs are placed against the
+                scroller, so they scroll with it and the dialog itself never scrolls. */}
+            <div className="relative min-h-0 flex-1 overflow-y-auto px-4">
+              {filterPanel(`${FILTER_FORM}-sheet`)}
+            </div>
+            <div className="shrink-0 border-t p-4">
+              {/* Submits the sheet's form: its typed price is applied, or kept in view with its error. */}
+              <Button
+                type="submit"
+                form={`${FILTER_FORM}-sheet`}
+                aria-busy={pending}
+                className="w-full"
+              >
+                {meta.total_is_capped
+                  ? t('storefront.filters.show_results_capped', { count: meta.total })
+                  : t('storefront.filters.show_results', { count: meta.total })}
+              </Button>
+            </div>
           </div>
-          <SheetFooter className="border-t">
-            {/* Submits the sheet's form: its typed price is applied, or kept in view with its error. */}
-            <Button type="submit" form={`${FILTER_FORM}-sheet`} aria-busy={pending}>
-              {meta.total_is_capped
-                ? t('storefront.filters.show_results_capped', { count: meta.total })
-                : t('storefront.filters.show_results', { count: meta.total })}
-            </Button>
-          </SheetFooter>
-        </SheetContent>
-      </Sheet>
+        ) : null}
+      </dialog>
     </>
   )
 }

@@ -104,6 +104,20 @@ test.group('T-UI-046 the storefront listing pages', () => {
     )
   })
 
+  test('T-UI-046 the page heading is set in the display face; a search heading is smaller', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    await listed(shop, { title: 'Heading tee', audience: [await valueId('audience', 'men')] })
+    const men = await testBrowser().request('/men')
+    assert.match(await men.text(), /<h1[^>]*\bfont-display\b[^>]*\btext-5xl\b[^>]*>Men<\/h1>/)
+    const search = await testBrowser().request('/search')
+    assert.match(
+      await search.text(),
+      /<h1[^>]*\bfont-display\b[^>]*\btext-4xl\b[^>]*>Search products<\/h1>/
+    )
+  })
+
   test('T-UI-046 an unknown navigation entry or category is the 404 page', async ({ assert }) => {
     for (const path of ['/men/unknown', '/c/no-such-category', '/c/T-Shirts', '/kids']) {
       const response = await status(path)

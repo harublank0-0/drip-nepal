@@ -1,9 +1,12 @@
 import { useState, type KeyboardEvent, type ReactNode } from 'react'
+import { ChevronDownIcon } from 'lucide-react'
 import { minorToRupeesText, parseRupeesToMinor } from '@shared/format/money'
 import {
+  appliedInGroup,
   LISTING_DEFAULT_PER_PAGE,
   toggleBrand,
   toggleValue,
+  type FilterGroup,
   type ListingUrlState,
 } from '@shared/ui/listing_url'
 import { t } from '~/lib/i18n'
@@ -20,8 +23,8 @@ import { MoneyInput } from '~/components/forms/money_input'
  * - On `/search` only, the category (the path carries it elsewhere): the
  *   top-level categories, and the children of each one on the way to the
  *   chosen one. A page whose path sets the audience offers no audience.
- * - The attribute values the page's category may use, with colour
- *   swatches; the brands of listed products.
+ * - The attribute values the page's category may use: sizes and the like as
+ *   toggle boxes, colours with swatches; the brands of listed products.
  * - The price in rupees, two number inputs (no slider is needed, SC 2.5.7),
  *   applied when a field is left or Enter is pressed in it, turned into paisa
  *   with `parseRupeesToMinor`. An amount it cannot read, or a maximum below
@@ -30,6 +33,14 @@ import { MoneyInput } from '~/components/forms/money_input'
  *   without JavaScript. The slider of 08 §4.3 waits for a read of the
  *   listing's price range.
  * - In stock only.
+ * - Each group is a native `<details>` (redesign 2): its `<summary>` is the
+ *   visible name, with "n selected" when the group holds applied values, and
+ *   the `<fieldset>` inside keeps the name as a screen-reader-only legend.
+ *   A group starts open when it holds an applied value, and the first group
+ *   always starts open; that is decided once, when the group mounts, so a
+ *   filter visit never opens or closes a group under the shopper's hand.
+ *   The inputs of a closed group are still in the form, so the form without
+ *   JavaScript submits all of them.
  */
 export type Facet = {
   code: string
@@ -54,12 +65,42 @@ export function categoryTrail(nodes: CategoryOption[], slug: string): CategoryOp
 
 const rupees = (minor: number | null) => (minor === null ? '' : minorToRupeesText(minor))
 
-function Group({ legend, children }: { legend: string; children: ReactNode }) {
+function Group({
+  legend,
+  count,
+  first = false,
+  children,
+}: {
+  legend: string
+  // How many values the group applies (`appliedInGroup`).
+  count: number
+  first?: boolean
+  children: ReactNode
+}) {
+  // Read once: the server and the first client render agree, and the browser keeps the
+  // shopper's own toggles (`open` never changes, so React never writes it again).
+  const [open] = useState(first || count > 0)
   return (
-    <fieldset className="border-b pb-4 last:border-b-0">
-      <legend className="mb-2 text-sm font-medium">{legend}</legend>
-      {children}
-    </fieldset>
+    <details open={open} className="group border-b last-of-type:border-b-0">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+        {legend}{' '}
+        <span className="flex items-center gap-2">
+          {count > 0 ? (
+            <span className="text-muted-foreground text-xs font-normal">
+              {t('storefront.filters.group_selected', { count })}
+            </span>
+          ) : null}
+          <ChevronDownIcon
+            aria-hidden="true"
+            className="size-4 transition-transform group-open:rotate-180"
+          />
+        </span>
+      </summary>
+      <fieldset className="pb-4">
+        <legend className="sr-only">{legend}</legend>
+        {children}
+      </fieldset>
+    </details>
   )
 }
 
@@ -89,6 +130,42 @@ function Choice({
         className="accent-primary size-4 shrink-0"
       />
       {children}
+    </label>
+  )
+}
+
+// A value that is a short label (a size) as a box that is filled when ticked; the checkbox is
+// the real control, hidden from sight but not from assistive technology or the keyboard.
+function ToggleBox({
+  name,
+  value,
+  checked,
+  onChange,
+  children,
+}: {
+  name: string
+  value: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+  children: ReactNode
+}) {
+  return (
+    // `relative`: the hidden checkbox is placed against its label, so it scrolls with the panel.
+    <label className="relative block cursor-pointer">
+      <input
+        type="checkbox"
+        name={name}
+        value={value}
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="peer sr-only"
+      />
+      {/* 44 px high on phones, 36 px from `lg` (08 §6.4). In forced colours a ticked box takes
+          the system's selection colours, and the focus outline (not a shadow) stays, in the
+          system's text colour so it shows on a ticked box too. */}
+      <span className="peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:outline-ring hover:border-foreground forced-colors:peer-checked:bg-[Highlight] forced-colors:peer-checked:text-[HighlightText] forced-colors:peer-checked:forced-color-adjust-none forced-colors:peer-focus-visible:outline-[CanvasText] flex min-h-11 items-center justify-center border px-1 text-center text-sm tabular-nums peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 lg:min-h-9">
+        {children}
+      </span>
     </label>
   )
 }
@@ -172,6 +249,17 @@ export function ListingFilters({
 
   const trail = state.category === null ? [] : (categoryTrail(categories, state.category) ?? [])
   const open = new Set(trail.map((node) => node.slug))
+  // The group at the top of the panel, which always starts open.
+  const shownFacets = facets.filter((facet) => facet.values.length > 0)
+  const firstGroup =
+    categories.length > 0
+      ? 'category'
+      : shownFacets.length > 0
+        ? 'facet'
+        : brands.length > 0
+          ? 'brand'
+          : 'price'
+  const count = (group: FilterGroup) => appliedInGroup(state, group)
   function categoryLevel(nodes: CategoryOption[], depth: number): ReactNode {
     return (
       <ul className={depth > 0 ? 'ms-6' : undefined}>
@@ -204,22 +292,29 @@ export function ListingFilters({
       id={id}
       method="get"
       action={path}
-      className="flex flex-col gap-4"
+      className="flex flex-col"
       onSubmit={(event) => {
         event.preventDefault()
         const form = event.currentTarget
         if (applyPrice()) {
           onSubmitted?.()
         } else {
-          // Once the error is rendered.
-          window.requestAnimationFrame(() =>
-            form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
-          )
+          // Once the error is rendered; a group the shopper closed is opened to show it.
+          window.requestAnimationFrame(() => {
+            const field = form.querySelector<HTMLElement>('[aria-invalid="true"]')
+            const group = field?.closest('details')
+            if (group) group.open = true
+            field?.focus()
+          })
         }
       }}
     >
       {categories.length > 0 ? (
-        <Group legend={t('storefront.filters.category')}>
+        <Group
+          legend={t('storefront.filters.category')}
+          count={count({ kind: 'category' })}
+          first={firstGroup === 'category'}
+        >
           <Choice
             type="radio"
             name="category"
@@ -236,11 +331,15 @@ export function ListingFilters({
           {categoryLevel(categories, 0)}
         </Group>
       ) : null}
-      {facets
-        .filter((facet) => facet.values.length > 0)
-        .map((facet) => (
-          <Group key={facet.code} legend={facet.name}>
-            <ul className={facet.code === 'color' ? undefined : 'grid grid-cols-2 gap-x-2'}>
+      {shownFacets.map((facet, index) => (
+        <Group
+          key={facet.code}
+          legend={facet.name}
+          count={count({ kind: 'facet', code: facet.code })}
+          first={firstGroup === 'facet' && index === 0}
+        >
+          {facet.code === 'color' ? (
+            <ul className="grid grid-cols-2 gap-x-2">
               {facet.values.map((value) => (
                 <li key={value.code}>
                   <Choice
@@ -255,7 +354,7 @@ export function ListingFilters({
                     {value.swatch_hex ? (
                       <span
                         aria-hidden="true"
-                        className="size-4 shrink-0 rounded-full border"
+                        className="size-5 shrink-0 rounded-full border"
                         style={{ backgroundColor: value.swatch_hex }}
                       />
                     ) : null}
@@ -264,10 +363,32 @@ export function ListingFilters({
                 </li>
               ))}
             </ul>
-          </Group>
-        ))}
+          ) : (
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-1.5">
+              {facet.values.map((value) => (
+                <li key={value.code}>
+                  <ToggleBox
+                    name={facet.code}
+                    value={value.code}
+                    checked={(state.values[facet.code] ?? []).includes(value.code)}
+                    onChange={(on) =>
+                      onChange((current) => toggleValue(current, facet.code, value.code, on))
+                    }
+                  >
+                    {value.label}
+                  </ToggleBox>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Group>
+      ))}
       {brands.length > 0 ? (
-        <Group legend={t('storefront.filters.brand')}>
+        <Group
+          legend={t('storefront.filters.brand')}
+          count={count({ kind: 'brand' })}
+          first={firstGroup === 'brand'}
+        >
           <ul>
             {brands.map((brand) => (
               <li key={brand.slug}>
@@ -285,7 +406,11 @@ export function ListingFilters({
           </ul>
         </Group>
       ) : null}
-      <Group legend={t('storefront.filters.price')}>
+      <Group
+        legend={t('storefront.filters.price')}
+        count={count({ kind: 'price' })}
+        first={firstGroup === 'price'}
+      >
         <div className="grid grid-cols-2 gap-2">
           <MoneyInput
             id={`${id}-price-min`}
@@ -315,7 +440,7 @@ export function ListingFilters({
           <input type="hidden" name="price_max_minor" value={state.priceMaxMinor} />
         )}
       </Group>
-      <Group legend={t('storefront.filters.availability')}>
+      <Group legend={t('storefront.filters.availability')} count={count({ kind: 'availability' })}>
         <Choice
           type="checkbox"
           name="in_stock"

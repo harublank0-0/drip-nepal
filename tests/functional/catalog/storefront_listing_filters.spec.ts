@@ -16,6 +16,12 @@ import { activeShop, listed, valueId } from '#tests/support/listings'
  *   for a browser without JavaScript; a page whose path sets the audience
  *   offers none, and only `/search` offers the category; the brand filter
  *   offers the brands of listed products, by name.
+ * - T-UI-047 (redesign 2): each group of the panel is a native `<details>` named
+ *   by its `<summary>`, with "n selected" when the URL applies a value of it;
+ *   a group is open in the server HTML when it holds an applied value, and
+ *   the first group always is; a size is still a real checkbox named by its
+ *   facet (the toggle box is its label); the phone sheet is a `<dialog>` whose
+ *   content renders only once opened, so the HTML holds one filter form.
  * - T-CAT-110 (partly): on `/search` the query, the category and the
  *   refinements combine, and the category choices stay the same whichever
  *   category is chosen.
@@ -64,6 +70,25 @@ function tag(body: string, kind: string, wanted: Record<string, string>) {
   return tags(body, kind).find((attributes) =>
     Object.entries(wanted).every(([key, value]) => attributes.get(key) === value)
   )
+}
+
+// The filter groups of the panel's form: each `<details>`, with its name (the summary's own text),
+// the summary's whole text (the name and "n selected"), whether it is open, and its body.
+function filterGroups(body: string) {
+  const start = body.indexOf('<form id="listing-filters"')
+  const form = body.slice(start, body.indexOf('</form>', start))
+  return [...form.matchAll(/<details\b([^>]*)>([\s\S]*?)<\/details>/g)].map((match) => {
+    const summary = /<summary\b[^>]*>([\s\S]*?)<\/summary>/.exec(match[2])?.[1] ?? ''
+    return {
+      name: summary.split('<')[0].trim(),
+      summary: summary
+        .replaceAll(/<[^>]*>/g, ' ')
+        .replaceAll(/\s+/g, ' ')
+        .trim(),
+      open: tags(`<details${match[1]}>`, 'details')[0].has('open'),
+      body: match[2],
+    }
+  })
 }
 
 // A brand named `prefix …`, its slug from `slugPrefix`, so name and slug order can differ.
@@ -122,6 +147,81 @@ test.group('T-UI-047 the listing filters', () => {
     // The path sets the audience, and only /search takes a category.
     assert.isNull(checked(page.body, 'audience', 'men'))
     assert.isNull(checked(page.body, 'category', 'footwear'))
+  })
+
+  test('T-UI-047 each filter group is a disclosure; one that holds a value is open and counts it', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    await listed(shop, { title: 'Disclosure tee', audience: [await valueId('audience', 'men')] })
+    const page = await html('/men?apparel_size=l&apparel_size=m&in_stock=true')
+    assert.equal(page.status, 200)
+    const groups = filterGroups(page.body)
+    const named = (name: string) => groups.find((group) => group.name === name)
+    assert.includeMembers(
+      groups.map((group) => group.name),
+      ['Size', 'Colour', 'Price, in rupees', 'Availability']
+    )
+    // A group that holds applied values is open and says how many.
+    assert.isTrue(named('Size')?.open)
+    assert.equal(named('Size')?.summary, 'Size 2 selected')
+    assert.isTrue(named('Availability')?.open)
+    assert.equal(named('Availability')?.summary, 'Availability 1 selected')
+    // One that holds none, and is not first, starts closed with no count.
+    for (const name of ['Colour', 'Price, in rupees']) {
+      assert.isFalse(named(name)?.open, name)
+      assert.equal(named(name)?.summary, name)
+    }
+    // A closed group's inputs are still in the form, so the form without JavaScript sends them.
+    assert.isFalse(checked(page.body, 'color', 'black'))
+    // The name is the summary; the fieldset inside keeps it as a legend for screen readers.
+    for (const group of groups) {
+      assert.match(group.body, /<fieldset\b/, group.name)
+      assert.include(group.body, `<legend class="sr-only">${group.name}</legend>`)
+    }
+    // A size is a real checkbox with its facet's name, drawn as a toggle box.
+    const sizes = tags(named('Size')?.body ?? '', 'input')
+    assert.isAbove(sizes.length, 1)
+    for (const input of sizes) {
+      assert.equal(input.get('type'), 'checkbox')
+      assert.equal(input.get('name'), 'apparel_size')
+      assert.include(input.get('class') ?? '', 'sr-only')
+    }
+    assert.isTrue(checked(page.body, 'apparel_size', 'l'))
+    assert.isTrue(checked(page.body, 'apparel_size', 'm'))
+    assert.isFalse(checked(page.body, 'apparel_size', 's'))
+    // A colour keeps its checkbox row, not a box.
+    const colours = tags(named('Colour')?.body ?? '', 'input')
+    assert.isNotEmpty(colours)
+    for (const input of colours) assert.notInclude(input.get('class') ?? '', 'sr-only')
+  })
+
+  test('T-UI-047 without a filter only the first group is open, and none counts a value', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    await listed(shop, { title: 'Closed groups tee', audience: [await valueId('audience', 'men')] })
+    const page = await html('/men')
+    const groups = filterGroups(page.body)
+    assert.isAbove(groups.length, 2)
+    assert.isTrue(groups[0].open)
+    for (const group of groups.slice(1)) assert.isFalse(group.open, group.name)
+    for (const group of groups) assert.notInclude(group.summary, 'selected', group.name)
+  })
+
+  test('T-UI-047 a price makes its group open; the phone sheet is not in the server HTML', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    await listed(shop, { title: 'Priced tee', audience: [await valueId('audience', 'men')] })
+    const page = await html('/men?price_min_minor=100000')
+    const price = filterGroups(page.body).find((group) => group.name === 'Price, in rupees')
+    assert.isTrue(price?.open)
+    assert.equal(price?.summary, 'Price, in rupees 1 selected')
+    // The sheet's `<dialog>` is rendered shut and empty: one filter form, no sheet form or title.
+    assert.notInclude(page.body, 'listing-filters-sheet')
+    assert.notInclude(page.body, 'Close filters')
+    assert.equal(page.body.split('<form id="listing-filters"').length - 1, 1)
   })
 
   test('T-UI-047 a category page offers the audience; /search the category and the field', async ({

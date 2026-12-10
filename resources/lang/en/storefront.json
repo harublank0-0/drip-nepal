@@ -52,6 +52,8 @@
   "filters.chip_price_min": "Price: from {min}",
   "filters.chip_price_max": "Price: up to {max}",
   "filters.clear_all": "Clear all",
+  "filters.group_selected": "{count} selected",
+  "filters.close": "Close filters",
   "sort.label": "Sort by",
   "sort.relevance": "Best match",
   "sort.newest": "Newest",
