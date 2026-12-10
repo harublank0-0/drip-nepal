@@ -52,5 +52,10 @@
   "legal.terms": "Terms of use",
   "legal.privacy": "Privacy notice",
   "legal.version": "version {version}",
-  "legal.draft": "draft"
+  "legal.draft": "draft",
+  "theme.label": "Theme",
+  "theme.current": "Theme: {choice}",
+  "theme.light": "Light",
+  "theme.dark": "Dark",
+  "theme.system": "System"
 }

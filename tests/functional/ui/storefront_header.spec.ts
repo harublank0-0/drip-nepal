@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import { NAVIGATION } from '#shared/catalog/navigation'
+import env from '#start/env'
 import { testBrowser } from '#tests/support/browser'
 
 /*
@@ -53,7 +54,8 @@ test.group('T-UI-050 the storefront header', () => {
   }) => {
     const page = await html('/')
     const header = headerOf(markup(page.body))
-    const menus = header.match(/<details\b[\s\S]*?<\/details>/g) ?? []
+    // The category menus by their name: the theme menu is a disclosure too.
+    const menus = header.match(/<details\b[^>]*name="header-categories"[\s\S]*?<\/details>/g) ?? []
     assert.lengthOf(menus, 2)
     for (const [index, [audience, label]] of [
       ['men', 'Men'],
@@ -97,5 +99,35 @@ test.group('T-UI-050 the storefront header', () => {
     const login = await html('/login')
     const page = markup(login.body)
     assert.notInclude(page, 'aria-label="Main"')
+    // The compact header still ends with the theme menu (08 §1.2).
+    assert.include(headerOf(page), '>Theme: Light</span>')
   })
+
+  test('T-UI-050 the theme menu marks the stored choice, between search and sign in ({cookie})')
+    .with([
+      { cookie: '(none)', send: undefined, label: 'Light', checked: 'light' },
+      { cookie: 'light', send: 'light', label: 'Light', checked: 'light' },
+      { cookie: 'dark', send: 'dark', label: 'Dark', checked: 'dark' },
+      { cookie: 'system', send: 'system', label: 'System', checked: 'system' },
+    ])
+    .run(async ({ assert }, { send, label, checked }) => {
+      // `fetch`, not the test browser: the request carries only the theme cookie.
+      const response = await fetch(`http://${env.get('HOST')}:${env.get('PORT')}/men`, {
+        headers: send === undefined ? {} : { Cookie: `dn_theme=${send}` },
+      })
+      const header = headerOf(markup(await response.text()))
+      const menu =
+        header.match(/<details\b(?![^>]*header-categories)[\s\S]*?<\/details>/)?.[0] ?? ''
+      assert.include(menu, `>Theme: ${label}</span>`)
+      const radios = [...menu.matchAll(/<input type="radio"[^>]*>/g)].map((match) => match[0])
+      const valueOf = (radio: string) => radio.match(/value="(\w+)"/)?.[1]
+      assert.deepEqual(radios.map(valueOf), ['light', 'dark', 'system'])
+      assert.deepEqual(radios.filter((radio) => /\schecked(=|\s|\/|>)/.test(radio)).map(valueOf), [
+        checked,
+      ])
+      const search = header.indexOf('>Search</span>')
+      const theme = header.indexOf('>Theme: ')
+      const signIn = header.indexOf('>Sign in</a>')
+      assert.isTrue(search < theme && theme < signIn, `${[search, theme, signIn]}`)
+    })
 })

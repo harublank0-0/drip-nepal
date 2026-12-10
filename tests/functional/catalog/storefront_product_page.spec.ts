@@ -287,7 +287,10 @@ test.group('T-UI-015 the variant a shared link names', (group) => {
     const soldOutPage = await request(`${path}?variant=${blackL}`)
     const html = markup(await soldOutPage.text())
     assert.include(html, 'The option in your link (Black, L) is sold out.')
-    assert.notMatch(html, /<input[^>]*type="radio"[^>]*checked=""/)
+    // No option is chosen. After the header, whose theme menu always has its stored choice checked.
+    const content = html.slice(html.indexOf('</header>'))
+    assert.isAbove(html.indexOf('</header>'), 0)
+    assert.notMatch(content, /<input[^>]*type="radio"[^>]*checked=""/)
     for (const value of [
       'nope',
       made.variants.get('PL') ?? '00000000-0000-0000-0000-000000000000',

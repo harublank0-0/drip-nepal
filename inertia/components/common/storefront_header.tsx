@@ -9,6 +9,7 @@ import { MobileMenu } from '~/components/common/mobile_menu'
 import { SignOutButton } from '~/components/common/sign_out_button'
 import { Wordmark } from '~/components/common/wordmark'
 import { SearchModal } from '~/components/search/search_modal'
+import { ThemeMenu } from '~/components/common/theme_menu'
 
 /*
  * The storefront header (docs/08 §2.7, §1.1; R1-S part 3d-iii-b; redesign 2):
@@ -87,6 +88,8 @@ export function StorefrontHeader() {
         </Link>
         <div className="flex items-center justify-end gap-1 lg:gap-3">
           <SearchModal />
+          {/* From `lg`; below it the theme is chosen in the phone menu. */}
+          <ThemeMenu className="hidden lg:block" />
           <div className="hidden items-center gap-4 lg:flex">{accountLinks(ACCOUNT_LINK)}</div>
           <Link
             href="/cart"

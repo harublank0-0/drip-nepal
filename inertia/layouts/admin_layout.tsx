@@ -6,6 +6,7 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from '~/components/ui/s
 import { AdminSidebar, ADMIN_NAV_ID } from '~/components/admin/admin_sidebar'
 import { SkipLink } from '~/components/common/skip_link'
 import { SignOutButton } from '~/components/common/sign_out_button'
+import { ThemeMenu } from '~/components/common/theme_menu'
 import { t } from '~/lib/i18n'
 
 /*
@@ -41,6 +42,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                 <span className="text-muted-foreground ms-auto truncate text-sm">
                   {t('admin.layout.signed_in_as', { email: props.user.email })}
                 </span>
+                <ThemeMenu className="shrink-0" />
                 {/* `logOut`, then history cleared and `/login` (docs/07 §3.11). */}
                 <SignOutButton className="shrink-0" />
               </>
