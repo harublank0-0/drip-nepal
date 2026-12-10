@@ -11,6 +11,7 @@ import { Head } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import { ChevronRightIcon, SlidersHorizontalIcon } from 'lucide-react'
 import { formatNPR } from '@shared/format/money'
+import { listingCardPlacement } from '@shared/ui/listing_grid'
 import {
   clearRefinements,
   hasRefinements,
@@ -399,7 +400,7 @@ export default function Listing({
                 <ul className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 xl:grid-cols-4">
                   {listing.cards.map((card, index) => (
                     <li key={card.public_id}>
-                      <ProductCard card={card} eager={index < 4} priority={index === 0} />
+                      <ProductCard card={card} {...listingCardPlacement(index)} />
                     </li>
                   ))}
                 </ul>
