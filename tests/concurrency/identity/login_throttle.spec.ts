@@ -1,5 +1,5 @@
 import { test } from '@japa/runner'
-import { randomInt, randomUUID } from 'node:crypto'
+import { createHmac, randomInt, randomUUID } from 'node:crypto'
 import { IncomingMessage } from 'node:http'
 import { Socket } from 'node:net'
 import db from '@adonisjs/lucid/services/db'
@@ -11,6 +11,7 @@ import { errors as authErrors } from '@adonisjs/auth'
 import { errors as limiterErrors } from '@adonisjs/limiter'
 import env from '#start/env'
 import { http } from '#config/app'
+import { hmacKeys } from '#config/crypto'
 import { DomainError } from '#exceptions/domain_error'
 import { toProblem } from '#exceptions/to_problem'
 import { throttledLogin } from '#modules/identity/internal/login_throttle'
@@ -290,7 +291,16 @@ test.group('T-SEC-101 limiter keys and the client address', () => {
     const row = await db.from('rate_limits').where('key', `rlflx:${key}`).firstOrFail()
     assert.equal(row.points, 1)
     assert.isAtMost(row.key.length, 255)
-    for (const leak of [local, 'example.com', ip, ip.split(':')[2]]) {
+    // The key is the keyed hash of 06 §9.1 and 04a §15.4, computed here on its own: the HMAC-SHA256,
+    // with the limiter key, of the email and the client network as a JSON array. An unkeyed hash,
+    // or the parts stored in any encoding, fails here. (A single address group is one to four hex
+    // digits, which a 64-digit hash can contain by chance, so no group is checked by absence.)
+    const network = `${ip.split(':').slice(0, 4).join(':')}::/64`
+    const expected = createHmac('sha256', hmacKeys.limiter.release())
+      .update(JSON.stringify([email, network]))
+      .digest('hex')
+    assert.equal(row.key, `rlflx:login:acct_ip:${expected}`)
+    for (const leak of [local, 'example.com']) {
       assert.notInclude(row.key, leak)
     }
     await forget('login_acct_ip', email, clientNetwork(ip))
