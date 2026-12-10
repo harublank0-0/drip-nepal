@@ -161,8 +161,9 @@ function ToggleBox({
         className="peer sr-only"
       />
       {/* 44 px high on phones, 36 px from `lg` (08 §6.4). In forced colours a ticked box takes
-          the system's selection colours, and the focus outline (not a shadow) stays. */}
-      <span className="peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:outline-ring hover:border-foreground forced-colors:peer-checked:bg-[Highlight] forced-colors:peer-checked:text-[HighlightText] forced-colors:peer-checked:forced-color-adjust-none flex min-h-11 items-center justify-center border px-1 text-center text-sm tabular-nums peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 lg:min-h-9">
+          the system's selection colours, and the focus outline (not a shadow) stays, in the
+          system's text colour so it shows on a ticked box too. */}
+      <span className="peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:outline-ring hover:border-foreground forced-colors:peer-checked:bg-[Highlight] forced-colors:peer-checked:text-[HighlightText] forced-colors:peer-checked:forced-color-adjust-none forced-colors:peer-focus-visible:outline-[CanvasText] flex min-h-11 items-center justify-center border px-1 text-center text-sm tabular-nums peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 lg:min-h-9">
         {children}
       </span>
     </label>
