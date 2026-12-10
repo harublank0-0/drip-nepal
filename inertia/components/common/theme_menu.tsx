@@ -56,6 +56,9 @@ export function ThemeChoice({
               name={name}
               value={value}
               checked={theme === value}
+              // No restored state: on Back or a reload the browser would put back an older choice
+              // over the server's (as `VariantPicker` does).
+              autoComplete="off"
               onChange={() => {
                 setTheme(value)
                 onChosen?.()
@@ -119,11 +122,11 @@ export function ThemeMenu({ className }: { className?: string }) {
 
   return (
     <details ref={menu} className={cn('relative', className)}>
-      <summary className="hover:bg-muted focus-visible:ring-ring/50 inline-flex size-10 cursor-pointer list-none items-center justify-center rounded-sm outline-none focus-visible:ring-3 [&::-webkit-details-marker]:hidden">
+      <summary className="hover:bg-muted focus-visible:ring-ring/50 inline-flex size-11 cursor-pointer list-none items-center justify-center rounded-sm outline-none focus-visible:ring-3 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[CanvasText] lg:size-10 [&::-webkit-details-marker]:hidden">
         {ICONS[theme]}
         <span className="sr-only">{t('common.theme.current', { choice: label(theme) })}</span>
       </summary>
-      <div className="bg-background absolute end-0 top-full z-50 mt-2 w-48 border p-3 shadow-sm">
+      <div className="bg-popover text-popover-foreground absolute end-0 top-full z-50 mt-2 w-48 border p-3 shadow-sm">
         {/* It stays open on a choice: arrow keys choose as they move, and the page shows each at once. */}
         <ThemeChoice layout="column" />
       </div>

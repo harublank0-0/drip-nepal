@@ -122,7 +122,9 @@ test.group('T-UI-050 the storefront header', () => {
       const radios = [...menu.matchAll(/<input type="radio"[^>]*>/g)].map((match) => match[0])
       const valueOf = (radio: string) => radio.match(/value="(\w+)"/)?.[1]
       assert.deepEqual(radios.map(valueOf), ['light', 'dark', 'system'])
-      assert.deepEqual(radios.filter((radio) => radio.includes('checked')).map(valueOf), [checked])
+      assert.deepEqual(radios.filter((radio) => /\schecked(=|\s|\/|>)/.test(radio)).map(valueOf), [
+        checked,
+      ])
       const search = header.indexOf('>Search</span>')
       const theme = header.indexOf('>Theme: ')
       const signIn = header.indexOf('>Sign in</a>')
