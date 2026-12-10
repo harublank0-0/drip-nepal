@@ -97,7 +97,9 @@ export function MobileMenu({ current, account }: { current: CurrentPage; account
                 ))}
               </nav>
               {/* A button here (sign out) closes the sheet first, so a toast it raises shows on the
-                  page, not under the backdrop and outside the inert page's live regions. */}
+                  page, not under the backdrop and outside the inert page's live regions. The
+                  button's own pending state and a rate-limit notice go with the sheet; a
+                  rate-limited sign-out, rare, then shows nothing (accepted). */}
               <div
                 className="flex flex-col items-start gap-1 border-t px-4 py-4"
                 onClickCapture={(event) => {
