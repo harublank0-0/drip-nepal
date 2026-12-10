@@ -225,6 +225,68 @@
   letter-spacing: -0.01em;
 }
 
+/*
+ * The home hero's giant words, "MEN" and "WOMEN", on a panel of half the page
+ * (docs/08 §5.3 "Display", §6.2 Home): Antonio 600 sets "WOMEN" about 2.6 em
+ * wide. On a phone the two panels are stacked at the page's width, so the word
+ * is 31vw (a 288 px content box at 320 px holds it), up to 12rem; from `md`
+ * they sit side by side, each half the page, so it is 15vw (336 px of content
+ * box at 768 px, 448 px at 1024 px), up to 14rem. A line height of 0.86 is
+ * Antonio's capital height, so the capitals fill their line box and the
+ * stack of word and call to action stays short.
+ */
+@utility text-hero {
+  font-size: clamp(3rem, 31vw, 12rem);
+  line-height: 0.86;
+  letter-spacing: -0.01em;
+  @media (min-width: 48rem) {
+    font-size: clamp(3rem, 15vw, 14rem);
+  }
+}
+
+/*
+ * The home hero's load reveal (docs/08 §5.7, §6.2): a word rises from the
+ * bottom edge of a clipping box, once, over 0.8 s. It starts 120 % of its own
+ * height down, not 100 %, because the box has a little padding below the word
+ * (so the round letters are not cut) and the tops of the letters would show
+ * in it. The reduced-motion rule at the end of this file ends the animation
+ * at once, in its final state.
+ */
+@keyframes hero-rise {
+  from {
+    transform: translateY(120%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@utility animate-hero-rise {
+  animation: hero-rise 0.8s cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+/*
+ * The home hero's hover on a device that hovers (08 §6.2): pointing at the
+ * hero dims both photos a little, and the panel under the pointer lights up
+ * and grows by 3.5 %. Touch devices and keyboards get neither; the photos
+ * are never needed to read the page. `data-hero` is the pair of panels,
+ * `data-hero-panel` each link, `data-hero-photo` the photo inside it.
+ */
+@media (hover: hover) {
+  [data-hero-photo] {
+    transition:
+      transform 0.7s cubic-bezier(0.2, 0, 0, 1),
+      filter 0.7s;
+  }
+  [data-hero]:hover [data-hero-photo] {
+    filter: brightness(0.72);
+  }
+  [data-hero] [data-hero-panel]:hover [data-hero-photo] {
+    filter: none;
+    transform: scale(1.035);
+  }
+}
+
 @utility bottom-bar-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }

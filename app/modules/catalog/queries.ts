@@ -1094,11 +1094,18 @@ const LISTING_CARD_COLUMNS = [
 
 /*
  * The newest listed products, at most `limit`, as cards (docs/08 §3.1 Home;
- * R1-S part 3d-iii-b-2): the home page's row, in the listing pages' newest
- * order (`published_at`, then `product_id`), without their count.
+ * R1-S part 3d-iii-b-2; redesign 2, home): the home page's reads, in the
+ * listing pages' newest order (`published_at`, then `product_id`), without
+ * their count. `audienceValueId` keeps the listings tagged for that
+ * `audience` value (the hero's panel photo, `limit` 1), matched as the
+ * listing's value filter is (`audience_value_ids && ?::uuid[]`);
+ * `excludeProductIds` leaves out the products the hero already shows.
  */
-export async function newestListings(limit: number): Promise<ListingCardRow[]> {
-  return db
+export async function newestListings(
+  limit: number,
+  options: { audienceValueId?: string; excludeProductIds?: readonly string[] } = {}
+): Promise<ListingCardRow[]> {
+  const query = db
     .from('product_listings')
     .select(...LISTING_CARD_COLUMNS)
     .orderBy([
@@ -1106,6 +1113,13 @@ export async function newestListings(limit: number): Promise<ListingCardRow[]> {
       { column: 'product_id', order: 'asc' },
     ])
     .limit(limit)
+  if (options.audienceValueId !== undefined) {
+    query.whereRaw('audience_value_ids && ?::uuid[]', [`{${options.audienceValueId}}`])
+  }
+  if (options.excludeProductIds !== undefined && options.excludeProductIds.length > 0) {
+    query.whereNotIn('product_id', [...options.excludeProductIds])
+  }
+  return query
 }
 
 /*
