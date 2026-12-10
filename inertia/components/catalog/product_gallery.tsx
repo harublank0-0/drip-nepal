@@ -87,7 +87,8 @@ export function ProductGallery({
             t('storefront.product.no_image')
           )
         }
-        className="lg:flex-1"
+        // Edge to edge on a phone (the layout's 16 px gutters), on the page's grid from `md`.
+        className="-mx-4 md:mx-0 lg:flex-1"
       />
       {media.length > 1 ? (
         <div

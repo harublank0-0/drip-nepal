@@ -323,7 +323,7 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
               ) : null}
               <h1
                 tabIndex={-1}
-                className="font-heading text-2xl font-semibold tracking-tight outline-none md:text-3xl"
+                className="font-display text-4xl leading-tight font-semibold outline-none md:text-5xl"
               >
                 {product.title}
               </h1>
@@ -337,7 +337,7 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
                   min={{ amount_minor: min, currency }}
                   max={{ amount_minor: max, currency }}
                   compareAt={single?.compare_at ?? null}
-                  className="text-xl"
+                  className="text-2xl"
                 />
                 {saving === null ? null : (
                   <span className="text-brand text-sm font-medium">
@@ -375,22 +375,23 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
             <StockBadge variant={chosen} />
             <ServiceSummary delivery={product.delivery} returnPolicy={product.shop.return_policy} />
             <AddToCart buy={buy} buttonRef={buttonRef} soldOutRef={soldOutRef} />
+            {/* At the foot of the buy column (redesign 2): the photos have the other column to themselves. */}
+            <div className="mt-2 border-t">
+              <Disclosure heading={t('storefront.product.description_heading')} open>
+                <p className="text-sm whitespace-pre-line">{product.description}</p>
+              </Disclosure>
+              <Disclosure heading={t('storefront.product.details_heading')}>
+                <dl className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+                  {details.map((row) => (
+                    <div key={row.label} className="contents">
+                      <dt className="text-muted-foreground">{row.label}</dt>
+                      <dd className="whitespace-pre-line">{row.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </Disclosure>
+            </div>
           </div>
-        </div>
-        <div className="mt-10 max-w-3xl border-t md:mt-14">
-          <Disclosure heading={t('storefront.product.description_heading')} open>
-            <p className="text-sm whitespace-pre-line">{product.description}</p>
-          </Disclosure>
-          <Disclosure heading={t('storefront.product.details_heading')}>
-            <dl className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-              {details.map((row) => (
-                <div key={row.label} className="contents">
-                  <dt className="text-muted-foreground">{row.label}</dt>
-                  <dd className="whitespace-pre-line">{row.value}</dd>
-                </div>
-              ))}
-            </dl>
-          </Disclosure>
         </div>
         <StickyBuyBar
           buy={buy}

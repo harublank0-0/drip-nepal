@@ -126,6 +126,14 @@ test.group('T-UI-048 the storefront product page', (group) => {
       assert.isBelow(text.indexOf(before), buttonAt, `${before} comes before Add to cart`)
     }
     assert.notInclude(html, 'data-sticky-buy-bar')
+    // Redesign 2 (08 note 142): the title is set in the display face, and the description and
+    // the details close the buy column, after "Add to cart", leaving the other column to the photos.
+    assert.match(html, /<h1[^>]*class="[^"]*font-display[^"]*"[^>]*>Organic cotton crew tee<\/h1>/)
+    for (const after of ['Description', 'Details']) {
+      assert.isAbove(text.indexOf(after), buttonAt, `${after} comes after Add to cart`)
+    }
+    assert.isAbove(html.indexOf('lg:col-span-5'), 0)
+    assert.isAbove(html.indexOf('>Description</h2>'), html.indexOf('lg:col-span-5'))
     assert.deepEqual(jsonLd(html), {
       '@context': 'https://schema.org',
       '@type': 'Product',

@@ -112,7 +112,7 @@ export function VariantPicker({
                     />
                     <label
                       htmlFor={id}
-                      className="border-input hover:border-foreground peer-checked:border-foreground peer-checked:bg-foreground peer-checked:text-background peer-focus-visible:outline-ring flex min-h-11 min-w-12 cursor-pointer flex-col items-center justify-center rounded-sm border px-3 py-1.5 text-sm peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-disabled:cursor-not-allowed peer-disabled:border-dashed peer-disabled:hover:border-input"
+                      className="border-input hover:border-foreground peer-checked:border-foreground peer-checked:bg-foreground peer-checked:text-background peer-focus-visible:outline-ring flex min-h-11 min-w-12 cursor-pointer flex-col items-center justify-center rounded-sm border px-3 py-1.5 text-sm peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-disabled:cursor-not-allowed peer-disabled:border-dashed peer-disabled:hover:border-input forced-colors:peer-checked:bg-[Highlight] forced-colors:peer-checked:text-[HighlightText] forced-colors:peer-checked:forced-color-adjust-none forced-colors:peer-focus-visible:outline-[CanvasText]"
                     >
                       <span className="inline-flex items-center gap-1.5">
                         {swatch ? (
