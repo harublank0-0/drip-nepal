@@ -122,7 +122,7 @@ export function ThemeMenu({ className }: { className?: string }) {
 
   return (
     <details ref={menu} className={cn('relative', className)}>
-      <summary className="hover:bg-muted focus-visible:ring-ring/50 inline-flex size-11 cursor-pointer list-none items-center justify-center rounded-sm outline-none focus-visible:ring-3 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[CanvasText] lg:size-10 [&::-webkit-details-marker]:hidden">
+      <summary className="hover:bg-muted focus-visible:ring-ring/50 inline-flex size-11 cursor-pointer list-none items-center justify-center rounded-sm outline-none focus-visible:ring-3 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[CanvasText] forced-colors:focus-visible:outline-solid lg:size-10 [&::-webkit-details-marker]:hidden">
         {ICONS[theme]}
         <span className="sr-only">{t('common.theme.current', { choice: label(theme) })}</span>
       </summary>
