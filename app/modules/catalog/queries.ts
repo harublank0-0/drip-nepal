@@ -1123,6 +1123,34 @@ export async function newestListings(
 }
 
 /*
+ * The storefront home's catalogue reads (docs/08 §6.2; redesign 2): the newest
+ * listing for men, then the newest for women that is not the men's (a product
+ * listed for both audiences shows in the men's panel only), and the newest
+ * `arrivals` listings without those two. An audience the catalogue does not
+ * offer (no active `audience` value) has no listing, and is no error. The
+ * women's read depends on the men's, so the reads run in turn: four short reads
+ * with the attribute lookup, on `product_listings` ordered by `published_at`.
+ */
+export async function homeListings(arrivals: number): Promise<{
+  men: ListingCardRow | null
+  women: ListingCardRow | null
+  arrivals: ListingCardRow[]
+}> {
+  const attributes = await listingFilterAttributes()
+  const audiences = attributes.get('audience')?.values
+  const newestFor = async (code: 'men' | 'women', excludeProductIds: string[]) => {
+    const audienceValueId = audiences?.get(code)
+    if (audienceValueId === undefined) return null
+    const [row] = await newestListings(1, { audienceValueId, excludeProductIds })
+    return row ?? null
+  }
+  const men = await newestFor('men', [])
+  const women = await newestFor('women', men ? [men.product_id] : [])
+  const shown = [men, women].flatMap((row) => (row ? [row.product_id] : []))
+  return { men, women, arrivals: await newestListings(arrivals, { excludeProductIds: shown }) }
+}
+
+/*
  * One page of the storefront listing (docs/06 §6.1, §6.3 `listProducts`;
  * ADR-0014 decisions 3 and 4; R1-S part 3b), read from `product_listings`
  * alone, and the capped count of every matching row. A category that is not

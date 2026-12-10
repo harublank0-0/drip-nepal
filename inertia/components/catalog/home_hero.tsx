@@ -23,9 +23,12 @@ export type HeroData = { men: HeroPanelData; women: HeroPanelData }
  *   section undoes the layout's gutters and the `main` padding above it.
  * - The men's photo is the page's LCP element, so it alone has high priority;
  *   the women's is eager, since it shows beside it from `md`, and below it on
- *   a phone. `sizes` is half the window from `md`, all of it below.
- * - The lower half of a photo darkens (a gradient, 60 % black at the foot) so
- *   the white word and call to action read on a light photo.
+ *   a phone. `sizes` is 60 % of the window from `lg` (a tall panel crops a
+ *   4:5 photo wider than its half), half from `md`, all of it below.
+ * - The lower two thirds of a photo darken (75 % black at the foot, 55 % at
+ *   the middle of the gradient, about where the word's top is) so the white
+ *   word holds 3:1 and the call to action 4.5:1 on a light studio photo
+ *   (SC 1.4.3).
  * - Motion is CSS only: the words rise from a clip once on load (the
  *   women's 80 ms later), and where a pointer hovers (`app.css`,
  *   `data-hero*`) the hero dims and the panel under it grows. The
@@ -73,7 +76,7 @@ function HeroPanel({
             data-hero-photo
             src={panel.image.src}
             srcSet={panel.image.srcset}
-            sizes="(min-width: 768px) 50vw, 100vw"
+            sizes="(min-width: 1024px) 60vw, (min-width: 768px) 50vw, 100vw"
             alt=""
             loading="eager"
             fetchPriority={lcp ? 'high' : undefined}
@@ -82,7 +85,7 @@ function HeroPanel({
           />
           <span
             aria-hidden="true"
-            className="from-inverse/60 absolute inset-x-0 bottom-0 h-1/2 bg-linear-to-t to-transparent"
+            className="from-inverse/75 via-inverse/55 absolute inset-x-0 bottom-0 h-2/3 bg-linear-to-t to-transparent"
           />
         </>
       ) : null}
@@ -92,7 +95,9 @@ function HeroPanel({
       >
         <span
           className={
-            late ? 'animate-hero-rise block [animation-delay:80ms]' : 'animate-hero-rise block'
+            late
+              ? 'animate-hero-rise block [animation-delay:80ms] motion-reduce:[animation-delay:0ms]'
+              : 'animate-hero-rise block'
           }
         >
           {word}

@@ -2,12 +2,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { appUrl, mediaPublicUrl } from '#config/storefront'
 import { mfaWithin } from '#middleware/platform_staff_middleware'
 import { navigationEntry } from '#modules/catalog/navigation'
-import {
-  activeCategoryTree,
-  listingFilterAttributes,
-  newestListings,
-  type ListingCardRow,
-} from '#modules/catalog/queries'
+import { activeCategoryTree, homeListings, type ListingCardRow } from '#modules/catalog/queries'
 import { MFA_WINDOW_MS, activeStaffRole, staffMay } from '#modules/identity/staff'
 import { HOME_ARRIVALS } from '#shared/ui/home_grid'
 import { listingPageCardJson } from '#transformers/catalog/storefront_transformer'
@@ -26,7 +21,7 @@ import { listingPageCardJson } from '#transformers/catalog/storefront_transforme
  *   tagged for both audiences is the men's panel only; the women's panel then
  *   takes the next newest, so the two photos differ.
  * - `new_arrivals`: the newest listed products, in the listing pages' newest
- *   order (`newestListings`, one read without a count), at most
+ *   order (`homeListings`, reads without a count), at most
  *   `HOME_ARRIVALS`, in stock or not, without the (at most two) products the
  *   hero shows; none when nothing is left, and the page leaves the row out.
  * - `categories`: the top-level categories the storefront lists.
@@ -41,9 +36,9 @@ import { listingPageCardJson } from '#transformers/catalog/storefront_transforme
 type HeroPanel = { href: string; image: { src: string; srcset: string } | null }
 
 // A panel's photo is its listing's primary image; no URL (no public store) is no photo.
-function heroPanel(audience: 'men' | 'women', row: ListingCardRow | undefined): HeroPanel {
+function heroPanel(audience: 'men' | 'women', row: ListingCardRow | null): HeroPanel {
   const href = navigationEntry(`/${audience}`)!.path
-  if (row === undefined) return { href, image: null }
+  if (row === null) return { href, image: null }
   const { src, srcset } = listingPageCardJson(row, mediaPublicUrl).image
   return { href, image: src === '' ? null : { src, srcset } }
 }
@@ -54,24 +49,12 @@ export default class HomeController {
     const role = user?.status === 'active' ? await activeStaffRole(user.id) : null
     const adminLink =
       role !== null && staffMay(role, 'platform.logistics.manage') && mfaWithin(ctx, MFA_WINDOW_MS)
-    const filterable = await listingFilterAttributes()
-    const audiences = filterable.get('audience')?.values
-    // An audience the catalogue does not offer has no panel photo, and is no error.
-    const newestFor = async (code: 'men' | 'women', excluded: string[]) => {
-      const audienceValueId = audiences?.get(code)
-      if (audienceValueId === undefined) return undefined
-      const [row] = await newestListings(1, { audienceValueId, excludeProductIds: excluded })
-      return row as ListingCardRow | undefined
-    }
-    const menRow = await newestFor('men', [])
-    const womenRow = await newestFor('women', menRow ? [menRow.product_id] : [])
-    const shown = [menRow, womenRow].flatMap((row) => (row ? [row.product_id] : []))
-    const rows = await newestListings(HOME_ARRIVALS, { excludeProductIds: shown })
+    const { men, women, arrivals } = await homeListings(HOME_ARRIVALS)
     const tree = await activeCategoryTree()
     return ctx.inertia.render('storefront/home', {
       admin_link: adminLink,
-      hero: { men: heroPanel('men', menRow), women: heroPanel('women', womenRow) },
-      new_arrivals: rows.map((row) => listingPageCardJson(row, mediaPublicUrl)),
+      hero: { men: heroPanel('men', men), women: heroPanel('women', women) },
+      new_arrivals: arrivals.map((row) => listingPageCardJson(row, mediaPublicUrl)),
       categories: tree.map((node) => ({ slug: node.slug, name: node.name })),
       seo: { canonical: `${appUrl}/` },
     })
