@@ -4,7 +4,6 @@ import { Head, usePage } from '@inertiajs/react'
 import { type ReactNode, useEffect } from 'react'
 import { ThemeProvider, useTheme } from '~/components/providers/theme_provider'
 import { Toaster } from '~/components/ui/sonner'
-import { TooltipProvider } from '~/components/ui/tooltip'
 import { SocialMeta } from '~/components/seo/social_meta'
 import { LiveRegions } from '~/components/common/live_regions'
 import { useHeadingFocus } from '~/hooks/use_heading_focus'
@@ -34,11 +33,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <Head title="" />
       <SocialMeta />
       <ThemeProvider initialTheme={props.theme}>
-        <TooltipProvider>
-          {children}
-          <LiveRegions />
-          <ThemedToaster />
-        </TooltipProvider>
+        {children}
+        <LiveRegions />
+        <ThemedToaster />
       </ThemeProvider>
     </>
   )

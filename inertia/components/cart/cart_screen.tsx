@@ -511,7 +511,7 @@ export function CartScreen({ cart }: { cart: Cart }) {
           {lines.length > 0 ? (
             <aside
               aria-labelledby="cart-summary-heading"
-              className="h-fit rounded-lg border p-4 lg:sticky lg:top-4"
+              className="h-fit rounded-lg border p-4 lg:sticky lg:top-[calc(var(--header-h)+1rem)]"
             >
               <h2 id="cart-summary-heading" className="text-base font-semibold">
                 {t('cart.summary_heading')}

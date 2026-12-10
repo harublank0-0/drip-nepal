@@ -58,8 +58,8 @@ import { SortSelect } from '~/components/catalog/sort_select'
  *   focus stays on the control, and the new count is announced politely
  *   when the results arrive; meanwhile the results are `aria-busy` and
  *   dimmed. A page link moves focus to the results heading.
- * - The toolbar sticks to the top of the screen (the storefront header of
- *   part 3d-iii is not sticky); its measured height is the scroll margin of
+ * - The toolbar sticks under the sticky storefront header (`--header-h`,
+ *   redesign 2); its measured height is the scroll margin of
  *   the results' links only, so a focused card is never under it while the
  *   toolbar's own controls scroll as usual.
  */
@@ -340,7 +340,7 @@ export default function Listing({
           <div className="min-w-0">
             <div
               ref={toolbar}
-              className="bg-background/90 supports-[backdrop-filter]:bg-background/75 sticky top-0 z-10 -mx-4 mb-4 flex flex-col gap-3 border-b px-4 py-3 backdrop-blur md:-mx-6 md:px-6 lg:mx-0 lg:px-0"
+              className="bg-background/90 supports-[backdrop-filter]:bg-background/75 sticky top-(--header-h) z-10 -mx-4 mb-4 flex flex-col gap-3 border-b px-4 py-3 backdrop-blur md:-mx-6 md:px-6 lg:mx-0 lg:px-0"
             >
               {isSearch ? (
                 <SearchField

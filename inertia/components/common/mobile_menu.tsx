@@ -1,0 +1,94 @@
+import { useId, useRef, type ReactNode } from 'react'
+import { Link } from '@adonisjs/inertia/react'
+import { MenuIcon, XIcon } from 'lucide-react'
+import { t } from '~/lib/i18n'
+import { useModalDialog } from '~/hooks/use_modal_dialog'
+import { AUDIENCES, type CurrentPage } from '~/components/common/category_menu'
+import { Button } from '~/components/ui/button'
+
+/*
+ * The phone menu of the storefront header (docs/08 §2.7, §6.4, §9.1; redesign
+ * 2): a menu button and a left sheet that is a native modal `<dialog>`
+ * (`useModalDialog`), labelled by its own heading. The dialog's content
+ * renders only while it is open, so the server HTML holds the links once, in
+ * the desktop navigation. In the sheet come the audience pages with their
+ * entries, then `account`, the header's account links (a guest's "Sign in",
+ * or a member's shop, account and sign-out), which the desktop header shows in
+ * its own row. Escape, the close button, a click on the backdrop and a
+ * followed link close it, and focus goes back to the menu button. The button
+ * and every link in the sheet are 44 px high (08 §6.4).
+ */
+export function MobileMenu({ current, account }: { current: CurrentPage; account: ReactNode }) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const { ref, open, show, close } = useModalDialog(trigger)
+  const titleId = useId()
+
+  return (
+    <>
+      <Button
+        ref={trigger}
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        className="size-11 lg:hidden"
+        onClick={show}
+      >
+        <MenuIcon aria-hidden="true" className="size-5" />
+        <span className="sr-only">{t('storefront.header.menu')}</span>
+      </Button>
+      <dialog
+        ref={ref}
+        aria-labelledby={titleId}
+        className="bg-background text-foreground open:animate-in open:fade-in-0 open:slide-in-from-left-10 m-0 h-dvh max-h-none w-80 max-w-[85vw] border-r p-0 duration-200 backdrop:bg-black/50"
+      >
+        {open ? (
+          <div className="flex h-full flex-col">
+            <div className="flex shrink-0 items-center justify-between border-b py-1 ps-4 pe-2">
+              <h2 id={titleId} className="text-base font-semibold">
+                {t('storefront.header.menu')}
+              </h2>
+              <Button type="button" variant="ghost" size="icon" className="size-11" onClick={close}>
+                <XIcon aria-hidden="true" className="size-5" />
+                <span className="sr-only">{t('storefront.header.close_menu')}</span>
+              </Button>
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              <nav
+                aria-label={t('storefront.header.main_nav')}
+                className="flex flex-col gap-4 px-4 py-4"
+              >
+                {AUDIENCES.map(({ page, entries }) => (
+                  <section key={page.path} className="flex flex-col">
+                    <Link
+                      href={page.path}
+                      aria-current={current(page.path)}
+                      className="flex min-h-11 items-center text-base font-semibold underline-offset-4 aria-[current=page]:underline"
+                    >
+                      {page.label}
+                    </Link>
+                    <ul className="flex flex-col">
+                      {entries.map((entry) => (
+                        <li key={entry.path}>
+                          <Link
+                            href={entry.path}
+                            aria-current={current(entry.path)}
+                            className="flex min-h-11 items-center text-sm underline-offset-4 aria-[current=page]:underline"
+                          >
+                            {entry.label}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </nav>
+              <div className="flex flex-col items-start gap-1 border-t px-4 py-4">{account}</div>
+            </div>
+          </div>
+        ) : null}
+      </dialog>
+    </>
+  )
+}

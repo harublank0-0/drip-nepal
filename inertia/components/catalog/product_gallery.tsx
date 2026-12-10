@@ -71,7 +71,7 @@ export function ProductGallery({
   return (
     <div
       className={cn(
-        'flex min-w-0 flex-col gap-3 lg:sticky lg:top-6 lg:flex-row-reverse lg:items-start lg:self-start',
+        'flex min-w-0 flex-col gap-3 lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:flex-row-reverse lg:items-start lg:self-start',
         className
       )}
     >
