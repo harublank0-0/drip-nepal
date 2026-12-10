@@ -245,6 +245,27 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-10 by product owner: the 2.5 s LCP is a real-phone target; the lab run is a guard
+Ruling: NFR-PERF-001's LCP p75 ≤ 2.5 s, INP p75 ≤ 200 ms and CLS ≤ 0.1 [A-25] stay the
+        storefront's targets, as p75 figures of real phones. The Lighthouse lab run
+        (T-PERF-003: simulated slow 4G at 1.6 Mbps and 150 ms, a 4× slower CPU) is a
+        regression guard with its own budget: LCP ≤ 4.5 s and CLS ≤ 0.1 per page, the
+        listing's 1 MB transfer unchanged [Assumption], tightened after the storefront
+        redesign cuts JavaScript. Real-user collection stays undefined (07 §5.8).
+Evidence: The lab profile alone puts the home page over 2.5 s (2.6 s with no JavaScript
+          at all), and the JavaScript every storefront page loads (about 210 KB compressed)
+          adds most of the rest; holding it until the page had loaded gave about 3 s and
+          leaves buttons dead for longer on a slow phone. The same pages paint LCP in 0.7 to
+          0.9 s on a 10 Mbps, 40 ms profile with the same CPU. The CI job measured 2.7 s
+          (/cart) to 4.3 s (/men) on #305, after the photo work (08 notes 135, 136).
+          The tech lead recommended this.
+ADR: none
+Docs updated: 01 NFR-PERF-001 (note 62); 02 AC-J01-08 (note 59); 08 §10.1 (note 136);
+              10 T-PERF-003 (note 157); 11 §12.3 (note 138); 12 §9 part 7 (note 131);
+              scripts/run_lighthouse.mjs  |  Status: Decided
+```
+
+```text
 Not an OD — Decided 2026-12-03 by product owner: the seller records a guest order's phone confirmation
 Ruling: A guest order is confirmed by phone before its courier is booked (01 §4.7, FR-ORD-009,
         A-55). The shop records the result with a seller operation (proposed, R1-S part 6b),
@@ -1574,3 +1595,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 76. **The phone confirmation of guest orders (2026-12-03, R1-S part 6).** §2.3 logs the product owner's choice of a seller operation for recording a guest order's phone confirmation ([12 note 120](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
 77. **The phone confirmation of guest orders built (2026-12-04, R1-S part 6b-ii).** §2.3's entry of 2026-12-03 gains an edit line: the operation is built as `recordPhoneConfirmation` (proposed) and listed in 06 §13.8 with the other proposed operations, and the documents it changed ([12 note 122](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
 78. **The OD-44 row repaired (2026-12-09).** The row edited on 2026-11-23 had nine cells in an eight-column table: the decision text had taken the Owner cell's place, and a second Status cell sat after `Open`. The decision text is now the Recommendation cell. It replaces "No recommendation yet" and the tech-lead lean (b), which the ruling adopted and which [§2.3](#23-decision-log)'s entry of 2026-11-23 cites as its evidence; the OD-46 sub-question stays in the row. The Owner is the product owner again, and the Status is Decided. The separator row had nine columns and now has eight.
+79. **The storefront's speed budgets (2026-12-10).** §2.3 logs the product owner's ruling, not an OD: NFR-PERF-001's 2.5 s stays a real-phone target, and the Lighthouse run is a regression guard with a lab LCP budget of 4.5 s per page ([08 note 136](08-ui-ux-and-design-system.md#consistency-notes-for-editor)). §5's R1-S go-live column is unchanged: it never listed the budgets, which 12 §9 part 7 carries.
