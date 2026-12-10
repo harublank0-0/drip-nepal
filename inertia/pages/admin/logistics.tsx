@@ -53,10 +53,7 @@ export default function AdminLogistics({ accounts }: Props) {
         {(next || onLaterPage) && (
           <nav className="flex gap-4" aria-label={t('admin.logistics.pages')}>
             {onLaterPage && (
-              <Link
-                route="admin.logistics"
-                className="text-link underline-offset-4 hover:underline"
-              >
+              <Link route="admin.logistics" className="text-link underline underline-offset-4">
                 {t('admin.logistics.first_page')}
               </Link>
             )}
@@ -64,7 +61,7 @@ export default function AdminLogistics({ accounts }: Props) {
               <Link
                 route="admin.logistics"
                 qs={{ cursor: next }}
-                className="text-link underline-offset-4 hover:underline"
+                className="text-link underline underline-offset-4"
               >
                 {t('admin.logistics.next_page')}
               </Link>

@@ -167,7 +167,7 @@ function VariantCell({ shopSlug, variant }: { shopSlug: string; variant: Invento
       <Link
         route="seller.inventory.history"
         routeParams={{ shopSlug, variantId: variant.variant_id }}
-        className="text-link break-words underline-offset-4 hover:underline"
+        className="text-link underline break-words underline-offset-4"
       >
         {variantName(variant)}
         <span className="sr-only"> {t('seller.stock.history_link', { sku: variant.sku })}</span>
@@ -199,7 +199,7 @@ function ProductStock({
           <Link
             route="seller.products.edit"
             routeParams={{ shopSlug, productId: product.product_id }}
-            className="text-link underline-offset-4 hover:underline"
+            className="text-link underline underline-offset-4"
           >
             {product.title}
           </Link>

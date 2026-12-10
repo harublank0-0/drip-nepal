@@ -12,8 +12,8 @@ import { ProductCard, type ListingCard } from '~/components/catalog/product_card
 
 /*
  * `/`, the storefront home (docs/08 §2.2, §3.1 "Home", §6.2; R1-S part
- * 3d-iii-b-2; redesign stage 1): entry and discovery. A masthead (the one
- * place the brand serif is used at display size) with the way into the two
+ * 3d-iii-b-2; redesign stage 1): entry and discovery. A masthead (in the
+ * display face, `font-display`) with the way into the two
  * audience pages, then the newest listed products on the 4:5 plate, then the
  * top-level categories as a plain index. There is no hero photograph: the
  * page has no editorial image to show, and a stand-in would be placeholder
@@ -51,7 +51,7 @@ export default function Home({ admin_link, new_arrivals, categories, seo }: Prop
         <section className="flex flex-col gap-6 md:grid md:grid-cols-12 md:items-end md:gap-x-8">
           <h1
             tabIndex={-1}
-            className="font-brand text-3xl leading-tight font-medium tracking-tight text-balance outline-none md:col-span-7 md:text-5xl"
+            className="font-display text-4xl leading-none font-semibold text-balance outline-none md:col-span-7 md:text-6xl"
           >
             {t('storefront.home.title')}
           </h1>

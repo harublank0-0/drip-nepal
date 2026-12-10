@@ -61,9 +61,9 @@ importers:
       '@aws-sdk/s3-request-presigner':
         specifier: ^3.1175.0
         version: 3.1175.0
-      '@fontsource-variable/lora':
-        specifier: ^5.2.8
-        version: 5.2.8
+      '@fontsource-variable/antonio':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@fontsource-variable/noto-sans':
         specifier: ^5.2.10
         version: 5.2.10
@@ -1661,10 +1661,10 @@ packages:
         integrity: sha512-RiB/yIh78pcIxl6lLMG0CgBXAZ2Y0eVHqMPYugu+9U0AeT6YBeiJpf7lbdJNIugFP5SIjwNRgo4DhR1Qxi26Gg==,
       }
 
-  '@fontsource-variable/lora@5.2.8':
+  '@fontsource-variable/antonio@5.3.1':
     resolution:
       {
-        integrity: sha512-cxjTJ9BbOWIzusewR4UMBLVePvTSWV6dtNaNsCkF/oKoyA68fJGWfaYCILOOP1BObE4dmjfZ3xo6m9hdHhtYhg==,
+        integrity: sha512-mTM1J/Eo/TCk3meNsyAwYdaM3YVX4J3XrKrXHPsAUEcB3QUgAcwRyX+SYjJtJUpz+WVMkHjKC7HUDOblZxGwmQ==,
       }
 
   '@fontsource-variable/noto-sans@5.2.10':
@@ -11571,7 +11571,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.11': {}
 
-  '@fontsource-variable/lora@5.2.8': {}
+  '@fontsource-variable/antonio@5.3.1': {}
 
   '@fontsource-variable/noto-sans@5.2.10': {}
 

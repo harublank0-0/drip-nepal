@@ -10,16 +10,18 @@ import { THEME_COLORS } from '#shared/ui/theme'
  * values to sRGB (Björn Ottosson's OKLab matrices) and checks every pair a
  * page relies on against the minimums of docs/08 §5.10, in the light and the
  * dark theme: 4.5:1 for text (SC 1.4.3) and 3:1 for the boundary of a
- * control, a focus indicator and the oxblood fill (SC 1.4.11). It also checks
+ * control, a focus indicator and the primary fill (SC 1.4.11). It also checks
  * that `THEME_COLORS`, which the root view writes as the browser chrome
  * colour, is the `--background` of each theme and the copy in
  * `scripts/check_hydration.mjs` (T-ARCH-002). The `ui/` controls draw focus as
  * a full-strength border plus a 3 px `ring-ring/50` halo, and fill with
  * `bg-input/30` (`dark:hover:bg-input/50` on a select, `dark:data-unchecked:bg-input/80`
  * on a switch track), so the 50 % ring and those input fills over each surface
- * are checked too. Outside `inertia/components/ui/`, oxblood text is `text-link`,
- * never `text-primary` (3.83:1 in the dark theme), and a `link` variant of `Button` or
- * `Badge` carries `text-link`.
+ * are checked too. The crimson accent (`--brand`) is checked as text on the
+ * page surfaces and under its own label (the cart count). Outside
+ * `inertia/components/ui/`, link text is `text-link`, never `text-primary`, which is
+ * a fill's own colour (so a later change of the link colour reaches every link), and
+ * a `link` variant of `Button` or `Badge` carries `text-link`.
  */
 
 type Rgb = [number, number, number]
@@ -130,6 +132,10 @@ const textPairs: [string, string][] = [
   ['--link', '--background'],
   ['--link', '--card'],
   ['--link', '--muted'],
+  ['--brand', '--background'],
+  ['--brand', '--card'],
+  ['--brand', '--muted'],
+  ['--brand-foreground', '--brand'],
   ['--destructive', '--background'],
   ['--destructive', '--card'],
   ['--destructive', '--muted'],
@@ -150,7 +156,7 @@ const textPairs: [string, string][] = [
   ['--foreground', '--info-subtle'],
 ]
 
-// A control's boundary, the focus indicator, the oxblood fill and a tone's
+// A control's boundary, the focus indicator, the primary fill and a tone's
 // icon on its own tint (SC 1.4.11).
 const nonTextPairs: [string, string][] = [
   ['--input', '--background'],
@@ -267,7 +273,7 @@ test('T-UI-003: no component outside ui/ sets text in --primary', ({ assert }) =
       const source = readFileSync(path, 'utf8')
       if (/(?<![-\w])text-primary(?![-\w])/.test(source))
         offenders.push(`${path.slice(root.length)}: text-primary`)
-      // `variant="link"` is `text-primary` upstream (3.83:1 in the dark theme): the element adds `text-link`.
+      // `variant="link"` is `text-primary` upstream, a fill's colour: the element adds `text-link`.
       for (const match of source.matchAll(/variant\s*[:=]\s*\{?\s*(['"`])link\1/g)) {
         const start = source.lastIndexOf('<', match.index)
         const tail = source.slice(match.index)
@@ -282,7 +288,36 @@ test('T-UI-003: no component outside ui/ sets text in --primary', ({ assert }) =
     }
   }
   walk(root)
-  assert.deepEqual(offenders, [], 'use text-link for oxblood text (docs/08 §5.2)')
+  assert.deepEqual(offenders, [], 'use text-link for link text (docs/08 §5.2)')
+})
+
+test('T-UI-003: link text outside ui/ is underlined at rest, not only on hover', ({ assert }) => {
+  // Links are the ink, the colour of body text (docs/08 §1.3), so a class string with
+  // `text-link` also carries `underline`: colour alone does not mark a link (SC 1.4.1).
+  const root = fileURLToPath(new URL('../../../inertia/', import.meta.url))
+  const offenders: string[] = []
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        if (path !== join(root, 'components', 'ui')) walk(path)
+        continue
+      }
+      if (!/\.tsx?$/.test(entry.name)) continue
+      const lines = readFileSync(path, 'utf8').split('\n')
+      // By line, not by quoted string, so a template literal or a quote inside `${}`
+      // cannot hide a `text-link`: every use keeps its class list on one line.
+      for (const [index, line] of lines.entries()) {
+        if (
+          /(?<![-:\w])text-link(?![-\w/])/.test(line) &&
+          !/(?<![-:\w])underline(?![-\w])/.test(line)
+        )
+          offenders.push(`${path.slice(root.length)}:${index + 1}`)
+      }
+    }
+  }
+  walk(root)
+  assert.deepEqual(offenders, [], 'add `underline` beside `text-link` (docs/08 §1.3)')
 })
 
 test('T-UI-003: the two themes define the same colour tokens', ({ assert }) => {

@@ -17,7 +17,7 @@ import { SignOutButton } from '~/components/common/sign_out_button'
  * the `seller_shops` shared prop, ordered by name), where the seller
  * layout's switcher reaches the others. The brand links `/`,
  * the interim home page until M4's (pages/storefront/home.tsx), as a plain
- * link. The oxblood accent marks the brand (08 §1.1).
+ * link. The wordmark is set in the display face (08 §1.1).
  */
 export function SiteHeader() {
   const { user, seller_shops: shops } = usePage<Data.SharedProps>().props
@@ -25,7 +25,10 @@ export function SiteHeader() {
   const shop = shops?.find((candidate) => memberRoutesOpen(candidate.status, candidate.role))
   return (
     <header className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 md:px-6 lg:px-8">
-      <a href="/" className="font-brand text-link rounded-sm text-xl font-medium tracking-tight">
+      <a
+        href="/"
+        className="font-display text-foreground rounded-sm text-2xl leading-none font-bold tracking-wider uppercase"
+      >
         {t('common.brand')}
       </a>
       {user && (

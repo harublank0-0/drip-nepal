@@ -340,7 +340,7 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
                   className="text-xl"
                 />
                 {saving === null ? null : (
-                  <span className="text-link text-sm font-medium">
+                  <span className="text-brand text-sm font-medium">
                     {t('storefront.product.discount', { percent: saving })}
                   </span>
                 )}

@@ -154,7 +154,7 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
               <Link
                 route="seller.inventory"
                 routeParams={{ shopSlug: current.slug }}
-                className="text-link underline-offset-4 hover:underline"
+                className="text-link underline underline-offset-4"
               >
                 {t('seller.products.clear_filters')}
               </Link>
@@ -167,7 +167,7 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
               <Link
                 route="seller.products"
                 routeParams={{ shopSlug: current.slug }}
-                className="text-link underline-offset-4 hover:underline"
+                className="text-link underline underline-offset-4"
               >
                 {t('seller.stock.to_products')}
               </Link>
@@ -187,7 +187,7 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
                 route="seller.inventory"
                 routeParams={{ shopSlug: current.slug }}
                 qs={query}
-                className="text-link underline-offset-4 hover:underline"
+                className="text-link underline underline-offset-4"
               >
                 {t('seller.products.first_page')}
               </Link>
@@ -197,7 +197,7 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
                 route="seller.inventory"
                 routeParams={{ shopSlug: current.slug }}
                 qs={{ ...query, cursor: next }}
-                className="text-link underline-offset-4 hover:underline"
+                className="text-link underline underline-offset-4"
               >
                 {t('seller.products.next_page')}
               </Link>

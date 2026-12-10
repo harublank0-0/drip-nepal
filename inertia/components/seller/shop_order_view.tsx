@@ -378,7 +378,7 @@ function Shipment({
                   href={shipment.tracking_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-link underline-offset-4 hover:underline"
+                  className="text-link underline underline-offset-4"
                 >
                   {t('seller.order.tracking_link')}
                   <span className="sr-only">{t('seller.order.new_tab')}</span>
@@ -541,7 +541,7 @@ export function ShopOrderView({
         <Link
           route="seller.orders"
           routeParams={{ shopSlug }}
-          className="text-link text-sm underline-offset-4 hover:underline"
+          className="text-link underline text-sm underline-offset-4"
         >
           {t('seller.order.back')}
         </Link>

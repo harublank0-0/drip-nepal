@@ -29,7 +29,7 @@ function ProductLink({ shopSlug, product }: { shopSlug: string; product: Product
     <Link
       route="seller.products.edit"
       routeParams={{ shopSlug, productId: product.id }}
-      className="text-link font-medium break-words underline-offset-4 hover:underline"
+      className="text-link underline font-medium break-words underline-offset-4"
     >
       {product.title}
     </Link>

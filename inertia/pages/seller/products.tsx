@@ -247,7 +247,7 @@ export default function SellerProducts({ products, filters, current_shop: curren
               <Link
                 route="seller.products.edit"
                 routeParams={{ shopSlug: current.slug, productId: refused.item.id }}
-                className="text-link underline-offset-4 hover:underline"
+                className="text-link underline underline-offset-4"
               >
                 {t('seller.products.refused_open', { title: refused.item.title })}
               </Link>
@@ -263,7 +263,7 @@ export default function SellerProducts({ products, filters, current_shop: curren
               <Link
                 route="seller.products"
                 routeParams={{ shopSlug: current.slug }}
-                className="text-link underline-offset-4 hover:underline"
+                className="text-link underline underline-offset-4"
               >
                 {t('seller.products.clear_filters')}
               </Link>
@@ -290,7 +290,7 @@ export default function SellerProducts({ products, filters, current_shop: curren
                 route="seller.products"
                 routeParams={{ shopSlug: current.slug }}
                 qs={query}
-                className="text-link underline-offset-4 hover:underline"
+                className="text-link underline underline-offset-4"
               >
                 {t('seller.products.first_page')}
               </Link>
@@ -300,7 +300,7 @@ export default function SellerProducts({ products, filters, current_shop: curren
                 route="seller.products"
                 routeParams={{ shopSlug: current.slug }}
                 qs={{ ...query, cursor: next }}
-                className="text-link underline-offset-4 hover:underline"
+                className="text-link underline underline-offset-4"
               >
                 {t('seller.products.next_page')}
               </Link>
