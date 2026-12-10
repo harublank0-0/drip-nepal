@@ -304,11 +304,15 @@ test('T-UI-003: link text outside ui/ is underlined at rest, not only on hover',
         continue
       }
       if (!/\.tsx?$/.test(entry.name)) continue
-      const source = readFileSync(path, 'utf8')
-      for (const match of source.matchAll(/(["'`])([^"'`\n]*)\1/g)) {
-        const classes = match[2].split(/\s+/)
-        if (classes.includes('text-link') && !classes.includes('underline'))
-          offenders.push(`${path.slice(root.length)}: "${match[2]}"`)
+      const lines = readFileSync(path, 'utf8').split('\n')
+      // By line, not by quoted string, so a template literal or a quote inside `${}`
+      // cannot hide a `text-link`: every use keeps its class list on one line.
+      for (const [index, line] of lines.entries()) {
+        if (
+          /(?<![-:\w])text-link(?![-\w/])/.test(line) &&
+          !/(?<![-:\w])underline(?![-\w])/.test(line)
+        )
+          offenders.push(`${path.slice(root.length)}:${index + 1}`)
       }
     }
   }
