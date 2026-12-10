@@ -47,7 +47,9 @@ const DISPLAY = /(?<![-\w])font-display(?![-\w])/
 function inDisplayFace(tag: string): boolean {
   const lists = [...tag.matchAll(/(['"`])([^'"`]*?)\1/g)]
     .map((match) => match[2])
-    .filter((list) => /(?<![-\w])text-(?:xs|sm|base|lg|[2-9]?xl)\b/.test(list))
+    .filter((list) =>
+      /(?<![-\w])text-(?:xs|sm|base|lg|[2-9]?xl|hero|giant|\[[^\]]+\])(?![-\w])/.test(list)
+    )
   return lists.length > 0 && lists.every((list) => DISPLAY.test(list))
 }
 
@@ -56,7 +58,7 @@ function customerFiles(dir: string, files: string[] = []): string[] {
     const path = join(dir, entry.name)
     if (entry.isDirectory()) {
       if (!DASHBOARDS.includes(path)) customerFiles(path, files)
-    } else if (entry.name.endsWith('.tsx') && path !== TYPOGRAPHY) {
+    } else if (/\.tsx?$/.test(entry.name) && path !== TYPOGRAPHY) {
       files.push(path)
     }
   }
@@ -82,7 +84,8 @@ test('T-UI-056: every visible customer page title is set in the display face', (
 test('T-UI-056: no page renders a title through the unused typography helper', ({ assert }) => {
   const importers = customerFiles(root)
     .concat(DASHBOARDS.flatMap((dir) => customerFiles(dir)))
-    .filter((path) => /components\/common\/typography['"]/.test(readFileSync(path, 'utf8')))
+    // `~/components/common/typography`, or `./typography` from beside it.
+    .filter((path) => /from\s+['"][^'"]*\/typography['"]/.test(readFileSync(path, 'utf8')))
     .map((path) => path.slice(root.length))
   assert.deepEqual(importers, [])
 })
