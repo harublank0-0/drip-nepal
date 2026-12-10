@@ -13,7 +13,7 @@ export type Theme = (typeof THEMES)[number]
 // `--background` token of inertia/css/app.css in sRGB, `oklch(0.985 0.004 85)`
 // and `oklch(0.17 0.006 60)`. The root view writes the same values, and
 // T-UI-003 fails if they drift from the tokens.
-export const THEME_COLORS = { light: '#fbfaf7', dark: '#110f0d' } as const
+export const THEME_COLORS = { light: '#ffffff', dark: '#121212' } as const
 
 export function parseTheme(value: unknown): Theme {
   return (THEMES as readonly unknown[]).includes(value) ? (value as Theme) : 'light'

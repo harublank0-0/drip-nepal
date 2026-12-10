@@ -8,10 +8,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     {{-- The browser chrome follows the theme: THEME_COLORS of shared/ui/theme.ts. --}}
     @if(theme === 'system')
-      <meta name="theme-color" content="#fbfaf7" media="(prefers-color-scheme: light)" />
-      <meta name="theme-color" content="#110f0d" media="(prefers-color-scheme: dark)" />
+      <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+      <meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)" />
     @else
-      <meta name="theme-color" content="{{ theme === 'dark' ? '#110f0d' : '#fbfaf7' }}" />
+      <meta name="theme-color" content="{{ theme === 'dark' ? '#121212' : '#ffffff' }}" />
     @end
     @if(theme === 'system')
       {{-- The server cannot know the system theme: set it before first paint. --}}
