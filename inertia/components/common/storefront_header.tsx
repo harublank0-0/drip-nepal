@@ -1,185 +1,105 @@
-import { useState } from 'react'
 import { usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
-import { ChevronDownIcon, MenuIcon, ShoppingBagIcon } from 'lucide-react'
+import { ShoppingBagIcon } from 'lucide-react'
 import type { Data } from '@generated/data'
-import { NAVIGATION, type NavigationEntry } from '@shared/catalog/navigation'
 import { memberRoutesOpen } from '@shared/ui/shop_access'
 import { t } from '~/lib/i18n'
+import { CategoryMenu, type CurrentPage } from '~/components/common/category_menu'
+import { MobileMenu } from '~/components/common/mobile_menu'
 import { SignOutButton } from '~/components/common/sign_out_button'
+import { Wordmark } from '~/components/common/wordmark'
 import { SearchModal } from '~/components/search/search_modal'
-import { Button } from '~/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '~/components/ui/dropdown-menu'
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '~/components/ui/sheet'
 
 /*
- * The storefront header (docs/08 §2.7; R1-S part 3d-iii-b), in this order:
- * the brand, the primary navigation (Men and Women, each with its entries
- * from `shared/catalog/navigation.ts`, the list the routes are built from),
- * the search, and the account. The audience pages are plain links in the
- * server HTML; their entries open from a menu button beside each, and on
- * narrow screens every entry is in a labelled sheet. The account part is
- * the one the public pages had (M1 part 6a, R1-S part 1a): "Your shop" for
- * a member whose shop opens, "Your account" and "Sign out" for a signed-in
- * user, "Sign in" otherwise. Last comes the cart link to `/cart` with the
- * count of the shared prop `cart_count` (R1-S part 4c, RF-28, AC-J03-07): at
- * every width, phones included, 36 px square to the eye and a hit area of 44 px
- * on phones (an `::after` that reaches 4 px past the link, 08 §6.4), and its accessible name
- * carries the count ("Cart, 3 items"), so the digit beside the icon is hidden
+ * The storefront header (docs/08 §2.7, §1.1; R1-S part 3d-iii-b; redesign 2):
+ * one 64 px row on a solid white bar that sticks to the top (no blur, no
+ * shadow), in a three-column grid so the brand is centred whatever the sides
+ * hold. The DOM order is the visual order: on the left the main navigation
+ * (from `lg`: Men and Women, each with a chevron button opening its
+ * categories, `CategoryMenu`) or, on phones, the menu button of `MobileMenu`;
+ * in the centre the wordmark, a link home named "DripNepal" once for screen
+ * readers (the letters are decoration); on the right the search, the account
+ * and the cart. The account part is the one the public pages had (M1 part 6a,
+ * R1-S part 1a): "Your shop" for a member whose shop opens, "Your account" and
+ * "Sign out" for a signed-in user, "Sign in" otherwise; it is a row from `lg`
+ * and sits in the phone menu below. These are links in a navigation list, so
+ * they underline on hover only (08 §1.3). Last comes the cart link to `/cart`
+ * with the count of the shared prop `cart_count` (R1-S part 4c, RF-28,
+ * AC-J03-07): at every width, phones included, in a 44 px box on phones and 40
+ * px from `lg` (08 §6.4), the count a crimson badge capped at "99+", and its
+ * accessible name carries the count ("Cart, 3 items"), so the badge is hidden
  * from screen readers. The count is the server's: a visit reads it and the
  * product page's "Add to cart" updates it from the answer.
+ *
+ * The category menus are native `<details>` disclosures, the phone menu and the
+ * search native modal `<dialog>`s: no overlay library is in a storefront page's
+ * first JavaScript (08 §10.1), the entries are in the server HTML, and the
+ * browser supplies Escape, the focus trap and the return of focus.
  */
-type Audience = { page: NavigationEntry; entries: NavigationEntry[] }
-
-const AUDIENCES: Audience[] = NAVIGATION.filter((entry) => entry.categorySlug === null).map(
-  (page) => ({
-    page,
-    entries: NAVIGATION.filter(
-      (entry) => entry.audience === page.audience && entry.categorySlug !== null
-    ),
-  })
-)
-
-const NAV_LINK =
-  'hover:bg-muted focus-visible:ring-ring/50 rounded-md px-2 py-1.5 text-sm font-medium outline-none focus-visible:ring-3'
-const ACCOUNT_LINK = 'text-link rounded-sm text-sm underline underline-offset-4'
+const ACCOUNT_LINK =
+  'rounded-sm text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50'
+const SHEET_ACCOUNT_LINK = `flex min-h-11 items-center ${ACCOUNT_LINK}`
+// The badge is 16 px wide for one digit; more than two would not fit it.
+const COUNT_CAP = 99
 
 export function StorefrontHeader() {
   const { props, url } = usePage<Data.SharedProps>()
   const { user, seller_shops: shops, cart_count: cartCount } = props
   const here = url.split('?')[0]
-  const current = (path: string) => (path === here ? ('page' as const) : undefined)
+  const current: CurrentPage = (path) => (path === here ? 'page' : undefined)
   // Only a shop whose overview opens for this user (docs/07 §4.4) gets the link.
   const shop = shops?.find((candidate) => memberRoutesOpen(candidate.status, candidate.role))
-  // The phone menu closes when one of its links is followed.
-  const [menuOpen, setMenuOpen] = useState(false)
-  const closeMenu = () => setMenuOpen(false)
+  const countLabel = cartCount > COUNT_CAP ? `${COUNT_CAP}+` : String(cartCount)
+
+  // The account links, for the row from `lg` and for the phone menu.
+  const accountLinks = (linkClass: string) =>
+    user ? (
+      <>
+        {shop && (
+          <Link route="seller.overview" routeParams={{ shopSlug: shop.slug }} className={linkClass}>
+            {t('common.account.shop_link')}
+          </Link>
+        )}
+        <Link route="account.overview" className={linkClass}>
+          {t('common.account.link')}
+        </Link>
+        <SignOutButton />
+      </>
+    ) : (
+      <Link route="login" className={linkClass}>
+        {t('storefront.header.sign_in')}
+      </Link>
+    )
 
   return (
-    <header className="border-b">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 px-4 py-3 md:px-6 lg:px-8">
-        <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-          <SheetTrigger asChild>
-            <Button type="button" variant="ghost" size="icon" className="lg:hidden">
-              <MenuIcon aria-hidden="true" />
-              <span className="sr-only">{t('storefront.header.menu')}</span>
-            </Button>
-          </SheetTrigger>
-          <SheetContent
-            side="left"
-            aria-describedby={undefined}
-            className="w-[20rem] max-w-[85vw] overflow-y-auto"
-          >
-            <SheetHeader className="border-b">
-              <SheetTitle>{t('storefront.header.menu')}</SheetTitle>
-            </SheetHeader>
-            <nav
-              aria-label={t('storefront.header.main_nav')}
-              className="flex flex-col gap-4 px-4 pb-6"
-            >
-              {AUDIENCES.map(({ page, entries }) => (
-                <section key={page.path} className="flex flex-col gap-1">
-                  <Link
-                    href={page.path}
-                    aria-current={current(page.path)}
-                    className="text-base font-semibold"
-                    onClick={closeMenu}
-                  >
-                    {page.label}
-                  </Link>
-                  <ul className="flex flex-col">
-                    {entries.map((entry) => (
-                      <li key={entry.path}>
-                        <Link
-                          href={entry.path}
-                          aria-current={current(entry.path)}
-                          className="block py-1.5 text-sm"
-                          onClick={closeMenu}
-                        >
-                          {entry.label}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ))}
-            </nav>
-          </SheetContent>
-        </Sheet>
+    <header data-sticky-header className="bg-background sticky top-0 z-40 border-b">
+      <div className="mx-auto grid h-16 max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 md:px-6 lg:px-8">
+        <div className="flex items-center">
+          <MobileMenu current={current} account={accountLinks(SHEET_ACCOUNT_LINK)} />
+          <CategoryMenu current={current} />
+        </div>
         <Link
           href="/"
-          className="font-display text-foreground me-2 rounded-sm text-2xl leading-none font-bold tracking-wider uppercase"
+          className="text-foreground focus-visible:ring-ring/50 justify-self-center rounded-sm outline-none focus-visible:ring-3"
         >
-          {t('common.brand')}
+          <Wordmark className="text-2xl leading-none md:text-[1.75rem]" />
+          <span className="sr-only">{t('common.brand')}</span>
         </Link>
-        <nav
-          aria-label={t('storefront.header.main_nav')}
-          className="hidden items-center gap-1 lg:flex"
-        >
-          {AUDIENCES.map(({ page, entries }) => (
-            <div key={page.path} className="flex items-center">
-              <Link href={page.path} aria-current={current(page.path)} className={NAV_LINK}>
-                {page.label}
-              </Link>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="ghost" size="icon-sm">
-                    <ChevronDownIcon aria-hidden="true" />
-                    <span className="sr-only">
-                      {t('storefront.header.categories_of', { audience: page.label })}
-                    </span>
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-56">
-                  {entries.map((entry) => (
-                    <DropdownMenuItem key={entry.path} asChild>
-                      <Link href={entry.path} aria-current={current(entry.path)}>
-                        {entry.label}
-                      </Link>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          ))}
-        </nav>
-        <div className="ms-auto flex flex-wrap items-center gap-3">
+        <div className="flex items-center justify-end gap-1 lg:gap-3">
           <SearchModal />
-          {user ? (
-            <>
-              {shop && (
-                <Link
-                  route="seller.overview"
-                  routeParams={{ shopSlug: shop.slug }}
-                  className={ACCOUNT_LINK}
-                >
-                  {t('common.account.shop_link')}
-                </Link>
-              )}
-              <Link route="account.overview" className={ACCOUNT_LINK}>
-                {t('common.account.link')}
-              </Link>
-              <SignOutButton />
-            </>
-          ) : (
-            <Link route="login" className={ACCOUNT_LINK}>
-              {t('storefront.header.sign_in')}
-            </Link>
-          )}
+          <div className="hidden items-center gap-4 lg:flex">{accountLinks(ACCOUNT_LINK)}</div>
           <Link
             href="/cart"
             aria-current={current('/cart')}
-            className="hover:bg-muted focus-visible:ring-ring/50 relative inline-flex min-h-9 min-w-9 items-center justify-center gap-1 rounded-md px-2 text-sm font-medium outline-none after:absolute after:-inset-1 focus-visible:ring-3 md:after:inset-0"
+            className="hover:bg-muted focus-visible:ring-ring/50 relative inline-flex size-11 items-center justify-center rounded-sm outline-none focus-visible:ring-3 lg:size-10"
           >
             <ShoppingBagIcon aria-hidden="true" className="size-5" />
             {cartCount > 0 ? (
-              <span aria-hidden="true" className="tabular-nums">
-                {cartCount}
+              <span
+                aria-hidden="true"
+                className="bg-brand text-brand-foreground absolute top-1 right-1 h-4 min-w-4 rounded-full px-1 text-center text-[0.6875rem] leading-4 font-semibold tabular-nums"
+              >
+                {countLabel}
               </span>
             ) : null}
             <span className="sr-only">

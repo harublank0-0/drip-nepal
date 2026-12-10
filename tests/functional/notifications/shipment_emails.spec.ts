@@ -230,8 +230,16 @@ test.group('T-NOT-004 the customer emails of a parcel and its cash', (group) => 
     const world = await courierWorld({ mode: 'manual' })
     await step(world, 'shipped', SHIP)
     await step(world, 'delivery_failed', { failureReason: 'refused' })
+    // Found by its step, not by position: jobs sent in one test transaction share `created_on`.
+    const failedStep = await db
+      .from('shipment_events')
+      .where({ shipment_id: world.shipmentId, event: 'delivery_failed' })
+      .firstOrFail()
     const pending = await dispatchesOf(world)
-    const failed = pending[1]
+    const failed = pending.find(
+      (data) => 'shipment_event_id' in data && data.shipment_event_id === failedStep.id
+    )
+    if (!failed) throw new Error('no dispatch for the delivery_failed step')
     const outcome = await dispatchNotification(failed)
     if (outcome.kind !== 'queued') throw new Error(outcome.kind)
     await step(world, 'returning')
@@ -342,16 +350,29 @@ test.group('T-NOT-004 the customer emails of a parcel and its cash', (group) => 
     await step(world, 'delivered')
     await collect(world)
     const dispatches = await dispatchesOf(world)
-    assert.deepEqual(
-      dispatches.map((data) => data.event),
-      ['shipment.updated', 'shipment.updated', 'payment.cod_collected']
+    // Jobs sent inside one test transaction share `created_on`, so the queue's order is not
+    // the steps' order: the events are compared sorted and each job is found by what it names.
+    assert.deepEqual(dispatches.map((data) => data.event).sort(), [
+      'payment.cod_collected',
+      'shipment.updated',
+      'shipment.updated',
+    ])
+    const deliveredStep = await db
+      .from('shipment_events')
+      .where({ shipment_id: world.shipmentId, event: 'delivered' })
+      .firstOrFail()
+    const deliveredJob = dispatches.find(
+      (data) => 'shipment_event_id' in data && data.shipment_event_id === deliveredStep.id
     )
-    const delivered = await deliver(dispatches[1], emails)
+    const receiptJob = dispatches.find((data) => data.event === 'payment.cod_collected')
+    assert.isDefined(deliveredJob)
+    assert.isDefined(receiptJob)
+    const delivered = await deliver(deliveredJob!, emails)
     assert.equal(delivered.row.template, 'shipment.delivered.customer')
     const shipment = await db.from('shipments').where('id', world.shipmentId).firstOrFail()
     const until = formatDateTime((shipment.return_window_ends_at as Date).toISOString())
     assert.include(delivered.message.text, `you can ask for a return until ${until}`)
-    const receipt = await deliver(dispatches[2], emails)
+    const receipt = await deliver(receiptJob!, emails)
     assert.include(receipt.row, {
       dedupe_key: `${world.shopOrder.id}:payment.cod_collected.customer:${world.shopOrder.customerUserId}`,
       template: 'payment.cod_collected.customer',

@@ -9,7 +9,7 @@ import { t } from '~/lib/i18n'
 /*
  * The storefront surface (docs/08 §2.2, §6.2), server-rendered (ADR-0003).
  * The black notice bar (cash on delivery, "Track an order") and the
- * storefront header (08 §2.7: brand, navigation, search, account, cart) head
+ * storefront header (08 §2.7: navigation, brand, search, account, cart) head
  * every page, then the kill-switch banner while checkout is off
  * (`SiteBanner`, 08 §2.7; R1-S part 4b), then the page and the black
  * storefront footer with the audience pages, help and the legal links. The skip link targets `<main

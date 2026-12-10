@@ -1,13 +1,16 @@
 import { test } from '@japa/runner'
+import { NAVIGATION } from '#shared/catalog/navigation'
 import { testBrowser } from '#tests/support/browser'
 
 /*
- * T-UI-050: the storefront header (docs/08 §2.7; R1-S part 3d-iii-b). On
- * every storefront page the server HTML holds, in order, the brand, the
- * main navigation with the audience pages as links, the search button and
- * the account part ("Sign in" for a guest), and each audience page has a
- * labelled button for its entries' menu (the entries themselves render in
- * the browser). The sign-in pages keep their own header.
+ * T-UI-050: the storefront header (docs/08 §2.7; R1-S part 3d-iii-b;
+ * redesign 2). On every storefront page the server HTML holds, in the order
+ * the header shows them, the main navigation with the audience pages as links,
+ * the brand, the search button, the account part ("Sign in" for a guest) and
+ * the cart. Each audience page has a `<details>` disclosure with a labelled
+ * summary, and its entries are in the server HTML inside it, once: the phone
+ * menu and the search are native dialogs that are closed and render their
+ * content only when opened. The sign-in pages keep their own header.
  */
 async function html(path: string) {
   const response = await testBrowser().request(path, { headers: { Accept: 'text/html' } })
@@ -17,21 +20,24 @@ async function html(path: string) {
 const markup = (body: string) =>
   body.replaceAll(/<script[\s\S]*?<\/script>/g, '').replaceAll(/data-page="[^"]*"/g, '')
 
+const headerOf = (body: string) => body.slice(body.indexOf('<header'), body.indexOf('</header>'))
+
 test.group('T-UI-050 the storefront header', () => {
   test('T-UI-050 the header leads every storefront page, in order', async ({ assert }) => {
     for (const path of ['/', '/men', '/c/t-shirts', '/search']) {
       const page = await html(path)
       assert.equal(page.status, 200, path)
       const body = markup(page.body)
-      const header = body.slice(body.indexOf('<header'), body.indexOf('</header>'))
-      const brand = header.indexOf('DripNepal')
+      const header = headerOf(body)
       const nav = header.indexOf('aria-label="Main"')
+      const brand = header.indexOf('DripNepal')
       const search = header.indexOf('>Search</span>')
       const signIn = header.indexOf('>Sign in</a>')
-      assert.isAbove(brand, -1, path)
+      const cart = header.indexOf('href="/cart"')
+      assert.isAbove(nav, -1, path)
       assert.isTrue(
-        brand < nav && nav < search && search < signIn,
-        `${path}: ${[brand, nav, search, signIn]}`
+        nav < brand && brand < search && search < signIn && signIn < cart,
+        `${path}: ${[nav, brand, search, signIn, cart]}`
       )
       for (const audience of ['/men', '/women']) {
         assert.include(header, `href="${audience}"`, path)
@@ -42,10 +48,44 @@ test.group('T-UI-050 the storefront header', () => {
     }
   })
 
+  test('T-UI-050 each audience lists its entries once, in a details disclosure', async ({
+    assert,
+  }) => {
+    const page = await html('/')
+    const header = headerOf(markup(page.body))
+    const menus = header.match(/<details\b[\s\S]*?<\/details>/g) ?? []
+    assert.lengthOf(menus, 2)
+    for (const [index, [audience, label]] of [
+      ['men', 'Men'],
+      ['women', 'Women'],
+    ].entries()) {
+      const entries = NAVIGATION.filter(
+        (entry) => entry.audience === audience && entry.categorySlug !== null
+      )
+      assert.isAbove(entries.length, 0, audience)
+      assert.include(menus[index], `${label} categories`)
+      assert.match(menus[index], /<summary\b/)
+      for (const entry of entries) {
+        assert.include(menus[index], `href="${entry.path}"`, entry.path)
+        // The phone menu renders its links only while open: no second copy.
+        assert.lengthOf(header.split(`href="${entry.path}"`), 2, entry.path)
+      }
+    }
+  })
+
+  test('T-UI-050 the menu and the search are closed native dialogs', async ({ assert }) => {
+    for (const path of ['/', '/men', '/search']) {
+      const page = await html(path)
+      const header = headerOf(markup(page.body))
+      assert.lengthOf(header.match(/<dialog\b/g) ?? [], 2, path)
+      // An `open` attribute, not the `open:` variants in a class list.
+      assert.notMatch(header, /<dialog\b[^>]*\sopen(?:=|\s|>)/, path)
+    }
+  })
+
   test('T-UI-050 the current audience page is marked in the header', async ({ assert }) => {
     const page = await html('/men')
-    const body = markup(page.body)
-    const header = body.slice(body.indexOf('<header'), body.indexOf('</header>'))
+    const header = headerOf(markup(page.body))
     assert.match(
       header,
       /<a[^>]*href="\/men"[^>]*aria-current="page"|<a[^>]*aria-current="page"[^>]*href="\/men"/

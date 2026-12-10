@@ -659,9 +659,9 @@ test.group('T-UI-052 the cart link in the header', (group) => {
       assert.isNotNull(link, path)
       // Visible at every width: neither this link nor anything around it in the header is `hidden`.
       assert.notMatch(link!, /class="[^"]*\bhidden\b/, path)
-      // 36 px to the eye and 44 px to the finger on phones: an `::after` reaches 4 px past the link (08 §6.4).
-      assert.include(link!, 'min-h-9', path)
-      assert.include(link!, 'after:-inset-1', path)
+      // A 44 px target on phones and 40 px from `lg` (08 §6.4; redesign 2).
+      assert.include(link!, 'size-11', path)
+      assert.include(link!, 'lg:size-10', path)
       assert.include(header, 'Cart, 0 items', path)
       assert.isAbove(header.indexOf('href="/cart"'), header.indexOf('>Sign in</a>'), path)
     }
@@ -671,7 +671,10 @@ test.group('T-UI-052 the cart link in the header', (group) => {
     const header = headerOf(view.markup)
     assert.include(header, 'Cart, 3 items')
     // The digit beside the icon is for the eye; the name carries the count once.
-    assert.match(header, /<span aria-hidden="true" class="tabular-nums">3<\/span>/)
+    assert.match(
+      header,
+      /<span aria-hidden="true" class="[^"]*bg-brand[^"]*tabular-nums[^"]*">3<\/span>/
+    )
     assert.include(header, '<span class="sr-only">Cart, 3 items</span>')
     // The current page is marked.
     const onCart = await html(client, '/cart')
