@@ -23,7 +23,9 @@ export function ErrorScreen({
   return (
     <main className="mx-auto flex min-h-svh w-full max-w-md flex-col justify-center gap-6 px-4 py-12">
       <Head title={title} />
-      <h1 className="text-2xl font-semibold tracking-tight text-balance">{heading}</h1>
+      <h1 className="font-display text-4xl leading-tight font-semibold text-balance break-words">
+        {heading}
+      </h1>
       {children}
       {help ? (
         <p className="text-sm text-muted-foreground">

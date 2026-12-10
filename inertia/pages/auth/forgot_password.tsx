@@ -37,7 +37,7 @@ export default function ForgotPassword() {
           <h1
             ref={headingRef}
             tabIndex={-1}
-            className="font-heading text-2xl font-semibold tracking-tight outline-none md:text-3xl"
+            className="font-display text-4xl leading-tight font-semibold break-words outline-none"
           >
             {sentTo ? t('auth.forgot.sent.heading') : t('auth.forgot.heading')}
           </h1>
