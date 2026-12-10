@@ -59,7 +59,8 @@ import { StockBadge } from '~/components/catalog/stock_badge'
  * delivery, payment and returns (`ServiceSummary`, before the button, as 08
  * §1.1 asks), and the quantity and "Add to cart"; on a phone a bar with the
  * price and the button (`StickyBuyBar`) shows while that button is out of view.
- * The description and the details are native disclosures below.
+ * The description and the details are native disclosures at the foot of the
+ * buy column (redesign 2), so the photos have the other column to themselves.
  */
 type Money = { amount_minor: number; currency: string }
 
@@ -110,7 +111,7 @@ type Props = InertiaProps<{
   seo: { canonical: string; json_ld: string }
 }>
 
-// A section below the buy area that opens and closes by itself, without JavaScript.
+// A section at the foot of the buy column that opens and closes by itself, without JavaScript.
 function Disclosure({
   heading,
   open = false,
@@ -323,7 +324,7 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
               ) : null}
               <h1
                 tabIndex={-1}
-                className="font-display text-4xl leading-tight font-semibold outline-none md:text-5xl"
+                className="font-display text-4xl leading-tight font-semibold break-words outline-none md:text-5xl"
               >
                 {product.title}
               </h1>

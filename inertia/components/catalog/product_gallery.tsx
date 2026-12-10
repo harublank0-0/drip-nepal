@@ -13,7 +13,7 @@ import { MediaPlate } from '~/components/catalog/media_plate'
  * itself (SC 2.5.7). The shown thumbnail is marked by a foreground ring on its
  * edge and focus by an outline 2 px outside it, so a focused shown thumbnail still shows focus
  * (SC 2.4.7). The plate keeps its 4:5 box, so the page does not shift as it
- * loads, and the main photo is the page's one high-priority image. From `lg`
+ * loads, and the main photo is the page's one high-priority image. From `md`
  * the gallery stays in view beside the long buy column. Without a public
  * image store (the tests, a local server) the plate is empty.
  */
@@ -71,7 +71,7 @@ export function ProductGallery({
   return (
     <div
       className={cn(
-        'flex min-w-0 flex-col gap-3 lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:flex-row-reverse lg:items-start lg:self-start',
+        'flex min-w-0 flex-col gap-3 md:sticky md:top-[calc(var(--header-h)+1.5rem)] md:self-start lg:flex-row-reverse lg:items-start',
         className
       )}
     >

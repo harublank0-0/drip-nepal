@@ -132,8 +132,15 @@ test.group('T-UI-048 the storefront product page', (group) => {
     for (const after of ['Description', 'Details']) {
       assert.isAbove(text.indexOf(after), buttonAt, `${after} comes after Add to cart`)
     }
-    assert.isAbove(html.indexOf('lg:col-span-5'), 0)
-    assert.isAbove(html.indexOf('>Description</h2>'), html.indexOf('lg:col-span-5'))
+    // Inside the buy column, not merely after it: between the column's opening and the
+    // description's heading no more <div>s close than open.
+    const columnAt = html.indexOf('lg:col-span-5')
+    const headingAt = html.indexOf('>Description</h2>')
+    assert.isAbove(columnAt, 0)
+    assert.isAbove(headingAt, columnAt)
+    const between = html.slice(columnAt, headingAt)
+    const depth = (between.match(/<div/g) ?? []).length - (between.match(/<\/div>/g) ?? []).length
+    assert.isAtLeast(depth, 0, 'the description is inside the buy column')
     assert.deepEqual(jsonLd(html), {
       '@context': 'https://schema.org',
       '@type': 'Product',
