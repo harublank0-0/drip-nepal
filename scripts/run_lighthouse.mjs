@@ -73,9 +73,11 @@ const out = resolve(args.out)
 const runs = Math.max(1, Number.parseInt(args.runs, 10) || 1)
 const LIGHTHOUSE = resolve('node_modules/.bin/lighthouse')
 
-// docs/08 §10.1. INP needs a person's input, so a lab run reports Total Blocking Time beside it.
+// docs/08 §10.1, the lab run's budgets: a regression guard (decided 2026-12-10, risks §2.3), not
+// NFR-PERF-001's real-phone LCP p75 of 2.5 s. INP needs a person's input, so a lab run reports
+// Total Blocking Time beside it.
 const KB = 1024
-const BUDGETS = { lcp: 2500, tbt: 200, cls: 0.1, transfer: 1024 * KB }
+const BUDGETS = { lcp: 4500, tbt: 200, cls: 0.1, transfer: 1024 * KB }
 
 // The pages measured with a guest cart (the default list names them, and so does a path given on the command line).
 const CART_PAGES = new Set(['/cart', '/checkout'])
@@ -292,11 +294,11 @@ try {
   const summary = [
     `### Lighthouse, mobile (T-PERF-003, report only)`,
     '',
-    `Median of ${runs} run(s) per page; simulated slow 4G and a 4× slower CPU. Budgets (docs/08 §10.1): LCP ≤ 2.5 s, CLS ≤ 0.1, the listing's first-load transfer ≤ 1 MB; INP ≤ 200 ms needs real input, so Total Blocking Time stands in for it here.`,
+    `Median of ${runs} run(s) per page; simulated slow 4G and a 4× slower CPU. Lab budgets (docs/08 §10.1), a guard against regressions: LCP ≤ 4.5 s, CLS ≤ 0.1, the listing's first-load transfer ≤ 1 MB; INP ≤ 200 ms needs real input, so Total Blocking Time stands in for it here. NFR-PERF-001's LCP p75 ≤ 2.5 s is a target for real phones, which this run does not measure.`,
     '',
     ...(pages.some((page) => CART_PAGES.has(page.path))
       ? [
-          `\`/cart\` and \`/checkout\` are measured as a guest with one line in the cart: the first variant of the product page that can be bought, added through the app as a browser adds it (the page's cookies, then \`addCartItem\`). \`/checkout\` shows the delivery step, whose forms load on demand after hydration. 08 §10.1 names the cart in its LCP, INP and CLS row and not the checkout, which is reported against the same figures.`,
+          `\`/cart\` and \`/checkout\` are measured as a guest with one line in the cart: the first variant of the product page that can be bought, added through the app as a browser adds it (the page's cookies, then \`addCartItem\`). \`/checkout\` shows the delivery step, whose forms load on demand after hydration. 08 §10.1's lab row names the cart and the checkout.`,
           '',
         ]
       : []),
