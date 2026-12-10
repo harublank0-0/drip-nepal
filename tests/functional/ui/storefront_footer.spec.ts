@@ -9,8 +9,9 @@ import { testBrowser } from '#tests/support/browser'
  * pages, help ("Track an order"; the support contact when one is configured,
  * which the test environment has not) and the legal documents, in that order,
  * and the wordmark, hidden from screen readers. The account pages use the same
- * footer but render in the browser, so their server HTML cannot show it. The sign-in pages keep the compact footer, whose links open in a
- * new tab, and no notice bar.
+ * footer but render in the browser, so their server HTML cannot show it. The
+ * sign-in pages keep the compact footer, whose links open in a new tab, and no
+ * notice bar.
  */
 async function html(path: string) {
   const response = await testBrowser().request(path, { headers: { Accept: 'text/html' } })
@@ -35,6 +36,7 @@ test.group('T-UI-055 the storefront notice bar and footer', () => {
       assert.isAbove(notice, -1, path)
       assert.isBelow(notice, header, path)
       assert.include(body.slice(notice, header), 'href="/track"', path)
+      assert.include(body.slice(0, header), '<aside aria-label="About buying here"', path)
     }
   })
 
