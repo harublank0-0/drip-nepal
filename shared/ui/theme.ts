@@ -10,8 +10,8 @@ export const THEMES = ['light', 'dark', 'system'] as const
 export type Theme = (typeof THEMES)[number]
 
 // The browser chrome colour of each theme (the theme-color meta tag): the
-// `--background` token of inertia/css/app.css in sRGB, `oklch(0.985 0.004 85)`
-// and `oklch(0.17 0.006 60)`. The root view writes the same values, and
+// `--background` token of inertia/css/app.css in sRGB, `oklch(1 0 0)` and
+// `oklch(0.182 0 0)`. The root view writes the same values, and
 // T-UI-003 fails if they drift from the tokens.
 export const THEME_COLORS = { light: '#ffffff', dark: '#121212' } as const
 

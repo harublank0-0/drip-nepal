@@ -40,6 +40,16 @@ export const SYSTEM_COLORS = [
     fg: 'text-muted-foreground',
   },
   {
+    name: 'brand',
+    bg: 'bg-brand',
+    fg: 'text-brand-foreground',
+  },
+  {
+    name: 'surface-media',
+    bg: 'bg-surface-media',
+    fg: 'text-foreground',
+  },
+  {
     name: 'destructive',
     bg: 'bg-destructive',
     fg: 'text-white',

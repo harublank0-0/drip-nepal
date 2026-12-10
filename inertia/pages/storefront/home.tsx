@@ -12,8 +12,8 @@ import { ProductCard, type ListingCard } from '~/components/catalog/product_card
 
 /*
  * `/`, the storefront home (docs/08 §2.2, §3.1 "Home", §6.2; R1-S part
- * 3d-iii-b-2; redesign stage 1): entry and discovery. A masthead (the one
- * place the brand serif is used at display size) with the way into the two
+ * 3d-iii-b-2; redesign stage 1): entry and discovery. A masthead (in the
+ * display face, `font-display`) with the way into the two
  * audience pages, then the newest listed products on the 4:5 plate, then the
  * top-level categories as a plain index. There is no hero photograph: the
  * page has no editorial image to show, and a stand-in would be placeholder

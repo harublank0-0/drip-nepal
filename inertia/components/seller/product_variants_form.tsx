@@ -165,7 +165,7 @@ function StockCount({
     <Link
       route="seller.inventory.history"
       routeParams={{ shopSlug, variantId }}
-      className="text-link underline-offset-4 hover:underline"
+      className="text-link underline underline-offset-4"
     >
       {content}
       <span className="sr-only"> {t('seller.product.variants.stock_history', { name })}</span>
@@ -700,7 +700,7 @@ export function ProductVariantsForm({
                   <Link
                     route="seller.inventory.history"
                     routeParams={{ shopSlug, variantId: variant.id }}
-                    className="text-link underline-offset-4 hover:underline"
+                    className="text-link underline underline-offset-4"
                   >
                     {t('seller.product.variants.archived_item', {
                       label: variant.label,

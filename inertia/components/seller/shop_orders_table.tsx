@@ -133,7 +133,7 @@ function OrderLink({ shopSlug, item }: { shopSlug: string; item: ShopOrderListIt
     <Link
       route="seller.order"
       routeParams={{ shopSlug, shopOrderNumber: item.number }}
-      className="text-link font-medium underline-offset-4 hover:underline"
+      className="text-link underline font-medium underline-offset-4"
     >
       {item.number}
     </Link>

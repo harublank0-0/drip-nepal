@@ -255,7 +255,7 @@ export default function SellerProductEdit({
           <Link
             route="seller.products"
             routeParams={{ shopSlug: current.slug }}
-            className="text-link text-sm underline-offset-4 hover:underline"
+            className="text-link underline text-sm underline-offset-4"
           >
             {t('seller.product.back')}
           </Link>

@@ -81,11 +81,11 @@ export function ServiceSummary({
               >
                 {returnPolicy}
               </span>
-              <span className="text-link inline-flex items-center gap-1 font-medium group-open:hidden">
+              <span className="text-link underline underline-offset-4 inline-flex items-center gap-1 font-medium group-open:hidden">
                 {t('storefront.product.returns_more')}
                 <ChevronDownIcon aria-hidden="true" className="size-4" />
               </span>
-              <span className="text-link hidden items-center gap-1 font-medium group-open:inline-flex">
+              <span className="text-link underline underline-offset-4 hidden items-center gap-1 font-medium group-open:inline-flex">
                 {t('storefront.product.returns_less')}
                 <ChevronUpIcon aria-hidden="true" className="size-4" />
               </span>

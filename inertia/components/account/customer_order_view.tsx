@@ -218,7 +218,7 @@ export function CustomerOrderView({ order }: { order: CustomerOrder }) {
   )
   return (
     <div className="max-w-2xl">
-      <Link route="account.orders" className="text-link text-sm underline-offset-4 hover:underline">
+      <Link route="account.orders" className="text-link underline text-sm underline-offset-4">
         {t('orders.detail.back')}
       </Link>
       <h1

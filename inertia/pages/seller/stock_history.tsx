@@ -142,7 +142,7 @@ export default function SellerStockHistory({ variant, movements, current_shop: c
           <Link
             route="seller.inventory"
             routeParams={{ shopSlug: current.slug }}
-            className="text-link text-sm underline-offset-4 hover:underline"
+            className="text-link underline text-sm underline-offset-4"
           >
             {t('seller.stock.back')}
           </Link>
@@ -157,7 +157,7 @@ export default function SellerStockHistory({ variant, movements, current_shop: c
               <Link
                 route="seller.products.edit"
                 routeParams={{ shopSlug: current.slug, productId: variant.product.product_id }}
-                className="text-link break-words underline-offset-4 hover:underline"
+                className="text-link underline break-words underline-offset-4"
               >
                 {variant.product.title}
               </Link>
@@ -313,7 +313,7 @@ export default function SellerStockHistory({ variant, movements, current_shop: c
                 <Link
                   route="seller.inventory.history"
                   routeParams={{ shopSlug: current.slug, variantId: variant.variant_id }}
-                  className="text-link underline-offset-4 hover:underline"
+                  className="text-link underline underline-offset-4"
                 >
                   {t('seller.stock.newest')}
                 </Link>
@@ -323,7 +323,7 @@ export default function SellerStockHistory({ variant, movements, current_shop: c
                   route="seller.inventory.history"
                   routeParams={{ shopSlug: current.slug, variantId: variant.variant_id }}
                   qs={{ cursor: next }}
-                  className="text-link underline-offset-4 hover:underline"
+                  className="text-link underline underline-offset-4"
                 >
                   {t('seller.stock.older')}
                 </Link>

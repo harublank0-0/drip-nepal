@@ -83,7 +83,7 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
           <Link
             route="seller.orders"
             routeParams={{ shopSlug }}
-            className="text-link underline-offset-4 hover:underline"
+            className="text-link underline underline-offset-4"
           >
             {t('seller.orders.all_orders')}
           </Link>
@@ -98,7 +98,7 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
         <Link
           route="seller.orders"
           routeParams={{ shopSlug }}
-          className="text-link underline-offset-4 hover:underline"
+          className="text-link underline underline-offset-4"
         >
           {t('seller.orders.clear_filters')}
         </Link>
@@ -137,7 +137,7 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
                 route="seller.orders"
                 routeParams={{ shopSlug: current.slug }}
                 qs={query}
-                className="text-link underline-offset-4 hover:underline"
+                className="text-link underline underline-offset-4"
               >
                 {byNewest ? t('seller.orders.newest') : t('seller.orders.first_page')}
               </Link>
@@ -147,7 +147,7 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
                 route="seller.orders"
                 routeParams={{ shopSlug: current.slug }}
                 qs={{ ...query, cursor: next }}
-                className="text-link underline-offset-4 hover:underline"
+                className="text-link underline underline-offset-4"
               >
                 {byNewest ? t('seller.orders.older') : t('seller.orders.next_page')}
               </Link>

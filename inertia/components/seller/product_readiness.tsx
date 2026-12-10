@@ -73,7 +73,7 @@ function ItemText({
 }) {
   const text = textOf(item, nameOf)
   const fix = gateFix(item.field)
-  const linkClass = 'text-link underline-offset-4 hover:underline'
+  const linkClass = 'text-link underline underline-offset-4'
   if (fix.kind === 'agreement' || fix.kind === 'shipping') {
     return (
       <Link

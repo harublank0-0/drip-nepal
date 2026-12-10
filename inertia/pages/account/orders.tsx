@@ -100,7 +100,7 @@ export default function AccountOrders({ orders, next_cursor: next }: Props) {
         {next || onLaterPage ? (
           <nav className="flex gap-4" aria-label={t('orders.list.pages')}>
             {onLaterPage ? (
-              <Link route="account.orders" className="text-link underline-offset-4 hover:underline">
+              <Link route="account.orders" className="text-link underline underline-offset-4">
                 {t('orders.list.newest')}
               </Link>
             ) : null}
@@ -108,7 +108,7 @@ export default function AccountOrders({ orders, next_cursor: next }: Props) {
               <Link
                 route="account.orders"
                 qs={{ cursor: next }}
-                className="text-link underline-offset-4 hover:underline"
+                className="text-link underline underline-offset-4"
               >
                 {t('orders.list.older')}
               </Link>

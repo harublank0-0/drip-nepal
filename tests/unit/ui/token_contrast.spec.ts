@@ -273,7 +273,7 @@ test('T-UI-003: no component outside ui/ sets text in --primary', ({ assert }) =
       const source = readFileSync(path, 'utf8')
       if (/(?<![-\w])text-primary(?![-\w])/.test(source))
         offenders.push(`${path.slice(root.length)}: text-primary`)
-      // `variant="link"` is `text-primary` upstream (3.83:1 in the dark theme): the element adds `text-link`.
+      // `variant="link"` is `text-primary` upstream, a fill's colour: the element adds `text-link`.
       for (const match of source.matchAll(/variant\s*[:=]\s*\{?\s*(['"`])link\1/g)) {
         const start = source.lastIndexOf('<', match.index)
         const tail = source.slice(match.index)
@@ -289,6 +289,31 @@ test('T-UI-003: no component outside ui/ sets text in --primary', ({ assert }) =
   }
   walk(root)
   assert.deepEqual(offenders, [], 'use text-link for link text (docs/08 §5.2)')
+})
+
+test('T-UI-003: link text outside ui/ is underlined at rest, not only on hover', ({ assert }) => {
+  // Links are the ink, the colour of body text (docs/08 §1.3), so a class string with
+  // `text-link` also carries `underline`: colour alone does not mark a link (SC 1.4.1).
+  const root = fileURLToPath(new URL('../../../inertia/', import.meta.url))
+  const offenders: string[] = []
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        if (path !== join(root, 'components', 'ui')) walk(path)
+        continue
+      }
+      if (!/\.tsx?$/.test(entry.name)) continue
+      const source = readFileSync(path, 'utf8')
+      for (const match of source.matchAll(/(["'`])([^"'`\n]*)\1/g)) {
+        const classes = match[2].split(/\s+/)
+        if (classes.includes('text-link') && !classes.includes('underline'))
+          offenders.push(`${path.slice(root.length)}: "${match[2]}"`)
+      }
+    }
+  }
+  walk(root)
+  assert.deepEqual(offenders, [], 'add `underline` beside `text-link` (docs/08 §1.3)')
 })
 
 test('T-UI-003: the two themes define the same colour tokens', ({ assert }) => {
