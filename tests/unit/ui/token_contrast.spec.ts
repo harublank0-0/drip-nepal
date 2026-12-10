@@ -136,6 +136,8 @@ const textPairs: [string, string][] = [
   ['--brand', '--card'],
   ['--brand', '--muted'],
   ['--brand-foreground', '--brand'],
+  ['--inverse-foreground', '--inverse'],
+  ['--inverse-muted-foreground', '--inverse'],
   ['--destructive', '--background'],
   ['--destructive', '--card'],
   ['--destructive', '--muted'],
@@ -165,6 +167,8 @@ const nonTextPairs: [string, string][] = [
   ['--ring', '--background'],
   ['--ring', '--card'],
   ['--ring', '--muted'],
+  // On the black bands the focus indicator is the band's own ink.
+  ['--inverse-foreground', '--inverse'],
   ['--primary', '--background'],
   ['--primary', '--card'],
   ['--primary', '--muted'],

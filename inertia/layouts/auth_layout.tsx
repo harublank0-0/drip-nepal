@@ -30,7 +30,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           {children}
         </div>
       </main>
-      <SiteFooter legalInNewTab />
+      <SiteFooter />
     </div>
   )
 }

@@ -1,24 +1,18 @@
 import type { ReactNode } from 'react'
 import { usePage } from '@inertiajs/react'
-import { Link } from '@adonisjs/inertia/react'
 import type { Data } from '@generated/data'
 import { ExternalLinkIcon } from 'lucide-react'
 import { urlFor } from '~/client'
 import { t } from '~/lib/i18n'
 
 /*
- * The footer of the public pages (docs/08 §2.7 "Storefront footer"), as far
- * as M1 has pages for it: help first, then the terms of use and the privacy
- * notice, in that order on every page so help keeps its place (WCAG 2.2
- * SC 3.2.6). Help is the support contact the operator configured
- * (config/storefront.ts), hidden when none is set. M4's storefront footer
- * adds the return policy, `/legal` and `/grievance` between them. "Track an
- * order" (`/track`, R1-S part 5a) follows help, one link to the form a guest
- * finds an order with.
- *
- * On the auth pages (`legalInNewTab`) the legal links and the tracking link open
- * in a new tab, marked as the sign-up form's are, so reading them never
- * discards a form in progress; elsewhere they are ordinary visits.
+ * The compact footer of the sign-in pages (docs/08 §2.7): help first, then
+ * "Track an order", then the terms of use and the privacy notice, in that
+ * order so help keeps its place (WCAG 2.2 SC 3.2.6). Help is the support
+ * contact the operator configured (config/storefront.ts), hidden when none is
+ * set. The tracking and legal links open in a new tab, marked as the sign-up
+ * form's are, so reading them never discards a form in progress. The
+ * storefront and account pages have the black `StorefrontFooter` instead.
  */
 const LINK = 'underline-offset-4 hover:text-foreground hover:underline'
 
@@ -43,7 +37,7 @@ function NewTabLink({ href, children }: { href: string; children: ReactNode }) {
   )
 }
 
-export function SiteFooter({ legalInNewTab = false }: { legalInNewTab?: boolean }) {
+export function SiteFooter() {
   const { support } = usePage<Data.SharedProps>().props
   const help = support.email ? `mailto:${support.email}` : support.whatsapp
   return (
@@ -58,25 +52,13 @@ export function SiteFooter({ legalInNewTab = false }: { legalInNewTab?: boolean 
             </li>
           )}
           <li>
-            {legalInNewTab ? (
-              <NewTabLink href={urlFor('track.form')}>{t('common.footer.track')}</NewTabLink>
-            ) : (
-              <Link className={LINK} route="track.form">
-                {t('common.footer.track')}
-              </Link>
-            )}
+            <NewTabLink href={urlFor('track.form')}>{t('common.footer.track')}</NewTabLink>
           </li>
           {LEGAL.map(({ slug, label }) => (
             <li key={slug}>
-              {legalInNewTab ? (
-                <NewTabLink href={urlFor('legal.document', { documentSlug: slug })}>
-                  {label()}
-                </NewTabLink>
-              ) : (
-                <Link className={LINK} route="legal.document" routeParams={{ documentSlug: slug }}>
-                  {label()}
-                </Link>
-              )}
+              <NewTabLink href={urlFor('legal.document', { documentSlug: slug })}>
+                {label()}
+              </NewTabLink>
             </li>
           ))}
         </ul>
