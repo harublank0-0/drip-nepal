@@ -1,4 +1,4 @@
-import { useId, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Link } from '@adonisjs/inertia/react'
 import { MenuIcon, XIcon } from 'lucide-react'
 import { t } from '~/lib/i18n'
@@ -15,13 +15,25 @@ import { Button } from '~/components/ui/button'
  * entries, then `account`, the header's account links (a guest's "Sign in",
  * or a member's shop, account and sign-out), which the desktop header shows in
  * its own row. Escape, the close button, a click on the backdrop and a
- * followed link close it, and focus goes back to the menu button. The button
- * and every link in the sheet are 44 px high (08 §6.4).
+ * followed link close it, and focus goes back to the menu button; so does a
+ * window that grows past `lg`, where the button is hidden. The button and the
+ * sheet's links are 44 px high (08 §6.4); the sign-out button keeps its size.
  */
 export function MobileMenu({ current, account }: { current: CurrentPage; account: ReactNode }) {
   const trigger = useRef<HTMLButtonElement>(null)
   const { ref, open, show, close } = useModalDialog(trigger)
   const titleId = useId()
+
+  // The sheet belongs to narrow screens: past `lg` the menu button is hidden, so it closes.
+  useEffect(() => {
+    if (!open) return
+    const wide = window.matchMedia('(min-width: 64rem)')
+    const onChange = () => {
+      if (wide.matches) close()
+    }
+    wide.addEventListener('change', onChange)
+    return () => wide.removeEventListener('change', onChange)
+  }, [open, close])
 
   return (
     <>
@@ -84,7 +96,16 @@ export function MobileMenu({ current, account }: { current: CurrentPage; account
                   </section>
                 ))}
               </nav>
-              <div className="flex flex-col items-start gap-1 border-t px-4 py-4">{account}</div>
+              {/* A button here (sign out) closes the sheet first, so a toast it raises shows on the
+                  page, not under the backdrop and outside the inert page's live regions. */}
+              <div
+                className="flex flex-col items-start gap-1 border-t px-4 py-4"
+                onClickCapture={(event) => {
+                  if (event.target instanceof Element && event.target.closest('button')) close()
+                }}
+              >
+                {account}
+              </div>
             </div>
           </div>
         ) : null}

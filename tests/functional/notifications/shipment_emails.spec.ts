@@ -230,8 +230,16 @@ test.group('T-NOT-004 the customer emails of a parcel and its cash', (group) => 
     const world = await courierWorld({ mode: 'manual' })
     await step(world, 'shipped', SHIP)
     await step(world, 'delivery_failed', { failureReason: 'refused' })
+    // Found by its step, not by position: jobs sent in one test transaction share `created_on`.
+    const failedStep = await db
+      .from('shipment_events')
+      .where({ shipment_id: world.shipmentId, event: 'delivery_failed' })
+      .firstOrFail()
     const pending = await dispatchesOf(world)
-    const failed = pending[1]
+    const failed = pending.find(
+      (data) => 'shipment_event_id' in data && data.shipment_event_id === failedStep.id
+    )
+    if (!failed) throw new Error('no dispatch for the delivery_failed step')
     const outcome = await dispatchNotification(failed)
     if (outcome.kind !== 'queued') throw new Error(outcome.kind)
     await step(world, 'returning')

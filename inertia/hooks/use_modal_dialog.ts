@@ -71,12 +71,16 @@ export function useModalDialog(trigger: RefObject<HTMLElement | null>) {
     }
   }, [close, trigger])
 
-  // A followed link, or Back and Forward, leaves the dialog behind on the next page.
+  // A followed link, or Back and Forward, leaves the dialog behind on the next page. On a
+  // history visit Inertia swaps the page before `navigate`, so `popstate` closes the dialog
+  // first and the new page's heading can take focus (08 §9.1).
   useEffect(() => {
     if (!open) return
     const offs = [router.on('start', close), router.on('navigate', close)]
+    window.addEventListener('popstate', close)
     return () => {
       for (const off of offs) off()
+      window.removeEventListener('popstate', close)
     }
   }, [open, close])
 

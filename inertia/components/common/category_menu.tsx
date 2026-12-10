@@ -14,7 +14,8 @@ import { t } from '~/lib/i18n'
  * crawler reads them, and `<summary>` carries the expanded state natively. The
  * `name` attribute makes the browsers that support it keep one open at a time;
  * an effect does the same for the rest, and closes an open menu on Escape (focus
- * returns to its chevron), on a press outside it and when a visit starts. It
+ * returns to its chevron when it was inside), when focus leaves it, on a press
+ * outside it and when a visit starts. It
  * reads `document` only inside the effect (docs/09 §13.8 rule 1).
  */
 export type Audience = { page: NavigationEntry; entries: NavigationEntry[] }
@@ -42,12 +43,19 @@ export function CategoryMenu({ current }: { current: CurrentPage }) {
     const closeOthers = (keep?: Element | null) => {
       for (const menu of openMenus()) if (menu !== keep) menu.open = false
     }
+    // Escape closes every open menu; focus goes back to a chevron only from inside its menu.
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
-      const menu = openMenus().find((candidate) => candidate.contains(document.activeElement))
-      if (!menu) return
-      menu.open = false
-      menu.querySelector('summary')?.focus()
+      for (const menu of openMenus()) {
+        const inside = menu.contains(document.activeElement)
+        menu.open = false
+        if (inside) menu.querySelector('summary')?.focus()
+      }
+    }
+    // Focus that leaves an open menu closes it, so the panel never covers what focus moved to (SC 2.4.11).
+    const onFocusOut = (event: FocusEvent) => {
+      const next = event.relatedTarget instanceof Node ? event.relatedTarget : null
+      for (const menu of openMenus()) if (next && !menu.contains(next)) menu.open = false
     }
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target instanceof Node ? event.target : null
@@ -60,11 +68,13 @@ export function CategoryMenu({ current }: { current: CurrentPage }) {
     const closeAll = () => closeOthers()
     document.addEventListener('keydown', onKeyDown)
     document.addEventListener('pointerdown', onPointerDown)
+    root.addEventListener('focusout', onFocusOut)
     root.addEventListener('toggle', onToggle, true)
     const offs = [router.on('start', closeAll), router.on('navigate', closeAll)]
     return () => {
       document.removeEventListener('keydown', onKeyDown)
       document.removeEventListener('pointerdown', onPointerDown)
+      root.removeEventListener('focusout', onFocusOut)
       root.removeEventListener('toggle', onToggle, true)
       for (const off of offs) off()
     }

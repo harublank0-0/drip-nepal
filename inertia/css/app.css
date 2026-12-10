@@ -239,6 +239,8 @@
   html {
     @apply font-sans;
     scroll-padding-bottom: var(--bottom-bar-h, 0px);
+    /* The scroll lock of an open dialog removes no scrollbar width, so nothing jumps sideways. */
+    scrollbar-gutter: stable;
     /* The sticky storefront header's height (docs/08 §2.7, §9.1): the header, the
        listing toolbar, the cart summary and the gallery stick below it. */
     --header-h: 4rem;

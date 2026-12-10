@@ -6,9 +6,8 @@ import { t } from '~/lib/i18n'
 import { SignOutButton } from '~/components/common/sign_out_button'
 
 /*
- * The header of the public, auth and account pages until M4 builds the
- * storefront header of docs/08 §2.7 (brand, navigation, search, account,
- * cart): the brand mark, linking home, and for a signed-in user a link to
+ * The header of the auth and account pages, which the storefront pages
+ * replaced with the storefront header of docs/08 §2.7: the brand mark, linking home, and for a signed-in user a link to
  * the account pages (M1 part 6a) and the sign-out button, the account
  * controls until the account menu exists (M1 part 3). A user who owns or
  * works in a shop whose overview opens for them (`memberRoutesOpen`: not
