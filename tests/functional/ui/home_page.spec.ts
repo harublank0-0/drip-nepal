@@ -1,9 +1,10 @@
 import { test } from '@japa/runner'
 import { UserFactory } from '#database/factories/user_factory'
 import { signIn, staffUser } from '#tests/support/courier_http'
+import db from '@adonisjs/lucid/services/db'
 import { appUrl } from '#config/storefront'
 import { testBrowser, type Browser } from '#tests/support/browser'
-import { activeShop, listed } from '#tests/support/listings'
+import { activeShop, listed, valueId } from '#tests/support/listings'
 
 /*
  * The storefront home `/` (docs/08 §2.2, §3.1; R1-S part 3d-iii-b-2), which
@@ -11,11 +12,15 @@ import { activeShop, listed } from '#tests/support/listings'
  * after sign-in, after a verified link and away from the guest pages lands.
  * The sign-out itself is in tests/functional/identity/log_in.spec.ts.
  *
- * - T-UI-051: `/` renders on the server with its heading, the two audience
- *   pages, the canonical URL and a link per top-level category; the newest
- *   listed products, at most eight, newest first, and no row without any,
- *   the last two hidden at three columns (the photo priority is in
- *   `tests/unit/ui/home_grid.spec.ts`);
+ * - T-UI-051: `/` renders on the server with its heading (for screen readers
+ *   only), the hero's two links to the audience pages named by their call to
+ *   action, the strip of three facts, the canonical URL, a link per top-level
+ *   category and the three numbered steps of "How buying works"; the newest
+ *   listed products, at most eight, newest first, without the (at most two)
+ *   products the hero shows, and no row without any, the last two hidden at
+ *   three columns (that no card is high priority is in
+ *   `tests/unit/ui/home_grid.spec.ts`; the test environment has no public
+ *   image store, so a hero panel has no photo here);
  *   the header's sign-out button for a signed-in user; staff whose role may
  *   open the admin pages get a link to them once the session holds fresh
  *   MFA, other roles never.
@@ -37,7 +42,7 @@ const SHARED_PROPS = [
   'request_id',
 ]
 
-const HOME_PROPS = ['admin_link', 'new_arrivals', 'categories', 'seo']
+const HOME_PROPS = ['admin_link', 'hero', 'new_arrivals', 'categories', 'seo']
 
 type Page = { component: string; props: Record<string, unknown> }
 
@@ -53,6 +58,24 @@ async function htmlPage(browser: Browser, path: string) {
   return { status: response.status, html, page: JSON.parse(json ?? 'null') as Page | null }
 }
 
+// What a screen reader reads of some markup: the text of what is not `aria-hidden`.
+const spoken = (html: string) =>
+  html
+    .replaceAll(/<span aria-hidden="true"[^>]*>(?:<span[^>]*>[^<]*<\/span>)?<\/span>/g, '')
+    .replaceAll(/<[^>]+>/g, '')
+    .trim()
+
+// The markup of the first `<tag …>…</tag>` after `from` that opens with `open`.
+function between(html: string, open: string, close: string, from = 0) {
+  const start = html.indexOf(open, from)
+  if (start === -1) return ''
+  return html.slice(start, html.indexOf(close, start) + close.length)
+}
+
+// The text of each `<p>` in some markup, in order.
+const paragraphs = (html: string) =>
+  [...html.matchAll(/<p[^>]*>([^<]*)<\/p>/g)].map((match) => match[1])
+
 test.group('T-UI-051 the storefront home', () => {
   test('T-UI-051 a guest gets the home page, rendered on the server, with its ways in', async ({
     assert,
@@ -62,21 +85,63 @@ test.group('T-UI-051 the storefront home', () => {
     assert.equal(page?.component, 'storefront/home')
     assert.isFalse(page?.props.admin_link)
     const body = markup(html)
-    // Server-rendered markup (ADR-0003), not an empty root.
-    assert.match(body, /<h1[^>]*>Fashion from shops across Nepal<\/h1>/)
-    assert.include(body, 'href="/men"')
-    assert.include(body, 'href="/women"')
+    // Server-rendered markup (ADR-0003), not an empty root; the heading is for screen readers.
+    assert.match(
+      body,
+      /<h1 [^>]*class="[^"]*\bsr-only\b[^"]*"[^>]*>Fashion from shops across Nepal<\/h1>/
+    )
     assert.include(body, `<link rel="canonical" href="${appUrl}/"`)
     assert.include(body, 'href="/login"')
     assert.notInclude(body, 'Sign out')
     assert.notInclude(body, 'href="/admin/logistics"')
+
+    // The hero: two links, men then women, named by their call to action (the word is `aria-hidden`).
+    const hero = between(body, '<section aria-label="Shop by audience"', '</section>')
+    const links = [...hero.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)]
+    assert.deepEqual(
+      links.map((link) => [link[1], spoken(link[2])]),
+      [
+        ['/men', 'Shop men'],
+        ['/women', 'Shop women'],
+      ]
+    )
+    // Without a public image store there is no photo to show, and no broken image.
+    assert.notInclude(hero, '<img')
+    assert.deepEqual(page?.props.hero, {
+      men: { href: '/men', image: null },
+      women: { href: '/women', image: null },
+    })
+
+    // The facts under the hero: three, in order.
+    const facts = between(body, '<ul', '</ul>', body.indexOf('</section>', body.indexOf(hero)))
+    assert.lengthOf(facts.match(/<li[ >]/g) ?? [], 3)
+    assert.deepEqual(
+      paragraphs(facts).filter((_, index) => index % 2 === 0),
+      ['Pay when it arrives', 'Delivered to your door', 'Track every order']
+    )
+    assert.include(facts, 'Cash on delivery. No card needed.')
+
+    // How buying works: a numbered list of three steps.
+    const how = between(body, '<section aria-labelledby="home-how"', '</section>')
+    assert.include(how, 'How buying works</h2>')
+    const steps = between(how, '<ol', '</ol>')
+    assert.lengthOf(steps.match(/<li[ >]/g) ?? [], 3)
+    assert.deepEqual(
+      paragraphs(steps).filter((_, index) => index % 2 === 0),
+      ['Order in a minute', 'We confirm by phone', 'Pay when it arrives']
+    )
+
     // Every top-level category the storefront lists, as a link, and only those.
     const tiles = page?.props.categories as { slug: string }[]
     assert.deepEqual(
       tiles.map((tile) => tile.slug),
       ['clothing', 'traditional-wear', 'footwear', 'bags', 'watches', 'accessories']
     )
-    for (const tile of tiles) assert.include(body, `href="/c/${tile.slug}"`, tile.slug)
+    const index = between(body, '<section aria-labelledby="home-categories"', '</section>')
+    assert.deepEqual(
+      [...index.matchAll(/<a [^>]*href="([^"]+)"/g)].map((link) => link[1]),
+      tiles.map((tile) => `/c/${tile.slug}`)
+    )
   })
 
   test('T-UI-051 the newest products, at most eight; no row without them', async ({ assert }) => {
@@ -113,6 +178,69 @@ test.group('T-UI-051 the storefront home', () => {
     // row (`homeCardPlacement`, T-UI-051 unit); the tests have no public media store, so
     // the photos themselves are not in this markup.
     assert.lengthOf(body.match(/sm:max-lg:hidden/g) ?? [], 2)
+  })
+
+  test('T-UI-051 the hero shows the newest listing of each audience, and the new arrivals leave those out', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const men = await valueId('audience', 'men')
+    const women = await valueId('audience', 'women')
+    await listed(shop, { title: 'Men older', audience: [men], publishedAt: '2026-11-01T00:00:00Z' })
+    await listed(shop, { title: 'Plain', publishedAt: '2026-11-10T00:00:00Z' })
+    await listed(shop, {
+      title: 'Men newest',
+      audience: [men],
+      publishedAt: '2026-11-20T00:00:00Z',
+    })
+    await listed(shop, {
+      title: 'Women newest',
+      audience: [women],
+      publishedAt: '2026-11-19T00:00:00Z',
+    })
+    // The newest product of all is tagged for both audiences: it is the men's panel, and the
+    // women's panel takes the next newest women's product, so the two panels differ.
+    await listed(shop, {
+      title: 'Both',
+      audience: [men, women],
+      publishedAt: '2026-11-25T00:00:00Z',
+    })
+    const { status, html, page } = await htmlPage(testBrowser(), '/')
+    assert.equal(status, 200)
+    const cards = page?.props.new_arrivals as { title: string }[]
+    assert.deepEqual(
+      cards.map((card) => card.title),
+      ['Men newest', 'Plain', 'Men older']
+    )
+    // Still two links to the audience pages, photo or none.
+    const hero = between(markup(html), '<section aria-label="Shop by audience"', '</section>')
+    assert.deepEqual(
+      [...hero.matchAll(/<a [^>]*href="([^"]+)"/g)].map((link) => link[1]),
+      ['/men', '/women']
+    )
+  })
+
+  test('T-UI-051 an audience that is not offered has no panel photo, and the page still renders', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const women = await valueId('audience', 'women')
+    await listed(shop, { title: 'Women only', audience: [women] })
+    // Rolled back with the test, as the listing pages' spec does.
+    await db.from('attribute_values').where('id', women).update({ is_active: false })
+    const { status, html, page } = await htmlPage(testBrowser(), '/')
+    assert.equal(status, 200)
+    assert.deepEqual(page?.props.hero, {
+      men: { href: '/men', image: null },
+      women: { href: '/women', image: null },
+    })
+    assert.include(markup(html), 'href="/women"')
+    // No panel took the product, so it is a new arrival.
+    const cards = page?.props.new_arrivals as { title: string }[]
+    assert.deepEqual(
+      cards.map((card) => card.title),
+      ['Women only']
+    )
   })
 
   test('T-UI-051 a signed-in user gets the header with the sign-out button', async ({ assert }) => {

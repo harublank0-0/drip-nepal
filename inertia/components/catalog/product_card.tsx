@@ -39,7 +39,7 @@ export function ProductCard({
 }: {
   card: ListingCard
   eager?: boolean
-  // The first card of a page whose LCP element is a card (the home page).
+  // The card that is its page's LCP element (none today: the home page's is the hero photo).
   priority?: boolean
   // A grid without the sidebar (the home page) passes its own widths.
   sizes?: string

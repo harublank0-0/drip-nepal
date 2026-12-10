@@ -36,7 +36,7 @@ export function StorefrontFooter() {
   const { support } = usePage<Data.SharedProps>().props
   const help = support.email ? `mailto:${support.email}` : support.whatsapp
   return (
-    <footer className="bg-inverse text-inverse-foreground overflow-hidden">
+    <footer className="bg-inverse text-inverse-foreground border-inverse-border overflow-hidden border-t">
       <div className="mx-auto max-w-7xl px-4 pt-12 md:px-6 md:pt-16 lg:px-8">
         <div className="grid grid-cols-2 gap-x-6 gap-y-10 md:grid-cols-4">
           <p className="text-inverse-muted-foreground col-span-2 max-w-xs text-sm md:col-span-1">

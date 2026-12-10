@@ -1094,11 +1094,18 @@ const LISTING_CARD_COLUMNS = [
 
 /*
  * The newest listed products, at most `limit`, as cards (docs/08 §3.1 Home;
- * R1-S part 3d-iii-b-2): the home page's row, in the listing pages' newest
- * order (`published_at`, then `product_id`), without their count.
+ * R1-S part 3d-iii-b-2; redesign 2, home): the home page's reads, in the
+ * listing pages' newest order (`published_at`, then `product_id`), without
+ * their count. `audienceValueId` keeps the listings tagged for that
+ * `audience` value (the hero's panel photo, `limit` 1), matched as the
+ * listing's value filter is (`audience_value_ids && ?::uuid[]`);
+ * `excludeProductIds` leaves out the products the hero already shows.
  */
-export async function newestListings(limit: number): Promise<ListingCardRow[]> {
-  return db
+export async function newestListings(
+  limit: number,
+  options: { audienceValueId?: string; excludeProductIds?: readonly string[] } = {}
+): Promise<ListingCardRow[]> {
+  const query = db
     .from('product_listings')
     .select(...LISTING_CARD_COLUMNS)
     .orderBy([
@@ -1106,6 +1113,41 @@ export async function newestListings(limit: number): Promise<ListingCardRow[]> {
       { column: 'product_id', order: 'asc' },
     ])
     .limit(limit)
+  if (options.audienceValueId !== undefined) {
+    query.whereRaw('audience_value_ids && ?::uuid[]', [`{${options.audienceValueId}}`])
+  }
+  if (options.excludeProductIds !== undefined && options.excludeProductIds.length > 0) {
+    query.whereNotIn('product_id', [...options.excludeProductIds])
+  }
+  return query
+}
+
+/*
+ * The storefront home's catalogue reads (docs/08 §6.2; redesign 2): the newest
+ * listing for men, then the newest for women that is not the men's (a product
+ * listed for both audiences shows in the men's panel only), and the newest
+ * `arrivals` listings without those two. An audience the catalogue does not
+ * offer (no active `audience` value) has no listing, and is no error. The
+ * women's read depends on the men's, so the reads run in turn: four short reads
+ * with the attribute lookup, on `product_listings` ordered by `published_at`.
+ */
+export async function homeListings(arrivals: number): Promise<{
+  men: ListingCardRow | null
+  women: ListingCardRow | null
+  arrivals: ListingCardRow[]
+}> {
+  const attributes = await listingFilterAttributes()
+  const audiences = attributes.get('audience')?.values
+  const newestFor = async (code: 'men' | 'women', excludeProductIds: string[]) => {
+    const audienceValueId = audiences?.get(code)
+    if (audienceValueId === undefined) return null
+    const [row] = await newestListings(1, { audienceValueId, excludeProductIds })
+    return row ?? null
+  }
+  const men = await newestFor('men', [])
+  const women = await newestFor('women', men ? [men.product_id] : [])
+  const shown = [men, women].flatMap((row) => (row ? [row.product_id] : []))
+  return { men, women, arrivals: await newestListings(arrivals, { excludeProductIds: shown }) }
 }
 
 /*
