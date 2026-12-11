@@ -9,7 +9,7 @@ import { toNepalMobileE164 } from '@shared/format/phone'
 import { client, urlFor } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
-import { applyServerErrors, changeAndRecheck, PENDING_BUTTON } from '~/lib/forms'
+import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Button } from '~/components/ui/button'
 import { FieldDescription, FieldLegend, FieldSet } from '~/components/ui/field'
@@ -300,7 +300,7 @@ export function SignUpForm({ legalDocuments }: { legalDocuments: LegalDocumentLi
         {/* Not disabled while pending or rate limited, so it keeps focus; presses are ignored (08 §7.1). */}
         <Button
           type="submit"
-          className={`h-11 w-full text-base ${PENDING_BUTTON}`}
+          className={`${TOUCH_BUTTON} w-full ${PENDING_BUTTON}`}
           aria-disabled={blocked || undefined}
           aria-describedby={mutation.retryIn > 0 ? RATE_LIMIT_ID : undefined}
         >

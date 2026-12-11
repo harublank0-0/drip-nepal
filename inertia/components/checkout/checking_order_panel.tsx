@@ -4,7 +4,7 @@ import { formatNPR } from '@shared/format/money'
 import type { IntentShown } from '@shared/ui/checkout_intent'
 import type { CheckPhase } from '@shared/ui/checkout_review'
 import { t } from '~/lib/checkout_text'
-import { PENDING_BUTTON } from '~/lib/forms'
+import { PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
 import { Button } from '~/components/ui/button'
 import { Spinner } from '~/components/ui/spinner'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
@@ -154,7 +154,7 @@ export function CheckingOrderPanel({
             id={CHECK_RETRY_ID}
             type="button"
             size="lg"
-            className={`h-11 w-full text-base sm:w-auto ${PENDING_BUTTON}`}
+            className={`${TOUCH_BUTTON} w-full sm:w-auto ${PENDING_BUTTON}`}
             aria-disabled={inactive || undefined}
             aria-describedby={retryIn > 0 ? `${BODY_ID} ${RATE_LIMIT_ID}` : BODY_ID}
             onClick={() => {

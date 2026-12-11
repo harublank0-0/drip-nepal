@@ -245,6 +245,26 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-11 by product owner: the forms of redesign 2, three rulings
+Ruling: (1) No monospace, except for a code a person copies or types: an order number, a
+        TOTP code or secret, a request ID, a callback URL. A SKU is a label and is set in
+        Noto Sans with tabular figures. (2) The outline button's light-theme edge becomes
+        --input in the ui/button copy itself, a local change under 08 §12.1, so every
+        surface gets it at once; the decorative --border is never a control's only
+        boundary (08 §5.2). (3) The phone bottom bars of the cart and the checkout
+        (08 §6.2) are built in the storefront redesign's cart and checkout part, before
+        the launch; until now they waited until after it (12 §9).
+Evidence: A visual audit of 21 pages at 390 and 1280 px in both themes (2026-12-11) found
+          SKUs in monospace against 08 §1.1's "No monospace", the Category and Brand
+          pickers drawn with the 1.3:1 --border edge, and the cart's and checkout's
+          primary action far below the fold on a phone; the product page's bar was
+          already built (08 note 134). The tech lead recommended each.
+ADR: none
+Docs updated: 08 §1.1, §5.2 (note 145); THIRD_PARTY_NOTICES.md; 08 §6.2 and 12 §9 with
+              the cart and checkout part  |  Status: Decided
+```
+
+```text
 Not an OD — Decided 2026-12-10 by product owner: the 2.5 s LCP is a real-phone target; the lab run is a guard
 Ruling: NFR-PERF-001's LCP p75 ≤ 2.5 s, INP p75 ≤ 200 ms and CLS ≤ 0.1 [A-25] stay the
         storefront's targets, as p75 figures of real phones. The Lighthouse lab run
@@ -1596,3 +1616,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 77. **The phone confirmation of guest orders built (2026-12-04, R1-S part 6b-ii).** §2.3's entry of 2026-12-03 gains an edit line: the operation is built as `recordPhoneConfirmation` (proposed) and listed in 06 §13.8 with the other proposed operations, and the documents it changed ([12 note 122](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
 78. **The OD-44 row repaired (2026-12-09).** The row edited on 2026-11-23 had nine cells in an eight-column table: the decision text had taken the Owner cell's place, and a second Status cell sat after `Open`. The decision text is now the Recommendation cell. It replaces "No recommendation yet" and the tech-lead lean (b), which the ruling adopted and which [§2.3](#23-decision-log)'s entry of 2026-11-23 cites as its evidence; the OD-46 sub-question stays in the row. The Owner is the product owner again, and the Status is Decided. The separator row had nine columns and now has eight.
 79. **The storefront's speed budgets (2026-12-10).** §2.3 logs the product owner's ruling, not an OD: NFR-PERF-001's 2.5 s stays a real-phone target, and the Lighthouse run is a regression guard with a lab LCP budget of 4.5 s per page ([08 note 136](08-ui-ux-and-design-system.md#consistency-notes-for-editor)). §5's R1-S go-live column is unchanged: it never listed the budgets, which 12 §9 part 7 carries.
+80. **The forms of redesign 2 (2026-12-11).** §2.3 logs three rulings of the product owner, not ODs: monospace only for a code a person copies or types, the outline button's edge in the `ui/button` copy, and the cart's and checkout's phone bottom bars built before the launch ([08 note 145](08-ui-ux-and-design-system.md#consistency-notes-for-editor)). The bars' documents (08 §6.2, 12 §9) change with the cart and checkout part.

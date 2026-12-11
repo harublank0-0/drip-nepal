@@ -6,7 +6,7 @@ import { ACCOUNT_LIMITS } from '@shared/constants/limits'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
-import { applyServerErrors, changeAndRecheck, PENDING_BUTTON } from '~/lib/forms'
+import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
@@ -163,7 +163,7 @@ export function ChangePasswordForm() {
         {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}
         <Button
           type="submit"
-          className={`h-11 w-full text-base sm:w-auto ${PENDING_BUTTON}`}
+          className={`${TOUCH_BUTTON} w-full sm:w-auto ${PENDING_BUTTON}`}
           aria-disabled={blocked || undefined}
           aria-describedby={mutation.retryIn > 0 ? RATE_LIMIT_ID : undefined}
         >

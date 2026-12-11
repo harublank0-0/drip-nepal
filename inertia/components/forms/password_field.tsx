@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Field, FieldDescription, FieldError, FieldLabel } from '~/components/ui/field'
+import { Field, FieldDescription, FieldLabel } from '~/components/ui/field'
 import {
   InputGroup,
   InputGroupAddon,
@@ -7,6 +7,8 @@ import {
   InputGroupInput,
 } from '~/components/ui/input-group'
 import { t } from '~/lib/i18n'
+import { useControlSize } from '~/components/forms/control_size'
+import { FormFieldError } from '~/components/forms/form_field_error'
 
 /*
  * A labelled password input with a show and hide button (docs/08 §3.1
@@ -37,6 +39,7 @@ export function PasswordField({
   autoComplete: 'new-password' | 'current-password'
 }) {
   const [shown, setShown] = useState(false)
+  const size = useControlSize()
   const messages = errors.filter((error): error is string => typeof error === 'string')
   const describedBy = [
     description ? `${id}-help` : null,
@@ -47,7 +50,7 @@ export function PasswordField({
   return (
     <Field data-invalid={messages.length > 0 || undefined}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <InputGroup>
+      <InputGroup className={size.box}>
         <InputGroupInput
           id={id}
           name={id}
@@ -57,6 +60,7 @@ export function PasswordField({
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
+          className={size.text}
           aria-invalid={messages.length > 0 || undefined}
           aria-describedby={describedBy || undefined}
           onChange={(event) => onChange(event.target.value)}
@@ -75,7 +79,7 @@ export function PasswordField({
         </InputGroupAddon>
       </InputGroup>
       {description && <FieldDescription id={`${id}-help`}>{description}</FieldDescription>}
-      <FieldError id={`${id}-error`} errors={messages.map((message) => ({ message }))} />
+      <FormFieldError id={`${id}-error`} messages={messages} />
     </Field>
   )
 }

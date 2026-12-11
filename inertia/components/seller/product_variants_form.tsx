@@ -42,16 +42,10 @@ import { t } from '~/lib/i18n'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-  FieldLegend,
-  FieldSet,
-} from '~/components/ui/field'
+import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from '~/components/ui/field'
 import { Input } from '~/components/ui/input'
 import { CheckboxGroupField } from '~/components/forms/checkbox_group_field'
+import { FormFieldError } from '~/components/forms/form_field_error'
 import { ErrorSummary } from '~/components/forms/error_summary'
 import { MoneyInput } from '~/components/forms/money_input'
 import { ProblemAlert } from '~/components/forms/problem_alert'
@@ -833,7 +827,7 @@ function RowField({
         onChange={(event) => onChange(event.target.value)}
         onBlur={onBlur}
       />
-      <FieldError id={`${id}-error`} errors={messages.map((message) => ({ message }))} />
+      <FormFieldError id={`${id}-error`} messages={messages} />
     </Field>
   )
 }

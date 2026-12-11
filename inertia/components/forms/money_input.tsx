@@ -1,7 +1,9 @@
 import type { KeyboardEvent } from 'react'
 import { NPR_DISPLAY_PREFIX } from '@shared/format/money'
 import { t } from '~/lib/i18n'
-import { Field, FieldDescription, FieldError, FieldLabel } from '~/components/ui/field'
+import { Field, FieldDescription, FieldLabel } from '~/components/ui/field'
+import { useControlSize } from '~/components/forms/control_size'
+import { FormFieldError } from '~/components/forms/form_field_error'
 import {
   InputGroup,
   InputGroupAddon,
@@ -49,6 +51,7 @@ export function MoneyInput({
   // No `name`, so a form submitted without JavaScript does not send the rupees.
   unnamed?: boolean
 }) {
+  const size = useControlSize()
   const messages = errors.filter((error): error is string => typeof error === 'string')
   const describedBy = [
     extraDescribedBy ?? null,
@@ -63,7 +66,7 @@ export function MoneyInput({
         {label}
         <span className="sr-only"> {t('common.form.in_rupees')}</span>
       </FieldLabel>
-      <InputGroup className="h-11 lg:h-9">
+      <InputGroup className={size.box}>
         <InputGroupAddon>
           {/* A visual cue only; the label says the amount is in rupees. */}
           <InputGroupText aria-hidden="true">{NPR_DISPLAY_PREFIX}</InputGroupText>
@@ -77,14 +80,14 @@ export function MoneyInput({
           value={value}
           aria-invalid={messages.length > 0 || undefined}
           aria-describedby={describedBy || undefined}
-          className="text-base lg:text-sm"
+          className={size.text}
           onChange={(event) => onChange(event.target.value)}
           onBlur={onBlur}
           onKeyDown={onKeyDown}
         />
       </InputGroup>
       {description && <FieldDescription id={`${id}-help`}>{description}</FieldDescription>}
-      <FieldError id={`${id}-error`} errors={messages.map((message) => ({ message }))} />
+      <FormFieldError id={`${id}-error`} messages={messages} />
     </Field>
   )
 }

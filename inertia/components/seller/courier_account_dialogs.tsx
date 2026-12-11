@@ -239,7 +239,6 @@ export function AddCourierAccountDialog({ slug }: { slug: string }) {
                   { value: 'sandbox', label: t('seller.shipping.courier.environment.sandbox') },
                 ]}
                 errors={field.state.meta.errors}
-                triggerClassName="h-11"
                 onChange={(value) => field.handleChange(value)}
               />
             )}

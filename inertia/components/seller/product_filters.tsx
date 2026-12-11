@@ -142,7 +142,6 @@ export function ProductFilters({
             label: t(`status.product.${value}` as Parameters<typeof t>[0]),
           })),
         ]}
-        triggerClassName="data-[size=default]:h-11 text-base md:text-sm"
         errors={[]}
         onChange={(value) => {
           const term = search.trim()

@@ -88,7 +88,6 @@ const NOT_SET = '__not_set__'
 const OWN_LABEL = '__own_label__'
 
 const RATE_LIMIT_ID = 'product-rate-limit'
-const TALL = 'data-[size=default]:h-11 text-base md:text-sm'
 
 const { title: titleLimit } = PRODUCT_LIMITS
 
@@ -548,7 +547,6 @@ export function ProductDetailsForm({
                     description={help}
                     value={field.state.value?.[0] ?? NOT_SET}
                     options={[{ value: NOT_SET, label: t('seller.product.not_set') }, ...options]}
-                    triggerClassName={TALL}
                     errors={field.state.meta.errors}
                     onChange={(value) => changeAndRecheck(field, value === NOT_SET ? [] : [value])}
                   />
@@ -613,7 +611,6 @@ export function ProductDetailsForm({
                 { value: 'domestic', label: t('seller.product.origin_domestic') },
                 { value: 'imported', label: t('seller.product.origin_imported') },
               ]}
-              triggerClassName={TALL}
               errors={field.state.meta.errors}
               onChange={(value) => {
                 if (value === field.state.value) return

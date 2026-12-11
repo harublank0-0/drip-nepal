@@ -1,7 +1,7 @@
 import type { ReactNode, RefObject } from 'react'
 import type { Problem } from '@shared/api/problem'
 import type { GuestValues } from '@shared/ui/checkout_review'
-import { PENDING_BUTTON } from '~/lib/forms'
+import { PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
 import { t as accountText } from '~/lib/i18n'
 import { t } from '~/lib/checkout_text'
 import { Badge } from '~/components/ui/badge'
@@ -190,7 +190,7 @@ export function DeliveryStep({ headingRef, ...props }: Props) {
         <Button
           type="button"
           variant="outline"
-          className="h-11 w-full text-base sm:w-auto"
+          className={`${TOUCH_BUTTON} w-full sm:w-auto`}
           onClick={props.onAdd}
         >
           {t('checkout.page.delivery.add')}
@@ -200,7 +200,7 @@ export function DeliveryStep({ headingRef, ...props }: Props) {
           {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}
           <Button
             type="button"
-            className={`h-11 w-full text-base sm:w-auto ${PENDING_BUTTON}`}
+            className={`${TOUCH_BUTTON} w-full sm:w-auto ${PENDING_BUTTON}`}
             aria-disabled={blocked || undefined}
             aria-describedby={props.retryIn > 0 ? RATE_LIMIT_ID : undefined}
             onClick={() => {

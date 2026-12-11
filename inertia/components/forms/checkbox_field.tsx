@@ -1,12 +1,7 @@
 import type { ReactNode } from 'react'
 import { Checkbox } from '~/components/ui/checkbox'
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from '~/components/ui/field'
+import { Field, FieldContent, FieldDescription, FieldLabel } from '~/components/ui/field'
+import { FormFieldError } from '~/components/forms/form_field_error'
 
 /*
  * A labelled checkbox (docs/08 §7.1) on the `checkbox` primitive, with the
@@ -54,7 +49,7 @@ export function CheckboxField({
           {label}
         </FieldLabel>
         {description && <FieldDescription id={`${id}-help`}>{description}</FieldDescription>}
-        <FieldError id={`${id}-error`} errors={messages.map((message) => ({ message }))} />
+        <FormFieldError id={`${id}-error`} messages={messages} />
       </FieldContent>
     </Field>
   )

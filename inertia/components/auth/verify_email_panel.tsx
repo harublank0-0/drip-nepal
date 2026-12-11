@@ -3,7 +3,7 @@ import { router } from '@inertiajs/react'
 import type { Problem } from '@shared/api/problem'
 import { client, urlFor } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
-import { PENDING_BUTTON } from '~/lib/forms'
+import { PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Button } from '~/components/ui/button'
 import { Spinner } from '~/components/ui/spinner'
@@ -113,7 +113,7 @@ export function VerifyEmailPanel({
 
   const signedIn = accountStatus !== null
   const continueLink = (
-    <Button asChild className="h-11 w-full text-base">
+    <Button asChild className={`${TOUCH_BUTTON} w-full`}>
       {/* `/`: the interim home page until M4's (pages/storefront/home.tsx). */}
       <a href="/">{t('auth.verify.continue')}</a>
     </Button>
@@ -140,7 +140,7 @@ export function VerifyEmailPanel({
         {signedIn ? (
           continueLink
         ) : (
-          <Button asChild className="h-11 w-full text-base">
+          <Button asChild className={`${TOUCH_BUTTON} w-full`}>
             {/* No `return_to` and no prefilled email: the link carries neither (docs/08 §2.3). */}
             <a href={urlFor('login')}>{t('auth.verify.sign_in')}</a>
           </Button>
@@ -166,7 +166,7 @@ export function VerifyEmailPanel({
           {/* Not disabled while pending or rate limited, so it keeps focus; presses are ignored (08 §7.1). */}
           <Button
             type="button"
-            className={`h-11 w-full text-base ${PENDING_BUTTON}`}
+            className={`${TOUCH_BUTTON} w-full ${PENDING_BUTTON}`}
             aria-disabled={mutation.pending || mutation.retryIn > 0 || undefined}
             aria-describedby={mutation.retryIn > 0 ? RATE_LIMIT_ID : undefined}
             onClick={retry}
@@ -247,7 +247,7 @@ function SignInForLink() {
   return (
     <div className="space-y-2">
       <p className="text-muted-foreground text-sm">{t('auth.verify.no_link')}</p>
-      <Button asChild variant="outline" className="h-11 w-full text-base">
+      <Button asChild variant="outline" className={`${TOUCH_BUTTON} w-full`}>
         <a href={href}>{t('auth.verify.sign_in_for_link')}</a>
       </Button>
     </div>

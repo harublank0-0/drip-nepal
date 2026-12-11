@@ -7,6 +7,7 @@ import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
 import { ConfirmDialog } from '~/components/common/confirm_dialog'
 import { ProblemAlert } from '~/components/forms/problem_alert'
+import { TOUCH_BUTTON } from '~/lib/forms'
 
 /*
  * "Sign out of all other devices" on `/account/security`
@@ -60,7 +61,7 @@ export function SignOutEverywhere() {
       <Button
         type="button"
         variant="outline"
-        className="h-11 w-full text-base sm:w-auto"
+        className={`${TOUCH_BUTTON} w-full sm:w-auto`}
         onClick={() => {
           setProblem(null)
           setOffline(false)

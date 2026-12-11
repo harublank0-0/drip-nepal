@@ -7,7 +7,7 @@ import { toNepalMobileE164 } from '@shared/format/phone'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
-import { applyServerErrors, changeAndRecheck, PENDING_BUTTON } from '~/lib/forms'
+import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Alert, AlertDescription } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
@@ -120,12 +120,10 @@ const PLACE_FIELDS = ['province_code', 'district_code', 'local_level_code', 'war
 const RATE_LIMIT_ID = 'address-rate-limit'
 
 /*
- * The client rules and the select size the guest's details form of the checkout
- * page (R1-S part 4g-ii) uses too, so a place field is checked in one way
- * wherever it is typed.
+ * The guest's details form of the checkout page (R1-S part 4g-ii) uses the
+ * client rules below too, so a place field is checked in one way wherever it
+ * is typed.
  */
-export const TALL = 'data-[size=default]:h-11 text-base md:text-sm'
-
 // Code points after NFC, as the server counts them (docs/04 §2.8).
 const codePoints = (value: string) => [...value.trim().normalize('NFC')].length
 const trimmedOrNull = (value: string) => (value.trim() === '' ? null : value.trim())
@@ -466,7 +464,6 @@ export function AddressForm({
                 label: province.name,
               }))}
               placeholder={t('account.addresses.form.province_placeholder')}
-              triggerClassName={TALL}
               errors={field.state.meta.errors}
               onChange={(value) => {
                 if (value === field.state.value) return
@@ -498,7 +495,6 @@ export function AddressForm({
                   t('account.addresses.form.district_placeholder')
                 )}
                 disabled={districts.state.status !== 'ready'}
-                triggerClassName={TALL}
                 errors={field.state.meta.errors}
                 onChange={(value) => {
                   if (value === field.state.value) return
@@ -573,7 +569,6 @@ export function AddressForm({
                   : t('account.addresses.form.ward_placeholder')
               }
               disabled={!offeredLocalLevel}
-              triggerClassName={TALL}
               errors={field.state.meta.errors}
               onChange={(value) => changeAndRecheck(field, value)}
             />
@@ -654,7 +649,7 @@ export function AddressForm({
             {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}
             <Button
               type="submit"
-              className={`h-11 w-full text-base sm:w-auto ${PENDING_BUTTON}`}
+              className={`${TOUCH_BUTTON} w-full sm:w-auto ${PENDING_BUTTON}`}
               aria-disabled={blocked || undefined}
               aria-describedby={mutation.retryIn > 0 ? RATE_LIMIT_ID : undefined}
             >
@@ -668,7 +663,7 @@ export function AddressForm({
               <Button
                 type="button"
                 variant="outline"
-                className="h-11 w-full text-base sm:w-auto"
+                className={`${TOUCH_BUTTON} w-full sm:w-auto`}
                 onClick={() => {
                   if (!mutation.pending) onCancel()
                 }}

@@ -7,7 +7,7 @@ import { maskEmail } from '@shared/format/email'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
-import { applyServerErrors, changeAndRecheck, PENDING_BUTTON } from '~/lib/forms'
+import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Button } from '~/components/ui/button'
 import { TextField } from '~/components/forms/text_field'
@@ -132,7 +132,7 @@ export function ForgotPasswordForm({
         {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}
         <Button
           type="submit"
-          className={`h-11 w-full text-base ${PENDING_BUTTON}`}
+          className={`${TOUCH_BUTTON} w-full ${PENDING_BUTTON}`}
           aria-disabled={blocked || undefined}
           aria-describedby={mutation.retryIn > 0 ? rateLimitId : undefined}
         >
@@ -156,7 +156,12 @@ export function ResetLinkSent({ sentTo, onAgain }: { sentTo: string; onAgain: ()
     <div className="space-y-4">
       <p>{t('auth.forgot.sent.body', { email: sentTo })}</p>
       <p className="text-muted-foreground text-sm">{t('auth.forgot.sent.delay')}</p>
-      <Button type="button" variant="outline" className="h-11 w-full text-base" onClick={onAgain}>
+      <Button
+        type="button"
+        variant="outline"
+        className={`${TOUCH_BUTTON} w-full`}
+        onClick={onAgain}
+      >
         {t('auth.forgot.sent.again')}
       </Button>
     </div>

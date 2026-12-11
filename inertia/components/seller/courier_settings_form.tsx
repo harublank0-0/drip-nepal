@@ -269,7 +269,6 @@ export function CourierSettingsForm({
               value={field.state.value}
               options={listed.map((account) => ({ value: account.id, label: account.name }))}
               errors={field.state.meta.errors}
-              triggerClassName="h-11"
               onChange={(next) => {
                 onEdited()
                 field.handleChange(next)

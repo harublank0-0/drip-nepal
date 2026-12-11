@@ -1,5 +1,7 @@
 import { cn } from '~/lib/utils'
-import { Field, FieldDescription, FieldError, FieldLabel } from '~/components/ui/field'
+import { Field, FieldDescription, FieldLabel } from '~/components/ui/field'
+import { useControlSize } from '~/components/forms/control_size'
+import { FormFieldError } from '~/components/forms/form_field_error'
 import {
   Select,
   SelectContent,
@@ -13,8 +15,9 @@ import {
  * primitive; the trigger carries the label's id, and the help text and the
  * errors in `aria-describedby`. An empty `value` shows `placeholder`, which
  * says why there is nothing to choose yet while `disabled` (the address
- * cascade: choose the province first). `triggerClassName` sizes the trigger
- * (44 px on the account forms, docs/08 §6.4). The list opens and closes
+ * cascade: choose the province first). The trigger's height and text size
+ * follow the surface (`useControlSize`, docs/08 §6.4); `triggerClassName`
+ * is for anything else, such as its width. The list opens and closes
  * without animation: while an exit animation ran, the closing layer still
  * caught the next click outside it, and a checkbox pressed then logged a
  * React `flushSync` warning (found in the address form walk-through, M1
@@ -43,6 +46,7 @@ export function ChoiceField<V extends string>({
   disabled?: boolean
   triggerClassName?: string
 }) {
+  const size = useControlSize()
   const messages = errors.filter((error): error is string => typeof error === 'string')
   const describedBy = [
     description ? `${id}-help` : null,
@@ -56,7 +60,7 @@ export function ChoiceField<V extends string>({
       <Select value={value} disabled={disabled} onValueChange={(next) => onChange(next as V)}>
         <SelectTrigger
           id={id}
-          className={cn('w-full', triggerClassName)}
+          className={cn('w-full', size.trigger, triggerClassName)}
           aria-invalid={messages.length > 0 || undefined}
           aria-describedby={describedBy || undefined}
         >
@@ -72,7 +76,7 @@ export function ChoiceField<V extends string>({
         </SelectContent>
       </Select>
       {description && <FieldDescription id={`${id}-help`}>{description}</FieldDescription>}
-      <FieldError id={`${id}-error`} errors={messages.map((message) => ({ message }))} />
+      <FormFieldError id={`${id}-error`} messages={messages} />
     </Field>
   )
 }

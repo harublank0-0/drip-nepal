@@ -93,6 +93,8 @@
  */
 :root,
 .light {
+  /* Native controls (date pickers, select lists, scrollbars) follow the theme (docs/08 §1.2). */
+  color-scheme: light;
   --background: oklch(1 0 0);
   --foreground: oklch(0 0 0);
   --card: oklch(1 0 0);
@@ -151,6 +153,7 @@
  * `ring-ring/50` halo of the `ui/` controls reaches 3:1 on its own.
  */
 .dark {
+  color-scheme: dark;
   --background: oklch(0.182 0 0);
   --foreground: oklch(0.961 0.004 91);
   --card: oklch(0.222 0 0);
