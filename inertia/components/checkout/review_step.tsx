@@ -371,7 +371,7 @@ function ReviewBody({ noticeRef, ...props }: BodyProps) {
         <Button
           type="button"
           size="lg"
-          className={cn('min-h-11 w-full text-base md:min-h-9', PENDING_BUTTON)}
+          className={cn('min-h-11 w-full text-base', PENDING_BUTTON)}
           aria-disabled={inactive || undefined}
           aria-describedby={
             [blocked ? BLOCKED_ID : null, props.retryIn > 0 ? RATE_LIMIT_ID : null]
@@ -430,7 +430,11 @@ function GroupCard({
       className={cn('rounded-lg border', changed && 'border-primary ring-primary/30 ring-2')}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
-        <h3 id={headingId} tabIndex={-1} className="text-base font-semibold outline-none">
+        <h3
+          id={headingId}
+          tabIndex={-1}
+          className="font-display text-2xl font-semibold outline-none"
+        >
           {group.shop.name}
         </h3>
         {changed ? (

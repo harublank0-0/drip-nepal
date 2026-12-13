@@ -33,6 +33,7 @@ import { useApiMutation } from '~/hooks/use_api_mutation'
 import { announce } from '~/lib/announce'
 import { t } from '~/lib/cart_text'
 import { Button } from '~/components/ui/button'
+import { TOUCH_BUTTON } from '~/lib/forms'
 import { EmptyState } from '~/components/common/empty_state'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import { CartLineItem } from '~/components/cart/cart_line'
@@ -441,7 +442,7 @@ export function CartScreen({ cart }: { cart: Cart }) {
       </div>
       {lines.length === 0 ? (
         <EmptyState display heading={t('cart.empty_heading')} body={t('cart.empty_body')}>
-          <Button asChild>
+          <Button asChild className={TOUCH_BUTTON}>
             <Link href="/">{t('cart.keep_shopping')}</Link>
           </Button>
         </EmptyState>
@@ -457,7 +458,7 @@ export function CartScreen({ cart }: { cart: Cart }) {
               >
                 <h2
                   id={`cart-shop-${shop.slug}`}
-                  className="border-b px-4 py-3 text-base font-semibold"
+                  className="font-display border-b px-4 py-3 text-2xl font-semibold"
                 >
                   {t('cart.shop_heading', { shop: shop.name })}
                 </h2>
@@ -513,7 +514,7 @@ export function CartScreen({ cart }: { cart: Cart }) {
               aria-labelledby="cart-summary-heading"
               className="h-fit rounded-lg border p-4 lg:sticky lg:top-[calc(var(--header-h)+1rem)]"
             >
-              <h2 id="cart-summary-heading" className="text-base font-semibold">
+              <h2 id="cart-summary-heading" className="font-display text-2xl font-semibold">
                 {t('cart.summary_heading')}
               </h2>
               <p className="mt-3 flex items-baseline justify-between gap-4 text-sm">
@@ -527,13 +528,13 @@ export function CartScreen({ cart }: { cart: Cart }) {
                 <Button
                   type="button"
                   size="lg"
-                  className="mt-4 min-h-11 w-full md:min-h-9"
+                  className="mt-4 h-11 w-full text-base"
                   onClick={() => setDialogOpen(true)}
                 >
                   {t('cart.checkout')}
                 </Button>
               ) : (
-                <Button asChild size="lg" className="mt-4 min-h-11 w-full md:min-h-9">
+                <Button asChild size="lg" className="mt-4 h-11 w-full text-base">
                   <Link href="/checkout">{t('cart.checkout')}</Link>
                 </Button>
               )}
