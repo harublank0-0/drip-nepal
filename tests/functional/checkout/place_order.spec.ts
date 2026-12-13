@@ -451,6 +451,24 @@ test.group('T-CHK-014 the signed-in placement', (group) => {
     }
   })
 
+  test("T-CHK-020 a saved address's pin goes to the order, re-encrypted for it", async ({
+    assert,
+  }) => {
+    const s = await scenario()
+    const location = { latitude: 27.715412, longitude: 85.312178, accuracy_m: 14 }
+    const addressId = await savedAddress(s.client, { location })
+    const saved = await db.from('user_addresses').where('id', addressId).firstOrFail()
+    const response = await place(s.client, placeBody(addressId, TOTAL, s.cart.version))
+    assert.equal(response.status, 201, response.text)
+    const order = await orderByNumber(response.body.data.number)
+    const sealed = order.shipping_address.location_pin_enc
+    assert.notEqual(sealed, saved.location_pin_enc)
+    assert.deepEqual(
+      JSON.parse(decryptField(sealed, 'orders.shipping_address.location_pin_enc')),
+      location
+    )
+  })
+
   test("T-CHK-014 the order's address is a snapshot: every encrypted member decrypts with the AAD of the order, the places are named, and the recipient phone's blind index is on the order", async ({
     assert,
   }) => {

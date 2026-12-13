@@ -8,6 +8,7 @@ import {
   type AddressPlace,
 } from '#modules/identity/internal/address_book'
 import { withTx } from '#modules/platform/tx'
+import type { LocationPin } from '#shared/location/pin'
 
 /*
  * `createAddress` (docs/06 §13.4; 01 FR-IAM-012; 04a §5.5), the identity
@@ -40,6 +41,7 @@ export type CreateAddressCommand = {
   place: AddressPlace
   areaTole: string
   streetLandmark: string | null
+  location?: LocationPin | null
   isDefault: boolean
   // The `security_stamp` the acting session holds, which the account check has just compared.
   sessionStamp: string
@@ -53,6 +55,7 @@ export async function createAddress(userId: string, command: CreateAddressComman
     place: command.place,
     areaTole: command.areaTole,
     streetLandmark: command.streetLandmark,
+    location: command.location ?? null,
   })
 
   return withTx(async (trx) => {

@@ -444,6 +444,7 @@
   "order.recipient_heading": "Deliver to",
   "order.phone": "Phone {phone}",
   "order.ward": "Ward {ward}, {local_level}",
+  "order.open_map": "Open in Google Maps (within {metres} m)",
   "order.district": "{district}, {province}",
   "order.masked_window": "Contact details are shown while the order is open and for 30 days after it closes.",
   "order.masked_role": "Your role sees contact details in masked form only.",

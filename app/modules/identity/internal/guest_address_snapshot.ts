@@ -8,6 +8,8 @@ import type {
 } from '#modules/identity/internal/address_snapshot'
 import { phoneBlindIndex } from '#modules/platform/crypto/blind_index'
 import { encryptField } from '#modules/platform/crypto/field_encrypter'
+import { sealPin } from '#modules/platform/crypto/location_pin_field'
+import type { LocationPin } from '#shared/location/pin'
 
 /*
  * A guest's address as an order snapshots it (docs/04a §11.1 "The
@@ -35,7 +37,11 @@ import { encryptField } from '#modules/platform/crypto/field_encrypter'
 
 export type GuestContact = { name: string; phoneE164: string }
 
-export type GuestPlace = AddressPlace & { areaTole: string; streetLandmark: string | null }
+export type GuestPlace = AddressPlace & {
+  areaTole: string
+  streetLandmark: string | null
+  location?: LocationPin | null
+}
 
 const toMember = (member: string) => `orders.shipping_address.${member}`
 
@@ -86,6 +92,7 @@ export async function guestAddressSnapshot(
       place.streetLandmark === null
         ? null
         : encryptField(place.streetLandmark, toMember('street_landmark_enc')),
+    location_pin_enc: sealPin(place.location ?? null, toMember('location_pin_enc')),
   }
   return {
     snapshot,

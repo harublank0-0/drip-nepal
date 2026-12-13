@@ -382,6 +382,7 @@ export type AddressRow = {
   ward_no: number
   area_tole_enc: string
   street_landmark_enc: string | null
+  location_pin_enc: string | null
   postal_code: string
   is_default: boolean
 }
@@ -397,6 +398,7 @@ const ADDRESS_COLUMNS = [
   'ward_no',
   'area_tole_enc',
   'street_landmark_enc',
+  'location_pin_enc',
   'postal_code',
   'is_default',
 ] as const

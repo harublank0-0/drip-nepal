@@ -6,7 +6,7 @@
 		# `?`: only when the app sent none, so a token page keeps its `no-referrer`
 		# (docs/07 TM-14); this block is applied as the answer is written, because of `-Server`.
 		?Referrer-Policy "strict-origin-when-cross-origin"
-		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(self), payment=()"
 		-Server
 	}
 	request_body {

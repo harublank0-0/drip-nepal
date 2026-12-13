@@ -49,6 +49,7 @@
   "page.delivery.continuing": "Checking delivery…",
   "page.address_line": "{area}, {local_level}, ward {ward}, {district}, {province}",
   "page.address_line_landmark": "{area} ({landmark}), {local_level}, ward {ward}, {district}, {province}",
+  "page.address_pinned": " (map pin added)",
   "page.guest.have_account": "Have an account?",
   "page.guest.sign_in": "Sign in",
   "page.guest.intro": "You can check out without an account. Tell us who the order is for and where to deliver it.",

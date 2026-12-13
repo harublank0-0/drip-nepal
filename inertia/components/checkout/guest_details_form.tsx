@@ -13,6 +13,7 @@ import { TextField } from '~/components/forms/text_field'
 import { NepalPhoneInput } from '~/components/forms/nepal_phone_input'
 import { ChoiceField } from '~/components/forms/choice_field'
 import { ComboboxField } from '~/components/forms/combobox_field'
+import { LocationPinField } from '~/components/forms/location_pin'
 import { ErrorSummary } from '~/components/forms/error_summary'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import {
@@ -69,6 +70,7 @@ const EMPTY: GuestValues = {
     ward_no: '',
     area_tole: '',
     street_landmark: '',
+    location: null,
   },
 }
 
@@ -83,6 +85,7 @@ const FIELDS = [
   { name: 'address.ward_no', id: 'guest-ward' },
   { name: 'address.area_tole', id: 'guest-area-tole' },
   { name: 'address.street_landmark', id: 'guest-street-landmark' },
+  { name: 'address.location', id: 'guest-location' },
 ] as const
 const KNOWN = new Set<string>(FIELDS.map((field) => field.name))
 const PLACE_FIELDS = [
@@ -431,6 +434,15 @@ export function GuestDetailsForm({
             errors={field.state.meta.errors}
             onChange={(value) => changeAndRecheck(field, value)}
             onBlur={field.handleBlur}
+          />
+        )}
+      </form.Field>
+      <form.Field name="address.location">
+        {(field) => (
+          <LocationPinField
+            id="guest-location"
+            value={field.state.value}
+            onChange={(pin) => field.handleChange(pin)}
           />
         )}
       </form.Field>

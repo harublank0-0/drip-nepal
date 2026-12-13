@@ -41,6 +41,7 @@ const EXAMPLES: Record<string, string[]> = {
   'user_addresses.recipient_phone_enc': [CIPHERTEXT],
   'user_addresses.area_tole_enc': [CIPHERTEXT],
   'user_addresses.street_landmark_enc': [CIPHERTEXT],
+  'user_addresses.location_pin_enc': [CIPHERTEXT],
   // docs/04a §6 (slugs per docs/04 §2.8; a mobile and a Kathmandu landline)
   'shops.slug': ['thulo-pasal', 'abc'],
   'shops.contact_phone_e164': ['+9779812345678', '+97714412345'],
@@ -86,6 +87,7 @@ const EXAMPLES: Record<string, string[]> = {
   'orders.shipping_address.recipient_phone_enc': [CIPHERTEXT],
   'orders.shipping_address.area_tole_enc': [CIPHERTEXT],
   'orders.shipping_address.street_landmark_enc': [CIPHERTEXT],
+  'orders.shipping_address.location_pin_enc': [CIPHERTEXT],
   'orders.request_id': ['01a1b452-a64a-7a4f-93a2-be6932153cde', 'req-12345678'],
   'shop_orders.number': ['DN-4K7Q2M9-1', 'DN-4K7Q2M9-12'],
   'order_items.image_url_snapshot': ['https://media.example.com/p/7K3M9QXA/800.webp'],

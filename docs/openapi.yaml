@@ -1934,6 +1934,7 @@ paths:
                         street_landmark: null
                         postal_code: '3060804'
                         is_default: true
+                        location: null
         '400':
           description: A query parameter; the list takes none, and one `invalid` item names it.
           headers:
@@ -2030,6 +2031,7 @@ paths:
                       street_landmark: null
                       postal_code: '3060804'
                       is_default: true
+                      location: null
         '400':
           description: A query parameter; the operation takes none, and one `invalid` item names it.
           headers:
@@ -2167,6 +2169,7 @@ paths:
                       street_landmark: null
                       postal_code: '3060810'
                       is_default: true
+                      location: null
         '400':
           description: A query parameter; the operation takes none, and one `invalid` item names it.
           headers:
@@ -5024,6 +5027,7 @@ paths:
                           ward_no: 5
                           area_tole: Thamel
                           street_landmark: Near the Garden of Dreams
+                          location: null
                       recipient_masked:
                         { name_initial: S, district: Kathmandu, phone_last4: '4567' }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -9341,6 +9345,7 @@ components:
           street_landmark,
           postal_code,
           is_default,
+          location,
         ]
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
@@ -9358,6 +9363,26 @@ components:
         street_landmark: { type: [string, 'null'], minLength: 1, maxLength: 200 }
         postal_code: { type: string, pattern: '^[1-7][0-9]{6}$' }
         is_default: { type: boolean }
+        location:
+          description: The delivery location pin, or `null` for none (04a §5.5).
+          oneOf: [{ $ref: '#/components/schemas/LocationPin' }, { type: 'null' }]
+    LocationPin:
+      type: object
+      description: |
+        Where the customer's phone said the delivery address is ("Use my current location"),
+        optional beside the written address. Inside Nepal; stored encrypted, the degrees rounded
+        to six decimals and the accuracy to whole metres. The courier takes no coordinates, so a
+        booking carries it as a map link in the delivery note.
+      additionalProperties: false
+      required: [latitude, longitude, accuracy_m]
+      properties:
+        latitude: { type: number, minimum: 26, maximum: 30.5 }
+        longitude: { type: number, minimum: 80, maximum: 88.3 }
+        accuracy_m:
+          type: number
+          minimum: 0
+          maximum: 100000
+          description: The radius of the reading, as the browser reports it.
     AddressResponse:
       type: object
       description: The 201 of `createAddress` and the 200 of `updateAddress`.
@@ -9421,6 +9446,9 @@ components:
           description: A JSON integer (`user_addresses_ward_no_check`); the exact maximum is the local level's `ward_count`.
         area_tole: { type: string, minLength: 2, maxLength: 200 }
         street_landmark: { type: [string, 'null'], minLength: 1, maxLength: 200 }
+        location:
+          description: The delivery location pin; `null` or left out, none.
+          oneOf: [{ $ref: '#/components/schemas/LocationPin' }, { type: 'null' }]
         is_default:
           type: boolean
           description: |
@@ -9435,6 +9463,8 @@ components:
         sent as `null` or `""` (422 `required`). Place members sent are laid over the saved ones
         and the result is checked as one chain with its ward. `is_default: true` makes the
         address the default; `false` on the current default is 422 `default_required`.
+        `location: null` removes the pin. Left out, the pin stays, unless the province, district,
+        local level or ward changes, which removes it.
       additionalProperties: false
       properties:
         label: { type: [string, 'null'], minLength: 1, maxLength: 30 }
@@ -9446,6 +9476,8 @@ components:
         ward_no: { type: integer, minimum: 1, maximum: 40 }
         area_tole: { type: string, minLength: 2, maxLength: 200 }
         street_landmark: { type: [string, 'null'], minLength: 1, maxLength: 200 }
+        location:
+          oneOf: [{ $ref: '#/components/schemas/LocationPin' }, { type: 'null' }]
         is_default: { type: boolean }
 
     # ---------- the seller's shop reads (06 §13.5; R1-S part 1a) ----------
@@ -10951,6 +10983,8 @@ components:
             ward_no: { type: integer, minimum: 1, maximum: 40 }
             area_tole: { type: string, minLength: 2, maxLength: 200 }
             street_landmark: { type: [string, 'null'], minLength: 1, maxLength: 200 }
+            location:
+              oneOf: [{ $ref: '#/components/schemas/LocationPin' }, { type: 'null' }]
         payment_method:
           type: string
           enum: [cod]
@@ -11096,6 +11130,8 @@ components:
             ward_no: { type: integer, minimum: 1, maximum: 40 }
             area_tole: { type: string, minLength: 2, maxLength: 200 }
             street_landmark: { type: [string, 'null'], minLength: 1, maxLength: 200 }
+            location:
+              oneOf: [{ $ref: '#/components/schemas/LocationPin' }, { type: 'null' }]
         payment_method: { $ref: '#/components/schemas/PaymentMethod' }
         expected_grand_total_minor: { type: integer, format: int64, minimum: 0 }
         cart_version: { type: integer, minimum: 1 }
@@ -11419,7 +11455,7 @@ components:
         address:
           type: object
           additionalProperties: false
-          required: [province, district, local_level, ward_no, area_tole, street_landmark]
+          required: [province, district, local_level, ward_no, area_tole, street_landmark, location]
           properties:
             province: { type: string, maxLength: 100 }
             district: { type: string, maxLength: 100 }
@@ -11427,6 +11463,9 @@ components:
             ward_no: { type: integer, minimum: 1, maximum: 40 }
             area_tole: { type: string, maxLength: 200 }
             street_landmark: { type: [string, 'null'], maxLength: 200 }
+            location:
+              description: The customer's delivery location pin, or `null` (04a §11.1).
+              oneOf: [{ $ref: '#/components/schemas/LocationPin' }, { type: 'null' }]
     SellerShopOrderItem:
       type: object
       additionalProperties: false

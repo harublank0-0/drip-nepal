@@ -2729,6 +2729,7 @@ export class UserAddressSchema extends BaseModel {
     'isDefault',
     'label',
     'localLevelCode',
+    'locationPinEnc',
     'postalCode',
     'provinceCode',
     'recipientNameEnc',
@@ -2756,6 +2757,8 @@ export class UserAddressSchema extends BaseModel {
   declare label: string | null
   @column()
   declare localLevelCode: string
+  @column()
+  declare locationPinEnc: string | null
   @column()
   declare postalCode: string
   @column()

@@ -1,6 +1,7 @@
 import logger from '@adonisjs/core/services/logger'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { decryptField } from '#modules/platform/crypto/field_decrypter'
+import { openPin } from '#modules/platform/crypto/location_pin_field'
 import { raiseAlert } from '#modules/platform/alerts'
 import { jobTx } from '#modules/platform/tx'
 import {
@@ -17,6 +18,7 @@ import {
 import { markAccountInvalid } from '#modules/logistics/actions/courier_accounts'
 import type { JobPayloads } from '#modules/platform/jobs'
 import type { ShipmentRow } from '#modules/orders/queries'
+import { mapsUrl } from '#shared/location/pin'
 
 /*
  * `orders.book_courier_shipment` (docs/04a §9.13, docs/05 §6.3; M6). For a
@@ -76,6 +78,14 @@ function recipientFrom(snapshot: Snapshot) {
     secondaryPhone: null,
     address: parts.join(', '),
   }
+}
+
+// The courier takes no coordinates, so the pin travels as a map link in the delivery note.
+function deliveryNote(snapshot: Snapshot) {
+  const value = snapshot.location_pin_enc
+  const pin =
+    typeof value === 'string' ? openPin(value, 'orders.shipping_address.location_pin_enc') : null
+  return pin ? `Map: ${mapsUrl(pin)}` : null
 }
 
 async function loadBooking(shipmentId: string, shopId: string) {
@@ -155,7 +165,7 @@ export async function bookCourierShipmentJob(
     recipient: recipientFrom(booking.snapshot),
     packageDescription:
       booking.units > 0 ? `${booking.units} item${booking.units === 1 ? '' : 's'}` : null,
-    instructions: null,
+    instructions: deliveryNote(booking.snapshot),
     weightGrams: null,
   })
 

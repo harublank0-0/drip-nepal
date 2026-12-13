@@ -9,6 +9,7 @@ import {
 } from '#modules/identity/internal/address_book'
 import { ownAddress } from '#modules/identity/queries'
 import { withTx } from '#modules/platform/tx'
+import type { LocationPin } from '#shared/location/pin'
 
 /*
  * `updateAddress` (docs/06 §13.4; 01 FR-IAM-012; 04a §5.5), the identity
@@ -44,6 +45,8 @@ export type UpdateAddressCommand = {
   place?: Partial<AddressPlace>
   areaTole?: string
   streetLandmark?: string | null
+  /** A new pin, or null to remove it; left out, it stays while the place does. */
+  location?: LocationPin | null
   isDefault?: boolean
   sessionStamp: string
 }
@@ -85,7 +88,16 @@ export async function updateAddress(
       await checkPlace(trx, place)
     }
 
-    const values = sealedAddress({ ...fields, place })
+    // A pin belongs to the place it was taken at: moving the address drops it.
+    const moved =
+      place !== undefined &&
+      (place.provinceCode !== saved.province_code ||
+        place.districtCode !== saved.district_code ||
+        place.localLevelCode !== saved.local_level_code ||
+        place.wardNo !== saved.ward_no)
+    const location = command.location === undefined && moved ? null : command.location
+
+    const values = sealedAddress({ ...fields, place, location })
     const makeDefault = command.isDefault === true && !saved.is_default
     if (makeDefault) {
       await clearDefault(trx, userId)

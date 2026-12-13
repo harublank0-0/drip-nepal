@@ -1,4 +1,5 @@
 import { decryptField } from '#modules/platform/crypto/field_decrypter'
+import { openPin } from '#modules/platform/crypto/location_pin_field'
 import type { AddressRow } from '#modules/identity/queries'
 import type { PlaceNames } from '#modules/logistics/queries'
 
@@ -39,6 +40,7 @@ export function addressJson(row: AddressRow, names: PlaceNames | undefined) {
       : null,
     postal_code: row.postal_code,
     is_default: row.is_default,
+    location: openPin(row.location_pin_enc, aad('location_pin_enc')),
   }
 }
 

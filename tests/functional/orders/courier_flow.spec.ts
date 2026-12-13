@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
+import { encryptField } from '#modules/platform/crypto/field_encrypter'
 import { bookCourierShipment } from '#modules/orders/actions/book_courier_shipment'
 import { sellerShopOrderView } from '#modules/orders/queries'
 import {
@@ -201,6 +202,7 @@ test.group('T-FUL-006 courier path: a verified COD order from booking to deliver
     assert.equal(request.recipient.phone, RECIPIENT.phone)
     assert.include(request.recipient.address, RECIPIENT.area)
     assert.equal(request.codAmountMinor, 110000)
+    assert.isNull((call.args as { instructions: string | null }).instructions)
 
     courier.script.history.set(externalId, [
       reading(externalId, 'Pickup Order Created', 40),
@@ -286,6 +288,29 @@ test.group('T-FUL-006 courier path: a verified COD order from booking to deliver
       .from('inventory_movements')
       .where({ reference_id: world.shipmentId, kind: 'ship' })
     assert.lengthOf(movements, 1)
+  })
+
+  test("T-ORD-111 a booking's delivery note carries the map link of the order's pin", async ({
+    assert,
+  }) => {
+    const world = await courierWorld()
+    const sealed = encryptField(
+      JSON.stringify({ latitude: 27.715412, longitude: 85.312178, accuracy_m: 14 }),
+      'orders.shipping_address.location_pin_enc'
+    )
+    await db.rawQuery(
+      `UPDATE orders SET shipping_address = jsonb_set(shipping_address, '{location_pin_enc}', to_jsonb(?::text)) WHERE id = ?`,
+      [sealed, world.shopOrder.orderId]
+    )
+    await book(world)
+    await runBookingJob(world)
+    const request = courier.calls.find((c) => c.method === 'book')!.args as {
+      instructions: string | null
+    }
+    assert.equal(
+      request.instructions,
+      'Map: https://www.google.com/maps/search/?api=1&query=27.715412,85.312178'
+    )
   })
 
   test('T-FUL-006 a refusal is booking_failed; the vendor cancels and books again under -S2 (AC-J12-20)', async ({

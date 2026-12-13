@@ -212,6 +212,7 @@ const ADDRESS_MEMBERS = [
   'street_landmark',
   'postal_code',
   'is_default',
+  'location',
 ]
 
 test.group('T-UI-038 the address book page', () => {
@@ -302,6 +303,7 @@ test.group('T-SEC-036 the address book page props', () => {
       street_landmark: 'Opposite the embassy gate',
       postal_code: '3060805',
       is_default: true,
+      location: null,
     })
 
     const row = await db.from('user_addresses').where('id', id).firstOrFail()

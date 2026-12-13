@@ -1,8 +1,10 @@
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import { resetDeliveryFeeCache } from '#modules/logistics/delivery_fee'
-import { shopOrderList } from '#modules/orders/queries'
+import { sellerShopOrderView, shopOrderList } from '#modules/orders/queries'
+import { encryptField } from '#modules/platform/crypto/field_encrypter'
 import { resetCheckoutStatusCache } from '#modules/platform/settings'
+import { shopOrderSellerJson } from '#transformers/seller/shop_order_seller_transformer'
 import {
   PHONE,
   PHONE_E164,
@@ -565,6 +567,28 @@ test.group('T-ORD-016 getShopOrder', (group) => {
   })
   group.each.teardown(forgetMade)
 
+  test("T-ORD-111 getShopOrder answers the recipient's delivery pin with the address, and an order without one has null", async ({
+    assert,
+  }) => {
+    const location = { latitude: 27.715412, longitude: 85.312178, accuracy_m: 14 }
+    const placed = await placedGuestOrder()
+    const address = async () => {
+      const view = await sellerShopOrderView(placed.w.shop.shopId, `${placed.number}-1`)
+      return shopOrderSellerJson(view!, { mayViewContact: true }).recipient?.address
+    }
+    const unpinned = await address()
+    assert.isNull(unpinned?.location)
+    await db.rawQuery(
+      `UPDATE orders SET shipping_address = jsonb_set(shipping_address, '{location_pin_enc}', to_jsonb(?::text)) WHERE number = ?`,
+      [
+        encryptField(JSON.stringify(location), 'orders.shipping_address.location_pin_enc'),
+        placed.number,
+      ]
+    )
+    const pinned = await address()
+    assert.deepEqual(pinned?.location, location)
+  })
+
   test('T-ORD-016 getShopOrder answers the SellerShopOrder contract for the owner, the recipient opened, and no email, account or ID [T-SEC-033]', async ({
     assert,
   }) => {
@@ -639,6 +663,7 @@ test.group('T-ORD-016 getShopOrder', (group) => {
             ward_no: 5,
             area_tole: 'Thamel',
             street_landmark: 'Near the Garden of Dreams',
+            location: null,
           },
         },
         recipient_masked: {
@@ -849,6 +874,7 @@ test.group('T-SEC-033 the contact window', (group) => {
       ward_no: 10,
       area_tole: SNAPSHOT_RECIPIENT.area,
       street_landmark: SNAPSHOT_RECIPIENT.landmark,
+      location: null,
     },
   }
 

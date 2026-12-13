@@ -4,7 +4,13 @@ import { ADDRESS_LIMITS } from '#shared/constants/limits'
 import { optionalAccountEmail } from '#validators/support/account_email'
 import { nepalMobile } from '#validators/support/nepal_mobile'
 import { nfcText } from '#validators/support/nfc_text'
-import { districtCode, localLevelCode, provinceCode, wardNo } from '#validators/identity/address'
+import {
+  districtCode,
+  localLevelCode,
+  locationPin,
+  provinceCode,
+  wardNo,
+} from '#validators/identity/address'
 
 /*
  * `quoteCheckout` (docs/06 §13.4, §14.4; 01 FR-CHK-001, FR-IAM-002; R1-S part
@@ -37,6 +43,7 @@ export const QUOTE_GUEST_ADDRESS_MEMBERS = [
   'ward_no',
   'area_tole',
   'street_landmark',
+  'location',
 ] as const
 
 export const quoteCheckoutValidator = vine.create({
@@ -60,6 +67,7 @@ export const guestAddress = () =>
     ward_no: wardNo(),
     area_tole: nfcText(ADDRESS_LIMITS.areaTole),
     street_landmark: nfcText(ADDRESS_LIMITS.streetLandmark).nullable().optional(),
+    location: locationPin().nullable().optional(),
   })
 
 export const quoteGuestCheckoutValidator = vine.create({

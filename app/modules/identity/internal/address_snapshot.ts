@@ -49,6 +49,8 @@ export type ShippingAddressSnapshot = {
   postal_code: string
   area_tole_enc: string
   street_landmark_enc: string | null
+  /** The delivery location pin; orders placed before pins have no such member. */
+  location_pin_enc?: string | null
 }
 
 export type AddressSnapshot = {
@@ -90,6 +92,7 @@ export async function addressSnapshot(
       'a.postal_code',
       'a.area_tole_enc',
       'a.street_landmark_enc',
+      'a.location_pin_enc',
       'p.name_en as province_name_en',
       'p.name_ne as province_name_ne',
       'd.name_en as district_name_en',
@@ -121,6 +124,8 @@ export async function addressSnapshot(
         row.street_landmark_enc === null
           ? null
           : reseal(row.street_landmark_enc, 'street_landmark_enc'),
+      location_pin_enc:
+        row.location_pin_enc === null ? null : reseal(row.location_pin_enc, 'location_pin_enc'),
     },
     districtCode: row.district_code,
     districtName: row.district_name_en,

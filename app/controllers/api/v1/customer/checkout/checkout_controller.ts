@@ -19,6 +19,7 @@ import { assertCheckoutOpen, guestOrdersPerNetworkHour } from '#modules/platform
 import { placedOrderJson } from '#transformers/checkout/placed_order_transformer'
 import { quoteJson } from '#transformers/checkout/quote_transformer'
 import { idempotencyKey, idempotencyScope, sendIdempotent } from '#controllers/support/http'
+import { LOCATION_PIN_MEMBERS } from '#shared/location/pin'
 import { assertKnownMembers, assertKnownObjectMembers } from '#validators/support/strict_keys'
 import {
   PLACE_ORDER_GUEST_CONTACT_MEMBERS,
@@ -169,6 +170,7 @@ export default class CheckoutController {
     assertKnownMembers(body, QUOTE_GUEST_MEMBERS)
     assertKnownObjectMembers(body, 'guest', QUOTE_GUEST_CONTACT_MEMBERS)
     assertKnownObjectMembers(body, 'address', QUOTE_GUEST_ADDRESS_MEMBERS)
+    assertKnownObjectMembers(body, 'address.location', LOCATION_PIN_MEMBERS)
     const input = await ctx.request.validateUsing(quoteGuestCheckoutValidator)
     // No well-formed cookie: no cart to price, and nothing was read or charged.
     if (!caller?.guest) {
@@ -237,6 +239,7 @@ export default class CheckoutController {
       assertKnownMembers(body, PLACE_ORDER_GUEST_MEMBERS)
       assertKnownObjectMembers(body, 'guest', PLACE_ORDER_GUEST_CONTACT_MEMBERS)
       assertKnownObjectMembers(body, 'address', QUOTE_GUEST_ADDRESS_MEMBERS)
+      assertKnownObjectMembers(body, 'address.location', LOCATION_PIN_MEMBERS)
       const input = await ctx.request.validateUsing(placeOrderGuestValidator)
       const customerNote = input.customer_note ?? null
       const email = input.guest.email ?? null
@@ -308,6 +311,7 @@ export default class CheckoutController {
               wardNo: input.address.ward_no,
               areaTole: input.address.area_tole,
               streetLandmark,
+              location: input.address.location ?? null,
             },
             paymentMethod: input.payment_method,
             expectedGrandTotalMinor: input.expected_grand_total_minor,

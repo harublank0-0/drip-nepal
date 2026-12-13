@@ -1473,6 +1473,8 @@ export type SellerShopOrderAddress = {
   wardNo: number
   areaToleEnc: string | null
   streetLandmarkEnc: string | null
+  /** The delivery location pin, encrypted; null without one (04a §11.1). */
+  locationPinEnc: string | null
 }
 
 export type SellerShopOrderItem = {
@@ -1570,6 +1572,7 @@ export async function sellerShopOrderView(
     ward_no: number
     area_tole_enc: string | null
     street_landmark_enc: string | null
+    location_pin_enc: string | null
   } | null = await client
     .from('shop_orders as so')
     .join('orders as o', 'o.id', 'so.order_id')
@@ -1606,7 +1609,8 @@ export async function sellerShopOrderView(
         coalesce(o.shipping_address ->> 'local_level_name_en', o.shipping_address ->> 'local_level_code') AS local_level,
         (o.shipping_address ->> 'ward_no')::int AS ward_no,
         o.shipping_address ->> 'area_tole_enc' AS area_tole_enc,
-        o.shipping_address ->> 'street_landmark_enc' AS street_landmark_enc`)
+        o.shipping_address ->> 'street_landmark_enc' AS street_landmark_enc,
+        o.shipping_address ->> 'location_pin_enc' AS location_pin_enc`)
     )
     .first()
   if (!row) return null
@@ -1773,6 +1777,7 @@ export async function sellerShopOrderView(
       wardNo: Number(row.ward_no),
       areaToleEnc: row.area_tole_enc,
       streetLandmarkEnc: row.street_landmark_enc,
+      locationPinEnc: row.location_pin_enc,
     },
   }
 }
