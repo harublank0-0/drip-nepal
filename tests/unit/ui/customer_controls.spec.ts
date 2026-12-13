@@ -54,7 +54,10 @@ test('T-UI-058: the account header lines up and the current section is marked', 
   assert.match(layout, /mx-auto flex w-full max-w-5xl /)
 
   const nav = read('components/account/account_nav.tsx')
-  assert.match(nav, /const CURRENT = 'border-foreground font-semibold'/)
+  assert.match(
+    nav,
+    /const CURRENT = 'border-foreground font-semibold forced-colors:border-\[CanvasText\]'/
+  )
   assert.match(nav, /const ITEM =\s*'[^']*\bborder-transparent\b[^']*\blg:border-l-2\b/)
 })
 

@@ -35,6 +35,11 @@ test('T-UI-061: the sidebar has the wordmark and marks the current item with a l
   const sidebar = read('components/seller/seller_sidebar.tsx')
   assert.match(sidebar, /<Wordmark /)
   assert.include(sidebar, "t('seller.layout.brand')")
+  // In forced colours a transparent line is painted, so the others take the background's.
+  assert.include(
+    sidebar,
+    'forced-colors:border-[Canvas] forced-colors:data-active:border-[CanvasText]'
+  )
   assert.match(
     sidebar,
     /className="[^"]*\bdata-active:border-foreground\b[^"]*\bborder-transparent\b[^"]*"/

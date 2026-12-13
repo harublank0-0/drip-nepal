@@ -134,7 +134,7 @@ export function SellerSidebar({ shop }: { shop: CurrentShop }) {
                       <SidebarMenuButton
                         asChild
                         isActive={current}
-                        className="data-active:border-foreground rounded-none border-l-2 border-transparent max-md:h-11"
+                        className="data-active:border-foreground rounded-none border-l-2 border-transparent max-md:h-11 forced-colors:border-[Canvas] forced-colors:data-active:border-[CanvasText]"
                       >
                         <Link
                           route={item.route}
