@@ -28,7 +28,7 @@ function classesOf(path: string, marker: string) {
 
 test('T-UI-058: the listing sort, filter and chip controls are 44 px on a phone', ({ assert }) => {
   const sort = classesOf('components/catalog/sort_select.tsx', 'border-input')
-  assert.includeMembers(sort, ['h-11', 'text-base', 'md:h-9'])
+  assert.includeMembers(sort, ['h-11', 'text-base', 'lg:h-9'])
   const choice = classesOf('components/catalog/listing_filters.tsx', 'lg:min-h-8')
   assert.include(choice, 'min-h-11')
   const chip = classesOf('components/catalog/filter_chips.tsx', 'gap-1\\.5')
@@ -40,7 +40,11 @@ test('T-UI-058: the listing sort, filter and chip controls are 44 px on a phone'
 
 test('T-UI-058: a waiting "Add to cart" stays readable', ({ assert }) => {
   const look = classesOf('components/catalog/add_to_cart.tsx', 'aria-disabled:cursor-not-allowed')
-  assert.includeMembers(look, ['aria-disabled:bg-muted', 'aria-disabled:text-muted-foreground'])
+  assert.includeMembers(look, [
+    'aria-disabled:bg-muted',
+    'aria-disabled:text-muted-foreground',
+    'forced-colors:aria-disabled:text-[GrayText]',
+  ])
   assert.notMatch(look.join(' '), /opacity/)
 })
 
