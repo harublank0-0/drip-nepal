@@ -156,10 +156,9 @@ export function LocationPinField({
         )}
       </div>
       {/* Always in the page and never hidden, so each change is announced (08 §9.1). */}
-      <div role="status" className="space-y-1 text-sm">
-        <p>{message()}</p>
-        <p>{filling()}</p>
-      </div>
+      <p role="status" className="text-sm">
+        {[message(), filling()].filter(Boolean).join(' ')}
+      </p>
       {fill.differs && (
         <button type="button" className={`${LINK} self-start`} onClick={useAddress}>
           {t('account.addresses.form.location_use_address')}
@@ -174,7 +173,7 @@ export function LocationPinField({
           // more than draw its map and open its credit links.
           referrerPolicy="no-referrer"
           sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-          className="h-56 w-full rounded-lg border"
+          className="h-36 w-full rounded-lg border"
         />
       )}
     </Field>
