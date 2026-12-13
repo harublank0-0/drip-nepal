@@ -52,12 +52,18 @@ export default function SellerOverview({ checklist, current_shop: shop }: Props)
       : shop.suspension_mode === 'frozen'
         ? t('seller.overview.suspension.frozen')
         : null
-  // Set up: nothing left to do, so the checklist gives way to a short line.
-  const ready = checklist.every((entry) => entry.done)
-  // Live: it can sell. A pickup address is only for booking the courier.
+  // It can sell: active, with its agreement, its shipping and a live product. The server leaves
+  // out an item this member or status may not read, so each must be present and done. A pickup
+  // address is only for booking the courier.
+  const done = (item: ChecklistItem['item']) =>
+    checklist.some((entry) => entry.item === item && entry.done)
   const live =
     shop.status === 'active' &&
-    checklist.every((entry) => entry.done || entry.item === 'pickup_address')
+    done('seller_agreement') &&
+    done('shipping_rates') &&
+    done('product_live')
+  // Set up: live, and nothing left to do, so the checklist gives way to a short line.
+  const ready = live && checklist.every((entry) => entry.done)
   return (
     <>
       <Head title={t('seller.overview.page_title', { name: shop.name })} />

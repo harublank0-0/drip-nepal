@@ -37,6 +37,7 @@ import { ErrorMessage } from '~/components/forms/form_field_error'
 import { ImageUploader, type ReadyImage } from '~/components/seller/image_uploader'
 import { PhotoThumb } from '~/components/seller/photo_thumb'
 import { cn } from '~/lib/utils'
+import { Revealed } from '~/components/forms/revealed'
 
 /*
  * The product editor's photos (docs/08 §2.5 `/products/{productId}`, §4.3;
@@ -549,17 +550,9 @@ export function ProductPhotosForm({
           </AlertDescription>
         </Alert>
       )}
-      <ProblemAlert problem={problem} offline={offline} />
-      {uploading && (
-        <p id={WAIT_ID} className="text-muted-foreground text-sm">
-          {t('seller.photos.wait_uploads')}
-        </p>
-      )}
-      {done && !dirty && (
-        <p role="status" className="text-sm">
-          {t('seller.photos.saved')}
-        </p>
-      )}
+      <Revealed shown={problem || offline}>
+        <ProblemAlert problem={problem} offline={offline} />
+      </Revealed>
       {!conflict && (
         <div className={cn(SAVE_BAR, 'flex flex-wrap items-center gap-3')}>
           <Button
@@ -572,9 +565,20 @@ export function ProductPhotosForm({
           >
             {mutation.pending ? t('seller.photos.saving') : t('seller.photos.save')}
           </Button>
+          {uploading && (
+            <p id={WAIT_ID} className="text-muted-foreground text-sm">
+              {t('seller.photos.wait_uploads')}
+            </p>
+          )}
+          {done && !dirty && (
+            <p role="status" className="text-sm">
+              {t('seller.photos.saved')}
+            </p>
+          )}
+          <RateLimitNotice id={RATE_LIMIT_ID} seconds={mutation.retryIn} />
         </div>
       )}
-      <RateLimitNotice id={RATE_LIMIT_ID} seconds={mutation.retryIn} />
+      {conflict && <RateLimitNotice id={RATE_LIMIT_ID} seconds={mutation.retryIn} />}
     </div>
   )
 }

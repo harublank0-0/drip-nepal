@@ -45,6 +45,7 @@ import { ErrorSummary } from '~/components/forms/error_summary'
 import { ProblemAlert } from '~/components/forms/problem_alert'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import { cn } from '~/lib/utils'
+import { Revealed } from '~/components/forms/revealed'
 
 /*
  * The delivery form of `/seller/{shopSlug}/shipping` (`replaceShopShipping`
@@ -621,12 +622,14 @@ export function ShopShippingForm({
           </AlertDescription>
         </Alert>
       )}
-      {done && (
-        <Alert role="status">
-          <AlertDescription>{t(DONE_MESSAGES[done])}</AlertDescription>
-        </Alert>
-      )}
-      <ProblemAlert problem={problem} offline={offline} />
+      <Revealed shown={problem || offline || done}>
+        {done && (
+          <Alert role="status">
+            <AlertDescription>{t(DONE_MESSAGES[done])}</AlertDescription>
+          </Alert>
+        )}
+        <ProblemAlert problem={problem} offline={offline} />
+      </Revealed>
       {!conflict && (
         <div className={cn(SAVE_BAR, 'space-y-2')}>
           {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}

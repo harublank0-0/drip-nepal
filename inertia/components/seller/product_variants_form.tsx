@@ -52,6 +52,7 @@ import { ProblemAlert } from '~/components/forms/problem_alert'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import { useControlSize } from '~/components/forms/control_size'
 import { cn } from '~/lib/utils'
+import { Revealed } from '~/components/forms/revealed'
 
 /*
  * The variant editor of `/seller/{shopSlug}/products/{productId}` (docs/08
@@ -758,16 +759,18 @@ export function ProductVariantsForm({
           </AlertDescription>
         </Alert>
       )}
-      {done && (
-        <Alert role="status">
-          <AlertDescription>
-            {done === 'saved'
-              ? t('seller.product.variants.saved')
-              : t('seller.product.variants.unchanged')}
-          </AlertDescription>
-        </Alert>
-      )}
-      <ProblemAlert problem={problem} offline={offline} entity="product" />
+      <Revealed shown={problem || offline || done}>
+        {done && (
+          <Alert role="status">
+            <AlertDescription>
+              {done === 'saved'
+                ? t('seller.product.variants.saved')
+                : t('seller.product.variants.unchanged')}
+            </AlertDescription>
+          </Alert>
+        )}
+        <ProblemAlert problem={problem} offline={offline} entity="product" />
+      </Revealed>
       {!conflict && (
         <div className={cn(SAVE_BAR, 'space-y-2')}>
           {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}
