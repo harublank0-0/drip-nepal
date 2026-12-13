@@ -42,6 +42,8 @@ import { PriceTag } from '~/components/catalog/price_tag'
  *   so following the link lands on it.
  */
 const BLOCKED = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
+// 44 px on phones; the size's own height from `lg` (08 §6.4).
+const TAP = 'min-h-11 lg:min-h-0'
 
 const optionsText = (line: Line) =>
   line.options.map((option) => `${option.name}: ${option.label}`).join(', ')
@@ -162,7 +164,7 @@ export function CartLineItem({
                 aria-label={t('cart.quantity_label', { item })}
                 aria-disabled={blocked || undefined}
                 onChange={(event) => onQuantity(line, Number(event.target.value))}
-                className="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-9 min-w-16 rounded-md border px-2 text-sm outline-none focus-visible:ring-3 aria-disabled:opacity-50 dark:bg-input/30"
+                className="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-11 min-w-16 rounded-md border px-2 text-base outline-none lg:h-9 lg:text-sm focus-visible:ring-3 aria-disabled:opacity-50 dark:bg-input/30"
               >
                 {options.map((option) => (
                   <option key={option} value={option}>
@@ -182,7 +184,7 @@ export function CartLineItem({
                   size="sm"
                   aria-disabled={blocked || undefined}
                   aria-label={t('cart.action.accept_price_label', { item })}
-                  className={BLOCKED}
+                  className={cn(BLOCKED, TAP)}
                   onClick={() => onAccept(line)}
                 >
                   {t('cart.action.accept_price')}
@@ -201,7 +203,7 @@ export function CartLineItem({
                     item,
                     count: action.quantity,
                   })}
-                  className={BLOCKED}
+                  className={cn(BLOCKED, TAP)}
                   onClick={() => onQuantity(line, action.quantity)}
                 >
                   {t('cart.action.change_quantity', { count: action.quantity })}
@@ -216,7 +218,7 @@ export function CartLineItem({
             size="sm"
             aria-disabled={blocked || undefined}
             aria-label={t('cart.remove_label', { item })}
-            className={BLOCKED}
+            className={cn(BLOCKED, TAP)}
             onClick={() => onRemove(line)}
           >
             {t('cart.remove')}

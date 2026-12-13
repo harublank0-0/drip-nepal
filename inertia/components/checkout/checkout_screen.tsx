@@ -66,6 +66,8 @@ import type {
 } from '~/components/checkout/checkout_types'
 import { DeliveryStep } from '~/components/checkout/delivery_step'
 import { summaryOfAddress, summaryOfGuest } from '~/components/checkout/delivery_summary'
+import { cn } from '~/lib/utils'
+import { DesktopOrderSummary, MobileOrderSummary } from '~/components/checkout/order_summary'
 import {
   AGE_ID,
   groupHeadingId,
@@ -1124,15 +1126,33 @@ export function CheckoutScreen({
     )
   }
 
+  // The two steps have the summary beside them; a panel that takes the page does not.
+  const withSummary = !recovery && !placedLookup && !shownPanel && !waiting
+  // A quote of an earlier address is stale on step 1, so the summary drops it there.
+  const summaryProps = {
+    cart,
+    quote: step === 'review' ? quote : null,
+    addressPending: step === 'delivery',
+  }
+
   return (
-    <div className="mx-auto max-w-2xl py-4">
+    <div className={cn('mx-auto max-w-2xl py-4', withSummary && 'lg:max-w-6xl')}>
       <h1
         tabIndex={-1}
         className="font-display mb-4 text-4xl leading-tight font-semibold break-words outline-none md:text-5xl"
       >
         {t('checkout.page.heading')}
       </h1>
-      {content}
+      {/* The wrappers stay put when the summary goes, so the step is never remounted. */}
+      <div
+        className={cn(
+          withSummary && 'lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-10'
+        )}
+      >
+        {withSummary ? <MobileOrderSummary {...summaryProps} className="mb-4 lg:hidden" /> : null}
+        <div className="min-w-0">{content}</div>
+        {withSummary ? <DesktopOrderSummary {...summaryProps} className="hidden lg:block" /> : null}
+      </div>
     </div>
   )
 }
