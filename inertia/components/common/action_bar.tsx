@@ -37,7 +37,7 @@ export function ActionBar({
     if (!root || typeof IntersectionObserver === 'undefined') return
     const seen = new IntersectionObserver((entries) => {
       // The last record of the button followed now: an earlier step's may still be queued.
-      const entry = entries.findLast((one) => one.target === target.current)
+      const entry = entries.filter((one) => one.target === target.current).pop()
       if (!entry) return
       // The bar is about to go: focus on it moves to the button it stood in for.
       if (entry.isIntersecting && bar.current?.contains(document.activeElement))

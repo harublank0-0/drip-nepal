@@ -48,7 +48,7 @@ test('T-UI-060: the bar shows only out of view, below lg, and only presses the b
   assert.notMatch(bar, /client\.|fetch\(|router\./)
   // Focus on the bar moves to the page's button as it comes into view, and a queued
   // record of another button is ignored.
-  assert.include(bar, 'entries.findLast((one) => one.target === target.current)')
+  assert.include(bar, 'entries.filter((one) => one.target === target.current).pop()')
   assert.include(bar, 'bar.current?.contains(document.activeElement)')
 
   // The page leaves room for it at every width it shows.
