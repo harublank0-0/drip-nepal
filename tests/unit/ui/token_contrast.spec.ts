@@ -18,7 +18,7 @@ import { THEME_COLORS } from '#shared/ui/theme'
  * `bg-input/30` (`dark:hover:bg-input/50` on a select, `dark:data-unchecked:bg-input/80`
  * on a switch track), so the 50 % ring and those input fills over each surface
  * are checked too. The crimson accent (`--brand`) is checked as text on the
- * page surfaces and under its own label (the cart count). Outside
+ * page surfaces and under its own label. Outside
  * `inertia/components/ui/`, link text is `text-link`, never `text-primary`, which is
  * a fill's own colour (so a later change of the link colour reaches every link), and
  * a `link` variant of `Button` or `Badge` carries `text-link`.
@@ -136,6 +136,11 @@ const textPairs: [string, string][] = [
   ['--brand', '--card'],
   ['--brand', '--muted'],
   ['--brand-foreground', '--brand'],
+  // A filled button under the pointer, the blue footer and the mustard tag.
+  ['--primary-foreground', '--primary-hover'],
+  ['--footer-foreground', '--footer'],
+  ['--footer-muted-foreground', '--footer'],
+  ['--highlight-foreground', '--highlight'],
   ['--inverse-foreground', '--inverse'],
   ['--inverse-muted-foreground', '--inverse'],
   ['--destructive', '--background'],
@@ -167,8 +172,12 @@ const nonTextPairs: [string, string][] = [
   ['--ring', '--background'],
   ['--ring', '--card'],
   ['--ring', '--muted'],
-  // On the black bands the focus indicator is the band's own ink.
+  // On the black band and the blue footer the focus indicator is the band's own ink.
   ['--inverse-foreground', '--inverse'],
+  ['--footer-foreground', '--footer'],
+  // The logo's crimson word is large text (24 px and up), so 3:1.
+  ['--logo', '--background'],
+  ['--logo', '--sidebar'],
   ['--primary', '--background'],
   ['--primary', '--card'],
   ['--primary', '--muted'],
@@ -296,8 +305,8 @@ test('T-UI-003: no component outside ui/ sets text in --primary', ({ assert }) =
 })
 
 test('T-UI-003: link text outside ui/ is underlined at rest, not only on hover', ({ assert }) => {
-  // Links are the ink, the colour of body text (docs/08 §1.3), so a class string with
-  // `text-link` also carries `underline`: colour alone does not mark a link (SC 1.4.1).
+  // Links are underlined (docs/08 §1.3), so a class string with `text-link` also carries
+  // `underline`: colour alone does not mark a link (SC 1.4.1).
   const root = fileURLToPath(new URL('../../../inertia/', import.meta.url))
   const offenders: string[] = []
   const walk = (dir: string) => {

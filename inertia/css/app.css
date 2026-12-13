@@ -51,10 +51,18 @@
   --color-info-subtle: var(--info-subtle);
   /* Links and icons on page surfaces (docs/08 §5.2). */
   --color-link: var(--link);
-  /* The crimson accent, used sparingly: cart count, low stock, a reduced price (docs/08 §1.1). */
+  /* The crimson of words: low stock, a reduced price, the page-load bar (docs/08 §5.2). */
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
-  /* The black bands of the storefront (notice bar, footer), black in both themes (docs/08 §5.2). */
+  --color-logo: var(--logo);
+  --color-primary-hover: var(--primary-hover);
+  --color-footer: var(--footer);
+  --color-footer-foreground: var(--footer-foreground);
+  --color-footer-muted-foreground: var(--footer-muted-foreground);
+  --color-footer-border: var(--footer-border);
+  --color-highlight: var(--highlight);
+  --color-highlight-foreground: var(--highlight-foreground);
+  /* The black band of the storefront (the notice bar), black in both themes (docs/08 §5.2). */
   --color-inverse: var(--inverse);
   --color-inverse-foreground: var(--inverse-foreground);
   --color-inverse-muted-foreground: var(--inverse-muted-foreground);
@@ -101,27 +109,35 @@
   --card-foreground: oklch(0 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0 0 0);
-  --primary: oklch(0 0 0);
+  --primary: oklch(0.53 0.207 22.3);
   --primary-foreground: oklch(1 0 0);
+  --primary-hover: oklch(0.467 0.182 22.1);
   --secondary: oklch(0.94 0.004 91);
   --secondary-foreground: oklch(0 0 0);
   --muted: oklch(0.964 0.003 85);
   --muted-foreground: oklch(0.471 0.006 95);
   --accent: oklch(0.964 0.003 85);
   --accent-foreground: oklch(0 0 0);
-  --destructive: oklch(0.54 0.22 27);
+  --destructive: oklch(0.5 0.182 29.5);
   --success: oklch(0.5 0.14 150);
   --success-foreground: oklch(1 0 0);
   --success-subtle: oklch(0.97 0.02 155);
   --warning: oklch(0.52 0.15 50);
   --warning-foreground: oklch(1 0 0);
   --warning-subtle: oklch(0.975 0.025 90);
-  --info: oklch(0.52 0.23 263);
+  --info: oklch(0.375 0.159 260.7);
   --info-foreground: oklch(1 0 0);
   --info-subtle: oklch(0.965 0.015 255);
-  --link: var(--foreground);
-  --brand: oklch(0.491 0.189 20.5);
+  --link: oklch(0.375 0.159 260.7);
+  --brand: oklch(0.53 0.207 22.3);
   --brand-foreground: oklch(1 0 0);
+  --logo: oklch(0.53 0.207 22.3);
+  --footer: oklch(0.375 0.159 260.7);
+  --footer-foreground: oklch(1 0 0);
+  --footer-muted-foreground: oklch(0.829 0.049 266);
+  --footer-border: oklch(1 0 0 / 20%);
+  --highlight: oklch(0.817 0.168 84);
+  --highlight-foreground: oklch(0 0 0);
   --inverse: oklch(0 0 0);
   --inverse-foreground: oklch(1 0 0);
   --inverse-muted-foreground: oklch(0.68 0.006 85);
@@ -129,9 +145,9 @@
   --surface-media: oklch(0.94 0.004 91);
   --border: oklch(0.891 0.006 95);
   --input: oklch(0.58 0.008 89);
-  --ring: oklch(0 0 0);
+  --ring: oklch(0.3 0.126 260.5);
   --chart-1: oklch(0 0 0);
-  --chart-2: oklch(0.491 0.189 20.5);
+  --chart-2: oklch(0.53 0.207 22.3);
   --chart-3: oklch(0.471 0.006 95);
   --chart-4: oklch(0.7 0.006 95);
   --chart-5: oklch(0.891 0.006 95);
@@ -160,8 +176,9 @@
   --card-foreground: oklch(0.961 0.004 91);
   --popover: oklch(0.222 0 0);
   --popover-foreground: oklch(0.961 0.004 91);
-  --primary: oklch(0.961 0.004 91);
-  --primary-foreground: oklch(0.182 0 0);
+  --primary: oklch(0.571 0.222 20.1);
+  --primary-foreground: oklch(1 0 0);
+  --primary-hover: oklch(0.53 0.207 22.3);
   --secondary: oklch(0.26 0 0);
   --secondary-foreground: oklch(0.961 0.004 91);
   --muted: oklch(0.26 0 0);
@@ -175,12 +192,19 @@
   --warning: oklch(0.828 0.189 84.429);
   --warning-foreground: oklch(0.141 0.005 285.823);
   --warning-subtle: oklch(0.454 0.082 78.3);
-  --info: oklch(0.707 0.165 254.624);
+  --info: oklch(0.764 0.12 266.3);
   --info-foreground: oklch(0.141 0.005 285.823);
   --info-subtle: oklch(0.391 0.079 256);
-  --link: var(--foreground);
-  --brand: oklch(0.715 0.18 15.5);
+  --link: oklch(0.764 0.12 266.3);
+  --brand: oklch(0.672 0.23 23);
   --brand-foreground: oklch(0.182 0 0);
+  --logo: oklch(0.571 0.222 20.1);
+  --footer: oklch(0.375 0.159 260.7);
+  --footer-foreground: oklch(1 0 0);
+  --footer-muted-foreground: oklch(0.829 0.049 266);
+  --footer-border: oklch(1 0 0 / 20%);
+  --highlight: oklch(0.861 0.159 86.4);
+  --highlight-foreground: oklch(0 0 0);
   --inverse: oklch(0 0 0);
   --inverse-foreground: oklch(1 0 0);
   --inverse-muted-foreground: oklch(0.68 0.006 85);
@@ -188,9 +212,9 @@
   --surface-media: oklch(0.281 0.004 85);
   --border: oklch(1 0 0 / 12%);
   --input: oklch(0.627 0.006 85);
-  --ring: oklch(0.961 0.004 91);
+  --ring: oklch(0.817 0.091 267.1);
   --chart-1: oklch(0.961 0.004 91);
-  --chart-2: oklch(0.715 0.18 15.5);
+  --chart-2: oklch(0.672 0.23 23);
   --chart-3: oklch(0.776 0.007 89);
   --chart-4: oklch(0.55 0.006 89);
   --chart-5: oklch(0.38 0.004 85);
@@ -217,13 +241,14 @@
 
 /*
  * The footer's wordmark at the width of the page (docs/08 §5.3 "Display"):
- * "DRIPNEPAL" in Antonio (700 and 300) is about 3.6 em wide, so 25vw fills a
- * phone's content box and 21rem the `max-w-7xl` one. Antonio's ascent and
+ * "DRIPNEPAL" in Antonio (700 and 600) is about 3.7 em wide and the flag beside
+ * it 0.8 em, so 19.5vw fills a phone's content box and 16.75rem the
+ * `max-w-7xl` one. Antonio's ascent and
  * descent put the baseline about 1.03 em down a 1.04 em line box, so the
  * capitals stand on the band's bottom edge, whole.
  */
 @utility text-giant {
-  font-size: min(25vw, 21rem);
+  font-size: min(19.5vw, 16.75rem);
   line-height: 1.04;
   letter-spacing: -0.01em;
 }

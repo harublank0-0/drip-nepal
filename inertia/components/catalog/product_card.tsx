@@ -1,4 +1,6 @@
+import type { ReactNode } from 'react'
 import { Link } from '@adonisjs/inertia/react'
+import type { ProductTag } from '@shared/ui/product_tag'
 import { MediaPlate } from '~/components/catalog/media_plate'
 import { PriceTag } from '~/components/catalog/price_tag'
 import { t } from '~/lib/i18n'
@@ -14,14 +16,17 @@ export type ListingCard = {
   compare_at: { amount_minor: number; currency: string } | null
   in_stock: boolean
   image: { alt: string; src: string; srcset: string }
+  // Decided on the server (`listingPageCardJson`).
+  tag: ProductTag | null
 }
 
 /*
  * A product on a listing (docs/08 §4.3 `ProductCard`): the whole card is one
  * link to the product page; the photo sits on the 4:5 `MediaPlate` so the
  * grid does not move while it loads (§10.4), with the brand (or the shop),
- * the title and the price below it and nothing over it; nothing appears only
- * on hover. A sale price is crimson (`PriceTag`). A sold out product says so
+ * the title and the price below it. Over it only the mustard tag of a reduced
+ * or newly listed product (`productTag`, sent by the server); nothing appears only on hover. A
+ * sale price is crimson (`PriceTag`). A sold out product says so
  * in text, under the price, and its photo is dimmed and grey (`opacity-60
  * grayscale`), so colour is never the only signal. `priority` marks the
  * page's one LCP image.
@@ -32,6 +37,29 @@ export type ListingCard = {
 // and at most `max-w-7xl` wide.
 export const LISTING_CARD_SIZES =
   '(min-width: 1344px) 240px, (min-width: 1280px) calc((100vw - 384px) / 4), (min-width: 1024px) calc((100vw - 368px) / 3), (min-width: 768px) calc((100vw - 80px) / 3), (min-width: 640px) calc((100vw - 64px) / 3), calc((100vw - 48px) / 2)'
+
+// The mustard tag in the photo's corner; the reduction is read out as words.
+function Tag({ tag }: { tag: ProductTag }) {
+  let text: ReactNode = t('storefront.card.new')
+  if (tag.kind === 'sale') {
+    text =
+      tag.percent === null ? (
+        t('storefront.card.sale')
+      ) : (
+        <>
+          <span aria-hidden="true">{t('storefront.card.percent', { percent: tag.percent })}</span>
+          <span className="sr-only">
+            {t('storefront.card.percent_off', { percent: tag.percent })}
+          </span>
+        </>
+      )
+  }
+  return (
+    <span className="bg-highlight text-highlight-foreground absolute top-2 left-0 px-2 py-0.5 text-xs font-bold">
+      {text}
+    </span>
+  )
+}
 
 export function ProductCard({
   card,
@@ -51,14 +79,17 @@ export function ProductCard({
       href={card.href}
       className="group focus-visible:ring-ring ring-offset-background block rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
     >
-      <MediaPlate
-        image={card.image}
-        sizes={sizes}
-        loading={eager ? 'eager' : 'lazy'}
-        priority={priority}
-        emptyLabel={t('storefront.product.no_image')}
-        imageClassName={card.in_stock ? undefined : 'opacity-60 grayscale'}
-      />
+      <div className="relative">
+        <MediaPlate
+          image={card.image}
+          sizes={sizes}
+          loading={eager ? 'eager' : 'lazy'}
+          priority={priority}
+          emptyLabel={t('storefront.product.no_image')}
+          imageClassName={card.in_stock ? undefined : 'opacity-60 grayscale'}
+        />
+        {card.tag && <Tag tag={card.tag} />}
+      </div>
       <div className="space-y-1 pt-3">
         <p className="text-muted-foreground truncate text-xs">
           {card.brand?.name ?? card.shop.name}

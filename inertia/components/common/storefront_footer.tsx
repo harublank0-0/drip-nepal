@@ -4,29 +4,30 @@ import { Link } from '@adonisjs/inertia/react'
 import type { Data } from '@generated/data'
 import { NAVIGATION } from '@shared/catalog/navigation'
 import { t } from '~/lib/i18n'
+import { NepalFlag } from '~/components/common/nepal_flag'
 import { Wordmark } from '~/components/common/wordmark'
 
 /*
  * The footer of the storefront and account pages (docs/08 §2.7 "Storefront
- * footer", §1.1; redesign 2): a black band, black in both themes (`--inverse`,
- * 08 §5.2), with one sentence about the marketplace, the audience pages, help
+ * footer", §1.1): a band of the flag's blue in both themes (`--footer`, 08
+ * §5.2), with one sentence about the marketplace, the audience pages, help
  * (the configured support contact, hidden when none is set, then "Track an
  * order") and the legal documents, in that order on every page so help keeps
  * its place (WCAG 2.2 SC 3.2.6). Below them the brand and the payment fact, and
  * last the wordmark in the display face at the width of the page, standing on
  * the band's bottom edge: decoration, so hidden from screen readers. The
  * sign-in pages keep the compact `SiteFooter`, whose legal links open in a new
- * tab. On the black band the focus indicator is the band's own ink.
+ * tab. On the blue band the focus indicator is the band's own ink.
  */
 const LINK =
-  'focus-visible:outline-inverse-foreground rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2'
+  'focus-visible:outline-footer-foreground rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2'
 
 const AUDIENCE_PAGES = NAVIGATION.filter((entry) => entry.categorySlug === null)
 
 function Column({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-3">
-      <h2 className="text-inverse-muted-foreground text-sm font-medium">{title}</h2>
+      <h2 className="text-footer-muted-foreground text-sm font-medium">{title}</h2>
       <ul className="flex flex-col gap-2 text-sm">{children}</ul>
     </div>
   )
@@ -36,10 +37,10 @@ export function StorefrontFooter() {
   const { support } = usePage<Data.SharedProps>().props
   const help = support.email ? `mailto:${support.email}` : support.whatsapp
   return (
-    <footer className="bg-inverse text-inverse-foreground border-inverse-border overflow-hidden border-t">
+    <footer className="bg-footer text-footer-foreground border-footer-border overflow-hidden border-t">
       <div className="mx-auto max-w-7xl px-4 pt-12 md:px-6 md:pt-16 lg:px-8">
         <div className="grid grid-cols-2 gap-x-6 gap-y-10 md:grid-cols-4">
-          <p className="text-inverse-muted-foreground col-span-2 max-w-xs text-sm md:col-span-1">
+          <p className="text-footer-muted-foreground col-span-2 max-w-xs text-sm md:col-span-1">
             {t('common.footer.tagline')}
           </p>
           <nav
@@ -91,11 +92,22 @@ export function StorefrontFooter() {
             </Column>
           </nav>
         </div>
-        <div className="border-inverse-border text-inverse-muted-foreground mt-12 flex flex-wrap justify-between gap-x-6 gap-y-1 border-t py-4 text-sm">
+        <div className="border-footer-border text-footer-muted-foreground mt-12 flex flex-wrap justify-between gap-x-6 gap-y-1 border-t py-4 text-sm">
           <p>{t('common.footer.copyright', { brand: t('common.brand') })}</p>
           <p>{t('common.notice.cod')}</p>
         </div>
-        <Wordmark className="text-giant block whitespace-nowrap" />
+        {/* The flag stands on the word's baseline, about as tall as its capitals. */}
+        <span
+          aria-hidden="true"
+          className="text-giant flex items-baseline justify-between gap-[0.08em] pb-4 md:pb-6"
+        >
+          {/* Crimson on the blue needs the white edge to read, as on the flag. */}
+          <Wordmark
+            className="whitespace-nowrap"
+            secondClassName="text-logo font-semibold [-webkit-text-stroke:0.03em_var(--footer-foreground)] [paint-order:stroke_fill]"
+          />
+          <NepalFlag className="h-[0.86em] w-auto shrink-0" />
+        </span>
       </div>
     </footer>
   )

@@ -8,7 +8,7 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:bg-primary/80',
+        default: 'bg-primary text-primary-foreground hover:bg-primary-hover',
         // dripnepal-change: `border-input` for `border-border` in the light theme: the decorative --border is about 1.3:1 and is never a control's only boundary (docs/08 §5.2, SC 1.4.11); the dark theme already used --input.
         outline:
           'border-input bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50',
