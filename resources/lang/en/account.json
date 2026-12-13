@@ -113,7 +113,7 @@
   "addresses.form.local_level_rule": "Choose a local level.",
   "addresses.form.ward": "Ward",
   "addresses.form.ward_placeholder": "Choose",
-  "addresses.form.ward_waiting": "Select",
+  "addresses.form.ward_waiting": "—",
   "addresses.form.ward_rule": "Choose a ward.",
   "addresses.form.area_tole": "Area or tole",
   "addresses.form.area_tole_rule": "Enter the area or tole, {min} to {max} characters.",
