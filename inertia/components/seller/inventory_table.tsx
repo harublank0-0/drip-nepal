@@ -218,8 +218,18 @@ function ProductStock({
             tabIndex={0}
             className="hidden overflow-x-auto rounded-md border md:block"
           >
-            <table className="w-full caption-bottom text-sm">
+            <table className="w-full min-w-[44rem] table-fixed caption-bottom text-sm">
               <caption className="sr-only">{caption}</caption>
+              {/* One set of widths, so every product's table lines up with the next. */}
+              <colgroup>
+                <col className="w-[20%]" />
+                <col className="w-[20%]" />
+                <col className="w-[9%]" />
+                <col className="w-[10%]" />
+                <col className="w-[10%]" />
+                <col />
+                {actions && <col className="w-28" />}
+              </colgroup>
               <TableHeader className="bg-muted/50">
                 <TableRow>
                   <TableHead scope="col">{t('seller.stock.column.variant')}</TableHead>
@@ -266,29 +276,31 @@ function ProductStock({
           </div>
           <ul className="space-y-3 md:hidden" aria-label={caption}>
             {product.variants.map((variant) => (
-              <li key={variant.variant_id} className="space-y-2 rounded-md border p-4">
-                <p className="font-medium">
-                  <VariantCell shopSlug={shopSlug} variant={variant} />
-                </p>
-                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-                  <dt className="text-muted-foreground">{t('seller.stock.column.sku')}</dt>
-                  <dd className="text-xs break-all tabular-nums">{variant.sku}</dd>
-                  <dt className="text-muted-foreground">{t('seller.stock.column.on_hand')}</dt>
-                  <dd className="tabular-nums">{variant.on_hand}</dd>
-                  <dt className="text-muted-foreground">{t('seller.stock.column.reserved')}</dt>
-                  <dd className="tabular-nums">{variant.reserved}</dd>
-                  <dt className="text-muted-foreground">{t('seller.stock.column.available')}</dt>
-                  <dd className="font-medium tabular-nums">{variant.available}</dd>
-                  <dt className="text-muted-foreground">{t('seller.stock.column.last_change')}</dt>
-                  <dd>
-                    <LastChange variant={variant} />
-                  </dd>
+              <li key={variant.variant_id} className="space-y-2 rounded-md border p-3">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="min-w-0 font-medium">
+                    <VariantCell shopSlug={shopSlug} variant={variant} />
+                  </p>
+                  {actions && <StockMenu variant={variant} layout="card" onAction={actions} />}
+                </div>
+                <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                  {(['on_hand', 'reserved', 'available'] as const).map((column) => (
+                    <div key={column} className="flex gap-1.5">
+                      <dt className="text-muted-foreground">
+                        {t(`seller.stock.column.${column}`)}
+                      </dt>
+                      <dd className="font-medium tabular-nums">{variant[column]}</dd>
+                    </div>
+                  ))}
                 </dl>
-                {actions && (
-                  <div className="pt-1">
-                    <StockMenu variant={variant} layout="card" onAction={actions} />
-                  </div>
-                )}
+                <dl className="text-muted-foreground text-xs">
+                  <dt className="sr-only">{t('seller.stock.column.sku')}</dt>
+                  <dd className="break-all tabular-nums">{variant.sku}</dd>
+                </dl>
+                <div className="text-sm">
+                  <span className="sr-only">{t('seller.stock.column.last_change')} </span>
+                  <LastChange variant={variant} />
+                </div>
               </li>
             ))}
           </ul>

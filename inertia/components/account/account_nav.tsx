@@ -15,8 +15,8 @@ import { cn } from '~/lib/utils'
  * `lg`, never by colour alone (SC 1.4.1).
  */
 const ITEM =
-  'block border-b-2 border-transparent px-1 py-3 text-sm underline-offset-4 hover:underline lg:border-b-0 lg:border-l-2 lg:px-3 lg:py-2'
-const CURRENT = 'border-foreground font-semibold'
+  'block border-b-2 border-transparent px-1 py-3 text-sm underline-offset-4 hover:underline lg:border-b-0 lg:border-l-2 lg:px-3 lg:py-2 forced-colors:border-[Canvas]'
+const CURRENT = 'border-foreground font-semibold forced-colors:border-[CanvasText]'
 
 export function AccountNav() {
   const { component } = usePage()

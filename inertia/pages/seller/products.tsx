@@ -24,6 +24,7 @@ import {
 } from '~/components/seller/product_moves'
 import { ReadinessItems, type ReadinessItem } from '~/components/seller/product_readiness'
 import { ProductsTable, type ProductListItem } from '~/components/seller/products_table'
+import { PhoneFilters } from '~/components/seller/phone_filters'
 
 /*
  * `/seller/{shopSlug}/products` (docs/08 §2.5 `/products` row, §7.2; 02
@@ -228,7 +229,11 @@ export default function SellerProducts({ products, filters, current_shop: curren
           )}
         </header>
         {(filtered || products.items.length > 0) && (
-          <ProductFilters shopSlug={current.slug} status={filters.status} q={filters.q} />
+          <PhoneFilters
+            count={[filters.status, filters.q].filter((value) => value !== null).length}
+          >
+            <ProductFilters shopSlug={current.slug} status={filters.status} q={filters.q} />
+          </PhoneFilters>
         )}
         <RateLimitNotice id={RATE_LIMIT_ID} seconds={mutation.retryIn} />
         <ProblemAlert problem={problem} offline={offline} entity="product" />

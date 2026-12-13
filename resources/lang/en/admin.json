@@ -1,6 +1,7 @@
 {
   "layout.brand": "DripNepal admin",
   "layout.navigation": "Admin navigation",
+  "layout.menu": "Menu",
   "layout.signed_in_as": "Signed in as {email}",
   "nav.platform": "Platform",
   "nav.courier_accounts": "Courier accounts",
