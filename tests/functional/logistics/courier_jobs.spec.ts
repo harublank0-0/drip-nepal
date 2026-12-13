@@ -21,6 +21,7 @@ import { claimBookingAttempt } from '#modules/logistics/actions/booking_attempts
 import type { Actor } from '#modules/platform/actor'
 import {
   activeShop,
+  ensureBranches,
   courierWorld,
   fakeCourier,
   insertNcmAccount,
@@ -110,10 +111,10 @@ test.group('T-SHOP-114 logistics_branches sync', (group) => {
     // T-CHK-021: each branch keeps where it is, which prices a delivery by the customer's pin.
     const stored = await branchRows()
     assert.deepEqual(
-      stored.map((row) => [row.name, row.latitude, row.longitude]),
+      stored.map((row) => [row.name, row.latitude_microdeg, row.longitude_microdeg]),
       [
         ['POKHARA', null, null],
-        ['TINKUNE', 27.6866, 85.3479],
+        ['TINKUNE', 27_686_600, 85_347_900],
       ]
     )
     const before = await branchRows()
@@ -281,6 +282,28 @@ test.group('T-SHOP-116 courier account verification and status', (group) => {
     courier.script.assignedError = 'auth_failed'
     assert.equal(await verifyAccount({ account_id: bad, version: 1 }), 'invalid')
     assert.equal(await pick(accountRow(bad), 'status'), 'invalid')
+  })
+
+  test('T-SHOP-116 the first verified account of a courier with no branches asks for their sync', async ({
+    assert,
+  }) => {
+    const { shopId } = await activeShop()
+    const syncs = async () => {
+      const jobs = await queued<{ provider_code: string }>('logistics.sync_branches')
+      return jobs.filter((job) => job.data.provider_code === 'ncm').length
+    }
+    await db.from('logistics_branches').where('provider_code', 'ncm').update({ is_active: false })
+    const before = await syncs()
+    const first = await insertNcmAccount(shopId, { status: 'pending', verified_at: null })
+    assert.equal(await verifyAccount({ account_id: first, version: 1 }), 'active')
+    assert.equal(await syncs(), before + 1)
+
+    // With branches to price by, verifying another account asks for nothing.
+    await ensureBranches()
+    const other = await activeShop()
+    const second = await insertNcmAccount(other.shopId, { status: 'pending', verified_at: null })
+    assert.equal(await verifyAccount({ account_id: second, version: 1 }), 'active')
+    assert.equal(await syncs(), before + 1)
   })
 
   test('T-SHOP-116 a timeout leaves the account pending for a retry; a stale version changes nothing', async ({

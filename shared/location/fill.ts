@@ -62,7 +62,8 @@ export function fillOver(guess: AddressGuess): Partial<FilledValues> {
 }
 
 // A reading wider than this is not looked up at all: it could be anywhere in town.
-const LOOK_UP_MAX_M = 2000
+// A reading wider than this says which part of a district, not which place.
+export const LOOK_UP_MAX_M = 2000
 
 /**
  * What a reading this precise can name (metres): a rough one no ward or area,

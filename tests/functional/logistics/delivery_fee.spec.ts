@@ -14,6 +14,7 @@ import {
   type DeliveryPlace,
 } from '#modules/logistics/delivery_fee'
 import { swapCourierProvider } from '#modules/logistics/providers/registry'
+import { clearAssignedBranchCache } from '#modules/logistics/actions/courier_calls'
 import type {
   CourierErrorCode,
   CourierRateRequest,
@@ -317,6 +318,28 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
   })
 
   const quotes = () => courier.calls.filter((call) => call.method === 'quoteRate')
+
+  test('T-CHK-021 the assigned pickup branch is used, and its last list stands in when the courier stops answering', async ({
+    assert,
+  }) => {
+    const shop = await world({ originBranches: ['AAA LOCAL', 'ZZZ ASSIGNED'] })
+    courier.script.assigned = [shop.origin[1]]
+    const origins = () =>
+      quotes().map((call) => (call.args as { originBranchName: string }).originBranchName)
+    const listCalls = () =>
+      courier.calls.filter((call) => call.method === 'listAssignedBranches').length
+    await deliveryFee(shop.shopId, to(DESTINATION))
+
+    // Later the list and the rate have expired and the courier does not answer the list.
+    courier.script.assignedError = 'timeout'
+    clearAssignedBranchCache()
+    await afterMs(COURIER_RATE_TTL_MS + 1, () => deliveryFee(shop.shopId, to(DESTINATION)))
+    await afterMs(COURIER_RATE_TTL_MS + 2, () => deliveryFee(shop.shopId, to(DESTINATION)))
+
+    assert.deepEqual(origins(), [shop.origin[1], shop.origin[1]])
+    // Once answered and once failed; the failure is remembered for a minute.
+    assert.equal(listCalls(), 2)
+  })
 
   test('T-CHK-012 a covered district with an account, a pickup address and branches costs the courier rate', async ({
     assert,

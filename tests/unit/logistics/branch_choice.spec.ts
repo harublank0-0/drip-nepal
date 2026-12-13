@@ -75,29 +75,41 @@ test.group('T-CHK-021 the destination branch', () => {
     assert.equal(destinationBranch(ALL, place(), null)?.name, 'KOTESHWOR')
   })
 
-  test('a district with no branch takes one that names the place, else none', ({ assert }) => {
-    const covers = destinationBranch(
-      ALL,
-      place({ districtCode: '308', localLevelName: 'Godawari', areaTole: 'Parsyang' }),
-      'TINKUNE'
+  test('a district with no branch has none, whatever an address says', ({ assert }) => {
+    // "Pokhara Road" must not send a Lalitpur parcel to the Pokhara branch.
+    for (const areaTole of ['Pokhara Road', 'Parsyang']) {
+      const found = destinationBranch(ALL, place({ districtCode: '308', areaTole }), 'TINKUNE')
+      assert.isNull(found)
+    }
+  })
+
+  test('a branch named for the place beats one that only covers it, the pickup too', ({
+    assert,
+  }) => {
+    const covering = branch('AAA HUB', KTM, 'BANESHWOR')
+    const named = branch('BANESHWOR', KTM)
+    const found = destinationBranch([covering, named], place({ areaTole: 'Baneshwor' }), 'AAA HUB')
+    assert.equal(found?.name, 'BANESHWOR')
+  })
+
+  test('of several that cover the place, the nearest to the pin wins over the pickup', ({
+    assert,
+  }) => {
+    const west = branch('WEST', KTM, 'RING ROAD', [27.7, 85.28])
+    const east = branch('EAST', KTM, 'RING ROAD', [27.69, 85.35])
+    const found = destinationBranch(
+      [west, east],
+      place({ areaTole: 'Ring Road', pin: { latitude: 27.69, longitude: 85.36 } }),
+      'WEST'
     )
-    assert.equal(covers?.name, 'POKHARA')
-    const none = destinationBranch(
-      ALL,
-      place({
-        districtCode: '308',
-        localLevelName: 'Godawari',
-        pin: { latitude: 27.6, longitude: 85.3 },
-      }),
-      'TINKUNE'
-    )
-    assert.isNull(none)
+    assert.equal(found?.name, 'EAST')
   })
 })
 
 test.group('T-CHK-021 the pickup branch', () => {
   test('one of the account’s assigned branches, the pickup district’s first', ({ assert }) => {
     assert.equal(pickupBranch(ALL, ['tinkune'], '405')?.name, 'TINKUNE')
+    assert.equal(pickupBranch([branch('SPACED ', KTM)], [' spaced'], KTM)?.name, 'SPACED ')
     assert.equal(pickupBranch(ALL, ['POKHARA', 'TINKUNE'], KTM)?.name, 'TINKUNE')
     assert.equal(pickupBranch(ALL, ['POKHARA', 'TINKUNE'], '999')?.name, 'POKHARA')
   })

@@ -718,8 +718,8 @@ export class LogisticsBranchSchema extends BaseModel {
     'externalBranchId',
     'id',
     'isActive',
-    'latitude',
-    'longitude',
+    'latitudeMicrodeg',
+    'longitudeMicrodeg',
     'name',
     'phone',
     'providerCode',
@@ -744,9 +744,9 @@ export class LogisticsBranchSchema extends BaseModel {
   @column()
   declare isActive: boolean
   @column()
-  declare latitude: number | null
+  declare latitudeMicrodeg: number | null
   @column()
-  declare longitude: number | null
+  declare longitudeMicrodeg: number | null
   @column()
   declare name: string
   @column()

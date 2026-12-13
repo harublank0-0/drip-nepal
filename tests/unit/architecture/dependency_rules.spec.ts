@@ -154,6 +154,22 @@ test.group('T-ARCH-001 module dependency rules (dependency-cruiser)', (group) =>
     }
   })
 
+  test('T-SEC-034 the delivery destination reader may import the field decrypter', async ({
+    assert,
+  }) => {
+    const tree = await fixtureTree({
+      ...BASE,
+      'app/modules/platform/crypto/field_decrypter.ts': 'export const decryptField = 1\n',
+      'app/modules/identity/internal/address_destination.ts':
+        "import { decryptField } from '../../platform/crypto/field_decrypter.js'\nexport const destination = decryptField\n",
+    })
+    try {
+      assert.deepEqual(await cruise(tree.root), [])
+    } finally {
+      await tree.cleanup()
+    }
+  })
+
   test('T-SEC-034 the TOTP verifier may import the field decrypter; any other identity file may not', async ({
     assert,
   }) => {

@@ -28,6 +28,8 @@ const MIN_PLACE_LENGTH = 4
 // Lower case, without accents or punctuation; Devanagari is kept.
 const words = (value: string | null | undefined) =>
   (value ?? '')
+    // Joiners inside a Devanagari word are not word breaks.
+    .replace(/[\u200c\u200d]/g, '')
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
@@ -37,11 +39,18 @@ const words = (value: string | null | undefined) =>
 const LOCAL_LEVEL_KINDS =
   /\b(sub metropolitan city|metropolitan city|rural municipality|municipality)\b/g
 
-// The names a branch answers to: its own, and each area it covers.
-const placesOf = (branch: BranchCandidate) =>
-  [branch.name, ...(branch.coveredAreas ?? '').split(/[,;|/]+/)]
-    .map(words)
-    .filter((place) => place.length >= MIN_PLACE_LENGTH)
+const placeNamed = (value: string) => {
+  const place = words(value)
+  return place.length >= MIN_PLACE_LENGTH ? place : null
+}
+
+// A branch's own name, and each area it covers.
+const ownName = (branch: BranchCandidate) => [placeNamed(branch.name)].filter(Boolean)
+const covered = (branch: BranchCandidate) =>
+  (branch.coveredAreas ?? '')
+    .split(/[,;|/]+/)
+    .map(placeNamed)
+    .filter(Boolean)
 
 // Code-unit order, so the pick does not depend on the database's collation.
 const byName = (branches: BranchCandidate[]) =>
@@ -61,30 +70,36 @@ const nearest = (branches: BranchCandidate[], pin: DeliveryPlace['pin']) => {
   return placed.sort((a, b) => distance(a, pin) - distance(b, pin))[0] ?? null
 }
 
-// Of several that match equally: the pickup branch, else the nearest, else the first by name.
+// Of several that match equally: the nearest to the pin, else the pickup branch, else by name.
 const best = (matches: BranchCandidate[], place: DeliveryPlace, pickupName: string | null) =>
-  matches.find((branch) => branch.name === pickupName) ??
   nearest(matches, place.pin) ??
-  byName(matches)[0] ??
-  null
+  matches.find((branch) => branch.name === pickupName) ??
+  byName(matches)[0]
 
-// The branches that name the area or tole, else those of the local level.
+/*
+ * The branches the address names: the area or tole before the local level, and
+ * a branch of that name before one that only lists it among its areas.
+ */
 function namingThePlace(branches: BranchCandidate[], place: DeliveryPlace) {
   const tole = ` ${words(place.areaTole)} `
-  const inTole = branches.filter((branch) =>
-    placesOf(branch).some((name) => tole.includes(` ${name} `))
-  )
-  if (inTole.length > 0) return inTole
   const level = words(place.localLevelName).replace(LOCAL_LEVEL_KINDS, '').trim()
-  return level === '' ? [] : branches.filter((branch) => placesOf(branch).includes(level))
+  const texts = [(name: string) => tole.includes(` ${name} `), (name: string) => name === level]
+  for (const matches of texts) {
+    for (const names of [ownName, covered]) {
+      const found = branches.filter((branch) => names(branch).some((name) => matches(name!)))
+      if (found.length > 0) return found
+    }
+  }
+  return []
 }
 
 /*
- * The destination: in the address's district, the branch that names the area
- * or tole, else the local level; else the nearest to the pin; else the pickup
- * branch when it is there (a delivery inside one town); else the first by
- * name. A district with no branch takes one elsewhere only if it names the
- * place; null otherwise, and the shop's zone rate applies.
+ * The destination: a branch of the address's district. The one named for the
+ * area or tole, or covering it, else the local level's; else the nearest to
+ * the pin; else the pickup branch when it is there (a delivery inside one
+ * town); else the first by name. A district with no branch gets null, and the
+ * shop's zone rate applies: an address's words are not enough to send a parcel
+ * to another district's branch.
  */
 export function destinationBranch(
   branches: BranchCandidate[],
@@ -92,7 +107,7 @@ export function destinationBranch(
   pickupName: string | null
 ): BranchCandidate | null {
   const local = branches.filter((branch) => branch.districtCode === place.districtCode)
-  if (local.length === 0) return best(namingThePlace(branches, place), place, pickupName)
+  if (local.length === 0) return null
   const named = namingThePlace(local, place)
   if (named.length > 0) return best(named, place, pickupName)
   return (
@@ -112,7 +127,7 @@ export function pickupBranch(
   pickupDistrict: string | null
 ): BranchCandidate | null {
   const names = new Set((assigned ?? []).map((name) => name.trim().toLowerCase()))
-  const own = byName(branches.filter((branch) => names.has(branch.name.toLowerCase())))
+  const own = byName(branches.filter((branch) => names.has(branch.name.trim().toLowerCase())))
   const inDistrict = (list: BranchCandidate[]) =>
     list.find((branch) => branch.districtCode === pickupDistrict)
   return inDistrict(own) ?? own[0] ?? inDistrict(byName(branches)) ?? null

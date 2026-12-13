@@ -639,6 +639,20 @@ const CASES: Case[] = [
     row: async () => reservationRow({ status: 'released', resolved_at: NOW }),
     missing: ['resolved_at'],
   },
+  // docs/04a §9.12 logistics_branches
+  {
+    constraint: 'logistics_branches_coordinates_check',
+    table: 'logistics_branches',
+    state: 'a branch with a place',
+    row: async () => ({
+      provider_code: 'ncm',
+      name: `Placed Branch ${next()}`,
+      latitude_microdeg: 27_686_600,
+      longitude_microdeg: 85_347_900,
+    }),
+    missing: ['latitude_microdeg', 'longitude_microdeg'],
+  },
+
   // docs/04a §9.9 logistics_accounts
   {
     constraint: 'logistics_accounts_active_check',

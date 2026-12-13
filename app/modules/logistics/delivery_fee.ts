@@ -45,7 +45,8 @@ import type {
  *    declares `rates`; a default pickup address; a pickup branch (one the
  *    courier assigns to the account, else one of the pickup district) and a
  *    destination branch for the customer's place (`branch_choice.ts`,
- *    T-CHK-021). The call is for the `Door2Door` service.
+ *    T-CHK-021). The assigned branches are one more call when not cached, with
+ *    the same 3-second limit. The rate is for the `Door2Door` service.
  * 4. Anything else, or a quote that fails in any way, is the zone rate.
  *
  * The courier call never runs inside a transaction (docs/03 §11.4): this
@@ -154,6 +155,8 @@ const inFlight = new Map<string, Promise<CourierResult<{ chargeMinor: number }>>
 // Tests only: forgets every cached courier rate and every remembered failure.
 export function resetDeliveryFeeCache() {
   assignedFailures.clear()
+  assignedInFlight.clear()
+  lastAssigned.clear()
   rateCache.clear()
   failureCache.clear()
   inFlight.clear()
@@ -194,33 +197,55 @@ async function activeBranchesOf(providerCode: string): Promise<BranchCandidate[]
   const rows = await db
     .from('logistics_branches')
     .where({ provider_code: providerCode, is_active: true })
-    .select('name', 'district_code', 'covered_areas', 'latitude', 'longitude')
+    .select('name', 'district_code', 'covered_areas', 'latitude_microdeg', 'longitude_microdeg')
   return rows.map((row) => ({
     name: row.name,
     districtCode: row.district_code,
     coveredAreas: row.covered_areas,
-    latitude: row.latitude,
-    longitude: row.longitude,
+    latitude: row.latitude_microdeg === null ? null : row.latitude_microdeg / 1_000_000,
+    longitude: row.longitude_microdeg === null ? null : row.longitude_microdeg / 1_000_000,
   }))
 }
 
 // A buyer is waiting: the account's pickup branches get as long as a rate does.
 const ASSIGNED_WAIT_MS = 3000
 const assignedFailures = new RateCache<true>(COURIER_RATE_FAILURE_TTL_MS)
+// The last list each account answered, used while the courier does not.
+const lastAssigned = new Map<string, string[]>()
+const assignedInFlight = new Map<string, Promise<string[] | null>>()
+
+async function askAssigned(accountId: string): Promise<string[] | null> {
+  try {
+    const names = await Promise.race([
+      assignedPickupBranches(accountId).catch(() => null),
+      sleep(ASSIGNED_WAIT_MS, null, { ref: false }),
+    ])
+    if (names === null) {
+      assignedFailures.set(accountId, true)
+      return lastAssigned.get(accountId) ?? null
+    }
+    lastAssigned.set(accountId, names)
+    return names
+  } finally {
+    assignedInFlight.delete(accountId)
+  }
+}
 
 /*
  * The pickup branches the courier assigns to the account (cached by
- * `assignedPickupBranches`), or null when it does not answer in time, which is
- * remembered like a failed quote. The pickup district then chooses.
+ * `assignedPickupBranches`). A call that fails or takes too long is remembered
+ * like a failed quote, and the last list answered stands in, so a quote and
+ * the order placed from it keep one pickup branch; with none ever answered the
+ * pickup district chooses. Callers that find no answer share one call.
  */
 async function assignedQuickly(accountId: string): Promise<string[] | null> {
-  if (assignedFailures.get(accountId)) return null
-  const names = await Promise.race([
-    assignedPickupBranches(accountId).catch(() => null),
-    sleep(ASSIGNED_WAIT_MS, null, { ref: false }),
-  ])
-  if (names === null) assignedFailures.set(accountId, true)
-  return names
+  if (assignedFailures.get(accountId)) return lastAssigned.get(accountId) ?? null
+  let pending = assignedInFlight.get(accountId)
+  if (!pending) {
+    pending = askAssigned(accountId)
+    assignedInFlight.set(accountId, pending)
+  }
+  return pending
 }
 
 // Whether the shop can be quoted by its courier, and between which branches.
