@@ -29,6 +29,7 @@ import { TextareaField } from '~/components/forms/textarea_field'
 import { LegalDocumentLinks, type LegalDocumentLink } from '~/components/auth/legal_document_links'
 import type { DeliveryFailure, DeliverySummary } from '~/components/checkout/checkout_types'
 import { DeliveryFailureAlert } from '~/components/checkout/delivery_failure'
+import { LineThumb, type photosByLine } from '~/components/checkout/line_thumb'
 
 /*
  * Step 2 of the checkout, "Review" (`CheckoutReview`, docs/08 §4.3, §6.4, §11.3
@@ -106,6 +107,8 @@ type Props = {
   // Null while the first quote is on its way.
   quote: Quote | null
   itemCount: number
+  // The cart's photos by line id, beside the quote's lines.
+  photos: ReturnType<typeof photosByLine>
   summary: DeliverySummary | null
   guest: boolean
   // Each shop's return policy text by shop slug.
@@ -245,6 +248,7 @@ function ReviewBody({ noticeRef, ...props }: BodyProps) {
             acceptRetryIn={props.acceptRetryIn}
             onAcceptPrice={props.onAcceptPrice}
             onChangeDelivery={props.onChangeDelivery}
+            photos={props.photos}
           />
         ))}
       </div>
@@ -404,8 +408,10 @@ function GroupCard({
   acceptRetryIn,
   onAcceptPrice,
   onChangeDelivery,
+  photos,
 }: {
   quote: Quote
+  photos: ReturnType<typeof photosByLine>
   shopIndex: number
   district: string
   // The shop's return policy text, or null when the page was not given one.
@@ -447,8 +453,9 @@ function GroupCard({
           const problems = lineProblems(quote, shopIndex, lineIndex)
           return (
             <li key={line.cart_item_id} className="py-3 text-sm">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
+              <div className="flex items-start gap-3">
+                <LineThumb image={photos.get(line.cart_item_id)} />
+                <div className="min-w-0 flex-1">
                   <p className="font-medium break-words">{line.title}</p>
                   {line.variant_label === '' ? null : (
                     <p className="text-muted-foreground break-words">{line.variant_label}</p>

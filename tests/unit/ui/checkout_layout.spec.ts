@@ -69,3 +69,20 @@ test('T-UI-059: the order buttons and cart controls are 44 px on a phone', ({ as
   assert.lengthOf(line.match(/className=\{cn\(BLOCKED, TAP\)\}/g) ?? [], 3)
   assert.match(line, /className="[^"]*\bh-11 min-w-16\b[^"]*"/)
 })
+
+test('T-UI-059: each item on the checkout page shows its cart photo', ({ assert }) => {
+  const thumb = read('checkout/line_thumb.tsx')
+  // Decoration beside the title, and a plain plate for a line without a photo.
+  assert.match(thumb, /alt: ''/)
+  assert.match(thumb, /<MediaPlate\s/)
+  // The quote has no photos: a line's is the cart line's with the same id.
+  assert.match(thumb, /cartLines\(cart\)\.map\(\(line\) => \[line\.id, line\.image\]\)/)
+
+  const summary = read('checkout/order_summary.tsx')
+  assert.match(summary, /image: photos\.get\(line\.cart_item_id\)/)
+  assert.match(summary, /<LineThumb image=\{line\.image\} \/>/)
+
+  const review = read('checkout/review_step.tsx')
+  assert.match(review, /<LineThumb image=\{photos\.get\(line\.cart_item_id\)\} \/>/)
+  assert.match(read('checkout/checkout_screen.tsx'), /photos=\{photosByLine\(cart\)\}/)
+})

@@ -76,6 +76,7 @@ import {
   type AcceptedLine,
 } from '~/components/checkout/review_step'
 import { ActionBar } from '~/components/common/action_bar'
+import { photosByLine } from '~/components/checkout/line_thumb'
 
 /*
  * The checkout page's content (docs/08 §2.2, §3.1, §4.3 `CheckoutStepper`, §11.3
@@ -1089,6 +1090,7 @@ export function CheckoutScreen({
         noticeRef={noticeRef}
         quote={quote}
         itemCount={cart.item_count}
+        photos={photosByLine(cart)}
         summary={summary}
         guest={guest}
         returnPolicies={returnPolicies}

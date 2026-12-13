@@ -1,8 +1,9 @@
 import { ChevronDownIcon } from 'lucide-react'
 import { formatNPR } from '@shared/format/money'
-import { blockingNotices, quantityLocked, type Cart } from '@shared/ui/cart_notices'
+import { blockingNotices, quantityLocked, type Cart, type CartLine } from '@shared/ui/cart_notices'
 import { lineProblems, type Quote } from '@shared/ui/checkout_review'
 import { t } from '~/lib/checkout_text'
+import { LineThumb, photosByLine } from '~/components/checkout/line_thumb'
 import { cn } from '~/lib/utils'
 
 /*
@@ -18,6 +19,7 @@ import { cn } from '~/lib/utils'
  */
 type SummaryLine = {
   key: string
+  image: CartLine['image'] | undefined
   title: string
   detail: string
   quantity: number
@@ -37,6 +39,7 @@ const LEFT_OUT = ['out_of_stock', 'unavailable']
 
 function linesOf({ cart, quote }: SummaryProps): SummaryLine[] {
   if (quote) {
+    const photos = photosByLine(cart)
     return quote.shops.flatMap((group, shopIndex) =>
       group.lines.map((line, lineIndex) => {
         const leftOut =
@@ -46,6 +49,7 @@ function linesOf({ cart, quote }: SummaryProps): SummaryLine[] {
           )
         return {
           key: line.cart_item_id,
+          image: photos.get(line.cart_item_id),
           title: line.title,
           detail: line.variant_label,
           quantity: line.quantity,
@@ -57,6 +61,7 @@ function linesOf({ cart, quote }: SummaryProps): SummaryLine[] {
   return cart.shops.flatMap((group) =>
     group.items.map((line) => ({
       key: line.id,
+      image: line.image,
       title: line.product.title,
       detail: line.options.map((option) => option.label).join(', '),
       quantity: line.quantity,
@@ -95,8 +100,9 @@ function SummaryBody(props: SummaryProps) {
     <>
       <ul className="divide-y">
         {linesOf(props).map((line) => (
-          <li key={line.key} className="flex items-start justify-between gap-4 py-3 text-sm">
-            <span className="min-w-0 break-words">
+          <li key={line.key} className="flex items-start gap-3 py-3 text-sm">
+            <LineThumb image={line.image} />
+            <span className="min-w-0 flex-1 break-words">
               <span className="block font-medium">{line.title}</span>
               {line.detail === '' ? null : (
                 <span className="text-muted-foreground block">{line.detail}</span>
@@ -118,7 +124,7 @@ function SummaryBody(props: SummaryProps) {
       {feesOf(props).map((fee) => (
         <p
           key={fee.key}
-          className="flex items-baseline justify-between gap-4 border-t pt-3 text-sm"
+          className="flex items-baseline justify-between gap-4 border-t py-3 text-sm"
         >
           <span className="min-w-0 break-words">{fee.label}</span>
           <span className="tabular-nums">{formatNPR(fee.fee)}</span>
