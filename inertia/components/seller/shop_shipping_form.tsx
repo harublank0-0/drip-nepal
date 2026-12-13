@@ -25,7 +25,7 @@ import {
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
-import { applyServerErrors, changeAndRecheck, PENDING_BUTTON } from '~/lib/forms'
+import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, SAVE_BAR } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import {
   Accordion,
@@ -44,6 +44,7 @@ import { TextField } from '~/components/forms/text_field'
 import { ErrorSummary } from '~/components/forms/error_summary'
 import { ProblemAlert } from '~/components/forms/problem_alert'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
+import { cn } from '~/lib/utils'
 
 /*
  * The delivery form of `/seller/{shopSlug}/shipping` (`replaceShopShipping`
@@ -627,7 +628,7 @@ export function ShopShippingForm({
       )}
       <ProblemAlert problem={problem} offline={offline} />
       {!conflict && (
-        <div className="space-y-2">
+        <div className={cn(SAVE_BAR, 'space-y-2')}>
           {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}
           <Button
             ref={saveRef}

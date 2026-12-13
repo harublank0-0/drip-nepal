@@ -25,7 +25,7 @@ import { PRODUCT_MEDIA_LIMITS } from '@shared/constants/limits'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { announce } from '~/lib/announce'
-import { PENDING_BUTTON } from '~/lib/forms'
+import { PENDING_BUTTON, SAVE_BAR } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
@@ -36,6 +36,7 @@ import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import { ErrorMessage } from '~/components/forms/form_field_error'
 import { ImageUploader, type ReadyImage } from '~/components/seller/image_uploader'
 import { PhotoThumb } from '~/components/seller/photo_thumb'
+import { cn } from '~/lib/utils'
 
 /*
  * The product editor's photos (docs/08 §2.5 `/products/{productId}`, §4.3;
@@ -560,7 +561,7 @@ export function ProductPhotosForm({
         </p>
       )}
       {!conflict && (
-        <div className="flex flex-wrap items-center gap-3">
+        <div className={cn(SAVE_BAR, 'flex flex-wrap items-center gap-3')}>
           <Button
             id={SAVE_ID}
             type="button"

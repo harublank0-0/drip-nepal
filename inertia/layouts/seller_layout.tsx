@@ -60,7 +60,7 @@ export default function SellerLayout({ children }: { children: ReactNode }) {
               )}
             </div>
             {/* eslint-disable-next-line react/no-unknown-property -- Inertia 3 restores scroll by the `scroll-region` attribute (docs/08 §6.3) */}
-            <div scroll-region="" className="flex-1 overflow-auto p-4 md:p-6">
+            <div scroll-region="" className="flex-1 scroll-pb-28 overflow-auto p-4 md:p-6">
               {children}
             </div>
           </SidebarInset>

@@ -37,7 +37,7 @@ import {
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
-import { applyServerErrors, changeAndRecheck, PENDING_BUTTON } from '~/lib/forms'
+import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, SAVE_BAR } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Badge } from '~/components/ui/badge'
@@ -769,7 +769,7 @@ export function ProductVariantsForm({
       )}
       <ProblemAlert problem={problem} offline={offline} entity="product" />
       {!conflict && (
-        <div className="space-y-2">
+        <div className={cn(SAVE_BAR, 'space-y-2')}>
           {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}
           <Button
             ref={saveRef}
