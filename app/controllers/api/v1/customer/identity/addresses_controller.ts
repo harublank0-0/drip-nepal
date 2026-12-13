@@ -7,7 +7,12 @@ import { updateAddress } from '#modules/identity/actions/update_address'
 import { ownAddress, ownAddresses } from '#modules/identity/queries'
 import { placeNames } from '#modules/logistics/queries'
 import { addressJson } from '#transformers/identity/address_transformer'
-import { assertKnownMembers, assertNotNull } from '#validators/support/strict_keys'
+import { LOCATION_PIN_MEMBERS } from '#shared/location/pin'
+import {
+  assertKnownMembers,
+  assertKnownObjectMembers,
+  assertNotNull,
+} from '#validators/support/strict_keys'
 import {
   ADDRESS_MEMBERS,
   ADDRESS_NOT_NULL_MEMBERS,
@@ -48,6 +53,7 @@ export default class AddressesController {
   async createAddress(ctx: HttpContext) {
     closedQuery(ctx, [])
     assertKnownMembers(ctx.request.body(), ADDRESS_MEMBERS)
+    assertKnownObjectMembers(ctx.request.body(), 'location', LOCATION_PIN_MEMBERS)
     assertNotNull(ctx.request.body(), ['is_default'])
     const input = await ctx.request.validateUsing(createAddressValidator)
     const user = ctx.auth.getUserOrFail()
@@ -63,6 +69,7 @@ export default class AddressesController {
       },
       areaTole: input.area_tole,
       streetLandmark: input.street_landmark ?? null,
+      location: input.location ?? null,
       isDefault: input.is_default ?? false,
       sessionStamp: user.securityStamp,
     })
@@ -72,6 +79,7 @@ export default class AddressesController {
   async updateAddress(ctx: HttpContext) {
     closedQuery(ctx, [])
     assertKnownMembers(ctx.request.body(), ADDRESS_MEMBERS)
+    assertKnownObjectMembers(ctx.request.body(), 'location', LOCATION_PIN_MEMBERS)
     assertNotNull(ctx.request.body(), ADDRESS_NOT_NULL_MEMBERS)
     const input = await ctx.request.validateUsing(updateAddressValidator)
     const user = ctx.auth.getUserOrFail()
@@ -88,6 +96,7 @@ export default class AddressesController {
       },
       areaTole: input.area_tole,
       streetLandmark: input.street_landmark,
+      location: input.location,
       isDefault: input.is_default,
       sessionStamp: user.securityStamp,
     })

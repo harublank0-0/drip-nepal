@@ -84,6 +84,7 @@ const ADDRESS_MEMBERS = [
   'street_landmark',
   'postal_code',
   'is_default',
+  'location',
 ]
 
 const KATHMANDU = { province_code: '3', district_code: '306', local_level_code: '30608' }
@@ -285,6 +286,7 @@ test.group('T-IAM-009 listAddresses and createAddress', (group) => {
       street_landmark: 'Near the Garden of Dreams',
       postal_code: '3060805',
       is_default: true,
+      location: null,
     })
     assert.equal(row.label, 'Home')
     assert.equal(
@@ -1176,4 +1178,95 @@ test.group('T-IAM-009 query parameters on the address operations', (group) => {
       assert.equal(response.body.code, 'INVALID_QUERY_PARAMETER')
       assert.deepEqual(await rowsOf(user.id), before)
     })
+})
+
+// A pin in Thamel, as the browser's "Use my current location" sends it.
+const PIN = { latitude: 27.715412, longitude: 85.312178, accuracy_m: 14 }
+
+test.group('T-IAM-113 the delivery location pin of an address', (group) => {
+  group.each.teardown(forgetMade)
+
+  test('T-IAM-113 createAddress stores the pin encrypted and answers it; an address without one has none', async ({
+    assert,
+  }) => {
+    const { client } = await signedIn()
+    const pinned = await created(client, { location: PIN })
+    assert.deepEqual(pinned.location, PIN)
+    const row = await rowOf(pinned.id)
+    assert.match(row.location_pin_enc, /^v\d+\./)
+    assert.notInclude(row.location_pin_enc, '27.71')
+    assert.deepEqual(
+      JSON.parse(decryptField(row.location_pin_enc, 'user_addresses.location_pin_enc')),
+      PIN
+    )
+
+    const plain = await created(client, { label: 'Office' })
+    assert.isNull(plain.location)
+    const plainRow = await rowOf(plain.id)
+    assert.isNull(plainRow.location_pin_enc)
+    const listed = await getJson(client, ADDRESSES)
+    const byId = new Map((listed.body.data as Address[]).map((address) => [address.id, address]))
+    assert.deepEqual(byId.get(pinned.id)?.location, PIN)
+  })
+
+  test('T-IAM-113 createAddress rounds the pin to six decimals and whole metres', async ({
+    assert,
+  }) => {
+    const { client } = await signedIn()
+    const address = await created(client, {
+      location: { latitude: 27.71541234567, longitude: 85.31217861, accuracy_m: 13.6 },
+    })
+    assert.deepEqual(address.location, {
+      latitude: 27.715412,
+      longitude: 85.312179,
+      accuracy_m: 14,
+    })
+  })
+
+  test('T-IAM-113 createAddress refuses a pin {label} and writes nothing')
+    .with([
+      { label: 'outside Nepal', location: { ...PIN, latitude: 25.2 }, field: 'location.latitude' },
+      { label: 'east of Nepal', location: { ...PIN, longitude: 89 }, field: 'location.longitude' },
+      {
+        label: 'with a negative accuracy',
+        location: { ...PIN, accuracy_m: -1 },
+        field: 'location.accuracy_m',
+      },
+      { label: 'sent as text', location: { ...PIN, latitude: '27.7' }, field: 'location.latitude' },
+    ])
+    .run(async ({ assert }, { location, field }) => {
+      const { user, client } = await signedIn()
+      const response = await create(client, { location })
+      assert.equal(response.status, 422, response.text)
+      assert.include(
+        (response.body.errors as { field: string }[]).map((item) => item.field),
+        field
+      )
+      assert.lengthOf(await rowsOf(user.id), 0)
+    })
+
+  test('T-IAM-113 updateAddress keeps the pin, clears it when the place changes without a new one, and removes it on null', async ({
+    assert,
+  }) => {
+    const { client } = await signedIn()
+    const address = await created(client, { location: PIN })
+    const patch = async (body: Record<string, unknown>) => {
+      const response = await patchJson(client, addressPath(address.id), body)
+      assert.equal(response.status, 200, response.text)
+      return response.body.data as Address
+    }
+
+    const relabelled = await patch({ label: 'Flat', ward_no: 5 })
+    assert.deepEqual(relabelled.location, PIN)
+    const movedAway = await patch({ ward_no: 6 })
+    assert.isNull(movedAway.location)
+    const movedRow = await rowOf(address.id)
+    assert.isNull(movedRow.location_pin_enc)
+
+    const moved = { ...PIN, latitude: 27.72 }
+    const repinned = await patch({ ward_no: 7, location: moved })
+    assert.deepEqual(repinned.location, moved)
+    const removed = await patch({ location: null })
+    assert.isNull(removed.location)
+  })
 })

@@ -84,8 +84,12 @@ export function assertKnownObjectMembers(
   member: string,
   allowed: readonly string[]
 ) {
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) return
-  const nested = (body as Record<string, unknown>)[member]
+  // `member` may be a dotted path, such as `address.location`.
+  let nested: unknown = body
+  for (const key of member.split('.')) {
+    if (nested === null || typeof nested !== 'object' || Array.isArray(nested)) return
+    nested = (nested as Record<string, unknown>)[key]
+  }
   if (nested === null || typeof nested !== 'object' || Array.isArray(nested)) return
   const errors = Object.keys(nested)
     .filter((key) => !allowed.includes(key))

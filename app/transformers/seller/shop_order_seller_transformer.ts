@@ -2,6 +2,7 @@ import type { Logger } from '@adonisjs/core/logger'
 import appLogger from '@adonisjs/core/services/logger'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { decryptField } from '#modules/platform/crypto/field_decrypter'
+import { openPin } from '#modules/platform/crypto/location_pin_field'
 import {
   isShopOrderLate,
   showsRecipient,
@@ -172,6 +173,7 @@ function recipientJson(shopOrder: SellerShopOrder, visible: boolean) {
       ward_no: address.wardNo,
       area_tole: opened(address.areaToleEnc, 'area_tole_enc') ?? '',
       street_landmark: opened(address.streetLandmarkEnc, 'street_landmark_enc'),
+      location: openPin(address.locationPinEnc, aad('location_pin_enc')),
     },
   }
 }

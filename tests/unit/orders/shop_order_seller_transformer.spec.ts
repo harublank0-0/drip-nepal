@@ -90,6 +90,7 @@ const shopOrder = (overrides: Partial<SellerShopOrder> = {}): SellerShopOrder =>
     wardNo: 5,
     areaToleEnc: encryptField('Thamel', member('area_tole_enc')),
     streetLandmarkEnc: encryptField('Near the Garden of Dreams', member('street_landmark_enc')),
+    locationPinEnc: null,
   },
   ...overrides,
 })
@@ -195,6 +196,7 @@ test.group('T-ORD-016 the seller order transformer', () => {
           ward_no: 5,
           area_tole: 'Thamel',
           street_landmark: 'Near the Garden of Dreams',
+          location: null,
         },
       },
       recipient_masked: MASKED,

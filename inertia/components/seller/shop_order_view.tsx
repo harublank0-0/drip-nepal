@@ -1,5 +1,7 @@
+import { MapPinIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from '@adonisjs/inertia/react'
+import { mapsUrl, type LocationPin } from '@shared/location/pin'
 import { formatDateTime } from '@shared/format/date'
 import { formatNPR } from '@shared/format/money'
 import {
@@ -139,6 +141,8 @@ export type SellerShopOrder = {
       ward_no: number
       area_tole: string
       street_landmark: string | null
+      // The customer's delivery pin, when they added one (04a §11.1).
+      location: LocationPin | null
     }
   } | null
   recipient_masked: RecipientMasked
@@ -443,6 +447,17 @@ function Recipient({ order, roleMasked }: { order: SellerShopOrder; roleMasked: 
               province: recipient.address.province,
             })}
           </span>
+          {recipient.address.location && (
+            <a
+              href={mapsUrl(recipient.address.location)}
+              target="_blank"
+              rel="noreferrer"
+              className="text-link inline-flex min-h-11 items-center gap-1 self-start underline underline-offset-4 md:min-h-8"
+            >
+              <MapPinIcon aria-hidden="true" className="size-4" />
+              {t('seller.order.open_map', { metres: recipient.address.location.accuracy_m })}
+            </a>
+          )}
         </address>
       )}
     </Section>

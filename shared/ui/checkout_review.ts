@@ -1,3 +1,4 @@
+import { pinFor, type LocationPin } from '../location/pin.js'
 import { ORDER_LIMITS } from '../constants/limits.js'
 import type { Problem, ProblemItem } from '../api/problem.js'
 import { toNepalMobileE164 } from '../format/phone.js'
@@ -87,6 +88,7 @@ export type GuestAddressBody = {
   ward_no: number
   area_tole: string
   street_landmark?: string
+  location?: LocationPin
 }
 
 // What `quoteCheckout` takes: a signed-in customer's saved address, or a guest's own (06 §13.4).
@@ -126,6 +128,10 @@ export type GuestValues = {
     ward_no: string
     area_tole: string
     street_landmark: string
+    /** The optional delivery pin, from "Use my current location". */
+    location: LocationPin | null
+    /** The place the pin was taken for (`placeKey`), so another place leaves it out. */
+    location_for: string
   }
 }
 
@@ -138,6 +144,7 @@ export function guestQuoteBody(values: GuestValues): QuoteBody {
   const phone = values.guest.phone.trim()
   const email = values.guest.email.trim()
   const landmark = values.address.street_landmark.trim()
+  const pin = pinFor(values.address.location, values.address.location_for, values.address)
   return {
     guest: {
       name: values.guest.name.trim(),
@@ -151,6 +158,7 @@ export function guestQuoteBody(values: GuestValues): QuoteBody {
       ward_no: Number(values.address.ward_no),
       area_tole: values.address.area_tole.trim(),
       ...(landmark === '' ? {} : { street_landmark: landmark }),
+      ...(pin ? { location: pin } : {}),
     },
     payment_method: 'cod',
   }

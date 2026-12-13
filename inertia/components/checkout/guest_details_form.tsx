@@ -3,6 +3,7 @@ import { useForm, useStore } from '@tanstack/react-form'
 import type { Problem } from '@shared/api/problem'
 import { ACCOUNT_LIMITS, ADDRESS_LIMITS } from '@shared/constants/limits'
 import { toNepalMobileE164 } from '@shared/format/phone'
+import { pinFor, placeKey } from '@shared/location/pin'
 import type { GuestValues } from '@shared/ui/checkout_review'
 import { useErrorReport } from '~/hooks/use_error_report'
 import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
@@ -13,6 +14,7 @@ import { TextField } from '~/components/forms/text_field'
 import { NepalPhoneInput } from '~/components/forms/nepal_phone_input'
 import { ChoiceField } from '~/components/forms/choice_field'
 import { ComboboxField } from '~/components/forms/combobox_field'
+import { LocationPinField } from '~/components/forms/location_pin'
 import { ErrorSummary } from '~/components/forms/error_summary'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import {
@@ -69,6 +71,8 @@ const EMPTY: GuestValues = {
     ward_no: '',
     area_tole: '',
     street_landmark: '',
+    location: null,
+    location_for: '',
   },
 }
 
@@ -83,6 +87,7 @@ const FIELDS = [
   { name: 'address.ward_no', id: 'guest-ward' },
   { name: 'address.area_tole', id: 'guest-area-tole' },
   { name: 'address.street_landmark', id: 'guest-street-landmark' },
+  { name: 'address.location', id: 'guest-location' },
 ] as const
 const KNOWN = new Set<string>(FIELDS.map((field) => field.name))
 const PLACE_FIELDS = [
@@ -180,6 +185,18 @@ export function GuestDetailsForm({
   const provinceCode = useStore(form.store, (state) => state.values.address.province_code)
   const districtCode = useStore(form.store, (state) => state.values.address.district_code)
   const localLevelCode = useStore(form.store, (state) => state.values.address.local_level_code)
+  // A pin taken before the place was complete belongs to the first complete one.
+  const place = useStore(form.store, ({ values: { address } }) => placeKey(address))
+  const unbound = useStore(form.store, ({ values: { address } }) =>
+    Boolean(address.location && address.location_for === '')
+  )
+  useEffect(() => {
+    if (unbound && place !== '') form.setFieldValue('address.location_for', place)
+  }, [form, unbound, place])
+  // A pin taken for another place is not used (`pinFor`), and the control says so.
+  const pinDropped = useStore(form.store, ({ values: { address } }) =>
+    Boolean(address.location && !pinFor(address.location, address.location_for, address))
+  )
   const districts = useCascade(provinceCode, districtsOf)
   const localLevels = useCascade(districtCode, localLevelsOf)
 
@@ -431,6 +448,19 @@ export function GuestDetailsForm({
             errors={field.state.meta.errors}
             onChange={(value) => changeAndRecheck(field, value)}
             onBlur={field.handleBlur}
+          />
+        )}
+      </form.Field>
+      <form.Field name="address.location">
+        {(field) => (
+          <LocationPinField
+            id="guest-location"
+            value={pinDropped ? null : field.state.value}
+            note={pinDropped ? accountText('account.addresses.form.location_moved') : undefined}
+            onChange={(pin) => {
+              field.handleChange(pin)
+              form.setFieldValue('address.location_for', placeKey(form.state.values.address))
+            }}
           />
         )}
       </form.Field>

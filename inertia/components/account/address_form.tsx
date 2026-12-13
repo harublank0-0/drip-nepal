@@ -4,6 +4,7 @@ import type { Route } from '@tuyau/core/types'
 import type { Problem } from '@shared/api/problem'
 import { ACCOUNT_LIMITS, ADDRESS_LIMITS } from '@shared/constants/limits'
 import { toNepalMobileE164 } from '@shared/format/phone'
+import { pinFor, placeKey, type LocationPin } from '@shared/location/pin'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
@@ -16,6 +17,7 @@ import { NepalPhoneInput } from '~/components/forms/nepal_phone_input'
 import { ChoiceField } from '~/components/forms/choice_field'
 import { ComboboxField } from '~/components/forms/combobox_field'
 import { CheckboxField } from '~/components/forms/checkbox_field'
+import { LocationPinField } from '~/components/forms/location_pin'
 import { ErrorSummary } from '~/components/forms/error_summary'
 import { ProblemAlert } from '~/components/forms/problem_alert'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
@@ -83,6 +85,7 @@ export type SavedAddress = {
   street_landmark: string | null
   postal_code: string
   is_default: boolean
+  location: LocationPin | null
 }
 
 type CreateBody = Route.Body<'createAddress'>
@@ -98,6 +101,9 @@ type Values = {
   ward_no: string
   area_tole: string
   street_landmark: string
+  location: LocationPin | null
+  // The place the pin was taken for (`placeKey`): another place leaves it out.
+  location_for: string
   is_default: boolean
 }
 
@@ -112,6 +118,7 @@ const FIELDS = [
   { name: 'ward_no', id: 'address-ward' },
   { name: 'area_tole', id: 'address-area-tole' },
   { name: 'street_landmark', id: 'address-street-landmark' },
+  { name: 'location', id: 'address-location' },
   { name: 'is_default', id: 'address-is-default' },
 ] as const
 const KNOWN = new Set<string>(FIELDS.map((field) => field.name))
@@ -143,8 +150,19 @@ export function optionalError(
 
 export const chosenError = (value: string, message: string) => (value === '' ? message : undefined)
 
+const samePin = (a: LocationPin | null, b: LocationPin | null) =>
+  JSON.stringify(a) === JSON.stringify(b)
+
+// Whether the four place members differ from the saved address's.
+const movedFrom = (value: Values, saved: SavedAddress) =>
+  value.province_code !== saved.province_code ||
+  value.district_code !== saved.district_code ||
+  value.local_level_code !== saved.local_level_code ||
+  Number(value.ward_no) !== saved.ward_no
+
 function createBody(value: Values): CreateBody {
   const phone = value.recipient_phone.trim()
+  const pin = pinFor(value.location, value.location_for, value)
   return {
     label: trimmedOrNull(value.label),
     recipient_name: value.recipient_name.trim(),
@@ -156,6 +174,7 @@ function createBody(value: Values): CreateBody {
     ward_no: Number(value.ward_no),
     area_tole: value.area_tole.trim(),
     street_landmark: trimmedOrNull(value.street_landmark),
+    ...(pin ? { location: pin } : {}),
     is_default: value.is_default,
   }
 }
@@ -169,12 +188,7 @@ function changedMembers(value: Values, saved: SavedAddress): UpdateBody {
   if (name !== saved.recipient_name) body.recipient_name = name
   const phone = value.recipient_phone.trim()
   if (phone !== '') body.recipient_phone = toNepalMobileE164(phone) ?? phone
-  const placeChanged =
-    value.province_code !== saved.province_code ||
-    value.district_code !== saved.district_code ||
-    value.local_level_code !== saved.local_level_code ||
-    Number(value.ward_no) !== saved.ward_no
-  if (placeChanged) {
+  if (movedFrom(value, saved)) {
     body.province_code = value.province_code
     body.district_code = value.district_code
     body.local_level_code = value.local_level_code
@@ -184,6 +198,10 @@ function changedMembers(value: Values, saved: SavedAddress): UpdateBody {
   if (area !== saved.area_tole) body.area_tole = area
   const landmark = trimmedOrNull(value.street_landmark)
   if (landmark !== saved.street_landmark) body.street_landmark = landmark
+  // Left out, the server keeps the saved pin, and drops it when the place moved; so after a
+  // move only a pin taken for the new place is sent, even one with the same numbers.
+  const pin = pinFor(value.location, value.location_for, value)
+  if (movedFrom(value, saved) ? pin !== null : !samePin(pin, saved.location)) body.location = pin
   if (value.is_default && !saved.is_default) body.is_default = true
   return body
 }
@@ -242,6 +260,8 @@ export function AddressForm({
     ward_no: saved ? String(saved.ward_no) : '',
     area_tole: saved?.area_tole ?? '',
     street_landmark: saved?.street_landmark ?? '',
+    location: saved?.location ?? null,
+    location_for: saved?.location ? placeKey(saved) : '',
     is_default: false,
   }
   const form = useForm({
@@ -296,6 +316,19 @@ export function AddressForm({
   const provinceCode = useStore(form.store, (state) => state.values.province_code)
   const districtCode = useStore(form.store, (state) => state.values.district_code)
   const localLevelCode = useStore(form.store, (state) => state.values.local_level_code)
+  const location = useStore(form.store, (state) => state.values.location)
+  // A pin taken before the place was complete belongs to the first complete one.
+  const place = useStore(form.store, ({ values }) => placeKey(values))
+  const unbound = useStore(form.store, ({ values }) =>
+    Boolean(values.location && values.location_for === '')
+  )
+  useEffect(() => {
+    if (unbound && place !== '') form.setFieldValue('location_for', place)
+  }, [form, unbound, place])
+  // A pin taken for another place is not used (`pinFor`), and the control says so.
+  const pinDropped = useStore(form.store, ({ values }) =>
+    Boolean(values.location && !pinFor(values.location, values.location_for, values))
+  )
   const districts = useCascade(provinceCode, districtsOf)
   const localLevels = useCascade(districtCode, localLevelsOf)
 
@@ -624,6 +657,15 @@ export function AddressForm({
             />
           )}
         </form.Field>
+        <LocationPinField
+          id="address-location"
+          value={pinDropped ? null : location}
+          note={pinDropped ? t('account.addresses.form.location_moved') : undefined}
+          onChange={(pin) => {
+            form.setFieldValue('location', pin)
+            form.setFieldValue('location_for', placeKey(form.state.values))
+          }}
+        />
         {offerDefault && (
           <form.Field name="is_default">
             {(field) => (

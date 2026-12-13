@@ -1032,3 +1032,96 @@ test.group('T-CHK-015 the CHECKs that let a guest in', () => {
     await refused(assert, event('provider', order.customerUserId), check, 'a provider with a user')
   })
 })
+
+// A pin in Thamel, as the browser's "Use my current location" sends it.
+const PIN = { latitude: 27.715412, longitude: 85.312178, accuracy_m: 14 }
+
+test.group("T-CHK-020 the delivery pin of a guest's order", (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
+  group.each.setup(() => {
+    resetDeliveryFeeCache()
+    resetCheckoutStatusCache()
+    return () => {
+      resetDeliveryFeeCache()
+      resetCheckoutStatusCache()
+    }
+  })
+  group.each.teardown(forgetMade)
+
+  const pinnedAddress = (location: unknown) => ({
+    ...KATHMANDU,
+    ward_no: 5,
+    area_tole: 'Thamel',
+    street_landmark: LANDMARK,
+    location,
+  })
+
+  test("T-CHK-020 the order's snapshot keeps the pin encrypted under the order's own context", async ({
+    assert,
+  }) => {
+    const s = await scenario()
+    const response = await place(
+      s.client,
+      guestPlaceBody(TOTAL, s.cart.version, { address: pinnedAddress(PIN) })
+    )
+    assert.equal(response.status, 201, response.text)
+    const order = await orderByNumber(response.body.data.number)
+    const sealed = order.shipping_address.location_pin_enc
+    assert.deepEqual(
+      JSON.parse(decryptField(sealed, 'orders.shipping_address.location_pin_enc')),
+      PIN
+    )
+    assert.notInclude(JSON.stringify(order.shipping_address), '27.71')
+  })
+
+  test('T-CHK-020 an order without a pin has none, and a pin with an unknown member or outside Nepal is 422 with nothing placed', async ({
+    assert,
+  }) => {
+    const s = await scenario()
+    const refusals: [unknown, string][] = [
+      [{ ...PIN, altitude: 1400 }, 'address.location.altitude'],
+      [{ ...PIN, latitude: 19.07 }, 'address.location.latitude'],
+    ]
+    for (const [location, field] of refusals) {
+      const response = await place(
+        s.client,
+        guestPlaceBody(TOTAL, s.cart.version, { address: pinnedAddress(location) })
+      )
+      assert.equal(response.status, 422, response.text)
+      assert.include(
+        fieldsOf(response).map(([name]) => name),
+        field
+      )
+    }
+    await assertUntouched(assert, s)
+
+    const response = await place(s.client, guestPlaceBody(TOTAL, s.cart.version))
+    assert.equal(response.status, 201, response.text)
+    const order = await orderByNumber(response.body.data.number)
+    assert.isNull(order.shipping_address.location_pin_enc)
+  })
+
+  test('T-CHK-020 a retry that leaves out a null pin is the same order, not a reused key', async ({
+    assert,
+  }) => {
+    const s = await scenario()
+    const again = key()
+    const first = await place(
+      s.client,
+      guestPlaceBody(TOTAL, s.cart.version, { address: pinnedAddress(null) }),
+      { key: again }
+    )
+    assert.equal(first.status, 201, first.text)
+    const unpinned: Record<string, unknown> = { ...pinnedAddress(null) }
+    delete unpinned.location
+    const retry = await place(
+      s.client,
+      guestPlaceBody(TOTAL, s.cart.version, { address: unpinned }),
+      { key: again, token: s.token }
+    )
+    assert.equal(retry.status, 201, retry.text)
+    assert.equal(retry.body.data.number, first.body.data.number)
+  })
+})

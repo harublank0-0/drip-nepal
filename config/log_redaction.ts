@@ -39,6 +39,8 @@ export const REDACT_PATHS: string[] = [
   ...withNested(['authorization', 'cookie']),
   // Personal contact
   ...withNested(['email', 'phone', 'address', 'recipient', 'recipient_phone']),
+  // Where a customer is (the delivery location pin, docs/04a §5.5)
+  ...withNested(['latitude', 'longitude']),
   // Money-routing secrets
   ...withNested(['account_number', 'recipient_details']),
   // Database errors: PostgreSQL quotes key values in `detail`

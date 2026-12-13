@@ -4,6 +4,8 @@ import { ACCOUNT_SUSPENDED_DETAIL } from '#shared/constants/auth'
 import { maySignIn } from '#modules/identity/domain/user_status'
 import { activeLocalLevelChain } from '#modules/logistics/queries'
 import { encryptField } from '#modules/platform/crypto/field_encrypter'
+import { sealPin } from '#modules/platform/crypto/location_pin_field'
+import type { LocationPin } from '#shared/location/pin'
 
 /*
  * What the three address-book writes share (docs/04a §5.5, docs/04 §16.3
@@ -47,6 +49,7 @@ export type AddressFields = {
   place?: AddressPlace
   areaTole?: string
   streetLandmark?: string | null
+  location?: LocationPin | null
 }
 
 const aad = (column: string) => `user_addresses.${column}`
@@ -139,6 +142,9 @@ export function sealedAddress(fields: AddressFields): Record<string, unknown> {
       fields.streetLandmark === null
         ? null
         : encryptField(fields.streetLandmark, aad('street_landmark_enc'))
+  }
+  if (fields.location !== undefined) {
+    columns.location_pin_enc = sealPin(fields.location, aad('location_pin_enc'))
   }
   return columns
 }

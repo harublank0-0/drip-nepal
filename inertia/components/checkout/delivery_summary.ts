@@ -1,3 +1,4 @@
+import { pinFor, type LocationPin } from '@shared/location/pin'
 import { t as accountText } from '~/lib/i18n'
 import { t } from '~/lib/checkout_text'
 import type { SavedAddress } from '~/components/account/address_form'
@@ -26,20 +27,24 @@ export function placeLine(values: PlaceValues) {
     : t('checkout.page.address_line', rest)
 }
 
+// What a place line adds when a delivery pin goes with it.
+const pinned = (location: LocationPin | null) => (location ? t('checkout.page.address_pinned') : '')
+
 // A saved address: its recipient, the last four digits of its phone only (07 §5.5), its place.
 export function summaryOfAddress(address: SavedAddress): DeliverySummary {
   return {
     name: address.recipient_name,
     phone: accountText('account.addresses.phone', { last4: address.recipient_phone_last4 }),
     email: null,
-    place: placeLine({
-      area: address.area_tole,
-      local_level: address.local_level_name,
-      ward: address.ward_no,
-      district: address.district_name,
-      province: address.province_name,
-      landmark: address.street_landmark,
-    }),
+    place:
+      placeLine({
+        area: address.area_tole,
+        local_level: address.local_level_name,
+        ward: address.ward_no,
+        district: address.district_name,
+        province: address.province_name,
+        landmark: address.street_landmark,
+      }) + pinned(address.location),
     district: address.district_name,
   }
 }
@@ -53,14 +58,15 @@ export function summaryOfGuest(details: GuestDetails): DeliverySummary {
     name: guest.name.trim(),
     phone: guest.phone.trim(),
     email: email === '' ? null : email,
-    place: placeLine({
-      area: address.area_tole.trim(),
-      local_level: details.names.local_level,
-      ward: address.ward_no,
-      district: details.names.district,
-      province: details.names.province,
-      landmark: landmark === '' ? null : landmark,
-    }),
+    place:
+      placeLine({
+        area: address.area_tole.trim(),
+        local_level: details.names.local_level,
+        ward: address.ward_no,
+        district: details.names.district,
+        province: details.names.province,
+        landmark: landmark === '' ? null : landmark,
+      }) + pinned(pinFor(address.location, address.location_for, address)),
     district: details.names.district,
   }
 }
