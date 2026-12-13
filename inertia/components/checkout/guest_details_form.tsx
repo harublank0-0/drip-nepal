@@ -5,7 +5,7 @@ import { ACCOUNT_LIMITS, ADDRESS_LIMITS } from '@shared/constants/limits'
 import { toNepalMobileE164 } from '@shared/format/phone'
 import type { GuestValues } from '@shared/ui/checkout_review'
 import { useErrorReport } from '~/hooks/use_error_report'
-import { applyServerErrors, changeAndRecheck, PENDING_BUTTON } from '~/lib/forms'
+import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
 import { t as accountText } from '~/lib/i18n'
 import { t } from '~/lib/checkout_text'
 import { Button } from '~/components/ui/button'
@@ -23,7 +23,7 @@ import {
   useCascade,
   type Place,
 } from '~/components/forms/location_cascade'
-import { boundedError, chosenError, optionalError, TALL } from '~/components/account/address_form'
+import { boundedError, chosenError, optionalError } from '~/components/account/address_form'
 import { DeliveryFailureAlert } from '~/components/checkout/delivery_failure'
 import type {
   DeliveryFailure,
@@ -278,7 +278,6 @@ export function GuestDetailsForm({
             value={field.state.value}
             options={provinces.map((province) => ({ value: province.code, label: province.name }))}
             placeholder={accountText('account.addresses.form.province_placeholder')}
-            triggerClassName={TALL}
             errors={field.state.meta.errors}
             onChange={(value) => {
               if (value === field.state.value) return
@@ -311,7 +310,6 @@ export function GuestDetailsForm({
                 accountText('account.addresses.form.district_placeholder')
               )}
               disabled={districts.state.status !== 'ready'}
-              triggerClassName={TALL}
               errors={field.state.meta.errors}
               onChange={(value) => {
                 if (value === field.state.value) return
@@ -379,7 +377,6 @@ export function GuestDetailsForm({
                 : accountText('account.addresses.form.ward_placeholder')
             }
             disabled={!offeredLocalLevel}
-            triggerClassName={TALL}
             errors={field.state.meta.errors}
             onChange={(value) => changeAndRecheck(field, value)}
           />
@@ -442,7 +439,7 @@ export function GuestDetailsForm({
         {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}
         <Button
           type="submit"
-          className={`h-11 w-full text-base sm:w-auto ${PENDING_BUTTON}`}
+          className={`${TOUCH_BUTTON} w-full sm:w-auto ${PENDING_BUTTON}`}
           aria-disabled={blocked || undefined}
           aria-describedby={retryIn > 0 ? RATE_LIMIT_ID : undefined}
         >

@@ -1,4 +1,4 @@
-import { Field, FieldDescription, FieldError, FieldLabel } from '~/components/ui/field'
+import { Field, FieldDescription, FieldLabel } from '~/components/ui/field'
 import {
   InputGroup,
   InputGroupAddon,
@@ -6,6 +6,9 @@ import {
   InputGroupText,
 } from '~/components/ui/input-group'
 import { t } from '~/lib/i18n'
+import { useControlSize } from '~/components/forms/control_size'
+import { FormFieldError } from '~/components/forms/form_field_error'
+import { cn } from '~/lib/utils'
 
 /*
  * `NepalPhoneInput` (docs/08 §4.3): a Nepali mobile number on the
@@ -40,6 +43,7 @@ export function NepalPhoneInput({
   description?: string
   autoComplete?: 'tel-national' | 'off'
 }) {
+  const size = useControlSize()
   const messages = errors.filter((error): error is string => typeof error === 'string')
   const describedBy = [
     description ? `${id}-help` : null,
@@ -50,10 +54,12 @@ export function NepalPhoneInput({
   return (
     <Field data-invalid={messages.length > 0 || undefined}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <InputGroup>
+      <InputGroup className={size.box}>
         <InputGroupAddon>
           {/* A visual cue only; the label and help text say what to type. */}
-          <InputGroupText aria-hidden="true">{t('common.form.nepal_country_code')}</InputGroupText>
+          <InputGroupText aria-hidden="true" className={size.text}>
+            {t('common.form.nepal_country_code')}
+          </InputGroupText>
         </InputGroupAddon>
         <InputGroupInput
           id={id}
@@ -62,6 +68,7 @@ export function NepalPhoneInput({
           inputMode="tel"
           autoComplete={autoComplete}
           value={value}
+          className={cn('h-full', size.text)}
           aria-invalid={messages.length > 0 || undefined}
           aria-describedby={describedBy || undefined}
           onChange={(event) => onChange(event.target.value)}
@@ -69,7 +76,7 @@ export function NepalPhoneInput({
         />
       </InputGroup>
       {description && <FieldDescription id={`${id}-help`}>{description}</FieldDescription>}
-      <FieldError id={`${id}-error`} errors={messages.map((message) => ({ message }))} />
+      <FormFieldError id={`${id}-error`} messages={messages} />
     </Field>
   )
 }

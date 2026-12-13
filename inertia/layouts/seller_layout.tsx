@@ -8,6 +8,7 @@ import { ShopSwitcher } from '~/components/seller/shop_switcher'
 import { SkipLink } from '~/components/common/skip_link'
 import { SignOutButton } from '~/components/common/sign_out_button'
 import { ThemeMenu } from '~/components/common/theme_menu'
+import { ControlDensityProvider } from '~/components/forms/control_size'
 import { t } from '~/lib/i18n'
 
 /*
@@ -22,43 +23,46 @@ import { t } from '~/lib/i18n'
  * (`useHeadingFocus`). `current_shop` is set on every seller page, because
  * `seller_context` resolved the shop before the page rendered. The sidebar's
  * tooltips are the only ones in the app, so `TooltipProvider` is here and not
- * in the root layout, which every storefront page carries.
+ * in the root layout, which every storefront page carries. Form controls take
+ * the dashboards' dense size from `md` (`ControlDensityProvider`, §6.4).
  */
 export default function SellerLayout({ children }: { children: ReactNode }) {
   const { props } = usePage<Data.SharedProps>()
   const shop = props.current_shop
-  if (!shop) return <>{children}</>
+  if (!shop) return <ControlDensityProvider density="compact">{children}</ControlDensityProvider>
   return (
-    <TooltipProvider>
-      <SidebarProvider className="h-svh">
-        <SkipLink href="#main">{t('seller.layout.skip_main')}</SkipLink>
-        {/* The navigation is in the page only from `md`; below it, it is a closed sheet. */}
-        <SkipLink href={`#${SELLER_NAV_ID}`} className="max-md:hidden">
-          {t('seller.layout.skip_navigation')}
-        </SkipLink>
-        <SellerSidebar shop={shop} />
-        <SidebarInset id="main" tabIndex={-1} className="overflow-hidden outline-none">
-          <div className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-            <SidebarTrigger />
-            <ShopSwitcher current={shop} shops={props.seller_shops ?? []} />
-            {props.user && (
-              <>
-                <span className="text-muted-foreground ms-auto truncate text-sm max-sm:hidden">
-                  {t('seller.layout.signed_in_as', { email: props.user.email })}
-                </span>
-                {/* The email is hidden below `sm`, so the theme menu takes the push to the end there. */}
-                <ThemeMenu className="ms-auto shrink-0 sm:ms-0" />
-                {/* `logOut`, then history cleared and `/login` (docs/07 §3.11). */}
-                <SignOutButton className="shrink-0" />
-              </>
-            )}
-          </div>
-          {/* eslint-disable-next-line react/no-unknown-property -- Inertia 3 restores scroll by the `scroll-region` attribute (docs/08 §6.3) */}
-          <div scroll-region="" className="flex-1 overflow-auto p-4 md:p-6">
-            {children}
-          </div>
-        </SidebarInset>
-      </SidebarProvider>
-    </TooltipProvider>
+    <ControlDensityProvider density="compact">
+      <TooltipProvider>
+        <SidebarProvider className="h-svh">
+          <SkipLink href="#main">{t('seller.layout.skip_main')}</SkipLink>
+          {/* The navigation is in the page only from `md`; below it, it is a closed sheet. */}
+          <SkipLink href={`#${SELLER_NAV_ID}`} className="max-md:hidden">
+            {t('seller.layout.skip_navigation')}
+          </SkipLink>
+          <SellerSidebar shop={shop} />
+          <SidebarInset id="main" tabIndex={-1} className="overflow-hidden outline-none">
+            <div className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
+              <SidebarTrigger />
+              <ShopSwitcher current={shop} shops={props.seller_shops ?? []} />
+              {props.user && (
+                <>
+                  <span className="text-muted-foreground ms-auto truncate text-sm max-sm:hidden">
+                    {t('seller.layout.signed_in_as', { email: props.user.email })}
+                  </span>
+                  {/* The email is hidden below `sm`, so the theme menu takes the push to the end there. */}
+                  <ThemeMenu className="ms-auto shrink-0 sm:ms-0" />
+                  {/* `logOut`, then history cleared and `/login` (docs/07 §3.11). */}
+                  <SignOutButton className="shrink-0" />
+                </>
+              )}
+            </div>
+            {/* eslint-disable-next-line react/no-unknown-property -- Inertia 3 restores scroll by the `scroll-region` attribute (docs/08 §6.3) */}
+            <div scroll-region="" className="flex-1 overflow-auto p-4 md:p-6">
+              {children}
+            </div>
+          </SidebarInset>
+        </SidebarProvider>
+      </TooltipProvider>
+    </ControlDensityProvider>
   )
 }

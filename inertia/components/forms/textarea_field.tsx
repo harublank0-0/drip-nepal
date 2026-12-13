@@ -1,5 +1,7 @@
-import { Field, FieldDescription, FieldError, FieldLabel } from '~/components/ui/field'
+import { Field, FieldDescription, FieldLabel } from '~/components/ui/field'
 import { Textarea } from '~/components/ui/textarea'
+import { useControlSize } from '~/components/forms/control_size'
+import { FormFieldError } from '~/components/forms/form_field_error'
 
 /*
  * A labelled multi-line input (docs/08 §7.1), as `TextField`: the help text
@@ -24,6 +26,7 @@ export function TextareaField({
   description?: string
   maxLength?: number
 }) {
+  const size = useControlSize()
   const messages = errors.filter((error): error is string => typeof error === 'string')
   const describedBy = [
     description ? `${id}-help` : null,
@@ -39,13 +42,14 @@ export function TextareaField({
         name={id}
         value={value}
         maxLength={maxLength}
+        className={size.text}
         aria-invalid={messages.length > 0 || undefined}
         aria-describedby={describedBy || undefined}
         onChange={(event) => onChange(event.target.value)}
         onBlur={onBlur}
       />
       {description && <FieldDescription id={`${id}-help`}>{description}</FieldDescription>}
-      <FieldError id={`${id}-error`} errors={messages.map((message) => ({ message }))} />
+      <FormFieldError id={`${id}-error`} messages={messages} />
     </Field>
   )
 }

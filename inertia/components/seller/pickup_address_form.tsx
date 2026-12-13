@@ -115,7 +115,6 @@ const KNOWN = new Set<string>(FIELDS.map((field) => field.name))
 const PLACE_FIELDS = ['province_code', 'district_code', 'local_level_code', 'ward_no'] as const
 
 const RATE_LIMIT_ID = 'pickup-rate-limit'
-const TALL = 'data-[size=default]:h-11 text-base md:text-sm'
 
 const {
   label: labelLimit,
@@ -446,7 +445,6 @@ export function PickupAddressForm({
                 label: province.name,
               }))}
               placeholder={t('seller.shipping.pickup.province_placeholder')}
-              triggerClassName={TALL}
               errors={field.state.meta.errors}
               onChange={(value) => {
                 if (value === field.state.value) return
@@ -478,7 +476,6 @@ export function PickupAddressForm({
                   t('seller.shipping.pickup.district_placeholder')
                 )}
                 disabled={districts.state.status !== 'ready'}
-                triggerClassName={TALL}
                 errors={field.state.meta.errors}
                 onChange={(value) => {
                   if (value === field.state.value) return
@@ -552,7 +549,6 @@ export function PickupAddressForm({
                   : t('seller.shipping.pickup.ward_placeholder')
               }
               disabled={!offeredLocalLevel}
-              triggerClassName={TALL}
               errors={field.state.meta.errors}
               onChange={(value) => changeAndRecheck(field, value)}
             />

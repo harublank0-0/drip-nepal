@@ -391,7 +391,6 @@ export function CourierBookingDialog({
                     label: account.name,
                   }))}
                   errors={field.state.meta.errors}
-                  triggerClassName="h-11"
                   onChange={(next) => {
                     field.handleChange(next)
                     // The origin branches are the account's: read the options for it.
@@ -416,7 +415,6 @@ export function CourierBookingDialog({
                   }))}
                   errors={field.state.meta.errors}
                   disabled={ready.pickup_addresses.length === 0}
-                  triggerClassName="h-11"
                   onChange={(next) => field.handleChange(next)}
                 />
               )}
@@ -436,7 +434,6 @@ export function CourierBookingDialog({
                     label: serviceLabel(code),
                   }))}
                   errors={field.state.meta.errors}
-                  triggerClassName="h-11"
                   onChange={(next) => field.handleChange(next)}
                 />
               )}

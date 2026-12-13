@@ -36,9 +36,10 @@ import {
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
 import { Checkbox } from '~/components/ui/checkbox'
-import { FieldDescription, FieldError, FieldLegend, FieldSet } from '~/components/ui/field'
+import { FieldDescription, FieldLegend, FieldSet } from '~/components/ui/field'
 import { Label } from '~/components/ui/label'
 import { CheckboxField } from '~/components/forms/checkbox_field'
+import { FormFieldError } from '~/components/forms/form_field_error'
 import { TextField } from '~/components/forms/text_field'
 import { ErrorSummary } from '~/components/forms/error_summary'
 import { ProblemAlert } from '~/components/forms/problem_alert'
@@ -480,10 +481,7 @@ export function ShopShippingForm({
                     </Accordion>
                   </>
                 )}
-                <FieldError
-                  id={`${DISTRICTS_ID}-error`}
-                  errors={messages.map((message) => ({ message }))}
-                />
+                <FormFieldError id={`${DISTRICTS_ID}-error`} messages={messages} />
               </div>
             )
           }}

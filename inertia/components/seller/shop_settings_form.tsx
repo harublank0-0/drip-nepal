@@ -143,7 +143,6 @@ const LABELS: Record<keyof Values, Parameters<typeof t>[0]> = {
 }
 
 const RATE_LIMIT_ID = 'settings-rate-limit'
-const TALL = 'data-[size=default]:h-11 text-base md:text-sm'
 
 const {
   description: descriptionLimit,
@@ -514,7 +513,6 @@ export function ShopSettingsForm({ shop }: { shop: SellerShop }) {
                   },
                 ]}
                 description={t('seller.settings.business_type_help')}
-                triggerClassName={TALL}
                 errors={field.state.meta.errors}
                 onChange={(value) => {
                   if (value === field.state.value) return

@@ -33,6 +33,7 @@ import { TextField } from '~/components/forms/text_field'
 import { ChoiceField } from '~/components/forms/choice_field'
 import { ProblemAlert } from '~/components/forms/problem_alert'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
+import { ErrorMessage } from '~/components/forms/form_field_error'
 import { ImageUploader, type ReadyImage } from '~/components/seller/image_uploader'
 import { PhotoThumb } from '~/components/seller/photo_thumb'
 
@@ -424,7 +425,11 @@ export function ProductPhotosForm({
                   </p>
                 </div>
                 <div className="space-y-3">
-                  {errors.asset && <p className="text-destructive text-sm">{errors.asset}</p>}
+                  {errors.asset && (
+                    <p className="text-destructive text-sm">
+                      <ErrorMessage message={errors.asset} />
+                    </p>
+                  )}
                   <TextField
                     id={itemId(item.assetId, 'alt')}
                     label={t('seller.photos.alt', { position })}

@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { ChevronsUpDownIcon } from 'lucide-react'
 import { cn } from '~/lib/utils'
 import { Button } from '~/components/ui/button'
-import { Field, FieldDescription, FieldError, FieldLabel } from '~/components/ui/field'
+import { Field, FieldDescription, FieldLabel } from '~/components/ui/field'
 import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover'
 import {
   Command,
@@ -12,6 +12,8 @@ import {
   CommandItem,
   CommandList,
 } from '~/components/ui/command'
+import { useControlSize } from '~/components/forms/control_size'
+import { FormFieldError } from '~/components/forms/form_field_error'
 
 /*
  * A labelled choice from a list too long to scan (docs/08 §4.3 `AddressForm`
@@ -57,6 +59,7 @@ export function ComboboxField({
 }) {
   const [open, setOpen] = useState(false)
   const contentId = useId()
+  const size = useControlSize()
   const messages = errors.filter((error): error is string => typeof error === 'string')
   const chosen = options.find((option) => option.value === value)
   const describedBy = [
@@ -80,7 +83,7 @@ export function ComboboxField({
             aria-invalid={messages.length > 0 || undefined}
             aria-describedby={describedBy || undefined}
             disabled={disabled}
-            className="h-11 w-full justify-between text-base font-normal md:text-sm"
+            className={cn('w-full justify-between font-normal', size.box, size.text)}
           >
             <span className={cn('truncate', !chosen && 'text-muted-foreground')}>
               {chosen?.label ?? placeholder}
@@ -121,7 +124,7 @@ export function ComboboxField({
         </PopoverContent>
       </Popover>
       {description && <FieldDescription id={`${id}-help`}>{description}</FieldDescription>}
-      <FieldError id={`${id}-error`} errors={messages.map((message) => ({ message }))} />
+      <FormFieldError id={`${id}-error`} messages={messages} />
     </Field>
   )
 }

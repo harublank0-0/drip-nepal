@@ -18,6 +18,7 @@ import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
 import { ChoiceField } from '~/components/forms/choice_field'
 import { ErrorSummary } from '~/components/forms/error_summary'
+import { FormFieldError } from '~/components/forms/form_field_error'
 import { ProblemAlert } from '~/components/forms/problem_alert'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import type { CourierAccount, LogisticsSettings } from '~/components/seller/courier_accounts'
@@ -250,11 +251,7 @@ export function CourierSettingsForm({
                   </label>
                 )
               })}
-              {messages.length > 0 && (
-                <p id={`${MODE_GROUP_ID}-error`} className="text-destructive text-sm">
-                  {messages.join(' ')}
-                </p>
-              )}
+              <FormFieldError id={`${MODE_GROUP_ID}-error`} messages={messages} />
             </fieldset>
           )
         }}
@@ -269,7 +266,6 @@ export function CourierSettingsForm({
               value={field.state.value}
               options={listed.map((account) => ({ value: account.id, label: account.name }))}
               errors={field.state.meta.errors}
-              triggerClassName="h-11"
               onChange={(next) => {
                 onEdited()
                 field.handleChange(next)

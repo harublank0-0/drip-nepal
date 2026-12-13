@@ -1,6 +1,9 @@
 import type { Ref } from 'react'
-import { Field, FieldDescription, FieldError, FieldLabel } from '~/components/ui/field'
+import { Field, FieldDescription, FieldLabel } from '~/components/ui/field'
 import { Input } from '~/components/ui/input'
+import { cn } from '~/lib/utils'
+import { useControlSize } from '~/components/forms/control_size'
+import { FormFieldError } from '~/components/forms/form_field_error'
 
 /*
  * The one TOTP code input (docs/08 §7.3 rule 5, §9.3 SC 3.3.8; docs/07
@@ -30,6 +33,7 @@ export function TotpField({
   description?: string
   ref?: Ref<HTMLInputElement>
 }) {
+  const size = useControlSize()
   const messages = errors.filter((error): error is string => typeof error === 'string')
   const describedBy = [
     description ? `${id}-help` : null,
@@ -50,7 +54,7 @@ export function TotpField({
         autoCapitalize="off"
         spellCheck={false}
         maxLength={16}
-        className="max-w-48 font-mono tracking-widest"
+        className={cn('max-w-48 font-mono tracking-widest', size.box, size.text)}
         value={value}
         aria-invalid={messages.length > 0 || undefined}
         aria-describedby={describedBy || undefined}
@@ -58,7 +62,7 @@ export function TotpField({
         onBlur={onBlur}
       />
       {description && <FieldDescription id={`${id}-help`}>{description}</FieldDescription>}
-      <FieldError id={`${id}-error`} errors={messages.map((message) => ({ message }))} />
+      <FormFieldError id={`${id}-error`} messages={messages} />
     </Field>
   )
 }

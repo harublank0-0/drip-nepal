@@ -243,7 +243,7 @@ function ProductStock({
                     <TableCell className="whitespace-normal">
                       <VariantCell shopSlug={shopSlug} variant={variant} />
                     </TableCell>
-                    <TableCell className="font-mono text-xs break-all whitespace-normal">
+                    <TableCell className="text-xs break-all whitespace-normal tabular-nums">
                       {variant.sku}
                     </TableCell>
                     <TableCell className="text-end tabular-nums">{variant.on_hand}</TableCell>
@@ -272,7 +272,7 @@ function ProductStock({
                 </p>
                 <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
                   <dt className="text-muted-foreground">{t('seller.stock.column.sku')}</dt>
-                  <dd className="font-mono text-xs break-all">{variant.sku}</dd>
+                  <dd className="text-xs break-all tabular-nums">{variant.sku}</dd>
                   <dt className="text-muted-foreground">{t('seller.stock.column.on_hand')}</dt>
                   <dd className="tabular-nums">{variant.on_hand}</dd>
                   <dt className="text-muted-foreground">{t('seller.stock.column.reserved')}</dt>

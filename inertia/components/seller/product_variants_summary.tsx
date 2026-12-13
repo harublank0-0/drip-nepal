@@ -64,7 +64,7 @@ export function ProductVariantsSummary({ variants }: { variants: Variant[] }) {
             {variants.map((variant) => (
               <TableRow key={variant.id}>
                 <TableCell className="max-w-72 whitespace-normal">{label(variant)}</TableCell>
-                <TableCell className="font-mono text-xs">{variant.sku}</TableCell>
+                <TableCell className="text-xs tabular-nums">{variant.sku}</TableCell>
                 <TableCell className="text-end tabular-nums">{price(variant)}</TableCell>
                 <TableCell className="text-end tabular-nums">{compareAt(variant)}</TableCell>
                 <TableCell className="text-end tabular-nums">{variant.on_hand}</TableCell>
@@ -80,7 +80,7 @@ export function ProductVariantsSummary({ variants }: { variants: Variant[] }) {
             <p className="font-medium break-words">{label(variant)}</p>
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
               <dt className="text-muted-foreground">{t('seller.product.variants.column.sku')}</dt>
-              <dd className="font-mono text-xs break-all">{variant.sku}</dd>
+              <dd className="text-xs break-all tabular-nums">{variant.sku}</dd>
               <dt className="text-muted-foreground">{t('seller.product.variants.column.price')}</dt>
               <dd className="tabular-nums">{price(variant)}</dd>
               <dt className="text-muted-foreground">

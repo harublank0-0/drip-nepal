@@ -44,3 +44,10 @@ export function changeAndRecheck(field: AnyFieldApi, value: unknown) {
  * only `disabled`.
  */
 export const PENDING_BUTTON = 'aria-disabled:cursor-progress aria-disabled:opacity-50'
+
+/*
+ * The `touch` size of 08 §6.4 for a customer page's buttons: 44 px high, 16 px
+ * text and room on both sides of the label. A class the page passes, not an
+ * edit to `ui/button`, whose default is 32 px (08 §12.1).
+ */
+export const TOUCH_BUTTON = 'h-11 px-6 text-base'

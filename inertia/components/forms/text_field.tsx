@@ -1,6 +1,9 @@
 import type { HTMLAttributes, HTMLInputTypeAttribute } from 'react'
-import { Field, FieldDescription, FieldError, FieldLabel } from '~/components/ui/field'
+import { Field, FieldDescription, FieldLabel } from '~/components/ui/field'
 import { Input } from '~/components/ui/input'
+import { cn } from '~/lib/utils'
+import { useControlSize } from '~/components/forms/control_size'
+import { FormFieldError } from '~/components/forms/form_field_error'
 
 /*
  * A labelled text input (docs/08 §7.1): the label's `htmlFor` matches the
@@ -38,6 +41,7 @@ export function TextField({
   autoCapitalize?: HTMLAttributes<HTMLInputElement>['autoCapitalize']
   spellCheck?: boolean
 }) {
+  const size = useControlSize()
   const messages = errors.filter((error): error is string => typeof error === 'string')
   const describedBy = [
     description ? `${id}-help` : null,
@@ -57,13 +61,14 @@ export function TextField({
         inputMode={inputMode}
         autoCapitalize={autoCapitalize}
         spellCheck={spellCheck}
+        className={cn(size.box, size.text)}
         aria-invalid={messages.length > 0 || undefined}
         aria-describedby={describedBy || undefined}
         onChange={(event) => onChange(event.target.value)}
         onBlur={onBlur}
       />
       {description && <FieldDescription id={`${id}-help`}>{description}</FieldDescription>}
-      <FieldError id={`${id}-error`} errors={messages.map((message) => ({ message }))} />
+      <FormFieldError id={`${id}-error`} messages={messages} />
     </Field>
   )
 }

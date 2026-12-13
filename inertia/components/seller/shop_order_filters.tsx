@@ -3,9 +3,12 @@ import { router } from '@inertiajs/react'
 import { urlFor } from '~/client'
 import { announce } from '~/lib/announce'
 import { t } from '~/lib/i18n'
-import { Field, FieldDescription, FieldError, FieldLabel } from '~/components/ui/field'
+import { Field, FieldDescription, FieldLabel } from '~/components/ui/field'
 import { Input } from '~/components/ui/input'
 import { ChoiceField } from '~/components/forms/choice_field'
+import { FormFieldError } from '~/components/forms/form_field_error'
+import { useControlSize } from '~/components/forms/control_size'
+import { cn } from '~/lib/utils'
 
 /*
  * The filters of `/seller/{shopSlug}/orders` (docs/08 §7.2; 06 §6.3
@@ -119,6 +122,7 @@ export function ShopOrderFilters({
   shopSlug: string
   filters: ShopOrderFiltersState
 }) {
+  const size = useControlSize()
   // The dates as typed; each visit carries them. A date the URL changes replaces its own field only.
   const [from, setFrom] = useState(filters.from ?? '')
   const [to, setTo] = useState(filters.to ?? '')
@@ -205,7 +209,6 @@ export function ShopOrderFilters({
             label: t(`status.shop_order.${value}` as Parameters<typeof t>[0]),
           })),
         ]}
-        triggerClassName="data-[size=default]:h-11 text-base md:text-sm"
         errors={[]}
         onChange={(value) => {
           const status = value === 'all' ? null : value
@@ -221,7 +224,6 @@ export function ShopOrderFilters({
           { value: 'true', label: t('seller.orders.filter_late_true') },
           { value: 'false', label: t('seller.orders.filter_late_false') },
         ]}
-        triggerClassName="data-[size=default]:h-11 text-base md:text-sm"
         errors={[]}
         onChange={(value) => visit({ late: value === 'any' ? null : value === 'true' })}
       />
@@ -236,14 +238,14 @@ export function ShopOrderFilters({
           max={MAX_DATE}
           aria-invalid={problems.from !== null || undefined}
           aria-describedby={describedBy(problems.from, 'orders-from-error')}
-          className="h-11 text-base md:text-sm"
+          className={cn(size.box, size.text)}
           onChange={(event) => setFrom(event.target.value)}
           onBlur={commitDates}
           onKeyDown={onEnter}
         />
-        <FieldError
+        <FormFieldError
           id="orders-from-error"
-          errors={problems.from === null ? [] : [{ message: problems.from }]}
+          messages={problems.from === null ? [] : [problems.from]}
         />
       </Field>
       <Field data-invalid={problems.to !== null || undefined}>
@@ -257,15 +259,12 @@ export function ShopOrderFilters({
           max={MAX_DATE}
           aria-invalid={problems.to !== null || undefined}
           aria-describedby={describedBy(problems.to, 'orders-to-error')}
-          className="h-11 text-base md:text-sm"
+          className={cn(size.box, size.text)}
           onChange={(event) => setTo(event.target.value)}
           onBlur={commitDates}
           onKeyDown={onEnter}
         />
-        <FieldError
-          id="orders-to-error"
-          errors={problems.to === null ? [] : [{ message: problems.to }]}
-        />
+        <FormFieldError id="orders-to-error" messages={problems.to === null ? [] : [problems.to]} />
       </Field>
       <FieldDescription id="orders-dates-help" className="sm:col-span-2 lg:col-span-4">
         {t('seller.orders.filter_dates_help')}
@@ -279,7 +278,6 @@ export function ShopOrderFilters({
             { value: 'due_asc', label: t('seller.orders.sort_due_asc') },
             { value: 'created_desc', label: t('seller.orders.sort_created_desc') },
           ]}
-          triggerClassName="data-[size=default]:h-11 text-base md:text-sm"
           errors={[]}
           onChange={(value) => visit({ sort: value })}
         />

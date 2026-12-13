@@ -4,7 +4,7 @@ import type { Problem } from '@shared/api/problem'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { announce } from '~/lib/announce'
-import { PENDING_BUTTON } from '~/lib/forms'
+import { PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Button } from '~/components/ui/button'
 import { ProblemAlert } from '~/components/forms/problem_alert'
@@ -69,7 +69,7 @@ export function ResendVerification({ email }: { email: string }) {
       <Button
         type="button"
         variant="outline"
-        className={`h-11 w-full text-base ${PENDING_BUTTON}`}
+        className={`${TOUCH_BUTTON} w-full ${PENDING_BUTTON}`}
         aria-disabled={blocked || undefined}
         aria-describedby={mutation.retryIn > 0 ? RATE_LIMIT_ID : undefined}
         onClick={() => void resend()}

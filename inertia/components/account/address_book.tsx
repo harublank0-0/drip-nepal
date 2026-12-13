@@ -4,7 +4,7 @@ import type { Problem } from '@shared/api/problem'
 import { ADDRESS_LIMITS } from '@shared/constants/limits'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
-import { PENDING_BUTTON } from '~/lib/forms'
+import { PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Alert, AlertDescription } from '~/components/ui/alert'
 import { Badge } from '~/components/ui/badge'
@@ -185,7 +185,7 @@ export function AddressBook({
           <Button
             id={ADD_BUTTON_ID}
             type="button"
-            className="h-11 w-full text-base sm:w-auto"
+            className={`${TOUCH_BUTTON} w-full sm:w-auto`}
             onClick={() => {
               resetMessages()
               setMode({ kind: 'add' })
@@ -214,7 +214,7 @@ export function AddressBook({
           <Button
             id={ADD_BUTTON_ID}
             type="button"
-            className="h-11 text-base"
+            className={TOUCH_BUTTON}
             onClick={() => {
               resetMessages()
               setMode({ kind: 'add' })

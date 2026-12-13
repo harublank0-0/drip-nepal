@@ -1,12 +1,6 @@
 import { Checkbox } from '~/components/ui/checkbox'
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-  FieldLegend,
-  FieldSet,
-} from '~/components/ui/field'
+import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from '~/components/ui/field'
+import { FormFieldError } from '~/components/forms/form_field_error'
 
 /*
  * A labelled group of checkboxes for a choice of several values (docs/08
@@ -82,7 +76,7 @@ export function CheckboxGroupField({
           )
         })}
       </div>
-      <FieldError id={`${id}-error`} errors={messages.map((message) => ({ message }))} />
+      <FormFieldError id={`${id}-error`} messages={messages} />
     </FieldSet>
   )
 }

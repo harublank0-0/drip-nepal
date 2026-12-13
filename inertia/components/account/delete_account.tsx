@@ -7,7 +7,7 @@ import { ACCOUNT_LIMITS } from '@shared/constants/limits'
 import { client, urlFor } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
-import { applyServerErrors, changeAndRecheck } from '~/lib/forms'
+import { applyServerErrors, changeAndRecheck, TOUCH_BUTTON } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Button } from '~/components/ui/button'
 import { ConfirmDialog } from '~/components/common/confirm_dialog'
@@ -96,7 +96,7 @@ export function DeleteAccount() {
       <Button
         type="button"
         variant="destructive"
-        className="h-11 w-full text-base sm:w-auto"
+        className={`${TOUCH_BUTTON} w-full sm:w-auto`}
         onClick={() => setOpen(true)}
       >
         {t('account.delete.action')}
