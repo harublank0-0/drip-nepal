@@ -360,6 +360,13 @@ export function ProductPhotosForm({
     ...formErrors.map((message) => ({ target: null, message })),
   ]
 
+  // Why a save waits, beside whichever button is shown.
+  const waitLine = uploading && (
+    <p id={WAIT_ID} className="text-muted-foreground text-sm">
+      {t('seller.photos.wait_uploads')}
+    </p>
+  )
+
   return (
     <div className="space-y-5">
       {summaryShown && summaryEntries.length > 0 && (
@@ -403,13 +410,6 @@ export function ProductPhotosForm({
             const position = t('seller.photos.position', { position: index + 1 })
             const gone = colourGone(item, colours)
             const label = colourLabel(attributes, item.colorValueId)
-            // Why a save waits, beside whichever button is shown.
-            const waitLine = uploading && (
-              <p id={WAIT_ID} className="text-muted-foreground text-sm">
-                {t('seller.photos.wait_uploads')}
-              </p>
-            )
-
             return (
               <li
                 key={item.assetId}
