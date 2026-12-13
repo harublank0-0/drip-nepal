@@ -23,7 +23,8 @@ const FORM_FIELD_ERROR = join(FORMS, 'form_field_error.tsx')
 const withoutComments = (source: string) =>
   source
     .replaceAll(/\{\/\*[\s\S]*?\*\/\}/g, '')
-    .replaceAll(/\/\*[\s\S]*?\*\//g, '')
+    // Only where a comment can start: `'./pages/dev/**'` in a string is not one.
+    .replaceAll(/(?<=^|[\s{(])\/\*[\s\S]*?\*\//gm, '')
     .replaceAll(/^\s*\/\/.*$/gm, '')
 
 function sourceFiles(dir: string, files: string[] = []): string[] {
@@ -76,6 +77,7 @@ test('T-UI-057: every ui/ field takes its size from the surface', ({ assert }) =
     tags += found.length
     if (!/\buseControlSize\(\)/.test(source)) unsized.push(relative(path))
     for (const tag of found) {
+      if (!/\bsize\.(?:box|text|trigger)\b/.test(tag)) unsized.push(relative(path))
       if (/(?<![\w-])h-\d/.test(tag)) ownHeight.push(relative(path))
       // The group is 44 px; its input keeps the 32 px of `ui/input` without this.
       if (tag.startsWith('<InputGroupInput') && !/\bh-full\b/.test(tag))
