@@ -570,7 +570,11 @@ export function CartScreen({ cart }: { cart: Cart }) {
           onCloseAutoFocus={onCloseAutoFocus}
         />
       </div>
-      <ActionBar scope={scope} amount={formatNPR(cart.items_subtotal.amount_minor)} />
+      <ActionBar
+        scope={scope}
+        amountLabel={t('cart.summary_subtotal')}
+        amount={formatNPR(cart.items_subtotal.amount_minor)}
+      />
     </>
   )
 }

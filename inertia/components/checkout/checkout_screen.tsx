@@ -1162,6 +1162,11 @@ export function CheckoutScreen({
       </div>
       <ActionBar
         scope={scope}
+        amountLabel={
+          summaryProps.quote
+            ? t('checkout.complete.grand_total_cod')
+            : t('checkout.page.items_subtotal')
+        }
         amount={formatNPR((summaryProps.quote?.grand_total ?? cart.items_subtotal).amount_minor)}
       />
     </>

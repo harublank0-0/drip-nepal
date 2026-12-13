@@ -46,6 +46,10 @@ test('T-UI-060: the bar shows only out of view, below lg, and only presses the b
     /button\.scrollIntoView[\s\S]*button\.focus[\s\S]*return[\s\S]*button\.click\(\)/
   )
   assert.notMatch(bar, /client\.|fetch\(|router\./)
+  // Focus on the bar moves to the page's button as it comes into view, and a queued
+  // record of another button is ignored.
+  assert.include(bar, 'entries.findLast((one) => one.target === target.current)')
+  assert.include(bar, 'bar.current?.contains(document.activeElement)')
 
   // The page leaves room for it at every width it shows.
   assert.include(read('layouts/storefront_layout.tsx'), 'className="h-bottom-bar lg:hidden"')

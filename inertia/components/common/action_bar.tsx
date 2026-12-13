@@ -19,19 +19,31 @@ type Mirrored = { label: string; disabled: boolean }
 
 export function ActionBar({
   scope,
+  amountLabel,
   amount,
 }: {
   scope: RefObject<HTMLElement | null>
+  // What the amount is ("Items", "Total to pay in cash"), shown above it.
+  amountLabel: string
   amount: string
 }) {
   const target = useRef<HTMLElement | null>(null)
+  const bar = useRef<HTMLDivElement>(null)
   const [mirrored, setMirrored] = useState<Mirrored | null>(null)
   const [inView, setInView] = useState<boolean | null>(null)
 
   useEffect(() => {
     const root = scope.current
     if (!root || typeof IntersectionObserver === 'undefined') return
-    const seen = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting))
+    const seen = new IntersectionObserver((entries) => {
+      // The last record of the button followed now: an earlier step's may still be queued.
+      const entry = entries.findLast((one) => one.target === target.current)
+      if (!entry) return
+      // The bar is about to go: focus on it moves to the button it stood in for.
+      if (entry.isIntersecting && bar.current?.contains(document.activeElement))
+        target.current?.focus({ preventScroll: true })
+      setInView(entry.isIntersecting)
+    })
     const follow = () => {
       const found = root.querySelector<HTMLElement>('[data-primary-action]')
       if (found !== target.current) {
@@ -67,7 +79,6 @@ export function ActionBar({
   }, [scope])
 
   const shown = mirrored !== null && inView === false
-  const bar = useRef<HTMLDivElement>(null)
   useBottomBarHeight(bar, shown)
 
   if (!shown) return null
@@ -92,7 +103,10 @@ export function ActionBar({
       <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-3">
         {/* The button's own words may already name the amount ("Place order, Rs 100"). */}
         {mirrored.label.includes(amount) ? null : (
-          <p className="text-base font-semibold tabular-nums">{amount}</p>
+          <p className="min-w-0">
+            <span className="text-muted-foreground block text-xs">{amountLabel}</span>
+            <span className="text-base font-semibold tabular-nums">{amount}</span>
+          </p>
         )}
         <Button
           type="button"
