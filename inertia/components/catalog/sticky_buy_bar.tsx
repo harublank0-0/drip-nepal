@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { stickyBar } from '@shared/ui/buy_bar'
+import { useBottomBarHeight } from '~/hooks/use_bottom_bar_height'
+import { LOOK_DISABLED } from '~/lib/forms'
 import { t } from '~/lib/cart_text'
 import { cn } from '~/lib/utils'
 import { Button } from '~/components/ui/button'
@@ -8,7 +10,6 @@ import { PriceTag } from '~/components/catalog/price_tag'
 import {
   AddedLine,
   Failure,
-  LOOK_DISABLED,
   selectPrompt,
   type AddToCartControl,
 } from '~/components/catalog/add_to_cart'
@@ -67,19 +68,7 @@ export function StickyBuyBar({
   const noticeRef = useRef<HTMLDivElement>(null)
   const shown = bar.kind !== 'hidden'
 
-  useEffect(() => {
-    const element = barRef.current
-    if (!shown || !element) return
-    const root = document.documentElement
-    const publish = () => root.style.setProperty('--bottom-bar-h', `${element.offsetHeight}px`)
-    publish()
-    const observer = new ResizeObserver(publish)
-    observer.observe(element)
-    return () => {
-      observer.disconnect()
-      root.style.removeProperty('--bottom-bar-h')
-    }
-  }, [shown])
+  useBottomBarHeight(barRef, shown)
 
   // The button that was pressed is gone when the bar turns into the notice, and focus fell to the
   // page: focus follows the answer. It is never taken from an element the customer has reached.

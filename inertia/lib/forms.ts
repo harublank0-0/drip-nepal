@@ -51,3 +51,9 @@ export const PENDING_BUTTON = 'aria-disabled:cursor-progress aria-disabled:opaci
  * edit to `ui/button`, whose default is 32 px (08 §12.1).
  */
 export const TOUCH_BUTTON = 'h-11 px-6 text-base'
+
+// A muted fill, not half opacity, so the words stay readable while the button waits:
+// for a choice, a request or a rate limit (the pair of T-UI-003). Forced colours
+// replace the fill, so there the words and edge take the system's grey.
+export const LOOK_DISABLED =
+  'aria-disabled:cursor-not-allowed aria-disabled:border-input aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:hover:bg-muted forced-colors:aria-disabled:border-[GrayText] forced-colors:aria-disabled:text-[GrayText]'

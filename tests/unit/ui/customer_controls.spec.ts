@@ -39,7 +39,7 @@ test('T-UI-058: the listing sort, filter and chip controls are 44 px on a phone'
 })
 
 test('T-UI-058: a waiting "Add to cart" stays readable', ({ assert }) => {
-  const look = classesOf('components/catalog/add_to_cart.tsx', 'aria-disabled:cursor-not-allowed')
+  const look = classesOf('lib/forms.ts', 'aria-disabled:border-input')
   assert.includeMembers(look, [
     'aria-disabled:bg-muted',
     'aria-disabled:text-muted-foreground',

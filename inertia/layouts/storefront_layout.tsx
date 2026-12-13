@@ -28,7 +28,7 @@ export default function StorefrontLayout({ children }: { children: ReactNode }) 
       </main>
       <StorefrontFooter />
       {/* Room after the footer for the phone's sticky buy bar while it shows (08 §6.1 item 4). */}
-      <div aria-hidden="true" className="h-bottom-bar md:hidden" />
+      <div aria-hidden="true" className="h-bottom-bar lg:hidden" />
     </div>
   )
 }

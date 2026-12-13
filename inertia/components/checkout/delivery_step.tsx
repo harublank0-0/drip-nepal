@@ -201,6 +201,7 @@ export function DeliveryStep({ headingRef, ...props }: Props) {
           <Button
             type="button"
             className={`${TOUCH_BUTTON} w-full sm:w-auto ${PENDING_BUTTON}`}
+            data-primary-action
             aria-disabled={blocked || undefined}
             aria-describedby={props.retryIn > 0 ? RATE_LIMIT_ID : undefined}
             onClick={() => {
