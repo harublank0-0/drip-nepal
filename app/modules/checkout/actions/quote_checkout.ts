@@ -1,3 +1,5 @@
+import { deliveryPlace } from '#modules/checkout/domain/delivery_place'
+import type { LocationPin } from '#shared/location/pin'
 import type { Logger } from '@adonisjs/core/logger'
 import { DomainError } from '#exceptions/domain_error'
 import { cartView, type ActiveCart, type CartOwner, type CartView } from '#modules/cart/queries'
@@ -69,7 +71,8 @@ export type QuoteCheckoutCommand =
       tokenHash: Buffer
       // The cart the guest's admission already found for the token (null: none), so it is not read twice.
       cart?: ActiveCart | null
-      place: AddressPlace
+      // The guest's address in the request: the place, the area and the pin price the delivery.
+      place: AddressPlace & { areaTole: string; location?: LocationPin | null }
       // The guest's number in E.164; it is the recipient phone of this checkout.
       recipientPhoneE164: string
     }
@@ -116,6 +119,8 @@ export async function quoteCheckout(
   let localLevelCode: string
   let phoneHash: Buffer
   let accountUserId: string | null
+  let areaTole: string
+  let pin: LocationPin | null
   if (command.kind === 'user') {
     if (command.account.status !== 'active' || !command.account.emailVerified) {
       throw new DomainError('EMAIL_NOT_VERIFIED', {
@@ -129,6 +134,8 @@ export async function quoteCheckout(
     districtCode = address.districtCode
     localLevelCode = address.localLevelCode
     phoneHash = address.recipientPhoneHash
+    areaTole = address.areaTole
+    pin = address.pin
     accountUserId = command.userId
   } else {
     await checkAddressPlace(command.place, { fieldPrefix: 'address.' })
@@ -137,6 +144,8 @@ export async function quoteCheckout(
     districtCode = command.place.districtCode
     localLevelCode = command.place.localLevelCode
     phoneHash = phoneBlindIndex(command.recipientPhoneE164)
+    areaTole = command.place.areaTole
+    pin = command.place.location ?? null
     accountUserId = null
   }
 
@@ -153,9 +162,12 @@ export async function quoteCheckout(
   const priced = view.shops.flatMap((shop, index) =>
     hasBuyableLine(groupLines[index]) ? [{ shop, index }] : []
   )
+  const names = await placeNames([localLevelCode])
+  const localLevelName = names.get(localLevelCode)?.localLevel ?? null
+  const destination = deliveryPlace({ districtCode, localLevelName, areaTole, pin })
   const fees = new Map(
     await mapBounded(priced, FEE_FAN_OUT, async ({ shop, index }) => {
-      const fee = await deliveryFee(shop.id, districtCode, { logger: context.logger })
+      const fee = await deliveryFee(shop.id, destination, { logger: context.logger })
       return [index, fee] as const
     })
   )
@@ -183,7 +195,6 @@ export async function quoteCheckout(
    */
   let districtName = districtCode
   if (priced.some(({ index }) => groups[index].delivery === null)) {
-    const names = await placeNames([localLevelCode])
     districtName = names.get(localLevelCode)?.district ?? districtCode
   }
 

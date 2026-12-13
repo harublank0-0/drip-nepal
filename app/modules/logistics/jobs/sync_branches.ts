@@ -111,6 +111,8 @@ export async function syncBranches(
         courier_district: listed.courierDistrict,
         covered_areas: listed.coveredAreas,
         phone: listed.phone,
+        latitude: listed.latitude,
+        longitude: listed.longitude,
         is_active: true,
         synced_at: trx.raw('now()'),
       }
@@ -130,6 +132,8 @@ export async function syncBranches(
         (match.courier_district ?? null) !== listed.courierDistrict ||
         (match.covered_areas ?? null) !== listed.coveredAreas ||
         (match.phone ?? null) !== listed.phone ||
+        (match.latitude ?? null) !== listed.latitude ||
+        (match.longitude ?? null) !== listed.longitude ||
         !match.is_active
       if (!match.is_active) reactivated++
       await trx

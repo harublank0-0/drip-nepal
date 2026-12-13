@@ -46,6 +46,8 @@ const branch = (name: string, values: Partial<CourierBranch> = {}): CourierBranc
   courierDistrict: null,
   coveredAreas: null,
   phone: null,
+  latitude: null,
+  longitude: null,
   ...values,
 })
 
@@ -89,7 +91,12 @@ test.group('T-SHOP-114 logistics_branches sync', (group) => {
     const { shopId } = await activeShop()
     await insertNcmAccount(shopId)
     courier.script.branches = [
-      branch('TINKUNE', { externalBranchId: '101', code: 'TINK1' }),
+      branch('TINKUNE', {
+        externalBranchId: '101',
+        code: 'TINK1',
+        latitude: 27.6866,
+        longitude: 85.3479,
+      }),
       branch('POKHARA', { externalBranchId: '102', code: 'PKR1' }),
     ]
     const first = await syncBranches({ provider_code: 'ncm' })
@@ -100,6 +107,15 @@ test.group('T-SHOP-114 logistics_branches sync', (group) => {
       deactivated: 0,
       reactivated: 0,
     })
+    // T-CHK-021: each branch keeps where it is, which prices a delivery by the customer's pin.
+    const stored = await branchRows()
+    assert.deepEqual(
+      stored.map((row) => [row.name, row.latitude, row.longitude]),
+      [
+        ['POKHARA', null, null],
+        ['TINKUNE', 27.6866, 85.3479],
+      ]
+    )
     const before = await branchRows()
     const second = await syncBranches({ provider_code: 'ncm' })
     assert.deepEqual(second, {

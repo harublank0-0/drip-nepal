@@ -714,6 +714,50 @@ test.group('T-CHK-013 the delivery fee of the quote', (group) => {
     assert.lengthOf(quotes(), 1)
   })
 
+  test('T-CHK-021 the quote prices from the account’s pickup branch to the branch covering the address’s area, for a saved address and a guest', async ({
+    assert,
+  }) => {
+    const { w, bm } = await tee()
+    await bookingShop(w)
+    const pickup = `QUOTE PICKUP ${next()}`
+    const lakeside = `QUOTE LAKE ${next()}`
+    await db.table('logistics_branches').insert([
+      // Assigned to the account: the pickup, though another Kathmandu branch comes first by name.
+      { provider_code: 'ncm', name: pickup, district_code: '306' },
+      {
+        provider_code: 'ncm',
+        name: lakeside,
+        district_code: '405',
+        covered_areas: 'Baidam, Gauri Ghat',
+      },
+    ])
+    courier.script.assigned = [pickup]
+    const route = (from: number) => {
+      const args = quotes()[from].args as {
+        originBranchName: string
+        destinationBranchName: string
+      }
+      return [args.originBranchName, args.destinationBranchName]
+    }
+
+    const { client } = await customer()
+    await addLine(client, bm, 1)
+    const addressId = await savedAddress(client, { ...POKHARA, area_tole: 'Baidam, lake road' })
+    const signedIn = await quote(client, signedBody(addressId))
+    assert.equal(signedIn.status, 200, signedIn.text)
+    assert.deepEqual(route(0), [pickup, lakeside])
+
+    resetDeliveryFeeCache()
+    const visitorClient = await visitor()
+    await addLine(visitorClient, bm, 1)
+    const asGuest = await quote(
+      visitorClient,
+      guestBody({ address: { ...POKHARA, ward_no: 3, area_tole: 'Gauri Ghat' } })
+    )
+    assert.equal(asGuest.status, 200, asGuest.text)
+    assert.deepEqual(route(1), [pickup, lakeside])
+  })
+
   test('T-CHK-013 a courier quote that fails is priced at the zone rate, in the same 200', async ({
     assert,
   }) => {
