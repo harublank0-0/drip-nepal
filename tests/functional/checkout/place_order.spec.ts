@@ -1573,6 +1573,39 @@ test.group('T-CHK-014 the delivery fee of the order', (group) => {
     return accountId
   }
 
+  test('T-CHK-021 the order is priced between the same branches as its quote, chosen by the saved address’s area', async ({
+    assert,
+  }) => {
+    const { w, bm } = await tee()
+    await bookingShop(w)
+    const pickup = `PLACE PICKUP ${next()}`
+    const lakeside = `PLACE LAKE ${next()}`
+    await db.table('logistics_branches').insert([
+      { provider_code: 'ncm', name: pickup, district_code: '306' },
+      { provider_code: 'ncm', name: lakeside, district_code: '405', covered_areas: 'Baidam' },
+    ])
+    courier.script.assigned = [pickup]
+    courier.script.rates = [{ ok: true, value: { chargeMinor: 18000 } }]
+    const { client } = await customer()
+    await addLine(client, bm, 1)
+    const addressId = await savedAddress(client, { ...POKHARA, area_tole: 'Baidam, lake road' })
+
+    const quoted = await quoteOf(client, addressId)
+    assert.equal(quoted.status, 200, quoted.text)
+    const response = await place(
+      client,
+      placeBody(addressId, 129900 + 18000, quoted.body.data.cart_version)
+    )
+    assert.equal(response.status, 201, response.text)
+    // One provider call for both: a placement that chose other branches would have asked again.
+    const asked = courier.calls.filter((entry) => entry.method === 'quoteRate')
+    assert.lengthOf(asked, 1)
+    assert.deepInclude(asked[0].args as object, {
+      originBranchName: pickup,
+      destinationBranchName: lakeside,
+    })
+  })
+
   test('T-CHK-014 the fee is the courier rate with the zone estimate when the courier quotes, and the order says so; the quote and the placement share one provider call', async ({
     assert,
   }) => {

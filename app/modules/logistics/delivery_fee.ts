@@ -1,4 +1,5 @@
 import type { Logger } from '@adonisjs/core/logger'
+import { setTimeout as sleep } from 'node:timers/promises'
 import app from '@adonisjs/core/services/app'
 import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
@@ -6,6 +7,15 @@ import { ProviderCallInsideTransaction } from '#exceptions/programming_errors'
 import { insideTransaction } from '#modules/platform/tx'
 import { courierAccountFrom } from '#modules/logistics/providers/courier_accounts'
 import { courierProvider } from '#modules/logistics/providers/registry'
+import { assignedPickupBranches } from '#modules/logistics/actions/courier_calls'
+import {
+  destinationBranch,
+  pickupBranch,
+  type BranchCandidate,
+  type DeliveryPlace,
+} from '#modules/logistics/domain/branch_choice'
+
+export type { DeliveryPlace }
 import { offeredDistrictZones } from '#modules/logistics/queries'
 import type {
   CourierAccount,
@@ -15,8 +25,8 @@ import type {
 } from '#modules/logistics/providers/courier_provider'
 
 /*
- * The delivery fee of one shop to one district (docs/05 §3.3, R1-S part 4d-ii;
- * T-CHK-012). From the single-seller launch the fee is the courier's live rate,
+ * The delivery fee of one shop to one customer's place (docs/05 §3.3, R1-S part
+ * 4d-ii; T-CHK-012). From the single-seller launch the fee is the courier's live rate,
  * and the shop's zone rate (`shop_shipping_rates`, A-27) is the fallback when
  * the courier gives no usable rate [Assumption A-61]. The quote and the order
  * placed from it call this function, so they price a shop the same way; the
@@ -32,10 +42,11 @@ import type {
  *    `bookCourierShipment`): `vendor` mode, enabled, a default account that
  *    is `active`, on a provider that is not retired, in a `production`
  *    environment when the app runs in production, on an adapter that
- *    declares `rates`; a default pickup address; and a branch of the courier
- *    in the pickup district and in the destination district. Several
- *    branches in one district: the first by name. The call is for the
- *    `Door2Door` service.
+ *    declares `rates`; a default pickup address; a pickup branch (one the
+ *    courier assigns to the account, else one of the pickup district) and a
+ *    destination branch for the customer's place (`branch_choice.ts`,
+ *    T-CHK-021). The assigned branches are one more call when not cached, with
+ *    the same 3-second limit. The rate is for the `Door2Door` service.
  * 4. Anything else, or a quote that fails in any way, is the zone rate.
  *
  * The courier call never runs inside a transaction (docs/03 §11.4): this
@@ -143,21 +154,12 @@ const inFlight = new Map<string, Promise<CourierResult<{ chargeMinor: number }>>
 
 // Tests only: forgets every cached courier rate and every remembered failure.
 export function resetDeliveryFeeCache() {
+  assignedFailures.clear()
+  assignedInFlight.clear()
+  lastAssigned.clear()
   rateCache.clear()
   failureCache.clear()
   inFlight.clear()
-}
-
-/*
- * The first of the branch names by name, in plain code-unit order, so the pick
- * does not depend on the database's collation; null when there are none.
- */
-export function firstBranchByName(names: readonly string[]): string | null {
-  let first: string | null = null
-  for (const name of names) {
-    if (first === null || name < first) first = name
-  }
-  return first
 }
 
 // The branch names are trimmed as the adapter trims them, so one request has one key.
@@ -191,16 +193,65 @@ type QuotePlan =
 
 const skip = (reason: SkipReason): QuotePlan => ({ kind: 'skip', reason })
 
-async function branchNameIn(providerCode: string, districtCode: string) {
-  const rows: { name: string }[] = await db
+async function activeBranchesOf(providerCode: string): Promise<BranchCandidate[]> {
+  const rows = await db
     .from('logistics_branches')
-    .where({ provider_code: providerCode, district_code: districtCode, is_active: true })
-    .select('name')
-  return firstBranchByName(rows.map((row) => row.name))
+    .where({ provider_code: providerCode, is_active: true })
+    .select('name', 'district_code', 'covered_areas', 'latitude_microdeg', 'longitude_microdeg')
+  return rows.map((row) => ({
+    name: row.name,
+    districtCode: row.district_code,
+    coveredAreas: row.covered_areas,
+    latitude: row.latitude_microdeg === null ? null : row.latitude_microdeg / 1_000_000,
+    longitude: row.longitude_microdeg === null ? null : row.longitude_microdeg / 1_000_000,
+  }))
+}
+
+// A buyer is waiting: the account's pickup branches get as long as a rate does.
+const ASSIGNED_WAIT_MS = 3000
+const assignedFailures = new RateCache<true>(COURIER_RATE_FAILURE_TTL_MS)
+// The last list each account answered, used while the courier does not.
+const lastAssigned = new Map<string, string[]>()
+const assignedInFlight = new Map<string, Promise<string[] | null>>()
+
+async function askAssigned(accountId: string, key: string): Promise<string[] | null> {
+  try {
+    const names = await Promise.race([
+      assignedPickupBranches(accountId).catch(() => null),
+      sleep(ASSIGNED_WAIT_MS, null, { ref: false }),
+    ])
+    if (names === null) {
+      assignedFailures.set(key, true)
+      return lastAssigned.get(key) ?? null
+    }
+    lastAssigned.set(key, names)
+    return names
+  } finally {
+    assignedInFlight.delete(key)
+  }
+}
+
+/*
+ * The pickup branches the courier assigns to the account (cached by
+ * `assignedPickupBranches`). A call that fails or takes too long is remembered
+ * like a failed quote, and the last list answered stands in, so a quote and
+ * the order placed from it keep one pickup branch; with none ever answered the
+ * pickup district chooses. Callers that find no answer share one call.
+ */
+async function assignedQuickly(accountId: string, version: number): Promise<string[] | null> {
+  // By version: after a new token, the old account's list no longer stands in.
+  const key = `${accountId}:${version}`
+  if (assignedFailures.get(key)) return lastAssigned.get(key) ?? null
+  let pending = assignedInFlight.get(key)
+  if (!pending) {
+    pending = askAssigned(accountId, key)
+    assignedInFlight.set(key, pending)
+  }
+  return pending
 }
 
 // Whether the shop can be quoted by its courier, and between which branches.
-async function planQuote(shopId: string, destinationDistrict: string): Promise<QuotePlan> {
+async function planQuote(shopId: string, place: DeliveryPlace): Promise<QuotePlan> {
   const settings = await db.from('shop_logistics_settings').where('shop_id', shopId).first()
   if (
     !settings ||
@@ -213,7 +264,7 @@ async function planQuote(shopId: string, destinationDistrict: string): Promise<Q
   const account = await db
     .from('logistics_accounts')
     .where({ id: settings.default_account_id, owner_type: 'shop', shop_id: shopId })
-    .select('id', 'provider_code', 'environment', 'credentials_enc', 'status')
+    .select('id', 'provider_code', 'environment', 'credentials_enc', 'status', 'version')
     .first()
   if (!account || account.status !== 'active') return skip('account_not_active')
   // Where a booking could not happen, a quote would promise a courier the shop cannot use.
@@ -235,9 +286,14 @@ async function planQuote(shopId: string, destinationDistrict: string): Promise<Q
     .select('district_code')
     .first()
   if (!pickup) return skip('no_pickup_address')
-  const origin = await branchNameIn(account.provider_code, pickup.district_code)
+  const branches = await activeBranchesOf(account.provider_code)
+  const origin = pickupBranch(
+    branches,
+    await assignedQuickly(account.id, account.version),
+    pickup.district_code
+  )
   if (origin === null) return skip('no_origin_branch')
-  const destination = await branchNameIn(account.provider_code, destinationDistrict)
+  const destination = destinationBranch(branches, place, origin.name)
   if (destination === null) return skip('no_destination_branch')
 
   return {
@@ -249,8 +305,8 @@ async function planQuote(shopId: string, destinationDistrict: string): Promise<Q
       credentialsEnc: account.credentials_enc,
     }),
     request: {
-      originBranchName: origin,
-      destinationBranchName: destination,
+      originBranchName: origin.name,
+      destinationBranchName: destination.name,
       serviceCode: QUOTE_SERVICE,
     },
   }
@@ -313,10 +369,10 @@ async function quoteAndRemember(
 // The courier's rate in paisa, or null when the zone rate applies.
 async function courierRate(
   shopId: string,
-  destinationDistrict: string,
+  place: DeliveryPlace,
   log: Logger
 ): Promise<number | null> {
-  const plan = await planQuote(shopId, destinationDistrict)
+  const plan = await planQuote(shopId, place)
   if (plan.kind === 'skip') {
     if (plan.reason !== 'no_vendor_account') {
       log.debug(
@@ -343,9 +399,10 @@ async function courierRate(
 
 export async function deliveryFee(
   shopId: string,
-  districtCode: string,
+  place: DeliveryPlace,
   options: { logger?: Logger } = {}
 ): Promise<DeliveryFee> {
+  const { districtCode } = place
   // First of all: a caller inside a transaction is a bug whatever the cache or the shop holds.
   if (insideTransaction()) {
     throw new ProviderCallInsideTransaction('logistics', 'deliveryFee')
@@ -369,7 +426,7 @@ export async function deliveryFee(
   if (!zoneCode || !rate) return { available: false, reason: 'no_zone_rate' }
 
   const zone = { zoneCode, estMinDays: rate.est_min_days, estMaxDays: rate.est_max_days }
-  const courier = await courierRate(shopId, districtCode, options.logger ?? logger)
+  const courier = await courierRate(shopId, place, options.logger ?? logger)
   return courier === null
     ? { available: true, feeMinor: rate.fee_minor, source: 'zone_rate', ...zone }
     : { available: true, feeMinor: courier, source: 'courier_rate', ...zone }

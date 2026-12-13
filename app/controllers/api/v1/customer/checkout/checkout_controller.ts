@@ -188,6 +188,8 @@ export default class CheckoutController {
           districtCode: input.address.district_code,
           localLevelCode: input.address.local_level_code,
           wardNo: input.address.ward_no,
+          areaTole: input.address.area_tole,
+          location: input.address.location ?? null,
         },
         recipientPhoneE164: input.guest.phone,
       },

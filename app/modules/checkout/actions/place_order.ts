@@ -24,12 +24,14 @@ import {
   checkAddressPlace,
   guestAddressSnapshot,
   ownAddressSnapshot,
+  ownAddressDelivery,
   type AddressSnapshot,
   type GuestContact,
   type GuestPlace,
 } from '#modules/identity/queries'
 import { recordOrderReservations, reserveStock } from '#modules/inventory/actions/reserve_for_order'
-import { deliveryFee, type DeliveryFee } from '#modules/logistics/delivery_fee'
+import { deliveryFee, type DeliveryFee, type DeliveryPlace } from '#modules/logistics/delivery_fee'
+import { deliveryPlace } from '#modules/checkout/domain/delivery_place'
 import { createPlacedOrder } from '#modules/orders/actions/create_placed_order'
 import { openCodOrdersOfAccount, openCodOrdersOfPhone } from '#modules/orders/queries'
 import { createCodPayments } from '#modules/payments/actions/create_cod_payments'
@@ -274,6 +276,8 @@ type Prepared = {
   refusal: DomainError | null
   // Null for a user's address that is not found (404, inside the transaction); a guest's is built.
   address: AddressSnapshot | null
+  // Where the delivery fee is priced to, as the quote built it; null with `address`.
+  destination: DeliveryPlace | null
   // The cart, read without a lock; null when nothing was priced (a refusal, or no address).
   view: CartView | null
   // Null for a guest: their order and the rows of it name no user.
@@ -287,10 +291,20 @@ async function prepare(command: PlaceOrderCommand): Promise<Prepared> {
     const refusal = accountRefusal(command.account)
     const address = refusal ? null : await ownAddressSnapshot(command.userId, command.addressId)
     const owner: CartOwner = { kind: 'user', userId: command.userId }
+    const saved = address ? await ownAddressDelivery(command.userId, command.addressId) : null
     return {
       owner,
       refusal,
       address,
+      destination:
+        address && saved
+          ? deliveryPlace({
+              districtCode: saved.districtCode,
+              localLevelName: address.snapshot.local_level_name_en,
+              areaTole: saved.areaTole,
+              pin: saved.pin,
+            })
+          : null,
       view: address ? await cartView(owner) : null,
       customerUserId: command.userId,
       email: command.account.email,
@@ -298,10 +312,17 @@ async function prepare(command: PlaceOrderCommand): Promise<Prepared> {
   }
   await checkAddressPlace(command.place, { fieldPrefix: 'address.' })
   const owner: CartOwner = { kind: 'guest', tokenHash: command.tokenHash }
+  const address = await guestAddressSnapshot(command.contact, command.place)
   return {
     owner,
     refusal: null,
-    address: await guestAddressSnapshot(command.contact, command.place),
+    address,
+    destination: deliveryPlace({
+      districtCode: command.place.districtCode,
+      localLevelName: address.snapshot.local_level_name_en,
+      areaTole: command.place.areaTole,
+      pin: command.place.location ?? null,
+    }),
     view: await cartView(owner, { cart: command.cart }),
     customerUserId: null,
     email: command.contact.email,
@@ -312,14 +333,19 @@ export async function placeOrder<T>(
   command: PlaceOrderCommand,
   context: PlaceOrderContext<T>
 ): Promise<IdempotentResponse<T>> {
-  const { owner, refusal, address, view, customerUserId, email } = await prepare(command)
+  const { owner, refusal, address, destination, view, customerUserId, email } =
+    await prepare(command)
   // A line the cart already shows as gone or short is refused in step 5 whatever the fees, as the
   // quote asks no courier for a shop with nothing to buy.
   const refusedLine = view?.notices.some((notice) => REFUSED_NOTICE_KINDS.has(notice.kind)) ?? false
   const fees = new Map<string, DeliveryFee>(
-    address && view && !refusedLine && view.shops.length > 0 && view.version === command.cartVersion
+    destination &&
+      view &&
+      !refusedLine &&
+      view.shops.length > 0 &&
+      view.version === command.cartVersion
       ? await mapBounded(view.shops, FEE_FAN_OUT, async (shop) => {
-          const fee = await deliveryFee(shop.id, address.districtCode, { logger: context.logger })
+          const fee = await deliveryFee(shop.id, destination, { logger: context.logger })
           return [shop.id, fee] as const
         })
       : []

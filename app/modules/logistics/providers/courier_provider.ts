@@ -129,6 +129,9 @@ export interface CourierBranch {
   courierDistrict: string | null
   coveredAreas: string | null
   phone: string | null
+  // Where the branch is, when the courier says and it is inside Nepal.
+  latitude: number | null
+  longitude: number | null
 }
 
 /*

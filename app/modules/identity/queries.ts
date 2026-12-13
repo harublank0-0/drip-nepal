@@ -1,3 +1,5 @@
+import { addressDestination } from '#modules/identity/internal/address_destination'
+import type { LocationPin } from '#shared/location/pin'
 import db from '@adonisjs/lucid/services/db'
 import type { QueryClientContract, TransactionClientContract } from '@adonisjs/lucid/types/database'
 import User from '#models/user'
@@ -441,6 +443,9 @@ export type AddressDelivery = {
   districtCode: string
   localLevelCode: string
   recipientPhoneHash: Buffer
+  // For the courier's destination branch (05 §3.3); read here, never sent on.
+  areaTole: string
+  pin: LocationPin | null
 }
 
 export async function ownAddressDelivery(
@@ -453,17 +458,26 @@ export async function ownAddressDelivery(
     district_code: string
     local_level_code: string
     recipient_phone_enc: string
+    area_tole_enc: string
+    location_pin_enc: string | null
   } | null = await client
     .from('user_addresses')
     .where({ id: addressId, user_id: userId })
     .whereNull('archived_at')
-    .select('district_code', 'local_level_code', 'recipient_phone_enc')
+    .select(
+      'district_code',
+      'local_level_code',
+      'recipient_phone_enc',
+      'area_tole_enc',
+      'location_pin_enc'
+    )
     .first()
   if (!row) return null
   return {
     districtCode: row.district_code,
     localLevelCode: row.local_level_code,
     recipientPhoneHash: recipientPhoneHash(row.recipient_phone_enc),
+    ...addressDestination(row),
   }
 }
 

@@ -187,6 +187,7 @@ module.exports = {
           '^app/transformers/identity/address_transformer\\.ts$',
           '^app/transformers/seller/shop_transformer\\.ts$',
           '^app/modules/identity/internal/address_phone\\.ts$',
+          '^app/modules/identity/internal/address_destination\\.ts$',
           '^app/modules/identity/internal/address_snapshot\\.ts$',
           '^app/transformers/orders/customer_order_transformer\\.ts$',
           '^app/transformers/seller/shop_order_seller_transformer\\.ts$',

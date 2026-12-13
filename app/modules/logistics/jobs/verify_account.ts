@@ -1,8 +1,8 @@
 import logger from '@adonisjs/core/services/logger'
+import { sendJob, type JobPayloads } from '#modules/platform/jobs'
 import { jobTx } from '#modules/platform/tx'
 import { courierAccountFrom } from '#modules/logistics/providers/courier_accounts'
 import { courierProvider } from '#modules/logistics/providers/registry'
-import type { JobPayloads } from '#modules/platform/jobs'
 
 /*
  * `logistics.verify_account` (docs/04a §9.9): the test call that moves a
@@ -12,7 +12,8 @@ import type { JobPayloads } from '#modules/platform/jobs'
  * needs it anyway. The courier's 401 or 403 is `invalid`; any other failure
  * leaves the account `pending` and throws, so the queue retries. The update
  * matches the version the job was sent for, so a job queued before a re-key
- * never activates credentials it did not test.
+ * never activates credentials it did not test. An activated account of a
+ * courier with no branch list yet sends `logistics.sync_branches`.
  */
 export async function verifyAccount(payload: JobPayloads['logistics.verify_account']) {
   const row = await jobTx((trx) =>
@@ -51,6 +52,22 @@ export async function verifyAccount(payload: JobPayloads['logistics.verify_accou
         updated_at: trx.raw('now()'),
       })
       .returning('id')
-    return changed.length > 0 ? to : 'stale'
+    if (changed.length === 0) return 'stale'
+    // A delivery is priced between two of the courier's branches (05 §3.3), so the first
+    // working account fetches the list now rather than at the nightly sync.
+    if (to === 'active' && provider.capabilities.branches) {
+      const known = await trx
+        .from('logistics_branches')
+        .where({ provider_code: row.provider_code, is_active: true })
+        .first()
+      if (!known) {
+        await sendJob(trx, 'logistics.sync_branches', {
+          provider_code: row.provider_code,
+          request_id: null,
+          causation_id: null,
+        })
+      }
+    }
+    return to
   })
 }

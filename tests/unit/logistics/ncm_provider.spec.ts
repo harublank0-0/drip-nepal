@@ -634,6 +634,8 @@ test.group('T-FUL-109 NCM adapter: reads', () => {
       courierDistrict: 'Kathmandu',
       coveredAreas: null,
       phone: '015199684',
+      latitude: null,
+      longitude: null,
     }
     const { ncm } = fakeNcm([
       json(200, [branch, { name: '' }, 'not a branch']),
@@ -663,6 +665,8 @@ test.group('T-FUL-109 NCM adapter: reads', () => {
       courierDistrict: district,
       coveredAreas: areas,
       phone: null,
+      latitude: null,
+      longitude: null,
     })
     const { ncm } = fakeNcm([
       json(200, [
@@ -727,9 +731,37 @@ test.group('T-FUL-109 NCM adapter: reads', () => {
           courierDistrict: 'Example District',
           coveredAreas: 'Example Tole, Example Chowk',
           phone: '0100000000',
+          latitude: null,
+          longitude: null,
         },
       ],
     })
+  })
+
+  test('a branch’s geocode is read as its place, and only inside Nepal', async ({ assert }) => {
+    const row = (name: string, geocode: unknown) => ({ name, geocode })
+    const { ncm } = fakeNcm([
+      json(200, [
+        row('SPACED', '28.209929, 83.983370'),
+        row('TIGHT', '26.66,87.69'),
+        row('OUTSIDE', '0, 0'),
+        row('ONE', '27.7'),
+        row('WORDS', 'near the temple'),
+        row('NONE', null),
+      ]),
+    ])
+    const result = await ncm.listBranches(account)
+    assert.deepEqual(
+      result.ok && result.value.map((branch) => [branch.name, branch.latitude, branch.longitude]),
+      [
+        ['SPACED', 28.209929, 83.98337],
+        ['TIGHT', 26.66, 87.69],
+        ['OUTSIDE', null, null],
+        ['ONE', null, null],
+        ['WORDS', null, null],
+        ['NONE', null, null],
+      ]
+    )
   })
 
   // `GET /api/v1/shipping-rate` (api-contract.md; VX-16, so unconfirmed): branch names only, and a

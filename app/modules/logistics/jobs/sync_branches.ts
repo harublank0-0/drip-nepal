@@ -111,6 +111,8 @@ export async function syncBranches(
         courier_district: listed.courierDistrict,
         covered_areas: listed.coveredAreas,
         phone: listed.phone,
+        latitude_microdeg: microdegrees(listed.latitude),
+        longitude_microdeg: microdegrees(listed.longitude),
         is_active: true,
         synced_at: trx.raw('now()'),
       }
@@ -130,6 +132,8 @@ export async function syncBranches(
         (match.courier_district ?? null) !== listed.courierDistrict ||
         (match.covered_areas ?? null) !== listed.coveredAreas ||
         (match.phone ?? null) !== listed.phone ||
+        (match.latitude_microdeg ?? null) !== values.latitude_microdeg ||
+        (match.longitude_microdeg ?? null) !== values.longitude_microdeg ||
         !match.is_active
       if (!match.is_active) reactivated++
       await trx
@@ -160,6 +164,10 @@ export async function syncBranches(
     return { kind: 'synced', ...outcome } as const
   })
 }
+
+// Coordinates are kept as whole millionths of a degree (T-ARCH-014).
+const microdegrees = (degrees: number | null) =>
+  degrees === null ? null : Math.round(degrees * 1_000_000)
 
 // The courier lists each branch once; a repeated name keeps its first row.
 function dedupeByName(branches: CourierBranch[]) {

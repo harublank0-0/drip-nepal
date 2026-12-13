@@ -9,11 +9,12 @@ import {
   RateCache,
   courierRateKey,
   deliveryFee,
-  firstBranchByName,
   resetDeliveryFeeCache,
   type DeliveryFee,
+  type DeliveryPlace,
 } from '#modules/logistics/delivery_fee'
 import { swapCourierProvider } from '#modules/logistics/providers/registry'
+import { clearAssignedBranchCache } from '#modules/logistics/actions/courier_calls'
 import type {
   CourierErrorCode,
   CourierRateRequest,
@@ -239,6 +240,15 @@ const courierFee = {
   ...ESTIMATE,
 } satisfies DeliveryFee
 
+// The customer's place: a district, and what of the address a test gives.
+const to = (districtCode: string, values: Partial<DeliveryPlace> = {}): DeliveryPlace => ({
+  districtCode,
+  localLevelName: null,
+  areaTole: null,
+  pin: null,
+  ...values,
+})
+
 const failure = (code: CourierErrorCode): CourierResult<{ chargeMinor: number }> => ({
   ok: false,
   error: { code, httpStatus: null, fields: [], retryable: false },
@@ -298,6 +308,8 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
   let courier: FakeCourier
   group.each.setup(() => {
     courier = fakeCourier()
+    // No assigned branch by default: the pickup district chooses (TINKUNE may exist from another suite).
+    courier.script.assigned = []
     resetDeliveryFeeCache()
     return () => {
       courier.restore()
@@ -307,11 +319,33 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
 
   const quotes = () => courier.calls.filter((call) => call.method === 'quoteRate')
 
+  test('T-CHK-021 the assigned pickup branch is used, and its last list stands in when the courier stops answering', async ({
+    assert,
+  }) => {
+    const shop = await world({ originBranches: ['AAA LOCAL', 'ZZZ ASSIGNED'] })
+    courier.script.assigned = [shop.origin[1]]
+    const origins = () =>
+      quotes().map((call) => (call.args as { originBranchName: string }).originBranchName)
+    const listCalls = () =>
+      courier.calls.filter((call) => call.method === 'listAssignedBranches').length
+    await deliveryFee(shop.shopId, to(DESTINATION))
+
+    // Later the list and the rate have expired and the courier does not answer the list.
+    courier.script.assignedError = 'timeout'
+    clearAssignedBranchCache()
+    await afterMs(COURIER_RATE_TTL_MS + 1, () => deliveryFee(shop.shopId, to(DESTINATION)))
+    await afterMs(COURIER_RATE_TTL_MS + 2, () => deliveryFee(shop.shopId, to(DESTINATION)))
+
+    assert.deepEqual(origins(), [shop.origin[1], shop.origin[1]])
+    // Once answered and once failed; the failure is remembered for a minute.
+    assert.equal(listCalls(), 2)
+  })
+
   test('T-CHK-012 a covered district with an account, a pickup address and branches costs the courier rate', async ({
     assert,
   }) => {
     const shop = await world()
-    const fee = await deliveryFee(shop.shopId, DESTINATION)
+    const fee = await deliveryFee(shop.shopId, to(DESTINATION))
 
     // The rate is the courier's, the estimate the zone's.
     assert.deepEqual(fee, courierFee)
@@ -336,7 +370,7 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
   }) => {
     const shop = await world()
     courier.script.rates = [{ ok: true, value: { chargeMinor: 100 } }]
-    const fee = await deliveryFee(shop.shopId, DESTINATION)
+    const fee = await deliveryFee(shop.shopId, to(DESTINATION))
     assert.deepEqual(fee, { ...courierFee, feeMinor: 100 })
   })
 
@@ -430,8 +464,8 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
         const out: { fee: DeliveryFee | null } = { fee: null }
         const lines = await captureLogs(async () => {
           out.fee = row.production
-            ? await inProductionMode(() => deliveryFee(shop.shopId, DESTINATION))
-            : await deliveryFee(shop.shopId, DESTINATION)
+            ? await inProductionMode(() => deliveryFee(shop.shopId, to(DESTINATION)))
+            : await deliveryFee(shop.shopId, to(DESTINATION))
         })
 
         assert.deepEqual(out.fee, zoneFee)
@@ -497,7 +531,7 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
 
       const out: { fee: DeliveryFee | null } = { fee: null }
       const lines = await captureLogs(async () => {
-        out.fee = await deliveryFee(shop.shopId, DESTINATION)
+        out.fee = await deliveryFee(shop.shopId, to(DESTINATION))
       })
 
       assert.deepEqual(out.fee, zoneFee)
@@ -526,8 +560,8 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
     courier.script.rate = failure('timeout')
     const skipped = await world({ pickup: 'none' })
     const lines = await captureLogs(async () => {
-      await deliveryFee(failing.shopId, DESTINATION, { logger: request })
-      await deliveryFee(skipped.shopId, DESTINATION, { logger: request })
+      await deliveryFee(failing.shopId, to(DESTINATION), { logger: request })
+      await deliveryFee(skipped.shopId, to(DESTINATION), { logger: request })
     })
 
     const told = lines.filter((line) =>
@@ -558,7 +592,7 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
     assert,
   }) => {
     const shop = await world({ accountEnvironment: 'production' })
-    const fee = await inProductionMode(() => deliveryFee(shop.shopId, DESTINATION))
+    const fee = await inProductionMode(() => deliveryFee(shop.shopId, to(DESTINATION)))
     assert.deepEqual(fee, courierFee)
     assert.lengthOf(quotes(), 1)
   })
@@ -567,9 +601,10 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
     assert,
   }) => {
     const warm = await world()
-    assert.deepEqual(await deliveryFee(warm.shopId, DESTINATION), courierFee)
+    assert.deepEqual(await deliveryFee(warm.shopId, to(DESTINATION)), courierFee)
     assert.lengthOf(quotes(), 1)
-    const inTransaction = (shopId: string) => withTx(async () => deliveryFee(shopId, DESTINATION))
+    const inTransaction = (shopId: string) =>
+      withTx(async () => deliveryFee(shopId, to(DESTINATION)))
 
     // The cache holds the rate, and the guard still comes first.
     await assert.rejects(() => inTransaction(warm.shopId), ProviderCallInsideTransaction)
@@ -584,7 +619,7 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
     assert,
   }) => {
     const uncovered = await world({ covered: false })
-    assert.deepEqual(await deliveryFee(uncovered.shopId, DESTINATION), {
+    assert.deepEqual(await deliveryFee(uncovered.shopId, to(DESTINATION)), {
       available: false,
       reason: 'not_covered',
     })
@@ -592,11 +627,11 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
     // Another covered district of the same shop does not cover this one, and one shop's
     // coverage is not another's.
     const covered = await world()
-    assert.deepEqual(await deliveryFee(covered.shopId, DECOY_DISTRICT), {
+    assert.deepEqual(await deliveryFee(covered.shopId, to(DECOY_DISTRICT)), {
       available: false,
       reason: 'not_covered',
     })
-    assert.deepEqual(await deliveryFee(uncovered.shopId, DESTINATION), {
+    assert.deepEqual(await deliveryFee(uncovered.shopId, to(DESTINATION)), {
       available: false,
       reason: 'not_covered',
     })
@@ -608,7 +643,7 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
   }) => {
     // The shop has a rate for the other zone only.
     const shop = await world({ rated: false })
-    assert.deepEqual(await deliveryFee(shop.shopId, DESTINATION), {
+    assert.deepEqual(await deliveryFee(shop.shopId, to(DESTINATION)), {
       available: false,
       reason: 'no_zone_rate',
     })
@@ -623,7 +658,7 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
       destinationBranches: ['ZED DESTINATION', 'ALPHA DESTINATION', 'MID DESTINATION'],
       inactiveDestination: true,
     })
-    const fee = await deliveryFee(shop.shopId, DESTINATION)
+    const fee = await deliveryFee(shop.shopId, to(DESTINATION))
 
     assert.deepEqual(fee, courierFee)
     // The inactive branch, the branch of another district and the one of another courier all
@@ -637,23 +672,14 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
       },
     ])
   })
-
-  test('T-CHK-012 firstBranchByName takes the first name in plain order and none from an empty list', ({
-    assert,
-  }) => {
-    assert.isNull(firstBranchByName([]))
-    assert.equal(firstBranchByName(['NEW BANESHWOR']), 'NEW BANESHWOR')
-    assert.equal(firstBranchByName(['POKHARA', 'KATHMANDU', 'BIRGUNJ']), 'BIRGUNJ')
-    // Code-unit order, not the database's collation: capitals before lower case.
-    assert.equal(firstBranchByName(['b', 'B', 'a']), 'B')
-    assert.equal(firstBranchByName(['TINKUNE 2', 'TINKUNE']), 'TINKUNE')
-  })
 })
 
 test.group('T-CHK-012 delivery fee: the cache of courier rates', (group) => {
   let courier: FakeCourier
   group.each.setup(() => {
     courier = fakeCourier()
+    // No assigned branch by default: the pickup district chooses (TINKUNE may exist from another suite).
+    courier.script.assigned = []
     resetDeliveryFeeCache()
     return () => {
       courier.restore()
@@ -675,15 +701,15 @@ test.group('T-CHK-012 delivery fee: the cache of courier rates', (group) => {
     assert,
   }) => {
     const shop = await world()
-    const first = await deliveryFee(shop.shopId, DESTINATION)
+    const first = await deliveryFee(shop.shopId, to(DESTINATION))
     assert.deepEqual(first, courierFee)
     assert.lengthOf(quotes(), 1)
 
     // The courier would now answer differently, or not at all: the quote is not asked again.
     courier.script.rate = { ok: true, value: { chargeMinor: 99999 } }
-    const second = await deliveryFee(shop.shopId, DESTINATION)
+    const second = await deliveryFee(shop.shopId, to(DESTINATION))
     courier.script.rate = failure('timeout')
-    const third = await afterMs(9 * 60_000, () => deliveryFee(shop.shopId, DESTINATION))
+    const third = await afterMs(9 * 60_000, () => deliveryFee(shop.shopId, to(DESTINATION)))
 
     assert.deepEqual(second, first)
     assert.deepEqual(third, first)
@@ -692,10 +718,10 @@ test.group('T-CHK-012 delivery fee: the cache of courier rates', (group) => {
 
   test('T-CHK-012 after the reset the courier is asked again', async ({ assert }) => {
     const shop = await world()
-    await deliveryFee(shop.shopId, DESTINATION)
+    await deliveryFee(shop.shopId, to(DESTINATION))
     resetDeliveryFeeCache()
     courier.script.rate = { ok: true, value: { chargeMinor: 20000 } }
-    const fee = await deliveryFee(shop.shopId, DESTINATION)
+    const fee = await deliveryFee(shop.shopId, to(DESTINATION))
 
     assert.deepEqual(fee, { ...courierFee, feeMinor: 20000 })
     assert.lengthOf(quotes(), 2)
@@ -703,9 +729,9 @@ test.group('T-CHK-012 delivery fee: the cache of courier rates', (group) => {
 
   test('T-CHK-012 after 10 minutes the courier is asked again', async ({ assert }) => {
     const shop = await world()
-    await deliveryFee(shop.shopId, DESTINATION)
+    await deliveryFee(shop.shopId, to(DESTINATION))
     courier.script.rate = { ok: true, value: { chargeMinor: 20000 } }
-    const fee = await afterMs(10 * 60_000 + 1000, () => deliveryFee(shop.shopId, DESTINATION))
+    const fee = await afterMs(10 * 60_000 + 1000, () => deliveryFee(shop.shopId, to(DESTINATION)))
 
     assert.deepEqual(fee, { ...courierFee, feeMinor: 20000 })
     assert.lengthOf(quotes(), 2)
@@ -720,9 +746,9 @@ test.group('T-CHK-012 delivery fee: the cache of courier rates', (group) => {
 
     const out: { fees: DeliveryFee[] } = { fees: [] }
     const lines = await captureLogs(async () => {
-      out.fees.push(await deliveryFee(first.shopId, DESTINATION))
-      out.fees.push(await deliveryFee(first.shopId, DESTINATION))
-      out.fees.push(await afterMs(30_000, () => deliveryFee(first.shopId, DESTINATION)))
+      out.fees.push(await deliveryFee(first.shopId, to(DESTINATION)))
+      out.fees.push(await deliveryFee(first.shopId, to(DESTINATION)))
+      out.fees.push(await afterMs(30_000, () => deliveryFee(first.shopId, to(DESTINATION))))
     })
 
     assert.deepEqual(out.fees, [zoneFee, zoneFee, zoneFee])
@@ -732,7 +758,7 @@ test.group('T-CHK-012 delivery fee: the cache of courier rates', (group) => {
       1
     )
     // The memory is of one route: another account on the same branches is quoted at once.
-    assert.deepEqual(await deliveryFee(second.shopId, DESTINATION), courierFee)
+    assert.deepEqual(await deliveryFee(second.shopId, to(DESTINATION)), courierFee)
     assert.lengthOf(quotes(), 2)
   })
 
@@ -741,14 +767,14 @@ test.group('T-CHK-012 delivery fee: the cache of courier rates', (group) => {
   }) => {
     const shop = await world()
     courier.script.rates = [failure('timeout')]
-    assert.deepEqual(await deliveryFee(shop.shopId, DESTINATION), zoneFee)
+    assert.deepEqual(await deliveryFee(shop.shopId, to(DESTINATION)), zoneFee)
     assert.lengthOf(quotes(), 1)
 
-    const recovered = await afterMs(61_000, () => deliveryFee(shop.shopId, DESTINATION))
+    const recovered = await afterMs(61_000, () => deliveryFee(shop.shopId, to(DESTINATION)))
     assert.deepEqual(recovered, courierFee)
     assert.lengthOf(quotes(), 2)
 
-    const kept = await deliveryFee(shop.shopId, DESTINATION)
+    const kept = await deliveryFee(shop.shopId, to(DESTINATION))
     assert.deepEqual(kept, courierFee)
     assert.lengthOf(quotes(), 2)
   })
@@ -758,10 +784,10 @@ test.group('T-CHK-012 delivery fee: the cache of courier rates', (group) => {
   }) => {
     const shop = await world()
     const held = holdQuotes(courier)
-    const first = deliveryFee(shop.shopId, DESTINATION)
+    const first = deliveryFee(shop.shopId, to(DESTINATION))
     // The first caller is inside the provider call before the second starts.
     await held.arrived
-    const second = deliveryFee(shop.shopId, DESTINATION)
+    const second = deliveryFee(shop.shopId, to(DESTINATION))
     try {
       await secondCallerSettles(quotes)
       assert.lengthOf(quotes(), 1)
@@ -783,9 +809,9 @@ test.group('T-CHK-012 delivery fee: the cache of courier rates', (group) => {
     const held = holdQuotes(courier)
     const out: { fees: DeliveryFee[] } = { fees: [] }
     const lines = await captureLogs(async () => {
-      const first = deliveryFee(shop.shopId, DESTINATION)
+      const first = deliveryFee(shop.shopId, to(DESTINATION))
       await held.arrived
-      const second = deliveryFee(shop.shopId, DESTINATION)
+      const second = deliveryFee(shop.shopId, to(DESTINATION))
       try {
         await secondCallerSettles(quotes)
       } finally {
@@ -800,7 +826,7 @@ test.group('T-CHK-012 delivery fee: the cache of courier rates', (group) => {
       1
     )
     // Within the failure window the route is not asked again.
-    const later = await afterMs(30_000, () => deliveryFee(shop.shopId, DESTINATION))
+    const later = await afterMs(30_000, () => deliveryFee(shop.shopId, to(DESTINATION)))
     assert.deepEqual(later, zoneFee)
     assert.lengthOf(quotes(), 1)
   })
@@ -825,10 +851,10 @@ test.group('T-CHK-012 delivery fee: the cache of courier rates', (group) => {
       { ok: true, value: { chargeMinor: 13000 } },
     ]
 
-    const kaski = await deliveryFee(shop.shopId, DESTINATION)
-    const valley = await deliveryFee(shop.shopId, DECOY_DISTRICT)
-    const kaskiAgain = await deliveryFee(shop.shopId, DESTINATION)
-    const valleyAgain = await deliveryFee(shop.shopId, DECOY_DISTRICT)
+    const kaski = await deliveryFee(shop.shopId, to(DESTINATION))
+    const valley = await deliveryFee(shop.shopId, to(DECOY_DISTRICT))
+    const kaskiAgain = await deliveryFee(shop.shopId, to(DESTINATION))
+    const valleyAgain = await deliveryFee(shop.shopId, to(DECOY_DISTRICT))
 
     assert.deepEqual(kaski, { ...courierFee, feeMinor: 12000 })
     assert.deepEqual(valley, {
@@ -896,10 +922,10 @@ test.group('T-CHK-012 delivery fee: the cache of courier rates', (group) => {
       { ok: true, value: { chargeMinor: 13000 } },
     ]
 
-    const one = await deliveryFee(first.shopId, DESTINATION)
-    const two = await deliveryFee(second.shopId, DESTINATION)
-    const oneAgain = await deliveryFee(first.shopId, DESTINATION)
-    const twoAgain = await deliveryFee(second.shopId, DESTINATION)
+    const one = await deliveryFee(first.shopId, to(DESTINATION))
+    const two = await deliveryFee(second.shopId, to(DESTINATION))
+    const oneAgain = await deliveryFee(first.shopId, to(DESTINATION))
+    const twoAgain = await deliveryFee(second.shopId, to(DESTINATION))
 
     assert.deepEqual(one, { ...courierFee, feeMinor: 12000 })
     assert.deepEqual(two, { ...courierFee, feeMinor: 13000 })
@@ -915,12 +941,12 @@ test.group('T-CHK-012 delivery fee: the cache of courier rates', (group) => {
     assert,
   }) => {
     const shop = await world({ pickup: 'none' })
-    assert.deepEqual(await deliveryFee(shop.shopId, DESTINATION), zoneFee)
-    assert.deepEqual(await deliveryFee(shop.shopId, DESTINATION), zoneFee)
+    assert.deepEqual(await deliveryFee(shop.shopId, to(DESTINATION)), zoneFee)
+    assert.deepEqual(await deliveryFee(shop.shopId, to(DESTINATION)), zoneFee)
     assert.lengthOf(quotes(), 0)
 
     await insertPickup(shop.shopId, { is_default: true })
-    const fee = await deliveryFee(shop.shopId, DESTINATION)
+    const fee = await deliveryFee(shop.shopId, to(DESTINATION))
     assert.deepEqual(fee, courierFee)
     assert.lengthOf(quotes(), 1)
   })

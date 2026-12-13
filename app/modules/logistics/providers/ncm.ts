@@ -197,6 +197,21 @@ function failure(reply: Reply): CourierError {
   }
 }
 
+// Nepal with a margin: a point outside it is a mistake in the courier's list, not a place.
+const NEPAL = { latitude: [26, 31], longitude: [80, 89] } as const
+
+// NCM's `geocode` is "latitude, longitude"; anything else is no place.
+function coordinates(value: unknown): { latitude: number | null; longitude: number | null } {
+  const parts = (text(value) ?? '').split(',').map((part) => part.trim())
+  const [latitude, longitude] = parts.map(Number)
+  const inside = (at: number, [from, to]: readonly [number, number]) => at >= from && at <= to
+  return parts.length === 2 &&
+    inside(latitude, NEPAL.latitude) &&
+    inside(longitude, NEPAL.longitude)
+    ? { latitude, longitude }
+    : { latitude: null, longitude: null }
+}
+
 function parseTime(value: unknown): Date | null {
   const raw = text(value)
   if (raw === null) return null
@@ -591,6 +606,7 @@ export class NcmCourierProvider extends PortAdapter implements CourierProvider {
           courierDistrict: text(row.district_name) ?? text(row.district),
           coveredAreas: text(row.areas_covered) ?? text(row.covered_areas) ?? text(row.areas),
           phone: text(row.phone),
+          ...coordinates(row.geocode),
         })
       }
       return branches
