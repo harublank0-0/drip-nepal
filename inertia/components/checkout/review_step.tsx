@@ -372,6 +372,7 @@ function ReviewBody({ noticeRef, ...props }: BodyProps) {
           type="button"
           size="lg"
           className={cn('min-h-11 w-full text-base', PENDING_BUTTON)}
+          data-primary-action
           aria-disabled={inactive || undefined}
           aria-describedby={
             [blocked ? BLOCKED_ID : null, props.retryIn > 0 ? RATE_LIMIT_ID : null]

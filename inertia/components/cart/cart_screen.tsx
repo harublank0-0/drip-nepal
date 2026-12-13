@@ -38,6 +38,7 @@ import { EmptyState } from '~/components/common/empty_state'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import { CartLineItem } from '~/components/cart/cart_line'
 import { CheckoutReviewDialog } from '~/components/cart/checkout_review_dialog'
+import { ActionBar } from '~/components/common/action_bar'
 
 /*
  * The cart page's content (docs/08 §2.2, §3.1, §11.3; 02 J-03, AC-J03-01 to
@@ -101,6 +102,8 @@ function failureText(outcome: FailedOutcome, context: 'line' | 'product') {
 }
 
 export function CartScreen({ cart }: { cart: Cart }) {
+  // The page's content, whose primary button the phone's bottom bar stands in for.
+  const scope = useRef<HTMLDivElement>(null)
   const mutation = useApiMutation()
   const [removed, setRemoved] = useState<RemovedRow[]>([])
   const [chosen, setChosen] = useState<Record<string, number>>({})
@@ -364,201 +367,214 @@ export function CartScreen({ cart }: { cart: Cart }) {
   }
 
   return (
-    <div className="mx-auto max-w-7xl py-4">
-      <h1
-        ref={headingRef}
-        tabIndex={-1}
-        className="font-display mb-4 text-4xl leading-tight font-semibold break-words outline-none md:text-5xl"
-      >
-        {t('cart.heading')}
-      </h1>
-      <div className="mb-4 flex flex-col gap-3 empty:hidden">
-        <RateLimitNotice seconds={mutation.retryIn} />
-        {problem ? (
-          <p className="text-destructive flex items-start gap-2 text-sm">
-            <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            <span>{problem}</span>
-          </p>
-        ) : null}
-        {flagged.length > 0 ? (
-          <div
-            ref={summaryRef}
-            tabIndex={-1}
-            className="focus-visible:ring-ring/50 rounded-lg border p-3 outline-none focus-visible:ring-3"
-          >
-            <p className="flex items-start gap-2 text-sm font-medium">
-              <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              <span>{t('cart.changed.summary', { count: flagged.length })}</span>
+    <>
+      <div ref={scope} className="mx-auto max-w-7xl py-4">
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="font-display mb-4 text-4xl leading-tight font-semibold break-words outline-none md:text-5xl"
+        >
+          {t('cart.heading')}
+        </h1>
+        <div className="mb-4 flex flex-col gap-3 empty:hidden">
+          <RateLimitNotice seconds={mutation.retryIn} />
+          {problem ? (
+            <p className="text-destructive flex items-start gap-2 text-sm">
+              <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <span>{problem}</span>
             </p>
-            <ul className="mt-2 flex flex-col gap-1 ps-6 text-sm">
-              {flagged.map(({ line }) => (
-                <li key={line.id}>
-                  <a
-                    href={`#${lineAnchor(line.id)}`}
-                    className="text-link rounded-sm underline underline-offset-4"
-                  >
-                    {itemLabel(line)}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-        {info.map((notice) => {
-          const text = infoText(notice, cart)
-          if (!text) return null
-          const max = CART_LIMITS.quantity.max
-          const sentence =
-            text.id === 'merge_dropped'
-              ? t('cart.info.merge_dropped', { lines: CART_LIMITS.maxLines })
-              : text.id === 'merge_capped'
-                ? t('cart.info.merge_capped', { item: text.item, max })
-                : t('cart.info.quantity_capped', { item: text.item, max })
-          return (
+          ) : null}
+          {flagged.length > 0 ? (
             <div
-              key={noticeKey(notice)}
-              className="flex items-start justify-between gap-3 rounded-lg border px-3 py-2 text-sm"
+              ref={summaryRef}
+              tabIndex={-1}
+              className="focus-visible:ring-ring/50 rounded-lg border p-3 outline-none focus-visible:ring-3"
             >
-              <p className="flex items-start gap-2">
-                <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                <span>{sentence}</span>
+              <p className="flex items-start gap-2 text-sm font-medium">
+                <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                <span>{t('cart.changed.summary', { count: flagged.length })}</span>
               </p>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-label={
-                  text.id === 'merge_dropped'
-                    ? undefined
-                    : t('cart.info.dismiss_label', { item: text.item })
-                }
-                onClick={() => dismiss(notice)}
-              >
-                {t('cart.info.dismiss')}
-              </Button>
+              <ul className="mt-2 flex flex-col gap-1 ps-6 text-sm">
+                {flagged.map(({ line }) => (
+                  <li key={line.id}>
+                    <a
+                      href={`#${lineAnchor(line.id)}`}
+                      className="text-link rounded-sm underline underline-offset-4"
+                    >
+                      {itemLabel(line)}
+                    </a>
+                  </li>
+                ))}
+              </ul>
             </div>
-          )
-        })}
-      </div>
-      {lines.length === 0 ? (
-        <EmptyState display heading={t('cart.empty_heading')} body={t('cart.empty_body')}>
-          <Button asChild className={TOUCH_BUTTON}>
-            <Link href="/">{t('cart.keep_shopping')}</Link>
-          </Button>
-        </EmptyState>
-      ) : null}
-      {groups.length > 0 ? (
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
-          <div className="flex flex-col gap-6">
-            {groups.map(({ shop, entries, subtotal }) => (
-              <section
-                key={shop.slug}
-                aria-labelledby={`cart-shop-${shop.slug}`}
-                className="rounded-lg border"
+          ) : null}
+          {info.map((notice) => {
+            const text = infoText(notice, cart)
+            if (!text) return null
+            const max = CART_LIMITS.quantity.max
+            const sentence =
+              text.id === 'merge_dropped'
+                ? t('cart.info.merge_dropped', { lines: CART_LIMITS.maxLines })
+                : text.id === 'merge_capped'
+                  ? t('cart.info.merge_capped', { item: text.item, max })
+                  : t('cart.info.quantity_capped', { item: text.item, max })
+            return (
+              <div
+                key={noticeKey(notice)}
+                className="flex items-start justify-between gap-3 rounded-lg border px-3 py-2 text-sm"
               >
-                <h2
-                  id={`cart-shop-${shop.slug}`}
-                  className="font-display border-b px-4 py-3 text-2xl font-semibold"
-                >
-                  {t('cart.shop_heading', { shop: shop.name })}
-                </h2>
-                <ul className="divide-y px-4">
-                  {entries.map((entry) =>
-                    entry.type === 'line' ? (
-                      <CartLineItem
-                        key={entry.line.id}
-                        line={entry.line}
-                        priority={entry.line.id === photoFirst}
-                        notices={blockingNotices(cart, entry.line.id)}
-                        quantity={chosen[entry.line.id] ?? entry.line.quantity}
-                        blocked={blocked}
-                        onQuantity={(line, quantity) => void setQuantity(line, quantity)}
-                        onAccept={(line) => void setQuantity(line, line.quantity)}
-                        onRemove={(line) => void remove(line)}
-                      />
-                    ) : (
-                      <li
-                        key={entry.row.lineId}
-                        className="flex flex-wrap items-center gap-x-3 gap-y-2 py-4 text-sm"
-                      >
-                        <span>{t('cart.removed.row', { item: entry.row.item })}</span>
-                        <Button
-                          id={`undo-${entry.row.lineId}`}
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          aria-disabled={blocked || undefined}
-                          aria-label={t('cart.removed.undo_label', { item: entry.row.item })}
-                          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                          onClick={() => void undo(entry.row)}
-                        >
-                          {t('cart.removed.undo')}
-                        </Button>
-                      </li>
-                    )
-                  )}
-                </ul>
-                {subtotal ? (
-                  <p className="flex items-baseline justify-between gap-4 border-t px-4 py-3 text-sm">
-                    <span>{t('cart.shop_subtotal', { shop: shop.name })}</span>
-                    <span className="font-semibold tabular-nums">
-                      {formatNPR(subtotal.amount_minor)}
-                    </span>
-                  </p>
-                ) : null}
-              </section>
-            ))}
-          </div>
-          {lines.length > 0 ? (
-            <aside
-              aria-labelledby="cart-summary-heading"
-              className="h-fit rounded-lg border p-4 lg:sticky lg:top-[calc(var(--header-h)+1rem)]"
-            >
-              <h2 id="cart-summary-heading" className="font-display text-2xl font-semibold">
-                {t('cart.summary_heading')}
-              </h2>
-              <p className="mt-3 flex items-baseline justify-between gap-4 text-sm">
-                <span>{t('cart.summary_subtotal')}</span>
-                <span className="font-semibold tabular-nums">
-                  {formatNPR(cart.items_subtotal.amount_minor)}
-                </span>
-              </p>
-              <p className="text-muted-foreground mt-2 text-sm">{t('cart.delivery_note')}</p>
-              {checkoutBlocked(cart) ? (
+                <p className="flex items-start gap-2">
+                  <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                  <span>{sentence}</span>
+                </p>
                 <Button
                   type="button"
-                  size="lg"
-                  className="mt-4 h-11 w-full text-base"
-                  onClick={() => setDialogOpen(true)}
+                  variant="ghost"
+                  size="sm"
+                  aria-label={
+                    text.id === 'merge_dropped'
+                      ? undefined
+                      : t('cart.info.dismiss_label', { item: text.item })
+                  }
+                  onClick={() => dismiss(notice)}
                 >
-                  {t('cart.checkout')}
+                  {t('cart.info.dismiss')}
                 </Button>
-              ) : (
-                <Button asChild size="lg" className="mt-4 h-11 w-full text-base">
-                  <Link href="/checkout">{t('cart.checkout')}</Link>
-                </Button>
-              )}
-            </aside>
-          ) : null}
+              </div>
+            )
+          })}
         </div>
-      ) : null}
-      <CheckoutReviewDialog
-        open={dialogOpen}
-        onOpenChange={(next) => {
-          if (!next && updating) return
-          setDialogOpen(next)
-        }}
-        flagged={flagged}
-        removable={removableLines(cart).length}
-        pending={updating}
-        retryIn={mutation.retryIn}
-        onRemoveUnavailable={() => void removeUnavailable()}
-        onReview={() => {
-          afterDialog.current = 'summary'
-          setDialogOpen(false)
-        }}
-        onCloseAutoFocus={onCloseAutoFocus}
+        {lines.length === 0 ? (
+          <EmptyState display heading={t('cart.empty_heading')} body={t('cart.empty_body')}>
+            <Button asChild className={TOUCH_BUTTON}>
+              <Link href="/">{t('cart.keep_shopping')}</Link>
+            </Button>
+          </EmptyState>
+        ) : null}
+        {groups.length > 0 ? (
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
+            <div className="flex flex-col gap-6">
+              {groups.map(({ shop, entries, subtotal }) => (
+                <section
+                  key={shop.slug}
+                  aria-labelledby={`cart-shop-${shop.slug}`}
+                  className="rounded-lg border"
+                >
+                  <h2
+                    id={`cart-shop-${shop.slug}`}
+                    className="font-display border-b px-4 py-3 text-2xl font-semibold"
+                  >
+                    {t('cart.shop_heading', { shop: shop.name })}
+                  </h2>
+                  <ul className="divide-y px-4">
+                    {entries.map((entry) =>
+                      entry.type === 'line' ? (
+                        <CartLineItem
+                          key={entry.line.id}
+                          line={entry.line}
+                          priority={entry.line.id === photoFirst}
+                          notices={blockingNotices(cart, entry.line.id)}
+                          quantity={chosen[entry.line.id] ?? entry.line.quantity}
+                          blocked={blocked}
+                          onQuantity={(line, quantity) => void setQuantity(line, quantity)}
+                          onAccept={(line) => void setQuantity(line, line.quantity)}
+                          onRemove={(line) => void remove(line)}
+                        />
+                      ) : (
+                        <li
+                          key={entry.row.lineId}
+                          className="flex flex-wrap items-center gap-x-3 gap-y-2 py-4 text-sm"
+                        >
+                          <span>{t('cart.removed.row', { item: entry.row.item })}</span>
+                          <Button
+                            id={`undo-${entry.row.lineId}`}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-disabled={blocked || undefined}
+                            aria-label={t('cart.removed.undo_label', { item: entry.row.item })}
+                            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                            onClick={() => void undo(entry.row)}
+                          >
+                            {t('cart.removed.undo')}
+                          </Button>
+                        </li>
+                      )
+                    )}
+                  </ul>
+                  {subtotal ? (
+                    <p className="flex items-baseline justify-between gap-4 border-t px-4 py-3 text-sm">
+                      <span>{t('cart.shop_subtotal', { shop: shop.name })}</span>
+                      <span className="font-semibold tabular-nums">
+                        {formatNPR(subtotal.amount_minor)}
+                      </span>
+                    </p>
+                  ) : null}
+                </section>
+              ))}
+            </div>
+            {lines.length > 0 ? (
+              <aside
+                aria-labelledby="cart-summary-heading"
+                className="h-fit rounded-lg border p-4 lg:sticky lg:top-[calc(var(--header-h)+1rem)]"
+              >
+                <h2 id="cart-summary-heading" className="font-display text-2xl font-semibold">
+                  {t('cart.summary_heading')}
+                </h2>
+                <p className="mt-3 flex items-baseline justify-between gap-4 text-sm">
+                  <span>{t('cart.summary_subtotal')}</span>
+                  <span className="font-semibold tabular-nums">
+                    {formatNPR(cart.items_subtotal.amount_minor)}
+                  </span>
+                </p>
+                <p className="text-muted-foreground mt-2 text-sm">{t('cart.delivery_note')}</p>
+                {checkoutBlocked(cart) ? (
+                  <Button
+                    type="button"
+                    size="lg"
+                    className="mt-4 h-11 w-full text-base"
+                    data-primary-action
+                    onClick={() => setDialogOpen(true)}
+                  >
+                    {t('cart.checkout')}
+                  </Button>
+                ) : (
+                  <Button
+                    asChild
+                    size="lg"
+                    className="mt-4 h-11 w-full text-base"
+                    data-primary-action
+                  >
+                    <Link href="/checkout">{t('cart.checkout')}</Link>
+                  </Button>
+                )}
+              </aside>
+            ) : null}
+          </div>
+        ) : null}
+        <CheckoutReviewDialog
+          open={dialogOpen}
+          onOpenChange={(next) => {
+            if (!next && updating) return
+            setDialogOpen(next)
+          }}
+          flagged={flagged}
+          removable={removableLines(cart).length}
+          pending={updating}
+          retryIn={mutation.retryIn}
+          onRemoveUnavailable={() => void removeUnavailable()}
+          onReview={() => {
+            afterDialog.current = 'summary'
+            setDialogOpen(false)
+          }}
+          onCloseAutoFocus={onCloseAutoFocus}
+        />
+      </div>
+      <ActionBar
+        scope={scope}
+        amountLabel={t('cart.summary_subtotal')}
+        amount={formatNPR(cart.items_subtotal.amount_minor)}
       />
-    </div>
+    </>
   )
 }

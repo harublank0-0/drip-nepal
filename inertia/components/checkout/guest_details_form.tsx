@@ -439,6 +439,7 @@ export function GuestDetailsForm({
         {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}
         <Button
           type="submit"
+          data-primary-action
           className={`${TOUCH_BUTTON} w-full sm:w-auto ${PENDING_BUTTON}`}
           aria-disabled={blocked || undefined}
           aria-describedby={retryIn > 0 ? RATE_LIMIT_ID : undefined}

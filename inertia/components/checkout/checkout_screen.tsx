@@ -75,6 +75,7 @@ import {
   ReviewStep,
   type AcceptedLine,
 } from '~/components/checkout/review_step'
+import { ActionBar } from '~/components/common/action_bar'
 
 /*
  * The checkout page's content (docs/08 §2.2, §3.1, §4.3 `CheckoutStepper`, §11.3
@@ -267,6 +268,8 @@ export function CheckoutScreen({
   // The shared `checkout.enabled` the layout's banner reads.
   enabled: boolean
 }) {
+  // The page's content, whose primary button the phone's bottom bar stands in for.
+  const scope = useRef<HTMLDivElement>(null)
   const owner = userId ?? GUEST_OWNER
   const guest = account === null
   // `UNAUTHENTICATED` is handed back, not turned into a visit to the sign-in page: the page keeps a
@@ -1136,23 +1139,36 @@ export function CheckoutScreen({
   }
 
   return (
-    <div className={cn('mx-auto max-w-2xl py-4', withSummary && 'lg:max-w-6xl')}>
-      <h1
-        tabIndex={-1}
-        className="font-display mb-4 text-4xl leading-tight font-semibold break-words outline-none md:text-5xl"
-      >
-        {t('checkout.page.heading')}
-      </h1>
-      {/* The wrappers stay put when the summary goes, so the step is never remounted. */}
-      <div
-        className={cn(
-          withSummary && 'lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-10'
-        )}
-      >
-        {withSummary ? <MobileOrderSummary {...summaryProps} className="mb-4 lg:hidden" /> : null}
-        <div className="min-w-0">{content}</div>
-        {withSummary ? <DesktopOrderSummary {...summaryProps} className="hidden lg:block" /> : null}
+    <>
+      <div ref={scope} className={cn('mx-auto max-w-2xl py-4', withSummary && 'lg:max-w-6xl')}>
+        <h1
+          tabIndex={-1}
+          className="font-display mb-4 text-4xl leading-tight font-semibold break-words outline-none md:text-5xl"
+        >
+          {t('checkout.page.heading')}
+        </h1>
+        {/* The wrappers stay put when the summary goes, so the step is never remounted. */}
+        <div
+          className={cn(
+            withSummary && 'lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-10'
+          )}
+        >
+          {withSummary ? <MobileOrderSummary {...summaryProps} className="mb-4 lg:hidden" /> : null}
+          <div className="min-w-0">{content}</div>
+          {withSummary ? (
+            <DesktopOrderSummary {...summaryProps} className="hidden lg:block" />
+          ) : null}
+        </div>
       </div>
-    </div>
+      <ActionBar
+        scope={scope}
+        amountLabel={
+          summaryProps.quote
+            ? t('checkout.complete.grand_total_cod')
+            : t('checkout.page.items_subtotal')
+        }
+        amount={formatNPR((summaryProps.quote?.grand_total ?? cart.items_subtotal).amount_minor)}
+      />
+    </>
   )
 }
