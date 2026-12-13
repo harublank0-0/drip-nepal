@@ -49,7 +49,7 @@ export function FilterChips({
             <button
               type="button"
               data-chip
-              className="bg-background hover:border-foreground focus-visible:ring-ring/50 inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-sm outline-none focus-visible:ring-3"
+              className="bg-background hover:border-foreground focus-visible:ring-ring/50 inline-flex h-11 items-center gap-1.5 rounded-md border px-3 text-sm outline-none focus-visible:ring-3 lg:h-8"
               onClick={() => {
                 if (onRemove(chip)) removedAt.current = index
               }}
@@ -63,7 +63,7 @@ export function FilterChips({
       </ul>
       <button
         type="button"
-        className="text-link shrink-0 text-sm underline underline-offset-4"
+        className="text-link inline-flex min-h-11 shrink-0 items-center text-sm underline underline-offset-4 lg:min-h-8"
         onClick={() => {
           onClearAll()
           focusHeading()

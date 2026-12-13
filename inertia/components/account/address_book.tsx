@@ -208,6 +208,7 @@ export function AddressBook({
       <ProblemAlert problem={problem} offline={offline} />
       {addresses.length === 0 ? (
         <EmptyState
+          display
           heading={t('account.addresses.empty_heading')}
           body={t('account.addresses.empty_body')}
         >
@@ -257,7 +258,7 @@ export function AddressBook({
                   id={`address-edit-${address.id}`}
                   type="button"
                   variant="outline"
-                  className="h-11 text-base sm:h-9 sm:text-sm"
+                  className={TOUCH_BUTTON}
                   aria-label={t('account.addresses.edit_label', { title: titleOf(address) })}
                   onClick={() => {
                     resetMessages()
@@ -270,7 +271,7 @@ export function AddressBook({
                   <Button
                     type="button"
                     variant="outline"
-                    className={`h-11 text-base sm:h-9 sm:text-sm ${PENDING_BUTTON}`}
+                    className={`${TOUCH_BUTTON} ${PENDING_BUTTON}`}
                     aria-label={t('account.addresses.make_default_label', {
                       title: titleOf(address),
                     })}
@@ -289,7 +290,7 @@ export function AddressBook({
                   id={`address-remove-${address.id}`}
                   type="button"
                   variant="outline"
-                  className="h-11 text-base sm:h-9 sm:text-sm"
+                  className={TOUCH_BUTTON}
                   aria-label={t('account.addresses.remove_label', { title: titleOf(address) })}
                   onClick={() => {
                     resetMessages()

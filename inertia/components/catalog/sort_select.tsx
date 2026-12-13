@@ -45,7 +45,7 @@ export function SortSelect({
         form={form}
         value={sort ?? defaultSort(q)}
         onChange={(event) => onChange(event.target.value)}
-        className="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-9 rounded-md border px-2 text-sm outline-none focus-visible:ring-3 dark:bg-input/30"
+        className="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-11 rounded-md border px-2 text-base outline-none lg:h-9 lg:text-sm focus-visible:ring-3 dark:bg-input/30"
       >
         {sorts.map((value) => (
           <option key={value} value={value}>

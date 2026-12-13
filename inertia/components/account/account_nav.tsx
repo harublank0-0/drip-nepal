@@ -11,11 +11,12 @@ import { cn } from '~/lib/utils'
  * row of links at the top, from `lg` a list on the left. Links, not a
  * select that navigates on change, which would move the user on input
  * (WCAG 2.2 SC 3.2.2). The current page is marked with `aria-current` and
- * by weight and a border, never by colour alone (SC 1.4.1).
+ * by weight and a black line, under the link below `lg` and beside it from
+ * `lg`, never by colour alone (SC 1.4.1).
  */
 const ITEM =
-  'block rounded-md border border-transparent px-3 py-2 text-sm underline-offset-4 hover:underline'
-const CURRENT = 'border-border bg-muted font-semibold'
+  'block border-b-2 border-transparent px-1 py-3 text-sm underline-offset-4 hover:underline lg:border-b-0 lg:border-l-2 lg:px-3 lg:py-2'
+const CURRENT = 'border-foreground font-semibold'
 
 export function AccountNav() {
   const { component } = usePage()

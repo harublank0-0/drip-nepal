@@ -154,7 +154,9 @@ function ConfirmBody({
       )}
       <AlertDialogFooter>
         {/* The dialog refuses to close while the request runs (see onOpenChange above). */}
-        <AlertDialogCancel type="button">{t('common.form.cancel')}</AlertDialogCancel>
+        <AlertDialogCancel type="button" className={size.box}>
+          {t('common.form.cancel')}
+        </AlertDialogCancel>
         {/* Not disabled while pending: a disabled button drops focus to the page, and
             useApiMutation already ignores further presses (08 §7.1 "One submit in flight"). */}
         <Button
@@ -163,7 +165,7 @@ function ConfirmBody({
           disabled={!matches}
           aria-disabled={pending || retryIn > 0 || undefined}
           aria-describedby={retryIn > 0 ? rateLimitId : undefined}
-          className={PENDING_BUTTON}
+          className={cn(size.box, PENDING_BUTTON)}
         >
           {pending ? pendingLabel : confirmLabel}
         </Button>

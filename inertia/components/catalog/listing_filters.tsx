@@ -120,7 +120,7 @@ function Choice({
   children: ReactNode
 }) {
   return (
-    <label className="flex min-h-8 cursor-pointer items-center gap-2 text-sm">
+    <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm lg:min-h-8">
       <input
         type={type}
         name={name}
@@ -460,7 +460,7 @@ export function ListingFilters({
       <noscript>
         <button
           type="submit"
-          className="bg-primary text-primary-foreground h-10 w-full rounded-md text-sm font-medium"
+          className="bg-primary text-primary-foreground h-11 w-full rounded-md text-sm font-medium"
         >
           {t('storefront.filters.apply')}
         </button>
