@@ -410,7 +410,7 @@ export function AddressForm({
         {saved ? t('account.addresses.form.edit_heading') : t('account.addresses.form.add_heading')}
       </h2>
       <form
-        className="space-y-5"
+        className="@container space-y-5"
         noValidate
         onSubmit={(event) => {
           event.preventDefault()
@@ -441,62 +441,68 @@ export function AddressForm({
             />
           )}
         </form.Field>
-        <form.Field
-          name="recipient_name"
-          validators={{
-            onBlur: ({ value }) =>
-              boundedError(
-                value,
-                nameLimit,
-                t('account.addresses.form.recipient_name_rule', { max: nameLimit.max })
-              ),
-          }}
-        >
-          {(field) => (
-            <TextField
-              id="address-recipient-name"
-              label={t('account.addresses.form.recipient_name')}
-              autoComplete="shipping name"
-              value={field.state.value}
-              errors={field.state.meta.errors}
-              onChange={(value) => changeAndRecheck(field, value)}
-              onBlur={field.handleBlur}
-            />
-          )}
-        </form.Field>
-        <form.Field
-          name="recipient_phone"
-          validators={{
-            onBlur: ({ value }) => {
-              // On edit an empty field keeps the saved number.
-              if (value.trim() === '') {
-                return saved ? undefined : t('account.addresses.form.recipient_phone_rule')
-              }
-              return value.length <= ACCOUNT_LIMITS.phoneInput.max &&
-                toNepalMobileE164(value) !== null
-                ? undefined
-                : t('account.addresses.form.recipient_phone_rule')
-            },
-          }}
-        >
-          {(field) => (
-            <NepalPhoneInput
-              id="address-recipient-phone"
-              label={t('account.addresses.form.recipient_phone')}
-              description={
-                saved
-                  ? t('account.addresses.form.recipient_phone_help_saved', {
-                      last4: saved.recipient_phone_last4,
-                    })
-                  : t('account.addresses.form.recipient_phone_help')
-              }
-              value={field.state.value}
-              errors={field.state.meta.errors}
-              onChange={(value) => changeAndRecheck(field, value)}
-              onBlur={field.handleBlur}
-            />
-          )}
-        </form.Field>
+        <div className="grid items-start gap-5 @xl:grid-cols-2">
+          <div className="min-w-0">
+            <form.Field
+              name="recipient_name"
+              validators={{
+                onBlur: ({ value }) =>
+                  boundedError(
+                    value,
+                    nameLimit,
+                    t('account.addresses.form.recipient_name_rule', { max: nameLimit.max })
+                  ),
+              }}
+            >
+              {(field) => (
+                <TextField
+                  id="address-recipient-name"
+                  label={t('account.addresses.form.recipient_name')}
+                  autoComplete="shipping name"
+                  value={field.state.value}
+                  errors={field.state.meta.errors}
+                  onChange={(value) => changeAndRecheck(field, value)}
+                  onBlur={field.handleBlur}
+                />
+              )}
+            </form.Field>
+          </div>
+          <div className="min-w-0">
+            <form.Field
+              name="recipient_phone"
+              validators={{
+                onBlur: ({ value }) => {
+                  // On edit an empty field keeps the saved number.
+                  if (value.trim() === '') {
+                    return saved ? undefined : t('account.addresses.form.recipient_phone_rule')
+                  }
+                  return value.length <= ACCOUNT_LIMITS.phoneInput.max &&
+                    toNepalMobileE164(value) !== null
+                    ? undefined
+                    : t('account.addresses.form.recipient_phone_rule')
+                },
+              }}
+            >
+              {(field) => (
+                <NepalPhoneInput
+                  id="address-recipient-phone"
+                  label={t('account.addresses.form.recipient_phone')}
+                  description={
+                    saved
+                      ? t('account.addresses.form.recipient_phone_help_saved', {
+                          last4: saved.recipient_phone_last4,
+                        })
+                      : t('account.addresses.form.recipient_phone_help')
+                  }
+                  value={field.state.value}
+                  errors={field.state.meta.errors}
+                  onChange={(value) => changeAndRecheck(field, value)}
+                  onBlur={field.handleBlur}
+                />
+              )}
+            </form.Field>
+          </div>
+        </div>
         <LocationPinField
           id="address-location"
           value={pinDropped ? null : location}
@@ -508,182 +514,199 @@ export function AddressForm({
             void fill.look(pin)
           }}
         />
-        <form.Field
-          name="province_code"
-          validators={{
-            onBlur: ({ value }) => chosenError(value, t('account.addresses.form.province_rule')),
-          }}
-        >
-          {(field) => (
-            <ChoiceField
-              id="address-province"
-              label={t('account.addresses.form.province')}
-              value={field.state.value}
-              options={provinceItems.map((province) => ({
-                value: province.code,
-                label: province.name,
-              }))}
-              placeholder={t('account.addresses.form.province_placeholder')}
-              errors={field.state.meta.errors}
-              onChange={(value) => {
-                if (value === field.state.value) return
-                changeAndRecheck(field, value)
-                clearAfter('province_code')
+        <div className="grid grid-cols-6 items-start gap-x-3 gap-y-5">
+          <div className="col-span-6 @xs:col-span-3">
+            <form.Field
+              name="province_code"
+              validators={{
+                onBlur: ({ value }) =>
+                  chosenError(value, t('account.addresses.form.province_rule')),
               }}
-            />
-          )}
-        </form.Field>
-        <form.Field
-          name="district_code"
-          validators={{
-            onBlur: ({ value }) => chosenError(value, t('account.addresses.form.district_rule')),
-          }}
-        >
-          {(field) => (
-            <div className="space-y-2">
-              <ChoiceField
-                id="address-district"
-                label={t('account.addresses.form.district')}
-                value={field.state.value}
-                options={districtItems.map((district) => ({
-                  value: district.code,
-                  label: district.name,
-                }))}
-                placeholder={placeholderFor(
-                  districts.state,
-                  t('account.addresses.form.district_waiting'),
-                  t('account.addresses.form.district_placeholder')
-                )}
-                disabled={districts.state.status !== 'ready'}
-                errors={field.state.meta.errors}
-                onChange={(value) => {
-                  if (value === field.state.value) return
-                  changeAndRecheck(field, value)
-                  clearAfter('district_code')
-                }}
-              />
-              <LoadFailed state={districts.state} onRetry={districts.retry} />
-            </div>
-          )}
-        </form.Field>
-        <form.Field
-          name="local_level_code"
-          validators={{
-            onBlur: ({ value }) => chosenError(value, t('account.addresses.form.local_level_rule')),
-          }}
-        >
-          {(field) => (
-            <div className="space-y-2">
-              <ComboboxField
-                id="address-local-level"
-                label={t('account.addresses.form.local_level')}
-                description={
-                  retired
-                    ? t('account.addresses.form.local_level_retired')
-                    : t('account.addresses.form.local_level_help')
-                }
-                value={field.state.value}
-                options={localLevelItems.map((localLevel) => ({
-                  value: localLevel.code,
-                  label: localLevel.name,
-                }))}
-                placeholder={placeholderFor(
-                  localLevels.state,
-                  t('account.addresses.form.local_level_waiting'),
-                  t('account.addresses.form.local_level_placeholder')
-                )}
-                searchLabel={t('account.addresses.form.local_level_search')}
-                emptyText={t('account.addresses.form.local_level_none')}
-                disabled={localLevels.state.status !== 'ready'}
-                errors={field.state.meta.errors}
-                onChange={(value) => {
-                  if (value === field.state.value) return
-                  changeAndRecheck(field, value)
-                  clearAfter('local_level_code')
-                  // Back on the saved local level, its saved ward comes back too: a retired
-                  // unit's ward cannot be chosen again, and the place is then unchanged.
-                  if (saved && value === saved.local_level_code) {
-                    form.setFieldValue('ward_no', String(saved.ward_no))
+            >
+              {(field) => (
+                <ChoiceField
+                  id="address-province"
+                  label={t('account.addresses.form.province')}
+                  value={field.state.value}
+                  options={provinceItems.map((province) => ({
+                    value: province.code,
+                    label: province.name,
+                  }))}
+                  placeholder={t('account.addresses.form.province_placeholder')}
+                  errors={field.state.meta.errors}
+                  onChange={(value) => {
+                    if (value === field.state.value) return
+                    changeAndRecheck(field, value)
+                    clearAfter('province_code')
+                  }}
+                />
+              )}
+            </form.Field>
+          </div>
+          <div className="col-span-6 @xs:col-span-3">
+            <form.Field
+              name="district_code"
+              validators={{
+                onBlur: ({ value }) =>
+                  chosenError(value, t('account.addresses.form.district_rule')),
+              }}
+            >
+              {(field) => (
+                <div className="space-y-2">
+                  <ChoiceField
+                    id="address-district"
+                    label={t('account.addresses.form.district')}
+                    value={field.state.value}
+                    options={districtItems.map((district) => ({
+                      value: district.code,
+                      label: district.name,
+                    }))}
+                    placeholder={placeholderFor(
+                      districts.state,
+                      t('account.addresses.form.district_waiting'),
+                      t('account.addresses.form.district_placeholder')
+                    )}
+                    disabled={districts.state.status !== 'ready'}
+                    errors={field.state.meta.errors}
+                    onChange={(value) => {
+                      if (value === field.state.value) return
+                      changeAndRecheck(field, value)
+                      clearAfter('district_code')
+                    }}
+                  />
+                  <LoadFailed state={districts.state} onRetry={districts.retry} />
+                </div>
+              )}
+            </form.Field>
+          </div>
+          <div className="col-span-6 @xl:col-span-4">
+            <form.Field
+              name="local_level_code"
+              validators={{
+                onBlur: ({ value }) =>
+                  chosenError(value, t('account.addresses.form.local_level_rule')),
+              }}
+            >
+              {(field) => (
+                <div className="space-y-2">
+                  <ComboboxField
+                    id="address-local-level"
+                    label={t('account.addresses.form.local_level')}
+                    description={
+                      retired
+                        ? t('account.addresses.form.local_level_retired')
+                        : t('account.addresses.form.local_level_help')
+                    }
+                    value={field.state.value}
+                    options={localLevelItems.map((localLevel) => ({
+                      value: localLevel.code,
+                      label: localLevel.name,
+                    }))}
+                    placeholder={placeholderFor(
+                      localLevels.state,
+                      t('account.addresses.form.local_level_waiting'),
+                      t('account.addresses.form.local_level_placeholder')
+                    )}
+                    searchLabel={t('account.addresses.form.local_level_search')}
+                    emptyText={t('account.addresses.form.local_level_none')}
+                    disabled={localLevels.state.status !== 'ready'}
+                    errors={field.state.meta.errors}
+                    onChange={(value) => {
+                      if (value === field.state.value) return
+                      changeAndRecheck(field, value)
+                      clearAfter('local_level_code')
+                      // Back on the saved local level, its saved ward comes back too: a retired
+                      // unit's ward cannot be chosen again, and the place is then unchanged.
+                      if (saved && value === saved.local_level_code) {
+                        form.setFieldValue('ward_no', String(saved.ward_no))
+                      }
+                    }}
+                  />
+                  <LoadFailed state={localLevels.state} onRetry={localLevels.retry} />
+                </div>
+              )}
+            </form.Field>
+          </div>
+          <div className="col-span-6 @xs:col-span-2">
+            <form.Field
+              name="ward_no"
+              validators={{
+                onBlur: ({ value }) => chosenError(value, t('account.addresses.form.ward_rule')),
+              }}
+            >
+              {(field) => (
+                <ChoiceField
+                  id="address-ward"
+                  label={t('account.addresses.form.ward')}
+                  value={field.state.value}
+                  options={wards.map((ward) => ({ value: ward, label: ward }))}
+                  placeholder={
+                    localLevelCode === ''
+                      ? t('account.addresses.form.ward_waiting')
+                      : t('account.addresses.form.ward_placeholder')
                   }
-                }}
-              />
-              <LoadFailed state={localLevels.state} onRetry={localLevels.retry} />
-            </div>
-          )}
-        </form.Field>
-        <form.Field
-          name="ward_no"
-          validators={{
-            onBlur: ({ value }) => chosenError(value, t('account.addresses.form.ward_rule')),
-          }}
-        >
-          {(field) => (
-            <ChoiceField
-              id="address-ward"
-              label={t('account.addresses.form.ward')}
-              value={field.state.value}
-              options={wards.map((ward) => ({ value: ward, label: ward }))}
-              placeholder={
-                localLevelCode === ''
-                  ? t('account.addresses.form.ward_waiting')
-                  : t('account.addresses.form.ward_placeholder')
-              }
-              disabled={!offeredLocalLevel}
-              errors={field.state.meta.errors}
-              onChange={(value) => changeAndRecheck(field, value)}
-            />
-          )}
-        </form.Field>
-        <form.Field
-          name="area_tole"
-          validators={{
-            onBlur: ({ value }) =>
-              boundedError(
-                value,
-                areaLimit,
-                t('account.addresses.form.area_tole_rule', {
-                  min: areaLimit.min,
-                  max: areaLimit.max,
-                })
-              ),
-          }}
-        >
-          {(field) => (
-            <TextField
-              id="address-area-tole"
-              label={t('account.addresses.form.area_tole')}
-              autoComplete="shipping address-line1"
-              value={field.state.value}
-              errors={field.state.meta.errors}
-              onChange={(value) => changeAndRecheck(field, value)}
-              onBlur={field.handleBlur}
-            />
-          )}
-        </form.Field>
-        <form.Field
-          name="street_landmark"
-          validators={{
-            onBlur: ({ value }) =>
-              optionalError(
-                value,
-                landmarkLimit,
-                t('account.addresses.form.street_landmark_rule', { max: landmarkLimit.max })
-              ),
-          }}
-        >
-          {(field) => (
-            <TextField
-              id="address-street-landmark"
-              label={t('account.addresses.form.street_landmark')}
-              description={t('account.addresses.form.street_landmark_help')}
-              autoComplete="shipping address-line2"
-              value={field.state.value}
-              errors={field.state.meta.errors}
-              onChange={(value) => changeAndRecheck(field, value)}
-              onBlur={field.handleBlur}
-            />
-          )}
-        </form.Field>
+                  disabled={!offeredLocalLevel}
+                  errors={field.state.meta.errors}
+                  onChange={(value) => changeAndRecheck(field, value)}
+                />
+              )}
+            </form.Field>
+          </div>
+          <div className="col-span-6 @xs:col-span-4 @xl:col-span-3">
+            <form.Field
+              name="area_tole"
+              validators={{
+                onBlur: ({ value }) =>
+                  boundedError(
+                    value,
+                    areaLimit,
+                    t('account.addresses.form.area_tole_rule', {
+                      min: areaLimit.min,
+                      max: areaLimit.max,
+                    })
+                  ),
+              }}
+            >
+              {(field) => (
+                <TextField
+                  id="address-area-tole"
+                  label={t('account.addresses.form.area_tole')}
+                  autoComplete="shipping address-line1"
+                  value={field.state.value}
+                  errors={field.state.meta.errors}
+                  onChange={(value) => changeAndRecheck(field, value)}
+                  onBlur={field.handleBlur}
+                />
+              )}
+            </form.Field>
+          </div>
+          <div className="col-span-6 @xl:col-span-3">
+            <form.Field
+              name="street_landmark"
+              validators={{
+                onBlur: ({ value }) =>
+                  optionalError(
+                    value,
+                    landmarkLimit,
+                    t('account.addresses.form.street_landmark_rule', { max: landmarkLimit.max })
+                  ),
+              }}
+            >
+              {(field) => (
+                <TextField
+                  id="address-street-landmark"
+                  label={t('account.addresses.form.street_landmark')}
+                  description={t('account.addresses.form.street_landmark_help')}
+                  autoComplete="shipping address-line2"
+                  value={field.state.value}
+                  errors={field.state.meta.errors}
+                  onChange={(value) => changeAndRecheck(field, value)}
+                  onBlur={field.handleBlur}
+                />
+              )}
+            </form.Field>
+          </div>
+        </div>
         {offerDefault && (
           <form.Field name="is_default">
             {(field) => (
