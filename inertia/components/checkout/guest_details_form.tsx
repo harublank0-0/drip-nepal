@@ -185,6 +185,14 @@ export function GuestDetailsForm({
   const provinceCode = useStore(form.store, (state) => state.values.address.province_code)
   const districtCode = useStore(form.store, (state) => state.values.address.district_code)
   const localLevelCode = useStore(form.store, (state) => state.values.address.local_level_code)
+  // A pin taken before the place was complete belongs to the first complete one.
+  const place = useStore(form.store, ({ values: { address } }) => placeKey(address))
+  const unbound = useStore(form.store, ({ values: { address } }) =>
+    Boolean(address.location && address.location_for === '')
+  )
+  useEffect(() => {
+    if (unbound && place !== '') form.setFieldValue('address.location_for', place)
+  }, [form, unbound, place])
   // A pin taken for another place is not used (`pinFor`), and the control says so.
   const pinDropped = useStore(form.store, ({ values: { address } }) =>
     Boolean(address.location && !pinFor(address.location, address.location_for, address))

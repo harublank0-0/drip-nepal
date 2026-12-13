@@ -76,11 +76,19 @@ export function LocationPinField({
     return value ? `${text} ${t('account.addresses.form.location_kept')}` : text
   }
 
+  // Why the last try failed, or null.
+  function refusal() {
+    if (status === 'denied') return t('account.addresses.form.location_denied')
+    if (status === 'unavailable') return t('account.addresses.form.location_unavailable')
+    if (status === 'outside') return t('account.addresses.form.location_outside')
+    return null
+  }
+
   function message() {
     if (status === 'locating') return t('account.addresses.form.location_locating')
-    if (status === 'denied') return failure(t('account.addresses.form.location_denied'))
-    if (status === 'unavailable') return failure(t('account.addresses.form.location_unavailable'))
-    if (status === 'outside') return failure(t('account.addresses.form.location_outside'))
+    // A failed try never hides the note, which says the pin is not used.
+    const failed = refusal()
+    if (failed) return note ? `${failed} ${note}` : failure(failed)
     if (note) return note
     if (!value) return null
     const metres = value.accuracy_m

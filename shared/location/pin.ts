@@ -79,7 +79,8 @@ export function placeKey(place: PinPlace): string {
 /**
  * The pin that goes with this address. A pin belongs to the place it was taken
  * for: another district or ward leaves it out, and the same one brings it back.
- * One taken before the place was chosen ('') goes with what is chosen next.
+ * One taken before the place was complete ('') goes with what is chosen next, and
+ * the forms then give it that place.
  */
 export const pinFor = (location: LocationPin | null, takenFor: string, place: PinPlace) =>
   location && (takenFor === '' || takenFor === placeKey(place)) ? location : null

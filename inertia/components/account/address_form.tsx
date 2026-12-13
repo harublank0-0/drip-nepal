@@ -317,6 +317,14 @@ export function AddressForm({
   const districtCode = useStore(form.store, (state) => state.values.district_code)
   const localLevelCode = useStore(form.store, (state) => state.values.local_level_code)
   const location = useStore(form.store, (state) => state.values.location)
+  // A pin taken before the place was complete belongs to the first complete one.
+  const place = useStore(form.store, ({ values }) => placeKey(values))
+  const unbound = useStore(form.store, ({ values }) =>
+    Boolean(values.location && values.location_for === '')
+  )
+  useEffect(() => {
+    if (unbound && place !== '') form.setFieldValue('location_for', place)
+  }, [form, unbound, place])
   // A pin taken for another place is not used (`pinFor`), and the control says so.
   const pinDropped = useStore(form.store, ({ values }) =>
     Boolean(values.location && !pinFor(values.location, values.location_for, values))
