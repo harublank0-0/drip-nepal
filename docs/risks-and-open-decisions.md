@@ -245,6 +245,20 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-13 by product owner: search for a place and move the pin
+Ruling: The delivery location can be found by searching for a place (Photon, on
+        OpenStreetMap data) and the pin can be moved on the map. The province, district
+        and ward lists are searchable. Leaflet draws the map from OpenStreetMap's tiles,
+        loaded only when there is a pin.
+Evidence: The current-location button works only at the delivery address; a sender
+          elsewhere had no way to set it. Nominatim's rules forbid search-as-you-type,
+          Photon allows reasonable use. The tech lead recommended Photon.
+ADR: none
+Docs updated: 01 (AC-FR-IAM-012-8); 03 §11.1; 06 §9.1, §13.2; openapi.yaml; 07 §7.3;
+              08 §4.3; 09 (PLACE_SEARCH_URL); 10 §6  |  Status: Decided
+```
+
+```text
 Not an OD — Decided 2026-12-13 by product owner: fill the address from the location
 Ruling: "Use my current location" also fills province, district, local level, ward and
         area, and shows a map preview. Both use OpenStreetMap (Nominatim and its embed),

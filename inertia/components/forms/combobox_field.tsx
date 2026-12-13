@@ -16,8 +16,8 @@ import { useControlSize } from '~/components/forms/control_size'
 import { FormFieldError } from '~/components/forms/form_field_error'
 
 /*
- * A labelled choice from a list too long to scan (docs/08 §4.3 `AddressForm`
- * local level; §9.2 "Comboboxes"), on the `popover` and `command`
+ * A labelled choice from a list you can search (docs/08 §4.3 `AddressForm`'s
+ * province, district, local level and ward; §9.2 "Comboboxes"), on the `popover` and `command`
  * primitives: the field is a button that names the choice, and opens a list
  * you type to filter, move through with Up and Down, choose from with Enter
  * and close with Escape; focus goes back to the button. The chosen name is
@@ -44,6 +44,7 @@ export function ComboboxField({
   emptyText,
   description,
   disabled = false,
+  searchInputMode,
 }: {
   id: string
   label: string
@@ -56,6 +57,8 @@ export function ComboboxField({
   emptyText: string
   description?: string
   disabled?: boolean
+  // `numeric` for a list of numbers, such as wards.
+  searchInputMode?: 'numeric'
 }) {
   const [open, setOpen] = useState(false)
   const contentId = useId()
@@ -97,10 +100,14 @@ export function ComboboxField({
           id={contentId}
           aria-label={label}
           align="start"
-          className="w-(--radix-popover-trigger-width) p-0 animate-none!"
+          className="w-(--radix-popover-trigger-width) min-w-48 p-0 animate-none!"
         >
           <Command>
-            <CommandInput aria-label={searchLabel} placeholder={searchLabel} />
+            <CommandInput
+              aria-label={searchLabel}
+              placeholder={searchLabel}
+              inputMode={searchInputMode}
+            />
             <CommandList label={label}>
               <CommandEmpty>{emptyText}</CommandEmpty>
               <CommandGroup>

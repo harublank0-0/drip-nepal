@@ -26,6 +26,7 @@ router
     router
       .post('/locations/address-lookup', [LocationsController, 'lookUpAddress'])
       .as('lookUpAddress')
+    router.post('/locations/place-search', [LocationsController, 'searchPlaces']).as('searchPlaces')
     router.get('/catalog/categories', [CatalogController, 'listCategories']).as('listCategories')
     router.get('/catalog/attributes', [CatalogController, 'listAttributes']).as('listAttributes')
     router.get('/catalog/products', [CatalogController, 'listProducts']).as('listProducts')

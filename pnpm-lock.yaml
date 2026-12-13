@@ -112,6 +112,9 @@ importers:
       intl-messageformat:
         specifier: ^12.1.5
         version: 12.1.5
+      leaflet:
+        specifier: 1.9.4
+        version: 1.9.4
       lucide-react:
         specifier: ^1.17.0
         version: 1.21.0(react@19.2.7)
@@ -203,6 +206,9 @@ importers:
       '@tanstack/react-form-devtools':
         specifier: ^0.2.29
         version: 0.2.29(@types/react@19.2.17)(csstype@3.2.3)(react@19.2.7)(solid-js@1.9.13)
+      '@types/leaflet':
+        specifier: 1.9.23
+        version: 1.9.23
       '@types/luxon':
         specifier: ^3.7.1
         version: 3.7.2
@@ -4436,6 +4442,12 @@ packages:
         integrity: sha512-GhdPgy1el4/ImP05X05Uw4cw2/M93BCUmnEvWZNStlCzEKME4Fkk+YpoA5OiHNQmoS7Cafb8Xa3Pya8m1Qrzeg==,
       }
 
+  '@types/geojson@7946.0.16':
+    resolution:
+      {
+        integrity: sha512-6C8nqWur3j98U6+lXDfTUWIfgvZU+EumvpHKcYjujKH7woYyLj2sUmff0tRhrqM7BohUw7Pz3ZB1jj2gW9Fvmg==,
+      }
+
   '@types/he@1.2.3':
     resolution:
       {
@@ -4446,6 +4458,12 @@ packages:
     resolution:
       {
         integrity: sha512-5+fP8P8MFNC+AyZCDxrB2pkZFPGzqQWUzpSeuuVLvm8VMcorNYavBqoFcxK8bQz4Qsbn4oUEEem4wDLfcysGHA==,
+      }
+
+  '@types/leaflet@1.9.23':
+    resolution:
+      {
+        integrity: sha512-rpvCoR7fQ2I4tFGIDjuyRAXl25e9YiJ9eE7AdJY5aJF8tkgg4ph3fRb9zafM6ZB1YO5LYziZQwh/vW3IOat/+Q==,
       }
 
   '@types/luxon@3.7.2':
@@ -7703,6 +7721,12 @@ packages:
     peerDependenciesMeta:
       axios:
         optional: true
+
+  leaflet@1.9.4:
+    resolution:
+      {
+        integrity: sha512-nxS1ynzJOmOlHp+iL3FyWqK89GtNL8U8rvlMOsQdTTssxZwCXh8N2NB3GDQOL+YR3XnWyZAxwQixURb+FA74PA==,
+      }
 
   levn@0.4.1:
     resolution:
@@ -13397,9 +13421,15 @@ snapshots:
 
   '@types/estree@1.0.9': {}
 
+  '@types/geojson@7946.0.16': {}
+
   '@types/he@1.2.3': {}
 
   '@types/json-schema@7.0.15': {}
+
+  '@types/leaflet@1.9.23':
+    dependencies:
+      '@types/geojson': 7946.0.16
 
   '@types/luxon@3.7.2': {}
 
@@ -15379,6 +15409,8 @@ snapshots:
       es-toolkit: 1.53.2
     optionalDependencies:
       axios: 1.21.1
+
+  leaflet@1.9.4: {}
 
   levn@0.4.1:
     dependencies:

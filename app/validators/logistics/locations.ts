@@ -1,5 +1,7 @@
 import vine from '@vinejs/vine'
 import { NEPAL_BOUNDS } from '#shared/location/pin'
+import { PLACE_QUERY } from '#shared/location/search'
+import { nfcText } from '#validators/support/nfc_text'
 
 /*
  * The query of the address cascades (docs/06 §13.2 `listDistricts`,
@@ -26,4 +28,13 @@ export const lookUpAddressValidator = vine.create({
   longitude: vine
     .number({ strict: true })
     .range([NEPAL_BOUNDS.longitude.min, NEPAL_BOUNDS.longitude.max]),
+})
+
+/*
+ * The body of `searchPlaces` (docs/06 §13.2): the words typed, in the body so
+ * they are never in a URL that gets logged.
+ */
+// `words`, not `query`: the typed client keeps `query` for the query string.
+export const searchPlacesValidator = vine.create({
+  words: nfcText(PLACE_QUERY),
 })

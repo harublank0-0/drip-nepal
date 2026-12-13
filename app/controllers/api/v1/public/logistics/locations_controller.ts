@@ -1,12 +1,14 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { closedQuery, invalidParameter } from '#controllers/support/cursor'
 import { lookUpAddress } from '#modules/logistics/actions/look_up_address'
+import { searchPlaces } from '#modules/logistics/actions/search_places'
 import { activeDistricts, activeLocalLevels, activeProvinces } from '#modules/logistics/queries'
 import { localLevelJson, placeJson } from '#transformers/logistics/location_transformer'
 import {
   listDistrictsValidator,
   listLocalLevelsValidator,
   lookUpAddressValidator,
+  searchPlacesValidator,
 } from '#validators/logistics/locations'
 import { assertKnownMembers } from '#validators/support/strict_keys'
 
@@ -57,5 +59,13 @@ export default class LocationsController {
     assertKnownMembers(ctx.request.body(), ['latitude', 'longitude'])
     const input = await ctx.request.validateUsing(lookUpAddressValidator)
     return { data: await lookUpAddress(input.latitude, input.longitude, { logger: ctx.logger }) }
+  }
+
+  // searchPlaces: places by name for the delivery pin, best effort.
+  async searchPlaces(ctx: HttpContext) {
+    closedQuery(ctx, [])
+    assertKnownMembers(ctx.request.body(), ['words'])
+    const input = await ctx.request.validateUsing(searchPlacesValidator)
+    return { data: await searchPlaces(input.words, { logger: ctx.logger }) }
   }
 }

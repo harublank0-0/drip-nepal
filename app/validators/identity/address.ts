@@ -1,6 +1,6 @@
 import vine from '@vinejs/vine'
 import { ADDRESS_LIMITS } from '#shared/constants/limits'
-import { NEPAL_BOUNDS, PIN_ACCURACY_MAX_M } from '#shared/location/pin'
+import { NEPAL_BOUNDS, PIN_ACCURACY_MAX_M, PIN_NEAR_MAX } from '#shared/location/pin'
 import { nepalMobile } from '#validators/support/nepal_mobile'
 import { nfcText } from '#validators/support/nfc_text'
 
@@ -78,6 +78,7 @@ export const locationPin = () =>
       .number({ strict: true })
       .range([NEPAL_BOUNDS.longitude.min, NEPAL_BOUNDS.longitude.max]),
     accuracy_m: vine.number({ strict: true }).range([0, PIN_ACCURACY_MAX_M]),
+    near: nfcText({ min: 1, max: PIN_NEAR_MAX }).optional(),
   })
 
 export const createAddressValidator = vine.create({

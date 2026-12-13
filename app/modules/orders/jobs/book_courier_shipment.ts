@@ -80,16 +80,30 @@ function recipientFrom(snapshot: Snapshot) {
   }
 }
 
+// The courier's delivery note holds 100 characters.
+const NOTE_MAX = 100
+const fit = (value: string, length: number) => {
+  const points = [...value]
+  return points.length <= length ? value : `${points.slice(0, length - 1).join('')}…`
+}
+
 // The courier takes no coordinates, so the pin travels as a map link in the delivery note.
 function deliveryNote(snapshot: Snapshot) {
   const value = snapshot.location_pin_enc
   const pin =
     typeof value === 'string' ? openPin(value, 'orders.shipping_address.location_pin_enc') : null
   if (!pin) return null
-  // A rider reads a link as the door, so a rough reading says how rough it is. The longest
-  // note is 96 characters, inside the courier's 100.
+  const url = mapsUrl(pin)
+  // A searched pin is on the place, not the door, so the note names the place, cut to fit the
+  // courier's 100 characters.
+  if (pin.near) {
+    // The place's own name, before where it is: the address already says that.
+    const [name] = pin.near.split(',')
+    return `Near ${fit(name, NOTE_MAX - url.length - 'Near : '.length)}: ${url}`
+  }
+  // A rider reads a link as the door, so a rough reading says how rough it is.
   const label = isRough(pin) ? `Map (within about ${pin.accuracy_m} m)` : 'Map'
-  return `${label}: ${mapsUrl(pin)}`
+  return `${label}: ${url}`
 }
 
 async function loadBooking(shipmentId: string, shopId: string) {

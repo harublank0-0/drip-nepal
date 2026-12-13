@@ -14,7 +14,6 @@ import { t } from '~/lib/checkout_text'
 import { Button } from '~/components/ui/button'
 import { TextField } from '~/components/forms/text_field'
 import { NepalPhoneInput } from '~/components/forms/nepal_phone_input'
-import { ChoiceField } from '~/components/forms/choice_field'
 import { ComboboxField } from '~/components/forms/combobox_field'
 import { LocationPinField } from '~/components/forms/location_pin'
 import { ErrorSummary } from '~/components/forms/error_summary'
@@ -44,7 +43,7 @@ import type {
  * each with its `autocomplete` token (08 §6.5, SC 1.3.5).
  *
  * The place fields are the address form's, built the same way from the same
- * parts (`useCascade`, `ChoiceField`, `ComboboxField`, and the client rules and
+ * parts (`useCascade`, `ComboboxField`, and the client rules and
  * the select size that `address_form.tsx` exports): each list is read when the
  * one before it is chosen, only places of the reference data can be chosen,
  * choosing a place clears the choices after it, and the ward runs from 1 to the
@@ -311,10 +310,12 @@ export function GuestDetailsForm({
             value={pinDropped ? null : field.state.value}
             note={pinDropped ? accountText('account.addresses.form.location_moved') : undefined}
             fill={{ state: fill.state, differs, useGuess: fill.useGuess }}
-            onChange={(pin) => {
+            onChange={(pin, source) => {
               field.handleChange(pin)
               form.setFieldValue('address.location_for', placeKey(form.state.values.address))
-              void fill.look(pin)
+              // Fine-tuning a pin does not re-read an address already chosen.
+              if (source === 'move' && placeKey(form.state.values.address) !== '') fill.reset()
+              else void fill.look(pin)
             }}
           />
         )}
@@ -329,8 +330,10 @@ export function GuestDetailsForm({
             }}
           >
             {(field) => (
-              <ChoiceField
+              <ComboboxField
                 id="guest-province"
+                searchLabel={accountText('account.addresses.form.province_search')}
+                emptyText={accountText('account.addresses.form.province_none')}
                 label={accountText('account.addresses.form.province')}
                 value={field.state.value}
                 options={provinces.map((province) => ({
@@ -358,8 +361,10 @@ export function GuestDetailsForm({
           >
             {(field) => (
               <div className="space-y-2">
-                <ChoiceField
+                <ComboboxField
                   id="guest-district"
+                  searchLabel={accountText('account.addresses.form.district_search')}
+                  emptyText={accountText('account.addresses.form.district_none')}
                   label={accountText('account.addresses.form.district')}
                   value={field.state.value}
                   options={districtItems.map((district) => ({
@@ -432,8 +437,11 @@ export function GuestDetailsForm({
             }}
           >
             {(field) => (
-              <ChoiceField
+              <ComboboxField
                 id="guest-ward"
+                searchLabel={accountText('account.addresses.form.ward_search')}
+                emptyText={accountText('account.addresses.form.ward_none')}
+                searchInputMode="numeric"
                 label={accountText('account.addresses.form.ward')}
                 value={field.state.value}
                 options={wards.map((ward) => ({ value: ward, label: ward }))}

@@ -4324,6 +4324,55 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
 
+  /api/v1/locations/place-search:
+    post:
+      operationId: searchPlaces
+      tags: [Public]
+      summary: Places by name, for the delivery location pin
+      description: |
+        Actor: anyone, signed in or not. The server asks Photon, the search on OpenStreetMap
+        data, for places inside Nepal, in English, and answers up to five with their names and
+        points. Best effort: busy (two a second for the whole site), failing or unknown words
+        answer an empty list with 200. The words can be an address, so they are in the body and
+        never logged. The data is OpenStreetMap's (ODbL), credited under the list.
+        Limits (06 §9.1): `place_search_ip`, 30 a minute per client network. T-IAM-115.
+      x-release: R1·M5
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SearchPlacesRequest' }
+            examples:
+              mall:
+                value: { words: Civil Mall }
+      responses:
+        '200':
+          description: The places found; empty when none or the search could not be asked.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlaceList' }
+              examples:
+                mall:
+                  value:
+                    data:
+                      - name: Civil Mall
+                        context: Sundhara, Kathmandu
+                        latitude: 27.6992
+                        longitude: 85.3123
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
   /api/v1/checkout/quote:
     post:
       operationId: quoteCheckout
@@ -9436,7 +9485,14 @@ components:
           type: number
           minimum: 0
           maximum: 100000
-          description: The radius of the reading, as the browser reports it.
+          description: |
+            The radius of the reading, as the browser reports it; 0 for a point the customer
+            chose by searching or by moving the marker.
+        near:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: The searched place's name, while the pin is still on it.
     LookUpAddressRequest:
       type: object
       description: A delivery pin's point, inside Nepal; any other member is 422 `unknown_field`.
@@ -9460,6 +9516,30 @@ components:
             local_level_code: { type: [string, 'null'], pattern: '^[1-7][0-9]{4}$' }
             ward_no: { type: [integer, 'null'], minimum: 1, maximum: 40 }
             area_tole: { type: [string, 'null'], minLength: 2, maxLength: 200 }
+    SearchPlacesRequest:
+      type: object
+      description: The words to search for; any other member is 422 `unknown_field`.
+      additionalProperties: false
+      required: [words]
+      properties:
+        words: { type: string, minLength: 3, maxLength: 100 }
+    PlaceList:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, context, latitude, longitude]
+            properties:
+              name: { type: string, minLength: 1, maxLength: 80 }
+              context: { type: string, maxLength: 80 }
+              latitude: { type: number, minimum: 26, maximum: 30.5 }
+              longitude: { type: number, minimum: 80, maximum: 88.3 }
     AddressResponse:
       type: object
       description: The 201 of `createAddress` and the 200 of `updateAddress`.
