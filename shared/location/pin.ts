@@ -57,3 +57,29 @@ export function readPin(coords: {
     accuracy_m: Math.min(Math.max(coords.accuracy, 0), PIN_ACCURACY_MAX_M),
   })
 }
+
+type PinPlace = {
+  province_code: string
+  district_code: string
+  local_level_code: string
+  ward_no: string | number
+}
+
+/** The place a pin was taken for, as one value; '' while any part of it is unchosen. */
+export function placeKey(place: PinPlace): string {
+  const parts = [
+    place.province_code,
+    place.district_code,
+    place.local_level_code,
+    String(place.ward_no),
+  ]
+  return parts.includes('') ? '' : parts.join('/')
+}
+
+/**
+ * The pin that goes with this address. A pin belongs to the place it was taken
+ * for: another district or ward leaves it out, and the same one brings it back.
+ * One taken before the place was chosen ('') goes with what is chosen next.
+ */
+export const pinFor = (location: LocationPin | null, takenFor: string, place: PinPlace) =>
+  location && (takenFor === '' || takenFor === placeKey(place)) ? location : null

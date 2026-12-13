@@ -354,6 +354,7 @@ test.group('T-UI-017 the placeOrder body', () => {
       area_tole: ' Thamel ',
       street_landmark: ' ',
       location: null,
+      location_for: '',
     },
   }
 

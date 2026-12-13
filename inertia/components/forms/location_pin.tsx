@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { MapPinIcon } from 'lucide-react'
 import { isRough, mapsUrl, readPin, type LocationPin } from '@shared/location/pin'
 import { PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
@@ -12,8 +12,9 @@ import { Field, FieldDescription } from '~/components/ui/field'
  * the browser asks for permission when the button is used, never on load. The
  * reading is shown with how accurate it is, can be checked on Google Maps,
  * taken again or removed, and one wider than 100 m is called rough. A refusal,
- * a failure or a place outside Nepal is said in words and the address goes on
- * without it. Coordinates are never printed.
+ * a failure or a place outside Nepal is said in words, with whether an earlier
+ * reading is kept, and the address goes on either way. Coordinates are never
+ * printed.
  */
 type Status = 'idle' | 'locating' | 'denied' | 'unavailable' | 'outside'
 
@@ -34,6 +35,17 @@ export function LocationPinField({
 }) {
   const [status, setStatus] = useState<Status>('idle')
   const locating = status === 'locating'
+  const main = useRef<HTMLButtonElement>(null)
+  // The reading being waited for: "Remove" moves on, so a late answer is ignored.
+  const reading = useRef(0)
+
+  function remove() {
+    reading.current += 1
+    setStatus('idle')
+    onChange(null)
+    // The button that was pressed leaves the page with the pin (WCAG 2.4.3).
+    main.current?.focus()
+  }
 
   function locate() {
     if (locating) return
@@ -42,22 +54,33 @@ export function LocationPinField({
       return
     }
     setStatus('locating')
+    reading.current += 1
+    const asked = reading.current
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
+        if (asked !== reading.current) return
         const pin = readPin(coords)
         setStatus(pin ? 'idle' : 'outside')
         if (pin) onChange(pin)
       },
-      (error) => setStatus(error.code === error.PERMISSION_DENIED ? 'denied' : 'unavailable'),
+      (error) => {
+        if (asked !== reading.current) return
+        setStatus(error.code === error.PERMISSION_DENIED ? 'denied' : 'unavailable')
+      },
       { enableHighAccuracy: true, timeout: WAIT_MS, maximumAge: 0 }
     )
   }
 
+  // Why the last try gave no pin, and that the one added before is still there.
+  function failure(text: string) {
+    return value ? `${text} ${t('account.addresses.form.location_kept')}` : text
+  }
+
   function message() {
     if (status === 'locating') return t('account.addresses.form.location_locating')
-    if (status === 'denied') return t('account.addresses.form.location_denied')
-    if (status === 'unavailable') return t('account.addresses.form.location_unavailable')
-    if (status === 'outside') return t('account.addresses.form.location_outside')
+    if (status === 'denied') return failure(t('account.addresses.form.location_denied'))
+    if (status === 'unavailable') return failure(t('account.addresses.form.location_unavailable'))
+    if (status === 'outside') return failure(t('account.addresses.form.location_outside'))
     if (note) return note
     if (!value) return null
     const metres = value.accuracy_m
@@ -77,6 +100,7 @@ export function LocationPinField({
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}
         <Button
+          ref={main}
           id={id}
           type="button"
           variant="outline"
@@ -95,21 +119,14 @@ export function LocationPinField({
             <a href={mapsUrl(value)} target="_blank" rel="noreferrer" className={LINK}>
               {t('account.addresses.form.location_check')}
             </a>
-            <button
-              type="button"
-              className={LINK}
-              onClick={() => {
-                setStatus('idle')
-                onChange(null)
-              }}
-            >
+            <button type="button" className={LINK} onClick={remove}>
               {t('account.addresses.form.location_remove')}
             </button>
           </>
         )}
       </div>
-      {/* Always in the page, so each change is announced (08 §9.1). */}
-      <p role="status" className="text-sm empty:hidden">
+      {/* Always in the page and never hidden, so each change is announced (08 §9.1). */}
+      <p role="status" className="text-sm">
         {message()}
       </p>
     </Field>

@@ -1102,4 +1102,26 @@ test.group("T-CHK-020 the delivery pin of a guest's order", (group) => {
     const order = await orderByNumber(response.body.data.number)
     assert.isNull(order.shipping_address.location_pin_enc)
   })
+
+  test('T-CHK-020 a retry that leaves out a null pin is the same order, not a reused key', async ({
+    assert,
+  }) => {
+    const s = await scenario()
+    const again = key()
+    const first = await place(
+      s.client,
+      guestPlaceBody(TOTAL, s.cart.version, { address: pinnedAddress(null) }),
+      { key: again }
+    )
+    assert.equal(first.status, 201, first.text)
+    const unpinned: Record<string, unknown> = { ...pinnedAddress(null) }
+    delete unpinned.location
+    const retry = await place(
+      s.client,
+      guestPlaceBody(TOTAL, s.cart.version, { address: unpinned }),
+      { key: again, token: s.token }
+    )
+    assert.equal(retry.status, 201, retry.text)
+    assert.equal(retry.body.data.number, first.body.data.number)
+  })
 })

@@ -1,6 +1,6 @@
 import { test } from '@japa/runner'
 import { guestQuoteBody, type GuestValues } from '#shared/ui/checkout_review'
-import { isRough, mapsUrl, readPin } from '#shared/location/pin'
+import { isRough, mapsUrl, pinFor, placeKey, readPin } from '#shared/location/pin'
 
 /*
  * T-UI-064 (the delivery location pin of the address forms; docs/08 §4.3): a
@@ -21,6 +21,7 @@ const values: GuestValues = {
     area_tole: 'Thamel',
     street_landmark: '',
     location: null,
+    location_for: '',
   },
 }
 
@@ -55,5 +56,25 @@ test.group('T-UI-064 the delivery location pin in the address forms', () => {
     assert.notProperty('address' in without ? without.address : {}, 'location')
     const withPin = guestQuoteBody({ ...values, address: { ...values.address, location: pin } })
     assert.deepEqual('address' in withPin ? withPin.address.location : null, pin)
+  })
+
+  test('T-UI-064 a pin belongs to the place it was taken for: another ward leaves it out, the same one brings it back', ({
+    assert,
+  }) => {
+    const takenFor = placeKey(values.address)
+    assert.notEqual(takenFor, '')
+    assert.equal(placeKey({ ...values.address, ward_no: 5 }), takenFor)
+    assert.deepEqual(pinFor(pin, takenFor, values.address), pin)
+    assert.isNull(pinFor(pin, takenFor, { ...values.address, ward_no: '6' }))
+    assert.isNull(pinFor(pin, takenFor, { ...values.address, district_code: '' }))
+    // Taken before the place was chosen: it goes with whatever is chosen next.
+    assert.equal(placeKey({ ...values.address, ward_no: '' }), '')
+    assert.deepEqual(pinFor(pin, '', values.address), pin)
+
+    const moved = guestQuoteBody({
+      ...values,
+      address: { ...values.address, ward_no: '6', location: pin, location_for: takenFor },
+    })
+    assert.notProperty('address' in moved ? moved.address : {}, 'location')
   })
 })

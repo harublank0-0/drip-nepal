@@ -21,6 +21,8 @@ export const PERSONAL_FIELDS: ReadonlySet<string> = new Set([
   'phone',
   'phone_e164',
   'phone_last4',
+  'latitude',
+  'longitude',
   'password',
   'password_hash',
   'security_stamp',

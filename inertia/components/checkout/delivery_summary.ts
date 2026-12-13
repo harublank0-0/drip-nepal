@@ -1,4 +1,4 @@
-import type { LocationPin } from '@shared/location/pin'
+import { pinFor, type LocationPin } from '@shared/location/pin'
 import { t as accountText } from '~/lib/i18n'
 import { t } from '~/lib/checkout_text'
 import type { SavedAddress } from '~/components/account/address_form'
@@ -66,7 +66,7 @@ export function summaryOfGuest(details: GuestDetails): DeliverySummary {
         district: details.names.district,
         province: details.names.province,
         landmark: landmark === '' ? null : landmark,
-      }) + pinned(address.location),
+      }) + pinned(pinFor(address.location, address.location_for, address)),
     district: details.names.district,
   }
 }

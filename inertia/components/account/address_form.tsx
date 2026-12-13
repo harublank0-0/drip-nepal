@@ -4,7 +4,7 @@ import type { Route } from '@tuyau/core/types'
 import type { Problem } from '@shared/api/problem'
 import { ACCOUNT_LIMITS, ADDRESS_LIMITS } from '@shared/constants/limits'
 import { toNepalMobileE164 } from '@shared/format/phone'
-import type { LocationPin } from '@shared/location/pin'
+import { pinFor, placeKey, type LocationPin } from '@shared/location/pin'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
@@ -102,6 +102,8 @@ type Values = {
   area_tole: string
   street_landmark: string
   location: LocationPin | null
+  // The place the pin was taken for (`placeKey`): another place leaves it out.
+  location_for: string
   is_default: boolean
 }
 
@@ -160,6 +162,7 @@ const movedFrom = (value: Values, saved: SavedAddress) =>
 
 function createBody(value: Values): CreateBody {
   const phone = value.recipient_phone.trim()
+  const pin = pinFor(value.location, value.location_for, value)
   return {
     label: trimmedOrNull(value.label),
     recipient_name: value.recipient_name.trim(),
@@ -171,7 +174,7 @@ function createBody(value: Values): CreateBody {
     ward_no: Number(value.ward_no),
     area_tole: value.area_tole.trim(),
     street_landmark: trimmedOrNull(value.street_landmark),
-    ...(value.location ? { location: value.location } : {}),
+    ...(pin ? { location: pin } : {}),
     is_default: value.is_default,
   }
 }
@@ -195,8 +198,10 @@ function changedMembers(value: Values, saved: SavedAddress): UpdateBody {
   if (area !== saved.area_tole) body.area_tole = area
   const landmark = trimmedOrNull(value.street_landmark)
   if (landmark !== saved.street_landmark) body.street_landmark = landmark
-  // Left out, the server keeps the saved pin, and drops it when the place moved.
-  if (!samePin(value.location, saved.location)) body.location = value.location
+  // Left out, the server keeps the saved pin, and drops it when the place moved; so after a
+  // move only a pin taken for the new place is sent, even one with the same numbers.
+  const pin = pinFor(value.location, value.location_for, value)
+  if (movedFrom(value, saved) ? pin !== null : !samePin(pin, saved.location)) body.location = pin
   if (value.is_default && !saved.is_default) body.is_default = true
   return body
 }
@@ -256,6 +261,7 @@ export function AddressForm({
     area_tole: saved?.area_tole ?? '',
     street_landmark: saved?.street_landmark ?? '',
     location: saved?.location ?? null,
+    location_for: saved?.location ? placeKey(saved) : '',
     is_default: false,
   }
   const form = useForm({
@@ -311,13 +317,9 @@ export function AddressForm({
   const districtCode = useStore(form.store, (state) => state.values.district_code)
   const localLevelCode = useStore(form.store, (state) => state.values.local_level_code)
   const location = useStore(form.store, (state) => state.values.location)
-  // The saved pin belongs to the saved place, so it is not shown for another one.
-  const pinDropped = useStore(
-    form.store,
-    (state) =>
-      !!saved?.location &&
-      samePin(state.values.location, saved.location) &&
-      movedFrom(state.values, saved)
+  // A pin taken for another place is not used (`pinFor`), and the control says so.
+  const pinDropped = useStore(form.store, ({ values }) =>
+    Boolean(values.location && !pinFor(values.location, values.location_for, values))
   )
   const districts = useCascade(provinceCode, districtsOf)
   const localLevels = useCascade(districtCode, localLevelsOf)
@@ -651,7 +653,10 @@ export function AddressForm({
           id="address-location"
           value={pinDropped ? null : location}
           note={pinDropped ? t('account.addresses.form.location_moved') : undefined}
-          onChange={(pin) => form.setFieldValue('location', pin)}
+          onChange={(pin) => {
+            form.setFieldValue('location', pin)
+            form.setFieldValue('location_for', placeKey(form.state.values))
+          }}
         />
         {offerDefault && (
           <form.Field name="is_default">

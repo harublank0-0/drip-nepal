@@ -257,7 +257,11 @@ export default class CheckoutController {
         {
           ...input,
           guest: { ...input.guest, email },
-          address: { ...input.address, street_landmark: streetLandmark },
+          address: {
+            ...input.address,
+            street_landmark: streetLandmark,
+            location: input.address.location ?? null,
+          },
           customer_note: customerNote,
         },
         guestActorScope(caller.guest.hash)

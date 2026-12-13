@@ -18,7 +18,7 @@ import {
 import { markAccountInvalid } from '#modules/logistics/actions/courier_accounts'
 import type { JobPayloads } from '#modules/platform/jobs'
 import type { ShipmentRow } from '#modules/orders/queries'
-import { mapsUrl } from '#shared/location/pin'
+import { isRough, mapsUrl } from '#shared/location/pin'
 
 /*
  * `orders.book_courier_shipment` (docs/04a §9.13, docs/05 §6.3; M6). For a
@@ -85,7 +85,11 @@ function deliveryNote(snapshot: Snapshot) {
   const value = snapshot.location_pin_enc
   const pin =
     typeof value === 'string' ? openPin(value, 'orders.shipping_address.location_pin_enc') : null
-  return pin ? `Map: ${mapsUrl(pin)}` : null
+  if (!pin) return null
+  // A rider reads a link as the door, so a rough reading says how rough it is. The longest
+  // note is 96 characters, inside the courier's 100.
+  const label = isRough(pin) ? `Map (within about ${pin.accuracy_m} m)` : 'Map'
+  return `${label}: ${mapsUrl(pin)}`
 }
 
 async function loadBooking(shipmentId: string, shopId: string) {
