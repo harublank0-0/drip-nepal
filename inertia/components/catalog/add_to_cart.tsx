@@ -54,7 +54,10 @@ export function selectPrompt(axis: AddAxis) {
   return t('cart.add.select_axis', { axis: axisNameInSentence(axis) })
 }
 
-export const LOOK_DISABLED = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
+// A muted fill, not half opacity, so the words stay readable while the button waits
+// for a choice (the pair of T-UI-003).
+export const LOOK_DISABLED =
+  'aria-disabled:cursor-not-allowed aria-disabled:border-input aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:hover:bg-muted'
 
 function resultText(result: AddResult, axes: AddAxis[]) {
   switch (result.kind) {

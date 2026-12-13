@@ -6,6 +6,7 @@ import type { InertiaProps } from '~/types'
 import { orderStatusLabel, t, type OrderStatus } from '~/lib/orders_text'
 import { Button } from '~/components/ui/button'
 import { EmptyState } from '~/components/common/empty_state'
+import { TOUCH_BUTTON } from '~/lib/forms'
 
 /*
  * `/account/orders` (docs/08 §2.4 `account/orders`; 02 J-07 step 1; 01 FR-ORD-001;
@@ -85,8 +86,12 @@ export default function AccountOrders({ orders, next_cursor: next }: Props) {
           ) : null}
         </header>
         {orders.length === 0 ? (
-          <EmptyState heading={t('orders.list.empty_heading')} body={t('orders.list.empty_body')}>
-            <Button asChild className="min-h-11 md:min-h-9">
+          <EmptyState
+            display
+            heading={t('orders.list.empty_heading')}
+            body={t('orders.list.empty_body')}
+          >
+            <Button asChild className={TOUCH_BUTTON}>
               <Link href="/">{t('orders.list.shop')}</Link>
             </Button>
           </EmptyState>

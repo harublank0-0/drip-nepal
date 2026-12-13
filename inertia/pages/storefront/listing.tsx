@@ -46,6 +46,8 @@ import {
 import { ProductCard, type ListingCard } from '~/components/catalog/product_card'
 import { SearchField } from '~/components/catalog/search_field'
 import { SortSelect } from '~/components/catalog/sort_select'
+import { TOUCH_BUTTON } from '~/lib/forms'
+import { cn } from '~/lib/utils'
 
 /*
  * The storefront listing pages (docs/08 §2.2, §3.1, §11.1; R1-S part 3d-i):
@@ -385,7 +387,7 @@ export default function Listing({
                     variant="outline"
                     aria-haspopup="dialog"
                     aria-expanded={sheetOpen}
-                    className="h-9 lg:hidden"
+                    className="h-11 lg:hidden"
                     onClick={showSheet}
                   >
                     <SlidersHorizontalIcon aria-hidden="true" />
@@ -435,6 +437,7 @@ export default function Listing({
                 </ul>
               ) : (
                 <EmptyState
+                  display
                   heading={
                     pastLast
                       ? t('storefront.listing.past_last_heading')
@@ -534,7 +537,7 @@ export default function Listing({
                 type="submit"
                 form={`${FILTER_FORM}-sheet`}
                 aria-busy={pending}
-                className="w-full"
+                className={cn(TOUCH_BUTTON, 'w-full')}
               >
                 {meta.total_is_capped
                   ? t('storefront.filters.show_results_capped', { count: meta.total })

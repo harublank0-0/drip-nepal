@@ -440,7 +440,7 @@ export function CartScreen({ cart }: { cart: Cart }) {
         })}
       </div>
       {lines.length === 0 ? (
-        <EmptyState heading={t('cart.empty_heading')} body={t('cart.empty_body')}>
+        <EmptyState display heading={t('cart.empty_heading')} body={t('cart.empty_body')}>
           <Button asChild>
             <Link href="/">{t('cart.keep_shopping')}</Link>
           </Button>

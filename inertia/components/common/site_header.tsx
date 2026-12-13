@@ -5,6 +5,8 @@ import { memberRoutesOpen } from '@shared/ui/shop_access'
 import { t } from '~/lib/i18n'
 import { SignOutButton } from '~/components/common/sign_out_button'
 import { ThemeMenu } from '~/components/common/theme_menu'
+import { Wordmark } from '~/components/common/wordmark'
+import { cn } from '~/lib/utils'
 
 /*
  * The header of the auth and account pages, which the storefront pages
@@ -17,20 +19,24 @@ import { ThemeMenu } from '~/components/common/theme_menu'
  * the `seller_shops` shared prop, ordered by name), where the seller
  * layout's switcher reaches the others. The brand links `/`,
  * the interim home page until M4's (pages/storefront/home.tsx), as a plain
- * link. The wordmark is set in the display face (08 §1.1). The theme menu
+ * link. The brand is the `Wordmark` of the storefront header (08 §2.7); the
+ * account layout passes the width of its content, so both line up. The theme menu
  * (08 §1.2) ends the row for everyone, signed in or not.
  */
-export function SiteHeader() {
+export function SiteHeader({ className }: { className?: string }) {
   const { user, seller_shops: shops } = usePage<Data.SharedProps>().props
   // Only a shop whose overview opens for this user (docs/07 §4.4) gets the link.
   const shop = shops?.find((candidate) => memberRoutesOpen(candidate.status, candidate.role))
   return (
-    <header className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 md:px-6 lg:px-8">
-      <a
-        href="/"
-        className="font-display text-foreground rounded-sm text-2xl leading-none font-bold tracking-wider uppercase"
-      >
-        {t('common.brand')}
+    <header
+      className={cn(
+        'flex flex-wrap items-center justify-between gap-4 px-4 py-4 md:px-6 lg:px-8',
+        className
+      )}
+    >
+      <a href="/" className="text-foreground rounded-sm tracking-wider">
+        <Wordmark className="text-2xl leading-none" />
+        <span className="sr-only">{t('common.brand')}</span>
       </a>
       <div className="flex flex-wrap items-center gap-3">
         {user && shop && (
