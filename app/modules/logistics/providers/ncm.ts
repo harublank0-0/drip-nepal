@@ -5,6 +5,7 @@ import type { LogisticsEnvironment } from '#modules/logistics/domain/logistics_e
 import type {
   CourierAccount,
   CourierBookingOutcome,
+  CourierCancellationOutcome,
   CourierBookingRequest,
   CourierBranch,
   CourierBulkStatuses,
@@ -97,6 +98,11 @@ const NOT_SENT_CAUSES = new Set([
   'ERR_TLS_CERT_ALTNAME_INVALID',
   'UND_ERR_CONNECT_TIMEOUT',
 ])
+
+// The comment NCM's staff cancel a parcel on (told by the product owner 2026-12-13).
+export const NCM_CANCEL_COMMENT = 'cancel'
+// How far NCM's clock and ours may differ when looking for a comment already posted.
+const COMMENT_CLOCK_SKEW_MS = 2 * 60_000
 
 // 4xx answers to a create that do not prove NCM stored nothing (a proxy timeout, a conflict).
 const CREATE_MAYBE_STORED = new Set([408, 409, 425])
@@ -418,6 +424,68 @@ export class NcmCourierProvider extends PortAdapter implements CourierProvider {
       return { outcome: 'refused', error: failure(reply) }
     }
     // 5xx, 3xx, 408, 409, 425: NCM may have stored the order before failing.
+    return { outcome: 'unknown', error: failure(reply) }
+  }
+
+  /*
+   * NCM has no cancellation call: its staff cancel a parcel on which the
+   * vendor comments "cancel" (`POST /api/v1/comment`). A comment post is not
+   * idempotent, so the thread is read first: our own "cancel" written since
+   * the request counts, and is not written again. Nothing is posted when the
+   * thread cannot be read. Only the fixed word is sent, never the reason.
+   */
+  async requestCancellation(
+    account: CourierAccount,
+    externalShipmentId: string,
+    since: Date
+  ): Promise<CourierCancellationOutcome> {
+    const id = ncmOrderId(externalShipmentId)
+    if (id === null) {
+      return { outcome: 'refused', error: error('not_found', null, [], false) }
+    }
+    const from = since.getTime() - COMMENT_CLOCK_SKEW_MS
+    const thread = await this.#read(account, 'GET', `/api/v1/order/comment?id=${id}`, (body) => {
+      // A parcel with no comments answers `{"detail": "No comments found"}`, not an empty list
+      // (NCM's demo host, 2026-12-13).
+      if (isRecord(body) && /^no comments/i.test(text(body.detail) ?? '')) return false
+      if (!Array.isArray(body)) return null
+      return body.some((row) => {
+        if (!isRecord(row) || text(row.orderid) !== externalShipmentId) return false
+        const at = parseTime(row.added_time)
+        return (
+          row.addedBy === 'Vendor' &&
+          text(row.comments)?.trim().toLowerCase() === NCM_CANCEL_COMMENT &&
+          at !== null &&
+          at.getTime() >= from
+        )
+      })
+    })
+    if (!thread.ok) return { outcome: 'refused', error: thread.error }
+    if (thread.value) return { outcome: 'succeeded' }
+
+    const reply = await this.#call(account, 'POST', '/api/v1/comment', {
+      orderid: externalShipmentId,
+      comments: NCM_CANCEL_COMMENT,
+    })
+    switch (reply.kind) {
+      case 'not_configured':
+      case 'bad_credentials':
+      case 'not_sent':
+        return { outcome: 'refused', error: failure(reply) }
+      case 'timeout':
+      case 'lost':
+        return { outcome: 'unknown', error: failure(reply) }
+      case 'response':
+        break
+    }
+    if (reply.status >= 200 && reply.status < 300) {
+      return reply.isJson && isRecord(reply.body) && !('Error' in reply.body)
+        ? { outcome: 'succeeded' }
+        : { outcome: 'unknown', error: error('unexpected_response', reply.status, [], false) }
+    }
+    if (reply.status >= 400 && reply.status < 500 && !CREATE_MAYBE_STORED.has(reply.status)) {
+      return { outcome: 'refused', error: failure(reply) }
+    }
     return { outcome: 'unknown', error: failure(reply) }
   }
 

@@ -9,6 +9,7 @@ import { clearAssignedBranchCache } from '#modules/logistics/actions/courier_cal
 import type { CourierCapabilities } from '#modules/logistics/domain/courier_capability'
 import type {
   CourierBookingOutcome,
+  CourierCancellationOutcome,
   CourierBranch,
   CourierParcelDetail,
   CourierProvider,
@@ -310,6 +311,8 @@ export function fakeCourier() {
     // `quoteRate` answers: the queue is consumed first, then `rate`, which stays (a charge of
     // Rs 150.50). An `Error` is thrown, as a broken adapter would.
     rates: [] as (CourierResult<{ chargeMinor: number }> | Error)[],
+    // `requestCancellation` answers, consumed in order; empty: the courier was asked.
+    cancel: [] as CourierCancellationOutcome[],
     rate: { ok: true, value: { chargeMinor: 15050 } } as
       | CourierResult<{ chargeMinor: number }>
       | Error,
@@ -341,6 +344,10 @@ export function fakeCourier() {
       const step = script.book.shift()
       if (!step) return { outcome: 'succeeded', externalShipmentId: String(nextId++) }
       return typeof step === 'function' ? step() : step
+    },
+    async requestCancellation(account, id, since) {
+      await record('requestCancellation', account, { externalShipmentId: id, since })
+      return script.cancel.shift() ?? { outcome: 'succeeded' }
     },
     async getParcel(account, id) {
       await record('getParcel', account, id)

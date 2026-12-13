@@ -1089,3 +1089,104 @@ test.group('T-FUL-109 NCM adapter: callbacks and errors', () => {
     assert.isTrue(ncm.capabilities.rates)
   })
 })
+
+test.group('T-FUL-114 NCM adapter: asking for a cancellation by comment', () => {
+  const since = new Date('2026-12-13T10:00:00.000+05:45')
+  const comment = (comments: string, addedBy: string, time: string) => ({
+    pk: 1,
+    orderid: 1001,
+    comments,
+    addedBy,
+    added_time: `2026-12-13T${time}.000000+05:45`,
+  })
+
+  test('the thread is read first, then "cancel" is posted on the parcel', async ({ assert }) => {
+    const { ncm, sent } = fakeNcm([
+      json(200, []),
+      json(200, { message: 'Comment successfully created' }),
+    ])
+    const outcome = await ncm.requestCancellation(account, '1001', since)
+
+    assert.deepEqual(outcome, { outcome: 'succeeded' })
+    assert.deepEqual(
+      sent.map((one) => [one.method, one.url]),
+      [
+        ['GET', 'https://demo.example.test/api/v1/order/comment?id=1001'],
+        ['POST', 'https://demo.example.test/api/v1/comment'],
+      ]
+    )
+    assert.deepEqual(sent[1].body, { orderid: '1001', comments: 'cancel' })
+    assert.equal(sent[1].headers.Authorization, `Token ${TOKEN}`)
+  })
+
+  test('a parcel with no comments answers a detail, not a list, and "cancel" is posted', async ({
+    assert,
+  }) => {
+    // As NCM's demo host answered on 2026-12-13.
+    const { ncm, sent } = fakeNcm([
+      json(200, { detail: 'No comments found' }),
+      json(200, { message: 'Comment successfully created' }),
+    ])
+    assert.deepEqual(await ncm.requestCancellation(account, '1001', since), {
+      outcome: 'succeeded',
+    })
+    assert.equal(sent[1]?.method, 'POST')
+  })
+
+  test('a "cancel" of ours already on the thread since the request is not posted again', async ({
+    assert,
+  }) => {
+    const { ncm, sent } = fakeNcm([json(200, [comment(' Cancel ', 'Vendor', '10:00:30')])])
+    assert.deepEqual(await ncm.requestCancellation(account, '1001', since), {
+      outcome: 'succeeded',
+    })
+    assert.lengthOf(sent, 1)
+  })
+
+  test('an older "cancel", another comment or one by NCM does not count', async ({ assert }) => {
+    const { ncm, sent } = fakeNcm([
+      json(200, [
+        comment('cancel', 'Vendor', '08:00:00'),
+        comment('cancel', 'NCM Staff', '10:00:30'),
+        comment('please call first', 'Vendor', '10:00:30'),
+      ]),
+      json(200, { message: 'Comment successfully created' }),
+    ])
+    await ncm.requestCancellation(account, '1001', since)
+    assert.equal(sent[1]?.method, 'POST')
+  })
+
+  test('nothing is posted when the thread cannot be read', async ({ assert }) => {
+    for (const answer of [json(500, {}), json(200, { detail: 'odd' }), timeoutError()]) {
+      const { ncm, sent } = fakeNcm([answer])
+      const outcome = await ncm.requestCancellation(account, '1001', since)
+      assert.equal(outcome.outcome, 'refused')
+      assert.lengthOf(sent, 1)
+    }
+  })
+
+  test('a post that NCM refuses is refused; one that may have been stored is unknown', async ({
+    assert,
+  }) => {
+    const answers = [
+      [json(401, { detail: 'Invalid token.' }), 'refused', 'auth_failed'],
+      [json(400, { Error: { 'Order Id': 'nope' } }), 'refused', 'invalid_request'],
+      [json(500, {}), 'unknown', 'courier_error'],
+      [timeoutError(), 'unknown', 'timeout'],
+    ] as const
+    for (const [answer, expected, code] of answers) {
+      const { ncm } = fakeNcm([json(200, []), answer])
+      const outcome = await ncm.requestCancellation(account, '1001', since)
+      assert.equal(outcome.outcome, expected)
+      assert.equal(outcome.outcome === 'succeeded' ? null : outcome.error.code, code)
+      assertNoSecrets(assert, outcome)
+    }
+  })
+
+  test('an id that is not NCM’s is never sent', async ({ assert }) => {
+    const { ncm, sent } = fakeNcm([])
+    const outcome = await ncm.requestCancellation(account, '1001&x=1', since)
+    assert.equal(outcome.outcome, 'refused')
+    assert.lengthOf(sent, 0)
+  })
+})

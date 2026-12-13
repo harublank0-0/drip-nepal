@@ -134,6 +134,20 @@ export async function markStaleClaimsUnknown(
     .returning(['id', 'shipment_id', 'shop_id', 'kind'])
 }
 
+// The courier was already asked, successfully, to cancel since this request (docs/05 §6.3).
+export async function hasAskedToCancel(
+  trx: TransactionClientContract,
+  shipmentId: string,
+  since: Date
+) {
+  const row = await trx
+    .from('shipment_booking_attempts')
+    .where({ shipment_id: shipmentId, kind: 'cancel', outcome: 'succeeded' })
+    .where('started_at', '>=', since)
+    .first()
+  return Boolean(row)
+}
+
 // A `book` attempt that succeeded, or may have: the parcel may exist at the courier.
 export async function hasDecidedBookAttempt(trx: TransactionClientContract, shipmentId: string) {
   const row = await trx

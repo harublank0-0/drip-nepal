@@ -171,6 +171,9 @@ export const JOB_QUEUES = {
   'logistics.verify_account': { ...QUEUE_DEFAULTS, retryLimit: 5 },
   'logistics.sync_branches': { ...QUEUE_DEFAULTS, retryLimit: 3 },
   'orders.book_courier_shipment': { ...QUEUE_DEFAULTS, retryLimit: 3, retryDelay: 30 },
+  // 5 retries, a minute apart and doubling: a worker lost mid-call leaves its claim for the
+  // sweeper (5 minutes), which the later tries outlast.
+  'orders.request_courier_cancellation': { ...QUEUE_DEFAULTS, retryLimit: 5, retryDelay: 60 },
   'orders.process_courier_event': { ...QUEUE_DEFAULTS, retryLimit: 5, retryDelay: 60 },
   'orders.poll_courier_statuses': { ...QUEUE_DEFAULTS, retryLimit: 1 },
   'orders.sweep_courier_bookings': { ...QUEUE_DEFAULTS, retryLimit: 1 },
@@ -211,6 +214,7 @@ export const DEAD_LETTER_RULES = {
   'logistics.verify_account': 'redrive',
   'logistics.sync_branches': 'redrive',
   'orders.book_courier_shipment': 'discard',
+  'orders.request_courier_cancellation': 'redrive',
   'orders.process_courier_event': 'redrive',
   'orders.poll_courier_statuses': 'discard',
   'orders.sweep_courier_bookings': 'discard',

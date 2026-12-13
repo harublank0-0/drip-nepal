@@ -144,11 +144,27 @@ export type CourierCallback =
       events: (CourierStatusReading & { payload: Record<string, string> })[]
     }
 
+// How asking the courier's staff to cancel a parcel ended (docs/05 §6.3, "Without `cancellation`").
+export type CourierCancellationOutcome =
+  | { outcome: 'succeeded' }
+  | { outcome: 'refused'; error: CourierError }
+  | { outcome: 'unknown'; error: CourierError }
+
 export interface CourierProvider {
   readonly code: string
   readonly capabilities: CourierCapabilities
 
   book(account: CourierAccount, request: CourierBookingRequest): Promise<CourierBookingOutcome>
+  /*
+   * For a courier without the `cancellation` capability: asks its staff to
+   * cancel the parcel, in the way they read (NCM: a comment on the order).
+   * Asking twice for the same request (`since`) writes once. It cancels nothing.
+   */
+  requestCancellation(
+    account: CourierAccount,
+    externalShipmentId: string,
+    since: Date
+  ): Promise<CourierCancellationOutcome>
   getParcel(
     account: CourierAccount,
     externalShipmentId: string

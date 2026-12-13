@@ -5,6 +5,8 @@
  * through `logistics` (docs/09 §2.3 rule 3).
  *
  * - `orders.book_courier_shipment`: sent in the booking transaction.
+ * - `orders.request_courier_cancellation`: sent in the transaction that records a
+ *   cancellation request for a courier without the `cancellation` capability.
  * - `orders.process_courier_event`: reads a parcel's history and replays it;
  *   sent by the callback receiver, the poll, a staff refresh or resolution,
  *   and the lost-event sweeper. `courier_event_id` is the trigger row, if any.
@@ -18,6 +20,7 @@
 declare module '#modules/platform/jobs' {
   interface JobPayloads {
     'orders.book_courier_shipment': { shipment_id: string; shop_id: string }
+    'orders.request_courier_cancellation': { shipment_id: string; shop_id: string }
     'orders.process_courier_event': {
       shipment_id: string
       shop_id: string

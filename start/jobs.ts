@@ -10,6 +10,7 @@ import { processUpload } from '#modules/media/jobs/process_upload'
 import { dispatchNotification } from '#modules/notifications/jobs/dispatch'
 import { sendEmail } from '#modules/notifications/jobs/send_email'
 import { bookCourierShipmentJob } from '#modules/orders/jobs/book_courier_shipment'
+import { requestCourierCancellationJob } from '#modules/orders/jobs/request_courier_cancellation'
 import { processCourierEventJob } from '#modules/orders/jobs/process_courier_event'
 import {
   pollCourierStatuses,
@@ -56,6 +57,8 @@ export const JOB_HANDLERS: { [Q in QueueName]?: Handler<Q> } = {
   'logistics.verify_account': (payload) => verifyAccount(payload),
   'logistics.sync_branches': (payload) => syncBranches(payload),
   'orders.book_courier_shipment': (payload, attempt) => bookCourierShipmentJob(payload, attempt),
+  'orders.request_courier_cancellation': (payload, attempt) =>
+    requestCourierCancellationJob(payload, attempt),
   'orders.process_courier_event': (payload, attempt) => processCourierEventJob(payload, attempt),
   'orders.poll_courier_statuses': (_payload, attempt) => pollCourierStatuses(attempt.requestId),
   'orders.sweep_courier_bookings': (_payload, attempt) => sweepCourierBookings(attempt.requestId),
