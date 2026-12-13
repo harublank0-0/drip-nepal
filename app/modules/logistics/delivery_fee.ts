@@ -214,20 +214,20 @@ const assignedFailures = new RateCache<true>(COURIER_RATE_FAILURE_TTL_MS)
 const lastAssigned = new Map<string, string[]>()
 const assignedInFlight = new Map<string, Promise<string[] | null>>()
 
-async function askAssigned(accountId: string): Promise<string[] | null> {
+async function askAssigned(accountId: string, key: string): Promise<string[] | null> {
   try {
     const names = await Promise.race([
       assignedPickupBranches(accountId).catch(() => null),
       sleep(ASSIGNED_WAIT_MS, null, { ref: false }),
     ])
     if (names === null) {
-      assignedFailures.set(accountId, true)
-      return lastAssigned.get(accountId) ?? null
+      assignedFailures.set(key, true)
+      return lastAssigned.get(key) ?? null
     }
-    lastAssigned.set(accountId, names)
+    lastAssigned.set(key, names)
     return names
   } finally {
-    assignedInFlight.delete(accountId)
+    assignedInFlight.delete(key)
   }
 }
 
@@ -238,12 +238,14 @@ async function askAssigned(accountId: string): Promise<string[] | null> {
  * the order placed from it keep one pickup branch; with none ever answered the
  * pickup district chooses. Callers that find no answer share one call.
  */
-async function assignedQuickly(accountId: string): Promise<string[] | null> {
-  if (assignedFailures.get(accountId)) return lastAssigned.get(accountId) ?? null
-  let pending = assignedInFlight.get(accountId)
+async function assignedQuickly(accountId: string, version: number): Promise<string[] | null> {
+  // By version: after a new token, the old account's list no longer stands in.
+  const key = `${accountId}:${version}`
+  if (assignedFailures.get(key)) return lastAssigned.get(key) ?? null
+  let pending = assignedInFlight.get(key)
   if (!pending) {
-    pending = askAssigned(accountId)
-    assignedInFlight.set(accountId, pending)
+    pending = askAssigned(accountId, key)
+    assignedInFlight.set(key, pending)
   }
   return pending
 }
@@ -262,7 +264,7 @@ async function planQuote(shopId: string, place: DeliveryPlace): Promise<QuotePla
   const account = await db
     .from('logistics_accounts')
     .where({ id: settings.default_account_id, owner_type: 'shop', shop_id: shopId })
-    .select('id', 'provider_code', 'environment', 'credentials_enc', 'status')
+    .select('id', 'provider_code', 'environment', 'credentials_enc', 'status', 'version')
     .first()
   if (!account || account.status !== 'active') return skip('account_not_active')
   // Where a booking could not happen, a quote would promise a courier the shop cannot use.
@@ -285,7 +287,11 @@ async function planQuote(shopId: string, place: DeliveryPlace): Promise<QuotePla
     .first()
   if (!pickup) return skip('no_pickup_address')
   const branches = await activeBranchesOf(account.provider_code)
-  const origin = pickupBranch(branches, await assignedQuickly(account.id), pickup.district_code)
+  const origin = pickupBranch(
+    branches,
+    await assignedQuickly(account.id, account.version),
+    pickup.district_code
+  )
   if (origin === null) return skip('no_origin_branch')
   const destination = destinationBranch(branches, place, origin.name)
   if (destination === null) return skip('no_destination_branch')

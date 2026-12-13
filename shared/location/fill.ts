@@ -61,8 +61,8 @@ export function fillOver(guess: AddressGuess): Partial<FilledValues> {
   return { ...placeOf(guess), ...(guess.area_tole ? { area_tole: guess.area_tole } : {}) }
 }
 
-// A reading wider than this is not looked up at all: it could be anywhere in town.
-// A reading wider than this says which part of a district, not which place.
+// A reading wider than this is not looked up at all, nor used to choose a courier
+// branch: it could be anywhere in town.
 export const LOOK_UP_MAX_M = 2000
 
 /**
