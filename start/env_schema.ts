@@ -53,6 +53,21 @@ function keyRing(key: string, value?: string) {
 
 const optionalKeyRing = (key: string, value?: string) => (value ? keyRing(key, value) : undefined)
 
+/*
+ * A map tile URL template: http or https, with `{z}`, `{x}` and `{y}` and no
+ * other placeholder. Its host goes into the CSP (config/shield.ts), which a
+ * subdomain placeholder such as `{s}` would get wrong.
+ */
+function optionalTileUrl(key: string, value?: string) {
+  if (!value) return undefined
+  const filled = value.replace(/\{[xyz]\}/g, '0')
+  const complete = ['{z}', '{x}', '{y}'].every((part) => value.includes(part))
+  if (!complete || /[{}]/.test(filled) || !/^https?:\/\//.test(filled) || !URL.canParse(filled)) {
+    throw new Error(`Invalid environment variable "${key}": a URL with {z}, {x} and {y}`)
+  }
+  return value
+}
+
 // APP_KEY signs cookies and encrypts tokens: at least 32 characters (docs/09 §6.1).
 function appKey(key: string, value?: string) {
   if (!value || value.length < 32) {
@@ -189,8 +204,8 @@ export const envSchema = {
   // Nepal Can Move hosts per account environment (docs/03 §11.6, M6); https only.
   COURIER_NCM_SANDBOX_URL: Env.schema.string.optional({ format: 'url', tld: false }),
   COURIER_NCM_PRODUCTION_URL: Env.schema.string.optional({ format: 'url', tld: false }),
-  // The reverse lookup of a delivery pin (docs/06 §13.2); unset: OpenStreetMap's Nominatim.
+  // The delivery location's outside services (docs/07 §7.3). Each is off when unset.
   GEOCODER_URL: Env.schema.string.optional({ format: 'url', tld: false }),
-  // Places by name (docs/06 §13.2); unset: Photon's public server.
   PLACE_SEARCH_URL: Env.schema.string.optional({ format: 'url', tld: false }),
+  MAP_TILES_URL: optionalTileUrl,
 }

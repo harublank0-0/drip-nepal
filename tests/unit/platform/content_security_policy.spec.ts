@@ -23,7 +23,7 @@ test.group('T-SEC-035 Content-Security-Policy policies', () => {
     assert.equal(
       serializePolicy(csp.target, N),
       "default-src 'self'; script-src 'self' 'nonce-abc123' 'report-sample'; style-src 'self' 'nonce-abc123' 'report-sample'; " +
-        "style-src-attr 'unsafe-inline'; img-src 'self' https://tile.openstreetmap.org data: blob:; font-src 'self'; " +
+        "style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; " +
         "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; " +
         "object-src 'none'"
     )
@@ -33,7 +33,7 @@ test.group('T-SEC-035 Content-Security-Policy policies', () => {
     assert.equal(
       serializePolicy(csp.enforced, N),
       "default-src 'self'; script-src 'self' 'nonce-abc123' 'report-sample'; style-src 'self' 'unsafe-inline'; " +
-        "img-src 'self' https://tile.openstreetmap.org data: blob:; font-src 'self'; connect-src 'self'; form-action 'self'; " +
+        "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; form-action 'self'; " +
         "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
     )
   })
@@ -69,10 +69,7 @@ test.group('T-SEC-035 Content-Security-Policy policies', () => {
     )
     for (const policy of [policies.target, policies.enforced]) {
       const header = serializePolicy(policy, N)
-      assert.include(
-        header,
-        "img-src 'self' https://media.dripnepal.com https://tile.openstreetmap.org data: blob:;"
-      )
+      assert.include(header, "img-src 'self' https://media.dripnepal.com data: blob:;")
       assert.include(header, "connect-src 'self' https://account.r2.cloudflarestorage.com;")
     }
   })
@@ -137,5 +134,18 @@ test.group('T-SEC-035 Content-Security-Policy policies', () => {
     const uri = 'https://o1.ingest.sentry.io/api/2/security/?sentry_key=k'
     assert.equal(checkedReportUri(uri), uri)
     assert.isUndefined(checkedReportUri(undefined))
+  })
+
+  test('T-SEC-035 a map tile host is allowed only when one is configured', ({ assert }) => {
+    const none = { connectSrc: [], imgSrc: [] }
+    const off = serializePolicy(cspPolicies(none).target, N)
+    assert.notInclude(off, 'openstreetmap')
+    const on = cspPolicies(none, 'https://tiles.example.org/{z}/{x}/{y}.png')
+    for (const policy of [on.target, on.enforced]) {
+      assert.include(
+        serializePolicy(policy, N),
+        "img-src 'self' https://tiles.example.org data: blob:;"
+      )
+    }
   })
 })

@@ -1,3 +1,4 @@
+import { locationServices } from '#config/logistics'
 import type { HttpContext } from '@adonisjs/core/http'
 import { appUrl, mediaPublicUrl } from '#config/storefront'
 import { readCartOwner } from '#controllers/support/cart_cookie'
@@ -125,6 +126,7 @@ export default class CheckoutPageController {
       account,
       addresses,
       provinces: provinces.map(placeJson),
+      location_services: locationServices(),
       return_policies: Object.fromEntries(policies),
       legal_documents: LEGAL_DOCUMENT_SLUGS.map((slug) =>
         legalDocumentLinkJson(slug, LEGAL_DOCUMENTS[slug])

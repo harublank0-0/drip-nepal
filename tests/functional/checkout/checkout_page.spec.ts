@@ -237,6 +237,12 @@ test.group('T-CHK-018 the checkout page', (group) => {
     assert.equal(view.headers.get('x-robots-tag'), 'noindex')
     assert.include(view.markup, 'name="robots" content="noindex"')
     assert.deepEqual(propsOf(view.page).seo, { canonical: `${appUrl}${PATH}` })
+    // T-IAM-116: no outside service is configured here, so the form offers none.
+    assert.deepEqual(propsOf(view.page).location_services, {
+      lookup: false,
+      search: false,
+      map_tiles: null,
+    })
 
     // The cart is the cart page's: the lines grouped by shop, with the version the quote will echo.
     const cart = propsOf(view.page).cart as CartProps

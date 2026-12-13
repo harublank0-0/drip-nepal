@@ -20,25 +20,26 @@ export const courierConfig = {
 }
 
 /*
- * The reverse lookup of a delivery pin (docs/06 §13.2): OpenStreetMap's
- * public Nominatim unless `GEOCODER_URL` names another. It needs no key; it
- * asks to be told which site is calling (a developer's machine calls it too,
- * as `localhost`, to try the form). Off in tests, so none calls out.
+ * The outside services of the delivery location (docs/06 §13.2, 07 §7.3): the
+ * address lookup, the place search and the map's tiles. Each is off until its
+ * URL is set, because a delivery point can be someone's home: the public
+ * OpenStreetMap and Photon servers ask not to be sent personal data, so none
+ * of them is a default. Set one only for a server whose terms allow it, or
+ * for development with made-up places. None needs a key; a lookup or search
+ * server is told which site is calling.
  */
-export const geocoderConfig = {
-  url:
-    env.get('GEOCODER_URL') ||
-    (env.get('NODE_ENV') === 'test' ? null : 'https://nominatim.openstreetmap.org'),
-  userAgent: `DripNepal/1 (+${appUrl})`,
-}
+const userAgent = `DripNepal/1 (+${appUrl})`
 
-/*
- * Places by name (docs/06 §13.2): Photon's public server unless
- * `PLACE_SEARCH_URL` names another. No key; off in tests, so none calls out.
- */
-export const placeSearchConfig = {
-  url:
-    env.get('PLACE_SEARCH_URL') ||
-    (env.get('NODE_ENV') === 'test' ? null : 'https://photon.komoot.io'),
-  userAgent: `DripNepal/1 (+${appUrl})`,
-}
+export const geocoderConfig = { url: env.get('GEOCODER_URL') || null, userAgent }
+
+export const placeSearchConfig = { url: env.get('PLACE_SEARCH_URL') || null, userAgent }
+
+// A tile URL template with `{z}`, `{x}` and `{y}`.
+export const mapTilesConfig = { url: env.get('MAP_TILES_URL') || null }
+
+/** What the address forms may offer (the page prop `location_services`). */
+export const locationServices = () => ({
+  lookup: geocoderConfig.url !== null,
+  search: placeSearchConfig.url !== null,
+  map_tiles: mapTilesConfig.url,
+})

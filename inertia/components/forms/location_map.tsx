@@ -5,13 +5,12 @@ import type { LocationPin } from '@shared/location/pin'
 import { t } from '~/lib/i18n'
 
 /*
- * The map of a delivery pin (docs/08 §4.3), loaded only when there is one:
- * OpenStreetMap's tiles, credited on the map. It is still until `moving`, so
+ * The map of a delivery pin (docs/08 §4.3), loaded only when there is one and
+ * a tile server is configured: its tiles, OpenStreetMap data, credited on it. It is still until `moving`, so
  * scrolling past it on a phone cannot move the pin or trap the page. While
  * moving, the pin is dragged, or the map tapped, or the arrow keys pressed on
  * the pin (5 m, with Shift 50 m).
  */
-const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 const CREDIT =
   '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors'
 // Drawn here, so no marker image is fetched.
@@ -33,10 +32,13 @@ const ARROWS: Record<string, [number, number]> = {
 const SETTLE_MS = 500
 
 export default function LocationMap({
+  tiles,
   pin,
   moving,
   onMove,
 }: {
+  // The configured tile URL template.
+  tiles: string
   pin: LocationPin
   moving: boolean
   // False when the point is refused (outside Nepal).
@@ -50,6 +52,7 @@ export default function LocationMap({
     parts.current?.map.panTo([pin.latitude, pin.longitude], { animate: false })
   })
   const start = useRef(pin)
+  const template = useRef(tiles)
 
   useEffect(() => {
     const centre: L.LatLngTuple = [start.current.latitude, start.current.longitude]
@@ -60,7 +63,7 @@ export default function LocationMap({
       scrollWheelZoom: false,
       keyboard: false,
     })
-    L.tileLayer(TILES, { maxZoom: 19, attribution: CREDIT }).addTo(map)
+    L.tileLayer(template.current, { maxZoom: 19, attribution: CREDIT }).addTo(map)
     const marker = L.marker(centre, { icon: ICON, draggable: true, keyboard: false }).addTo(map)
     parts.current = { map, marker }
     marker.on('dragend', () => moved(marker.getLatLng()))

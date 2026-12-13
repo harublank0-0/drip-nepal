@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { usePage } from '@inertiajs/react'
 import {
   fillEmpty,
   fillOver,
@@ -8,6 +9,7 @@ import {
   type FilledValues,
 } from '@shared/location/fill'
 import { placeKey, type LocationPin } from '@shared/location/pin'
+import type { LocationServices } from '@shared/location/services'
 import { client } from '~/client'
 
 /*
@@ -53,11 +55,14 @@ export function useAddressFill({
 }) {
   const [state, setState] = useState<FillState>({ kind: 'idle' })
   const asked = useRef(0)
+  // Off unless a lookup server is configured: the address is then typed.
+  const lookup =
+    usePage<{ location_services?: LocationServices }>().props.location_services?.lookup ?? false
 
   async function look(pin: LocationPin | null) {
     asked.current += 1
     const mine = asked.current
-    if (!pin) {
+    if (!pin || !lookup) {
       setState({ kind: 'idle' })
       return
     }

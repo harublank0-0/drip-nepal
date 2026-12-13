@@ -1,3 +1,4 @@
+import type { LocationServices } from '@shared/location/services'
 import { Head } from '@inertiajs/react'
 import type { InertiaProps } from '~/types'
 import { t } from '~/lib/i18n'
@@ -15,7 +16,12 @@ import type { Place, SavedAddress } from '~/components/account/address_form'
  * `listProvinces` answers, the first step of the form's cascade
  * (`AddressForm`). The address book does the rest (address_book.tsx).
  */
-type Props = InertiaProps<{ addresses: SavedAddress[]; provinces: Place[] }>
+type Props = InertiaProps<{
+  addresses: SavedAddress[]
+  provinces: Place[]
+  // Which outside services the delivery location may use; the form reads it.
+  location_services: LocationServices
+}>
 
 export default function AccountAddresses({ addresses, provinces }: Props) {
   return (
