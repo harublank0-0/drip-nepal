@@ -22,7 +22,8 @@ export const courierConfig = {
 /*
  * The reverse lookup of a delivery pin (docs/06 §13.2): OpenStreetMap's
  * public Nominatim unless `GEOCODER_URL` names another. It needs no key; it
- * asks to be told which site is calling. Off in tests, so none calls out.
+ * asks to be told which site is calling (a developer's machine calls it too,
+ * as `localhost`, to try the form). Off in tests, so none calls out.
  */
 export const geocoderConfig = {
   url:

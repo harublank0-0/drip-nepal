@@ -1,5 +1,11 @@
 import { useRef, useState } from 'react'
-import { fillEmpty, fillOver, type AddressGuess, type FilledValues } from '@shared/location/fill'
+import {
+  fillEmpty,
+  fillOver,
+  guessFrom,
+  type AddressGuess,
+  type FilledValues,
+} from '@shared/location/fill'
 import { placeKey, type LocationPin } from '@shared/location/pin'
 import { client } from '~/client'
 
@@ -14,6 +20,14 @@ export type FillState =
   // `filled`: the whole place is chosen now; `partly`: some of it is still for the customer.
   | { kind: 'idle' | 'looking' | 'filled' | 'partly' | 'unread' }
   | { kind: 'differs'; guess: AddressGuess }
+
+const UNSURE: AddressGuess = {
+  province_code: null,
+  district_code: null,
+  local_level_code: null,
+  ward_no: null,
+  area_tole: null,
+}
 
 async function lookUp({ latitude, longitude }: LocationPin): Promise<AddressGuess | null> {
   try {
@@ -47,8 +61,10 @@ export function useAddressFill({
       return
     }
     setState({ kind: 'looking' })
-    const guess = await lookUp(pin)
+    // A reading too rough to name anything is not sent.
+    const answer = guessFrom(UNSURE, pin.accuracy_m) ? await lookUp(pin) : null
     if (mine !== asked.current) return
+    const guess = answer && guessFrom(answer, pin.accuracy_m)
     if (!guess?.province_code) {
       setState({ kind: 'unread' })
       return

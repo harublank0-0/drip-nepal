@@ -117,10 +117,10 @@ test.group('T-IAM-114 lookUpAddress', (group) => {
   test('T-IAM-114 the replies of real towns become our codes, ward and area', async ({
     assert,
   }) => {
-    const client = await visitor()
     for (const [index, [address, district, level, ward, area]] of TOWNS.entries()) {
       answer = address
       await freeService()
+      const client = await visitor()
       const { response, data } = await lookUp(client, {
         latitude: 27 + index / 100,
         longitude: 85,
@@ -182,9 +182,9 @@ test.group('T-IAM-114 lookUpAddress', (group) => {
     assert.lengthOf(asked, 0)
   })
 
-  test('T-IAM-114 one network may ask ten times a minute', async ({ assert }) => {
+  test('T-IAM-114 one network may ask five times a minute', async ({ assert }) => {
     const client = await visitor()
-    for (let n = 0; n < 10; n++) {
+    for (let n = 0; n < 5; n++) {
       const { response } = await lookUp(client)
       assert.equal(response.status, 200, response.text)
     }

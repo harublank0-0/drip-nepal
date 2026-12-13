@@ -102,14 +102,17 @@ export function districtOf<T extends Named>(address: GeocodedAddress, districts:
 // "Kathmandu-26": the local level's short name and the ward.
 const WARD = /^(.*?)-\s*0*(\d{1,2})$/
 
-/** The local level of the district's `levels`, by the first name that means one. */
+/**
+ * The local level of the district's `levels`: by the reply's municipality, city
+ * or town, or the name in its city district. A village name is often an older,
+ * smaller unit, so it is read only when the reply has none of the first three.
+ */
 export function localLevelOf<T extends Named>(address: GeocodedAddress, levels: T[]): T | null {
+  const official = [address.municipality, address.city, address.town]
   const names = [
-    address.municipality,
-    address.city,
-    address.town,
-    address.village,
+    ...official,
     WARD.exec(address.city_district ?? '')?.[1],
+    official.some(Boolean) ? undefined : address.village,
   ]
   for (const name of names) {
     const found = name ? closest(name, levels) : null

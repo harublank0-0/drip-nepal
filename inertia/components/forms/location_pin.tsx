@@ -55,6 +55,12 @@ export function LocationPinField({
     main.current?.focus()
   }
 
+  function useAddress() {
+    fill.useGuess()
+    // The button that was pressed leaves the page once the form agrees (WCAG 2.4.3).
+    main.current?.focus()
+  }
+
   function locate() {
     if (locating) return
     if (!('geolocation' in navigator)) {
@@ -155,7 +161,7 @@ export function LocationPinField({
         <p>{filling()}</p>
       </div>
       {fill.differs && (
-        <button type="button" className={`${LINK} self-start`} onClick={fill.useGuess}>
+        <button type="button" className={`${LINK} self-start`} onClick={useAddress}>
           {t('account.addresses.form.location_use_address')}
         </button>
       )}
@@ -164,6 +170,10 @@ export function LocationPinField({
           title={t('account.addresses.form.location_map')}
           src={mapEmbedUrl(value)}
           loading="lazy"
+          // OpenStreetMap is not told which site the point belongs to, and the frame can do no
+          // more than draw its map and open its credit links.
+          referrerPolicy="no-referrer"
+          sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
           className="h-56 w-full rounded-lg border"
         />
       )}

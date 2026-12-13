@@ -1,5 +1,5 @@
 import { test } from '@japa/runner'
-import { disagrees, fillEmpty, fillOver, type AddressGuess } from '#shared/location/fill'
+import { disagrees, fillEmpty, fillOver, guessFrom, type AddressGuess } from '#shared/location/fill'
 import { mapEmbedUrl } from '#shared/location/pin'
 
 /*
@@ -77,5 +77,14 @@ test.group('T-UI-065 filling an address from the delivery pin', () => {
       mapEmbedUrl({ latitude: 27.715412, longitude: 85.312178, accuracy_m: 14 }),
       'https://www.openstreetmap.org/export/embed.html?bbox=85.309678%2C27.713912%2C85.314678%2C27.716912&layer=mapnik&marker=27.715412%2C85.312178'
     )
+  })
+
+  test('T-UI-065 a rough reading names no ward or area, and one past 2 km names nothing', ({
+    assert,
+  }) => {
+    assert.deepEqual(guessFrom(guess, 100), guess)
+    assert.deepEqual(guessFrom(guess, 350), { ...guess, ward_no: null, area_tole: null })
+    assert.deepEqual(guessFrom(guess, 2000), { ...guess, ward_no: null, area_tole: null })
+    assert.isNull(guessFrom(guess, 2001))
   })
 })

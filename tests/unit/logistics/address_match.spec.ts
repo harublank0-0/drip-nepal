@@ -75,6 +75,14 @@ test.group('T-IAM-114 the place read from a delivery pin', () => {
     assert.isNull(localLevelOf({ city: 'Pokhara' }, BANKE))
   })
 
+  test('T-IAM-114 a village or ward name is read only when the reply names no municipality', ({
+    assert,
+  }) => {
+    const village = { village: 'Janaki' }
+    assert.equal(localLevelOf(village, BANKE)?.name, 'Janaki Rural Municipality')
+    assert.isNull(localLevelOf({ municipality: 'Somewhere Else', ...village }, BANKE))
+  })
+
   test('T-IAM-114 two names as close as each other match neither', ({ assert }) => {
     const twins = [level('Sundarpur Municipality', 9), level('Sundarpul Municipality', 9)]
     assert.isNull(localLevelOf({ municipality: 'Sundarpu' }, twins))

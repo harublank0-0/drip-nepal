@@ -3,6 +3,7 @@
  * answers, and what of it goes into the form. Shared by the server and the
  * address forms. Pure.
  */
+import { ROUGH_ACCURACY_M } from './pin.js'
 
 /** The place at a pin (docs/06 §13.2); null for every part that is not clear. */
 export type AddressGuess = {
@@ -57,4 +58,16 @@ export function fillEmpty(
  */
 export function fillOver(guess: AddressGuess): Partial<FilledValues> {
   return { ...placeOf(guess), ...(guess.area_tole ? { area_tole: guess.area_tole } : {}) }
+}
+
+// A reading wider than this is not looked up at all: it could be anywhere in town.
+const LOOK_UP_MAX_M = 2000
+
+/**
+ * What a reading this precise can name (metres): a rough one no ward or area,
+ * which may be the next one over, and one past 2 km nothing.
+ */
+export function guessFrom(guess: AddressGuess, accuracy: number): AddressGuess | null {
+  if (accuracy > LOOK_UP_MAX_M) return null
+  return accuracy > ROUGH_ACCURACY_M ? { ...guess, ward_no: null, area_tole: null } : guess
 }

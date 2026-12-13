@@ -136,7 +136,7 @@ export const RATE_LIMITS = {
   // the catalog and shop reads join with M4. Charged signed in or not.
   catalog_ip: { prefix: 'public:ip', requests: 120, duration: '1 minute' },
   // lookUpAddress, per client network, on every call (06 §9.1) [Assumption].
-  place_lookup_ip: { prefix: 'place_lookup:ip', requests: 10, duration: '1 minute' },
+  place_lookup_ip: { prefix: 'place_lookup:ip', requests: 5, duration: '1 minute' },
   // What lookUpAddress asks of OpenStreetMap, for the whole site: its policy's one a second.
   place_lookup_out: { prefix: 'place_lookup:out', requests: 1, duration: '1 second' },
   // Courier callbacks (docs/06 §9.1, M6): per client network before the token, then per account.

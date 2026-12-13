@@ -4283,7 +4283,7 @@ paths:
         request a second from the whole site), fails or knows nothing there, every part is
         `null` and the answer is still 200. Nothing is stored in the database, and no
         coordinate is logged. The data is OpenStreetMap's (ODbL), credited where it is shown.
-        Limits (06 §9.1): `place_lookup_ip`, 10 a minute per client network.
+        Limits (06 §9.1): `place_lookup_ip`, 5 a minute per client network.
         T-IAM-114.
       x-release: R1·M5
       security:
