@@ -235,6 +235,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/public/logistics/locations_controller').default['listLocalLevels']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'lookUpAddress': {
+    methods: ["POST"]
+    pattern: '/api/v1/locations/address-lookup'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/logistics/locations').lookUpAddressValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/logistics/locations').lookUpAddressValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/public/logistics/locations_controller').default['lookUpAddress']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/public/logistics/locations_controller').default['lookUpAddress']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'listCategories': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/catalog/categories'

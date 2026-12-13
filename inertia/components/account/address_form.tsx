@@ -4,8 +4,10 @@ import type { Route } from '@tuyau/core/types'
 import type { Problem } from '@shared/api/problem'
 import { ACCOUNT_LIMITS, ADDRESS_LIMITS } from '@shared/constants/limits'
 import { toNepalMobileE164 } from '@shared/format/phone'
+import { disagrees, type FilledValues } from '@shared/location/fill'
 import { pinFor, placeKey, type LocationPin } from '@shared/location/pin'
 import { client } from '~/client'
+import { useAddressFill } from '~/hooks/use_address_fill'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
 import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
@@ -112,13 +114,13 @@ const FIELDS = [
   { name: 'label', id: 'address-label' },
   { name: 'recipient_name', id: 'address-recipient-name' },
   { name: 'recipient_phone', id: 'address-recipient-phone' },
+  { name: 'location', id: 'address-location' },
   { name: 'province_code', id: 'address-province' },
   { name: 'district_code', id: 'address-district' },
   { name: 'local_level_code', id: 'address-local-level' },
   { name: 'ward_no', id: 'address-ward' },
   { name: 'area_tole', id: 'address-area-tole' },
   { name: 'street_landmark', id: 'address-street-landmark' },
-  { name: 'location', id: 'address-location' },
   { name: 'is_default', id: 'address-is-default' },
 ] as const
 const KNOWN = new Set<string>(FIELDS.map((field) => field.name))
@@ -329,6 +331,20 @@ export function AddressForm({
   const pinDropped = useStore(form.store, ({ values }) =>
     Boolean(values.location && !pinFor(values.location, values.location_for, values))
   )
+  const fill = useAddressFill({
+    read: () => form.state.values,
+    write: (changes) => {
+      for (const [name, value] of Object.entries(changes)) {
+        form.setFieldValue(name as keyof FilledValues, value)
+      }
+      // The pin was taken for the place it filled.
+      form.setFieldValue('location_for', placeKey(form.state.values))
+    },
+  })
+  const differs = useStore(
+    form.store,
+    ({ values }) => fill.state.kind === 'differs' && disagrees(values, fill.state.guess)
+  )
   const districts = useCascade(provinceCode, districtsOf)
   const localLevels = useCascade(districtCode, localLevelsOf)
 
@@ -481,6 +497,17 @@ export function AddressForm({
             />
           )}
         </form.Field>
+        <LocationPinField
+          id="address-location"
+          value={pinDropped ? null : location}
+          note={pinDropped ? t('account.addresses.form.location_moved') : undefined}
+          fill={{ state: fill.state, differs, useGuess: fill.useGuess }}
+          onChange={(pin) => {
+            form.setFieldValue('location', pin)
+            form.setFieldValue('location_for', placeKey(form.state.values))
+            void fill.look(pin)
+          }}
+        />
         <form.Field
           name="province_code"
           validators={{
@@ -657,15 +684,6 @@ export function AddressForm({
             />
           )}
         </form.Field>
-        <LocationPinField
-          id="address-location"
-          value={pinDropped ? null : location}
-          note={pinDropped ? t('account.addresses.form.location_moved') : undefined}
-          onChange={(pin) => {
-            form.setFieldValue('location', pin)
-            form.setFieldValue('location_for', placeKey(form.state.values))
-          }}
-        />
         {offerDefault && (
           <form.Field name="is_default">
             {(field) => (

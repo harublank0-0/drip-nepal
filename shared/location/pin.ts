@@ -84,3 +84,14 @@ export function placeKey(place: PinPlace): string {
  */
 export const pinFor = (location: LocationPin | null, takenFor: string, place: PinPlace) =>
   location && (takenFor === '' || takenFor === placeKey(place)) ? location : null
+/**
+ * OpenStreetMap's embeddable map around the pin, with its marker; no key. The
+ * box is about 500 m wide.
+ */
+export function mapEmbedUrl({ latitude, longitude }: LocationPin) {
+  const box = [longitude - 0.0025, latitude - 0.0015, longitude + 0.0025, latitude + 0.0015]
+    .map(degrees)
+    .join(',')
+  const marker = encodeURIComponent(`${latitude},${longitude}`)
+  return `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(box)}&layer=mapnik&marker=${marker}`
+}

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { MapPinIcon } from 'lucide-react'
-import { isRough, mapsUrl, readPin, type LocationPin } from '@shared/location/pin'
+import { isRough, mapEmbedUrl, mapsUrl, readPin, type LocationPin } from '@shared/location/pin'
+import type { FillState } from '~/hooks/use_address_fill'
 import { PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Button } from '~/components/ui/button'
@@ -15,6 +16,10 @@ import { Field, FieldDescription } from '~/components/ui/field'
  * a failure or a place outside Nepal is said in words, with whether an earlier
  * reading is kept, and the address goes on either way. Coordinates are never
  * printed.
+ *
+ * It sits above the place, because the pin also fills it (`useAddressFill`):
+ * `fill` says what that did, and offers the looked-up address when it differs.
+ * With a pin, OpenStreetMap's map shows where it is.
  */
 type Status = 'idle' | 'locating' | 'denied' | 'unavailable' | 'outside'
 
@@ -25,12 +30,15 @@ export function LocationPinField({
   id,
   value,
   note,
+  fill,
   onChange,
 }: {
   id: string
   value: LocationPin | null
   // Said instead of the pin's state, such as that a saved pin goes with the old place.
   note?: string
+  // What filling the address from the pin did, and whether it still differs from the form.
+  fill: { state: FillState; differs: boolean; useGuess: () => void }
   onChange: (pin: LocationPin | null) => void
 }) {
   const [status, setStatus] = useState<Status>('idle')
@@ -44,6 +52,12 @@ export function LocationPinField({
     setStatus('idle')
     onChange(null)
     // The button that was pressed leaves the page with the pin (WCAG 2.4.3).
+    main.current?.focus()
+  }
+
+  function useAddress() {
+    fill.useGuess()
+    // The button that was pressed leaves the page once the form agrees (WCAG 2.4.3).
     main.current?.focus()
   }
 
@@ -97,6 +111,14 @@ export function LocationPinField({
       : t('account.addresses.form.location_added', { metres })
   }
 
+  function filling() {
+    if (fill.state.kind === 'looking') return t('account.addresses.form.location_filling')
+    if (fill.state.kind === 'filled') return t('account.addresses.form.location_filled')
+    if (fill.state.kind === 'partly') return t('account.addresses.form.location_partly')
+    if (fill.state.kind === 'unread') return t('account.addresses.form.location_unread')
+    return fill.differs ? t('account.addresses.form.location_differs') : null
+  }
+
   return (
     <Field aria-labelledby={`${id}-label`}>
       <p id={`${id}-label`} className="text-sm font-medium">
@@ -134,9 +156,27 @@ export function LocationPinField({
         )}
       </div>
       {/* Always in the page and never hidden, so each change is announced (08 §9.1). */}
-      <p role="status" className="text-sm">
-        {message()}
-      </p>
+      <div role="status" className="space-y-1 text-sm">
+        <p>{message()}</p>
+        <p>{filling()}</p>
+      </div>
+      {fill.differs && (
+        <button type="button" className={`${LINK} self-start`} onClick={useAddress}>
+          {t('account.addresses.form.location_use_address')}
+        </button>
+      )}
+      {value && (
+        <iframe
+          title={t('account.addresses.form.location_map')}
+          src={mapEmbedUrl(value)}
+          loading="lazy"
+          // OpenStreetMap is not told which site the point belongs to, and the frame can do no
+          // more than draw its map and open its credit links.
+          referrerPolicy="no-referrer"
+          sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+          className="h-56 w-full rounded-lg border"
+        />
+      )}
     </Field>
   )
 }

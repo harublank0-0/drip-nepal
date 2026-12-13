@@ -24,7 +24,7 @@ test.group('T-SEC-035 Content-Security-Policy policies', () => {
       serializePolicy(csp.target, N),
       "default-src 'self'; script-src 'self' 'nonce-abc123' 'report-sample'; style-src 'self' 'nonce-abc123' 'report-sample'; " +
         "style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; " +
-        "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; " +
+        "connect-src 'self'; form-action 'self'; frame-src 'self' https://www.openstreetmap.org; frame-ancestors 'none'; base-uri 'self'; " +
         "object-src 'none'"
     )
   })
@@ -33,7 +33,7 @@ test.group('T-SEC-035 Content-Security-Policy policies', () => {
     assert.equal(
       serializePolicy(csp.enforced, N),
       "default-src 'self'; script-src 'self' 'nonce-abc123' 'report-sample'; style-src 'self' 'unsafe-inline'; " +
-        "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; form-action 'self'; " +
+        "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-src 'self' https://www.openstreetmap.org; " +
         "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
     )
   })

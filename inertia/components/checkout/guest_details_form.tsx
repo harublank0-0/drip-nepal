@@ -3,8 +3,10 @@ import { useForm, useStore } from '@tanstack/react-form'
 import type { Problem } from '@shared/api/problem'
 import { ACCOUNT_LIMITS, ADDRESS_LIMITS } from '@shared/constants/limits'
 import { toNepalMobileE164 } from '@shared/format/phone'
+import { disagrees, type FilledValues } from '@shared/location/fill'
 import { pinFor, placeKey } from '@shared/location/pin'
 import type { GuestValues } from '@shared/ui/checkout_review'
+import { useAddressFill } from '~/hooks/use_address_fill'
 import { useErrorReport } from '~/hooks/use_error_report'
 import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
 import { t as accountText } from '~/lib/i18n'
@@ -81,13 +83,13 @@ const FIELDS = [
   { name: 'guest.name', id: 'guest-name' },
   { name: 'guest.phone', id: 'guest-phone' },
   { name: 'guest.email', id: 'guest-email' },
+  { name: 'address.location', id: 'guest-location' },
   { name: 'address.province_code', id: 'guest-province' },
   { name: 'address.district_code', id: 'guest-district' },
   { name: 'address.local_level_code', id: 'guest-local-level' },
   { name: 'address.ward_no', id: 'guest-ward' },
   { name: 'address.area_tole', id: 'guest-area-tole' },
   { name: 'address.street_landmark', id: 'guest-street-landmark' },
-  { name: 'address.location', id: 'guest-location' },
 ] as const
 const KNOWN = new Set<string>(FIELDS.map((field) => field.name))
 const PLACE_FIELDS = [
@@ -197,6 +199,21 @@ export function GuestDetailsForm({
   const pinDropped = useStore(form.store, ({ values: { address } }) =>
     Boolean(address.location && !pinFor(address.location, address.location_for, address))
   )
+  const fill = useAddressFill({
+    read: () => form.state.values.address,
+    write: (changes) => {
+      for (const [name, value] of Object.entries(changes)) {
+        form.setFieldValue(`address.${name as keyof FilledValues}`, value)
+      }
+      // The pin was taken for the place it filled.
+      form.setFieldValue('address.location_for', placeKey(form.state.values.address))
+    },
+  })
+  const differs = useStore(
+    form.store,
+    ({ values: { address } }) =>
+      fill.state.kind === 'differs' && disagrees(address, fill.state.guess)
+  )
   const districts = useCascade(provinceCode, districtsOf)
   const localLevels = useCascade(districtCode, localLevelsOf)
 
@@ -278,6 +295,21 @@ export function GuestDetailsForm({
             errors={field.state.meta.errors}
             onChange={(value) => changeAndRecheck(field, value)}
             onBlur={field.handleBlur}
+          />
+        )}
+      </form.Field>
+      <form.Field name="address.location">
+        {(field) => (
+          <LocationPinField
+            id="guest-location"
+            value={pinDropped ? null : field.state.value}
+            note={pinDropped ? accountText('account.addresses.form.location_moved') : undefined}
+            fill={{ state: fill.state, differs, useGuess: fill.useGuess }}
+            onChange={(pin) => {
+              field.handleChange(pin)
+              form.setFieldValue('address.location_for', placeKey(form.state.values.address))
+              void fill.look(pin)
+            }}
           />
         )}
       </form.Field>
@@ -448,19 +480,6 @@ export function GuestDetailsForm({
             errors={field.state.meta.errors}
             onChange={(value) => changeAndRecheck(field, value)}
             onBlur={field.handleBlur}
-          />
-        )}
-      </form.Field>
-      <form.Field name="address.location">
-        {(field) => (
-          <LocationPinField
-            id="guest-location"
-            value={pinDropped ? null : field.state.value}
-            note={pinDropped ? accountText('account.addresses.form.location_moved') : undefined}
-            onChange={(pin) => {
-              field.handleChange(pin)
-              form.setFieldValue('address.location_for', placeKey(form.state.values.address))
-            }}
           />
         )}
       </form.Field>

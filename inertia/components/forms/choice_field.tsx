@@ -54,7 +54,15 @@ export function ChoiceField<V extends string>({
   return (
     <Field data-invalid={messages.length > 0 || undefined}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Select value={value} disabled={disabled} onValueChange={(next) => onChange(next as V)}>
+      <Select
+        value={value}
+        disabled={disabled}
+        // Radix reports '' when a value is set before its list has loaded (the address filled
+        // from a location); no option is '', so it is never a choice.
+        onValueChange={(next) => {
+          if (next !== '') onChange(next as V)
+        }}
+      >
         <SelectTrigger
           id={id}
           className={cn('w-full', size.trigger)}

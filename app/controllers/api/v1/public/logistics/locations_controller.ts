@@ -1,8 +1,14 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { closedQuery, invalidParameter } from '#controllers/support/cursor'
+import { lookUpAddress } from '#modules/logistics/actions/look_up_address'
 import { activeDistricts, activeLocalLevels, activeProvinces } from '#modules/logistics/queries'
 import { localLevelJson, placeJson } from '#transformers/logistics/location_transformer'
-import { listDistrictsValidator, listLocalLevelsValidator } from '#validators/logistics/locations'
+import {
+  listDistrictsValidator,
+  listLocalLevelsValidator,
+  lookUpAddressValidator,
+} from '#validators/logistics/locations'
+import { assertKnownMembers } from '#validators/support/strict_keys'
 
 /*
  * The address cascades (docs/06 §13.2; 01 FR-IAM-012, AC-FR-IAM-012-1; 08
@@ -43,5 +49,13 @@ export default class LocationsController {
     if (error) throw invalidParameter('district', 'Send one three-digit district code.')
     const localLevels = await activeLocalLevels(input.district)
     return { data: localLevels.map(localLevelJson) }
+  }
+
+  // lookUpAddress: the place at a delivery pin, best effort.
+  async lookUpAddress(ctx: HttpContext) {
+    closedQuery(ctx, [])
+    assertKnownMembers(ctx.request.body(), ['latitude', 'longitude'])
+    const input = await ctx.request.validateUsing(lookUpAddressValidator)
+    return { data: await lookUpAddress(input.latitude, input.longitude, { logger: ctx.logger }) }
   }
 }

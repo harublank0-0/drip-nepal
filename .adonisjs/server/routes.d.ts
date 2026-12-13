@@ -23,6 +23,7 @@ export type ScannedRoutes = {
     'listProvinces': { paramsTuple?: []; params?: {} }
     'listDistricts': { paramsTuple?: []; params?: {} }
     'listLocalLevels': { paramsTuple?: []; params?: {} }
+    'lookUpAddress': { paramsTuple?: []; params?: {} }
     'listCategories': { paramsTuple?: []; params?: {} }
     'listAttributes': { paramsTuple?: []; params?: {} }
     'listProducts': { paramsTuple?: []; params?: {} }
@@ -367,6 +368,7 @@ export type ScannedRoutes = {
     'revokeAllSessions': { paramsTuple?: []; params?: {} }
     'startTotpEnrollment': { paramsTuple?: []; params?: {} }
     'confirmTotpEnrollment': { paramsTuple?: []; params?: {} }
+    'lookUpAddress': { paramsTuple?: []; params?: {} }
     'createAddress': { paramsTuple?: []; params?: {} }
     'addCartItem': { paramsTuple?: []; params?: {} }
     'quoteCheckout': { paramsTuple?: []; params?: {} }

@@ -120,6 +120,12 @@ const routes = {
     tokens: [{"old":"/api/v1/locations/local-levels","type":0,"val":"api","end":""},{"old":"/api/v1/locations/local-levels","type":0,"val":"v1","end":""},{"old":"/api/v1/locations/local-levels","type":0,"val":"locations","end":""},{"old":"/api/v1/locations/local-levels","type":0,"val":"local-levels","end":""}],
     types: placeholder as Registry['listLocalLevels']['types'],
   },
+  'lookUpAddress': {
+    methods: ["POST"],
+    pattern: '/api/v1/locations/address-lookup',
+    tokens: [{"old":"/api/v1/locations/address-lookup","type":0,"val":"api","end":""},{"old":"/api/v1/locations/address-lookup","type":0,"val":"v1","end":""},{"old":"/api/v1/locations/address-lookup","type":0,"val":"locations","end":""},{"old":"/api/v1/locations/address-lookup","type":0,"val":"address-lookup","end":""}],
+    types: placeholder as Registry['lookUpAddress']['types'],
+  },
   'listCategories': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/catalog/categories',
