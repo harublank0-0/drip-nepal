@@ -380,7 +380,8 @@ export default function Listing({
               ) : null}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-muted-foreground text-sm">{countText(meta, query.q)}</p>
-                <div className="flex items-center gap-2">
+                {/* Wraps: at 320 px the sort takes its own line (SC 1.4.10). */}
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
                     ref={filtersButton}
                     type="button"
