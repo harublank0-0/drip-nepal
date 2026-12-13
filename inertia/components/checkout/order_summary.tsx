@@ -116,7 +116,7 @@ function SummaryBody(props: SummaryProps) {
                 {t('checkout.page.summary.not_included')}
               </span>
             ) : (
-              <span className="tabular-nums">{formatNPR(line.total)}</span>
+              <span className="shrink-0 tabular-nums">{formatNPR(line.total)}</span>
             )}
           </li>
         ))}

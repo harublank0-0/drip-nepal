@@ -467,7 +467,7 @@ function GroupCard({
                     })}
                   </p>
                 </div>
-                <span className="font-semibold tabular-nums">
+                <span className="shrink-0 font-semibold tabular-nums">
                   {formatNPR(line.line_total.amount_minor)}
                 </span>
               </div>
