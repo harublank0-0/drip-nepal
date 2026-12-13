@@ -229,23 +229,17 @@
 }
 
 /*
- * The home hero's giant words, "MEN" and "WOMEN", on a panel of half the page
- * (docs/08 §5.3 "Display", §6.2 Home): Antonio 600 sets "WOMEN" about 2.6 em
- * wide. On a phone the two panels are stacked at the page's width, so the word
- * is 31vw (a 288 px content box at 320 px holds it), up to 12rem; from `md`
- * they sit side by side, each half the page, so it is 15vw (336 px of content
- * box at 768 px, 448 px at 1024 px), up to 14rem. A line height of 0.86 is
- * Antonio's capital height, so the capitals fill their line box and the
- * stack of word and call to action stays short.
+ * The home hero's words, "MEN" and "WOMEN", centred on their panel
+ * (docs/08 §5.3 "Display", §6.2 Home).
  */
 @utility text-hero {
-  font-size: clamp(3rem, 31vw, 12rem);
-  line-height: 0.86;
-  letter-spacing: -0.01em;
-  @media (min-width: 48rem) {
-    font-size: clamp(3rem, 15vw, 14rem);
-  }
+  font-size: clamp(3.5rem, 8vw, 6.5rem);
+  line-height: 0.9;
+  letter-spacing: -0.005em;
 }
+
+/* The storefront header while it lies over the home hero (docs/08 §2.7). */
+@custom-variant over-hero (&:is(header[data-over-hero] *));
 
 /*
  * The home hero's load reveal (docs/08 §5.7, §6.2): a word rises from the
@@ -269,24 +263,38 @@
 }
 
 /*
- * The home hero's hover on a device that hovers (08 §6.2): pointing at the
- * hero dims both photos a little, and the panel under the pointer lights up
- * and grows by 3.5 %. Touch devices and keyboards get neither; the photos
- * are never needed to read the page. `data-hero` is the pair of panels,
- * `data-hero-panel` each link, `data-hero-photo` the photo inside it.
+ * The home hero where a pointer hovers, from `md` (08 §6.2): black and white
+ * photos with no call to action; the panel pointed at or focused widens, turns
+ * to colour and shows it. `data-hero` is the pair of panels, `data-hero-panel`
+ * each link. Elsewhere the photos are in colour and the call to action shows.
  */
-@media (hover: hover) {
+@media (hover: hover) and (min-width: 48rem) {
+  [data-hero-panel] {
+    transition: flex-grow 0.6s cubic-bezier(0.2, 0, 0, 1);
+  }
   [data-hero-photo] {
+    filter: grayscale(1) brightness(0.8);
     transition:
-      transform 0.7s cubic-bezier(0.2, 0, 0, 1),
-      filter 0.7s;
+      transform 0.9s cubic-bezier(0.2, 0, 0, 1),
+      filter 0.6s;
   }
-  [data-hero]:hover [data-hero-photo] {
-    filter: brightness(0.72);
+  [data-hero-cta] {
+    opacity: 0;
+    transform: translateY(0.5rem);
+    transition:
+      opacity 0.35s,
+      transform 0.35s;
   }
-  [data-hero] [data-hero-panel]:hover [data-hero-photo] {
+  [data-hero-panel]:is(:hover, :focus-visible) {
+    flex-grow: 1.7;
+  }
+  [data-hero-panel]:is(:hover, :focus-visible) [data-hero-photo] {
     filter: none;
-    transform: scale(1.035);
+    transform: scale(1.02);
+  }
+  [data-hero-panel]:is(:hover, :focus-visible) [data-hero-cta] {
+    opacity: 1;
+    transform: none;
   }
 }
 

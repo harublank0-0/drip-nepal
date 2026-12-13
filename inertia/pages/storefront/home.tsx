@@ -8,7 +8,7 @@ import { Button } from '~/components/ui/button'
 import { PageSeo } from '~/components/seo/page_seo'
 import { SocialMeta } from '~/components/seo/social_meta'
 import { ProductCard, type ListingCard } from '~/components/catalog/product_card'
-import { HomeHero, type HeroData } from '~/components/catalog/home_hero'
+import { HomeHero } from '~/components/catalog/home_hero'
 
 /*
  * `/`, the storefront home (docs/08 §2.2, §3.1 "Home", §6.2; R1-S part
@@ -42,13 +42,12 @@ const HOME_CARD_SIZES =
 const SECTION_HEADING = 'font-display text-4xl leading-none font-semibold md:text-5xl'
 type Props = InertiaProps<{
   admin_link: boolean
-  hero: HeroData
   new_arrivals: ListingCard[]
   categories: { slug: string; name: string }[]
   seo: { canonical: string }
 }>
 
-export default function Home({ admin_link, hero, new_arrivals, categories, seo }: Props) {
+export default function Home({ admin_link, new_arrivals, categories, seo }: Props) {
   const facts = [
     { title: t('storefront.home.fact_pay'), body: t('storefront.home.fact_pay_body') },
     { title: t('storefront.home.fact_delivery'), body: t('storefront.home.fact_delivery_body') },
@@ -67,7 +66,7 @@ export default function Home({ admin_link, hero, new_arrivals, categories, seo }
       <h1 tabIndex={-1} className="sr-only outline-none">
         {t('storefront.home.title')}
       </h1>
-      <HomeHero hero={hero} />
+      <HomeHero />
       <div className="-mx-4 border-b px-4 md:-mx-6 md:px-6 lg:-mx-8 lg:px-8">
         <ul className="mx-auto grid max-w-7xl text-sm sm:grid-cols-3">
           {facts.map((fact) => (

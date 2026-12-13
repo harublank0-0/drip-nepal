@@ -45,7 +45,7 @@ export function MobileMenu({ current, account }: { current: CurrentPage; account
         size="icon"
         aria-haspopup="dialog"
         aria-expanded={open}
-        className="size-11 lg:hidden"
+        className="size-11 lg:hidden over-hero:hover:bg-white/15 over-hero:hover:text-white over-hero:focus-visible:ring-white"
         onClick={show}
       >
         <MenuIcon aria-hidden="true" className="size-5" />

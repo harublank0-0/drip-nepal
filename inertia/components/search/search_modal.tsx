@@ -60,7 +60,7 @@ export function SearchModal() {
         variant="ghost"
         size="icon"
         aria-haspopup="dialog"
-        className="size-11 lg:size-10"
+        className="size-11 lg:size-10 over-hero:hover:bg-white/15 over-hero:hover:text-white over-hero:focus-visible:ring-white"
         onClick={openDialog}
       >
         <SearchIcon aria-hidden="true" className="size-5" />

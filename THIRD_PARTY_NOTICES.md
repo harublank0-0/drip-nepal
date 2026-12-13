@@ -51,6 +51,13 @@ How the columns are read:
 | `inertia/components/ui/toggle.tsx`        | `https://ui.shadcn.com/r/styles/radix-nova/toggle.json`        | MIT (below) | 2026-11-20, shadcn 4.11.0 | 2026-11-20    | None                                                                                                                                                                           | haruBlank0-0; review pending |
 | `inertia/components/ui/tooltip.tsx`       | `https://ui.shadcn.com/r/styles/radix-nova/tooltip.json`       | MIT (below) | 2026-11-20, shadcn 4.11.0 | 2026-11-20    | None                                                                                                                                                                           | haruBlank0-0; review pending |
 
+## Photos
+
+The home page's hero photos, resized and re-encoded as WebP, under the [Unsplash License](https://unsplash.com/license) (free to use commercially; it does not guarantee model releases):
+
+- `public/images/hero/men-*.webp`: photo by hamidreza ghasemi, <https://unsplash.com/photos/a-man-with-a-beard-wearing-a-black-jacket-zMMVg2eO2OQ>, downloaded 2026-12-13.
+- `public/images/hero/women-*.webp`: photo by Sina Malek, <https://unsplash.com/photos/woman-in-black-attire-and-white-sunglasses-poses-aMPqIrcEgIE>, downloaded 2026-12-13.
+
 ## Licence texts
 
 ### shadcn/ui (MIT)

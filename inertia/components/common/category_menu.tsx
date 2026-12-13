@@ -91,13 +91,13 @@ export function CategoryMenu({ current }: { current: CurrentPage }) {
           <Link
             href={page.path}
             aria-current={current(page.path)}
-            className={`rounded-sm px-2 py-1.5 text-sm font-medium underline-offset-4 hover:underline aria-[current=page]:underline ${FOCUS}`}
+            className={`rounded-sm px-2 py-1.5 text-sm font-medium underline-offset-4 hover:underline aria-[current=page]:underline over-hero:focus-visible:ring-white ${FOCUS}`}
           >
             {page.label}
           </Link>
           <details name="header-categories" className="group relative">
             <summary
-              className={`hover:bg-muted flex size-8 cursor-pointer list-none items-center justify-center rounded-sm select-none [&::-webkit-details-marker]:hidden ${FOCUS}`}
+              className={`hover:bg-muted over-hero:hover:bg-white/15 over-hero:focus-visible:ring-white flex size-8 cursor-pointer list-none items-center justify-center rounded-sm select-none [&::-webkit-details-marker]:hidden ${FOCUS}`}
             >
               <ChevronDownIcon
                 aria-hidden="true"
