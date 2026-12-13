@@ -283,7 +283,14 @@ test.group('T-SEC-036 the address book page props', () => {
     })
 
     const props = await pageProps(browser, '/account/addresses')
-    assert.sameMembers(Object.keys(props), [...SHARED_PROPS, 'addresses', 'provinces'])
+    assert.sameMembers(Object.keys(props), [
+      ...SHARED_PROPS,
+      'addresses',
+      'provinces',
+      'location_services',
+    ])
+    // T-IAM-116: no outside service is configured here, so the forms offer none.
+    assert.deepEqual(props.location_services, { lookup: false, search: false, map_tiles: null })
     const addresses = props.addresses as Record<string, unknown>[]
     assert.lengthOf(addresses, 1)
     assert.sameMembers(Object.keys(addresses[0]), ADDRESS_MEMBERS)

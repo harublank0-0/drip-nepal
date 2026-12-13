@@ -4276,7 +4276,8 @@ paths:
       tags: [Public]
       summary: The province, district, local level, ward and area at a delivery pin
       description: |
-        Actor: anyone, signed in or not. The server asks OpenStreetMap's Nominatim what is at
+        Off by default: while no lookup server is configured (`GEOCODER_URL`), every part is
+        `null`. Actor: anyone, signed in or not. The server asks the configured Nominatim what is at
         the point, rounded to four decimals, and matches its names to the location reference
         data, allowing for spelling differences. Every part that is not clearly one place is
         `null`, so the customer chooses it. Best effort: when the lookup is busy (it takes one
@@ -4330,8 +4331,9 @@ paths:
       tags: [Public]
       summary: Places by name, for the delivery location pin
       description: |
-        Actor: anyone, signed in or not. The server asks Photon, the search on OpenStreetMap
-        data, for places inside Nepal, in English, and answers up to five with their names and
+        Off by default: while no search server is configured (`PLACE_SEARCH_URL`), the list is
+        empty. Actor: anyone, signed in or not. The server asks the configured Photon, a search on
+        OpenStreetMap data, for places inside Nepal, in English, and answers up to five with their names and
         points. Best effort: busy (two a second for the whole site), failing or unknown words
         answer an empty list with 200. The words can be an address, so they are in the body and
         never logged. The data is OpenStreetMap's (ODbL), credited under the list.

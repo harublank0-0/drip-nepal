@@ -1,4 +1,5 @@
 import { lazy, Suspense, useRef, useState, useSyncExternalStore } from 'react'
+import { usePage } from '@inertiajs/react'
 import { MapPinIcon } from 'lucide-react'
 import {
   isRough,
@@ -8,6 +9,7 @@ import {
   searchedPin,
   type LocationPin,
 } from '@shared/location/pin'
+import { NO_LOCATION_SERVICES, type LocationServices } from '@shared/location/services'
 import type { FillState } from '~/hooks/use_address_fill'
 import { PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
 import { t } from '~/lib/i18n'
@@ -29,7 +31,9 @@ import { PlaceSearch } from '~/components/forms/place_search'
  * It sits above the place, because the pin also fills it (`useAddressFill`):
  * `fill` says what that did, and offers the looked-up address when it differs.
  * With a pin, a map shows where it is, and "Move the pin" lets it be put on
- * the door (`location_map.tsx`, loaded only then).
+ * the door (`location_map.tsx`, loaded only then). The search, the filling
+ * and the map are each offered only when their service is configured
+ * (`location_services`); they are off by default.
  */
 type Status = 'idle' | 'locating' | 'denied' | 'unavailable' | 'outside'
 /** How a new pin came: read from the phone, searched for, or moved on the map. */
@@ -57,6 +61,9 @@ export function LocationPinField({
   fill: { state: FillState; differs: boolean; useGuess: () => void }
   onChange: (pin: LocationPin | null, source: PinSource) => void
 }) {
+  const services =
+    usePage<{ location_services?: LocationServices }>().props.location_services ??
+    NO_LOCATION_SERVICES
   const [status, setStatus] = useState<Status>('idle')
   const locating = status === 'locating'
   const inBrowser = useSyncExternalStore(
@@ -162,9 +169,11 @@ export function LocationPinField({
         {t('account.addresses.form.location')}
       </p>
       <FieldDescription id={`${id}-help`}>
-        {t('account.addresses.form.location_help')}
+        {services.search
+          ? t('account.addresses.form.location_help_search')
+          : t('account.addresses.form.location_help')}
       </FieldDescription>
-      <PlaceSearch onPick={(found) => place(searchedPin(found), 'search')} />
+      {services.search && <PlaceSearch onPick={(found) => place(searchedPin(found), 'search')} />}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}
         <Button
@@ -187,16 +196,18 @@ export function LocationPinField({
             <a href={mapsUrl(value)} target="_blank" rel="noreferrer" className={LINK}>
               {t('account.addresses.form.location_check')}
             </a>
-            <button
-              type="button"
-              className={LINK}
-              aria-pressed={moving}
-              onClick={() => setMoving(!moving)}
-            >
-              {moving
-                ? t('account.addresses.form.location_move_done')
-                : t('account.addresses.form.location_move')}
-            </button>
+            {services.map_tiles && (
+              <button
+                type="button"
+                className={LINK}
+                aria-pressed={moving}
+                onClick={() => setMoving(!moving)}
+              >
+                {moving
+                  ? t('account.addresses.form.location_move_done')
+                  : t('account.addresses.form.location_move')}
+              </button>
+            )}
             <button type="button" className={LINK} onClick={remove}>
               {t('account.addresses.form.location_remove')}
             </button>
@@ -212,9 +223,10 @@ export function LocationPinField({
           {t('account.addresses.form.location_use_address')}
         </button>
       )}
-      {value && inBrowser && (
+      {value && inBrowser && services.map_tiles && (
         <Suspense fallback={<div className="bg-muted h-44 w-full rounded-lg border" />}>
           <LocationMap
+            tiles={services.map_tiles}
             pin={value}
             moving={moving}
             onMove={(latitude, longitude) => place(movedPin(latitude, longitude), 'move')}

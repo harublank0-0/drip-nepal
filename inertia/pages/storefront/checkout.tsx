@@ -1,3 +1,4 @@
+import type { LocationServices } from '@shared/location/services'
 import { Head } from '@inertiajs/react'
 import type { Cart } from '@shared/ui/cart_notices'
 import type { PlacedOrder } from '@shared/ui/checkout_review'
@@ -34,6 +35,8 @@ type Props = InertiaProps<{
   account: CheckoutAccount | null
   addresses: SavedAddress[]
   provinces: Place[]
+  // Which outside services the delivery location may use; the form reads it.
+  location_services: LocationServices
   return_policies: Record<string, string>
   legal_documents: LegalDocumentLink[]
   seo: { canonical: string }

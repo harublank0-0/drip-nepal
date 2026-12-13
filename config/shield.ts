@@ -32,7 +32,12 @@ import {
  * Both policies for the storage origins of the environment (`storageOrigins`);
  * a function, so the tests can check them with origins set.
  */
-export function cspPolicies(storage: { connectSrc: string[]; imgSrc: string[] }) {
+export function cspPolicies(
+  storage: { connectSrc: string[]; imgSrc: string[] },
+  mapTilesUrl: string | null = null
+) {
+  // The map of a delivery location draws its tiles from one host, when one is configured.
+  const tiles = mapTilesUrl ? [new URL(mapTilesUrl.replace(/\{[a-z]\}/g, '0')).origin] : []
   const target = definePolicy({
     defaultSrc: ["'self'"],
     // The root view's inline theme script for `system` carries the nonce (docs/08 §1.2).
@@ -41,8 +46,7 @@ export function cspPolicies(storage: { connectSrc: string[]; imgSrc: string[] })
     styleSrc: ["'self'", NONCE, "'report-sample'"],
     styleSrcAttr: ["'unsafe-inline'"],
     // data: for inline images, blob: for the previews of selected files.
-    // tile.openstreetmap.org: the map of a delivery location (docs/08 §4.3).
-    imgSrc: ["'self'", ...storage.imgSrc, 'https://tile.openstreetmap.org', 'data:', 'blob:'],
+    imgSrc: ["'self'", ...storage.imgSrc, ...tiles, 'data:', 'blob:'],
     fontSrc: ["'self'"],
     connectSrc: ["'self'", ...storage.connectSrc],
     formAction: ["'self'"],
@@ -66,7 +70,8 @@ export const csp = {
     storageOrigins({
       uploadEndpoint: env.get('S3_ENDPOINT'),
       mediaPublicUrl: env.get('MEDIA_PUBLIC_URL'),
-    })
+    }),
+    env.get('MAP_TILES_URL') || null
   ),
   /*
    * The error tracker's CSP report endpoint of the environment's project

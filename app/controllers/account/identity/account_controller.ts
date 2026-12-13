@@ -1,3 +1,4 @@
+import { locationServices } from '#config/logistics'
 import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
 import { ownAccount, ownAddresses } from '#modules/identity/queries'
@@ -52,6 +53,7 @@ export default class AccountController {
     return ctx.inertia.render('account/addresses', {
       addresses: rows.map((row) => addressJson(row, names.get(row.local_level_code))),
       provinces: provinces.map(placeJson),
+      location_services: locationServices(),
     })
   }
 
