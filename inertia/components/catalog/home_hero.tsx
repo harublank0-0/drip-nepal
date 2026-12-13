@@ -2,115 +2,94 @@ import { Link } from '@adonisjs/inertia/react'
 import { navigationEntry } from '@shared/catalog/navigation'
 import { t } from '~/lib/i18n'
 
-export type HeroPanelData = {
-  href: string
-  image: { src: string; srcset: string } | null
-}
-
-export type HeroData = { men: HeroPanelData; women: HeroPanelData }
-
 /*
- * The home page's hero (docs/08 §6.2 Home, §10.4; redesign 2, home): the two
- * audience panels, men and women, each one link to the audience page. The
- * link's name is its call to action ("Shop men"); the photo is decoration
- * (`alt=""`) and the giant word is display type, `aria-hidden`, not a
- * heading. The photo is the newest listing of the audience, or, without one,
- * the panel is the black of the page's inverse ink with the same word.
+ * The home page's hero (docs/08 §6.2 Home, §10.4; redesign 2): the two audience
+ * panels, men and women, each one link to the audience page, drawn under the
+ * storefront header (§2.7). Each shows a fixed campaign photo from
+ * `public/images/hero/` (credits in THIRD_PARTY_NOTICES.md), dark and in studio
+ * light, not a product. The link's name is its call to action ("Shop men"); the
+ * photo is decoration (`alt=""`) and the word is display type, `aria-hidden`.
  *
- * - Layout: the panels are stacked on a phone, side by side from `md`, each
- *   4:5; from `lg` they take a fixed height, the window less the notice bar
- *   and the header, at most 56 rem. They run to the window's edges: the
- *   section undoes the layout's gutters and the `main` padding above it.
+ * - Layout: stacked on a phone; side by side from `md`, the window less the
+ *   notice bar high. They run to the window's edges: the section undoes the
+ *   layout's gutters and the `main` padding above it. Each photo's focus keeps
+ *   the face clear of the header above and the word below.
+ * - Where a pointer hovers from `md` (`app.css`, `data-hero*`), the photos are
+ *   black and white and the call to action hidden; the panel pointed at or
+ *   focused widens, turns to colour and shows it. Without hover they are in
+ *   colour with the call to action shown.
  * - The men's photo is the page's LCP element, so it alone has high priority;
- *   the women's is eager, since it shows beside it from `md`, and below it on
- *   a phone. `sizes` is 60 % of the window from `lg` (a tall panel crops a
- *   4:5 photo wider than its half), half from `md`, all of it below.
- * - The lower two thirds of a photo darken (75 % black at the foot, 55 % at
- *   65 % of the gradient's height, above the word's top even on a short laptop
- *   window, where the word reaches higher) so the white
- *   word holds 3:1 and the call to action 4.5:1 on a light studio photo
- *   (SC 1.4.3).
- * - Motion is CSS only: the words rise from a clip once on load (the
- *   women's 80 ms later), and where a pointer hovers (`app.css`,
- *   `data-hero*`) the hero dims and the panel under it grows. The
- *   reduced-motion rule of `app.css` ends both at once.
+ *   the women's is eager, since it shows beside it from `md`. `sizes` allows
+ *   for the widened panel.
+ * - The darkened lower half holds the white word and button readable (SC 1.4.3).
  * - A keyboard focus draws a two-tone frame inside the panel (white, with a
  *   black outline around it), because a single colour would vanish on a
  *   light or a dark photo (docs/08 §9.1).
  */
-export function HomeHero({ hero }: { hero: HeroData }) {
+const WIDTHS = [480, 800, 1200, 1600]
+const PANELS = [
+  { audience: 'men', href: '/men', focus: 'object-[center_15%]' },
+  { audience: 'women', href: '/women', focus: 'object-[center_20%]' },
+] as const
+
+const photo = (audience: string, width: number) => `/images/hero/${audience}-${width}.webp`
+
+export function HomeHero() {
+  const calls = { men: t('storefront.home.shop_men'), women: t('storefront.home.shop_women') }
   return (
     <section
       aria-label={t('storefront.home.hero_label')}
       data-hero
-      className="-mx-4 -mt-2 grid md:-mx-6 md:grid-cols-2 lg:-mx-8"
+      className="-mx-4 -mt-2 flex flex-col md:-mx-6 md:flex-row lg:-mx-8"
     >
-      <HeroPanel panel={hero.men} cta={t('storefront.home.shop_men')} lcp />
-      <HeroPanel panel={hero.women} cta={t('storefront.home.shop_women')} late />
-    </section>
-  )
-}
-
-function HeroPanel({
-  panel,
-  cta,
-  lcp = false,
-  late = false,
-}: {
-  panel: HeroPanelData
-  cta: string
-  // The page's LCP element: high priority.
-  lcp?: boolean
-  // The word's reveal starts 80 ms after the first's.
-  late?: boolean
-}) {
-  const word = navigationEntry(panel.href)?.title ?? ''
-  return (
-    <Link
-      href={panel.href}
-      data-hero-panel
-      className="group bg-inverse text-inverse-foreground relative flex aspect-[4/5] flex-col justify-end overflow-hidden p-4 outline-hidden md:p-6 lg:aspect-auto lg:h-[min(calc(100svh-var(--header-h)-2.25rem),56rem)] lg:min-h-[28rem] lg:p-8"
-    >
-      {panel.image ? (
-        <>
+      {PANELS.map((panel, index) => (
+        <Link
+          key={panel.href}
+          href={panel.href}
+          data-hero-panel
+          className="bg-inverse text-inverse-foreground group relative flex h-[75svh] min-h-[min(28rem,100svh)] flex-col items-center justify-end overflow-hidden px-4 pb-[9svh] outline-hidden md:h-[calc(100svh-2.25rem)] md:min-h-0 md:flex-1"
+        >
           <img
             data-hero-photo
-            src={panel.image.src}
-            srcSet={panel.image.srcset}
-            sizes="(min-width: 1024px) 60vw, (min-width: 768px) 50vw, 100vw"
+            src={photo(panel.audience, 1200)}
+            srcSet={WIDTHS.map((width) => `${photo(panel.audience, width)} ${width}w`).join(', ')}
+            sizes="(min-width: 768px) 63vw, 100vw"
             alt=""
             loading="eager"
-            fetchPriority={lcp ? 'high' : undefined}
+            fetchPriority={index === 0 ? 'high' : undefined}
             decoding="async"
-            className="absolute inset-0 size-full object-cover"
+            className={`absolute inset-0 size-full object-cover ${panel.focus}`}
           />
           <span
             aria-hidden="true"
-            className="from-inverse/75 via-inverse/55 absolute inset-x-0 bottom-0 h-2/3 bg-linear-to-t via-65% to-transparent"
+            className="from-inverse/80 via-inverse/45 absolute inset-x-0 bottom-0 h-1/2 bg-linear-to-t to-transparent"
           />
-        </>
-      ) : null}
-      <span
-        aria-hidden="true"
-        className="text-hero font-display relative -mt-[0.04em] -mb-[0.08em] block overflow-hidden pt-[0.04em] pb-[0.08em] font-semibold uppercase"
-      >
-        <span
-          className={
-            late
-              ? 'animate-hero-rise block [animation-delay:80ms] motion-reduce:[animation-delay:0ms]'
-              : 'animate-hero-rise block'
-          }
-        >
-          {word}
-        </span>
-      </span>
-      <span className="relative mt-3 text-base font-semibold underline underline-offset-[5px]">
-        {cta}
-      </span>
-      <span
-        aria-hidden="true"
-        className="border-inverse-foreground outline-inverse pointer-events-none absolute inset-3 hidden border-2 outline-2 group-focus-visible:block"
-      />
-    </Link>
+          <span
+            aria-hidden="true"
+            className="text-hero font-display relative block overflow-hidden pt-[0.04em] pb-[0.08em] font-bold uppercase"
+          >
+            <span
+              className={
+                index === 0
+                  ? 'animate-hero-rise block'
+                  : 'animate-hero-rise block [animation-delay:80ms] motion-reduce:[animation-delay:0ms]'
+              }
+            >
+              {navigationEntry(panel.href)?.title}
+            </span>
+          </span>
+          <span
+            data-hero-cta
+            className="border-inverse-foreground relative mt-4 border px-8 py-3 text-xs font-semibold tracking-[0.14em] uppercase"
+          >
+            {calls[panel.audience]}
+          </span>
+          <span
+            aria-hidden="true"
+            className="border-inverse-foreground outline-inverse pointer-events-none absolute inset-3 hidden border-2 outline-2 group-focus-visible:block"
+          />
+        </Link>
+      ))}
+    </section>
   )
 }

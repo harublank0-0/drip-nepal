@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react'
 import { usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import { ShoppingBagIcon } from 'lucide-react'
@@ -10,6 +11,8 @@ import { SignOutButton } from '~/components/common/sign_out_button'
 import { Wordmark } from '~/components/common/wordmark'
 import { SearchModal } from '~/components/search/search_modal'
 import { ThemeMenu } from '~/components/common/theme_menu'
+import { useOverHero } from '~/hooks/use_over_hero'
+import { cn } from '~/lib/utils'
 
 /*
  * The storefront header (docs/08 §2.7, §1.1; R1-S part 3d-iii-b; redesign 2):
@@ -36,6 +39,11 @@ import { ThemeMenu } from '~/components/common/theme_menu'
  * search native modal `<dialog>`s: no overlay library is in a storefront page's
  * first JavaScript (08 §10.1), the entries are in the server HTML, and the
  * browser supplies Escape, the focus trap and the return of focus.
+ *
+ * On the home page the row lies over the hero's photos, transparent with white
+ * text (`data-over-hero`, the `over-hero:` variant of `app.css`), and turns
+ * solid once they scroll away (`useOverHero`). While checkout is paused the
+ * banner sits under the header, so it stays solid.
  */
 const ACCOUNT_LINK =
   'rounded-sm text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50'
@@ -44,8 +52,10 @@ const SHEET_ACCOUNT_LINK = `flex min-h-11 items-center ${ACCOUNT_LINK}`
 const COUNT_CAP = 99
 
 export function StorefrontHeader() {
-  const { props, url } = usePage<Data.SharedProps>()
+  const { props, url, component } = usePage<Data.SharedProps>()
   const { user, seller_shops: shops, cart_count: cartCount } = props
+  const onHero = component === 'storefront/home' && props.checkout.enabled
+  const over = useOverHero(onHero)
   const here = url.split('?')[0]
   const current: CurrentPage = (path) => (path === here ? 'page' : undefined)
   // Only a shop whose overview opens for this user (docs/07 §4.4) gets the link.
@@ -53,7 +63,7 @@ export function StorefrontHeader() {
   const countLabel = cartCount > COUNT_CAP ? `${COUNT_CAP}+` : String(cartCount)
 
   // The account links, for the row from `lg` and for the phone menu.
-  const accountLinks = (linkClass: string) =>
+  const accountLinks = (linkClass: string, signOut: ComponentProps<typeof SignOutButton> = {}) =>
     user ? (
       <>
         {shop && (
@@ -64,7 +74,7 @@ export function StorefrontHeader() {
         <Link route="account.overview" className={linkClass}>
           {t('common.account.link')}
         </Link>
-        <SignOutButton />
+        <SignOutButton {...signOut} />
       </>
     ) : (
       <Link route="login" className={linkClass}>
@@ -73,7 +83,18 @@ export function StorefrontHeader() {
     )
 
   return (
-    <header data-sticky-header className="bg-background sticky top-0 z-40 border-b">
+    <header
+      data-sticky-header
+      data-over-hero={over ? '' : undefined}
+      className={cn(
+        'sticky top-0 z-40 border-b',
+        // The hero starts under the header, whether or not the header is solid yet.
+        onHero && '-mb-[calc(var(--header-h)+1px)] [@media(scripting:none)]:relative',
+        over
+          ? 'border-transparent bg-linear-to-b from-black/70 to-transparent bg-origin-border text-white forced-colors:bg-[Canvas] forced-colors:bg-none'
+          : 'bg-background'
+      )}
+    >
       <div className="mx-auto grid h-16 max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 md:px-6 lg:px-8">
         <div className="flex items-center">
           <MobileMenu current={current} account={accountLinks(SHEET_ACCOUNT_LINK)} />
@@ -81,7 +102,7 @@ export function StorefrontHeader() {
         </div>
         <Link
           href="/"
-          className="text-foreground focus-visible:ring-ring/50 justify-self-center rounded-sm outline-none focus-visible:ring-3"
+          className="text-foreground over-hero:text-white over-hero:focus-visible:ring-white focus-visible:ring-ring/50 justify-self-center rounded-sm outline-none focus-visible:ring-3"
         >
           <Wordmark className="text-2xl leading-none md:text-[1.75rem]" />
           <span className="sr-only">{t('common.brand')}</span>
@@ -90,11 +111,17 @@ export function StorefrontHeader() {
           <SearchModal />
           {/* From `lg`; below it the theme is chosen in the phone menu. */}
           <ThemeMenu className="hidden lg:block" />
-          <div className="hidden items-center gap-4 lg:flex">{accountLinks(ACCOUNT_LINK)}</div>
+          <div className="hidden items-center gap-4 lg:flex">
+            {accountLinks(cn(ACCOUNT_LINK, 'over-hero:focus-visible:ring-white'), {
+              variant: 'ghost',
+              buttonClassName:
+                'over-hero:hover:bg-white/15 over-hero:hover:text-white over-hero:focus-visible:ring-white',
+            })}
+          </div>
           <Link
             href="/cart"
             aria-current={current('/cart')}
-            className="hover:bg-muted focus-visible:ring-ring/50 relative inline-flex size-11 items-center justify-center rounded-sm outline-none focus-visible:ring-3 lg:size-10"
+            className="hover:bg-muted over-hero:hover:bg-white/15 over-hero:focus-visible:ring-white focus-visible:ring-ring/50 relative inline-flex size-11 items-center justify-center rounded-sm outline-none focus-visible:ring-3 lg:size-10"
           >
             <ShoppingBagIcon aria-hidden="true" className="size-5" />
             {cartCount > 0 ? (

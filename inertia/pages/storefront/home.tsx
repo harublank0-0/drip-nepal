@@ -8,26 +8,24 @@ import { Button } from '~/components/ui/button'
 import { PageSeo } from '~/components/seo/page_seo'
 import { SocialMeta } from '~/components/seo/social_meta'
 import { ProductCard, type ListingCard } from '~/components/catalog/product_card'
-import { HomeHero, type HeroData } from '~/components/catalog/home_hero'
+import { HomeHero } from '~/components/catalog/home_hero'
 
 /*
  * `/`, the storefront home (docs/08 §2.2, §3.1 "Home", §6.2; R1-S part
  * 3d-iii-b-2; redesign 2, home): entry and discovery, in the display face
  * (`font-display`) and the page's black, white and crimson. Top to bottom:
  * the page's `h1` (screen readers only: the hero's giant words are display
- * type, not headings); the hero, two full-bleed photo panels, men and women
- * (`HomeHero`, with its motion and its sizes); a strip of three facts about
+ * type, not headings); the hero, two full-bleed panels with fixed campaign
+ * photos, men and women, under the header (`HomeHero`); a strip of three facts about
  * buying here; the newest listed products on the 4:5 plate; the top-level
  * categories as an index in big type; and a full-bleed black band, "How
  * buying works", three numbered steps. With few products the rows collapse:
  * without any new arrival, or without any category, that section is left out
- * rather than showing a gap, and a panel without a photo is black. Staff whose
+ * rather than showing a gap. Staff whose
  * role may open the admin pages get a link to them (`admin_link`, decided by
  * the server). Featured shops wait for other vendors.
  *
- * The hero's photos are the newest listing of each audience, and the new
- * arrivals leave those (at most two) out, so no product shows twice. The
- * new arrivals are at most eight, in two columns on a phone and four from
+ * The new arrivals are at most eight, in two columns on a phone and four from
  * `lg`, so every row is full; with three columns between `sm` and `lg` the
  * last two are hidden by the CSS, not left as a short row. The men's hero
  * photo is the page's LCP element (08 §10.4), so no card is high priority
@@ -42,13 +40,12 @@ const HOME_CARD_SIZES =
 const SECTION_HEADING = 'font-display text-4xl leading-none font-semibold md:text-5xl'
 type Props = InertiaProps<{
   admin_link: boolean
-  hero: HeroData
   new_arrivals: ListingCard[]
   categories: { slug: string; name: string }[]
   seo: { canonical: string }
 }>
 
-export default function Home({ admin_link, hero, new_arrivals, categories, seo }: Props) {
+export default function Home({ admin_link, new_arrivals, categories, seo }: Props) {
   const facts = [
     { title: t('storefront.home.fact_pay'), body: t('storefront.home.fact_pay_body') },
     { title: t('storefront.home.fact_delivery'), body: t('storefront.home.fact_delivery_body') },
@@ -67,7 +64,7 @@ export default function Home({ admin_link, hero, new_arrivals, categories, seo }
       <h1 tabIndex={-1} className="sr-only outline-none">
         {t('storefront.home.title')}
       </h1>
-      <HomeHero hero={hero} />
+      <HomeHero />
       <div className="-mx-4 border-b px-4 md:-mx-6 md:px-6 lg:-mx-8 lg:px-8">
         <ul className="mx-auto grid max-w-7xl text-sm sm:grid-cols-3">
           {facts.map((fact) => (

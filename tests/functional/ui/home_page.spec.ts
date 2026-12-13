@@ -1,9 +1,10 @@
 import { test } from '@japa/runner'
 import { UserFactory } from '#database/factories/user_factory'
 import { signIn, staffUser } from '#tests/support/courier_http'
-import db from '@adonisjs/lucid/services/db'
 import { appUrl } from '#config/storefront'
 import { testBrowser, type Browser } from '#tests/support/browser'
+import db from '@adonisjs/lucid/services/db'
+import { resetCheckoutStatusCache } from '#modules/platform/settings'
 import { activeShop, listed, valueId } from '#tests/support/listings'
 
 /*
@@ -14,16 +15,16 @@ import { activeShop, listed, valueId } from '#tests/support/listings'
  *
  * - T-UI-051: `/` renders on the server with its heading (for screen readers
  *   only), the hero's two links to the audience pages named by their call to
- *   action, the strip of three facts, the canonical URL, a link per top-level
- *   category and the three numbered steps of "How buying works"; the newest
- *   listed products, at most eight, newest first, without the (at most two)
- *   products the hero shows, and no row without any, the last two hidden at
+ *   action, each with its fixed campaign photo from `public/images/hero/`, the
+ *   strip of three facts, the canonical URL, a link per top-level category and
+ *   the three numbered steps of "How buying works"; the newest listed products,
+ *   at most eight, newest first, and no row without any, the last two hidden at
  *   three columns (that no card is high priority is in
- *   `tests/unit/ui/home_grid.spec.ts`; the test environment has no public
- *   image store, so a hero panel has no photo here);
- *   the header's sign-out button for a signed-in user; staff whose role may
- *   open the admin pages get a link to them once the session holds fresh
- *   MFA, other roles never.
+ *   `tests/unit/ui/home_grid.spec.ts`); the header's sign-out button for a
+ *   signed-in user; staff whose role may open the admin pages get a link to them
+ *   once the session holds fresh MFA, other roles never.
+ * - T-UI-063: on `/` the header is drawn over the hero's photos; on other pages
+ *   it is not; the hero's photos are served at every width their `srcset` names.
  * - T-SEC-036: the page's prop key set, the shared props and its own.
  */
 
@@ -42,7 +43,8 @@ const SHARED_PROPS = [
   'request_id',
 ]
 
-const HOME_PROPS = ['admin_link', 'hero', 'new_arrivals', 'categories', 'seo']
+const HOME_PROPS = ['admin_link', 'new_arrivals', 'categories', 'seo']
+const HERO_WIDTHS = [480, 800, 1200, 1600]
 
 type Page = { component: string; props: Record<string, unknown> }
 
@@ -76,6 +78,53 @@ function between(html: string, open: string, close: string, from = 0) {
 const paragraphs = (html: string) =>
   [...html.matchAll(/<p[^>]*>([^<]*)<\/p>/g)].map((match) => match[1])
 
+test.group('T-UI-063 the home hero and the header over it', () => {
+  test('T-UI-063 the header is over the hero on / and on no other page', async ({ assert }) => {
+    const headerOf = (html: string) => /<header[^>]*>/.exec(markup(html))?.[0] ?? ''
+    const home = await htmlPage(testBrowser(), '/')
+    assert.include(headerOf(home.html), 'data-over-hero')
+    const listing = await htmlPage(testBrowser(), '/men')
+    assert.equal(listing.status, 200)
+    assert.notInclude(headerOf(listing.html), 'data-over-hero')
+  })
+
+  test('T-UI-063 signed in, the sign-out button over the hero is a ghost button, white on the photo', async ({
+    assert,
+  }) => {
+    const user = await UserFactory.create()
+    const { html } = await htmlPage(await signIn(user.id), '/')
+    const button = /<button[^>]*>Sign out<\/button>/.exec(markup(html))?.[0] ?? ''
+    // A fill of its own would hide the header's white text over the photos.
+    assert.notMatch(button, /[ "]bg-background\b/)
+    assert.include(button, 'over-hero:hover:text-white')
+  })
+
+  test('T-UI-063 while checkout is paused the banner is below the header, so it stays solid', async ({
+    assert,
+    cleanup,
+  }) => {
+    resetCheckoutStatusCache()
+    cleanup(() => resetCheckoutStatusCache())
+    await db.rawQuery(
+      `INSERT INTO platform_settings (key, value) VALUES ('checkout_enabled', 'false'::jsonb)
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`
+    )
+    const { html } = await htmlPage(testBrowser(), '/')
+    assert.notInclude(/<header[^>]*>/.exec(markup(html))?.[0] ?? '', 'data-over-hero')
+  })
+
+  test('T-UI-063 every width of the hero photos is served as an image', async ({ assert }) => {
+    const browser = testBrowser()
+    for (const audience of ['men', 'women']) {
+      for (const width of HERO_WIDTHS) {
+        const response = await browser.request(`/images/hero/${audience}-${width}.webp`)
+        assert.equal(response.status, 200, `${audience}-${width}`)
+        assert.equal(response.headers.get('content-type'), 'image/webp')
+      }
+    }
+  })
+})
+
 test.group('T-UI-051 the storefront home', () => {
   test('T-UI-051 a guest gets the home page, rendered on the server, with its ways in', async ({
     assert,
@@ -105,12 +154,18 @@ test.group('T-UI-051 the storefront home', () => {
         ['/women', 'Shop women'],
       ]
     )
-    // Without a public image store there is no photo to show, and no broken image.
-    assert.notInclude(hero, '<img')
-    assert.deepEqual(page?.props.hero, {
-      men: { href: '/men', image: null },
-      women: { href: '/women', image: null },
-    })
+    // Each panel has its campaign photo, decoration only; the first is the page's LCP element.
+    const photos = hero.match(/<img [^>]*>/g) ?? []
+    assert.lengthOf(photos, 2)
+    for (const [index, audience] of ['men', 'women'].entries()) {
+      const photo = photos[index] ?? ''
+      assert.include(photo, `src="/images/hero/${audience}-1200.webp"`)
+      for (const width of HERO_WIDTHS)
+        assert.include(photo, `/images/hero/${audience}-${width}.webp ${width}w`)
+      assert.include(photo, 'alt=""')
+    }
+    assert.match(photos[0] ?? '', /fetchPriority="high"|fetchpriority="high"/)
+    assert.notMatch(photos[1] ?? '', /fetchpriority="high"/i)
 
     // The facts under the hero: three, in order.
     const facts = between(body, '<ul', '</ul>', body.indexOf('</section>', body.indexOf(hero)))
@@ -155,11 +210,18 @@ test.group('T-UI-051 the storefront home', () => {
         publishedAt: `2026-11-${String(n).padStart(2, '0')}T00:00:00Z`,
       })
     }
+    // The hero shows campaign photos, not products, so a men's product is a new arrival too.
+    await listed(shop, {
+      title: 'Arrival 10',
+      audience: [await valueId('audience', 'men')],
+      publishedAt: '2026-11-10T00:00:00Z',
+    })
     const { html, page } = await htmlPage(testBrowser(), '/')
     const cards = page?.props.new_arrivals as { title: string; href: string }[]
     assert.deepEqual(
       cards.map((card) => card.title),
       [
+        'Arrival 10',
         'Arrival 9',
         'Arrival 8',
         'Arrival 7',
@@ -167,7 +229,6 @@ test.group('T-UI-051 the storefront home', () => {
         'Arrival 5',
         'Arrival 4',
         'Arrival 3',
-        'Arrival 2',
       ]
     )
     const body = markup(html)
@@ -178,69 +239,6 @@ test.group('T-UI-051 the storefront home', () => {
     // row (`homeCardPlacement`, T-UI-051 unit); the tests have no public media store, so
     // the photos themselves are not in this markup.
     assert.lengthOf(body.match(/sm:max-lg:hidden/g) ?? [], 2)
-  })
-
-  test('T-UI-051 the hero shows the newest listing of each audience, and the new arrivals leave those out', async ({
-    assert,
-  }) => {
-    const shop = await activeShop()
-    const men = await valueId('audience', 'men')
-    const women = await valueId('audience', 'women')
-    await listed(shop, { title: 'Men older', audience: [men], publishedAt: '2026-11-01T00:00:00Z' })
-    await listed(shop, { title: 'Plain', publishedAt: '2026-11-10T00:00:00Z' })
-    await listed(shop, {
-      title: 'Men newest',
-      audience: [men],
-      publishedAt: '2026-11-20T00:00:00Z',
-    })
-    await listed(shop, {
-      title: 'Women newest',
-      audience: [women],
-      publishedAt: '2026-11-19T00:00:00Z',
-    })
-    // The newest product of all is tagged for both audiences: it is the men's panel, and the
-    // women's panel takes the next newest women's product, so the two panels differ.
-    await listed(shop, {
-      title: 'Both',
-      audience: [men, women],
-      publishedAt: '2026-11-25T00:00:00Z',
-    })
-    const { status, html, page } = await htmlPage(testBrowser(), '/')
-    assert.equal(status, 200)
-    const cards = page?.props.new_arrivals as { title: string }[]
-    assert.deepEqual(
-      cards.map((card) => card.title),
-      ['Men newest', 'Plain', 'Men older']
-    )
-    // Still two links to the audience pages, photo or none.
-    const hero = between(markup(html), '<section aria-label="Shop by audience"', '</section>')
-    assert.deepEqual(
-      [...hero.matchAll(/<a [^>]*href="([^"]+)"/g)].map((link) => link[1]),
-      ['/men', '/women']
-    )
-  })
-
-  test('T-UI-051 an audience that is not offered has no panel photo, and the page still renders', async ({
-    assert,
-  }) => {
-    const shop = await activeShop()
-    const women = await valueId('audience', 'women')
-    await listed(shop, { title: 'Women only', audience: [women] })
-    // Rolled back with the test, as the listing pages' spec does.
-    await db.from('attribute_values').where('id', women).update({ is_active: false })
-    const { status, html, page } = await htmlPage(testBrowser(), '/')
-    assert.equal(status, 200)
-    assert.deepEqual(page?.props.hero, {
-      men: { href: '/men', image: null },
-      women: { href: '/women', image: null },
-    })
-    assert.include(markup(html), 'href="/women"')
-    // No panel took the product, so it is a new arrival.
-    const cards = page?.props.new_arrivals as { title: string }[]
-    assert.deepEqual(
-      cards.map((card) => card.title),
-      ['Women only']
-    )
   })
 
   test('T-UI-051 a signed-in user gets the header with the sign-out button', async ({ assert }) => {

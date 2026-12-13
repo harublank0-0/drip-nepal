@@ -17,8 +17,13 @@ import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 export function SignOutButton({
   className,
   afterSignOut,
+  variant = 'outline',
+  buttonClassName,
 }: {
   className?: string
+  // The storefront header draws it as a ghost button, beside its text links.
+  variant?: 'outline' | 'ghost'
+  buttonClassName?: string
   // Instead of visiting `/login` (`useSignOut`), for a page that reloads in place.
   afterSignOut?: () => void
 }) {
@@ -30,8 +35,8 @@ export function SignOutButton({
     <span className={cn('inline-flex items-center gap-2', className)}>
       <Button
         type="button"
-        variant="outline"
-        className={PENDING_BUTTON}
+        variant={variant}
+        className={cn(PENDING_BUTTON, buttonClassName)}
         aria-disabled={blocked || undefined}
         aria-describedby={retryIn > 0 ? rateLimitId : undefined}
         onClick={() => {
