@@ -127,7 +127,7 @@ export function StorefrontHeader() {
             {cartCount > 0 ? (
               <span
                 aria-hidden="true"
-                className="bg-brand text-brand-foreground absolute top-1 right-1 h-4 min-w-4 rounded-full px-1 text-center text-[0.6875rem] leading-4 font-semibold tabular-nums"
+                className="bg-primary text-primary-foreground absolute top-1 right-1 h-4 min-w-4 rounded-full px-1 text-center text-[0.6875rem] leading-4 font-semibold tabular-nums"
               >
                 {countLabel}
               </span>

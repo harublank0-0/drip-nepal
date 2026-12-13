@@ -673,7 +673,7 @@ test.group('T-UI-052 the cart link in the header', (group) => {
     // The digit beside the icon is for the eye; the name carries the count once.
     assert.match(
       header,
-      /<span aria-hidden="true" class="[^"]*bg-brand[^"]*tabular-nums[^"]*">3<\/span>/
+      /<span aria-hidden="true" class="[^"]*bg-primary[^"]*tabular-nums[^"]*">3<\/span>/
     )
     assert.include(header, '<span class="sr-only">Cart, 3 items</span>')
     // The current page is marked.

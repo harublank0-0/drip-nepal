@@ -8,12 +8,23 @@ import { t } from '~/lib/i18n'
  * assistive technology by the element that wraps it, or hidden with the
  * decoration where it repeats the name.
  */
-export function Wordmark({ className = '' }: { className?: string }) {
+// The second word on the page: crimson, and heavier because a thin red reads as faded. Over
+// the home page's photos it is white with the rest, where crimson would not read.
+const ON_PAGE = 'text-logo font-semibold over-hero:text-inherit over-hero:font-light'
+
+export function Wordmark({
+  className = '',
+  secondClassName = ON_PAGE,
+}: {
+  className?: string
+  // The second word's look on a band of another colour (the footer).
+  secondClassName?: string
+}) {
   const [first, ...rest] = t('common.brand').split(/(?=\p{Lu})/u)
   return (
     <span aria-hidden="true" className={`font-display uppercase ${className}`}>
       <span className="font-bold">{first}</span>
-      <span className="font-light">{rest.join('')}</span>
+      <span className={secondClassName}>{rest.join('')}</span>
     </span>
   )
 }

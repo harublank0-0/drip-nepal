@@ -136,6 +136,11 @@ const textPairs: [string, string][] = [
   ['--brand', '--card'],
   ['--brand', '--muted'],
   ['--brand-foreground', '--brand'],
+  // A filled button under the pointer, the blue footer and the mustard tag.
+  ['--primary-foreground', '--primary-hover'],
+  ['--footer-foreground', '--footer'],
+  ['--footer-muted-foreground', '--footer'],
+  ['--highlight-foreground', '--highlight'],
   ['--inverse-foreground', '--inverse'],
   ['--inverse-muted-foreground', '--inverse'],
   ['--destructive', '--background'],
@@ -169,6 +174,10 @@ const nonTextPairs: [string, string][] = [
   ['--ring', '--muted'],
   // On the black bands the focus indicator is the band's own ink.
   ['--inverse-foreground', '--inverse'],
+  ['--footer-foreground', '--footer'],
+  // The logo's crimson word is large text (24 px and up), so 3:1.
+  ['--logo', '--background'],
+  ['--logo', '--sidebar'],
   ['--primary', '--background'],
   ['--primary', '--card'],
   ['--primary', '--muted'],
