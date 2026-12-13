@@ -25,7 +25,7 @@ import { PRODUCT_MEDIA_LIMITS } from '@shared/constants/limits'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { announce } from '~/lib/announce'
-import { PENDING_BUTTON } from '~/lib/forms'
+import { PENDING_BUTTON, SAVE_BAR } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
@@ -36,6 +36,8 @@ import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import { ErrorMessage } from '~/components/forms/form_field_error'
 import { ImageUploader, type ReadyImage } from '~/components/seller/image_uploader'
 import { PhotoThumb } from '~/components/seller/photo_thumb'
+import { cn } from '~/lib/utils'
+import { Revealed } from '~/components/forms/revealed'
 
 /*
  * The product editor's photos (docs/08 §2.5 `/products/{productId}`, §4.3;
@@ -358,6 +360,13 @@ export function ProductPhotosForm({
     ...formErrors.map((message) => ({ target: null, message })),
   ]
 
+  // Why a save waits, beside whichever button is shown.
+  const waitLine = uploading && (
+    <p id={WAIT_ID} className="text-muted-foreground text-sm">
+      {t('seller.photos.wait_uploads')}
+    </p>
+  )
+
   return (
     <div className="space-y-5">
       {summaryShown && summaryEntries.length > 0 && (
@@ -548,19 +557,11 @@ export function ProductPhotosForm({
           </AlertDescription>
         </Alert>
       )}
-      <ProblemAlert problem={problem} offline={offline} />
-      {uploading && (
-        <p id={WAIT_ID} className="text-muted-foreground text-sm">
-          {t('seller.photos.wait_uploads')}
-        </p>
-      )}
-      {done && !dirty && (
-        <p role="status" className="text-sm">
-          {t('seller.photos.saved')}
-        </p>
-      )}
+      <Revealed shown={problem || offline}>
+        <ProblemAlert problem={problem} offline={offline} />
+      </Revealed>
       {!conflict && (
-        <div className="flex flex-wrap items-center gap-3">
+        <div className={cn(SAVE_BAR, 'flex flex-wrap items-center gap-3')}>
           <Button
             id={SAVE_ID}
             type="button"
@@ -571,9 +572,18 @@ export function ProductPhotosForm({
           >
             {mutation.pending ? t('seller.photos.saving') : t('seller.photos.save')}
           </Button>
+          {waitLine}
+          {done && !dirty && (
+            <p role="status" className="text-sm">
+              {t('seller.photos.saved')}
+            </p>
+          )}
+          <RateLimitNotice id={RATE_LIMIT_ID} seconds={mutation.retryIn} />
         </div>
       )}
-      <RateLimitNotice id={RATE_LIMIT_ID} seconds={mutation.retryIn} />
+      {/* The conflict panel's "Keep mine" is described by these too. */}
+      {conflict && waitLine}
+      {conflict && <RateLimitNotice id={RATE_LIMIT_ID} seconds={mutation.retryIn} />}
     </div>
   )
 }

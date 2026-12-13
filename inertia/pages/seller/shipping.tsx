@@ -18,6 +18,8 @@ import { CourierSettingsForm } from '~/components/seller/courier_settings_form'
 import { CourierAccounts, type ShopLogistics } from '~/components/seller/courier_accounts'
 import type { PickupAddress } from '~/components/seller/pickup_address_form'
 import type { Place } from '~/components/forms/location_cascade'
+import { CircleCheckIcon, CircleIcon } from 'lucide-react'
+import { cn } from '~/lib/utils'
 
 /*
  * `/seller/{shopSlug}/shipping` (docs/08 §2.5 `/shipping` row; R1-S part
@@ -102,7 +104,17 @@ export default function SellerShipping({
             >
               {t('seller.shipping.delivery_heading')}
             </h2>
-            <p className={shipping.configured ? 'font-medium' : 'text-muted-foreground'}>
+            <p
+              className={cn(
+                'flex items-center gap-2',
+                shipping.configured ? 'font-medium' : 'text-muted-foreground'
+              )}
+            >
+              {shipping.configured ? (
+                <CircleCheckIcon aria-hidden="true" className="text-success size-5 shrink-0" />
+              ) : (
+                <CircleIcon aria-hidden="true" className="size-5 shrink-0" />
+              )}
               {shipping.configured
                 ? t('seller.shipping.configured')
                 : t('seller.shipping.not_configured')}

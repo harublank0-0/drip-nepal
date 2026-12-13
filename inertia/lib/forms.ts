@@ -57,3 +57,10 @@ export const TOUCH_BUTTON = 'h-11 px-6 text-base'
 // replace the fill, so there the words and edge take the system's grey.
 export const LOOK_DISABLED =
   'aria-disabled:cursor-not-allowed aria-disabled:border-input aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:hover:bg-muted forced-colors:aria-disabled:border-[GrayText] forced-colors:aria-disabled:text-[GrayText]'
+
+/*
+ * A dashboard form's save row, stuck to the bottom of the scrolling pane while
+ * its form is in view (docs/08 §6.3); the pane's `scroll-padding-bottom` keeps
+ * a focused field above it (SC 2.4.11).
+ */
+export const SAVE_BAR = 'bg-background sticky -bottom-4 z-30 border-t py-3 md:-bottom-6'

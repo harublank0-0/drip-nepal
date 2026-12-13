@@ -29,7 +29,7 @@ import { client, urlFor } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
 import { useIntentKey } from '~/hooks/use_intent_key'
-import { applyServerErrors, changeAndRecheck, PENDING_BUTTON } from '~/lib/forms'
+import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, SAVE_BAR } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
@@ -42,6 +42,8 @@ import { CheckboxGroupField } from '~/components/forms/checkbox_group_field'
 import { ErrorSummary } from '~/components/forms/error_summary'
 import { ProblemAlert } from '~/components/forms/problem_alert'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
+import { cn } from '~/lib/utils'
+import { Revealed } from '~/components/forms/revealed'
 
 /*
  * The product details form (docs/08 §2.5 `/products/new` and
@@ -725,14 +727,16 @@ export function ProductDetailsForm({
           </AlertDescription>
         </Alert>
       )}
-      {done && (
-        <Alert role="status">
-          <AlertDescription>{t(DONE_MESSAGES[done])}</AlertDescription>
-        </Alert>
-      )}
-      <ProblemAlert problem={problem} offline={offline} entity="product" />
+      <Revealed shown={problem || offline || done}>
+        {done && (
+          <Alert role="status">
+            <AlertDescription>{t(DONE_MESSAGES[done])}</AlertDescription>
+          </Alert>
+        )}
+        <ProblemAlert problem={problem} offline={offline} entity="product" />
+      </Revealed>
       {!conflict && (
-        <div className="space-y-2">
+        <div className={cn(SAVE_BAR, 'space-y-2')}>
           {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}
           <Button
             ref={saveRef}

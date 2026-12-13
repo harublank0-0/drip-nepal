@@ -8,7 +8,7 @@ import { nepalShopPhoneNational, toNepalShopPhoneE164 } from '@shared/format/pho
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
-import { applyServerErrors, changeAndRecheck, PENDING_BUTTON } from '~/lib/forms'
+import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, SAVE_BAR } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
@@ -21,6 +21,8 @@ import { CheckboxField } from '~/components/forms/checkbox_field'
 import { ErrorSummary } from '~/components/forms/error_summary'
 import { ProblemAlert } from '~/components/forms/problem_alert'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
+import { cn } from '~/lib/utils'
+import { Revealed } from '~/components/forms/revealed'
 
 /*
  * The shop settings form of `/seller/{shopSlug}/settings` (`updateShopProfile`
@@ -436,11 +438,13 @@ export function ShopSettingsForm({ shop }: { shop: SellerShop }) {
       <ErrorSummary form={form} summary={report.summary} summaryRef={report.summaryRef} />
       <FieldSet className="gap-5">
         <FieldLegend>{t('seller.settings.public_legend')}</FieldLegend>
-        <div className="space-y-1">
-          <p className="text-sm font-medium">{t('seller.settings.name')}</p>
-          <p>{shop.name}</p>
-          <p className="text-sm font-medium">{t('seller.settings.slug')}</p>
-          <p className="break-all">{shop.slug}</p>
+        <div className="space-y-2">
+          <dl className="grid gap-x-4 gap-y-1 rounded-lg border p-4 text-sm sm:grid-cols-[10rem_1fr] sm:gap-y-2">
+            <dt className="text-muted-foreground">{t('seller.settings.name')}</dt>
+            <dd className="font-medium break-words">{shop.name}</dd>
+            <dt className="text-muted-foreground">{t('seller.settings.slug')}</dt>
+            <dd className="font-medium break-all">{shop.slug}</dd>
+          </dl>
           <p className="text-muted-foreground text-sm">{t('seller.settings.name_help')}</p>
         </div>
         <form.Field
@@ -748,14 +752,16 @@ export function ShopSettingsForm({ shop }: { shop: SellerShop }) {
           </AlertDescription>
         </Alert>
       )}
-      {done && (
-        <Alert role="status">
-          <AlertDescription>{t(DONE_MESSAGES[done])}</AlertDescription>
-        </Alert>
-      )}
-      <ProblemAlert problem={problem} offline={offline} />
+      <Revealed shown={problem || offline || done}>
+        {done && (
+          <Alert role="status">
+            <AlertDescription>{t(DONE_MESSAGES[done])}</AlertDescription>
+          </Alert>
+        )}
+        <ProblemAlert problem={problem} offline={offline} />
+      </Revealed>
       {!conflict && (
-        <div className="space-y-2">
+        <div className={cn(SAVE_BAR, 'space-y-2')}>
           {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}
           <Button
             ref={saveRef}
