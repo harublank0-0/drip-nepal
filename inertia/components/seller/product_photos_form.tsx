@@ -403,6 +403,13 @@ export function ProductPhotosForm({
             const position = t('seller.photos.position', { position: index + 1 })
             const gone = colourGone(item, colours)
             const label = colourLabel(attributes, item.colorValueId)
+            // Why a save waits, beside whichever button is shown.
+            const waitLine = uploading && (
+              <p id={WAIT_ID} className="text-muted-foreground text-sm">
+                {t('seller.photos.wait_uploads')}
+              </p>
+            )
+
             return (
               <li
                 key={item.assetId}
@@ -565,11 +572,7 @@ export function ProductPhotosForm({
           >
             {mutation.pending ? t('seller.photos.saving') : t('seller.photos.save')}
           </Button>
-          {uploading && (
-            <p id={WAIT_ID} className="text-muted-foreground text-sm">
-              {t('seller.photos.wait_uploads')}
-            </p>
-          )}
+          {waitLine}
           {done && !dirty && (
             <p role="status" className="text-sm">
               {t('seller.photos.saved')}
@@ -578,6 +581,8 @@ export function ProductPhotosForm({
           <RateLimitNotice id={RATE_LIMIT_ID} seconds={mutation.retryIn} />
         </div>
       )}
+      {/* The conflict panel's "Keep mine" is described by these too. */}
+      {conflict && waitLine}
       {conflict && <RateLimitNotice id={RATE_LIMIT_ID} seconds={mutation.retryIn} />}
     </div>
   )
