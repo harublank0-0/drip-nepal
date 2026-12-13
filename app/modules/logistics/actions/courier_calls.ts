@@ -8,6 +8,7 @@ import type {
   CourierBookingOutcome,
   CourierBookingRequest,
   CourierCallback,
+  CourierCancellationOutcome,
   CourierParcelDetail,
   CourierResult,
   CourierStatusReading,
@@ -25,6 +26,7 @@ export type {
   CourierBookingOutcome,
   CourierBookingRequest,
   CourierCallback,
+  CourierCancellationOutcome,
   CourierParcelDetail,
   CourierResult,
   CourierStatusReading,
@@ -67,6 +69,22 @@ export async function bookWithCourier(
     }
   }
   return target.provider.book(target.account, request)
+}
+
+// The courier's staff are asked to cancel the parcel (docs/05 §6.3); nothing is cancelled by this.
+export async function askCourierToCancel(
+  accountId: string,
+  externalShipmentId: string,
+  since: Date
+): Promise<CourierCancellationOutcome> {
+  const target = await loaded(accountId)
+  if (!target) {
+    return {
+      outcome: 'refused',
+      error: { code: 'not_configured', httpStatus: null, fields: [], retryable: false },
+    }
+  }
+  return target.provider.requestCancellation(target.account, externalShipmentId, since)
 }
 
 export async function readParcelHistory(accountId: string, externalShipmentId: string) {

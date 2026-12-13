@@ -19,6 +19,8 @@ import { processCourierEventJob } from '#modules/orders/jobs/process_courier_eve
 import { sendCodOutcomeReminder } from '#modules/orders/jobs/cod_outcome_reminder'
 import { recordCodCollection } from '#modules/orders/actions/record_cod_collection'
 import { sweepCourierBookings } from '#modules/orders/jobs/courier_schedules'
+import { requestCourierCancellationJob } from '#modules/orders/jobs/request_courier_cancellation'
+import type { CourierCancellationOutcome } from '#modules/logistics/providers/courier_provider'
 import type { Actor } from '#modules/platform/actor'
 import { JOB_SCHEMA } from '#modules/platform/jobs'
 import {
@@ -1141,5 +1143,109 @@ test.group('T-NOT-005 a courier delivery with the cash not recorded reminds the 
     assert.lengthOf(jobs, 0, 'no reminder is queued')
     // And a reminder that runs anyway (a stray or redriven job) finds nothing to ask for.
     assert.equal(await sendCodOutcomeReminder(world.shopOrder.id, null), 'stale')
+  })
+})
+
+test.group('T-FUL-114 a cancellation request is written on the courier parcel', (group) => {
+  let courier: FakeCourier
+  group.setup(async () => {
+    await useJobBoss()
+  })
+  group.each.setup(() => {
+    courier = fakeCourier()
+    return () => courier.restore()
+  })
+
+  const lost: CourierCancellationOutcome = {
+    outcome: 'unknown',
+    error: { code: 'timeout', httpStatus: null, fields: [], retryable: false },
+  }
+
+  async function requested() {
+    const { world, externalId } = await bookedWorld(courier)
+    await cancelCourierBooking(
+      { shopId: world.shopId, shopOrderNumber: world.shopOrder.number, reason: 'Customer moved' },
+      { actor: vendor(world), idempotency: null, present: (s) => s }
+    )
+    const payload = { shipment_id: world.shipmentId, shop_id: world.shopId }
+    return { world, externalId, payload }
+  }
+
+  const asked = () => courier.calls.filter((c) => c.method === 'requestCancellation')
+  const attempts = async (shipmentId: string) => {
+    const rows = await db
+      .from('shipment_booking_attempts')
+      .where({ shipment_id: shipmentId, kind: 'cancel' })
+      .orderBy('attempt_no')
+    return rows.map((row) => [row.attempt_no, row.outcome, row.error_code])
+  }
+
+  test('T-FUL-114 the request queues the job, which asks the courier once', async ({ assert }) => {
+    const { world, externalId, payload } = await requested()
+    const jobs = await queued<{ shipment_id: string }>('orders.request_courier_cancellation')
+    assert.deepEqual(
+      jobs.map((job) => job.data.shipment_id).filter((id) => id === world.shipmentId),
+      [world.shipmentId]
+    )
+
+    assert.equal(await requestCourierCancellationJob(payload, FIRST_TRY), 'asked')
+    const [call] = asked()
+    const args = call.args as { externalShipmentId: string; since: Date }
+    assert.equal(args.externalShipmentId, externalId)
+    const row = await shipment(world.shipmentId)
+    assert.equal(args.since.getTime(), new Date(row.cancel_requested_at).getTime())
+    // Asking changes nothing: NCM's staff cancel, then staff record it.
+    assert.deepEqual([row.status, row.cancel_requested_by], ['booked', 'vendor'])
+    assert.deepEqual(await attempts(world.shipmentId), [[1, 'succeeded', null]])
+
+    // Delivered twice by the queue: nothing is posted again.
+    assert.equal(await requestCourierCancellationJob(payload, FIRST_TRY), 'already_asked')
+    assert.lengthOf(asked(), 1)
+  })
+
+  test('T-FUL-114 an unknown answer is retried, and the last try alerts staff', async ({
+    assert,
+  }) => {
+    const { world, payload } = await requested()
+    courier.script.cancel.push(lost, lost)
+    await assert.rejects(() => requestCourierCancellationJob(payload, FIRST_TRY))
+    const lines = await captureLogs(async () => {
+      assert.equal(await requestCourierCancellationJob(payload, LAST_TRY), 'failed')
+    })
+    assert.deepEqual(await attempts(world.shipmentId), [
+      [1, 'unknown', 'timeout'],
+      [2, 'unknown', 'timeout'],
+    ])
+    assert.lengthOf(
+      lines.filter((line) => line.fields.alert === 'courier.cancellation_comment_failed'),
+      1
+    )
+  })
+
+  test('T-FUL-114 a refusal that cannot pass on a retry alerts at once', async ({ assert }) => {
+    const { world, payload } = await requested()
+    courier.script.cancel.push({
+      outcome: 'refused',
+      error: { code: 'auth_failed', httpStatus: 401, fields: [], retryable: false },
+    })
+    const lines = await captureLogs(async () => {
+      assert.equal(await requestCourierCancellationJob(payload, FIRST_TRY), 'failed')
+    })
+    assert.lengthOf(
+      lines.filter((line) => line.fields.alert === 'courier.cancellation_comment_failed'),
+      1
+    )
+    const account = await db.from('logistics_accounts').where('id', world.accountId).first()
+    assert.equal(account.status, 'invalid')
+  })
+
+  test('T-FUL-114 nothing is asked once the request is gone', async ({ assert }) => {
+    const { world, payload } = await requested()
+    await db.from('shipments').where('id', world.shipmentId).update({
+      cancel_requested_at: null,
+      cancel_requested_by: null,
+    })
+    assert.equal(await requestCourierCancellationJob(payload, FIRST_TRY), 'not_waiting')
+    assert.lengthOf(asked(), 0)
   })
 })

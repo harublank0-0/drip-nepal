@@ -28,9 +28,9 @@ import {
  * The courier booking operations around `bookCourierShipment` (docs/06 §13.8,
  * docs/05 §6.3; M6): the vendor's cancellation, the booking form's options,
  * and the staff operations on bookings and held readings. NCM has no
- * cancellation API, so a cancellation of a `booked` parcel is a request that
- * staff carry out with the courier and then record (05 §6.3 "Without
- * `cancellation`"). The cancellations a shop order's own cancellation asks
+ * cancellation API, so a cancellation of a `booked` parcel is a request: the
+ * job writes "cancel" on the parcel for NCM's staff, and DripNepal's staff
+ * record what they did (05 §6.3 "Without `cancellation`"). The cancellations a shop order's own cancellation asks
  * for (`adminCancelShopOrder`, `orders.handle_shop_suspension`) come with
  * those operations (M7 and the suspension work).
  */
@@ -150,6 +150,13 @@ export async function cancelCourierBooking<T>(
           version: trx.raw('version + 1'),
           updated_at: trx.raw('now()'),
         })
+      // The courier's staff are asked by the job; staff still record the outcome (05 §6.3).
+      await sendJob(trx, 'orders.request_courier_cancellation', {
+        shipment_id: shipment.id,
+        shop_id: command.shopId,
+        request_id: context.actor.requestId,
+        causation_id: null,
+      })
       raiseAlert(
         'courier.cancellation_requested',
         {

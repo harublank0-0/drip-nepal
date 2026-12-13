@@ -6895,8 +6895,10 @@ paths:
         `booking_failed` → `cancelled`, and a new `pending` shipment is created so the vendor
         can book again; the response is that new shipment. `booked` with a courier without the
         `cancellation` capability (every R1 courier): `cancel_requested_at` and
-        `cancel_requested_by = 'vendor'` are set and the `courier.cancellation_requested` alert
-        is raised, so staff cancel with the courier and record it with
+        `cancel_requested_by = 'vendor'` are set, the job
+        `orders.request_courier_cancellation` writes `cancel` on the courier's parcel for its
+        staff, and the `courier.cancellation_requested` alert is raised. Nothing is cancelled
+        yet: staff follow up with the courier and record the outcome with
         `adminResolveCourierBooking`; a second request is 409, and a courier with
         `cancellation` is 409 until its cancellation job exists. `booking_requested` and
         `needs_reconciliation` (the outcome is not known yet) and every later state are 409.
