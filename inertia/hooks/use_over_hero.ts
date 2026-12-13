@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 
 /*
  * Whether the storefront header still lies over the home hero (docs/08 §2.7):
@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
  */
 export function useOverHero(onHero: boolean) {
   const [past, setPast] = useState(false)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!onHero) return
     const update = () => {
       const hero = document.querySelector('[data-hero]')
@@ -19,11 +19,10 @@ export function useOverHero(onHero: boolean) {
           hero.getBoundingClientRect().bottom <= header.getBoundingClientRect().bottom
       )
     }
-    const first = requestAnimationFrame(update)
+    update()
     window.addEventListener('scroll', update, { passive: true })
     window.addEventListener('resize', update)
     return () => {
-      cancelAnimationFrame(first)
       window.removeEventListener('scroll', update)
       window.removeEventListener('resize', update)
     }

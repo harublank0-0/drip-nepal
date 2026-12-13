@@ -15,19 +15,17 @@ import { HomeHero } from '~/components/catalog/home_hero'
  * 3d-iii-b-2; redesign 2, home): entry and discovery, in the display face
  * (`font-display`) and the page's black, white and crimson. Top to bottom:
  * the page's `h1` (screen readers only: the hero's giant words are display
- * type, not headings); the hero, two full-bleed photo panels, men and women
- * (`HomeHero`, with its motion and its sizes); a strip of three facts about
+ * type, not headings); the hero, two full-bleed panels with fixed campaign
+ * photos, men and women, under the header (`HomeHero`); a strip of three facts about
  * buying here; the newest listed products on the 4:5 plate; the top-level
  * categories as an index in big type; and a full-bleed black band, "How
  * buying works", three numbered steps. With few products the rows collapse:
  * without any new arrival, or without any category, that section is left out
- * rather than showing a gap, and a panel without a photo is black. Staff whose
+ * rather than showing a gap. Staff whose
  * role may open the admin pages get a link to them (`admin_link`, decided by
  * the server). Featured shops wait for other vendors.
  *
- * The hero's photos are the newest listing of each audience, and the new
- * arrivals leave those (at most two) out, so no product shows twice. The
- * new arrivals are at most eight, in two columns on a phone and four from
+ * The new arrivals are at most eight, in two columns on a phone and four from
  * `lg`, so every row is full; with three columns between `sm` and `lg` the
  * last two are hidden by the CSS, not left as a short row. The men's hero
  * photo is the page's LCP element (08 §10.4), so no card is high priority

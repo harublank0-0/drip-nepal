@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react'
 import { usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import { ShoppingBagIcon } from 'lucide-react'
@@ -62,7 +63,7 @@ export function StorefrontHeader() {
   const countLabel = cartCount > COUNT_CAP ? `${COUNT_CAP}+` : String(cartCount)
 
   // The account links, for the row from `lg` and for the phone menu.
-  const accountLinks = (linkClass: string) =>
+  const accountLinks = (linkClass: string, signOut: ComponentProps<typeof SignOutButton> = {}) =>
     user ? (
       <>
         {shop && (
@@ -73,7 +74,7 @@ export function StorefrontHeader() {
         <Link route="account.overview" className={linkClass}>
           {t('common.account.link')}
         </Link>
-        <SignOutButton />
+        <SignOutButton {...signOut} />
       </>
     ) : (
       <Link route="login" className={linkClass}>
@@ -90,7 +91,7 @@ export function StorefrontHeader() {
         // The hero starts under the header, whether or not the header is solid yet.
         onHero && '-mb-[calc(var(--header-h)+1px)] [@media(scripting:none)]:relative',
         over
-          ? 'border-transparent bg-linear-to-b from-black/70 to-transparent bg-origin-border text-white'
+          ? 'border-transparent bg-linear-to-b from-black/70 to-transparent bg-origin-border text-white forced-colors:bg-[Canvas] forced-colors:bg-none'
           : 'bg-background'
       )}
     >
@@ -111,7 +112,11 @@ export function StorefrontHeader() {
           {/* From `lg`; below it the theme is chosen in the phone menu. */}
           <ThemeMenu className="hidden lg:block" />
           <div className="hidden items-center gap-4 lg:flex">
-            {accountLinks(cn(ACCOUNT_LINK, 'over-hero:focus-visible:ring-white'))}
+            {accountLinks(cn(ACCOUNT_LINK, 'over-hero:focus-visible:ring-white'), {
+              variant: 'ghost',
+              buttonClassName:
+                'over-hero:hover:bg-white/15 over-hero:hover:text-white over-hero:focus-visible:ring-white',
+            })}
           </div>
           <Link
             href="/cart"

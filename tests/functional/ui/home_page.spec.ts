@@ -3,6 +3,8 @@ import { UserFactory } from '#database/factories/user_factory'
 import { signIn, staffUser } from '#tests/support/courier_http'
 import { appUrl } from '#config/storefront'
 import { testBrowser, type Browser } from '#tests/support/browser'
+import db from '@adonisjs/lucid/services/db'
+import { resetCheckoutStatusCache } from '#modules/platform/settings'
 import { activeShop, listed, valueId } from '#tests/support/listings'
 
 /*
@@ -84,6 +86,31 @@ test.group('T-UI-063 the home hero and the header over it', () => {
     const listing = await htmlPage(testBrowser(), '/men')
     assert.equal(listing.status, 200)
     assert.notInclude(headerOf(listing.html), 'data-over-hero')
+  })
+
+  test('T-UI-063 signed in, the sign-out button over the hero is a ghost button, white on the photo', async ({
+    assert,
+  }) => {
+    const user = await UserFactory.create()
+    const { html } = await htmlPage(await signIn(user.id), '/')
+    const button = /<button[^>]*>Sign out<\/button>/.exec(markup(html))?.[0] ?? ''
+    // A fill of its own would hide the header's white text over the photos.
+    assert.notMatch(button, /[ "]bg-background\b/)
+    assert.include(button, 'over-hero:hover:text-white')
+  })
+
+  test('T-UI-063 while checkout is paused the banner is below the header, so it stays solid', async ({
+    assert,
+    cleanup,
+  }) => {
+    resetCheckoutStatusCache()
+    cleanup(() => resetCheckoutStatusCache())
+    await db.rawQuery(
+      `INSERT INTO platform_settings (key, value) VALUES ('checkout_enabled', 'false'::jsonb)
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`
+    )
+    const { html } = await htmlPage(testBrowser(), '/')
+    assert.notInclude(/<header[^>]*>/.exec(markup(html))?.[0] ?? '', 'data-over-hero')
   })
 
   test('T-UI-063 every width of the hero photos is served as an image', async ({ assert }) => {

@@ -47,7 +47,7 @@ export function HomeHero() {
           key={panel.href}
           href={panel.href}
           data-hero-panel
-          className="bg-inverse text-inverse-foreground group relative flex h-[75svh] min-h-[28rem] flex-col items-center justify-end overflow-hidden px-4 pb-[9svh] outline-hidden md:h-[calc(100svh-2.25rem)] md:min-h-[32rem] md:flex-1"
+          className="bg-inverse text-inverse-foreground group relative flex h-[75svh] min-h-[min(28rem,100svh)] flex-col items-center justify-end overflow-hidden px-4 pb-[9svh] outline-hidden md:h-[calc(100svh-2.25rem)] md:min-h-0 md:flex-1"
         >
           <img
             data-hero-photo
