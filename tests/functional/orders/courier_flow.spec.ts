@@ -1248,4 +1248,70 @@ test.group('T-FUL-114 a cancellation request is written on the courier parcel', 
     assert.equal(await requestCourierCancellationJob(payload, FIRST_TRY), 'not_waiting')
     assert.lengthOf(asked(), 0)
   })
+
+  test('T-FUL-114 an open claim is waited for, the last try alerts, and a swept claim is retried', async ({
+    assert,
+  }) => {
+    const { world, payload } = await requested()
+    // A worker that died mid-call: its claim is still open until the sweeper closes it.
+    await db.table('shipment_booking_attempts').insert({
+      shipment_id: world.shipmentId,
+      shop_id: world.shopId,
+      logistics_account_id: world.accountId,
+      kind: 'cancel',
+      attempt_no: 1,
+      started_at: db.raw("now() - interval '1 hour'"),
+    })
+    await assert.rejects(() => requestCourierCancellationJob(payload, FIRST_TRY))
+    const lines = await captureLogs(async () => {
+      assert.equal(await requestCourierCancellationJob(payload, LAST_TRY), 'failed')
+    })
+    assert.lengthOf(
+      lines.filter((line) => line.fields.alert === 'courier.cancellation_comment_failed'),
+      1
+    )
+    assert.lengthOf(asked(), 0)
+
+    await sweepCourierBookings(null)
+    assert.equal(await requestCourierCancellationJob(payload, FIRST_TRY), 'asked')
+    assert.deepEqual(await attempts(world.shipmentId), [
+      [1, 'unknown', 'timeout'],
+      [2, 'succeeded', null],
+    ])
+    assert.equal(await pick(shipment(world.shipmentId), 'status'), 'booked')
+  })
+
+  test('T-FUL-114 a refusal of this parcel alone leaves the account active', async ({ assert }) => {
+    const { world, payload } = await requested()
+    courier.script.cancel.push({
+      outcome: 'refused',
+      error: { code: 'auth_failed', httpStatus: 403, fields: [], retryable: false },
+    })
+    assert.equal(await requestCourierCancellationJob(payload, FIRST_TRY), 'failed')
+    const account = await db.from('logistics_accounts').where('id', world.accountId).first()
+    assert.equal(account.status, 'active')
+  })
+
+  test('T-FUL-114 nothing is asked for another shop, or once the parcel is no longer booked', async ({
+    assert,
+  }) => {
+    const { world, payload } = await requested()
+    const other = { ...payload, shop_id: '0193a000-0000-7000-8000-00000000ffff' }
+    assert.equal(await requestCourierCancellationJob(other, FIRST_TRY), 'not_waiting')
+    const staffUser = await db
+      .table('users')
+      .insert({ email: `staff-${Date.now()}@example.com`, full_name: 'Staff', password_hash: 'x' })
+      .returning('id')
+    await resolveCourierBooking(
+      {
+        shopOrderNumber: world.shopOrder.number,
+        outcome: 'cancelled',
+        externalShipmentId: null,
+        note: 'Cancelled by NCM support',
+      },
+      { actor: staff(staffUser[0].id), ownShop: notOwnShop, idempotency: null, present: (s) => s }
+    )
+    assert.equal(await requestCourierCancellationJob(payload, FIRST_TRY), 'not_waiting')
+    assert.lengthOf(asked(), 0)
+  })
 })

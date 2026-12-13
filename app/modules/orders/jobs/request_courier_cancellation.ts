@@ -78,8 +78,13 @@ export async function requestCourierCancellationJob(
     })
   } catch (error) {
     // Another claim is open: a worker still calling, or one that died and awaits the sweeper.
-    if (isClaimTaken(error)) throw new RetryableCancellationRequest('claimed')
-    throw error
+    if (!isClaimTaken(error)) throw error
+    if (job.retryCount < job.retryLimit) throw new RetryableCancellationRequest('claimed')
+    raiseAlert('courier.cancellation_comment_failed', {
+      shipment_id: payload.shipment_id,
+      code: 'claimed',
+    })
+    return 'failed'
   }
   if (typeof claim === 'string') return claim
 
@@ -94,7 +99,8 @@ export async function requestCourierCancellationJob(
       errorFields: error?.fields ?? [],
       externalShipmentId: null,
     })
-    if (error?.code === 'auth_failed') await markAccountInvalid(trx, claim.accountId)
+    // Only a 401 says the token is bad; a 403 here may be about this one parcel.
+    if (error?.httpStatus === 401) await markAccountInvalid(trx, claim.accountId)
     if (error && !retry) {
       raiseAlert(
         'courier.cancellation_comment_failed',

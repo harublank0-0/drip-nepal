@@ -19,7 +19,7 @@ The "Bearing on DripNepal" lines point to the document that owns the design; the
 - [reported] Parcels keep moving after a cancel. Early in November, several dozen cancelled orders' parcels were still at `Pickup Order Created`, two at `Sent for Pickup`, and one was delivered.
 - **Still to ask NCM:** how to stop a pickup, and which ticket type to use for it.
 - Edited 2026-11-22: the product owner confirms that NCM has no cancellation API and that a comment on the order asks NCM's staff to cancel it ([risks VX-16](../risks-and-open-decisions.md#31-register)). The observations above still hold: a comment is a request, not a stop.
-- **Bearing on DripNepal:** consistent with the "without `cancellation`" path of [05 §6.3](../05-order-payment-and-inventory-lifecycles.md#63-shipment-fulfillment): a cancellation of a `booked` shipment is a request that staff settle with NCM outside the API. A comment alone does not stop a parcel, and which ticket type staff would use is the open question above.
+- **Bearing on DripNepal:** consistent with the "without `cancellation`" path of [05 §6.3](../05-order-payment-and-inventory-lifecycles.md#63-shipment-fulfillment): a cancellation of a `booked` shipment is a request that staff settle with NCM outside the API. A comment alone does not stop a parcel, and which ticket type staff would use is the open question above. Edited 2026-12-13: DripNepal now writes that comment itself (`orders.request_courier_cancellation`); staff still settle the outcome.
 
 ## 2. Webhook security, secret changes and retries (skill question 17; the header list also bears on 24)
 
