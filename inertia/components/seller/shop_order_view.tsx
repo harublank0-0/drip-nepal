@@ -455,13 +455,20 @@ function Recipient({ order, roleMasked }: { order: SellerShopOrder; roleMasked: 
               className="text-link inline-flex min-h-11 items-center gap-1 self-start underline underline-offset-4 md:min-h-8"
             >
               <MapPinIcon aria-hidden="true" className="size-4" />
-              {t('seller.order.open_map', { metres: recipient.address.location.accuracy_m })}
+              {mapLabel(recipient.address.location)}
             </a>
           )}
         </address>
       )}
     </Section>
   )
+}
+
+// What the map link says of the pin: the searched place, chosen by hand, or a reading.
+function mapLabel(pin: LocationPin) {
+  if (pin.near) return t('seller.order.open_map_near', { place: pin.near })
+  if (pin.accuracy_m === 0) return t('seller.order.open_map_placed')
+  return t('seller.order.open_map', { metres: pin.accuracy_m })
 }
 
 function Timeline({ events }: { events: SellerShopOrder['timeline'] }) {

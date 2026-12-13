@@ -1,6 +1,12 @@
 import { test } from '@japa/runner'
-import { disagrees, fillEmpty, fillOver, guessFrom, type AddressGuess } from '#shared/location/fill'
-import { mapEmbedUrl } from '#shared/location/pin'
+import {
+  disagrees,
+  fillEmpty,
+  fillOver,
+  guessFrom,
+  namedAfter,
+  type AddressGuess,
+} from '#shared/location/fill'
 
 /*
  * T-UI-065 (filling an address from the delivery pin; docs/08 §4.3): what the
@@ -70,15 +76,6 @@ test.group('T-UI-065 filling an address from the delivery pin', () => {
     assert.deepEqual({ ...chosen, ...fillOver(guess) }, fillEmpty(empty, guess))
   })
 
-  test("T-UI-065 the map preview is OpenStreetMap's embed around the pin, with its marker", ({
-    assert,
-  }) => {
-    assert.equal(
-      mapEmbedUrl({ latitude: 27.715412, longitude: 85.312178, accuracy_m: 14 }),
-      'https://www.openstreetmap.org/export/embed.html?bbox=85.309678%2C27.713912%2C85.314678%2C27.716912&layer=mapnik&marker=27.715412%2C85.312178'
-    )
-  })
-
   test('T-UI-065 a rough reading names no ward or area, and one past 2 km names nothing', ({
     assert,
   }) => {
@@ -86,5 +83,14 @@ test.group('T-UI-065 filling an address from the delivery pin', () => {
     assert.deepEqual(guessFrom(guess, 350), { ...guess, ward_no: null, area_tole: null })
     assert.deepEqual(guessFrom(guess, 2000), { ...guess, ward_no: null, area_tole: null })
     assert.isNull(guessFrom(guess, 2001))
+  })
+
+  test("T-UI-067 a searched place's name is the area when the lookup names none", ({ assert }) => {
+    const bare = { ...guess, area_tole: null }
+    assert.equal(namedAfter(bare, 'Civil Mall, Sundhara, Kathmandu').area_tole, 'Civil Mall')
+    assert.equal(namedAfter(guess, 'Civil Mall, Sundhara').area_tole, 'Thamel')
+    // No searched place, or a name too short to be an area.
+    assert.isNull(namedAfter(bare, undefined).area_tole)
+    assert.isNull(namedAfter(bare, 'A, Sundhara').area_tole)
   })
 })

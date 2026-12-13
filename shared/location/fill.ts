@@ -3,6 +3,7 @@
  * answers, and what of it goes into the form. Shared by the server and the
  * address forms. Pure.
  */
+import { ADDRESS_LIMITS } from '../constants/limits.js'
 import { ROUGH_ACCURACY_M } from './pin.js'
 
 /** The place at a pin (docs/06 §13.2); null for every part that is not clear. */
@@ -70,4 +71,15 @@ const LOOK_UP_MAX_M = 2000
 export function guessFrom(guess: AddressGuess, accuracy: number): AddressGuess | null {
   if (accuracy > LOOK_UP_MAX_M) return null
   return accuracy > ROUGH_ACCURACY_M ? { ...guess, ward_no: null, area_tole: null } : guess
+}
+/**
+ * The guess with a searched place's name as its area, when the lookup named
+ * none: "Civil Mall" of "Civil Mall, Sundhara" is where the courier looks.
+ */
+export function namedAfter(guess: AddressGuess, near: string | undefined): AddressGuess {
+  if (guess.area_tole || !near) return guess
+  const name = near.split(',')[0].trim()
+  const length = [...name].length
+  const { min, max } = ADDRESS_LIMITS.areaTole
+  return length >= min && length <= max ? { ...guess, area_tole: name } : guess
 }

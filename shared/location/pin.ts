@@ -5,10 +5,17 @@
  */
 
 /** Degrees, and the reading's accuracy in metres, as the browser reports it. */
-export type LocationPin = { latitude: number; longitude: number; accuracy_m: number }
+export type LocationPin = {
+  latitude: number
+  longitude: number
+  // 0 when the customer chose the point: searched for it, or moved the marker.
+  accuracy_m: number
+  /** The place searched for, while the pin is still on it. */
+  near?: string
+}
 
 /** The members of a pin on the wire (docs/06 §13). */
-export const LOCATION_PIN_MEMBERS = ['latitude', 'longitude', 'accuracy_m'] as const
+export const LOCATION_PIN_MEMBERS = ['latitude', 'longitude', 'accuracy_m', 'near'] as const
 
 /** A box around Nepal: a pin outside it cannot be a delivery address. */
 export const NEPAL_BOUNDS = {
@@ -17,6 +24,8 @@ export const NEPAL_BOUNDS = {
 } as const
 
 export const PIN_ACCURACY_MAX_M = 100_000
+/** The longest name of a searched place kept with a pin. */
+export const PIN_NEAR_MAX = 100
 /** A reading wider than this is shown as rough: a rider may not find the door. */
 export const ROUGH_ACCURACY_M = 100
 
@@ -33,6 +42,7 @@ export const roundPin = (pin: LocationPin): LocationPin => ({
   latitude: degrees(pin.latitude),
   longitude: degrees(pin.longitude),
   accuracy_m: Math.round(pin.accuracy_m),
+  ...(pin.near ? { near: pin.near } : {}),
 })
 
 /** The pin in Google Maps (its documented search URL); opens the app on a phone. */
@@ -85,13 +95,28 @@ export function placeKey(place: PinPlace): string {
 export const pinFor = (location: LocationPin | null, takenFor: string, place: PinPlace) =>
   location && (takenFor === '' || takenFor === placeKey(place)) ? location : null
 /**
- * OpenStreetMap's embeddable map around the pin, with its marker; no key. The
- * box is about 500 m wide.
+ * The pin of a place picked from the search: on the place, not the door, so it
+ * keeps the place's name; null outside Nepal.
  */
-export function mapEmbedUrl({ latitude, longitude }: LocationPin) {
-  const box = [longitude - 0.0025, latitude - 0.0015, longitude + 0.0025, latitude + 0.0015]
-    .map(degrees)
-    .join(',')
-  const marker = encodeURIComponent(`${latitude},${longitude}`)
-  return `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(box)}&layer=mapnik&marker=${marker}`
+export function searchedPin({
+  name,
+  context,
+  latitude,
+  longitude,
+}: {
+  name: string
+  context: string
+  latitude: number
+  longitude: number
+}): LocationPin | null {
+  if (!isInNepal({ latitude, longitude })) return null
+  const near = [...(context ? `${name}, ${context}` : name)].slice(0, PIN_NEAR_MAX).join('')
+  return roundPin({ latitude, longitude, accuracy_m: 0, near })
+}
+
+/** The pin where the customer put the marker, or null outside Nepal. */
+export function movedPin(latitude: number, longitude: number): LocationPin | null {
+  return isInNepal({ latitude, longitude })
+    ? roundPin({ latitude, longitude, accuracy_m: 0 })
+    : null
 }

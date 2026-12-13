@@ -13,7 +13,6 @@ import { Alert, AlertDescription } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
 import { TextField } from '~/components/forms/text_field'
 import { NepalPhoneInput } from '~/components/forms/nepal_phone_input'
-import { ChoiceField } from '~/components/forms/choice_field'
 import { ComboboxField } from '~/components/forms/combobox_field'
 import { CheckboxField } from '~/components/forms/checkbox_field'
 import { ErrorSummary } from '~/components/forms/error_summary'
@@ -436,8 +435,10 @@ export function PickupAddressForm({
           }}
         >
           {(field) => (
-            <ChoiceField
+            <ComboboxField
               id="pickup-province"
+              searchLabel={t('seller.shipping.pickup.province_search')}
+              emptyText={t('seller.shipping.pickup.province_none')}
               label={t('seller.shipping.pickup.province')}
               value={field.state.value}
               options={provinceItems.map((province) => ({
@@ -462,8 +463,10 @@ export function PickupAddressForm({
         >
           {(field) => (
             <div className="space-y-2">
-              <ChoiceField
+              <ComboboxField
                 id="pickup-district"
+                searchLabel={t('seller.shipping.pickup.district_search')}
+                emptyText={t('seller.shipping.pickup.district_none')}
                 label={t('seller.shipping.pickup.district')}
                 value={field.state.value}
                 options={districtItems.map((district) => ({
@@ -538,8 +541,11 @@ export function PickupAddressForm({
           }}
         >
           {(field) => (
-            <ChoiceField
+            <ComboboxField
               id="pickup-ward"
+              searchLabel={t('seller.shipping.pickup.ward_search')}
+              emptyText={t('seller.shipping.pickup.ward_none')}
+              searchInputMode="numeric"
               label={t('seller.shipping.pickup.ward')}
               value={field.state.value}
               options={wards.map((ward) => ({ value: ward, label: ward }))}

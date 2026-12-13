@@ -247,6 +247,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/public/logistics/locations_controller').default['lookUpAddress']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'searchPlaces': {
+    methods: ["POST"]
+    pattern: '/api/v1/locations/place-search'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/logistics/locations').searchPlacesValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/logistics/locations').searchPlacesValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/public/logistics/locations_controller').default['searchPlaces']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/public/logistics/locations_controller').default['searchPlaces']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'listCategories': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/catalog/categories'

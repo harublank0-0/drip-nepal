@@ -20,13 +20,13 @@ const nonceOf = (policy: string | null) => /'nonce-([^']+)'/.exec(policy ?? '')?
 
 const target = (nonce: string) =>
   `default-src 'self'; script-src 'self' 'nonce-${nonce}' 'report-sample'; style-src 'self' 'nonce-${nonce}' 'report-sample'; ` +
-  `style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; ` +
-  `connect-src 'self'; form-action 'self'; frame-src 'self' https://www.openstreetmap.org; frame-ancestors 'none'; base-uri 'self'; ` +
+  `style-src-attr 'unsafe-inline'; img-src 'self' https://tile.openstreetmap.org data: blob:; font-src 'self'; ` +
+  `connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; ` +
   `object-src 'none'`
 
 const enforced = (nonce: string) =>
   `default-src 'self'; script-src 'self' 'nonce-${nonce}' 'report-sample'; style-src 'self' 'unsafe-inline'; ` +
-  `img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-src 'self' https://www.openstreetmap.org; ` +
+  `img-src 'self' https://tile.openstreetmap.org data: blob:; font-src 'self'; connect-src 'self'; form-action 'self'; ` +
   `frame-ancestors 'none'; base-uri 'self'; object-src 'none'`
 
 test.group('T-SEC-035 browser headers on every answer', () => {

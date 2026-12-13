@@ -191,4 +191,6 @@ export const envSchema = {
   COURIER_NCM_PRODUCTION_URL: Env.schema.string.optional({ format: 'url', tld: false }),
   // The reverse lookup of a delivery pin (docs/06 §13.2); unset: OpenStreetMap's Nominatim.
   GEOCODER_URL: Env.schema.string.optional({ format: 'url', tld: false }),
+  // Places by name (docs/06 §13.2); unset: Photon's public server.
+  PLACE_SEARCH_URL: Env.schema.string.optional({ format: 'url', tld: false }),
 }

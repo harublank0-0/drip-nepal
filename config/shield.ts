@@ -41,12 +41,11 @@ export function cspPolicies(storage: { connectSrc: string[]; imgSrc: string[] })
     styleSrc: ["'self'", NONCE, "'report-sample'"],
     styleSrcAttr: ["'unsafe-inline'"],
     // data: for inline images, blob: for the previews of selected files.
-    imgSrc: ["'self'", ...storage.imgSrc, 'data:', 'blob:'],
+    // tile.openstreetmap.org: the map of a delivery location (docs/08 §4.3).
+    imgSrc: ["'self'", ...storage.imgSrc, 'https://tile.openstreetmap.org', 'data:', 'blob:'],
     fontSrc: ["'self'"],
     connectSrc: ["'self'", ...storage.connectSrc],
     formAction: ["'self'"],
-    // The map preview of a delivery location (docs/08 §4.3); nothing else is framed.
-    frameSrc: ["'self'", 'https://www.openstreetmap.org'],
     frameAncestors: ["'none'"],
     baseUri: ["'self'"],
     objectSrc: ["'none'"],

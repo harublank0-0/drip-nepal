@@ -24,6 +24,7 @@ export type ScannedRoutes = {
     'listDistricts': { paramsTuple?: []; params?: {} }
     'listLocalLevels': { paramsTuple?: []; params?: {} }
     'lookUpAddress': { paramsTuple?: []; params?: {} }
+    'searchPlaces': { paramsTuple?: []; params?: {} }
     'listCategories': { paramsTuple?: []; params?: {} }
     'listAttributes': { paramsTuple?: []; params?: {} }
     'listProducts': { paramsTuple?: []; params?: {} }
@@ -369,6 +370,7 @@ export type ScannedRoutes = {
     'startTotpEnrollment': { paramsTuple?: []; params?: {} }
     'confirmTotpEnrollment': { paramsTuple?: []; params?: {} }
     'lookUpAddress': { paramsTuple?: []; params?: {} }
+    'searchPlaces': { paramsTuple?: []; params?: {} }
     'createAddress': { paramsTuple?: []; params?: {} }
     'addCartItem': { paramsTuple?: []; params?: {} }
     'quoteCheckout': { paramsTuple?: []; params?: {} }

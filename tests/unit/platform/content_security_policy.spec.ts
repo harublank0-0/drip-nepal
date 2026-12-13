@@ -23,8 +23,8 @@ test.group('T-SEC-035 Content-Security-Policy policies', () => {
     assert.equal(
       serializePolicy(csp.target, N),
       "default-src 'self'; script-src 'self' 'nonce-abc123' 'report-sample'; style-src 'self' 'nonce-abc123' 'report-sample'; " +
-        "style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; " +
-        "connect-src 'self'; form-action 'self'; frame-src 'self' https://www.openstreetmap.org; frame-ancestors 'none'; base-uri 'self'; " +
+        "style-src-attr 'unsafe-inline'; img-src 'self' https://tile.openstreetmap.org data: blob:; font-src 'self'; " +
+        "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; " +
         "object-src 'none'"
     )
   })
@@ -33,7 +33,7 @@ test.group('T-SEC-035 Content-Security-Policy policies', () => {
     assert.equal(
       serializePolicy(csp.enforced, N),
       "default-src 'self'; script-src 'self' 'nonce-abc123' 'report-sample'; style-src 'self' 'unsafe-inline'; " +
-        "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-src 'self' https://www.openstreetmap.org; " +
+        "img-src 'self' https://tile.openstreetmap.org data: blob:; font-src 'self'; connect-src 'self'; form-action 'self'; " +
         "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
     )
   })
@@ -69,7 +69,10 @@ test.group('T-SEC-035 Content-Security-Policy policies', () => {
     )
     for (const policy of [policies.target, policies.enforced]) {
       const header = serializePolicy(policy, N)
-      assert.include(header, "img-src 'self' https://media.dripnepal.com data: blob:;")
+      assert.include(
+        header,
+        "img-src 'self' https://media.dripnepal.com https://tile.openstreetmap.org data: blob:;"
+      )
       assert.include(header, "connect-src 'self' https://account.r2.cloudflarestorage.com;")
     }
   })

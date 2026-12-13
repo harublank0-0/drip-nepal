@@ -139,6 +139,10 @@ export const RATE_LIMITS = {
   place_lookup_ip: { prefix: 'place_lookup:ip', requests: 5, duration: '1 minute' },
   // What lookUpAddress asks of OpenStreetMap, for the whole site: its policy's one a second.
   place_lookup_out: { prefix: 'place_lookup:out', requests: 1, duration: '1 second' },
+  // searchPlaces, per client network, on every call: the form searches as words are typed.
+  place_search_ip: { prefix: 'place_search:ip', requests: 30, duration: '1 minute' },
+  // What searchPlaces asks of Photon, for the whole site [Assumption].
+  place_search_out: { prefix: 'place_search:out', requests: 2, duration: '1 second' },
   // Courier callbacks (docs/06 §9.1, M6): per client network before the token, then per account.
   webhook_ip: { prefix: 'webhook:ip', requests: 600, duration: '1 minute' },
   courier_callback: { prefix: 'courier_callback', requests: 120, duration: '1 minute' },
@@ -257,6 +261,7 @@ export const IP_LIMIT_OPERATIONS: ReadonlyMap<string, RateLimitName> = new Map([
   ['listDistricts', 'catalog_ip'],
   ['listLocalLevels', 'catalog_ip'],
   ['lookUpAddress', 'place_lookup_ip'],
+  ['searchPlaces', 'place_search_ip'],
   ['listCategories', 'catalog_ip'],
   ['listAttributes', 'catalog_ip'],
   ['listProducts', 'catalog_ip'],

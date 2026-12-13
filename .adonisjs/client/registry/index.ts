@@ -126,6 +126,12 @@ const routes = {
     tokens: [{"old":"/api/v1/locations/address-lookup","type":0,"val":"api","end":""},{"old":"/api/v1/locations/address-lookup","type":0,"val":"v1","end":""},{"old":"/api/v1/locations/address-lookup","type":0,"val":"locations","end":""},{"old":"/api/v1/locations/address-lookup","type":0,"val":"address-lookup","end":""}],
     types: placeholder as Registry['lookUpAddress']['types'],
   },
+  'searchPlaces': {
+    methods: ["POST"],
+    pattern: '/api/v1/locations/place-search',
+    tokens: [{"old":"/api/v1/locations/place-search","type":0,"val":"api","end":""},{"old":"/api/v1/locations/place-search","type":0,"val":"v1","end":""},{"old":"/api/v1/locations/place-search","type":0,"val":"locations","end":""},{"old":"/api/v1/locations/place-search","type":0,"val":"place-search","end":""}],
+    types: placeholder as Registry['searchPlaces']['types'],
+  },
   'listCategories': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/catalog/categories',

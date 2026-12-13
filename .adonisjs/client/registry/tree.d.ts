@@ -26,6 +26,7 @@ export interface ApiDefinition {
   listDistricts: typeof routes['listDistricts']
   listLocalLevels: typeof routes['listLocalLevels']
   lookUpAddress: typeof routes['lookUpAddress']
+  searchPlaces: typeof routes['searchPlaces']
   listCategories: typeof routes['listCategories']
   listAttributes: typeof routes['listAttributes']
   listProducts: typeof routes['listProducts']

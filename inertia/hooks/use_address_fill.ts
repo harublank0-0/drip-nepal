@@ -3,6 +3,7 @@ import {
   fillEmpty,
   fillOver,
   guessFrom,
+  namedAfter,
   type AddressGuess,
   type FilledValues,
 } from '@shared/location/fill'
@@ -64,7 +65,8 @@ export function useAddressFill({
     // A reading too rough to name anything is not sent.
     const answer = guessFrom(UNSURE, pin.accuracy_m) ? await lookUp(pin) : null
     if (mine !== asked.current) return
-    const guess = answer && guessFrom(answer, pin.accuracy_m)
+    const named = answer && guessFrom(answer, pin.accuracy_m)
+    const guess = named && namedAfter(named, pin.near)
     if (!guess?.province_code) {
       setState({ kind: 'unread' })
       return
@@ -91,5 +93,11 @@ export function useAddressFill({
     put(fillOver(state.guess))
   }
 
-  return { state, look, useGuess }
+  // Nothing to say, as after a pin moved by hand: an answer still awaited counts for nothing.
+  function reset() {
+    asked.current += 1
+    setState({ kind: 'idle' })
+  }
+
+  return { state, look, reset, useGuess }
 }

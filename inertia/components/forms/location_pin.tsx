@@ -1,16 +1,25 @@
-import { useRef, useState } from 'react'
+import { lazy, Suspense, useRef, useState, useSyncExternalStore } from 'react'
 import { MapPinIcon } from 'lucide-react'
-import { isRough, mapEmbedUrl, mapsUrl, readPin, type LocationPin } from '@shared/location/pin'
+import {
+  isRough,
+  mapsUrl,
+  movedPin,
+  readPin,
+  searchedPin,
+  type LocationPin,
+} from '@shared/location/pin'
 import type { FillState } from '~/hooks/use_address_fill'
 import { PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Button } from '~/components/ui/button'
 import { Field, FieldDescription } from '~/components/ui/field'
+import { PlaceSearch } from '~/components/forms/place_search'
 
 /*
  * `LocationPinField` (docs/08 §4.3): the optional delivery location of an
- * address, taken from the phone with "Use my current location" and only then:
- * the browser asks for permission when the button is used, never on load. The
+ * address, found by name (`PlaceSearch`) or taken from the phone with "Use my
+ * current location" and only then: the browser asks for permission when the
+ * button is used, never on load. The
  * reading is shown with how accurate it is, can be checked on Google Maps,
  * taken again or removed, and one wider than 100 m is called rough. A refusal,
  * a failure or a place outside Nepal is said in words, with whether an earlier
@@ -19,9 +28,16 @@ import { Field, FieldDescription } from '~/components/ui/field'
  *
  * It sits above the place, because the pin also fills it (`useAddressFill`):
  * `fill` says what that did, and offers the looked-up address when it differs.
- * With a pin, OpenStreetMap's map shows where it is.
+ * With a pin, a map shows where it is, and "Move the pin" lets it be put on
+ * the door (`location_map.tsx`, loaded only then).
  */
 type Status = 'idle' | 'locating' | 'denied' | 'unavailable' | 'outside'
+/** How a new pin came: read from the phone, searched for, or moved on the map. */
+export type PinSource = 'device' | 'search' | 'move'
+
+// Leaflet needs a browser, so the map is never drawn on the server.
+const LocationMap = lazy(() => import('~/components/forms/location_map'))
+const never = () => () => {}
 
 const LINK = 'text-link inline-flex min-h-11 items-center underline underline-offset-4 md:min-h-8'
 const WAIT_MS = 20_000
@@ -39,10 +55,16 @@ export function LocationPinField({
   note?: string
   // What filling the address from the pin did, and whether it still differs from the form.
   fill: { state: FillState; differs: boolean; useGuess: () => void }
-  onChange: (pin: LocationPin | null) => void
+  onChange: (pin: LocationPin | null, source: PinSource) => void
 }) {
   const [status, setStatus] = useState<Status>('idle')
   const locating = status === 'locating'
+  const inBrowser = useSyncExternalStore(
+    never,
+    () => true,
+    () => false
+  )
+  const [moving, setMoving] = useState(false)
   const main = useRef<HTMLButtonElement>(null)
   // The reading being waited for: "Remove" moves on, so a late answer is ignored.
   const reading = useRef(0)
@@ -50,7 +72,8 @@ export function LocationPinField({
   function remove() {
     reading.current += 1
     setStatus('idle')
-    onChange(null)
+    setMoving(false)
+    onChange(null, 'device')
     // The button that was pressed leaves the page with the pin (WCAG 2.4.3).
     main.current?.focus()
   }
@@ -75,7 +98,7 @@ export function LocationPinField({
         if (asked !== reading.current) return
         const pin = readPin(coords)
         setStatus(pin ? 'idle' : 'outside')
-        if (pin) onChange(pin)
+        if (pin) onChange(pin, 'device')
       },
       (error) => {
         if (asked !== reading.current) return
@@ -83,6 +106,13 @@ export function LocationPinField({
       },
       { enableHighAccuracy: true, timeout: WAIT_MS, maximumAge: 0 }
     )
+  }
+
+  // A pin from the search or the map, which ends any reading still awaited.
+  function place(pin: LocationPin | null, source: PinSource) {
+    reading.current += 1
+    setStatus(pin ? 'idle' : 'outside')
+    if (pin) onChange(pin, source)
   }
 
   // Why the last try gave no pin, and that the one added before is still there.
@@ -105,7 +135,10 @@ export function LocationPinField({
     if (failed) return note ? `${failed} ${note}` : failure(failed)
     if (note) return note
     if (!value) return null
+    if (moving) return t('account.addresses.form.location_move_help')
+    if (value.near) return t('account.addresses.form.location_near', { place: value.near })
     const metres = value.accuracy_m
+    if (metres === 0) return t('account.addresses.form.location_placed')
     return isRough(value)
       ? t('account.addresses.form.location_rough', { metres })
       : t('account.addresses.form.location_added', { metres })
@@ -127,6 +160,7 @@ export function LocationPinField({
       <FieldDescription id={`${id}-help`}>
         {t('account.addresses.form.location_help')}
       </FieldDescription>
+      <PlaceSearch onPick={(found) => place(searchedPin(found), 'search')} />
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}
         <Button
@@ -149,6 +183,16 @@ export function LocationPinField({
             <a href={mapsUrl(value)} target="_blank" rel="noreferrer" className={LINK}>
               {t('account.addresses.form.location_check')}
             </a>
+            <button
+              type="button"
+              className={LINK}
+              aria-pressed={moving}
+              onClick={() => setMoving(!moving)}
+            >
+              {moving
+                ? t('account.addresses.form.location_move_done')
+                : t('account.addresses.form.location_move')}
+            </button>
             <button type="button" className={LINK} onClick={remove}>
               {t('account.addresses.form.location_remove')}
             </button>
@@ -164,17 +208,14 @@ export function LocationPinField({
           {t('account.addresses.form.location_use_address')}
         </button>
       )}
-      {value && (
-        <iframe
-          title={t('account.addresses.form.location_map')}
-          src={mapEmbedUrl(value)}
-          loading="lazy"
-          // OpenStreetMap is not told which site the point belongs to, and the frame can do no
-          // more than draw its map and open its credit links.
-          referrerPolicy="no-referrer"
-          sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-          className="h-36 w-full rounded-lg border"
-        />
+      {value && inBrowser && (
+        <Suspense fallback={<div className="bg-muted h-44 w-full rounded-lg border" />}>
+          <LocationMap
+            pin={value}
+            moving={moving}
+            onMove={(latitude, longitude) => place(movedPin(latitude, longitude), 'move')}
+          />
+        </Suspense>
       )}
     </Field>
   )

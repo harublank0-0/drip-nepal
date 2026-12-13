@@ -337,6 +337,35 @@ test.group('T-FUL-006 courier path: a verified COD order from booking to deliver
     assert.isAtMost(request.instructions.length, 100)
   })
 
+  test("T-ORD-111 a searched pin names the place in the note, cut to fit the courier's 100 characters", async ({
+    assert,
+  }) => {
+    const world = await courierWorld()
+    const sealed = encryptField(
+      JSON.stringify({
+        latitude: 27.715412,
+        longitude: 85.312178,
+        accuracy_m: 0,
+        near: 'Bhatbhateni Super Store, Maharajgunj, Kathmandu',
+      }),
+      'orders.shipping_address.location_pin_enc'
+    )
+    await db.rawQuery(
+      `UPDATE orders SET shipping_address = jsonb_set(shipping_address, '{location_pin_enc}', to_jsonb(?::text)) WHERE id = ?`,
+      [sealed, world.shopOrder.orderId]
+    )
+    await book(world)
+    await runBookingJob(world)
+    const { instructions } = courier.calls.find((c) => c.method === 'book')!.args as {
+      instructions: string
+    }
+    assert.equal(
+      instructions,
+      'Near Bhatbhateni Super Store, …: https://www.google.com/maps/search/?api=1&query=27.715412,85.312178'
+    )
+    assert.isAtMost(instructions.length, 100)
+  })
+
   test('T-FUL-006 a refusal is booking_failed; the vendor cancels and books again under -S2 (AC-J12-20)', async ({
     assert,
   }) => {

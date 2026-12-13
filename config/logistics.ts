@@ -31,3 +31,14 @@ export const geocoderConfig = {
     (env.get('NODE_ENV') === 'test' ? null : 'https://nominatim.openstreetmap.org'),
   userAgent: `DripNepal/1 (+${appUrl})`,
 }
+
+/*
+ * Places by name (docs/06 §13.2): Photon's public server unless
+ * `PLACE_SEARCH_URL` names another. No key; off in tests, so none calls out.
+ */
+export const placeSearchConfig = {
+  url:
+    env.get('PLACE_SEARCH_URL') ||
+    (env.get('NODE_ENV') === 'test' ? null : 'https://photon.komoot.io'),
+  userAgent: `DripNepal/1 (+${appUrl})`,
+}

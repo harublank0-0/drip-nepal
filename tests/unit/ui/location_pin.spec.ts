@@ -1,6 +1,14 @@
 import { test } from '@japa/runner'
 import { guestQuoteBody, type GuestValues } from '#shared/ui/checkout_review'
-import { isRough, mapsUrl, pinFor, placeKey, readPin } from '#shared/location/pin'
+import {
+  isRough,
+  mapsUrl,
+  movedPin,
+  pinFor,
+  placeKey,
+  readPin,
+  searchedPin,
+} from '#shared/location/pin'
 
 /*
  * T-UI-064 (the delivery location pin of the address forms; docs/08 §4.3): a
@@ -76,5 +84,40 @@ test.group('T-UI-064 the delivery location pin in the address forms', () => {
       address: { ...values.address, ward_no: '6', location: pin, location_for: takenFor },
     })
     assert.notProperty('address' in moved ? moved.address : {}, 'location')
+  })
+})
+
+/*
+ * T-UI-067 (searching for a place and moving the marker; docs/08 §4.3): a
+ * searched pin carries the place's name, a moved one is the customer's own
+ * point, and neither leaves Nepal.
+ */
+test.group('T-UI-067 a pin searched for or moved by hand', () => {
+  const place = {
+    name: 'Civil Mall',
+    context: 'Sundhara, Kathmandu',
+    latitude: 27.69923456,
+    longitude: 85.3123,
+  }
+
+  test('T-UI-067 a picked place is the pin, named, with no accuracy of its own', ({ assert }) => {
+    assert.deepEqual(searchedPin(place), {
+      latitude: 27.699235,
+      longitude: 85.3123,
+      accuracy_m: 0,
+      near: 'Civil Mall, Sundhara, Kathmandu',
+    })
+    assert.equal(searchedPin({ ...place, context: '' })?.near, 'Civil Mall')
+    assert.equal([...searchedPin({ ...place, name: 'x'.repeat(200) })!.near!].length, 100)
+    assert.isNull(searchedPin({ ...place, latitude: 19.07 }))
+  })
+
+  test('T-UI-067 a moved marker is a point of its own, without the place name', ({ assert }) => {
+    assert.deepEqual(movedPin(27.69923456, 85.3123), {
+      latitude: 27.699235,
+      longitude: 85.3123,
+      accuracy_m: 0,
+    })
+    assert.isNull(movedPin(27.7, 89))
   })
 })

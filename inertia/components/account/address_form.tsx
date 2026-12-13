@@ -16,7 +16,6 @@ import { Alert, AlertDescription } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
 import { TextField } from '~/components/forms/text_field'
 import { NepalPhoneInput } from '~/components/forms/nepal_phone_input'
-import { ChoiceField } from '~/components/forms/choice_field'
 import { ComboboxField } from '~/components/forms/combobox_field'
 import { CheckboxField } from '~/components/forms/checkbox_field'
 import { LocationPinField } from '~/components/forms/location_pin'
@@ -508,10 +507,12 @@ export function AddressForm({
           value={pinDropped ? null : location}
           note={pinDropped ? t('account.addresses.form.location_moved') : undefined}
           fill={{ state: fill.state, differs, useGuess: fill.useGuess }}
-          onChange={(pin) => {
+          onChange={(pin, source) => {
             form.setFieldValue('location', pin)
             form.setFieldValue('location_for', placeKey(form.state.values))
-            void fill.look(pin)
+            // Fine-tuning a pin does not re-read an address already chosen.
+            if (source === 'move' && placeKey(form.state.values) !== '') fill.reset()
+            else void fill.look(pin)
           }}
         />
         <div className="grid grid-cols-6 items-start gap-x-3 gap-y-5">
@@ -524,8 +525,10 @@ export function AddressForm({
               }}
             >
               {(field) => (
-                <ChoiceField
+                <ComboboxField
                   id="address-province"
+                  searchLabel={t('account.addresses.form.province_search')}
+                  emptyText={t('account.addresses.form.province_none')}
                   label={t('account.addresses.form.province')}
                   value={field.state.value}
                   options={provinceItems.map((province) => ({
@@ -553,8 +556,10 @@ export function AddressForm({
             >
               {(field) => (
                 <div className="space-y-2">
-                  <ChoiceField
+                  <ComboboxField
                     id="address-district"
+                    searchLabel={t('account.addresses.form.district_search')}
+                    emptyText={t('account.addresses.form.district_none')}
                     label={t('account.addresses.form.district')}
                     value={field.state.value}
                     options={districtItems.map((district) => ({
@@ -635,8 +640,11 @@ export function AddressForm({
               }}
             >
               {(field) => (
-                <ChoiceField
+                <ComboboxField
                   id="address-ward"
+                  searchLabel={t('account.addresses.form.ward_search')}
+                  emptyText={t('account.addresses.form.ward_none')}
+                  searchInputMode="numeric"
                   label={t('account.addresses.form.ward')}
                   value={field.state.value}
                   options={wards.map((ward) => ({ value: ward, label: ward }))}
