@@ -434,7 +434,7 @@ function GroupCard({
   return (
     <section
       aria-labelledby={headingId}
-      className={cn('rounded-lg border', changed && 'border-primary ring-primary/30 ring-2')}
+      className={cn('rounded-lg border', changed && 'border-foreground ring-ring/30 ring-2')}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
         <h3

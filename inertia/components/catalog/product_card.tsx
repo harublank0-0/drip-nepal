@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from '@adonisjs/inertia/react'
-import { productTag, type ProductTag } from '@shared/ui/product_tag'
+import type { ProductTag } from '@shared/ui/product_tag'
 import { MediaPlate } from '~/components/catalog/media_plate'
 import { PriceTag } from '~/components/catalog/price_tag'
 import { t } from '~/lib/i18n'
@@ -16,7 +16,8 @@ export type ListingCard = {
   compare_at: { amount_minor: number; currency: string } | null
   in_stock: boolean
   image: { alt: string; src: string; srcset: string }
-  published_at: string
+  // Decided on the server (`listingPageCardJson`).
+  tag: ProductTag | null
 }
 
 /*
@@ -24,7 +25,7 @@ export type ListingCard = {
  * link to the product page; the photo sits on the 4:5 `MediaPlate` so the
  * grid does not move while it loads (§10.4), with the brand (or the shop),
  * the title and the price below it. Over it only the mustard tag of a reduced
- * or newly listed product (`productTag`); nothing appears only on hover. A
+ * or newly listed product (`productTag`, sent by the server); nothing appears only on hover. A
  * sale price is crimson (`PriceTag`). A sold out product says so
  * in text, under the price, and its photo is dimmed and grey (`opacity-60
  * grayscale`), so colour is never the only signal. `priority` marks the
@@ -73,7 +74,6 @@ export function ProductCard({
   // A grid without the sidebar (the home page) passes its own widths.
   sizes?: string
 }) {
-  const tag = productTag(card, new Date())
   return (
     <Link
       href={card.href}
@@ -88,7 +88,7 @@ export function ProductCard({
           emptyLabel={t('storefront.product.no_image')}
           imageClassName={card.in_stock ? undefined : 'opacity-60 grayscale'}
         />
-        {tag && <Tag tag={tag} />}
+        {card.tag && <Tag tag={card.tag} />}
       </div>
       <div className="space-y-1 pt-3">
         <p className="text-muted-foreground truncate text-xs">

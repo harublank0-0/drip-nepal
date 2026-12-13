@@ -225,7 +225,7 @@ export function CourierSettingsForm({
                   <label
                     key={choice.mode}
                     htmlFor={id}
-                    className="has-[:checked]:border-primary has-[:checked]:bg-muted/40 has-[:focus-visible]:ring-ring/50 has-[:disabled]:text-muted-foreground grid min-h-11 cursor-pointer grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded-lg border p-3 text-sm has-[:disabled]:cursor-not-allowed has-[:focus-visible]:ring-3"
+                    className="has-[:checked]:border-foreground has-[:checked]:bg-muted/40 has-[:focus-visible]:ring-ring/50 has-[:disabled]:text-muted-foreground grid min-h-11 cursor-pointer grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded-lg border p-3 text-sm has-[:disabled]:cursor-not-allowed has-[:focus-visible]:ring-3"
                   >
                     <input
                       id={id}

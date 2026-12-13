@@ -17,7 +17,7 @@ import { Wordmark } from '~/components/common/wordmark'
  * last the wordmark in the display face at the width of the page, standing on
  * the band's bottom edge: decoration, so hidden from screen readers. The
  * sign-in pages keep the compact `SiteFooter`, whose legal links open in a new
- * tab. On the black band the focus indicator is the band's own ink.
+ * tab. On the blue band the focus indicator is the band's own ink.
  */
 const LINK =
   'focus-visible:outline-footer-foreground rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2'

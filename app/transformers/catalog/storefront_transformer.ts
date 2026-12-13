@@ -8,6 +8,7 @@ import {
 import { productPath } from '#modules/catalog/domain/identifiers'
 import { minorToRupeesFixed } from '#shared/format/money'
 import { imageSources } from '#shared/ui/image_sources'
+import { productTag } from '#shared/ui/product_tag'
 
 /*
  * The storefront's reference reads as the public API answers them (docs/06
@@ -154,8 +155,9 @@ export const productHref = productPath
 
 /*
  * A listing page's card (docs/08 §2.2 `storefront/listing`; R1-S part 3d-i):
- * the `ListingCard` of `listProducts` with the product's page path and the
- * image as URLs.
+ * the `ListingCard` of `listProducts` with the product's page path, the
+ * image as URLs and the card's tag, decided here so the server render and the
+ * browser's cannot disagree about the time (docs/09 §13.8).
  */
 export function listingPageCardJson(row: ListingCardRow, mediaBase: string) {
   const card = listingCardJson(row)
@@ -163,6 +165,7 @@ export function listingPageCardJson(row: ListingCardRow, mediaBase: string) {
     ...card,
     href: productHref(row.slug, row.public_id),
     image: { alt: card.image.alt, ...imageSources(row.primary_image_keys, mediaBase) },
+    tag: productTag(card, new Date()),
   }
 }
 

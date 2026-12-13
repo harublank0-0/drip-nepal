@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import { productTag } from '#shared/ui/product_tag'
+import { listingPageCardJson } from '#transformers/catalog/storefront_transformer'
 
 /*
  * T-UI-066 (the mustard tag on a product card; docs/08 §4.3): a reduced
@@ -62,5 +63,32 @@ test.group('T-UI-066 the tag on a product card', () => {
       published_at: '2026-12-13T00:00:00Z',
     })
     assert.isNull(productTag(soldOut, NOW))
+  })
+
+  test('T-UI-066 the page card carries the tag, decided on the server so both renders agree', ({
+    assert,
+  }) => {
+    const pageCard = listingPageCardJson(
+      {
+        product_id: '1',
+        public_id: 'abcd1234',
+        slug: 'shirt',
+        title: 'Shirt',
+        shop_slug: 'pasal',
+        shop_name: 'Pasal',
+        brand_slug: null,
+        brand_name: null,
+        min_price_minor: 100_000,
+        max_price_minor: 100_000,
+        compare_at_price_minor: null,
+        currency: 'NPR',
+        in_stock: true,
+        primary_image_keys: {},
+        primary_image_alt: 'Shirt',
+        published_at: new Date(),
+      },
+      'https://media.example'
+    )
+    assert.deepEqual(pageCard.tag, { kind: 'new' })
   })
 })

@@ -27,7 +27,7 @@ export function SiteBanner() {
   if (checkout.enabled) return null
   return (
     <div className="mx-auto w-full max-w-7xl px-4 pt-3 md:px-6 lg:px-8">
-      <Alert role="status" className="border-primary/40">
+      <Alert role="status" className="border-border">
         <InfoIcon aria-hidden="true" />
         <AlertDescription className="text-foreground">
           {checkout.banner ?? t('storefront.site_banner.default')}

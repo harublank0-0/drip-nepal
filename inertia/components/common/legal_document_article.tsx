@@ -58,7 +58,7 @@ export function LegalDocumentArticle({ view }: { view: LegalDocumentView }) {
           {t('storefront.legal_document.version', { version: view.version })}
         </p>
         {view.is_final ? null : (
-          <Alert role="note" className="border-primary/40">
+          <Alert role="note" className="border-border">
             <InfoIcon aria-hidden="true" />
             <AlertTitle>{t('storefront.legal_document.draft_title')}</AlertTitle>
             <AlertDescription>{t('storefront.legal_document.draft_body')}</AlertDescription>
