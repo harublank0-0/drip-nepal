@@ -41,6 +41,20 @@ test('T-UI-059: the summary adds nothing up', ({ assert }) => {
   assert.notMatch(summary, /\.reduce\(|amount_minor\s*[-+*/]|[-+*/]\s*\w+\.amount_minor/)
 })
 
+test('T-UI-059: the summary shows no stale quote and prices no line the total leaves out', ({
+  assert,
+}) => {
+  const screen = read('checkout/checkout_screen.tsx')
+  assert.include(screen, "quote: step === 'review' ? quote : null,")
+  assert.include(screen, "addressPending: step === 'delivery',")
+
+  const summary = read('checkout/order_summary.tsx')
+  assert.match(summary, /group\.total === null \|\|/)
+  assert.match(summary, /LEFT_OUT = \['out_of_stock', 'unavailable'\]/)
+  assert.match(summary, /quantityLocked\(blockingNotices\(cart, line\.id\)\) \? null/)
+  assert.include(summary, "t('checkout.page.summary.not_included')")
+})
+
 test('T-UI-059: the order buttons and cart controls are 44 px on a phone', ({ assert }) => {
   const review = read('checkout/review_step.tsx')
   assert.include(review, "cn('min-h-11 w-full text-base', PENDING_BUTTON)")

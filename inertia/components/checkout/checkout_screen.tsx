@@ -1128,6 +1128,12 @@ export function CheckoutScreen({
 
   // The two steps have the summary beside them; a panel that takes the page does not.
   const withSummary = !recovery && !placedLookup && !shownPanel && !waiting
+  // A quote of an earlier address is stale on step 1, so the summary drops it there.
+  const summaryProps = {
+    cart,
+    quote: step === 'review' ? quote : null,
+    addressPending: step === 'delivery',
+  }
 
   return (
     <div className={cn('mx-auto max-w-2xl py-4', withSummary && 'lg:max-w-6xl')}>
@@ -1143,13 +1149,9 @@ export function CheckoutScreen({
           withSummary && 'lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-10'
         )}
       >
-        {withSummary ? (
-          <MobileOrderSummary cart={cart} quote={quote} className="mb-4 lg:hidden" />
-        ) : null}
+        {withSummary ? <MobileOrderSummary {...summaryProps} className="mb-4 lg:hidden" /> : null}
         <div className="min-w-0">{content}</div>
-        {withSummary ? (
-          <DesktopOrderSummary cart={cart} quote={quote} className="hidden lg:block" />
-        ) : null}
+        {withSummary ? <DesktopOrderSummary {...summaryProps} className="hidden lg:block" /> : null}
       </div>
     </div>
   )
