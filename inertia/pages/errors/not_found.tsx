@@ -2,6 +2,9 @@ import { ErrorScreen } from '~/components/errors/error_screen'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
 import { t } from '~/lib/i18n'
+import { useControlSize } from '~/components/forms/control_size'
+import { TOUCH_BUTTON } from '~/lib/forms'
+import { cn } from '~/lib/utils'
 
 /*
  * 404 (docs/08 §8.3): the same page for a missing resource and for one in
@@ -9,6 +12,7 @@ import { t } from '~/lib/i18n'
  * about which it was.
  */
 export default function NotFound() {
+  const size = useControlSize()
   return (
     <ErrorScreen title={t('errors.not_found.title')} heading={t('errors.not_found.heading')}>
       <p className="text-muted-foreground">{t('errors.not_found.body')}</p>
@@ -21,10 +25,13 @@ export default function NotFound() {
           name="q"
           type="search"
           placeholder={t('errors.not_found.search_label')}
+          className={cn(size.box, size.text)}
         />
-        <Button type="submit">{t('errors.not_found.search_submit')}</Button>
+        <Button type="submit" className={TOUCH_BUTTON}>
+          {t('errors.not_found.search_submit')}
+        </Button>
       </form>
-      <Button asChild variant="outline" className="self-start">
+      <Button asChild variant="outline" className={cn(TOUCH_BUTTON, 'self-start')}>
         <a href="/">{t('errors.not_found.home')}</a>
       </Button>
     </ErrorScreen>

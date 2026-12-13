@@ -6,6 +6,8 @@ import { t } from '~/lib/i18n'
 import { Field, FieldDescription, FieldLabel } from '~/components/ui/field'
 import { Input } from '~/components/ui/input'
 import { ChoiceField } from '~/components/forms/choice_field'
+import { useControlSize } from '~/components/forms/control_size'
+import { cn } from '~/lib/utils'
 
 /*
  * The filters of `/seller/{shopSlug}/products` (docs/08 §7.2; 06 §6.3
@@ -55,6 +57,7 @@ export function ProductFilters({
   q: string | null
   list?: 'products' | 'inventory'
 }) {
+  const size = useControlSize()
   const [search, setSearch] = useState(q ?? '')
   // The search this box last sent, and the URL's search as last rendered.
   const [sent, setSent] = useState(q)
@@ -158,7 +161,7 @@ export function ProductFilters({
           maxLength={SEARCH_MAX}
           autoComplete="off"
           aria-describedby="products-search-help"
-          className="h-11 text-base md:text-sm"
+          className={cn(size.box, size.text)}
           onChange={(event) => onSearch(event.target.value)}
         />
         <FieldDescription id="products-search-help">

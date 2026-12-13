@@ -7,6 +7,8 @@ import { Field, FieldDescription, FieldLabel } from '~/components/ui/field'
 import { Input } from '~/components/ui/input'
 import { ChoiceField } from '~/components/forms/choice_field'
 import { FormFieldError } from '~/components/forms/form_field_error'
+import { useControlSize } from '~/components/forms/control_size'
+import { cn } from '~/lib/utils'
 
 /*
  * The filters of `/seller/{shopSlug}/orders` (docs/08 §7.2; 06 §6.3
@@ -120,6 +122,7 @@ export function ShopOrderFilters({
   shopSlug: string
   filters: ShopOrderFiltersState
 }) {
+  const size = useControlSize()
   // The dates as typed; each visit carries them. A date the URL changes replaces its own field only.
   const [from, setFrom] = useState(filters.from ?? '')
   const [to, setTo] = useState(filters.to ?? '')
@@ -235,7 +238,7 @@ export function ShopOrderFilters({
           max={MAX_DATE}
           aria-invalid={problems.from !== null || undefined}
           aria-describedby={describedBy(problems.from, 'orders-from-error')}
-          className="h-11 text-base md:text-sm"
+          className={cn(size.box, size.text)}
           onChange={(event) => setFrom(event.target.value)}
           onBlur={commitDates}
           onKeyDown={onEnter}
@@ -256,7 +259,7 @@ export function ShopOrderFilters({
           max={MAX_DATE}
           aria-invalid={problems.to !== null || undefined}
           aria-describedby={describedBy(problems.to, 'orders-to-error')}
-          className="h-11 text-base md:text-sm"
+          className={cn(size.box, size.text)}
           onChange={(event) => setTo(event.target.value)}
           onBlur={commitDates}
           onKeyDown={onEnter}

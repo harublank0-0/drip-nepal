@@ -5,7 +5,9 @@
  * (§1.4). `box` sets the height of a single-line field or of the group
  * around one, `text` the size of the text typed in it, and `trigger` both for
  * a `select` trigger, which sets its height under `data-[size=default]`. The
- * React side is `inertia/components/forms/control_size.tsx` (T-UI-057).
+ * React side is `inertia/components/forms/control_size.tsx` (T-UI-057). Tailwind
+ * finds these class names because `inertia/css/app.css` sets no `source()`, so
+ * it scans `shared/` too.
  */
 export type ControlDensity = 'comfortable' | 'compact'
 

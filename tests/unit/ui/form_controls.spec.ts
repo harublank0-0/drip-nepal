@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from '@japa/runner'
+import { twMerge } from 'tailwind-merge'
 import { controlSize } from '#shared/ui/control_size'
 
 /*
@@ -10,9 +11,9 @@ import { controlSize } from '#shared/ui/control_size'
  * drawn by `FormFieldError` and no file renders the bare `FieldError`
  * primitive; a field is 44 px high with 16 px text on a customer page, and 44
  * px on a phone and 36 px with 14 px text from `md` in the dashboards, because
- * the form wrappers take their size from the surface (`useControlSize`) and no
- * page passes a select trigger a height of its own. Comments are removed
- * before the source is read.
+ * every file that renders a `ui/` field takes its size from the surface
+ * (`useControlSize`) and none gives one a height of its own. Comments are
+ * removed before the source is read.
  */
 const root = fileURLToPath(new URL('../../../inertia/', import.meta.url))
 const UI = join(root, 'components', 'ui')
@@ -58,18 +59,34 @@ test('T-UI-057: every field error is drawn by FormFieldError, after an icon', ({
   assert.match(component, /<FieldError id=\{id\}>/)
 })
 
-test('T-UI-057: the form wrappers take their size from the surface', ({ assert }) => {
-  const fields = /<(?:Input|InputGroup|SelectTrigger|Textarea)\b|role="combobox"/
-  const unsized = sourceFiles(FORMS)
-    .filter((path) => fields.test(read(path)) && !/\buseControlSize\(\)/.test(read(path)))
-    .map(relative)
-  assert.deepEqual(unsized, [], 'size a form wrapper with useControlSize (docs/08 §6.4)')
+// An opening JSX tag of a `ui/` field, as Prettier writes it: up to `/>`, or to
+// a `>` that ends a line.
+const FIELD_TAG =
+  /<(?:Input|Textarea|SelectTrigger|InputGroup|InputGroupInput)\b[\s\S]*?(?:\/>|[^=]>\n)/g
 
-  // A page sizes no select trigger itself: the wrapper's size is the surface's.
-  const sized = sourceFiles(root)
-    .filter((path) => /triggerClassName=[^\n]*\bh-\d/.test(read(path)))
-    .map(relative)
-  assert.deepEqual(sized, [])
+test('T-UI-057: every ui/ field takes its size from the surface', ({ assert }) => {
+  const unsized: string[] = []
+  const ownHeight: string[] = []
+  const shortInner: string[] = []
+  let tags = 0
+  for (const path of sourceFiles(root)) {
+    const source = read(path)
+    const found = source.match(FIELD_TAG) ?? []
+    if (found.length === 0 && !source.includes('role="combobox"')) continue
+    tags += found.length
+    if (!/\buseControlSize\(\)/.test(source)) unsized.push(relative(path))
+    for (const tag of found) {
+      if (/(?<![\w-])h-\d/.test(tag)) ownHeight.push(relative(path))
+      // The group is 44 px; its input keeps the 32 px of `ui/input` without this.
+      if (tag.startsWith('<InputGroupInput') && !/\bh-full\b/.test(tag))
+        shortInner.push(relative(path))
+    }
+  }
+  assert.deepEqual(unsized, [], 'size a field with useControlSize (docs/08 §6.4)')
+  assert.deepEqual(ownHeight, [], 'take a field height from useControlSize (docs/08 §6.4)')
+  assert.deepEqual(shortInner, [], 'give an InputGroupInput h-full (docs/08 §6.4)')
+  // The walk found the fields it guards.
+  assert.isAtLeast(tags, 15)
 
   // The dashboards draw their forms at the compact size, and only they do.
   const compact = sourceFiles(root)
@@ -77,6 +94,38 @@ test('T-UI-057: the form wrappers take their size from the surface', ({ assert }
     .map(relative)
     .sort()
   assert.deepEqual(compact, ['layouts/admin_layout.tsx', 'layouts/seller_layout.tsx'])
+})
+
+// The base classes of a `ui/` component: its class string with the input border.
+function baseClasses(file: string, component: string) {
+  const source = readFileSync(join(UI, file), 'utf8')
+  const body = source.slice(source.indexOf(`function ${component}(`))
+  const found = body.match(/(["'])((?:(?!\1).)*\bborder-input\b(?:(?!\1).)*)\1/)
+  if (!found) throw new Error(`no class string for ${component} in ui/${file}`)
+  return found[2]
+}
+
+test('T-UI-057: the surface size wins over the ui/ field classes', ({ assert }) => {
+  const input = baseClasses('input.tsx', 'Input')
+  const trigger = baseClasses('select.tsx', 'SelectTrigger')
+  for (const [density, fromMd] of [
+    ['comfortable', 'md:text-base'],
+    ['compact', 'md:text-sm'],
+  ] as const) {
+    const size = controlSize(density)
+    const field = twMerge(input, size.box, size.text).split(' ')
+    assert.includeMembers(field, ['h-11', 'text-base', fromMd])
+    assert.notInclude(field, 'h-8')
+
+    const inner = twMerge(input, 'h-full', size.text).split(' ')
+    assert.include(inner, 'h-full')
+    assert.notInclude(inner, 'h-8')
+
+    const select = twMerge(trigger, size.trigger).split(' ')
+    assert.includeMembers(select, ['data-[size=default]:h-11', 'text-base', fromMd])
+    assert.notInclude(select, 'data-[size=default]:h-8')
+    assert.notInclude(select, 'text-sm')
+  }
 })
 
 test('T-UI-057: a customer field is 44 px with 16 px text at every width', ({ assert }) => {

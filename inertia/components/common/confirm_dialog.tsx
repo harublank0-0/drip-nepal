@@ -14,6 +14,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '~/components/ui/alert-dialog'
+import { useControlSize } from '~/components/forms/control_size'
+import { cn } from '~/lib/utils'
 
 /*
  * `ConfirmDialog` (docs/08 §4.3, §7.3) on the `alert-dialog` primitive.
@@ -123,6 +125,7 @@ function ConfirmBody({
   onConfirm: () => void
   children?: ReactNode
 }) {
+  const size = useControlSize()
   const [typed, setTyped] = useState('')
   const rateLimitId = `${typedId}-rate-limit`
   const matches =
@@ -144,6 +147,7 @@ function ConfirmBody({
             id={typedId}
             value={typed}
             autoComplete="off"
+            className={cn(size.box, size.text)}
             onChange={(event) => setTyped(event.target.value)}
           />
         </Field>

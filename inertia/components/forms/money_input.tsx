@@ -10,6 +10,7 @@ import {
   InputGroupInput,
   InputGroupText,
 } from '~/components/ui/input-group'
+import { cn } from '~/lib/utils'
 
 /*
  * `MoneyInput` (docs/08 §4.3; R1-S part 2f-ii): a labelled amount in rupees
@@ -69,7 +70,9 @@ export function MoneyInput({
       <InputGroup className={size.box}>
         <InputGroupAddon>
           {/* A visual cue only; the label says the amount is in rupees. */}
-          <InputGroupText aria-hidden="true">{NPR_DISPLAY_PREFIX}</InputGroupText>
+          <InputGroupText aria-hidden="true" className={size.text}>
+            {NPR_DISPLAY_PREFIX}
+          </InputGroupText>
         </InputGroupAddon>
         <InputGroupInput
           id={id}
@@ -80,7 +83,7 @@ export function MoneyInput({
           value={value}
           aria-invalid={messages.length > 0 || undefined}
           aria-describedby={describedBy || undefined}
-          className={size.text}
+          className={cn('h-full', size.text)}
           onChange={(event) => onChange(event.target.value)}
           onBlur={onBlur}
           onKeyDown={onKeyDown}

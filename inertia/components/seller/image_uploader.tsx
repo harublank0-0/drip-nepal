@@ -11,6 +11,7 @@ import { Button } from '~/components/ui/button'
 import { Progress } from '~/components/ui/progress'
 import { TextField } from '~/components/forms/text_field'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
+import { ErrorMessage } from '~/components/forms/form_field_error'
 
 /*
  * `ImageUploader` (docs/08 §4.3; ADR-0013; 02 J-10 step 5; R1-S part 2g-ii):
@@ -476,7 +477,7 @@ export function ImageUploader({
       <RateLimitNotice id={RATE_LIMIT_ID} seconds={mutation.retryIn} />
       {notice && (
         <p role="alert" className="text-destructive text-sm">
-          {notice}
+          <ErrorMessage message={notice} />
         </p>
       )}
       {uploads.length > 0 && (
@@ -498,7 +499,11 @@ export function ImageUploader({
                     aria-label={t('seller.photos.progress_label', { name: upload.file.name })}
                   />
                 )}
-                {upload.reason && <p className="text-destructive text-sm">{upload.reason}</p>}
+                {upload.reason && (
+                  <p className="text-destructive text-sm">
+                    <ErrorMessage message={upload.reason} />
+                  </p>
+                )}
                 {upload.state !== 'rejected' && (
                   <TextField
                     id={`upload-${upload.id}-alt`}

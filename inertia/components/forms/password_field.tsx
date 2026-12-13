@@ -9,6 +9,7 @@ import {
 import { t } from '~/lib/i18n'
 import { useControlSize } from '~/components/forms/control_size'
 import { FormFieldError } from '~/components/forms/form_field_error'
+import { cn } from '~/lib/utils'
 
 /*
  * A labelled password input with a show and hide button (docs/08 §3.1
@@ -60,7 +61,7 @@ export function PasswordField({
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
-          className={size.text}
+          className={cn('h-full', size.text)}
           aria-invalid={messages.length > 0 || undefined}
           aria-describedby={describedBy || undefined}
           onChange={(event) => onChange(event.target.value)}

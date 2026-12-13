@@ -11,6 +11,8 @@ import {
   DisableCourierAccountDialog,
   RekeyCourierAccountDialog,
 } from '~/components/seller/courier_account_dialogs'
+import { useControlSize } from '~/components/forms/control_size'
+import { cn } from '~/lib/utils'
 
 /*
  * "Nepal Can Move accounts", the Courier section's account list (docs/08 §2.5 "Courier
@@ -85,6 +87,7 @@ export function CourierAccounts({
   // The caller holds `shop.courier_accounts.manage` (the owner).
   isOwner: boolean
 }) {
+  const size = useControlSize()
   const [opened, setOpened] = useState<Opened>(null)
   const [open, setOpen] = useState(false)
   const [turn, setTurn] = useState(0)
@@ -181,7 +184,7 @@ export function CourierAccounts({
                         value={account.callback_url}
                         aria-describedby={`${callbackId}-help`}
                         onFocus={(event) => event.currentTarget.select()}
-                        className="h-11 font-mono text-xs md:h-9"
+                        className={cn(size.box, 'font-mono text-xs')}
                       />
                       <Button
                         type="button"

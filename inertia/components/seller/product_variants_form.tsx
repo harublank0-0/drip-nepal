@@ -50,6 +50,8 @@ import { ErrorSummary } from '~/components/forms/error_summary'
 import { MoneyInput } from '~/components/forms/money_input'
 import { ProblemAlert } from '~/components/forms/problem_alert'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
+import { useControlSize } from '~/components/forms/control_size'
+import { cn } from '~/lib/utils'
 
 /*
  * The variant editor of `/seller/{shopSlug}/products/{productId}` (docs/08
@@ -184,6 +186,7 @@ export function ProductVariantsForm({
   // Whether a change of the user's is not saved yet, so publishing asks for a save first (2f-iii).
   onDirtyChange?: (dirty: boolean) => void
 }) {
+  const size = useControlSize()
   const mutation = useApiMutation()
   const [problem, showProblem] = useState<Problem | null>(null)
   const [offline, setOffline] = useState(false)
@@ -544,7 +547,12 @@ export function ProductVariantsForm({
                 }}
               />
             </div>
-            <Button type="button" variant="outline" className="h-11 sm:mb-0" onClick={fillAll}>
+            <Button
+              type="button"
+              variant="outline"
+              className={cn(size.box, 'sm:mb-0')}
+              onClick={fillAll}
+            >
               {t('seller.product.variants.fill_apply')}
             </Button>
           </div>
@@ -806,6 +814,7 @@ function RowField({
   errors: unknown[]
   inputMode?: 'numeric'
 }) {
+  const size = useControlSize()
   const messages = errors.filter((error): error is string => typeof error === 'string')
   const described = [describedBy, messages.length > 0 ? `${id}-error` : null]
     .filter(Boolean)
@@ -823,7 +832,7 @@ function RowField({
         inputMode={inputMode}
         aria-invalid={messages.length > 0 || undefined}
         aria-describedby={described}
-        className="h-11 text-base lg:h-9 lg:text-sm"
+        className={cn(size.box, size.text)}
         onChange={(event) => onChange(event.target.value)}
         onBlur={onBlur}
       />
