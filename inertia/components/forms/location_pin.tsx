@@ -147,7 +147,11 @@ export function LocationPinField({
     if (note) return note
     if (!value) return null
     if (moving) return t('account.addresses.form.location_move_help')
-    if (value.near) return t('account.addresses.form.location_near', { place: value.near })
+    // Moving the pin needs the map, so it is offered only with one.
+    if (value.near)
+      return services.map_tiles
+        ? t('account.addresses.form.location_near_move', { place: value.near })
+        : t('account.addresses.form.location_near', { place: value.near })
     const metres = value.accuracy_m
     if (metres === 0) return t('account.addresses.form.location_placed')
     return isRough(value)
