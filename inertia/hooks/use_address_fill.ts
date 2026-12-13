@@ -1,0 +1,79 @@
+import { useRef, useState } from 'react'
+import { fillEmpty, fillOver, type AddressGuess, type FilledValues } from '@shared/location/fill'
+import { placeKey, type LocationPin } from '@shared/location/pin'
+import { client } from '~/client'
+
+/*
+ * Fills an address form from its delivery pin (docs/08 §4.3): asks
+ * `lookUpAddress` once per new pin and fills only what is still empty
+ * (`fillEmpty`). When the answer disagrees with what the customer chose, it is
+ * kept, and `useGuess` puts it in if they ask. A later pin, or removing it,
+ * makes an earlier answer count for nothing.
+ */
+export type FillState =
+  // `filled`: the whole place is chosen now; `partly`: some of it is still for the customer.
+  | { kind: 'idle' | 'looking' | 'filled' | 'partly' | 'unread' }
+  | { kind: 'differs'; guess: AddressGuess }
+
+async function lookUp({ latitude, longitude }: LocationPin): Promise<AddressGuess | null> {
+  try {
+    const answer = await client.request('lookUpAddress', {
+      body: { latitude, longitude },
+      timeout: 10_000,
+    })
+    return answer.data
+  } catch {
+    // Best effort: offline, busy or refused, the customer chooses the place by hand.
+    return null
+  }
+}
+
+export function useAddressFill({
+  read,
+  write,
+}: {
+  // The form's values as they are now, and the change to make to them.
+  read: () => FilledValues
+  write: (changes: Partial<FilledValues>) => void
+}) {
+  const [state, setState] = useState<FillState>({ kind: 'idle' })
+  const asked = useRef(0)
+
+  async function look(pin: LocationPin | null) {
+    asked.current += 1
+    const mine = asked.current
+    if (!pin) {
+      setState({ kind: 'idle' })
+      return
+    }
+    setState({ kind: 'looking' })
+    const guess = await lookUp(pin)
+    if (mine !== asked.current) return
+    if (!guess?.province_code) {
+      setState({ kind: 'unread' })
+      return
+    }
+    const changes = fillEmpty(read(), guess)
+    if (!changes) {
+      setState({ kind: 'differs', guess })
+      return
+    }
+    if (Object.keys(changes).length === 0) {
+      setState({ kind: 'idle' })
+      return
+    }
+    put(changes)
+  }
+
+  function put(changes: Partial<FilledValues>) {
+    write(changes)
+    setState({ kind: placeKey(read()) === '' ? 'partly' : 'filled' })
+  }
+
+  function useGuess() {
+    if (state.kind !== 'differs') return
+    put(fillOver(state.guess))
+  }
+
+  return { state, look, useGuess }
+}

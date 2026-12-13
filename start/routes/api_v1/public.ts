@@ -23,6 +23,9 @@ router
     router
       .get('/locations/local-levels', [LocationsController, 'listLocalLevels'])
       .as('listLocalLevels')
+    router
+      .post('/locations/address-lookup', [LocationsController, 'lookUpAddress'])
+      .as('lookUpAddress')
     router.get('/catalog/categories', [CatalogController, 'listCategories']).as('listCategories')
     router.get('/catalog/attributes', [CatalogController, 'listAttributes']).as('listAttributes')
     router.get('/catalog/products', [CatalogController, 'listProducts']).as('listProducts')

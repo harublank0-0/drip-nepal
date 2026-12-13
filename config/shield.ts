@@ -45,6 +45,8 @@ export function cspPolicies(storage: { connectSrc: string[]; imgSrc: string[] })
     fontSrc: ["'self'"],
     connectSrc: ["'self'", ...storage.connectSrc],
     formAction: ["'self'"],
+    // The map preview of a delivery location (docs/08 §4.3); nothing else is framed.
+    frameSrc: ["'self'", 'https://www.openstreetmap.org'],
     frameAncestors: ["'none'"],
     baseUri: ["'self'"],
     objectSrc: ["'none'"],

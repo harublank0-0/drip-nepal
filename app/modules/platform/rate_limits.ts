@@ -135,6 +135,10 @@ export const RATE_LIMITS = {
   // The public reads, per client network (06 §9.1): since M1 part 6b the location cascades;
   // the catalog and shop reads join with M4. Charged signed in or not.
   catalog_ip: { prefix: 'public:ip', requests: 120, duration: '1 minute' },
+  // lookUpAddress, per client network, on every call (06 §9.1) [Assumption].
+  place_lookup_ip: { prefix: 'place_lookup:ip', requests: 10, duration: '1 minute' },
+  // What lookUpAddress asks of OpenStreetMap, for the whole site: its policy's one a second.
+  place_lookup_out: { prefix: 'place_lookup:out', requests: 1, duration: '1 second' },
   // Courier callbacks (docs/06 §9.1, M6): per client network before the token, then per account.
   webhook_ip: { prefix: 'webhook:ip', requests: 600, duration: '1 minute' },
   courier_callback: { prefix: 'courier_callback', requests: 120, duration: '1 minute' },
@@ -252,6 +256,7 @@ export const IP_LIMIT_OPERATIONS: ReadonlyMap<string, RateLimitName> = new Map([
   ['listProvinces', 'catalog_ip'],
   ['listDistricts', 'catalog_ip'],
   ['listLocalLevels', 'catalog_ip'],
+  ['lookUpAddress', 'place_lookup_ip'],
   ['listCategories', 'catalog_ip'],
   ['listAttributes', 'catalog_ip'],
   ['listProducts', 'catalog_ip'],

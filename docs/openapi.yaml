@@ -4270,6 +4270,60 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
 
+  /api/v1/locations/address-lookup:
+    post:
+      operationId: lookUpAddress
+      tags: [Public]
+      summary: The province, district, local level, ward and area at a delivery pin
+      description: |
+        Actor: anyone, signed in or not. The server asks OpenStreetMap's Nominatim what is at
+        the point, rounded to four decimals, and matches its names to the location reference
+        data, allowing for spelling differences. Every part that is not clearly one place is
+        `null`, so the customer chooses it. Best effort: when the lookup is busy (it takes one
+        request a second from the whole site), fails or knows nothing there, every part is
+        `null` and the answer is still 200. Nothing is stored in the database, and no
+        coordinate is logged. The data is OpenStreetMap's (ODbL), credited where it is shown.
+        Limits (06 §9.1): `place_lookup_ip`, 10 a minute per client network.
+        T-IAM-114.
+      x-release: R1·M5
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LookUpAddressRequest' }
+            examples:
+              thamel:
+                summary: A point in Thamel, Kathmandu
+                value: { latitude: 27.715412, longitude: 85.312178 }
+      responses:
+        '200':
+          description: What could be read; all `null` when nothing could.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AddressGuessResponse' }
+              examples:
+                thamel:
+                  value:
+                    data:
+                      province_code: '3'
+                      district_code: '306'
+                      local_level_code: '30608'
+                      ward_no: 26
+                      area_tole: Thamel
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
   /api/v1/checkout/quote:
     post:
       operationId: quoteCheckout
@@ -9383,6 +9437,29 @@ components:
           minimum: 0
           maximum: 100000
           description: The radius of the reading, as the browser reports it.
+    LookUpAddressRequest:
+      type: object
+      description: A delivery pin's point, inside Nepal; any other member is 422 `unknown_field`.
+      additionalProperties: false
+      required: [latitude, longitude]
+      properties:
+        latitude: { type: number, minimum: 26, maximum: 30.5 }
+        longitude: { type: number, minimum: 80, maximum: 88.3 }
+    AddressGuessResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [province_code, district_code, local_level_code, ward_no, area_tole]
+          properties:
+            province_code: { type: [string, 'null'], pattern: '^[1-7]$' }
+            district_code: { type: [string, 'null'], pattern: '^[1-7][0-9]{2}$' }
+            local_level_code: { type: [string, 'null'], pattern: '^[1-7][0-9]{4}$' }
+            ward_no: { type: [integer, 'null'], minimum: 1, maximum: 40 }
+            area_tole: { type: [string, 'null'], minLength: 2, maxLength: 200 }
     AddressResponse:
       type: object
       description: The 201 of `createAddress` and the 200 of `updateAddress`.

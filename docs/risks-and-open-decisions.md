@@ -245,6 +245,21 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-13 by product owner: fill the address from the location
+Ruling: "Use my current location" also fills province, district, local level, ward and
+        area, and shows a map preview. Both use OpenStreetMap (Nominatim and its embed),
+        which needs no key or billing. This replaces "no map is shown on the site" of the
+        location pin ruling of the same day.
+Evidence: A sample of 20 towns returned a ward number for each. Google's embed is free,
+          but needs a billing account with a card, and refuses prepaid cards, which most
+          Nepali dollar cards are. The tech lead recommended OpenStreetMap or Google as
+          the card allows.
+ADR: none
+Docs updated: 01 (AC-FR-IAM-012-7); 06 §9.1, §13.2; openapi.yaml; 07 §7.3; 08 §4.3;
+              09 (GEOCODER_URL); 10 §6  |  Status: Decided
+```
+
+```text
 Not an OD — Decided 2026-12-13 by product owner: an optional delivery location pin
 Ruling: An address may carry the point the customer's phone gives for "Use my current
         location". It is stored encrypted, the shop's order page links it in Google Maps,

@@ -547,6 +547,7 @@ R1 · **Must** · J-05 · `listAddresses`, `createAddress`, `updateAddress`, `de
 - AC-FR-IAM-012-4: A user has at most 10 active addresses [Assumption] and exactly one default. Deleting an address archives it, and past orders keep their snapshot.
 - AC-FR-IAM-012-5: Recipient name, phone, area, landmark and the delivery location pin are stored with application-level encryption (Directive 2082 s8(1) [Verify-external VX-03]). Only the last four digits of the phone appear in lists.
 - AC-FR-IAM-012-6: An address may carry an optional delivery location pin, read from the customer's device only when they ask for it (2026-12-13). It must be inside Nepal, belongs to the province, district, local level and ward it was taken for, and is never needed to place an order.
+- AC-FR-IAM-012-7: Adding a location fills the province, district, local level, ward and area that are still empty, from OpenStreetMap (2026-12-13). The customer checks them; nothing they chose is replaced unless they ask, and the address can always be typed by hand.
 
 #### FR-IAM-013 Marketing consent capture and withdrawal
 

@@ -189,4 +189,6 @@ export const envSchema = {
   // Nepal Can Move hosts per account environment (docs/03 §11.6, M6); https only.
   COURIER_NCM_SANDBOX_URL: Env.schema.string.optional({ format: 'url', tld: false }),
   COURIER_NCM_PRODUCTION_URL: Env.schema.string.optional({ format: 'url', tld: false }),
+  // The reverse lookup of a delivery pin (docs/06 §13.2); unset: OpenStreetMap's Nominatim.
+  GEOCODER_URL: Env.schema.string.optional({ format: 'url', tld: false }),
 }
