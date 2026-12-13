@@ -13,6 +13,7 @@ import {
   type ShopOrderFiltersState,
 } from '~/components/seller/shop_order_filters'
 import { ShopOrdersTable, type ShopOrderListItem } from '~/components/seller/shop_orders_table'
+import { PhoneFilters } from '~/components/seller/phone_filters'
 
 /*
  * `/seller/{shopSlug}/orders` (docs/08 §2.5 `/orders` row, §7.2; 02 J-12 steps 2
@@ -119,7 +120,15 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
           </h1>
           <p className="text-muted-foreground max-w-prose">{t('seller.orders.intro')}</p>
         </header>
-        <ShopOrderFilters shopSlug={current.slug} filters={filters} />
+        <PhoneFilters
+          count={
+            [filters.status, filters.late, filters.from, filters.to].filter(
+              (value) => value !== null
+            ).length
+          }
+        >
+          <ShopOrderFilters shopSlug={current.slug} filters={filters} />
+        </PhoneFilters>
         {orders.items.length === 0 ? (
           emptyState(current.slug)
         ) : (

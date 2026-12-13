@@ -35,7 +35,10 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
           <AdminSidebar permissions={props.current_staff?.permissions ?? []} />
           <SidebarInset id="main" tabIndex={-1} className="overflow-hidden outline-none">
             <div className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-              <SidebarTrigger />
+              <SidebarTrigger
+                className="size-11 shrink-0 md:size-8"
+                aria-label={t('admin.layout.menu')}
+              />
               {/* The sidebar names the surface from `md`; below it the sidebar is a sheet. */}
               <span className="font-semibold whitespace-nowrap md:hidden">
                 {t('admin.layout.brand')}

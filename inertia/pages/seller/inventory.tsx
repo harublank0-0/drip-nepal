@@ -19,6 +19,7 @@ import {
   CountStockDialog,
   type StockVariant,
 } from '~/components/seller/stock_dialogs'
+import { PhoneFilters } from '~/components/seller/phone_filters'
 
 /*
  * `/seller/{shopSlug}/inventory`, the stock page (docs/08 §2.5 `/inventory`
@@ -138,12 +139,16 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
           <p className="text-muted-foreground max-w-prose">{t('seller.stock.intro')}</p>
         </header>
         {(filtered || inventory.items.length > 0) && (
-          <ProductFilters
-            shopSlug={current.slug}
-            status={filters.status}
-            q={filters.q}
-            list="inventory"
-          />
+          <PhoneFilters
+            count={[filters.status, filters.q].filter((value) => value !== null).length}
+          >
+            <ProductFilters
+              shopSlug={current.slug}
+              status={filters.status}
+              q={filters.q}
+              list="inventory"
+            />
+          </PhoneFilters>
         )}
         {inventory.items.length === 0 ? (
           filtered ? (

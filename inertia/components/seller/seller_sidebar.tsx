@@ -13,6 +13,7 @@ import {
 import { catalogViewable, ordersViewable } from '@shared/ui/shop_access'
 import { t } from '~/lib/i18n'
 import { can, type CurrentShop, type ShopPermission } from '~/lib/permissions'
+import { Wordmark } from '~/components/common/wordmark'
 
 /*
  * The seller navigation (docs/08 §2.5, §2.7): only pages that exist, each
@@ -112,7 +113,13 @@ export function SellerSidebar({ shop }: { shop: CurrentShop }) {
 
   return (
     <Sidebar>
-      <SidebarHeader className="px-4 py-3 font-semibold">{t('seller.layout.brand')}</SidebarHeader>
+      <SidebarHeader className="flex-row items-baseline gap-2 px-4 py-3">
+        <span className="sr-only">{t('seller.layout.brand')}</span>
+        <Wordmark className="text-2xl leading-none tracking-wider" />
+        <span aria-hidden="true" className="text-muted-foreground text-xs">
+          {t('seller.layout.surface')}
+        </span>
+      </SidebarHeader>
       <SidebarContent>
         <nav id={SELLER_NAV_ID} aria-label={t('seller.layout.navigation')} tabIndex={-1}>
           <SidebarGroup>
@@ -124,7 +131,11 @@ export function SellerSidebar({ shop }: { shop: CurrentShop }) {
                   const page = component === item.components[0]
                   return (
                     <SidebarMenuItem key={item.route}>
-                      <SidebarMenuButton asChild isActive={current}>
+                      <SidebarMenuButton
+                        asChild
+                        isActive={current}
+                        className="data-active:border-foreground rounded-none border-l-2 border-transparent max-md:h-11"
+                      >
                         <Link
                           route={item.route}
                           routeParams={{ shopSlug: shop.slug }}

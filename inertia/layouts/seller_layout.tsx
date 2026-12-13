@@ -42,7 +42,10 @@ export default function SellerLayout({ children }: { children: ReactNode }) {
           <SellerSidebar shop={shop} />
           <SidebarInset id="main" tabIndex={-1} className="overflow-hidden outline-none">
             <div className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-              <SidebarTrigger />
+              <SidebarTrigger
+                className="size-11 shrink-0 md:size-8"
+                aria-label={t('seller.layout.menu')}
+              />
               <ShopSwitcher current={shop} shops={props.seller_shops ?? []} />
               {props.user && (
                 <>
