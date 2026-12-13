@@ -65,6 +65,9 @@ export function LocationPinField({
     () => false
   )
   const [moving, setMoving] = useState(false)
+  // A pin that leaves the page (removed, or dropped for another place) ends the moving, so
+  // its return does not pull focus to the map.
+  if (moving && !value) setMoving(false)
   const main = useRef<HTMLButtonElement>(null)
   // The reading being waited for: "Remove" moves on, so a late answer is ignored.
   const reading = useRef(0)
@@ -113,6 +116,7 @@ export function LocationPinField({
     reading.current += 1
     setStatus(pin ? 'idle' : 'outside')
     if (pin) onChange(pin, source)
+    return pin !== null
   }
 
   // Why the last try gave no pin, and that the one added before is still there.

@@ -96,7 +96,11 @@ function deliveryNote(snapshot: Snapshot) {
   const url = mapsUrl(pin)
   // A searched pin is on the place, not the door, so the note names the place, cut to fit the
   // courier's 100 characters.
-  if (pin.near) return `Near ${fit(pin.near, NOTE_MAX - url.length - 'Near : '.length)}: ${url}`
+  if (pin.near) {
+    // The place's own name, before where it is: the address already says that.
+    const [name] = pin.near.split(',')
+    return `Near ${fit(name, NOTE_MAX - url.length - 'Near : '.length)}: ${url}`
+  }
   // A rider reads a link as the door, so a rough reading says how rough it is.
   const label = isRough(pin) ? `Map (within about ${pin.accuracy_m} m)` : 'Map'
   return `${label}: ${url}`

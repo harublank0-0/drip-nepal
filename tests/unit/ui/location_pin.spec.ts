@@ -7,6 +7,7 @@ import {
   pinFor,
   placeKey,
   readPin,
+  roundPin,
   searchedPin,
 } from '#shared/location/pin'
 
@@ -119,5 +120,14 @@ test.group('T-UI-067 a pin searched for or moved by hand', () => {
       accuracy_m: 0,
     })
     assert.isNull(movedPin(27.7, 89))
+  })
+
+  test('T-UI-067 a place name is one line: line breaks and control characters become spaces', ({
+    assert,
+  }) => {
+    const named = searchedPin({ ...place, name: 'Civil\nMall\u0007', context: '' })
+    assert.equal(named?.near, 'Civil Mall')
+    assert.equal(roundPin({ ...named!, near: '  A\r\n\tchowk  ' }).near, 'A chowk')
+    assert.notProperty(roundPin({ ...named!, near: ' \n ' }), 'near')
   })
 })

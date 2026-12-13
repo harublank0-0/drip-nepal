@@ -39,18 +39,29 @@ export default function LocationMap({
 }: {
   pin: LocationPin
   moving: boolean
-  onMove: (latitude: number, longitude: number) => void
+  // False when the point is refused (outside Nepal).
+  onMove: (latitude: number, longitude: number) => boolean
 }) {
   const box = useRef<HTMLDivElement>(null)
   const parts = useRef<{ map: L.Map; marker: L.Marker } | null>(null)
-  const moved = useEffectEvent((at: L.LatLng) => onMove(at.lat, at.lng))
+  const moved = useEffectEvent((at: L.LatLng) => {
+    if (onMove(at.lat, at.lng)) return
+    parts.current?.marker.setLatLng([pin.latitude, pin.longitude])
+    parts.current?.map.panTo([pin.latitude, pin.longitude], { animate: false })
+  })
   const start = useRef(pin)
 
   useEffect(() => {
     const centre: L.LatLngTuple = [start.current.latitude, start.current.longitude]
-    const map = L.map(box.current!, { center: centre, zoom: 17, scrollWheelZoom: false })
+    // No keyboard handlers of Leaflet's: they would leave empty tab stops on a still map.
+    const map = L.map(box.current!, {
+      center: centre,
+      zoom: 17,
+      scrollWheelZoom: false,
+      keyboard: false,
+    })
     L.tileLayer(TILES, { maxZoom: 19, attribution: CREDIT }).addTo(map)
-    const marker = L.marker(centre, { icon: ICON, draggable: true }).addTo(map)
+    const marker = L.marker(centre, { icon: ICON, draggable: true, keyboard: false }).addTo(map)
     parts.current = { map, marker }
     marker.on('dragend', () => moved(marker.getLatLng()))
     map.on('click', ({ latlng }) => {
@@ -88,7 +99,7 @@ export default function LocationMap({
   useEffect(() => {
     if (!parts.current) return
     const { map, marker } = parts.current
-    const gestures = [map.dragging, map.touchZoom, map.doubleClickZoom, map.boxZoom, map.keyboard]
+    const gestures = [map.dragging, map.touchZoom, map.doubleClickZoom, map.boxZoom]
     for (const gesture of gestures) {
       if (moving) gesture.enable()
       else gesture.disable()
@@ -97,11 +108,14 @@ export default function LocationMap({
     if (moving) {
       marker.dragging?.enable()
       element?.setAttribute('tabindex', '0')
+      element?.setAttribute('role', 'button')
       element?.setAttribute('aria-label', t('account.addresses.form.location_pin'))
       element?.focus()
     } else {
       marker.dragging?.disable()
-      element?.removeAttribute('tabindex')
+      for (const attribute of ['tabindex', 'role', 'aria-label']) {
+        element?.removeAttribute(attribute)
+      }
     }
   }, [moving])
 

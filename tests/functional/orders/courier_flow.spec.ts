@@ -361,7 +361,7 @@ test.group('T-FUL-006 courier path: a verified COD order from booking to deliver
     }
     assert.equal(
       instructions,
-      'Near Bhatbhateni Super Store, …: https://www.google.com/maps/search/?api=1&query=27.715412,85.312178'
+      'Near Bhatbhateni Super Store: https://www.google.com/maps/search/?api=1&query=27.715412,85.312178'
     )
     assert.isAtMost(instructions.length, 100)
   })

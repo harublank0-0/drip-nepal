@@ -58,10 +58,6 @@ export function PlaceSearch({ onPick }: { onPick: (place: Place) => void }) {
         value={query}
         onValueChange={setQuery}
         placeholder={t('account.addresses.form.location_search')}
-        // Enter chooses a suggestion and never sends the address form.
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') event.preventDefault()
-        }}
       />
       {shown && (
         <CommandList>
@@ -76,13 +72,13 @@ export function PlaceSearch({ onPick }: { onPick: (place: Place) => void }) {
               <span className="text-muted-foreground text-xs">{place.context}</span>
             </CommandItem>
           ))}
-          <p className="text-muted-foreground px-2 py-1.5 text-xs" role="status">
-            {shown.length === 0
-              ? t('account.addresses.form.location_search_none')
-              : t('account.addresses.form.location_search_credit')}
-          </p>
         </CommandList>
       )}
+      {/* Always mounted and outside the list, so a change of text is announced. */}
+      <p role="status" className="text-muted-foreground px-2 text-xs empty:sr-only">
+        {shown && shown.length === 0 && t('account.addresses.form.location_search_none')}
+        {shown && shown.length > 0 && t('account.addresses.form.location_search_credit')}
+      </p>
     </Command>
   )
 }

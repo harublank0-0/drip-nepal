@@ -37,13 +37,19 @@ export const isInNepal = ({ latitude, longitude }: { latitude: number; longitude
 
 const degrees = (value: number) => Math.round(value * 1e6) / 1e6
 
+// A place name goes into a courier's note: line breaks and control characters become spaces.
+const oneLine = (text: string) => text.replace(/[\p{Cc}\s]+/gu, ' ').trim()
+
 /** Six decimals (about 0.1 m) and whole metres: what is stored and shown. */
-export const roundPin = (pin: LocationPin): LocationPin => ({
-  latitude: degrees(pin.latitude),
-  longitude: degrees(pin.longitude),
-  accuracy_m: Math.round(pin.accuracy_m),
-  ...(pin.near ? { near: pin.near } : {}),
-})
+export const roundPin = (pin: LocationPin): LocationPin => {
+  const near = oneLine(pin.near ?? '')
+  return {
+    latitude: degrees(pin.latitude),
+    longitude: degrees(pin.longitude),
+    accuracy_m: Math.round(pin.accuracy_m),
+    ...(near ? { near } : {}),
+  }
+}
 
 /** The pin in Google Maps (its documented search URL); opens the app on a phone. */
 export const mapsUrl = ({ latitude, longitude }: LocationPin) =>
