@@ -26,6 +26,7 @@ import type {
   ShopOrderAccepted,
   ShopOrderCancelled,
   ShopOrderCodReminder,
+  ShopOrderCustomerCancelled,
   ShopOrderPlaced,
   ShopOrderRejected,
   UserTokenIssued,
@@ -160,6 +161,9 @@ export async function dispatchNotification(payload: DispatchPayload): Promise<Di
     payload.event === 'payment.cod_collected'
   ) {
     return dispatchShopOrderCustomerNotice(payload)
+  }
+  if (payload.event === 'shop_order.customer_cancelled') {
+    return dispatchShopOrderCustomerCancelled(payload)
   }
   if (payload.event === 'shipment.updated') return dispatchShipmentNotice(payload)
   if (payload.event === 'shop_order.cod_outcome_reminder') {
@@ -456,6 +460,22 @@ function dispatchShopOrderCodReminder(
       return { kind: 'dropped', reason: 'order_missing' } as const
     }
     return dispatchToShop(trx, payload, shopOrder.id, template, shop)
+  })
+}
+
+// The shop's notice of a cancellation by the customer, to its addresses as the "new order" email.
+function dispatchShopOrderCustomerCancelled(
+  payload: ShopOrderCustomerCancelled & JobEnvelope
+): Promise<DispatchOutcome> {
+  const ids = { shop_order_id: payload.shop_order_id }
+  return jobTx(async (trx) => {
+    const shopOrder = await shopOrderRecipient(payload.shop_order_id, { client: trx })
+    const shop = shopOrder ? await shopContact(shopOrder.shopId, { client: trx }) : null
+    if (!shopOrder || !shop) {
+      notDispatched(ids, 'order_missing', payload.request_id)
+      return { kind: 'dropped', reason: 'order_missing' } as const
+    }
+    return dispatchToShop(trx, payload, shopOrder.id, 'shop_order.cancelled.shop', shop)
   })
 }
 

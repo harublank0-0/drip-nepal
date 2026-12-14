@@ -126,7 +126,6 @@ x-pending-operations:
   - getPublicShop # closed response schema when specified (06 §13.2, 07 TM-29)
   - getCurrentSellerAgreement
   # Customer (06 §13.4)
-  - cancelMyShopOrder
   - startOrderPayment
   - applyForShop
   - listMyShopApplications
@@ -4270,6 +4269,95 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
 
+  /api/v1/me/orders/{orderNumber}/shop-orders/{shopOrderNumber}/cancel:
+    post:
+      operationId: cancelMyShopOrder
+      tags: [Customer Orders]
+      summary: Cancel a package before dispatch
+      description: |
+        The signed-in customer cancels one package of their own order while no courier has been
+        asked (01 FR-ORD-002; 05 §6.1): `awaiting_acceptance`, or `accepted` with no live
+        shipment or one that is `pending`, `packed` or `booking_failed`. It releases the stock,
+        cancels the COD payment and emails the customer and the shop. 409
+        `INVALID_STATE_TRANSITION` otherwise. Another customer's order is 404. T-ORD-113,
+        T-ORD-002, T-SEC-002.
+      x-release: R1·M6
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/OrderNumber'
+        - $ref: '#/components/parameters/ShopOrderNumber'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CancelShopOrderRequest' }
+            examples:
+              cancel:
+                value: { reason: changed_mind }
+      responses:
+        '200':
+          description: The package is cancelled.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerOrderResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /api/v1/orders/{orderNumber}/shop-orders/{shopOrderNumber}/cancel:
+    post:
+      operationId: cancelTrackedShopOrder
+      tags: [Customer Orders]
+      summary: A guest cancels a package before dispatch
+      description: |
+        Proposed name (06 §13.4). As `cancelMyShopOrder`, for a guest's order: the browser must
+        have placed or looked up the order, and `phone` must be the order's. Every miss, and any
+        signed-in caller, is the same 404. Limits (06 §9.1): `order_cancel_ip` and
+        `order_cancel_number_ip`. T-ORD-114.
+      x-release: R1·M6
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/OrderNumber'
+        - $ref: '#/components/parameters/ShopOrderNumber'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CancelTrackedShopOrderRequest' }
+            examples:
+              cancel:
+                value: { reason: changed_mind, phone: '9800000001' }
+      responses:
+        '200':
+          description: The package is cancelled.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LookupOrderResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
   /api/v1/locations/address-lookup:
     post:
       operationId: lookUpAddress
@@ -4856,8 +4944,8 @@ paths:
         its own status; `payment.amount_due` is the COD payment's `amount_minor`, what the
         courier collects; `timeline` holds the shop order's `customer` events and the
         order-level ones (`order.placed`; not the parent's `order.status_changed`, which the
-        shop order's event of the same decision already says, R1-S part 6b-i), oldest first; `can_cancel` is false until
-        `cancelMyShopOrder` is built. No query parameter (06 §6.3). Charged to `api_user` (06
+        shop order's event of the same decision already says, R1-S part 6b-i), oldest first; `can_cancel` says whether
+        `cancelMyShopOrder` would be allowed now. No query parameter (06 §6.3). Charged to `api_user` (06
         §9.1). T-ORD-015, T-SEC-002.
       x-release: R1·M5
       security:
@@ -11080,6 +11168,24 @@ components:
       required: [data]
       properties:
         data: { $ref: '#/components/schemas/Cart' }
+    CancelShopOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { $ref: '#/components/schemas/CustomerCancelReason' }
+    CancelTrackedShopOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [reason, phone]
+      properties:
+        reason: { $ref: '#/components/schemas/CustomerCancelReason' }
+        phone:
+          type: string
+          description: The order's mobile number, to check the order is the caller's.
+    CustomerCancelReason:
+      type: string
+      enum: [changed_mind, ordered_by_mistake, found_cheaper, delivery_too_slow, other]
     LookupOrderRequest:
       type: object
       additionalProperties: false
@@ -11483,7 +11589,7 @@ components:
         can_cancel:
           {
             type: boolean,
-            description: True while `cancelMyShopOrder` is allowed (before acceptance).,
+            description: True while `cancelMyShopOrder` is allowed (before a courier is asked; 01 FR-ORD-002).,
           }
     CustomerOrder:
       type: object
@@ -13952,3 +14058,6 @@ components:
 #     `verifyMfaChallenge`, `requestAccountDeletion`, `confirmTotpEnrollment` and the three shop
 #     courier-account operations say that `api_user` charges them as well. A NUL in a list
 #     cursor's key is 400 `INVALID_QUERY_PARAMETER` on `cursor` (`adminListLogisticsBranches`).
+# 89. Cancel until dispatch (2026-12-14; 06 note 106): `cancelMyShopOrder` moves from
+#     `x-pending-operations` to the paths, `cancelTrackedShopOrder` (proposed) is new, and
+#     `can_cancel` is true while a package can be cancelled.

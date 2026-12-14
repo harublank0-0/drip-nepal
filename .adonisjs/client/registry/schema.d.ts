@@ -379,6 +379,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/orders/my_orders_controller').default['getMyOrder']>>>
     }
   }
+  'cancelMyShopOrder': {
+    methods: ["POST"]
+    pattern: '/api/v1/me/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/orders/cancel_shop_order').cancelMyShopOrderValidator)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { orderNumber: ParamValue; shopOrderNumber: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/orders/cancel_shop_order').cancelMyShopOrderValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/orders/my_orders_controller').default['cancelMyShopOrder']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/orders/my_orders_controller').default['cancelMyShopOrder']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'getCart': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/cart'
@@ -461,6 +473,18 @@ export interface Registry {
       query: ExtractQuery<InferInput<(typeof import('#validators/orders/lookup_order').lookupOrderValidator)>>
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/orders/order_lookup_controller').default['lookupOrder']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/orders/order_lookup_controller').default['lookupOrder']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'cancelTrackedShopOrder': {
+    methods: ["POST"]
+    pattern: '/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/orders/cancel_shop_order').cancelTrackedShopOrderValidator)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { orderNumber: ParamValue; shopOrderNumber: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/orders/cancel_shop_order').cancelTrackedShopOrderValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/orders/tracked_orders_controller').default['cancelTrackedShopOrder']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/orders/tracked_orders_controller').default['cancelTrackedShopOrder']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'listMyShops': {

@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import { acceptShopOrder } from '#modules/orders/actions/accept_shop_order'
+import { cancelShopOrderByCustomer } from '#modules/orders/actions/cancel_shop_order'
 import { rejectShopOrder } from '#modules/orders/actions/reject_shop_order'
 import type { Actor } from '#modules/platform/actor'
 import { insertAccountOrder } from '#tests/support/checkout'
@@ -27,6 +28,8 @@ import { insertUser } from '#tests/support/schema_rows'
  *   below zero and the journal has one `release` movement.
  * - T-ORD-017, two acceptances at once: one `pending` shipment, one `shop_order.accepted`
  *   event.
+ * - T-ORD-002, the customer's cancellation against the acceptance, and against itself
+ *   (01 AC-FR-ORD-002-3; 05 §8.12): the package ends `cancelled`, the stock released once.
  */
 
 const ROUNDS = 6
@@ -214,6 +217,60 @@ test.group('T-ORD-017 accept against reject', (group) => {
         1,
         `round ${round}`
       )
+    }
+  })
+})
+
+test.group('T-ORD-002 a customer cancels while the shop accepts', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
+
+  async function cancel(order: Awaiting) {
+    const parent = await db.from('orders').where('id', order.orderId).firstOrFail()
+    return cancelShopOrderByCustomer(
+      {
+        orderNumber: parent.number,
+        shopOrderNumber: order.shopOrderNumber,
+        customerUserId: parent.customer_user_id,
+        reason: 'changed_mind',
+      },
+      { requestId: null, idempotency: null, present: async () => null }
+    )
+  }
+
+  test('T-ORD-002 cancel and accept at once: the package ends cancelled, its stock released once', async ({
+    assert,
+  }) => {
+    for (let round = 1; round <= ROUNDS; round++) {
+      const order = await awaitingOrder()
+      const [accepted, cancelled] = await Promise.allSettled([accept(order), cancel(order)])
+      // Both orderings end cancelled: an accepted package that is not sent can still be cancelled.
+      assert.equal(cancelled.status, 'fulfilled', `round ${round}`)
+      if (accepted.status === 'rejected') {
+        assert.equal(codeOf(accepted), 'INVALID_STATE_TRANSITION', `round ${round}`)
+      }
+      const end = await endState(order)
+      assert.equal(end.shopOrder.status, 'cancelled', `round ${round}`)
+      assert.equal(end.payment.status, 'cancelled', `round ${round}`)
+      assert.equal(end.reservation.status, 'released', `round ${round}`)
+      assert.equal(Number(end.stock.reserved), 0, `round ${round}`)
+      assert.lengthOf(end.releases, 1, `round ${round}`)
+    }
+  })
+
+  test('T-ORD-002 two cancellations at once: one cancels, the stock is released once', async ({
+    assert,
+  }) => {
+    for (let round = 1; round <= ROUNDS; round++) {
+      const order = await awaitingOrder()
+      const results = await Promise.allSettled([cancel(order), cancel(order)])
+      const refused = results.filter((result) => result.status === 'rejected')
+      assert.lengthOf(refused, 1, `round ${round}`)
+      assert.equal(codeOf(refused[0] as PromiseRejectedResult), 'INVALID_STATE_TRANSITION')
+      const end = await endState(order)
+      assert.lengthOf(end.releases, 1, `round ${round}`)
+      assert.equal(Number(end.stock.reserved), 0, `round ${round}`)
     }
   })
 })

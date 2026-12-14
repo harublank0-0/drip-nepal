@@ -70,6 +70,8 @@ export function ServiceSummary({
       ) : null}
       <Row label={t('storefront.product.payment_heading')}>
         {t('storefront.product.payment_cod')}
+        {/* AC-FR-CAT-012-2: the listing says until when an order can be cancelled. */}
+        <p className="text-muted-foreground">{t('storefront.product.cancel_note')}</p>
       </Row>
       <Row label={t('storefront.product.returns_heading')}>
         {isLong(returnPolicy) ? (

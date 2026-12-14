@@ -1,5 +1,5 @@
 {{--
-  shop_order.cancelled.customer, the HTML part (docs/09 §11.2; R1-S part 6d-iii): the "cancelled" email of a shop order cancelled after acceptance (01 AC-FR-NOT-002-1 "cancelled (with reason)"); in R1-S the return to origin, `undeliverable` (02 AC-J13-10), to the
+  shop_order.cancelled.customer, the HTML part (docs/09 §11.2; R1-S part 6d-iii): the "cancelled" email of a shop order cancelled after acceptance (01 AC-FR-NOT-002-1 "cancelled (with reason)"); by the customer before dispatch (`customer_cancelled`) or the return to origin, `undeliverable` (02 AC-J13-10), to the
   order's customer, for one shop order, with the parcel block (emails/partials/parcel).
   It names no recipient and no street, and never the shop's note. Every value is printed
   escaped. Values: `t`, `number` (the shop order's), `orderNumber`, `shopName`, `lines`, `total`, `trackUrl`, `trackUntil` for a guest's order, `district` when known, `support_email` and `support_phone` when configured, and `cancelReason`, the code of `shop_orders.cancel_reason`.
@@ -16,6 +16,15 @@
     <p style="margin: 0 0 16px;">
       {{
         t('emails.shop_order.cancelled.customer.intro_undeliverable', {
+          shop: shopName,
+          number: number,
+        })
+      }}
+    </p>
+  @elseif(cancelReason === 'customer_cancelled')
+    <p style="margin: 0 0 16px;">
+      {{
+        t('emails.shop_order.cancelled.customer.intro_customer', {
           shop: shopName,
           number: number,
         })

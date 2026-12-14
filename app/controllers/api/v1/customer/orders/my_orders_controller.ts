@@ -1,6 +1,13 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
 import { closedQuery, listRequest } from '#controllers/support/cursor'
+import { idempotencyScope, sendIdempotent } from '#controllers/support/http'
+import { cancelShopOrderByCustomer } from '#modules/orders/actions/cancel_shop_order'
+import {
+  CANCEL_MY_ORDER_MEMBERS,
+  cancelMyShopOrderValidator,
+} from '#validators/orders/cancel_shop_order'
+import { assertKnownMembers } from '#validators/support/strict_keys'
 import { customerOrder, myOrders } from '#modules/orders/queries'
 import { customerOrderJson, myOrderJson } from '#transformers/orders/customer_order_transformer'
 
@@ -35,6 +42,31 @@ export default class MyOrdersController {
       seek: list.seek,
     })
     return { data: result.items.map(myOrderJson), meta: list.meta(result.last) }
+  }
+
+  // cancelMyShopOrder ⚷: the order as `getMyOrder` answers it, after the cancellation.
+  async cancelMyShopOrder(ctx: HttpContext) {
+    closedQuery(ctx, [])
+    assertKnownMembers(ctx.request.body(), CANCEL_MY_ORDER_MEMBERS)
+    const input = await ctx.request.validateUsing(cancelMyShopOrderValidator)
+    const userId = ctx.auth.getUserOrFail().id
+    const number: string = ctx.params.orderNumber
+    const result = await cancelShopOrderByCustomer(
+      {
+        orderNumber: number,
+        shopOrderNumber: ctx.params.shopOrderNumber,
+        customerUserId: userId,
+        reason: input.reason,
+      },
+      {
+        requestId: ctx.request.id() ?? null,
+        idempotency: idempotencyScope(ctx, 'cancelMyShopOrder', input),
+        present: async (trx) => ({
+          data: customerOrderJson((await customerOrder(number, userId, { client: trx }))!),
+        }),
+      }
+    )
+    return sendIdempotent(ctx, result)
   }
 
   async getMyOrder(ctx: HttpContext) {

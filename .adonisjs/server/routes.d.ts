@@ -35,6 +35,7 @@ export type ScannedRoutes = {
     'deleteAddress': { paramsTuple: [ParamValue]; params: {'addressId': ParamValue} }
     'listMyOrders': { paramsTuple?: []; params?: {} }
     'getMyOrder': { paramsTuple: [ParamValue]; params: {'orderNumber': ParamValue} }
+    'cancelMyShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'orderNumber': ParamValue,'shopOrderNumber': ParamValue} }
     'getCart': { paramsTuple?: []; params?: {} }
     'addCartItem': { paramsTuple?: []; params?: {} }
     'updateCartItem': { paramsTuple: [ParamValue]; params: {'cartItemId': ParamValue} }
@@ -42,6 +43,7 @@ export type ScannedRoutes = {
     'quoteCheckout': { paramsTuple?: []; params?: {} }
     'placeOrder': { paramsTuple?: []; params?: {} }
     'lookupOrder': { paramsTuple?: []; params?: {} }
+    'cancelTrackedShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'orderNumber': ParamValue,'shopOrderNumber': ParamValue} }
     'listMyShops': { paramsTuple?: []; params?: {} }
     'getSellerShop': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'updateShopProfile': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
@@ -372,10 +374,12 @@ export type ScannedRoutes = {
     'lookUpAddress': { paramsTuple?: []; params?: {} }
     'searchPlaces': { paramsTuple?: []; params?: {} }
     'createAddress': { paramsTuple?: []; params?: {} }
+    'cancelMyShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'orderNumber': ParamValue,'shopOrderNumber': ParamValue} }
     'addCartItem': { paramsTuple?: []; params?: {} }
     'quoteCheckout': { paramsTuple?: []; params?: {} }
     'placeOrder': { paramsTuple?: []; params?: {} }
     'lookupOrder': { paramsTuple?: []; params?: {} }
+    'cancelTrackedShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'orderNumber': ParamValue,'shopOrderNumber': ParamValue} }
     'createProduct': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'publishProduct': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'productId': ParamValue} }
     'unpublishProduct': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'productId': ParamValue} }

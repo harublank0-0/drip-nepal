@@ -6,6 +6,8 @@ const AddressesController = () =>
 const CartController = () => import('#controllers/api/v1/customer/cart/cart_controller')
 const CheckoutController = () => import('#controllers/api/v1/customer/checkout/checkout_controller')
 const MyOrdersController = () => import('#controllers/api/v1/customer/orders/my_orders_controller')
+const TrackedOrdersController = () =>
+  import('#controllers/api/v1/customer/orders/tracked_orders_controller')
 const OrderLookupController = () =>
   import('#controllers/api/v1/customer/orders/order_lookup_controller')
 
@@ -61,6 +63,12 @@ router
       .as('deleteAddress')
     router.get('/me/orders', [MyOrdersController, 'listMyOrders']).as('listMyOrders')
     router.get('/me/orders/:orderNumber', [MyOrdersController, 'getMyOrder']).as('getMyOrder')
+    router
+      .post('/me/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel', [
+        MyOrdersController,
+        'cancelMyShopOrder',
+      ])
+      .as('cancelMyShopOrder')
   })
   .prefix('/api/v1')
   .use(middleware.auth())
@@ -86,5 +94,11 @@ router
 router
   .group(() => {
     router.post('/orders/lookup', [OrderLookupController, 'lookupOrder']).as('lookupOrder')
+    router
+      .post('/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel', [
+        TrackedOrdersController,
+        'cancelTrackedShopOrder',
+      ])
+      .as('cancelTrackedShopOrder')
   })
   .prefix('/api/v1')

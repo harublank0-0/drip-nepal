@@ -192,6 +192,12 @@ const routes = {
     tokens: [{"old":"/api/v1/me/orders/:orderNumber","type":0,"val":"api","end":""},{"old":"/api/v1/me/orders/:orderNumber","type":0,"val":"v1","end":""},{"old":"/api/v1/me/orders/:orderNumber","type":0,"val":"me","end":""},{"old":"/api/v1/me/orders/:orderNumber","type":0,"val":"orders","end":""},{"old":"/api/v1/me/orders/:orderNumber","type":1,"val":"orderNumber","end":""}],
     types: placeholder as Registry['getMyOrder']['types'],
   },
+  'cancelMyShopOrder': {
+    methods: ["POST"],
+    pattern: '/api/v1/me/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel',
+    tokens: [{"old":"/api/v1/me/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"api","end":""},{"old":"/api/v1/me/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"v1","end":""},{"old":"/api/v1/me/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"me","end":""},{"old":"/api/v1/me/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"orders","end":""},{"old":"/api/v1/me/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":1,"val":"orderNumber","end":""},{"old":"/api/v1/me/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"shop-orders","end":""},{"old":"/api/v1/me/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":1,"val":"shopOrderNumber","end":""},{"old":"/api/v1/me/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"cancel","end":""}],
+    types: placeholder as Registry['cancelMyShopOrder']['types'],
+  },
   'getCart': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/cart',
@@ -233,6 +239,12 @@ const routes = {
     pattern: '/api/v1/orders/lookup',
     tokens: [{"old":"/api/v1/orders/lookup","type":0,"val":"api","end":""},{"old":"/api/v1/orders/lookup","type":0,"val":"v1","end":""},{"old":"/api/v1/orders/lookup","type":0,"val":"orders","end":""},{"old":"/api/v1/orders/lookup","type":0,"val":"lookup","end":""}],
     types: placeholder as Registry['lookupOrder']['types'],
+  },
+  'cancelTrackedShopOrder': {
+    methods: ["POST"],
+    pattern: '/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel',
+    tokens: [{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"api","end":""},{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"v1","end":""},{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"orders","end":""},{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":1,"val":"orderNumber","end":""},{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"shop-orders","end":""},{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":1,"val":"shopOrderNumber","end":""},{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"cancel","end":""}],
+    types: placeholder as Registry['cancelTrackedShopOrder']['types'],
   },
   'listMyShops': {
     methods: ["GET","HEAD"],

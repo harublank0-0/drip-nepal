@@ -115,6 +115,16 @@ export function shopOrderValues(shopOrder: ShopOrderEmail, shop: ShopContact): E
  * `date` (when the parcel was delivered, or the cash recorded) and `link` (the order's page
  * in the seller area). Nothing about the customer (docs/07 §5.2).
  */
+// The shop's notice of a cancellation by the customer: no customer contact data (07 §5.2).
+export function shopCancelledValues(shopOrder: ShopOrderEmail, shop: ShopContact): EmailValues {
+  const path = `/seller/${encodeURIComponent(shop.slug)}/orders/${encodeURIComponent(shopOrder.number)}`
+  return {
+    number: shopOrder.number,
+    shopName: shopOrder.shopName,
+    link: new URL(path, appUrl).toString(),
+  }
+}
+
 export function codReminderValues(
   shopOrder: ShopOrderEmail,
   shop: ShopContact,

@@ -35,3 +35,13 @@ export const ORDER_LINK_TOKEN_PATTERN = /^DN-[0-9A-HJKMNP-TV-Z]{7}\.\d{1,11}\.[A
  * either case. It does not check the shape.
  */
 export const normalizeOrderNumber = (value: string) => value.trim().toUpperCase()
+
+// Why a customer cancels a package (01 AC-FR-ORD-002-2); the event keeps the code.
+export const CUSTOMER_CANCEL_REASONS = [
+  'changed_mind',
+  'ordered_by_mistake',
+  'found_cheaper',
+  'delivery_too_slow',
+  'other',
+] as const
+export type CustomerCancelReason = (typeof CUSTOMER_CANCEL_REASONS)[number]

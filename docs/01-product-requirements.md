@@ -781,10 +781,10 @@ R1 · **Must** · J-02, J-10 · `createProduct`, `updateProduct`, `getProduct` �
 
 E-Commerce Act s6 lists what each listing must disclose [Verify-external VX-02]. Sellers supply it (s16(c)) and the platform must display it accurately (s14(a)).
 
-Edited 2026-11-23: during the single-seller launch (R1-S) customer cancellation (FR-ORD-002) waits, so until it ships the product page of AC-FR-CAT-012-2 says that the order can be cancelled by phone or email with the seller until the seller accepts it (section 5.5).
+Edited 2026-11-23: during the single-seller launch (R1-S) customer cancellation (FR-ORD-002) waits, so until it ships the product page of AC-FR-CAT-012-2 says that the order can be cancelled by phone or email with the seller until the seller accepts it (section 5.5). Edited 2026-12-14: FR-ORD-002 is built in R1-S, so the product page says that the order can be cancelled online before it ships.
 
 - AC-FR-CAT-012-1: The product form captures brand or own label, material or substance (`material` attribute), weight (`weight_grams`), producer (`manufacturer_name`), whether imported and, if so, the country of origin (ISO 3166-1 alpha-2), warranty text (or "No warranty"), and care and usage precautions.
-- AC-FR-CAT-012-2: The product page shows all of these plus: the final price labelled "inclusive of all taxes", the delivery fee and estimate for the customer's zone (or both zones for guests), accepted payment methods (COD in R1), the return summary (platform policy plus the shop's text), that the order can be cancelled until the shop accepts it, and a link to how to complain or give feedback (`/grievance`, FR-ADM-009; reviews from R2, FR-REV-001).
+- AC-FR-CAT-012-2: The product page shows all of these plus: the final price labelled "inclusive of all taxes", the delivery fee and estimate for the customer's zone (or both zones for guests), accepted payment methods (COD in R1), the return summary (platform policy plus the shop's text), that the order can be cancelled until it is dispatched (edited 2026-12-14, FR-ORD-002), and a link to how to complain or give feedback (`/grievance`, FR-ADM-009; reviews from R2, FR-REV-001).
 - AC-FR-CAT-012-3: Submit and publish return 422 if any required disclosure is missing (FR-CAT-005).
 - AC-FR-CAT-012-4: Cart and checkout show the same tax-inclusive prices and delivery fees as the product page. No fee appears for the first time after the review step.
 
@@ -1045,11 +1045,14 @@ Edited 2026-11-23: from the single-seller launch (R1-S) anyone can track an orde
 
 #### FR-ORD-002 Customer cancels before the shop accepts
 
-R1 · **Must** · J-07 · `cancelMyShopOrder` · T-ORD area
+R1 · **Must** · J-07 · `cancelMyShopOrder`, `cancelTrackedShopOrder` (proposed) · T-ORD area
 
-- AC-FR-ORD-002-1: A customer can cancel a shop order only while it is `awaiting_acceptance`, or, from R1.1, while it is `awaiting_payment` (which cancels every shop order of that order, because they share one payment). Otherwise the response is 409 `INVALID_STATE_TRANSITION` and the UI offers "Get help".
-- AC-FR-ORD-002-2: Cancelling needs a reason (`changed_mind`, `ordered_by_mistake`, `found_cheaper`, `delivery_too_slow`, `other`). It releases stock, cancels the COD payment record and emails the shop.
-- AC-FR-ORD-002-3: If the customer cancels at the same moment the shop accepts, exactly one of the two succeeds.
+Edited 2026-12-14 (product owner, [risks §2.3](risks-and-open-decisions.md#23-decision-log)): despite the heading, a customer cancels until the parcel is dispatched, not only before the shop accepts, and a guest can cancel too. It is built in R1-S in two parts: first until a courier is booked, then a booked parcel, which is cancelled once the courier's staff confirm it.
+
+- AC-FR-ORD-002-1: A customer can cancel a shop order while it is `awaiting_acceptance`, or `accepted` with no courier asked (no live shipment, or one that is `pending`, `packed` or `booking_failed`), or, from R1.1, while it is `awaiting_payment` (which cancels every shop order of that order, because they share one payment). Otherwise the response is 409 `INVALID_STATE_TRANSITION` and the page offers no button. A booked parcel that is not picked up yet joins with the second part.
+- AC-FR-ORD-002-2: Cancelling needs a reason (`changed_mind`, `ordered_by_mistake`, `found_cheaper`, `delivery_too_slow`, `other`). It releases stock, cancels the COD payment record and emails the customer and the shop.
+- AC-FR-ORD-002-3: If the customer cancels at the same moment the shop accepts, the package ends `cancelled` or the other call gets 409; the stock is released once.
+- AC-FR-ORD-002-4: A guest cancels from the tracking page, in a browser that placed or looked up the order, and gives the order's mobile number again. A wrong number answers as an unknown order does.
 
 #### FR-ORD-003 Vendor accepts or rejects, including item-level rejection
 
@@ -2204,3 +2207,5 @@ The single-seller launch (R1-S, section 5.5) needs, before it goes live, the ema
 60. **The COD-outcome reminder built (2026-12-04, R1-S part 6e-ii).** FR-NOT-002's status paragraph says the shop's reminder of AC-FR-PAY-001-3 is built ([05 note 55](05-order-payment-and-inventory-lifecycles.md#consistency-notes-for-editor)).
 61. **Three more derivative widths (2026-12-10, go-live speed work).** AC-FR-MED-001-2 adds 480, 800 and 1280 px between the widths it had, so a phone's two-column card and gallery photo fetch a file closer to their size: the home card on Lighthouse's lab phone (about 184 CSS px at a device pixel ratio of 1.75, 322 device pixels) took the 640 px file and now takes the 480 px one ([08 note 135](08-ui-ux-and-design-system.md#consistency-notes-for-editor)). Photos processed before keep their four widths and still work, because `srcset` lists the widths each photo has; no production photo exists yet, so ADR-0013's backfill job is not needed.
 62. **Real-phone targets and a lab guard (2026-12-10, product owner).** NFR-PERF-001's targets are p75 figures of real phones and are unchanged [A-25]; the Lighthouse run on each pull request is a regression guard with its own budget, LCP ≤ 4.5 s and CLS ≤ 0.1 per page, to be tightened after the storefront redesign cuts JavaScript ([08 note 136](08-ui-ux-and-design-system.md#consistency-notes-for-editor), [risks §2.3](risks-and-open-decisions.md#23-decision-log)). The Target cell no longer says "under Fast 3G/4G throttling", a lab condition, and the weekly figure after launch is read against the lab budget. How real-user figures are collected is still undefined, as the row says.
+
+63. **Cancel until dispatch (2026-12-14).** FR-ORD-002 and AC-FR-CAT-012-2 change: a customer, signed in or a guest, cancels a package until a courier is asked, and in a second part a booked one through the courier's staff (product owner). The heading keeps its words so that its anchor stays. Restated in [02 J-07](02-user-journeys-and-acceptance-criteria.md), [05 §6.1](05-order-payment-and-inventory-lifecycles.md#61-shoporder), [06 §13.4](06-api-design.md#134-customer) and `openapi.yaml`, [07](07-security-threat-model-and-permissions.md), [08](08-ui-ux-and-design-system.md) and [10 §6](10-testing-and-quality-gates.md#6-test-id-registry) (`T-ORD-112` to `T-ORD-114`, `T-ORD-002`).

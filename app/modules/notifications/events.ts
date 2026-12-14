@@ -170,6 +170,12 @@ export type ShopOrderCancelled = {
   shop_order_id: string
 }
 
+// A customer cancelled a shop order before dispatch: the shop's notice not to send it.
+export type ShopOrderCustomerCancelled = {
+  event: 'shop_order.customer_cancelled'
+  shop_order_id: string
+}
+
 // The COD payment recorded as collected: the customer's receipt.
 export type CodCollected = {
   event: 'payment.cod_collected'
@@ -198,6 +204,7 @@ export type OrderNotice =
   | ShopOrderRejected
   | ShipmentUpdated
   | ShopOrderCancelled
+  | ShopOrderCustomerCancelled
   | CodCollected
   | ShopOrderCodReminder
 

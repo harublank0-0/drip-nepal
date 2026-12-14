@@ -125,7 +125,13 @@ function PackageTimeline({
   )
 }
 
-function PackageCard({ shopOrder }: { shopOrder: CustomerShopOrder }) {
+function PackageCard({
+  shopOrder,
+  orderNumber,
+}: {
+  shopOrder: CustomerShopOrder
+  orderNumber: string
+}) {
   const headingId = `package-${shopOrder.number}`
   const cancelled = ENDED.has(shopOrder.status)
   const { shipment, payment } = shopOrder
@@ -145,6 +151,9 @@ function PackageCard({ shopOrder }: { shopOrder: CustomerShopOrder }) {
             status={shopOrder.status}
             shipment={trackedShipment(shipment)}
             cancelled={cancelled}
+            cancel={
+              shopOrder.can_cancel ? { orderNumber, shopOrderNumber: shopOrder.number } : null
+            }
           />
           <Separator />
           {shopOrder.late ? (
@@ -243,7 +252,7 @@ export function CustomerOrderView({ order }: { order: CustomerOrder }) {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-start lg:gap-6">
         <div className="flex min-w-0 flex-col gap-4">
           {order.shop_orders.map((shopOrder) => (
-            <PackageCard key={shopOrder.number} shopOrder={shopOrder} />
+            <PackageCard key={shopOrder.number} shopOrder={shopOrder} orderNumber={order.number} />
           ))}
         </div>
         <div className="flex min-w-0 flex-col gap-4">

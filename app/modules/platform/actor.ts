@@ -5,7 +5,7 @@
  * `platform:<role>` (docs/04a §15.3).
  */
 export type Actor = {
-  type: 'shop_member' | 'platform_staff' | 'system'
+  type: 'customer' | 'shop_member' | 'platform_staff' | 'system'
   userId: string | null
   role: string | null
   requestId: string | null

@@ -245,6 +245,17 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-14 by product owner: customers cancel until dispatch
+Ruling: A customer, signed in or a guest, cancels a package until it is handed to a courier,
+        not only before the shop accepts it. It is built in R1-S in two parts: until a courier
+        is asked, then a booked parcel, which the courier's staff are asked to cancel. A guest
+        gives the order's mobile number again. Cancelling needs a reason and emails the
+        customer and the shop.
+Reason: A customer who changes their mind should not have to telephone, and a parcel that has
+        not left costs nothing to stop.
+Affects: 01 (FR-ORD-002, AC-FR-CAT-012-2), 02 J-07, 05 §6.1 and §8.12, 06 §13.4 and
+        openapi.yaml, 07 §4.6, 08, 10 §6.
+
 Not an OD — Decided 2026-12-14 by product owner: the public map services at launch
 Ruling: The launch sets `GEOCODER_URL`, `PLACE_SEARCH_URL` and `MAP_TILES_URL` to the public
         Nominatim, Photon and OpenStreetMap tile servers, although the Nominatim and tile
