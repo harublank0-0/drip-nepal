@@ -4,6 +4,7 @@ import { formatNPR } from '@shared/format/money'
 import { shipmentStageOf, type TrackedOrderStatus } from '@shared/ui/order_tracking'
 import { orderStatusLabel, t, type OrderStatus } from '~/lib/orders_text'
 import { eventLabel } from '~/lib/track_text'
+import { LineThumb } from '~/components/checkout/line_thumb'
 import { Card, CardContent, CardHeader } from '~/components/ui/card'
 import { Separator } from '~/components/ui/separator'
 import { PackageStatus, type TrackedShipment } from '~/components/track/order_tracking_view'
@@ -55,6 +56,7 @@ type CustomerShopOrder = {
     quantity: number
     rejected_quantity: number
     unit_price: Money
+    image: { src: string; srcset: string } | null
   }[]
   shipment: CustomerShipment | null
   payment: { method: string; status: string; amount_due: Money }
@@ -175,21 +177,24 @@ function PackageCard({
               <li
                 // Lines have no ID of their own here; the order of a snapshot never changes.
                 key={`${index}-${item.title}`}
-                className="flex flex-col gap-0.5 py-3 text-sm first:pt-0 last:pb-0"
+                className="flex items-start gap-4 py-3 text-sm first:pt-0 last:pb-0"
               >
-                <p className="font-medium break-words">{item.title}</p>
-                {item.variant_label === '' ? null : (
-                  <p className="text-muted-foreground break-words">{item.variant_label}</p>
-                )}
-                <p className="text-muted-foreground">
-                  {t('orders.detail.quantity_price', {
-                    count: item.quantity,
-                    amount: formatNPR(item.unit_price.amount_minor),
-                  })}
-                </p>
-                {item.rejected_quantity > 0 ? (
-                  <p>{t('orders.detail.rejected', { count: item.rejected_quantity })}</p>
-                ) : null}
+                <LineThumb image={item.image} />
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <p className="font-medium break-words">{item.title}</p>
+                  {item.variant_label === '' ? null : (
+                    <p className="text-muted-foreground break-words">{item.variant_label}</p>
+                  )}
+                  <p className="text-muted-foreground">
+                    {t('orders.detail.quantity_price', {
+                      count: item.quantity,
+                      amount: formatNPR(item.unit_price.amount_minor),
+                    })}
+                  </p>
+                  {item.rejected_quantity > 0 ? (
+                    <p>{t('orders.detail.rejected', { count: item.rejected_quantity })}</p>
+                  ) : null}
+                </div>
               </li>
             ))}
           </ul>

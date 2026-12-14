@@ -350,7 +350,13 @@ export const SNAPSHOT_RECIPIENT = {
 export async function insertAccountOrder(
   userId: string,
   shopIds: readonly string[],
-  options: { placedAt: Date; estMaxDays?: number; acceptanceDueAt?: Date }
+  options: {
+    placedAt: Date
+    estMaxDays?: number
+    acceptanceDueAt?: Date
+    // The photo kept with each line (`image_url_snapshot`).
+    imageUrl?: string
+  }
 ) {
   await insertLocation()
   const seal = (value: string, member: string) =>
@@ -408,7 +414,7 @@ export async function insertAccountOrder(
       number,
       customerUserId: userId,
     }
-    await insertOrderLine(ref)
+    await insertOrderLine(ref, { image_url_snapshot: options.imageUrl ?? null })
     await insertCodPayment(ref, false)
     shopOrders.push({ id: ref.id, number })
   }

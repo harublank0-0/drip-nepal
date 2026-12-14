@@ -6,6 +6,7 @@ import { estimateLabel, t } from '~/lib/checkout_text'
 import { Button } from '~/components/ui/button'
 import { Card, CardContent, CardHeader } from '~/components/ui/card'
 import { Separator } from '~/components/ui/separator'
+import { LineThumb } from '~/components/checkout/line_thumb'
 import { cn } from '~/lib/utils'
 
 /*
@@ -38,6 +39,7 @@ type ConfirmedLine = {
   variant_label: string
   quantity: number
   line_total: Money
+  image: { src: string; srcset: string } | null
 }
 
 export type ConfirmedShopOrder = {
@@ -101,7 +103,8 @@ export function ShopOrderBlock({
                 key={`${index}-${line.title}`}
                 className="flex items-start justify-between gap-4 py-3 text-sm first:pt-0 last:pb-0"
               >
-                <div className="min-w-0">
+                <LineThumb image={line.image} />
+                <div className="min-w-0 flex-1">
                   <p className="font-medium break-words">{line.title}</p>
                   {line.variant_label === '' ? null : (
                     <p className="text-muted-foreground break-words">{line.variant_label}</p>

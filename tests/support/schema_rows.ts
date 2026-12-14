@@ -283,7 +283,7 @@ export async function insertOrderItem(shopOrder: ShopOrderRef) {
 }
 
 // As insertOrderItem, and also returns the line's variant.
-export async function insertOrderLine(shopOrder: ShopOrderRef) {
+export async function insertOrderLine(shopOrder: ShopOrderRef, values: Row = {}) {
   const { productId, variantId } = await insertVariant(shopOrder.shopId)
   const [row] = await db
     .table('order_items')
@@ -303,6 +303,7 @@ export async function insertOrderLine(shopOrder: ShopOrderRef) {
       line_total_minor: 100000,
       commission_rate_bp: 1000,
       commission_minor: 10000,
+      ...values,
     })
     .returning('id')
   return { id: row.id as string, variantId }

@@ -1532,3 +1532,33 @@ export async function hasPublishedProduct(shopId: string): Promise<boolean> {
     .first()
   return row !== null
 }
+
+/*
+ * The ready photos of each variant's product, as its keys by width: the
+ * variant's own colour's first, then the gallery in order, which is the cart's
+ * pick. For the order pages' small photos (T-UI-069).
+ */
+export async function variantPhotos(
+  variantIds: string[],
+  options: { client?: QueryClientContract | typeof db } = {}
+): Promise<Map<string, Record<string, string>[]>> {
+  const photos = new Map<string, Record<string, string>[]>()
+  if (variantIds.length === 0) return photos
+  const client = options.client ?? db
+  const rows: { variant_id: string; derived_keys: Record<string, string> | null }[] = await client
+    .from('product_variants as v')
+    .join('product_media as pm', 'pm.product_id', 'v.product_id')
+    .join('media_assets as ma', 'ma.id', 'pm.media_asset_id')
+    .leftJoin('variant_option_values as o', (join) => {
+      join.on('o.variant_id', 'v.id').andOn('o.attribute_value_id', 'pm.color_value_id')
+    })
+    .whereIn('v.id', variantIds)
+    .where('ma.status', 'ready')
+    .orderByRaw('o.variant_id IS NULL, pm.position')
+    .select('v.id as variant_id', 'ma.derived_keys')
+  for (const row of rows) {
+    if (!row.derived_keys) continue
+    photos.set(row.variant_id, [...(photos.get(row.variant_id) ?? []), row.derived_keys])
+  }
+  return photos
+}
