@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { test } from '@japa/runner'
 import { envSchema } from '#start/env_schema'
+import { LEGAL_DOCUMENTS } from '#modules/platform/legal_documents'
 
 /*
  * T-IAM-116 (docs/07 §7.3): the delivery location's outside services (address
@@ -31,6 +32,19 @@ test.group('T-IAM-116 the location services are off by default', () => {
       'https://tiles.example.org/{z}/{x}.png',
     ]) {
       assert.throws(() => read(wrong), /MAP_TILES_URL/)
+    }
+  })
+
+  test('T-IAM-116 the current privacy notice names who a location or a search goes to', ({
+    assert,
+  }) => {
+    const version = LEGAL_DOCUMENTS.privacy.version
+    const notice = readFileSync(
+      new URL(`../../../resources/legal/privacy/${version}.md`, import.meta.url),
+      'utf8'
+    )
+    for (const named of ['Photon', 'Komoot', 'Nominatim', 'OpenStreetMap', 'internet address']) {
+      assert.include(notice, named)
     }
   })
 })

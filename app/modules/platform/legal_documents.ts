@@ -19,7 +19,7 @@ import { parseLegalText, type LegalBlock } from '#modules/platform/domain/legal_
  */
 export const LEGAL_DOCUMENTS = {
   terms: { version: 'draft-2026-11-23', isFinal: false },
-  privacy: { version: 'draft-2026-12-13-4', isFinal: false },
+  privacy: { version: 'draft-2026-12-14', isFinal: false },
 } as const
 
 export type LegalDocumentSlug = keyof typeof LEGAL_DOCUMENTS
