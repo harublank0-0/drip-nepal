@@ -124,17 +124,21 @@ export async function tellCancellationDeclined(
   command: { orderId: string; shopOrderId: string; actor: Actor }
 ) {
   const { actor } = command
-  await trx.table('order_events').insert({
-    order_id: command.orderId,
-    shop_order_id: command.shopOrderId,
-    type: 'shop_order.cancellation_declined',
-    visibility: 'customer',
-    data: JSON.stringify({}),
-    actor_type: actor.type,
-    actor_user_id: actor.userId,
-  })
+  const [event] = await trx
+    .table('order_events')
+    .insert({
+      order_id: command.orderId,
+      shop_order_id: command.shopOrderId,
+      type: 'shop_order.cancellation_declined',
+      visibility: 'customer',
+      data: JSON.stringify({}),
+      actor_type: actor.type,
+      actor_user_id: actor.userId,
+    })
+    .returning('id')
   await sendJob(trx, 'notifications.dispatch', {
     event: 'shop_order.cancellation_declined',
+    order_event_id: String(event.id),
     shop_order_id: command.shopOrderId,
     request_id: actor.requestId,
     causation_id: null,

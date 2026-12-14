@@ -662,6 +662,12 @@ export type TrackedOrder = OrderHead & {
   events: TrackedEvent[]
 }
 
+// The shop order's live parcel now, for a notice that may have been overtaken before it is sent.
+export async function liveParcel(shopOrderId: string, options: ReadOptions = {}) {
+  const found = await liveShipmentsByShopOrder(options.client ?? db, [shopOrderId])
+  return found.get(shopOrderId) ?? null
+}
+
 async function liveShipmentsByShopOrder(
   client: Reader,
   shopOrderIds: string[]

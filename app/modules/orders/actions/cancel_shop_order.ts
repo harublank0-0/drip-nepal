@@ -157,16 +157,19 @@ async function askCourier(
     { shipment_id: shipment.id, requested_by: 'shop_order' },
     trx
   )
-  await trx.table('order_events').insert({
-    order_id: order.id,
-    shop_order_id: shopOrder.id,
-    type: 'shop_order.cancellation_requested',
-    visibility: 'customer',
-    // The reason is kept here until the courier answers; the cancellation's event takes it.
-    data: JSON.stringify({ customer_reason: reason }),
-    actor_type: 'customer',
-    actor_user_id: actor.userId,
-  })
+  const [event] = await trx
+    .table('order_events')
+    .insert({
+      order_id: order.id,
+      shop_order_id: shopOrder.id,
+      type: 'shop_order.cancellation_requested',
+      visibility: 'customer',
+      // The reason is kept here until the courier answers; the cancellation's event takes it.
+      data: JSON.stringify({ customer_reason: reason }),
+      actor_type: 'customer',
+      actor_user_id: actor.userId,
+    })
+    .returning('id')
   await recordAudit(trx, {
     actorType: 'customer',
     actorUserId: actor.userId,
@@ -182,6 +185,7 @@ async function askCourier(
   // The shop's notice not to hand the parcel over.
   await sendJob(trx, 'notifications.dispatch', {
     event: 'shop_order.cancellation_requested',
+    order_event_id: String(event.id),
     shop_order_id: shopOrder.id,
     request_id: actor.requestId,
     causation_id: null,

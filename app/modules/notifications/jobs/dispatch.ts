@@ -487,7 +487,9 @@ function dispatchShopOrderCancellation(
       return { kind: 'dropped', reason: 'order_missing' } as const
     }
     const template = SHOP_CANCELLATION_TEMPLATES[payload.event]
-    return dispatchToShop(trx, payload, shopOrder.id, template, shop)
+    // A request is its own event; a cancellation happens once to a shop order.
+    const eventId = 'order_event_id' in payload ? payload.order_event_id : shopOrder.id
+    return dispatchToShop(trx, payload, eventId, template, shop)
   })
 }
 
@@ -518,7 +520,9 @@ function dispatchShopOrderCustomerNotice(
       notDispatched(ids, 'order_missing', payload.request_id)
       return { kind: 'dropped', reason: 'order_missing' } as const
     }
-    const dedupeKey = `${customer.shopOrderId}:${template}:${customer.customerUserId ?? 'guest'}`
+    // The courier can refuse more than once, and each time the customer is told.
+    const eventId = 'order_event_id' in payload ? payload.order_event_id : customer.shopOrderId
+    const dedupeKey = `${eventId}:${template}:${customer.customerUserId ?? 'guest'}`
 
     if (await alreadyDispatched(trx, dedupeKey)) return { kind: 'duplicate' } as const
     // A guest may give no email; the shop order is accepted or rejected all the same.
@@ -534,7 +538,7 @@ function dispatchShopOrderCustomerNotice(
       email: customer.email,
     })
     if (!row) return { kind: 'duplicate' } as const
-    await queueSend(trx, payload, row.id, customer.shopOrderId)
+    await queueSend(trx, payload, row.id, eventId)
     return { kind: 'queued', deliveryId: row.id, deliveryIds: [row.id] } as const
   })
 }

@@ -158,6 +158,8 @@ const EVENT_LABEL: Record<string, Parameters<typeof t>[0]> = {
   'shop_order.items_rejected': 'seller.order.event.shop_order_items_rejected',
   'shop_order.rejected': 'seller.order.event.shop_order_rejected',
   'shop_order.cancelled': 'seller.order.event.shop_order_cancelled',
+  'shop_order.cancellation_requested': 'seller.order.event.shop_order_cancellation_requested',
+  'shop_order.cancellation_declined': 'seller.order.event.shop_order_cancellation_declined',
   'shipment.packed': 'seller.order.event.shipment_packed',
   'shipment.shipped': 'seller.order.event.shipment_shipped',
   'shipment.tracking_updated': 'seller.order.event.shipment_tracking_updated',

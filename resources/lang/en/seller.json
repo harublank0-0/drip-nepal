@@ -533,6 +533,8 @@
   "order.event.shop_order_items_rejected": "Some items rejected",
   "order.event.shop_order_rejected": "Rejected",
   "order.event.shop_order_cancelled": "Cancelled",
+  "order.event.shop_order_cancellation_requested": "The customer asked to cancel",
+  "order.event.shop_order_cancellation_declined": "The courier couldn't cancel it",
   "order.event.shipment_shipped": "Handed to the courier",
   "order.event.shipment_delivered": "Delivered",
   "order.event.shipment_packed": "Packed",

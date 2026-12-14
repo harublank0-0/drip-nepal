@@ -225,6 +225,8 @@ test.group('T-FUL-111 a customer cancels a parcel already booked', (group) => {
     cleanup(emails.restore)
     const { world } = await bookedWorld(courier)
     await ask(world)
+    // The shop's notice leaves while the courier is still being asked.
+    await deliverEmails(world)
     await staffSays(world, 'cancel_declined')
 
     const after = await state(world)
@@ -273,6 +275,48 @@ test.group('T-FUL-111 a customer cancels a parcel already booked', (group) => {
     assert.isNull(after.parcels[0].cancel_requested_by)
     assert.equal(after.shopOrder.status, 'accepted')
     assert.include(after.notices, 'shop_order.cancellation_declined')
+  })
+
+  test('T-FUL-111 asked again after a refusal, the shop and the customer are told again', async ({
+    assert,
+    cleanup,
+  }) => {
+    const emails = captureEmails()
+    cleanup(emails.restore)
+    const { world } = await bookedWorld(courier)
+    const count = (template: string) =>
+      emails.fake.sent.filter((one) => one.template === template).length
+
+    await ask(world)
+    await deliverEmails(world)
+    const toShop = count('shop_order.cancellation_requested.shop')
+    assert.isAbove(toShop, 0)
+    await staffSays(world, 'cancel_declined')
+    await deliverEmails(world)
+    assert.equal(count('shop_order.cancellation_declined.customer'), 1)
+
+    await ask(world)
+    await deliverEmails(world)
+    assert.equal(count('shop_order.cancellation_requested.shop'), toShop * 2)
+    await staffSays(world, 'cancel_declined')
+    await deliverEmails(world)
+    assert.equal(count('shop_order.cancellation_declined.customer'), 2)
+  })
+
+  test('T-FUL-111 a notice that is no longer true when it is sent is dropped', async ({
+    assert,
+    cleanup,
+  }) => {
+    const emails = captureEmails()
+    cleanup(emails.restore)
+    const { world } = await bookedWorld(courier)
+    await ask(world)
+    // The courier cancels before the shop's "do not hand it over" has left.
+    await staffSays(world, 'cancelled')
+    await deliverEmails(world)
+    const templates = emails.fake.sent.map((one) => one.template)
+    assert.notInclude(templates, 'shop_order.cancellation_requested.shop')
+    assert.include(templates, 'shop_order.cancelled.shop')
   })
 
   test('T-FUL-111 a booking the shop asked to cancel becomes the customer’s request', async ({

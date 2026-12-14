@@ -83,23 +83,22 @@ export default function CancelDialog({
       headers: { 'Idempotency-Key': key },
       timeout: 30_000,
     }
-    // Two operations that answer different shapes: only that it worked matters here.
-    const send = async (): Promise<void> => {
-      if (guest) {
-        await client.request('cancelTrackedShopOrder', {
-          ...options,
-          body: { reason, phone: e164! },
-        })
-      } else {
-        await client.request('cancelMyShopOrder', { ...options, body: { reason } })
-      }
+    const send = async () => {
+      const answer = guest
+        ? await client.request('cancelTrackedShopOrder', {
+            ...options,
+            body: { reason, phone: e164! },
+          })
+        : await client.request('cancelMyShopOrder', { ...options, body: { reason } })
+      return answer.data.status
     }
     const outcome = await mutation.run(send)
     if (!outcome) return
     if (outcome.ok) {
       over.current = 'cancelled'
       onOpenChange(false)
-      announce(t(byCourier ? 'track.cancel.asked' : 'track.cancel.done'))
+      // What the server did, which the page's own state may be behind on.
+      announce(t(outcome.data === 'cancelled' ? 'track.cancel.done' : 'track.cancel.asked'))
       router.reload()
       return
     }
