@@ -1,4 +1,5 @@
 import vine from '@vinejs/vine'
+import { locationPin } from '#validators/identity/address'
 import { courierCredentials } from '#validators/support/courier_credentials'
 
 /*
@@ -57,6 +58,8 @@ const addressFields = {
   ward_no: vine.number().withoutDecimals().range([1, 40]),
   area_tole: vine.string().trim().minLength(2).maxLength(200),
   street_landmark: vine.string().trim().minLength(1).maxLength(200).nullable().optional(),
+  // Where the courier collects (docs/04a §6.6): null removes it.
+  location: locationPin().nullable().optional(),
 }
 
 export const PICKUP_ADDRESS_MEMBERS = [...Object.keys(addressFields), 'is_default'] as const
@@ -70,6 +73,7 @@ export const createPickupAddressValidator = vine.create({
   ward_no: addressFields.ward_no,
   area_tole: addressFields.area_tole,
   street_landmark: addressFields.street_landmark,
+  location: addressFields.location,
   is_default: vine.boolean().optional(),
 })
 
@@ -93,6 +97,7 @@ export const updatePickupAddressValidator = vine.create({
   ward_no: vine.number().withoutDecimals().range([1, 40]).optional(),
   area_tole: vine.string().trim().minLength(2).maxLength(200).optional(),
   street_landmark: addressFields.street_landmark,
+  location: addressFields.location,
   is_default: vine.boolean().optional(),
 })
 

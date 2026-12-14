@@ -50,11 +50,19 @@ export function LocationPinField({
   id,
   value,
   note,
+  label,
+  help,
+  searchHelp,
   fill,
   onChange,
 }: {
   id: string
   value: LocationPin | null
+  // For an address that is not a customer's delivery: its name, and what it is for,
+  // without and with the search.
+  label?: string
+  help?: string
+  searchHelp?: string
   // Said instead of the pin's state, such as that a saved pin goes with the old place.
   note?: string
   // What filling the address from the pin did, and whether it still differs from the form.
@@ -170,12 +178,12 @@ export function LocationPinField({
   return (
     <Field aria-labelledby={`${id}-label`}>
       <p id={`${id}-label`} className="text-sm font-medium">
-        {t('account.addresses.form.location')}
+        {label ?? t('account.addresses.form.location')}
       </p>
       <FieldDescription id={`${id}-help`}>
         {services.search
-          ? t('account.addresses.form.location_help_search')
-          : t('account.addresses.form.location_help')}
+          ? (searchHelp ?? t('account.addresses.form.location_help_search'))
+          : (help ?? t('account.addresses.form.location_help'))}
       </FieldDescription>
       {services.search && <PlaceSearch onPick={(found) => place(searchedPin(found), 'search')} />}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">

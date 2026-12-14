@@ -28,7 +28,8 @@ import {
   setEtag,
 } from '#controllers/support/http'
 import { shopLogistics } from '#controllers/support/shop_logistics'
-import { assertKnownMembers } from '#validators/support/strict_keys'
+import { assertKnownMembers, assertKnownObjectMembers } from '#validators/support/strict_keys'
+import { LOCATION_PIN_MEMBERS, type LocationPin } from '#shared/location/pin'
 import {
   COURIER_ACCOUNT_MEMBERS,
   DISABLE_MEMBERS,
@@ -154,6 +155,7 @@ export default class LogisticsController {
   async createPickupAddress(ctx: HttpContext) {
     this.#shippingGuards(ctx)
     assertKnownMembers(ctx.request.body(), PICKUP_ADDRESS_MEMBERS)
+    assertKnownObjectMembers(ctx.request.body(), 'location', LOCATION_PIN_MEMBERS)
     const input = await ctx.request.validateUsing(createPickupAddressValidator)
     const id = await createPickupAddress(
       { shopId: ctx.shop.id, fields: fieldsFrom(input), isDefault: input.is_default ?? false },
@@ -168,6 +170,7 @@ export default class LogisticsController {
   async updatePickupAddress(ctx: HttpContext) {
     this.#shippingGuards(ctx)
     assertKnownMembers(ctx.request.body(), PICKUP_ADDRESS_MEMBERS)
+    assertKnownObjectMembers(ctx.request.body(), 'location', LOCATION_PIN_MEMBERS)
     const input = await ctx.request.validateUsing(updatePickupAddressValidator)
     const edits = [
       'contact_name',
@@ -179,7 +182,9 @@ export default class LogisticsController {
       'area_tole',
     ] as const
     const given = edits.filter((key) => input[key] !== undefined)
-    const extras = (['label', 'street_landmark'] as const).filter((key) => input[key] !== undefined)
+    const extras = (['label', 'street_landmark', 'location'] as const).filter(
+      (key) => input[key] !== undefined
+    )
     if ((given.length > 0 || extras.length > 0) && given.length < edits.length) {
       throw new DomainError('VALIDATION_FAILED', {
         detail: 'Send the whole address when you edit it.',
@@ -231,9 +236,11 @@ function fieldsFrom(input: {
   ward_no: number
   area_tole: string
   street_landmark?: string | null
+  location?: LocationPin | null
 }): AddressFields {
   return {
     label: input.label ?? null,
+    location: input.location,
     contactName: input.contact_name,
     contactPhone: input.contact_phone,
     provinceCode: input.province_code,

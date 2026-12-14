@@ -46,7 +46,11 @@ export default class CourierBookingsController {
         settings: settingsJson(options.settings),
         accounts: options.accounts.map(accountJson),
         account_id: options.accountId,
-        pickup_addresses: addresses.map(pickupAddressJson),
+        // The booking form chooses an address; it has no use for the pin.
+        pickup_addresses: addresses.map((address) => ({
+          ...pickupAddressJson(address),
+          location: undefined,
+        })),
         services: options.services,
         branches_required: options.branchesRequired,
         assigned_branches_available: options.assignedBranchesAvailable,

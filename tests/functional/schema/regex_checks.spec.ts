@@ -42,6 +42,7 @@ const EXAMPLES: Record<string, string[]> = {
   'user_addresses.area_tole_enc': [CIPHERTEXT],
   'user_addresses.street_landmark_enc': [CIPHERTEXT],
   'user_addresses.location_pin_enc': [CIPHERTEXT],
+  'shop_addresses.location_pin_enc': [CIPHERTEXT],
   // docs/04a §6 (slugs per docs/04 §2.8; a mobile and a Kathmandu landline)
   'shops.slug': ['thulo-pasal', 'abc'],
   'shops.contact_phone_e164': ['+9779812345678', '+97714412345'],

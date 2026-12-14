@@ -7,6 +7,8 @@ import { ProviderCallInsideTransaction } from '#exceptions/programming_errors'
 import { insideTransaction } from '#modules/platform/tx'
 import { courierAccountFrom } from '#modules/logistics/providers/courier_accounts'
 import { courierProvider } from '#modules/logistics/providers/registry'
+import { openPin } from '#modules/platform/crypto/location_pin_field'
+import { LOOK_UP_MAX_M } from '#shared/location/fill'
 import { assignedPickupBranches } from '#modules/logistics/actions/courier_calls'
 import {
   destinationBranch,
@@ -278,19 +280,22 @@ async function planQuote(shopId: string, place: DeliveryPlace): Promise<QuotePla
   const provider = courierProvider(account.provider_code)
   if (!provider?.capabilities.rates) return skip('no_rate_capability')
 
-  // The district only: the address's encrypted columns are not read.
+  // The district and the pin; no other encrypted column of the address is read.
   const pickup = await db
     .from('shop_addresses')
     .where({ shop_id: shopId, purpose: 'pickup', is_default: true })
     .whereNull('archived_at')
-    .select('district_code')
+    .select('district_code', 'location_pin_enc')
     .first()
   if (!pickup) return skip('no_pickup_address')
   const branches = await activeBranchesOf(account.provider_code)
+  const pin = openPin(pickup.location_pin_enc, 'shop_addresses.location_pin_enc')
   const origin = pickupBranch(
     branches,
     await assignedQuickly(account.id, account.version),
-    pickup.district_code
+    pickup.district_code,
+    // As for the customer's pin, one wider than 2 km does not choose.
+    pin && pin.accuracy_m <= LOOK_UP_MAX_M ? pin : null
   )
   if (origin === null) return skip('no_origin_branch')
   const destination = destinationBranch(branches, place, origin.name)

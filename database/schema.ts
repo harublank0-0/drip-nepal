@@ -2109,6 +2109,7 @@ export class ShopAddressSchema extends BaseModel {
     'isDefault',
     'label',
     'localLevelCode',
+    'locationPinEnc',
     'postalCode',
     'provinceCode',
     'purpose',
@@ -2138,6 +2139,8 @@ export class ShopAddressSchema extends BaseModel {
   declare label: string | null
   @column()
   declare localLevelCode: string
+  @column()
+  declare locationPinEnc: string | null
   @column()
   declare postalCode: string
   @column()

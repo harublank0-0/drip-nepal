@@ -4,13 +4,17 @@ import { DomainError, InvalidStateTransition } from '#exceptions/domain_error'
 import { recordAudit } from '#modules/audit/actions/record_audit'
 import type { Actor } from '#modules/platform/actor'
 import { encryptField } from '#modules/platform/crypto/field_encrypter'
+import { sealPin } from '#modules/platform/crypto/location_pin_field'
 import { withTx } from '#modules/platform/tx'
+import type { LocationPin } from '#shared/location/pin'
 
 /*
  * Pickup addresses (docs/04a §6.6, docs/06 §13.8; M6, OD-56): a shop has one
  * or more active pickup addresses, exactly one of them the default. The
  * contact phone, area and landmark are encrypted with AAD
- * `shop_addresses.<column>`. Each operation locks the shop row first (docs/05
+ * `shop_addresses.<column>`, as is the optional location pin (where the courier
+ * collects). An edit that leaves the pin out keeps it, unless the address
+ * moved, as for a customer's address. Each operation locks the shop row first (docs/05
  * §4.4 level 0), then the address `FOR UPDATE`, so a booking that references
  * the address (its foreign-key check takes `FOR KEY SHARE`) serialises with
  * the "a shipment references it" test.
@@ -32,6 +36,8 @@ export type AddressFields = {
   wardNo: number
   areaTole: string
   streetLandmark: string | null
+  // Undefined leaves a saved pin as it is (unless the address moved); null removes it.
+  location?: LocationPin | null
 }
 
 export type ReferencedCheck = (
@@ -75,6 +81,22 @@ async function checkLocation(trx: TransactionClientContract, fields: AddressFiel
   if (fields.wardNo < 1 || fields.wardNo > level.ward_count) {
     throw invalid('ward_no', 'ward_out_of_range', 'This local level has no such ward.')
   }
+}
+
+const pinColumn = (pin: LocationPin | null) => sealPin(pin, aad('location_pin_enc'))
+
+/*
+ * The pin an edit leaves: the one sent, else the saved one unless the address
+ * moved (a pin belongs to the place it was taken at).
+ */
+function pinAfter(row: Record<string, unknown>, fields: AddressFields): string | null {
+  if (fields.location !== undefined) return pinColumn(fields.location)
+  const moved =
+    fields.provinceCode !== row.province_code ||
+    fields.districtCode !== row.district_code ||
+    fields.localLevelCode !== row.local_level_code ||
+    fields.wardNo !== row.ward_no
+  return moved ? null : (row.location_pin_enc as string | null)
 }
 
 function columns(fields: AddressFields) {
@@ -127,6 +149,7 @@ export async function createPickupAddress(
         purpose: 'pickup',
         is_default: isDefault,
         ...columns(command.fields),
+        location_pin_enc: pinColumn(command.fields.location ?? null),
       })
       .returning('id')
     await recordAudit(trx, {
@@ -138,7 +161,11 @@ export async function createPickupAddress(
       changes: {
         purpose: 'pickup',
         is_default: isDefault,
-        changed: ['contact_phone_enc', 'area_tole_enc'],
+        changed: [
+          'contact_phone_enc',
+          'area_tole_enc',
+          ...(command.fields.location ? ['location_pin_enc'] : []),
+        ],
       },
     })
     return row.id as string
@@ -181,8 +208,12 @@ export async function updatePickupAddress(
     }
     const makeDefault = command.isDefault === true && !row.is_default
     let id = row.id as string
+    // Sent, or dropped because the address moved: the audit row names the column either way.
+    let pinChanged = command.fields?.location !== undefined
     if (command.fields) {
       await checkLocation(trx, command.fields)
+      const pin = pinAfter(row, command.fields)
+      pinChanged ||= pin === null && row.location_pin_enc !== null
       if (await context.referencedByShipment(trx, row.id)) {
         // Archive and copy: the shipment keeps the address its parcel left from (INV-30).
         const keepDefault = row.is_default as boolean
@@ -198,6 +229,7 @@ export async function updatePickupAddress(
             purpose: 'pickup',
             is_default: keepDefault || makeDefault,
             ...columns(command.fields),
+            location_pin_enc: pin,
           })
           .returning('id')
         id = copy.id as string
@@ -206,7 +238,11 @@ export async function updatePickupAddress(
         await trx
           .from('shop_addresses')
           .where('id', row.id)
-          .update({ ...columns(command.fields), ...(makeDefault ? { is_default: true } : {}) })
+          .update({
+            ...columns(command.fields),
+            location_pin_enc: pin,
+            ...(makeDefault ? { is_default: true } : {}),
+          })
       }
     } else if (makeDefault) {
       await clearDefault(trx, command.shopId)
@@ -222,7 +258,14 @@ export async function updatePickupAddress(
         replaced: id === row.id ? null : row.id,
         is_default: { from: row.is_default, to: makeDefault ? true : row.is_default },
         ...(command.fields
-          ? { changed: ['contact_phone_enc', 'area_tole_enc', 'street_landmark_enc'] }
+          ? {
+              changed: [
+                'contact_phone_enc',
+                'area_tole_enc',
+                'street_landmark_enc',
+                ...(pinChanged ? ['location_pin_enc'] : []),
+              ],
+            }
           : {}),
       },
     })
@@ -268,6 +311,7 @@ export type PickupAddressRow = {
   ward_no: number
   area_tole_enc: string
   street_landmark_enc: string | null
+  location_pin_enc: string | null
   postal_code: string
   is_default: boolean
 }

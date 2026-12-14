@@ -567,7 +567,10 @@ test.group('T-UI-041 the seller shipping page', () => {
       'pickup_addresses',
       'provinces',
       'logistics',
+      'location_services',
     ])
+    // T-IAM-116: no outside service is configured here, so the pickup form offers none.
+    assert.deepEqual(props.location_services, { lookup: false, search: false, map_tiles: null })
     // The pickup form's first step is every active province, as the address book's is.
     assert.lengthOf(props.provinces as unknown[], 7)
     const read = await send(browser, 'GET', `/api/v1/seller/shops/${shop.slug}/shipping`)
