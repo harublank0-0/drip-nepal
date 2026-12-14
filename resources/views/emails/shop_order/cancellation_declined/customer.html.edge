@@ -1,0 +1,27 @@
+{{--
+  shop_order.cancellation_declined.customer, the HTML part (docs/09 §11.2; 01 FR-ORD-002):
+  the courier could not cancel a booked parcel the customer asked about, or picked it up
+  first (05 §6.3), to the order's customer, with the parcel block (emails/partials/parcel).
+  It names no recipient and no street. Every value is printed escaped. Values: those of
+  `shop_order.cancelled.customer`.
+--}}
+@component('emails/layouts/html', {
+  t: t,
+  title: t('emails.shop_order.cancellation_declined.customer.subject', {
+    number: number,
+  }),
+  footer: t('emails.parcel.footer'),
+})
+  <p style="margin: 0 0 16px;">
+    {{
+      t('emails.shop_order.cancellation_declined.customer.intro', {
+        shop: shopName,
+        number: number,
+      })
+    }}
+  </p>
+  <p style="margin: 0 0 16px;">
+    {{ t('emails.shop_order.cancellation_declined.customer.refuse', {}) }}
+  </p>
+  @include('emails/partials/parcel')
+@end

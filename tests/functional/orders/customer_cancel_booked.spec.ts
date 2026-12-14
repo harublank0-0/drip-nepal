@@ -1,0 +1,341 @@
+import { test } from '@japa/runner'
+import db from '@adonisjs/lucid/services/db'
+import { dispatchNotification } from '#modules/notifications/jobs/dispatch'
+import { sendEmail } from '#modules/notifications/jobs/send_email'
+import { bookCourierShipment } from '#modules/orders/actions/book_courier_shipment'
+import { cancelShopOrderByCustomer } from '#modules/orders/actions/cancel_shop_order'
+import {
+  cancelCourierBooking,
+  resolveCourierBooking,
+} from '#modules/orders/actions/courier_bookings'
+import { storeCourierCallback } from '#modules/orders/actions/receive_courier_callback'
+import { bookCourierShipmentJob } from '#modules/orders/jobs/book_courier_shipment'
+import { processCourierEventJob } from '#modules/orders/jobs/process_courier_event'
+import { customerOrder } from '#modules/orders/queries'
+import type { Actor } from '#modules/platform/actor'
+import type { JobEnvelope, JobPayloads } from '#modules/platform/jobs'
+import { customerOrderJson } from '#transformers/orders/customer_order_transformer'
+import {
+  courierWorld,
+  fakeCourier,
+  notOwnShop,
+  reading,
+  type CourierWorld,
+  type FakeCourier,
+} from '#tests/support/courier'
+import { captureEmails } from '#tests/support/email'
+import { FIRST_TRY, queued, useJobBoss } from '#tests/support/jobs'
+import { insertUser } from '#tests/support/schema_rows'
+
+/*
+ * T-FUL-111, the customer's side (docs/05 §6.3 "Without `cancellation`"; 01
+ * FR-ORD-002, 2026-12-14): a parcel already booked with Nepal Can Move is not
+ * cancelled at once. The customer's request is recorded as the shop order's
+ * (`cancel_requested_by = 'shop_order'`) and the courier's staff are asked by
+ * comment; the package is cancelled when staff record that they did it, and
+ * goes on when they could not, or picked it up first. The customer and the
+ * shop are told either way.
+ */
+
+const vendor = (world: CourierWorld): Actor => ({
+  type: 'shop_member',
+  userId: world.ownerId,
+  role: `shop:${world.shopId}:owner`,
+  requestId: null,
+})
+
+async function bookedWorld(courier: FakeCourier, options: Parameters<typeof courierWorld>[0] = {}) {
+  const world = await courierWorld(options)
+  await bookCourierShipment(
+    {
+      shopId: world.shopId,
+      shopOrderNumber: world.shopOrder.number,
+      accountId: world.accountId,
+      pickupAddressId: world.addressId,
+      serviceCode: 'Door2Door',
+      originBranchId: world.originBranchId,
+      destinationBranchId: world.destinationBranchId,
+    },
+    { actor: vendor(world), idempotency: null, present: (shipment) => shipment }
+  )
+  await bookCourierShipmentJob({ shipment_id: world.shipmentId, shop_id: world.shopId }, FIRST_TRY)
+  const booked = await db.from('shipments').where('id', world.shipmentId).firstOrFail()
+  if (booked.status !== 'booked') throw new Error(`the parcel is ${booked.status}`)
+  return { world, externalId: booked.external_shipment_id as string, courier }
+}
+
+async function ask(world: CourierWorld) {
+  const order = await db.from('orders').where('id', world.orderId).firstOrFail()
+  return cancelShopOrderByCustomer(
+    {
+      orderNumber: order.number,
+      shopOrderNumber: world.shopOrder.number,
+      customerUserId: order.customer_user_id,
+      reason: 'changed_mind',
+    },
+    { requestId: null, idempotency: null }
+  )
+}
+
+async function staffSays(world: CourierWorld, outcome: 'cancelled' | 'cancel_declined') {
+  const userId = await insertUser()
+  return resolveCourierBooking(
+    {
+      shopOrderNumber: world.shopOrder.number,
+      outcome,
+      externalShipmentId: null,
+      note: 'What Nepal Can Move told us',
+    },
+    {
+      actor: { type: 'platform_staff', userId, role: 'platform:support_agent', requestId: null },
+      ownShop: notOwnShop,
+      idempotency: null,
+      present: (shipment) => shipment,
+    }
+  )
+}
+
+async function state(world: CourierWorld) {
+  const parcels = await db
+    .from('shipments')
+    .where('shop_order_id', world.shopOrder.id)
+    .orderBy('created_at')
+  const events = await db.from('order_events').where('shop_order_id', world.shopOrder.id)
+  const jobs = await queued<{ event?: string; shop_order_id?: string }>('notifications.dispatch')
+  return {
+    shopOrder: await db.from('shop_orders').where('id', world.shopOrder.id).firstOrFail(),
+    payment: await db.from('payments').where('id', world.paymentId).firstOrFail(),
+    stock: await db.from('inventory_items').where('variant_id', world.variantId).firstOrFail(),
+    parcels,
+    events: events.map((event) => event.type as string),
+    cancelled: events.find((event) => event.type === 'shop_order.cancelled'),
+    notices: jobs
+      .map((job) => job.data)
+      .filter((data) => data.shop_order_id === world.shopOrder.id && data.event?.includes('cancel'))
+      .map((data) => data.event as string)
+      .sort(),
+  }
+}
+
+async function codeOf(call: Promise<unknown>) {
+  return call.then(
+    () => 'done',
+    (error) => (error as { problemCode?: string }).problemCode ?? String(error)
+  )
+}
+
+// Sends every queued notice of the shop order, and the emails they queue.
+async function deliverEmails(world: CourierWorld) {
+  const notices = await queued<JobPayloads['notifications.dispatch'] & JobEnvelope>(
+    'notifications.dispatch'
+  )
+  for (const job of notices) {
+    const data = job.data
+    if (data.event.includes('cancel') && 'shop_order_id' in data) {
+      if (data.shop_order_id === world.shopOrder.id) await dispatchNotification(data)
+    }
+  }
+  const sends = await queued<JobPayloads['notifications.send_email'] & JobEnvelope>(
+    'notifications.send_email'
+  )
+  for (const job of sends) await sendEmail(job.data)
+}
+
+test.group('T-FUL-111 a customer cancels a parcel already booked', (group) => {
+  let courier: FakeCourier
+
+  group.setup(async () => {
+    await useJobBoss()
+  })
+  group.each.setup(() => {
+    courier = fakeCourier()
+    return () => courier.restore()
+  })
+
+  test('T-FUL-111 the request is recorded and the courier asked; nothing is cancelled yet', async ({
+    assert,
+  }) => {
+    const { world } = await bookedWorld(courier)
+    const answer = await ask(world)
+    assert.deepEqual(answer.body.data, {
+      number: world.shopOrder.number,
+      status: 'cancellation_requested',
+    })
+
+    const after = await state(world)
+    assert.equal(after.shopOrder.status, 'accepted')
+    assert.equal(after.payment.status, 'awaiting_collection')
+    assert.equal(Number(after.stock.reserved), 2)
+    assert.lengthOf(after.parcels, 1)
+    assert.equal(after.parcels[0].status, 'booked')
+    assert.equal(after.parcels[0].cancel_requested_by, 'shop_order')
+    assert.include(after.events, 'shop_order.cancellation_requested')
+    assert.deepEqual(after.notices, ['shop_order.cancellation_requested'])
+    const asked = await queued<{ shipment_id: string }>('orders.request_courier_cancellation')
+    assert.lengthOf(
+      asked.filter((job) => job.data.shipment_id === world.shipmentId),
+      1
+    )
+
+    // Asked once: a second request is refused.
+    assert.equal(await codeOf(ask(world)), 'INVALID_STATE_TRANSITION')
+    const view = customerOrderJson(
+      (await customerOrder(world.orderNumber, world.shopOrder.customerUserId))!
+    )
+    assert.isFalse(view.shop_orders[0].can_cancel)
+    assert.equal(view.shop_orders[0].cancellation, 'requested')
+  })
+
+  test('T-FUL-111 when the courier cancels it, the package is cancelled with the customer’s reason', async ({
+    assert,
+  }) => {
+    const { world } = await bookedWorld(courier)
+    await ask(world)
+    await staffSays(world, 'cancelled')
+
+    const after = await state(world)
+    assert.equal(after.shopOrder.status, 'cancelled')
+    assert.equal(after.shopOrder.cancel_reason, 'customer_cancelled')
+    assert.equal(after.payment.status, 'cancelled')
+    assert.equal(Number(after.stock.reserved), 0)
+    // No new parcel for an order that ended.
+    assert.deepEqual(
+      after.parcels.map((row) => row.status),
+      ['cancelled']
+    )
+    assert.equal(after.cancelled!.data.customer_reason, 'changed_mind')
+    assert.equal(after.cancelled!.actor_type, 'platform_staff')
+    assert.includeMembers(after.notices, ['shop_order.cancelled', 'shop_order.customer_cancelled'])
+  })
+
+  test('T-FUL-111 a guest’s request is settled the same way', async ({ assert }) => {
+    const { world } = await bookedWorld(courier, { guest: true })
+    await ask(world)
+    await staffSays(world, 'cancelled')
+    const after = await state(world)
+    assert.equal(after.shopOrder.status, 'cancelled')
+    assert.equal(Number(after.stock.reserved), 0)
+  })
+
+  test('T-FUL-111 when the courier cannot cancel it, the order goes on and the customer is told', async ({
+    assert,
+    cleanup,
+  }) => {
+    const emails = captureEmails()
+    cleanup(emails.restore)
+    const { world } = await bookedWorld(courier)
+    await ask(world)
+    // The shop's notice leaves while the courier is still being asked.
+    await deliverEmails(world)
+    await staffSays(world, 'cancel_declined')
+
+    const after = await state(world)
+    assert.equal(after.shopOrder.status, 'accepted')
+    assert.equal(after.parcels[0].status, 'booked')
+    assert.isNull(after.parcels[0].cancel_requested_by)
+    assert.include(after.events, 'shop_order.cancellation_declined')
+    assert.include(after.notices, 'shop_order.cancellation_declined')
+
+    await deliverEmails(world)
+    const templates = emails.fake.sent.map((one) => one.template)
+    assert.include(templates, 'shop_order.cancellation_requested.shop')
+    assert.include(templates, 'shop_order.cancellation_declined.customer')
+    const told = emails.fake.sent.find(
+      (one) => one.template === 'shop_order.cancellation_declined.customer'
+    )!
+    assert.include(told.text, world.shopOrder.number)
+    assert.include(told.text, 'you pay nothing')
+  })
+
+  test('T-FUL-111 when the courier picks it up first, the request ends and the customer is told', async ({
+    assert,
+  }) => {
+    const { world, externalId } = await bookedWorld(courier)
+    await ask(world)
+    courier.script.history.set(externalId, [reading(externalId, 'Pickup Complete', 1)])
+    await storeCourierCallback({
+      providerCode: 'ncm',
+      accountId: world.accountId,
+      accountStatus: 'active',
+      rawBody: JSON.stringify({
+        event: 'pickup_completed',
+        order_id: Number(externalId),
+        status: 'pickup_completed',
+        timestamp: new Date().toISOString(),
+      }),
+      requestId: null,
+    })
+    await processCourierEventJob(
+      { shipment_id: world.shipmentId, shop_id: world.shopId, courier_event_id: null },
+      FIRST_TRY
+    )
+
+    const after = await state(world)
+    assert.equal(after.parcels[0].status, 'shipped')
+    assert.isNull(after.parcels[0].cancel_requested_by)
+    assert.equal(after.shopOrder.status, 'accepted')
+    assert.include(after.notices, 'shop_order.cancellation_declined')
+  })
+
+  test('T-FUL-111 asked again after a refusal, the shop and the customer are told again', async ({
+    assert,
+    cleanup,
+  }) => {
+    const emails = captureEmails()
+    cleanup(emails.restore)
+    const { world } = await bookedWorld(courier)
+    const count = (template: string) =>
+      emails.fake.sent.filter((one) => one.template === template).length
+
+    await ask(world)
+    await deliverEmails(world)
+    const toShop = count('shop_order.cancellation_requested.shop')
+    assert.isAbove(toShop, 0)
+    await staffSays(world, 'cancel_declined')
+    await deliverEmails(world)
+    assert.equal(count('shop_order.cancellation_declined.customer'), 1)
+
+    await ask(world)
+    await deliverEmails(world)
+    assert.equal(count('shop_order.cancellation_requested.shop'), toShop * 2)
+    await staffSays(world, 'cancel_declined')
+    await deliverEmails(world)
+    assert.equal(count('shop_order.cancellation_declined.customer'), 2)
+  })
+
+  test('T-FUL-111 a notice that is no longer true when it is sent is dropped', async ({
+    assert,
+    cleanup,
+  }) => {
+    const emails = captureEmails()
+    cleanup(emails.restore)
+    const { world } = await bookedWorld(courier)
+    await ask(world)
+    // The courier cancels before the shop's "do not hand it over" has left.
+    await staffSays(world, 'cancelled')
+    await deliverEmails(world)
+    const templates = emails.fake.sent.map((one) => one.template)
+    assert.notInclude(templates, 'shop_order.cancellation_requested.shop')
+    assert.include(templates, 'shop_order.cancelled.shop')
+  })
+
+  test('T-FUL-111 a booking the shop asked to cancel becomes the customer’s request', async ({
+    assert,
+  }) => {
+    const { world } = await bookedWorld(courier)
+    await cancelCourierBooking(
+      { shopId: world.shopId, shopOrderNumber: world.shopOrder.number, reason: null },
+      { actor: vendor(world), idempotency: null, present: (shipment) => shipment }
+    )
+    await ask(world)
+    const asked = await db.from('shipments').where('id', world.shipmentId).firstOrFail()
+    assert.equal(asked.cancel_requested_by, 'shop_order')
+    await staffSays(world, 'cancelled')
+    const after = await state(world)
+    assert.equal(after.shopOrder.status, 'cancelled')
+    assert.deepEqual(
+      after.parcels.map((row) => row.status),
+      ['cancelled']
+    )
+  })
+})

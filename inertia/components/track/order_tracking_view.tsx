@@ -64,6 +64,7 @@ type TrackedShopOrder = ConfirmedShopOrder & {
   status: TrackedOrderStatus
   shipment: TrackedShipment | null
   can_cancel: boolean
+  cancellation: 'ask_courier' | 'requested' | null
 }
 
 type TrackedEvent = {
@@ -145,12 +146,15 @@ export function PackageStatus({
   shipment,
   cancelled,
   cancel,
+  cancelRequested,
 }: {
   status: TrackedOrderStatus
   shipment: TrackedShipment | null
   cancelled: boolean
   // The order and package numbers while the package can still be cancelled.
-  cancel: { orderNumber: string; shopOrderNumber: string } | null
+  cancel: { orderNumber: string; shopOrderNumber: string; byCourier: boolean } | null
+  // The courier has been asked to cancel this parcel and has not answered yet.
+  cancelRequested: boolean
 }) {
   const progress = orderProgress(status, shipment?.stage ?? null)
   return (
@@ -158,6 +162,7 @@ export function PackageStatus({
       {progress && <OrderProgress steps={progress} />}
       <p className="text-sm font-medium">{statusLabel(status)}</p>
       <ShipmentBlock shipment={shipment} cancelled={cancelled} />
+      {cancelRequested && <p className="text-sm">{t('track.cancel.requested')}</p>}
       {cancel && <CancelPackage {...cancel} />}
     </div>
   )
@@ -215,9 +220,14 @@ export function OrderTrackingView({ order }: { order: TrackedOrder }) {
                   cancelled={shopOrder.cancelled}
                   cancel={
                     shopOrder.can_cancel
-                      ? { orderNumber: order.number, shopOrderNumber: shopOrder.number }
+                      ? {
+                          orderNumber: order.number,
+                          shopOrderNumber: shopOrder.number,
+                          byCourier: shopOrder.cancellation === 'ask_courier',
+                        }
                       : null
                   }
+                  cancelRequested={shopOrder.cancellation === 'requested'}
                 />
               }
             />

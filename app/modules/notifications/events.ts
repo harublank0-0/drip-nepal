@@ -176,6 +176,21 @@ export type ShopOrderCustomerCancelled = {
   shop_order_id: string
 }
 
+// A customer asked to cancel a booked parcel: the shop's notice not to hand it over.
+export type ShopOrderCancellationRequested = {
+  event: 'shop_order.cancellation_requested'
+  shop_order_id: string
+  // The `order_events` row: a parcel can be asked about again, and each time has its emails.
+  order_event_id: string
+}
+
+// The courier could not cancel it, or had it already: the customer is told.
+export type ShopOrderCancellationDeclined = {
+  event: 'shop_order.cancellation_declined'
+  shop_order_id: string
+  order_event_id: string
+}
+
 // The COD payment recorded as collected: the customer's receipt.
 export type CodCollected = {
   event: 'payment.cod_collected'
@@ -205,6 +220,8 @@ export type OrderNotice =
   | ShipmentUpdated
   | ShopOrderCancelled
   | ShopOrderCustomerCancelled
+  | ShopOrderCancellationRequested
+  | ShopOrderCancellationDeclined
   | CodCollected
   | ShopOrderCodReminder
 

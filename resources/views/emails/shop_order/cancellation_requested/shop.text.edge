@@ -1,0 +1,13 @@
+{{--
+  shop_order.cancellation_requested.shop, the plain-text part (AC-FR-NOT-001-3). A
+  text-only template: it prints the raw values, because text/plain has no markup context
+  (docs/07 TM-11, docs/09 §11.2). Values: `t`, `number`, `shopName`, `link`.
+--}}
+{{{ t('emails.shop_order.cancellation_requested.shop.intro', { number: number, shop: shopName }) }}}
+
+{{{ t('emails.shop_order.cancellation_requested.shop.next') }}}
+
+{{{ t('emails.shop_order.cancellation_requested.shop.action') }}}:
+{{{ link }}}
+
+{{{ t('emails.shop_order.placed.shop.footer') }}}

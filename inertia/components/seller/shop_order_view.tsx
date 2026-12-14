@@ -121,6 +121,7 @@ export type SellerShopOrder = {
     // The reference the courier was sent, a cancellation asked, why a booking failed (6c-ii).
     courier_reference: string | null
     cancel_requested_at: string | null
+    cancel_requested_by: string | null
     booking_failure: { code: string | null; fields: string[] } | null
   } | null
   timeline: { type: string; at: string }[]
@@ -157,6 +158,8 @@ const EVENT_LABEL: Record<string, Parameters<typeof t>[0]> = {
   'shop_order.items_rejected': 'seller.order.event.shop_order_items_rejected',
   'shop_order.rejected': 'seller.order.event.shop_order_rejected',
   'shop_order.cancelled': 'seller.order.event.shop_order_cancelled',
+  'shop_order.cancellation_requested': 'seller.order.event.shop_order_cancellation_requested',
+  'shop_order.cancellation_declined': 'seller.order.event.shop_order_cancellation_declined',
   'shipment.packed': 'seller.order.event.shipment_packed',
   'shipment.shipped': 'seller.order.event.shipment_shipped',
   'shipment.tracking_updated': 'seller.order.event.shipment_tracking_updated',

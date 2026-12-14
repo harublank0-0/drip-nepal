@@ -27,6 +27,8 @@ import type {
   ShopOrderCancelled,
   ShopOrderCodReminder,
   ShopOrderCustomerCancelled,
+  ShopOrderCancellationRequested,
+  ShopOrderCancellationDeclined,
   ShopOrderPlaced,
   ShopOrderRejected,
   UserTokenIssued,
@@ -158,12 +160,16 @@ export async function dispatchNotification(payload: DispatchPayload): Promise<Di
     payload.event === 'shop_order.accepted' ||
     payload.event === 'shop_order.rejected' ||
     payload.event === 'shop_order.cancelled' ||
+    payload.event === 'shop_order.cancellation_declined' ||
     payload.event === 'payment.cod_collected'
   ) {
     return dispatchShopOrderCustomerNotice(payload)
   }
-  if (payload.event === 'shop_order.customer_cancelled') {
-    return dispatchShopOrderCustomerCancelled(payload)
+  if (
+    payload.event === 'shop_order.customer_cancelled' ||
+    payload.event === 'shop_order.cancellation_requested'
+  ) {
+    return dispatchShopOrderCancellation(payload)
   }
   if (payload.event === 'shipment.updated') return dispatchShipmentNotice(payload)
   if (payload.event === 'shop_order.cod_outcome_reminder') {
@@ -463,9 +469,14 @@ function dispatchShopOrderCodReminder(
   })
 }
 
-// The shop's notice of a cancellation by the customer, to its addresses as the "new order" email.
-function dispatchShopOrderCustomerCancelled(
-  payload: ShopOrderCustomerCancelled & JobEnvelope
+// The shop's notices of a customer's cancellation, to its addresses as the "new order" email.
+const SHOP_CANCELLATION_TEMPLATES = {
+  'shop_order.customer_cancelled': 'shop_order.cancelled.shop',
+  'shop_order.cancellation_requested': 'shop_order.cancellation_requested.shop',
+} as const
+
+function dispatchShopOrderCancellation(
+  payload: (ShopOrderCustomerCancelled | ShopOrderCancellationRequested) & JobEnvelope
 ): Promise<DispatchOutcome> {
   const ids = { shop_order_id: payload.shop_order_id }
   return jobTx(async (trx) => {
@@ -475,7 +486,10 @@ function dispatchShopOrderCustomerCancelled(
       notDispatched(ids, 'order_missing', payload.request_id)
       return { kind: 'dropped', reason: 'order_missing' } as const
     }
-    return dispatchToShop(trx, payload, shopOrder.id, 'shop_order.cancelled.shop', shop)
+    const template = SHOP_CANCELLATION_TEMPLATES[payload.event]
+    // A request is its own event; a cancellation happens once to a shop order.
+    const eventId = 'order_event_id' in payload ? payload.order_event_id : shopOrder.id
+    return dispatchToShop(trx, payload, eventId, template, shop)
   })
 }
 
@@ -483,6 +497,7 @@ type ShopOrderCustomerNotice =
   | ShopOrderAccepted
   | ShopOrderRejected
   | ShopOrderCancelled
+  | ShopOrderCancellationDeclined
   | CodCollected
 
 // The template of each shop order notice that goes to the order's customer.
@@ -490,6 +505,7 @@ const SHOP_ORDER_CUSTOMER_TEMPLATES: Record<ShopOrderCustomerNotice['event'], Em
   'shop_order.accepted': 'shop_order.accepted.customer',
   'shop_order.rejected': 'shop_order.rejected.customer',
   'shop_order.cancelled': 'shop_order.cancelled.customer',
+  'shop_order.cancellation_declined': 'shop_order.cancellation_declined.customer',
   'payment.cod_collected': 'payment.cod_collected.customer',
 }
 
@@ -504,7 +520,9 @@ function dispatchShopOrderCustomerNotice(
       notDispatched(ids, 'order_missing', payload.request_id)
       return { kind: 'dropped', reason: 'order_missing' } as const
     }
-    const dedupeKey = `${customer.shopOrderId}:${template}:${customer.customerUserId ?? 'guest'}`
+    // The courier can refuse more than once, and each time the customer is told.
+    const eventId = 'order_event_id' in payload ? payload.order_event_id : customer.shopOrderId
+    const dedupeKey = `${eventId}:${template}:${customer.customerUserId ?? 'guest'}`
 
     if (await alreadyDispatched(trx, dedupeKey)) return { kind: 'duplicate' } as const
     // A guest may give no email; the shop order is accepted or rejected all the same.
@@ -520,7 +538,7 @@ function dispatchShopOrderCustomerNotice(
       email: customer.email,
     })
     if (!row) return { kind: 'duplicate' } as const
-    await queueSend(trx, payload, row.id, customer.shopOrderId)
+    await queueSend(trx, payload, row.id, eventId)
     return { kind: 'queued', deliveryId: row.id, deliveryIds: [row.id] } as const
   })
 }

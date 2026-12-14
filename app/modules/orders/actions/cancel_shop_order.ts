@@ -1,16 +1,15 @@
-import { DomainError, InvalidStateTransition } from '#exceptions/domain_error'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import { DomainError } from '#exceptions/domain_error'
 import { recordAudit } from '#modules/audit/actions/record_audit'
-import { releaseForOrderItems } from '#modules/inventory/actions/release_for_order_items'
-import { cancelCodPayment } from '#modules/payments/actions/cancel_cod_payment'
+import { courierCapabilitiesOf } from '#modules/logistics/actions/courier_calls'
 import type { Actor } from '#modules/platform/actor'
+import { raiseAlert } from '#modules/platform/alerts'
 import { idempotentTx, type IdempotencyScope } from '#modules/platform/idempotency'
 import { sendJob } from '#modules/platform/jobs'
-import { allowedTargets, assertTransition } from '#modules/platform/state_machine'
 import { conflict, lockShipmentChain } from '#modules/orders/actions/book_courier_shipment'
 import { cancelFailedBooking } from '#modules/orders/actions/courier_bookings'
-import { recomputeOrderStatus } from '#modules/orders/actions/recompute_order_status'
+import { endShopOrderForCustomer } from '#modules/orders/actions/end_for_customer'
 import { customerCancelAnswer, type CancelAnswer } from '#modules/orders/domain/customer_cancel'
-import { SHOP_ORDER } from '#modules/orders/domain/shop_order_machine'
 import type { CustomerCancelReason } from '#shared/constants/orders'
 
 /*
@@ -19,6 +18,11 @@ import type { CustomerCancelReason } from '#shared/constants/orders'
  * is dispatched, in one request transaction behind its idempotency key (⚷), with
  * the locks of 05 §4.4 as a rejection takes them: the parent order, the shop
  * order, its live shipment, the COD payment, then stock and reservations.
+ *
+ * A parcel already booked is not cancelled here: the request is recorded as the
+ * shop order's on the shipment, the courier's staff are asked by the job that
+ * writes on the parcel (05 §6.3 "Without `cancellation`"), and the customer and
+ * the shop are told what happens (T-FUL-111).
  *
  * The order must be the caller's: a signed-in customer's own, or a guest's
  * (`customerUserId: null`, the controller having checked the browser and the
@@ -29,16 +33,13 @@ import type { CustomerCancelReason } from '#shared/constants/orders'
  * `WHERE status = :from`, so of a cancellation and an acceptance exactly one
  * succeeds (AC-FR-ORD-002-3).
  *
- * In that transaction: the shop order `cancelled` (`customer_cancelled`); every
- * remaining unit `cancelled_quantity`; the COD payment cancelled; the
- * reservations released; a booking the courier refused ended; the
- * `shop_order.cancelled` event with the customer's reason; the parent's status;
- * the audit row; and the emails to the customer and the shop, as jobs.
+ * What a cancellation at once does is `endShopOrderForCustomer`, plus ending a
+ * booking the courier refused.
  */
 
-const REFUSAL: Record<Exclude<CancelAnswer, 'now'>, string> = {
+const REFUSAL: Record<Exclude<CancelAnswer, 'now' | 'ask_courier'>, string> = {
+  requested: 'You have already asked to cancel this parcel.',
   booking_in_progress: 'The courier booking is being sent. Try again in a few minutes.',
-  booked: 'The courier has been booked for this parcel. Contact us to cancel it.',
   dispatched: 'This parcel has been sent, so it can no longer be cancelled.',
   closed: 'This order can no longer be cancelled.',
 }
@@ -83,91 +84,110 @@ export async function cancelShopOrderByCustomer(
     }
     const { order, shopOrder, shipment } = await lockShipmentChain(trx, command.shopOrderNumber)
     const from: string = shopOrder.status
-    const answer = customerCancelAnswer(shopOrder.status, shipment?.status ?? null)
-    if (answer !== 'now') throw conflict(from, REFUSAL[answer])
-    assertTransition(SHOP_ORDER, shopOrder.status, 'cancelled')
-
-    const moved = await trx
-      .from('shop_orders')
-      .where({ id: shopOrder.id, status: from })
-      .update({
-        status: 'cancelled',
-        cancel_reason: 'customer_cancelled',
-        cancelled_at: trx.raw('now()'),
-        version: trx.raw('version + 1'),
-        updated_at: trx.raw('now()'),
+    const answer = customerCancelAnswer(
+      shopOrder.status,
+      shipment?.status ?? null,
+      shipment?.cancel_requested_by ?? null
+    )
+    if (answer === 'ask_courier') {
+      await askCourier(trx, {
+        order,
+        shopOrder,
+        shipment: shipment!,
+        actor,
+        reason: command.reason,
       })
-      .returning('id')
-    if (moved.length !== 1) {
-      throw new InvalidStateTransition(from, allowedTargets(SHOP_ORDER, shopOrder.status))
+      return answered(command.shopOrderNumber, 'cancellation_requested')
     }
-    const lines: { id: string }[] = await trx
-      .from('order_items')
-      .where('shop_order_id', shopOrder.id)
-      .orderBy('id', 'asc')
-      .select('id')
-    await trx
-      .from('order_items')
-      .where('shop_order_id', shopOrder.id)
-      .update({
-        cancelled_quantity: trx.raw('quantity - rejected_quantity - returned_quantity'),
-        updated_at: trx.raw('now()'),
-      })
-    await cancelCodPayment(trx, shopOrder.id)
-    await releaseForOrderItems(trx, {
-      shopId: shopOrder.shop_id,
-      orderItemIds: lines.map((line) => line.id),
-      reason: 'customer_cancelled',
-      actorUserId: command.customerUserId,
-      requestId: context.requestId,
-    })
+    if (answer !== 'now') throw conflict(from, REFUSAL[answer])
+
+    await endShopOrderForCustomer(trx, { order, shopOrder, actor, reason: command.reason })
     // A booking the courier refused ends with the order (05 §6.3); no courier was asked.
     if (shipment?.status === 'booking_failed') {
       await cancelFailedBooking(trx, shipment, { ...actor, type: 'system', userId: null })
     }
-    await trx.table('order_events').insert({
+    return answered(command.shopOrderNumber, 'cancelled')
+  })
+}
+
+const answered = (number: string, status: 'cancelled' | 'cancellation_requested') => ({
+  status: 200,
+  body: { data: { number, status } },
+})
+
+// Records the customer's request on a booked parcel and asks the courier's staff (05 §6.3).
+async function askCourier(
+  trx: TransactionClientContract,
+  command: {
+    order: { id: string }
+    shopOrder: { id: string; shop_id: string; status: string }
+    shipment: { id: string; logistics_account_id: string | null }
+    actor: Actor
+    reason: CustomerCancelReason
+  }
+) {
+  const { order, shopOrder, shipment, actor, reason } = command
+  const account = await trx
+    .from('logistics_accounts')
+    .where('id', shipment.logistics_account_id!)
+    .select('provider_code')
+    .first()
+  if (courierCapabilitiesOf(account.provider_code)?.cancellation) {
+    // No R1 courier cancels by API; the job for one that does comes with that courier.
+    throw conflict(shopOrder.status, 'Contact us to cancel this parcel.')
+  }
+  await trx
+    .from('shipments')
+    .where({ id: shipment.id, status: 'booked' })
+    .update({
+      // A request the shop already made stays in time, so its comment is not written twice.
+      cancel_requested_at: trx.raw('coalesce(cancel_requested_at, now())'),
+      cancel_requested_by: 'shop_order',
+      version: trx.raw('version + 1'),
+      updated_at: trx.raw('now()'),
+    })
+  await sendJob(trx, 'orders.request_courier_cancellation', {
+    shipment_id: shipment.id,
+    shop_id: shopOrder.shop_id,
+    request_id: actor.requestId,
+    causation_id: null,
+  })
+  raiseAlert(
+    'courier.cancellation_requested',
+    { shipment_id: shipment.id, requested_by: 'shop_order' },
+    trx
+  )
+  const [event] = await trx
+    .table('order_events')
+    .insert({
       order_id: order.id,
       shop_order_id: shopOrder.id,
-      type: 'shop_order.cancelled',
+      type: 'shop_order.cancellation_requested',
       visibility: 'customer',
-      data: JSON.stringify({
-        from,
-        to: 'cancelled',
-        cancel_reason: 'customer_cancelled',
-        customer_reason: command.reason,
-      }),
+      // The reason is kept here until the courier answers; the cancellation's event takes it.
+      data: JSON.stringify({ customer_reason: reason }),
       actor_type: 'customer',
-      actor_user_id: command.customerUserId,
+      actor_user_id: actor.userId,
     })
-    await recomputeOrderStatus(trx, order, actor)
-    await recordAudit(trx, {
-      actorType: 'customer',
-      actorUserId: command.customerUserId,
-      actorRole: null,
-      requestId: context.requestId,
-      ipHash: context.ipHash ?? null,
-      action: 'shop_order.cancel',
-      subjectType: 'shop_order',
-      subjectId: shopOrder.id,
-      shopId: shopOrder.shop_id,
-      changes: {
-        status: { from, to: 'cancelled' },
-        cancel_reason: 'customer_cancelled',
-        customer_reason: command.reason,
-      },
-    })
-    // The customer's confirmation, and the shop's notice not to send it.
-    for (const event of ['shop_order.cancelled', 'shop_order.customer_cancelled'] as const) {
-      await sendJob(trx, 'notifications.dispatch', {
-        event,
-        shop_order_id: shopOrder.id,
-        request_id: context.requestId,
-        causation_id: null,
-      })
-    }
-    return {
-      status: 200,
-      body: { data: { number: command.shopOrderNumber, status: 'cancelled' as const } },
-    }
+    .returning('id')
+  await recordAudit(trx, {
+    actorType: 'customer',
+    actorUserId: actor.userId,
+    actorRole: null,
+    requestId: actor.requestId,
+    ipHash: actor.ipHash ?? null,
+    action: 'shipment.cancel_request',
+    subjectType: 'shipment',
+    subjectId: shipment.id,
+    shopId: shopOrder.shop_id,
+    changes: { cancel_requested_by: 'shop_order', customer_reason: reason },
+  })
+  // The shop's notice not to hand the parcel over.
+  await sendJob(trx, 'notifications.dispatch', {
+    event: 'shop_order.cancellation_requested',
+    order_event_id: String(event.id),
+    shop_order_id: shopOrder.id,
+    request_id: actor.requestId,
+    causation_id: null,
   })
 }

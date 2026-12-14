@@ -30,12 +30,14 @@ const PHONE_ID = 'cancel-phone'
 export default function CancelDialog({
   orderNumber,
   shopOrderNumber,
+  byCourier,
   open,
   onOpenChange,
   opener,
 }: {
   orderNumber: string
   shopOrderNumber: string
+  byCourier: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
   // The button that opened the dialog.
@@ -81,23 +83,22 @@ export default function CancelDialog({
       headers: { 'Idempotency-Key': key },
       timeout: 30_000,
     }
-    // Two operations that answer different shapes: only that it worked matters here.
-    const send = async (): Promise<void> => {
-      if (guest) {
-        await client.request('cancelTrackedShopOrder', {
-          ...options,
-          body: { reason, phone: e164! },
-        })
-      } else {
-        await client.request('cancelMyShopOrder', { ...options, body: { reason } })
-      }
+    const send = async () => {
+      const answer = guest
+        ? await client.request('cancelTrackedShopOrder', {
+            ...options,
+            body: { reason, phone: e164! },
+          })
+        : await client.request('cancelMyShopOrder', { ...options, body: { reason } })
+      return answer.data.status
     }
     const outcome = await mutation.run(send)
     if (!outcome) return
     if (outcome.ok) {
       over.current = 'cancelled'
       onOpenChange(false)
-      announce(t('track.cancel.done'))
+      // What the server did, which the page's own state may be behind on.
+      announce(t(outcome.data === 'cancelled' ? 'track.cancel.done' : 'track.cancel.asked'))
       router.reload()
       return
     }
@@ -128,7 +129,7 @@ export default function CancelDialog({
         ;(button ?? document.querySelector<HTMLElement>('#main h1'))?.focus()
       }}
       title={t('track.cancel.title', { number: shopOrderNumber })}
-      consequence={t('track.cancel.consequence')}
+      consequence={t(byCourier ? 'track.cancel.consequence_courier' : 'track.cancel.consequence')}
       confirmLabel={t('track.cancel.open')}
       pendingLabel={t('track.cancel.pending')}
       dismissLabel={t('track.cancel.keep')}

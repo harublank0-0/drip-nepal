@@ -1,4 +1,4 @@
-import { customerCancelAnswer } from '#modules/orders/domain/customer_cancel'
+import { cancellationJson } from '#transformers/orders/cancellation_json'
 import type { TrackedOrder, TrackedShipment } from '#modules/orders/queries'
 import {
   confirmationShopOrderJson,
@@ -51,8 +51,7 @@ export function trackedOrderJson(order: TrackedOrder, now: Date = new Date()) {
       ...confirmationShopOrderJson(order.paymentMethod, shopOrder, now),
       status: shopOrder.status,
       shipment: shipmentJson(shopOrder.shipment),
-      can_cancel:
-        customerCancelAnswer(shopOrder.status, shopOrder.shipment?.status ?? null) === 'now',
+      ...cancellationJson(shopOrder),
     })),
     events: order.events.map((event) => ({
       type: event.type,

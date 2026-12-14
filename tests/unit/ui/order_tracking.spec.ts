@@ -99,6 +99,11 @@ test.group('T-ORD-013 the words of the tracking page', () => {
   }) => {
     assert.equal(eventKeyOf('order.placed'), 'order_placed')
     assert.equal(eventKeyOf('shop_order.accepted'), 'shop_order_accepted')
+    assert.equal(
+      eventKeyOf('shop_order.cancellation_requested'),
+      'shop_order_cancellation_requested'
+    )
+    assert.equal(eventKeyOf('shop_order.cancellation_declined'), 'shop_order_cancellation_declined')
     assert.equal(eventKeyOf('shipment.shipped'), 'shipment_shipped')
     for (const unknown of ['order.note', 'shop_order.placed', 'toString', '__proto__', '']) {
       assert.equal(eventKeyOf(unknown), 'other', unknown)

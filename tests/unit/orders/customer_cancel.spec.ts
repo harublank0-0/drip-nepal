@@ -22,7 +22,7 @@ test.group('T-ORD-112 whether a customer can cancel a package', () => {
       booking_failed: 'now',
       booking_requested: 'booking_in_progress',
       needs_reconciliation: 'booking_in_progress',
-      booked: 'booked',
+      booked: 'ask_courier',
       shipped: 'dispatched',
       out_for_delivery: 'dispatched',
       delivered: 'dispatched',
@@ -37,6 +37,14 @@ test.group('T-ORD-112 whether a customer can cancel a package', () => {
         String(shipment)
       )
     }
+  })
+
+  test('T-ORD-112 a booked parcel is asked about once; the shop’s own request does not count', ({
+    assert,
+  }) => {
+    assert.equal(customerCancelAnswer('accepted', 'booked', null), 'ask_courier')
+    assert.equal(customerCancelAnswer('accepted', 'booked', 'vendor'), 'ask_courier')
+    assert.equal(customerCancelAnswer('accepted', 'booked', 'shop_order'), 'requested')
   })
 
   test('T-ORD-112 a package that ended, or is not yet paid, has nothing to cancel', ({

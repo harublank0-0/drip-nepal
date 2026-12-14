@@ -24,6 +24,7 @@ import {
   readParcelHistory,
   type CourierParcelDetail,
 } from '#modules/logistics/actions/courier_calls'
+import { tellCancellationDeclined } from '#modules/orders/actions/end_for_customer'
 import { remindCodOutcome } from '#modules/orders/actions/remind_cod_outcome'
 import { COURIER_SHIPMENT, MAX_DELIVERY_ATTEMPTS } from '#modules/orders/domain/shipment_machine'
 import type { ShipmentStatus } from '#modules/orders/domain/shipment_status'
@@ -415,6 +416,19 @@ async function applyStatus(
     if (problems.length > 0) throw new StockConsumptionFailed(problems)
     patch.shipped_at = occurred
     patch.attempt_count = 1
+    if (current.cancel_requested_by === 'shop_order') {
+      // The customer asked to cancel: they are told it is on its way (05 §6.3).
+      const owner = await trx
+        .from('shop_orders')
+        .where('id', current.shop_order_id)
+        .select('order_id')
+        .firstOrFail()
+      await tellCancellationDeclined(trx, {
+        orderId: owner.order_id,
+        shopOrderId: current.shop_order_id,
+        actor: { type: 'system', userId: null, role: null, requestId },
+      })
+    }
     if (current.cancel_requested_at) {
       patch.cancel_requested_at = null
       patch.cancel_requested_by = null

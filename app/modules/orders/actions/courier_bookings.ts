@@ -17,12 +17,17 @@ import { sendJob } from '#modules/platform/jobs'
 import { withTx } from '#modules/platform/tx'
 import { lockShipmentChain } from '#modules/orders/actions/book_courier_shipment'
 import {
+  endShopOrderForCustomer,
+  tellCancellationDeclined,
+} from '#modules/orders/actions/end_for_customer'
+import {
   liveShipmentOf,
   sellerShopOrder,
   shipmentById,
   type ShipmentRow,
   type ShipmentView,
 } from '#modules/orders/queries'
+import type { CustomerCancelReason } from '#shared/constants/orders'
 
 /*
  * The courier booking operations around `bookCourierShipment` (docs/06 §13.8,
@@ -69,6 +74,23 @@ async function shipmentEvent(
           : 'system',
     actor_user_id: actor.type === 'system' ? null : actor.userId,
   })
+}
+
+// The reason the customer gave when they asked about a booked parcel. Without their request,
+// the shop order's cancellation is another's (M7's adminCancelShopOrder), not built yet.
+async function customerReason(trx: TransactionClientContract, shopOrderId: string) {
+  const event = await trx
+    .from('order_events')
+    .where({ shop_order_id: shopOrderId, type: 'shop_order.cancellation_requested' })
+    .orderBy('id', 'desc')
+    .first()
+  if (!event) {
+    throw conflict(
+      'booked',
+      'This cancellation also ends the shop order, which is not available yet.'
+    )
+  }
+  return event.data.customer_reason as CustomerCancelReason
 }
 
 // `booking_failed` → `cancelled`, with a new `pending` shipment so the vendor can book again.
@@ -206,7 +228,7 @@ export async function resolveCourierBooking<T>(
   }
 ) {
   return idempotentTx(context.idempotency, async (trx) => {
-    const { shipment } = await lockShipmentChain(trx, command.shopOrderNumber)
+    const { order, shopOrder, shipment } = await lockShipmentChain(trx, command.shopOrderNumber)
     if (!shipment) throw conflict('none', 'This parcel has no courier booking.')
     const flags = await context.ownShop(trx, [shipment.shop_id])
     if (!shipment.logistics_account_id) {
@@ -289,17 +311,28 @@ export async function resolveCourierBooking<T>(
             version: trx.raw('version + 1'),
             updated_at: trx.raw('now()'),
           })
-      } else {
-        if (shipment.cancel_requested_by !== 'vendor') {
-          // A shop order's own cancellation request comes with M7's adminCancelShopOrder.
-          throw conflict(
-            'booked',
-            'This cancellation also ends the shop order, which is not available yet.'
-          )
+        if (shipment.cancel_requested_by === 'shop_order') {
+          await tellCancellationDeclined(trx, {
+            orderId: order.id,
+            shopOrderId: shopOrder.id,
+            actor: context.actor,
+          })
         }
+      } else {
         action = 'shipment.cancel'
-        resultId = await cancelFailedBooking(trx, shipment, context.actor)
-        changes.new_shipment_id = resultId
+        if (shipment.cancel_requested_by === 'shop_order') {
+          // The shop order ends with its parcel (05 §6.3): first, so no new parcel is opened.
+          await endShopOrderForCustomer(trx, {
+            order,
+            shopOrder,
+            actor: context.actor,
+            reason: await customerReason(trx, shopOrder.id),
+          })
+          resultId = await cancelFailedBooking(trx, shipment, context.actor)
+        } else {
+          resultId = await cancelFailedBooking(trx, shipment, context.actor)
+          changes.new_shipment_id = resultId
+        }
       }
     }
     await recordAudit(trx, {

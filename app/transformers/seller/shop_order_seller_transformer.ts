@@ -155,6 +155,7 @@ function shipmentJson(shipment: SellerShipment | null) {
     // failed, the courier's normalised reason and the fields it named (R1-S part 6c-ii).
     courier_reference: shipment.merchantReference?.replaceAll('-', '') ?? null,
     cancel_requested_at: shipment.cancelRequestedAt?.toISOString() ?? null,
+    cancel_requested_by: shipment.cancelRequestedBy,
     booking_failure: shipment.bookingFailure,
   }
 }

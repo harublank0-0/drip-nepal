@@ -12,9 +12,12 @@ const CancelDialog = lazy(() => import('~/components/track/cancel_dialog'))
 export function CancelPackage({
   orderNumber,
   shopOrderNumber,
+  byCourier,
 }: {
   orderNumber: string
   shopOrderNumber: string
+  // A courier is booked, so cancelling asks them first.
+  byCourier: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [wanted, setWanted] = useState(false)
@@ -38,6 +41,7 @@ export function CancelPackage({
           <CancelDialog
             orderNumber={orderNumber}
             shopOrderNumber={shopOrderNumber}
+            byCourier={byCourier}
             open={open}
             onOpenChange={setOpen}
             opener={button}

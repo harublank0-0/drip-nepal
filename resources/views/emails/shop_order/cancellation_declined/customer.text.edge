@@ -1,0 +1,10 @@
+{{--
+  shop_order.cancellation_declined.customer, the plain-text part (AC-FR-NOT-001-3). A
+  text-only template: it prints the raw values, because text/plain has no markup context
+  (docs/07 TM-11, docs/09 §11.2). Values: those of the HTML part.
+--}}
+{{{ t('emails.shop_order.cancellation_declined.customer.intro', { shop: shopName, number: number }) }}}
+
+{{{ t('emails.shop_order.cancellation_declined.customer.refuse', {}) }}}
+
+@include('emails/partials/parcel.text')

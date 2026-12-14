@@ -305,6 +305,7 @@ test.group('T-ORD-015 the account orders API', (group) => {
             ],
             // Waiting for the shop, so it can be cancelled (T-ORD-112).
             can_cancel: true,
+            cancellation: null,
           },
         ],
       },

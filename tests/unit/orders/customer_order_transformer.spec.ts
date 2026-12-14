@@ -35,6 +35,7 @@ const shipment = (overrides: Partial<TrackedShipment> = {}): TrackedShipment => 
   trackingUrl: 'https://courier.example/track/NCM123456',
   shippedAt: new Date('2026-12-01T09:12:00.000Z'),
   deliveredAt: null,
+  cancelRequestedBy: null,
   ...overrides,
 })
 
@@ -118,6 +119,7 @@ test.group('T-ORD-015 the account order as the answer gets it', () => {
       'payment',
       'timeline',
       'can_cancel',
+      'cancellation',
     ])
     assert.sameMembers(Object.keys(first.shop), ['slug', 'name'])
     assert.sameMembers(Object.keys(first.items[0]), [

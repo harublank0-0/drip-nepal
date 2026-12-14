@@ -18,7 +18,9 @@ import {
   orderEmail,
   shipmentEventEmail,
   shopOrderCustomerEmail,
+  liveParcel,
   shopOrderEmail,
+  type TrackedShipment,
   type CodOutcome,
   type OrderEmail,
   type ShipmentEventEmail,
@@ -113,11 +115,20 @@ import { isAccountNotice } from '#modules/notifications/jobs/dispatch'
  * characters. Log lines hold IDs only (docs/09 §7.2).
  */
 
+// The parcel states in which a refused cancellation's "it is still on its way" is true.
+const STILL_COMING: ReadonlySet<string> = new Set([
+  'booked',
+  'shipped',
+  'out_for_delivery',
+  'delivery_failed',
+])
+
 // The templates of the customer's notices of one shop order (`shopOrderCustomerSendable`).
 const SHOP_ORDER_CUSTOMER_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
   'shop_order.accepted.customer',
   'shop_order.rejected.customer',
   'shop_order.cancelled.customer',
+  'shop_order.cancellation_declined.customer',
   'payment.cod_collected.customer',
 ])
 
@@ -182,7 +193,12 @@ type Recipient =
   | { kind: 'token'; token: TokenEmail | null }
   | { kind: 'account'; account: AccountEmail | null }
   | { kind: 'order'; order: OrderEmail | null }
-  | { kind: 'shop_order_customer'; data: ShopOrderCustomerEmail | null }
+  | {
+      kind: 'shop_order_customer'
+      data: ShopOrderCustomerEmail | null
+      // Read for a refused cancellation only.
+      parcel: TrackedShipment | null
+    }
   | {
       kind: 'shipment_customer'
       data: ShopOrderCustomerEmail | null
@@ -196,9 +212,11 @@ type Recipient =
       owner: AccountEmail | null
     }
   | {
-      // The customer cancelled: the shop's notice, to the addresses of the "new order" email.
+      // The customer cancelled, or asked to: the shop's notice, to the addresses of the
+      // "new order" email. The parcel is read for a request only.
       kind: 'shop_cancelled'
       shopOrder: ShopOrderEmail | null
+      parcel: TrackedShipment | null
       shop: ShopContact | null
       owner: AccountEmail | null
     }
@@ -346,18 +364,30 @@ async function readRecipient(
     payload.event === 'shop_order.accepted' ||
     payload.event === 'shop_order.rejected' ||
     payload.event === 'shop_order.cancelled' ||
+    payload.event === 'shop_order.cancellation_declined' ||
     payload.event === 'payment.cod_collected'
   ) {
     return {
       kind: 'shop_order_customer',
       data: await shopOrderCustomerEmail(payload.shop_order_id, { client }),
+      parcel:
+        payload.event === 'shop_order.cancellation_declined'
+          ? await liveParcel(payload.shop_order_id, { client })
+          : null,
     }
   }
-  if (payload.event === 'shop_order.customer_cancelled') {
+  if (
+    payload.event === 'shop_order.customer_cancelled' ||
+    payload.event === 'shop_order.cancellation_requested'
+  ) {
     const shopOrder = await shopOrderEmail(payload.shop_order_id, { client })
     return {
       kind: 'shop_cancelled',
       shopOrder,
+      parcel:
+        payload.event === 'shop_order.cancellation_requested'
+          ? await liveParcel(payload.shop_order_id, { client })
+          : null,
       shop: shopOrder ? await shopContact(shopOrder.shopId, { client }) : null,
       owner:
         row.recipient_user_id === null
@@ -595,8 +625,15 @@ function shopCancelledSendable(
   row: ClaimedRow,
   recipient: Extract<Recipient, { kind: 'shop_cancelled' }>
 ): Ready | { reason: string } {
-  const { shopOrder, shop, owner } = recipient
+  const { shopOrder, shop, owner, parcel } = recipient
   if (!shopOrder || !shop) return { reason: 'order_missing' }
+  // "Do not hand it over" only while the courier is still being asked.
+  if (
+    row.template === 'shop_order.cancellation_requested.shop' &&
+    !(parcel?.status === 'booked' && parcel.cancelRequestedBy === 'shop_order')
+  ) {
+    return { reason: 'superseded' }
+  }
   const address = shopAddress(row, shop, owner)
   if ('reason' in address) return address
   return { to: address.to, values: shopCancelledValues(shopOrder, shop) }
@@ -619,12 +656,23 @@ function sendable(
     return shopOrderSendable(row, recipient)
   }
   if (recipient.kind === 'shop_order_customer' && SHOP_ORDER_CUSTOMER_TEMPLATES.has(template)) {
+    // "It is still on its way" is wrong once it arrived, turned back or was cancelled after all.
+    if (
+      template === 'shop_order.cancellation_declined.customer' &&
+      (recipient.data?.status === 'cancelled' || !STILL_COMING.has(recipient.parcel?.status ?? ''))
+    ) {
+      return { reason: 'superseded' }
+    }
     return shopOrderCustomerSendable(row, recipient.data, template)
   }
   if (recipient.kind === 'shipment_customer') {
     return shipmentCustomerSendable(row, recipient, template)
   }
-  if (recipient.kind === 'shop_cancelled' && template === 'shop_order.cancelled.shop') {
+  if (
+    recipient.kind === 'shop_cancelled' &&
+    (template === 'shop_order.cancelled.shop' ||
+      template === 'shop_order.cancellation_requested.shop')
+  ) {
     return shopCancelledSendable(row, recipient)
   }
   if (recipient.kind === 'shop_reminder' && payload.event === 'shop_order.cod_outcome_reminder') {

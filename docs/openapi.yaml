@@ -4275,12 +4275,13 @@ paths:
       tags: [Customer Orders]
       summary: Cancel a package before dispatch
       description: |
-        The signed-in customer cancels one package of their own order while no courier has been
-        asked (01 FR-ORD-002; 05 §6.1): `awaiting_acceptance`, or `accepted` with no live
-        shipment or one that is `pending`, `packed` or `booking_failed`. It releases the stock,
-        cancels the COD payment and emails the customer and the shop. 409
-        `INVALID_STATE_TRANSITION` otherwise. Another customer's order is 404. T-ORD-113,
-        T-ORD-002, T-SEC-002.
+        The signed-in customer cancels one package of their own order until it is dispatched
+        (01 FR-ORD-002; 05 §6.1, §6.3). `awaiting_acceptance`, or `accepted` with no live
+        shipment or one that is `pending`, `packed` or `booking_failed`: cancelled at once,
+        releasing the stock and the COD payment, with emails to the customer and the shop.
+        A `booked` parcel: a `shop_order` request is recorded, the courier is asked and the
+        answer is `cancellation_requested`. 409 `INVALID_STATE_TRANSITION` otherwise. Another
+        customer's order is 404. T-ORD-113, T-FUL-111, T-ORD-002, T-SEC-002.
       x-release: R1·M6
       parameters:
         - $ref: '#/components/parameters/RequestId'
@@ -5007,6 +5008,7 @@ paths:
                             - { type: shop_order.accepted, at: '2026-10-02T10:00:00.000Z' }
                             - { type: shipment.shipped, at: '2026-10-03T09:12:00.000Z' }
                           can_cancel: false
+                          cancellation: null
                         - number: DN-7K3M9QX-2
                           shop: { slug: pokhara-kicks, name: Pokhara Kicks }
                           status: awaiting_acceptance
@@ -5025,6 +5027,7 @@ paths:
                           timeline:
                             - { type: shop_order.placed, at: '2026-10-02T06:00:01.250Z' }
                           can_cancel: true
+                          cancellation: null
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -11180,7 +11183,10 @@ components:
           required: [number, status]
           properties:
             number: { $ref: '#/components/schemas/ShopOrderNumber' }
-            status: { type: string, enum: [cancelled] }
+            status:
+              type: string
+              enum: [cancelled, cancellation_requested]
+              description: '`cancellation_requested` for a booked parcel, whose courier is asked.'
     CancelShopOrderRequest:
       type: object
       additionalProperties: false
@@ -11559,7 +11565,8 @@ components:
     CustomerShopOrder:
       type: object
       additionalProperties: false
-      required: [number, shop, status, late, items, shipment, payment, timeline, can_cancel]
+      required:
+        [number, shop, status, late, items, shipment, payment, timeline, can_cancel, cancellation]
       properties:
         number: { $ref: '#/components/schemas/ShopOrderNumber' }
         shop: { $ref: '#/components/schemas/ShopSummary' }
@@ -11602,8 +11609,14 @@ components:
         can_cancel:
           {
             type: boolean,
-            description: True while `cancelMyShopOrder` is allowed (before a courier is asked; 01 FR-ORD-002).,
+            description: True while `cancelMyShopOrder` is allowed (until the parcel leaves; 01 FR-ORD-002).,
           }
+        cancellation:
+          type: [string, 'null']
+          enum: [ask_courier, requested, null]
+          description: >-
+            `ask_courier` when cancelling asks the courier booked for the parcel; `requested`
+            once that has been done.
     CustomerOrder:
       type: object
       additionalProperties: false
@@ -14074,3 +14087,5 @@ components:
 # 89. Cancel until dispatch (2026-12-14; 06 note 106): `cancelMyShopOrder` moves from
 #     `x-pending-operations` to the paths, `cancelTrackedShopOrder` (proposed) is new, and
 #     `can_cancel` is true while a package can be cancelled.
+# 90. A booked parcel's cancellation (2026-12-14; 06 note 107): the cancel answer's `status` may
+#     be `cancellation_requested`, and `CustomerShopOrder` gains `cancellation`.
