@@ -112,6 +112,7 @@ test.group('T-ORD-013 the tracked order as the page gets it', () => {
       'variant_label',
       'quantity',
       'line_total',
+      'image',
     ])
   })
 

@@ -53,6 +53,7 @@ const shopOrder = (overrides: Partial<CustomerShopOrder> = {}): CustomerShopOrde
       quantity: 2,
       rejectedQuantity: 1,
       unitPriceMinor: 129900,
+      image: null,
     },
   ],
   shipment: null,
@@ -128,6 +129,7 @@ test.group('T-ORD-015 the account order as the answer gets it', () => {
       'quantity',
       'rejected_quantity',
       'unit_price',
+      'image',
     ])
     assert.sameMembers(Object.keys(first.shipment!), [
       'status',
@@ -198,6 +200,7 @@ test.group('T-ORD-015 the account order as the answer gets it', () => {
       quantity: 2,
       rejected_quantity: 1,
       unit_price: { amount_minor: 129900, currency: 'NPR' },
+      image: null,
     })
     assert.deepEqual(first.payment, {
       method: 'cod',

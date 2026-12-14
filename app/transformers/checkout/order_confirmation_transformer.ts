@@ -55,6 +55,7 @@ export function confirmationShopOrderJson(
       variant_label: line.variantLabel,
       quantity: line.quantity,
       line_total: money(line.lineTotalMinor, 'NPR'),
+      image: line.image ?? null,
     })),
     shipping_fee: money(shopOrder.shippingFeeMinor, 'NPR'),
     total: money(shopOrder.totalMinor, 'NPR'),

@@ -1,7 +1,10 @@
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import { mediaPublicUrl } from '#config/storefront'
 import { InvariantViolation } from '#exceptions/programming_errors'
+import { variantPhotos } from '#modules/catalog/queries'
 import { isShopOwnAccount } from '#modules/logistics/queries'
+import { linePhoto, type LinePhoto } from '#modules/orders/domain/line_photo'
 import type { OrderStatus } from '#modules/orders/domain/order_status'
 import type { OrderVerificationMethod } from '#modules/orders/domain/order_verification_method'
 import type { OrderVerificationStatus } from '#modules/orders/domain/order_verification_status'
@@ -411,6 +414,8 @@ type LineRow = {
   variant_label_snapshot: string
   quantity: number
   line_total_minor: string | number
+  variant_id: string
+  image_url_snapshot: string | null
 }
 
 const toLine = (row: LineRow): OrderEmailLine => ({
@@ -432,12 +437,30 @@ async function linesOf(client: Reader, column: 'order_id' | 'shop_order_id', id:
       'product_title_snapshot',
       'variant_label_snapshot',
       'quantity',
-      'line_total_minor'
+      'line_total_minor',
+      'variant_id',
+      'image_url_snapshot'
     )
   return rows
 }
 
-export type OrderConfirmationShopOrder = OrderEmailShopOrder & {
+// Each line's small photo (`linePhoto`), in the order of `rows`; the order pages only.
+async function photosOf(
+  client: Reader,
+  rows: { variant_id: string; image_url_snapshot: string | null }[]
+): Promise<LinePhoto[]> {
+  const photos = await variantPhotos(
+    rows.map((row) => row.variant_id),
+    { client }
+  )
+  return rows.map((row) =>
+    linePhoto(row.image_url_snapshot, photos.get(row.variant_id) ?? [], mediaPublicUrl)
+  )
+}
+
+export type OrderConfirmationShopOrder = Omit<OrderEmailShopOrder, 'lines'> & {
+  // The pages' lines carry a photo; the email's do not ask for one.
+  lines: (OrderEmailLine & { image?: LinePhoto })[]
   status: ShopOrderStatus
   // When the shop must answer by; null until the shop order is awaiting acceptance.
   acceptanceDueAt: Date | null
@@ -446,7 +469,8 @@ export type OrderConfirmationShopOrder = OrderEmailShopOrder & {
 // The shop orders of an order in the order of their positions, each with its lines (email and page).
 async function shopOrdersOf(
   client: Reader,
-  orderId: string
+  orderId: string,
+  { photos = false }: { photos?: boolean } = {}
 ): Promise<OrderConfirmationShopOrder[]> {
   const shopOrders: {
     id: string
@@ -474,6 +498,11 @@ async function shopOrdersOf(
       'acceptance_due_at'
     )
   const lines = await linesOf(client, 'order_id', orderId)
+  const images = photos ? await photosOf(client, lines) : null
+  const withPhotos = lines.map((row, index) => ({
+    shop_order_id: row.shop_order_id,
+    line: images ? { ...toLine(row), image: images[index] } : toLine(row),
+  }))
   return shopOrders.map((shopOrder) => ({
     id: shopOrder.id,
     number: shopOrder.number,
@@ -484,7 +513,7 @@ async function shopOrdersOf(
     estMaxDays: shopOrder.est_max_days_snapshot,
     status: shopOrder.status,
     acceptanceDueAt: shopOrder.acceptance_due_at,
-    lines: lines.filter((line) => line.shop_order_id === shopOrder.id).map(toLine),
+    lines: withPhotos.filter((one) => one.shop_order_id === shopOrder.id).map((one) => one.line),
   }))
 }
 
@@ -612,7 +641,7 @@ export async function orderConfirmation(
   const client = options.client ?? db
   const order = await ownedOrderHead(client, number, owner)
   if (!order) return null
-  return { ...order.head, shopOrders: await shopOrdersOf(client, order.id) }
+  return { ...order.head, shopOrders: await shopOrdersOf(client, order.id, { photos: true }) }
 }
 
 /*
@@ -750,7 +779,7 @@ export async function trackedOrder(
   const client = options.client ?? db
   const order = await ownedOrderHead(client, number, owner)
   if (!order) return null
-  const shopOrders = await shopOrdersOf(client, order.id)
+  const shopOrders = await shopOrdersOf(client, order.id, { photos: true })
   const shipments = await liveShipmentsByShopOrder(
     client,
     shopOrders.map((shopOrder) => shopOrder.id)
@@ -895,6 +924,7 @@ export type CustomerOrderItem = {
   quantity: number
   rejectedQuantity: number
   unitPriceMinor: number
+  image: LinePhoto
 }
 
 export type CustomerOrderPayment = { method: string; status: string; amountMinor: number }
@@ -989,6 +1019,8 @@ export async function customerOrder(
     quantity: number
     rejected_quantity: number
     unit_price_minor: string | number
+    variant_id: string
+    image_url_snapshot: string | null
   }[] = await client
     .from('order_items')
     .where('order_id', order.id)
@@ -1000,8 +1032,12 @@ export async function customerOrder(
       'variant_label_snapshot',
       'quantity',
       'rejected_quantity',
-      'unit_price_minor'
+      'unit_price_minor',
+      'variant_id',
+      'image_url_snapshot'
     )
+  const images = await photosOf(client, items)
+  const imageOf = new Map(items.map((item, index) => [item, images[index]]))
   const shipments = await liveShipmentsByShopOrder(
     client,
     shopOrders.map((shopOrder) => shopOrder.id)
@@ -1060,6 +1096,7 @@ export async function customerOrder(
             quantity: item.quantity,
             rejectedQuantity: item.rejected_quantity,
             unitPriceMinor: Number(item.unit_price_minor),
+            image: imageOf.get(item) ?? null,
           })),
         shipment: shipments.get(shopOrder.id) ?? null,
         payment: {

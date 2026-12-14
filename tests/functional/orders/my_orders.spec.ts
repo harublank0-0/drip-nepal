@@ -293,6 +293,7 @@ test.group('T-ORD-015 the account orders API', (group) => {
               quantity: line.quantity,
               rejected_quantity: 0,
               unit_price: npr(Number(line.unit_price_minor)),
+              image: null,
             })),
             shipment: null,
             payment: {

@@ -95,6 +95,7 @@ function shopOrderJson(shopOrder: CustomerShopOrder, now: Date) {
       quantity: item.quantity,
       rejected_quantity: item.rejectedQuantity,
       unit_price: money(item.unitPriceMinor, 'NPR'),
+      image: item.image,
     })),
     shipment: shipmentJson(shopOrder.shipment),
     payment: {
