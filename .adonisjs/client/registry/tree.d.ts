@@ -85,6 +85,7 @@ export interface ApiDefinition {
   getCourierBookingOptions: typeof routes['getCourierBookingOptions']
   bookCourierShipment: typeof routes['bookCourierShipment']
   cancelCourierBooking: typeof routes['cancelCourierBooking']
+  recordCourierCancellation: typeof routes['recordCourierCancellation']
   adminListLogisticsAccounts: typeof routes['adminListLogisticsAccounts']
   adminCreateLogisticsAccount: typeof routes['adminCreateLogisticsAccount']
   adminRekeyLogisticsAccount: typeof routes['adminRekeyLogisticsAccount']

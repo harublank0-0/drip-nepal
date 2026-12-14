@@ -3,6 +3,7 @@ import { bookCourierShipment } from '#modules/orders/actions/book_courier_shipme
 import {
   cancelCourierBooking,
   courierBookingOptions,
+  recordCourierCancellation,
 } from '#modules/orders/actions/courier_bookings'
 import { livePickupAddresses } from '#modules/shops/actions/pickup_addresses'
 import { assertShopGate, assertShopPermission } from '#modules/shops/permissions'
@@ -18,15 +19,18 @@ import { assertKnownMembers } from '#validators/support/strict_keys'
 import {
   BOOKING_MEMBERS,
   CANCEL_MEMBERS,
+  CANCELLATION_MEMBERS,
   bookCourierShipmentValidator,
   cancelCourierBookingValidator,
   courierBookingOptionsValidator,
+  recordCourierCancellationValidator,
 } from '#validators/seller/logistics'
 
 /*
  * Courier booking from the seller's order page (docs/06 §13.8; M6), under
  * `shop.orders.process` and the orders-process gate: the form's options, the
- * booking, and its cancellation. The booking and cancellation are ⚷.
+ * booking, its cancellation, and the courier's answer to that. All but the
+ * options are ⚷.
  */
 export default class CourierBookingsController {
   // getCourierBookingOptions
@@ -99,6 +103,26 @@ export default class CourierBookingsController {
       {
         actor: sellerActor(ctx),
         idempotency: idempotencyScope(ctx, 'cancelCourierBooking', input),
+        present: (shipment) => ({ data: shipmentJson(shipment) }),
+      }
+    )
+    return sendIdempotent(ctx, result)
+  }
+
+  // recordCourierCancellation ⚷
+  async recordCancellation(ctx: HttpContext) {
+    this.#guards(ctx)
+    assertKnownMembers(ctx.request.body(), CANCELLATION_MEMBERS)
+    const input = await ctx.request.validateUsing(recordCourierCancellationValidator)
+    const result = await recordCourierCancellation(
+      {
+        shopId: ctx.shop.id,
+        shopOrderNumber: ctx.params.shopOrderNumber,
+        outcome: input.outcome,
+      },
+      {
+        actor: sellerActor(ctx),
+        idempotency: idempotencyScope(ctx, 'recordCourierCancellation', input),
         present: (shipment) => ({ data: shipmentJson(shipment) }),
       }
     )

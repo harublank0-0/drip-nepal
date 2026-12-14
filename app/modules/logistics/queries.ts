@@ -56,6 +56,19 @@ export async function shopAccount(shopId: string, accountId: string) {
   return row ? view(row) : null
 }
 
+// Whether the account is the shop's own, not DripNepal's: its courier answers to the shop.
+export async function isShopOwnAccount(
+  accountId: string,
+  shopId: string,
+  client: TransactionClientContract | typeof db = db
+) {
+  const row = await client
+    .from('logistics_accounts')
+    .where({ id: accountId, owner_type: 'shop', shop_id: shopId })
+    .first()
+  return !!row
+}
+
 // The accounts a shop may book through: its active rows of docs/04a §9.10.
 export async function accountsUsableByShop(shopId: string) {
   const rows = await LogisticsAccount.query()

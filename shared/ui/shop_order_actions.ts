@@ -83,7 +83,11 @@ export function offersPhoneConfirmation(
  *   `needs_reconciliation`), and not once the parcel has left.
  * - Nothing for a caller who may not process orders, or without the courier settings.
  */
-export type CourierAction = 'book_courier' | 'cancel_booking'
+export type CourierAction =
+  | 'book_courier'
+  | 'cancel_booking'
+  | 'courier_cancelled'
+  | 'courier_declined'
 
 export type CourierSettingsView = { fulfillment_mode: string; is_enabled: boolean }
 
@@ -95,6 +99,8 @@ export function courierActions(
     status: string
     shipmentStatus: string | null
     cancelRequested: boolean
+    // The shop records the courier's answer: the parcel is on its own account.
+    cancellationRecordable: boolean
     verificationStatus: string
     phoneConfirmationRequired: boolean
   },
@@ -103,7 +109,10 @@ export function courierActions(
 ): CourierAction[] {
   if (!mayProcess || settings === null) return []
   if (order.shipmentStatus === 'booking_failed') return ['cancel_booking']
-  if (order.shipmentStatus === 'booked') return order.cancelRequested ? [] : ['cancel_booking']
+  if (order.shipmentStatus === 'booked') {
+    if (!order.cancelRequested) return ['cancel_booking']
+    return order.cancellationRecordable ? ['courier_cancelled', 'courier_declined'] : []
+  }
   const dispatchHeld =
     VERIFICATION_HOLDS.has(order.verificationStatus) ||
     (order.phoneConfirmationRequired && order.verificationStatus === 'pending')

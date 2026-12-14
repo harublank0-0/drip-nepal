@@ -955,6 +955,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/seller/courier_bookings_controller').default['cancel']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'recordCourierCancellation': {
+    methods: ["POST"]
+    pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/courier-booking/cancellation'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/seller/logistics').recordCourierCancellationValidator)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; shopOrderNumber: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/seller/logistics').recordCourierCancellationValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/seller/courier_bookings_controller').default['recordCancellation']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/seller/courier_bookings_controller').default['recordCancellation']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'adminListLogisticsAccounts': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/admin/logistics/accounts'

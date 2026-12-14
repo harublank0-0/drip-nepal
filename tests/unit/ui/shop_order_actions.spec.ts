@@ -193,7 +193,8 @@ test.group('T-ORD-018 the phone confirmation an order offers', () => {
  * (`courierActions`), table-driven over every shop order status and shipment status: booking
  * for an accepted order whose live shipment is `pending` or `packed`, in a mode that books on
  * an account with booking on, while the verification allows dispatch; cancelling a failed
- * booking or a `booked` one not asked to be cancelled yet; nothing without the permission
+ * booking or a `booked` one not asked to be cancelled yet; once asked, the two answers, only
+ * where the shop may record them (`cancellationRecordable`); nothing without the permission
  * or the settings.
  */
 const VENDOR = { fulfillment_mode: 'vendor', is_enabled: true }
@@ -201,6 +202,7 @@ const order = (overrides: Partial<Parameters<typeof courierActions>[0]> = {}) =>
   status: 'accepted',
   shipmentStatus: 'pending' as string | null,
   cancelRequested: false,
+  cancellationRecordable: false,
   verificationStatus: 'verified',
   phoneConfirmationRequired: true,
   ...overrides,
@@ -235,6 +237,18 @@ test.group('T-UI-035 the courier actions an order offers', () => {
       courierActions(order({ shipmentStatus: 'booked', cancelRequested: true }), VENDOR, true),
       []
     )
+  })
+
+  test('T-UI-035 once asked, the shop records the answer for a parcel on its own account', ({
+    assert,
+  }) => {
+    const asked = order({
+      shipmentStatus: 'booked',
+      cancelRequested: true,
+      cancellationRecordable: true,
+    })
+    assert.deepEqual(courierActions(asked, VENDOR, true), ['courier_cancelled', 'courier_declined'])
+    assert.deepEqual(courierActions(asked, VENDOR, false), [])
   })
 
   test('T-UI-035 booking needs a courier mode with booking on: {label}')

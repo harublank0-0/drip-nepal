@@ -39,6 +39,8 @@ const DONE_MESSAGE: Record<
   phone_confirmed: 'seller.order.phone_confirmed_done',
   booked: 'seller.order.booked_done',
   booking_cancelled: 'seller.order.booking_cancelled_done',
+  courier_cancel_recorded: 'seller.order.courier_answer.cancelled.done',
+  courier_decline_recorded: 'seller.order.courier_answer.cancel_declined.done',
   packed: 'seller.order.fulfil.packed_done',
   shipped: 'seller.order.fulfil.shipped_done',
   tracking_corrected: 'seller.order.fulfil.tracking_corrected_done',

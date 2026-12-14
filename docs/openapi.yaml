@@ -7066,6 +7066,63 @@ paths:
         '422': { $ref: '#/components/responses/UnprocessableContent' }
         '500': { $ref: '#/components/responses/Internal' }
 
+  /api/v1/seller/shops/{shopSlug}/orders/{shopOrderNumber}/courier-booking/cancellation:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+      - $ref: '#/components/parameters/ShopOrderNumber'
+    post:
+      operationId: recordCourierCancellation
+      tags: [Seller]
+      summary: Record the courier's answer to a cancellation (proposed)
+      description: |
+        Proposed name (06 §13.8); decided by the product owner on 2026-12-14.
+        Actor: `shop.orders.process`; gate as `bookCourierShipment`. Scope: `{shopOrderNumber}`
+        inside the shop and released to the vendor, else 404.
+        Rules (05 §6.3): the live shipment is `booked` with a cancellation requested, else 409
+        `INVALID_STATE_TRANSITION`; it is on the shop's own courier account, else 403
+        `FORBIDDEN` (DripNepal's staff record those). `cancelled`: the shop's own request ends
+        the booking and opens a new `pending` shipment; the customer's cancels the shop order
+        (stock, COD payment, emails). `cancel_declined`: the request is cleared and the parcel
+        goes out; a customer who asked is emailed. Audit `shipment.cancel` or
+        `shipment.cancel_decline`. Idempotency: ⚷, 24 h. Release R1·M6.
+      x-release: R1·M6
+      x-proposed: true
+      x-permission: shop.orders.process
+      x-idempotency: { required: true, retention_hours: 24 }
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecordCourierCancellationRequest' }
+            examples:
+              cancelled:
+                summary: The courier cancelled the parcel
+                value: { outcome: cancelled }
+      responses:
+        '200':
+          description: |
+            The shipment: the new `pending` one after the shop's own request, the `cancelled`
+            one after the customer's, or the `booked` one after `cancel_declined`.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Idempotency-Replayed: { $ref: '#/components/headers/Idempotency-Replayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CourierShipmentResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
   /api/v1/admin/logistics/accounts:
     get:
       operationId: adminListLogisticsAccounts
@@ -11806,6 +11863,8 @@ components:
           delivered_at,
           courier_reference,
           cancel_requested_at,
+          cancel_requested_by,
+          cancellation_recordable,
           booking_failure,
         ]
       properties:
@@ -11833,6 +11892,15 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Timestamp'
             - type: 'null'
+        cancel_requested_by:
+          type: [string, 'null']
+          enum: [vendor, shop_order, null]
+          description: Who asked, the shop or the customer (`shop_order`); else `null`.
+        cancellation_recordable:
+          type: boolean
+          description: >-
+            A cancellation waits and the parcel is on the shop's own courier account, so the
+            shop records the answer (`recordCourierCancellation`).
         booking_failure:
           description: |
             While the shipment is `booking_failed`: the newest `book` attempt's normalised reason
@@ -13132,6 +13200,12 @@ components:
       required: [data]
       properties:
         data: { $ref: '#/components/schemas/CourierBookingOptions' }
+    RecordCourierCancellationRequest:
+      type: object
+      additionalProperties: false
+      required: [outcome]
+      properties:
+        outcome: { type: string, enum: [cancelled, cancel_declined] }
     BookCourierShipmentRequest:
       type: object
       description: |
@@ -14089,3 +14163,6 @@ components:
 #     `can_cancel` is true while a package can be cancelled.
 # 90. A booked parcel's cancellation (2026-12-14; 06 note 107): the cancel answer's `status` may
 #     be `cancellation_requested`, and `CustomerShopOrder` gains `cancellation`.
+# 91. The shop records the courier's answer (2026-12-14; 06 note 108): `recordCourierCancellation`
+#     (proposed) is new, and `SellerShipment` gains `cancellation_recordable` and the
+#     `cancel_requested_by` it has answered since 90.

@@ -1,3 +1,5 @@
+import { encryptField } from '#modules/platform/crypto/field_encrypter'
+import { key, send, signIn } from '#tests/support/courier_http'
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import { dispatchNotification } from '#modules/notifications/jobs/dispatch'
@@ -18,6 +20,7 @@ import { customerOrderJson } from '#transformers/orders/customer_order_transform
 import {
   courierWorld,
   fakeCourier,
+  NCM_TOKEN,
   notOwnShop,
   reading,
   type CourierWorld,
@@ -44,13 +47,12 @@ const vendor = (world: CourierWorld): Actor => ({
   requestId: null,
 })
 
-async function bookedWorld(courier: FakeCourier, options: Parameters<typeof courierWorld>[0] = {}) {
-  const world = await courierWorld(options)
+async function book(world: CourierWorld, accountId: string) {
   await bookCourierShipment(
     {
       shopId: world.shopId,
       shopOrderNumber: world.shopOrder.number,
-      accountId: world.accountId,
+      accountId,
       pickupAddressId: world.addressId,
       serviceCode: 'Door2Door',
       originBranchId: world.originBranchId,
@@ -61,7 +63,13 @@ async function bookedWorld(courier: FakeCourier, options: Parameters<typeof cour
   await bookCourierShipmentJob({ shipment_id: world.shipmentId, shop_id: world.shopId }, FIRST_TRY)
   const booked = await db.from('shipments').where('id', world.shipmentId).firstOrFail()
   if (booked.status !== 'booked') throw new Error(`the parcel is ${booked.status}`)
-  return { world, externalId: booked.external_shipment_id as string, courier }
+  return booked.external_shipment_id as string
+}
+
+async function bookedWorld(courier: FakeCourier, options: Parameters<typeof courierWorld>[0] = {}) {
+  const world = await courierWorld(options)
+  const externalId = await book(world, world.accountId)
+  return { world, externalId, courier }
 }
 
 async function ask(world: CourierWorld) {
@@ -337,5 +345,186 @@ test.group('T-FUL-111 a customer cancels a parcel already booked', (group) => {
       after.parcels.map((row) => row.status),
       ['cancelled']
     )
+  })
+})
+
+/*
+ * T-FUL-115 (docs/05 §6.3; product owner 2026-12-14): the shop records what
+ * Nepal Can Move did with a cancellation asked of it, for a parcel booked on the
+ * shop's own account. A parcel on DripNepal's account stays with its staff.
+ */
+const answerPath = (world: CourierWorld, slug = world.slug) =>
+  `/api/v1/seller/shops/${slug}/orders/${world.shopOrder.number}/courier-booking/cancellation`
+
+async function record(
+  world: CourierWorld,
+  outcome: string,
+  headers: Record<string, string> = { 'Idempotency-Key': key() }
+) {
+  const browser = await signIn(world.ownerId)
+  return send(browser, 'POST', answerPath(world), { outcome }, headers)
+}
+
+async function insertPlatformAccount(shopId: string) {
+  const [row] = await db
+    .table('logistics_accounts')
+    .insert({
+      provider_code: 'ncm',
+      owner_type: 'platform',
+      shop_id: null,
+      name: `DripNepal NCM ${key().slice(0, 8)}`,
+      environment: 'sandbox',
+      credentials_enc: encryptField(
+        JSON.stringify({ token: NCM_TOKEN }),
+        'logistics_accounts.credentials_enc'
+      ),
+      status: 'active',
+      verified_at: db.raw('now()'),
+    })
+    .returning('id')
+  await db.table('logistics_account_shops').insert({
+    account_id: row.id,
+    shop_id: shopId,
+    account_owner_type: 'platform',
+    owner_shop_id: null,
+  })
+  return row.id as string
+}
+
+// A parcel booked on DripNepal's account, with its cancellation asked for by the customer.
+async function askedOnPlatform() {
+  const world = await courierWorld({ mode: 'manual' })
+  await db.from('logistics_accounts').where('id', world.accountId).update({ status: 'pending' })
+  const accountId = await insertPlatformAccount(world.shopId)
+  await db.table('shop_logistics_settings').insert({
+    shop_id: world.shopId,
+    fulfillment_mode: 'platform',
+    default_account_id: accountId,
+    default_account_owner_type: 'platform',
+  })
+  await db.rawQuery(
+    `INSERT INTO platform_settings (key, value) VALUES ('platform_account_cod_enabled', 'true'::jsonb)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`
+  )
+  await book(world, accountId)
+  await ask(world)
+  return world
+}
+
+test.group('T-FUL-115 the shop records the courier’s answer to a cancellation', (group) => {
+  let courier: FakeCourier
+
+  group.setup(async () => {
+    await useJobBoss()
+  })
+  group.each.setup(() => {
+    courier = fakeCourier()
+    return () => courier.restore()
+  })
+
+  test('T-FUL-115 "cancelled": the customer’s package is cancelled, once', async ({ assert }) => {
+    const { world } = await bookedWorld(courier)
+    await ask(world)
+    const headers = { 'Idempotency-Key': key() }
+    const response = await record(world, 'cancelled', headers)
+    assert.equal(response.status, 200, response.text)
+    assert.equal(response.body.data.status, 'cancelled')
+
+    const after = await state(world)
+    assert.equal(after.shopOrder.status, 'cancelled')
+    assert.equal(after.shopOrder.cancel_reason, 'customer_cancelled')
+    assert.equal(after.payment.status, 'cancelled')
+    assert.equal(Number(after.stock.reserved), 0)
+    assert.equal(after.cancelled!.actor_type, 'shop_member')
+    assert.includeMembers(after.notices, ['shop_order.cancelled', 'shop_order.customer_cancelled'])
+
+    const replay = await record(world, 'cancelled', headers)
+    assert.equal(replay.status, 200, replay.text)
+    const events = await state(world)
+    assert.lengthOf(
+      events.events.filter((type) => type === 'shop_order.cancelled'),
+      1
+    )
+  })
+
+  test('T-FUL-115 "couldn’t cancel": the parcel goes out and the customer is told', async ({
+    assert,
+  }) => {
+    const { world } = await bookedWorld(courier)
+    await ask(world)
+    const response = await record(world, 'cancel_declined')
+    assert.equal(response.status, 200, response.text)
+    const after = await state(world)
+    assert.equal(after.shopOrder.status, 'accepted')
+    assert.equal(after.parcels[0].status, 'booked')
+    assert.isNull(after.parcels[0].cancel_requested_by)
+    assert.include(after.notices, 'shop_order.cancellation_declined')
+  })
+
+  test('T-FUL-115 the shop’s own request: cancelled, a new parcel opens to book again', async ({
+    assert,
+  }) => {
+    const { world } = await bookedWorld(courier)
+    await cancelCourierBooking(
+      { shopId: world.shopId, shopOrderNumber: world.shopOrder.number, reason: null },
+      { actor: vendor(world), idempotency: null, present: (shipment) => shipment }
+    )
+    const response = await record(world, 'cancelled')
+    assert.equal(response.status, 200, response.text)
+    assert.equal(response.body.data.status, 'pending')
+    const after = await state(world)
+    assert.equal(after.shopOrder.status, 'accepted')
+    assert.sameMembers(
+      after.parcels.map((row) => row.status),
+      ['cancelled', 'pending']
+    )
+  })
+
+  test('T-FUL-115 refused: nothing asked, another shop, DripNepal’s account, an unknown member', async ({
+    assert,
+  }) => {
+    const { world } = await bookedWorld(courier)
+    const nothingAsked = await record(world, 'cancelled')
+    assert.equal(nothingAsked.status, 409, nothingAsked.text)
+
+    await ask(world)
+    const other = await courierWorld()
+    const stranger = await signIn(other.ownerId)
+    const foreign = await send(
+      stranger,
+      'POST',
+      answerPath(world, other.slug),
+      { outcome: 'cancelled' },
+      { 'Idempotency-Key': key() }
+    )
+    assert.equal(foreign.status, 404, foreign.text)
+    const unknown = await record(world, 'booked')
+    assert.equal(unknown.status, 422, unknown.text)
+
+    const platform = await askedOnPlatform()
+    const theirs = await record(platform, 'cancelled')
+    assert.equal(theirs.status, 403, theirs.text)
+    const untouched = await state(platform)
+    assert.equal(untouched.shopOrder.status, 'accepted')
+    assert.equal(untouched.parcels[0].cancel_requested_by, 'shop_order')
+  })
+
+  test('T-FUL-115 the order page says whether the shop may record it', async ({ assert }) => {
+    const { world } = await bookedWorld(courier)
+    const platform = await askedOnPlatform()
+    await ask(world)
+    for (const [each, expected] of [
+      [world, true],
+      [platform, false],
+    ] as const) {
+      const browser = await signIn(each.ownerId)
+      const read = await send(
+        browser,
+        'GET',
+        `/api/v1/seller/shops/${each.slug}/orders/${each.shopOrder.number}`
+      )
+      assert.equal(read.status, 200, read.text)
+      assert.equal(read.body.data.shipment.cancellation_recordable, expected)
+    }
   })
 })
