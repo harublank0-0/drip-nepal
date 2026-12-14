@@ -526,7 +526,6 @@ function shopOrderCustomerSendable(
     return { reason: 'order_missing' }
   }
   // The cancellation and the receipt say what holds now; a hand correction may undo the cash.
-
   if (template === 'shop_order.cancelled.customer' && data.status !== 'cancelled') {
     return { reason: 'superseded' }
   }
