@@ -118,6 +118,7 @@ const SHOP_ORDER_CUSTOMER_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
   'shop_order.accepted.customer',
   'shop_order.rejected.customer',
   'shop_order.cancelled.customer',
+  'shop_order.cancellation_declined.customer',
   'payment.cod_collected.customer',
 ])
 
@@ -346,6 +347,7 @@ async function readRecipient(
     payload.event === 'shop_order.accepted' ||
     payload.event === 'shop_order.rejected' ||
     payload.event === 'shop_order.cancelled' ||
+    payload.event === 'shop_order.cancellation_declined' ||
     payload.event === 'payment.cod_collected'
   ) {
     return {
@@ -353,7 +355,10 @@ async function readRecipient(
       data: await shopOrderCustomerEmail(payload.shop_order_id, { client }),
     }
   }
-  if (payload.event === 'shop_order.customer_cancelled') {
+  if (
+    payload.event === 'shop_order.customer_cancelled' ||
+    payload.event === 'shop_order.cancellation_requested'
+  ) {
     const shopOrder = await shopOrderEmail(payload.shop_order_id, { client })
     return {
       kind: 'shop_cancelled',
@@ -496,6 +501,10 @@ function shopOrderCustomerSendable(
     return { reason: 'order_missing' }
   }
   // The cancellation and the receipt say what holds now; a hand correction may undo the cash.
+  // A later cancellation makes "we couldn't stop it" wrong.
+  if (template === 'shop_order.cancellation_declined.customer' && data.status === 'cancelled') {
+    return { reason: 'superseded' }
+  }
   if (template === 'shop_order.cancelled.customer' && data.status !== 'cancelled') {
     return { reason: 'superseded' }
   }
@@ -624,7 +633,11 @@ function sendable(
   if (recipient.kind === 'shipment_customer') {
     return shipmentCustomerSendable(row, recipient, template)
   }
-  if (recipient.kind === 'shop_cancelled' && template === 'shop_order.cancelled.shop') {
+  if (
+    recipient.kind === 'shop_cancelled' &&
+    (template === 'shop_order.cancelled.shop' ||
+      template === 'shop_order.cancellation_requested.shop')
+  ) {
     return shopCancelledSendable(row, recipient)
   }
   if (recipient.kind === 'shop_reminder' && payload.event === 'shop_order.cod_outcome_reminder') {

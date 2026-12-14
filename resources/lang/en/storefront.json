@@ -75,7 +75,7 @@
   "product.delivery_days_exact": "{days, plural, one {# day} other {# days}}",
   "product.payment_heading": "Payment",
   "product.payment_cod": "Cash on delivery",
-  "product.cancel_note": "You can cancel online until a courier is booked.",
+  "product.cancel_note": "You can cancel online before it ships.",
   "product.returns_heading": "Returns",
   "product.description_heading": "Description",
   "product.details_heading": "Details",

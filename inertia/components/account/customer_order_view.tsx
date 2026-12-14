@@ -60,6 +60,7 @@ type CustomerShopOrder = {
   payment: { method: string; status: string; amount_due: Money }
   timeline: { type: string; at: string }[]
   can_cancel: boolean
+  cancellation: 'ask_courier' | 'requested' | null
 }
 
 export type CustomerOrder = {
@@ -152,8 +153,15 @@ function PackageCard({
             shipment={trackedShipment(shipment)}
             cancelled={cancelled}
             cancel={
-              shopOrder.can_cancel ? { orderNumber, shopOrderNumber: shopOrder.number } : null
+              shopOrder.can_cancel
+                ? {
+                    orderNumber,
+                    shopOrderNumber: shopOrder.number,
+                    byCourier: shopOrder.cancellation === 'ask_courier',
+                  }
+                : null
             }
+            cancelRequested={shopOrder.cancellation === 'requested'}
           />
           <Separator />
           {shopOrder.late ? (

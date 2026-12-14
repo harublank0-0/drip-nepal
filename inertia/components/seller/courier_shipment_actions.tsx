@@ -52,6 +52,7 @@ export function CourierShipmentNote({
     status: string
     courier_reference: string | null
     cancel_requested_at: string | null
+    cancel_requested_by: string | null
     booking_failure: { code: string | null; fields: string[] } | null
   } | null
   // Staff switched the shop's courier booking off, in a mode that books on an account.
@@ -69,9 +70,11 @@ export function CourierShipmentNote({
   if (status === 'needs_reconciliation') lines.push(t('seller.order.courier_note.checking'))
   if (status === 'booked') {
     lines.push(
-      shipment?.cancel_requested_at
-        ? t('seller.order.courier_note.cancel_requested')
-        : t('seller.order.courier_note.booked')
+      shipment?.cancel_requested_by === 'shop_order'
+        ? t('seller.order.courier_note.customer_cancel_requested')
+        : shipment?.cancel_requested_at
+          ? t('seller.order.courier_note.cancel_requested')
+          : t('seller.order.courier_note.booked')
     )
   }
   if (status === 'booking_failed') {

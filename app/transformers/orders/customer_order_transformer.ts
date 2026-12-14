@@ -1,4 +1,4 @@
-import { customerCancelAnswer } from '#modules/orders/domain/customer_cancel'
+import { cancellationJson } from '#transformers/orders/cancellation_json'
 import { decryptField } from '#modules/platform/crypto/field_decrypter'
 import {
   isShopOrderLate,
@@ -103,8 +103,7 @@ function shopOrderJson(shopOrder: CustomerShopOrder, now: Date) {
       amount_due: money(shopOrder.payment.amountMinor, 'NPR'),
     },
     timeline: shopOrder.events.map((event) => ({ type: event.type, at: event.at.toISOString() })),
-    can_cancel:
-      customerCancelAnswer(shopOrder.status, shopOrder.shipment?.status ?? null) === 'now',
+    ...cancellationJson(shopOrder),
   }
 }
 

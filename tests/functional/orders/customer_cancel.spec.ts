@@ -215,10 +215,8 @@ test.group('T-ORD-113 a signed-in customer cancels a package', (group) => {
     )
   })
 
-  test('T-ORD-113 while a courier is being booked, or has been, it is refused', async ({
-    assert,
-  }) => {
-    for (const status of ['booking_requested', 'needs_reconciliation', 'booked']) {
+  test('T-ORD-113 while the courier booking is being sent, it is refused', async ({ assert }) => {
+    for (const status of ['booking_requested', 'needs_reconciliation']) {
       const order = await placedAccountOrder()
       await accept(order.number)
       await parcel(order.number, status)

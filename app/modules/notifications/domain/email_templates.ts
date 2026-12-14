@@ -63,6 +63,9 @@
  *   dispatch, or by the return to origin, which says the parcel went back; nothing is owed.
  * - `shop_order.cancelled.shop`: the customer cancelled a shop order before dispatch,
  *   to the owner and the contact address as the "new order" email: do not send it.
+ * - `shop_order.cancellation_requested.shop`: the customer asked to cancel a parcel the
+ *   courier is booked for: do not hand it over.
+ * - `shop_order.cancellation_declined.customer`: the courier could not cancel it.
  * - `payment.cod_collected.customer`: the receipt of the cash paid at the door (01
  *   AC-FR-NOT-002-1): the order number, the lines, the amount paid and the shop.
  * - `shop_order.record_cash_reminder.shop` and `shop_order.record_delivery_reminder.shop`:
@@ -93,6 +96,8 @@ export const EMAIL_TEMPLATES = [
   'shipment.returning.customer',
   'shop_order.cancelled.customer',
   'shop_order.cancelled.shop',
+  'shop_order.cancellation_requested.shop',
+  'shop_order.cancellation_declined.customer',
   'payment.cod_collected.customer',
   'shop_order.record_cash_reminder.shop',
   'shop_order.record_delivery_reminder.shop',

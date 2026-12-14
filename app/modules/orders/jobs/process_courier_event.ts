@@ -1,3 +1,4 @@
+import { tellCancellationDeclined } from '#modules/orders/actions/end_for_customer'
 import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
@@ -415,6 +416,19 @@ async function applyStatus(
     if (problems.length > 0) throw new StockConsumptionFailed(problems)
     patch.shipped_at = occurred
     patch.attempt_count = 1
+    if (current.cancel_requested_by === 'shop_order') {
+      // The customer asked to cancel: they are told it is on its way (05 §6.3).
+      const owner = await trx
+        .from('shop_orders')
+        .where('id', current.shop_order_id)
+        .select('order_id')
+        .firstOrFail()
+      await tellCancellationDeclined(trx, {
+        orderId: owner.order_id,
+        shopOrderId: current.shop_order_id,
+        actor: { type: 'system', userId: null, role: null, requestId },
+      })
+    }
     if (current.cancel_requested_at) {
       patch.cancel_requested_at = null
       patch.cancel_requested_by = null

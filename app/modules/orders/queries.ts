@@ -638,6 +638,8 @@ export async function orderConfirmation(
  */
 export type TrackedShipment = {
   status: string
+  // `shipments.cancel_requested_by`: whether the courier was asked to cancel, and by whom.
+  cancelRequestedBy: string | null
   courierName: string | null
   trackingNumber: string | null
   trackingUrl: string | null
@@ -673,6 +675,7 @@ async function liveShipmentsByShopOrder(
     tracking_url: string | null
     shipped_at: Date | null
     delivered_at: Date | null
+    cancel_requested_by: string | null
   }[] = await client
     .from('shipments')
     .whereIn('shop_order_id', shopOrderIds)
@@ -686,7 +689,8 @@ async function liveShipmentsByShopOrder(
       'tracking_number',
       'tracking_url',
       'shipped_at',
-      'delivered_at'
+      'delivered_at',
+      'cancel_requested_by'
     )
   // Ascending, so a later row replaces an earlier one: the newest live shipment is the one shown.
   return new Map(
@@ -699,6 +703,7 @@ async function liveShipmentsByShopOrder(
         trackingUrl: row.tracking_url,
         shippedAt: row.shipped_at,
         deliveredAt: row.delivered_at,
+        cancelRequestedBy: row.cancel_requested_by,
       },
     ])
   )
@@ -1650,6 +1655,7 @@ export async function sellerShopOrderView(
     delivered_at: Date | null
     merchant_reference: string | null
     cancel_requested_at: Date | null
+    cancel_requested_by: string | null
   } | null = await client
     .from('shipments')
     .where('shop_order_id', row.id)
@@ -1666,7 +1672,8 @@ export async function sellerShopOrderView(
       'shipped_at',
       'delivered_at',
       'merchant_reference',
-      'cancel_requested_at'
+      'cancel_requested_at',
+      'cancel_requested_by'
     )
     .first()
   // Why the booking failed, while it is `booking_failed` (AC-J12-20): the newest `book`
@@ -1749,6 +1756,7 @@ export async function sellerShopOrderView(
           attemptCount: Number(shipment.attempt_count),
           merchantReference: shipment.merchant_reference,
           cancelRequestedAt: shipment.cancel_requested_at,
+          cancelRequestedBy: shipment.cancel_requested_by,
           bookingFailure:
             shipment.status === 'booking_failed'
               ? {

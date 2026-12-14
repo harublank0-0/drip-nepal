@@ -30,12 +30,14 @@ const PHONE_ID = 'cancel-phone'
 export default function CancelDialog({
   orderNumber,
   shopOrderNumber,
+  byCourier,
   open,
   onOpenChange,
   opener,
 }: {
   orderNumber: string
   shopOrderNumber: string
+  byCourier: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
   // The button that opened the dialog.
@@ -97,7 +99,7 @@ export default function CancelDialog({
     if (outcome.ok) {
       over.current = 'cancelled'
       onOpenChange(false)
-      announce(t('track.cancel.done'))
+      announce(t(byCourier ? 'track.cancel.asked' : 'track.cancel.done'))
       router.reload()
       return
     }
@@ -128,7 +130,7 @@ export default function CancelDialog({
         ;(button ?? document.querySelector<HTMLElement>('#main h1'))?.focus()
       }}
       title={t('track.cancel.title', { number: shopOrderNumber })}
-      consequence={t('track.cancel.consequence')}
+      consequence={t(byCourier ? 'track.cancel.consequence_courier' : 'track.cancel.consequence')}
       confirmLabel={t('track.cancel.open')}
       pendingLabel={t('track.cancel.pending')}
       dismissLabel={t('track.cancel.keep')}

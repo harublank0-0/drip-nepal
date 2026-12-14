@@ -458,6 +458,7 @@
   "order.courier_reference": "Nepal Can Move reference: {reference}",
   "order.courier_note.requested": "Sending the booking to Nepal Can Move. This usually takes a minute.",
   "order.courier_note.booked": "Booked. Nepal Can Move collects the parcel from your pickup address.",
+  "order.courier_note.customer_cancel_requested": "The customer asked to cancel. Don't hand the parcel to the courier; DripNepal asks Nepal Can Move to cancel it.",
   "order.courier_note.cancel_requested": "You asked to cancel this booking. DripNepal confirms it with Nepal Can Move.",
   "order.courier_note.checking": "Nepal Can Move did not confirm the booking. DripNepal is checking it with them; don't book again.",
   "order.courier_note.failed_next": "Cancel this booking to book the parcel again with corrected details.",

@@ -76,6 +76,8 @@ export const EVENT_KEYS = {
   'shipment.returned_to_origin': 'shipment_returned_to_origin',
   'payment.cod_collected': 'payment_cod_collected',
   'shop_order.completed': 'shop_order_completed',
+  'shop_order.cancellation_requested': 'shop_order_cancellation_requested',
+  'shop_order.cancellation_declined': 'shop_order_cancellation_declined',
 } as const
 export type EventKey = (typeof EVENT_KEYS)[keyof typeof EVENT_KEYS] | 'other'
 

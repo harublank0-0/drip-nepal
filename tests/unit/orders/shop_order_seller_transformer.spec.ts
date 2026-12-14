@@ -38,6 +38,7 @@ const shipment = (overrides: Partial<SellerShipment> = {}): SellerShipment => ({
   trackingUrl: 'https://courier.example/track/NCM123456',
   shippedAt: new Date('2026-12-02T09:12:00.000Z'),
   deliveredAt: null,
+  cancelRequestedBy: null,
   attemptCount: 1,
   merchantReference: 'DN-4K7Q2M9-1-S1',
   cancelRequestedAt: null,
@@ -345,6 +346,7 @@ test.group('T-ORD-016 the seller order transformer', () => {
       delivered_at: null,
       courier_reference: 'DN4K7Q2M91S1',
       cancel_requested_at: null,
+      cancel_requested_by: null,
       booking_failure: null,
     })
     const plain = shopOrderSellerJson(

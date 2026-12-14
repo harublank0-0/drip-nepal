@@ -121,6 +121,7 @@ export type SellerShopOrder = {
     // The reference the courier was sent, a cancellation asked, why a booking failed (6c-ii).
     courier_reference: string | null
     cancel_requested_at: string | null
+    cancel_requested_by: string | null
     booking_failure: { code: string | null; fields: string[] } | null
   } | null
   timeline: { type: string; at: string }[]
