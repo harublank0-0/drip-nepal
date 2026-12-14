@@ -76,6 +76,15 @@ test.group('T-SHOP-118 the location pin of a pickup address', () => {
 
     const moved = await send(browser, 'PATCH', path, { ...ADDRESS, ward_no: 5 })
     assert.isNull(moved.body.data.location)
+    // The audit row names the pin that the move dropped, never its value.
+    const audit = await db
+      .from('audit_logs')
+      .where({ subject_id: added.body.data.id, action: 'shop_address.update' })
+      .orderBy('occurred_at', 'desc')
+      .orderBy('id', 'desc')
+      .firstOrFail()
+    assert.include(audit.changes.changed, 'location_pin_enc')
+    assert.notInclude(JSON.stringify(audit.changes), '27.7')
 
     const again = await send(browser, 'PATCH', path, { ...ADDRESS, ward_no: 6, location: PIN })
     assert.deepEqual(again.body.data.location, PIN)
@@ -118,6 +127,15 @@ test.group('T-SHOP-118 the pin of an address a parcel has left from', (group) =>
     const address = { ...ADDRESS, local_level_code: '30608', ward_no: 10, area_tole: 'Thamel' }
     const pinned = await send(browser, 'PATCH', path, { ...address, location: PIN })
     assert.equal(pinned.status, 200, pinned.text)
+    // The booking form's list of pickup addresses carries no pin, for any role that books.
+    const options = await send(
+      browser,
+      'GET',
+      `${base}/orders/${world.shopOrder.number}/courier-booking-options`
+    )
+    assert.equal(options.status, 200, options.text)
+    assert.lengthOf(options.body.data.pickup_addresses, 1)
+    assert.notProperty(options.body.data.pickup_addresses[0], 'location')
     const booking = await send(
       browser,
       'POST',

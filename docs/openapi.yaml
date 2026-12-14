@@ -9481,7 +9481,8 @@ components:
         Where the customer's phone said the delivery address is ("Use my current location"), or
         where the courier collects from a pickup address; optional beside the written address. Inside Nepal; stored encrypted, the degrees rounded
         to six decimals and the accuracy to whole metres. The courier takes no coordinates, so a
-        booking carries it as a map link in the delivery note.
+        booking carries the customer's pin as a map link in the delivery note; a pickup pin is
+        never sent.
       additionalProperties: false
       required: [latitude, longitude, accuracy_m]
       properties:

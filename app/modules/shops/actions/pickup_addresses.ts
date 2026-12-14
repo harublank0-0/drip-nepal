@@ -208,9 +208,12 @@ export async function updatePickupAddress(
     }
     const makeDefault = command.isDefault === true && !row.is_default
     let id = row.id as string
+    // Sent, or dropped because the address moved: the audit row names the column either way.
+    let pinChanged = command.fields?.location !== undefined
     if (command.fields) {
       await checkLocation(trx, command.fields)
       const pin = pinAfter(row, command.fields)
+      pinChanged ||= pin === null && row.location_pin_enc !== null
       if (await context.referencedByShipment(trx, row.id)) {
         // Archive and copy: the shipment keeps the address its parcel left from (INV-30).
         const keepDefault = row.is_default as boolean
@@ -260,7 +263,7 @@ export async function updatePickupAddress(
                 'contact_phone_enc',
                 'area_tole_enc',
                 'street_landmark_enc',
-                ...(command.fields.location !== undefined ? ['location_pin_enc'] : []),
+                ...(pinChanged ? ['location_pin_enc'] : []),
               ],
             }
           : {}),
