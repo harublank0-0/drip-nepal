@@ -13,6 +13,8 @@
  *   shop (a booking asked for, failed or needing staff, `booked`) is one
  *   stage, `preparing`, so an internal courier state is never shown. The
  *   server decides it (`trackedOrderJson`), and the page reads the stage.
+ * - `orderProgress`: the four steps of the bar above a package, and how far it
+ *   has got (T-UI-068).
  * - `eventKeyOf`: the label of a customer-visible `order_events` row, by its
  *   `type` (04a §11.4). A type with no label of its own is `other`, so a row a
  *   later part writes still shows, with a general line.
@@ -80,4 +82,29 @@ export type EventKey = (typeof EVENT_KEYS)[keyof typeof EVENT_KEYS] | 'other'
 // The catalog key (`track.event.<key>`) for an event type; `other` for a type without a label.
 export function eventKeyOf(type: string): EventKey {
   return Object.hasOwn(EVENT_KEYS, type) ? EVENT_KEYS[type as keyof typeof EVENT_KEYS] : 'other'
+}
+
+export const PROGRESS_STEPS = ['placed', 'confirmed', 'shipped', 'delivered'] as const
+export type ProgressStep = (typeof PROGRESS_STEPS)[number]
+export type Progress = { step: ProgressStep; reached: boolean; current: boolean }[]
+
+/*
+ * How far a package has got: placed; confirmed once the shop accepts it;
+ * shipped once the parcel has left, also when the delivery failed or it is
+ * coming back; delivered. Null for a cancelled or rejected one, which will not
+ * arrive: the page says so in words instead.
+ */
+export function orderProgress(
+  status: TrackedOrderStatus,
+  stage: ShipmentStage | null
+): Progress | null {
+  if (status === 'cancelled' || status === 'rejected') return null
+  let last = status === 'accepted' ? 1 : 0
+  if (stage !== null && stage !== 'preparing') last = 2
+  if (stage === 'delivered' || status === 'completed') last = 3
+  return PROGRESS_STEPS.map((step, index) => ({
+    step,
+    reached: index <= last,
+    current: index === last,
+  }))
 }

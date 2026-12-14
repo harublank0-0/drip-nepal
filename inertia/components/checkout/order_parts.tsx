@@ -6,6 +6,7 @@ import { estimateLabel, t } from '~/lib/checkout_text'
 import { Button } from '~/components/ui/button'
 import { Card, CardContent, CardHeader } from '~/components/ui/card'
 import { Separator } from '~/components/ui/separator'
+import { cn } from '~/lib/utils'
 
 /*
  * The parts of a placed order that the order-complete page and the tracking page
@@ -23,8 +24,8 @@ import { Separator } from '~/components/ui/separator'
  *   customer's email words it (a single number of days when the range is one day,
  *   "within" when it starts at 0). A package the shop rejected or that was
  *   cancelled says so instead of the cash, the deadline and the estimate. The
- *   tracking page adds `status`, a plain label under the package number, and
- *   `children`, the shipment, after the estimate.
+ *   tracking page adds `lead`, the package's progress and shipment, above the
+ *   lines.
  * - `OrderTotals`: the delivery district when known and the grand total, which says
  *   "to pay in cash" only for cash on delivery with no package cancelled, since a
  *   cancelled package is not paid for.
@@ -68,13 +69,11 @@ export type ConfirmedOrder = ConfirmedOrderHead & {
 
 export function ShopOrderBlock({
   shopOrder,
-  status,
-  children,
+  lead,
 }: {
   shopOrder: ConfirmedShopOrder
-  // A plain label of the shop order's status, under its number (the tracking page).
-  status?: string
-  children?: ReactNode
+  // Above the lines: the package's progress and shipment (the tracking page).
+  lead?: ReactNode
 }) {
   const headingId = `package-${shopOrder.number}`
   return (
@@ -87,9 +86,14 @@ export function ShopOrderBlock({
           <p className="text-muted-foreground text-sm">
             {t('checkout.complete.package_number', { number: shopOrder.number })}
           </p>
-          {status ? <p className="text-sm font-medium">{status}</p> : null}
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
+          {lead ? (
+            <>
+              {lead}
+              <Separator />
+            </>
+          ) : null}
           <ul className="divide-y">
             {shopOrder.lines.map((line, index) => (
               <li
@@ -141,7 +145,6 @@ export function ShopOrderBlock({
               {estimateLabel(shopOrder.est_min_days, shopOrder.est_max_days)}
             </p>
           )}
-          {children}
         </CardContent>
       </Card>
     </section>
@@ -150,11 +153,13 @@ export function ShopOrderBlock({
 
 export function OrderTotals({
   order,
+  className,
 }: {
   order: Pick<ConfirmedOrder, 'district_name' | 'payment_method' | 'grand_total' | 'shop_orders'>
+  className?: string
 }) {
   return (
-    <div className="mt-6 flex flex-col gap-2 rounded-lg border p-4">
+    <div className={cn('mt-6 flex flex-col gap-2 rounded-lg border p-4', className)}>
       {order.district_name ? (
         <p className="text-sm">
           {t('checkout.complete.district', { district: order.district_name })}
@@ -172,9 +177,13 @@ export function OrderTotals({
   )
 }
 
-export function ContinueShopping() {
+export function ContinueShopping({ className }: { className?: string }) {
   return (
-    <Button asChild size="lg" className="mt-6 min-h-11 w-full sm:w-auto md:min-h-9">
+    <Button
+      asChild
+      size="lg"
+      className={cn('mt-6 min-h-11 w-full sm:w-auto md:min-h-9', className)}
+    >
       <Link href="/">{t('checkout.complete.continue_shopping')}</Link>
     </Button>
   )

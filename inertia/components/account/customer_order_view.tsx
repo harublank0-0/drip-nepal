@@ -3,10 +3,11 @@ import { formatDateTime } from '@shared/format/date'
 import { formatNPR } from '@shared/format/money'
 import { shipmentStageOf, type TrackedOrderStatus } from '@shared/ui/order_tracking'
 import { orderStatusLabel, t, type OrderStatus } from '~/lib/orders_text'
-import { eventLabel, statusLabel } from '~/lib/track_text'
+import { eventLabel } from '~/lib/track_text'
 import { Card, CardContent, CardHeader } from '~/components/ui/card'
 import { Separator } from '~/components/ui/separator'
-import { ShipmentBlock, type TrackedShipment } from '~/components/track/order_tracking_view'
+import { PackageStatus, type TrackedShipment } from '~/components/track/order_tracking_view'
+import { OrderHelp } from '~/components/track/order_help'
 
 /*
  * The account's order page content (docs/08 §2.4 `account/order`; 02 J-07 step 2;
@@ -17,19 +18,20 @@ import { ShipmentBlock, type TrackedShipment } from '~/components/track/order_tr
  * - A link back to the list, then the heading "Order {number}", which takes focus
  *   after a visit (`tabIndex={-1}`; the layout's `useHeadingFocus`, 08 §9.1), with
  *   the placement time in Kathmandu (`formatDateTime`) and the order's status.
- * - One card for each package, headed by the shop's name: its number and status
- *   (the tracking page's words, `track_text.ts`); "Delivery is late" when the
- *   server says so (05 §6.1; no action yet: the support case comes with M6, 02
- *   J-07 step 5); its lines, each with its quantity, unit price and, when the shop
- *   could not supply some, how many; the cash to pay while the COD payment awaits
- *   collection and the package is not cancelled or rejected; the shipment as the
- *   tracking page shows it (`ShipmentBlock`, the stage worked out from the real
- *   status by `shipmentStageOf`, the courier link https only in a new tab); and the
- *   package's timeline, oldest first.
- * - The delivery address as placed: the recipient's name, the masked phone, the
- *   area and landmark, the ward and local level, the district and province.
- * - The grand total, "to pay in cash" only for cash on delivery with no package
- *   cancelled or rejected, as the order-complete page words it.
+ * - One card for each package, headed by the shop's name and its number: where
+ *   it has got, as the tracking page shows it (`PackageStatus`: the progress bar,
+ *   the status in words and the shipment, the stage worked out from the real
+ *   status by `shipmentStageOf`, the courier link https only in a new tab);
+ *   "Delivery is late" when the server says so (05 §6.1; no action yet: the
+ *   support case comes with M6, 02 J-07 step 5); its lines, each with its
+ *   quantity, unit price and, when the shop could not supply some, how many; the
+ *   cash to pay while the COD payment awaits collection and the package is not
+ *   cancelled or rejected; and the package's timeline, oldest first.
+ * - Beside the packages on a wide screen, under them on a phone: the delivery
+ *   address as placed (the recipient's name, the masked phone, the area and
+ *   landmark, the ward and local level, the district and province); the grand
+ *   total, "to pay in cash" only for cash on delivery with no package cancelled
+ *   or rejected, as the order-complete page words it; and the support contact.
  */
 type Money = { amount_minor: number; currency: string }
 
@@ -137,9 +139,14 @@ function PackageCard({ shopOrder }: { shopOrder: CustomerShopOrder }) {
           <p className="text-muted-foreground text-sm">
             {t('orders.detail.package_number', { number: shopOrder.number })}
           </p>
-          <p className="text-sm font-medium">{statusLabel(shopOrder.status)}</p>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
+          <PackageStatus
+            status={shopOrder.status}
+            shipment={trackedShipment(shipment)}
+            cancelled={cancelled}
+          />
+          <Separator />
           {shopOrder.late ? (
             <div role="note" className="rounded-md border p-3 text-sm">
               <p className="font-medium">{t('orders.detail.late_title')}</p>
@@ -175,7 +182,6 @@ function PackageCard({ shopOrder }: { shopOrder: CustomerShopOrder }) {
               {t('orders.detail.cod', { amount: formatNPR(payment.amount_due.amount_minor) })}
             </p>
           ) : null}
-          <ShipmentBlock shipment={trackedShipment(shipment)} cancelled={cancelled} />
           <PackageTimeline number={shopOrder.number} events={shopOrder.timeline} />
         </CardContent>
       </Card>
@@ -185,7 +191,7 @@ function PackageCard({ shopOrder }: { shopOrder: CustomerShopOrder }) {
 
 function DeliveryAddress({ address }: { address: CustomerOrder['shipping_address'] }) {
   return (
-    <section aria-labelledby="order-address" className="mt-6 rounded-lg border p-4">
+    <section aria-labelledby="order-address" className="rounded-lg border p-4">
       <h2 id="order-address" className="font-heading text-base leading-snug font-medium">
         {t('orders.detail.address_heading')}
       </h2>
@@ -217,7 +223,7 @@ export function CustomerOrderView({ order }: { order: CustomerOrder }) {
     (shopOrder) => shopOrder.payment.status === 'awaiting_collection'
   )
   return (
-    <div className="max-w-2xl">
+    <div className="max-w-5xl">
       <Link route="account.orders" className="text-link underline text-sm underline-offset-4">
         {t('orders.detail.back')}
       </Link>
@@ -233,20 +239,28 @@ export function CustomerOrderView({ order }: { order: CustomerOrder }) {
       <p className="mb-4 text-sm">
         {t('orders.detail.status', { status: orderStatusLabel(order.status) })}
       </p>
-      <div className="flex flex-col gap-4">
-        {order.shop_orders.map((shopOrder) => (
-          <PackageCard key={shopOrder.number} shopOrder={shopOrder} />
-        ))}
+      {/* The account menu already takes a column, so the side column is narrower. */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-start lg:gap-6">
+        <div className="flex min-w-0 flex-col gap-4">
+          {order.shop_orders.map((shopOrder) => (
+            <PackageCard key={shopOrder.number} shopOrder={shopOrder} />
+          ))}
+        </div>
+        <div className="flex min-w-0 flex-col gap-4">
+          <DeliveryAddress address={order.shipping_address} />
+          <p className="flex flex-wrap items-baseline justify-between gap-x-4 rounded-lg border p-4 font-semibold">
+            <span>
+              {order.payment_method === 'cod' && allSent && cashDue
+                ? t('orders.detail.grand_total_cod')
+                : t('orders.detail.grand_total')}
+            </span>
+            <span className="text-lg tabular-nums">
+              {formatNPR(order.grand_total.amount_minor)}
+            </span>
+          </p>
+          <OrderHelp />
+        </div>
       </div>
-      <DeliveryAddress address={order.shipping_address} />
-      <p className="mt-6 flex items-baseline justify-between gap-4 rounded-lg border p-4 font-semibold">
-        <span>
-          {order.payment_method === 'cod' && allSent && cashDue
-            ? t('orders.detail.grand_total_cod')
-            : t('orders.detail.grand_total')}
-        </span>
-        <span className="text-lg tabular-nums">{formatNPR(order.grand_total.amount_minor)}</span>
-      </p>
     </div>
   )
 }

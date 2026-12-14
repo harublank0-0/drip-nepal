@@ -1,8 +1,14 @@
 import { ExternalLinkIcon } from 'lucide-react'
 import { formatDateTime } from '@shared/format/date'
-import type { ShipmentStage, TrackedOrderStatus } from '@shared/ui/order_tracking'
+import {
+  orderProgress,
+  type ShipmentStage,
+  type TrackedOrderStatus,
+} from '@shared/ui/order_tracking'
 import { t as commonText } from '~/lib/i18n'
 import { eventLabel, stageLabel, statusLabel, t } from '~/lib/track_text'
+import { OrderHelp } from '~/components/track/order_help'
+import { OrderProgress } from '~/components/track/order_progress'
 import {
   ContinueShopping,
   OrderTotals,
@@ -24,9 +30,9 @@ import {
  *   Kathmandu (`formatDateTime`) under it.
  * - One card for each shop order, the order-complete page's (`ShopOrderBlock`:
  *   shop name, package number, lines, delivery fee, package total, the cash to pay
- *   unless it was cancelled, the confirm-by line and the estimate), with a plain
- *   label of its status under the package number and its shipment after the
- *   estimate.
+ *   unless it was cancelled, the confirm-by line and the estimate), headed by
+ *   where it has got (`PackageStatus`: the progress bar of `OrderProgress`, none
+ *   for a cancelled or rejected one, the status in words and the shipment).
  * - The shipment (AC-J07-06): what the customer is told (`stage`), the courier, the
  *   tracking number, when it was handed over and delivered, and, when the vendor
  *   gave a link (the server keeps only `https://` ones), "Track with {courier}",
@@ -40,8 +46,9 @@ import {
  * - The timeline of the customer-visible events, oldest first, each with its label,
  *   the package it concerns when it concerns one, and its time. An event of a type
  *   with no label of its own reads "The order was updated".
- * - Then the delivery district and the grand total, as the order-complete page has
- *   them (`OrderTotals`), and a link back to the shop.
+ * - The delivery district and the grand total, as the order-complete page has
+ *   them (`OrderTotals`), the support contact (`OrderHelp`) and a link back to the
+ *   shop: beside the packages on a wide screen, after the timeline on a phone.
  */
 export type TrackedShipment = {
   stage: ShipmentStage
@@ -127,10 +134,33 @@ export function ShipmentBlock({
   )
 }
 
+/*
+ * Where a package has got, above its lines (docs/08 §3.1): the progress bar
+ * (none for a cancelled or rejected one), its status in words and its shipment.
+ */
+export function PackageStatus({
+  status,
+  shipment,
+  cancelled,
+}: {
+  status: TrackedOrderStatus
+  shipment: TrackedShipment | null
+  cancelled: boolean
+}) {
+  const progress = orderProgress(status, shipment?.stage ?? null)
+  return (
+    <div className="flex flex-col gap-3">
+      {progress && <OrderProgress steps={progress} />}
+      <p className="text-sm font-medium">{statusLabel(status)}</p>
+      <ShipmentBlock shipment={shipment} cancelled={cancelled} />
+    </div>
+  )
+}
+
 function Timeline({ events }: { events: TrackedEvent[] }) {
   if (events.length === 0) return null
   return (
-    <section aria-labelledby="track-timeline" className="mt-6 rounded-lg border p-4">
+    <section aria-labelledby="track-timeline" className="rounded-lg border p-4">
       <h2 id="track-timeline" className="font-heading text-base leading-snug font-medium">
         {t('track.timeline.heading')}
       </h2>
@@ -156,7 +186,7 @@ function Timeline({ events }: { events: TrackedEvent[] }) {
 
 export function OrderTrackingView({ order }: { order: TrackedOrder }) {
   return (
-    <div className="mx-auto max-w-2xl py-4">
+    <div className="mx-auto max-w-5xl py-4">
       <h1
         tabIndex={-1}
         className="font-display mb-1 text-4xl leading-tight font-semibold break-words outline-none md:text-5xl"
@@ -166,20 +196,29 @@ export function OrderTrackingView({ order }: { order: TrackedOrder }) {
       <p className="text-muted-foreground mb-4 text-sm">
         {t('track.view.placed_at', { time: formatDateTime(order.placed_at) })}
       </p>
-      <div className="flex flex-col gap-4">
-        {order.shop_orders.map((shopOrder) => (
-          <ShopOrderBlock
-            key={shopOrder.number}
-            shopOrder={shopOrder}
-            status={statusLabel(shopOrder.status)}
-          >
-            <ShipmentBlock shipment={shopOrder.shipment} cancelled={shopOrder.cancelled} />
-          </ShopOrderBlock>
-        ))}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-6">
+        <div className="flex min-w-0 flex-col gap-4">
+          {order.shop_orders.map((shopOrder) => (
+            <ShopOrderBlock
+              key={shopOrder.number}
+              shopOrder={shopOrder}
+              lead={
+                <PackageStatus
+                  status={shopOrder.status}
+                  shipment={shopOrder.shipment}
+                  cancelled={shopOrder.cancelled}
+                />
+              }
+            />
+          ))}
+          <Timeline events={order.events} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-4">
+          <OrderTotals order={order} className="mt-0" />
+          <OrderHelp />
+          <ContinueShopping className="mt-0 self-start" />
+        </div>
       </div>
-      <Timeline events={order.events} />
-      <OrderTotals order={order} />
-      <ContinueShopping />
     </div>
   )
 }

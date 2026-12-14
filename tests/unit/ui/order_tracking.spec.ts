@@ -7,6 +7,8 @@ import { normalizeOrderNumber, ORDER_NUMBER_PATTERN } from '#shared/constants/or
 import {
   EVENT_KEYS,
   eventKeyOf,
+  orderProgress,
+  PROGRESS_STEPS,
   SHIPMENT_STAGES,
   shipmentStageOf,
   TRACKED_ORDER_STATUSES,
@@ -46,6 +48,11 @@ test.group('T-ORD-013 the words of the tracking page', () => {
       ...SHIPMENT_STAGES.map((stage) => `shipment.stage.${stage}`),
       ...Object.values(EVENT_KEYS).map((key) => `event.${key}`),
       'event.other',
+      // T-UI-068: the progress bar's words.
+      ...PROGRESS_STEPS.map((step) => `progress.${step}`),
+      'progress.label',
+      'progress.done',
+      'progress.not_yet',
     ]
     for (const key of keys) assert.isString(catalog[key], key)
   })
@@ -148,4 +155,72 @@ test.group('T-ORD-013 the order number the lookup reads', () => {
     .run(({ assert }, { number }) => {
       assert.notMatch(number, ORDER_NUMBER_PATTERN)
     })
+})
+
+test.group('T-UI-068 the progress bar of a package', () => {
+  const ticked = (...args: Parameters<typeof orderProgress>) =>
+    orderProgress(...args)
+      ?.filter((step) => step.reached)
+      .map((step) => step.step) ?? null
+
+  const BEFORE_LEAVING = [null, 'preparing'] as const
+
+  test('T-UI-068 before the parcel leaves, the shop’s answer decides', ({ assert }) => {
+    for (const stage of BEFORE_LEAVING) {
+      assert.deepEqual(ticked('awaiting_payment', stage), ['placed'])
+      assert.deepEqual(ticked('awaiting_acceptance', stage), ['placed'])
+      assert.deepEqual(ticked('accepted', stage), ['placed', 'confirmed'])
+    }
+  })
+
+  test('T-UI-068 a parcel on its way, failed or coming back is shipped, not delivered', ({
+    assert,
+  }) => {
+    for (const stage of [
+      'shipped',
+      'out_for_delivery',
+      'delivery_failed',
+      'returning',
+      'returned_to_origin',
+    ] as const) {
+      assert.deepEqual(ticked('accepted', stage), ['placed', 'confirmed', 'shipped'], stage)
+    }
+  })
+
+  test('T-UI-068 a delivered parcel, or a completed order, ticks all four', ({ assert }) => {
+    for (const stage of SHIPMENT_STAGES) {
+      assert.lengthOf(ticked('completed', stage)!, 4, stage)
+    }
+    assert.lengthOf(ticked('accepted', 'delivered')!, 4)
+    assert.lengthOf(ticked('completed', null)!, 4)
+  })
+
+  test('T-UI-068 a cancelled or rejected package has no bar, wherever its parcel is', ({
+    assert,
+  }) => {
+    for (const stage of [null, ...SHIPMENT_STAGES]) {
+      assert.isNull(orderProgress('cancelled', stage))
+      assert.isNull(orderProgress('rejected', stage))
+    }
+  })
+
+  test('T-UI-068 every status and stage gives the four steps with one current, the last reached', ({
+    assert,
+  }) => {
+    for (const status of TRACKED_ORDER_STATUSES) {
+      for (const stage of [null, ...SHIPMENT_STAGES]) {
+        const steps = orderProgress(status, stage)
+        if (steps === null) continue
+        assert.deepEqual(
+          steps.map((step) => step.step),
+          [...PROGRESS_STEPS]
+        )
+        const reached = steps.filter((step) => step.reached)
+        assert.deepEqual(
+          steps.filter((step) => step.current),
+          [reached.at(-1)]
+        )
+      }
+    }
+  })
 })
