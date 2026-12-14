@@ -11,6 +11,7 @@ import {
   CancelBookingDialog,
   CourierBookingDialog,
 } from '~/components/seller/courier_booking_dialog'
+import { CourierAnswerDialog } from '~/components/seller/courier_answer_dialog'
 
 /*
  * The courier lines and buttons of the order page's Shipment section (docs/08 §2.5 orders
@@ -22,12 +23,18 @@ import {
  *   booking failed (`bookingFailureLine`, shared/ui/courier_booking_failure.ts; the
  *   normalised reason, never the courier's message) with, for a member offered "Cancel
  *   booking", the next step; and, while staff have switched booking off, that.
- * - `CourierShipmentActions`: "Book Nepal Can Move" and "Cancel booking", as `courierActions`
- *   (shared/ui/shop_order_actions.ts) offers them, each opening its dialog. A dialog lives
+ * - `CourierShipmentActions`: "Book Nepal Can Move", "Cancel booking" and, once a
+ *   cancellation is asked for a parcel on the shop's own account, the courier's two answers,
+ *   as `courierActions` (shared/ui/shop_order_actions.ts) offers them, each opening its
+ *   dialog. A dialog lives
  *   here, not under its button, and focus goes back to the button, or to the page heading
  *   when it has gone (08 §7.3 rule 1).
  */
-export type CourierOutcome = 'booked' | 'booking_cancelled'
+export type CourierOutcome =
+  | 'booked'
+  | 'booking_cancelled'
+  | 'courier_cancel_recorded'
+  | 'courier_decline_recorded'
 
 const FAILURE_LINE: Record<BookingFailureLine, Parameters<typeof t>[0]> = {
   invalid_branch: 'seller.order.booking_failure.invalid_branch',
@@ -53,6 +60,7 @@ export function CourierShipmentNote({
     courier_reference: string | null
     cancel_requested_at: string | null
     cancel_requested_by: string | null
+    cancellation_recordable: boolean
     booking_failure: { code: string | null; fields: string[] } | null
   } | null
   // Staff switched the shop's courier booking off, in a mode that books on an account.
@@ -76,6 +84,13 @@ export function CourierShipmentNote({
           ? t('seller.order.courier_note.cancel_requested')
           : t('seller.order.courier_note.booked')
     )
+    if (shipment?.cancel_requested_at) {
+      lines.push(
+        shipment.cancellation_recordable
+          ? t('seller.order.courier_note.record_answer')
+          : t('seller.order.courier_note.dripnepal_records')
+      )
+    }
   }
   if (status === 'booking_failed') {
     const line = bookingFailureLine(shipment?.booking_failure?.code ?? null)
@@ -107,6 +122,8 @@ const ACTION_BUTTON = 'h-11 text-base md:h-9 md:text-sm'
 const BUTTON_LABEL: Record<CourierAction, Parameters<typeof t>[0]> = {
   book_courier: 'seller.order.booking.open',
   cancel_booking: 'seller.order.cancel_booking.open',
+  courier_cancelled: 'seller.order.courier_answer.cancelled.open',
+  courier_declined: 'seller.order.courier_answer.cancel_declined.open',
 }
 
 export function CourierShipmentActions({
@@ -114,6 +131,7 @@ export function CourierShipmentActions({
   number,
   actions,
   failed,
+  customersRequest,
   codAmountMinor,
   onDone,
 }: {
@@ -122,6 +140,8 @@ export function CourierShipmentActions({
   actions: readonly CourierAction[]
   // The live shipment is `booking_failed`, for the cancel dialog's consequence.
   failed: boolean
+  // The waiting cancellation is the customer's, for the answer dialogs' consequences.
+  customersRequest: boolean
   codAmountMinor: number
   onDone: (outcome: CourierOutcome) => void
 }) {
@@ -191,6 +211,25 @@ export function CourierShipmentActions({
           open={open}
           onOpenChange={setOpen}
           onDone={() => finish('booking_cancelled')}
+          onCloseAutoFocus={onCloseAutoFocus}
+        />
+      )}
+      {(dialog === 'courier_cancelled' || dialog === 'courier_declined') && (
+        <CourierAnswerDialog
+          key={turn}
+          shopSlug={shopSlug}
+          number={number}
+          answer={dialog === 'courier_cancelled' ? 'cancelled' : 'cancel_declined'}
+          customers={customersRequest}
+          open={open}
+          onOpenChange={setOpen}
+          onDone={() =>
+            finish(
+              dialog === 'courier_cancelled'
+                ? 'courier_cancel_recorded'
+                : 'courier_decline_recorded'
+            )
+          }
           onCloseAutoFocus={onCloseAutoFocus}
         />
       )}

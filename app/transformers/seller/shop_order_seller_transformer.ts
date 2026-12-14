@@ -156,6 +156,7 @@ function shipmentJson(shipment: SellerShipment | null) {
     courier_reference: shipment.merchantReference?.replaceAll('-', '') ?? null,
     cancel_requested_at: shipment.cancelRequestedAt?.toISOString() ?? null,
     cancel_requested_by: shipment.cancelRequestedBy,
+    cancellation_recordable: shipment.cancellationRecordable,
     booking_failure: shipment.bookingFailure,
   }
 }

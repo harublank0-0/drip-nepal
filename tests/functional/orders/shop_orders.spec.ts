@@ -842,6 +842,7 @@ test.group('T-ORD-016 getShopOrder', (group) => {
       courier_reference: null,
       cancel_requested_at: null,
       cancel_requested_by: null,
+      cancellation_recordable: false,
       booking_failure: null,
     })
     const types = data.timeline.map((entry: { type: string }) => entry.type)

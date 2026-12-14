@@ -121,6 +121,14 @@ export const courierBookingOptionsValidator = vine.create({
   account_id: uuid().optional(),
 })
 
+// `recordCourierCancellation`: what the courier did with a cancellation asked of it, and
+// whose request the page showed.
+export const CANCELLATION_MEMBERS = ['outcome', 'requested_by'] as const
+export const recordCourierCancellationValidator = vine.create({
+  outcome: vine.enum(['cancelled', 'cancel_declined']),
+  requested_by: vine.enum(['vendor', 'shop_order']),
+})
+
 export const CANCEL_MEMBERS = ['reason'] as const
 export const cancelCourierBookingValidator = vine.create({
   reason: vine.string().trim().minLength(1).maxLength(200).nullable().optional(),

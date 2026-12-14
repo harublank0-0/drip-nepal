@@ -8,7 +8,12 @@ import {
   courierServices,
 } from '#modules/logistics/actions/courier_calls'
 import { closeHeldEvent, courierEvent } from '#modules/logistics/actions/courier_events'
-import { accountsUsableByShop, activeBranches, logisticsSettings } from '#modules/logistics/queries'
+import {
+  accountsUsableByShop,
+  activeBranches,
+  isShopOwnAccount,
+  logisticsSettings,
+} from '#modules/logistics/queries'
 import type { Actor } from '#modules/platform/actor'
 import type { OwnShopCheck } from '#modules/platform/own_shop'
 import { raiseAlert } from '#modules/platform/alerts'
@@ -34,11 +39,14 @@ import type { CustomerCancelReason } from '#shared/constants/orders'
  * docs/05 §6.3; M6): the vendor's cancellation, the booking form's options,
  * and the staff operations on bookings and held readings. NCM has no
  * cancellation API, so a cancellation of a `booked` parcel is a request: the
- * job writes "cancel" on the parcel for NCM's staff, and DripNepal's staff
- * record what they did (05 §6.3 "Without `cancellation`"). The cancellations a shop order's own cancellation asks
+ * job writes "cancel" on the parcel for NCM's staff, and what they did is
+ * recorded by the shop for a parcel on its own account, or by DripNepal's staff
+ * (05 §6.3 "Without `cancellation`"). The cancellations a shop order's own cancellation asks
  * for (`adminCancelShopOrder`, `orders.handle_shop_suspension`) come with
  * those operations (M7 and the suspension work).
  */
+
+type LockedChain = Awaited<ReturnType<typeof lockShipmentChain>>
 
 const audit = (actor: Actor) => ({
   actorType: actor.type,
@@ -209,6 +217,119 @@ export async function cancelCourierBooking<T>(
 }
 
 /*
+ * The courier's answer to a cancellation asked of it (05 §6.3), under the
+ * caller's locks: declined, the request is cleared and the parcel goes out;
+ * cancelled, the shop's own request ends the booking and opens a new parcel,
+ * and the customer's ends the shop order with it.
+ */
+async function applyCancellationAnswer(
+  trx: TransactionClientContract,
+  command: {
+    order: LockedChain['order']
+    shopOrder: LockedChain['shopOrder']
+    shipment: NonNullable<LockedChain['shipment']>
+    answer: 'cancelled' | 'cancel_declined'
+    actor: Actor
+  }
+) {
+  const { order, shopOrder, shipment, actor } = command
+  const customers = shipment.cancel_requested_by === 'shop_order'
+  if (command.answer === 'cancel_declined') {
+    await trx
+      .from('shipments')
+      .where({ id: shipment.id, status: 'booked' })
+      .update({
+        cancel_requested_at: null,
+        cancel_requested_by: null,
+        version: trx.raw('version + 1'),
+        updated_at: trx.raw('now()'),
+      })
+    if (customers) {
+      await tellCancellationDeclined(trx, {
+        orderId: order.id,
+        shopOrderId: shopOrder.id,
+        actor,
+      })
+    }
+    const none: Record<string, string> = {}
+    return { action: 'shipment.cancel_decline', resultId: shipment.id as string, changes: none }
+  }
+  if (customers) {
+    // The shop order ends with its parcel: first, so no new parcel is opened.
+    await endShopOrderForCustomer(trx, {
+      order,
+      shopOrder,
+      actor,
+      reason: await customerReason(trx, shopOrder.id),
+    })
+  }
+  const resultId = await cancelFailedBooking(trx, shipment, actor)
+  const changes: Record<string, string> = customers ? {} : { new_shipment_id: resultId }
+  return { action: 'shipment.cancel', resultId, changes }
+}
+
+/*
+ * `recordCourierCancellation` ⚷ (docs/06 §13.8; product owner, 2026-12-14): the
+ * shop records what its courier did with a cancellation asked of it. Only for a
+ * parcel booked on the shop's own account, whose courier answers to the shop;
+ * a parcel on DripNepal's account is 403, and stays with staff
+ * (`adminResolveCourierBooking`). The caller says whose request it was shown:
+ * recording "cancelled" cannot be undone, and a customer's request made since
+ * would end their order instead of only the booking.
+ */
+export async function recordCourierCancellation<T>(
+  command: {
+    shopId: string
+    shopOrderNumber: string
+    outcome: 'cancelled' | 'cancel_declined'
+    requestedBy: 'vendor' | 'shop_order'
+  },
+  context: {
+    actor: Actor
+    idempotency: IdempotencyScope | null
+    present: (shipment: ShipmentView) => T
+  }
+) {
+  return idempotentTx(context.idempotency, async (trx) => {
+    const { order, shopOrder, shipment } = await lockShipmentChain(
+      trx,
+      command.shopOrderNumber,
+      command.shopId
+    )
+    if (shipment?.status !== 'booked' || !shipment.cancel_requested_at) {
+      throw conflict(
+        shipment?.status ?? 'none',
+        'No cancellation of this parcel is waiting for an answer.'
+      )
+    }
+    if (!(await isShopOwnAccount(shipment.logistics_account_id!, command.shopId, trx))) {
+      throw new DomainError('FORBIDDEN', {
+        detail: 'DripNepal records this for parcels booked on its courier account.',
+      })
+    }
+    if (shipment.cancel_requested_by !== command.requestedBy) {
+      throw conflict('booked', 'The cancellation request has changed. Check the order again.')
+    }
+    const applied = await applyCancellationAnswer(trx, {
+      order,
+      shopOrder,
+      shipment,
+      answer: command.outcome,
+      actor: context.actor,
+    })
+    await recordAudit(trx, {
+      ...audit(context.actor),
+      action: applied.action,
+      subjectType: 'shipment',
+      subjectId: shipment.id,
+      shopId: command.shopId,
+      changes: { outcome: command.outcome, ...applied.changes },
+    })
+    return { status: 200, body: context.present((await shipmentById(trx, applied.resultId))!) }
+  })
+}
+
+/*
  * Staff record what they learned from the courier (docs/06 §13.8
  * `adminResolveCourierBooking`), on a shop checked against OD-44
  * (`ownShop`) after the key's insert, so a replayed key checks no code.
@@ -300,40 +421,16 @@ export async function resolveCourierBooking<T>(
           shipment.status === 'needs_reconciliation' ? ['booked', 'booking_failed'] : []
         )
       }
-      if (command.outcome === 'cancel_declined') {
-        action = 'shipment.cancel_decline'
-        await trx
-          .from('shipments')
-          .where({ id: shipment.id, status: 'booked' })
-          .update({
-            cancel_requested_at: null,
-            cancel_requested_by: null,
-            version: trx.raw('version + 1'),
-            updated_at: trx.raw('now()'),
-          })
-        if (shipment.cancel_requested_by === 'shop_order') {
-          await tellCancellationDeclined(trx, {
-            orderId: order.id,
-            shopOrderId: shopOrder.id,
-            actor: context.actor,
-          })
-        }
-      } else {
-        action = 'shipment.cancel'
-        if (shipment.cancel_requested_by === 'shop_order') {
-          // The shop order ends with its parcel (05 §6.3): first, so no new parcel is opened.
-          await endShopOrderForCustomer(trx, {
-            order,
-            shopOrder,
-            actor: context.actor,
-            reason: await customerReason(trx, shopOrder.id),
-          })
-          resultId = await cancelFailedBooking(trx, shipment, context.actor)
-        } else {
-          resultId = await cancelFailedBooking(trx, shipment, context.actor)
-          changes.new_shipment_id = resultId
-        }
-      }
+      const applied = await applyCancellationAnswer(trx, {
+        order,
+        shopOrder,
+        shipment,
+        answer: command.outcome,
+        actor: context.actor,
+      })
+      action = applied.action
+      resultId = applied.resultId
+      Object.assign(changes, applied.changes)
     }
     await recordAudit(trx, {
       ...audit(context.actor),

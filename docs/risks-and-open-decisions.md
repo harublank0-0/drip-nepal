@@ -245,6 +245,14 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-14 by product owner: the shop records the courier's answer
+Ruling: For a parcel booked on the shop's own courier account, the shop records on its order
+        page whether the courier cancelled it or could not (`recordCourierCancellation`). A
+        parcel on DripNepal's account is still recorded by staff.
+Reason: The courier answers the shop, not DripNepal, and there is no staff screen for it.
+Affects: 01 (AC-FR-ORD-002-5), 02 J-07, 05 §6.3, 06 §13.8 and openapi.yaml, 07 §4.5, 08,
+        10 §6.
+
 Not an OD — Decided 2026-12-14 by product owner: customers cancel until dispatch
 Ruling: A customer, signed in or a guest, cancels a package until it is handed to a courier,
         not only before the shop accepts it. It is built in R1-S in two parts: until a courier

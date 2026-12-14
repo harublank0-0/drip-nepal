@@ -122,6 +122,7 @@ export type SellerShopOrder = {
     courier_reference: string | null
     cancel_requested_at: string | null
     cancel_requested_by: string | null
+    cancellation_recordable: boolean
     booking_failure: { code: string | null; fields: string[] } | null
   } | null
   timeline: { type: string; at: string }[]
@@ -332,6 +333,8 @@ function Shipment({
           number={courier.number}
           actions={courier.actions}
           failed={shipment?.status === 'booking_failed'}
+          // Kept from the page as it was: an answer ends the request the dialog describes.
+          customersRequest={shipment?.cancel_requested_by === 'shop_order'}
           codAmountMinor={courier.codAmountMinor}
           onDone={courier.onDone}
         />
@@ -541,6 +544,7 @@ export function ShopOrderView({
             status: order.status,
             shipmentStatus: order.shipment?.status ?? null,
             cancelRequested: (order.shipment?.cancel_requested_at ?? null) !== null,
+            cancellationRecordable: order.shipment?.cancellation_recordable ?? false,
             verificationStatus: order.verification.status,
             phoneConfirmationRequired: order.verification.phone_confirmation_required,
           },

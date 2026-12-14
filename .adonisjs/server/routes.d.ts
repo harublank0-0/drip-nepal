@@ -83,6 +83,7 @@ export type ScannedRoutes = {
     'getCourierBookingOptions': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'bookCourierShipment': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'cancelCourierBooking': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
+    'recordCourierCancellation': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'adminListLogisticsAccounts': { paramsTuple?: []; params?: {} }
     'adminCreateLogisticsAccount': { paramsTuple?: []; params?: {} }
     'adminRekeyLogisticsAccount': { paramsTuple: [ParamValue]; params: {'accountId': ParamValue} }
@@ -400,6 +401,7 @@ export type ScannedRoutes = {
     'createPickupAddress': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'bookCourierShipment': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'cancelCourierBooking': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
+    'recordCourierCancellation': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'adminCreateLogisticsAccount': { paramsTuple?: []; params?: {} }
     'adminRekeyLogisticsAccount': { paramsTuple: [ParamValue]; params: {'accountId': ParamValue} }
     'adminSetLogisticsAccountStatus': { paramsTuple: [ParamValue]; params: {'accountId': ParamValue} }

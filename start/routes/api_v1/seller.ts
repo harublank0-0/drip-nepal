@@ -160,6 +160,12 @@ router
         'cancel',
       ])
       .as('cancelCourierBooking')
+    router
+      .post('/orders/:shopOrderNumber/courier-booking/cancellation', [
+        CourierBookingsController,
+        'recordCancellation',
+      ])
+      .as('recordCourierCancellation')
   })
   .prefix('/api/v1/seller/shops/:shopSlug')
   .use([middleware.auth(), middleware.sellerContext({ requirement: 'shop.member' })])

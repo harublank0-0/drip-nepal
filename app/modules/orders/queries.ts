@@ -1,6 +1,7 @@
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { InvariantViolation } from '#exceptions/programming_errors'
+import { isShopOwnAccount } from '#modules/logistics/queries'
 import type { OrderStatus } from '#modules/orders/domain/order_status'
 import type { OrderVerificationMethod } from '#modules/orders/domain/order_verification_method'
 import type { OrderVerificationStatus } from '#modules/orders/domain/order_verification_status'
@@ -1513,6 +1514,8 @@ export type SellerShopOrderItem = {
  * AC-J12-20).
  */
 export type SellerShipment = TrackedShipment & {
+  // A cancellation waits and the parcel is on the shop's own account, so the shop records it.
+  cancellationRecordable: boolean
   attemptCount: number
   merchantReference: string | null
   cancelRequestedAt: Date | null
@@ -1662,6 +1665,7 @@ export async function sellerShopOrderView(
     merchant_reference: string | null
     cancel_requested_at: Date | null
     cancel_requested_by: string | null
+    logistics_account_id: string | null
   } | null = await client
     .from('shipments')
     .where('shop_order_id', row.id)
@@ -1679,9 +1683,14 @@ export async function sellerShopOrderView(
       'delivered_at',
       'merchant_reference',
       'cancel_requested_at',
-      'cancel_requested_by'
+      'cancel_requested_by',
+      'logistics_account_id'
     )
     .first()
+  const cancellationRecordable =
+    shipment?.status === 'booked' &&
+    !!shipment.cancel_requested_at &&
+    (await isShopOwnAccount(shipment.logistics_account_id!, shopId, client))
   // Why the booking failed, while it is `booking_failed` (AC-J12-20): the newest `book`
   // attempt's reason, when the courier refused it; staff may have failed an unknown outcome.
   const lastAttempt: {
@@ -1763,6 +1772,7 @@ export async function sellerShopOrderView(
           merchantReference: shipment.merchant_reference,
           cancelRequestedAt: shipment.cancel_requested_at,
           cancelRequestedBy: shipment.cancel_requested_by,
+          cancellationRecordable,
           bookingFailure:
             shipment.status === 'booking_failed'
               ? {
