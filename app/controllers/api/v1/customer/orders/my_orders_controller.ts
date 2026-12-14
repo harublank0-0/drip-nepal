@@ -1,3 +1,4 @@
+import { auditIpHash } from '#modules/audit/actions/record_audit'
 import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
 import { closedQuery, listRequest } from '#controllers/support/cursor'
@@ -44,7 +45,7 @@ export default class MyOrdersController {
     return { data: result.items.map(myOrderJson), meta: list.meta(result.last) }
   }
 
-  // cancelMyShopOrder ⚷: the order as `getMyOrder` answers it, after the cancellation.
+  // cancelMyShopOrder ⚷: the package's number and status; the page reads the order again.
   async cancelMyShopOrder(ctx: HttpContext) {
     closedQuery(ctx, [])
     assertKnownMembers(ctx.request.body(), CANCEL_MY_ORDER_MEMBERS)
@@ -60,10 +61,8 @@ export default class MyOrdersController {
       },
       {
         requestId: ctx.request.id() ?? null,
+        ipHash: auditIpHash(ctx.request.ip()),
         idempotency: idempotencyScope(ctx, 'cancelMyShopOrder', input),
-        present: async (trx) => ({
-          data: customerOrderJson((await customerOrder(number, userId, { client: trx }))!),
-        }),
       }
     )
     return sendIdempotent(ctx, result)

@@ -1,4 +1,3 @@
-import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { DomainError, InvalidStateTransition } from '#exceptions/domain_error'
 import { recordAudit } from '#modules/audit/actions/record_audit'
 import { releaseForOrderItems } from '#modules/inventory/actions/release_for_order_items'
@@ -23,7 +22,9 @@ import type { CustomerCancelReason } from '#shared/constants/orders'
  *
  * The order must be the caller's: a signed-in customer's own, or a guest's
  * (`customerUserId: null`, the controller having checked the browser and the
- * mobile number); anything else is 404 (T-SEC-002). Which packages can be
+ * mobile number); anything else is 404 (T-SEC-002), decided before any row is
+ * locked. The answer is the package's number and status alone, so no address is
+ * kept with the idempotency key (06 note 92(b)). Which packages can be
  * cancelled is `customerCancelAnswer`; the shop order's compare-and-set carries
  * `WHERE status = :from`, so of a cancellation and an acceptance exactly one
  * succeeds (AC-FR-ORD-002-3).
@@ -50,14 +51,12 @@ export type CancelShopOrder = {
   reason: CustomerCancelReason
 }
 
-export async function cancelShopOrderByCustomer<T>(
+export async function cancelShopOrderByCustomer(
   command: CancelShopOrder,
   context: {
     requestId: string | null
     ipHash?: Buffer | null
     idempotency: IdempotencyScope | null
-    // Reads the order as the caller sees it, inside the transaction.
-    present: (trx: TransactionClientContract) => Promise<T>
   }
 ) {
   const actor: Actor = {
@@ -68,10 +67,21 @@ export async function cancelShopOrderByCustomer<T>(
     ipHash: context.ipHash ?? null,
   }
   return idempotentTx(context.idempotency, async (trx) => {
-    const { order, shopOrder, shipment } = await lockShipmentChain(trx, command.shopOrderNumber)
-    if (order.number !== command.orderNumber || order.customer_user_id !== command.customerUserId) {
+    // Read without a lock first, so nothing of another's order is ever locked. Neither the
+    // order's customer nor the number of its packages changes.
+    const own = await trx
+      .from('orders')
+      .where('number', command.orderNumber)
+      .select('customer_user_id')
+      .first()
+    if (
+      !own ||
+      own.customer_user_id !== command.customerUserId ||
+      !command.shopOrderNumber.startsWith(`${command.orderNumber}-`)
+    ) {
       throw new DomainError('NOT_FOUND')
     }
+    const { order, shopOrder, shipment } = await lockShipmentChain(trx, command.shopOrderNumber)
     const from: string = shopOrder.status
     const answer = customerCancelAnswer(shopOrder.status, shipment?.status ?? null)
     if (answer !== 'now') throw conflict(from, REFUSAL[answer])
@@ -155,6 +165,9 @@ export async function cancelShopOrderByCustomer<T>(
         causation_id: null,
       })
     }
-    return { status: 200, body: await context.present(trx) }
+    return {
+      status: 200,
+      body: { data: { number: command.shopOrderNumber, status: 'cancelled' as const } },
+    }
   })
 }

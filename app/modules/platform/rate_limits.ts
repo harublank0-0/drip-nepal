@@ -130,7 +130,8 @@ export const RATE_LIMITS = {
     duration: '1 hour',
   },
   // cancelTrackedShopOrder (06 §9.1): per client network on every call, then per order number
-  // and network before anything is read, so nobody can try phone numbers against an order.
+  // and network, then per order number from anywhere, before anything is read, so nobody can
+  // try phone numbers against an order.
   order_cancel_ip: {
     prefix: 'order_cancel:ip',
     requests: ORDER_LOOKUP_PER_NETWORK_HOUR,
@@ -139,6 +140,11 @@ export const RATE_LIMITS = {
   order_cancel_number_ip: {
     prefix: 'order_cancel:number_ip',
     requests: ORDER_LOOKUP_PER_NUMBER_NETWORK_HOUR,
+    duration: '1 hour',
+  },
+  order_cancel_number: {
+    prefix: 'order_cancel:number',
+    requests: ORDER_LOOKUP_PER_NUMBER_HOUR,
     duration: '1 hour',
   },
   // Every other authenticated /api/v1 call, per user; admin calls use `api_staff` (06 §9.1).

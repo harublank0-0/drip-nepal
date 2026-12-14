@@ -403,6 +403,7 @@ function userOf(recipient: Recipient): string | null | undefined {
       return recipient.data?.order.customerUserId
     case 'shop_order':
     case 'shop_reminder':
+    case 'shop_cancelled':
       return undefined
   }
 }
@@ -414,7 +415,9 @@ function assertSameRecipient(row: ClaimedRow, recipient: Recipient) {
     throw new InvariantViolation(`notification_deliveries ${row.id} and its event name other users`)
   }
   if (
-    (recipient.kind === 'shop_order' || recipient.kind === 'shop_reminder') &&
+    (recipient.kind === 'shop_order' ||
+      recipient.kind === 'shop_reminder' ||
+      recipient.kind === 'shop_cancelled') &&
     row.shop_id !== null &&
     recipient.shopOrder !== null &&
     row.shop_id !== recipient.shopOrder.shopId
@@ -480,10 +483,13 @@ function shopOrderCustomerSendable(
   template: EmailTemplate
 ): Ready | { reason: string } {
   if (!data) return { reason: 'order_missing' }
-  // A late rejection follows an acceptance (05 §6.1): an "accepted" email that has not left yet
-  // when the shop order is rejected would reach the customer after, or without, the news that
-  // matters, so the rejected email alone says it.
-  if (template === 'shop_order.accepted.customer' && data.status === 'rejected') {
+  // A late rejection or a cancellation follows an acceptance (05 §6.1): an "accepted" email that
+  // has not left yet then would reach the customer after, or without, the news that matters, so
+  // the rejected or cancelled email alone says it.
+  if (
+    template === 'shop_order.accepted.customer' &&
+    (data.status === 'rejected' || data.status === 'cancelled')
+  ) {
     return { reason: 'superseded' }
   }
   if (template === 'shop_order.rejected.customer' && data.rejectionReason === null) {

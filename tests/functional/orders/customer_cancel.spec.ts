@@ -1,3 +1,4 @@
+import { insertEncryptedPickupAddress, insertNcmAccount } from '#tests/support/courier'
 import type { JobEnvelope, JobPayloads } from '#modules/platform/jobs'
 import { captureEmails } from '#tests/support/email'
 import { sendEmail } from '#modules/notifications/jobs/send_email'
@@ -48,7 +49,16 @@ async function after(number: string) {
     .from('order_events')
     .where({ shop_order_id: shopOrder.id, type: 'shop_order.cancelled' })
   const jobs = await queued<{ event: string; shop_order_id?: string }>('notifications.dispatch')
+  const stock = await db.from('inventory_items').whereIn(
+    'variant_id',
+    lines.map((line) => line.variant_id)
+  )
+  const audit = await db
+    .from('audit_logs')
+    .where({ action: 'shop_order.cancel', subject_id: shopOrder.id })
   return {
+    stock,
+    audit,
     shopOrder,
     payment,
     lines,
@@ -72,6 +82,13 @@ async function assertCancelled(assert: Assert, number: string) {
   assert.equal(rows.payment.status, 'cancelled')
   for (const line of rows.lines) assert.equal(line.cancelled_quantity, line.quantity)
   for (const reservation of rows.reservations) assert.equal(reservation.status, 'released')
+  // Only the fixture's own reserved unit of black M is left: nothing of this order's three.
+  assert.equal(
+    rows.stock.reduce((sum, item) => sum + Number(item.reserved), 0),
+    1
+  )
+  assert.lengthOf(rows.audit, 1)
+  assert.isNotNull(rows.audit[0].ip_hash)
   assert.lengthOf(rows.events, 1)
   assert.equal(rows.events[0].data.customer_reason, 'changed_mind')
   assert.deepEqual(rows.notices, ['shop_order.cancelled', 'shop_order.customer_cancelled'])
@@ -82,6 +99,19 @@ async function accept(number: string) {
     .from('shop_orders')
     .where('number', `${number}-1`)
     .update({ status: 'accepted', accepted_at: db.raw('now()') })
+}
+
+// Statuses only a courier parcel can be in: it names an account, a pickup and the cash.
+const COURIER_STATUSES = ['booking_requested', 'booking_failed', 'needs_reconciliation', 'booked']
+
+async function courierColumns(shopId: string, number: string, status: string) {
+  return {
+    logistics_account_id: await insertNcmAccount(shopId),
+    pickup_address_id: await insertEncryptedPickupAddress(shopId),
+    merchant_reference: `${number}-1-S1`,
+    cod_amount_minor: 1000,
+    ...(status === 'booked' ? { external_shipment_id: number, booked_at: db.raw('now()') } : {}),
+  }
 }
 
 async function parcel(number: string, status: string) {
@@ -95,6 +125,9 @@ async function parcel(number: string, status: string) {
         status,
         ...(status === 'shipped'
           ? { courier_name: 'Own courier', shipped_at: db.raw('now()'), attempt_count: 1 }
+          : {}),
+        ...(COURIER_STATUSES.includes(status)
+          ? await courierColumns(shopOrder.shop_id, number, status)
           : {}),
       })
   }
@@ -127,7 +160,7 @@ test.group('T-ORD-113 a signed-in customer cancels a package', (group) => {
       headers
     )
     assert.equal(cancelled.status, 200, cancelled.text)
-    assert.equal(cancelled.body.data.shop_orders[0].status, 'cancelled')
+    assert.deepEqual(cancelled.body.data, { number: `${order.number}-1`, status: 'cancelled' })
     await assertCancelled(assert, order.number)
 
     // The same key answers again without cancelling twice.
@@ -156,6 +189,50 @@ test.group('T-ORD-113 a signed-in customer cancels a package', (group) => {
     )
     assert.equal(cancelled.status, 200, cancelled.text)
     await assertCancelled(assert, order.number)
+  })
+
+  test('T-ORD-113 a booking the courier refused ends with the order, and no new parcel is opened', async ({
+    assert,
+  }) => {
+    const order = await placedAccountOrder()
+    await accept(order.number)
+    await parcel(order.number, 'booking_failed')
+    const cancelled = await call(
+      order.client,
+      'POST',
+      mine(order.number),
+      { reason: 'changed_mind' },
+      withKey()
+    )
+    assert.equal(cancelled.status, 200, cancelled.text)
+    await assertCancelled(assert, order.number)
+    const shopOrder = await shopOrderOf(order.number)
+    const parcels = await db.from('shipments').where('shop_order_id', shopOrder.id)
+    assert.deepEqual(
+      parcels.map((row) => row.status),
+      ['cancelled']
+    )
+  })
+
+  test('T-ORD-113 while a courier is being booked, or has been, it is refused', async ({
+    assert,
+  }) => {
+    for (const status of ['booking_requested', 'needs_reconciliation', 'booked']) {
+      const order = await placedAccountOrder()
+      await accept(order.number)
+      await parcel(order.number, status)
+      const response = await call(
+        order.client,
+        'POST',
+        mine(order.number),
+        { reason: 'changed_mind' },
+        withKey()
+      )
+      assert.equal(response.status, 409, `${status}: ${response.text}`)
+      const rows = await after(order.number)
+      assert.equal(rows.shopOrder.status, 'accepted', status)
+      assert.equal(rows.payment.status, 'awaiting_collection', status)
+    }
   })
 
   test('T-ORD-113 a dispatched package is refused and nothing changes', async ({ assert }) => {
@@ -238,8 +315,37 @@ test.group('T-ORD-114 a guest cancels a package from the tracking page', (group)
       withKey()
     )
     assert.equal(response.status, 200, response.text)
-    assert.deepEqual(response.body.data, { number: order.number, url: `/track/${order.number}` })
+    assert.deepEqual(response.body.data, { number: `${order.number}-1`, status: 'cancelled' })
     await assertCancelled(assert, order.number)
+  })
+
+  test('T-ORD-114 the browser that placed the order can cancel it too', async ({ assert }) => {
+    const order = await placedGuestOrder()
+    const response = await call(
+      order.client,
+      'POST',
+      theirs(order.number),
+      { reason: 'changed_mind', phone: PHONE },
+      withKey()
+    )
+    assert.equal(response.status, 200, response.text)
+    await assertCancelled(assert, order.number)
+  })
+
+  test('T-ORD-114 after five wrong numbers the sixth try waits', async ({ assert }) => {
+    const order = await tracking()
+    const answers: number[] = []
+    for (let attempt = 1; attempt <= 6; attempt++) {
+      const response = await call(
+        order.browser,
+        'POST',
+        theirs(order.number),
+        { reason: 'changed_mind', phone: `980000000${attempt}` },
+        withKey()
+      )
+      answers.push(response.status)
+    }
+    assert.deepEqual(answers, [404, 404, 404, 404, 404, 429])
   })
 
   test('T-ORD-114 a wrong number, or a browser that never looked it up, finds nothing', async ({
@@ -324,5 +430,41 @@ test.group('T-ORD-113 the emails of a cancellation', (group) => {
       assert.include(email.html, `/orders/${order.number}-1`)
       assert.notInclude(email.text, PHONE)
     }
+  })
+
+  test('T-ORD-113 an "accepted" email not yet sent is dropped once the customer cancels', async ({
+    assert,
+    cleanup,
+  }) => {
+    await useJobBoss()
+    const emails = captureEmails()
+    cleanup(emails.restore)
+    const order = await placedAccountOrder()
+    await accept(order.number)
+    const shopOrder = await shopOrderOf(order.number)
+    const response = await call(
+      order.client,
+      'POST',
+      mine(order.number),
+      { reason: 'changed_mind' },
+      withKey()
+    )
+    assert.equal(response.status, 200, response.text)
+
+    // The acceptance's job runs late, after the cancellation.
+    await dispatchNotification({
+      event: 'shop_order.accepted',
+      shop_order_id: shopOrder.id,
+      request_id: null,
+      causation_id: null,
+    })
+    const sends = await queued<JobPayloads['notifications.send_email'] & JobEnvelope>(
+      'notifications.send_email'
+    )
+    for (const job of sends) await sendEmail(job.data)
+    assert.notInclude(
+      emails.fake.sent.map((one) => one.template),
+      'shop_order.accepted.customer'
+    )
   })
 })

@@ -34,7 +34,7 @@
   "cancel.reason.other": "Another reason",
   "cancel.phone_label": "Mobile number on this order",
   "cancel.phone_help": "To check the order is yours.",
-  "cancel.wrong_phone": "That number does not match this order.",
+  "cancel.wrong_phone": "We couldn't confirm this order with that number. Check it, or look the order up again.",
   "cancel.keep": "Keep order",
   "cancel.pending": "Cancelling…",
   "cancel.done": "Order cancelled.",

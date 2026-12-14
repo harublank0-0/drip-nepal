@@ -54,7 +54,12 @@ export default function CancelDialog({
 
   function close(next: boolean) {
     onOpenChange(next)
-    if (!next && over.current === 'moved') router.reload()
+    if (next) return
+    // The next opening starts without this one's messages.
+    setProblem(null)
+    setOffline(false)
+    setMissing({})
+    if (over.current === 'moved') router.reload()
   }
 
   async function cancel() {
@@ -119,6 +124,7 @@ export default function CancelDialog({
       onCloseAutoFocus={(event) => {
         event.preventDefault()
         const button = over.current === null ? opener.current : null
+        over.current = null
         ;(button ?? document.querySelector<HTMLElement>('#main h1'))?.focus()
       }}
       title={t('track.cancel.title', { number: shopOrderNumber })}

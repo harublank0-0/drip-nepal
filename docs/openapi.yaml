@@ -4303,7 +4303,7 @@ paths:
             Cache-Control: { $ref: '#/components/headers/Cache-Control' }
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/CustomerOrderResponse' }
+              schema: { $ref: '#/components/schemas/CancelledShopOrderResponse' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -4323,7 +4323,8 @@ paths:
         Proposed name (06 §13.4). As `cancelMyShopOrder`, for a guest's order: the browser must
         have placed or looked up the order, and `phone` must be the order's. Every miss, and any
         signed-in caller, is the same 404. Limits (06 §9.1): `order_cancel_ip` and
-        `order_cancel_number_ip`. T-ORD-114.
+        `order_cancel_number_ip` and
+        `order_cancel_number`. T-ORD-114.
       x-release: R1·M6
       security:
         - xsrfHeader: []
@@ -4348,7 +4349,7 @@ paths:
             Cache-Control: { $ref: '#/components/headers/Cache-Control' }
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/LookupOrderResponse' }
+              schema: { $ref: '#/components/schemas/CancelledShopOrderResponse' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -11168,6 +11169,18 @@ components:
       required: [data]
       properties:
         data: { $ref: '#/components/schemas/Cart' }
+    CancelledShopOrderResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [number, status]
+          properties:
+            number: { $ref: '#/components/schemas/ShopOrderNumber' }
+            status: { type: string, enum: [cancelled] }
     CancelShopOrderRequest:
       type: object
       additionalProperties: false

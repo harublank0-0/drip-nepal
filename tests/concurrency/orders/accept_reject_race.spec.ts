@@ -235,7 +235,7 @@ test.group('T-ORD-002 a customer cancels while the shop accepts', (group) => {
         customerUserId: parent.customer_user_id,
         reason: 'changed_mind',
       },
-      { requestId: null, idempotency: null, present: async () => null }
+      { requestId: null, idempotency: null }
     )
   }
 
