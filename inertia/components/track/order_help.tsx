@@ -3,7 +3,7 @@ import type { Data } from '@generated/data'
 import { t } from '~/lib/track_text'
 
 /*
- * "Need help with this order?" beside an order's details (docs/08 §2.2; 01
+ * "Need help with this order?" beside an order's details (docs/08 §3.1; 01
  * FR-ADM-009): the configured support contact, as the footer links it; nothing
  * when none is set.
  */

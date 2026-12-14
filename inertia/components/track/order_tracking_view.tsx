@@ -30,9 +30,9 @@ import {
  *   Kathmandu (`formatDateTime`) under it.
  * - One card for each shop order, the order-complete page's (`ShopOrderBlock`:
  *   shop name, package number, lines, delivery fee, package total, the cash to pay
- *   unless it was cancelled, the confirm-by line and the estimate), with a plain
- *   label of its status under the package number and its shipment after the
- *   estimate.
+ *   unless it was cancelled, the confirm-by line and the estimate), headed by
+ *   where it has got (`PackageStatus`: the progress bar of `OrderProgress`, none
+ *   for a cancelled or rejected one, the status in words and the shipment).
  * - The shipment (AC-J07-06): what the customer is told (`stage`), the courier, the
  *   tracking number, when it was handed over and delivered, and, when the vendor
  *   gave a link (the server keeps only `https://` ones), "Track with {courier}",
@@ -46,8 +46,9 @@ import {
  * - The timeline of the customer-visible events, oldest first, each with its label,
  *   the package it concerns when it concerns one, and its time. An event of a type
  *   with no label of its own reads "The order was updated".
- * - Then the delivery district and the grand total, as the order-complete page has
- *   them (`OrderTotals`), and a link back to the shop.
+ * - The delivery district and the grand total, as the order-complete page has
+ *   them (`OrderTotals`), the support contact (`OrderHelp`) and a link back to the
+ *   shop: beside the packages on a wide screen, after the timeline on a phone.
  */
 export type TrackedShipment = {
   stage: ShipmentStage
@@ -134,7 +135,7 @@ export function ShipmentBlock({
 }
 
 /*
- * Where a package has got, above its lines (docs/08 §2.2): the progress bar
+ * Where a package has got, above its lines (docs/08 §3.1): the progress bar
  * (none for a cancelled or rejected one), its status in words and its shipment.
  */
 export function PackageStatus({

@@ -4,7 +4,7 @@ import { t } from '~/lib/track_text'
 import { cn } from '~/lib/utils'
 
 /*
- * The bar above a package (docs/08 §2.2; T-UI-068): Placed, Confirmed, Shipped,
+ * The bar above a package (docs/08 §3.1; T-UI-068): Placed, Confirmed, Shipped,
  * Delivered, each reached step filled and ticked. The current step carries
  * `aria-current="step"`, and each says "done" or "not yet" to a screen reader,
  * so the colour is not the only sign (08 §9.1).
@@ -24,11 +24,16 @@ export function OrderProgress({ steps }: { steps: Progress }) {
           />
           <span
             className={cn(
-              'flex items-center gap-1 text-xs font-medium',
+              // On a phone the tick sits above the name, which then has the whole column.
+              'flex flex-col items-start gap-0.5 text-xs font-medium sm:flex-row sm:items-center sm:gap-1',
               reached ? 'text-foreground' : 'text-muted-foreground'
             )}
           >
-            {reached && <CheckIcon aria-hidden="true" className="size-3 shrink-0" />}
+            {/* Kept as a gap on a phone when not reached, so the names stay level. */}
+            <CheckIcon
+              aria-hidden="true"
+              className={cn('size-3 shrink-0', !reached && 'invisible sm:hidden')}
+            />
             <span className="min-w-0 break-words">{t(`track.progress.${step}`)}</span>
             <span className="sr-only">
               {' '}
