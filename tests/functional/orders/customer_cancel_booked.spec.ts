@@ -356,13 +356,20 @@ test.group('T-FUL-111 a customer cancels a parcel already booked', (group) => {
 const answerPath = (world: CourierWorld, slug = world.slug) =>
   `/api/v1/seller/shops/${slug}/orders/${world.shopOrder.number}/courier-booking/cancellation`
 
+// `requestedBy` is whose request the page showed; by default the one that waits now.
 async function record(
   world: CourierWorld,
   outcome: string,
-  headers: Record<string, string> = { 'Idempotency-Key': key() }
+  headers: Record<string, string> = { 'Idempotency-Key': key() },
+  requestedBy?: 'vendor' | 'shop_order'
 ) {
   const browser = await signIn(world.ownerId)
-  return send(browser, 'POST', answerPath(world), { outcome }, headers)
+  const parcel = await db.from('shipments').where('id', world.shipmentId).firstOrFail()
+  const body = {
+    outcome,
+    requested_by: requestedBy ?? parcel.cancel_requested_by ?? 'shop_order',
+  }
+  return send(browser, 'POST', answerPath(world), body, headers)
 }
 
 async function insertPlatformAccount(shopId: string) {
@@ -494,7 +501,7 @@ test.group('T-FUL-115 the shop records the courier’s answer to a cancellation'
       stranger,
       'POST',
       answerPath(world, other.slug),
-      { outcome: 'cancelled' },
+      { outcome: 'cancelled', requested_by: 'shop_order' },
       { 'Idempotency-Key': key() }
     )
     assert.equal(foreign.status, 404, foreign.text)
@@ -507,6 +514,24 @@ test.group('T-FUL-115 the shop records the courier’s answer to a cancellation'
     const untouched = await state(platform)
     assert.equal(untouched.shopOrder.status, 'accepted')
     assert.equal(untouched.parcels[0].cancel_requested_by, 'shop_order')
+  })
+
+  test('T-FUL-115 the customer asked while the shop’s own dialog was open: refused, nothing ends', async ({
+    assert,
+  }) => {
+    const { world } = await bookedWorld(courier)
+    await cancelCourierBooking(
+      { shopId: world.shopId, shopOrderNumber: world.shopOrder.number, reason: null },
+      { actor: vendor(world), idempotency: null, present: (shipment) => shipment }
+    )
+    // The page showed the shop's own request; the customer's has replaced it since.
+    await ask(world)
+    const response = await record(world, 'cancelled', { 'Idempotency-Key': key() }, 'vendor')
+    assert.equal(response.status, 409, response.text)
+    assert.equal(response.body.code, 'INVALID_STATE_TRANSITION')
+    const after = await state(world)
+    assert.equal(after.shopOrder.status, 'accepted')
+    assert.equal(after.parcels[0].cancel_requested_by, 'shop_order')
   })
 
   test('T-FUL-115 the order page says whether the shop may record it', async ({ assert }) => {

@@ -1,7 +1,7 @@
-import { isShopOwnAccount } from '#modules/logistics/queries'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { InvariantViolation } from '#exceptions/programming_errors'
+import { isShopOwnAccount } from '#modules/logistics/queries'
 import type { OrderStatus } from '#modules/orders/domain/order_status'
 import type { OrderVerificationMethod } from '#modules/orders/domain/order_verification_method'
 import type { OrderVerificationStatus } from '#modules/orders/domain/order_verification_status'

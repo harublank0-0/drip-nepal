@@ -119,6 +119,7 @@ export default class CourierBookingsController {
         shopId: ctx.shop.id,
         shopOrderNumber: ctx.params.shopOrderNumber,
         outcome: input.outcome,
+        requestedBy: input.requested_by,
       },
       {
         actor: sellerActor(ctx),

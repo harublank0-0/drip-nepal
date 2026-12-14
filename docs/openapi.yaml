@@ -7100,7 +7100,7 @@ paths:
             examples:
               cancelled:
                 summary: The courier cancelled the parcel
-                value: { outcome: cancelled }
+                value: { outcome: cancelled, requested_by: shop_order }
       responses:
         '200':
           description: |
@@ -13203,9 +13203,15 @@ components:
     RecordCourierCancellationRequest:
       type: object
       additionalProperties: false
-      required: [outcome]
+      required: [outcome, requested_by]
       properties:
         outcome: { type: string, enum: [cancelled, cancel_declined] }
+        requested_by:
+          type: string
+          enum: [vendor, shop_order]
+          description: >-
+            Whose request the page showed (`cancel_requested_by`); 409 if it has changed
+            since, so "cancelled" never ends a customer's order the shop did not see.
     BookCourierShipmentRequest:
       type: object
       description: |

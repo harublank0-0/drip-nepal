@@ -84,8 +84,12 @@ export function CourierShipmentNote({
           ? t('seller.order.courier_note.cancel_requested')
           : t('seller.order.courier_note.booked')
     )
-    if (shipment?.cancellation_recordable) {
-      lines.push(t('seller.order.courier_note.record_answer'))
+    if (shipment?.cancel_requested_at) {
+      lines.push(
+        shipment.cancellation_recordable
+          ? t('seller.order.courier_note.record_answer')
+          : t('seller.order.courier_note.dripnepal_records')
+      )
     }
   }
   if (status === 'booking_failed') {

@@ -16,6 +16,8 @@ import { ProblemAlert } from '~/components/forms/problem_alert'
  * ends the order, and "couldn't" emails them that they can refuse the parcel.
  */
 export type CourierAnswer = 'cancelled' | 'cancel_declined'
+// `shipments.cancel_requested_by`: `shop_order` is the customer's request.
+type Requester = 'vendor' | 'shop_order'
 
 export function CourierAnswerDialog({
   shopSlug,
@@ -38,16 +40,18 @@ export function CourierAnswerDialog({
   onCloseAutoFocus: (event: Event) => void
 }) {
   const mutation = useApiMutation()
-  const intentKey = useIntentKey<{ outcome: CourierAnswer }>()
+  const intentKey = useIntentKey<{ outcome: CourierAnswer; requested_by: Requester }>()
   const [problem, setProblem] = useState<Problem | null>(null)
   const [offline, setOffline] = useState(false)
   const cancelled = answer === 'cancelled'
   const who = customers ? 'customer' : 'shop'
+  const requestedBy: Requester = customers ? 'shop_order' : 'vendor'
 
   async function record() {
     setProblem(null)
     setOffline(false)
-    const body = { outcome: answer }
+    // Whose request this dialog describes; the server refuses if it has changed since.
+    const body = { outcome: answer, requested_by: requestedBy }
     const key = intentKey.for(body)
     const outcome = await mutation.run(() =>
       client.request('recordCourierCancellation', {

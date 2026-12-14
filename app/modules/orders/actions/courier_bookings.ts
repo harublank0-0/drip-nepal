@@ -273,10 +273,17 @@ async function applyCancellationAnswer(
  * shop records what its courier did with a cancellation asked of it. Only for a
  * parcel booked on the shop's own account, whose courier answers to the shop;
  * a parcel on DripNepal's account is 403, and stays with staff
- * (`adminResolveCourierBooking`).
+ * (`adminResolveCourierBooking`). The caller says whose request it was shown:
+ * recording "cancelled" cannot be undone, and a customer's request made since
+ * would end their order instead of only the booking.
  */
 export async function recordCourierCancellation<T>(
-  command: { shopId: string; shopOrderNumber: string; outcome: 'cancelled' | 'cancel_declined' },
+  command: {
+    shopId: string
+    shopOrderNumber: string
+    outcome: 'cancelled' | 'cancel_declined'
+    requestedBy: 'vendor' | 'shop_order'
+  },
   context: {
     actor: Actor
     idempotency: IdempotencyScope | null
@@ -299,6 +306,9 @@ export async function recordCourierCancellation<T>(
       throw new DomainError('FORBIDDEN', {
         detail: 'DripNepal records this for parcels booked on its courier account.',
       })
+    }
+    if (shipment.cancel_requested_by !== command.requestedBy) {
+      throw conflict('booked', 'The cancellation request has changed. Check the order again.')
     }
     const applied = await applyCancellationAnswer(trx, {
       order,

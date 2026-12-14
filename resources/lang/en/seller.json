@@ -460,6 +460,7 @@
   "order.courier_note.booked": "Booked. Nepal Can Move collects the parcel from your pickup address.",
   "order.courier_note.customer_cancel_requested": "The customer asked to cancel. Don't hand the parcel to the courier. Nepal Can Move is asked to cancel it.",
   "order.courier_note.record_answer": "When Nepal Can Move replies, record their answer here.",
+  "order.courier_note.dripnepal_records": "DripNepal records their answer.",
   "order.courier_answer.pending": "Saving…",
   "order.courier_answer.dismiss": "Not yet",
   "order.courier_answer.cancelled.open": "They cancelled it",
