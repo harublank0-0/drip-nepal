@@ -130,8 +130,8 @@ export const RATE_LIMITS = {
     duration: '1 hour',
   },
   // cancelTrackedShopOrder (06 §9.1): per client network on every call, then per order number
-  // and network, then per order number from anywhere, before anything is read, so nobody can
-  // try phone numbers against an order.
+  // and network, then per order number from anywhere for a browser that has the order, before
+  // anything is read, so nobody can try phone numbers against an order.
   order_cancel_ip: {
     prefix: 'order_cancel:ip',
     requests: ORDER_LOOKUP_PER_NETWORK_HOUR,

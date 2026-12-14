@@ -20,9 +20,9 @@ import { assertKnownMembers } from '#validators/support/strict_keys'
  * with CSRF. The browser must have placed or looked up the order, and the
  * order's mobile number is given again, so a forwarded tracking link alone
  * cancels nothing. In this order: `order_cancel_ip`, then the strict body,
- * then `order_cancel_number_ip` and `order_cancel_number` before anything is
- * read; every miss, and any signed-in caller (who has `cancelMyShopOrder`), is
- * the same 404.
+ * then `order_cancel_number_ip`, then whether this browser has the order, then
+ * `order_cancel_number`, all before anything is read; every miss, and any
+ * signed-in caller (who has `cancelMyShopOrder`), is the same 404.
  */
 export default class TrackedOrdersController {
   async cancelTrackedShopOrder(ctx: HttpContext) {
@@ -35,10 +35,13 @@ export default class TrackedOrdersController {
     await rateLimiter('order_cancel_number_ip').consume(
       rateLimitKey('order_cancel_number_ip', number, network)
     )
-    await rateLimiter('order_cancel_number').consume(rateLimitKey('order_cancel_number', number))
+    // A browser that never had the order gets the 404 whatever the phone, so it does not spend
+    // the order's own tries: a stranger with the number alone cannot use them up.
     const known = guestMayRead(ctx, number) || trackedMayRead(ctx, number)
+    if (!known || ctx.auth.user) throw new DomainError('NOT_FOUND')
+    await rateLimiter('order_cancel_number').consume(rateLimitKey('order_cancel_number', number))
     const matched = await guestOrderNumberByPhone(number, input.phone)
-    if (!known || matched === null || ctx.auth.user) throw new DomainError('NOT_FOUND')
+    if (matched === null) throw new DomainError('NOT_FOUND')
 
     // A guest has no user to scope the key by, so the order does: the phone is checked above on
     // every call, a replay too, and a hash of a phone number would give the number away.

@@ -1,3 +1,4 @@
+import { ORDER_LOOKUP_PER_NUMBER_HOUR } from '#modules/platform/rate_limits'
 import { insertEncryptedPickupAddress, insertNcmAccount } from '#tests/support/courier'
 import type { JobEnvelope, JobPayloads } from '#modules/platform/jobs'
 import { captureEmails } from '#tests/support/email'
@@ -346,6 +347,32 @@ test.group('T-ORD-114 a guest cancels a package from the tracking page', (group)
       answers.push(response.status)
     }
     assert.deepEqual(answers, [404, 404, 404, 404, 404, 429])
+  })
+
+  test('T-ORD-114 strangers who know only the order number cannot use up the buyer’s tries', async ({
+    assert,
+  }) => {
+    const order = await tracking()
+    // As many as the order's own limit, each from a network of its own.
+    for (let n = 0; n < ORDER_LOOKUP_PER_NUMBER_HOUR; n++) {
+      const stranger = await visitor()
+      const response = await call(
+        stranger,
+        'POST',
+        theirs(order.number),
+        { reason: 'changed_mind', phone: '9800000000' },
+        withKey()
+      )
+      assert.equal(response.status, 404, response.text)
+    }
+    const response = await call(
+      order.browser,
+      'POST',
+      theirs(order.number),
+      { reason: 'changed_mind', phone: PHONE },
+      withKey()
+    )
+    assert.equal(response.status, 200, response.text)
   })
 
   test('T-ORD-114 a wrong number, or a browser that never looked it up, finds nothing', async ({
