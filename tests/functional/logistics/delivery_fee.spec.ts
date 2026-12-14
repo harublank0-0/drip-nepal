@@ -21,6 +21,7 @@ import type {
   CourierResult,
 } from '#modules/logistics/providers/courier_provider'
 import { encryptField } from '#modules/platform/crypto/field_encrypter'
+import { sealPin } from '#modules/platform/crypto/location_pin_field'
 import { withTx } from '#modules/platform/tx'
 import {
   NCM_TOKEN,
@@ -318,6 +319,35 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
   })
 
   const quotes = () => courier.calls.filter((call) => call.method === 'quoteRate')
+
+  test('T-CHK-021 with no assigned branch in the pickup district, the one nearest the pickup pin is used', async ({
+    assert,
+  }) => {
+    const shop = await world()
+    const far = await insertBranch('AAA FAR', DECOY_DISTRICT)
+    const near = await insertBranch('ZZZ NEAR', DECOY_DISTRICT)
+    await db.from('logistics_branches').where('name', far).update({
+      latitude_microdeg: 28_200_000,
+      longitude_microdeg: 83_990_000,
+    })
+    await db.from('logistics_branches').where('name', near).update({
+      latitude_microdeg: 27_690_000,
+      longitude_microdeg: 85_350_000,
+    })
+    await db
+      .from('shop_addresses')
+      .where({ shop_id: shop.shopId, purpose: 'pickup' })
+      .update({
+        location_pin_enc: sealPin(
+          { latitude: 27.69, longitude: 85.35, accuracy_m: 20 },
+          'shop_addresses.location_pin_enc'
+        ),
+      })
+    courier.script.assigned = [far, near]
+
+    await deliveryFee(shop.shopId, to(DESTINATION))
+    assert.equal((quotes()[0].args as { originBranchName: string }).originBranchName, near)
+  })
 
   test('T-CHK-021 the assigned pickup branch is used, and its last list stands in when the courier stops answering', async ({
     assert,

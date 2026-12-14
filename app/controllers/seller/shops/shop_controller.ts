@@ -1,3 +1,4 @@
+import { locationServices } from '#config/logistics'
 import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
 import {
@@ -144,6 +145,7 @@ export default class ShopController {
           pickupAddressPlaceJson(row, names.get(row.local_level_code))
         ),
         provinces: provinces.map(placeJson),
+        location_services: locationServices(),
       })
     }
     return ctx.inertia.render('seller/shipping', props)

@@ -118,17 +118,20 @@ export function destinationBranch(
 }
 
 /*
- * The pickup branch: one the courier assigns to the account, the pickup
- * address's district first; without a usable list, a branch of that district.
+ * The pickup branch: one the courier assigns to the account, in the pickup
+ * address's district first, else the nearest to the pickup pin, else the first
+ * by name; without a usable list, a branch of that district, the nearest first.
  */
 export function pickupBranch(
   branches: BranchCandidate[],
   assigned: readonly string[] | null,
-  pickupDistrict: string | null
+  pickupDistrict: string | null,
+  pin: DeliveryPlace['pin'] = null
 ): BranchCandidate | null {
   const names = new Set((assigned ?? []).map((name) => name.trim().toLowerCase()))
   const own = byName(branches.filter((branch) => names.has(branch.name.trim().toLowerCase())))
-  const inDistrict = (list: BranchCandidate[]) =>
-    list.find((branch) => branch.districtCode === pickupDistrict)
-  return inDistrict(own) ?? own[0] ?? inDistrict(byName(branches)) ?? null
+  const local = (list: BranchCandidate[]) =>
+    list.filter((branch) => branch.districtCode === pickupDistrict)
+  const closest = (list: BranchCandidate[]) => nearest(list, pin) ?? list[0] ?? null
+  return closest(local(own)) ?? closest(own) ?? closest(byName(local(branches)))
 }

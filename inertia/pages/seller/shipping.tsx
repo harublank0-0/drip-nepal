@@ -1,3 +1,4 @@
+import type { LocationServices } from '@shared/location/services'
 import { useEffect, useRef, useState } from 'react'
 import { Head } from '@inertiajs/react'
 import { formatNPR } from '@shared/format/money'
@@ -53,6 +54,8 @@ type Props = InertiaProps<{
   delivery_areas: DeliveryAreas
   pickup_addresses?: PickupAddress[]
   provinces?: Place[]
+  // Which outside services the pickup form's location may use; the field reads it.
+  location_services?: LocationServices
   logistics?: ShopLogistics
 }>
 

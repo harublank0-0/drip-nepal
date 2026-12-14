@@ -114,6 +114,16 @@ test.group('T-CHK-021 the pickup branch', () => {
     assert.equal(pickupBranch(ALL, ['POKHARA', 'TINKUNE'], '999')?.name, 'POKHARA')
   })
 
+  test('outside the pickup district, the assigned branch nearest the pickup pin', ({ assert }) => {
+    const pin = { latitude: 28.2, longitude: 83.99 }
+    assert.equal(pickupBranch(ALL, ['TINKUNE', 'POKHARA'], '999', pin)?.name, 'POKHARA')
+    // A branch of the pickup district still comes first.
+    assert.equal(pickupBranch(ALL, ['TINKUNE', 'POKHARA'], KTM, pin)?.name, 'TINKUNE')
+    // With no assigned list, the district's nearest.
+    const near = { latitude: 27.73, longitude: 85.46 }
+    assert.equal(pickupBranch(ALL, null, KTM, near)?.name, 'SANKHU')
+  })
+
   test('without a usable assigned list, a branch of the pickup district, else none', ({
     assert,
   }) => {

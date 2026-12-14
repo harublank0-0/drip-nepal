@@ -245,6 +245,19 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-14 by product owner: a location for the pickup address
+Ruling: A shop's pickup address may carry a location pin, set as a customer's is (current
+        location, and search, map and filling where configured). It is stored encrypted,
+        shown only to members who manage shipping, never sent to the courier, and picks the
+        nearest assigned pickup branch when none is in the address's district.
+Evidence: The product owner asked for the location search and map on the pickup address as on
+          the customer's.
+ADR: none
+Docs updated: 00 A-65; 04a §6.6; 05 §3.3; 06 §13.8; openapi.yaml; 07 §5.5; 08; 10 §6
+              |  Status: Decided
+```
+
+```text
 Not an OD — Decided 2026-12-13 by product owner: the delivery fee's branches, as Yamjep does
 Ruling: The fee stays Nepal Can Move's live rate, between the right two branches: a pickup
         branch the account is assigned, and the destination that serves the customer's town,

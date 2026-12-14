@@ -6189,8 +6189,8 @@ paths:
         first live pickup address is its default whatever `is_default` says; `is_default: true`
         moves the default flag to the new address.
         Side effects, in one transaction with the shop row locked first (05 §4.4 level 0): the
-        `shop_addresses` row, its contact phone, area and landmark encrypted (07 §5.5); audit
-        `shop_address.create`. Not ⚷. Returns 201 without `Location` (no read operation serves
+        `shop_addresses` row, its contact phone, area, landmark and location pin encrypted
+        (07 §5.5); audit `shop_address.create`. Not ⚷. Returns 201 without `Location` (no read operation serves
         one address, 06 §3.7). T-SHOP-115. Release R1·M6.
       x-release: R1·M6
       x-proposed: true
@@ -6265,7 +6265,9 @@ paths:
         `contact_phone`, `province_code`, `district_code`, `local_level_code`, `ward_no` and
         `area_tole`; a partial set is 422 `VALIDATION_FAILED` with a `required` item for each
         one left out. An edit also replaces `label` and `street_landmark` (left out: `null`).
-        `label` or `street_landmark` sent without the seven fields is 422 the same way. Without
+        `location` is kept when left out, unless the province, district, local level or ward
+        changed; `null` removes it. `label`, `street_landmark` or `location` sent without the
+        seven fields is 422 the same way. Without
         any address member only `is_default` applies. The location checks are those of
         `createPickupAddress`.
         `is_default: false` on the default is 422 `default_required` (make another address the
@@ -9476,8 +9478,8 @@ components:
     LocationPin:
       type: object
       description: |
-        Where the customer's phone said the delivery address is ("Use my current location"),
-        optional beside the written address. Inside Nepal; stored encrypted, the degrees rounded
+        Where the customer's phone said the delivery address is ("Use my current location"), or
+        where the courier collects from a pickup address; optional beside the written address. Inside Nepal; stored encrypted, the degrees rounded
         to six decimals and the accuracy to whole metres. The courier takes no coordinates, so a
         booking carries it as a map link in the delivery note.
       additionalProperties: false
@@ -12576,6 +12578,11 @@ components:
         street_landmark: { type: [string, 'null'], minLength: 1, maxLength: 200 }
         postal_code: { type: string, pattern: '^[1-7][0-9]{6}$' }
         is_default: { type: boolean }
+        location:
+          description: |
+            The pickup location pin, or `null` for none (04a §6.6). Left out of
+            `getCourierBookingOptions`, whose form has no use for it.
+          oneOf: [{ $ref: '#/components/schemas/LocationPin' }, { type: 'null' }]
     PickupAddressResponse:
       type: object
       additionalProperties: false
@@ -12612,6 +12619,11 @@ components:
         ward_no: { type: integer, minimum: 1, maximum: 40 }
         area_tole: { type: string, minLength: 2, maxLength: 200 }
         street_landmark: { type: [string, 'null'], minLength: 1, maxLength: 200 }
+        location:
+          description: |
+            Where the courier collects; optional. On an update it goes with the whole address:
+            `null` removes it, and left out it stays unless the address moved.
+          oneOf: [{ $ref: '#/components/schemas/LocationPin' }, { type: 'null' }]
         is_default:
           type: boolean
           description: "`true` makes it the default; the shop's first live pickup address is the default anyway."
@@ -12635,6 +12647,11 @@ components:
         ward_no: { type: integer, minimum: 1, maximum: 40 }
         area_tole: { type: string, minLength: 2, maxLength: 200 }
         street_landmark: { type: [string, 'null'], minLength: 1, maxLength: 200 }
+        location:
+          description: |
+            Where the courier collects; optional. On an update it goes with the whole address:
+            `null` removes it, and left out it stays unless the address moved.
+          oneOf: [{ $ref: '#/components/schemas/LocationPin' }, { type: 'null' }]
         is_default: { type: boolean }
     ShopLogistics:
       type: object

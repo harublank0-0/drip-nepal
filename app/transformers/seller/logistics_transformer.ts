@@ -1,4 +1,5 @@
 import { decryptField } from '#modules/platform/crypto/field_decrypter'
+import { openPin } from '#modules/platform/crypto/location_pin_field'
 import type { PickupAddressRow } from '#modules/shops/actions/pickup_addresses'
 import type { PlaceNames } from '#modules/logistics/queries'
 
@@ -24,6 +25,7 @@ export function pickupAddressJson(row: PickupAddressRow) {
     street_landmark: row.street_landmark_enc
       ? decryptField(row.street_landmark_enc, aad('street_landmark_enc'))
       : null,
+    location: openPin(row.location_pin_enc, aad('location_pin_enc')),
     postal_code: row.postal_code,
     is_default: row.is_default,
   }

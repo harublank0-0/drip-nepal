@@ -2,11 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { useForm, useStore } from '@tanstack/react-form'
 import type { Route } from '@tuyau/core/types'
 import type { Problem } from '@shared/api/problem'
+import { disagrees, type FilledValues } from '@shared/location/fill'
+import { pinFor, placeKey, type LocationPin } from '@shared/location/pin'
 import { ACCOUNT_LIMITS, ADDRESS_LIMITS } from '@shared/constants/limits'
 import { nepalShopPhoneNational, toNepalShopPhoneE164 } from '@shared/format/phone'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
+import { useAddressFill } from '~/hooks/use_address_fill'
 import { applyServerErrors, changeAndRecheck, PENDING_BUTTON } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Alert, AlertDescription } from '~/components/ui/alert'
@@ -15,6 +18,7 @@ import { TextField } from '~/components/forms/text_field'
 import { NepalPhoneInput } from '~/components/forms/nepal_phone_input'
 import { ComboboxField } from '~/components/forms/combobox_field'
 import { CheckboxField } from '~/components/forms/checkbox_field'
+import { LocationPinField } from '~/components/forms/location_pin'
 import { ErrorSummary } from '~/components/forms/error_summary'
 import { ProblemAlert } from '~/components/forms/problem_alert'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
@@ -57,6 +61,11 @@ import {
  * when neither. A shop's first pickup address is its default whatever is
  * ticked, so the box is offered only once there is another.
  *
+ * The optional location pin (docs/08 §4.3, `LocationPinField`) says where the
+ * courier collects, and fills the place from itself as on a customer's
+ * address: a pin belongs to the place it was taken for, so another district or
+ * ward leaves it out.
+ *
  * The form pattern of docs/08 §7.1, as `AddressForm`: client rules mirror
  * the server's and run on blur and submit (the choices on submit only); a
  * 422 lands on its field; any other problem shows above the button with
@@ -79,6 +88,7 @@ export type PickupAddress = {
   street_landmark: string | null
   postal_code: string
   is_default: boolean
+  location: LocationPin | null
 }
 
 type CreateBody = Route.Body<'createPickupAddress'>
@@ -95,6 +105,9 @@ type Values = {
   area_tole: string
   street_landmark: string
   is_default: boolean
+  location: LocationPin | null
+  // The place the pin was taken for (`placeKey`): another place leaves it out.
+  location_for: string
 }
 
 // In the form's order, with each input's id, for the error summary (docs/08 §7.1).
@@ -102,6 +115,7 @@ const FIELDS = [
   { name: 'label', id: 'pickup-label' },
   { name: 'contact_name', id: 'pickup-contact-name' },
   { name: 'contact_phone', id: 'pickup-contact-phone' },
+  { name: 'location', id: 'pickup-location' },
   { name: 'province_code', id: 'pickup-province' },
   { name: 'district_code', id: 'pickup-district' },
   { name: 'local_level_code', id: 'pickup-local-level' },
@@ -158,24 +172,38 @@ function addressMembers(value: Values) {
   }
 }
 
+const samePin = (a: LocationPin | null, b: LocationPin | null) =>
+  JSON.stringify(a) === JSON.stringify(b)
+
 function createBody(value: Values): CreateBody {
-  return { ...addressMembers(value), is_default: value.is_default }
+  const pin = pinFor(value.location, value.location_for, value)
+  return {
+    ...addressMembers(value),
+    ...(pin ? { location: pin } : {}),
+    is_default: value.is_default,
+  }
 }
 
 // The whole address when any of it changed, and the default when newly ticked.
 function changedMembers(value: Values, saved: PickupAddress): UpdateBody {
   const address = addressMembers(value)
-  const changed =
-    address.label !== saved.label ||
-    address.contact_name !== saved.contact_name ||
-    address.contact_phone !== saved.contact_phone ||
+  const moved =
     address.province_code !== saved.province_code ||
     address.district_code !== saved.district_code ||
     address.local_level_code !== saved.local_level_code ||
-    address.ward_no !== saved.ward_no ||
+    address.ward_no !== saved.ward_no
+  // Left out, the server keeps the saved pin, and drops it when the place moved.
+  const pin = pinFor(value.location, value.location_for, value)
+  const pinChanged = moved ? pin !== null : !samePin(pin, saved.location)
+  const changed =
+    pinChanged ||
+    address.label !== saved.label ||
+    address.contact_name !== saved.contact_name ||
+    address.contact_phone !== saved.contact_phone ||
+    moved ||
     address.area_tole !== saved.area_tole ||
     address.street_landmark !== saved.street_landmark
-  const body: UpdateBody = changed ? { ...address } : {}
+  const body: UpdateBody = changed ? { ...address, ...(pinChanged ? { location: pin } : {}) } : {}
   if (value.is_default && !saved.is_default) body.is_default = true
   return body
 }
@@ -227,6 +255,8 @@ export function PickupAddressForm({
     area_tole: saved?.area_tole ?? '',
     street_landmark: saved?.street_landmark ?? '',
     is_default: false,
+    location: saved?.location ?? null,
+    location_for: saved?.location ? placeKey(saved) : '',
   }
   const form = useForm({
     defaultValues,
@@ -285,6 +315,33 @@ export function PickupAddressForm({
   const provinceCode = useStore(form.store, (state) => state.values.province_code)
   const districtCode = useStore(form.store, (state) => state.values.district_code)
   const localLevelCode = useStore(form.store, (state) => state.values.local_level_code)
+  const location = useStore(form.store, (state) => state.values.location)
+  // A pin taken before the place was complete belongs to the first complete one.
+  const place = useStore(form.store, ({ values }) => placeKey(values))
+  const unbound = useStore(form.store, ({ values }) =>
+    Boolean(values.location && values.location_for === '')
+  )
+  useEffect(() => {
+    if (unbound && place !== '') form.setFieldValue('location_for', place)
+  }, [form, unbound, place])
+  // A pin taken for another place is not used (`pinFor`), and the control says so.
+  const pinDropped = useStore(form.store, ({ values }) =>
+    Boolean(values.location && !pinFor(values.location, values.location_for, values))
+  )
+  const fill = useAddressFill({
+    read: () => form.state.values,
+    write: (changes) => {
+      for (const [name, value] of Object.entries(changes)) {
+        form.setFieldValue(name as keyof FilledValues, value)
+      }
+      // The pin was taken for the place it filled.
+      form.setFieldValue('location_for', placeKey(form.state.values))
+    },
+  })
+  const differs = useStore(
+    form.store,
+    ({ values }) => fill.state.kind === 'differs' && disagrees(values, fill.state.guess)
+  )
   const districts = useCascade(provinceCode, districtsOf)
   const localLevels = useCascade(districtCode, localLevelsOf)
 
@@ -428,6 +485,22 @@ export function PickupAddressForm({
             />
           )}
         </form.Field>
+        <LocationPinField
+          id="pickup-location"
+          value={pinDropped ? null : location}
+          note={pinDropped ? t('account.addresses.form.location_moved') : undefined}
+          label={t('seller.shipping.pickup.location')}
+          help={t('seller.shipping.pickup.location_help')}
+          searchHelp={t('seller.shipping.pickup.location_help_search')}
+          fill={{ state: fill.state, differs, useGuess: fill.useGuess }}
+          onChange={(pin, source) => {
+            form.setFieldValue('location', pin)
+            form.setFieldValue('location_for', placeKey(form.state.values))
+            // Fine-tuning a pin does not re-read an address already chosen.
+            if (source === 'move' && placeKey(form.state.values) !== '') fill.reset()
+            else void fill.look(pin)
+          }}
+        />
         <form.Field
           name="province_code"
           validators={{
