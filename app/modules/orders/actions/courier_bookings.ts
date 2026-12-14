@@ -72,7 +72,7 @@ async function shipmentEvent(
 }
 
 // `booking_failed` → `cancelled`, with a new `pending` shipment so the vendor can book again.
-async function cancelFailedBooking(
+export async function cancelFailedBooking(
   trx: TransactionClientContract,
   shipment: ShipmentRow,
   actor: Actor

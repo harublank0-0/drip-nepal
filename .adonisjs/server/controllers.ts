@@ -43,6 +43,7 @@ export const controllers = {
         orders: {
           MyOrders: () => import('#controllers/api/v1/customer/orders/my_orders_controller'),
           OrderLookup: () => import('#controllers/api/v1/customer/orders/order_lookup_controller'),
+          TrackedOrders: () => import('#controllers/api/v1/customer/orders/tracked_orders_controller'),
         },
       },
       public: {

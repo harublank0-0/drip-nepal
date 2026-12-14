@@ -5,6 +5,8 @@
 --}}
 @if(cancelReason === 'undeliverable')
 {{{ t('emails.shop_order.cancelled.customer.intro_undeliverable', { shop: shopName, number: number }) }}}
+@elseif(cancelReason === 'customer_cancelled')
+{{{ t('emails.shop_order.cancelled.customer.intro_customer', { shop: shopName, number: number }) }}}
 @else
 {{{ t('emails.shop_order.cancelled.customer.intro', { shop: shopName, number: number }) }}}
 @end

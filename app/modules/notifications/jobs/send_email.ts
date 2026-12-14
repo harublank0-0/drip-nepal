@@ -37,6 +37,7 @@ import {
 } from '#modules/notifications/domain/email_templates'
 import {
   codReminderValues,
+  shopCancelledValues,
   customerOrderValues,
   shipmentCustomerValues,
   shopOrderCustomerValues,
@@ -195,6 +196,13 @@ type Recipient =
       owner: AccountEmail | null
     }
   | {
+      // The customer cancelled: the shop's notice, to the addresses of the "new order" email.
+      kind: 'shop_cancelled'
+      shopOrder: ShopOrderEmail | null
+      shop: ShopContact | null
+      owner: AccountEmail | null
+    }
+  | {
       // The shop's COD-outcome reminder (R1-S part 6e-ii): a shop email, and the outcome now.
       kind: 'shop_reminder'
       shopOrder: ShopOrderEmail | null
@@ -345,6 +353,18 @@ async function readRecipient(
       data: await shopOrderCustomerEmail(payload.shop_order_id, { client }),
     }
   }
+  if (payload.event === 'shop_order.customer_cancelled') {
+    const shopOrder = await shopOrderEmail(payload.shop_order_id, { client })
+    return {
+      kind: 'shop_cancelled',
+      shopOrder,
+      shop: shopOrder ? await shopContact(shopOrder.shopId, { client }) : null,
+      owner:
+        row.recipient_user_id === null
+          ? null
+          : await accountEmail(row.recipient_user_id, { client }),
+    }
+  }
   if (payload.event === 'shop_order.cod_outcome_reminder') {
     const shopOrder = await shopOrderEmail(payload.shop_order_id, { client })
     return {
@@ -383,6 +403,7 @@ function userOf(recipient: Recipient): string | null | undefined {
       return recipient.data?.order.customerUserId
     case 'shop_order':
     case 'shop_reminder':
+    case 'shop_cancelled':
       return undefined
   }
 }
@@ -394,7 +415,9 @@ function assertSameRecipient(row: ClaimedRow, recipient: Recipient) {
     throw new InvariantViolation(`notification_deliveries ${row.id} and its event name other users`)
   }
   if (
-    (recipient.kind === 'shop_order' || recipient.kind === 'shop_reminder') &&
+    (recipient.kind === 'shop_order' ||
+      recipient.kind === 'shop_reminder' ||
+      recipient.kind === 'shop_cancelled') &&
     row.shop_id !== null &&
     recipient.shopOrder !== null &&
     row.shop_id !== recipient.shopOrder.shopId
@@ -460,10 +483,13 @@ function shopOrderCustomerSendable(
   template: EmailTemplate
 ): Ready | { reason: string } {
   if (!data) return { reason: 'order_missing' }
-  // A late rejection follows an acceptance (05 §6.1): an "accepted" email that has not left yet
-  // when the shop order is rejected would reach the customer after, or without, the news that
-  // matters, so the rejected email alone says it.
-  if (template === 'shop_order.accepted.customer' && data.status === 'rejected') {
+  // A late rejection or a cancellation follows an acceptance (05 §6.1): an "accepted" email that
+  // has not left yet then would reach the customer after, or without, the news that matters, so
+  // the rejected or cancelled email alone says it.
+  if (
+    template === 'shop_order.accepted.customer' &&
+    (data.status === 'rejected' || data.status === 'cancelled')
+  ) {
     return { reason: 'superseded' }
   }
   if (template === 'shop_order.rejected.customer' && data.rejectionReason === null) {
@@ -564,6 +590,18 @@ function codReminderSendable(
   return { to: address.to, values: codReminderValues(shopOrder, shop, cod) }
 }
 
+// The shop's notice of a customer's cancellation: the order's number and its page.
+function shopCancelledSendable(
+  row: ClaimedRow,
+  recipient: Extract<Recipient, { kind: 'shop_cancelled' }>
+): Ready | { reason: string } {
+  const { shopOrder, shop, owner } = recipient
+  if (!shopOrder || !shop) return { reason: 'order_missing' }
+  const address = shopAddress(row, shop, owner)
+  if ('reason' in address) return address
+  return { to: address.to, values: shopCancelledValues(shopOrder, shop) }
+}
+
 function sendable(
   row: ClaimedRow,
   recipient: Recipient,
@@ -585,6 +623,9 @@ function sendable(
   }
   if (recipient.kind === 'shipment_customer') {
     return shipmentCustomerSendable(row, recipient, template)
+  }
+  if (recipient.kind === 'shop_cancelled' && template === 'shop_order.cancelled.shop') {
+    return shopCancelledSendable(row, recipient)
   }
   if (recipient.kind === 'shop_reminder' && payload.event === 'shop_order.cod_outcome_reminder') {
     return codReminderSendable(row, recipient, payload.missing)

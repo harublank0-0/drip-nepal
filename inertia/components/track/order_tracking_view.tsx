@@ -9,6 +9,7 @@ import { t as commonText } from '~/lib/i18n'
 import { eventLabel, stageLabel, statusLabel, t } from '~/lib/track_text'
 import { OrderHelp } from '~/components/track/order_help'
 import { OrderProgress } from '~/components/track/order_progress'
+import { CancelPackage } from '~/components/track/cancel_package'
 import {
   ContinueShopping,
   OrderTotals,
@@ -62,6 +63,7 @@ export type TrackedShipment = {
 type TrackedShopOrder = ConfirmedShopOrder & {
   status: TrackedOrderStatus
   shipment: TrackedShipment | null
+  can_cancel: boolean
 }
 
 type TrackedEvent = {
@@ -142,10 +144,13 @@ export function PackageStatus({
   status,
   shipment,
   cancelled,
+  cancel,
 }: {
   status: TrackedOrderStatus
   shipment: TrackedShipment | null
   cancelled: boolean
+  // The order and package numbers while the package can still be cancelled.
+  cancel: { orderNumber: string; shopOrderNumber: string } | null
 }) {
   const progress = orderProgress(status, shipment?.stage ?? null)
   return (
@@ -153,6 +158,7 @@ export function PackageStatus({
       {progress && <OrderProgress steps={progress} />}
       <p className="text-sm font-medium">{statusLabel(status)}</p>
       <ShipmentBlock shipment={shipment} cancelled={cancelled} />
+      {cancel && <CancelPackage {...cancel} />}
     </div>
   )
 }
@@ -207,6 +213,11 @@ export function OrderTrackingView({ order }: { order: TrackedOrder }) {
                   status={shopOrder.status}
                   shipment={shopOrder.shipment}
                   cancelled={shopOrder.cancelled}
+                  cancel={
+                    shopOrder.can_cancel
+                      ? { orderNumber: order.number, shopOrderNumber: shopOrder.number }
+                      : null
+                  }
                 />
               }
             />

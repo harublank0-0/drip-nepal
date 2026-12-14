@@ -1,3 +1,4 @@
+import { customerCancelAnswer } from '#modules/orders/domain/customer_cancel'
 import type { TrackedOrder, TrackedShipment } from '#modules/orders/queries'
 import {
   confirmationShopOrderJson,
@@ -18,6 +19,7 @@ import { shipmentStageOf } from '#shared/ui/order_tracking'
  * prints in Kathmandu time.
  *
  * - `status`: the shop order's own status (05 §6.1); the page words it.
+ * - `can_cancel`: whether the page offers to cancel the package (`customerCancelAnswer`).
  * - `shipment`: null until the shop order has a live shipment. `stage` is what the
  *   customer is told, not `shipments.status`: every state before the parcel leaves
  *   the shop, a courier booking that is asked for, failed or waiting for staff
@@ -49,6 +51,8 @@ export function trackedOrderJson(order: TrackedOrder, now: Date = new Date()) {
       ...confirmationShopOrderJson(order.paymentMethod, shopOrder, now),
       status: shopOrder.status,
       shipment: shipmentJson(shopOrder.shipment),
+      can_cancel:
+        customerCancelAnswer(shopOrder.status, shopOrder.shipment?.status ?? null) === 'now',
     })),
     events: order.events.map((event) => ({
       type: event.type,

@@ -38,6 +38,7 @@ export function ConfirmDialog({
   consequence,
   confirmLabel,
   pendingLabel,
+  dismissLabel,
   destructive = true,
   identifier,
   identifierLabel,
@@ -53,6 +54,8 @@ export function ConfirmDialog({
   consequence: string
   confirmLabel: string
   pendingLabel: string
+  // The button that closes without doing it; "Cancel" unless the action itself is a cancellation.
+  dismissLabel?: string
   destructive?: boolean
   identifier?: string
   identifierLabel?: string
@@ -90,6 +93,7 @@ export function ConfirmDialog({
           identifierLabel={identifierLabel}
           confirmLabel={confirmLabel}
           pendingLabel={pendingLabel}
+          dismissLabel={dismissLabel}
           destructive={destructive}
           pending={pending}
           retryIn={retryIn}
@@ -108,6 +112,7 @@ function ConfirmBody({
   identifierLabel,
   confirmLabel,
   pendingLabel,
+  dismissLabel,
   destructive,
   pending,
   retryIn,
@@ -119,6 +124,7 @@ function ConfirmBody({
   identifierLabel?: string
   confirmLabel: string
   pendingLabel: string
+  dismissLabel?: string
   destructive: boolean
   pending: boolean
   retryIn: number
@@ -155,7 +161,7 @@ function ConfirmBody({
       <AlertDialogFooter>
         {/* The dialog refuses to close while the request runs (see onOpenChange above). */}
         <AlertDialogCancel type="button" className={size.box}>
-          {t('common.form.cancel')}
+          {dismissLabel ?? t('common.form.cancel')}
         </AlertDialogCancel>
         {/* Not disabled while pending: a disabled button drops focus to the page, and
             useApiMutation already ignores further presses (08 §7.1 "One submit in flight"). */}

@@ -59,8 +59,10 @@
  *   `shipment.tracking_updated.customer` (the corrected ones), `shipment.delivered.customer`
  *   (the last day to ask for a return), `shipment.delivery_failed.customer` (why, and to
  *   contact the shop), `shipment.reattempt.customer`, `shipment.returning.customer`.
- * - `shop_order.cancelled.customer`: a shop order cancelled after acceptance; in R1-S the
- *   return to origin, which says the parcel went back and nothing is owed.
+ * - `shop_order.cancelled.customer`: a shop order cancelled: by the customer before
+ *   dispatch, or by the return to origin, which says the parcel went back; nothing is owed.
+ * - `shop_order.cancelled.shop`: the customer cancelled a shop order before dispatch,
+ *   to the owner and the contact address as the "new order" email: do not send it.
  * - `payment.cod_collected.customer`: the receipt of the cash paid at the door (01
  *   AC-FR-NOT-002-1): the order number, the lines, the amount paid and the shop.
  * - `shop_order.record_cash_reminder.shop` and `shop_order.record_delivery_reminder.shop`:
@@ -90,6 +92,7 @@ export const EMAIL_TEMPLATES = [
   'shipment.reattempt.customer',
   'shipment.returning.customer',
   'shop_order.cancelled.customer',
+  'shop_order.cancelled.shop',
   'payment.cod_collected.customer',
   'shop_order.record_cash_reminder.shop',
   'shop_order.record_delivery_reminder.shop',

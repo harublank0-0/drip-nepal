@@ -29,7 +29,7 @@ import { sendJob } from '#modules/platform/jobs'
  * reservation that another writer moved, means the stock and its journal disagree
  * (drift, 05 §5.10): it throws, so the caller's transaction rolls back.
  */
-export type ReleaseReason = 'rejected_by_shop'
+export type ReleaseReason = 'rejected_by_shop' | 'customer_cancelled'
 
 export async function releaseForOrderItems(
   trx: TransactionClientContract,

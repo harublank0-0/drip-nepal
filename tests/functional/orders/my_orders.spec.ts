@@ -46,7 +46,7 @@ import { insertGuestOrder, insertShop, insertStaff } from '#tests/support/schema
  *   link; a `customer` event on the package and the order-level `order.placed` in
  *   its timeline, oldest first, never an `internal` or `shop` event; `late` for a
  *   package whose promise has passed (05 §6.1), not for one still within it; and
- *   `can_cancel` false.
+ *   `can_cancel` as `customerCancelAnswer` decides (T-ORD-112).
  *
  * The limiter store commits on its own connection, so each test deletes the keys
  * its customers made (`forgetMade`, docs/10 §3.3).
@@ -303,7 +303,8 @@ test.group('T-ORD-015 the account orders API', (group) => {
             timeline: [
               { type: 'order.placed', at: new Date(placedEvent.created_at).toISOString() },
             ],
-            can_cancel: false,
+            // Waiting for the shop, so it can be cancelled (T-ORD-112).
+            can_cancel: true,
           },
         ],
       },

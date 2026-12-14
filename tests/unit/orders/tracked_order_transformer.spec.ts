@@ -94,6 +94,7 @@ test.group('T-ORD-013 the tracked order as the page gets it', () => {
       'confirm_by',
       'status',
       'shipment',
+      'can_cancel',
     ])
     assert.sameMembers(Object.keys(first(json).shipment!), [
       'stage',
