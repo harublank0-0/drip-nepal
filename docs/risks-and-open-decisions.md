@@ -245,6 +245,23 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-14 by product owner: the public map services at launch
+Ruling: The launch sets `GEOCODER_URL`, `PLACE_SEARCH_URL` and `MAP_TILES_URL` to the public
+        Nominatim, Photon and OpenStreetMap tile servers, although the Nominatim and tile
+        rules ask not to be sent personal data. The product owner accepts that the services
+        may learn a location or searched words, without a name, phone or order, and may
+        block the site; the address is then typed by hand. The code keeps each off until
+        configured. The privacy notice names the services. This replaces, for the launch,
+        "off until a server whose terms allow it" (2026-12-13).
+Evidence: The product owner compared Google Maps, paid providers and self-hosting and chose
+          the current services "for now". OpenStreetMap's tile policy: access may be
+          withdrawn at any point, more so for commercial sites; no service guarantee.
+ADR: none
+Docs updated: 07 §5.8; 09 §6.1; 10 §6; 11 (production env); privacy draft-2026-12-14
+              |  Status: Decided
+```
+
+```text
 Not an OD — Decided 2026-12-14 by product owner: a location for the pickup address
 Ruling: A shop's pickup address may carry a location pin, set as a customer's is (current
         location, and search, map and filling where configured). It is stored encrypted,

@@ -22,11 +22,11 @@ export const courierConfig = {
 /*
  * The outside services of the delivery location (docs/06 §13.2, 07 §7.3): the
  * address lookup, the place search and the map's tiles. Each is off until its
- * URL is set, because a delivery point can be someone's home: the public
- * OpenStreetMap and Photon servers ask not to be sent personal data, so none
- * of them is a default. Set one only for a server whose terms allow it, or
- * for development with made-up places. None needs a key; a lookup or search
- * server is told which site is calling.
+ * URL is set, so no environment talks to them unless it is told to. The launch
+ * sets the public OpenStreetMap and Photon servers: they ask not to be sent
+ * personal data and can block the site, a risk the product owner accepted
+ * (risks log 2026-12-14), and the privacy notice names them. None needs a key;
+ * a lookup or search server is told which site is calling.
  */
 const userAgent = `DripNepal/1 (+${appUrl})`
 
