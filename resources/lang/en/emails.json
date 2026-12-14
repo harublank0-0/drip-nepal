@@ -88,7 +88,7 @@
   "shop_order.placed.shop.link_hint": "If the button doesn't work, copy this link into your browser:",
   "shop_order.cancelled.shop.subject": "Order {number} was cancelled by the customer",
   "shop_order.cancelled.shop.intro": "The customer cancelled order {number} of {shop}. Do not send it.",
-  "shop_order.cancelled.shop.stock": "Its stock is available again and there is no cash to collect.",
+  "shop_order.cancelled.shop.stock": "Its stock is available again and there's no cash to collect.",
   "shop_order.cancelled.shop.action": "Open the order",
   "shop_order.record_cash_reminder.shop.subject": "Record the cash for order {number}",
   "shop_order.record_cash_reminder.shop.intro": "Order {number} of {shop} was delivered on {date}, but its cash on delivery of {amount} is not recorded yet.",

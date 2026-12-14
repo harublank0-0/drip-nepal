@@ -62,6 +62,8 @@ const ORDER_VALUES: Partial<Record<EmailTemplate, EmailValues>> = {
     district: MARKUP,
     link: MARKUP,
   },
+  // The shop's notice of a customer's cancellation (01 AC-FR-ORD-002-2).
+  'shop_order.cancelled.shop': { number: 'DN-ABC1234-1', shopName: MARKUP, link: MARKUP },
   // The shop's COD-outcome reminders (R1-S part 6e-ii).
   'shop_order.record_cash_reminder.shop': {
     number: 'DN-ABC1234-1',
@@ -150,6 +152,7 @@ const APOSTROPHES: Partial<Record<EmailTemplate, string>> = {
   'shop_order.rejected.customer': "shop's",
   'shop_order.record_cash_reminder.shop': "can't",
   'shop_order.record_delivery_reminder.shop': "can't",
+  'shop_order.cancelled.shop': "there's",
 }
 
 test.group('T-SEC-014 email templates escape HTML and keep plain text raw', () => {
