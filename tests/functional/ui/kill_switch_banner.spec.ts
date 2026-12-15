@@ -9,6 +9,7 @@ import {
 } from '#modules/platform/settings'
 import { testBrowser } from '#tests/support/browser'
 import { captureLogs } from '#tests/support/logs'
+import { failReads, fakeClock } from '#tests/support/settings'
 
 /*
  * T-OPS-021, the banner part (docs/08 §2.7 "Kill-switch banner", §4.3
@@ -76,43 +77,6 @@ async function afterTheCacheExpires<T>(run: () => Promise<T>) {
     return await run()
   } finally {
     Date.now = real
-  }
-}
-
-// A clock the test moves: `Date.now` reads it until `restore` is called.
-function fakeClock() {
-  const real = Date.now
-  let offset = 0
-  Date.now = () => real() + offset
-  return {
-    advance: (ms: number) => {
-      offset += ms
-    },
-    restore: () => {
-      Date.now = real
-    },
-  }
-}
-
-/*
- * Makes every read of the settings fail with SQLSTATE 57P01 until `restore` is called, as a
- * broken database would, and counts the attempts. The message could quote a value or an address;
- * the log must carry neither.
- */
-function failReads() {
-  const own = Object.hasOwn(db, 'connection')
-  const original = db.connection
-  const state = { reads: 0 }
-  db.connection = (() => {
-    state.reads += 1
-    throw Object.assign(new Error('could not connect to 10.0.0.7 as app'), { code: '57P01' })
-  }) as typeof db.connection
-  return {
-    state,
-    restore: () => {
-      if (own) db.connection = original
-      else Reflect.deleteProperty(db, 'connection')
-    },
   }
 }
 

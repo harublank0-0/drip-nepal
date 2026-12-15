@@ -96,44 +96,111 @@ export async function guestOrdersPerNetworkHour(
 }
 
 /*
+ * The cache of a setting that pages show (docs/04a §15.1: it moves no money and no deadline, so
+ * the 60-second cache of 04a §15.1 applies). `settingCache` keeps the value `read` returns for
+ * `SETTING_CACHE_TTL_MS` (30 seconds), so a change shows on every page within 60
+ * seconds even when the change reaches a web process just after a read, and a page render costs
+ * no query in between. A read made while a refresh is running joins it, so a busy process asks
+ * once per expiry.
+ *
+ * A failed read never reaches the caller: a page renders through this, and its cause may be the
+ * database. The answer is the last value read successfully, even though it has expired, so a
+ * switch that was off stays off through a short outage, or `fallback` when none was read yet.
+ * That answer holds for `SETTING_CACHE_RETRY_MS` (5 seconds) before the next read is tried, so
+ * an outage costs one query per window, not one per page. The failure is logged once per window
+ * under `failureEvent`, by the error's class and SQLSTATE code only (a message can quote a value
+ * or an address).
+ *
+ * `reset` forgets the cached read and any retry window. Tests call it after they change a
+ * setting, and after they roll back.
+ */
+const SETTING_CACHE_TTL_MS = 30_000
+const SETTING_CACHE_RETRY_MS = 5_000
+
+export function settingCache<T>(
+  read: () => Promise<T>,
+  fallback: T,
+  failureEvent: string,
+  failureMessage = 'a platform setting could not be read'
+): { get(): Promise<T>; reset(): void } {
+  // The last value read successfully; kept past its expiry for a failed read to serve.
+  let cached: { value: T; readAt: number } | null = null
+  // When the last read failed, while its retry window is open.
+  let failedAt: number | null = null
+  let refreshing: Promise<T> | null = null
+  // Counts resets, so a read that was running when one happened does not fill the cache.
+  let epoch = 0
+
+  async function get(): Promise<T> {
+    const now = Date.now()
+    if (cached && now - cached.readAt < SETTING_CACHE_TTL_MS) return cached.value
+    if (failedAt !== null && now - failedAt < SETTING_CACHE_RETRY_MS) {
+      return cached ? cached.value : fallback
+    }
+    if (refreshing) return refreshing
+    const started = epoch
+    const attempt: Promise<T> = read()
+      .then(
+        (value) => {
+          if (epoch === started) {
+            cached = { value, readAt: Date.now() }
+            failedAt = null
+          }
+          return value
+        },
+        (error: unknown) => {
+          if (epoch === started) {
+            failedAt = Date.now()
+            const code = (error as { code?: unknown } | null)?.code
+            logger.error(
+              {
+                event: failureEvent,
+                error_class: error instanceof Error ? error.constructor.name : typeof error,
+                sql_state: typeof code === 'string' ? code : null,
+              },
+              failureMessage
+            )
+          }
+          return cached ? cached.value : fallback
+        }
+      )
+      .finally(() => {
+        if (refreshing === attempt) refreshing = null
+      })
+    refreshing = attempt
+    return attempt
+  }
+
+  function reset() {
+    epoch += 1
+    cached = null
+    failedAt = null
+    refreshing = null
+  }
+
+  return { get, reset }
+}
+
+/*
  * The kill switch as pages show it (docs/04a §15.1 `checkout_enabled` and
  * `maintenance_banner`; 01 FR-ADM-010, AC-FR-ADM-010-1; 02 AC-J00-11; 08
- * §2.7 "Kill-switch banner"; R1-S part 4b). Not a value that moves money or a
- * deadline, so the 60-second cache of 04a §15.1 applies: each web process
- * keeps the last read for `CHECKOUT_STATUS_TTL_MS` (30 seconds), so a change
- * shows on every page within 60 seconds even when the change reaches the
- * process just after a read, and a page render costs no query in between.
- * The operations that stop checkout (parts 4e and 4f) read the setting in
- * their own transaction (`settingIn`), never this cache.
+ * §2.7 "Kill-switch banner"; R1-S part 4b), served by `settingCache` for
+ * `CHECKOUT_STATUS_TTL_MS` (30 seconds) with a retry window of
+ * `CHECKOUT_STATUS_RETRY_MS` (5 seconds). The operations that stop checkout
+ * (parts 4e and 4f) read the setting in their own transaction (`settingIn`),
+ * never this cache.
  *
  * `enabled` is false only when the setting is exactly `false`; a missing or
  * malformed value is "enabled", the seeded default. `banner` is the text, or
- * "" when there is none. A read made while a refresh is running joins it, so
- * a busy process asks once per expiry.
- *
- * A failed read never reaches the caller: a page renders through this, and
- * its cause may be the database. The answer is the last status read
- * successfully, even though it has expired, so a switch that was off stays
- * off through a short outage, or "enabled, no banner" when none was read yet.
- * That answer holds for `CHECKOUT_STATUS_RETRY_MS` (5 seconds) before the
- * next read is tried, so an outage costs one query per window, not one per
- * page. The failure is logged once per window, by the error's class and
- * SQLSTATE code only (a message can quote a value or an address).
+ * "" when there is none. A failed read with nothing read yet answers "enabled,
+ * no banner".
  */
 export type CheckoutStatus = { enabled: boolean; banner: string }
 
-export const CHECKOUT_STATUS_TTL_MS = 30_000
-export const CHECKOUT_STATUS_RETRY_MS = 5_000
+export const CHECKOUT_STATUS_TTL_MS = SETTING_CACHE_TTL_MS
+export const CHECKOUT_STATUS_RETRY_MS = SETTING_CACHE_RETRY_MS
 
 const ENABLED: CheckoutStatus = { enabled: true, banner: '' }
-
-// The last status read successfully; kept past its expiry for a failed read to serve.
-let cached: { status: CheckoutStatus; readAt: number } | null = null
-// When the last read failed, while its retry window is open.
-let failedAt: number | null = null
-let refreshing: Promise<CheckoutStatus> | null = null
-// Counts resets, so a read that was running when one happened does not fill the cache.
-let epoch = 0
 
 /*
  * One uncached read of both settings, on `client` (the default connection when it is left out).
@@ -154,44 +221,15 @@ export async function readCheckoutStatus(
   }
 }
 
-export async function checkoutStatus(): Promise<CheckoutStatus> {
-  const now = Date.now()
-  if (cached && now - cached.readAt < CHECKOUT_STATUS_TTL_MS) return cached.status
-  if (failedAt !== null && now - failedAt < CHECKOUT_STATUS_RETRY_MS) {
-    return cached?.status ?? ENABLED
-  }
-  if (refreshing) return refreshing
-  const started = epoch
-  const read: Promise<CheckoutStatus> = readCheckoutStatus()
-    .then(
-      (status) => {
-        if (epoch === started) {
-          cached = { status, readAt: Date.now() }
-          failedAt = null
-        }
-        return status
-      },
-      (error: unknown) => {
-        if (epoch === started) {
-          failedAt = Date.now()
-          const code = (error as { code?: unknown } | null)?.code
-          logger.error(
-            {
-              event: 'platform.checkout_status_failed',
-              error_class: error instanceof Error ? error.constructor.name : typeof error,
-              sql_state: typeof code === 'string' ? code : null,
-            },
-            'the checkout status could not be read'
-          )
-        }
-        return cached?.status ?? ENABLED
-      }
-    )
-    .finally(() => {
-      if (refreshing === read) refreshing = null
-    })
-  refreshing = read
-  return read
+const checkoutCache = settingCache(
+  () => readCheckoutStatus(),
+  ENABLED,
+  'platform.checkout_status_failed',
+  'the checkout status could not be read'
+)
+
+export function checkoutStatus(): Promise<CheckoutStatus> {
+  return checkoutCache.get()
 }
 
 /*
@@ -214,8 +252,40 @@ export async function assertCheckoutOpen(client?: QueryClientContract) {
 
 // Forgets the cached read and any retry window. Tests call it after they change either setting, and after they roll back.
 export function resetCheckoutStatusCache() {
-  epoch += 1
-  cached = null
-  failedAt = null
-  refreshing = null
+  checkoutCache.reset()
+}
+
+/*
+ * The chat switch (docs/04a §15.1 `chat_enabled` (proposed); 01 FR-SHOP-015, AC-FR-SHOP-015-10;
+ * chat part C1). It is seeded `false`: chat stays off until its parts ship, and afterwards the
+ * switch is an emergency off. Pages read it through `chatEnabled`, the same cache as the kill
+ * switch above, for `CHAT_STATUS_TTL_MS`; the chat writes of later parts read the setting
+ * uncached with `readChatEnabled`, so a switch thrown after an incident stops the next call.
+ *
+ * Chat is on only when the stored value is exactly `true`: a missing or malformed value is
+ * "off", the safe side of a switch that opens a feature. A failed page read never turns chat
+ * on: it serves the last value read, or `false` when none was.
+ */
+export const CHAT_STATUS_TTL_MS = SETTING_CACHE_TTL_MS
+
+export async function readChatEnabled(
+  client: QueryClientContract = db.connection()
+): Promise<boolean> {
+  return (await settingIn<unknown>(client, 'chat_enabled', false)) === true
+}
+
+const chatCache = settingCache(
+  () => readChatEnabled(),
+  false,
+  'platform.chat_status_failed',
+  'the chat setting could not be read'
+)
+
+export function chatEnabled(): Promise<boolean> {
+  return chatCache.get()
+}
+
+// Forgets the cached read and any retry window. Tests call it after they change the setting, and after they roll back.
+export function resetChatEnabledCache() {
+  chatCache.reset()
 }
