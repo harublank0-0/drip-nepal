@@ -15,8 +15,9 @@ import { ipHash } from '#modules/platform/crypto/keyed_hash'
  *
  * `ip_hash` is the keyed hash of the client IP with `HMAC_KEY_AUDIT_IP`, the
  * same as `audit_logs.ip_hash`, in hex; never the IP itself. The IP is read
- * before `next()`: the socket can be gone by the time a long response (a live
- * event stream) ends, and `request.ip()` is then `undefined`.
+ * before `next()`: the socket can already be gone when the handler returns (a
+ * live event stream refused during shutdown, whose response the library
+ * destroys inside the handler), and `request.ip()` is then `undefined`.
  */
 
 // Cloudflare's ray ID, logged only when it looks like one (no log injection).

@@ -30,8 +30,10 @@ import { captureLogs } from '#tests/support/logs'
  * - the caps are inclusive: a `uid` of 64 characters opens a stream, and an unsubscribe for an
  *   open stream with a `channel` of 128 characters is let through (204), where 129 is the 400;
  * - closing all streams ends an open response on an instance (see the test for what that
- *   does and does not prove about SIGTERM), and the stream's access line is still written, once,
- *   with its IP hash and no `http.error`;
+ *   does and does not prove about SIGTERM), and a stream requested after that, which the library
+ *   refuses by destroying its response inside the handler, still gets one access line, with its
+ *   IP hash, and no `http.error` (the socket is gone, and so is `request.ip()`, before the
+ *   access log middleware's `finally` runs);
  * - the ping is on, every 30 seconds, under Cloudflare's 100-second cut.
  * The `live_ip` limit is tested in tests/concurrency/platform/live_limit.spec.ts,
  * since its keys commit on their own connection.
@@ -47,7 +49,7 @@ const UNSUBSCRIBE = '/__transmit/unsubscribe'
 
 // How long a closed stream may take to end before the test calls it still open.
 const END_WITHIN_MS = 5_000
-// How long the access line of a closed stream may take to be written (it is written once the response has closed).
+// How long the access line of a refused stream may take to be written (a few async steps after the handler returns).
 const LOGGED_WITHIN_MS = 3_000
 
 /*
@@ -69,7 +71,13 @@ const accessProbe = new ProbeTransmit({ pingInterval: false }, router, null)
 const PROBE_STREAM = '/__test__/live/probe-stream'
 const ACCESS_PROBE_STREAM = '/__test__/live/access-probe-stream'
 
-// Serves a stream of `instance` the way the application's event stream route does.
+/*
+ * Serves a stream of `instance` the way the application's event stream route does. An
+ * instance that has closed its streams refuses a new one: it destroys the response at once,
+ * inside this handler, and hands back a destroyed stream, which `response.stream` rejects with
+ * a TypeError (an `http.error` of the library's, not of the access line). The route returns
+ * instead, so the access line is the only thing the refusal logs.
+ */
 function serveStream(path: string, instance: typeof probe) {
   router.get(path, (ctx) => {
     const stream = instance.createStream({
@@ -79,6 +87,7 @@ function serveStream(path: string, instance: typeof probe) {
       response: ctx.response.response,
       injectResponseHeaders: ctx.response.getHeaders(),
     })
+    if (stream.destroyed) return
     return ctx.response.stream(stream)
   })
 }
@@ -330,13 +339,16 @@ test.group('T-SHOP-013 the live-update routes', () => {
   })
 
   /*
-   * The access line of a stream is written when the response ends, which for a stream is after the
-   * socket is gone, and the socket no longer answers `request.ip()`. This route is unnamed, so no
-   * rate limit has read the IP before the middleware does: a middleware that reads it only at the
-   * end gets `undefined` and throws, which logs an `http.error` and loses the `http.request`. The
-   * access log middleware reads it before `next()` (T-SHOP-013, access_log_middleware.ts).
+   * The access log middleware writes its line when the route handler has returned, before
+   * Adonis writes a streamed body, so the socket of an open stream is still there and `request.ip()`
+   * answers. It is gone when the library destroyed the response inside the handler: an instance that
+   * has closed its streams (`closeAllStreams()`, as at shutdown) refuses a stream requested later
+   * that way, as a client reconnecting during a deploy would be. This route is unnamed, so no rate
+   * limit has read the IP earlier either, and a middleware that reads it only in its `finally` gets
+   * `undefined` and throws: an `http.error`, and no `http.request`. It reads the IP before `next()`
+   * (T-SHOP-013, access_log_middleware.ts).
    */
-  test('T-SHOP-013 a stream closed by the server logs one access line with the IP hash and no error', async ({
+  test('T-SHOP-013 a stream refused during shutdown still logs one access line with the IP hash and no error', async ({
     assert,
   }) => {
     const client = await guest()
@@ -345,14 +357,16 @@ test.group('T-SHOP-013 the live-update routes', () => {
       line.message === 'http.request' && line.fields.route === ACCESS_PROBE_STREAM
     try {
       const lines = await captureLogs(async (seen) => {
-        const response = await open(client, ACCESS_PROBE_STREAM, controller)
-        assert.equal(response.status, 200)
-
         accessProbe.closeAllStreams()
-        const end = await endOf(response, END_WITHIN_MS)
-        assert.oneOf(end, ['done', 'error'], 'the stream is still open after closeAllStreams')
+        // The response is destroyed before anything is sent, so the client's fetch fails; one that
+        // does resolve must end at once. Either way the request is over.
+        const end = await open(client, ACCESS_PROBE_STREAM, controller).then(
+          (response) => endOf(response, END_WITHIN_MS),
+          () => 'failed' as const
+        )
+        assert.oneOf(end, ['done', 'error', 'failed'], 'the refused stream is still open')
 
-        // The server writes the line when it has closed its side, which the client can see first.
+        // The server writes the line a few async steps after the client saw the request end.
         const deadline = Date.now() + LOGGED_WITHIN_MS
         while (!seen.some(isAccessLine) && Date.now() < deadline) await sleep(25)
       })
