@@ -161,6 +161,10 @@ export const RATE_LIMITS = {
   place_search_ip: { prefix: 'place_search:ip', requests: 30, duration: '1 minute' },
   // What searchPlaces asks of Photon, for the whole site [Assumption].
   place_search_out: { prefix: 'place_search:out', requests: 2, duration: '1 second' },
+  // The three live-update routes (`live.events`, `live.subscribe`, `live.unsubscribe`), per client
+  // network, on every call (06 §9.1 `live_ip` (proposed), 07 TM-24): a page opens one stream and
+  // a few subscriptions, and a reconnect after a drop opens them again.
+  live_ip: { prefix: 'live:ip', requests: 60, duration: '1 minute' },
   // Courier callbacks (docs/06 §9.1, M6): per client network before the token, then per account.
   webhook_ip: { prefix: 'webhook:ip', requests: 600, duration: '1 minute' },
   courier_callback: { prefix: 'courier_callback', requests: 120, duration: '1 minute' },
@@ -273,7 +277,11 @@ export const OWN_LIMIT_OPERATIONS: ReadonlySet<string> = new Set([
  * `api_user` (M1 part 6b). The location cascades are on `catalog_ip`, and
  * so are the category tree and the filterable attributes (R1-S part 3a) and
  * the listing (part 3b) and the product (part 3c); the shop reads join
- * with their part.
+ * with their part. The three live-update routes (Transmit, chat part C1)
+ * are here too, on `live_ip`, under the route names that
+ * `start/routes/live.ts` gives them: they are not operations of
+ * docs/openapi.yaml, and every route of the library must be named there and
+ * in this map, or it would run unlimited.
  */
 export const IP_LIMIT_OPERATIONS: ReadonlyMap<string, RateLimitName> = new Map([
   ['listProvinces', 'catalog_ip'],
@@ -285,6 +293,10 @@ export const IP_LIMIT_OPERATIONS: ReadonlyMap<string, RateLimitName> = new Map([
   ['listAttributes', 'catalog_ip'],
   ['listProducts', 'catalog_ip'],
   ['getProduct', 'catalog_ip'],
+  // The Transmit routes of start/routes/live.ts: they have no operationId, so route names.
+  ['live.events', 'live_ip'],
+  ['live.subscribe', 'live_ip'],
+  ['live.unsubscribe', 'live_ip'],
 ])
 
 /*

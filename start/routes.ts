@@ -39,6 +39,8 @@ await import('#start/routes/api_v1/customer')
 await import('#start/routes/api_v1/seller')
 await import('#start/routes/api_v1/admin')
 await import('#start/routes/webhooks')
+// Transmit's three live-update routes, outside /api/v1 (ADR-0021, proposed).
+await import('#start/routes/live')
 
 // Pages (docs/08 §2), GET only.
 await import('#start/routes/storefront')

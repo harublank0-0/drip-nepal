@@ -103,6 +103,11 @@ export interface ApiDefinition {
   adminResolveCourierEvent: typeof routes['adminResolveCourierEvent']
   adminRecordOrderVerification: typeof routes['adminRecordOrderVerification']
   receiveCourierCallback: typeof routes['receiveCourierCallback']
+  live: {
+    events: typeof routes['live.events']
+    subscribe: typeof routes['live.subscribe']
+    unsubscribe: typeof routes['live.unsubscribe']
+  }
   home: typeof routes['home']
   legal: {
     document: typeof routes['legal.document']
