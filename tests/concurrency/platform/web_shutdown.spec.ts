@@ -90,8 +90,8 @@ function startWebServer(port: number) {
   const keep = (chunk: Buffer | string) => {
     output = (output + chunk.toString()).slice(-OUTPUT_TAIL)
   }
-  child.stdout.on('data', keep)
-  child.stderr.on('data', keep)
+  child.stdout?.on('data', keep)
+  child.stderr?.on('data', keep)
   // A process that cannot start answers with an error event, which would otherwise be thrown.
   child.once('error', (error) => keep(`\nspawn failed: ${error.message}\n`))
   // The earlier messages are objects (`{ isAdonisJS: true, … }`); only the string 'ready' counts.
