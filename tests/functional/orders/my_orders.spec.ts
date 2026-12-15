@@ -285,6 +285,7 @@ test.group('T-ORD-015 the account orders API', (group) => {
           {
             number: shopOrder.number,
             shop: { slug: placed.w.shop.slug, name: placed.w.shop.name },
+            shop_social: { whatsapp: null, instagram: null, tiktok: null, facebook: null },
             status: 'awaiting_acceptance',
             late: false,
             items: lines.map((line) => ({

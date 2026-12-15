@@ -3,6 +3,9 @@ import { Link } from '@adonisjs/inertia/react'
 import { formatDateTime } from '@shared/format/date'
 import { formatNPR } from '@shared/format/money'
 import { estimateLabel, t } from '~/lib/checkout_text'
+import { t as shopText } from '~/lib/i18n'
+import type { SocialValues } from '@shared/ui/social_links'
+import { ShopLinks } from '~/components/common/shop_links'
 import { Button } from '~/components/ui/button'
 import { Card, CardContent, CardHeader } from '~/components/ui/card'
 import { Separator } from '~/components/ui/separator'
@@ -45,6 +48,8 @@ type ConfirmedLine = {
 export type ConfirmedShopOrder = {
   number: string
   shop_name: string
+  // The shop's handles as they are now; the buttons are built from them.
+  shop_social: SocialValues
   lines: ConfirmedLine[]
   shipping_fee: Money
   total: Money
@@ -88,6 +93,12 @@ export function ShopOrderBlock({
           <p className="text-muted-foreground text-sm">
             {t('checkout.complete.package_number', { number: shopOrder.number })}
           </p>
+          <ShopLinks
+            className="mt-2"
+            social={shopOrder.shop_social}
+            shop={shopOrder.shop_name}
+            message={shopText('common.shop_links.about_order', { number: shopOrder.number })}
+          />
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           {lead ? (

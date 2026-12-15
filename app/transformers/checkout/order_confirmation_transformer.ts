@@ -1,3 +1,4 @@
+import { NO_SOCIAL } from '#shared/ui/social_links'
 import type {
   OrderConfirmation,
   OrderConfirmationShopOrder,
@@ -50,6 +51,7 @@ export function confirmationShopOrderJson(
   return {
     number: shopOrder.number,
     shop_name: shopOrder.shopName,
+    shop_social: shopOrder.social ?? NO_SOCIAL,
     lines: shopOrder.lines.map((line) => ({
       title: line.title,
       variant_label: line.variantLabel,

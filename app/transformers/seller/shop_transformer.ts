@@ -26,6 +26,10 @@ export function sellerShopJson(row: SellerShopRow, actor: SellerActor) {
     description: row.description,
     contact_email: row.contact_email,
     contact_phone: row.contact_phone_e164,
+    whatsapp: row.whatsapp_e164,
+    instagram: row.instagram_handle,
+    tiktok: row.tiktok_handle,
+    facebook: row.facebook_page,
     business_details: owner
       ? {
           business_type: row.business_type,

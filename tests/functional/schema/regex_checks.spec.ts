@@ -48,6 +48,11 @@ const EXAMPLES: Record<string, string[]> = {
   'shops.contact_phone_e164': ['+9779812345678', '+97714412345'],
   'shops.pan_vat_number': ['123456789'],
   'shops.grievance_contact_phone_enc': [CIPHERTEXT],
+  // docs/04a §6.1: the handle or number of a social link, never an address.
+  'shops.instagram_handle': ['drip.nepal_1'],
+  'shops.tiktok_handle': ['dripnepal'],
+  'shops.facebook_page': ['dripnepal', 'profile.php?id=100012345678'],
+  'shops.whatsapp_e164': ['+9779812345678'],
   'shop_agreements.agreement_version': ['2026-11-01'],
   'shop_addresses.contact_phone_enc': [CIPHERTEXT],
   'shop_addresses.area_tole_enc': [CIPHERTEXT],

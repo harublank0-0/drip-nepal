@@ -5,7 +5,8 @@ import type { AttributeInput } from '#modules/catalog/domain/attribute_input'
 import type { CategoryAttributeUsage } from '#modules/catalog/domain/category_attribute_usage'
 import { PRODUCT_STATUSES, type ProductStatus } from '#modules/catalog/domain/product_status'
 import { withTx } from '#modules/platform/tx'
-import { shopIdBySlug } from '#modules/shops/queries'
+import type { SocialValues } from '#shared/ui/social_links'
+import { shopIdBySlug, socialValuesOf } from '#modules/shops/queries'
 import type {
   FilterableAttribute,
   ListingColumn,
@@ -1217,7 +1218,7 @@ export type StorefrontProduct = {
   description: string
   categories: { slug: string; name: string }[]
   brand: { slug: string; name: string } | null
-  shop: { slug: string; name: string; returnPolicy: string }
+  shop: { slug: string; name: string; returnPolicy: string; social: SocialValues }
   attributes: { code: string; name: string; values: { code: string; label: string }[] }[]
   disclosures: {
     manufacturerName: string
@@ -1318,7 +1319,11 @@ async function readStorefrontProduct(
       'b.name as brand_name',
       's.slug as shop_slug',
       's.name as shop_name',
-      's.return_policy_text'
+      's.return_policy_text',
+      's.whatsapp_e164',
+      's.instagram_handle',
+      's.tiktok_handle',
+      's.facebook_page'
     )
     .first()
   if (!product) return null
@@ -1494,6 +1499,7 @@ async function readStorefrontProduct(
       slug: product.shop_slug,
       name: product.shop_name,
       returnPolicy: product.return_policy_text,
+      social: socialValuesOf(product),
     },
     attributes,
     disclosures: {

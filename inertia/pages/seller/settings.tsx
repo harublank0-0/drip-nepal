@@ -63,6 +63,10 @@ function ShopProfile({ shop }: { shop: SellerShop }) {
     [t('seller.settings.description'), shop.description ?? t('seller.settings.none')],
     [t('seller.settings.contact_email'), shop.contact_email],
     [t('seller.settings.contact_phone'), shop.contact_phone],
+    [t('seller.settings.whatsapp'), shop.whatsapp ?? t('seller.settings.none')],
+    [t('seller.settings.instagram'), shop.instagram ?? t('seller.settings.none')],
+    [t('seller.settings.tiktok'), shop.tiktok ?? t('seller.settings.none')],
+    [t('seller.settings.facebook'), shop.facebook ?? t('seller.settings.none')],
   ]
   if (details) {
     rows.push(

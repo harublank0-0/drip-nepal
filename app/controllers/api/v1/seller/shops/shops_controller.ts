@@ -96,6 +96,10 @@ export default class ShopsController {
           isVatRegistered: input.is_vat_registered,
           grievanceContactName: input.grievance_contact_name,
           grievanceContactPhoneE164: input.grievance_contact_phone,
+          whatsappE164: input.whatsapp,
+          instagramHandle: input.instagram,
+          tiktokHandle: input.tiktok,
+          facebookPage: input.facebook,
         },
       },
       { actor: sellerActor(ctx), present: (row) => sellerShopJson(row, actor) }

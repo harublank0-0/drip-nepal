@@ -5,7 +5,9 @@ import { InvariantViolation } from '#exceptions/programming_errors'
 import { variantPhotos } from '#modules/catalog/queries'
 import { isShopOwnAccount } from '#modules/logistics/queries'
 import { linePhoto, type LinePhoto } from '#modules/orders/domain/line_photo'
+import type { SocialValues } from '#shared/ui/social_links'
 import type { OrderStatus } from '#modules/orders/domain/order_status'
+import { shopSocials, socialValuesOf } from '#modules/shops/queries'
 import type { OrderVerificationMethod } from '#modules/orders/domain/order_verification_method'
 import type { OrderVerificationStatus } from '#modules/orders/domain/order_verification_status'
 import { missingCodStep, type CodMissingStep } from '#modules/orders/domain/cod_outcome'
@@ -459,8 +461,9 @@ async function photosOf(
 }
 
 export type OrderConfirmationShopOrder = Omit<OrderEmailShopOrder, 'lines'> & {
-  // The pages' lines carry a photo; the email's do not ask for one.
+  // The pages' lines carry a photo, and their shop its social links; the email's do not ask.
   lines: (OrderEmailLine & { image?: LinePhoto })[]
+  social?: SocialValues
   status: ShopOrderStatus
   // When the shop must answer by; null until the shop order is awaiting acceptance.
   acceptanceDueAt: Date | null
@@ -470,11 +473,12 @@ export type OrderConfirmationShopOrder = Omit<OrderEmailShopOrder, 'lines'> & {
 async function shopOrdersOf(
   client: Reader,
   orderId: string,
-  { photos = false }: { photos?: boolean } = {}
+  { page = false }: { page?: boolean } = {}
 ): Promise<OrderConfirmationShopOrder[]> {
   const shopOrders: {
     id: string
     number: string
+    shop_id: string
     shop_name_snapshot: string
     shipping_fee_minor: string | number
     total_minor: string | number
@@ -489,6 +493,7 @@ async function shopOrdersOf(
     .select(
       'id',
       'number',
+      'shop_id',
       'shop_name_snapshot',
       'shipping_fee_minor',
       'total_minor',
@@ -498,7 +503,13 @@ async function shopOrdersOf(
       'acceptance_due_at'
     )
   const lines = await linesOf(client, 'order_id', orderId)
-  const images = photos ? await photosOf(client, lines) : null
+  const images = page ? await photosOf(client, lines) : null
+  const socials = page
+    ? await shopSocials(
+        shopOrders.map((shopOrder) => shopOrder.shop_id),
+        { client }
+      )
+    : null
   const withPhotos = lines.map((row, index) => ({
     shop_order_id: row.shop_order_id,
     line: images ? { ...toLine(row), image: images[index] } : toLine(row),
@@ -514,6 +525,7 @@ async function shopOrdersOf(
     status: shopOrder.status,
     acceptanceDueAt: shopOrder.acceptance_due_at,
     lines: withPhotos.filter((one) => one.shop_order_id === shopOrder.id).map((one) => one.line),
+    ...(socials ? { social: socials.get(shopOrder.shop_id) } : {}),
   }))
 }
 
@@ -641,7 +653,7 @@ export async function orderConfirmation(
   const client = options.client ?? db
   const order = await ownedOrderHead(client, number, owner)
   if (!order) return null
-  return { ...order.head, shopOrders: await shopOrdersOf(client, order.id, { photos: true }) }
+  return { ...order.head, shopOrders: await shopOrdersOf(client, order.id, { page: true }) }
 }
 
 /*
@@ -779,7 +791,7 @@ export async function trackedOrder(
   const client = options.client ?? db
   const order = await ownedOrderHead(client, number, owner)
   if (!order) return null
-  const shopOrders = await shopOrdersOf(client, order.id, { photos: true })
+  const shopOrders = await shopOrdersOf(client, order.id, { page: true })
   const shipments = await liveShipmentsByShopOrder(
     client,
     shopOrders.map((shopOrder) => shopOrder.id)
@@ -934,6 +946,7 @@ export type CustomerShopOrder = {
   status: ShopOrderStatus
   shopSlug: string
   shopName: string
+  social: SocialValues
   estMaxDays: number
   enteredAwaitingAcceptanceAt: Date | null
   items: CustomerOrderItem[]
@@ -999,6 +1012,10 @@ export async function customerOrder(
     est_max_days_snapshot: number
     shop_slug: string
     shop_name: string
+    whatsapp_e164: string | null
+    instagram_handle: string | null
+    tiktok_handle: string | null
+    facebook_page: string | null
   }[] = await client
     .from('shop_orders as so')
     .join('shops as s', 's.id', 'so.shop_id')
@@ -1010,7 +1027,11 @@ export async function customerOrder(
       'so.status',
       'so.est_max_days_snapshot',
       's.slug as shop_slug',
-      's.name as shop_name'
+      's.name as shop_name',
+      's.whatsapp_e164',
+      's.instagram_handle',
+      's.tiktok_handle',
+      's.facebook_page'
     )
   const items: {
     shop_order_id: string
@@ -1086,6 +1107,7 @@ export async function customerOrder(
         status: shopOrder.status,
         shopSlug: shopOrder.shop_slug,
         shopName: shopOrder.shop_name,
+        social: socialValuesOf(shopOrder),
         estMaxDays: shopOrder.est_max_days_snapshot,
         enteredAwaitingAcceptanceAt: entered,
         items: items

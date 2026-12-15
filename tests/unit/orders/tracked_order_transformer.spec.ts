@@ -85,6 +85,7 @@ test.group('T-ORD-013 the tracked order as the page gets it', () => {
     assert.sameMembers(Object.keys(first(json)), [
       'number',
       'shop_name',
+      'shop_social',
       'lines',
       'shipping_fee',
       'total',

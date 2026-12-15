@@ -79,6 +79,7 @@ function shopOrderJson(shopOrder: CustomerShopOrder, now: Date) {
   return {
     number: shopOrder.number,
     shop: { slug: shopOrder.shopSlug, name: shopOrder.shopName },
+    shop_social: shopOrder.social,
     status: shopOrder.status,
     late: isShopOrderLate(
       {
