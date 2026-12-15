@@ -4,17 +4,20 @@ import { test } from '@japa/runner'
 import transmit from '@adonisjs/transmit/services/main'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { assertLiveSignal, broadcastAfterCommit, type LiveSignal } from '#modules/platform/live'
-import { withTx } from '#modules/platform/tx'
+import { isSavepoint, withSavepoint, withTx } from '#modules/platform/tx'
 
 /*
  * T-SHOP-012, the live signal (ADR-0021 (proposed), docs/07 §4.5; 01
  * FR-SHOP-015): `broadcastAfterCommit` tells the channel once, after the
  * transaction has committed, and never when it rolls back; a signal that
- * could carry text is refused at once, as a bug of the caller
- * (`InvariantViolation`), with nothing broadcast. The test is in the
- * concurrency suite because it needs real commits: a functional test runs in a
- * global transaction that is rolled back, where `withTx` opens a savepoint and
- * an after-commit hook would not behave as it does in production (docs/10 §3.3).
+ * could carry text, in a key or in a value, is refused at once, as a bug of the
+ * caller (`InvariantViolation`), with nothing broadcast and a message that
+ * quotes neither; a savepoint client is refused too, since Lucid runs its
+ * `after('commit')` hooks when the savepoint is released, before the outer
+ * commit. The test is in the concurrency suite because it needs real commits:
+ * a functional test runs in a global transaction that is rolled back, where
+ * `withTx` opens a savepoint and an after-commit hook would not behave as it
+ * does in production (docs/10 §3.3).
  * Broadcasts are read with `transmit.on('broadcast')`, which the library emits
  * a turn later, so each check waits one turn of the event loop first.
  */
@@ -129,12 +132,88 @@ test.group('T-SHOP-012 signals after commit', () => {
       }
     })
 
-  test('T-SHOP-012 the refusal names the member and never the value', ({ assert }) => {
-    assert.throws(() => assertLiveSignal({ body: 'a message from a customer' }), /"body"/)
+  test('T-SHOP-012 the refusal gives the rule and the position of the member, never a value', ({
+    assert,
+  }) => {
+    const refusal = (signal: unknown) => {
+      try {
+        assertLiveSignal(signal)
+      } catch (error) {
+        return (error as Error).message
+      }
+      return assert.fail('the signal was accepted')
+    }
+    const message = refusal({ body: 'a message from a customer' })
+    assert.match(message, /^Member 1 of a live signal has a value that is not an ID-shaped string$/)
+    assert.notInclude(message, 'customer')
+    assert.notInclude(message, 'body')
+    // The position is the member's own, the second here.
+    assert.match(
+      refusal({ conversation_id: 'ok', body: 'a message from a customer' }),
+      /^Member 2 of a live signal has a value/
+    )
+  })
+
+  const KEYS_THAT_COULD_CARRY_TEXT: { label: string; key: string }[] = [
+    { label: 'a key with a space', key: 'hello world' },
+    { label: 'a key of 65 characters', key: 'x'.repeat(65) },
+    { label: 'a non-ASCII key', key: 'é' },
+    { label: 'an empty key', key: '' },
+    { label: 'a key with a line break', key: 'a\nb' },
+  ]
+
+  test(
+    'T-SHOP-012 a signal with {label} is refused, nothing is broadcast, and the message quotes neither key nor value'
+  )
+    .with(KEYS_THAT_COULD_CARRY_TEXT)
+    .run(async ({ assert }, { key }) => {
+      const channel = inboxChannel()
+      const value = 'v4lue-of-the-member'
+      const { seen, stop } = listen(channel)
+      try {
+        // The transaction still commits, so a signal queued before the refusal would be sent.
+        await withTx(async (trx) => {
+          let message = ''
+          try {
+            broadcastAfterCommit(trx, channel, { ok: 'fine', [key]: value })
+          } catch (error) {
+            assert.instanceOf(error, InvariantViolation)
+            message = (error as Error).message
+          }
+          assert.match(message, /^Member 2 of a live signal has a key that is not an ID-shaped/)
+          if (key !== '') assert.notInclude(message, key)
+          assert.notInclude(message, value)
+        })
+        await nextTurn()
+        assert.deepEqual(seen, [])
+      } finally {
+        stop()
+      }
+    })
+
+  test('T-SHOP-012 a savepoint client is refused, and nothing is broadcast', async ({ assert }) => {
+    const channel = inboxChannel()
+    const { seen, stop } = listen(channel)
     try {
-      assertLiveSignal({ body: 'a message from a customer' })
-    } catch (error) {
-      assert.notInclude((error as Error).message, 'customer')
+      await withTx(async (trx) => {
+        assert.isFalse(isSavepoint(trx), 'the withTx client is not a savepoint')
+        await withSavepoint(trx, async (savepoint) => {
+          assert.isTrue(isSavepoint(savepoint))
+          assert.throws(
+            () =>
+              broadcastAfterCommit(savepoint, channel, {
+                type: 'message',
+                conversation_id: randomUUID(),
+              }),
+            InvariantViolation,
+            'broadcastAfterCommit needs the withTx client, not a savepoint'
+          )
+        })
+      })
+      await nextTurn()
+      assert.deepEqual(seen, [])
+    } finally {
+      stop()
     }
   })
 

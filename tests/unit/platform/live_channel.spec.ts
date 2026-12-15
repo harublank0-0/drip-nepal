@@ -1,6 +1,11 @@
 import { test } from '@japa/runner'
 import transmit from '@adonisjs/transmit/services/main'
-import { matchesLiveChannel } from '#modules/platform/live'
+import { InvariantViolation } from '#exceptions/programming_errors'
+import {
+  assertLiveChannelPatternsDisjoint,
+  liveChannelPatternsOverlap,
+  matchesLiveChannel,
+} from '#modules/platform/live'
 
 /*
  * T-SHOP-013, `matchesLiveChannel` (ADR-0021 (proposed), docs/07 §4.5): the
@@ -13,6 +18,10 @@ import { matchesLiveChannel } from '#modules/platform/live'
  * extra segment and a pattern in place of a name are refused. The last group holds it to
  * Transmit's own matcher: whatever it accepts, Transmit ties to the same
  * pattern, so the rule that Transmit runs is the rule the application meant.
+ * `liveChannelPatternsOverlap` tells whether two patterns could match a common channel (same
+ * number of segments; at every position equal literals or a `:param` on either side), and
+ * `assertLiveChannelPatternsDisjoint`, which start/live.ts runs when it loads, throws
+ * `InvariantViolation` naming both patterns of the first pair that overlaps.
  */
 
 const SHOP = 'chat/shops/:shopId'
@@ -113,5 +122,47 @@ test.group('T-SHOP-013 matchesLiveChannel and Transmit’s own matcher', () => {
       }
       assert.isAbove(accepted, 0, pattern)
     }
+  })
+})
+
+test.group('T-SHOP-013 liveChannelPatternsOverlap', () => {
+  test('T-SHOP-013 {a} and {b}: overlap is {overlap}')
+    .with([
+      // Every position is equal, or one side is a param: a channel `chat/shops/x` is of both.
+      { a: 'chat/shops/:shopId', b: 'chat/:kind/x', overlap: true },
+      { a: 'chat/shops/:id', b: 'chat/shops/:other', overlap: true },
+      { a: 'chat/shops/:id', b: 'chat/shops/:id', overlap: true },
+      { a: 'chat/shops/x', b: 'chat/shops/x', overlap: true },
+      { a: 'chat/:a/:b', b: 'chat/shops/x', overlap: true },
+      // `shops` is not `conversations`, and no side is a param there.
+      { a: 'chat/shops/:id', b: 'chat/conversations/:id', overlap: false },
+      { a: 'chat/shops/x', b: 'chat/shops/y', overlap: false },
+      { a: 'chat/shops/:id', b: 'mail/:kind/:id', overlap: false },
+      // Different numbers of segments never overlap, however many params there are.
+      { a: 'chat/shops/:id', b: 'chat/shops/:id/x', overlap: false },
+      { a: 'chat/:a', b: 'chat/:a/:b', overlap: false },
+    ])
+    .run(({ assert }, { a, b, overlap }) => {
+      assert.equal(liveChannelPatternsOverlap(a, b), overlap)
+      // Overlap is symmetric.
+      assert.equal(liveChannelPatternsOverlap(b, a), overlap)
+    })
+
+  test('T-SHOP-013 a table of patterns that do not overlap is accepted', ({ assert }) => {
+    assert.doesNotThrow(() => assertLiveChannelPatternsDisjoint([]))
+    assert.doesNotThrow(() => assertLiveChannelPatternsDisjoint([SHOP]))
+    assert.doesNotThrow(() =>
+      assertLiveChannelPatternsDisjoint([SHOP, 'chat/conversations/:conversationId'])
+    )
+  })
+
+  test('T-SHOP-013 a table with two overlapping patterns throws InvariantViolation naming both', ({
+    assert,
+  }) => {
+    assert.throws(
+      () => assertLiveChannelPatternsDisjoint([SHOP, 'chat/conversations/:id', 'chat/:kind/x']),
+      InvariantViolation,
+      /"chat\/shops\/:shopId" and "chat\/:kind\/x"/
+    )
   })
 })

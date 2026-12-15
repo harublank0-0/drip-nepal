@@ -1,9 +1,10 @@
 import transmit from '@adonisjs/transmit/services/main'
+import logger from '@adonisjs/core/services/logger'
 import type { HttpContext } from '@adonisjs/core/http'
 import { SESSION_KEYS } from '#controllers/support/session'
 import { sellerSessionIdle } from '#modules/identity/queries'
 import { SHOP_INBOX_CHANNEL, shopInboxFollowable } from '#modules/messaging/queries'
-import { matchesLiveChannel } from '#modules/platform/live'
+import { assertLiveChannelPatternsDisjoint, matchesLiveChannel } from '#modules/platform/live'
 
 /*
  * Who may follow which live-update channel (ADR-0021 (proposed), docs/07 §4.5,
@@ -51,7 +52,44 @@ const CHANNEL_RULES: readonly ChannelRule[] = [
   { pattern: SHOP_INBOX_CHANNEL, authorise: authoriseShopInbox },
 ]
 
-for (const rule of CHANNEL_RULES) transmit.authorize(rule.pattern, rule.authorise)
+/*
+ * Transmit guards a channel with one rule, the one its matcher finds first, so
+ * two patterns that could match a common channel would leave the choice of
+ * rule to the matcher's order. The table must hold none: this throws when the
+ * file loads, naming both patterns.
+ */
+assertLiveChannelPatternsDisjoint(CHANNEL_RULES.map((rule) => rule.pattern))
+
+/*
+ * Transmit answers an exception inside an authoriser with the same empty 400 it
+ * gives a refusal, and logs nothing, so a rule that breaks (a database that
+ * cannot be reached) would look like every caller being refused. The wrapper
+ * logs one line at `error` and refuses: the event, the rule's pattern (never
+ * the channel, which holds a shop ID), the error's class and, for a database
+ * error, its SQLSTATE; never a value, a user ID or a message, which can quote
+ * one (the fields `settingCache` logs, in `platform/settings.ts`).
+ */
+function guarded(rule: ChannelRule): ChannelRule['authorise'] {
+  return async (ctx, params) => {
+    try {
+      return await rule.authorise(ctx, params)
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code
+      logger.error(
+        {
+          event: 'live.authorise_failed',
+          pattern: rule.pattern,
+          error_class: error instanceof Error ? error.constructor.name : typeof error,
+          sql_state: typeof code === 'string' ? code : null,
+        },
+        'a live channel rule failed, the subscribe is refused'
+      )
+      return false
+    }
+  }
+}
+
+for (const rule of CHANNEL_RULES) transmit.authorize(rule.pattern, guarded(rule))
 
 // Whether `channel` is exactly an instance of a pattern that has a rule (docs/07 §4.5, T-SHOP-013).
 export function knownLiveChannel(channel: string): boolean {

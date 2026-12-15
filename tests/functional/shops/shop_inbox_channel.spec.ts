@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { test } from '@japa/runner'
 import router from '@adonisjs/core/services/router'
+import db from '@adonisjs/lucid/services/db'
 import transmit from '@adonisjs/transmit/services/main'
 import User from '#models/user'
 import { SESSION_KEYS, startSession } from '#controllers/support/session'
@@ -14,6 +15,7 @@ import { UserFactory } from '#database/factories/user_factory'
 import { testBrowser } from '#tests/support/browser'
 import { guest, randomIPv4, type Guest } from '#tests/support/identity'
 import { messagesIn, withStream } from '#tests/support/live'
+import { captureLogs, type LogLine } from '#tests/support/logs'
 import { addMember, createOwnerShop, setShopStatus, type OwnerShop } from '#tests/support/shops'
 
 /*
@@ -37,6 +39,10 @@ import { addMember, createOwnerShop, setShopStatus, type OwnerShop } from '#test
  *   the 400 is the refusal and not a missing stream (the two slash forms are
  *   ones Transmit's own matcher would still tie to the rule, so only the
  *   application's check refuses them).
+ * - T-SHOP-011 over HTTP, a rule that throws (the shop lookup fails with SQLSTATE 57P01):
+ *   Transmit answers the same empty 400 and logs nothing, so start/live.ts logs one
+ *   `live.authorise_failed` line at `error` with the pattern, the error class and the SQLSTATE,
+ *   and no channel, shop ID, user ID or message.
  * The shop shown in each test is made through the real owner action, and the
  * rows vanish with the test's transaction.
  */
@@ -175,6 +181,29 @@ test.group('T-SHOP-011 who may follow a shop’s inbox', () => {
   })
 })
 
+/*
+ * Makes the shop lookup of `sellerContextById` (the one query that reads `shop_memberships`) fail
+ * with SQLSTATE 57P01, as a broken database would, until `restore` is called. Other queries of
+ * the same request pass through. The message holds an address, which the log must not carry.
+ */
+function failShopLookup() {
+  const own = Object.hasOwn(db, 'rawQuery')
+  const original = db.rawQuery
+  db.rawQuery = ((...args: unknown[]) => {
+    const sql = args[0]
+    if (typeof sql === 'string' && sql.includes('shop_memberships')) {
+      throw Object.assign(new Error('could not connect to 10.0.0.7 as app'), { code: '57P01' })
+    }
+    return Reflect.apply(original, db, args)
+  }) as typeof db.rawQuery
+  return {
+    restore: () => {
+      if (own) db.rawQuery = original
+      else Reflect.deleteProperty(db, 'rawQuery')
+    },
+  }
+}
+
 type Attempt = { client: Guest; channel: string }
 
 const REFUSED: { label: string; attempt: (shop: OwnerShop) => Promise<Attempt> }[] = [
@@ -260,6 +289,52 @@ test.group('T-SHOP-011 following a shop’s inbox over HTTP', () => {
         )
       })
     })
+
+  test('T-SHOP-011 a rule that throws gets the same empty 400, and one log line with no channel or ID', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const client = await signedIn(shop.ownerId)
+    const channel = shopInboxChannel(shop.shopId)
+    await withStream(client, async (stream) => {
+      const answers: { status: number; text: string }[] = []
+      const failing = failShopLookup()
+      let lines: LogLine[]
+      try {
+        lines = await captureLogs(async () => {
+          answers.push(await stream.subscribe(channel))
+        })
+      } finally {
+        failing.restore()
+      }
+      assert.deepEqual(answers, [{ status: 400, text: '' }])
+      assert.notInclude(transmit.getSubscribersFor(channel), stream.uid)
+
+      const failures = lines.filter((line) => line.fields.event === 'live.authorise_failed')
+      assert.lengthOf(failures, 1)
+      assert.equal(failures[0].level, 'error')
+      assert.deepEqual(failures[0].fields, {
+        event: 'live.authorise_failed',
+        pattern: SHOP_INBOX_CHANNEL,
+        error_class: 'Error',
+        sql_state: '57P01',
+      })
+      const logged = JSON.stringify(failures)
+      for (const secret of [shop.shopId, shop.ownerId, '10.0.0.7']) {
+        assert.notInclude(logged, secret)
+      }
+
+      // With the database back, the same subscribe is let in and nothing more is logged.
+      const again = await captureLogs(async () => {
+        answers.push(await stream.subscribe(channel))
+      })
+      assert.equal(answers[1].status, 204, answers[1].text)
+      assert.deepEqual(
+        again.filter((line) => line.fields.event === 'live.authorise_failed'),
+        []
+      )
+    })
+  })
 
   test('T-SHOP-011 {label} gets the same empty 400 with an open stream')
     .with(REFUSED)

@@ -1,6 +1,7 @@
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import transmit from '@adonisjs/transmit/services/main'
 import { InvariantViolation } from '#exceptions/programming_errors'
+import { isSavepoint } from '#modules/platform/tx'
 
 /*
  * Live updates, the module-free parts (ADR-0021 (proposed), docs/01
@@ -17,7 +18,8 @@ export type LiveSignal = Readonly<Record<string, string>>
 
 const MAX_SIGNAL_MEMBERS = 8
 // A UUID, a state word or a snake_case type: no space, no punctuation that reads as text.
-const SIGNAL_VALUE = /^[A-Za-z0-9_-]{1,64}$/
+// Keys and values are held to the same shape.
+const ID_SHAPED = /^[A-Za-z0-9_-]{1,64}$/
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null) return false
@@ -27,9 +29,11 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 /*
  * Refuses a signal that could carry text: it must be a plain object of 1 to 8
- * members, each a string of 1 to 64 letters, digits, `_` or `-`. A violation
- * is a bug of the caller, so it throws `InvariantViolation` (docs/09 §5.1); its
- * message names the member, never the value.
+ * members, each key and each value a string of 1 to 64 letters, digits, `_` or
+ * `-` ("ID-shaped"). A violation is a bug of the caller, so it throws
+ * `InvariantViolation` (docs/09 §5.1); its message says which rule failed and
+ * the member's position, and quotes neither a key nor a value, since either
+ * could be the text the rule keeps out of the log.
  */
 export function assertLiveSignal(signal: unknown): asserts signal is LiveSignal {
   if (!isPlainObject(signal)) {
@@ -39,13 +43,18 @@ export function assertLiveSignal(signal: unknown): asserts signal is LiveSignal 
   if (entries.length < 1 || entries.length > MAX_SIGNAL_MEMBERS) {
     throw new InvariantViolation(`A live signal has 1 to ${MAX_SIGNAL_MEMBERS} members`)
   }
-  for (const [key, value] of entries) {
-    if (typeof value !== 'string' || !SIGNAL_VALUE.test(value)) {
+  entries.forEach(([key, value], index) => {
+    if (!ID_SHAPED.test(key)) {
       throw new InvariantViolation(
-        `Live signal member "${key}" is not a string of 1 to 64 letters, digits, "_" or "-"`
+        `Member ${index + 1} of a live signal has a key that is not an ID-shaped string`
       )
     }
-  }
+    if (typeof value !== 'string' || !ID_SHAPED.test(value)) {
+      throw new InvariantViolation(
+        `Member ${index + 1} of a live signal has a value that is not an ID-shaped string`
+      )
+    }
+  })
 }
 
 /*
@@ -54,6 +63,12 @@ export function assertLiveSignal(signal: unknown): asserts signal is LiveSignal 
  * happen (ADR-0010's rule for jobs, applied to the stream). The signal is
  * checked now, where the caller can see the mistake, and copied, so a later
  * change to the caller's object cannot alter what is sent.
+ *
+ * `trx` is the client `withTx` passes, never a savepoint client of
+ * `withSavepoint`: Lucid runs a nested client's `after('commit')` hooks when
+ * the savepoint is released, before the outer commit and even if the outer
+ * transaction later rolls back, which would tell a page of a change that did
+ * not happen. A savepoint is refused with `InvariantViolation`.
  */
 export function broadcastAfterCommit(
   trx: TransactionClientContract,
@@ -61,6 +76,9 @@ export function broadcastAfterCommit(
   signal: LiveSignal
 ): void {
   assertLiveSignal(signal)
+  if (isSavepoint(trx)) {
+    throw new InvariantViolation('broadcastAfterCommit needs the withTx client, not a savepoint')
+  }
   const payload = { ...signal }
   trx.after('commit', () => {
     transmit.broadcast(channel, payload)
@@ -108,4 +126,38 @@ export function matchesLiveChannel(channel: string, pattern: string): boolean {
       ? actual[index].length > 0 && !actual[index].startsWith(':')
       : actual[index] === part
   )
+}
+
+/*
+ * Whether one channel could belong to both patterns: they have the same number
+ * of segments and, at every position, the segments are equal literals or at
+ * least one of them is a `:param`. Transmit guards a channel with one rule
+ * only, the one its matcher finds first, so for a channel of two overlapping
+ * patterns the matcher's order would decide which rule guards it. Rules must
+ * not overlap (`assertLiveChannelPatternsDisjoint`).
+ */
+export function liveChannelPatternsOverlap(a: string, b: string): boolean {
+  const left = a.split('/')
+  const right = b.split('/')
+  if (left.length !== right.length) return false
+  return left.every(
+    (part, index) => part.startsWith(':') || right[index].startsWith(':') || part === right[index]
+  )
+}
+
+/*
+ * Refuses a list of rule patterns of which two overlap, naming both patterns
+ * (a bug of the code that lists them, so `InvariantViolation`, docs/09 §5.1).
+ * start/live.ts calls it when it loads.
+ */
+export function assertLiveChannelPatternsDisjoint(patterns: readonly string[]): void {
+  patterns.forEach((pattern, index) => {
+    for (const other of patterns.slice(index + 1)) {
+      if (liveChannelPatternsOverlap(pattern, other)) {
+        throw new InvariantViolation(
+          `The live channel patterns "${pattern}" and "${other}" overlap: a channel of both would not say which rule guards it`
+        )
+      }
+    }
+  })
 }
