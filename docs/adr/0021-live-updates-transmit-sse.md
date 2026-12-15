@@ -8,7 +8,7 @@ Status: Draft v1 (2026-12-15)
 - **Date:** 2026-12-15
 - **Deciders:** product owner (chat, FR-SHOP-015, and the choice of Transmit over polling or a hosted service, 2026-12-15) and lead developer
 - **Supersedes / superseded by:** — / —. Adds one exception to [ADR-0004](0004-inertia-reads-json-api-writes.md) decisions 2 and 6 (decision 5 below), recorded there in a dated note.
-- **Related open items:** VX-19 (the stream through Cloudflare and Caddy, checked at go-live); the shutdown order of Consequences, to fix before a page opens a stream (chat part C2)
+- **Related open items:** VX-19 (the stream through Cloudflare and Caddy, checked at go-live)
 
 ## Context
 
@@ -39,7 +39,7 @@ The constraints:
    - A malformed request (a `uid` that is not text of 1 to 64 characters, or a `channel` that is not text of 1 to 128 [Assumption]) and every refusal get the same empty 400. Other errors answer problem details: the exception handler treats `/__transmit/` like `/api/` ([09 §5.4](../09-code-structure-and-engineering-standards.md#54-the-exception-handler)).
    - They never refresh `seller_seen_at` ([07 §3.4](../07-security-threat-model-and-permissions.md#34-idle-and-absolute-timeouts-per-surface)).
    - [06 §2.5](../06-api-design.md#25-live-update-routes-adr-0021) specifies their inputs and answers.
-6. **Streams end at shutdown, and clients catch up.** On SIGTERM the provider's `shutdown()` closes every open stream (`closeAllStreams`). The page's client, which chat part C2 builds, reconnects to the new container and refetches what it shows, so nothing is lost: the database is the record, and a signal is only a nudge. Consequences below record when, as built, the provider gets to run.
+6. **Streams close first at shutdown, and clients catch up.** On SIGTERM, `app.terminate()` runs the `terminating` hooks, the last registered first, and only then shuts the providers down. The HTTP server's hook waits for Node's `server.close()`, which waits for every open response, and an event stream never ends by itself. Transmit's provider closes the streams in its `shutdown()`, which would come too late: the stop would wait for Docker's SIGKILL 30 seconds later, past the 20 seconds Caddy holds a request during a deploy ([11 §7.3](../11-deployment-and-operations.md#73-sigterm-handling)) [Verified-repo `@adonisjs/application` 9.1.1 `terminate()`, `@adonisjs/core` 7.7.0 HTTP server]. So `start/live.ts` registers, from a `ready` hook, a `terminating` hook that calls `closeAllStreams()`. The HTTP server registers its hook as it starts, before `ready`, so this hook is the later one and runs first: the streams end, and the server's `close()` finds none open (`T-OPS-027`, proposed). The page's client, which chat part C2 builds, reconnects to the new container and refetches what it shows, so nothing is lost: the database is the record, and a signal is only a nudge.
 
 ## Alternatives considered
 
@@ -59,7 +59,8 @@ The constraints:
 - A stream's `uid` is a bearer for that stream. A subscribe is checked against the caller's own session and adds the channel to whichever open stream has that `uid`. The page's client (chat part C2) draws the `uid` at random, and it is never logged: the access log records the route pattern, not the query.
 - A broadcast made in the worker reaches nobody, since the worker holds no stream. A job that must push a live signal needs a transport first.
 - A second web process needs a transport before it runs: Redis, or a small one on PostgreSQL `LISTEN/NOTIFY` ([03 §13](../03-system-architecture.md#13-evolution-path-without-a-rewrite)).
-- **Shutdown order, as built in chat part C1.** Adonis runs the providers' `shutdown()` only after its `terminating` hooks, and the HTTP server's hook waits for Node's `server.close()`, which waits for every open response, an event stream included [Verified-repo `@adonisjs/application` 9.1.1 `terminate()`, `@adonisjs/core` 7.7.0 HTTP server; Node 24.22 checked with an open stream, 2026-12-15]. So a stream that is open at SIGTERM holds the old container until Docker's SIGKILL at the end of its 30-second `stop_grace_period` ([11 §7.3](../11-deployment-and-operations.md#73-sigterm-handling)), and the SIGKILL ends the stream. Clients still reconnect and refetch, so no message is lost. But the old container stops taking connections at once and the new one starts only after the kill, so the deploy gap outlasts Caddy's 20-second hold and requests that arrive early in it get 502 ([11 §7.4](../11-deployment-and-operations.md#74-deploying-web-on-one-vm-what-zero-downtime-costs)). No page opens a stream in C1, though any client can open one. The streams must be closed before the HTTP server drains, for example in a `terminating` hook that runs before the server's, before a page opens a stream (chat part C2).
+- A deploy ends every open stream at once: each open page reconnects to the new container and refetches what it shows, and each reconnect is charged to `live_ip` like any other.
+- The order of shutdown rests on when Adonis registers the HTTP server's hook; `T-OPS-027` (proposed) fails if a library update changes it.
 
 ## When to revisit
 
@@ -73,11 +74,11 @@ The constraints:
 - `T-SHOP-012`: a signal is broadcast once, after the commit, and never after a rollback; a key or value that could carry text, and a savepoint client, are refused.
 - `T-SHOP-013`: the stream's headers; CSRF and the `live_ip` limit as problem details; malformed requests and a channel with no rule answer 400; the library's routes are exactly three, each named and limited; the channel matcher never accepts a channel Transmit would not tie to the pattern, and overlapping patterns are refused; the ping is every 30 seconds.
 - VX-19, at go-live ([12 §9](../12-roadmap-and-backlog.md#9-single-seller-launch-r1-s) part 7): a stream held open for more than 100 seconds through Cloudflare and Caddy on the production host, receiving a signal at once, before `chat_enabled` (proposed) is turned on.
-- Not verified yet: the web process's stop with an open stream (Consequences). `T-OPS-015`, the `web` stop test of [11 §7.3](../11-deployment-and-operations.md#73-sigterm-handling), is not built; it should hold an open stream once the shutdown order is fixed.
+- `T-OPS-027` (proposed): the real web process, sent SIGTERM with a stream open, ends the stream and exits with code 0 within 5 seconds ([11 §7.3](../11-deployment-and-operations.md#73-sigterm-handling)).
 
 ## Related
 
 - [01 FR-SHOP-015](../01-product-requirements.md#fr-shop-015-customershop-chat), [12 §9](../12-roadmap-and-backlog.md#9-single-seller-launch-r1-s) (chat part C1)
-- [03 §3.3](../03-system-architecture.md#33-inside-the-web-process) (the web process holds the streams), [06 §2.5](../06-api-design.md#25-live-update-routes-adr-0021) and [§9.1](../06-api-design.md#91-rate-limits) (`live_ip`), [07 §4.8](../07-security-threat-model-and-permissions.md#48-how-policies-are-implemented) (channel rules), [11 §4.5](../11-deployment-and-operations.md#45-staging-and-production-compose) (Caddy) and [§10.16](../11-deployment-and-operations.md#1016-live-chat-not-updating) (runbook)
+- [03 §3.3](../03-system-architecture.md#33-inside-the-web-process) (the web process holds the streams), [06 §2.5](../06-api-design.md#25-live-update-routes-adr-0021) and [§9.1](../06-api-design.md#91-rate-limits) (`live_ip`), [07 §4.8](../07-security-threat-model-and-permissions.md#48-how-policies-are-implemented) (channel rules), [11 §4.5](../11-deployment-and-operations.md#45-staging-and-production-compose) (Caddy), [§7.3](../11-deployment-and-operations.md#73-sigterm-handling) (shutdown) and [§10.16](../11-deployment-and-operations.md#1016-live-chat-not-updating) (runbook)
 - [risks: VX-19](../risks-and-open-decisions.md#31-register)
 - [ADR-0004](0004-inertia-reads-json-api-writes.md), [ADR-0010](0010-postgres-jobs-pg-boss-transactional-send.md), [ADR-0018](0018-error-contract-problem-details.md)
