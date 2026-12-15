@@ -1,4 +1,6 @@
 import transmit from '@adonisjs/transmit/services/main'
+import type { HttpContext } from '@adonisjs/core/http'
+import type { NextFn } from '@adonisjs/core/types/http'
 import { InvariantViolation } from '#exceptions/programming_errors'
 
 /*
@@ -14,7 +16,21 @@ import { InvariantViolation } from '#exceptions/programming_errors'
  * Each route is named from its pattern here. A pattern that is not listed
  * throws at boot, so a library update that adds a route cannot give it no
  * name and so no limit: the new route has to be named, and limited, first.
+ *
+ * The library reads `uid` and `channel` without checking them: no `uid`
+ * throws, a `channel` that is not text throws, and either answers 500 (an
+ * `http.error` line at `error`, from a caller who needs no account), and a
+ * `uid` of any size becomes a key for the life of the stream. The route
+ * middleware below answers what the library itself answers when it refuses a
+ * subscribe, an empty 400, unless `uid` (and `channel`, on the two POSTs) is
+ * text of 1 to 64 (`uid`) or 1 to 128 (`channel`) characters [Assumption: the
+ * client's `uid` is a 36-character UUID and the longest planned channel is
+ * about 55]. It is route middleware, so the router's `live_ip` limit has
+ * charged the request first.
  */
+const MAX_UID_LENGTH = 64
+const MAX_CHANNEL_LENGTH = 128
+
 const LIVE_ROUTE_NAMES: ReadonlyMap<string, string> = new Map([
   ['__transmit/events', 'live.events'],
   ['__transmit/subscribe', 'live.subscribe'],
@@ -32,6 +48,24 @@ function liveRouteName(pattern: string) {
   return name
 }
 
+const isText = (value: unknown, maxLength: number) =>
+  typeof value === 'string' && value.length >= 1 && value.length <= maxLength
+
+// Refuses with an empty 400 a request whose `uid`, or `channel` when asked, is not bounded text.
+function boundedFields(options: { channel: boolean }) {
+  return (ctx: HttpContext, next: NextFn) => {
+    const { request, response } = ctx
+    if (
+      !isText(request.input('uid'), MAX_UID_LENGTH) ||
+      (options.channel && !isText(request.input('channel'), MAX_CHANNEL_LENGTH))
+    ) {
+      return response.badRequest()
+    }
+    return next()
+  }
+}
+
 transmit.registerRoutes((route) => {
-  route.as(liveRouteName(route.getPattern()))
+  const name = liveRouteName(route.getPattern())
+  route.as(name).use(boundedFields({ channel: name !== 'live.events' }))
 })

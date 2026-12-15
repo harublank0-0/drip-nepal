@@ -5,6 +5,7 @@ import transmit from '@adonisjs/transmit/services/main'
 import transmitConfig from '#config/transmit'
 import { clientNetwork } from '#modules/platform/rate_limits'
 import { forgetKeys, guest, postJson, type Guest } from '#tests/support/identity'
+import { captureLogs } from '#tests/support/logs'
 
 /*
  * T-SHOP-013, the live-update routes of Transmit (ADR-0021 (proposed), 01
@@ -13,7 +14,11 @@ import { forgetKeys, guest, postJson, type Guest } from '#tests/support/identity
  *   `Cache-Control` and `X-Accel-Buffering: no`, so no proxy holds it back;
  * - a subscribe without the XSRF header answers 403, so the session and CSRF
  *   checks run on the library's routes as on every other write;
- * - a subscribe for a stream that nobody holds answers 400 with no body;
+ * - a subscribe for a stream that nobody holds answers 400 with no body (an
+ *   unauthorised channel is refused the same way once Task 5 adds its rule);
+ * - a request without a `uid`, or without a text `channel` on the two POSTs,
+ *   or with either over its cap, answers the same empty 400 and logs no
+ *   `http.error`, where the library alone would throw and answer 500;
  * - closing all streams ends an open one, which is what the provider's
  *   shutdown does on SIGTERM;
  * - the ping is on, every 30 seconds, under Cloudflare's 100-second cut.
@@ -27,6 +32,7 @@ import { forgetKeys, guest, postJson, type Guest } from '#tests/support/identity
 
 const EVENTS = '/__transmit/events'
 const SUBSCRIBE = '/__transmit/subscribe'
+const UNSUBSCRIBE = '/__transmit/unsubscribe'
 
 // How long a closed stream may take to end before the test calls it still open.
 const END_WITHIN_MS = 5_000
@@ -124,10 +130,13 @@ test.group('T-SHOP-013 the live-update routes', () => {
     }
   })
 
-  test('T-SHOP-013 a channel nobody authorised answers 400', async ({ assert }) => {
+  test('T-SHOP-013 a subscribe for a stream nobody holds answers 400', async ({ assert }) => {
     const client = await guest()
     try {
       // The uid is on no open stream, so Transmit has nothing to subscribe: 400 with no body.
+      // This is not the refusal of an unauthorised channel: Transmit lets any channel without a
+      // rule through, and the same call from a uid with an open stream answers 204 (Task 5 adds
+      // the deny-by-default rule and its test).
       const response = await postJson(client, SUBSCRIBE, {
         uid: randomUUID(),
         channel: 'nothing/here',
@@ -135,6 +144,66 @@ test.group('T-SHOP-013 the live-update routes', () => {
       assert.equal(response.status, 400, response.text)
       assert.equal(response.text, '')
     } finally {
+      await forgetKeys('live_ip', clientNetwork(client.ip))
+    }
+  })
+
+  test('T-SHOP-013 a subscribe without a channel answers 400', async ({ assert }) => {
+    const client = await guest()
+    const uid = randomUUID()
+    const cases: [string, string, Record<string, unknown>][] = [
+      ['a subscribe with no channel', SUBSCRIBE, { uid }],
+      ['a subscribe with a number as the channel', SUBSCRIBE, { uid, channel: 7 }],
+      ['a subscribe with an empty channel', SUBSCRIBE, { uid, channel: '' }],
+      [
+        'a subscribe with a channel of 129 characters',
+        SUBSCRIBE,
+        { uid, channel: 'c'.repeat(129) },
+      ],
+      ['a subscribe with no uid', SUBSCRIBE, { channel: 'nothing/here' }],
+      [
+        'a subscribe with a uid of 65 characters',
+        SUBSCRIBE,
+        { uid: 'u'.repeat(65), channel: 'x/y' },
+      ],
+      ['an unsubscribe with no channel', UNSUBSCRIBE, { uid }],
+      ['an unsubscribe with no uid', UNSUBSCRIBE, { channel: 'nothing/here' }],
+    ]
+    try {
+      const lines = await captureLogs(async () => {
+        for (const [label, path, body] of cases) {
+          const response = await postJson(client, path, body)
+          assert.equal(response.status, 400, `${label}: ${response.text}`)
+          assert.equal(response.text, '', label)
+        }
+      })
+      assert.deepEqual(
+        lines.filter((line) => line.message === 'http.error'),
+        []
+      )
+    } finally {
+      await forgetKeys('live_ip', clientNetwork(client.ip))
+    }
+  })
+
+  test('T-SHOP-013 the stream without a uid answers 400', async ({ assert }) => {
+    const client = await guest()
+    const controller = new AbortController()
+    const paths = [EVENTS, `${EVENTS}?uid=`, `${EVENTS}?uid=${'u'.repeat(65)}`]
+    try {
+      const lines = await captureLogs(async () => {
+        for (const path of paths) {
+          const response = await open(client, path, controller)
+          assert.equal(response.status, 400, path)
+          assert.equal(await response.text(), '', path)
+        }
+      })
+      assert.deepEqual(
+        lines.filter((line) => line.message === 'http.error'),
+        []
+      )
+    } finally {
+      controller.abort()
       await forgetKeys('live_ip', clientNetwork(client.ip))
     }
   })
