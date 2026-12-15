@@ -32,6 +32,8 @@ export const SHOP_PERMISSIONS = {
   // The viewer sees customer contact in masked form only (07 §4.3), which is not this permission.
   'shop.customer_contact.view': ['owner', 'manager', 'order_fulfiller'],
   'shop.finance.view': ['owner', 'manager'],
+  // Proposed with chat (FR-SHOP-015): reading and answering the shop's customer messages.
+  'shop.messages.reply': ['owner', 'manager', 'order_fulfiller'],
 } as const
 
 export type ShopPermission = keyof typeof SHOP_PERMISSIONS

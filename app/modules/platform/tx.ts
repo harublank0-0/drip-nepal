@@ -59,14 +59,32 @@ export async function withTx<T>(
 export const jobTx = <T>(fn: (trx: TransactionClientContract) => Promise<T>) =>
   withTx(fn, { lockTimeoutMs: 10_000, statementTimeoutMs: 30_000 })
 
+// The clients `withSavepoint` made, so `isSavepoint` can tell them from the `withTx` client.
+const savepoints = new WeakSet<TransactionClientContract>()
+
+/*
+ * Whether `client` is a savepoint that `withSavepoint` made, and not the
+ * client of the transaction itself. Lucid runs a nested client's
+ * `after('commit')` hooks when the savepoint is released, before the outer
+ * commit and even if the outer transaction later rolls back, so a hook that
+ * must wait for the real commit (`broadcastAfterCommit`) refuses a savepoint.
+ */
+export const isSavepoint = (client: TransactionClientContract) => savepoints.has(client)
+
 /*
  * A savepoint inside an open transaction, for one statement whose failure
  * the caller handles and retries (a random key that collided, docs/04 §2.1):
- * the savepoint rolls back alone and the outer transaction survives.
+ * the savepoint rolls back alone and the outer transaction survives. Do not
+ * register an `after('commit')` hook on the savepoint client: it runs when
+ * the savepoint is released, not when the outer transaction commits (see
+ * `isSavepoint`); register it on the `withTx` client.
  */
 export function withSavepoint<T>(
   trx: TransactionClientContract,
   fn: (savepoint: TransactionClientContract) => Promise<T>
 ): Promise<T> {
-  return trx.transaction(fn)
+  return trx.transaction(async (savepoint) => {
+    savepoints.add(savepoint)
+    return fn(savepoint)
+  })
 }

@@ -41,6 +41,19 @@ type SellerContextRow = {
   via_redirect: boolean
 }
 
+// The seller context of a row that `resolveSellerContext` or `sellerContextById` read.
+function toSellerContext(row: SellerContextRow): SellerContext {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    status: row.status,
+    suspensionMode: row.suspension_mode,
+    actor: row.actor,
+    viaRedirect: row.via_redirect,
+  }
+}
+
 /*
  * Steps 1 and 2 of the seller authorization algorithm (docs/06 §4.4,
  * docs/09 §12.4): the shop `slug` names, by its current slug or a retired
@@ -73,16 +86,39 @@ export async function resolveSellerContext(
     { slug, user: userId }
   )
   const row = result.rows[0]
-  if (!row) return null
-  return {
-    id: row.id,
-    slug: row.slug,
-    name: row.name,
-    status: row.status,
-    suspensionMode: row.suspension_mode,
-    actor: row.actor,
-    viaRedirect: row.via_redirect,
-  }
+  return row ? toSellerContext(row) : null
+}
+
+const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i
+
+/*
+ * `resolveSellerContext` by the shop's ID instead of its slug, for a caller
+ * that holds an ID, not a URL: the live-update channel `chat/shops/{shopId}`
+ * (docs/07 §4.5, FR-SHOP-015, proposed). The same owner-or-`active`-member
+ * rule and the same columns; there is no slug to redirect from, so
+ * `viaRedirect` is always false. Null when the ID names no shop or the caller
+ * is neither its owner nor an active member (the same answer for both,
+ * T-SEC-001). A value that is not shaped like a UUID is answered without a
+ * query, which PostgreSQL would refuse (T-SHOP-011).
+ */
+export async function sellerContextById(
+  shopId: string,
+  userId: string
+): Promise<SellerContext | null> {
+  if (!UUID.test(shopId)) return null
+  const result = await db.rawQuery<{ rows: SellerContextRow[] }>(
+    `SELECT s.id, s.slug, s.name, s.status, s.suspension_mode,
+            CASE WHEN s.owner_user_id = :user THEN 'owner' ELSE m.role END AS actor,
+            false AS via_redirect
+       FROM shops s
+       LEFT JOIN shop_memberships m
+              ON m.shop_id = s.id AND m.user_id = :user AND m.status = 'active'
+      WHERE s.id = :shop
+        AND (s.owner_user_id = :user OR m.id IS NOT NULL)`,
+    { shop: shopId, user: userId }
+  )
+  const row = result.rows[0]
+  return row ? toSellerContext(row) : null
 }
 
 export type ShopLabel = { id: string; slug: string; name: string }

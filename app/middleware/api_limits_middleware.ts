@@ -26,7 +26,8 @@ import {
  * cascades, `catalog_ip`) take a point of their row instead, keyed on the
  * client network (`clientNetwork`, docs/07 §3.6), whether a user is signed
  * in or not: they are open to guests, so a per-user key would not bound
- * them.
+ * them. So are the three live-update routes of Transmit (`live_ip`, chat
+ * part C1), which sit outside `/api/v1`.
  *
  * The writes of `USER_LIMIT_OPERATIONS` (R1-S part 1b: `updateShopProfile`
  * on `shop_profile_update`; `updateMe` on `profile_update` since 2026-12-07)

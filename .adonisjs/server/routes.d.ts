@@ -101,6 +101,9 @@ export type ScannedRoutes = {
     'adminResolveCourierEvent': { paramsTuple: [ParamValue]; params: {'courierEventId': ParamValue} }
     'adminRecordOrderVerification': { paramsTuple: [ParamValue]; params: {'orderNumber': ParamValue} }
     'receiveCourierCallback': { paramsTuple: [ParamValue,ParamValue]; params: {'providerCode': ParamValue,'accountId': ParamValue} }
+    'live.events': { paramsTuple?: []; params?: {} }
+    'live.subscribe': { paramsTuple?: []; params?: {} }
+    'live.unsubscribe': { paramsTuple?: []; params?: {} }
     'home': { paramsTuple?: []; params?: {} }
     'legal.document': { paramsTuple: [ParamValue]; params: {'documentSlug': ParamValue} }
     'listing.men': { paramsTuple?: []; params?: {} }
@@ -198,6 +201,7 @@ export type ScannedRoutes = {
     'adminListLogisticsBranches': { paramsTuple?: []; params?: {} }
     'adminListCourierBookings': { paramsTuple?: []; params?: {} }
     'adminListCourierEvents': { paramsTuple?: []; params?: {} }
+    'live.events': { paramsTuple?: []; params?: {} }
     'home': { paramsTuple?: []; params?: {} }
     'legal.document': { paramsTuple: [ParamValue]; params: {'documentSlug': ParamValue} }
     'listing.men': { paramsTuple?: []; params?: {} }
@@ -293,6 +297,7 @@ export type ScannedRoutes = {
     'adminListLogisticsBranches': { paramsTuple?: []; params?: {} }
     'adminListCourierBookings': { paramsTuple?: []; params?: {} }
     'adminListCourierEvents': { paramsTuple?: []; params?: {} }
+    'live.events': { paramsTuple?: []; params?: {} }
     'home': { paramsTuple?: []; params?: {} }
     'legal.document': { paramsTuple: [ParamValue]; params: {'documentSlug': ParamValue} }
     'listing.men': { paramsTuple?: []; params?: {} }
@@ -411,6 +416,8 @@ export type ScannedRoutes = {
     'adminResolveCourierEvent': { paramsTuple: [ParamValue]; params: {'courierEventId': ParamValue} }
     'adminRecordOrderVerification': { paramsTuple: [ParamValue]; params: {'orderNumber': ParamValue} }
     'receiveCourierCallback': { paramsTuple: [ParamValue,ParamValue]; params: {'providerCode': ParamValue,'accountId': ParamValue} }
+    'live.subscribe': { paramsTuple?: []; params?: {} }
+    'live.unsubscribe': { paramsTuple?: []; params?: {} }
     'dev.sign_in.store': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'dev.sign_out': { paramsTuple?: []; params?: {} }
   }

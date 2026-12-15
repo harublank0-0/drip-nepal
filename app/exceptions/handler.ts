@@ -9,13 +9,19 @@ import { onGuestTokenRoute } from '#controllers/support/session'
 
 /*
  * The exception handler (docs/09 §5.4, ADR-0018). `toProblem()` is the one
- * translation point: an API request (`/api/…`) always answers problem+json,
- * and a page visit renders a status page or redirects. The default JSON
- * renderer is never reached for the API, because it sends `error.message`
- * (RF-36).
+ * translation point: an API request (`/api/…`, and the live-update routes
+ * `/__transmit/…`, ADR-0021) always answers problem+json, and a
+ * page visit renders a status page or redirects. The default JSON renderer
+ * is never reached for the API, because it sends `error.message` (RF-36).
+ * The live-update routes are called by a script, not visited: Shield's CSRF
+ * error would redirect it back, `fetch` would follow to a 200 page, and the
+ * Transmit client would take a refused subscribe for an accepted one.
  */
 
-const isApiRequest = (ctx: HttpContext) => ctx.request.url().startsWith('/api/')
+const isApiRequest = (ctx: HttpContext) => {
+  const path = ctx.request.url()
+  return path.startsWith('/api/') || path.startsWith('/__transmit/')
+}
 
 // Codes that mean a client bug, logged at `warn` (docs/08 §8.3).
 const CLIENT_BUG_CODES = new Set([

@@ -18,6 +18,10 @@ import { fixtureTree, runCommand } from '#tests/support/scripts'
  * transformer may not; and the seller's order transformer (R1-S part 6a),
  * `ShopOrderSellerTransformer` of 07 §5.5, while the seller product
  * transformer may not.
+ * The `messaging` module (chat, FR-SHOP-015, proposed): it may import
+ * `orders` and the chain up to `pricing`, `notifications` may read its
+ * `queries.ts`, and `orders` may not import it nor it `cart`, `payments` or
+ * `notifications`; `shops`, below it, may not import it either.
  */
 
 const DEPCRUISE = join(process.cwd(), 'node_modules', '.bin', 'depcruise')
@@ -108,6 +112,18 @@ const BROKEN = {
     "import { gone } from '../../catalog/queries.js'\nexport const add = gone\n",
 }
 
+// The modules the messaging cases import (FR-SHOP-015, proposed).
+const MESSAGING = {
+  'app/modules/orders/queries.ts': 'export const orderQuery = 1\n',
+  'app/modules/cart/queries.ts': 'export const cartQuery = 1\n',
+}
+
+// The modules the messaging cases may not import: payments, and notifications (nobody does).
+const MESSAGING_FORBIDDEN = {
+  'app/modules/payments/queries.ts': 'export const payQuery = 1\n',
+  'app/modules/notifications/queries.ts': 'export const noticeQuery = 1\n',
+}
+
 test.group('T-ARCH-001 module dependency rules (dependency-cruiser)', (group) => {
   group.each.timeout(60_000)
 
@@ -148,6 +164,77 @@ test.group('T-ARCH-001 module dependency rules (dependency-cruiser)', (group) =>
         'rank-platform: app/modules/platform/jobs.ts → app/modules/identity/actions/sign_up.ts',
         'sdk-in-adapters-only: app/modules/catalog/actions/import_image.ts → node_modules/axios/index.js',
         'sdk-in-adapters-only: app/modules/identity/actions/notify.ts → node_modules/@adonisjs/mail/services/main.js',
+      ])
+    } finally {
+      await tree.cleanup()
+    }
+  })
+
+  test('T-ARCH-001 messaging may import orders and the chain below pricing; notifications may read messaging', async ({
+    assert,
+  }) => {
+    const tree = await fixtureTree({
+      ...BASE,
+      ...MESSAGING,
+      'app/modules/messaging/queries.ts':
+        "import { orderQuery } from '../orders/queries.js'\nimport { find } from '../identity/queries.js'\nexport const inbox = [orderQuery, find]\n",
+      'app/modules/notifications/jobs/dispatch.ts':
+        "import { inbox } from '../../messaging/queries.js'\nexport const d = inbox\n",
+    })
+    try {
+      assert.deepEqual(await cruise(tree.root), [])
+    } finally {
+      await tree.cleanup()
+    }
+  })
+
+  test('T-ARCH-001 orders may not import messaging, and messaging may not import cart', async ({
+    assert,
+  }) => {
+    const tree = await fixtureTree({
+      ...BASE,
+      ...MESSAGING,
+      'app/modules/messaging/queries.ts': 'export const inbox = 1\n',
+      // rank: orders imports a module above it
+      'app/modules/orders/actions/notify_chat.ts':
+        "import { inbox } from '../../messaging/queries.js'\nexport const n = inbox\n",
+      // rank: messaging may use orders, not cart
+      'app/modules/messaging/actions/open_chat.ts':
+        "import { cartQuery } from '../../cart/queries.js'\nexport const o = cartQuery\n",
+    })
+    try {
+      assert.deepEqual(await cruise(tree.root), [
+        'rank-messaging: app/modules/messaging/actions/open_chat.ts → app/modules/cart/queries.ts',
+        'rank-orders: app/modules/orders/actions/notify_chat.ts → app/modules/messaging/queries.ts',
+      ])
+    } finally {
+      await tree.cleanup()
+    }
+  })
+
+  test('T-ARCH-001 messaging may not import notifications or payments, and shops may not import messaging', async ({
+    assert,
+  }) => {
+    const tree = await fixtureTree({
+      ...BASE,
+      ...MESSAGING_FORBIDDEN,
+      'app/modules/messaging/queries.ts': 'export const inbox = 1\n',
+      // nobody imports notifications, and messaging is not among the modules that may use it
+      'app/modules/messaging/actions/alert.ts':
+        "import { noticeQuery } from '../../notifications/queries.js'\nexport const a = noticeQuery\n",
+      // rank: messaging may use orders, not payments
+      'app/modules/messaging/actions/pay.ts':
+        "import { payQuery } from '../../payments/queries.js'\nexport const p = payQuery\n",
+      // rank: shops sits below messaging
+      'app/modules/shops/actions/chat.ts':
+        "import { inbox } from '../../messaging/queries.js'\nexport const c = inbox\n",
+    })
+    try {
+      assert.deepEqual(await cruise(tree.root), [
+        'nobody-imports-notifications: app/modules/messaging/actions/alert.ts → app/modules/notifications/queries.ts',
+        'rank-messaging: app/modules/messaging/actions/alert.ts → app/modules/notifications/queries.ts',
+        'rank-messaging: app/modules/messaging/actions/pay.ts → app/modules/payments/queries.ts',
+        'rank-shops: app/modules/shops/actions/chat.ts → app/modules/messaging/queries.ts',
       ])
     } finally {
       await tree.cleanup()

@@ -14,7 +14,12 @@ import { ipHash } from '#modules/platform/crypto/keyed_hash'
  * The `/health/*` probes of docs/11 §7.1 get no line.
  *
  * `ip_hash` is the keyed hash of the client IP with `HMAC_KEY_AUDIT_IP`, the
- * same as `audit_logs.ip_hash`, in hex; never the IP itself.
+ * same as `audit_logs.ip_hash`, in hex; never the IP itself. The IP is read
+ * before `next()`: the socket can already be gone when the handler returns (a
+ * live event stream refused during shutdown, whose response the library
+ * destroys inside the handler), and `request.ip()` is then `undefined`. A client
+ * already gone before this middleware ran leaves no address to hash: `ip_hash`
+ * is then `null`.
  */
 
 // Cloudflare's ray ID, logged only when it looks like one (no log injection).
@@ -25,6 +30,7 @@ export default class AccessLogMiddleware {
     // Health probes run every few seconds; their failures log on their own.
     if (ctx.request.url().startsWith('/health/')) return next()
     const started = process.hrtime.bigint()
+    const ip = ctx.request.ip()
     try {
       return await next()
     } finally {
@@ -37,7 +43,8 @@ export default class AccessLogMiddleware {
           route_name: ctx.route?.name ?? null,
           status: ctx.response.getStatus(),
           duration_ms: Number((process.hrtime.bigint() - started) / 1_000_000n),
-          ip_hash: ipHash(hmacKeys.auditIp.release(), ctx.request.ip()).toString('hex'),
+          ip_hash:
+            typeof ip === 'string' ? ipHash(hmacKeys.auditIp.release(), ip).toString('hex') : null,
           ...(userId ? { user_id: userId } : {}),
           ...(cfRay && CF_RAY.test(cfRay) ? { cf_ray: cfRay } : {}),
         },
