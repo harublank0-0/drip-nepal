@@ -17,7 +17,9 @@ import { ipHash } from '#modules/platform/crypto/keyed_hash'
  * same as `audit_logs.ip_hash`, in hex; never the IP itself. The IP is read
  * before `next()`: the socket can already be gone when the handler returns (a
  * live event stream refused during shutdown, whose response the library
- * destroys inside the handler), and `request.ip()` is then `undefined`.
+ * destroys inside the handler), and `request.ip()` is then `undefined`. A client
+ * already gone before this middleware ran leaves no address to hash: `ip_hash`
+ * is then `null`.
  */
 
 // Cloudflare's ray ID, logged only when it looks like one (no log injection).
@@ -41,7 +43,8 @@ export default class AccessLogMiddleware {
           route_name: ctx.route?.name ?? null,
           status: ctx.response.getStatus(),
           duration_ms: Number((process.hrtime.bigint() - started) / 1_000_000n),
-          ip_hash: ipHash(hmacKeys.auditIp.release(), ip).toString('hex'),
+          ip_hash:
+            typeof ip === 'string' ? ipHash(hmacKeys.auditIp.release(), ip).toString('hex') : null,
           ...(userId ? { user_id: userId } : {}),
           ...(cfRay && CF_RAY.test(cfRay) ? { cf_ray: cfRay } : {}),
         },

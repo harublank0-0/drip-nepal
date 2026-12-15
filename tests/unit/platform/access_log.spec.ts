@@ -19,8 +19,8 @@ const CLIENT_IP = '198.51.100.7'
 
 type Line = { fields: Record<string, unknown>; message: string }
 
-function fakeContext() {
-  const socket = { gone: false }
+function fakeContext(options: { goneFromTheStart?: boolean } = {}) {
+  const socket = { gone: options.goneFromTheStart ?? false }
   const lines: Line[] = []
   const ctx = {
     request: {
@@ -78,5 +78,19 @@ test.group('T-SHOP-013 the access line keeps the IP read when the request starte
     assert.lengthOf(lines, 1)
     assert.equal(lines[0].message, 'http.request')
     assert.match(String(lines[0].fields.ip_hash), /^[0-9a-f]{64}$/)
+  })
+
+  test('T-SHOP-013 a client gone before the middleware ran logs ip_hash null, and the outcome is the handler', async ({
+    assert,
+  }) => {
+    const { ctx, lines } = fakeContext({ goneFromTheStart: true })
+
+    const result = await new AccessLogMiddleware().handle(ctx, async () => 'the handler result')
+
+    assert.equal(result, 'the handler result')
+    assert.lengthOf(lines, 1)
+    assert.equal(lines[0].message, 'http.request')
+    assert.isNull(lines[0].fields.ip_hash)
+    assert.containsSubset(lines[0].fields, { method: 'GET', status: 200 })
   })
 })
