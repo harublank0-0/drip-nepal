@@ -48,3 +48,6 @@ coverage/
 
 # Claude Code agent worktrees: temporary full copies of the repository
 .claude/worktrees/
+
+# @adonisjs/core's app provider writes this whenever the app runs outside production, as a hand-off the dev server reads and deletes; a test that starts bin/server.ts leaves it behind.
+/.adonisjs/server/routes.json
