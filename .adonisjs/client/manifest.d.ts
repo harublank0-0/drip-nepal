@@ -16,3 +16,4 @@
 /// <reference path="../../config/object_storage.ts" />
 /// <reference path="../../config/runtime.ts" />
 /// <reference path="../../config/storefront.ts" />
+/// <reference path="../../config/transmit.ts" />

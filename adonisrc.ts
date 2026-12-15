@@ -64,6 +64,7 @@ export default defineConfig({
     () => import('@adonisjs/mail/mail_provider'),
     () => import('#providers/ports_provider'),
     { file: () => import('#providers/jobs_provider'), environment: ['web'] },
+    () => import('@adonisjs/transmit/transmit_provider'),
   ],
 
   /*
