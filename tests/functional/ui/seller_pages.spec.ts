@@ -83,6 +83,7 @@ const OWNER_PERMISSIONS = [
   'shop.orders.process',
   'shop.customer_contact.view',
   'shop.finance.view',
+  'shop.messages.reply',
 ]
 
 type Page = { component: string; props: Record<string, unknown>; encryptHistory?: boolean }
@@ -304,6 +305,7 @@ test.group('T-SEC-036 the seller overview props', () => {
           'shop.orders.process',
           'shop.customer_contact.view',
           'shop.finance.view',
+          'shop.messages.reply',
         ],
       },
       {
@@ -324,6 +326,7 @@ test.group('T-SEC-036 the seller overview props', () => {
           'shop.orders.view',
           'shop.orders.process',
           'shop.customer_contact.view',
+          'shop.messages.reply',
         ],
       },
       { role: 'viewer', pickup: false, permissions: ['shop.products.view', 'shop.orders.view'] },

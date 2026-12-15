@@ -21,14 +21,17 @@ const ORDER = [
   'checkout',
 ]
 // Beyond the chain: checkout may use orders and what they may use; orders
-// may use payments and ledger; payments may use ledger (docs/09 §2.2).
+// may use payments and ledger; payments may use ledger; messaging (chat,
+// proposed) may use orders but not cart, checkout, payments or ledger
+// (docs/09 §2.2).
 const EXTRA = {
   orders: ['payments', 'ledger'],
   payments: ['ledger'],
   checkout: ['orders', 'payments', 'ledger'],
+  messaging: ['orders'],
 }
 // May use everything up to pricing (docs/03 §4.1).
-const RIGHT = ['orders', 'payments', 'ledger']
+const RIGHT = ['orders', 'payments', 'ledger', 'messaging']
 // Another module's private folders (docs/09 §2.1).
 const PRIVATE = '(domain|jobs|providers|internal)'
 const MODULES = [...ORDER, ...RIGHT, 'notifications']
