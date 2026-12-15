@@ -74,8 +74,10 @@ const PARAM_SEGMENT = /^:[A-Za-z][A-Za-z0-9_]*$/
 /*
  * Whether `channel` is exactly an instance of `pattern` (`chat/shops/:shopId`):
  * the same number of segments split on `/`, each literal segment equal, each
- * `:param` segment not empty. Nothing else counts: no leading or trailing
- * slash, no empty or extra segment.
+ * `:param` segment not empty and not itself starting with `:`. Nothing else
+ * counts: no leading or trailing slash, no empty or extra segment, and no
+ * pattern in place of a name (a channel is a concrete name, so `chat/shops/:shopId`
+ * is not a channel of its own pattern).
  *
  * Transmit ties a channel to a rule with its own matcher (`matchit`), which
  * is looser: it drops one leading and one trailing slash, and lets a `:param`
@@ -91,7 +93,8 @@ const PARAM_SEGMENT = /^:[A-Za-z][A-Za-z0-9_]*$/
  *   and ends with no slash and `matchit`'s trimming changes nothing;
  * - `matchit` then splits it on `/` into the same segments, finds each static
  *   segment equal, and takes each `:name` segment, which has no suffix, for
- *   any text.
+ *   any text. The extra refusal of a segment that starts with `:` only makes
+ *   this test stricter than `matchit`, the safe direction.
  */
 export function matchesLiveChannel(channel: string, pattern: string): boolean {
   const expected = pattern.split('/')
@@ -101,6 +104,8 @@ export function matchesLiveChannel(channel: string, pattern: string): boolean {
   const actual = channel.split('/')
   if (actual.length !== expected.length) return false
   return expected.every((part, index) =>
-    part.startsWith(':') ? actual[index].length > 0 : actual[index] === part
+    part.startsWith(':')
+      ? actual[index].length > 0 && !actual[index].startsWith(':')
+      : actual[index] === part
   )
 }

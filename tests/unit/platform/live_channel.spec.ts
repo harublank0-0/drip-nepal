@@ -8,8 +8,9 @@ import { matchesLiveChannel } from '#modules/platform/live'
  * Transmit lets a subscribe through for a channel that matches no rule, so the
  * subscribe route refuses what this does not accept. It accepts a channel only
  * when it has the pattern's number of segments, each literal segment equal and
- * each `:param` segment not empty, so a leading or trailing slash, an empty
- * segment and an extra segment are refused. The last group holds it to
+ * each `:param` segment not empty and not starting with `:` (a channel is a
+ * name, never a pattern), so a leading or trailing slash, an empty segment, an
+ * extra segment and a pattern in place of a name are refused. The last group holds it to
  * Transmit's own matcher: whatever it accepts, Transmit ties to the same
  * pattern, so the rule that Transmit runs is the rule the application meant.
  */
@@ -44,6 +45,8 @@ test.group('T-SHOP-013 matchesLiveChannel', () => {
       { label: 'a trailing slash', channel: `chat/shops/${ID}/` },
       { label: 'a leading and a trailing slash', channel: `/chat/shops/${ID}/` },
       { label: 'the pattern itself, with its param name', channel: SHOP },
+      { label: 'a param segment that starts with a colon', channel: 'chat/shops/:id' },
+      { label: 'a param segment that is a lone colon', channel: 'chat/shops/:' },
       { label: 'an empty channel', channel: '' },
       { label: 'a slash', channel: '/' },
     ])

@@ -212,10 +212,15 @@ const REFUSED: { label: string; attempt: (shop: OwnerShop) => Promise<Attempt> }
   },
   {
     label: 'the shop ID in upper case',
-    attempt: async (shop) => ({
-      client: await signedIn(shop.ownerId),
-      channel: shopInboxChannel(shop.shopId.toUpperCase()),
-    }),
+    attempt: async (shop) => {
+      // A UUID with no letter a to f is its own upper case, which would be the lawful channel: take another shop then.
+      let target = shop
+      while (target.shopId === target.shopId.toUpperCase()) target = await createOwnerShop()
+      return {
+        client: await signedIn(target.ownerId),
+        channel: shopInboxChannel(target.shopId.toUpperCase()),
+      }
+    },
   },
   {
     label: 'the channel with a leading slash',
