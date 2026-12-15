@@ -1,8 +1,9 @@
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
+import type { QueryClientContract } from '@adonisjs/lucid/types/database'
 import {
+  CHAT_STATUS_RETRY_MS,
   CHAT_STATUS_TTL_MS,
-  CHECKOUT_STATUS_RETRY_MS,
   chatEnabled,
   readChatEnabled,
   resetCheckoutStatusCache,
@@ -18,7 +19,9 @@ import { failReads, fakeClock } from '#tests/support/settings'
  *
  * - The reference seeders store `false`.
  * - `readChatEnabled` (uncached) is true only when the stored value is exactly `true`; a missing
- *   row reads as off, and `platform_settings_value_check` refuses a value of another kind.
+ *   row reads as off, and `platform_settings_value_check` refuses a value of another kind. The
+ *   CHECK hides the `=== true` half of that rule from a database test, so a stub client that
+ *   returns a stored `'true'`, `1` or `'yes'` pins it: each reads as off.
  * - `chatEnabled`, the page reader, keeps its value for 30 seconds or until its cache is reset,
  *   and then sees a change; it does not share a cache with the kill switch.
  * - A failed read never turns chat on: it serves the last value read, or `false` when none was,
@@ -88,6 +91,21 @@ test.group('T-OPS-026 the chat_enabled switch', (group) => {
     await setSetting('chat_enabled', true)
     await deleteSetting('chat_enabled')
     assert.isFalse(await readChatEnabled())
+  })
+
+  test('T-OPS-026 a value that is not exactly true reads as off, whatever the CHECK keeps out', async ({
+    assert,
+  }) => {
+    // The shape `settingIn` reads: `from().where().select().first()`.
+    const clientReturning = (row: { value: unknown } | null) => {
+      const query = { where: () => query, select: () => query, first: async () => row }
+      return { from: () => query } as unknown as QueryClientContract
+    }
+    assert.isTrue(await readChatEnabled(clientReturning({ value: true })))
+    for (const value of ['true', 1, 'yes']) {
+      assert.isFalse(await readChatEnabled(clientReturning({ value })), JSON.stringify(value))
+    }
+    assert.isFalse(await readChatEnabled(clientReturning(null)), 'no row')
   })
 
   test('T-OPS-026 the page reader keeps its value until the cache is reset', async ({ assert }) => {
@@ -161,7 +179,7 @@ test.group('T-OPS-026 the chat_enabled switch', (group) => {
         assert.equal(failing.state.reads, 1)
         // Inside the window: no query, the same answer.
         assert.isFalse(await chatEnabled())
-        clock.advance(CHECKOUT_STATUS_RETRY_MS - 1000)
+        clock.advance(CHAT_STATUS_RETRY_MS - 1000)
         assert.isFalse(await chatEnabled())
         assert.equal(failing.state.reads, 1, 'no read inside the window')
         // Past it, the read is tried again, fails again and opens a new window.
@@ -182,7 +200,7 @@ test.group('T-OPS-026 the chat_enabled switch', (group) => {
       // The database is back: the next window's read sees the setting.
       failing.restore()
       await setSetting('chat_enabled', true)
-      clock.advance(CHECKOUT_STATUS_RETRY_MS + 1)
+      clock.advance(CHAT_STATUS_RETRY_MS + 1)
       assert.isTrue(await chatEnabled())
     } finally {
       failing.restore()

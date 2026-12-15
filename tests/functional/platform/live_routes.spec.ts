@@ -3,7 +3,7 @@ import { test } from '@japa/runner'
 import router from '@adonisjs/core/services/router'
 import transmit from '@adonisjs/transmit/services/main'
 import transmitConfig from '#config/transmit'
-import { clientNetwork } from '#modules/platform/rate_limits'
+import { clientNetwork, IP_LIMIT_OPERATIONS, LIVE_ROUTE_NAMES } from '#modules/platform/rate_limits'
 import { forgetKeys, guest, postJson, type Guest } from '#tests/support/identity'
 import { withStream } from '#tests/support/live'
 import { captureLogs } from '#tests/support/logs'
@@ -23,8 +23,13 @@ import { captureLogs } from '#tests/support/logs'
  * - a request without a `uid`, or without a text `channel` on the two POSTs,
  *   or with either over its cap, answers the same empty 400 and logs no
  *   `http.error`, where the library alone would throw and answer 500;
- * - closing all streams ends an open one, which is what the provider's
- *   shutdown does on SIGTERM;
+ * - the routes of the library under `/__transmit` are exactly three, each named in
+ *   `LIVE_ROUTE_NAMES` and limited by `live_ip` (a new route of the library, unnamed and
+ *   so unlimited, fails here);
+ * - the caps are inclusive: a `uid` of 64 characters opens a stream, and an unsubscribe for an
+ *   open stream with a `channel` of 128 characters is let through (204), where 129 is the 400;
+ * - closing all streams ends an open response on an instance (see the test for what that
+ *   does and does not prove about SIGTERM);
  * - the ping is on, every 30 seconds, under Cloudflare's 100-second cut.
  * The `live_ip` limit is tested in tests/concurrency/platform/live_limit.spec.ts,
  * since its keys commit on their own connection.
@@ -235,6 +240,62 @@ test.group('T-SHOP-013 the live-update routes', () => {
     }
   })
 
+  test('T-SHOP-013 a uid of 64 characters opens a stream', async ({ assert }) => {
+    const client = await guest()
+    const controller = new AbortController()
+    try {
+      const response = await open(client, `${EVENTS}?uid=${'u'.repeat(64)}`, controller)
+      assert.equal(response.status, 200)
+      assert.match(response.headers.get('content-type') ?? '', /^text\/event-stream/)
+    } finally {
+      controller.abort()
+      await forgetKeys('live_ip', clientNetwork(client.ip))
+    }
+  })
+
+  test('T-SHOP-013 an unsubscribe with a channel of 128 characters is let through, 129 is not', async ({
+    assert,
+  }) => {
+    const client = await guest()
+    await withStream(client, async (stream) => {
+      // The guard lets 128 through, and unsubscribing always answers 204, even for a channel
+      // that was never followed.
+      const inside = await postJson(client, UNSUBSCRIBE, {
+        uid: stream.uid,
+        channel: 'c'.repeat(128),
+      })
+      assert.equal(inside.status, 204, inside.text)
+      const over = await postJson(client, UNSUBSCRIBE, {
+        uid: stream.uid,
+        channel: 'c'.repeat(129),
+      })
+      assert.equal(over.status, 400, over.text)
+      assert.equal(over.text, '')
+    })
+  })
+
+  test('T-SHOP-013 the routes of the library are exactly three, each named and limited by live_ip', ({
+    assert,
+  }) => {
+    const routes = Object.values(router.toJSON())
+      .flat()
+      .filter((route) => route.pattern.startsWith('/__transmit'))
+    assert.lengthOf(routes, 3, routes.map((route) => route.pattern).join(', '))
+    const names = routes.map((route) => route.name ?? '')
+    assert.sameMembers(names, Object.values(LIVE_ROUTE_NAMES))
+    for (const name of names) {
+      assert.equal(IP_LIMIT_OPERATIONS.get(name), 'live_ip', name)
+    }
+  })
+
+  /*
+   * What this proves: the library's `closeAllStreams()` ends an open response, on an instance of
+   * its own (the probe above). What it does not run: the provider's `shutdown()` and the SIGTERM
+   * that starts it. `@adonisjs/transmit`'s provider, in its `shutdown()`, calls the instance's
+   * `shutdown()`, which calls `closeAllStreams()` (read in build/providers/transmit_provider.js
+   * and the library's `Transmit.shutdown`); that is why the call is the one tested here. The real
+   * SIGTERM path, from the signal to the provider, is the deploy runbook's (docs/11 §7.3).
+   */
   test('T-SHOP-013 closing all streams ends an open stream', async ({ assert }) => {
     const client = await guest()
     const controller = new AbortController()

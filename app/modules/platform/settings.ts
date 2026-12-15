@@ -96,12 +96,13 @@ export async function guestOrdersPerNetworkHour(
 }
 
 /*
- * The cache of a setting that pages show (docs/04a §15.1: it moves no money and no deadline, so
- * the 60-second cache of 04a §15.1 applies). `settingCache` keeps the value `read` returns for
- * `SETTING_CACHE_TTL_MS` (30 seconds), so a change shows on every page within 60
- * seconds even when the change reaches a web process just after a read, and a page render costs
+ * The cache of a setting that pages show (docs/04a §15.1 lets a read that moves no money and no
+ * deadline be cached for at most 60 seconds, AC-FR-CHK-007-3). `settingCache` keeps the value
+ * `read` returns for `SETTING_CACHE_TTL_MS` (30 seconds), so a change shows on every page within
+ * 60 seconds even when the change reaches a web process just after a read, and a page render costs
  * no query in between. A read made while a refresh is running joins it, so a busy process asks
- * once per expiry.
+ * once per expiry. `read` is called from a promise callback, so a reader that throws before it
+ * returns a promise gets the same fallback and retry window as one that rejects.
  *
  * A failed read never reaches the caller: a page renders through this, and its cause may be the
  * database. The answer is the last value read successfully, even though it has expired, so a
@@ -117,7 +118,7 @@ export async function guestOrdersPerNetworkHour(
 const SETTING_CACHE_TTL_MS = 30_000
 const SETTING_CACHE_RETRY_MS = 5_000
 
-export function settingCache<T>(
+function settingCache<T>(
   read: () => Promise<T>,
   fallback: T,
   failureEvent: string,
@@ -139,7 +140,8 @@ export function settingCache<T>(
     }
     if (refreshing) return refreshing
     const started = epoch
-    const attempt: Promise<T> = read()
+    const attempt: Promise<T> = Promise.resolve()
+      .then(read)
       .then(
         (value) => {
           if (epoch === started) {
@@ -258,15 +260,17 @@ export function resetCheckoutStatusCache() {
 /*
  * The chat switch (docs/04a §15.1 `chat_enabled` (proposed); 01 FR-SHOP-015, AC-FR-SHOP-015-10;
  * chat part C1). It is seeded `false`: chat stays off until its parts ship, and afterwards the
- * switch is an emergency off. Pages read it through `chatEnabled`, the same cache as the kill
- * switch above, for `CHAT_STATUS_TTL_MS`; the chat writes of later parts read the setting
- * uncached with `readChatEnabled`, so a switch thrown after an incident stops the next call.
+ * switch is an emergency off. Pages read it through `chatEnabled`, a cache of its own built as
+ * the kill switch's is, for `CHAT_STATUS_TTL_MS` with a retry window of `CHAT_STATUS_RETRY_MS`;
+ * the chat writes of later parts read the setting uncached with `readChatEnabled`, so a switch
+ * thrown after an incident stops the next call.
  *
  * Chat is on only when the stored value is exactly `true`: a missing or malformed value is
  * "off", the safe side of a switch that opens a feature. A failed page read never turns chat
  * on: it serves the last value read, or `false` when none was.
  */
 export const CHAT_STATUS_TTL_MS = SETTING_CACHE_TTL_MS
+export const CHAT_STATUS_RETRY_MS = SETTING_CACHE_RETRY_MS
 
 export async function readChatEnabled(
   client: QueryClientContract = db.connection()

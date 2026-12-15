@@ -4,6 +4,7 @@ import { parse } from 'yaml'
 import {
   clientNetwork,
   IP_LIMIT_OPERATIONS,
+  LIVE_ROUTE_NAMES,
   OWN_LIMIT_OPERATIONS,
   rateLimitKey,
   USER_LIMIT_OPERATIONS,
@@ -18,10 +19,11 @@ import {
  * docs/openapi.yaml or a pending operation, since a misspelt name silently
  * turns its limit off. The three live-update routes of start/routes/live.ts
  * are the exception in `IP_LIMIT_OPERATIONS`: they are not operations (the
- * library fixes their paths outside `/api/v1`), so their names are listed here.
+ * library fixes their paths outside `/api/v1`), so their names, `LIVE_ROUTE_NAMES`,
+ * are exempt here.
  */
 
-const LIVE_ROUTE_NAMES = ['live.events', 'live.subscribe', 'live.unsubscribe']
+const LIVE_ROUTES: readonly string[] = Object.values(LIVE_ROUTE_NAMES)
 
 test.group('T-SEC-011 the client network of a limiter key', () => {
   test('{ip} → {network}')
@@ -103,7 +105,7 @@ test.group('T-SEC-011 the limit lists name real operations', () => {
   test('every IP_LIMIT_OPERATIONS key is an operation of docs/openapi.yaml', async ({ assert }) => {
     const known = await knownOperations()
     const offending = [...IP_LIMIT_OPERATIONS.keys()].filter(
-      (name) => !known.has(name) && !LIVE_ROUTE_NAMES.includes(name)
+      (name) => !known.has(name) && !LIVE_ROUTES.includes(name)
     )
     assert.deepEqual(offending, [])
   })
@@ -111,7 +113,8 @@ test.group('T-SEC-011 the limit lists name real operations', () => {
   test('T-SHOP-013 the three live-update routes are charged live_ip on the client network', ({
     assert,
   }) => {
-    for (const name of LIVE_ROUTE_NAMES) {
+    assert.lengthOf(LIVE_ROUTES, 3)
+    for (const name of LIVE_ROUTES) {
       assert.equal(IP_LIMIT_OPERATIONS.get(name), 'live_ip', name)
     }
   })

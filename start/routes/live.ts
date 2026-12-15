@@ -2,6 +2,7 @@ import transmit from '@adonisjs/transmit/services/main'
 import type { HttpContext } from '@adonisjs/core/http'
 import type { NextFn } from '@adonisjs/core/types/http'
 import { InvariantViolation } from '#exceptions/programming_errors'
+import { LIVE_ROUTE_NAMES } from '#modules/platform/rate_limits'
 import { knownLiveChannel } from '#start/live'
 
 /*
@@ -14,9 +15,10 @@ import { knownLiveChannel } from '#start/live'
  * limits middleware, which finds the row by route name
  * (`IP_LIMIT_OPERATIONS`).
  *
- * Each route is named from its pattern here. A pattern that is not listed
- * throws at boot, so a library update that adds a route cannot give it no
- * name and so no limit: the new route has to be named, and limited, first.
+ * Each route is named from its pattern here, with the names of `LIVE_ROUTE_NAMES`
+ * (`IP_LIMIT_OPERATIONS` limits the routes by the same constants). A pattern that
+ * is not listed throws at boot, so a library update that adds a route cannot give
+ * it no name and so no limit: the new route has to be named, and limited, first.
  *
  * The library reads `uid` and `channel` without checking them: no `uid`
  * throws, a `channel` that is not text throws, and either answers 500 (an
@@ -39,15 +41,15 @@ import { knownLiveChannel } from '#start/live'
 const MAX_UID_LENGTH = 64
 const MAX_CHANNEL_LENGTH = 128
 
-const LIVE_ROUTE_NAMES: ReadonlyMap<string, string> = new Map([
-  ['__transmit/events', 'live.events'],
-  ['__transmit/subscribe', 'live.subscribe'],
-  ['__transmit/unsubscribe', 'live.unsubscribe'],
+const ROUTE_NAME_BY_PATTERN: ReadonlyMap<string, string> = new Map([
+  ['__transmit/events', LIVE_ROUTE_NAMES.events],
+  ['__transmit/subscribe', LIVE_ROUTE_NAMES.subscribe],
+  ['__transmit/unsubscribe', LIVE_ROUTE_NAMES.unsubscribe],
 ])
 
 // The route name of a Transmit route pattern, with or without its leading slash.
 function liveRouteName(pattern: string) {
-  const name = LIVE_ROUTE_NAMES.get(pattern.replace(/^\//, ''))
+  const name = ROUTE_NAME_BY_PATTERN.get(pattern.replace(/^\//, ''))
   if (name === undefined) {
     throw new InvariantViolation(
       `Transmit registered the route ${pattern}, which start/routes/live.ts does not name and IP_LIMIT_OPERATIONS does not limit`
@@ -82,7 +84,7 @@ function knownChannelOnly(ctx: HttpContext, next: NextFn) {
 
 transmit.registerRoutes((route) => {
   const name = liveRouteName(route.getPattern())
-  route.as(name).use(boundedFields({ channel: name !== 'live.events' }))
+  route.as(name).use(boundedFields({ channel: name !== LIVE_ROUTE_NAMES.events }))
   // After the field check, on the subscribe only: leaving a channel one never followed changes nothing.
-  if (name === 'live.subscribe') route.use(knownChannelOnly)
+  if (name === LIVE_ROUTE_NAMES.subscribe) route.use(knownChannelOnly)
 })
