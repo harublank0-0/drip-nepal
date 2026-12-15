@@ -2,6 +2,7 @@ import transmit from '@adonisjs/transmit/services/main'
 import type { HttpContext } from '@adonisjs/core/http'
 import type { NextFn } from '@adonisjs/core/types/http'
 import { InvariantViolation } from '#exceptions/programming_errors'
+import { knownLiveChannel } from '#start/live'
 
 /*
  * The live-update routes (ADR-0021 (proposed), 01 FR-SHOP-015): the three
@@ -27,6 +28,13 @@ import { InvariantViolation } from '#exceptions/programming_errors'
  * client's `uid` is a 36-character UUID and the longest planned channel is
  * about 55]. It is route middleware, so the router's `live_ip` limit has
  * charged the request first.
+ *
+ * The library also lets a subscribe through for a channel that matches none of
+ * its rules (its `verifyAccess` answers true when it finds none), so
+ * `live.subscribe` has a second check after the first: a channel that is not
+ * exactly an instance of a pattern with a rule in start/live.ts gets the same
+ * empty 400, whatever the caller is allowed. The rules are imported from
+ * there, so they are registered exactly when these routes are.
  */
 const MAX_UID_LENGTH = 64
 const MAX_CHANNEL_LENGTH = 128
@@ -65,7 +73,16 @@ function boundedFields(options: { channel: boolean }) {
   }
 }
 
+// Refuses with the same empty 400 a subscribe to a channel that has no rule (deny by default, T-SHOP-013).
+function knownChannelOnly(ctx: HttpContext, next: NextFn) {
+  const channel = ctx.request.input('channel')
+  if (typeof channel !== 'string' || !knownLiveChannel(channel)) return ctx.response.badRequest()
+  return next()
+}
+
 transmit.registerRoutes((route) => {
   const name = liveRouteName(route.getPattern())
   route.as(name).use(boundedFields({ channel: name !== 'live.events' }))
+  // After the field check, on the subscribe only: leaving a channel one never followed changes nothing.
+  if (name === 'live.subscribe') route.use(knownChannelOnly)
 })

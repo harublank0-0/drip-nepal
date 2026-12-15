@@ -32,10 +32,10 @@ test.group('T-SHOP-013 live_ip on the live-update routes', () => {
     const client = await guest()
     const sessionId = sessionIdOf(client.browser)
     try {
-      // A well-formed call for a stream nobody holds: each passes the limiter and the
-      // field check, then Transmit refuses it with 400 because the uid is on no open
-      // stream (the channel plays no part: Transmit lets any channel without a rule
-      // through). So only the 61st is stopped by the limit.
+      // A well-formed call for a channel with no rule and a stream nobody holds: each passes
+      // the limiter and the field check, then is refused with 400 (the subscribe route
+      // answers a channel with no rule, and Transmit a uid on no open stream). So only the
+      // 61st is stopped by the limit.
       const subscribe = () =>
         postJson(client, SUBSCRIBE, { uid: randomUUID(), channel: 'nothing/here' })
       for (let n = 1; n <= RATE_LIMITS.live_ip.requests; n++) {

@@ -5,6 +5,7 @@ import transmit from '@adonisjs/transmit/services/main'
 import transmitConfig from '#config/transmit'
 import { clientNetwork } from '#modules/platform/rate_limits'
 import { forgetKeys, guest, postJson, type Guest } from '#tests/support/identity'
+import { withStream } from '#tests/support/live'
 import { captureLogs } from '#tests/support/logs'
 
 /*
@@ -14,8 +15,11 @@ import { captureLogs } from '#tests/support/logs'
  *   `Cache-Control` and `X-Accel-Buffering: no`, so no proxy holds it back;
  * - a subscribe without the XSRF header answers 403, so the session and CSRF
  *   checks run on the library's routes as on every other write;
- * - a subscribe for a stream that nobody holds answers 400 with no body (an
- *   unauthorised channel is refused the same way once Task 5 adds its rule);
+ * - a subscribe for a stream that nobody holds answers 400 with no body;
+ * - a channel with no rule answers the same 400 even when the uid has an open
+ *   stream, where Transmit alone would subscribe it (deny by default,
+ *   start/live.ts; who may follow the shop inbox channel is tested in
+ *   tests/functional/shops/shop_inbox_channel.spec.ts);
  * - a request without a `uid`, or without a text `channel` on the two POSTs,
  *   or with either over its cap, answers the same empty 400 and logs no
  *   `http.error`, where the library alone would throw and answer 500;
@@ -134,9 +138,8 @@ test.group('T-SHOP-013 the live-update routes', () => {
     const client = await guest()
     try {
       // The uid is on no open stream, so Transmit has nothing to subscribe: 400 with no body.
-      // This is not the refusal of an unauthorised channel: Transmit lets any channel without a
-      // rule through, and the same call from a uid with an open stream answers 204 (Task 5 adds
-      // the deny-by-default rule and its test).
+      // The channel has no rule either, which is refused first; the deny-by-default test below
+      // is the one that holds a stream open for the uid.
       const response = await postJson(client, SUBSCRIBE, {
         uid: randomUUID(),
         channel: 'nothing/here',
@@ -146,6 +149,30 @@ test.group('T-SHOP-013 the live-update routes', () => {
     } finally {
       await forgetKeys('live_ip', clientNetwork(client.ip))
     }
+  })
+
+  test('T-SHOP-013 a channel with no rule answers 400 even with an open stream', async ({
+    assert,
+  }) => {
+    const client = await guest()
+    const shopId = randomUUID()
+    // Transmit alone subscribes the first three, since it ties none of them to a rule. It ties the
+    // last to the inbox rule, which refuses a guest anyway; the same form from the shop's owner,
+    // whom the rule would let in, is in shop_inbox_channel.spec.ts.
+    const channels = [
+      'nothing/here',
+      `chat/shops/${shopId}/extra`,
+      'chat/shops/',
+      `/chat/shops/${shopId}`,
+    ]
+    await withStream(client, async (stream) => {
+      for (const channel of channels) {
+        const answer = await stream.subscribe(channel)
+        assert.equal(answer.status, 400, channel)
+        assert.equal(answer.text, '', channel)
+        assert.deepEqual(transmit.getSubscribersFor(channel), [], channel)
+      }
+    })
   })
 
   test('T-SHOP-013 a subscribe without a channel answers 400', async ({ assert }) => {

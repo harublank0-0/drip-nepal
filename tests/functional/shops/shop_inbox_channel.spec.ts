@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { test } from '@japa/runner'
+import router from '@adonisjs/core/services/router'
+import transmit from '@adonisjs/transmit/services/main'
+import User from '#models/user'
+import { SESSION_KEYS, startSession } from '#controllers/support/session'
 import {
   SHOP_INBOX_CHANNEL,
   shopInboxChannel,
@@ -7,11 +11,14 @@ import {
 } from '#modules/messaging/queries'
 import { sellerContextById } from '#modules/shops/queries'
 import { UserFactory } from '#database/factories/user_factory'
+import { testBrowser } from '#tests/support/browser'
+import { guest, randomIPv4, type Guest } from '#tests/support/identity'
+import { messagesIn, withStream } from '#tests/support/live'
 import { addMember, createOwnerShop, setShopStatus, type OwnerShop } from '#tests/support/shops'
 
 /*
  * Who may follow a shop's chat inbox channel, `chat/shops/{shopId}` (docs/07
- * §4.5; 01 FR-SHOP-015, proposed), at function level:
+ * §4.5; 01 FR-SHOP-015, proposed), at function level and over HTTP:
  * - T-SHOP-011: `shopInboxFollowable` is true for the owner, a manager and an
  *   order fulfiller of an `active` shop (`shop.messages.reply`), false for a
  *   catalog editor, a viewer, a removed member, another shop's owner, an
@@ -21,9 +28,40 @@ import { addMember, createOwnerShop, setShopStatus, type OwnerShop } from '#test
  *   in a `closed` one nobody, and in a `pending_review` or `rejected` one the
  *   owner only (the `shop.member` column of 07 §4.4). `sellerContextById`
  *   gives `resolveSellerContext`'s answer for an ID.
+ * - T-SHOP-011 over HTTP (start/live.ts): a signed-in owner or manager whose
+ *   seller session is live subscribes an open event stream to the channel and
+ *   receives the signal broadcast on it; an idle seller (`seller_seen_at`
+ *   12 hours and a minute old), a guest, a signed-in stranger, an unknown
+ *   shop, the shop's own ID in upper case, and the channel with a leading or a
+ *   trailing slash each get the empty 400, with an open stream for the uid, so
+ *   the 400 is the refusal and not a missing stream (the two slash forms are
+ *   ones Transmit's own matcher would still tie to the rule, so only the
+ *   application's check refuses them).
  * The shop shown in each test is made through the real owner action, and the
  * rows vanish with the test's transaction.
  */
+
+// A sign-in as `seller_context`'s tests make it: the session times can be set in the past.
+router.get('/__test__/shop-inbox/sign-in/:id', async (ctx) => {
+  const user = await User.findOrFail(ctx.params.id)
+  await startSession(ctx, user, user.securityStamp)
+  const qs = ctx.request.qs()
+  for (const key of [SESSION_KEYS.sellerSeenAt, SESSION_KEYS.authenticatedAt]) {
+    if (typeof qs[key] === 'string') ctx.session.put(key, qs[key])
+  }
+  return { ok: true }
+})
+
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+
+// A signed-in browser on its own client network.
+async function signedIn(userId: string, query = ''): Promise<Guest> {
+  const browser = testBrowser()
+  const response = await browser.request(`/__test__/shop-inbox/sign-in/${userId}${query}`)
+  await response.text()
+  if (response.status !== 200) throw new Error(`sign-in answered ${response.status}`)
+  return { browser, ip: randomIPv4() }
+}
 
 type Status = Parameters<typeof setShopStatus>[1]
 type Mode = Parameters<typeof setShopStatus>[2]
@@ -135,4 +173,99 @@ test.group('T-SHOP-011 who may follow a shop’s inbox', () => {
     assert.isNull(await sellerContextById(randomUUID(), shop.ownerId))
     assert.isNull(await sellerContextById('not-a-uuid', shop.ownerId))
   })
+})
+
+type Attempt = { client: Guest; channel: string }
+
+const REFUSED: { label: string; attempt: (shop: OwnerShop) => Promise<Attempt> }[] = [
+  {
+    label: 'an idle seller',
+    attempt: async (shop) => ({
+      client: await signedIn(shop.ownerId, `?seller_seen_at=${minutesAgo(12 * 60 + 1)}`),
+      channel: shopInboxChannel(shop.shopId),
+    }),
+  },
+  {
+    label: 'a guest',
+    attempt: async (shop) => ({ client: await guest(), channel: shopInboxChannel(shop.shopId) }),
+  },
+  {
+    label: 'a signed-in stranger',
+    attempt: async (shop) => {
+      const stranger = await UserFactory.create()
+      return { client: await signedIn(stranger.id), channel: shopInboxChannel(shop.shopId) }
+    },
+  },
+  {
+    label: 'the owner of another shop',
+    attempt: async (shop) => {
+      const other = await createOwnerShop()
+      return { client: await signedIn(other.ownerId), channel: shopInboxChannel(shop.shopId) }
+    },
+  },
+  {
+    label: 'an unknown shop',
+    attempt: async (shop) => ({
+      client: await signedIn(shop.ownerId),
+      channel: shopInboxChannel(randomUUID()),
+    }),
+  },
+  {
+    label: 'the shop ID in upper case',
+    attempt: async (shop) => ({
+      client: await signedIn(shop.ownerId),
+      channel: shopInboxChannel(shop.shopId.toUpperCase()),
+    }),
+  },
+  {
+    label: 'the channel with a leading slash',
+    attempt: async (shop) => ({
+      client: await signedIn(shop.ownerId),
+      channel: `/${shopInboxChannel(shop.shopId)}`,
+    }),
+  },
+  {
+    label: 'the channel with a trailing slash',
+    attempt: async (shop) => ({
+      client: await signedIn(shop.ownerId),
+      channel: `${shopInboxChannel(shop.shopId)}/`,
+    }),
+  },
+]
+
+test.group('T-SHOP-011 following a shop’s inbox over HTTP', () => {
+  test('T-SHOP-011 a member subscribed to the inbox receives a signal ({role})')
+    .with([{ role: 'owner' }, { role: 'manager' }])
+    .run(async ({ assert }, { role }) => {
+      const shop = await createOwnerShop()
+      const client = await signedIn(await userFor(shop, role))
+      const channel = shopInboxChannel(shop.shopId)
+      await withStream(client, async (stream) => {
+        const answer = await stream.subscribe(channel)
+        assert.equal(answer.status, 204, answer.text)
+        assert.include(transmit.getSubscribersFor(channel), stream.uid)
+
+        const conversationId = randomUUID()
+        const signal = { type: 'message', conversation_id: conversationId }
+        transmit.broadcast(channel, signal)
+        const text = await stream.readUntil((read) => read.includes(conversationId))
+        assert.deepEqual(
+          messagesIn(text).filter((message) => message.channel === channel),
+          [{ channel, payload: signal }]
+        )
+      })
+    })
+
+  test('T-SHOP-011 {label} gets the same empty 400 with an open stream')
+    .with(REFUSED)
+    .run(async ({ assert }, { attempt }) => {
+      const shop = await createOwnerShop()
+      const { client, channel } = await attempt(shop)
+      await withStream(client, async (stream) => {
+        const answer = await stream.subscribe(channel)
+        assert.equal(answer.status, 400, answer.text)
+        assert.equal(answer.text, '')
+        assert.notInclude(transmit.getSubscribersFor(channel), stream.uid)
+      })
+    })
 })
