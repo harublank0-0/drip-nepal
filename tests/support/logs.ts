@@ -12,8 +12,12 @@ export type LogLine = {
   request_id: unknown
 }
 
-// Every line written through an Adonis Logger while `run` runs.
-export async function captureLogs(run: () => Promise<void>) {
+/*
+ * Every line written through an Adonis Logger while `run` runs. `run` is given the
+ * lines as they are written, for a test that waits for one (a line written when a
+ * response closes, after the client has seen it end).
+ */
+export async function captureLogs(run: (lines: readonly LogLine[]) => Promise<void>) {
   const lines: LogLine[] = []
   const original = Logger.prototype.log
   Logger.prototype.log = function (this: Logger, level, fields, message, ...values) {
@@ -26,7 +30,7 @@ export async function captureLogs(run: () => Promise<void>) {
     return original.call(this, level, fields, message, ...values)
   } as Logger['log']
   try {
-    await run()
+    await run(lines)
   } finally {
     Logger.prototype.log = original
   }
