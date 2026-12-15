@@ -1,3 +1,4 @@
+import app from '@adonisjs/core/services/app'
 import transmit from '@adonisjs/transmit/services/main'
 import logger from '@adonisjs/core/services/logger'
 import type { HttpContext } from '@adonisjs/core/http'
@@ -95,3 +96,26 @@ for (const rule of CHANNEL_RULES) transmit.authorize(rule.pattern, guarded(rule)
 export function knownLiveChannel(channel: string): boolean {
   return CHANNEL_RULES.some((rule) => matchesLiveChannel(channel, rule.pattern))
 }
+
+/*
+ * SIGTERM with a stream open (docs/11 §7.3, T-OPS-027 (proposed)). `bin/server.ts`
+ * calls `app.terminate()`, which runs the `terminating` hooks last-registered-first
+ * and only then shuts the providers down. The HTTP server's hook awaits Node's
+ * `server.close()`, which waits for every open response, and an event stream never
+ * ends by itself; Transmit closes its streams in its provider's `shutdown()`, after
+ * the hooks. The two would wait on each other until Docker's SIGKILL, 30 s later,
+ * past the 20 s that Caddy holds a request during a deploy.
+ *
+ * The HTTP server registers its hook inside the `app.start` callback, after this
+ * file has loaded with the routes, so a hook registered here directly would run
+ * after the server's. A `ready` hook runs after that callback: the hook it adds is
+ * the later one, and `runReverse` runs it first. The streams end, then `close()`
+ * finds none open. The provider's own `shutdown()` calls `closeAllStreams()` again
+ * afterwards; that is safe, since the manager only destroys the responses still in
+ * its set and destroying an ended one does nothing. The first call also makes the
+ * manager destroy any stream opened from then on, which is what a draining process
+ * should do.
+ */
+void app.ready(() => {
+  app.terminating(() => transmit.closeAllStreams())
+})
