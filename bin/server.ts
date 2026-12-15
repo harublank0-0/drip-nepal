@@ -34,8 +34,26 @@ new Ignitor(APP_ROOT, { importer: IMPORTER })
     app.booting(async () => {
       await import('#start/env')
     })
-    app.listen('SIGTERM', () => app.terminate())
-    app.listenIf(app.managedByPm2, 'SIGINT', () => app.terminate())
+    /*
+     * Live-update streams never end on their own, and the HTTP server's
+     * terminating hook waits for every open response, so they are closed before
+     * `terminate()`. Doing it here, not in a hook, works whatever the app's state
+     * when the signal arrives: a hook registered at `ready` does not exist yet
+     * while the server already listens and the providers are still starting
+     * (ADR-0021, T-OPS-027).
+     */
+    const terminate = async () => {
+      try {
+        if (app.container.hasBinding('transmit')) {
+          const transmit = await app.container.make('transmit')
+          transmit.closeAllStreams()
+        }
+      } finally {
+        await app.terminate()
+      }
+    }
+    app.listen('SIGTERM', terminate)
+    app.listenIf(app.managedByPm2, 'SIGINT', terminate)
   })
   .httpServer()
   .start()

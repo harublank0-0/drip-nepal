@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createServer, type AddressInfo } from 'node:net'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import { clientNetwork } from '#modules/platform/rate_limits'
@@ -11,23 +10,26 @@ import { isolatedEnv } from '#tests/support/scripts'
 
 /*
  * T-OPS-027 (proposed), SIGTERM with a live-update stream open (docs/11 §7.3;
- * ADR-0021). `bin/server.ts` answers SIGTERM with `app.terminate()`,
- * which runs the `terminating` hooks, the HTTP server's among them, before the
- * providers shut down. The HTTP server's hook waits for every open response, and
- * an event stream ends only when Transmit closes it, so without start/live.ts's
- * hook the process would sit there until Docker's SIGKILL, past the 20 seconds
- * Caddy holds a request during a deploy.
+ * ADR-0021). `bin/server.ts` answers SIGTERM with a handler that closes the live
+ * streams and then calls `app.terminate()`, which runs the `terminating` hooks,
+ * the HTTP server's among them, before the providers shut down. The HTTP server's
+ * hook waits for every open response, and an event stream ends only when Transmit
+ * closes it, so without the handler's `closeAllStreams()` the process would sit
+ * there until Docker's SIGKILL, past the 20 seconds Caddy holds a request during
+ * a deploy.
  *
  * The test starts the real web process, as `node ace serve` does (`node
  * --import=@poppinss/ts-exec bin/server.ts`), in the test environment, on a port
  * it picked and on the loopback address, so it meets neither a development server
- * on 3333 nor the test server. It opens an event stream, sends SIGTERM and gives
- * the stream and the process 5 seconds to end. The stream request gives up after
- * 10 seconds, and the web process is killed when the test process exits, so a
- * test that hangs leaves no server running. It is here, with the tests that
- * commit, since the process it starts commits on its own connection: a guest
- * session row and a `live_ip` limiter key, from a client network of its own, which
- * the test deletes (docs/10 §3.3).
+ * on 3333 nor the test server. It waits until the app has fully started (the
+ * `'ready'` message that `@adonisjs/application` sends over the IPC channel at the
+ * end of `start()`), so SIGTERM comes as it does in a deploy. It opens an event
+ * stream, sends SIGTERM and gives the stream and the process 5 seconds to end. The
+ * stream request gives up after 10 seconds, and the web process is killed when the
+ * test process exits, so a test that hangs leaves no server running. It is here,
+ * with the tests that commit, since the process it starts commits on its own
+ * connection: a guest session row and a `live_ip` limiter key, from a client
+ * network of its own, which the test deletes (docs/10 §3.3).
  */
 
 // How long the web process may take to boot (it compiles TypeScript and connects to PostgreSQL).
@@ -77,7 +79,8 @@ function startWebServer(port: number) {
       PORT: String(port),
       APP_URL: `http://127.0.0.1:${port}`,
     }),
-    stdio: ['ignore', 'pipe', 'pipe'],
+    // The IPC channel carries the 'ready' message that `@adonisjs/application` sends once `start()` is done.
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   })
   // A test that hangs until Japa gives up on it never reaches its `finally`, so the
   // server also dies with the test process; the net is removed once the server has exited.
@@ -91,6 +94,12 @@ function startWebServer(port: number) {
   child.stderr.on('data', keep)
   // A process that cannot start answers with an error event, which would otherwise be thrown.
   child.once('error', (error) => keep(`\nspawn failed: ${error.message}\n`))
+  // The earlier messages are objects (`{ isAdonisJS: true, … }`); only the string 'ready' counts.
+  const ready = new Promise<void>((resolve) => {
+    child.on('message', (message) => {
+      if (message === 'ready') resolve()
+    })
+  })
 
   let exit: Exit | undefined
   const exited = new Promise<Exit>((resolve) => {
@@ -102,6 +111,7 @@ function startWebServer(port: number) {
   })
   return {
     exited,
+    ready,
     hasExited: () => exit !== undefined,
     output: () => output,
     signal: (name: NodeJS.Signals) => child.kill(name),
@@ -110,22 +120,20 @@ function startWebServer(port: number) {
 
 type WebServer = ReturnType<typeof startWebServer>
 
-// Polls `/health/live` (answered before the session, so no row is written) until the server serves.
-async function waitUntilServing(web: WebServer, base: string) {
-  const deadline = Date.now() + STARTS_WITHIN_MS
-  while (Date.now() < deadline) {
-    if (web.hasExited())
-      throw new Error(`the web process exited before it served:\n${web.output()}`)
-    try {
-      const response = await fetch(`${base}/health/live`, { signal: AbortSignal.timeout(1_000) })
-      await response.text()
-      if (response.status === 200) return
-    } catch {
-      // Not listening yet.
-    }
-    await sleep(200)
+// Waits until the app has fully started, or fails when the process exits first or takes too long.
+async function waitUntilReady(web: WebServer) {
+  const outcome = await within(
+    Promise.race([
+      web.ready.then(() => 'ready' as const),
+      web.exited.then(() => 'exited' as const),
+    ]),
+    STARTS_WITHIN_MS
+  )
+  if (outcome === 'ready') return
+  if (outcome === 'exited') {
+    throw new Error(`the web process exited before it was ready:\n${web.output()}`)
   }
-  throw new Error(`the web process did not serve within ${STARTS_WITHIN_MS} ms:\n${web.output()}`)
+  throw new Error(`the web process was not ready within ${STARTS_WITHIN_MS} ms:\n${web.output()}`)
 }
 
 /*
@@ -166,9 +174,9 @@ test.group('T-OPS-027 web shutdown with a live stream open', () => {
     const web = startWebServer(port)
     const controller = new AbortController()
     try {
-      await waitUntilServing(web, base)
+      await waitUntilReady(web)
 
-      // Made once the server serves, so the 10 seconds count from the stream request, not the boot.
+      // Made once the server is ready, so the 10 seconds count from the stream request, not the boot.
       const signal = AbortSignal.any([
         controller.signal,
         AbortSignal.timeout(STREAM_HELD_AT_MOST_MS),

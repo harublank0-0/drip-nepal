@@ -290,10 +290,10 @@ test.group('T-SHOP-013 the live-update routes', () => {
 
   /*
    * What this proves: the library's `closeAllStreams()` ends an open response, on an instance of
-   * its own (the probe above). What it does not run: the hooks that call it and the SIGTERM that
-   * starts them. On SIGTERM, start/live.ts's `terminating` hook calls `closeAllStreams()` before
-   * the HTTP server waits for open responses, and `@adonisjs/transmit`'s provider calls it again
-   * in its `shutdown()`, through the instance's `shutdown()` (read in
+   * its own (the probe above). What it does not run: the handler that calls it and the SIGTERM
+   * that starts it. On SIGTERM, the handler in bin/server.ts calls `closeAllStreams()` before
+   * `app.terminate()` makes the HTTP server wait for open responses, and `@adonisjs/transmit`'s
+   * provider calls it again in its `shutdown()`, through the instance's `shutdown()` (read in
    * build/providers/transmit_provider.js and the library's `Transmit.shutdown`); that is why the
    * call is the one tested here. The real SIGTERM path, from the signal to the process's exit, is
    * tested on the real web process by `T-OPS-027` (tests/concurrency/platform/web_shutdown.spec.ts,
