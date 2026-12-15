@@ -11,7 +11,7 @@ import { isolatedEnv } from '#tests/support/scripts'
 
 /*
  * T-OPS-027 (proposed), SIGTERM with a live-update stream open (docs/11 §7.3;
- * ADR-0021 (proposed)). `bin/server.ts` answers SIGTERM with `app.terminate()`,
+ * ADR-0021). `bin/server.ts` answers SIGTERM with `app.terminate()`,
  * which runs the `terminating` hooks, the HTTP server's among them, before the
  * providers shut down. The HTTP server's hook waits for every open response, and
  * an event stream ends only when Transmit closes it, so without start/live.ts's
@@ -22,7 +22,9 @@ import { isolatedEnv } from '#tests/support/scripts'
  * --import=@poppinss/ts-exec bin/server.ts`), in the test environment, on a port
  * it picked and on the loopback address, so it meets neither a development server
  * on 3333 nor the test server. It opens an event stream, sends SIGTERM and gives
- * the stream and the process 5 seconds to end. It is here, with the tests that
+ * the stream and the process 5 seconds to end. The stream request gives up after
+ * 10 seconds, and the web process is killed when the test process exits, so a
+ * test that hangs leaves no server running. It is here, with the tests that
  * commit, since the process it starts commits on its own connection: a guest
  * session row and a `live_ip` limiter key, from a client network of its own, which
  * the test deletes (docs/10 §3.3).
@@ -32,6 +34,8 @@ import { isolatedEnv } from '#tests/support/scripts'
 const STARTS_WITHIN_MS = 40_000
 // How long a stream and the process have to end after SIGTERM.
 const ENDS_WITHIN_MS = 5_000
+// How long the test holds its stream at most, so a read that hangs cannot keep it from its `finally`.
+const STREAM_HELD_AT_MOST_MS = 10_000
 // How much of the process's output a failure message carries.
 const OUTPUT_TAIL = 4_000
 
@@ -75,6 +79,10 @@ function startWebServer(port: number) {
     }),
     stdio: ['ignore', 'pipe', 'pipe'],
   })
+  // A test that hangs until Japa gives up on it never reaches its `finally`, so the
+  // server also dies with the test process; the net is removed once the server has exited.
+  const killWithTestProcess = () => child.kill('SIGKILL')
+  process.once('exit', killWithTestProcess)
   let output = ''
   const keep = (chunk: Buffer | string) => {
     output = (output + chunk.toString()).slice(-OUTPUT_TAIL)
@@ -87,6 +95,7 @@ function startWebServer(port: number) {
   let exit: Exit | undefined
   const exited = new Promise<Exit>((resolve) => {
     child.once('exit', (code, signal) => {
+      process.removeListener('exit', killWithTestProcess)
       exit = { code, signal }
       resolve(exit)
     })
@@ -119,15 +128,19 @@ async function waitUntilServing(web: WebServer, base: string) {
   throw new Error(`the web process did not serve within ${STARTS_WITHIN_MS} ms:\n${web.output()}`)
 }
 
-// Reads the stream until it ends: 'done' when the server finished it, 'error' when it cut the connection.
-async function readToEnd(reader: ReadableStreamDefaultReader<Uint8Array>) {
+/*
+ * Reads the stream until it ends: 'done' when the server finished it, 'error' when it cut the
+ * connection, 'aborted' when the test's own `signal` (its 10-second limit) ended the read, which
+ * is not the server ending the stream and so must not pass for it.
+ */
+async function readToEnd(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal) {
   try {
     for (;;) {
       const chunk = await reader.read()
       if (chunk.done) return 'done'
     }
   } catch {
-    return 'error'
+    return signal.aborted ? 'aborted' : 'error'
   }
 }
 
@@ -155,9 +168,14 @@ test.group('T-OPS-027 web shutdown with a live stream open', () => {
     try {
       await waitUntilServing(web, base)
 
+      // Made once the server serves, so the 10 seconds count from the stream request, not the boot.
+      const signal = AbortSignal.any([
+        controller.signal,
+        AbortSignal.timeout(STREAM_HELD_AT_MOST_MS),
+      ])
       const response = await fetch(`${base}/__transmit/events?uid=${randomUUID()}`, {
         headers: { 'Accept': 'text/event-stream', 'X-Forwarded-For': ip },
-        signal: controller.signal,
+        signal,
       })
       assert.equal(response.status, 200, web.output())
       assert.match(response.headers.get('content-type') ?? '', /^text\/event-stream/)
@@ -169,7 +187,7 @@ test.group('T-OPS-027 web shutdown with a live stream open', () => {
       web.signal('SIGTERM')
       // One clock for both: the stream and the process each have the 5 seconds from the signal.
       const [end, exit] = await Promise.all([
-        within(readToEnd(reader), ENDS_WITHIN_MS),
+        within(readToEnd(reader, signal), ENDS_WITHIN_MS),
         within(web.exited, ENDS_WITHIN_MS),
       ])
       assert.oneOf(

@@ -8,7 +8,7 @@ import {
 } from '#modules/platform/live'
 
 /*
- * T-SHOP-013, `matchesLiveChannel` (ADR-0021 (proposed), docs/07 §4.5): the
+ * T-SHOP-013, `matchesLiveChannel` (ADR-0021, docs/07 §4.5): the
  * test that decides whether a channel is one the application has a rule for.
  * Transmit lets a subscribe through for a channel that matches no rule, so the
  * subscribe route refuses what this does not accept. It accepts a channel only

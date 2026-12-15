@@ -6,7 +6,7 @@ import { LIVE_ROUTE_NAMES } from '#modules/platform/rate_limits'
 import { knownLiveChannel } from '#start/live'
 
 /*
- * The live-update routes (ADR-0021 (proposed), 01 FR-SHOP-015): the three
+ * The live-update routes (ADR-0021, 01 FR-SHOP-015): the three
  * routes of Transmit, which opens the Server-Sent Events stream of a page and
  * lets it subscribe to channels. The library fixes their paths, so they sit
  * outside `/api/v1` and are not operations of docs/openapi.yaml. They run the

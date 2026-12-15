@@ -219,7 +219,7 @@ test.group('Error contract over HTTP', () => {
   })
 })
 
-test.group('Error contract on the live-update routes (ADR-0021, proposed)', () => {
+test.group('Error contract on the live-update routes (ADR-0021)', () => {
   test('T-SHOP-013 a CSRF failure on /__transmit/subscribe is 403 problem+json, not a redirect', async ({
     assert,
   }) => {

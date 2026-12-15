@@ -4,7 +4,7 @@ import { clientNetwork } from '#modules/platform/rate_limits'
 import { forgetKeys, type Guest } from '#tests/support/identity'
 
 /*
- * Helpers of the live-update tests over HTTP (ADR-0021 (proposed); 01
+ * Helpers of the live-update tests over HTTP (ADR-0021; 01
  * FR-SHOP-015): an open event stream with its uid, a subscribe for that uid,
  * and a read of what the stream sends. The test server runs in this process,
  * so `transmit` here is the server's own.

@@ -5,14 +5,17 @@ import transmit from '@adonisjs/transmit/services/main'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { assertLiveSignal, broadcastAfterCommit, type LiveSignal } from '#modules/platform/live'
 import { isSavepoint, withSavepoint, withTx } from '#modules/platform/tx'
+import { captureLogs } from '#tests/support/logs'
 
 /*
- * T-SHOP-012, the live signal (ADR-0021 (proposed), docs/07 §4.5; 01
- * FR-SHOP-015): `broadcastAfterCommit` tells the channel once, after the
- * transaction has committed, and never when it rolls back; a signal that
- * could carry text, in a key or in a value, is refused at once, as a bug of the
- * caller (`InvariantViolation`), with nothing broadcast and a message that
- * quotes neither; a savepoint client is refused too, since Lucid runs its
+ * T-SHOP-012, the live signal (ADR-0021, docs/07 §4.5; 01 FR-SHOP-015):
+ * `broadcastAfterCommit` tells the channel once, after the transaction has
+ * committed, and never when it rolls back; a broadcast that throws is logged
+ * as `live.broadcast_failed`, with the error's class and never the channel or
+ * the payload, and the transaction's later signals are still sent; a signal
+ * that could carry text, in a key or in a value, is refused at once, as a bug
+ * of the caller (`InvariantViolation`), with nothing broadcast and a message
+ * that quotes neither; a savepoint client is refused too, since Lucid runs its
  * `after('commit')` hooks when the savepoint is released, before the outer
  * commit. The test is in the concurrency suite because it needs real commits:
  * a functional test runs in a global transaction that is rolled back, where
@@ -93,6 +96,59 @@ test.group('T-SHOP-012 signals after commit', () => {
       ])
     } finally {
       stop()
+    }
+  })
+
+  test('T-SHOP-012 a broadcast that throws is logged without its channel, and the next signal is still sent', async ({
+    assert,
+  }) => {
+    const firstShopId = randomUUID()
+    const secondShopId = randomUUID()
+    const first = {
+      channel: `chat/shops/${firstShopId}`,
+      payload: { type: 'message', conversation_id: randomUUID() },
+    }
+    const second = {
+      channel: `chat/shops/${secondShopId}`,
+      payload: { type: 'read', conversation_id: randomUUID() },
+    }
+    const attempts: Broadcast[] = []
+    const own = Object.hasOwn(transmit, 'broadcast')
+    const original = transmit.broadcast
+    // The first broadcast throws, with its channel in the error's message, which no log line may carry.
+    transmit.broadcast = ((channel: string, payload: unknown) => {
+      attempts.push({ channel, payload })
+      if (attempts.length === 1) throw new TypeError(`cannot write to ${channel}`)
+    }) as typeof transmit.broadcast
+    try {
+      const lines = await captureLogs(async () => {
+        await withTx(async (trx) => {
+          broadcastAfterCommit(trx, first.channel, first.payload)
+          broadcastAfterCommit(trx, second.channel, second.payload)
+        })
+      })
+      // Lucid skips the hooks after one that throws, so this fails if the first hook throws.
+      assert.deepEqual(attempts, [first, second], 'the second signal is still sent')
+      const failures = lines.filter((line) => line.fields.event === 'live.broadcast_failed')
+      assert.lengthOf(failures, 1, 'one line for the one failure')
+      assert.equal(failures[0].level, 'error')
+      assert.deepEqual(failures[0].fields, {
+        event: 'live.broadcast_failed',
+        error_class: 'TypeError',
+      })
+      // No line holds a channel (its shop ID) or a payload (its conversation ID).
+      const logged = JSON.stringify(lines)
+      for (const id of [
+        firstShopId,
+        secondShopId,
+        first.payload.conversation_id,
+        second.payload.conversation_id,
+      ]) {
+        assert.notInclude(logged, id)
+      }
+    } finally {
+      if (own) transmit.broadcast = original
+      else Reflect.deleteProperty(transmit, 'broadcast')
     }
   })
 

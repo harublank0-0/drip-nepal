@@ -8,7 +8,7 @@ import { SHOP_INBOX_CHANNEL, shopInboxFollowable } from '#modules/messaging/quer
 import { assertLiveChannelPatternsDisjoint, matchesLiveChannel } from '#modules/platform/live'
 
 /*
- * Who may follow which live-update channel (ADR-0021 (proposed), docs/07 §4.5,
+ * Who may follow which live-update channel (ADR-0021, docs/07 §4.5,
  * 01 FR-SHOP-015). Loaded by start/routes/live.ts, so the rules exist exactly
  * when the routes do. Every refusal is the library's empty 400: the answer
  * does not say whether the shop, the channel or the caller was the reason.

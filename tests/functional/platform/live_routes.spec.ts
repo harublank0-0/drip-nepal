@@ -9,7 +9,7 @@ import { withStream } from '#tests/support/live'
 import { captureLogs } from '#tests/support/logs'
 
 /*
- * T-SHOP-013, the live-update routes of Transmit (ADR-0021 (proposed), 01
+ * T-SHOP-013, the live-update routes of Transmit (ADR-0021, 01
  * FR-SHOP-015; start/routes/live.ts), over HTTP:
  * - the event stream answers `text/event-stream` with `no-transform` in
  *   `Cache-Control` and `X-Accel-Buffering: no`, so no proxy holds it back;
@@ -290,11 +290,14 @@ test.group('T-SHOP-013 the live-update routes', () => {
 
   /*
    * What this proves: the library's `closeAllStreams()` ends an open response, on an instance of
-   * its own (the probe above). What it does not run: the provider's `shutdown()` and the SIGTERM
-   * that starts it. `@adonisjs/transmit`'s provider, in its `shutdown()`, calls the instance's
-   * `shutdown()`, which calls `closeAllStreams()` (read in build/providers/transmit_provider.js
-   * and the library's `Transmit.shutdown`); that is why the call is the one tested here. The real
-   * SIGTERM path, from the signal to the provider, is the deploy runbook's (docs/11 §7.3).
+   * its own (the probe above). What it does not run: the hooks that call it and the SIGTERM that
+   * starts them. On SIGTERM, start/live.ts's `terminating` hook calls `closeAllStreams()` before
+   * the HTTP server waits for open responses, and `@adonisjs/transmit`'s provider calls it again
+   * in its `shutdown()`, through the instance's `shutdown()` (read in
+   * build/providers/transmit_provider.js and the library's `Transmit.shutdown`); that is why the
+   * call is the one tested here. The real SIGTERM path, from the signal to the process's exit, is
+   * tested on the real web process by `T-OPS-027` (tests/concurrency/platform/web_shutdown.spec.ts,
+   * docs/11 §7.3).
    */
   test('T-SHOP-013 closing all streams ends an open stream', async ({ assert }) => {
     const client = await guest()

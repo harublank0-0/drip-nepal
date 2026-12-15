@@ -1,10 +1,11 @@
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import logger from '@adonisjs/core/services/logger'
 import transmit from '@adonisjs/transmit/services/main'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { isSavepoint } from '#modules/platform/tx'
 
 /*
- * Live updates, the module-free parts (ADR-0021 (proposed), docs/01
+ * Live updates, the module-free parts (ADR-0021, docs/01
  * FR-SHOP-015, docs/07 §4.5): the signal a page is told, the rule that ties a
  * channel to its pattern, and the broadcast that waits for the commit.
  */
@@ -69,6 +70,17 @@ export function assertLiveSignal(signal: unknown): asserts signal is LiveSignal 
  * the savepoint is released, before the outer commit and even if the outer
  * transaction later rolls back, which would tell a page of a change that did
  * not happen. A savepoint is refused with `InvariantViolation`.
+ *
+ * Called from the worker process, it reaches nobody (no streams there;
+ * `transport: null`), so signals come from web actions only, until a
+ * transport is added (ADR-0021).
+ *
+ * The hook never throws. Lucid catches an error thrown by an after-commit
+ * hook, drops it and skips the hooks after it, so a failed broadcast would
+ * lose this signal and every later one of the transaction without a trace.
+ * A failure is logged instead, at `error`, as `live.broadcast_failed` with
+ * the error's class only: never the channel, which holds an ID, nor the
+ * payload.
  */
 export function broadcastAfterCommit(
   trx: TransactionClientContract,
@@ -81,7 +93,17 @@ export function broadcastAfterCommit(
   }
   const payload = { ...signal }
   trx.after('commit', () => {
-    transmit.broadcast(channel, payload)
+    try {
+      transmit.broadcast(channel, payload)
+    } catch (error) {
+      logger.error(
+        {
+          event: 'live.broadcast_failed',
+          error_class: error instanceof Error ? error.constructor.name : typeof error,
+        },
+        'a live signal could not be broadcast'
+      )
+    }
   })
 }
 

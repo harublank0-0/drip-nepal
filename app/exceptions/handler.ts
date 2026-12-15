@@ -10,7 +10,7 @@ import { onGuestTokenRoute } from '#controllers/support/session'
 /*
  * The exception handler (docs/09 §5.4, ADR-0018). `toProblem()` is the one
  * translation point: an API request (`/api/…`, and the live-update routes
- * `/__transmit/…`, ADR-0021 (proposed)) always answers problem+json, and a
+ * `/__transmit/…`, ADR-0021) always answers problem+json, and a
  * page visit renders a status page or redirects. The default JSON renderer
  * is never reached for the API, because it sends `error.message` (RF-36).
  * The live-update routes are called by a script, not visited: Shield's CSRF

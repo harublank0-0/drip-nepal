@@ -1,7 +1,7 @@
 import { defineConfig } from '@adonisjs/transmit'
 
 /*
- * Live updates over Server-Sent Events (ADR-0021 (proposed), 01 FR-SHOP-015).
+ * Live updates over Server-Sent Events (ADR-0021, 01 FR-SHOP-015).
  * - `pingInterval`: a ping to every open stream each 30 seconds. Cloudflare
  *   closes a proxied connection that sends nothing for 100 seconds, so a
  *   quiet chat would drop its stream; the generated value, `false`, sends no

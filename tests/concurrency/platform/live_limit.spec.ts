@@ -9,7 +9,7 @@ import { forgetKeys, guest, postJson } from '#tests/support/identity'
 
 /*
  * T-SHOP-013, the `live_ip` limit of the live-update routes (docs/06 §9.1,
- * proposed; ADR-0021, proposed): 60 requests a minute from one client network,
+ * proposed; ADR-0021): 60 requests a minute from one client network,
  * then 429 `RATE_LIMITED` as a problem. The limiter store commits on its own
  * connection, so the test is here (docs/10 §3.3). It uses its own client
  * network, sent as `X-Forwarded-For` (loopback is a trusted proxy,
