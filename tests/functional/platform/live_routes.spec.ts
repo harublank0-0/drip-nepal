@@ -116,6 +116,9 @@ test.group('T-SHOP-013 the live-update routes', () => {
       )
       assert.equal(response.status, 403, response.text)
       assert.equal(response.body.code, 'FORBIDDEN')
+      // An error answer, never a redirect that `fetch` would follow to a 200 page.
+      assert.include(response.headers.get('content-type') ?? '', 'application/problem+json')
+      assert.isNull(response.headers.get('location'))
     } finally {
       await forgetKeys('live_ip', clientNetwork(client.ip))
     }

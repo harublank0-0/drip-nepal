@@ -27,6 +27,8 @@ import { parseInt8 } from '#start/database_types'
  *   takes the production rendering path (`debug` is on in development only).
  * - The page path: 404 and 5xx status pages, the request ID on the error
  *   screen, and problem+json for a page URL asked for JSON.
+ * - T-SHOP-013: the live-update routes (`/__transmit/…`) answer errors as the
+ *   API does, problem+json and never a redirect, since a script calls them.
  *
  * The routes below exist only in this test run, under `__test__` paths.
  * A failing statement runs in a transaction, as an action's does: inside the
@@ -214,6 +216,33 @@ test.group('Error contract over HTTP', () => {
     assert.equal(signedIn.status, 401)
     const unauthenticated = await problemOf(signedIn)
     assert.equal(unauthenticated.code, 'UNAUTHENTICATED')
+  })
+})
+
+test.group('Error contract on the live-update routes (ADR-0021, proposed)', () => {
+  test('T-SHOP-013 a CSRF failure on /__transmit/subscribe is 403 problem+json, not a redirect', async ({
+    assert,
+  }) => {
+    // What the Transmit client sends: a JSON body and no Accept header.
+    const response = await fetch(`${baseUrl()}/__transmit/subscribe`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uid: 'no-such-stream', channel: 'nothing/here' }),
+    })
+    assert.equal(response.status, 403)
+    assert.equal(response.headers.get('content-type'), 'application/problem+json; charset=utf-8')
+    assert.isNull(response.headers.get('location'))
+    const problem = await problemOf(response)
+    assert.equal(problem.code, 'FORBIDDEN')
+  })
+
+  test('T-SHOP-013 an unknown /__transmit/ URL is a 404 problem+json', async ({ assert }) => {
+    const response = await fetch(`${baseUrl()}/__transmit/nothing-here`)
+    assert.equal(response.status, 404)
+    assert.equal(response.headers.get('content-type'), 'application/problem+json; charset=utf-8')
+    const problem = await problemOf(response)
+    assert.equal(problem.code, 'NOT_FOUND')
   })
 })
 
