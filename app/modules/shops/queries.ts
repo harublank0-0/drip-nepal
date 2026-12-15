@@ -41,6 +41,19 @@ type SellerContextRow = {
   via_redirect: boolean
 }
 
+// The seller context of a row that `resolveSellerContext` or `sellerContextById` read.
+function toSellerContext(row: SellerContextRow): SellerContext {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    status: row.status,
+    suspensionMode: row.suspension_mode,
+    actor: row.actor,
+    viaRedirect: row.via_redirect,
+  }
+}
+
 /*
  * Steps 1 and 2 of the seller authorization algorithm (docs/06 §4.4,
  * docs/09 §12.4): the shop `slug` names, by its current slug or a retired
@@ -73,16 +86,7 @@ export async function resolveSellerContext(
     { slug, user: userId }
   )
   const row = result.rows[0]
-  if (!row) return null
-  return {
-    id: row.id,
-    slug: row.slug,
-    name: row.name,
-    status: row.status,
-    suspensionMode: row.suspension_mode,
-    actor: row.actor,
-    viaRedirect: row.via_redirect,
-  }
+  return row ? toSellerContext(row) : null
 }
 
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i
@@ -114,16 +118,7 @@ export async function sellerContextById(
     { shop: shopId, user: userId }
   )
   const row = result.rows[0]
-  if (!row) return null
-  return {
-    id: row.id,
-    slug: row.slug,
-    name: row.name,
-    status: row.status,
-    suspensionMode: row.suspension_mode,
-    actor: row.actor,
-    viaRedirect: row.via_redirect,
-  }
+  return row ? toSellerContext(row) : null
 }
 
 export type ShopLabel = { id: string; slug: string; name: string }

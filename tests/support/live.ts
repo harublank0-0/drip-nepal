@@ -24,7 +24,13 @@ export type LiveStream = {
   uid: string
   // The subscribe call for this stream's uid, from the client that opened it.
   subscribe(channel: string): Promise<{ status: number; text: string }>
-  // Reads the stream until `done` is true of all the text read so far, or the time is up; returns that text.
+  /*
+   * Reads the stream until `done` is true of all the text read so far, or the time is up; returns
+   * that text. A timeout cancels the pending read together with the stream: a read left pending
+   * would take the next chunk and drop it, so a second `readUntil` on the same stream could lose
+   * what it was waiting for. After a timeout the stream is closed and a later read returns the
+   * text read so far.
+   */
   readUntil(done: (text: string) => boolean, milliseconds?: number): Promise<string>
 }
 
@@ -70,7 +76,12 @@ export async function withStream<T>(
         try {
           while (!done(text)) {
             const chunk = await Promise.race([reader.read(), timeout])
-            if (chunk === 'timeout' || chunk.done) break
+            if (chunk === 'timeout') {
+              // Not awaited: the pending read settles as `done` as soon as the cancel starts.
+              reader.cancel().catch(() => undefined)
+              break
+            }
+            if (chunk.done) break
             text += decoder.decode(chunk.value, { stream: true })
           }
         } finally {
