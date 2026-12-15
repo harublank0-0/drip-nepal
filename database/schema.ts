@@ -2634,7 +2634,7 @@ export class ShopSchema extends BaseModel {
   declare updatedAt: DateTime
   @column()
   declare version: number
-  @column()
+  @column({ columnName: 'whatsapp_e164' })
   declare whatsappE164: string | null
 }
 

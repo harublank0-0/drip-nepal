@@ -4757,15 +4757,11 @@ paths:
                       shop_orders:
                         - number: DN-7K3M9QX-1
                           shop: { slug: kathmandu-threads, name: Kathmandu Threads }
-                          shop_social:
-                            { whatsapp: null, instagram: null, tiktok: null, facebook: null }
                           status: awaiting_acceptance
                           total: { amount_minor: 269800, currency: NPR }
                           cod_amount_due: { amount_minor: 269800, currency: NPR }
                         - number: DN-7K3M9QX-2
                           shop: { slug: pokhara-kicks, name: Pokhara Kicks }
-                          shop_social:
-                            { whatsapp: null, instagram: null, tiktok: null, facebook: null }
                           status: awaiting_acceptance
                           total: { amount_minor: 365000, currency: NPR }
                           cod_amount_due: { amount_minor: 365000, currency: NPR }
@@ -9856,10 +9852,11 @@ components:
       additionalProperties: false
       required: [whatsapp, instagram, tiktok, facebook]
       properties:
-        whatsapp: { type: [string, 'null'] }
-        instagram: { type: [string, 'null'] }
-        tiktok: { type: [string, 'null'] }
-        facebook: { type: [string, 'null'] }
+        whatsapp: { type: [string, 'null'], pattern: '^\+9779[678][0-9]{8}$' }
+        instagram: { type: [string, 'null'], pattern: '^[A-Za-z0-9._]{1,30}$' }
+        tiktok: { type: [string, 'null'], pattern: '^[A-Za-z0-9._]{2,24}$' }
+        facebook:
+          { type: [string, 'null'], pattern: '^([A-Za-z0-9.]{5,50}|profile\.php\?id=[0-9]{5,20})$' }
     SellerShop:
       type: object
       description: |
@@ -9907,9 +9904,10 @@ components:
           format: email
           description: The public shop contact, lower-cased.
         whatsapp: { type: [string, 'null'], pattern: '^\+9779[678][0-9]{8}$' }
-        instagram: { type: [string, 'null'], maxLength: 30 }
-        tiktok: { type: [string, 'null'], maxLength: 24 }
-        facebook: { type: [string, 'null'], maxLength: 60 }
+        instagram: { type: [string, 'null'], pattern: '^[A-Za-z0-9._]{1,30}$' }
+        tiktok: { type: [string, 'null'], pattern: '^[A-Za-z0-9._]{2,24}$' }
+        facebook:
+          { type: [string, 'null'], pattern: '^([A-Za-z0-9.]{5,50}|profile\.php\?id=[0-9]{5,20})$' }
         contact_phone:
           type: string
           pattern: '^\+977(9[678][0-9]{8}|[0-9]{8})$'

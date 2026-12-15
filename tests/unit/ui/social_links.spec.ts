@@ -29,6 +29,7 @@ test.group('T-UI-070 what a vendor may type', () => {
         input: 'profile.php?id=100012345678',
         kept: 'profile.php?id=100012345678',
       },
+      { platform: 'facebook', input: 'https://web.facebook.com/dripnepal', kept: 'dripnepal' },
       { platform: 'whatsapp', input: '9812345678', kept: '+9779812345678' },
       { platform: 'whatsapp', input: '+977 981-2345678', kept: '+9779812345678' },
     ] as const)
@@ -49,6 +50,12 @@ test.group('T-UI-070 what a vendor may type', () => {
       { platform: 'facebook', input: 'https://www.facebook.com/share/1AbCdEf/' },
       { platform: 'facebook', input: 'https://www.facebook.com/groups/thrift' },
       { platform: 'facebook', input: 'abc' },
+      // The services' own pages, typed as a handle or pasted.
+      { platform: 'facebook', input: 'groups' },
+      { platform: 'facebook', input: 'profile.php' },
+      { platform: 'facebook', input: 'https://www.facebook.com/marketplace' },
+      { platform: 'instagram', input: 'explore' },
+      { platform: 'instagram', input: 'https://www.instagram.com/reels/' },
       { platform: 'whatsapp', input: '014412345' },
       { platform: 'whatsapp', input: 'https://wa.me/9779812345678' },
     ] as const)

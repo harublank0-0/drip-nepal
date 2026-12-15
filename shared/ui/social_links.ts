@@ -27,10 +27,24 @@ export const FACEBOOK_PATTERN = /^([A-Za-z0-9.]{5,50}|profile\.php\?id=[0-9]{5,2
 const HOSTS = {
   instagram: ['instagram.com', 'www.instagram.com'],
   tiktok: ['tiktok.com', 'www.tiktok.com'],
-  facebook: ['facebook.com', 'www.facebook.com', 'm.facebook.com', 'fb.com'],
+  facebook: ['facebook.com', 'www.facebook.com', 'm.facebook.com', 'web.facebook.com', 'fb.com'],
 }
-// Paths of Facebook's own, which are not a page's name.
-const FACEBOOK_OWN = new Set(['share', 'sharer', 'groups', 'watch', 'pages', 'people', 'events'])
+// The services' own pages, which are no profile's name, typed or pasted.
+const OWN_PAGES: Record<keyof typeof HOSTS, ReadonlySet<string>> = {
+  instagram: new Set(['explore', 'reels', 'accounts', 'direct', 'stories']),
+  tiktok: new Set(),
+  facebook: new Set([
+    'share',
+    'sharer',
+    'groups',
+    'watch',
+    'pages',
+    'people',
+    'events',
+    'marketplace',
+    'profile.php',
+  ]),
+}
 
 // The address `input` names on one of `hosts`, or null for another one.
 function address(input: string, hosts: string[]) {
@@ -54,8 +68,7 @@ function fromAddress(platform: keyof typeof HOSTS, input: string) {
   const [part] = parts
   if (platform === 'tiktok') return part.startsWith('@') ? part.slice(1) : null
   if (platform === 'instagram') return part
-  if (part === 'profile.php') return `profile.php?id=${url.searchParams.get('id') ?? ''}`
-  return FACEBOOK_OWN.has(part) ? null : part
+  return part === 'profile.php' ? `profile.php?id=${url.searchParams.get('id') ?? ''}` : part
 }
 
 export function socialValue(platform: SocialPlatform, input: string): string | null {
@@ -64,7 +77,7 @@ export function socialValue(platform: SocialPlatform, input: string): string | n
   // A handle has no slash; anything with one, or with a scheme, is read as an address.
   const isAddress = typed.includes('/') || typed.includes(':')
   const value = isAddress ? fromAddress(platform, typed) : typed.replace(/^@/, '')
-  if (value === null) return null
+  if (value === null || OWN_PAGES[platform].has(value.toLowerCase())) return null
   const pattern = {
     instagram: INSTAGRAM_PATTERN,
     tiktok: TIKTOK_PATTERN,
