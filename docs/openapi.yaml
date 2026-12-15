@@ -2364,6 +2364,10 @@ paths:
                       description: null
                       contact_email: hello@example.com
                       contact_phone: '+97714123456'
+                      whatsapp: null
+                      instagram: null
+                      tiktok: null
+                      facebook: null
                       business_details:
                         business_type: individual
                         registration_number: null
@@ -2390,6 +2394,10 @@ paths:
                       description: null
                       contact_email: hello@example.com
                       contact_phone: '+97714123456'
+                      whatsapp: null
+                      instagram: null
+                      tiktok: null
+                      facebook: null
                       business_details: null
                       grievance_contact: null
                       agreement:
@@ -2505,6 +2513,10 @@ paths:
                       description: Handmade dhaka and pashmina from Palpa.
                       contact_email: hello@example.com
                       contact_phone: '+97714123456'
+                      whatsapp: null
+                      instagram: null
+                      tiktok: null
+                      facebook: null
                       business_details: null
                       grievance_contact: null
                       agreement:
@@ -4985,6 +4997,8 @@ paths:
                       shop_orders:
                         - number: DN-7K3M9QX-1
                           shop: { slug: kathmandu-threads, name: Kathmandu Threads }
+                          shop_social:
+                            { whatsapp: null, instagram: null, tiktok: null, facebook: null }
                           status: accepted
                           late: false
                           items:
@@ -5012,6 +5026,8 @@ paths:
                           cancellation: null
                         - number: DN-7K3M9QX-2
                           shop: { slug: pokhara-kicks, name: Pokhara Kicks }
+                          shop_social:
+                            { whatsapp: null, instagram: null, tiktok: null, facebook: null }
                           status: awaiting_acceptance
                           late: false
                           items:
@@ -9830,6 +9846,17 @@ components:
           type: array
           maxItems: 20
           items: { $ref: '#/components/schemas/MyShop' }
+    ShopSocial:
+      type: object
+      description: The shop's social handles and WhatsApp number (01 AC-FR-SHOP-003-4).
+      additionalProperties: false
+      required: [whatsapp, instagram, tiktok, facebook]
+      properties:
+        whatsapp: { type: [string, 'null'], pattern: '^\+9779[678][0-9]{8}$' }
+        instagram: { type: [string, 'null'], pattern: '^[A-Za-z0-9._]{1,30}$' }
+        tiktok: { type: [string, 'null'], pattern: '^[A-Za-z0-9._]{2,24}$' }
+        facebook:
+          { type: [string, 'null'], pattern: '^([A-Za-z0-9.]{5,50}|profile\.php\?id=[0-9]{5,20})$' }
     SellerShop:
       type: object
       description: |
@@ -9846,6 +9873,10 @@ components:
           description,
           contact_email,
           contact_phone,
+          whatsapp,
+          instagram,
+          tiktok,
+          facebook,
           business_details,
           grievance_contact,
           agreement,
@@ -9872,6 +9903,11 @@ components:
           type: string
           format: email
           description: The public shop contact, lower-cased.
+        whatsapp: { type: [string, 'null'], pattern: '^\+9779[678][0-9]{8}$' }
+        instagram: { type: [string, 'null'], pattern: '^[A-Za-z0-9._]{1,30}$' }
+        tiktok: { type: [string, 'null'], pattern: '^[A-Za-z0-9._]{2,24}$' }
+        facebook:
+          { type: [string, 'null'], pattern: '^([A-Za-z0-9.]{5,50}|profile\.php\?id=[0-9]{5,20})$' }
         contact_phone:
           type: string
           pattern: '^\+977(9[678][0-9]{8}|[0-9]{8})$'
@@ -9945,6 +9981,22 @@ components:
           description: |
             Trimmed and normalised to NFC, then up to 2,000 code points; `null`, `""` or a value
             of spaces clears it.
+        whatsapp:
+          type: [string, 'null']
+          maxLength: 200
+          description: A Nepali mobile number, kept in E.164; `null`, `""` or spaces clears it.
+        instagram:
+          type: [string, 'null']
+          maxLength: 200
+          description: A handle or profile link; kept as the handle. Clears as `whatsapp`.
+        tiktok:
+          type: [string, 'null']
+          maxLength: 200
+          description: As `instagram`.
+        facebook:
+          type: [string, 'null']
+          maxLength: 200
+          description: A page's name or link. Clears as `whatsapp`.
         contact_email:
           type: string
           maxLength: 254
@@ -10399,11 +10451,12 @@ components:
         shop:
           type: object
           additionalProperties: false
-          required: [slug, name, return_policy]
+          required: [slug, name, return_policy, social]
           properties:
             slug: { type: string, minLength: 3, maxLength: 40 }
             name: { type: string, minLength: 2, maxLength: 60 }
             return_policy: { type: string, minLength: 1, maxLength: 5000 }
+            social: { $ref: '#/components/schemas/ShopSocial' }
         attributes:
           type: array
           items:
@@ -11637,10 +11690,23 @@ components:
       type: object
       additionalProperties: false
       required:
-        [number, shop, status, late, items, shipment, payment, timeline, can_cancel, cancellation]
+        [
+          number,
+          shop,
+          shop_social,
+          status,
+          late,
+          items,
+          shipment,
+          payment,
+          timeline,
+          can_cancel,
+          cancellation,
+        ]
       properties:
         number: { $ref: '#/components/schemas/ShopOrderNumber' }
         shop: { $ref: '#/components/schemas/ShopSummary' }
+        shop_social: { $ref: '#/components/schemas/ShopSocial' }
         status: { $ref: '#/components/schemas/ShopOrderStatus' }
         late:
           {
@@ -14187,3 +14253,5 @@ components:
 #     (proposed) is new, and `SellerShipment` gains `cancellation_recordable` and the
 #     `cancel_requested_by` it has answered since 90.
 # 92. The photos of order lines (2026-12-14): `CustomerOrderItem` gains `image`.
+# 93. Shop social links (2026-12-15; 06 note 110): `ShopSocial` is new; `SellerShop`,
+#     `UpdateShopProfileRequest`, the product's `shop` and `CustomerShopOrder` carry it.

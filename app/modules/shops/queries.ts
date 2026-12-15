@@ -1,4 +1,5 @@
 import db from '@adonisjs/lucid/services/db'
+import type { SocialValues } from '#shared/ui/social_links'
 import type { QueryClientContract } from '@adonisjs/lucid/types/database'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import type { ShopMemberRole } from '#modules/shops/domain/shop_member_role'
@@ -170,6 +171,10 @@ export type SellerShopRow = {
   description: string | null
   contact_email: string
   contact_phone_e164: string
+  whatsapp_e164: string | null
+  instagram_handle: string | null
+  tiktok_handle: string | null
+  facebook_page: string | null
   return_policy_text: string
   business_type: string
   business_registration_number: string | null
@@ -193,6 +198,7 @@ export async function sellerShop(
   const result = await client.rawQuery(
     `SELECT s.id, s.slug, s.name, s.status, s.suspension_mode, s.description,
             s.contact_email, s.contact_phone_e164, s.return_policy_text, s.business_type,
+            s.whatsapp_e164, s.instagram_handle, s.tiktok_handle, s.facebook_page,
             s.business_registration_number, s.business_registration_authority,
             s.pan_vat_number, s.is_vat_registered, s.grievance_contact_name,
             s.grievance_contact_phone_enc, s.version,
@@ -436,4 +442,31 @@ export async function shopRolesOf(
     roles.set(row.user_id, row.status === 'active' ? row.role : 'former_member')
   if (userIds.includes(shop.owner_user_id)) roles.set(shop.owner_user_id, 'owner')
   return roles
+}
+
+// The columns of a shop's social links (04a §6.1), as a row has them.
+export type SocialColumns = {
+  whatsapp_e164: string | null
+  instagram_handle: string | null
+  tiktok_handle: string | null
+  facebook_page: string | null
+}
+export const socialValuesOf = (row: SocialColumns): SocialValues => ({
+  whatsapp: row.whatsapp_e164,
+  instagram: row.instagram_handle,
+  tiktok: row.tiktok_handle,
+  facebook: row.facebook_page,
+})
+
+// Each shop's social links as they are now, for the customer's order pages (T-SHOP-119).
+export async function shopSocials(
+  shopIds: string[],
+  options: { client?: QueryClientContract | typeof db } = {}
+): Promise<Map<string, SocialValues>> {
+  if (shopIds.length === 0) return new Map()
+  const rows: (SocialColumns & { id: string })[] = await (options.client ?? db)
+    .from('shops')
+    .whereIn('id', shopIds)
+    .select('id', 'whatsapp_e164', 'instagram_handle', 'tiktok_handle', 'facebook_page')
+  return new Map(rows.map((row) => [row.id, socialValuesOf(row)]))
 }

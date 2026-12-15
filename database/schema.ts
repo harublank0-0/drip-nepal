@@ -2547,9 +2547,11 @@ export class ShopSchema extends BaseModel {
     'contactPhoneE164',
     'createdAt',
     'description',
+    'facebookPage',
     'grievanceContactName',
     'grievanceContactPhoneEnc',
     'id',
+    'instagramHandle',
     'isVatRegistered',
     'logoMediaId',
     'name',
@@ -2562,8 +2564,10 @@ export class ShopSchema extends BaseModel {
     'status',
     'submittedAt',
     'suspensionMode',
+    'tiktokHandle',
     'updatedAt',
     'version',
+    'whatsappE164',
   ] as const
   $columns = ShopSchema.$columns
   @column.dateTime()
@@ -2591,11 +2595,15 @@ export class ShopSchema extends BaseModel {
   @column()
   declare description: string | null
   @column()
+  declare facebookPage: string | null
+  @column()
   declare grievanceContactName: string | null
   @column()
   declare grievanceContactPhoneEnc: string | null
   @column({ isPrimary: true })
   declare id: string
+  @column()
+  declare instagramHandle: string | null
   @column()
   declare isVatRegistered: boolean
   @column()
@@ -2620,10 +2628,14 @@ export class ShopSchema extends BaseModel {
   declare submittedAt: DateTime
   @column()
   declare suspensionMode: string | null
+  @column()
+  declare tiktokHandle: string | null
   @column.dateTime({ autoCreate: true, autoUpdate: true })
   declare updatedAt: DateTime
   @column()
   declare version: number
+  @column({ columnName: 'whatsapp_e164' })
+  declare whatsappE164: string | null
 }
 
 export class SlugRedirectSchema extends BaseModel {

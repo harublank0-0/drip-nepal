@@ -240,6 +240,7 @@ test.group('T-CHK-017 the order-complete page', (group) => {
         {
           number: `${placed.number}-1`,
           shop_name: s.w.shop.name,
+          shop_social: { whatsapp: null, instagram: null, tiktok: null, facebook: null },
           lines: [
             {
               title: TITLE,

@@ -1,8 +1,11 @@
+import type { SocialValues } from '@shared/ui/social_links'
+import { ShopLinks } from '~/components/common/shop_links'
 import { Link } from '@adonisjs/inertia/react'
 import { formatDateTime } from '@shared/format/date'
 import { formatNPR } from '@shared/format/money'
 import { shipmentStageOf, type TrackedOrderStatus } from '@shared/ui/order_tracking'
 import { orderStatusLabel, t, type OrderStatus } from '~/lib/orders_text'
+import { t as shopText } from '~/lib/i18n'
 import { eventLabel } from '~/lib/track_text'
 import { LineThumb } from '~/components/checkout/line_thumb'
 import { Card, CardContent, CardHeader } from '~/components/ui/card'
@@ -48,6 +51,7 @@ type CustomerShipment = {
 type CustomerShopOrder = {
   number: string
   shop: { slug: string; name: string }
+  shop_social: SocialValues
   status: TrackedOrderStatus
   late: boolean
   items: {
@@ -148,6 +152,12 @@ function PackageCard({
           <p className="text-muted-foreground text-sm">
             {t('orders.detail.package_number', { number: shopOrder.number })}
           </p>
+          <ShopLinks
+            className="mt-2"
+            social={shopOrder.shop_social}
+            shop={shopOrder.shop.name}
+            message={shopText('common.shop_links.about_order', { number: shopOrder.number })}
+          />
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <PackageStatus

@@ -45,7 +45,12 @@ export default {
     shop_payout_accounts: {
       columns: { account_number_last4: named('account_number_last4', 'string') },
     },
-    shops: { columns: { contact_phone_e164: named('contact_phone_e164', 'string') } },
+    shops: {
+      columns: {
+        contact_phone_e164: named('contact_phone_e164', 'string'),
+        whatsapp_e164: named('whatsapp_e164', 'string'),
+      },
+    },
     user_addresses: {
       columns: { recipient_phone_last4: named('recipient_phone_last4', 'string') },
     },

@@ -1,3 +1,4 @@
+import { SOCIAL_PLATFORMS, socialValue, type SocialPlatform } from '@shared/ui/social_links'
 import { useEffect, useRef, useState } from 'react'
 import { useForm, useStore } from '@tanstack/react-form'
 import { router } from '@inertiajs/react'
@@ -74,6 +75,10 @@ export type SellerShop = {
   description: string | null
   contact_email: string
   contact_phone: string
+  whatsapp: string | null
+  instagram: string | null
+  tiktok: string | null
+  facebook: string | null
   business_details: {
     business_type: string
     registration_number: string | null
@@ -94,6 +99,10 @@ type Values = {
   description: string
   contact_email: string
   contact_phone: string
+  whatsapp: string
+  instagram: string
+  tiktok: string
+  facebook: string
   business_type: BusinessType
   registration_number: string
   registration_authority: string
@@ -109,6 +118,10 @@ const FIELDS = [
   { name: 'description', id: 'settings-description' },
   { name: 'contact_email', id: 'settings-contact-email' },
   { name: 'contact_phone', id: 'settings-contact-phone' },
+  { name: 'whatsapp', id: 'settings-whatsapp' },
+  { name: 'instagram', id: 'settings-instagram' },
+  { name: 'tiktok', id: 'settings-tiktok' },
+  { name: 'facebook', id: 'settings-facebook' },
   { name: 'business_type', id: 'settings-business-type' },
   { name: 'registration_number', id: 'settings-registration-number' },
   { name: 'registration_authority', id: 'settings-registration-authority' },
@@ -134,6 +147,10 @@ const LABELS: Record<keyof Values, Parameters<typeof t>[0]> = {
   description: 'seller.settings.description',
   contact_email: 'seller.settings.contact_email',
   contact_phone: 'seller.settings.contact_phone',
+  whatsapp: 'seller.settings.whatsapp',
+  instagram: 'seller.settings.instagram',
+  tiktok: 'seller.settings.tiktok',
+  facebook: 'seller.settings.facebook',
   business_type: 'seller.settings.business_type',
   registration_number: 'seller.settings.registration_number',
   registration_authority: 'seller.settings.registration_authority',
@@ -183,6 +200,21 @@ function phoneError(value: string) {
 // A shop number in E.164 when the shared rule reads it; anything else as typed, for the server to refuse.
 const shopPhone = (value: string) => toNepalShopPhoneE164(value) ?? value.trim()
 
+// The handle fields, each with its own rule; WhatsApp is a phone field.
+const HANDLES = ['instagram', 'tiktok', 'facebook'] as const
+
+// What the server would keep of a social field: null when blank, as typed when it would refuse.
+function socialMember(platform: SocialPlatform, typed: string) {
+  if (typed.trim() === '') return null
+  return socialValue(platform, typed) ?? typed.trim()
+}
+
+function socialError(platform: SocialPlatform, typed: string) {
+  return typed.trim() === '' || socialValue(platform, typed) !== null
+    ? undefined
+    : t(`seller.settings.${platform}_rule`)
+}
+
 const asBusinessType = (value: string | undefined): BusinessType =>
   value === 'registered_business' ? 'registered_business' : 'individual'
 
@@ -193,6 +225,10 @@ function valuesFrom(shop: SellerShop): Values {
     description: shop.description ?? '',
     contact_email: shop.contact_email,
     contact_phone: nepalShopPhoneNational(shop.contact_phone),
+    whatsapp: shop.whatsapp ? nepalShopPhoneNational(shop.whatsapp) : '',
+    instagram: shop.instagram ?? '',
+    tiktok: shop.tiktok ?? '',
+    facebook: shop.facebook ?? '',
     business_type: asBusinessType(details?.business_type),
     registration_number: details?.registration_number ?? '',
     registration_authority: details?.registration_authority ?? '',
@@ -218,6 +254,10 @@ function changedMembers(value: Values, shop: SellerShop): Body {
   if (email.toLowerCase() !== shop.contact_email) body.contact_email = email
   const phone = shopPhone(value.contact_phone)
   if (phone !== shop.contact_phone) body.contact_phone = phone
+  for (const platform of SOCIAL_PLATFORMS) {
+    const member = socialMember(platform, value[platform])
+    if (member !== shop[platform]) body[platform] = member
+  }
   const details = shop.business_details
   if (details) {
     if (value.business_type !== details.business_type) body.business_type = value.business_type
@@ -497,6 +537,45 @@ export function ShopSettingsForm({ shop }: { shop: SellerShop }) {
             />
           )}
         </form.Field>
+        <FieldDescription>{t('seller.settings.social_help')}</FieldDescription>
+        <form.Field
+          name="whatsapp"
+          validators={{ onBlur: ({ value }) => socialError('whatsapp', value) }}
+        >
+          {(field) => (
+            <NepalPhoneInput
+              id="settings-whatsapp"
+              label={t('seller.settings.whatsapp')}
+              autoComplete="off"
+              value={field.state.value}
+              errors={field.state.meta.errors}
+              onChange={(value) => changeAndRecheck(field, value)}
+              onBlur={field.handleBlur}
+            />
+          )}
+        </form.Field>
+        {HANDLES.map((platform) => (
+          <form.Field
+            key={platform}
+            name={platform}
+            validators={{ onBlur: ({ value }) => socialError(platform, value) }}
+          >
+            {(field) => (
+              <TextField
+                id={`settings-${platform}`}
+                label={t(LABELS[platform])}
+                description={t(`seller.settings.${platform}_help`)}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={field.state.value}
+                errors={field.state.meta.errors}
+                onChange={(value) => changeAndRecheck(field, value)}
+                onBlur={field.handleBlur}
+              />
+            )}
+          </form.Field>
+        ))}
       </FieldSet>
 
       {details && (

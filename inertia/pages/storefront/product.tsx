@@ -1,4 +1,6 @@
 /* eslint-disable react/no-unknown-property -- Inertia's <Head> replaces tags by their head-key */
+import type { SocialValues } from '@shared/ui/social_links'
+import { ShopLinks } from '~/components/common/shop_links'
 import { useState, type ReactNode } from 'react'
 import { Head, router } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
@@ -71,7 +73,7 @@ type Product = {
   description: string
   categories: { slug: string; name: string }[]
   brand: { slug: string; name: string } | null
-  shop: { slug: string; name: string; return_policy: string }
+  shop: { slug: string; name: string; return_policy: string; social: SocialValues }
   attributes: { code: string; name: string; values: { code: string; label: string }[] }[]
   disclosures: {
     manufacturer_name: string
@@ -331,6 +333,15 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
               <p className="text-muted-foreground mt-1 text-sm">
                 {t('storefront.product.sold_by', { shop: product.shop.name })}
               </p>
+              <ShopLinks
+                className="mt-3"
+                social={product.shop.social}
+                shop={product.shop.name}
+                message={t('common.shop_links.about_product', {
+                  title: product.title,
+                  url: seo.canonical,
+                })}
+              />
             </div>
             <div className="flex flex-col gap-1">
               <div className="flex flex-wrap items-baseline gap-x-3">

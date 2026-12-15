@@ -112,6 +112,10 @@ test.group('T-SHOP-009 updateShopProfile', (group) => {
       description: 'Handmade dhaka and pashmina.',
       contact_email: 'hello@example.com',
       contact_phone: '+97714567890',
+      whatsapp: null,
+      instagram: null,
+      tiktok: null,
+      facebook: null,
       business_details: {
         business_type: 'registered_business',
         registration_number: '12345/079/080',
@@ -370,6 +374,61 @@ test.group('T-SHOP-009 updateShopProfile', (group) => {
       is_vat_registered: { from: false, to: true },
     })
   })
+})
+
+test.group('T-SHOP-119 the shop’s social links', (group) => {
+  group.each.teardown(forgetMade)
+
+  test('T-SHOP-119 handles and profile addresses are kept as handles, the number in E.164; "" clears one [AC-FR-SHOP-003-4]', async ({
+    assert,
+  }) => {
+    const { shop, browser } = await shopFor('manager')
+    const response = await patch(browser, shop.slug, {
+      whatsapp: '981-2345678',
+      instagram: 'https://www.instagram.com/drip.nepal/?igsh=x',
+      tiktok: '@dripnepal',
+      facebook: 'https://www.facebook.com/profile.php?id=100012345678',
+    })
+    assert.equal(response.status, 200, response.text)
+    const kept = {
+      whatsapp: '+9779812345678',
+      instagram: 'drip.nepal',
+      tiktok: 'dripnepal',
+      facebook: 'profile.php?id=100012345678',
+    }
+    assert.includeDeepMembers(Object.entries(response.body.data), Object.entries(kept))
+    const row = await shopRow(shop.shopId)
+    assert.deepEqual(
+      [row.whatsapp_e164, row.instagram_handle, row.tiktok_handle, row.facebook_page],
+      Object.values(kept)
+    )
+
+    // What the server answered saves again unchanged, so the form can send it back.
+    const again = await patch(browser, shop.slug, kept, '"2"')
+    assert.equal(again.status, 200, again.text)
+    assert.equal(again.body.data.version, 2)
+    const cleared = await patch(browser, shop.slug, { instagram: '', tiktok: null }, '"2"')
+    assert.equal(cleared.status, 200, cleared.text)
+    assert.isNull(cleared.body.data.instagram)
+    assert.isNull(cleared.body.data.tiktok)
+    assert.equal(cleared.body.data.whatsapp, kept.whatsapp)
+  })
+
+  test('T-SHOP-119 {field} of {value} answers 422 and writes nothing')
+    .with([
+      { field: 'instagram', value: 'https://evil.example/drip' },
+      { field: 'tiktok', value: 'https://vm.tiktok.com/ZMabc/' },
+      { field: 'facebook', value: 'javascript:alert(1)' },
+      { field: 'whatsapp', value: '014412345' },
+    ])
+    .run(async ({ assert }, { field, value }) => {
+      const { shop, browser } = await shopFor()
+      const before = await shopRow(shop.shopId)
+      const response = await patch(browser, shop.slug, { [field]: value })
+      assert.equal(response.status, 422, response.text)
+      assert.deepEqual(problemFields(response.body), [[field, 'social_link']])
+      assert.deepEqual(await shopRow(shop.shopId), before)
+    })
 })
 
 test.group('T-API-004 If-Match on updateShopProfile', (group) => {

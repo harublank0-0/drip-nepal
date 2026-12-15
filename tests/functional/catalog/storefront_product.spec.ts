@@ -76,6 +76,7 @@ test.group('T-CAT-016 the storefront product', (group) => {
       slug: w.shop.slug,
       name: w.shop.name,
       return_policy: 'Returns within 7 days, unworn and with tags.',
+      social: { whatsapp: null, instagram: null, tiktok: null, facebook: null },
     })
     assert.deepEqual(product.attributes, [
       {

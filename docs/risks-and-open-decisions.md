@@ -245,6 +245,13 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-15 by product owner: customers reach shops directly
+Ruling: A shop can give its WhatsApp number, Instagram, TikTok and Facebook page, shown to
+        customers on its products and their orders. Live chat between customers and shops,
+        open to guests, follows and is designed separately.
+Reason: A customer with a question should be able to ask the shop itself.
+Affects: 01 (AC-FR-SHOP-003-4), 04a §6.1, 06 §13.5 and openapi.yaml, 08, 10 §6, 12.
+
 Not an OD — Decided 2026-12-14 by product owner: the shop records the courier's answer
 Ruling: For a parcel booked on the shop's own courier account, the shop records on its order
         page whether the courier cancelled it or could not (`recordCourierCancellation`). A

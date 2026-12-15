@@ -1,6 +1,7 @@
 import vine from '@vinejs/vine'
 import { BUSINESS_TYPES } from '#modules/shops/domain/business_type'
 import { SHOP_LIMITS } from '#shared/constants/limits'
+import { socialValue, type SocialPlatform } from '#shared/ui/social_links'
 import { accountEmail } from '#validators/support/account_email'
 import { nepalShopPhone } from '#validators/support/nepal_mobile'
 import { blankToNull, clearableNfcText, nfcText } from '#validators/support/nfc_text'
@@ -30,6 +31,9 @@ import { blankToNull, clearableNfcText, nfcText } from '#validators/support/nfc_
  *   does. Whether the result needs them is the action's check, on the saved
  *   values with the changes laid over them.
  * - `is_vat_registered`: a strict boolean.
+ * - `whatsapp`, `instagram`, `tiktok`, `facebook` (01 AC-FR-SHOP-003-4): a
+ *   handle or profile address, or a mobile number for WhatsApp, kept as
+ *   `socialValue` keeps it (shared/ui/social_links.ts); blank or null clears.
  *
  * The members of `NOT_NULL_MEMBERS` may be left out but never sent as null
  * or `""`: VineJS's `optional()` reads null as missing (vine 4.4), so the
@@ -47,6 +51,10 @@ export const SHOP_PROFILE_MEMBERS = [
   'is_vat_registered',
   'grievance_contact_name',
   'grievance_contact_phone',
+  'whatsapp',
+  'instagram',
+  'tiktok',
+  'facebook',
 ] as const
 
 /*
@@ -84,6 +92,32 @@ const panVatPattern = vine.createRule((value, _options, field) => {
   }
 })
 
+const SOCIAL_HINTS: Record<SocialPlatform, string> = {
+  whatsapp: 'Enter a Nepali mobile number.',
+  instagram: 'Enter your Instagram handle or profile link, like instagram.com/yourshop.',
+  tiktok: 'Enter your TikTok handle or profile link, like tiktok.com/@yourshop.',
+  facebook: 'Enter your page’s address, like facebook.com/yourshop.',
+}
+const socialRule = vine.createRule((value, platform: SocialPlatform, field) => {
+  if (typeof value !== 'string') return
+  const kept = socialValue(platform, value)
+  if (kept === null) {
+    field.report(SOCIAL_HINTS[platform], 'socialLink', field)
+    return
+  }
+  field.mutate(kept, field)
+})
+// A social link: blank or null clears it; else what `socialValue` keeps of it (T-SHOP-119).
+const socialLink = (platform: SocialPlatform) =>
+  vine
+    .string()
+    .trim()
+    .maxLength(200)
+    .use(blankToNull())
+    .use(socialRule(platform))
+    .nullable()
+    .optional()
+
 export const updateShopProfileValidator = vine.create({
   description: clearableNfcText({ min: 1, max: SHOP_LIMITS.description.max }).nullable().optional(),
   contact_email: accountEmail().optional(),
@@ -102,4 +136,8 @@ export const updateShopProfileValidator = vine.create({
   is_vat_registered: vine.boolean({ strict: true }).optional(),
   grievance_contact_name: nfcText(SHOP_LIMITS.grievanceContactName).optional(),
   grievance_contact_phone: nepalShopPhone().optional(),
+  whatsapp: socialLink('whatsapp'),
+  instagram: socialLink('instagram'),
+  tiktok: socialLink('tiktok'),
+  facebook: socialLink('facebook'),
 })

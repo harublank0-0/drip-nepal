@@ -99,6 +99,10 @@ test.group('T-SHOP-008 getSellerShop', () => {
         description: null,
         contact_email: shop.contactEmail,
         contact_phone: '+97714123456',
+        whatsapp: null,
+        instagram: null,
+        tiktok: null,
+        facebook: null,
         business_details: {
           business_type: 'individual',
           registration_number: null,

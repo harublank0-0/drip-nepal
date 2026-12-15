@@ -75,6 +75,10 @@ export type ShopProfileChanges = {
   isVatRegistered?: boolean
   grievanceContactName?: string
   grievanceContactPhoneE164?: string
+  whatsappE164?: string | null
+  instagramHandle?: string | null
+  tiktokHandle?: string | null
+  facebookPage?: string | null
 }
 
 export type UpdateShopProfileCommand = {
@@ -99,6 +103,10 @@ type LockedShop = {
   pan_vat_number: string | null
   is_vat_registered: boolean
   grievance_contact_name: string | null
+  whatsapp_e164: string | null
+  instagram_handle: string | null
+  tiktok_handle: string | null
+  facebook_page: string | null
 }
 
 // Each plaintext change and its column, in the order of docs/04a §6.1.
@@ -113,6 +121,10 @@ const COLUMNS = [
   ['panVatNumber', 'pan_vat_number'],
   ['isVatRegistered', 'is_vat_registered'],
   ['grievanceContactName', 'grievance_contact_name'],
+  ['instagramHandle', 'instagram_handle'],
+  ['tiktokHandle', 'tiktok_handle'],
+  ['facebookPage', 'facebook_page'],
+  ['whatsappE164', 'whatsapp_e164'],
 ] as const satisfies readonly (readonly [keyof ShopProfileChanges, keyof LockedShop])[]
 
 type Column = (typeof COLUMNS)[number][1]
@@ -167,7 +179,8 @@ export async function updateShopProfile<T extends Record<string, unknown>>(
       `SELECT status, suspension_mode, version, description, contact_email, contact_phone_e164,
               return_policy_text, business_type, business_registration_number,
               business_registration_authority, pan_vat_number, is_vat_registered,
-              grievance_contact_name
+              grievance_contact_name, whatsapp_e164, instagram_handle, tiktok_handle,
+              facebook_page
          FROM shops WHERE id = ? FOR NO KEY UPDATE`,
       [shop.id]
     )

@@ -101,6 +101,7 @@ export function storefrontProductJson(product: StorefrontProduct) {
       slug: product.shop.slug,
       name: product.shop.name,
       return_policy: product.shop.returnPolicy,
+      social: product.shop.social,
     },
     attributes: product.attributes,
     disclosures: {

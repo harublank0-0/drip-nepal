@@ -44,6 +44,7 @@ const shopOrder = (overrides: Partial<CustomerShopOrder> = {}): CustomerShopOrde
   status: 'accepted',
   shopSlug: 'thulo-pasal',
   shopName: 'Thulo Pasal',
+  social: { whatsapp: null, instagram: null, tiktok: null, facebook: null },
   estMaxDays: 5,
   enteredAwaitingAcceptanceAt: PLACED,
   items: [
@@ -113,6 +114,7 @@ test.group('T-ORD-015 the account order as the answer gets it', () => {
     assert.sameMembers(Object.keys(first), [
       'number',
       'shop',
+      'shop_social',
       'status',
       'late',
       'items',
