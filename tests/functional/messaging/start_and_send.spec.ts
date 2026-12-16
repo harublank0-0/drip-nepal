@@ -604,7 +604,7 @@ test.group('T-SHOP-015 startConversation', (group) => {
     try {
       const refused: [string, string, string][] = [
         ['more than 2,000 characters', 'a'.repeat(2001), 'max_length'],
-        ['spaces only', '   \n  ', 'min_length'],
+        ['spaces only', '   \n  ', 'required'],
         ['an empty text', '', 'required'],
         ['a NUL', 'a\u0000b', 'invalid_character'],
       ]
@@ -859,7 +859,7 @@ test.group('T-SHOP-016 sendMessage', (group) => {
     const valid = { client_message_id: randomUUID(), body: 'Hello again' }
     const cases: [string, Record<string, unknown>, string[][]][] = [
       ['an empty text', { ...valid, body: '' }, [['body', 'required']]],
-      ['spaces only', { ...valid, body: '  \n ' }, [['body', 'min_length']]],
+      ['spaces only', { ...valid, body: '  \n ' }, [['body', 'required']]],
       ['2,001 characters', { ...valid, body: 'a'.repeat(2001) }, [['body', 'max_length']]],
       ['a NUL', { ...valid, body: 'a\u0000' }, [['body', 'invalid_character']]],
       [

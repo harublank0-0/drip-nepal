@@ -16,9 +16,13 @@ import {
  * from the session.
  *
  * - `body`: trimmed and NFC-normalised, then 1 to 2,000 characters counted in
- *   code points, with no NUL (`readMessageBody`, 04a §14.5). Nothing left after
- *   trimming is `min_length`, too long `max_length` and a NUL `invalid_character`,
- *   each 422 on `body`. A body of `""` has already become null, which is `required`.
+ *   code points, with no NUL (`readMessageBody`, 04a §14.5). Too long is
+ *   `max_length` and a NUL `invalid_character`, each 422 on `body`. Over HTTP an
+ *   empty or whitespace-only body is `required`: the body parser trims a string
+ *   and turns a blank one into null before any validator runs
+ *   (`config/bodyparser.ts`, `convertEmptyStringsToNull`), as for every operation.
+ *   The `min_length` branch of the rule stays as a guard for a text that reaches
+ *   it blank.
  * - `client_message_id`: a UUID the client draws for the message and sends again
  *   with each retry of it.
  * - `shop_slug`: the shape of a slug, any case; whether it names an `active`
