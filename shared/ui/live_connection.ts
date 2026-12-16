@@ -77,7 +77,10 @@ export type StreamEvents = {
  * One stream. `subscribe` is asked of an open stream only, once for each channel at each open (a
  * stream that subscribes again after a reconnect by itself answers that through `subscribed`, and
  * the ask does nothing more); `unsubscribe` is for a channel released while others stay; `close`
- * ends the stream, and the server forgets its channels with it.
+ * ends the stream, and the server forgets its channels with it. The calls for one channel may
+ * come in any order and at any time, a channel released and followed again at once included: the
+ * stream makes the server's state match the last call, and answers each `subscribe` through
+ * `subscribed` (`shared/ui/live_subscriptions.ts`).
  */
 export type LiveStream = {
   subscribe: (channel: string) => void
@@ -189,7 +192,12 @@ export function createLiveConnection(deps: LiveConnectionDeps): LiveConnection {
       },
       subscribed: (name, accepted) => {
         const channel = channels.get(name)
-        if (!current() || !channel) return
+        /*
+         * An answer that arrives while the stream is down answers nothing: the next open asks
+         * every channel again, and the read the page is owed waits for that answer, which comes
+         * after the subscribe that follows the gap.
+         */
+        if (!current() || status !== 'open' || !channel) return
         channel.phase = accepted ? 'live' : 'failed'
         tell(channel)
         if (!channel.owesRead) return

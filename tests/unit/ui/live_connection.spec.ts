@@ -397,6 +397,30 @@ test.group('T-UI-073 a reconnect, and a new stream after one that closed', () =>
     live.latest().events.closed()
     assert.equal(live.pending()[0].delay, 1000)
   })
+
+  test('T-UI-073 a subscribe answered while the stream is down answers nothing: the read waits for the answer after the next open', ({
+    assert,
+  }) => {
+    const live = harness()
+    const followed = page()
+    live.connection.follow('chat/shops/a', followed.handlers)
+    live.latest().events.opened()
+    assert.deepEqual(live.latest().asked, ['chat/shops/a'])
+
+    // The stream drops with the subscribe in flight, and the old answer arrives while it is down.
+    live.latest().events.dropped()
+    live.latest().events.subscribed('chat/shops/a', true)
+    assert.equal(followed.reads(), 0, 'no read for an answer that came during the gap')
+    assert.equal(followed.states().at(-1), 'retrying')
+
+    // The next open asks again, and that answer, after the gap, is the one that reads.
+    live.latest().events.opened()
+    assert.deepEqual(live.latest().asked, ['chat/shops/a', 'chat/shops/a'])
+    assert.equal(followed.reads(), 0)
+    live.latest().events.subscribed('chat/shops/a', true)
+    assert.equal(followed.states().at(-1), 'live')
+    assert.equal(followed.reads(), 1)
+  })
 })
 
 test.group('T-UI-073 a refused subscribe', () => {

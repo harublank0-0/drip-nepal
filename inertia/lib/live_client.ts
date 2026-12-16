@@ -1,11 +1,11 @@
-import { Transmit, type Subscription } from '@adonisjs/transmit-client'
+import { Transmit } from '@adonisjs/transmit-client'
 import {
   createLiveConnection,
   type ChannelHandlers,
   type LiveStream,
-  type Signal,
   type StreamEvents,
 } from '@shared/ui/live_connection'
+import { createChannelSubscriber, type ChannelSubscriber } from '@shared/ui/live_subscriptions'
 
 /*
  * The browser's live-update client (docs/09 §13.12; docs/08 §4.3; ADR-0021; chat part C2;
@@ -35,6 +35,10 @@ import {
  *   its answer, a refusal or a failure to send alike, whoever asked for it (rule 5).
  * - A subscription asked for before the stream is open polls every 100 ms until it opens, for
  *   ever when it never does, so a channel is asked for only once `open` has fired.
+ * - A `Subscription` is one object for a channel, and `create()` and `delete()` do nothing in the
+ *   wrong state, so the calls of one channel are queued one after the other and judged by what is
+ *   wanted when their turn comes (`shared/ui/live_subscriptions.ts`, tested against a model of
+ *   the library).
  */
 
 // The options of the library's client, and the factory of its HTTP client, which it does not export.
@@ -51,15 +55,16 @@ function xsrfToken() {
 
 /*
  * The library's HTTP client, as it uses it: `createRequest` and `send`, nothing else. It sends the
- * CSRF header with every subscribe and unsubscribe (rule 6), and reports each subscribe's answer
- * with its channel. A 400 to an unsubscribe after the stream reached its age is expected and the
- * library ignores it, as it does every refused unsubscribe.
+ * CSRF header with every subscribe and unsubscribe (rule 6), and tells the channel's subscriber
+ * when a subscribe is sent and how it was answered. A 400 to an unsubscribe after the stream
+ * reached its age is expected and the library ignores it, as it does every refused unsubscribe.
  */
-function httpClient(
-  baseUrl: string,
-  uid: string,
+type SubscribeWatcher = {
+  sent: (channel: string) => void
   answered: (channel: string, accepted: boolean) => void
-) {
+}
+
+function httpClient(baseUrl: string, uid: string, watcher: SubscribeWatcher) {
   const subscribes = new WeakMap<Request, string>()
   return {
     createRequest(path: string, body: Record<string, unknown>) {
@@ -76,12 +81,13 @@ function httpClient(
     },
     async send(request: Request) {
       const channel = subscribes.get(request)
+      if (channel !== undefined) watcher.sent(channel)
       try {
         const response = await fetch(request)
-        if (channel !== undefined) answered(channel, response.ok)
+        if (channel !== undefined) watcher.answered(channel, response.ok)
         return response
       } catch (error) {
-        if (channel !== undefined) answered(channel, false)
+        if (channel !== undefined) watcher.answered(channel, false)
         throw error
       }
     },
@@ -90,8 +96,8 @@ function httpClient(
 
 // One stream, as the connection asks for it: a library client with the `uid` the connection drew.
 function openStream(uid: string, events: StreamEvents): LiveStream {
-  // Set by the factory, which the library calls before its constructor returns.
-  const held: { source?: EventSource } = {}
+  // Set while the library's constructor runs, and right after it.
+  const held: { source?: EventSource; subscriber?: ChannelSubscriber } = {}
   const transmit = new Transmit({
     baseUrl: window.location.origin,
     uidGenerator: () => uid,
@@ -100,46 +106,39 @@ function openStream(uid: string, events: StreamEvents): LiveStream {
       return held.source
     },
     httpClientFactory: ((baseUrl: string, clientUid: string) =>
-      httpClient(baseUrl, clientUid, events.subscribed)) as unknown as HttpClientFactory,
-    onReconnectFailed: () => events.closed(),
+      httpClient(baseUrl, clientUid, {
+        sent: (channel) => held.subscriber?.requestSent(channel),
+        answered: (channel, accepted) => held.subscriber?.requestAnswered(channel, accepted),
+      })) as unknown as HttpClientFactory,
+    onReconnectFailed: () => {
+      held.subscriber?.setConnected(false)
+      events.closed()
+    },
   })
+  const subscriber = createChannelSubscriber(transmit, events)
+  held.subscriber = subscriber
 
   /*
    * Added after the library's own listeners, so that on `open` it has already marked itself
    * connected (a subscribe asked for before that would wait 100 ms), and on a last failed
    * reconnect it has already closed the source.
    */
-  held.source?.addEventListener('open', () => events.opened())
+  held.source?.addEventListener('open', () => {
+    subscriber.setConnected(true)
+    events.opened()
+  })
   held.source?.addEventListener('error', () => {
+    subscriber.setConnected(false)
     // A refused `events` leaves the source closed for good; any other error is a reconnect in progress.
     if (held.source?.readyState === EventSource.CLOSED) events.closed()
     else events.dropped()
   })
 
-  const followed = new Map<string, { subscription: Subscription; stop: () => void }>()
-
   return {
-    subscribe(channel) {
-      let entry = followed.get(channel)
-      if (!entry) {
-        const subscription = transmit.subscription(channel)
-        entry = {
-          subscription,
-          stop: subscription.onMessage<Signal>((signal) => events.signal(channel, signal)),
-        }
-        followed.set(channel, entry)
-      }
-      // The library does nothing for a channel it has created, and subscribes it again itself after a reconnect.
-      void entry.subscription.create()
-    },
-    unsubscribe(channel) {
-      const entry = followed.get(channel)
-      if (!entry) return
-      followed.delete(channel)
-      entry.stop()
-      void entry.subscription.delete()
-    },
+    subscribe: (channel) => subscriber.subscribe(channel),
+    unsubscribe: (channel) => subscriber.unsubscribe(channel),
     close() {
+      subscriber.close()
       transmit.close()
     },
   }
