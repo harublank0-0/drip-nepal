@@ -245,7 +245,7 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
-Not an OD — Decided 2026-12-16 by product owner (1) and Claude, to confirm (2, 3): live stream
+Not an OD — Decided 2026-12-16 by product owner (1); by Claude, for the product owner to confirm (2, 3): live stream
 Ruling: (1) While `chat_enabled` is off, `GET /__transmit/events` refuses a new live-update
         stream, and streams already open end at their maximum age (12 §9, C2 item (d)).
         (2) No new problem code. The stream's refusals while chat is off and while the web
