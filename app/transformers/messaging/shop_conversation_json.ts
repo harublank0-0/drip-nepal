@@ -1,0 +1,48 @@
+import type { ShopConversationRow } from '#modules/messaging/queries'
+import { itemCardJson, type ChatItemCardJson } from '#transformers/messaging/item_card_json'
+
+/*
+ * One conversation as its shop lists it (docs/06 §13.8 `listShopConversations`, openapi
+ * `ShopConversation`; 04a §14.4; 07 §5.2 rule 5; chat part C2). Eight members go out, and none
+ * names the customer beyond a display name or a member of the shop: `customer` (only its
+ * `display_name`, "Ram T.", made by `customerDisplayName` in the read), `started_from` (which the
+ * page draws as a tag where `latest_item` is null, for a conversation started from the cart or
+ * the checkout), `last_message_at`, `last_message_preview` (the newest text message's first 120
+ * characters, or null), `unread` (a customer message is newer than the shop's read mark),
+ * `customer_read_at` (the time the customer has read up to, which the page shows as "Seen" under
+ * the shop's last message once it reaches that message's `created_at`; null until the customer
+ * reads) and `latest_item` (the newest card with its live values, made by `itemCardJson` for the
+ * shop, so an order card links `/seller/{shopSlug}/orders/{shopOrderNumber}`, or null). Never the
+ * customer's email, user ID, phone, address or other orders: the row holds none of them. Times are
+ * the stored times at the milliseconds a JavaScript time keeps, as the messages' are, so "Seen"
+ * compares like with like.
+ */
+export type ShopConversationJson = {
+  id: string
+  customer: { display_name: string }
+  started_from: 'product' | 'order' | 'cart' | 'checkout'
+  last_message_at: string
+  last_message_preview: string | null
+  unread: boolean
+  customer_read_at: string | null
+  latest_item: ChatItemCardJson | null
+}
+
+export function shopConversationJson(
+  row: ShopConversationRow,
+  shopSlug: string,
+  mediaBase: string
+): ShopConversationJson {
+  return {
+    id: row.id,
+    customer: { display_name: row.customerDisplayName },
+    started_from: row.startedFrom,
+    last_message_at: row.lastMessageAt.toISOString(),
+    last_message_preview: row.lastMessagePreview,
+    unread: row.unread,
+    customer_read_at: row.customerReadAt ? row.customerReadAt.toISOString() : null,
+    latest_item: row.latestItem
+      ? itemCardJson(row.latestItem, { side: 'shop', shopSlug }, mediaBase)
+      : null,
+  }
+}

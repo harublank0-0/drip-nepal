@@ -2,6 +2,7 @@ import db from '@adonisjs/lucid/services/db'
 import { memberRoutesOpen } from '#shared/ui/shop_access'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { chatProductCards, type ChatProductCard } from '#modules/catalog/queries'
+import { customerDisplayName } from '#modules/messaging/domain/display_name'
 import type {
   ConversationStartedFrom,
   MessageAuthorSide,
@@ -228,6 +229,26 @@ export async function conversationMessages(
 }
 
 /*
+ * The two reads of a conversation's list rows that both sides' lists share. The newest `item` row
+ * of the conversation, for its card: a lateral join, one index probe per listed conversation on
+ * `conversation_messages_conversation_idx`. And the preview, the newest text message's first 120
+ * characters, cut in SQL so that it counts code points as the body's length does. No side
+ * differs in either: the shop sees what the customer sees of the thread.
+ */
+const LATEST_CARD_JOIN = `LEFT JOIN LATERAL (
+         SELECT m.product_id, m.shop_order_id
+           FROM conversation_messages m
+          WHERE m.conversation_id = c.id AND m.kind = 'item'
+          ORDER BY m.created_at DESC, m.id DESC
+          LIMIT 1) card ON true`
+
+const PREVIEW_SQL = `(SELECT left(m.body, 120)
+            FROM conversation_messages m
+           WHERE m.conversation_id = c.id AND m.kind = 'message'
+           ORDER BY m.created_at DESC, m.id DESC
+           LIMIT 1) AS preview`
+
+/*
  * One conversation as its customer lists it (`listMyConversations`; 04a §14.4): the shop's name and
  * slug (any shop status), where it started, the time of its newest message, a preview, whether a
  * shop message is newer than the customer's read mark, the time the shop has read up to ("Seen")
@@ -266,14 +287,7 @@ export async function myConversations(filters: {
   const query = db
     .from('conversations as c')
     .join('shops as s', 's.id', 'c.shop_id')
-    .joinRaw(
-      `LEFT JOIN LATERAL (
-         SELECT m.product_id, m.shop_order_id
-           FROM conversation_messages m
-          WHERE m.conversation_id = c.id AND m.kind = 'item'
-          ORDER BY m.created_at DESC, m.id DESC
-          LIMIT 1) card ON true`
-    )
+    .joinRaw(LATEST_CARD_JOIN)
     .where('c.customer_user_id', filters.customerUserId)
     .select(
       'c.id',
@@ -285,15 +299,7 @@ export async function myConversations(filters: {
       'card.product_id',
       'card.shop_order_id'
     )
-    .select(
-      db.raw(
-        `(SELECT left(m.body, 120)
-            FROM conversation_messages m
-           WHERE m.conversation_id = c.id AND m.kind = 'message'
-           ORDER BY m.created_at DESC, m.id DESC
-           LIMIT 1) AS preview`
-      )
-    )
+    .select(db.raw(PREVIEW_SQL))
     .select(
       db.raw(
         `(c.last_shop_message_at IS NOT NULL
@@ -338,6 +344,114 @@ export async function myConversations(filters: {
       lastMessagePreview: row.preview,
       unread: row.unread,
       shopReadAt: row.shop_read_at,
+      latestItem: cardOf({ productId: row.product_id, shopOrderId: row.shop_order_id }),
+    })),
+    last: last ? { key: last.sort_key, id: last.id } : null,
+  }
+}
+
+// One of the shop's own conversations (`listShopConversationMessages`, `sendShopMessage`, `markShopConversationRead`).
+export function shopConversation(shopId: string, conversationId: string) {
+  return conversationInScope({ shopId }, conversationId)
+}
+
+/*
+ * One conversation as its shop lists it (`listShopConversations`; 04a §14.4; 07 §5.2 rule 5): the
+ * customer as a display name and nothing else of them, where it started, the time of its newest
+ * message, a preview, whether a customer message is newer than the shop's read mark, the time the
+ * customer has read up to ("Seen") and the newest card with its live values. The row holds no
+ * user ID, email, phone or address: the name is made in `shopConversations` from `users.full_name`,
+ * the one column it reads of `users`, and `full_name` goes no further.
+ */
+export type ShopConversationRow = {
+  id: string
+  customerDisplayName: string
+  startedFrom: ConversationStartedFrom
+  lastMessageAt: Date
+  lastMessagePreview: string | null
+  unread: boolean
+  customerReadAt: Date | null
+  latestItem: ItemCardSource | null
+}
+
+// A customer message newer than the shop's read mark, or a shop that has not read at all: `unread`, and the `unread` filter.
+const SHOP_UNREAD_SQL = `(c.shop_read_at IS NULL OR c.last_customer_message_at > c.shop_read_at)`
+const SHOP_UNREAD_COLUMN = `(c.shop_read_at IS NULL OR c.last_customer_message_at > c.shop_read_at) AS unread`
+
+/*
+ * The shop's conversations, newest message first by `(last_message_at, id)` on
+ * `conversations_shop_idx` (`listShopConversations`; docs/06 §6.2, §13.8). `shop_id` is in the
+ * query itself, from the seller context and never from input (07 §4.9, T-SEC-001). `unreadOnly`
+ * keeps the conversations with a customer message newer than `shop_read_at`, which the same
+ * index scan filters. `seek` and `last` are as for the messages. `unread` is the comparison of
+ * the two stored times, so the microseconds count; every conversation holds the customer's first
+ * message (`last_customer_message_at` is NOT NULL), so a shop that never read is unread. The
+ * preview and the card are the customer's (`PREVIEW_SQL`, `LATEST_CARD_JOIN`), and the name is
+ * `customerDisplayName` of `users.full_name`: a customer without a name, such as an anonymised
+ * account, is "Customer".
+ */
+export async function shopConversations(filters: {
+  shopId: string
+  unreadOnly: boolean
+  limit: number
+  seek: { key: string; id: string } | null
+}): Promise<{
+  items: ShopConversationRow[]
+  last: { key: string; id: string } | null
+}> {
+  const query = db
+    .from('conversations as c')
+    .join('users as u', 'u.id', 'c.customer_user_id')
+    .joinRaw(LATEST_CARD_JOIN)
+    .where('c.shop_id', filters.shopId)
+    .select(
+      'c.id',
+      'c.started_from',
+      'c.last_message_at',
+      'c.customer_read_at',
+      'u.full_name',
+      'card.product_id',
+      'card.shop_order_id'
+    )
+    .select(db.raw(PREVIEW_SQL))
+    .select(db.raw(SHOP_UNREAD_COLUMN))
+    .select(sortKey('c.last_message_at'))
+    .orderBy('c.last_message_at', 'desc')
+    .orderBy('c.id', 'desc')
+    .limit(filters.limit + 1)
+  if (filters.unreadOnly) query.whereRaw(SHOP_UNREAD_SQL)
+  if (filters.seek) {
+    query.whereRaw('(c.last_message_at, c.id) < (?::timestamptz, ?::uuid)', [
+      filters.seek.key,
+      filters.seek.id,
+    ])
+  }
+  const rows: {
+    id: string
+    started_from: ConversationStartedFrom
+    last_message_at: Date
+    customer_read_at: Date | null
+    full_name: string | null
+    product_id: string | null
+    shop_order_id: string | null
+    preview: string | null
+    unread: boolean
+    sort_key: string
+  }[] = await query
+  const page = rows.slice(0, filters.limit)
+  const last = rows.length > filters.limit ? page[page.length - 1] : null
+  const cardOf = await cardResolver(
+    page.map((row) => ({ productId: row.product_id, shopOrderId: row.shop_order_id }))
+  )
+  return {
+    items: page.map((row) => ({
+      id: row.id,
+      customerDisplayName: customerDisplayName(row.full_name),
+      startedFrom: row.started_from,
+      lastMessageAt: row.last_message_at,
+      lastMessagePreview: row.preview,
+      unread: row.unread,
+      customerReadAt: row.customer_read_at,
       latestItem: cardOf({ productId: row.product_id, shopOrderId: row.shop_order_id }),
     })),
     last: last ? { key: last.sort_key, id: last.id } : null,

@@ -26,7 +26,7 @@ router.where('id', uuid)
 router.where('addressId', uuid)
 // The cart line routes (start/routes/api_v1/customer.ts).
 router.where('cartItemId', uuid)
-// The customer's chat routes (start/routes/api_v1/customer.ts).
+// The chat routes: the customer's (api_v1/customer.ts) and the shop's (api_v1/seller.ts).
 router.where('conversationId', uuid)
 
 // Order and shop-order numbers match in any case (06 §3); stored numbers are upper case.
