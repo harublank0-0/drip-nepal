@@ -33,13 +33,14 @@ import { setShopStatus } from '#tests/support/shops'
  *   the message, `started_from` unchanged, and no card for the product the newest card already is);
  *   from the account order page (an order card; another customer's shop order, another shop's, one
  *   the shop cannot see yet and an unknown one are 404); a repeated `client_message_id` (200 with
- *   the first message and nothing added); from the cart and the checkout (no card); the 422s
+ *   the first message and nothing added, also after the shop is suspended or the product
+ *   unlisted, while a new message is refused); from the cart and the checkout (no card); the 422s
  *   pointing at their field; an unknown or inactive shop (404); the text rule over HTTP; signed out
  *   (401) and `chat_enabled` off (503 "Chat is paused.", no `Retry-After`).
  * - T-SHOP-016, `sendMessage`: 201 and its effects on the times and the customer's read mark; a
  *   repeat (200, the same message, nothing written or sent); another customer's conversation (404,
- *   the body of an unknown ID); a shop no longer `active` (403 `SHOP_NOT_ACTIVE` with no status);
- *   the order of the checks.
+ *   the body of an unknown ID); a shop no longer `active` (403 `SHOP_NOT_ACTIVE` with no status,
+ *   while a retry of a message sent before still answers 200); the order of the checks.
  * - T-SEC-006 (conversations) and T-SEC-003 (unknown members) are the ownership and the
  *   allowlist cases of the two operations.
  *
@@ -439,6 +440,51 @@ test.group('T-SHOP-015 startConversation', (group) => {
       stop()
     }
   })
+
+  test(
+    'T-SHOP-015 a retry after {change} is 200 with the first message and writes and sends nothing, while a new message is {status}'
+  )
+    .with([
+      { change: 'the shop is suspended', status: 404, code: 'NOT_FOUND' },
+      { change: 'the product is unlisted', status: 422, code: 'VALIDATION_FAILED' },
+    ])
+    .run(async ({ assert }, { change, status, code }) => {
+      const { shop, product, user, client } = await scene()
+      const body = startBody(shop, {
+        entry_point: 'product',
+        item: productItem(product.publicId),
+        body: 'Is M true to size?',
+      })
+      const first = await call(client, 'POST', START, body)
+      assert.equal(first.status, 201, first.text)
+      if (change === 'the shop is suspended') {
+        await setShopStatus(shop.id, 'suspended', 'frozen')
+      } else {
+        await db.from('product_listings').where('product_id', product.productId).delete()
+      }
+      const before = await written(user.id)
+      const { seen, stop } = listen()
+      try {
+        // The first call's message reached the shop, so its retry answers it as the first call did.
+        const retry = await call(client, 'POST', START, body)
+        assert.equal(retry.status, 200, retry.text)
+        assert.deepEqual(retry.body, first.body)
+
+        // A new message is checked as before: the shop must be active and the product listed.
+        const fresh = await call(client, 'POST', START, {
+          ...body,
+          client_message_id: randomUUID(),
+        })
+        assert.equal(fresh.status, status, fresh.text)
+        assert.equal(fresh.body.code, code)
+
+        assert.deepEqual(await written(user.id), before)
+        await nextTurn()
+        assert.lengthOf(seen, 0)
+      } finally {
+        stop()
+      }
+    })
 
   test('T-SHOP-015 a start from the {entryPoint} adds no card')
     .with([{ entryPoint: 'cart' }, { entryPoint: 'checkout' }])
@@ -848,6 +894,46 @@ test.group('T-SHOP-016 sendMessage', (group) => {
       assert.lengthOf(seen, 0)
     } finally {
       stop()
+    }
+  })
+
+  test('T-SHOP-016 a retry after the shop stops being active is 200 with the first message and writes and sends nothing, while a new message is 403', async ({
+    assert,
+  }) => {
+    for (const [status, mode] of [
+      ['suspended', 'frozen'],
+      ['closed', null],
+    ] as const) {
+      const { shop, user, client, conversationId } = await started()
+      const body = { client_message_id: randomUUID(), body: 'Do you have it in black?' }
+      const first = await call(client, 'POST', sendPath(conversationId), body)
+      assert.equal(first.status, 201, first.text)
+      await setShopStatus(shop.id, status, mode)
+      const before = await written(user.id)
+      const timesBefore = await db.from('conversations').where('id', conversationId).firstOrFail()
+      const { seen, stop } = listen()
+      try {
+        // The shop has the message, so its retry answers it as the first call did.
+        const retry = await call(client, 'POST', sendPath(conversationId), body)
+        assert.equal(retry.status, 200, `${status}: ${retry.text}`)
+        assert.deepEqual(retry.body, first.body, status)
+
+        // A new message is refused, as before.
+        const fresh = await call(client, 'POST', sendPath(conversationId), {
+          ...body,
+          client_message_id: randomUUID(),
+        })
+        assert.equal(fresh.status, 403, `${status}: ${fresh.text}`)
+        assert.equal(fresh.body.code, 'SHOP_NOT_ACTIVE', status)
+
+        assert.deepEqual(await written(user.id), before, status)
+        const timesAfter = await db.from('conversations').where('id', conversationId).firstOrFail()
+        assert.deepEqual(timesAfter, timesBefore, status)
+        await nextTurn()
+        assert.lengthOf(seen, 0, status)
+      } finally {
+        stop()
+      }
     }
   })
 

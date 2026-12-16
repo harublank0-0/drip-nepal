@@ -7,9 +7,12 @@ import User from './user.js'
 
 /*
  * docs/04a §14.4 (messaging, proposed; chat part C2). A signed-in customer's
- * conversation with a shop. Actions move `last_*_at` and `*_read_at` with
- * conditional query-builder updates under the row lock (docs/04a §14.4), so
- * this model is for reads and for the insert of a new conversation.
+ * conversation with a shop. The model holds the table's relations only: no
+ * code reads or writes a conversation through it. `startConversation` inserts
+ * the row with the query builder, both times from the database's `now()`;
+ * every later change of `last_*_at` and `*_read_at` is a conditional update in
+ * SQL under the row lock (docs/04a §14.4, §14.5); and the reads are query
+ * builder reads in app/modules/messaging/queries.ts.
  */
 export default class Conversation extends ConversationSchema {
   @belongsTo(() => Shop)

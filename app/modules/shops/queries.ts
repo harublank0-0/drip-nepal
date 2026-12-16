@@ -400,24 +400,16 @@ export async function shopShippingState(
 }
 
 /*
- * A shop's ID by its current slug, in any status, or null: the storefront
- * listing's `shop` filter (docs/06 §6.3; R1-S part 3b), which then reads
- * `product_listings` by `shop_id`. Only an active shop has listing rows.
+ * A shop's ID by its current slug (any case: the column is `citext`), in any
+ * status, or null; an old slug is not followed, as `slug_redirects` serve pages
+ * only. The storefront listing's `shop` filter (docs/06 §6.3; R1-S part 3b)
+ * then reads `product_listings` by `shop_id`, and only an active shop has
+ * listing rows. A customer's `startConversation` (docs/06 §13.8; chat part C2)
+ * finds the shop with it, answers a retry in any status, and then requires an
+ * `active` shop with `shopIsActive`, as the storefront shows no other.
  */
 export async function shopIdBySlug(slug: string): Promise<string | null> {
   const row = await db.from('shops').where('slug', slug).select('id').first()
-  return row ? (row.id as string) : null
-}
-
-/*
- * The `active` shop with this current slug (any case: the column is `citext`), or
- * null for an unknown slug and a shop in any other status: the storefront shows
- * only an `active` shop, so a customer's `startConversation` finds a shop the
- * way the storefront does (docs/06 §13.8; chat part C2). An old slug is not
- * followed, as `slug_redirects` serve pages only.
- */
-export async function activeShopIdBySlug(slug: string): Promise<string | null> {
-  const row = await db.from('shops').where({ slug, status: 'active' }).select('id').first()
   return row ? (row.id as string) : null
 }
 

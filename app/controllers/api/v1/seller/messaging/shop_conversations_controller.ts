@@ -8,7 +8,6 @@ import { sendShopMessage } from '#modules/messaging/actions/send_shop_message'
 import {
   conversationMessage,
   conversationMessages,
-  shopConversation,
   shopConversations,
 } from '#modules/messaging/queries'
 import { assertChatOpen } from '#modules/platform/settings'
@@ -48,10 +47,10 @@ const CONVERSATION_FILTERS = ['all', 'unread'] as const
  * `/seller/{shopSlug}/orders/{shopOrderNumber}`, with the shop's current slug.
  *
  * Every conversation ID is first found with `shop_id` in the query itself, from the seller
- * context and never from input: `conversationMessages` and `sendShopMessage` do it in their own
- * reads, and `markShopConversationRead` here, since `markConversationRead` holds no scope of its
- * own and a message of another shop's conversation must never reach it. Another shop's
- * conversation answers 404 with the body of an unknown ID on all four.
+ * context and never from input: `conversationMessages`, `sendShopMessage` and
+ * `markConversationRead` each do it in their own read, so a message of another shop's
+ * conversation never reaches a write. Another shop's conversation answers 404 with the body of an
+ * unknown ID on all four.
  *
  * - `listShopConversations`: the shop's conversations, newest message first, 20 a page, with
  *   `filter` `all` (the default) or `unread`. Each is a `ShopConversation`, with the item card read
@@ -152,12 +151,9 @@ export default class ShopConversationsController {
     assertKnownMembers(ctx.request.body(), MARK_READ_MEMBERS)
     const input = await ctx.request.validateUsing(markReadValidator)
 
-    const conversationId: string = ctx.params.conversationId
-    // `markConversationRead` has no scope of its own: another shop's conversation is the 404 of an unknown ID before it.
-    if (!(await shopConversation(ctx.shop.id, conversationId))) throw new DomainError('NOT_FOUND')
     await markConversationRead({
-      side: 'shop',
-      conversationId,
+      scope: { shopId: ctx.shop.id },
+      conversationId: ctx.params.conversationId,
       lastMessageId: input.last_message_id,
     })
     return ctx.response.noContent()

@@ -17,9 +17,10 @@ import { sellerContextById } from '#modules/shops/queries'
  * docs/01 FR-SHOP-015, proposed: customers, guests among them, chat with a
  * shop). It holds the names of the live-update channels, the decisions the
  * shop's inbox channel and the conversation's channel need and, since chat
- * part C2, the reads of the conversation tables: one message, a conversation's
- * messages and the customer's conversations, each with the live values of its
- * item cards.
+ * part C2, the reads of the conversation tables: whether a conversation is in
+ * the caller's scope, one message, a conversation's messages, and the
+ * customer's and the shop's lists of conversations, with the live values of
+ * their item cards.
  */
 
 // The channel a shop's seller follows to hear that its inbox changed. The
@@ -54,9 +55,9 @@ export type ConversationMessageRow = {
 }
 
 /*
- * Whose conversations a read may reach: the customer's own, or the shop's
- * (the shop resolved from the path, never from input). The scope is in the
- * query itself, so a message of another customer's or another shop's
+ * Whose conversations a read or a read mark may reach: the customer's own, or
+ * the shop's (the shop resolved from the path, never from input). The scope is
+ * in the query itself, so a message of another customer's or another shop's
  * conversation is simply not found (docs/07 §4.6, T-SEC-006; T-SEC-001).
  */
 export type ConversationScope = { customerUserId: string } | { shopId: string }
@@ -97,9 +98,9 @@ const sortKey = (column: string) =>
   db.raw(`to_char(?? AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS sort_key`, [column])
 
 /*
- * A message of a conversation by its ID, within `scope`, or null.
- * `startConversation` and `sendMessage` read the message their own transaction
- * wrote or found, to answer it.
+ * A message of a conversation by its ID, within `scope`, or null. The controllers of
+ * `startConversation`, `sendMessage` and `sendShopMessage` read the message the action wrote or
+ * found, to answer it.
  */
 export async function conversationMessage(
   scope: ConversationScope,
@@ -120,8 +121,9 @@ export async function conversationMessage(
 /*
  * The conversation `conversationId` when `scope` reaches it, or null: another customer's, another
  * shop's and an unknown ID are the same null (docs/07 §4.6, T-SEC-006; T-SEC-001), which the
- * caller answers with the 404 of an unknown ID. `customer_user_id` and `shop_id` never change,
- * so a plain read before the write that follows is enough.
+ * caller, `conversationMessages` or `markConversationRead`, answers as an unknown ID.
+ * `customer_user_id` and `shop_id` never change, so a plain read before the write that follows is
+ * enough.
  */
 export async function conversationInScope(
   scope: ConversationScope,
@@ -132,11 +134,6 @@ export async function conversationInScope(
   else query.where('shop_id', scope.shopId)
   const row: { id: string; shop_id: string } | null = await query.select('id', 'shop_id').first()
   return row ? { id: row.id, shopId: row.shop_id } : null
-}
-
-// One of the signed-in customer's own conversations (`listConversationMessages`, `markConversationRead`).
-export function customerConversation(customerUserId: string, conversationId: string) {
-  return conversationInScope({ customerUserId }, conversationId)
 }
 
 /*
@@ -351,11 +348,6 @@ export async function myConversations(filters: {
   }
 }
 
-// One of the shop's own conversations (`listShopConversationMessages`, `sendShopMessage`, `markShopConversationRead`).
-export function shopConversation(shopId: string, conversationId: string) {
-  return conversationInScope({ shopId }, conversationId)
-}
-
 /*
  * One conversation as its shop lists it (`listShopConversations`; 04a §14.4; 07 §5.2 rule 5): the
  * customer as a display name and nothing else of them, where it started, the time of its newest
@@ -377,7 +369,7 @@ export type ShopConversationRow = {
 
 // A customer message newer than the shop's read mark, or a shop that has not read at all: `unread`, and the `unread` filter.
 const SHOP_UNREAD_SQL = `(c.shop_read_at IS NULL OR c.last_customer_message_at > c.shop_read_at)`
-const SHOP_UNREAD_COLUMN = `(c.shop_read_at IS NULL OR c.last_customer_message_at > c.shop_read_at) AS unread`
+const SHOP_UNREAD_COLUMN = `${SHOP_UNREAD_SQL} AS unread`
 
 /*
  * The shop's conversations, newest message first by `(last_message_at, id)` on

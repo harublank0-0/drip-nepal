@@ -9,7 +9,6 @@ import { startConversation } from '#modules/messaging/actions/start_conversation
 import {
   conversationMessage,
   conversationMessages,
-  customerConversation,
   myConversations,
 } from '#modules/messaging/queries'
 import { assertChatOpen } from '#modules/platform/settings'
@@ -38,12 +37,14 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  * Every call takes a point of `api_user` from the API limits middleware when a user is signed in
  * (06 §9.1). The order of checks of 06 §13.8 on a write: the signed-in user (401); the chat
  * switch, read uncached (503 `PROVIDER_UNAVAILABLE`, "Chat is paused."); the query string and
- * the body (422); then the action's own: the shop or the conversation in the caller's scope
- * (404), and for `sendMessage` the conversation's shop (403 `SHOP_NOT_ACTIVE`). A refused call
- * writes nothing and sends no signal.
+ * the body (422); then the action's own: the shop by its slug, in any status, or the
+ * conversation in the caller's scope (404); a retry; then for `startConversation` the shop's
+ * status (404) and the item (422, 404), and for `sendMessage` the conversation's shop (403
+ * `SHOP_NOT_ACTIVE`). A refused call writes nothing and sends no signal.
  *
  * Neither write is ⚷ (06 §7.7): a `client_message_id` that the conversation already holds answers
- * 200 with the first message and writes and sends nothing else. No answer carries the author's
+ * 200 with the first message and writes and sends nothing else, before the shop's status or the
+ * item is checked, so a retry answers as its first call did. No answer carries the author's
  * user: a message is `messageJson`.
  *
  * - `startConversation`: 201 `{ data: { conversation_id, message } }` for a new conversation,
@@ -66,9 +67,9 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  *   cursor leading to older ones. Each is a `ConversationMessage`; an order card links the
  *   customer's `/account/orders/{orderNumber}`.
  * - `markConversationRead`: the body is `{ last_message_id }`; 204. The order of checks is the
- *   writes' (06 §13.8): the user (401), the chat switch (503), the body (422), the conversation
- *   (404), then the action's own: the message must belong to the conversation (422).
- *   It is never refused because of the shop's status (ruling R10).
+ *   writes' (06 §13.8): the user (401), the chat switch (503), the body (422), then the action's
+ *   own: the conversation in the customer's scope (404) and the message, which must belong to it
+ *   (422). It is never refused because of the shop's status (ruling R10).
  */
 export default class ConversationsController {
   async startConversation(ctx: HttpContext) {
@@ -189,11 +190,9 @@ export default class ConversationsController {
     assertKnownMembers(ctx.request.body(), MARK_READ_MEMBERS)
     const input = await ctx.request.validateUsing(markReadValidator)
 
-    const conversationId: string = ctx.params.conversationId
-    if (!(await customerConversation(user.id, conversationId))) throw new DomainError('NOT_FOUND')
     await markConversationRead({
-      side: 'customer',
-      conversationId,
+      scope: { customerUserId: user.id },
+      conversationId: ctx.params.conversationId,
       lastMessageId: input.last_message_id,
     })
     return ctx.response.noContent()

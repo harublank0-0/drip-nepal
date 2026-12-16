@@ -265,7 +265,12 @@ test.group('T-SHOP-018 assertLiveChannelPattern', () => {
       { label: 'no text', pattern: '' },
     ])
     .run(({ assert }, { pattern }) => {
-      assert.throws(() => assertLiveChannelPattern(pattern), InvariantViolation, 'live channel')
+      // The message names the pattern it refused, in quotes, so an empty one shows as "".
+      assert.throws(
+        () => assertLiveChannelPattern(pattern),
+        InvariantViolation,
+        `live channel pattern "${pattern}"`
+      )
       // A pattern it refuses is one `matchesLiveChannel` reads as matching nothing.
       assert.isFalse(matchesLiveChannel(pattern, pattern))
       assert.isFalse(matchesLiveChannel('chat/shops/x', pattern))

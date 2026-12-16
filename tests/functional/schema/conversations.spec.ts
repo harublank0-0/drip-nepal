@@ -139,7 +139,8 @@ test.group('T-SHOP-120 conversations', () => {
       insertConversationRow(
         conversationValues(shopId, customerUserId, { last_customer_message_at: null })
       ),
-      { code: '23502' },
+      // PostgreSQL's words: the message starts with the insert's SQL, which names the column too.
+      { code: '23502', message: /null value in column "last_customer_message_at"/ },
       'no last_customer_message_at'
     )
   })

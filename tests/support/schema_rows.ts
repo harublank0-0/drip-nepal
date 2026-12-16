@@ -433,7 +433,8 @@ export function conversationValues(shopId: string, customerUserId: string, value
   }
 }
 
-// A conversation of a new customer with `shopId`; `values` overrides columns.
+// A conversation of a new customer with `shopId`; `values` overrides columns, and the reference
+// holds the row as inserted, so a `shop_id` in `values` is its shop.
 export async function insertConversation(
   shopId: string,
   values: Row = {}
@@ -442,8 +443,12 @@ export async function insertConversation(
   const [row] = await db
     .table('conversations')
     .insert(conversationValues(shopId, customerUserId, values))
-    .returning('id')
-  return { id: row.id as string, shopId, customerUserId }
+    .returning(['id', 'shop_id', 'customer_user_id'])
+  return {
+    id: row.id as string,
+    shopId: row.shop_id as string,
+    customerUserId: row.customer_user_id as string,
+  }
 }
 
 // The columns of a text message of the customer in `conversation` (docs/04a §14.5), with a fresh

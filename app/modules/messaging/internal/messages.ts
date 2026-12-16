@@ -36,13 +36,13 @@ const MOVE_TIMES: Record<MessageAuthorSide, string> = {
          last_customer_message_at = m.created_at,
          customer_read_at = m.created_at
     FROM conversation_messages m
-   WHERE m.id = ? AND c.id = ?`,
+   WHERE m.id = ? AND m.conversation_id = c.id AND c.id = ?`,
   shop: `UPDATE conversations c
      SET last_message_at = m.created_at,
          last_shop_message_at = m.created_at,
          shop_read_at = m.created_at
     FROM conversation_messages m
-   WHERE m.id = ? AND c.id = ?`,
+   WHERE m.id = ? AND m.conversation_id = c.id AND c.id = ?`,
 }
 
 export type NewMessage = {

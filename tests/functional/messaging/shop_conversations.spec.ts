@@ -44,7 +44,8 @@ import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
  * - T-SHOP-017, `sendShopMessage`: the message, the times it moves, the signals, a repeated
  *   `client_message_id`, the body's refusals, and the customer's `unread`.
  * - T-SHOP-017, `markShopConversationRead`: the mark moves to the message's own `created_at`, only
- *   forward, with a signal only when it moved; a message of another conversation is 422.
+ *   forward, with a signal only when it moved; an item card's ID moves it to the card's own
+ *   `created_at`; a message of another conversation is 422.
  * - T-SHOP-017, `chat_enabled` off: the reads answer, the writes are 503 "Chat is paused.", after
  *   the permission and the gate and before the body.
  * - T-SHOP-017, privacy: the text of every seller answer and of every signal holds neither the
@@ -1045,6 +1046,46 @@ test.group('T-SHOP-017 markShopConversationRead', (group) => {
       // The customer's page: what the shop has read up to, which "Seen" is drawn from.
       const seenByCustomer = await customersView(client, conversation.id)
       assert.isNotNull(seenByCustomer?.shop_read_at)
+    } finally {
+      stop()
+    }
+  })
+
+  test('T-SHOP-017 an item card’s ID is a mark too: the mark moves to the card’s own created_at, and the message after the card stays unread', async ({
+    assert,
+  }) => {
+    const { shop, owner } = await sellerShop()
+    const product = await listed(shop, { title: 'Linen kurta' })
+    const { user } = await chatCustomer()
+    // A start from the product page, as `startConversation` writes it: the card, then the message.
+    const at = await dbNow()
+    const conversation = await conversationOf(shop, user.id, { at, startedFrom: 'product' })
+    const card = await cardIn(conversation, new Date(at.getTime() - 1), {
+      product_id: product.productId,
+    })
+    const mark = (messageId: string) =>
+      send(owner, 'POST', readPath(shop.slug, conversation.id), { last_message_id: messageId })
+    const { seen, stop } = listen()
+    try {
+      const marked = await mark(card)
+      assert.equal(marked.status, 204, marked.text)
+      assert.isTrue(await shopMarkIsAt(conversation.id, card))
+      await nextTurn()
+      const signal = { type: 'read', conversation_id: conversation.id }
+      assert.deepEqual(signalsOf(seen), [
+        [`chat/conversations/${conversation.id}`, signal],
+        [`chat/shops/${shop.id}`, signal],
+      ])
+      // The customer's message is newer than the card, so the conversation is still unread.
+      const list = await send(owner, 'GET', LIST(shop.slug))
+      assert.isTrue(list.body.data[0].unread)
+
+      // The message itself moves the mark on and clears it.
+      const read = await mark(conversation.messageId)
+      assert.equal(read.status, 204, read.text)
+      assert.isTrue(await shopMarkIsAt(conversation.id, conversation.messageId))
+      const after = await send(owner, 'GET', LIST(shop.slug))
+      assert.isFalse(after.body.data[0].unread)
     } finally {
       stop()
     }
