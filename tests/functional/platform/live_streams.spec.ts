@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { test } from '@japa/runner'
+import type { HttpContext } from '@adonisjs/core/http'
 import transmit from '@adonisjs/transmit/services/main'
 import { shopInboxChannel } from '#modules/messaging/queries'
 import {
@@ -8,6 +9,7 @@ import {
   markLiveDraining,
   reserveLiveStream,
   resetLiveStreams,
+  setLiveStreamTimers,
 } from '#modules/platform/live_streams'
 import { clientNetwork } from '#modules/platform/rate_limits'
 import { resetChatEnabledCache } from '#modules/platform/settings'
@@ -24,7 +26,8 @@ import {
 } from '#tests/support/live'
 import { captureLogs } from '#tests/support/logs'
 import { addMember, createOwnerShop } from '#tests/support/shops'
-import { FakeResponse } from '#tests/support/stream_fakes'
+import { FakeResponse, fakeTimers } from '#tests/support/stream_fakes'
+import { openStream } from '#start/routes/live'
 
 /*
  * T-SHOP-014 and T-OPS-028 over HTTP, on the real `/__transmit/*` routes (ADR-0021, chat part C2;
@@ -45,6 +48,12 @@ import { FakeResponse } from '#tests/support/stream_fakes'
  *   `reason`, and no `uid`, user ID or network. The caps of the user and of the network are filled
  *   with fake responses for the log test, since 100 real streams from one network would meet the
  *   60 requests a minute of `live_ip`; the cap of the user is also met with real streams in its own test.
+ * - T-OPS-028, on the age and on a closed request: a real stream is ended at its age, on the fake
+ *   clock of `setLiveStreamTimers`, which ends the client's stream, releases its `uid` in the
+ *   registry and in the library, and lets the `uid` open again; and a request whose connection
+ *   closed while the setting was read (its response is destroyed before the reserve) is neither
+ *   recorded nor handed to the library, where the library would keep a stream whose `close` has
+ *   fired and would never forget it.
  * The registry itself is tested in tests/unit/platform/live_streams.spec.ts.
  *
  * The streams a test opens are aborted, and its clients' `live_ip` keys deleted, when it is over;
@@ -87,7 +96,7 @@ function track(client: Guest) {
  * An `events` request from `client` for `uid`, with the answer. A stream that opens is closed when
  * the test is over, or by `close()` before.
  */
-async function open(client: Guest, uid = randomUUID()) {
+async function open(client: Guest, uid: string = randomUUID()) {
   const controller = new AbortController()
   opened.push({ uid, controller })
   track(client)
@@ -118,6 +127,30 @@ function fill(opener: string, network: string, count: number) {
     for (const response of fakes) response.close()
   })
 }
+
+// How a stream's body ends: 'done' when the server finished it, 'error' when it cut the connection, 'open' after 5 seconds.
+async function endOf(reader: ReadableStreamDefaultReader<Uint8Array>) {
+  let timer: NodeJS.Timeout | undefined
+  const timeout = new Promise<'open'>((resolve) => {
+    timer = setTimeout(() => resolve('open'), 5_000)
+  })
+  const ended = (async () => {
+    try {
+      let chunk = await reader.read()
+      while (!chunk.done) chunk = await reader.read()
+      return 'done' as const
+    } catch {
+      return 'error' as const
+    }
+  })()
+  try {
+    return await Promise.race([ended, timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+const MINUTE = 60_000
 
 const noHttpErrors = (lines: readonly { message: string }[]) =>
   lines.filter((line) => line.message === 'http.error')
@@ -398,6 +431,91 @@ test.group('T-OPS-028 open live streams over HTTP', (group) => {
     const over = await open(client)
     assert.equal(over.response.status, 429)
     assert.equal(((await over.response.json()) as Record<string, unknown>).code, 'RATE_LIMITED')
+  })
+
+  test('T-OPS-028 a real stream is ended at its age: the client’s stream ends, the uid is released in the registry and the library, and the same uid opens again', async ({
+    assert,
+  }) => {
+    const { client, userId } = await newSignedInUser()
+    // The clock is the registry's own, so the age passes by hand; it is put back, after the streams are released, when the test is over.
+    const clock = fakeTimers()
+    resetLiveStreams()
+    setLiveStreamTimers(clock.timers)
+    undo.push(() => setLiveStreamTimers(null))
+
+    const uid = randomUUID()
+    const stream = await open(client, uid)
+    assert.equal(stream.response.status, 200)
+    assert.equal(liveStreamOpener(uid), `user:${userId}`)
+    assert.include(heldStreamUids(), uid)
+    assert.equal(clock.pendingTimeouts(), 1, 'one age timer, on the fake clock')
+    const reader = stream.response.body!.getReader()
+
+    // The latest age is 35 minutes: by then every stream has been ended.
+    clock.tick(35 * MINUTE)
+    assert.equal(await endOf(reader), 'done', 'the client’s stream is still open at its age')
+    assert.isTrue(
+      await until(() => liveStreamOpener(uid) === null),
+      'the registry still holds the uid'
+    )
+    assert.isTrue(
+      await until(() => !heldStreamUids().includes(uid)),
+      'the library still holds the uid'
+    )
+    assert.equal(clock.pendingIntervals(), 0, 'the last stream stops the count')
+
+    const again = await open(client, uid)
+    assert.equal(again.response.status, 200)
+    assert.equal(liveStreamOpener(uid), `user:${userId}`)
+  })
+
+  test('T-OPS-028 a request whose connection closed while the setting was read reaches neither the registry nor the library', async ({
+    assert,
+  }) => {
+    const uid = randomUUID()
+    const calls = { next: 0, answers: 0, logs: 0 }
+    const context = (response: FakeResponse) =>
+      ({
+        request: { input: () => uid, ip: () => '198.51.100.9' },
+        response: {
+          response: response.response,
+          badRequest: () => {
+            calls.answers += 1
+          },
+          serviceUnavailable: () => {
+            calls.answers += 1
+          },
+        },
+        auth: { user: { id: 'closed-request-user' } },
+        logger: {
+          info: () => {
+            calls.logs += 1
+          },
+        },
+      }) as unknown as HttpContext
+    const next = async () => {
+      calls.next += 1
+    }
+
+    // The control: a response that is still open is admitted, recorded and handed to the library.
+    const live = new FakeResponse()
+    undo.push(() => live.close())
+    await openStream(context(live), next)
+    assert.equal(calls.next, 1)
+    assert.equal(liveStreamOpener(uid), 'user:closed-request-user')
+    live.close()
+    assert.isNull(liveStreamOpener(uid))
+
+    // The response of a request whose client has gone: `close` has fired, so nothing would ever release a stream.
+    const gone = new FakeResponse()
+    gone.close()
+    const result = await openStream(context(gone), next)
+    assert.isUndefined(result)
+    assert.equal(calls.next, 1, 'the library is not reached')
+    assert.equal(calls.answers, 0, 'nobody is answered')
+    assert.equal(calls.logs, 0, 'and nothing is logged')
+    assert.isNull(liveStreamOpener(uid))
+    assert.notInclude(heldStreamUids(), uid)
   })
 
   test(

@@ -1,4 +1,3 @@
-import type { ServerResponse } from 'node:http'
 import app from '@adonisjs/core/services/app'
 import logger from '@adonisjs/core/services/logger'
 import transmit from '@adonisjs/transmit/services/main'
@@ -38,6 +37,17 @@ export const LIVE_STREAM_LIMITS = {
 } as const
 
 export type LiveStreamRefusal = 'uid_held' | 'opener_cap' | 'network_cap'
+
+/*
+ * What the registry uses of a response, declared here and not imported from `node:http`, which
+ * only a module's `providers/` folder may import (T-SEC-016, docs/07 TM-13): whether it is gone,
+ * how to end it, and when it closes. A Node `ServerResponse` is one, and so is a test's fake.
+ */
+export type LiveStreamResponse = {
+  readonly destroyed: boolean
+  end(): unknown
+  once(event: 'close', listener: () => void): unknown
+}
 
 /*
  * The timers and the dice the registry uses, in one place so that a unit test can
@@ -124,13 +134,15 @@ function forget(uid: string, record: OpenStream) {
  * cleared, when the response emits `close`, which Node does after every response, however it
  * ended. A response that has closed already will not emit it again, so nothing is recorded
  * for it, where a record would hold its `uid` and a place under both caps until the process
- * stops.
+ * stops. The `events` route never gets this far with such a response, since it must not hand it
+ * to the library either (start/routes/live.ts); this is the second net, and for it `null` means
+ * only that nothing was refused.
  */
 export function reserveLiveStream(stream: {
   uid: string
   opener: string
   network: string
-  response: ServerResponse
+  response: LiveStreamResponse
 }): LiveStreamRefusal | null {
   const { uid, opener, network, response } = stream
   if (streams.has(uid)) return 'uid_held'

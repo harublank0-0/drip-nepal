@@ -1,6 +1,5 @@
 import { EventEmitter } from 'node:events'
-import type { ServerResponse } from 'node:http'
-import type { LiveStreamTimers } from '#modules/platform/live_streams'
+import type { LiveStreamResponse, LiveStreamTimers } from '#modules/platform/live_streams'
 
 /*
  * Fakes for the tests of the open-stream registry (`#modules/platform/live_streams`, T-OPS-028):
@@ -24,9 +23,9 @@ export class FakeResponse extends EventEmitter {
     this.emit('close')
   }
 
-  // The same object as the type the registry takes.
-  get response() {
-    return this as unknown as ServerResponse
+  // The same object, as the type the registry takes.
+  get response(): LiveStreamResponse {
+    return this
   }
 }
 

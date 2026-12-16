@@ -123,9 +123,10 @@ function openerOf(ctx: HttpContext): string | null {
 /*
  * The checks of an `events` request, in the order of docs/06 §2.5 "Streams". The registry
  * records the stream in the call that admits it, so a request that passes is already counted
- * when the library opens the stream, and one that is refused has recorded nothing.
+ * when the library opens the stream, and one that is refused has recorded nothing. Exported
+ * for the test of the closed request (T-OPS-028), which calls it with a fake context.
  */
-async function openStream(ctx: HttpContext, next: NextFn) {
+export async function openStream(ctx: HttpContext, next: NextFn) {
   const { request, response } = ctx
   if (liveDraining()) {
     logRefusal(ctx, 'draining')
@@ -140,6 +141,13 @@ async function openStream(ctx: HttpContext, next: NextFn) {
     logRefusal(ctx, 'draining')
     return response.serviceUnavailable()
   }
+  /*
+   * The client may have gone while the session or the setting was read. Its response has emitted
+   * `close` and will not again, so the library, which forgets a stream on that event, would keep
+   * the stream for good: a ghost that takes a ping every 30 seconds and sits outside both caps. A
+   * closed request gets nothing, no stream and no log line: there is nobody to answer.
+   */
+  if (response.response.destroyed) return
   const opener = openerOf(ctx)
   if (opener === null) {
     logRefusal(ctx, 'no_opener')
