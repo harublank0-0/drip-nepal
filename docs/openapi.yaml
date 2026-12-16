@@ -8380,12 +8380,14 @@ paths:
         path).
         Checks, in this order: the signed-in user; the chat switch, read uncached: while
         `chat_enabled` (proposed) is off, 503 `PROVIDER_UNAVAILABLE` with `detail` "Chat is
-        paused." and no `Retry-After`; the body (422 `VALIDATION_FAILED`: the text rule of 06
-        §13.8, an unknown `entry_point`, an `item` that does not agree with it); `shop_slug`, an
-        `active` shop's current slug, else 404 `NOT_FOUND` as for an unknown shop; the item: a
-        product listed in that shop (`product_listings`), else 422 on `item.product_public_id`,
-        or a shop order of the caller's own order in that shop that the shop can see (07 §5.2
-        rule 0), else 404 with the body of an unknown number.
+        paused." and no `Retry-After`; the body (422 `VALIDATION_FAILED`: the text rule of
+        `MessageBody`; `enum` on an unknown `entry_point`; `item_mismatch` on `item` for an
+        item that does not agree with it, and `required` for a missing item or item ID);
+        `shop_slug`, an `active` shop's current slug, else 404 `NOT_FOUND` as for an unknown
+        shop; the item: a product listed in that shop (`product_listings`), else 422
+        `not_listed` on `item.product_public_id`, or a shop order of the caller's own order in
+        that shop that the shop can see (07 §5.2 rule 0), else 404 with the body of an unknown
+        number.
         Effects, in one transaction under an advisory lock on the pair (shop, customer): the
         customer's newest conversation with the shop is reused (200), or one is created with
         `started_from` = `entry_point` (201). Under the conversation's row lock, a
@@ -8652,9 +8654,10 @@ paths:
         `PROVIDER_UNAVAILABLE` ("Chat is paused.") while `chat_enabled` (proposed) is off; 422
         for the body; 404 for a conversation that is not the caller's. A mark changes only the
         customer's own read state, so it is never refused because the shop is not `active`.
-        `last_message_id` is the newest message the page showed; one that is not a message of
-        this conversation is 422 on `last_message_id`, and nothing changes.
-        Effect: one conditional `UPDATE` moves `customer_read_at` to that message's `created_at`
+        `last_message_id` is the newest message the page showed, and an item card's ID is
+        accepted as well; one that is neither a message nor a card of this conversation is 422
+        `invalid` on `last_message_id`, and nothing changes.
+        Effect: one conditional `UPDATE` moves `customer_read_at` to that row's `created_at`
         only if it is later, never to "now", so a message that arrived after the page drew stays
         unread. Only when it moved, the signal `{ type: 'read', conversation_id }` goes after the
         commit to `chat/shops/{shopId}` and `chat/conversations/{conversationId}`, and the shop's
@@ -8916,8 +8919,9 @@ paths:
         `shop.messages.reply`; the gate `messages_view`, as the reads, since a mark changes only
         the shop's own read state, so a `suspended` shop's members mark too (07 §4.4). Then 503
         while `chat_enabled` (proposed) is off, 422 for the body, and 404 for a conversation of
-        another shop. `last_message_id` is the newest message the page showed; one that is not a
-        message of this conversation is 422 on `last_message_id`. Effect as
+        another shop. `last_message_id` is the newest message the page showed, and an item
+        card's ID is accepted as well; one that is neither a message nor a card of this
+        conversation is 422 `invalid` on `last_message_id`. Effect as
         `markConversationRead`, on `shop_read_at`: any member's mark is the shop's, and it only
         moves forward; the signal `read` goes to both channels only when it moved. A mark the
         page sends by itself, for a message that arrived in an open conversation, carries
@@ -14177,14 +14181,18 @@ components:
       description: |
         A message's text (06 §13.8): the server trims it and normalises it to NFC, then it must
         hold 1 to 2,000 characters, counted in code points as PostgreSQL's `char_length` counts
-        them, and no NUL; otherwise 422 `VALIDATION_FAILED` on `body`. Plain text.
+        them, and no NUL; otherwise 422 `VALIDATION_FAILED` on `body`: `required` for an empty
+        text or one of spaces only, since the body parser trims every string and turns an empty
+        one into null before the validator runs (06 §3.5); `max_length` for more than 2,000
+        characters; `invalid_character` for a NUL. Plain text.
       minLength: 1
     StartConversationRequest:
       type: object
       description: |
         `startConversation` (06 §13.8). `item` must agree with `entry_point`: a product for
         `product`, a shop order for `order`, `null` for `cart` and `checkout`; anything else is
-        422 `VALIDATION_FAILED`. `client_message_id` is a UUID the client draws for the message
+        422 `VALIDATION_FAILED`, `item_mismatch` on `item`, or `required` for a missing item or
+        item ID. `client_message_id` is a UUID the client draws for the message
         (`crypto.randomUUID()`) and sends again with every retry of it.
       additionalProperties: false
       required: [shop_slug, entry_point, item, client_message_id, body]
@@ -14199,7 +14207,7 @@ components:
         item:
           oneOf:
             - type: object
-              description: The product asked about, listed in the shop, else 422 on `item.product_public_id`.
+              description: The product asked about, listed in the shop, else 422 `not_listed` on `item.product_public_id`.
               additionalProperties: false
               required: [type, product_public_id]
               properties:
@@ -14237,8 +14245,10 @@ components:
       type: object
       description: |
         `markConversationRead` and `markShopConversationRead` (06 §13.8): the newest message the
-        page showed. The side's read time moves to its `created_at`, only forward; a message of
-        another conversation is 422 on `last_message_id`.
+        page showed; an item card's ID is accepted as well. The side's read time moves to that
+        row's `created_at`, only forward. An ID that is neither a message nor a card of this
+        conversation is 422 `invalid` on `last_message_id`, the same answer for a message of
+        another conversation and for an unknown ID.
       additionalProperties: false
       required: [last_message_id]
       properties:
@@ -15243,3 +15253,9 @@ components:
 #     `ServiceUnavailable` answer gains the chat-paused example, and `Retry-After` and
 #     `ProblemCode` say that chat's switch sends no `Retry-After`. The two read marks answer
 #     204 (06 §3.4, §3.7). A product card's price is Money (06 §3.3), not a bare integer.
+# 95. Chat's 422 item codes (2026-12-16; 06 note 114): the descriptions of `startConversation`
+#     and `StartConversationRequest` name `item_mismatch` and `required` on `item` and
+#     `not_listed` on `item.product_public_id`; `MessageBody` names `required` (an empty or
+#     blank text, which the body parser turns into null), `max_length` and
+#     `invalid_character` (a NUL); `MarkReadRequest` and the two read marks name `invalid` on
+#     `last_message_id` and accept an item card's ID, as the code does.

@@ -245,7 +245,52 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
-Not an OD — Decided 2026-12-16 by product owner (1); by Claude, for the product owner to confirm (2, 3): live stream
+Not an OD — Decided 2026-12-16 by Claude, under the product owner's approval of the plan: chat's conversations, seven rulings
+Ruling: (1) The two read marks, `markConversationRead` and `markShopConversationRead`,
+        answer 204 with no body, as a `DELETE` and `logOut` do (06 §3.4 and §3.7).
+        (2) A customer's `sendMessage` to a conversation whose shop is not `active`
+        answers 403 `SHOP_NOT_ACTIVE` without the `shop_status` and `suspension_mode`
+        extensions, and `startConversation` answers 404 for such a shop's slug.
+        (3) A signed-in user whose email is not verified yet (`pending_verification`)
+        may chat.
+        (4) Neither read mark is refused because of the shop's status:
+        `markConversationRead` checks none, and `markShopConversationRead` takes the
+        reads' gate, `messages_view`, not `messages_reply`. Both still answer the 503 of
+        chat's switch.
+        (5) `conversation_messages` carries its conversation's `shop_id`, copied from the
+        locked conversation row, and references its conversation, its product and its
+        shop order by composite keys with it (04 §2.5, INV-02).
+        (6) A product card's `price` is Money or null (`price: Money | null`, the lowest
+        variant price).
+        (7) Every chat write reads `chat_enabled` uncached, through `assertChatOpen`,
+        built as the checkout kill switch's `assertCheckoutOpen`: a switch turned off
+        during an incident stops the next call, and a failed read fails the call.
+Evidence: The product owner approved chat part C2's plan on 2026-12-16 and asked Claude to
+          carry out its recommendations. Claude made these calls under that approval
+          while writing and building the plan's second pull request, where the plan was
+          silent or less precise than the documents, each by a rule the documents
+          already held. (1) The plan's marks answer 204, which 06 §3.4 allowed only for
+          `DELETE` and `logOut`; a mark returns nothing its caller needs. (2) The
+          storefront shows a customer no shop that is not `active` (404), so a customer
+          learns nothing of its status; the two extensions are the seller surface's (06
+          §4.4). (3) 06 §2.2 opens the customer surface to `pending_verification` users
+          and asks for a verified email only at checkout, shop application and
+          invitation acceptance; the approved design asks for none in chat. (4) The
+          plan's rule that each side writes only while the shop is `active` covered the
+          marks too; but a mark changes only its reader's own state, and refusing it
+          would leave a suspended shop's conversations unread for good. (5) The plan's
+          plain foreign keys would have let a card name another shop's product or shop
+          order; 04 §2.5 makes such a row impossible to store. (6) The plan's
+          `price_minor` and `currency` pair is not the Money of 06 §3.3. (7) The plan read
+          the pages' 30-second cache (`chatEnabled`); 04a §15.1 has chat's operations read
+          the setting uncached, and 11 §10.16 has the writes refused at once. The product
+          owner may overrule any of them.
+ADR: none
+Docs updated: 04 §2.5, §2.6 and §16.2; 04a §11.2, §14.4, §14.5 and §15.1; 06 §2.2, §3.4,
+              §3.7, §4.4, §5.2 and §13.8; 07 §4.4; 10 §6; openapi.yaml (chat part C2)
+              |  Status: Decided
+
+Not an OD — Decided 2026-12-16 by product owner: live stream
 Ruling: (1) While `chat_enabled` is off, `GET /__transmit/events` refuses a new live-update
         stream, and streams already open end at their maximum age (12 §9, C2 item (d)).
         (2) No new problem code. The stream's refusals while chat is off and while the web
@@ -259,16 +304,18 @@ Ruling: (1) While `chat_enabled` is off, `GET /__transmit/events` refuses a new 
         test account, and turns chat off again if either fails.
 Evidence: The product owner approved chat part C2's plan on 2026-12-16, which included
           (1), and asked Claude to carry out the plan's recommendations. Claude made (2)
-          and (3) under that approval, for the product owner to confirm. (2): the plan
-          gave the chat switch a new code, `CHAT_DISABLED`, and the drain `SERVICE_BUSY`;
-          both are proposed codes, and 09 §5.2 forbids throwing a proposed code until it
-          is adopted (`DomainError` refuses one at run time). (3): with (1), and with a
-          stream that opens only for a signed-in user, the stream can no longer be
-          checked before the switch is turned on, as part 7 had it.
+          and (3) under that approval, and the product owner confirmed both the same day
+          ("decision looks good. go ahead"). (2): the plan gave the chat switch a new
+          code, `CHAT_DISABLED`, and the drain `SERVICE_BUSY`; both are proposed codes,
+          and 09 §5.2 forbids throwing a proposed code until it is adopted (`DomainError`
+          refuses one at run time). (3): with (1), and with a stream that opens only for
+          a signed-in user, the stream can no longer be checked before the switch is
+          turned on, as part 7 had it.
 ADR: ADR-0021, edited 2026-12-16 (decision 5, Consequences and Verification); no new ADR.
 Docs updated: 00 §8; 06 §2.2, §2.5 and §5.2; 07 §4.8 and TM-24; 10 §6 (`T-OPS-028`);
-              11 §4.5, §7.3 and §10.16; 12 §9; this register (§3.1, §3.2, §5)
-              |  Status: Decided; (2) and (3) wait for the product owner's confirmation
+              11 §4.5, §7.3 and §10.16; 12 §9; this register (§3.1, §3.2, §5); with the
+              confirmation, the notes 00 51, 06 112, 07 108, 11 145, 12 138 and risks 84
+              |  Status: Decided; (2) and (3) confirmed by the product owner 2026-12-16
 
 Not an OD — Decided 2026-12-15 by product owner: customer–shop chat
 Ruling: Customers chat with a shop in writing on DripNepal (01 FR-SHOP-015, proposed), so
@@ -1819,4 +1866,5 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 81. **Customer–shop chat (2026-12-15).** §2.3 logs the product owner's decisions on chat, not an OD: guests chat with a name, an email and a code; text, up to 5 photos and emoji; staff read a chat only after a report; 12 months; Transmit; and the launch waits for chat ([01 note 67](01-product-requirements.md#consistency-notes-for-editor), [12 note 134](12-roadmap-and-backlog.md#consistency-notes-for-editor)). §3 adds VX-19, whether Cloudflare and Caddy pass an event stream unbuffered and keep it open, checked at go-live, and VX-08 asks whether chats about an order are transaction records; §3.2's packs name both, and §5's R1-S row names VX-19. [00 §8](00-context-assumptions-and-questions.md#8-external-facts-requiring-verification-vx-01--vx-15) summarises VX-19 in a row of its own, and [00 §7.3](00-context-assumptions-and-questions.md#73-what-blocks-which-milestone) names it among the R1-S blockers ([00 note 49](00-context-assumptions-and-questions.md#consistency-notes-for-editor)). The header counts VX-01 to VX-19; §3's heading keeps "VX-15" so that the links to its anchor stay.
 82. **Chat part C1 built (2026-12-15).** [ADR-0021](adr/0021-live-updates-transmit-sse.md) is written and Accepted, so §2.3's chat entry names it with its date, VX-19's row links it, and the entry's "Docs updated" line names 00, which the decision changed too (note 81), and the documents chat part C1 changed. VX-19 stays Open: it is checked on the production host at go-live. §3.2's packs and §5's R1-S row mark FR-SHOP-015 and `chat_enabled` as proposed ([01 note 68](01-product-requirements.md#consistency-notes-for-editor), [12 note 135](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
 83. **VX-19's check covers compression (2026-12-15).** §3.1's VX-19 row and §3.2's tech lead pack say that the stream is checked from a browser or with `curl -N --compressed` as well as with plain `curl -N`: Caddy compresses answers, and plain `curl -N` asks for no compression, so it alone would miss a stream that compression holds back. VX-19 stays Open ([11 note 141](11-deployment-and-operations.md#consistency-notes-for-editor)).
-84. **VX-19 is checked with chat on (2026-12-16, chat part C2).** Since chat part C2 a live-update stream opens only for a signed-in user while `chat_enabled` (proposed) is on, so VX-19 can no longer be checked before the switch is turned on (§2.3, 2026-12-16). §3.1's VX-19 row and §3.2's tech lead pack now say that the stream is checked with a signed-in test account right after `chat_enabled` is turned on, and that chat is turned off again if the check fails; §5's R1-S row says that it is checked right after the switch is turned on, which goes off again if it fails. VX-19 stays Open ([12 note 138](12-roadmap-and-backlog.md#consistency-notes-for-editor), [00 note 51](00-context-assumptions-and-questions.md#consistency-notes-for-editor)).
+84. **VX-19 is checked with chat on (2026-12-16, chat part C2).** Since chat part C2 a live-update stream opens only for a signed-in user while `chat_enabled` (proposed) is on, so VX-19 can no longer be checked before the switch is turned on (§2.3, 2026-12-16; the product owner confirmed this order the same day). §3.1's VX-19 row and §3.2's tech lead pack now say that the stream is checked with a signed-in test account right after `chat_enabled` is turned on, and that chat is turned off again if the check fails; §5's R1-S row says that it is checked right after the switch is turned on, which goes off again if it fails. VX-19 stays Open ([12 note 138](12-roadmap-and-backlog.md#consistency-notes-for-editor), [00 note 51](00-context-assumptions-and-questions.md#consistency-notes-for-editor)).
+85. **The live-stream rulings confirmed, and the conversations' rulings logged (2026-12-16, chat part C2).** The product owner confirmed rulings (2) and (3) of §2.3's 2026-12-16 live-stream entry the same day ("decision looks good. go ahead"): no new problem code for the stream's refusals and chat's switch, and part 7 turning `chat_enabled` (proposed) on before the VX-19 check. The entry's heading, Evidence and Status now say that the product owner decided it, and note 84 and the notes that cite the entry name the confirmation ([00 note 51](00-context-assumptions-and-questions.md#consistency-notes-for-editor), [06 note 112](06-api-design.md#consistency-notes-for-editor), [07 note 108](07-security-threat-model-and-permissions.md#consistency-notes-for-editor), [11 note 145](11-deployment-and-operations.md#consistency-notes-for-editor), [12 note 138](12-roadmap-and-backlog.md#consistency-notes-for-editor)). §2.3 also logs, as a "Not an OD" entry, seven calls Claude made under the product owner's approval of chat part C2's plan while building its second pull request: the read marks answer 204; a customer's `SHOP_NOT_ACTIVE` names no shop status; a `pending_verification` user may chat; neither read mark is refused for the shop's status; `conversation_messages` carries `shop_id` with composite keys; a product card's price is Money or null; and the chat writes read the switch uncached through `assertChatOpen`. Each follows a rule the documents already held, and the product owner may overrule any of them ([06 note 114](06-api-design.md#consistency-notes-for-editor), [12 note 140](12-roadmap-and-backlog.md#consistency-notes-for-editor)).

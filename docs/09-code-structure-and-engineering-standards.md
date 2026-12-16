@@ -57,10 +57,10 @@ drip-nepal/
 │   │   ├── account/<module>/*_controller.ts        # customer pages, GET only
 │   │   ├── seller/<module>/*_controller.ts         # /seller/{shopSlug}/… pages, GET only
 │   │   ├── admin/<module>/*_controller.ts          # /admin/… pages, GET only
-│   │   └── api/v1/{auth,public,customer,seller,admin,webhooks}/<module>/*_controller.ts   # auth/identity/registration_controller.ts built M1 part 2a, session_controller.ts and me_controller.ts part 3
+│   │   └── api/v1/{auth,public,customer,seller,admin,webhooks}/<module>/*_controller.ts   # auth/identity/registration_controller.ts built M1 part 2a, session_controller.ts and me_controller.ts part 3; customer/messaging/conversations_controller.ts and seller/messaging/shop_conversations_controller.ts chat part C2
 │   ├── exceptions/{handler.ts, problem_codes.ts, domain_error.ts, to_problem.ts, constraint_map.ts, provider_errors.ts, programming_errors.ts, tracker.ts}   # §5
 │   ├── middleware/*_middleware.ts                   # §3.4
-│   ├── models/<table_singular>.ts                   # extends generated schema class, relations only
+│   ├── models/<table_singular>.ts                   # extends generated schema class, relations only; conversation.ts and conversation_message.ts (chat part C2): chat's reads and writes use the query builder, not these models (04a §14.5)
 │   ├── modules/
 │   │   ├── platform/
 │   │   │   ├── tx.ts            # withTx, jobTx, insideTransaction, withSavepoint, isSavepoint (§3.8)
@@ -76,6 +76,7 @@ drip-nepal/
 │   │   │   ├── rate_limits.ts   # limiter keys and values, clientNetwork, LIVE_ROUTE_NAMES (06 §9.1, 07 §3.6)
 │   │   │   ├── live.ts          # broadcastAfterCommit, assertLiveSignal, matchesLiveChannel, the pattern overlap check (ADR-0021; chat part C1)
 │   │   │   ├── live_streams.ts  # the open-stream registry: caps, age, count, draining (07 §4.8; chat part C2)
+│   │   │   ├── log_fields.ts    # errorLogFields: an error's class and SQLSTATE for a log line, never its message (§7; chat part C2)
 │   │   │   ├── content_security_policy.ts # definePolicy, serializePolicy, NONCE (07 §7.3)
 │   │   │   ├── ports/           # EmailSender, ObjectStorage, SmsSender, CallContext, PortAdapter guard (EmailSender and CallContext built M1)
 │   │   │   ├── providers/       # mail, drive and SMS adapters behind the ports (mail_email_sender.ts built M1)
@@ -85,7 +86,11 @@ drip-nepal/
 │   │   ├── payments/providers/{khalti.ts, esewa.ts, fake.ts}   # PaymentProvider adapters (ADR-0012)
 │   │   ├── logistics/providers/{courier_provider.ts, ncm.ts, ncm_mapping.ts, registry.ts, courier_accounts.ts}   # CourierProvider port, the NCM adapter, the adapter registry and account loading (ADR-0019)
 │   │   ├── notifications/{events.ts, jobs/{dispatch.ts, send_email.ts}, domain/email_templates.ts, internal/render_email.ts}   # the notification jobs and email rendering (built M1 part 1b; the sign-up emails M1 part 2a)
-│   │   ├── messaging/queries.ts   # chat (proposed): the shop inbox's live channel and who may follow it (chat part C1); its tables come with C2
+│   │   ├── messaging/           # chat (proposed): the live channels and who may follow them (chat part C1); conversations and their messages (chat part C2)
+│   │   │   ├── queries.ts       # the channel names, shopInboxFollowable, conversationFollowable; both sides' conversation lists, messages and item cards
+│   │   │   ├── actions/{start_conversation.ts, send_message.ts, send_shop_message.ts, mark_read.ts}   # the chat writes; mark_read.ts holds both read marks (06 §13.8)
+│   │   │   ├── domain/{vocabularies.ts, message_body.ts, display_name.ts}   # the CHECK lists, the text rule, the shop's "Ram T." (04a §14.4, §14.5; 07 §5.2)
+│   │   │   ├── internal/messages.ts   # appendMessage: one message under its conversation's row lock, then its signals (04a §14.5)
 │   │   └── <module>/
 │   │       ├── actions/<operation>.ts   # one use case or transaction step per file
 │   │       ├── queries.ts               # reads other modules and pages may call
@@ -94,8 +99,8 @@ drip-nepal/
 │   │       ├── jobs/<queue_leaf>.ts     # handlers hosted by this module (03 §9 Owner column)
 │   │       └── internal/                # optional private helpers
 │   ├── policies/<module>/*_policy.ts
-│   ├── transformers/<module>/*_transformer.ts
-│   └── validators/<module>/<operation>.ts · validators/support/{strict.ts, account_email.ts, nepal_mobile.ts, new_password.ts, nfc_text.ts}
+│   ├── transformers/<module>/*_transformer.ts       # messaging/{message_json.ts, item_card_json.ts, customer_conversation_json.ts, shop_conversation_json.ts} (chat part C2)
+│   └── validators/<module>/<operation>.ts · validators/support/{strict.ts, account_email.ts, nepal_mobile.ts, new_password.ts, nfc_text.ts}   # messaging/conversation_validators.ts: the chat writes' bodies (chat part C2)
 ├── architecture/{model-ownership.json, model_rules.cjs}   # table → module map and rule generator for T-ARCH-001
 ├── commands/{platform_create_admin.ts, platform_create_shop.ts, release_check.ts, inventory_correct.ts, audit_record_disclosure.ts, jobs_install.ts, jobs_work.ts, jobs_redrive.ts, data_reencrypt.ts}   # jobs_redrive.ts built M1 (§9.7); platform_create_shop.ts built R1-S part 1a (§9.8)
 ├── config/*.ts                              # + limiter, drive, mail, jobs when those packages land;
@@ -263,7 +268,7 @@ The dependency diagram and its reasoning are owned by [03 §4.1](03-system-archi
 | `messaging` (proposed) | `pricing` and below, `orders`                | `cart`, `checkout`, `payments`, `ledger`, `notifications` |
 | `notifications`        | `queries.ts` of any module, `platform`       | any module's `actions/`; nothing imports it               |
 
-`messaging` (chat, proposed; built in chat part C1 with `queries.ts` only) is the one exception to the transitive rule: it imports `orders`, but not `payments` or `ledger`, which `orders` may import. `notifications` may read its `queries.ts`, as it reads any module's.
+`messaging` (chat, proposed; built in chat part C1 with `queries.ts` only, and in chat part C2 with its actions, `domain/` and `internal/`) is the one exception to the transitive rule: it imports `orders`, but not `payments` or `ledger`, which `orders` may import. Since chat part C2 it reads three modules, each through that module's `queries.ts`: `catalog` (`chatProductOfShop`, `chatProductCards`), `orders` (`customerShopOrderRef`, `chatOrderCards`) and `shops` (`activeShopIdBySlug`, `shopIsActive`, besides C1's `sellerContextById`). `notifications` may read its `queries.ts`, as it reads any module's.
 
 Controllers, commands and `start/jobs.ts` sit outside the chain: a controller may call the public surface of any module (controller composition, [03 §4.2](03-system-architecture.md#42-how-modules-talk-to-each-other)), but it opens no transaction.
 
@@ -3952,3 +3957,4 @@ Changes to this document: (a) §1's tree names the new config files. (b) §6.1 r
 172.  **The access line reads the IP when the request starts (2026-12-15).** §7.4's "Access line" says that the middleware reads the client IP before `await next()`. A live-update stream refused during shutdown has its response destroyed inside the handler, so its socket can be gone when the line is written, and a late read could throw in `ipHash`, log a 500 `http.error` and lose the line, as CI showed on Linux. On the named `/__transmit/events` route the `live_ip` limiter reads the IP first, so it was unlikely there in production ([10 note 192](10-testing-and-quality-gates.md#consistency-notes-for-editor)).
 173.  **`ip_hash` may be `null` (2026-12-15).** §7.4's "Access line" says that `ip_hash` is `null` when the client IP is not known when the request starts, as for a client already gone before the middleware ran: the line is still written, and the handler's outcome is unchanged (note 172, [10 note 193](10-testing-and-quality-gates.md#consistency-notes-for-editor)).
 174.  **The open-stream registry (2026-12-16, chat part C2).** §1.2's tree adds `app/modules/platform/live_streams.ts`, the web process's registry of open live-update streams: the caps per user and per client network, the maximum age, the `live.streams` count and the draining mark ([07 §4.8](07-security-threat-model-and-permissions.md#48-how-policies-are-implemented)). §3.3's "Files" says that `start/routes/live.ts` now also runs the stream checks of [06 §2.5](06-api-design.md#25-live-update-routes-adr-0021) with it ([06 note 112](06-api-design.md#consistency-notes-for-editor), [07 note 108](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
+175.  **The `messaging` module as built (2026-12-16, chat part C2).** §1.2's tree replaces the line `messaging/queries.ts`, whose tables "come with C2", with the module chat part C2's second pull request built: `queries.ts`; `actions/` with `start_conversation.ts`, `send_message.ts`, `send_shop_message.ts` and `mark_read.ts`, which holds both read marks; `domain/` with `vocabularies.ts`, `message_body.ts` and `display_name.ts`; and `internal/messages.ts`. It adds `app/modules/platform/log_fields.ts` (`errorLogFields`, which the live-update and settings logs share), the models `conversation.ts` and `conversation_message.ts`, the four transformers and the validators file under `messaging/`, and the customer's and the shop's `messaging` controllers. Their names depart from §1.3, as earlier files do: the transformers are `*_json.ts` functions, as `orders/cancellation_json.ts` is, and one file holds the three chat validators; the tree lists them as they are. §2.2 names what `messaging` reads of `catalog`, `orders` and `shops`, each through that module's `queries.ts`, which the rank rule of `T-ARCH-001` already allowed ([03 note 63](03-system-architecture.md#consistency-notes-for-editor), [06 note 114](06-api-design.md#consistency-notes-for-editor)).
