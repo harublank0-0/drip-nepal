@@ -8648,12 +8648,12 @@ paths:
       summary: Mark one's own conversation read up to a message (proposed)
       description: |
         Proposed (06 §13.8; chat part C2); waits for the product owner's approval. Actor and
-        checks as `sendMessage`: 401 without a signed-in user; 503 `PROVIDER_UNAVAILABLE` ("Chat
-        is paused.") while `chat_enabled` (proposed) is off; 422 for the body; 404 for a
-        conversation that is not the caller's; 403 `SHOP_NOT_ACTIVE`, without the shop's
-        status, when its shop is not `active`. `last_message_id` is the newest message the page
-        showed; one that is not a message of this conversation is 422 on `last_message_id`, and
-        nothing changes.
+        checks as `sendMessage`, but for the shop's status: 401 without a signed-in user; 503
+        `PROVIDER_UNAVAILABLE` ("Chat is paused.") while `chat_enabled` (proposed) is off; 422
+        for the body; 404 for a conversation that is not the caller's. A mark changes only the
+        customer's own read state, so it is never refused because the shop is not `active`.
+        `last_message_id` is the newest message the page showed; one that is not a message of
+        this conversation is 422 on `last_message_id`, and nothing changes.
         Effect: one conditional `UPDATE` moves `customer_read_at` to that message's `created_at`
         only if it is later, never to "now", so a message that arrived after the page drew stays
         unread. Only when it moved, the signal `{ type: 'read', conversation_id }` goes after the
@@ -8912,11 +8912,12 @@ paths:
       tags: [Seller]
       summary: Mark a conversation read for the shop, up to a message (proposed)
       description: |
-        Proposed (06 §13.8; chat part C2); waits for the product owner's approval. Actor, gate
-        and checks as `sendShopMessage`: `shop.messages.reply`, `messages_reply` (`active`
-        only), 503 while `chat_enabled` (proposed) is off, 422 for the body, 404 for a
-        conversation of another shop. `last_message_id` is the newest message the page showed;
-        one that is not a message of this conversation is 422 on `last_message_id`. Effect as
+        Proposed (06 §13.8; chat part C2); waits for the product owner's approval. Actor:
+        `shop.messages.reply`; the gate `messages_view`, as the reads, since a mark changes only
+        the shop's own read state, so a `suspended` shop's members mark too (07 §4.4). Then 503
+        while `chat_enabled` (proposed) is off, 422 for the body, and 404 for a conversation of
+        another shop. `last_message_id` is the newest message the page showed; one that is not a
+        message of this conversation is 422 on `last_message_id`. Effect as
         `markConversationRead`, on `shop_read_at`: any member's mark is the shop's, and it only
         moves forward; the signal `read` goes to both channels only when it moved. A mark the
         page sends by itself, for a message that arrived in an open conversation, carries
