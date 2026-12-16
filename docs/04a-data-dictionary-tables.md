@@ -19,7 +19,7 @@ Editor notes for these sections are consolidated at the end of [04](04-domain-mo
 | §11     | orders                  | `orders`, `shop_orders`, `order_items`, `order_events`, `shipments`, `shipment_events`, `return_requests`, `return_items`, `shipment_items`                                                                                                                                                      |
 | §12     | payments                | `payments`, `payment_allocations`, `provider_events`, `refunds`, `refund_items`                                                                                                                                                                                                                  |
 | §13     | ledger                  | `ledger_entries`, `payouts`, `payout_entries`, `vendor_remittances`, `ledger_adjustment_requests` (proposed)                                                                                                                                                                                     |
-| §14     | notifications, platform | `support_cases`, `support_case_messages`, `notification_deliveries`                                                                                                                                                                                                                              |
+| §14     | notifications, platform | `support_cases`, `support_case_messages`, `notification_deliveries`; `conversations` and `conversation_messages` (proposed, module `messaging`)                                                                                                                                                  |
 | §15     | platform, audit         | `platform_settings`, `idempotency_keys`, `audit_logs`, `rate_limits`, pg-boss schema (`pgboss`), `page_view_daily_totals` (proposed)                                                                                                                                                             |
 
 ---
@@ -3572,6 +3572,108 @@ Marketing messages are checked against `users.marketing_email_consent_at` at sen
 | `notification_deliveries_unsent_idx`     | `(created_at) WHERE status IN ('queued','failed')`                         | Monitoring: the `queued` backlog during an email outage and permanent failures ([05 §8.14](05-order-payment-and-inventory-lifecycles.md#814-email-outage)) |
 
 **Lifecycle and retention.** `queued → sent | failed`, `failed` only for a permanent outcome (above). Kept 12 months, then deleted by `platform.retention_purge` (proposed) [Assumption; [04 §19.3](04-domain-model-and-data-dictionary.md)]. The records the law requires (complaint acknowledgements and answers) live in §14.1 and §14.2, not here.
+
+### 14.4 `conversations` (proposed)
+
+**Module** `messaging` (proposed, [03 §4.4](03-system-architecture.md#44-module-responsibilities)) · **Release** R1, from the single-seller launch (chat part C2, [12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s)) · **Shop scope** `shop_id` · **Lifecycle** Deleted with the conversation 12 months after its last message, by the purge of chat part C6 · **Sensitivity** Personal
+
+A customer's written conversation with a shop: customer–shop chat ([01 FR-SHOP-015](01-product-requirements.md#fr-shop-015-customershop-chat), proposed; [02 J-21](02-user-journeys-and-acceptance-criteria.md#j-21-a-signed-in-customer-asks-the-shop-proposed)). Only the customer starts one; the shop answers. A customer has one conversation with each shop: `startConversation` reuses the customer's newest conversation with the shop and creates one only when there is none, under a transaction-scoped advisory lock on the pair (shop, customer), so two starts at once make one conversation. No unique index keeps the pair single, because chat part C3 may move a guest's conversation into an account that already has one with that shop, and then both are kept. Chat part C2 is for signed-in customers only. Chat part C3 makes `customer_user_id` nullable and adds the guest columns (`guest_name`, `guest_email`, `started_visitor_id`, `guest_age_confirmed_at`, `guest_notice_version`, with a CHECK that exactly one of the two sides is set); chat part C6 adds the block, report-hold and email-mute columns.
+
+| Column                     | Type        | Null | Default    | Notes                                                                                                                                                                                                                                                                                                           |
+| -------------------------- | ----------- | ---- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                       | uuid        | no   | `uuidv7()` |                                                                                                                                                                                                                                                                                                                 |
+| `shop_id`                  | uuid        | no   | App        | The shop written to; never changes                                                                                                                                                                                                                                                                              |
+| `customer_user_id`         | uuid        | no   | App        | The signed-in customer who started it; never changes (chat part C3 makes it nullable for guests)                                                                                                                                                                                                                |
+| `started_from`             | text        | no   | App        | `product`, `order`, `cart` or `checkout`: the `entry_point` of the `startConversation` that created it. A label for counting where chats start ([11 §10.17](11-deployment-and-operations.md#1017-where-chats-start)): it grants nothing and never changes, so a later question from another page is not counted |
+| `last_message_at`          | timestamptz | no   | App        | The `created_at` of the newest message, the later of the next two (`conversations_last_message_check`); both lists sort by it                                                                                                                                                                                   |
+| `last_customer_message_at` | timestamptz | no   | App        | The `created_at` of the customer's newest message. A conversation starts with one, so it is never null                                                                                                                                                                                                          |
+| `last_shop_message_at`     | timestamptz | yes  | —          | The `created_at` of the shop's newest message; null until the shop answers                                                                                                                                                                                                                                      |
+| `customer_read_at`         | timestamptz | yes  | —          | The `created_at` of the newest message the customer has been shown or has sent; it only moves forward. A shop message newer than it is unread for the customer                                                                                                                                                  |
+| `shop_read_at`             | timestamptz | yes  | —          | The same for the shop's side: any member's read counts for the shop (one read state per side, not per member)                                                                                                                                                                                                   |
+| `created_at`, `updated_at` | timestamptz | no   | `now()`    | `updated_at` by the trigger `conversations_set_updated_at` ([04 §2.2](04-domain-model-and-data-dictionary.md#22-time))                                                                                                                                                                                          |
+
+**Keys and constraints.**
+
+```sql
+CONSTRAINT conversations_pkey PRIMARY KEY (id),
+CONSTRAINT conversations_shop_fkey FOREIGN KEY (shop_id) REFERENCES shops (id) ON DELETE RESTRICT,
+CONSTRAINT conversations_customer_fkey FOREIGN KEY (customer_user_id)
+  REFERENCES users (id) ON DELETE RESTRICT,
+CONSTRAINT conversations_started_from_check CHECK (started_from IN ('product', 'order', 'cart', 'checkout')),
+CONSTRAINT conversations_last_message_check
+  CHECK (last_message_at = GREATEST(last_customer_message_at, last_shop_message_at))
+```
+
+- `GREATEST` ignores a null, so until the shop answers `last_message_at` equals `last_customer_message_at`. A new conversation is inserted with the two equal and takes its first message's `created_at` in the same transaction (§14.5). Neither CHECK is on the [06 §5.3](06-api-design.md#53-domain-errors-to-http) allowlist: the validator refuses an unknown `entry_point` first, so a violation is a code bug and answers 500 `INTERNAL`.
+- **Access.** A customer reads and writes only the conversations with `customer_user_id = :user`; another customer's answers 404 like an unknown ID ([07 §4.6](07-security-threat-model-and-permissions.md#46-resource-ownership-rules-customers), `T-SEC-006`). A shop member reads only the conversations of the shop resolved from the path, with `shop.messages.reply` (proposed), and another shop's answers 404 (`T-SEC-001`). The shop never receives the customer's email, user ID, phone, address or other orders: it sees a display name made from `users.full_name` ([07 §5.2](07-security-threat-model-and-permissions.md#52-vendor-visibility-of-customer-contact-data) rule 5).
+- **Locks.** A start takes the advisory lock on the pair first, then the conversation's row `FOR UPDATE`; a send takes the row lock only; a read mark is one conditional `UPDATE` of the row. No chat action locks a `shops` or `users` row, so the order of [05 §4.4](05-order-payment-and-inventory-lifecycles.md#44-global-lock-ordering) is not involved.
+- Rules tested by `T-SHOP-120` (proposed); the start race by `T-SHOP-015` (proposed).
+
+**Indexes.**
+
+| Index                        | Definition                                          | Query served                                                                                                                                                                               |
+| ---------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `conversations_shop_idx`     | `(shop_id, last_message_at DESC, id DESC)`          | `listShopConversations`, newest first, and its `unread` filter (`shop_read_at` null, or older than `last_customer_message_at`) ([06 §6.3](06-api-design.md#63-filter-and-sort-allowlists)) |
+| `conversations_customer_idx` | `(customer_user_id, last_message_at DESC, id DESC)` | `listMyConversations`, with or without `shop_slug`; the start's lookup of the customer's newest conversation with a shop                                                                   |
+
+**Lifecycle and retention.** The first `startConversation` of a customer with a shop creates the row; afterwards only its message and read columns change. The purge of chat part C6 deletes a conversation with its messages (§14.5) 12 months after its last message, unless a report holds it ([01 AC-FR-SHOP-015-8](01-product-requirements.md#fr-shop-015-customershop-chat), [04 §19.3](04-domain-model-and-data-dictionary.md#193-retention-schedule)); until that purge is built, conversations are kept. Whether a chat about an order is a transaction record that must be kept 5 years is for counsel [Verify-external VX-08]. Not append-only ([04 §2.12](04-domain-model-and-data-dictionary.md#212-append-only-tables)); its grants are in its own `grant_*` file ([07 §4.10](07-security-threat-model-and-permissions.md#410-database-roles-and-grants)).
+
+### 14.5 `conversation_messages` (proposed)
+
+**Module** `messaging` (proposed) · **Release** R1, from the single-seller launch (chat part C2) · **Shop scope** through the conversation · **Lifecycle** Deleted with the conversation 12 months after its last message, by the purge of chat part C6 · **Sensitivity** Personal
+
+The messages and item cards of a conversation (§14.4), in `created_at` order. A `message` is text one side wrote. An `item` is a card that a customer's `startConversation` adds just before its message: the product or the shop order the question is about, unless the conversation's latest card is already that product or shop order ([06 §13.8](06-api-design.md#138-proposed-operations)). A card stores only its reference; the title, photo, price and availability are read when it is shown, so it always shows the product as it is now. A start from the cart or the delivery step of checkout adds no card.
+
+| Column              | Type        | Null | Default             | Notes                                                                                                                                                                                                                         |
+| ------------------- | ----------- | ---- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                | uuid        | no   | `uuidv7()`          |                                                                                                                                                                                                                               |
+| `conversation_id`   | uuid        | no   | App                 |                                                                                                                                                                                                                               |
+| `author_side`       | text        | no   | App                 | `customer` or `shop`                                                                                                                                                                                                          |
+| `author_user_id`    | uuid        | no   | App                 | The customer, or the shop member who answered. Never sent to a client, so the customer does not learn which member wrote. Chat part C3 makes it nullable for guests                                                           |
+| `kind`              | text        | no   | App                 | `message` (text) or `item` (a card)                                                                                                                                                                                           |
+| `body`              | text        | yes  | —                   | A message's plain text: trimmed and NFC-normalised by the server, then 1 to 2,000 characters (code points, as `char_length` counts them), with no NUL; null on a card                                                         |
+| `product_id`        | uuid        | yes  | —                   | A product card's product, listed in the conversation's shop when the card was added                                                                                                                                           |
+| `shop_order_id`     | uuid        | yes  | —                   | An order card's shop order: one of the customer's own orders in the conversation's shop, which the shop can see ([07 §5.2](07-security-threat-model-and-permissions.md#52-vendor-visibility-of-customer-contact-data) rule 0) |
+| `client_message_id` | uuid        | yes  | —                   | The UUID the client drew for a message and sends again with each retry of it; unique within the conversation; null on a card                                                                                                  |
+| `created_at`        | timestamptz | no   | `clock_timestamp()` | The time of the insert, taken after the conversation's row lock; never sent by the application (below)                                                                                                                        |
+
+**Keys and constraints.**
+
+```sql
+CONSTRAINT conversation_messages_pkey PRIMARY KEY (id),
+CONSTRAINT conversation_messages_conversation_fkey FOREIGN KEY (conversation_id)
+  REFERENCES conversations (id) ON DELETE CASCADE,
+CONSTRAINT conversation_messages_author_fkey FOREIGN KEY (author_user_id)
+  REFERENCES users (id) ON DELETE RESTRICT,
+CONSTRAINT conversation_messages_product_fkey FOREIGN KEY (product_id)
+  REFERENCES products (id) ON DELETE RESTRICT,
+CONSTRAINT conversation_messages_shop_order_fkey FOREIGN KEY (shop_order_id)
+  REFERENCES shop_orders (id) ON DELETE RESTRICT,
+CONSTRAINT conversation_messages_side_check CHECK (author_side IN ('customer', 'shop')),
+CONSTRAINT conversation_messages_kind_check CHECK (kind IN ('message', 'item')),
+CONSTRAINT conversation_messages_message_check CHECK (kind <> 'message' OR (
+  body IS NOT NULL AND char_length(body) BETWEEN 1 AND 2000
+  AND product_id IS NULL AND shop_order_id IS NULL AND client_message_id IS NOT NULL)),
+CONSTRAINT conversation_messages_item_check CHECK (kind <> 'item' OR (
+  author_side = 'customer' AND body IS NULL AND client_message_id IS NULL
+  AND num_nonnulls(product_id, shop_order_id) = 1)),
+CONSTRAINT conversation_messages_client_key UNIQUE (conversation_id, client_message_id)
+```
+
+- The two kind CHECKs keep messages and cards apart: a message carries text and a `client_message_id` and no reference; a card carries exactly one reference, no text and no key, and only the customer's side adds one. Cards have no `client_message_id`, and a unique constraint treats nulls as distinct, so `conversation_messages_client_key` never compares two cards. None of these CHECKs is on the [06 §5.3](06-api-design.md#53-domain-errors-to-http) allowlist, since the validators and the actions refuse such input first, and the unique key is met by `ON CONFLICT`, never raised.
+- **Writing a message.** Every message is written under its conversation's row lock. The action locks the conversation row (`SELECT … FOR UPDATE`), then inserts with the query builder, `INSERT … ON CONFLICT (conversation_id, client_message_id) DO NOTHING RETURNING id, created_at`; when that inserts nothing, it reads the row that holds the key and answers the retry with it ([06 §13.8](06-api-design.md#138-proposed-operations)). `created_at` is left to its default, `clock_timestamp()`: the time of the insert, not of the transaction's start, taken after the lock. So within a conversation `created_at` order is commit order, and a read mark, which moves to the `created_at` of the newest message its reader was shown (§14.4), never passes a message that committed after the page drew. A Lucid model insert sends `created_at` from the application clock ([04 §2.15](04-domain-model-and-data-dictionary.md#215-lucid-mapping-rules)), so no code inserts a message through the model. For a new message the same transaction moves the conversation's `last_message_at`, the sender's `last_customer_message_at` or `last_shop_message_at`, and the sender's `customer_read_at` or `shop_read_at` to that `created_at`. A card is inserted with the query builder too, in the start's transaction and just before its message, and moves nothing.
+- **No edits.** No operation edits or deletes a message, and no code path updates one. The table is still not append-only at the database level ([04 §2.12](04-domain-model-and-data-dictionary.md#212-append-only-tables)): the purge of chat part C6 deletes messages with their conversation, through the `ON DELETE CASCADE` of `conversation_messages_conversation_fkey` ([04 §2.6](04-domain-model-and-data-dictionary.md#26-referential-actions-and-what-may-be-deleted)).
+- **Item references.** `product_id` and `shop_order_id` are not composite keys with a `shop_id` ([04 §2.5](04-domain-model-and-data-dictionary.md#25-tenant-isolation-with-composite-foreign-keys)), because a message carries no `shop_id`. `startConversation` checks, in its transaction, that the product is listed in the conversation's shop and that the shop order is one of the caller's own orders in that shop, before it adds the card.
+- Rules tested by `T-SHOP-121` (proposed), which also races two sends with one `client_message_id`: one row, and both answers carry its ID.
+
+**Indexes.**
+
+| Index                                    | Definition                                    | Query served                                                                                                                                                                                                         |
+| ---------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `conversation_messages_client_key`       | UNIQUE `(conversation_id, client_message_id)` | A send and its retry: `INSERT … ON CONFLICT (conversation_id, client_message_id) DO NOTHING`, then the row that holds the key                                                                                        |
+| `conversation_messages_conversation_idx` | `(conversation_id, created_at, id)`           | A conversation's messages newest first, read backwards (`listConversationMessages`, `listShopConversationMessages`); its latest card and latest text message for the lists' `latest_item` and `last_message_preview` |
+
+**Lifecycle and retention.** Inserted only; deleted with its conversation (§14.4).
 
 ---
 

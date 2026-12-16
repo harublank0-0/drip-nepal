@@ -32,8 +32,9 @@ info:
 
     **Envelope (06 §3.4).** One resource: `{ "data": {...} }`. Lists: `{ "data": [...], "meta": {...} }`
     where `meta` is `PageMeta` (public catalog only) or `CursorMeta` (every other list).
-    `204 No Content` only for `DELETE` endpoints and `logOut`. Errors are RFC 9457
-    `application/problem+json` (`Problem`, 06 §5; ADR-0018).
+    `204 No Content` only for `DELETE` endpoints, `logOut` and the two chat read marks
+    (proposed, 06 §13.8). Errors are RFC 9457 `application/problem+json` (`Problem`, 06 §5;
+    ADR-0018).
 
     **Authentication (06 §4).** Session cookie `dripnepal_session` (ADR-0005). Unsafe methods
     also need the `X-XSRF-TOKEN` header, which Tuyau and Inertia's axios copy from the
@@ -101,6 +102,10 @@ tags:
     description: Payment-provider return page and the reserved webhook (06 §12, §13.7; R1.1).
   - name: Courier callbacks
     description: The courier status callback receiver (06 §12.6, §13.8; R1·M6).
+  - name: Chat
+    description: |
+      The customer's side of customer–shop chat under `/api/v1/conversations` (06 §13.8,
+      proposed; chat part C2). The shop's side is under Seller.
 security:
   - cookieAuth: []
     xsrfHeader: []
@@ -8280,6 +8285,670 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
 
+  /api/v1/conversations:
+    get:
+      operationId: listMyConversations
+      tags: [Chat]
+      summary: The caller's conversations, newest message first (proposed)
+      description: |
+        Proposed (06 §13.8; chat part C2); waits for the product owner's approval. Actor: a
+        signed-in customer. The route is outside the `auth` group, so without a signed-in user
+        the controller answers 401 `UNAUTHENTICATED` (chat part C3 admits guests on the same
+        path). Scope: `conversations.customer_user_id = auth.user.id` is part of the query (07
+        §4.6), so another customer's conversation never appears (T-SEC-006). Newest message
+        first by `(last_message_at, id)` on `conversations_customer_idx`, the sort
+        `last_message_desc` (06 §6.2, §6.3), 20 a page when no `limit` is sent. `shop_slug`
+        keeps one shop's conversations, as the chat window asks: a shop's current slug, in any
+        shop status; a well-formed slug of no shop gives an empty list. The parameter list is
+        closed: any other parameter, a malformed `shop_slug`, a `limit` outside 1 to 100 or a
+        cursor this list did not make is 400 `INVALID_QUERY_PARAMETER`. Each item: the shop, `started_from`,
+        `last_message_at`, `last_message_preview` (the last text message's first 120
+        characters), `unread` (a shop message newer than `customer_read_at`), `shop_read_at` (the
+        page shows "Seen" under the customer's last message once it reaches that message's
+        `created_at`) and `latest_item`, the newest item card with live values, or null. No item
+        names a shop member. No side effects; it answers while `chat_enabled` (proposed) is off.
+        Charged to `api_user` (06 §9.1). T-SHOP-016, T-SEC-006. Release R1, from the
+        single-seller launch (chat part C2).
+      x-release: R1 (R1-S chat part C2)
+      x-proposed: true
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: shop_slug
+          in: query
+          required: false
+          description: One shop's conversations, by the shop's current slug (any shop status).
+          schema: { type: string, minLength: 3, maxLength: 40, pattern: '^[A-Za-z0-9-]{3,40}$' }
+        - $ref: '#/components/parameters/Cursor'
+        - name: limit
+          in: query
+          required: false
+          description: Page size, 1–100, default 20 (06 §6.2).
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: One page of the caller's conversations; an empty list when there are none.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerConversationList' }
+              examples:
+                onePage:
+                  summary: One conversation started on a product page, with an unread answer
+                  value:
+                    data:
+                      - id: 01939b10-5c2e-7a41-9b3d-2f6e8a1c4d70
+                        shop:
+                          {
+                            name: Kathmandu Threads,
+                            slug: kathmandu-threads,
+                            url: /shops/kathmandu-threads,
+                          }
+                        started_from: product
+                        last_message_at: '2026-12-16T09:42:10.512Z'
+                        last_message_preview: Yes, M is true to size. We can deliver tomorrow.
+                        unread: true
+                        shop_read_at: '2026-12-16T09:42:10.512Z'
+                        latest_item:
+                          type: product
+                          title: Organic cotton crew tee
+                          url: /p/organic-cotton-crew-tee-7k3m9qxa
+                          image:
+                            src: https://media.dripnepal.com/p/01929a55-3b6c-7d8e-9f01-2a3b4c5d6e7f/9f2c4e1a-640.webp
+                            alt: Black organic cotton crew tee, front
+                          price: { amount_minor: 129900, currency: NPR }
+                          availability: live
+                    meta: { limit: 20, next_cursor: null }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+    post:
+      operationId: startConversation
+      tags: [Chat]
+      summary: Ask a shop, in a new conversation or the newest one with it (proposed)
+      description: |
+        Proposed (06 §13.8; chat part C2); waits for the product owner's approval. A signed-in
+        customer asks an `active` shop from the product page (`entry_point` `product`), their
+        account order page (`order`), the cart (`cart`) or the delivery step of checkout
+        (`checkout`) (01 FR-SHOP-015, 02 J-21). The route is outside the `auth` group: without a
+        signed-in user it answers 401 `UNAUTHENTICATED` (chat part C3 admits guests on the same
+        path).
+        Checks, in this order: the signed-in user; the chat switch, read uncached: while
+        `chat_enabled` (proposed) is off, 503 `PROVIDER_UNAVAILABLE` with `detail` "Chat is
+        paused." and no `Retry-After`; the body (422 `VALIDATION_FAILED`: the text rule of 06
+        §13.8, an unknown `entry_point`, an `item` that does not agree with it); `shop_slug`, an
+        `active` shop's current slug, else 404 `NOT_FOUND` as for an unknown shop; the item: a
+        product listed in that shop (`product_listings`), else 422 on `item.product_public_id`,
+        or a shop order of the caller's own order in that shop that the shop can see (07 §5.2
+        rule 0), else 404 with the body of an unknown number.
+        Effects, in one transaction under an advisory lock on the pair (shop, customer): the
+        customer's newest conversation with the shop is reused (200), or one is created with
+        `started_from` = `entry_point` (201). Under the conversation's row lock, a
+        `client_message_id` the conversation already holds answers 200 with that first message
+        and writes nothing else; otherwise an item card is added unless the conversation's
+        latest card is the same product or shop order, then the message, and `last_message_at`,
+        `last_customer_message_at` and `customer_read_at` move to its `created_at`. After the
+        commit the signal `{ type: 'message', conversation_id, message_id }` goes to
+        `chat/shops/{shopId}` and `chat/conversations/{conversationId}`. The answer names no
+        shop member; the window reads the rest with `listConversationMessages`. Not ⚷: the
+        `client_message_id` makes a retry safe (06 §7.7). Charged to `api_user` (06 §9.1).
+        T-SHOP-015, T-SHOP-016, T-SEC-006, T-SEC-003. Release R1, from the single-seller launch
+        (chat part C2).
+      x-release: R1 (R1-S chat part C2)
+      x-proposed: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StartConversationRequest' }
+            examples:
+              product:
+                summary: From a product page
+                value:
+                  shop_slug: kathmandu-threads
+                  entry_point: product
+                  item: { type: product, product_public_id: 7K3M9QXA }
+                  client_message_id: 6f1c2a9e-4b7d-4c3e-9a8f-1d2e3f4a5b6c
+                  body: Is M true to size?
+              cart:
+                summary: From the cart, with no item
+                value:
+                  shop_slug: kathmandu-threads
+                  entry_point: cart
+                  item: null
+                  client_message_id: 0b9e8d7c-6a5f-4e3d-8c2b-1a0f9e8d7c6b
+                  body: Can you deliver to Pokhara by Friday?
+      responses:
+        '200':
+          description: |
+            The customer's newest conversation with the shop, reused, with the new message; or,
+            for a `client_message_id` the conversation already holds, that first message.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StartConversationResponse' }
+        '201':
+          description: A new conversation, with its first message.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StartConversationResponse' }
+              examples:
+                started:
+                  summary: The first question to a shop
+                  value:
+                    data:
+                      conversation_id: 01939b10-5c2e-7a41-9b3d-2f6e8a1c4d70
+                      message:
+                        id: 01939b10-5c31-7b02-8c4e-3a7f9b2d5e81
+                        side: customer
+                        kind: message
+                        body: Is M true to size?
+                        item: null
+                        created_at: '2026-12-16T09:40:12.104Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/conversations/{conversationId}/messages:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      operationId: listConversationMessages
+      tags: [Chat]
+      summary: One of the caller's conversations, newest message first (proposed)
+      description: |
+        Proposed (06 §13.8; chat part C2); waits for the product owner's approval. Actor: a
+        signed-in customer (401 `UNAUTHENTICATED` without one, as `listMyConversations`). Scope:
+        the conversation's `customer_user_id` is the caller, else 404 `NOT_FOUND` with the body
+        of an unknown ID (07 §4.6, T-SEC-006). Messages and item cards newest first by
+        `(created_at, id)`, the sort `created_desc`, read backwards on
+        `conversation_messages_conversation_idx`, 30 a page when no `limit` is sent;
+        `next_cursor` leads to older ones (06 §6.2). `cursor` and `limit` only, else 400
+        `INVALID_QUERY_PARAMETER`. Each item is a `ConversationMessage`; an order card links the
+        customer's `/account/orders/{orderNumber}`. Nothing names the member who wrote. No side
+        effects; it answers while `chat_enabled` (proposed) is off and while the shop is not
+        `active`. Charged to `api_user` (06 §9.1). T-SHOP-016, T-SEC-006. Release R1, from the
+        single-seller launch (chat part C2).
+      x-release: R1 (R1-S chat part C2)
+      x-proposed: true
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - name: limit
+          in: query
+          required: false
+          description: Page size, 1–100, default 30 (06 §6.2).
+          schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: One page of the conversation, newest first.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationMessageList' }
+              examples:
+                withCard:
+                  summary: The shop's answer, the customer's question and its product card
+                  value:
+                    data:
+                      - id: 01939b10-7a90-7c55-9d1e-4b8f0a2c6e13
+                        side: shop
+                        kind: message
+                        body: Yes, M is true to size. We can deliver tomorrow.
+                        item: null
+                        created_at: '2026-12-16T09:42:10.512Z'
+                      - id: 01939b10-5c31-7b02-8c4e-3a7f9b2d5e81
+                        side: customer
+                        kind: message
+                        body: Is M true to size?
+                        item: null
+                        created_at: '2026-12-16T09:40:12.104Z'
+                      - id: 01939b10-5c30-7f11-a2d4-6b8c0e1f3a92
+                        side: customer
+                        kind: item
+                        body: null
+                        item:
+                          type: product
+                          title: Organic cotton crew tee
+                          url: /p/organic-cotton-crew-tee-7k3m9qxa
+                          image:
+                            src: https://media.dripnepal.com/p/01929a55-3b6c-7d8e-9f01-2a3b4c5d6e7f/9f2c4e1a-640.webp
+                            alt: Black organic cotton crew tee, front
+                          price: { amount_minor: 129900, currency: NPR }
+                          availability: live
+                        created_at: '2026-12-16T09:40:12.101Z'
+                    meta: { limit: 30, next_cursor: null }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+    post:
+      operationId: sendMessage
+      tags: [Chat]
+      summary: Write in one's own conversation (proposed)
+      description: |
+        Proposed (06 §13.8; chat part C2); waits for the product owner's approval. Actor: a
+        signed-in customer (401 `UNAUTHENTICATED` without one). Checks, in this order: the chat
+        switch, read uncached (while `chat_enabled` (proposed) is off, 503
+        `PROVIDER_UNAVAILABLE` with `detail` "Chat is paused." and no `Retry-After`); the body
+        (422 on `body` or `client_message_id`); the conversation, the caller's own, else 404
+        `NOT_FOUND` with the body of an unknown ID (T-SEC-006); its shop, `active`, else 403
+        `SHOP_NOT_ACTIVE` without the `shop_status` and `suspension_mode` extensions.
+        Effects, in one transaction under the conversation's row lock: the message is inserted
+        with `ON CONFLICT (conversation_id, client_message_id) DO NOTHING`; a
+        `client_message_id` the conversation already holds answers 200 with that first message
+        and writes and sends nothing else. A new message takes `clock_timestamp()` as
+        `created_at`, and `last_message_at`, `last_customer_message_at` and `customer_read_at`
+        move to it; after the commit the signal `{ type: 'message', conversation_id,
+        message_id }` goes to `chat/shops/{shopId}` and `chat/conversations/{conversationId}`.
+        Not ⚷: the `client_message_id` makes a retry safe (06 §7.7). Charged to `api_user` (06
+        §9.1). T-SHOP-016, T-SHOP-121, T-SEC-006, T-SEC-003. Release R1, from the single-seller
+        launch (chat part C2).
+      x-release: R1 (R1-S chat part C2)
+      x-proposed: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SendMessageRequest' }
+            examples:
+              send:
+                value:
+                  client_message_id: 9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a
+                  body: Do you have it in black?
+      responses:
+        '200':
+          description: A retry with a `client_message_id` the conversation already holds; the first message.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationMessageResponse' }
+        '201':
+          description: The new message.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationMessageResponse' }
+              examples:
+                sent:
+                  value:
+                    data:
+                      id: 01939b11-0e4a-7d21-8f3b-5c9d1e2f4a60
+                      side: customer
+                      kind: message
+                      body: Do you have it in black?
+                      item: null
+                      created_at: '2026-12-16T09:45:03.870Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403':
+          description: |
+            403 `SHOP_NOT_ACTIVE` when the conversation's shop is not `active`, without
+            `shop_status` or `suspension_mode`, which a customer may not learn; also `FORBIDDEN`
+            (CSRF) and `ACCOUNT_SUSPENDED`.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem403' }
+              examples:
+                shopNotActive:
+                  summary: The shop takes no messages; its status is not named
+                  value:
+                    type: https://dripnepal.com/problems/shop-not-active
+                    title: Shop not active
+                    status: 403
+                    detail: Shop not active.
+                    code: SHOP_NOT_ACTIVE
+                    request_id: 01939b11-0000-7000-8000-000000000403
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/conversations/{conversationId}/read:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      operationId: markConversationRead
+      tags: [Chat]
+      summary: Mark one's own conversation read up to a message (proposed)
+      description: |
+        Proposed (06 §13.8; chat part C2); waits for the product owner's approval. Actor and
+        checks as `sendMessage`: 401 without a signed-in user; 503 `PROVIDER_UNAVAILABLE` ("Chat
+        is paused.") while `chat_enabled` (proposed) is off; 422 for the body; 404 for a
+        conversation that is not the caller's; 403 `SHOP_NOT_ACTIVE`, without the shop's
+        status, when its shop is not `active`. `last_message_id` is the newest message the page
+        showed; one that is not a message of this conversation is 422 on `last_message_id`, and
+        nothing changes.
+        Effect: one conditional `UPDATE` moves `customer_read_at` to that message's `created_at`
+        only if it is later, never to "now", so a message that arrived after the page drew stays
+        unread. Only when it moved, the signal `{ type: 'read', conversation_id }` goes after the
+        commit to `chat/shops/{shopId}` and `chat/conversations/{conversationId}`, and the shop's
+        page shows "Seen". Not ⚷: a mark only moves forward (06 §7.7). Answers 204 (06 §3.7).
+        Charged to `api_user` (06 §9.1). T-SHOP-016, T-SHOP-018, T-SEC-006. Release R1, from the
+        single-seller launch (chat part C2).
+      x-release: R1 (R1-S chat part C2)
+      x-proposed: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MarkReadRequest' }
+            examples:
+              mark:
+                value: { last_message_id: 01939b10-7a90-7c55-9d1e-4b8f0a2c6e13 }
+      responses:
+        '204':
+          description: Marked, or already marked as far.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/seller/shops/{shopSlug}/conversations:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+    get:
+      operationId: listShopConversations
+      tags: [Seller]
+      summary: The shop's conversations, newest message first (proposed)
+      description: |
+        Proposed (06 §13.8; chat part C2); waits for the product owner's approval. Actor:
+        `shop.messages.reply` (proposed: the owner, `manager` and `order_fulfiller`; a
+        `catalog_editor` or `viewer` gets 403 `FORBIDDEN`); the status gate `messages_view` (07
+        §4.4): `active` and both suspension modes, the owner only while `pending_review` or
+        `rejected`, and refused while `closed`. Scope: the conversations of the shop of
+        `{shopSlug}` (T-SEC-001). Newest message first by `(last_message_at, id)` on
+        `conversations_shop_idx`, the sort `last_message_desc`, 20 a page when no `limit` is
+        sent (06 §6.2). `filter`: `all` (the default) or `unread`, the conversations with a
+        customer message newer than `shop_read_at`. Any other parameter or value, a `limit`
+        outside 1 to 100 or a cursor this list did not make is 400 `INVALID_QUERY_PARAMETER`.
+        Each item: `customer.display_name`, the first word of the customer's name, a space, the
+        first letter (grapheme) of its last word and a full stop ("Ram T."; 07 §5.2 rule 5), and
+        never the customer's email, user ID, phone, address or other orders; `started_from`, which the
+        page shows as a tag where a conversation has no card; `last_message_preview`; `unread`;
+        `customer_read_at` (the page shows "Seen" under the shop's last message once it reaches
+        that message's `created_at`); and `latest_item`, whose order card links
+        `/seller/{shopSlug}/orders/{shopOrderNumber}`. No side effects; it answers while
+        `chat_enabled` (proposed) is off. Charged to `api_user` (06 §9.1). T-SHOP-017,
+        T-SEC-001. Release R1, from the single-seller launch (chat part C2).
+      x-release: R1 (R1-S chat part C2)
+      x-proposed: true
+      x-permission: shop.messages.reply
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: filter
+          in: query
+          required: false
+          description: '`all` (default) or `unread`: a customer message newer than `shop_read_at`.'
+          schema: { type: string, enum: [all, unread], default: all }
+        - $ref: '#/components/parameters/Cursor'
+        - name: limit
+          in: query
+          required: false
+          description: Page size, 1–100, default 20 (06 §6.2).
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: One page of the shop's conversations; an empty list when none match.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopConversationList' }
+              examples:
+                unread:
+                  summary: The Unread filter, one conversation started from the cart
+                  value:
+                    data:
+                      - id: 01939b12-2b6c-7e40-9a1d-6f3e8b0c2d45
+                        customer: { display_name: Ram T. }
+                        started_from: cart
+                        last_message_at: '2026-12-16T10:05:44.031Z'
+                        last_message_preview: Can you deliver to Pokhara by Friday?
+                        unread: true
+                        customer_read_at: '2026-12-16T10:05:44.031Z'
+                        latest_item: null
+                    meta: { limit: 20, next_cursor: null }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /api/v1/seller/shops/{shopSlug}/conversations/{conversationId}/messages:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      operationId: listShopConversationMessages
+      tags: [Seller]
+      summary: One of the shop's conversations, newest message first (proposed)
+      description: |
+        Proposed (06 §13.8; chat part C2); waits for the product owner's approval. Actor and
+        gate as `listShopConversations` (`shop.messages.reply`, `messages_view`). Scope: a
+        conversation of the shop of `{shopSlug}`, else 404 `NOT_FOUND` with the body of an
+        unknown ID (T-SEC-001). As `listConversationMessages`: newest first by `(created_at,
+        id)`, 30 a page when no `limit` is sent, `cursor` and `limit` only. An order card links
+        `/seller/{shopSlug}/orders/{shopOrderNumber}`. `author_user_id` is never sent, and no
+        answer carries the customer's email, user ID, phone, address or other orders. No side
+        effects; it answers while `chat_enabled` (proposed) is off. Charged to `api_user` (06
+        §9.1). T-SHOP-017, T-SEC-001. Release R1, from the single-seller launch (chat part C2).
+      x-release: R1 (R1-S chat part C2)
+      x-proposed: true
+      x-permission: shop.messages.reply
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - name: limit
+          in: query
+          required: false
+          description: Page size, 1–100, default 30 (06 §6.2).
+          schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: One page of the conversation, newest first.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationMessageList' }
+              examples:
+                orderCard:
+                  summary: A question about an order, with its order card
+                  value:
+                    data:
+                      - id: 01939b13-4d2e-7f60-8b3c-7a1e9c0d2f84
+                        side: customer
+                        kind: message
+                        body: When will this ship?
+                        item: null
+                        created_at: '2026-12-16T11:20:07.640Z'
+                      - id: 01939b13-4d2d-7a31-9c4e-8b2f0d1e3a95
+                        side: customer
+                        kind: item
+                        body: null
+                        item:
+                          {
+                            type: order,
+                            shop_order_number: DN-7K3M9QX-1,
+                            url: /seller/kathmandu-threads/orders/DN-7K3M9QX-1,
+                          }
+                        created_at: '2026-12-16T11:20:07.637Z'
+                    meta: { limit: 30, next_cursor: null }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+    post:
+      operationId: sendShopMessage
+      tags: [Seller]
+      summary: Answer a customer for the shop (proposed)
+      description: |
+        Proposed (06 §13.8; chat part C2); waits for the product owner's approval. Actor:
+        `shop.messages.reply` (proposed); the status gate `messages_reply`: the shop must be
+        `active`, else 403 `SHOP_NOT_ACTIVE` (07 §4.4). Then the chat switch, read uncached
+        (while `chat_enabled` (proposed) is off, 503 `PROVIDER_UNAVAILABLE` with `detail` "Chat
+        is paused." and no `Retry-After`); the body (422); the conversation, one of the shop's,
+        else 404 `NOT_FOUND` with the body of an unknown ID (T-SEC-001).
+        Effects as `sendMessage`, for the shop's side: the message, with the member as
+        `author_user_id`, which is never sent; `last_message_at`, `last_shop_message_at` and
+        `shop_read_at` move to its `created_at`, so the customer's `unread` turns true; after the
+        commit the signal `message` goes to both channels. A `client_message_id` the
+        conversation already holds answers 200 with that first message and writes and sends
+        nothing else. Not ⚷ (06 §7.7). Charged to `api_user` (06 §9.1). T-SHOP-017, T-SHOP-018,
+        T-SEC-001, T-SEC-003. Release R1, from the single-seller launch (chat part C2).
+      x-release: R1 (R1-S chat part C2)
+      x-proposed: true
+      x-permission: shop.messages.reply
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SendMessageRequest' }
+            examples:
+              answer:
+                value:
+                  client_message_id: 3e2d1c0b-9a8f-4e7d-8c6b-5a4f3e2d1c0b
+                  body: Yes, we can deliver to Pokhara by Friday.
+      responses:
+        '200':
+          description: A retry with a `client_message_id` the conversation already holds; the first message.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationMessageResponse' }
+        '201':
+          description: The new message.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationMessageResponse' }
+              examples:
+                answered:
+                  value:
+                    data:
+                      id: 01939b12-3f8a-7b14-9d2c-0e5f7a9b1c36
+                      side: shop
+                      kind: message
+                      body: Yes, we can deliver to Pokhara by Friday.
+                      item: null
+                      created_at: '2026-12-16T10:07:12.918Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/seller/shops/{shopSlug}/conversations/{conversationId}/read:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      operationId: markShopConversationRead
+      tags: [Seller]
+      summary: Mark a conversation read for the shop, up to a message (proposed)
+      description: |
+        Proposed (06 §13.8; chat part C2); waits for the product owner's approval. Actor, gate
+        and checks as `sendShopMessage`: `shop.messages.reply`, `messages_reply` (`active`
+        only), 503 while `chat_enabled` (proposed) is off, 422 for the body, 404 for a
+        conversation of another shop. `last_message_id` is the newest message the page showed;
+        one that is not a message of this conversation is 422 on `last_message_id`. Effect as
+        `markConversationRead`, on `shop_read_at`: any member's mark is the shop's, and it only
+        moves forward; the signal `read` goes to both channels only when it moved. A mark the
+        page sends by itself, for a message that arrived in an open conversation, carries
+        `X-Poll: 1`, so it never refreshes `seller_seen_at` (07 §3.4). Not ⚷ (06 §7.7). Answers
+        204 (06 §3.7). Charged to `api_user` (06 §9.1). T-SHOP-017, T-SHOP-018, T-SEC-001.
+        Release R1, from the single-seller launch (chat part C2).
+      x-release: R1 (R1-S chat part C2)
+      x-proposed: true
+      x-permission: shop.messages.reply
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MarkReadRequest' }
+      responses:
+        '204':
+          description: Marked, or already marked as far.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
 components:
   securitySchemes:
     cookieAuth:
@@ -8483,6 +9152,16 @@ components:
       required: true
       description: Courier reading UUID (`courier_events.id`).
       schema: { $ref: '#/components/schemas/Uuid' }
+    ConversationId:
+      name: conversationId
+      in: path
+      required: true
+      description: |
+        Conversation UUID (`conversations.id`, proposed; 04a §14.4). The route's UUID matcher
+        refuses any other value as an unknown route (404). Looked up in the caller's scope: the
+        customer's own conversations, or the resolved shop's; anything else is 404 with the body
+        of an unknown ID (07 §4.6, T-SEC-001, T-SEC-006).
+      schema: { $ref: '#/components/schemas/Uuid' }
     ShopId:
       name: shopId
       in: path
@@ -8528,7 +9207,8 @@ components:
         Seconds before retrying: 429 `RATE_LIMITED`, 409 `IDEMPOTENCY_IN_PROGRESS` (2), transient
         409 `CONFLICT` (2), 503 `PROVIDER_UNAVAILABLE` for a provider outage (30), 503
         `SERVICE_BUSY` (proposed; a catalog read that waited more than 1 s for a slot or that the
-        2 s read limit cancelled). The checkout kill switch sends no `Retry-After` (06 §5.2).
+        2 s read limit cancelled). The checkout kill switch and chat's switch send no `Retry-After`
+        (06 §5.2).
       schema: { type: integer, minimum: 0 }
     Location:
       description: |
@@ -8719,7 +9399,9 @@ components:
         cap and the 2 s read limit of 07 TM-24): the storefront listing or search read of
         `listProducts` waited more than 1 s for a slot, or the 2 s limit cancelled it (never 500
         `INTERNAL`; a query cancelled on any other path stays 500); `Retry-After` is sent (06
-        §5.2, §5.3). `listProducts` declares its own 503.
+        §5.2, §5.3). `listProducts` declares its own 503. Since chat part C2, also every chat
+        write while `chat_enabled` (proposed) is off: `detail` "Chat is paused.", no
+        `Retry-After` (06 §5.2, §13.8).
       headers:
         X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
         Cache-Control: { $ref: '#/components/headers/Cache-Control' }
@@ -8737,6 +9419,15 @@ components:
                 detail: Checkout is paused for maintenance. Your cart is saved.
                 code: PROVIDER_UNAVAILABLE
                 request_id: 01929a80-0000-7000-8000-000000000503
+            chatPaused:
+              summary: A chat write while `chat_enabled` (proposed) is off (06 §5.2, §13.8)
+              value:
+                type: https://dripnepal.com/problems/provider-unavailable
+                title: Provider unavailable
+                status: 503
+                detail: Chat is paused.
+                code: PROVIDER_UNAVAILABLE
+                request_id: 01939b11-0000-7000-8000-000000000503
 
   schemas:
     # ---------- Formats (06 §3.3) ----------
@@ -8833,7 +9524,7 @@ components:
         428 `PRECONDITION_REQUIRED`; 429 `RATE_LIMITED`; 500 `INTERNAL`;
         503 `PROVIDER_UNAVAILABLE`, `CHECKOUT_DISABLED` (proposed), `SERVICE_BUSY` (proposed).
         Until adopted, the three proposed codes are never sent: malformed bodies give 422
-        `VALIDATION_FAILED`, the kill switch gives 503 `PROVIDER_UNAVAILABLE`, and
+        `VALIDATION_FAILED`, the kill switch and chat's switch give 503 `PROVIDER_UNAVAILABLE`, and
         `SERVICE_BUSY` exists only with the proposed catalog-read cap and 2 s read limit (07
         TM-24), for a storefront listing or search read that waited more than 1 s for a slot or
         that the limit cancelled. Clients fall back by status class for unknown codes (06 §5.4,
@@ -13472,6 +14163,291 @@ components:
       properties:
         data: { $ref: '#/components/schemas/OrderVerification' }
 
+    # ---------- Chat (06 §13.8, proposed; chat part C2) ----------
+    ChatEntryPoint:
+      type: string
+      description: |
+        Where a chat was started (04a §14.4 `started_from`): the product page, the customer's
+        account order page, the cart or the delivery step of checkout. A label only; it grants
+        nothing.
+      enum: [product, order, cart, checkout]
+    MessageBody:
+      type: string
+      description: |
+        A message's text (06 §13.8): the server trims it and normalises it to NFC, then it must
+        hold 1 to 2,000 characters, counted in code points as PostgreSQL's `char_length` counts
+        them, and no NUL; otherwise 422 `VALIDATION_FAILED` on `body`. Plain text.
+      minLength: 1
+    StartConversationRequest:
+      type: object
+      description: |
+        `startConversation` (06 §13.8). `item` must agree with `entry_point`: a product for
+        `product`, a shop order for `order`, `null` for `cart` and `checkout`; anything else is
+        422 `VALIDATION_FAILED`. `client_message_id` is a UUID the client draws for the message
+        (`crypto.randomUUID()`) and sends again with every retry of it.
+      additionalProperties: false
+      required: [shop_slug, entry_point, item, client_message_id, body]
+      properties:
+        shop_slug:
+          type: string
+          description: The shop's current slug, matched case-insensitively.
+          minLength: 3
+          maxLength: 40
+          pattern: '^[A-Za-z0-9-]{3,40}$'
+        entry_point: { $ref: '#/components/schemas/ChatEntryPoint' }
+        item:
+          oneOf:
+            - type: object
+              description: The product asked about, listed in the shop, else 422 on `item.product_public_id`.
+              additionalProperties: false
+              required: [type, product_public_id]
+              properties:
+                type: { type: string, enum: [product] }
+                product_public_id:
+                  type: string
+                  description: The product's `public_id`, in any case; Crockford's aliases O, I and L read as 0, 1 and 1 (06 §3.1).
+                  pattern: '^[0-9A-Za-z]{8}$'
+            - type: object
+              description: A shop order of the caller's own order in the shop, else 404 `NOT_FOUND`.
+              additionalProperties: false
+              required: [type, shop_order_number]
+              properties:
+                type: { type: string, enum: [order] }
+                shop_order_number:
+                  type: string
+                  description: The shop order number `DN-XXXXXXX-n`, matched case-insensitively.
+                  pattern: '^[Dd][Nn]-[0-9A-Za-z]{7}-[1-9][0-9]?$'
+            - type: 'null'
+        client_message_id: { $ref: '#/components/schemas/Uuid' }
+        body: { $ref: '#/components/schemas/MessageBody' }
+    SendMessageRequest:
+      type: object
+      description: |
+        `sendMessage` and `sendShopMessage` (06 §13.8). `client_message_id` is a UUID the client
+        draws for each message (`crypto.randomUUID()`) and sends again with every retry of it:
+        a conversation that already holds it answers the first message with 200 and posts
+        nothing.
+      additionalProperties: false
+      required: [client_message_id, body]
+      properties:
+        client_message_id: { $ref: '#/components/schemas/Uuid' }
+        body: { $ref: '#/components/schemas/MessageBody' }
+    MarkReadRequest:
+      type: object
+      description: |
+        `markConversationRead` and `markShopConversationRead` (06 §13.8): the newest message the
+        page showed. The side's read time moves to its `created_at`, only forward; a message of
+        another conversation is 422 on `last_message_id`.
+      additionalProperties: false
+      required: [last_message_id]
+      properties:
+        last_message_id: { $ref: '#/components/schemas/Uuid' }
+    ChatItemCard:
+      description: |
+        An item card (06 §13.8, 04a §14.5): what a question is about, read with live values each
+        time it is shown. A product card's `title` comes from the product and the rest from its
+        listing (04a §7.12): `availability` is `live` when it is listed and in stock, `sold_out`
+        when it is listed with none in stock, and `unavailable` when it is not listed
+        (unpublished, archived, blocked, or its shop not `active`), with `url`, `image` and
+        `price` null. An order card's `url` is the reader's own page:
+        `/account/orders/{orderNumber}` for the customer, `/seller/{shopSlug}/orders/{shopOrderNumber}`
+        for the shop.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [type, title, url, image, price, availability]
+          properties:
+            type: { type: string, enum: [product] }
+            title: { type: string, minLength: 3, maxLength: 120 }
+            url:
+              description: The product page, `/p/{productSlug}-{publicId}`; null when unavailable.
+              type: [string, 'null']
+            image:
+              description: |
+                The listing image as `<img>` takes it: `src` is the widest derivative of at most
+                640 px, from the public bucket (06 §14.1), and `alt` its alt text; null when
+                unavailable.
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [src, alt]
+                  properties:
+                    src: { type: string }
+                    alt: { type: string, maxLength: 200 }
+                - type: 'null'
+            price:
+              description: The lowest price of its variants, as the listing card's `price_min`; null when unavailable.
+              oneOf:
+                - $ref: '#/components/schemas/Money'
+                - type: 'null'
+            availability: { type: string, enum: [live, sold_out, unavailable] }
+        - type: object
+          additionalProperties: false
+          required: [type, shop_order_number, url]
+          properties:
+            type: { type: string, enum: [order] }
+            shop_order_number: { $ref: '#/components/schemas/ShopOrderNumber' }
+            url: { type: string }
+    ConversationMessage:
+      type: object
+      description: |
+        One message or item card of a conversation (06 §13.8, 04a §14.5), as both sides read it.
+        A `message` has `body` and a null `item`; an `item` has `item` and a null `body`.
+        Nothing names the member who wrote: `author_user_id` is never sent.
+      additionalProperties: false
+      required: [id, side, kind, body, item, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        side: { type: string, enum: [customer, shop] }
+        kind: { type: string, enum: [message, item] }
+        body: { type: [string, 'null'], minLength: 1, maxLength: 2000 }
+        item:
+          oneOf:
+            - $ref: '#/components/schemas/ChatItemCard'
+            - type: 'null'
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+    ConversationMessageResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/ConversationMessage' }
+    ConversationMessageList:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/ConversationMessage' }
+        meta: { $ref: '#/components/schemas/CursorMeta' }
+    StartConversationResponse:
+      type: object
+      description: |
+        `startConversation`: the conversation's ID and the message just written, or, for a
+        repeated `client_message_id`, the first message.
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [conversation_id, message]
+          properties:
+            conversation_id: { $ref: '#/components/schemas/Uuid' }
+            message: { $ref: '#/components/schemas/ConversationMessage' }
+    CustomerConversation:
+      type: object
+      description: |
+        One conversation as its customer lists it (`listMyConversations`, 06 §13.8). `unread`:
+        a shop message is newer than `customer_read_at`. `shop_read_at` lets the page show
+        "Seen" under the customer's last message once it reaches that message's `created_at`.
+        `last_message_preview` is the last text message's first 120 characters (null when the
+        conversation has none); `latest_item` is the newest item card, or null. Nothing names a
+        shop member.
+      additionalProperties: false
+      required:
+        [
+          id,
+          shop,
+          started_from,
+          last_message_at,
+          last_message_preview,
+          unread,
+          shop_read_at,
+          latest_item,
+        ]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        shop:
+          type: object
+          additionalProperties: false
+          required: [name, slug, url]
+          properties:
+            name: { type: string, minLength: 2, maxLength: 60 }
+            slug:
+              {
+                type: string,
+                minLength: 3,
+                maxLength: 40,
+                pattern: '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$',
+              }
+            url: { type: string, description: 'The shop page, `/shops/{shopSlug}`.' }
+        started_from: { $ref: '#/components/schemas/ChatEntryPoint' }
+        last_message_at: { $ref: '#/components/schemas/Timestamp' }
+        last_message_preview: { type: [string, 'null'], minLength: 1, maxLength: 120 }
+        unread: { type: boolean }
+        shop_read_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        latest_item:
+          oneOf:
+            - $ref: '#/components/schemas/ChatItemCard'
+            - type: 'null'
+    CustomerConversationList:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/CustomerConversation' }
+        meta: { $ref: '#/components/schemas/CursorMeta' }
+    ShopConversation:
+      type: object
+      description: |
+        One conversation as the shop lists it (`listShopConversations`, 06 §13.8). The customer
+        appears only as `display_name` (07 §5.2 rule 5): the first word of `users.full_name`, a
+        space, the first letter (grapheme) of its last word and a full stop ("Ram Bahadur Thapa"
+        gives "Ram T.", "राम थापा" gives "राम था."), a one-word name as it is, and "Customer"
+        when there is no name; never the email, user ID, phone, address or other orders.
+        `unread`: a customer message is newer than `shop_read_at`. `customer_read_at` lets the
+        page show "Seen" under the shop's last message. `latest_item` is the newest item card,
+        or null for a conversation started from the cart or the checkout, where the page shows
+        `started_from` instead.
+      additionalProperties: false
+      required:
+        [
+          id,
+          customer,
+          started_from,
+          last_message_at,
+          last_message_preview,
+          unread,
+          customer_read_at,
+          latest_item,
+        ]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        customer:
+          type: object
+          additionalProperties: false
+          required: [display_name]
+          properties:
+            display_name: { type: string, minLength: 1, maxLength: 120 }
+        started_from: { $ref: '#/components/schemas/ChatEntryPoint' }
+        last_message_at: { $ref: '#/components/schemas/Timestamp' }
+        last_message_preview: { type: [string, 'null'], minLength: 1, maxLength: 120 }
+        unread: { type: boolean }
+        customer_read_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        latest_item:
+          oneOf:
+            - $ref: '#/components/schemas/ChatItemCard'
+            - type: 'null'
+    ShopConversationList:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/ShopConversation' }
+        meta: { $ref: '#/components/schemas/CursorMeta' }
+
 # ---------------------------------------------------------------------------------------------
 # Consistency notes for editor
 # ---------------------------------------------------------------------------------------------
@@ -14255,3 +15231,14 @@ components:
 # 92. The photos of order lines (2026-12-14): `CustomerOrderItem` gains `image`.
 # 93. Shop social links (2026-12-15; 06 note 110): `ShopSocial` is new; `SellerShop`,
 #     `UpdateShopProfileRequest`, the product's `shop` and `CustomerShopOrder` carry it.
+# 94. Chat part C2, the conversations (2026-12-16; 06 note 113): nine operations (proposed,
+#     `x-proposed`) under three customer paths, `/api/v1/conversations`, its `messages` and its
+#     `read` (tag Chat), and three seller paths under `conversations` (`x-permission:
+#     shop.messages.reply`); the parameter `ConversationId`; the schemas `ChatEntryPoint`,
+#     `MessageBody`, `StartConversationRequest`, `SendMessageRequest`, `MarkReadRequest`,
+#     `ChatItemCard`, `ConversationMessage`, `CustomerConversation`, `ShopConversation`, the
+#     answers `StartConversationResponse` and `ConversationMessageResponse`, and the lists
+#     `ConversationMessageList`, `CustomerConversationList` and `ShopConversationList`. The
+#     `ServiceUnavailable` answer gains the chat-paused example, and `Retry-After` and
+#     `ProblemCode` say that chat's switch sends no `Retry-After`. The two read marks answer
+#     204 (06 §3.4, §3.7). A product card's price is Money (06 §3.3), not a bare integer.
