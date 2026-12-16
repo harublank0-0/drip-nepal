@@ -19,6 +19,7 @@ import type IdentityAccountTransformer from '#transformers/identity/account_tran
 import type IdentityAddressTransformer from '#transformers/identity/address_transformer'
 import type LegalDocumentTransformer from '#transformers/legal_document_transformer'
 import type LogisticsLocationTransformer from '#transformers/logistics/location_transformer'
+import type MessagingCustomerConversationJsonTransformer from '#transformers/messaging/customer_conversation_json'
 import type MessagingItemCardJsonTransformer from '#transformers/messaging/item_card_json'
 import type MessagingMessageJsonTransformer from '#transformers/messaging/message_json'
 import type OrdersCancellationJsonTransformer from '#transformers/orders/cancellation_json'
@@ -100,6 +101,10 @@ export namespace Data {
     }
   }
   export namespace Messaging {
+    export type CustomerConversationJson = InferData<MessagingCustomerConversationJsonTransformer>
+    export namespace CustomerConversationJson {
+      export type Variants = InferVariants<MessagingCustomerConversationJsonTransformer>
+    }
     export type ItemCardJson = InferData<MessagingItemCardJsonTransformer>
     export namespace ItemCardJson {
       export type Variants = InferVariants<MessagingItemCardJsonTransformer>

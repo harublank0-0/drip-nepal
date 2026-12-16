@@ -258,6 +258,24 @@ const routes = {
     tokens: [{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":1,"val":"conversationId","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"messages","end":""}],
     types: placeholder as Registry['sendMessage']['types'],
   },
+  'listMyConversations': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/conversations',
+    tokens: [{"old":"/api/v1/conversations","type":0,"val":"api","end":""},{"old":"/api/v1/conversations","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations","type":0,"val":"conversations","end":""}],
+    types: placeholder as Registry['listMyConversations']['types'],
+  },
+  'listConversationMessages': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/conversations/:conversationId/messages',
+    tokens: [{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":1,"val":"conversationId","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"messages","end":""}],
+    types: placeholder as Registry['listConversationMessages']['types'],
+  },
+  'markConversationRead': {
+    methods: ["POST"],
+    pattern: '/api/v1/conversations/:conversationId/read',
+    tokens: [{"old":"/api/v1/conversations/:conversationId/read","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/:conversationId/read","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/:conversationId/read","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/:conversationId/read","type":1,"val":"conversationId","end":""},{"old":"/api/v1/conversations/:conversationId/read","type":0,"val":"read","end":""}],
+    types: placeholder as Registry['markConversationRead']['types'],
+  },
   'listMyShops': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/seller/shops',

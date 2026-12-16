@@ -511,6 +511,42 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['sendMessage']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'listMyConversations': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/conversations'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['listMyConversations']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['listMyConversations']>>>
+    }
+  }
+  'listConversationMessages': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/conversations/:conversationId/messages'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { conversationId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['listConversationMessages']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['listConversationMessages']>>>
+    }
+  }
+  'markConversationRead': {
+    methods: ["POST"]
+    pattern: '/api/v1/conversations/:conversationId/read'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/messaging/conversation_validators').markReadValidator)>>
+      paramsTuple: [ParamValue]
+      params: { conversationId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/messaging/conversation_validators').markReadValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['markConversationRead']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['markConversationRead']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'listMyShops': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/seller/shops'
