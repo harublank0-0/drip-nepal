@@ -1,6 +1,13 @@
 import db from '@adonisjs/lucid/services/db'
 import { memberRoutesOpen } from '#shared/ui/shop_access'
-import type { MessageAuthorSide, MessageKind } from '#modules/messaging/domain/vocabularies'
+import { InvariantViolation } from '#exceptions/programming_errors'
+import { chatProductCards, type ChatProductCard } from '#modules/catalog/queries'
+import type {
+  ConversationStartedFrom,
+  MessageAuthorSide,
+  MessageKind,
+} from '#modules/messaging/domain/vocabularies'
+import { chatOrderCards } from '#modules/orders/queries'
 import { shopMay } from '#modules/shops/permissions'
 import { sellerContextById } from '#modules/shops/queries'
 
@@ -9,7 +16,8 @@ import { sellerContextById } from '#modules/shops/queries'
  * docs/01 FR-SHOP-015, proposed: customers, guests among them, chat with a
  * shop). It holds the names of the live-update channels, the decision a
  * shop's inbox channel needs and, since chat part C2, the reads of the
- * conversation tables.
+ * conversation tables: one message, a conversation's messages and the customer's
+ * conversations, each with the live values of its item cards.
  */
 
 // The channel a shop's seller follows to hear that its inbox changed. The
@@ -30,7 +38,7 @@ export function conversationChannel(conversationId: string) {
 /*
  * One row of `conversation_messages` as the answers show it (docs/04a §14.5):
  * the author's side but never the author's user, and the references of a card,
- * which the item-card read of a later operation resolves. `createdAt` is a
+ * which `conversationMessages` resolves with live values. `createdAt` is a
  * JavaScript time, so it keeps milliseconds: the stored time has microseconds.
  */
 export type ConversationMessageRow = {
@@ -51,6 +59,41 @@ export type ConversationMessageRow = {
  */
 export type ConversationScope = { customerUserId: string } | { shopId: string }
 
+// A row of `conversation_messages`, as `ConversationMessageRow` holds it.
+const MESSAGE_COLUMNS = [
+  'm.id',
+  'm.author_side',
+  'm.kind',
+  'm.body',
+  'm.product_id',
+  'm.shop_order_id',
+  'm.created_at',
+] as const
+
+function messageRow(row: {
+  id: string
+  author_side: MessageAuthorSide
+  kind: MessageKind
+  body: string | null
+  product_id: string | null
+  shop_order_id: string | null
+  created_at: Date
+}): ConversationMessageRow {
+  return {
+    id: row.id,
+    side: row.author_side,
+    kind: row.kind,
+    body: row.body,
+    productId: row.product_id,
+    shopOrderId: row.shop_order_id,
+    createdAt: row.created_at,
+  }
+}
+
+// The sort key of a cursor: a stored time as RFC 3339 UTC with microseconds (docs/06 §6.2).
+const sortKey = (column: string) =>
+  db.raw(`to_char(?? AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS sort_key`, [column])
+
 /*
  * A message of a conversation by its ID, within `scope`, or null.
  * `startConversation` and `sendMessage` read the message their own transaction
@@ -68,26 +111,236 @@ export async function conversationMessage(
     .where('m.conversation_id', conversationId)
   if ('customerUserId' in scope) query.where('c.customer_user_id', scope.customerUserId)
   else query.where('c.shop_id', scope.shopId)
-  const row = await query
-    .select(
-      'm.id',
-      'm.author_side',
-      'm.kind',
-      'm.body',
-      'm.product_id',
-      'm.shop_order_id',
-      'm.created_at'
-    )
-    .first()
-  if (!row) return null
+  const row = await query.select(...MESSAGE_COLUMNS).first()
+  return row ? messageRow(row) : null
+}
+
+/*
+ * The conversation `conversationId` when `scope` reaches it, or null: another customer's, another
+ * shop's and an unknown ID are the same null (docs/07 §4.6, T-SEC-006; T-SEC-001), which the
+ * caller answers with the 404 of an unknown ID. `customer_user_id` and `shop_id` never change,
+ * so a plain read before the write that follows is enough.
+ */
+export async function conversationInScope(
+  scope: ConversationScope,
+  conversationId: string
+): Promise<{ id: string; shopId: string } | null> {
+  const query = db.from('conversations').where('id', conversationId)
+  if ('customerUserId' in scope) query.where('customer_user_id', scope.customerUserId)
+  else query.where('shop_id', scope.shopId)
+  const row: { id: string; shop_id: string } | null = await query.select('id', 'shop_id').first()
+  return row ? { id: row.id, shopId: row.shop_id } : null
+}
+
+// One of the signed-in customer's own conversations (`listConversationMessages`, `markConversationRead`).
+export function customerConversation(customerUserId: string, conversationId: string) {
+  return conversationInScope({ customerUserId }, conversationId)
+}
+
+/*
+ * An item card's reference as the answers resolve it (docs/06 §13.8 "Item cards"; 04a §14.5): the
+ * live values of the product or the shop order the card points at, which the item-card transformer
+ * (`itemCardJson`) shapes for its reader. A card stores only the reference, so these are read each
+ * time it is shown.
+ */
+// A product card: the title, and the product's `product_listings` row, or null when it is not listed now.
+export type ProductCardSource = { type: 'product' } & ChatProductCard
+// An order card: the parent order's number, `DN-XXXXXXX`, since the customer's page is the order's, not the package's.
+export type OrderCardSource = { type: 'order'; orderNumber: string; shopOrderNumber: string }
+export type ItemCardSource = ProductCardSource | OrderCardSource
+
+type CardRef = { productId: string | null; shopOrderId: string | null }
+
+/*
+ * Resolves the cards of a page in two queries at most, one for the products and one for the shop
+ * orders, whatever the number of messages: the function answers a row's card, or null for a row
+ * that has none. A reference whose row is gone is a bug (the foreign keys forbid deleting it).
+ */
+async function cardResolver(refs: readonly CardRef[]) {
+  const productIds = [...new Set(refs.flatMap((ref) => (ref.productId ? [ref.productId] : [])))]
+  const shopOrderIds = [
+    ...new Set(refs.flatMap((ref) => (ref.shopOrderId ? [ref.shopOrderId] : []))),
+  ]
+  const products = await chatProductCards(productIds)
+  const orders = await chatOrderCards(shopOrderIds)
+  return (ref: CardRef): ItemCardSource | null => {
+    if (ref.productId) {
+      const product = products.get(ref.productId)
+      if (!product) throw new InvariantViolation('the product of an item card was not found')
+      return { type: 'product', ...product }
+    }
+    if (ref.shopOrderId) {
+      const order = orders.get(ref.shopOrderId)
+      if (!order) throw new InvariantViolation('the shop order of an item card was not found')
+      return { type: 'order', ...order }
+    }
+    return null
+  }
+}
+
+export type ConversationMessageWithItem = ConversationMessageRow & { item: ItemCardSource | null }
+
+/*
+ * One page of a conversation's messages and cards, newest first by `(created_at, id)` on
+ * `conversation_messages_conversation_idx`, read backwards (`listConversationMessages`, and the
+ * shop's list of chat part C2; docs/06 §6.2, §13.8). `seek` is the last row's `created_at`, as
+ * RFC 3339 UTC with microseconds, and its ID; `last` is set only when an older page exists. The
+ * conversation is found within `scope` first, in its own query, so another customer's or another
+ * shop's answers null whatever the cursor, and an empty page is not mistaken for it. A card
+ * comes with its live values, read for the whole page at once.
+ */
+export async function conversationMessages(
+  scope: ConversationScope,
+  conversationId: string,
+  filters: { limit: number; seek: { key: string; id: string } | null }
+): Promise<{
+  items: ConversationMessageWithItem[]
+  last: { key: string; id: string } | null
+} | null> {
+  if (!(await conversationInScope(scope, conversationId))) return null
+  const query = db
+    .from('conversation_messages as m')
+    .where('m.conversation_id', conversationId)
+    .select(...MESSAGE_COLUMNS)
+    .select(sortKey('m.created_at'))
+    .orderBy('m.created_at', 'desc')
+    .orderBy('m.id', 'desc')
+    .limit(filters.limit + 1)
+  if (filters.seek) {
+    query.whereRaw('(m.created_at, m.id) < (?::timestamptz, ?::uuid)', [
+      filters.seek.key,
+      filters.seek.id,
+    ])
+  }
+  const rows: (Parameters<typeof messageRow>[0] & { sort_key: string })[] = await query
+  const page = rows.slice(0, filters.limit)
+  const last = rows.length > filters.limit ? page[page.length - 1] : null
+  const cardOf = await cardResolver(
+    page.map((row) => ({ productId: row.product_id, shopOrderId: row.shop_order_id }))
+  )
   return {
-    id: row.id,
-    side: row.author_side,
-    kind: row.kind,
-    body: row.body,
-    productId: row.product_id,
-    shopOrderId: row.shop_order_id,
-    createdAt: row.created_at,
+    items: page.map((row) => ({
+      ...messageRow(row),
+      item: cardOf({ productId: row.product_id, shopOrderId: row.shop_order_id }),
+    })),
+    last: last ? { key: last.sort_key, id: last.id } : null,
+  }
+}
+
+/*
+ * One conversation as its customer lists it (`listMyConversations`; 04a §14.4): the shop's name and
+ * slug (any shop status), where it started, the time of its newest message, a preview, whether a
+ * shop message is newer than the customer's read mark, the time the shop has read up to ("Seen")
+ * and the newest card with its live values. No member of the shop is read.
+ */
+export type CustomerConversationRow = {
+  id: string
+  shop: { name: string; slug: string }
+  startedFrom: ConversationStartedFrom
+  lastMessageAt: Date
+  lastMessagePreview: string | null
+  unread: boolean
+  shopReadAt: Date | null
+  latestItem: ItemCardSource | null
+}
+
+/*
+ * The customer's conversations, newest message first by `(last_message_at, id)` on
+ * `conversations_customer_idx` (`listMyConversations`; docs/06 §6.2, §13.8). `customer_user_id` is
+ * in the query itself (07 §4.6, T-SEC-006), and `shopSlug`, when given, keeps one shop's, by its
+ * current slug in any status (the column is `citext`). `seek` and `last` are as for the messages.
+ * `unread` is the comparison of the two stored times, so the microseconds count: a shop message
+ * is unread when the customer has no read mark or the mark is older. The preview is the newest
+ * text message's first 120 characters, cut in SQL so that it counts code points as the body's
+ * length does, and the card is the newest `item` row, both through the messages' index.
+ */
+export async function myConversations(filters: {
+  customerUserId: string
+  shopSlug?: string
+  limit: number
+  seek: { key: string; id: string } | null
+}): Promise<{
+  items: CustomerConversationRow[]
+  last: { key: string; id: string } | null
+}> {
+  const query = db
+    .from('conversations as c')
+    .join('shops as s', 's.id', 'c.shop_id')
+    .joinRaw(
+      `LEFT JOIN LATERAL (
+         SELECT m.product_id, m.shop_order_id
+           FROM conversation_messages m
+          WHERE m.conversation_id = c.id AND m.kind = 'item'
+          ORDER BY m.created_at DESC, m.id DESC
+          LIMIT 1) card ON true`
+    )
+    .where('c.customer_user_id', filters.customerUserId)
+    .select(
+      'c.id',
+      'c.started_from',
+      'c.last_message_at',
+      'c.shop_read_at',
+      's.name as shop_name',
+      's.slug as shop_slug',
+      'card.product_id',
+      'card.shop_order_id'
+    )
+    .select(
+      db.raw(
+        `(SELECT left(m.body, 120)
+            FROM conversation_messages m
+           WHERE m.conversation_id = c.id AND m.kind = 'message'
+           ORDER BY m.created_at DESC, m.id DESC
+           LIMIT 1) AS preview`
+      )
+    )
+    .select(
+      db.raw(
+        `(c.last_shop_message_at IS NOT NULL
+          AND (c.customer_read_at IS NULL OR c.last_shop_message_at > c.customer_read_at)) AS unread`
+      )
+    )
+    .select(sortKey('c.last_message_at'))
+    .orderBy('c.last_message_at', 'desc')
+    .orderBy('c.id', 'desc')
+    .limit(filters.limit + 1)
+  if (filters.shopSlug !== undefined) query.where('s.slug', filters.shopSlug)
+  if (filters.seek) {
+    query.whereRaw('(c.last_message_at, c.id) < (?::timestamptz, ?::uuid)', [
+      filters.seek.key,
+      filters.seek.id,
+    ])
+  }
+  const rows: {
+    id: string
+    started_from: ConversationStartedFrom
+    last_message_at: Date
+    shop_read_at: Date | null
+    shop_name: string
+    shop_slug: string
+    product_id: string | null
+    shop_order_id: string | null
+    preview: string | null
+    unread: boolean
+    sort_key: string
+  }[] = await query
+  const page = rows.slice(0, filters.limit)
+  const last = rows.length > filters.limit ? page[page.length - 1] : null
+  const cardOf = await cardResolver(
+    page.map((row) => ({ productId: row.product_id, shopOrderId: row.shop_order_id }))
+  )
+  return {
+    items: page.map((row) => ({
+      id: row.id,
+      shop: { name: row.shop_name, slug: row.shop_slug },
+      startedFrom: row.started_from,
+      lastMessageAt: row.last_message_at,
+      lastMessagePreview: row.preview,
+      unread: row.unread,
+      shopReadAt: row.shop_read_at,
+      latestItem: cardOf({ productId: row.product_id, shopOrderId: row.shop_order_id }),
+    })),
+    last: last ? { key: last.sort_key, id: last.id } : null,
   }
 }
 

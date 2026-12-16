@@ -1564,6 +1564,79 @@ export async function chatProductOfShop(
 }
 
 /*
+ * What an item card of chat shows of a product (docs/06 §13.8 "Item cards"; 04a §14.5), read
+ * with live values each time a conversation is shown: the title from `products`, which a card
+ * keeps showing after the product is unlisted, and, when the product has a `product_listings`
+ * row now, that row's page, lowest price, stock flag and first image. A product with no row (not
+ * `published`, its shop not `active`, no ready image or no active variant) has `listing` null.
+ * One query for all the products of a page, never one per message.
+ */
+export type ChatProductCard = {
+  title: string
+  listing: {
+    slug: string
+    publicId: string
+    minPriceMinor: number
+    currency: string
+    inStock: boolean
+    imageKeys: Record<string, string>
+    imageAlt: string
+  } | null
+}
+
+export async function chatProductCards(
+  productIds: readonly string[]
+): Promise<Map<string, ChatProductCard>> {
+  const cards = new Map<string, ChatProductCard>()
+  if (productIds.length === 0) return cards
+  const rows: {
+    id: string
+    title: string
+    listing_product_id: string | null
+    slug: string | null
+    public_id: string | null
+    min_price_minor: string | number | null
+    currency: string | null
+    in_stock: boolean | null
+    primary_image_keys: Record<string, string> | null
+    primary_image_alt: string | null
+  }[] = await db
+    .from('products as p')
+    .leftJoin('product_listings as l', 'l.product_id', 'p.id')
+    .whereIn('p.id', [...productIds])
+    .select(
+      'p.id',
+      'p.title',
+      'l.product_id as listing_product_id',
+      'l.slug',
+      'l.public_id',
+      'l.min_price_minor',
+      'l.currency',
+      'l.in_stock',
+      'l.primary_image_keys',
+      'l.primary_image_alt'
+    )
+  for (const row of rows) {
+    cards.set(row.id, {
+      title: row.title,
+      listing:
+        row.listing_product_id === null
+          ? null
+          : {
+              slug: row.slug as string,
+              publicId: row.public_id as string,
+              minPriceMinor: Number(row.min_price_minor),
+              currency: row.currency as string,
+              inStock: row.in_stock as boolean,
+              imageKeys: row.primary_image_keys as Record<string, string>,
+              imageAlt: row.primary_image_alt as string,
+            },
+    })
+  }
+  return cards
+}
+
+/*
  * The ready photos of each variant's product, as its keys by width: the
  * variant's own colour's first, then the gallery in order, which is the cart's
  * pick. For the order pages' small photos (T-UI-069).

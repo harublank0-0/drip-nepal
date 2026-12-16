@@ -25,6 +25,7 @@ import {
  *   it blank.
  * - `client_message_id`: a UUID the client draws for the message and sends again
  *   with each retry of it.
+ * - `last_message_id` of a read mark: a UUID (`markReadValidator`), the only member.
  * - `shop_slug`: the shape of a slug, any case; whether it names an `active`
  *   shop is the action's check (404).
  * - `entry_point`: `product`, `order`, `cart` or `checkout`, else 422 `enum`.
@@ -42,6 +43,7 @@ export const START_CONVERSATION_MEMBERS = [
   'body',
 ] as const
 export const SEND_MESSAGE_MEMBERS = ['client_message_id', 'body'] as const
+export const MARK_READ_MEMBERS = ['last_message_id'] as const
 
 const ITEM_PRODUCT_MEMBERS = ['type', 'product_public_id'] as const
 const ITEM_ORDER_MEMBERS = ['type', 'shop_order_number'] as const
@@ -122,6 +124,15 @@ export const startConversationValidator = vine.create({
 export const sendMessageValidator = vine.create({
   client_message_id: vine.string().uuid(),
   body: messageBody(),
+})
+
+/*
+ * A read mark of either side (`markConversationRead`, `markShopConversationRead`; openapi
+ * `MarkReadRequest`): the UUID of the newest message the page showed. Whether it is a message of
+ * the conversation is the action's check (422 on the same field).
+ */
+export const markReadValidator = vine.create({
+  last_message_id: vine.string().uuid(),
 })
 
 type StartItem = {

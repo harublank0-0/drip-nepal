@@ -2016,6 +2016,30 @@ export async function customerShopOrderRef(
 }
 
 /*
+ * What an order card of chat shows (docs/06 §13.8 "Item cards"; 04a §14.5): for each shop order
+ * ID, its own number and its parent order's, since the customer's page is the order's, not the
+ * package's (`/account/orders/{orderNumber}`) and the shop's is the shop order's. The card holds
+ * only the reference, and `conversation_messages_shop_order_fkey` keeps the shop order in the
+ * conversation's shop, so this read adds no scope of its own. One query for all the cards of a
+ * page. No amount, address or name is read.
+ */
+export async function chatOrderCards(
+  shopOrderIds: readonly string[]
+): Promise<Map<string, { orderNumber: string; shopOrderNumber: string }>> {
+  const cards = new Map<string, { orderNumber: string; shopOrderNumber: string }>()
+  if (shopOrderIds.length === 0) return cards
+  const rows: { id: string; order_number: string; shop_order_number: string }[] = await db
+    .from('shop_orders as so')
+    .join('orders as o', 'o.id', 'so.order_id')
+    .whereIn('so.id', [...shopOrderIds])
+    .select('so.id', 'o.number as order_number', 'so.number as shop_order_number')
+  for (const row of rows) {
+    cards.set(row.id, { orderNumber: row.order_number, shopOrderNumber: row.shop_order_number })
+  }
+  return cards
+}
+
+/*
  * What the customer's "accepted" and "rejected" emails print (R1-S part 6b-i): the
  * shop order as the order-placed email lists it (`ShopOrderEmail`: its number, shop
  * name, total and lines, and the delivery district), the order's number and

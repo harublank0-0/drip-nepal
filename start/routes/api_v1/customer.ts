@@ -53,7 +53,8 @@ const OrderLookupController = () =>
  * `order_lookup_number` itself, so the operation is in `OWN_LIMIT_OPERATIONS`.
  * CSRF applies, as to every unsafe route here.
  *
- * The customer's chat writes (`startConversation`, `sendMessage`; chat part C2, proposed) are in
+ * The customer's chat operations (`startConversation`, `sendMessage`, `listMyConversations`,
+ * `listConversationMessages`, `markConversationRead`; chat part C2, proposed) are in
  * a group of their own, without `auth`, so that chat part C3 can admit guests on the same paths:
  * the controller answers 401 `UNAUTHENTICATED` itself when no user is signed in, after which a
  * signed-in user takes `api_user` in the API limits middleware, as every route here does.
@@ -120,5 +121,20 @@ router
     router
       .post('/conversations/:conversationId/messages', [ConversationsController, 'sendMessage'])
       .as('sendMessage')
+    router
+      .get('/conversations', [ConversationsController, 'listMyConversations'])
+      .as('listMyConversations')
+    router
+      .get('/conversations/:conversationId/messages', [
+        ConversationsController,
+        'listConversationMessages',
+      ])
+      .as('listConversationMessages')
+    router
+      .post('/conversations/:conversationId/read', [
+        ConversationsController,
+        'markConversationRead',
+      ])
+      .as('markConversationRead')
   })
   .prefix('/api/v1')

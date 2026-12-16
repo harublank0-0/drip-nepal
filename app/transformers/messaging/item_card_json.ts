@@ -1,4 +1,5 @@
 import { productPath } from '#modules/catalog/domain/identifiers'
+import type { ItemCardSource, OrderCardSource, ProductCardSource } from '#modules/messaging/queries'
 import { imageSources } from '#shared/ui/image_sources'
 import { money } from '#transformers/catalog/storefront_transformer'
 
@@ -23,29 +24,8 @@ import { money } from '#transformers/catalog/storefront_transformer'
  *   for the shop.
  */
 
-export type ProductCardSource = {
-  type: 'product'
-  title: string
-  // The product's `product_listings` row, or null when the product is not listed now.
-  listing: {
-    slug: string
-    publicId: string
-    minPriceMinor: number
-    currency: string
-    inStock: boolean
-    imageKeys: Record<string, string>
-    imageAlt: string
-  } | null
-}
-
-export type OrderCardSource = {
-  type: 'order'
-  // The parent order's number, `DN-XXXXXXX`; the customer's page is the order's, not the package's.
-  orderNumber: string
-  shopOrderNumber: string
-}
-
-export type ItemCardSource = ProductCardSource | OrderCardSource
+// What the card is made from: the reads of the module (`ItemCardSource`), whose types these re-export.
+export type { ItemCardSource, OrderCardSource, ProductCardSource }
 
 // Who reads the card: the customer, or the shop (whose slug is in the page's address).
 export type CardReader = { side: 'customer' } | { side: 'shop'; shopSlug: string }
