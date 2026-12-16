@@ -245,6 +245,31 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-16 by product owner (1) and Claude, to confirm (2, 3): live stream
+Ruling: (1) While `chat_enabled` is off, `GET /__transmit/events` refuses a new live-update
+        stream, and streams already open end at their maximum age (12 §9, C2 item (d)).
+        (2) No new problem code. The stream's refusals while chat is off and while the web
+        process drains are an empty 503, like its empty 400s; the open-stream caps answer
+        429 `RATE_LIMITED` as problem details, without `Retry-After`; and a chat write
+        while chat is off, which chat part C2's operations add, will answer 503
+        `PROVIDER_UNAVAILABLE` with the detail "Chat is paused." and no `Retry-After`, as
+        the checkout kill switch does (`assertCheckoutOpen`, 06 §5.2).
+        (3) Go-live (12 §9 part 7) turns `chat_enabled` on first, then runs the VX-19
+        stream check and the check of the four live-update safeguards with a signed-in
+        test account, and turns chat off again if either fails.
+Evidence: The product owner approved chat part C2's plan on 2026-12-16, which included
+          (1), and asked Claude to carry out the plan's recommendations. Claude made (2)
+          and (3) under that approval, for the product owner to confirm. (2): the plan
+          gave the chat switch a new code, `CHAT_DISABLED`, and the drain `SERVICE_BUSY`;
+          both are proposed codes, and 09 §5.2 forbids throwing a proposed code until it
+          is adopted (`DomainError` refuses one at run time). (3): with (1), and with a
+          stream that opens only for a signed-in user, the stream can no longer be
+          checked before the switch is turned on, as part 7 had it.
+ADR: ADR-0021, edited 2026-12-16 (decision 5, Consequences and Verification); no new ADR.
+Docs updated: 00 §8; 06 §2.2, §2.5 and §5.2; 07 §4.8 and TM-24; 10 §6 (`T-OPS-028`);
+              11 §4.5, §7.3 and §10.16; 12 §9; this register (§3.1, §3.2, §5)
+              |  Status: Decided; (2) and (3) wait for the product owner's confirmation
+
 Not an OD — Decided 2026-12-15 by product owner: customer–shop chat
 Ruling: Customers chat with a shop in writing on DripNepal (01 FR-SHOP-015, proposed), so
         a question about a product or an order is asked and answered there. Guests chat
@@ -1794,4 +1819,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 81. **Customer–shop chat (2026-12-15).** §2.3 logs the product owner's decisions on chat, not an OD: guests chat with a name, an email and a code; text, up to 5 photos and emoji; staff read a chat only after a report; 12 months; Transmit; and the launch waits for chat ([01 note 67](01-product-requirements.md#consistency-notes-for-editor), [12 note 134](12-roadmap-and-backlog.md#consistency-notes-for-editor)). §3 adds VX-19, whether Cloudflare and Caddy pass an event stream unbuffered and keep it open, checked at go-live, and VX-08 asks whether chats about an order are transaction records; §3.2's packs name both, and §5's R1-S row names VX-19. [00 §8](00-context-assumptions-and-questions.md#8-external-facts-requiring-verification-vx-01--vx-15) summarises VX-19 in a row of its own, and [00 §7.3](00-context-assumptions-and-questions.md#73-what-blocks-which-milestone) names it among the R1-S blockers ([00 note 49](00-context-assumptions-and-questions.md#consistency-notes-for-editor)). The header counts VX-01 to VX-19; §3's heading keeps "VX-15" so that the links to its anchor stay.
 82. **Chat part C1 built (2026-12-15).** [ADR-0021](adr/0021-live-updates-transmit-sse.md) is written and Accepted, so §2.3's chat entry names it with its date, VX-19's row links it, and the entry's "Docs updated" line names 00, which the decision changed too (note 81), and the documents chat part C1 changed. VX-19 stays Open: it is checked on the production host at go-live. §3.2's packs and §5's R1-S row mark FR-SHOP-015 and `chat_enabled` as proposed ([01 note 68](01-product-requirements.md#consistency-notes-for-editor), [12 note 135](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
 83. **VX-19's check covers compression (2026-12-15).** §3.1's VX-19 row and §3.2's tech lead pack say that the stream is checked from a browser or with `curl -N --compressed` as well as with plain `curl -N`: Caddy compresses answers, and plain `curl -N` asks for no compression, so it alone would miss a stream that compression holds back. VX-19 stays Open ([11 note 141](11-deployment-and-operations.md#consistency-notes-for-editor)).
-84. **VX-19 is checked with chat on (2026-12-16, chat part C2).** Since chat part C2 a live-update stream opens only for a signed-in user while `chat_enabled` (proposed) is on, so VX-19 can no longer be checked before the switch is turned on (decided 2026-12-16). §3.1's VX-19 row, §3.2's tech lead pack and §5's R1-S row now say that part 7 turns `chat_enabled` on, checks the stream with a signed-in test account, together with the four safeguards C2 built, and turns chat off again if either check fails. VX-19 stays Open ([12 note 138](12-roadmap-and-backlog.md#consistency-notes-for-editor), [00 note 51](00-context-assumptions-and-questions.md#consistency-notes-for-editor)).
+84. **VX-19 is checked with chat on (2026-12-16, chat part C2).** Since chat part C2 a live-update stream opens only for a signed-in user while `chat_enabled` (proposed) is on, so VX-19 can no longer be checked before the switch is turned on (§2.3, 2026-12-16). §3.1's VX-19 row and §3.2's tech lead pack now say that the stream is checked with a signed-in test account right after `chat_enabled` is turned on, and that chat is turned off again if the check fails; §5's R1-S row says that it is checked right after the switch is turned on, which goes off again if it fails. VX-19 stays Open ([12 note 138](12-roadmap-and-backlog.md#consistency-notes-for-editor), [00 note 51](00-context-assumptions-and-questions.md#consistency-notes-for-editor)).
