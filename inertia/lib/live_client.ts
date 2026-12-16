@@ -1,0 +1,165 @@
+import { Transmit, type Subscription } from '@adonisjs/transmit-client'
+import {
+  createLiveConnection,
+  type ChannelHandlers,
+  type LiveStream,
+  type Signal,
+  type StreamEvents,
+} from '@shared/ui/live_connection'
+
+/*
+ * The browser's live-update client (docs/09 §13.12; docs/08 §4.3; ADR-0021; chat part C2;
+ * `T-UI-073`): the one place that touches `@adonisjs/transmit-client`. Everything it decides is
+ * in `shared/ui/live_connection.ts`, which is tested; this file only turns the library's
+ * stream, answers and hooks into the words that file knows (`StreamEvents`) and its asks into
+ * library calls (`LiveStream`).
+ *
+ * Only `useLiveChannel` imports it, and with a dynamic import on its first use, so a page
+ * carries neither this file nor the library until a chat window or the seller layout follows a
+ * channel (rule 1). It must never be imported by the server render.
+ *
+ * What was read in the library [Verified-repo `@adonisjs/transmit-client` 1.1.0 `src/transmit.ts`]:
+ * - The `uid` is drawn once by `uidGenerator` when the client is made, and goes in the query of
+ *   `/__transmit/events` and in the body of every subscribe. The connection draws it, so each
+ *   stream has its own (rule 3).
+ * - The `EventSource` is made by `eventSourceFactory` when the client is made. The native source
+ *   does not retry after an answer other than 200: it is `CLOSED` at its `error`, and the library
+ *   does not notice (it counts the error as a reconnect attempt and waits for one that never
+ *   comes). The library itself closes the source at the fifth failed reconnect and calls
+ *   `onReconnectFailed` (`maxReconnectAttempts`, 5 by default). Both end as `closed` here, which
+ *   renews the stream (rule 4).
+ * - On `open` the library subscribes again, by itself, every channel it created, and says nothing
+ *   about a refusal but the response: `onSubscribeFailed(response)` names no channel, and a
+ *   network failure of the call is swallowed. So the library's own HTTP client is replaced
+ *   (`httpClientFactory`) by one that names the channel of every subscribe it sends and reports
+ *   its answer, a refusal or a failure to send alike, whoever asked for it (rule 5).
+ * - A subscription asked for before the stream is open polls every 100 ms until it opens, for
+ *   ever when it never does, so a channel is asked for only once `open` has fired.
+ */
+
+// The options of the library's client, and the factory of its HTTP client, which it does not export.
+type TransmitOptions = ConstructorParameters<typeof Transmit>[0]
+type HttpClientFactory = NonNullable<TransmitOptions['httpClientFactory']>
+
+const SUBSCRIBE_PATH = '/__transmit/subscribe'
+
+// Shield's `XSRF-TOKEN` cookie, which the two POST routes check as `X-XSRF-TOKEN` (docs/06 §2.5, "Pipeline").
+function xsrfToken() {
+  const match = /(?:^|;\s*)XSRF-TOKEN=([^;]*)/.exec(document.cookie)
+  return match ? decodeURIComponent(match[1]) : ''
+}
+
+/*
+ * The library's HTTP client, as it uses it: `createRequest` and `send`, nothing else. It sends the
+ * CSRF header with every subscribe and unsubscribe (rule 6), and reports each subscribe's answer
+ * with its channel. A 400 to an unsubscribe after the stream reached its age is expected and the
+ * library ignores it, as it does every refused unsubscribe.
+ */
+function httpClient(
+  baseUrl: string,
+  uid: string,
+  answered: (channel: string, accepted: boolean) => void
+) {
+  const subscribes = new WeakMap<Request, string>()
+  return {
+    createRequest(path: string, body: Record<string, unknown>) {
+      const request = new Request(`${baseUrl}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': xsrfToken() },
+        body: JSON.stringify({ uid, ...body }),
+        credentials: 'include',
+      })
+      if (path === SUBSCRIBE_PATH && typeof body.channel === 'string') {
+        subscribes.set(request, body.channel)
+      }
+      return request
+    },
+    async send(request: Request) {
+      const channel = subscribes.get(request)
+      try {
+        const response = await fetch(request)
+        if (channel !== undefined) answered(channel, response.ok)
+        return response
+      } catch (error) {
+        if (channel !== undefined) answered(channel, false)
+        throw error
+      }
+    },
+  }
+}
+
+// One stream, as the connection asks for it: a library client with the `uid` the connection drew.
+function openStream(uid: string, events: StreamEvents): LiveStream {
+  // Set by the factory, which the library calls before its constructor returns.
+  const held: { source?: EventSource } = {}
+  const transmit = new Transmit({
+    baseUrl: window.location.origin,
+    uidGenerator: () => uid,
+    eventSourceFactory: (url, options) => {
+      held.source = new EventSource(url, options)
+      return held.source
+    },
+    httpClientFactory: ((baseUrl: string, clientUid: string) =>
+      httpClient(baseUrl, clientUid, events.subscribed)) as unknown as HttpClientFactory,
+    onReconnectFailed: () => events.closed(),
+  })
+
+  /*
+   * Added after the library's own listeners, so that on `open` it has already marked itself
+   * connected (a subscribe asked for before that would wait 100 ms), and on a last failed
+   * reconnect it has already closed the source.
+   */
+  held.source?.addEventListener('open', () => events.opened())
+  held.source?.addEventListener('error', () => {
+    // A refused `events` leaves the source closed for good; any other error is a reconnect in progress.
+    if (held.source?.readyState === EventSource.CLOSED) events.closed()
+    else events.dropped()
+  })
+
+  const followed = new Map<string, { subscription: Subscription; stop: () => void }>()
+
+  return {
+    subscribe(channel) {
+      let entry = followed.get(channel)
+      if (!entry) {
+        const subscription = transmit.subscription(channel)
+        entry = {
+          subscription,
+          stop: subscription.onMessage<Signal>((signal) => events.signal(channel, signal)),
+        }
+        followed.set(channel, entry)
+      }
+      // The library does nothing for a channel it has created, and subscribes it again itself after a reconnect.
+      void entry.subscription.create()
+    },
+    unsubscribe(channel) {
+      const entry = followed.get(channel)
+      if (!entry) return
+      followed.delete(channel)
+      entry.stop()
+      void entry.subscription.delete()
+    },
+    close() {
+      transmit.close()
+    },
+  }
+}
+
+const connection = createLiveConnection({
+  uid: () => crypto.randomUUID(),
+  open: openStream,
+  schedule: (run, delayMs) => {
+    const timer = window.setTimeout(run, delayMs)
+    return () => window.clearTimeout(timer)
+  },
+})
+
+/*
+ * Follows `channel` on the tab's one connection, which is made now if this is the first channel.
+ * `handlers.onSignal` gets each signal (IDs and fixed words only), `onReconnect` asks the page to
+ * read again what it shows, and `onState` says whether the channel is live. The returned function
+ * stops following; the connection closes with the last channel.
+ */
+export function followChannel(channel: string, handlers: ChannelHandlers) {
+  return connection.follow(channel, handlers)
+}

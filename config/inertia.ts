@@ -38,6 +38,20 @@ export const NO_CART_COUNT_SURFACES = ['/seller', '/admin'] as const
 export const readsCartCount = (path: string) =>
   !NO_CART_COUNT_SURFACES.some((surface) => path === surface || path.startsWith(`${surface}/`))
 
+/*
+ * Which of the three chat counts of the shared `chat` prop a request's page may show (docs/09
+ * §13.12 rule 12): the storefront and account pages show the customer's (`unread`,
+ * `has_conversations`), the seller pages the shop's (`shop_unread`), and the admin pages none.
+ * A whole first segment, as `encryptsHistory`, so `/sellers` is a storefront page.
+ */
+export type ChatSurface = 'storefront' | 'seller' | 'admin'
+
+export function chatSurface(path: string): ChatSurface {
+  if (path === '/seller' || path.startsWith('/seller/')) return 'seller'
+  if (path === '/admin' || path.startsWith('/admin/')) return 'admin'
+  return 'storefront'
+}
+
 const inertiaConfig = defineConfig({
   /**
    * Server-side rendering options.
