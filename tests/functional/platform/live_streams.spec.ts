@@ -5,6 +5,7 @@ import transmit from '@adonisjs/transmit/services/main'
 import { shopInboxChannel } from '#modules/messaging/queries'
 import {
   LIVE_STREAM_LIMITS,
+  liveDraining,
   liveStreamOpener,
   markLiveDraining,
   reserveLiveStream,
@@ -48,12 +49,15 @@ import { openStream } from '#start/routes/live'
  *   `reason`, and no `uid`, user ID or network. The caps of the user and of the network are filled
  *   with fake responses for the log test, since 100 real streams from one network would meet the
  *   60 requests a minute of `live_ip`; the cap of the user is also met with real streams in its own test.
- * - T-OPS-028, on the age and on a closed request: a real stream is ended at its age, on the fake
- *   clock of `setLiveStreamTimers`, which ends the client's stream, releases its `uid` in the
- *   registry and in the library, and lets the `uid` open again; and a request whose connection
- *   closed while the setting was read (its response is destroyed before the reserve) is neither
- *   recorded nor handed to the library, where the library would keep a stream whose `close` has
- *   fired and would never forget it.
+ * - T-OPS-028, on the age: a real stream is ended at its age, on the fake clock of
+ *   `setLiveStreamTimers`, which ends the client's stream, releases its `uid` in the registry and
+ *   in the library, and lets the `uid` open again.
+ * - T-OPS-028, on `openStream` called with a fake context (`fakeStreamRequest`), for two moments a
+ *   request over HTTP cannot be timed to meet: a request whose connection has already closed (its
+ *   response is destroyed before the call) is neither recorded nor handed to the library, where the
+ *   library would keep a stream whose `close` has fired and would never forget it, and it gets no
+ *   answer; and a request still reading `chat_enabled` when the process is marked as draining, as a
+ *   SIGTERM then would, is refused as `draining` by the check after the read.
  * The registry itself is tested in tests/unit/platform/live_streams.spec.ts.
  *
  * The streams a test opens are aborted, and its clients' `live_ip` keys deleted, when it is over;
@@ -148,6 +152,48 @@ async function endOf(reader: ReadableStreamDefaultReader<Uint8Array>) {
   } finally {
     clearTimeout(timer)
   }
+}
+
+// The user of every fake request below.
+const FAKE_USER_ID = 'fake-stream-user'
+
+/*
+ * An `events` request as `openStream` sees one, for the tests that call it without the router: a
+ * signed-in user's request for `uid`, from one network, on the response the test gives `context`.
+ * `seen` records what `openStream` did: how often it handed the request to the library (`next`),
+ * each answer by name with the arguments it was given (none for an empty answer), and the fields
+ * of each line it logged.
+ */
+function fakeStreamRequest(uid: string) {
+  const seen = {
+    next: 0,
+    answers: [] as { answer: string; args: unknown[] }[],
+    logs: [] as unknown[],
+  }
+  const answer =
+    (name: string) =>
+    (...args: unknown[]) => {
+      seen.answers.push({ answer: name, args })
+    }
+  const context = (response: FakeResponse) =>
+    ({
+      request: { input: () => uid, ip: () => '198.51.100.9' },
+      response: {
+        response: response.response,
+        badRequest: answer('badRequest'),
+        serviceUnavailable: answer('serviceUnavailable'),
+      },
+      auth: { user: { id: FAKE_USER_ID } },
+      logger: {
+        info: (fields: unknown) => {
+          seen.logs.push(fields)
+        },
+      },
+    }) as unknown as HttpContext
+  const next = async () => {
+    seen.next += 1
+  }
+  return { context, next, seen }
 }
 
 const MINUTE = 60_000
@@ -469,40 +515,18 @@ test.group('T-OPS-028 open live streams over HTTP', (group) => {
     assert.equal(liveStreamOpener(uid), `user:${userId}`)
   })
 
-  test('T-OPS-028 a request whose connection closed while the setting was read reaches neither the registry nor the library', async ({
+  test('T-OPS-028 a request whose connection has already closed reaches neither the registry nor the library, and gets no answer', async ({
     assert,
   }) => {
     const uid = randomUUID()
-    const calls = { next: 0, answers: 0, logs: 0 }
-    const context = (response: FakeResponse) =>
-      ({
-        request: { input: () => uid, ip: () => '198.51.100.9' },
-        response: {
-          response: response.response,
-          badRequest: () => {
-            calls.answers += 1
-          },
-          serviceUnavailable: () => {
-            calls.answers += 1
-          },
-        },
-        auth: { user: { id: 'closed-request-user' } },
-        logger: {
-          info: () => {
-            calls.logs += 1
-          },
-        },
-      }) as unknown as HttpContext
-    const next = async () => {
-      calls.next += 1
-    }
+    const { context, next, seen } = fakeStreamRequest(uid)
 
     // The control: a response that is still open is admitted, recorded and handed to the library.
     const live = new FakeResponse()
     undo.push(() => live.close())
     await openStream(context(live), next)
-    assert.equal(calls.next, 1)
-    assert.equal(liveStreamOpener(uid), 'user:closed-request-user')
+    assert.equal(seen.next, 1)
+    assert.equal(liveStreamOpener(uid), `user:${FAKE_USER_ID}`)
     live.close()
     assert.isNull(liveStreamOpener(uid))
 
@@ -511,11 +535,36 @@ test.group('T-OPS-028 open live streams over HTTP', (group) => {
     gone.close()
     const result = await openStream(context(gone), next)
     assert.isUndefined(result)
-    assert.equal(calls.next, 1, 'the library is not reached')
-    assert.equal(calls.answers, 0, 'nobody is answered')
-    assert.equal(calls.logs, 0, 'and nothing is logged')
+    assert.equal(seen.next, 1, 'the library is not reached')
+    assert.deepEqual(seen.answers, [], 'nobody is answered')
+    assert.deepEqual(seen.logs, [], 'and nothing is logged')
     assert.isNull(liveStreamOpener(uid))
     assert.notInclude(heldStreamUids(), uid)
+  })
+
+  test('T-OPS-028 a request still reading chat_enabled when the process is marked as draining is refused as draining after the read, with one empty 503, and reaches neither the registry nor the library', async ({
+    assert,
+  }) => {
+    const uid = randomUUID()
+    const { context, next, seen } = fakeStreamRequest(uid)
+    // Only a reset clears the mark, so the registry is reset when the test is over, as in the drain test above.
+    undo.push(() => resetLiveStreams())
+    assert.isFalse(liveDraining(), 'the process is not draining when the request arrives')
+
+    // `chatEnabled()` answers through a promise even from a warm cache, so the call below has passed
+    // the first drain check and waits on the read when the mark lands, as when SIGTERM comes then.
+    const pending = openStream(context(new FakeResponse()), next)
+    markLiveDraining()
+    await pending
+
+    assert.equal(seen.next, 0, 'the library is not reached')
+    assert.deepEqual(
+      seen.answers,
+      [{ answer: 'serviceUnavailable', args: [] }],
+      'one empty 503, and no other answer'
+    )
+    assert.deepEqual(seen.logs, [{ event: 'live.stream_refused', reason: 'draining' }])
+    assert.isNull(liveStreamOpener(uid), 'the registry holds no stream for the uid')
   })
 
   test(

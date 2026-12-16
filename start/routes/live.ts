@@ -124,7 +124,8 @@ function openerOf(ctx: HttpContext): string | null {
  * The checks of an `events` request, in the order of docs/06 §2.5 "Streams". The registry
  * records the stream in the call that admits it, so a request that passes is already counted
  * when the library opens the stream, and one that is refused has recorded nothing. Exported
- * for the test of the closed request (T-OPS-028), which calls it with a fake context.
+ * for the two tests of T-OPS-028 that call it with a fake context: a request whose connection
+ * has already closed, and a drain that begins while the setting is read.
  */
 export async function openStream(ctx: HttpContext, next: NextFn) {
   const { request, response } = ctx

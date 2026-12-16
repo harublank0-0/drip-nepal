@@ -4,6 +4,7 @@ import { createServer, type AddressInfo } from 'node:net'
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import { FACTORY_PASSWORD, UserFactory } from '#database/factories/user_factory'
+import type User from '#models/user'
 import { clientNetwork } from '#modules/platform/rate_limits'
 import { readChatEnabled } from '#modules/platform/settings'
 import { Browser } from '#tests/support/browser'
@@ -46,9 +47,13 @@ import { isolatedEnv } from '#tests/support/scripts'
  * on (docs/06 §2.5). So the test makes a committed user, signs in on the spawned
  * server with `new Browser(base)` through `logIn`, and sets `chat_enabled` to true
  * before the process starts and back to what it was after it has exited; it
- * deletes the user, its session and its audit rows too. The stream it opens is the
- * user's, and the SIGTERM handler closes it as before: `closeLiveStreams` of the
- * stream registry marks the process as draining and closes every stream.
+ * deletes the user, its session and its audit rows too. The user and the setting
+ * are committed, so the set-up is inside the `try` and the clean-ups are nested:
+ * the setting is restored, and the user removed, even when a clean-up before them
+ * throws, and a failed run cannot leave chat on or the user behind in the test
+ * database. The stream it opens is the user's, and the SIGTERM handler closes it as
+ * before: `closeLiveStreams` of the stream registry marks the process as draining
+ * and closes every stream.
  */
 
 // How long the web process may take to boot (it compiles TypeScript and connects to PostgreSQL).
@@ -213,13 +218,17 @@ test.group('T-OPS-027 web shutdown with a live stream open', () => {
     // A client network of its own, so the `live_ip` key the stream request charges is this test's.
     const ip = randomIPv4()
     const sessionsBefore = await anonymousSessionIds()
-    // The stream is a signed-in user's and opens only with chat on, which the test turns off again.
-    const user = await UserFactory.merge({ email: `${PREFIX}${randomUUID()}@example.com` }).create()
-    const chatWasOn = await readChatEnabled()
-    await setSetting('chat_enabled', true)
-    const web = startWebServer(port)
     const controller = new AbortController()
+    // Each is set once the set-up has made it, so the clean-up undoes what was made and nothing else.
+    let user: User | undefined
+    let chatWasOn: boolean | undefined
+    let web: WebServer | undefined
     try {
+      // The stream is a signed-in user's and opens only with chat on, which the test turns off again.
+      user = await UserFactory.merge({ email: `${PREFIX}${randomUUID()}@example.com` }).create()
+      chatWasOn = await readChatEnabled()
+      await setSetting('chat_enabled', true)
+      web = startWebServer(port)
       await waitUntilReady(web)
 
       // Signs in on the spawned server. Any request through the router gives the session and the
@@ -272,14 +281,27 @@ test.group('T-OPS-027 web shutdown with a live stream open', () => {
       )
     } finally {
       controller.abort()
-      // A process that outlived the test would hold its port and its connections.
-      if (!web.hasExited()) web.signal('SIGKILL')
-      await within(web.exited, ENDS_WITHIN_MS)
-      await forgetKeys('live_ip', clientNetwork(ip))
-      await forgetLogin(user.email, ip)
-      await setSetting('chat_enabled', chatWasOn)
-      const created = [...(await anonymousSessionIds())].filter((id) => !sessionsBefore.has(id))
-      await removeUser(user.id, created)
+      // Nested, so a clean-up that throws cannot skip the setting or the user, both committed.
+      try {
+        if (web) {
+          // A process that outlived the test would hold its port and its connections.
+          if (!web.hasExited()) web.signal('SIGKILL')
+          await within(web.exited, ENDS_WITHIN_MS)
+        }
+        await forgetKeys('live_ip', clientNetwork(ip))
+        if (user) await forgetLogin(user.email, ip)
+      } finally {
+        try {
+          if (chatWasOn !== undefined) await setSetting('chat_enabled', chatWasOn)
+        } finally {
+          if (user) {
+            const created = [...(await anonymousSessionIds())].filter(
+              (id) => !sessionsBefore.has(id)
+            )
+            await removeUser(user.id, created)
+          }
+        }
+      }
     }
   }).timeout(70_000)
 })
