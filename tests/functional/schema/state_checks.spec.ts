@@ -7,6 +7,7 @@ import {
   courierShop,
   guestOrderValues,
   insertCodPayment,
+  insertConversation,
   insertInventoryItem,
   insertLocation,
   insertOrder,
@@ -17,6 +18,7 @@ import {
   insertShopOrder,
   insertStaff,
   insertUser,
+  messageValues,
   next,
   orderNumber,
   orderValues,
@@ -1303,6 +1305,14 @@ const CASES: Case[] = [
       sent_at: NOW,
     }),
     missing: ['sent_at'],
+  },
+  // docs/04a §14.5 conversation_messages
+  {
+    constraint: 'conversation_messages_message_check',
+    table: 'conversation_messages',
+    state: 'a text message',
+    row: async () => messageValues(await insertConversation(await insertShop())),
+    missing: ['body', 'client_message_id'],
   },
   // docs/04a §15.3 audit_logs
   {

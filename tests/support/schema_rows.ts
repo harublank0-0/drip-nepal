@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import db from '@adonisjs/lucid/services/db'
 import type { Assert } from '@japa/assert'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
@@ -6,10 +7,11 @@ import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
  * Row builders for the schema constraint tests (tests/functional/schema/):
  * users, shops and locations, payout accounts (docs/04a §6.7), products
  * (§7.6), courier accounts and pickup addresses (§9.9, §9.10, §6.6), the
- * orders tables of §11, stock (§8.1) and COD payments (§12.1, §12.2). Rows
- * are inserted directly, as the runtime would, with the smallest set of
- * columns each table's CHECKs accept. Every call makes unique rows; the
- * functional suite rolls each test back.
+ * orders tables of §11, stock (§8.1), COD payments (§12.1, §12.2) and chat
+ * conversations and their messages (§14.4, §14.5). Rows are inserted
+ * directly, as the runtime would, with the smallest set of columns each
+ * table's CHECKs accept. Every call makes unique rows; the functional suite
+ * rolls each test back.
  */
 
 // A ciphertext in the docs/04 §2.9 format.
@@ -414,6 +416,50 @@ export async function insertReturnRequest(shopOrder: ShopOrderRef, values: Row =
     })
     .returning('id')
   return row.id as string
+}
+
+export type ConversationRef = { id: string; shopId: string; customerUserId: string }
+
+// The columns of a conversation of `customerUserId` with `shopId` (docs/04a §14.4), started from
+// a product page, with its first customer message just sent.
+export function conversationValues(shopId: string, customerUserId: string, values: Row = {}): Row {
+  return {
+    shop_id: shopId,
+    customer_user_id: customerUserId,
+    started_from: 'product',
+    last_message_at: db.raw('now()'),
+    last_customer_message_at: db.raw('now()'),
+    ...values,
+  }
+}
+
+// A conversation of a new customer with `shopId`; `values` overrides columns.
+export async function insertConversation(
+  shopId: string,
+  values: Row = {}
+): Promise<ConversationRef> {
+  const customerUserId = (values.customer_user_id as string | undefined) ?? (await insertUser())
+  const [row] = await db
+    .table('conversations')
+    .insert(conversationValues(shopId, customerUserId, values))
+    .returning('id')
+  return { id: row.id as string, shopId, customerUserId }
+}
+
+// The columns of a text message of the customer in `conversation` (docs/04a §14.5), with a fresh
+// `client_message_id`; `values` overrides columns. An item card overrides `kind`, `body`
+// and `client_message_id` to null and sets one reference.
+export function messageValues(conversation: ConversationRef, values: Row = {}): Row {
+  return {
+    conversation_id: conversation.id,
+    shop_id: conversation.shopId,
+    author_side: 'customer',
+    author_user_id: conversation.customerUserId,
+    kind: 'message',
+    body: 'Is this kurta still in stock?',
+    client_message_id: randomUUID(),
+    ...values,
+  }
 }
 
 // Runs `write` in a savepoint that is rolled back, and checks that PostgreSQL accepted it.
