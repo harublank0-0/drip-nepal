@@ -8831,16 +8831,13 @@ components:
         412 `VERSION_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`;
         422 `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REUSED`, `DELIVERY_NOT_AVAILABLE`, `COD_LIMIT_EXCEEDED`, `REFUND_EXCEEDS_REFUNDABLE`;
         428 `PRECONDITION_REQUIRED`; 429 `RATE_LIMITED`; 500 `INTERNAL`;
-        503 `PROVIDER_UNAVAILABLE`, `CHECKOUT_DISABLED` (proposed), `CHAT_DISABLED` (proposed),
-        `SERVICE_BUSY` (proposed).
-        Until adopted, no operation sends a proposed code: malformed bodies give 422
-        `VALIDATION_FAILED`, the kill switch gives 503 `PROVIDER_UNAVAILABLE`, and on an
-        operation `SERVICE_BUSY` comes only with the proposed catalog-read cap and 2 s read limit
-        (07 TM-24), for a storefront listing or search read that waited more than 1 s for a slot
-        or that the limit cancelled. The live-update stream (06 §2.5), which is not an
-        operation, answers 503 `CHAT_DISABLED` while `chat_enabled` is off and 503
-        `SERVICE_BUSY` while the web process drains (chat part C2). Clients fall back by status
-        class for unknown codes (06 §5.4, §10).
+        503 `PROVIDER_UNAVAILABLE`, `CHECKOUT_DISABLED` (proposed), `SERVICE_BUSY` (proposed).
+        Until adopted, the three proposed codes are never sent: malformed bodies give 422
+        `VALIDATION_FAILED`, the kill switch gives 503 `PROVIDER_UNAVAILABLE`, and
+        `SERVICE_BUSY` exists only with the proposed catalog-read cap and 2 s read limit (07
+        TM-24), for a storefront listing or search read that waited more than 1 s for a slot or
+        that the limit cancelled. Clients fall back by status class for unknown codes (06 §5.4,
+        §10).
       enum:
         - INVALID_QUERY_PARAMETER
         - IDEMPOTENCY_KEY_REQUIRED
@@ -8870,7 +8867,6 @@ components:
         - INTERNAL
         - PROVIDER_UNAVAILABLE
         - CHECKOUT_DISABLED
-        - CHAT_DISABLED
         - SERVICE_BUSY
     ProblemErrorItem:
       type: object
