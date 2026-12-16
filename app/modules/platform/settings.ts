@@ -2,6 +2,7 @@ import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
 import type { QueryClientContract } from '@adonisjs/lucid/types/database'
 import { DomainError } from '#exceptions/domain_error'
+import { errorLogFields } from '#modules/platform/log_fields'
 
 /*
  * Reads one `platform_settings` value inside the caller's transaction, as
@@ -153,15 +154,7 @@ function settingCache<T>(
         (error: unknown) => {
           if (epoch === started) {
             failedAt = Date.now()
-            const code = (error as { code?: unknown } | null)?.code
-            logger.error(
-              {
-                event: failureEvent,
-                error_class: error instanceof Error ? error.constructor.name : typeof error,
-                sql_state: typeof code === 'string' ? code : null,
-              },
-              failureMessage
-            )
+            logger.error({ event: failureEvent, ...errorLogFields(error) }, failureMessage)
           }
           return cached ? cached.value : fallback
         }
@@ -276,6 +269,21 @@ export async function readChatEnabled(
   client: QueryClientContract = db.connection()
 ): Promise<boolean> {
   return (await settingIn<unknown>(client, 'chat_enabled', false)) === true
+}
+
+/*
+ * The chat switch as every chat write meets it (docs/06 §13.8 "Order of checks on a write";
+ * chat part C2), after the signed-in check and before the body: while `chat_enabled` is off the
+ * call answers 503 `PROVIDER_UNAVAILABLE` with the detail "Chat is paused." and no
+ * `Retry-After`, as the kill switch answers (`assertCheckoutOpen`). The read is uncached, so a
+ * switch thrown during an incident stops the next call, and a failed read is the caller's
+ * failure, not "on": a call that cannot see the switch must not pass it. The reads of chat
+ * check no switch.
+ */
+export async function assertChatOpen(client?: QueryClientContract) {
+  if (!(await readChatEnabled(client))) {
+    throw new DomainError('PROVIDER_UNAVAILABLE', { detail: 'Chat is paused.' })
+  }
 }
 
 const chatCache = settingCache(

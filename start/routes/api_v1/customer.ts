@@ -5,6 +5,8 @@ const AddressesController = () =>
   import('#controllers/api/v1/customer/identity/addresses_controller')
 const CartController = () => import('#controllers/api/v1/customer/cart/cart_controller')
 const CheckoutController = () => import('#controllers/api/v1/customer/checkout/checkout_controller')
+const ConversationsController = () =>
+  import('#controllers/api/v1/customer/messaging/conversations_controller')
 const MyOrdersController = () => import('#controllers/api/v1/customer/orders/my_orders_controller')
 const TrackedOrdersController = () =>
   import('#controllers/api/v1/customer/orders/tracked_orders_controller')
@@ -50,6 +52,14 @@ const OrderLookupController = () =>
  * checkout (01 §4.7, 07 §4.6). The controller charges `order_lookup` and
  * `order_lookup_number` itself, so the operation is in `OWN_LIMIT_OPERATIONS`.
  * CSRF applies, as to every unsafe route here.
+ *
+ * The customer's chat operations (`startConversation`, `sendMessage`, `listMyConversations`,
+ * `listConversationMessages`, `markConversationRead`; chat part C2, proposed) are in
+ * a group of their own, without `auth`, so that chat part C3 can admit guests on the same paths:
+ * the controller answers 401 `UNAUTHENTICATED` itself when no user is signed in, after which a
+ * signed-in user takes `api_user` in the API limits middleware, as every route here does.
+ * `:conversationId` must look like a UUID (the matcher of start/routes.ts), so anything else
+ * answers 404 like a missing conversation. CSRF applies, as to every unsafe route here.
  */
 router
   .group(() => {
@@ -100,5 +110,31 @@ router
         'cancelTrackedShopOrder',
       ])
       .as('cancelTrackedShopOrder')
+  })
+  .prefix('/api/v1')
+
+router
+  .group(() => {
+    router
+      .post('/conversations', [ConversationsController, 'startConversation'])
+      .as('startConversation')
+    router
+      .post('/conversations/:conversationId/messages', [ConversationsController, 'sendMessage'])
+      .as('sendMessage')
+    router
+      .get('/conversations', [ConversationsController, 'listMyConversations'])
+      .as('listMyConversations')
+    router
+      .get('/conversations/:conversationId/messages', [
+        ConversationsController,
+        'listConversationMessages',
+      ])
+      .as('listConversationMessages')
+    router
+      .post('/conversations/:conversationId/read', [
+        ConversationsController,
+        'markConversationRead',
+      ])
+      .as('markConversationRead')
   })
   .prefix('/api/v1')

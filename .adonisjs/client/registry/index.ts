@@ -246,6 +246,36 @@ const routes = {
     tokens: [{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"api","end":""},{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"v1","end":""},{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"orders","end":""},{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":1,"val":"orderNumber","end":""},{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"shop-orders","end":""},{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":1,"val":"shopOrderNumber","end":""},{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"cancel","end":""}],
     types: placeholder as Registry['cancelTrackedShopOrder']['types'],
   },
+  'startConversation': {
+    methods: ["POST"],
+    pattern: '/api/v1/conversations',
+    tokens: [{"old":"/api/v1/conversations","type":0,"val":"api","end":""},{"old":"/api/v1/conversations","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations","type":0,"val":"conversations","end":""}],
+    types: placeholder as Registry['startConversation']['types'],
+  },
+  'sendMessage': {
+    methods: ["POST"],
+    pattern: '/api/v1/conversations/:conversationId/messages',
+    tokens: [{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":1,"val":"conversationId","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"messages","end":""}],
+    types: placeholder as Registry['sendMessage']['types'],
+  },
+  'listMyConversations': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/conversations',
+    tokens: [{"old":"/api/v1/conversations","type":0,"val":"api","end":""},{"old":"/api/v1/conversations","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations","type":0,"val":"conversations","end":""}],
+    types: placeholder as Registry['listMyConversations']['types'],
+  },
+  'listConversationMessages': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/conversations/:conversationId/messages',
+    tokens: [{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":1,"val":"conversationId","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"messages","end":""}],
+    types: placeholder as Registry['listConversationMessages']['types'],
+  },
+  'markConversationRead': {
+    methods: ["POST"],
+    pattern: '/api/v1/conversations/:conversationId/read',
+    tokens: [{"old":"/api/v1/conversations/:conversationId/read","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/:conversationId/read","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/:conversationId/read","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/:conversationId/read","type":1,"val":"conversationId","end":""},{"old":"/api/v1/conversations/:conversationId/read","type":0,"val":"read","end":""}],
+    types: placeholder as Registry['markConversationRead']['types'],
+  },
   'listMyShops': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/seller/shops',
@@ -413,6 +443,30 @@ const routes = {
     pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/cod-collection',
     tokens: [{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/cod-collection","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/cod-collection","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/cod-collection","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/cod-collection","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/cod-collection","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/cod-collection","type":0,"val":"orders","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/cod-collection","type":1,"val":"shopOrderNumber","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/cod-collection","type":0,"val":"cod-collection","end":""}],
     types: placeholder as Registry['recordCodCollection']['types'],
+  },
+  'listShopConversations': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/conversations","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations","type":0,"val":"conversations","end":""}],
+    types: placeholder as Registry['listShopConversations']['types'],
+  },
+  'listShopConversationMessages': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages","type":0,"val":"conversations","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages","type":1,"val":"conversationId","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages","type":0,"val":"messages","end":""}],
+    types: placeholder as Registry['listShopConversationMessages']['types'],
+  },
+  'sendShopMessage': {
+    methods: ["POST"],
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages","type":0,"val":"conversations","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages","type":1,"val":"conversationId","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages","type":0,"val":"messages","end":""}],
+    types: placeholder as Registry['sendShopMessage']['types'],
+  },
+  'markShopConversationRead': {
+    methods: ["POST"],
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":0,"val":"conversations","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":1,"val":"conversationId","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":0,"val":"read","end":""}],
+    types: placeholder as Registry['markShopConversationRead']['types'],
   },
   'getLogisticsSettings': {
     methods: ["GET","HEAD"],

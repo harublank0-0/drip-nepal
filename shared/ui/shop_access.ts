@@ -78,3 +78,16 @@ export function ordersViewable(status: string) {
 export function ordersProcessable(status: string, suspensionMode: string | null) {
   return status === 'active' || (status === 'suspended' && suspensionMode === 'fulfill_existing')
 }
+
+/*
+ * Whether the shop may answer a customer (`sendShopMessage`): the `messages_reply` gate of
+ * docs/07 §4.4 (chat part C2), open while the shop is `active` only. Reading its chats and marking
+ * them read are the `shop.member` routes' own rule (`memberRoutesOpen`, the `messages_view` gate),
+ * so a `suspended` shop still reads what its customers wrote and can clear the unread dots, but
+ * answers nobody. The permission (`shop.messages.reply`) is checked besides. The server's gate
+ * (`shopGateAllows(shop, 'messages_reply')`) and the seller's Messages page, which offers the
+ * answer box or leaves it out, use this one rule.
+ */
+export function messagesReplyable(status: string) {
+  return status === 'active'
+}

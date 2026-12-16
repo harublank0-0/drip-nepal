@@ -33,6 +33,11 @@ import { KYC_DOCUMENT_TYPES } from '#modules/media/domain/kyc_document_type'
 import { MEDIA_KINDS } from '#modules/media/domain/media_kind'
 import { MEDIA_MIME_TYPES } from '#modules/media/domain/media_mime'
 import { MEDIA_STATUSES } from '#modules/media/domain/media_status'
+import {
+  CONVERSATION_STARTED_FROM,
+  MESSAGE_AUTHOR_SIDES,
+  MESSAGE_KINDS,
+} from '#modules/messaging/domain/vocabularies'
 import { NOTIFICATION_CHANNELS } from '#modules/notifications/domain/notification_channel'
 import { NOTIFICATION_STATUSES } from '#modules/notifications/domain/notification_status'
 import { DELIVERY_FAILURE_REASONS } from '#modules/orders/domain/delivery_failure_reason'
@@ -113,6 +118,9 @@ const VOCABULARIES: Record<string, Vocabulary> = {
   'brands.status': exact(BRAND_STATUSES),
   'carts.status': exact(CART_STATUSES),
   'category_attributes.usage': exact(CATEGORY_ATTRIBUTE_USAGES),
+  'conversation_messages.author_side': exact(MESSAGE_AUTHOR_SIDES),
+  'conversation_messages.kind': exact(MESSAGE_KINDS),
+  'conversations.started_from': exact(CONVERSATION_STARTED_FROM),
   'courier_events.hold_reason': exact(COURIER_EVENT_HOLD_REASONS),
   'courier_events.mapped_status': within(SHIPMENT_STATUSES),
   'courier_events.processing_status': exact(COURIER_EVENT_PROCESSING_STATUSES),
@@ -205,6 +213,7 @@ const VOCABULARIES: Record<string, Vocabulary> = {
 // The child → parent pairs of docs/04 §2.6, the only cascading foreign keys.
 const CASCADES = [
   'cart_items → carts',
+  'conversation_messages → conversations',
   'product_listings → products',
   'variant_option_values → product_variants',
 ]

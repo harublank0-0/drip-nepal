@@ -33,6 +33,14 @@
       "module": "catalog",
       "model": null
     },
+    "conversation_messages": {
+      "module": "messaging",
+      "model": "app/models/conversation_message.ts"
+    },
+    "conversations": {
+      "module": "messaging",
+      "model": "app/models/conversation.ts"
+    },
     "courier_events": {
       "module": "logistics",
       "model": "app/models/courier_event.ts"

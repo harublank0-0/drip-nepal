@@ -157,6 +157,9 @@ const isTimestampKey = (value: string) => {
   )
 }
 
+// A cursor list's page size when no `limit` is sent and the list names no other (docs/06 §6.2).
+const DEFAULT_LIMIT = 25
+
 export function listRequest(
   ctx: HttpContext,
   spec: {
@@ -168,6 +171,8 @@ export function listRequest(
     keyKind: 'timestamp' | 'text'
     parameters: readonly string[]
     filters: Record<string, unknown>
+    // The page size when no `limit` is sent; 25 unless a list's own document says another (06 §6.2).
+    defaultLimit?: number
   }
 ): ListRequest {
   const known = new Set(['cursor', 'limit', ...spec.parameters])
@@ -175,8 +180,9 @@ export function listRequest(
     if (!known.has(name)) throw invalidParameter(name, 'Unknown query parameter.')
   }
   const limitText = single(ctx, 'limit')
-  const limit = limitText === undefined ? 25 : Number(limitText)
-  if (!/^\d{1,3}$/.test(limitText ?? '25') || limit < 1 || limit > 100) {
+  const defaultLimit = spec.defaultLimit ?? DEFAULT_LIMIT
+  const limit = limitText === undefined ? defaultLimit : Number(limitText)
+  if (!/^\d{1,3}$/.test(limitText ?? String(defaultLimit)) || limit < 1 || limit > 100) {
     throw invalidParameter('limit', 'Send a limit from 1 to 100.')
   }
   const canonical = Object.entries(spec.filters)

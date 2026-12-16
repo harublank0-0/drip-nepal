@@ -3,6 +3,7 @@ import type { QueryClientContract } from '@adonisjs/lucid/types/database'
 import type { AttributeValueRef, EffectiveRule } from '#modules/catalog/domain/attribute_rules'
 import type { AttributeInput } from '#modules/catalog/domain/attribute_input'
 import type { CategoryAttributeUsage } from '#modules/catalog/domain/category_attribute_usage'
+import { publicIdFromPath } from '#modules/catalog/domain/identifiers'
 import { PRODUCT_STATUSES, type ProductStatus } from '#modules/catalog/domain/product_status'
 import { withTx } from '#modules/platform/tx'
 import type { SocialValues } from '#shared/ui/social_links'
@@ -1537,6 +1538,102 @@ export async function hasPublishedProduct(shopId: string): Promise<boolean> {
     .select('id')
     .first()
   return row !== null
+}
+
+/*
+ * A product of the shop that the storefront lists now, by its public ID (docs/06
+ * §13.8 `startConversation`; chat part C2): the one row of `product_listings`
+ * (published product, `active` shop, a ready image, an active variant) of that
+ * shop, so an unpublished, archived or blocked product, another shop's product
+ * and an unknown ID all answer null alike. The ID is read as the product page
+ * reads it, in any case and with Crockford's aliases (`publicIdFromPath`); a
+ * value that is not an ID of that alphabet names no product.
+ */
+export async function chatProductOfShop(
+  shopId: string,
+  publicId: string
+): Promise<{ productId: string } | null> {
+  const id = publicIdFromPath(publicId)
+  if (id === null) return null
+  const row = await db
+    .from('product_listings')
+    .where({ shop_id: shopId, public_id: id })
+    .select('product_id')
+    .first()
+  return row ? { productId: row.product_id as string } : null
+}
+
+/*
+ * What an item card of chat shows of a product (docs/06 §13.8 "Item cards"; 04a §14.5), read
+ * with live values each time a conversation is shown: the title from `products`, which a card
+ * keeps showing after the product is unlisted, and, when the product has a `product_listings`
+ * row now, that row's page, lowest price, stock flag and first image. A product with no row (not
+ * `published`, its shop not `active`, no ready image or no active variant) has `listing` null.
+ * One query for all the products of a page, never one per message.
+ */
+export type ChatProductCard = {
+  title: string
+  listing: {
+    slug: string
+    publicId: string
+    minPriceMinor: number
+    currency: string
+    inStock: boolean
+    imageKeys: Record<string, string>
+    imageAlt: string
+  } | null
+}
+
+export async function chatProductCards(
+  productIds: readonly string[]
+): Promise<Map<string, ChatProductCard>> {
+  const cards = new Map<string, ChatProductCard>()
+  if (productIds.length === 0) return cards
+  const rows: {
+    id: string
+    title: string
+    listing_product_id: string | null
+    slug: string | null
+    public_id: string | null
+    min_price_minor: string | number | null
+    currency: string | null
+    in_stock: boolean | null
+    primary_image_keys: Record<string, string> | null
+    primary_image_alt: string | null
+  }[] = await db
+    .from('products as p')
+    .leftJoin('product_listings as l', 'l.product_id', 'p.id')
+    .whereIn('p.id', [...productIds])
+    .select(
+      'p.id',
+      'p.title',
+      'l.product_id as listing_product_id',
+      'l.slug',
+      'l.public_id',
+      'l.min_price_minor',
+      'l.currency',
+      'l.in_stock',
+      'l.primary_image_keys',
+      'l.primary_image_alt'
+    )
+  for (const row of rows) {
+    cards.set(row.id, {
+      title: row.title,
+      listing:
+        row.listing_product_id === null
+          ? null
+          : {
+              slug: row.slug as string,
+              publicId: row.public_id as string,
+              minPriceMinor: Number(row.min_price_minor),
+              currency: row.currency as string,
+              inStock: row.in_stock as boolean,
+              imageKeys: row.primary_image_keys as Record<string, string>,
+              imageAlt: row.primary_image_alt as string,
+            },
+    })
+  }
+  return cards
 }
 
 /*

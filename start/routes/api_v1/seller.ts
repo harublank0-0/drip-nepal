@@ -12,6 +12,8 @@ const MediaUploadsController = () =>
   import('#controllers/api/v1/seller/media/media_uploads_controller')
 const ShopOrdersController = () =>
   import('#controllers/api/v1/seller/orders/shop_orders_controller')
+const ShopConversationsController = () =>
+  import('#controllers/api/v1/seller/messaging/shop_conversations_controller')
 
 /*
  * Seller JSON operations (docs/06 §13.5, §13.8): the shop reads of R1-S part
@@ -19,12 +21,16 @@ const ShopOrdersController = () =>
  * drafts of part 2a, the variants of part 2b, the stock of part 2c, the
  * uploads and the product gallery of part 2d, the publish lifecycle of part
  * 2e, the upload state read of part 2g-i, the order list and detail of part 6a,
- * accepting and rejecting an order of part 6b-i and the M6 courier work.
+ * accepting and rejecting an order of part 6b-i, the M6 courier work and the shop's chat of
+ * chat part C2 (`listShopConversations`, `listShopConversationMessages`, `sendShopMessage`,
+ * `markShopConversationRead`; proposed, 06 §13.8).
  * `listMyShops` is the one seller route outside `{shopSlug}`: `auth` only,
  * the `session` requirement of docs/07 §4.5.
  * `:shopOrderNumber` has the global matcher of start/routes.ts, which
  * upper-cases it (06 §3.1: any case matches); a number that names no shop
- * order of the shop's is the controller's 404.
+ * order of the shop's is the controller's 404. `:conversationId` has the UUID matcher of
+ * start/routes.ts (the customer's chat routes share it), so anything else answers 404 like a
+ * missing conversation; another shop's conversation is the controller's 404 with the same body.
  * Every other route runs `auth`, then `sellerContext` on the exact
  * `:shopSlug` segment (T-SEC-005, T-SEC-037); the controllers check the
  * permission and the status gate. Route names are the operationIds
@@ -121,6 +127,27 @@ router
         'recordCodCollection',
       ])
       .as('recordCodCollection')
+    router
+      .get('/conversations', [ShopConversationsController, 'listShopConversations'])
+      .as('listShopConversations')
+    router
+      .get('/conversations/:conversationId/messages', [
+        ShopConversationsController,
+        'listShopConversationMessages',
+      ])
+      .as('listShopConversationMessages')
+    router
+      .post('/conversations/:conversationId/messages', [
+        ShopConversationsController,
+        'sendShopMessage',
+      ])
+      .as('sendShopMessage')
+    router
+      .post('/conversations/:conversationId/read', [
+        ShopConversationsController,
+        'markShopConversationRead',
+      ])
+      .as('markShopConversationRead')
     router.get('/logistics', [LogisticsController, 'show']).as('getLogisticsSettings')
     router.put('/logistics', [LogisticsController, 'replace']).as('replaceLogisticsSettings')
     router

@@ -259,6 +259,84 @@ export class CategoryAttributeSchema extends BaseModel {
   declare usage: string
 }
 
+export class ConversationMessageSchema extends BaseModel {
+  static $columns = [
+    'authorSide',
+    'authorUserId',
+    'body',
+    'clientMessageId',
+    'conversationId',
+    'createdAt',
+    'id',
+    'kind',
+    'productId',
+    'shopId',
+    'shopOrderId',
+  ] as const
+  $columns = ConversationMessageSchema.$columns
+  @column()
+  declare authorSide: string
+  @column()
+  declare authorUserId: string
+  @column()
+  declare body: string | null
+  @column()
+  declare clientMessageId: string | null
+  @column()
+  declare conversationId: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: string
+  @column()
+  declare kind: string
+  @column()
+  declare productId: string | null
+  @column()
+  declare shopId: string
+  @column()
+  declare shopOrderId: string | null
+}
+
+export class ConversationSchema extends BaseModel {
+  static $columns = [
+    'createdAt',
+    'customerReadAt',
+    'customerUserId',
+    'id',
+    'lastCustomerMessageAt',
+    'lastMessageAt',
+    'lastShopMessageAt',
+    'shopId',
+    'shopReadAt',
+    'startedFrom',
+    'updatedAt',
+  ] as const
+  $columns = ConversationSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column.dateTime()
+  declare customerReadAt: DateTime | null
+  @column()
+  declare customerUserId: string
+  @column({ isPrimary: true })
+  declare id: string
+  @column.dateTime()
+  declare lastCustomerMessageAt: DateTime
+  @column.dateTime()
+  declare lastMessageAt: DateTime
+  @column.dateTime()
+  declare lastShopMessageAt: DateTime | null
+  @column()
+  declare shopId: string
+  @column.dateTime()
+  declare shopReadAt: DateTime | null
+  @column()
+  declare startedFrom: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+}
+
 export class CourierEventSchema extends BaseModel {
   static $columns = [
     'error',

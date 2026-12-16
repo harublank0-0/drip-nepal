@@ -3,6 +3,7 @@ import {
   catalogEditable,
   catalogViewable,
   memberRoutesOpen,
+  messagesReplyable,
   ordersProcessable,
   ordersViewable,
   profileEditable,
@@ -94,7 +95,14 @@ export function assertShopOwner(shop: SellerContext, detail: string) {
  * - `orders_view`, the "orders view; customer contact" column
  *   (`listShopOrders`, `getShopOrder`): active, or suspended in either
  *   mode; refused while `pending_review`, `rejected` or `closed`
- *   (`ordersViewable`, which the seller navigation shares; R1-S part 6a).
+ *   (`ordersViewable`, which the seller navigation shares; R1-S part 6a);
+ * - `messages_view`, the shop's chat reads and read marks (`listShopConversations`,
+ *   `listShopConversationMessages`, `markShopConversationRead`; chat part C2): the `member`
+ *   column's rule, so a `suspended` shop still reads its chats and clears the unread dots (a mark
+ *   changes only the shop's own read state), the owner only while `pending_review` or `rejected`,
+ *   and nobody once `closed`;
+ * - `messages_reply`, the answer to a customer (`sendShopMessage`): `active` only
+ *   (`messagesReplyable`, which the seller's Messages page shares).
  */
 export type ShopGate =
   | 'member'
@@ -105,6 +113,8 @@ export type ShopGate =
   | 'orders_process'
   | 'products_view'
   | 'products_edit'
+  | 'messages_view'
+  | 'messages_reply'
 
 export function shopGateAllows(shop: SellerContext, gate: ShopGate) {
   switch (gate) {
@@ -120,6 +130,10 @@ export function shopGateAllows(shop: SellerContext, gate: ShopGate) {
       return catalogViewable(shop.status)
     case 'products_edit':
       return catalogEditable(shop.status)
+    case 'messages_view':
+      return memberRoutesOpen(shop.status, shop.actor)
+    case 'messages_reply':
+      return messagesReplyable(shop.status)
     case 'courier_accounts':
     case 'logistics':
       return shop.status === 'active'

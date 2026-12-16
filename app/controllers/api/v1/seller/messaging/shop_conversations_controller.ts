@@ -1,0 +1,161 @@
+import type { HttpContext } from '@adonisjs/core/http'
+import { DomainError } from '#exceptions/domain_error'
+import { InvariantViolation } from '#exceptions/programming_errors'
+import { mediaPublicUrl } from '#config/storefront'
+import { closedQuery, listRequest, oneOf } from '#controllers/support/cursor'
+import { markConversationRead } from '#modules/messaging/actions/mark_read'
+import { sendShopMessage } from '#modules/messaging/actions/send_shop_message'
+import {
+  conversationMessage,
+  conversationMessages,
+  shopConversations,
+} from '#modules/messaging/queries'
+import { assertChatOpen } from '#modules/platform/settings'
+import { assertShopGate, assertShopPermission } from '#modules/shops/permissions'
+import { itemCardJson } from '#transformers/messaging/item_card_json'
+import { messageJson } from '#transformers/messaging/message_json'
+import { shopConversationJson } from '#transformers/messaging/shop_conversation_json'
+import {
+  MARK_READ_MEMBERS,
+  SEND_MESSAGE_MEMBERS,
+  markReadValidator,
+  sendMessageValidator,
+} from '#validators/messaging/conversation_validators'
+import { assertKnownMembers } from '#validators/support/strict_keys'
+
+// `filter` of the list: every conversation, or those with a customer message newer than `shop_read_at`.
+const CONVERSATION_FILTERS = ['all', 'unread'] as const
+
+/*
+ * The shop's side of chat (docs/06 §13.8; 07 §4.4, §4.5, §5.2; 01 FR-SHOP-015, 02 J-21; chat part
+ * C2). Routes in start/routes/api_v1/seller.ts, named by their operationIds, behind `auth` and
+ * `seller_context`, which answers another shop's slug, or a caller who is not the shop's owner or
+ * an active member, with the 404 of an unknown one (T-SEC-001). Each takes a point of `api_user`
+ * (06 §9.1). Every one checks `shop.messages.reply` first (403 `FORBIDDEN` for a `catalog_editor`
+ * and a `viewer`), then its status gate (07 §4.4): `messages_view` on the two reads and on the
+ * read mark, the `member` column's rule, so a `suspended` shop still reads its chats and clears
+ * the unread dots (a mark changes only the shop's own read state, ruling R10), and
+ * `messages_reply` on `sendShopMessage`, `active` only (403 `SHOP_NOT_ACTIVE`). On a write the
+ * chat switch comes next, read uncached (503 `PROVIDER_UNAVAILABLE`, "Chat is paused."), then the
+ * query string and the body (400, 422), then the conversation in the shop's scope (404); a
+ * refused call writes nothing and sends no signal. The reads check no switch, so the shop reads
+ * what was written while chat is paused.
+ *
+ * What the shop sees (07 §5.2 rules 3 and 5): the customer as `customer.display_name` ("Ram T.")
+ * and never their email, user ID, phone, address or other orders, and no answer or signal carries
+ * the user ID of a member, which `messageJson` and the signals leave out. An order card links
+ * `/seller/{shopSlug}/orders/{shopOrderNumber}`, with the shop's current slug.
+ *
+ * Every conversation ID is first found with `shop_id` in the query itself, from the seller
+ * context and never from input: `conversationMessages`, `sendShopMessage` and
+ * `markConversationRead` each do it in their own read, so a message of another shop's
+ * conversation never reaches a write. Another shop's conversation answers 404 with the body of an
+ * unknown ID on all four.
+ *
+ * - `listShopConversations`: the shop's conversations, newest message first, 20 a page, with
+ *   `filter` `all` (the default) or `unread`. Each is a `ShopConversation`, with the item card read
+ *   live. The parameter list is closed: any other parameter or value, a `limit` outside 1 to 100
+ *   and a cursor another list or other filters made are 400 `INVALID_QUERY_PARAMETER`.
+ * - `listShopConversationMessages`: one conversation's messages and cards, newest first, 30 a
+ *   page, a cursor leading to older ones. Each is a `ConversationMessage`.
+ * - `sendShopMessage`: `{ client_message_id, body }`; 201 `{ data: message }`, or 200 with the first
+ *   message for a `client_message_id` the conversation already holds, which writes and sends
+ *   nothing else. Not ⚷ (06 §7.7).
+ * - `markShopConversationRead`: `{ last_message_id }`; 204. Any member's mark is the shop's, and
+ *   it only moves forward. A message of another conversation is 422 on `last_message_id`.
+ */
+export default class ShopConversationsController {
+  // listShopConversations
+  async listShopConversations(ctx: HttpContext) {
+    assertShopPermission(ctx.shop, 'shop.messages.reply')
+    assertShopGate(ctx.shop, 'messages_view')
+    const filter = oneOf(ctx, 'filter', CONVERSATION_FILTERS, 'all') ?? 'all'
+    const list = listRequest(ctx, {
+      sort: 'last_message_desc',
+      keyKind: 'timestamp',
+      parameters: ['filter'],
+      filters: { filter },
+      defaultLimit: 20,
+    })
+    const page = await shopConversations({
+      shopId: ctx.shop.id,
+      unreadOnly: filter === 'unread',
+      limit: list.limit,
+      seek: list.seek,
+    })
+    return {
+      data: page.items.map((row) => shopConversationJson(row, ctx.shop.slug, mediaPublicUrl)),
+      meta: list.meta(page.last),
+    }
+  }
+
+  // listShopConversationMessages
+  async listShopConversationMessages(ctx: HttpContext) {
+    assertShopPermission(ctx.shop, 'shop.messages.reply')
+    assertShopGate(ctx.shop, 'messages_view')
+    const conversationId: string = ctx.params.conversationId
+    const list = listRequest(ctx, {
+      sort: 'created_desc',
+      keyKind: 'timestamp',
+      parameters: [],
+      filters: { conversation_id: conversationId.toLowerCase() },
+      defaultLimit: 30,
+    })
+    const page = await conversationMessages({ shopId: ctx.shop.id }, conversationId, {
+      limit: list.limit,
+      seek: list.seek,
+    })
+    if (!page) throw new DomainError('NOT_FOUND')
+    const reader = { side: 'shop', shopSlug: ctx.shop.slug } as const
+    return {
+      data: page.items.map((row) =>
+        messageJson(row, row.item ? itemCardJson(row.item, reader, mediaPublicUrl) : null)
+      ),
+      meta: list.meta(page.last),
+    }
+  }
+
+  // sendShopMessage
+  async sendShopMessage(ctx: HttpContext) {
+    assertShopPermission(ctx.shop, 'shop.messages.reply')
+    assertShopGate(ctx.shop, 'messages_reply')
+    await assertChatOpen()
+    closedQuery(ctx, [])
+    assertKnownMembers(ctx.request.body(), SEND_MESSAGE_MEMBERS)
+    const input = await ctx.request.validateUsing(sendMessageValidator)
+
+    const conversationId: string = ctx.params.conversationId
+    const result = await sendShopMessage({
+      shopId: ctx.shop.id,
+      authorUserId: ctx.auth.getUserOrFail().id,
+      conversationId,
+      clientMessageId: input.client_message_id,
+      body: input.body,
+    })
+    const message = await conversationMessage(
+      { shopId: ctx.shop.id },
+      conversationId,
+      result.messageId
+    )
+    if (!message) throw new InvariantViolation('the message just written was not found')
+    if (result.created) ctx.response.status(201)
+    return { data: messageJson(message) }
+  }
+
+  // markShopConversationRead
+  async markShopConversationRead(ctx: HttpContext) {
+    assertShopPermission(ctx.shop, 'shop.messages.reply')
+    assertShopGate(ctx.shop, 'messages_view')
+    await assertChatOpen()
+    closedQuery(ctx, [])
+    assertKnownMembers(ctx.request.body(), MARK_READ_MEMBERS)
+    const input = await ctx.request.validateUsing(markReadValidator)
+
+    await markConversationRead({
+      scope: { shopId: ctx.shop.id },
+      conversationId: ctx.params.conversationId,
+      lastMessageId: input.last_message_id,
+    })
+    return ctx.response.noContent()
+  }
+}

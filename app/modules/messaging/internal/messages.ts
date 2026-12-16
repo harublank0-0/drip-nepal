@@ -1,0 +1,104 @@
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import { InvariantViolation } from '#exceptions/programming_errors'
+import type { MessageAuthorSide } from '#modules/messaging/domain/vocabularies'
+import { conversationChannel, shopInboxChannel } from '#modules/messaging/queries'
+import { broadcastAfterCommit } from '#modules/platform/live'
+
+/*
+ * Writing one message of a conversation (docs/04a §14.5 "Writing a message";
+ * docs/06 §13.8), the part the customer's `sendMessage` and `startConversation`
+ * and the shop's `sendShopMessage` share. The caller's transaction (`withTx`)
+ * is `trx`, never a savepoint, since the signals wait for the real commit.
+ *
+ * Under the conversation's row lock (`SELECT … FOR UPDATE`) the message is
+ * inserted through the query builder, with the shop of the row just locked and
+ * never one from input. `created_at` is left to its default, `clock_timestamp()`:
+ * the time of the insert, taken after the lock, so within a conversation
+ * `created_at` order is commit order, and a read mark never passes a message
+ * that committed after its page drew. A Lucid insert would send the application
+ * clock instead (docs/04 §2.15).
+ *
+ * `INSERT … ON CONFLICT (conversation_id, client_message_id) DO NOTHING` meets
+ * the key of a retry. When it inserts nothing, the conversation already holds
+ * that `client_message_id`: the first message is the answer, and nothing else
+ * is written or sent. For a new message the same transaction moves the
+ * conversation's `last_message_at`, the sender's side's last message time and
+ * its read time to the message's own `created_at`, read back from the row so
+ * that the microseconds survive (a JavaScript time keeps milliseconds), and
+ * registers the `message` signal on both channels (docs/07 §4.5). The signal
+ * holds IDs only, never the text.
+ */
+
+// The statements are fixed text, one per side: no column name is ever built from a value.
+const MOVE_TIMES: Record<MessageAuthorSide, string> = {
+  customer: `UPDATE conversations c
+     SET last_message_at = m.created_at,
+         last_customer_message_at = m.created_at,
+         customer_read_at = m.created_at
+    FROM conversation_messages m
+   WHERE m.id = ? AND m.conversation_id = c.id AND c.id = ?`,
+  shop: `UPDATE conversations c
+     SET last_message_at = m.created_at,
+         last_shop_message_at = m.created_at,
+         shop_read_at = m.created_at
+    FROM conversation_messages m
+   WHERE m.id = ? AND m.conversation_id = c.id AND c.id = ?`,
+}
+
+export type NewMessage = {
+  side: MessageAuthorSide
+  authorUserId: string
+  clientMessageId: string
+  body: string
+}
+
+export async function appendMessage(
+  trx: TransactionClientContract,
+  conversation: { id: string; shopId: string },
+  message: NewMessage
+): Promise<{ created: boolean; messageId: string }> {
+  const locked: { shop_id: string } | null = await trx
+    .from('conversations')
+    .where('id', conversation.id)
+    .forUpdate()
+    .select('shop_id')
+    .first()
+  // The caller found the conversation just before, in its own scope, so a miss or another shop is a bug.
+  if (!locked || locked.shop_id !== conversation.shopId) {
+    throw new InvariantViolation('the conversation of a new message is not the one locked')
+  }
+
+  const inserted = (await trx
+    .knexQuery()
+    .table('conversation_messages')
+    .insert({
+      conversation_id: conversation.id,
+      shop_id: locked.shop_id,
+      author_side: message.side,
+      author_user_id: message.authorUserId,
+      kind: 'message',
+      body: message.body,
+      client_message_id: message.clientMessageId,
+    })
+    .onConflict(['conversation_id', 'client_message_id'])
+    .ignore()
+    .returning('id')) as { id: string }[]
+  const row: { id: string } | undefined = inserted[0]
+
+  if (!row) {
+    const first: { id: string } | null = await trx
+      .from('conversation_messages')
+      .where({ conversation_id: conversation.id, client_message_id: message.clientMessageId })
+      .select('id')
+      .first()
+    // The key conflicted, so a row holds it, and the lock keeps a purge from deleting it meanwhile.
+    if (!first) throw new InvariantViolation('a message key conflicted, but no message holds it')
+    return { created: false, messageId: first.id }
+  }
+
+  await trx.rawQuery(MOVE_TIMES[message.side], [row.id, conversation.id])
+  const signal = { type: 'message', conversation_id: conversation.id, message_id: row.id }
+  broadcastAfterCommit(trx, shopInboxChannel(locked.shop_id), signal)
+  broadcastAfterCommit(trx, conversationChannel(conversation.id), signal)
+  return { created: true, messageId: row.id }
+}
