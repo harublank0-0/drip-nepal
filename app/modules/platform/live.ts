@@ -111,6 +111,28 @@ export function broadcastAfterCommit(
 const LITERAL_SEGMENT = /^[A-Za-z0-9_-]+$/
 const PARAM_SEGMENT = /^:[A-Za-z][A-Za-z0-9_]*$/
 
+// Whether every segment of `pattern` is a word or a plain `:name`: the only patterns `matchesLiveChannel` reads.
+function patternReadable(pattern: string): boolean {
+  return pattern.split('/').every((part) => LITERAL_SEGMENT.test(part) || PARAM_SEGMENT.test(part))
+}
+
+/*
+ * Refuses a channel pattern that `matchesLiveChannel` cannot read: a `*` or `?`, a `.` suffix, an
+ * empty segment (so also a leading or a trailing slash) and a `:` with no name. Such a pattern
+ * matches no channel there, so a rule written for it would guard nothing the application lets in,
+ * while Transmit's own matcher, which reads more forms, might still tie channels to it. A pattern
+ * is code, not a value, so a violation is a bug of the code that lists it (`InvariantViolation`,
+ * docs/09 §5.1), and the message names the pattern. `registerLiveChannelRules` in start/live.ts
+ * checks each pattern of the table with it before registering any.
+ */
+export function assertLiveChannelPattern(pattern: string): void {
+  if (!patternReadable(pattern)) {
+    throw new InvariantViolation(
+      `The live channel pattern "${pattern}" is not one matchesLiveChannel can read: each segment must be a word or a :name`
+    )
+  }
+}
+
 /*
  * Whether `channel` is exactly an instance of `pattern` (`chat/shops/:shopId`):
  * the same number of segments split on `/`, each literal segment equal, each
@@ -137,10 +159,8 @@ const PARAM_SEGMENT = /^:[A-Za-z][A-Za-z0-9_]*$/
  *   this test stricter than `matchit`, the safe direction.
  */
 export function matchesLiveChannel(channel: string, pattern: string): boolean {
+  if (!patternReadable(pattern)) return false
   const expected = pattern.split('/')
-  if (!expected.every((part) => LITERAL_SEGMENT.test(part) || PARAM_SEGMENT.test(part))) {
-    return false
-  }
   const actual = channel.split('/')
   if (actual.length !== expected.length) return false
   return expected.every((part, index) =>
@@ -170,7 +190,8 @@ export function liveChannelPatternsOverlap(a: string, b: string): boolean {
 /*
  * Refuses a list of rule patterns of which two overlap, naming both patterns
  * (a bug of the code that lists them, so `InvariantViolation`, docs/09 §5.1).
- * start/live.ts calls it when it loads.
+ * `registerLiveChannelRules` in start/live.ts calls it, with `assertLiveChannelPattern`,
+ * before it registers any rule.
  */
 export function assertLiveChannelPatternsDisjoint(patterns: readonly string[]): void {
   patterns.forEach((pattern, index) => {

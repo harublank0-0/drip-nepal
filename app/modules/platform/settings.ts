@@ -2,6 +2,7 @@ import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
 import type { QueryClientContract } from '@adonisjs/lucid/types/database'
 import { DomainError } from '#exceptions/domain_error'
+import { errorLogFields } from '#modules/platform/log_fields'
 
 /*
  * Reads one `platform_settings` value inside the caller's transaction, as
@@ -153,15 +154,7 @@ function settingCache<T>(
         (error: unknown) => {
           if (epoch === started) {
             failedAt = Date.now()
-            const code = (error as { code?: unknown } | null)?.code
-            logger.error(
-              {
-                event: failureEvent,
-                error_class: error instanceof Error ? error.constructor.name : typeof error,
-                sql_state: typeof code === 'string' ? code : null,
-              },
-              failureMessage
-            )
+            logger.error({ event: failureEvent, ...errorLogFields(error) }, failureMessage)
           }
           return cached ? cached.value : fallback
         }

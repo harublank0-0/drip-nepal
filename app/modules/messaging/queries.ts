@@ -15,10 +15,11 @@ import { sellerContextById } from '#modules/shops/queries'
 /*
  * The `messaging` module's reads for other layers (docs/03 §4.4, proposed;
  * docs/01 FR-SHOP-015, proposed: customers, guests among them, chat with a
- * shop). It holds the names of the live-update channels, the decision a
- * shop's inbox channel needs and, since chat part C2, the reads of the
- * conversation tables: one message, a conversation's messages and the customer's
- * conversations, each with the live values of its item cards.
+ * shop). It holds the names of the live-update channels, the decisions the
+ * shop's inbox channel and the conversation's channel need and, since chat
+ * part C2, the reads of the conversation tables: one message, a conversation's
+ * messages and the customer's conversations, each with the live values of its
+ * item cards.
  */
 
 // The channel a shop's seller follows to hear that its inbox changed. The
@@ -471,4 +472,33 @@ export async function shopInboxFollowable(userId: string, shopId: string) {
   const shop = await sellerContextById(shopId, userId)
   if (!shop) return false
   return shopMay(shop.actor, 'shop.messages.reply') && memberRoutesOpen(shop.status, shop.actor)
+}
+
+// A UUID in the form PostgreSQL writes one, lower case: the form the signals are published under.
+const LOWER_CASE_UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/
+
+/*
+ * Whether `userId` may follow the channel of conversation `conversationId` (docs/07 §4.8 "The
+ * conversation channel"; T-SHOP-018): true only for the conversation's own signed-in customer, so
+ * a shop member, the shop's owner included, is refused here and follows the shop's channel
+ * instead. Chat part C3 adds the guest's chat cookie. The ID must be a UUID in lower case: the
+ * signals are published under PostgreSQL's own text, so a channel in upper case would be a
+ * subscription that never hears anything, and the same check keeps a malformed value from reaching
+ * a query that PostgreSQL would refuse. Another customer's conversation, an unknown ID and a
+ * malformed one all answer false alike, so the answer does not say which IDs exist (T-SEC-006).
+ * The row is read with `customer_user_id` in the query itself, as every customer read is; no shop
+ * status matters, since a customer may read and follow their chats with a shop that has stopped
+ * selling.
+ */
+export async function conversationFollowable(
+  userId: string,
+  conversationId: string
+): Promise<boolean> {
+  if (!LOWER_CASE_UUID.test(conversationId)) return false
+  const row = await db
+    .from('conversations')
+    .where({ id: conversationId, customer_user_id: userId })
+    .select('id')
+    .first()
+  return Boolean(row)
 }
