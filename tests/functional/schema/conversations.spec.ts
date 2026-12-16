@@ -166,7 +166,7 @@ test.group('T-SHOP-120 conversations', () => {
     )
   })
 
-  test('T-SHOP-120 a shop or user with a conversation cannot be deleted (23503)', async ({
+  test('T-SHOP-120 a shop or user with a conversation cannot be deleted (23001)', async ({
     assert,
   }) => {
     const shopId = await insertShop()
@@ -174,13 +174,13 @@ test.group('T-SHOP-120 conversations', () => {
     await refused(
       assert,
       (trx) => trx.from('shops').where('id', shopId).delete(),
-      { code: '23503', constraint: 'conversations_shop_fkey' },
+      { code: '23001', constraint: 'conversations_shop_fkey' },
       'delete the shop'
     )
     await refused(
       assert,
       (trx) => trx.from('users').where('id', conversation.customerUserId).delete(),
-      { code: '23503', constraint: 'conversations_customer_fkey' },
+      { code: '23001', constraint: 'conversations_customer_fkey' },
       'delete the customer'
     )
   })
@@ -403,7 +403,7 @@ test.group('T-SHOP-121 conversation messages', () => {
     )
   })
 
-  test('T-SHOP-121 a product or a shop-side author with a message cannot be deleted (23503)', async ({
+  test('T-SHOP-121 a product or a shop-side author with a message cannot be deleted (23001)', async ({
     assert,
   }) => {
     const shopId = await insertShop()
@@ -418,13 +418,13 @@ test.group('T-SHOP-121 conversation messages', () => {
     await refused(
       assert,
       (trx) => trx.from('products').where('id', productId).delete(),
-      { code: '23503', constraint: 'conversation_messages_product_fkey' },
+      { code: '23001', constraint: 'conversation_messages_product_fkey' },
       'delete the product of a card'
     )
     await refused(
       assert,
       (trx) => trx.from('users').where('id', memberUserId).delete(),
-      { code: '23503', constraint: 'conversation_messages_author_fkey' },
+      { code: '23001', constraint: 'conversation_messages_author_fkey' },
       'delete the author of a shop message'
     )
   })
