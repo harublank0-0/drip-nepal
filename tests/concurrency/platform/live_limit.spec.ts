@@ -34,8 +34,8 @@ test.group('T-SHOP-013 live_ip on the live-update routes', () => {
     try {
       // A well-formed call for a channel with no rule and a stream nobody holds: each passes
       // the limiter and the field check, then is refused with 400 (the subscribe route
-      // answers a channel with no rule, and Transmit a uid on no open stream). So only the
-      // 61st is stopped by the limit.
+      // answers a `uid` that no open stream of the caller holds, since chat part C2, and a
+      // channel with no rule). So only the 61st is stopped by the limit.
       const subscribe = () =>
         postJson(client, SUBSCRIBE, { uid: randomUUID(), channel: 'nothing/here' })
       for (let n = 1; n <= RATE_LIMITS.live_ip.requests; n++) {

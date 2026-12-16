@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import transmit from '@adonisjs/transmit/services/main'
+import { UserFactory } from '#database/factories/user_factory'
+import { liveStreamOpener } from '#modules/platform/live_streams'
 import { clientNetwork } from '#modules/platform/rate_limits'
-import { forgetKeys, type Guest } from '#tests/support/identity'
+import { resetChatEnabledCache } from '#modules/platform/settings'
+import { setSetting } from '#tests/support/checkout'
+import { signIn } from '#tests/support/courier_http'
+import { forgetKeys, randomIPv4, type Guest } from '#tests/support/identity'
 
 /*
  * Helpers of the live-update tests over HTTP (ADR-0021; 01
@@ -9,16 +14,62 @@ import { forgetKeys, type Guest } from '#tests/support/identity'
  * and a read of what the stream sends. The test server runs in this process,
  * so `transmit` here is the server's own.
  *
+ * Since chat part C2 the event stream opens for a signed-in user, with
+ * `chat_enabled` on (docs/06 §2.5), so `withStream` takes a signed-in client
+ * (`signedInAs`, `newSignedInUser`) and a test that opens one switches chat on
+ * first (`chatSwitchedOn`, as a group hook).
+ *
  * Every request is made from the client's own network, sent as
  * `X-Forwarded-For` (loopback is a trusted proxy, config/app.ts), and
  * `withStream` deletes that network's `live_ip` key afterwards (docs/10 §3.3).
  * A refusal test must hold an open stream for its uid: Transmit also answers
  * 400 when no stream holds the uid, so without one the 400 proves nothing.
- * `withStream` checks that the server holds the stream before it runs the test.
+ * `withStream` checks that the server holds the stream before it runs the test,
+ * and, when the test is over, waits until the server has forgotten it.
  */
 
 // How long a read of the stream waits for what it wants before it gives up.
 const READ_WITHIN_MS = 5_000
+// How long the server may take to forget a stream whose client has gone.
+const FORGOTTEN_WITHIN_MS = 5_000
+
+// Waits until `condition` is true, looking every 10 ms; false when `milliseconds` have passed first.
+export async function until(condition: () => boolean, milliseconds = FORGOTTEN_WITHIN_MS) {
+  const deadline = Date.now() + milliseconds
+  while (!condition()) {
+    if (Date.now() >= deadline) return false
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  return true
+}
+
+// The uids of the streams the library holds now.
+export function heldStreamUids() {
+  return [...transmit.getManager().getAllSubscribers().keys()].map((stream) => stream.getUid())
+}
+
+// A client signed in as `userId`, on a client network of its own.
+export async function signedInAs(userId: string): Promise<Guest> {
+  return { browser: await signIn(userId), ip: randomIPv4() }
+}
+
+// A new active user, signed in.
+export async function newSignedInUser() {
+  const user = await UserFactory.create()
+  await user.refresh()
+  return { userId: user.id, client: await signedInAs(user.id) }
+}
+
+/*
+ * A group hook (`group.each.setup(chatSwitchedOn)`): turns `chat_enabled` on inside the test's
+ * transaction, which the test rolls back, and forgets the page cache of the setting, which outlives
+ * the transaction, before the test and after it.
+ */
+export async function chatSwitchedOn() {
+  await setSetting('chat_enabled', true)
+  resetChatEnabledCache()
+  return () => resetChatEnabledCache()
+}
 
 export type LiveStream = {
   uid: string
@@ -50,10 +101,9 @@ export async function withStream<T>(
       signal: controller.signal,
     })
     if (response.status !== 200) throw new Error(`the event stream answered ${response.status}`)
-    const held = [...transmit.getManager().getAllSubscribers().keys()].map((stream) =>
-      stream.getUid()
-    )
-    if (!held.includes(uid)) throw new Error('the server holds no stream for the uid just opened')
+    if (!heldStreamUids().includes(uid)) {
+      throw new Error('the server holds no stream for the uid just opened')
+    }
 
     const reader = response.body!.getReader()
     const decoder = new TextDecoder()
@@ -92,6 +142,8 @@ export async function withStream<T>(
     })
   } finally {
     controller.abort()
+    // The server forgets the stream when it sees the connection close; a record left would reach the next test.
+    await until(() => liveStreamOpener(uid) === null)
     await forgetKeys('live_ip', clientNetwork(client.ip))
   }
 }
