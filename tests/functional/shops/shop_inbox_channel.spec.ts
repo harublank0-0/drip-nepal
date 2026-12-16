@@ -10,11 +10,13 @@ import {
   shopInboxChannel,
   shopInboxFollowable,
 } from '#modules/messaging/queries'
+import { liveStreamOpener } from '#modules/platform/live_streams'
+import { clientNetwork } from '#modules/platform/rate_limits'
 import { sellerContextById } from '#modules/shops/queries'
 import { UserFactory } from '#database/factories/user_factory'
 import { testBrowser } from '#tests/support/browser'
-import { guest, randomIPv4, type Guest } from '#tests/support/identity'
-import { messagesIn, withStream } from '#tests/support/live'
+import { forgetKeys, guest, postJson, randomIPv4, type Guest } from '#tests/support/identity'
+import { chatSwitchedOn, heldStreamUids, messagesIn, withStream } from '#tests/support/live'
 import { captureLogs, type LogLine } from '#tests/support/logs'
 import { addMember, createOwnerShop, setShopStatus, type OwnerShop } from '#tests/support/shops'
 
@@ -30,10 +32,12 @@ import { addMember, createOwnerShop, setShopStatus, type OwnerShop } from '#test
  *   in a `closed` one nobody, and in a `pending_review` or `rejected` one the
  *   owner only (the `shop.member` column of 07 §4.4). `sellerContextById`
  *   gives `resolveSellerContext`'s answer for an ID.
- * - T-SHOP-011 over HTTP (start/live.ts): a signed-in owner or manager whose
- *   seller session is live subscribes an open event stream to the channel and
- *   receives the signal broadcast on it; an idle seller (`seller_seen_at`
- *   12 hours and a minute old), a guest, a signed-in stranger, an unknown
+ * - T-SHOP-011 over HTTP (start/live.ts), with `chat_enabled` on and every stream opened by a
+ *   signed-in user (since chat part C2 a signed-out client's `events` request is the empty 400, so
+ *   a guest cannot hold a stream to subscribe, and that is the test of the guest's case): a
+ *   signed-in owner or manager whose seller session is live subscribes an open event stream to the
+ *   channel and receives the signal broadcast on it; an idle seller (`seller_seen_at`
+ *   12 hours and a minute old), a signed-in stranger, the owner of another shop, an unknown
  *   shop, the shop's own ID in upper case, and the channel with a leading or a
  *   trailing slash each get the empty 400, with an open stream for the uid, so
  *   the 400 is the refusal and not a missing stream (the two slash forms are
@@ -215,10 +219,6 @@ const REFUSED: { label: string; attempt: (shop: OwnerShop) => Promise<Attempt> }
     }),
   },
   {
-    label: 'a guest',
-    attempt: async (shop) => ({ client: await guest(), channel: shopInboxChannel(shop.shopId) }),
-  },
-  {
     label: 'a signed-in stranger',
     attempt: async (shop) => {
       const stranger = await UserFactory.create()
@@ -267,7 +267,9 @@ const REFUSED: { label: string; attempt: (shop: OwnerShop) => Promise<Attempt> }
   },
 ]
 
-test.group('T-SHOP-011 following a shop’s inbox over HTTP', () => {
+test.group('T-SHOP-011 following a shop’s inbox over HTTP', (group) => {
+  group.each.setup(chatSwitchedOn)
+
   test('T-SHOP-011 a member subscribed to the inbox receives a signal ({role})')
     .with([{ role: 'owner' }, { role: 'manager' }])
     .run(async ({ assert }, { role }) => {
@@ -334,6 +336,34 @@ test.group('T-SHOP-011 following a shop’s inbox over HTTP', () => {
         []
       )
     })
+  })
+
+  test('T-SHOP-011 a signed-out client’s events answers the empty 400, so a guest holds no stream to follow the inbox with', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const client = await guest()
+    const uid = randomUUID()
+    try {
+      const response = await client.browser.request(`/__transmit/events?uid=${uid}`, {
+        headers: { 'X-Forwarded-For': client.ip, 'Accept': 'text/event-stream' },
+      })
+      assert.equal(response.status, 400)
+      assert.equal(await response.text(), '')
+      assert.isNull(liveStreamOpener(uid))
+      assert.notInclude(heldStreamUids(), uid)
+
+      // With no stream there is nothing for the guest's subscribe to name.
+      const answer = await postJson(client, '/__transmit/subscribe', {
+        uid,
+        channel: shopInboxChannel(shop.shopId),
+      })
+      assert.equal(answer.status, 400, answer.text)
+      assert.equal(answer.text, '')
+      assert.notInclude(transmit.getSubscribersFor(shopInboxChannel(shop.shopId)), uid)
+    } finally {
+      await forgetKeys('live_ip', clientNetwork(client.ip))
+    }
   })
 
   test('T-SHOP-011 {label} gets the same empty 400 with an open stream')

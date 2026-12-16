@@ -1,8 +1,16 @@
 import transmit from '@adonisjs/transmit/services/main'
 import type { HttpContext } from '@adonisjs/core/http'
 import type { NextFn } from '@adonisjs/core/types/http'
+import { DomainError } from '#exceptions/domain_error'
 import { InvariantViolation } from '#exceptions/programming_errors'
-import { LIVE_ROUTE_NAMES } from '#modules/platform/rate_limits'
+import {
+  liveDraining,
+  liveStreamOpener,
+  reserveLiveStream,
+  type LiveStreamRefusal,
+} from '#modules/platform/live_streams'
+import { clientNetwork, LIVE_ROUTE_NAMES } from '#modules/platform/rate_limits'
+import { chatEnabled } from '#modules/platform/settings'
 import { knownLiveChannel } from '#start/live'
 
 /*
@@ -37,6 +45,22 @@ import { knownLiveChannel } from '#start/live'
  * exactly an instance of a pattern with a rule in start/live.ts gets the same
  * empty 400, whatever the caller is allowed. The rules are imported from
  * there, so they are registered exactly when these routes are.
+ *
+ * A stream belongs to the signed-in user who opened it (chat part C2, docs/07
+ * §4.8 "Open streams", docs/06 §2.5 "Streams"), and the registry in
+ * `#modules/platform/live_streams` holds who that is. After its field check an
+ * `events` request is refused, in this order and before the library runs, when
+ * the process drains after SIGTERM (an empty 503), when `chat_enabled` is off
+ * (an empty 503), when nobody is signed in or the `uid` is held by an open stream
+ * (the empty 400), and when the user or the client network holds its cap of open
+ * streams (429 `RATE_LIMITED` as problem details, without `Retry-After`). A
+ * `subscribe` or an `unsubscribe` gets the empty 400 unless the `uid` is held by a
+ * stream the same user opened, so a `uid` is no longer a bearer, and the answer
+ * is the same for a `uid` that another user holds and one that nobody holds. The
+ * 503 is empty like the 400: these routes' own refusals carry no body, so no
+ * problem code is thrown for it. Each refusal of `events` logs one
+ * `live.stream_refused` line with its `reason` and nothing else, never the `uid`,
+ * a user ID or a network.
  */
 const MAX_UID_LENGTH = 64
 const MAX_CHANNEL_LENGTH = 128
@@ -82,9 +106,89 @@ function knownChannelOnly(ctx: HttpContext, next: NextFn) {
   return next()
 }
 
+// The reasons a stream request is refused, in the order they are checked (the `reason` of `live.stream_refused`).
+type RefusalReason = 'draining' | 'chat_disabled' | 'no_opener' | LiveStreamRefusal
+
+// One line at `info`, with the reason only: a refusal is the client's doing or a deploy's, and a flood of them is read by count.
+function logRefusal(ctx: HttpContext, reason: RefusalReason) {
+  ctx.logger.info({ event: 'live.stream_refused', reason }, 'a live stream request was refused')
+}
+
+// The owner of a stream: the signed-in user. Chat part C3 adds the guest's chat cookie as a second kind of opener.
+function openerOf(ctx: HttpContext): string | null {
+  const user = ctx.auth.user
+  return user ? `user:${user.id}` : null
+}
+
+/*
+ * The checks of an `events` request, in the order of docs/06 §2.5 "Streams". The registry
+ * records the stream in the call that admits it, so a request that passes is already counted
+ * when the library opens the stream, and one that is refused has recorded nothing. Exported
+ * for the two tests of T-OPS-028 that call it with a fake context: a request whose connection
+ * has already closed, and a drain that begins while the setting is read.
+ */
+export async function openStream(ctx: HttpContext, next: NextFn) {
+  const { request, response } = ctx
+  if (liveDraining()) {
+    logRefusal(ctx, 'draining')
+    return response.serviceUnavailable()
+  }
+  if (!(await chatEnabled())) {
+    logRefusal(ctx, 'chat_disabled')
+    return response.serviceUnavailable()
+  }
+  // A SIGTERM may have arrived while the setting was read.
+  if (liveDraining()) {
+    logRefusal(ctx, 'draining')
+    return response.serviceUnavailable()
+  }
+  /*
+   * The client may have gone while the session or the setting was read. Its response has emitted
+   * `close` and will not again, so the library, which forgets a stream on that event, would keep
+   * the stream for good: a ghost that takes a ping every 30 seconds and sits outside both caps. A
+   * closed request gets nothing, no stream and no log line: there is nobody to answer.
+   */
+  if (response.response.destroyed) return
+  const opener = openerOf(ctx)
+  if (opener === null) {
+    logRefusal(ctx, 'no_opener')
+    return response.badRequest()
+  }
+  const uid = request.input('uid')
+  if (typeof uid !== 'string') return response.badRequest()
+  const refusal = reserveLiveStream({
+    uid,
+    opener,
+    network: clientNetwork(request.ip()),
+    response: response.response,
+  })
+  if (refusal === 'uid_held') {
+    logRefusal(ctx, refusal)
+    return response.badRequest()
+  }
+  if (refusal !== null) {
+    logRefusal(ctx, refusal)
+    // No `Retry-After`: a place frees only when an open stream ends, which no one can time.
+    throw new DomainError('RATE_LIMITED')
+  }
+  return next()
+}
+
+// Refuses with the empty 400 a `uid` that is not held by an open stream of the calling user, or any `uid` when nobody is signed in.
+function ownStreamOnly(ctx: HttpContext, next: NextFn) {
+  const opener = openerOf(ctx)
+  const uid = ctx.request.input('uid')
+  if (opener === null || typeof uid !== 'string' || liveStreamOpener(uid) !== opener) {
+    return ctx.response.badRequest()
+  }
+  return next()
+}
+
 transmit.registerRoutes((route) => {
   const name = liveRouteName(route.getPattern())
   route.as(name).use(boundedFields({ channel: name !== LIVE_ROUTE_NAMES.events }))
-  // After the field check, on the subscribe only: leaving a channel one never followed changes nothing.
+  // After the field check on all three: the stream's own checks, or the check that the stream is the caller's.
+  route.use(name === LIVE_ROUTE_NAMES.events ? openStream : ownStreamOnly)
+  // After the stream check, on the subscribe only: leaving a channel one never followed changes nothing.
   if (name === LIVE_ROUTE_NAMES.subscribe) route.use(knownChannelOnly)
 })

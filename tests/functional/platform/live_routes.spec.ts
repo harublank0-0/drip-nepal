@@ -6,12 +6,15 @@ import transmit from '@adonisjs/transmit/services/main'
 import transmitConfig from '#config/transmit'
 import { clientNetwork, IP_LIMIT_OPERATIONS, LIVE_ROUTE_NAMES } from '#modules/platform/rate_limits'
 import { forgetKeys, guest, postJson, type Guest } from '#tests/support/identity'
-import { withStream } from '#tests/support/live'
+import { chatSwitchedOn, newSignedInUser, withStream } from '#tests/support/live'
 import { captureLogs } from '#tests/support/logs'
 
 /*
  * T-SHOP-013, the live-update routes of Transmit (ADR-0021, 01
- * FR-SHOP-015; start/routes/live.ts), over HTTP:
+ * FR-SHOP-015; start/routes/live.ts), over HTTP. Since chat part C2 a stream opens for a
+ * signed-in user with `chat_enabled` on, so every test that opens one signs in and switches chat
+ * on (`chatSwitchedOn`); who may open one, and how many, is tested in live_streams.spec.ts
+ * (T-SHOP-014, T-OPS-028):
  * - the event stream answers `text/event-stream` with `no-transform` in
  *   `Cache-Control` and `X-Accel-Buffering: no`, so no proxy holds it back;
  * - a subscribe without the XSRF header answers 403, so the session and CSRF
@@ -127,9 +130,11 @@ async function endOf(response: Response, milliseconds: number) {
   }
 }
 
-test.group('T-SHOP-013 the live-update routes', () => {
+test.group('T-SHOP-013 the live-update routes', (group) => {
+  group.each.setup(chatSwitchedOn)
+
   test('T-SHOP-013 the stream answers text/event-stream without buffering', async ({ assert }) => {
-    const client = await guest()
+    const { client } = await newSignedInUser()
     const controller = new AbortController()
     try {
       const response = await open(client, `${EVENTS}?uid=${randomUUID()}`, controller)
@@ -165,9 +170,10 @@ test.group('T-SHOP-013 the live-update routes', () => {
   test('T-SHOP-013 a subscribe for a stream nobody holds answers 400', async ({ assert }) => {
     const client = await guest()
     try {
-      // The uid is on no open stream, so Transmit has nothing to subscribe: 400 with no body.
-      // The channel has no rule either, which is refused first; the deny-by-default test below
-      // is the one that holds a stream open for the uid.
+      // The uid is on no open stream, so no stream of the caller holds it (the owner check, which
+      // comes first, and Transmit, which has nothing to subscribe): 400 with no body. The channel
+      // has no rule either; the deny-by-default test below is the one that holds a stream open for
+      // the uid.
       const response = await postJson(client, SUBSCRIBE, {
         uid: randomUUID(),
         channel: 'nothing/here',
@@ -182,11 +188,11 @@ test.group('T-SHOP-013 the live-update routes', () => {
   test('T-SHOP-013 a channel with no rule answers 400 even with an open stream', async ({
     assert,
   }) => {
-    const client = await guest()
+    const { client } = await newSignedInUser()
     const shopId = randomUUID()
     // Transmit alone subscribes the first three, since it ties none of them to a rule. It ties the
-    // last to the inbox rule, which refuses a guest anyway; the same form from the shop's owner,
-    // whom the rule would let in, is in shop_inbox_channel.spec.ts.
+    // last to the inbox rule, which refuses this user, who follows no shop, anyway; the same form
+    // from the shop's owner, whom the rule would let in, is in shop_inbox_channel.spec.ts.
     const channels = [
       'nothing/here',
       `chat/shops/${shopId}/extra`,
@@ -264,7 +270,7 @@ test.group('T-SHOP-013 the live-update routes', () => {
   })
 
   test('T-SHOP-013 a uid of 64 characters opens a stream', async ({ assert }) => {
-    const client = await guest()
+    const { client } = await newSignedInUser()
     const controller = new AbortController()
     try {
       const response = await open(client, `${EVENTS}?uid=${'u'.repeat(64)}`, controller)
@@ -279,7 +285,7 @@ test.group('T-SHOP-013 the live-update routes', () => {
   test('T-SHOP-013 an unsubscribe with a channel of 128 characters is let through, 129 is not', async ({
     assert,
   }) => {
-    const client = await guest()
+    const { client } = await newSignedInUser()
     await withStream(client, async (stream) => {
       // The guard lets 128 through, and unsubscribing always answers 204, even for a channel
       // that was never followed.

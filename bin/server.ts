@@ -37,7 +37,10 @@ new Ignitor(APP_ROOT, { importer: IMPORTER })
     /*
      * Live-update streams never end on their own, and the HTTP server's
      * terminating hook waits for every open response, so they are closed before
-     * the app terminates (ADR-0021, T-OPS-027). Two nets share `closeLiveStreams`:
+     * the app terminates (ADR-0021, T-OPS-027). Two nets share `closeLiveStreams`
+     * of the stream registry, which marks the process as draining (a stream
+     * requested from then on answers an empty 503, T-OPS-028) and closes every
+     * stream:
      * - the signal handler covers a SIGTERM at any moment, start-up included, when
      *   the `ready` hook below does not exist yet while the server already
      *   listens and the providers are still starting;
@@ -45,12 +48,18 @@ new Ignitor(APP_ROOT, { importer: IMPORTER })
      *   core's own call when the HTTP server emits `error`. It is registered after
      *   the HTTP server's terminating hook, so it runs before that hook's
      *   `server.close()`.
-     * A second `closeAllStreams()` is harmless.
+     * Both do nothing until the app has booted and the `transmit` binding exists:
+     * the registry imports the Transmit service, which needs the binding and, as
+     * its first act, waits for the app's `booted` hook, so an import made while
+     * the providers are still booting would hold a SIGTERM back until they were
+     * done. No stream can exist then: the HTTP server listens only after the boot.
+     * That is why the registry is imported here, when it is needed, and not at the
+     * top of the file. A second close is harmless.
      */
     const closeLiveStreams = async () => {
-      if (app.container.hasBinding('transmit')) {
-        const transmit = await app.container.make('transmit')
-        transmit.closeAllStreams()
+      if (app.isBooted && app.container.hasBinding('transmit')) {
+        const registry = await import('#modules/platform/live_streams')
+        registry.closeLiveStreams()
       }
     }
     const terminate = async () => {
