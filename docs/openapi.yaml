@@ -8383,8 +8383,11 @@ paths:
         paused." and no `Retry-After`; the body (422 `VALIDATION_FAILED`: the text rule of
         `MessageBody`; `enum` on an unknown `entry_point`; `item_mismatch` on `item` for an
         item that does not agree with it, and `required` for a missing item or item ID);
-        `shop_slug`, an `active` shop's current slug, else 404 `NOT_FOUND` as for an unknown
-        shop; the item: a product listed in that shop (`product_listings`), else 422
+        `shop_slug`, a shop's current slug in any status, else 404 `NOT_FOUND`; a retry: a
+        `client_message_id` that the caller's conversation with that shop already holds answers
+        200 with that first message and writes and sends nothing, whatever the shop's status or
+        the item is now; for a new message, the shop `active`, else the same 404 as for an
+        unknown shop; the item: a product listed in that shop (`product_listings`), else 422
         `not_listed` on `item.product_public_id`, or a shop order of the caller's own order in
         that shop that the shop can see (07 §5.2 rule 0), else 404 with the body of an unknown
         number.
@@ -8558,7 +8561,9 @@ paths:
         switch, read uncached (while `chat_enabled` (proposed) is off, 503
         `PROVIDER_UNAVAILABLE` with `detail` "Chat is paused." and no `Retry-After`); the body
         (422 on `body` or `client_message_id`); the conversation, the caller's own, else 404
-        `NOT_FOUND` with the body of an unknown ID (T-SEC-006); its shop, `active`, else 403
+        `NOT_FOUND` with the body of an unknown ID (T-SEC-006); a retry: a `client_message_id`
+        the conversation already holds answers 200 with that first message and writes and sends
+        nothing, whatever the shop's status; for a new message, its shop `active`, else 403
         `SHOP_NOT_ACTIVE` without the `shop_status` and `suspension_mode` extensions.
         Effects, in one transaction under the conversation's row lock: the message is inserted
         with `ON CONFLICT (conversation_id, client_message_id) DO NOTHING`; a
@@ -8615,9 +8620,9 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403':
           description: |
-            403 `SHOP_NOT_ACTIVE` when the conversation's shop is not `active`, without
-            `shop_status` or `suspension_mode`, which a customer may not learn; also `FORBIDDEN`
-            (CSRF) and `ACCOUNT_SUSPENDED`.
+            403 `SHOP_NOT_ACTIVE` for a new message when the conversation's shop is not `active`,
+            without `shop_status` or `suspension_mode`, which a customer may not learn; also
+            `FORBIDDEN` (CSRF) and `ACCOUNT_SUSPENDED`.
           headers:
             X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
             Cache-Control: { $ref: '#/components/headers/Cache-Control' }
@@ -15259,3 +15264,9 @@ components:
 #     blank text, which the body parser turns into null), `max_length` and
 #     `invalid_character` (a NUL); `MarkReadRequest` and the two read marks name `invalid` on
 #     `last_message_id` and accept an item card's ID, as the code does.
+# 96. A customer's retry answers first (2026-12-16; 06 note 115): the descriptions of
+#     `startConversation` and `sendMessage` check a `client_message_id` the conversation
+#     already holds before the shop's status and the item, so a retry answers 200 with the
+#     first message whatever has changed since; `startConversation` finds the shop by its slug
+#     in any status, and only a new message needs an `active` shop, as `sendMessage`'s 403
+#     now says.
