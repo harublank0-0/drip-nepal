@@ -22,6 +22,7 @@ import type LogisticsLocationTransformer from '#transformers/logistics/location_
 import type MessagingCustomerConversationJsonTransformer from '#transformers/messaging/customer_conversation_json'
 import type MessagingItemCardJsonTransformer from '#transformers/messaging/item_card_json'
 import type MessagingMessageJsonTransformer from '#transformers/messaging/message_json'
+import type MessagingShopConversationJsonTransformer from '#transformers/messaging/shop_conversation_json'
 import type OrdersCancellationJsonTransformer from '#transformers/orders/cancellation_json'
 import type OrdersCustomerOrderTransformer from '#transformers/orders/customer_order_transformer'
 import type OrdersTrackedOrderTransformer from '#transformers/orders/tracked_order_transformer'
@@ -112,6 +113,10 @@ export namespace Data {
     export type MessageJson = InferData<MessagingMessageJsonTransformer>
     export namespace MessageJson {
       export type Variants = InferVariants<MessagingMessageJsonTransformer>
+    }
+    export type ShopConversationJson = InferData<MessagingShopConversationJsonTransformer>
+    export namespace ShopConversationJson {
+      export type Variants = InferVariants<MessagingShopConversationJsonTransformer>
     }
   }
   export namespace Orders {

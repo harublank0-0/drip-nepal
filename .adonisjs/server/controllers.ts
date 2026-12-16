@@ -67,6 +67,9 @@ export const controllers = {
         media: {
           MediaUploads: () => import('#controllers/api/v1/seller/media/media_uploads_controller'),
         },
+        messaging: {
+          ShopConversations: () => import('#controllers/api/v1/seller/messaging/shop_conversations_controller'),
+        },
         orders: {
           ShopOrders: () => import('#controllers/api/v1/seller/orders/shop_orders_controller'),
         },

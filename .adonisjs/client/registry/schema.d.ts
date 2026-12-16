@@ -883,6 +883,54 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['recordCodCollection']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'listShopConversations': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_conversations_controller').default['listShopConversations']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_conversations_controller').default['listShopConversations']>>>
+    }
+  }
+  'listShopConversationMessages': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; conversationId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_conversations_controller').default['listShopConversationMessages']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_conversations_controller').default['listShopConversationMessages']>>>
+    }
+  }
+  'sendShopMessage': {
+    methods: ["POST"]
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/messages'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/messaging/conversation_validators').sendMessageValidator)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; conversationId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/messaging/conversation_validators').sendMessageValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_conversations_controller').default['sendShopMessage']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_conversations_controller').default['sendShopMessage']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'markShopConversationRead': {
+    methods: ["POST"]
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/messaging/conversation_validators').markReadValidator)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; conversationId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/messaging/conversation_validators').markReadValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_conversations_controller').default['markShopConversationRead']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_conversations_controller').default['markShopConversationRead']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'getLogisticsSettings': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/seller/shops/:shopSlug/logistics'
