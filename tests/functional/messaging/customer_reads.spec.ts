@@ -937,16 +937,13 @@ test.group('T-SEC-006 another customer’s conversation', (group) => {
       assert.equal(marked.body.code, 'NOT_FOUND')
       assert.deepEqual(withoutRequestId(marked.body), withoutRequestId(unknownMark.body))
 
-      // A value that is not a UUID matches no route.
-      for (const [method, path] of [
-        ['GET', messagesPath('not-a-uuid')],
-        ['POST', readPath('not-a-uuid')],
-      ] as const) {
-        const malformed = await call(stranger.client, method, path, {
-          last_message_id: answer.id,
-        })
-        assert.equal(malformed.status, 404, path)
-      }
+      // A value that is not a UUID matches no route. The GET carries no body: `fetch` refuses one.
+      const malformedMessages = await call(stranger.client, 'GET', messagesPath('not-a-uuid'))
+      assert.equal(malformedMessages.status, 404, malformedMessages.text)
+      const malformedMark = await call(stranger.client, 'POST', readPath('not-a-uuid'), {
+        last_message_id: answer.id,
+      })
+      assert.equal(malformedMark.status, 404, malformedMark.text)
 
       const list = await call(stranger.client, 'GET', LIST)
       assert.deepEqual(list.body.data, [])
