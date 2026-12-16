@@ -278,6 +278,21 @@ export async function readChatEnabled(
   return (await settingIn<unknown>(client, 'chat_enabled', false)) === true
 }
 
+/*
+ * The chat switch as every chat write meets it (docs/06 §13.8 "Order of checks on a write";
+ * chat part C2), after the signed-in check and before the body: while `chat_enabled` is off the
+ * call answers 503 `PROVIDER_UNAVAILABLE` with the detail "Chat is paused." and no
+ * `Retry-After`, as the kill switch answers (`assertCheckoutOpen`). The read is uncached, so a
+ * switch thrown during an incident stops the next call, and a failed read is the caller's
+ * failure, not "on": a call that cannot see the switch must not pass it. The reads of chat
+ * check no switch.
+ */
+export async function assertChatOpen(client?: QueryClientContract) {
+  if (!(await readChatEnabled(client))) {
+    throw new DomainError('PROVIDER_UNAVAILABLE', { detail: 'Chat is paused.' })
+  }
+}
+
 const chatCache = settingCache(
   () => readChatEnabled(),
   false,

@@ -3,6 +3,7 @@ import type { QueryClientContract } from '@adonisjs/lucid/types/database'
 import type { AttributeValueRef, EffectiveRule } from '#modules/catalog/domain/attribute_rules'
 import type { AttributeInput } from '#modules/catalog/domain/attribute_input'
 import type { CategoryAttributeUsage } from '#modules/catalog/domain/category_attribute_usage'
+import { publicIdFromPath } from '#modules/catalog/domain/identifiers'
 import { PRODUCT_STATUSES, type ProductStatus } from '#modules/catalog/domain/product_status'
 import { withTx } from '#modules/platform/tx'
 import type { SocialValues } from '#shared/ui/social_links'
@@ -1537,6 +1538,29 @@ export async function hasPublishedProduct(shopId: string): Promise<boolean> {
     .select('id')
     .first()
   return row !== null
+}
+
+/*
+ * A product of the shop that the storefront lists now, by its public ID (docs/06
+ * §13.8 `startConversation`; chat part C2): the one row of `product_listings`
+ * (published product, `active` shop, a ready image, an active variant) of that
+ * shop, so an unpublished, archived or blocked product, another shop's product
+ * and an unknown ID all answer null alike. The ID is read as the product page
+ * reads it, in any case and with Crockford's aliases (`publicIdFromPath`); a
+ * value that is not an ID of that alphabet names no product.
+ */
+export async function chatProductOfShop(
+  shopId: string,
+  publicId: string
+): Promise<{ productId: string } | null> {
+  const id = publicIdFromPath(publicId)
+  if (id === null) return null
+  const row = await db
+    .from('product_listings')
+    .where({ shop_id: shopId, public_id: id })
+    .select('product_id')
+    .first()
+  return row ? { productId: row.product_id as string } : null
 }
 
 /*

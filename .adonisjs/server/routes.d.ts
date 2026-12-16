@@ -44,6 +44,8 @@ export type ScannedRoutes = {
     'placeOrder': { paramsTuple?: []; params?: {} }
     'lookupOrder': { paramsTuple?: []; params?: {} }
     'cancelTrackedShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'orderNumber': ParamValue,'shopOrderNumber': ParamValue} }
+    'startConversation': { paramsTuple?: []; params?: {} }
+    'sendMessage': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
     'listMyShops': { paramsTuple?: []; params?: {} }
     'getSellerShop': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'updateShopProfile': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
@@ -386,6 +388,8 @@ export type ScannedRoutes = {
     'placeOrder': { paramsTuple?: []; params?: {} }
     'lookupOrder': { paramsTuple?: []; params?: {} }
     'cancelTrackedShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'orderNumber': ParamValue,'shopOrderNumber': ParamValue} }
+    'startConversation': { paramsTuple?: []; params?: {} }
+    'sendMessage': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
     'createProduct': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'publishProduct': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'productId': ParamValue} }
     'unpublishProduct': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'productId': ParamValue} }

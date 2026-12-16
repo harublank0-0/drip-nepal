@@ -487,6 +487,30 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/orders/tracked_orders_controller').default['cancelTrackedShopOrder']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'startConversation': {
+    methods: ["POST"]
+    pattern: '/api/v1/conversations'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/messaging/conversation_validators').startConversationValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/messaging/conversation_validators').startConversationValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['startConversation']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['startConversation']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'sendMessage': {
+    methods: ["POST"]
+    pattern: '/api/v1/conversations/:conversationId/messages'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/messaging/conversation_validators').sendMessageValidator)>>
+      paramsTuple: [ParamValue]
+      params: { conversationId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/messaging/conversation_validators').sendMessageValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['sendMessage']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['sendMessage']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'listMyShops': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/seller/shops'

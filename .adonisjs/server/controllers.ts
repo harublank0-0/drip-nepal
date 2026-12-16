@@ -40,6 +40,9 @@ export const controllers = {
         identity: {
           Addresses: () => import('#controllers/api/v1/customer/identity/addresses_controller'),
         },
+        messaging: {
+          Conversations: () => import('#controllers/api/v1/customer/messaging/conversations_controller'),
+        },
         orders: {
           MyOrders: () => import('#controllers/api/v1/customer/orders/my_orders_controller'),
           OrderLookup: () => import('#controllers/api/v1/customer/orders/order_lookup_controller'),

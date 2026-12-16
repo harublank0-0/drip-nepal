@@ -1989,6 +1989,33 @@ export async function shopOrderCustomer(
 }
 
 /*
+ * A shop order of the signed-in customer's own order in this shop that the shop
+ * can see, or null (docs/06 §13.8 `startConversation`; chat part C2): the order's
+ * `customer_user_id` is the caller, the shop order is the shop's, and its
+ * `acceptance_due_at` is set, which is the moment the shop may see it (docs/07
+ * §5.2 rule 0). Another customer's shop order, another shop's, one the shop
+ * cannot see yet and an unknown number all answer null alike, so a chat about an
+ * order never shows a shop an order it has no right to (T-SEC-006). The number
+ * is matched as stored, in upper case.
+ */
+export async function customerShopOrderRef(
+  userId: string,
+  shopId: string,
+  shopOrderNumber: string
+): Promise<{ shopOrderId: string } | null> {
+  const row = await db
+    .from('shop_orders as so')
+    .join('orders as o', 'o.id', 'so.order_id')
+    .where('o.customer_user_id', userId)
+    .where('so.shop_id', shopId)
+    .where('so.number', shopOrderNumber)
+    .whereNotNull('so.acceptance_due_at')
+    .select('so.id')
+    .first()
+  return row ? { shopOrderId: row.id as string } : null
+}
+
+/*
  * What the customer's "accepted" and "rejected" emails print (R1-S part 6b-i): the
  * shop order as the order-placed email lists it (`ShopOrderEmail`: its number, shop
  * name, total and lines, and the delivery district), the order's number and

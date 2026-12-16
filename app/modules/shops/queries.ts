@@ -410,6 +410,28 @@ export async function shopIdBySlug(slug: string): Promise<string | null> {
 }
 
 /*
+ * The `active` shop with this current slug (any case: the column is `citext`), or
+ * null for an unknown slug and a shop in any other status: the storefront shows
+ * only an `active` shop, so a customer's `startConversation` finds a shop the
+ * way the storefront does (docs/06 §13.8; chat part C2). An old slug is not
+ * followed, as `slug_redirects` serve pages only.
+ */
+export async function activeShopIdBySlug(slug: string): Promise<string | null> {
+  const row = await db.from('shops').where({ slug, status: 'active' }).select('id').first()
+  return row ? (row.id as string) : null
+}
+
+// Whether the shop is `active` now, for a write that the storefront's own rule gates (chat part C2).
+export async function shopIsActive(shopId: string, client: QueryClientContract = db.connection()) {
+  const row = await client
+    .from('shops')
+    .where({ id: shopId, status: 'active' })
+    .select('id')
+    .first()
+  return row !== null
+}
+
+/*
  * Who a shop's emails go to and where they link (01 AC-FR-NOT-002-2; R1-S part
  * 4f-iii), for the `notifications` jobs: the shop's slug and name, its
  * owner's account and its contact address (`contact_email`, stored lower-cased,

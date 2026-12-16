@@ -46,6 +46,8 @@ export interface ApiDefinition {
   placeOrder: typeof routes['placeOrder']
   lookupOrder: typeof routes['lookupOrder']
   cancelTrackedShopOrder: typeof routes['cancelTrackedShopOrder']
+  startConversation: typeof routes['startConversation']
+  sendMessage: typeof routes['sendMessage']
   listMyShops: typeof routes['listMyShops']
   getSellerShop: typeof routes['getSellerShop']
   updateShopProfile: typeof routes['updateShopProfile']

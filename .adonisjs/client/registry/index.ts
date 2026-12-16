@@ -246,6 +246,18 @@ const routes = {
     tokens: [{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"api","end":""},{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"v1","end":""},{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"orders","end":""},{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":1,"val":"orderNumber","end":""},{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"shop-orders","end":""},{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":1,"val":"shopOrderNumber","end":""},{"old":"/api/v1/orders/:orderNumber/shop-orders/:shopOrderNumber/cancel","type":0,"val":"cancel","end":""}],
     types: placeholder as Registry['cancelTrackedShopOrder']['types'],
   },
+  'startConversation': {
+    methods: ["POST"],
+    pattern: '/api/v1/conversations',
+    tokens: [{"old":"/api/v1/conversations","type":0,"val":"api","end":""},{"old":"/api/v1/conversations","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations","type":0,"val":"conversations","end":""}],
+    types: placeholder as Registry['startConversation']['types'],
+  },
+  'sendMessage': {
+    methods: ["POST"],
+    pattern: '/api/v1/conversations/:conversationId/messages',
+    tokens: [{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":1,"val":"conversationId","end":""},{"old":"/api/v1/conversations/:conversationId/messages","type":0,"val":"messages","end":""}],
+    types: placeholder as Registry['sendMessage']['types'],
+  },
   'listMyShops': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/seller/shops',

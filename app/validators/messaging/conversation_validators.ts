@@ -1,0 +1,166 @@
+import vine from '@vinejs/vine'
+import { DomainError } from '#exceptions/domain_error'
+import type { ChatItemInput } from '#modules/messaging/actions/start_conversation'
+import { MESSAGE_BODY_MAX, readMessageBody } from '#modules/messaging/domain/message_body'
+import {
+  CONVERSATION_STARTED_FROM,
+  type ConversationStartedFrom,
+} from '#modules/messaging/domain/vocabularies'
+
+/*
+ * The customer's chat writes (docs/06 §13.8 `startConversation`, `sendMessage`;
+ * openapi `StartConversationRequest`, `SendMessageRequest`; chat part C2). The
+ * members are the whole input: anything else, a `shop_id`, a `customer_user_id`
+ * or a `started_from` included, is refused with `unknown_field` before this runs
+ * (`assertKnownMembers`, T-SEC-003); the shop comes from the slug, and the user
+ * from the session.
+ *
+ * - `body`: trimmed and NFC-normalised, then 1 to 2,000 characters counted in
+ *   code points, with no NUL (`readMessageBody`, 04a §14.5). Nothing left after
+ *   trimming is `min_length`, too long `max_length` and a NUL `invalid_character`,
+ *   each 422 on `body`. A body of `""` has already become null, which is `required`.
+ * - `client_message_id`: a UUID the client draws for the message and sends again
+ *   with each retry of it.
+ * - `shop_slug`: the shape of a slug, any case; whether it names an `active`
+ *   shop is the action's check (404).
+ * - `entry_point`: `product`, `order`, `cart` or `checkout`, else 422 `enum`.
+ * - `item`: `{ type: 'product', product_public_id }`, `{ type: 'order',
+ *   shop_order_number }` or `null`; it must agree with `entry_point`
+ *   (`startItem`), else 422 on `item`. The product number's alphabet and whether
+ *   the product is listed in the shop, and whether the shop order is the caller's
+ *   own and visible to the shop, are the action's checks (422, 404).
+ */
+export const START_CONVERSATION_MEMBERS = [
+  'shop_slug',
+  'entry_point',
+  'item',
+  'client_message_id',
+  'body',
+] as const
+export const SEND_MESSAGE_MEMBERS = ['client_message_id', 'body'] as const
+
+const ITEM_PRODUCT_MEMBERS = ['type', 'product_public_id'] as const
+const ITEM_ORDER_MEMBERS = ['type', 'shop_order_number'] as const
+
+/*
+ * The members an `item` may hold, by its own `type`, for `assertKnownObjectMembers`: a product
+ * item takes no shop order number and the reverse. An unknown `type` allows both, so the
+ * validator's `enum` is what refuses it.
+ */
+export function startItemMembers(body: unknown): readonly string[] {
+  const item =
+    body !== null && typeof body === 'object' ? (body as Record<string, unknown>).item : undefined
+  const type =
+    item !== null && typeof item === 'object' ? (item as Record<string, unknown>).type : undefined
+  if (type === 'product') return ITEM_PRODUCT_MEMBERS
+  if (type === 'order') return ITEM_ORDER_MEMBERS
+  return ['type', 'product_public_id', 'shop_order_number']
+}
+
+const messageText = vine.createRule((value, _options, field) => {
+  if (typeof value !== 'string') return
+  const reading = readMessageBody(value)
+  if ('text' in reading) {
+    field.mutate(reading.text, field)
+  } else if (reading.fault === 'too_long') {
+    field.report(
+      'The {{ field }} field must not be greater than {{ max }} characters',
+      'maxLength',
+      field,
+      { max: MESSAGE_BODY_MAX }
+    )
+  } else if (reading.fault === 'empty') {
+    field.report(
+      'The {{ field }} field must have at least {{ min }} characters',
+      'minLength',
+      field,
+      {
+        min: 1,
+      }
+    )
+  } else {
+    field.report(
+      'The {{ field }} field has a character that is not allowed',
+      'invalidCharacter',
+      field
+    )
+  }
+})
+
+const messageBody = () => vine.string().use(messageText())
+
+export const startConversationValidator = vine.create({
+  shop_slug: vine
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9-]{3,40}$/),
+  entry_point: vine.enum(CONVERSATION_STARTED_FROM),
+  item: vine
+    .object({
+      type: vine.enum(['product', 'order'] as const),
+      product_public_id: vine
+        .string()
+        .trim()
+        .regex(/^[0-9A-Za-z]{8}$/)
+        .optional(),
+      shop_order_number: vine
+        .string()
+        .trim()
+        .toUpperCase()
+        .regex(/^DN-[0-9A-Z]{7}-[1-9][0-9]?$/)
+        .optional(),
+    })
+    .nullable(),
+  client_message_id: vine.string().uuid(),
+  body: messageBody(),
+})
+
+export const sendMessageValidator = vine.create({
+  client_message_id: vine.string().uuid(),
+  body: messageBody(),
+})
+
+type StartItem = {
+  type: 'product' | 'order'
+  product_public_id?: string
+  shop_order_number?: string
+} | null
+
+function refuse(field: string, code: string, message: string): never {
+  throw new DomainError('VALIDATION_FAILED', {
+    detail: 'Some fields need attention.',
+    errors: [{ field, code, message }],
+  })
+}
+
+/*
+ * The item the entry point asks for (06 §13.8): a product for `product`, a shop order for
+ * `order`, none for `cart` and `checkout`; anything else is 422 on `item`, or on the member the
+ * item lacks. Called after the validator, so the shapes are right and only the agreement is left.
+ */
+export function startItem(
+  entryPoint: ConversationStartedFrom,
+  item: StartItem
+): ChatItemInput | null {
+  if (entryPoint === 'cart' || entryPoint === 'checkout') {
+    if (item !== null) refuse('item', 'item_mismatch', 'Leave this out when you ask from here.')
+    return null
+  }
+  if (item === null) refuse('item', 'required', 'This field is required.')
+  if (entryPoint === 'product') {
+    if (item.type !== 'product') {
+      refuse('item', 'item_mismatch', 'This item does not go with where you asked from.')
+    }
+    if (item.product_public_id === undefined) {
+      refuse('item.product_public_id', 'required', 'This field is required.')
+    }
+    return { type: 'product', productPublicId: item.product_public_id }
+  }
+  if (item.type !== 'order') {
+    refuse('item', 'item_mismatch', 'This item does not go with where you asked from.')
+  }
+  if (item.shop_order_number === undefined) {
+    refuse('item.shop_order_number', 'required', 'This field is required.')
+  }
+  return { type: 'order', shopOrderNumber: item.shop_order_number }
+}
