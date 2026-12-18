@@ -554,7 +554,7 @@ test.group('T-SHOP-122 constraints on rows that exist, and grants', () => {
     )
   })
 
-  test('T-SHOP-122 the app role reads and writes both tables, the read-only role only reads', async ({
+  test('T-SHOP-122 the app role reads and writes both tables, the read-only role reads neither', async ({
     assert,
   }) => {
     const granted = async (role: string, table: string, privilege: string) => {
@@ -574,13 +574,11 @@ test.group('T-SHOP-122 constraints on rows that exist, and grants', () => {
       for (const privilege of ['SELECT', 'INSERT', 'UPDATE', 'DELETE']) {
         assert.isTrue(await granted(roles[0].app, table, privilege), `app ${privilege} ${table}`)
       }
-      // A database without the role (a developer's) migrates without the grant.
+      // The tables hold a cookie hash, a code hash and emails, as `user_tokens` does, which the
+      // read-only role cannot read either (docs/07 §4.10). A database without the role (a
+      // developer's) has nothing to check.
       if (!roles[0].readonly) continue
-      assert.isTrue(
-        await granted('dripnepal_readonly', table, 'SELECT'),
-        `readonly SELECT ${table}`
-      )
-      for (const privilege of ['INSERT', 'UPDATE', 'DELETE']) {
+      for (const privilege of ['SELECT', 'INSERT', 'UPDATE', 'DELETE']) {
         assert.isFalse(
           await granted('dripnepal_readonly', table, privilege),
           `readonly ${privilege} ${table}`
