@@ -366,6 +366,19 @@ export function attemptFor(previous: Attempt | null, raw: string, draw: () => st
   return previous !== null && previous.text === text ? previous : { id: draw(), text }
 }
 
+/*
+ * The draft once a send has succeeded. `sent` is the text of the field when the send began, and
+ * the field stays editable while the call is in flight, so `current` may hold more: what was
+ * typed after the sent text becomes the new draft, and nothing typed is ever deleted. A field
+ * that still holds exactly the sent text is emptied; one whose sent part was edited meanwhile
+ * (a word changed or removed) is left as it is, since which part was sent is no longer clear.
+ */
+export function draftAfterSend(current: string, sent: string): string {
+  if (current === sent) return ''
+  if (current.startsWith(sent)) return current.slice(sent.length).trimStart()
+  return current
+}
+
 // ---- failures (docs/08 §3.1 "Chat", key states) ----------------------------------------------
 
 /*
@@ -384,6 +397,28 @@ export function chatFailure(
   if (problem.code === 'SHOP_NOT_ACTIVE') return 'shop_inactive'
   if (problem.code === 'NOT_FOUND' && call === 'start') return 'shop_inactive'
   return 'retry'
+}
+
+/*
+ * Who wrote a message, in words, for a reader who cannot see which side it sits on (WCAG 1.3.1,
+ * docs/08 §9): the reader's own messages are `names.mine` ("You"), the other side's `names.theirs`
+ * (the shop's name in the customer's window, the customer's display name on the seller's page).
+ */
+export function writerOf(
+  side: 'customer' | 'shop',
+  viewer: 'customer' | 'shop',
+  names: { mine: string; theirs: string }
+): string {
+  return side === viewer ? names.mine : names.theirs
+}
+
+/*
+ * Whether the note that replaces the composer takes the focus (docs/08 §9.1): only when it
+ * replaced a field the person was in and the focus was lost with it. A note that is there from the
+ * first render (a paused chat, a suspended shop) leaves the focus where the page put it.
+ */
+export function noteTakesFocus(input: { replacedField: boolean; focusLost: boolean }): boolean {
+  return input.replacedField && input.focusLost
 }
 
 // ---- the list (docs/09 §13.12 rule 8) ---------------------------------------------------------

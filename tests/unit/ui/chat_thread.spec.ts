@@ -9,6 +9,7 @@ import {
   dayGroups,
   dayKey,
   describeDay,
+  draftAfterSend,
   draftState,
   entryKey,
   internalLink,
@@ -17,6 +18,7 @@ import {
   mergeMessages,
   messageLength,
   messageToMark,
+  noteTakesFocus,
   plainClick,
   seenUnder,
   sendsOnEnter,
@@ -24,6 +26,7 @@ import {
   withNewest,
   withOlder,
   withSent,
+  writerOf,
   type ChatEntry,
   type ChatMessage,
   type Thread,
@@ -344,6 +347,63 @@ test.group('T-UI-071 a send and its retries', () => {
     const edited = attemptFor(first, 'Is L true to size?', draw)
     assert.equal(edited.id, 'id-2')
     assert.notEqual(edited.id, first.id)
+  })
+})
+
+test.group('T-UI-071 what is typed while a send is in flight', () => {
+  test('T-UI-071 a field that still holds exactly what was sent is emptied', ({ assert }) => {
+    assert.equal(draftAfterSend('Is M true to size?', 'Is M true to size?'), '')
+    assert.equal(draftAfterSend('  Is M true to size?  ', '  Is M true to size?  '), '')
+  })
+
+  test('T-UI-071 text typed after the sent text becomes the new draft', ({ assert }) => {
+    assert.equal(draftAfterSend('Is M true to size? And L?', 'Is M true to size?'), 'And L?')
+    // The gap between the two is not part of the next message.
+    assert.equal(draftAfterSend('Is M true to size?\nAnd L?', 'Is M true to size?'), 'And L?')
+    assert.equal(draftAfterSend('hi next', 'hi '), 'next')
+    // Only spaces typed after it: an empty draft, as if nothing had been typed.
+    assert.equal(draftAfterSend('Is M true to size?  ', 'Is M true to size?'), '')
+  })
+
+  test('T-UI-071 a sent text that was edited meanwhile leaves the field as it is', ({ assert }) => {
+    // A word changed, the end cut, or everything cleared: nothing typed is deleted.
+    assert.equal(draftAfterSend('Is L true to size?', 'Is M true to size?'), 'Is L true to size?')
+    assert.equal(draftAfterSend('Is M true', 'Is M true to size?'), 'Is M true')
+    assert.equal(draftAfterSend('', 'Is M true to size?'), '')
+    assert.equal(
+      draftAfterSend('Hello. Is M true to size?', 'Is M true to size?'),
+      'Hello. Is M true to size?'
+    )
+  })
+})
+
+test.group('T-UI-071 who wrote a message, in words', () => {
+  const names = { mine: 'You', theirs: 'Drip' }
+
+  test('T-UI-071 the reader own messages are theirs to call "You", the other side the other name', ({
+    assert,
+  }) => {
+    assert.equal(writerOf('customer', 'customer', names), 'You')
+    assert.equal(writerOf('shop', 'customer', names), 'Drip')
+  })
+
+  test('T-UI-071 on the seller page it is the other way round', ({ assert }) => {
+    const seller = { mine: 'You', theirs: 'Ram T.' }
+    assert.equal(writerOf('shop', 'shop', seller), 'You')
+    assert.equal(writerOf('customer', 'shop', seller), 'Ram T.')
+  })
+})
+
+test.group('T-UI-071 a note in place of the composer', () => {
+  test('T-UI-071 it takes the focus only when it replaced a field and the focus was lost', ({
+    assert,
+  }) => {
+    assert.isTrue(noteTakesFocus({ replacedField: true, focusLost: true }))
+    // Shown from the first render: the page keeps its focus.
+    assert.isFalse(noteTakesFocus({ replacedField: false, focusLost: true }))
+    // The focus is on something else the person chose.
+    assert.isFalse(noteTakesFocus({ replacedField: true, focusLost: false }))
+    assert.isFalse(noteTakesFocus({ replacedField: false, focusLost: false }))
   })
 })
 

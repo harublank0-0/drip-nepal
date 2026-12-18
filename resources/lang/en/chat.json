@@ -10,6 +10,8 @@
   "thread.today": "Today",
   "thread.yesterday": "Yesterday",
   "thread.seen": "Seen",
+  "thread.you": "You",
+  "thread.writer": "{name} wrote:",
   "thread.load_failed": "We could not load this chat.",
   "thread.refresh_failed": "We could not check for new messages.",
   "thread.retry": "Try again",

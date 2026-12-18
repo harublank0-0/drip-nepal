@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type RefObject } from 'react'
 import { SendHorizontalIcon } from 'lucide-react'
-import { MESSAGE_MAX, draftState, sendsOnEnter } from '@shared/ui/chat_thread'
+import { MESSAGE_MAX, draftState, noteTakesFocus, sendsOnEnter } from '@shared/ui/chat_thread'
 import { t } from '~/lib/chat_text'
 import { cn } from '~/lib/utils'
 import { Button } from '~/components/ui/button'
@@ -19,10 +19,14 @@ import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
  * - 1 to 2,000 characters, counted as the server counts them (code points of the trimmed NFC
  *   text), with a counter in the last 200; a text that is too long is kept, with the counter in
  *   error and Send off, never cut.
- * - One send at a time: while `pending`, Send does nothing. A failed send keeps the text and says
- *   "Not sent. Try again"; a `RATE_LIMITED` answer says how long to wait (`retryIn`).
+ * - One send at a time: while `pending`, Send does nothing, and the field stays editable, so the
+ *   next message can be typed (the parent clears only what was sent, `draftAfterSend`). A failed
+ *   send keeps the text and says "Not sent. Try again"; a `RATE_LIMITED` answer says how long to
+ *   wait (`retryIn`).
  * - `note` replaces the field and Send when the conversation cannot take a message (chat paused,
- *   a shop that is not `active`); it takes the focus the field had, so it is read out.
+ *   a shop that is not `active`). When it replaces a field and the focus was lost with it, it
+ *   takes the focus, so it is read out; a note that is there from the first render leaves the
+ *   focus where the page put it (docs/08 §9.1; `noteTakesFocus`).
  */
 export function Composer({
   value,
@@ -51,9 +55,18 @@ export function Composer({
   const draft = draftState(value)
   const canSend = !pending && !draft.empty && draft.over === 0 && retryIn === 0
 
-  // The note replaces the field the person was typing in: focus goes to it, so it is read out.
+  // Whether the field has been on screen: a note that replaces it may take the focus it lost.
+  const hadField = useRef(false)
   useEffect(() => {
-    if (note !== null) noteRef.current?.focus()
+    if (note === null) {
+      hadField.current = true
+      return
+    }
+    const active = document.activeElement
+    const focusLost =
+      active === null || active === document.body || active.getAttribute('role') === 'dialog'
+    if (noteTakesFocus({ replacedField: hadField.current, focusLost })) noteRef.current?.focus()
+    hadField.current = false
   }, [note])
 
   if (note !== null) {

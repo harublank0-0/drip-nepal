@@ -206,6 +206,7 @@ function Conversation({
         viewer="customer"
         otherReadAt={chat.shopReadAt}
         label={t('chat.thread.label', { shop: entry.shopName })}
+        names={{ mine: t('chat.thread.you'), theirs: entry.shopName }}
         appOrigin={origin}
         earlier={
           chat.hasEarlier ? { state: chat.earlier, onShow: () => void chat.showEarlier() } : null

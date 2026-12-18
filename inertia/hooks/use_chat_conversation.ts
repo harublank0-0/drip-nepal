@@ -4,6 +4,7 @@ import {
   askingAbout,
   attemptFor,
   chatFailure,
+  draftAfterSend,
   laterTime,
   mergeMessages,
   messageToMark,
@@ -45,7 +46,8 @@ import { apiCall, type ApiOutcome } from '~/lib/api'
  * - The first send from an entry calls `startConversation` (which reuses the newest conversation
  *   with the shop and adds the entry's card); every later one calls `sendMessage`. Each message
  *   has a `client_message_id` kept for its retries while its text is unchanged (`attemptFor`).
- *   A failed send keeps the text.
+ *   A failed send keeps the text; a successful one clears only what was sent, since the field
+ *   stays editable during the call (`draftAfterSend`).
  * - A shop message newer than the customer's mark, in a visible tab, is marked read with
  *   `X-Poll: 1` (the window did it by itself). A message is asked for once: a refused mark is
  *   not asked again, and a 503 while chat is paused turns the window to "Chat is paused".
@@ -309,6 +311,8 @@ export function useChatConversation(entry: ChatEntry, signedIn: boolean) {
   async function send(): Promise<boolean> {
     const text = draft.trim()
     if (text === '') return false
+    // The field stays editable during the call: what is typed meanwhile is kept (`draftAfterSend`).
+    const sentDraft = draft
     const next = attemptFor(attempt.current, draft, () => crypto.randomUUID())
     attempt.current = next
     setSendFailed(false)
@@ -329,7 +333,7 @@ export function useChatConversation(entry: ChatEntry, signedIn: boolean) {
       const { conversation_id: started, message } = outcome.data.data
       openId.current = started
       attempt.current = null
-      setDraft('')
+      setDraft((current) => draftAfterSend(current, sentDraft))
       setSent(true)
       setConversation((current) =>
         current && current.id === started ? current : { id: started, shopReadAt: null }
@@ -355,7 +359,7 @@ export function useChatConversation(entry: ChatEntry, signedIn: boolean) {
     }
     const message = outcome.data.data
     attempt.current = null
-    setDraft('')
+    setDraft((current) => draftAfterSend(current, sentDraft))
     setSent(true)
     setThread((current) => withSent(current, message))
     return true

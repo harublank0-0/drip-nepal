@@ -7,6 +7,7 @@ import {
   plainClick,
   seenUnder,
   todayKey,
+  writerOf,
   type ChatMessage,
 } from '@shared/ui/chat_thread'
 import { t } from '~/lib/chat_text'
@@ -25,6 +26,9 @@ import { ItemCard } from '~/components/chat/item_card'
  *   scrolled up back down; "Show earlier messages" keeps the reader's place.
  * - The reader's own messages are on the right in ink with the page's colour as text
  *   (`-foreground` fill, `-background` text), the other side's on the left on `-muted` (§5.2).
+ *   Side and colour are not the only signal (WCAG 1.3.1): each message starts with a visually
+ *   hidden "{name} wrote:", `names.mine` for the reader's own and `names.theirs` for the other
+ *   side's, so a screen reader hears who wrote it, in the log's announcement too.
  * - A day line between days ("Today", "Yesterday", else the date) and a time under each message,
  *   in Asia/Kathmandu (§11.8); "Seen" next to the time of the reader's own last message.
  * - Text is text: React escapes it and `whitespace-pre-wrap` keeps its line breaks. Only a URL of
@@ -40,6 +44,7 @@ export function MessageList({
   viewer,
   otherReadAt,
   label,
+  names,
   appOrigin,
   earlier = null,
   onFollow,
@@ -50,6 +55,8 @@ export function MessageList({
   viewer: 'customer' | 'shop'
   otherReadAt: string | null
   label: string
+  // Who wrote, in words: the reader's own messages ("You") and the other side's (a name).
+  names: { mine: string; theirs: string }
   appOrigin: string
   // The older pages: their state, and the button's action; null when there are none.
   earlier?: { state: 'idle' | 'loading' | 'failed'; onShow: () => void } | null
@@ -148,6 +155,9 @@ export function MessageList({
                   key={message.id}
                   className={cn('flex flex-col gap-0.5', mine ? 'items-end' : 'items-start')}
                 >
+                  <span className="sr-only">
+                    {t('chat.thread.writer', { name: writerOf(message.side, viewer, names) })}
+                  </span>
                   <div
                     className={cn(
                       'max-w-[85%] rounded-2xl px-3 py-2 text-sm leading-relaxed break-words',
