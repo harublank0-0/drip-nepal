@@ -150,35 +150,54 @@ test.group('T-ORD-015 the account order pages', (group) => {
     assert.deepEqual(visited.page.props.order, api.body.data)
   })
 
-  test('T-ORD-015 /account/orders/{number} carries each package’s shop status beside `order`, which stays exactly getMyOrder’s answer (T-UI-072)', async ({
+  test('T-ORD-015 /account/orders/{number} says whether each package’s shop takes chats beside `order`, never the shop’s status, and `order` stays exactly getMyOrder’s answer (T-UI-072)', async ({
     assert,
   }) => {
     const placed = await placedAccountOrder()
     const path = pagePathOf(placed.number)
     const slug = placed.w.shop.slug
+    // What a customer may not learn (07 §4.4). `order` has its own `rejected_quantity` and the
+    // package's own status, so the words are looked for in the second prop and in what the order
+    // says of the shop (its slug, name and social links).
+    const WORDS = /suspended|closed|pending_review|rejected/
+    const aboutShop = (page: Page) => {
+      const order = page.props.order as {
+        shop_orders: { shop: unknown; shop_social: unknown }[]
+      }
+      return JSON.stringify([
+        page.props.shops_active,
+        order.shop_orders.map((entry) => [entry.shop, entry.shop_social]),
+      ])
+    }
 
     const api = await call(placed.client, 'GET', apiPathOf(placed.number))
     assert.equal(api.status, 200, api.text)
-    // The API's shop is `ShopSummary`: no status. The page's second prop holds it.
+    // The API's shop is `ShopSummary`: no status. The page's second prop holds a boolean.
     assert.deepEqual(api.body.data.shop_orders[0].shop, { slug, name: placed.w.shop.name })
     const view = await html(placed.client, path)
-    assert.deepEqual(view.page?.props.shop_statuses, { [slug]: 'active' })
+    assert.deepEqual(view.page?.props.shops_active, { [slug]: true })
     assert.deepEqual(view.page?.props.order, api.body.data)
+    assert.notProperty(view.page!.props, 'shop_statuses')
 
-    // A shop that is no longer active says so on the next read, as a visit too.
-    await setShopStatus(placed.w.shop.shopId, 'suspended')
-    const after = await call(placed.client, 'GET', apiPathOf(placed.number))
-    const suspended = await html(placed.client, path)
-    assert.deepEqual(suspended.page?.props.shop_statuses, { [slug]: 'suspended' })
-    assert.deepEqual(suspended.page?.props.order, after.body.data)
-    const visited = await visit(placed.client, path)
-    assert.deepEqual(visited.page.props.shop_statuses, { [slug]: 'suspended' })
+    // A shop that is not active is `false` on the next read, as a visit too, whichever status it
+    // has, and the page never says which.
+    for (const status of ['suspended', 'closed', 'pending_review', 'rejected'] as const) {
+      await setShopStatus(placed.w.shop.shopId, status)
+      const after = await call(placed.client, 'GET', apiPathOf(placed.number))
+      const read = await html(placed.client, path)
+      assert.deepEqual(read.page?.props.shops_active, { [slug]: false }, status)
+      assert.deepEqual(read.page?.props.order, after.body.data, status)
+      assert.notMatch(aboutShop(read.page!), WORDS, status)
+      const visited = await visit(placed.client, path)
+      assert.deepEqual(visited.page.props.shops_active, { [slug]: false }, status)
+      assert.notMatch(aboutShop(visited.page), WORDS, status)
+    }
 
-    // Another customer gets the 404 page with no status of the shop.
+    // Another customer gets the 404 page with nothing of the shop.
     const other = await customer()
     const miss = await html(other.client, path)
     assert.equal(miss.status, 404)
-    assert.notProperty(miss.page!.props, 'shop_statuses')
+    assert.notProperty(miss.page!.props, 'shops_active')
   })
 
   test('T-ORD-015 /account/orders/{number} is the 404 page for another customer, an unknown number and a malformed one [T-SEC-002]', async ({

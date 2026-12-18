@@ -10,7 +10,7 @@ import {
   customerOrderJson,
   maskedPhone,
   myOrderJson,
-  shopStatusesJson,
+  shopsActiveJson,
 } from '#transformers/orders/customer_order_transformer'
 
 /*
@@ -262,28 +262,46 @@ test.group('T-ORD-015 the account order as the answer gets it', () => {
   })
 })
 
-test.group('T-ORD-015 the shop statuses the order page carries for its Chat button', () => {
-  test('T-ORD-015 each package’s shop status by the shop’s slug, and the order itself carries none (T-UI-072)', ({
-    assert,
-  }) => {
-    const mixed = order({
-      shopOrders: [
-        shopOrder({ number: 'DN-4K7Q2M9-1', shopSlug: 'thulo-pasal', shopStatus: 'active' }),
-        shopOrder({ number: 'DN-4K7Q2M9-2', shopSlug: 'sano-pasal', shopStatus: 'suspended' }),
-      ],
+test.group(
+  'T-ORD-015 whether each shop takes chats, which the order page carries for its Chat button',
+  () => {
+    // What a customer may not learn (docs/07 §4.4): none of these words may reach the page.
+    const WORDS = /suspended|closed|pending_review|rejected/
+
+    test('T-ORD-015 each package’s shop is a boolean by the shop’s slug, true only for an active shop (T-UI-072)', ({
+      assert,
+    }) => {
+      const mixed = order({
+        shopOrders: [
+          shopOrder({ number: 'DN-4K7Q2M9-1', shopSlug: 'thulo-pasal', shopStatus: 'active' }),
+          shopOrder({ number: 'DN-4K7Q2M9-2', shopSlug: 'sano-pasal', shopStatus: 'suspended' }),
+        ],
+      })
+      assert.deepEqual(shopsActiveJson(mixed), { 'thulo-pasal': true, 'sano-pasal': false })
+
+      // Every other status is the same `false`, and the answer never says which it was.
+      for (const status of ['pending_review', 'rejected', 'suspended', 'closed']) {
+        const other = order({ shopOrders: [shopOrder({ shopStatus: status })] })
+        const answer = shopsActiveJson(other)
+        assert.deepEqual(answer, { 'thulo-pasal': false }, status)
+        assert.notMatch(JSON.stringify(answer), WORDS, status)
+      }
+      assert.notMatch(JSON.stringify(shopsActiveJson(mixed)), WORDS)
     })
-    assert.deepEqual(shopStatusesJson(mixed), {
-      'thulo-pasal': 'active',
-      'sano-pasal': 'suspended',
+
+    test('T-ORD-015 the order itself carries no status of the shop: `getMyOrder` answers `ShopSummary`', ({
+      assert,
+    }) => {
+      const suspended = order({ shopOrders: [shopOrder({ shopStatus: 'suspended' })] })
+      const json = customerOrderJson(suspended, NOW)
+      for (const packaged of json.shop_orders) {
+        assert.sameMembers(Object.keys(packaged.shop), ['slug', 'name'])
+      }
+      // (`rejected_quantity` is a line's member, so only the words of a shop's status are checked.)
+      assert.notMatch(JSON.stringify(json), /suspended|closed|pending_review/)
     })
-    // `getMyOrder`'s answer, which the page's `order` is exactly, has no status: `ShopSummary`.
-    const json = customerOrderJson(mixed, NOW)
-    for (const packaged of json.shop_orders) {
-      assert.sameMembers(Object.keys(packaged.shop), ['slug', 'name'])
-    }
-    assert.notInclude(JSON.stringify(json), 'suspended')
-  })
-})
+  }
+)
 
 test.group('T-ORD-015 the account order list item', () => {
   test('T-ORD-015 an item has the number, time, status, total, package count and each package number and status, nothing else', ({

@@ -1144,7 +1144,7 @@ export function CheckoutScreen({
     .filter((group) =>
       chatEntryVisible({
         enabled: chatEnabled,
-        shopStatus: group.shop.status ?? null,
+        shopActive: group.shop.active ?? false,
         place: chatPlace,
       })
     )

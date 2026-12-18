@@ -129,7 +129,7 @@ type CartProps = {
   version: number
   item_count: number
   shops: {
-    shop: { slug: string; name: string; status: string }
+    shop: { slug: string; name: string; active: boolean }
     items: {
       id: string
       variant_id: string
@@ -254,10 +254,10 @@ test.group('T-UI-052 the cart page', (group) => {
     assert.deepEqual(cart.items_subtotal, npr(539700))
     assert.equal(cart.item_count, 6)
     assert.deepEqual(cart.notices, [])
-    // Each shop carries its status for the chat link (T-UI-072); `getCart` answers none.
+    // Each shop says whether it takes chats, for the chat link (T-UI-072); `getCart` says nothing.
     assert.deepEqual(
-      cart.shops.map((entry) => entry.shop.status),
-      ['active', 'active']
+      cart.shops.map((entry) => entry.shop.active),
+      [true, true]
     )
     const answer = await getCart(client)
     for (const entry of answer.body.data.shops) {
@@ -364,11 +364,14 @@ test.group('T-UI-052 the cart page', (group) => {
       cart.shops.map((entry) => entry.items_subtotal.amount_minor),
       [399700, 0, 0]
     )
-    // The suspended shop's status reaches the page, which the chat link's rule reads (T-UI-072).
+    // The suspended shop does not take chats, which the chat link's rule reads (T-UI-072), and the
+    // page is told only that: a customer or a guest may not learn the shop's status (07 §4.4).
     assert.deepEqual(
-      cart.shops.map((entry) => entry.shop.status),
-      ['active', 'active', 'suspended']
+      cart.shops.map((entry) => entry.shop.active),
+      [true, true, false]
     )
+    assert.notMatch(JSON.stringify(cart), /suspended|closed|pending_review|rejected/)
+    assert.deepEqual(Object.keys(cart.shops[2].shop).sort(), ['active', 'name', 'slug'])
 
     const text = view.markup
     for (const expected of [

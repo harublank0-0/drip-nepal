@@ -6,16 +6,17 @@ import { chatEntryVisible, type ChatPlace } from '#shared/ui/chat_entry'
 /*
  * T-UI-072 (docs/08 §3.1 "Chat", §4.3 `ChatLauncher`, §11.3, §11.4; docs/09 §13.12 rule 11; 02
  * J-21; chat part C2): where chat's entry points show. `chatEntryVisible` is true only while
- * `chat_enabled` is on and the shop is `active`, at each place but the review step, where it is
- * never true. The buy bar's one row at 320, 360 and 390 px with 44 px targets is checked in a
- * browser, not here. The second half reads the sources, as T-UI-059 does, so the places the
- * rule guards stay wired to it: each page asks for its own place, and the pages that must not
- * carry a Chat button (the review step, the tracking and order-complete pages, the shop links
- * themselves, the sticky action bar) hold no chat code at all. Comments are removed before a
- * source is read.
+ * `chat_enabled` is on and the shop takes chats (`shopActive`, a boolean the server's
+ * transformers work out: a customer may not learn a shop's status, docs/07 §4.4), at each place
+ * but the review step, where it is never true. The buy bar's one row at 320, 360 and 390 px with
+ * 44 px targets is checked in a browser, not here. The second half reads the sources, as T-UI-059
+ * does, so the places the rule guards stay wired to it: each page asks for its own place, no
+ * status string reaches a page, a component or the rule, and the pages that must not carry a
+ * Chat button (the review step, the tracking and order-complete pages, the shop links themselves,
+ * the sticky action bar) hold no chat code at all. Comments are removed before a source is read.
  */
 
-// Every place and what the rule must say for it while chat is on and the shop is active.
+// Every place and what the rule must say for it while chat is on and the shop takes chats.
 const VISIBLE: Record<ChatPlace, boolean> = {
   product: true,
   buy_bar: true,
@@ -25,15 +26,16 @@ const VISIBLE: Record<ChatPlace, boolean> = {
   checkout_review: false,
 }
 const PLACES = Object.keys(VISIBLE) as ChatPlace[]
-const NOT_ACTIVE = ['pending_review', 'rejected', 'suspended', 'closed', 'ACTIVE', ' active', '']
+// What a page whose props lack the boolean, or hold anything but `true`, hands the rule.
+const NOT_TRUE = [false, undefined, null, 'true', 'active', 1] as unknown as boolean[]
 
 test.group('T-UI-072 chatEntryVisible', () => {
-  test('T-UI-072 chat on and an active shop show every entry point but the review step', ({
+  test('T-UI-072 chat on and a shop that takes chats show every entry point but the review step', ({
     assert,
   }) => {
     for (const place of PLACES) {
       assert.equal(
-        chatEntryVisible({ enabled: true, shopStatus: 'active', place }),
+        chatEntryVisible({ enabled: true, shopActive: true, place }),
         VISIBLE[place],
         place
       )
@@ -42,29 +44,29 @@ test.group('T-UI-072 chatEntryVisible', () => {
 
   test('T-UI-072 the review step shows none, whatever the switch and the shop', ({ assert }) => {
     for (const enabled of [true, false]) {
-      for (const shopStatus of ['active', ...NOT_ACTIVE, null]) {
+      for (const shopActive of [true, ...NOT_TRUE]) {
         assert.isFalse(
-          chatEntryVisible({ enabled, shopStatus, place: 'checkout_review' }),
-          `${enabled} ${shopStatus}`
+          chatEntryVisible({ enabled, shopActive, place: 'checkout_review' }),
+          `${enabled} ${shopActive}`
         )
       }
     }
   })
 
-  test('T-UI-072 chat off shows none, at any place, for an active shop', ({ assert }) => {
+  test('T-UI-072 chat off shows none, at any place, for a shop that takes chats', ({ assert }) => {
     for (const place of PLACES) {
-      assert.isFalse(chatEntryVisible({ enabled: false, shopStatus: 'active', place }), place)
+      assert.isFalse(chatEntryVisible({ enabled: false, shopActive: true, place }), place)
     }
   })
 
-  test('T-UI-072 a shop that is not active shows none, at any place, with chat on', ({
+  test('T-UI-072 a shop that does not take chats shows none, at any place, with chat on', ({
     assert,
   }) => {
     for (const place of PLACES) {
-      for (const shopStatus of [...NOT_ACTIVE, null]) {
+      for (const shopActive of NOT_TRUE) {
         assert.isFalse(
-          chatEntryVisible({ enabled: true, shopStatus, place }),
-          `${place} ${shopStatus}`
+          chatEntryVisible({ enabled: true, shopActive, place }),
+          `${place} ${shopActive}`
         )
       }
     }
@@ -73,14 +75,18 @@ test.group('T-UI-072 chatEntryVisible', () => {
   test('T-UI-072 a switch that is not exactly true shows none', ({ assert }) => {
     // The shared prop is a boolean, but a page whose props lack it must fail closed.
     for (const place of PLACES) {
-      assert.isFalse(
-        chatEntryVisible({ enabled: undefined as unknown as boolean, shopStatus: 'active', place })
-      )
+      for (const enabled of NOT_TRUE) {
+        assert.isFalse(
+          chatEntryVisible({ enabled, shopActive: true, place }),
+          `${place} ${enabled}`
+        )
+      }
     }
   })
 })
 
 const root = fileURLToPath(new URL('../../../inertia/', import.meta.url))
+const shared = fileURLToPath(new URL('../../../shared/', import.meta.url))
 
 const read = (path: string) =>
   readFileSync(root + path, 'utf8')
@@ -99,15 +105,15 @@ test.group('T-UI-072 the places that ask the rule', () => {
     const product = read('pages/storefront/product.tsx')
     assert.deepEqual(placesAsked(product), ['buy_bar', 'product'])
     // A product on sale has an active shop by construction, so the page says so to the rule.
-    assert.lengthOf(product.match(/shopStatus:\s*'active'/g) ?? [], 2)
+    assert.lengthOf(product.match(/shopActive:\s*true/g) ?? [], 2)
 
     const order = read('components/account/customer_order_view.tsx')
     assert.deepEqual(placesAsked(order), ['order'])
-    assert.include(order, 'shopStatuses[')
+    assert.include(order, 'shopsActive[')
 
     const cart = read('components/cart/cart_screen.tsx')
     assert.deepEqual(placesAsked(cart), ['cart'])
-    assert.include(cart, 'group.shop.status')
+    assert.include(cart, 'group.shop.active')
 
     // The checkout asks for the delivery step's place and, on the other step, the review's,
     // so the rule, not the screen, is what keeps the last step free of the link.
@@ -115,7 +121,36 @@ test.group('T-UI-072 the places that ask the rule', () => {
     assert.deepEqual(placesAsked(checkout), [])
     assert.match(checkout, /'checkout_delivery'/)
     assert.match(checkout, /'checkout_review'/)
-    assert.include(checkout, 'group.shop.status')
+    assert.include(checkout, 'group.shop.active')
+  })
+
+  test('T-UI-072 no shop status reaches a page, a component or the rule: they hold one boolean', ({
+    assert,
+  }) => {
+    for (const path of [
+      'pages/storefront/product.tsx',
+      'pages/storefront/cart.tsx',
+      'pages/storefront/checkout.tsx',
+      'pages/account/order.tsx',
+      'components/account/customer_order_view.tsx',
+      'components/cart/cart_screen.tsx',
+      'components/checkout/checkout_screen.tsx',
+      'components/checkout/order_summary.tsx',
+      'components/catalog/sticky_buy_bar.tsx',
+      'components/common/shop_links.tsx',
+    ]) {
+      assert.notMatch(
+        read(path),
+        /shopStatus|shop_status|shopStatuses|group\.shop\.status|suspended|pending_review/,
+        path
+      )
+    }
+    for (const path of ['ui/chat_entry.ts', 'ui/cart_notices.ts']) {
+      const source = readFileSync(shared + path, 'utf8')
+        .replaceAll(/\/\*[\s\S]*?\*\//g, '')
+        .replaceAll(/^\s*\/\/.*$/gm, '')
+      assert.notMatch(source, /shopStatus|\bstatus\?: string|'active'/, path)
+    }
   })
 
   test('T-UI-072 every page reads the switch from the shared chat prop and not from the checkout switch', ({

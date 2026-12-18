@@ -3,11 +3,14 @@
  * 11; 02 J-21; chat part C2; `T-UI-072`). Pure, so it is tested without a browser.
  *
  * An entry point shows only while chat is on (`chat.enabled`, the shared prop of docs/09 §13.12
- * rule 12) and the shop is `active`: a customer starts and writes only to an active shop (docs/06
- * §13.8). The review step of the checkout shows none, whatever the switch and the shop, so the
- * last step leads only to placing the order (08 §11.4). A page whose shop is necessarily active
- * (the product page) passes that status; a page whose props lack it gets it from its controller.
- * Anything but `true` and `'active'`, a missing value included, hides the entry.
+ * rule 12) and the shop takes chats, which is when it is `active` (docs/06 §13.8). The browser is
+ * told that as one boolean, `shopActive`, and never the shop's status: a customer may not learn
+ * whether a shop is suspended, closed or not yet open (docs/07 §4.4), so the server's
+ * transformers decide and no status string reaches a page, a component or this file. The review
+ * step of the checkout shows none, whatever the switch and the shop, so the last step leads only
+ * to placing the order (08 §11.4). A page whose shop is necessarily active (the product page)
+ * passes `true`; a page whose props lack the boolean gets it from its transformer. Anything but
+ * `true`, a missing value included, hides the entry.
  */
 export type ChatPlace =
   | 'product'
@@ -19,13 +22,13 @@ export type ChatPlace =
 
 export function chatEntryVisible({
   enabled,
-  shopStatus,
+  shopActive,
   place,
 }: {
   enabled: boolean
-  shopStatus: string | null
+  shopActive: boolean
   place: ChatPlace
 }): boolean {
   if (place === 'checkout_review') return false
-  return enabled === true && shopStatus === 'active'
+  return enabled === true && shopActive === true
 }

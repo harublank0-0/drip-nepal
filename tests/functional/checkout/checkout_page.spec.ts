@@ -105,7 +105,7 @@ type CartProps = {
   version: number
   item_count: number
   shops: {
-    shop: { slug: string; name: string; status: string }
+    shop: { slug: string; name: string; active: boolean }
     items: { id: string }[]
     items_subtotal: Money
   }[]
@@ -563,16 +563,16 @@ test.group('T-UI-072 the chat link of the checkout page', (group) => {
     // A guest is on step 1. Each shop has its link in the summary below `lg` and in the one from it.
     const open = await html(guest, PATH)
     assert.equal(open.status, 200)
-    const statuses = (view: typeof open) =>
+    const takingChats = (view: typeof open) =>
       Object.fromEntries(
         (propsOf(view.page).cart as CartProps).shops.map((entry) => [
           entry.shop.slug,
-          entry.shop.status,
+          entry.shop.active,
         ])
       )
-    assert.deepEqual(statuses(open), {
-      [first.w.shop.slug]: 'active',
-      [second.shop.slug]: 'active',
+    assert.deepEqual(takingChats(open), {
+      [first.w.shop.slug]: true,
+      [second.shop.slug]: true,
     })
     assert.equal(count(open.markup, first.w.shop.name), 2)
     assert.equal(count(open.markup, second.shop.name), 2)
@@ -581,10 +581,20 @@ test.group('T-UI-072 the chat link of the checkout page', (group) => {
     await setShopStatus(second.shop.shopId, 'suspended')
     const mixed = await html(guest, PATH)
     assert.equal(mixed.status, 200)
-    assert.deepEqual(statuses(mixed), {
-      [first.w.shop.slug]: 'active',
-      [second.shop.slug]: 'suspended',
+    assert.deepEqual(takingChats(mixed), {
+      [first.w.shop.slug]: true,
+      [second.shop.slug]: false,
     })
+    // A guest is told only that: never the word of the shop's status (07 §4.4). The words are
+    // looked for in what the page holds about its shops: the cart, the policies, no order, no account.
+    const props = propsOf(mixed.page)
+    assert.notMatch(
+      JSON.stringify([props.cart, props.return_policies, props.placed_order, props.account]),
+      /suspended|closed|pending_review|rejected/
+    )
+    for (const entry of (props.cart as CartProps).shops) {
+      assert.sameMembers(Object.keys(entry.shop), ['slug', 'name', 'active'])
+    }
     assert.equal(count(mixed.markup, first.w.shop.name), 2)
     assert.equal(count(mixed.markup, second.shop.name), 0)
 
@@ -609,7 +619,7 @@ test.group('T-UI-072 the chat link of the checkout page', (group) => {
     await savedAddress(s.client)
     const review = await html(s.client, PATH)
     assert.equal(review.status, 200)
-    assert.equal((propsOf(review.page).cart as CartProps).shops[0].shop.status, 'active')
+    assert.isTrue((propsOf(review.page).cart as CartProps).shops[0].shop.active)
     assert.notInclude(review.markup, 'Chat with ')
   })
 })

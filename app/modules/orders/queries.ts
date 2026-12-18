@@ -946,7 +946,7 @@ export type CustomerShopOrder = {
   status: ShopOrderStatus
   shopSlug: string
   shopName: string
-  // `shops.status` now: the account page carries it for the chat button's rule (`shopStatusesJson`).
+  // `shops.status` now: only `shopsActiveJson` reads it, to tell the account page whether the shop takes chats.
   shopStatus: string
   social: SocialValues
   estMaxDays: number

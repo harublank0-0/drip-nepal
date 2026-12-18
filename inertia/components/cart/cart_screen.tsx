@@ -80,7 +80,7 @@ import { ActionBar } from '~/components/common/action_bar'
  * - Chat (chat part C2; 08 §11.3 "Chat link"): under "Checkout", one text link for
  *   each shop in the cart, opening the chat with `entry_point: cart`. A shop shows
  *   one only where `chatEntryVisible` allows it: chat on (`chatEnabled`, the shared
- *   prop) and the shop `active` (the status each shop group carries). It is a link
+ *   prop) and the shop taking chats (`active`, the boolean each shop group carries). It is a link
  *   in the summary, never in the phone's bottom bar (`ActionBar`).
  */
 type Answer = {
@@ -144,7 +144,7 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
     .filter((group) =>
       chatEntryVisible({
         enabled: chatEnabled,
-        shopStatus: group.shop.status ?? null,
+        shopActive: group.shop.active ?? false,
         place: 'cart',
       })
     )

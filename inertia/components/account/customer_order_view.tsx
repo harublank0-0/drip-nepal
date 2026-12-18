@@ -41,8 +41,9 @@ import { OrderHelp } from '~/components/track/order_help'
  * - Chat (chat part C2; 08 "Chat from the order page"): a Chat button first in
  *   each package's row of shop links, asking about that package (`entry_point:
  *   order`), where `chatEntryVisible` allows it: chat on (`chatEnabled`, the shared
- *   prop) and the package's shop `active` (`shopStatuses`, the page's second prop,
- *   beside `order`, which stays exactly `getMyOrder`'s answer). The row shows with
+ *   prop) and the package's shop taking chats (`shopsActive`, the page's second prop,
+ *   beside `order`, which stays exactly `getMyOrder`'s answer; a boolean for each
+ *   shop, never its status, which a customer may not learn). The row shows with
  *   the button although the shop has no social link.
  */
 type Money = { amount_minor: number; currency: string }
@@ -262,12 +263,12 @@ function DeliveryAddress({ address }: { address: CustomerOrder['shipping_address
 
 export function CustomerOrderView({
   order,
-  shopStatuses,
+  shopsActive,
   chatEnabled,
 }: {
   order: CustomerOrder
-  // Each package's shop's status by the shop's slug (the page's `shop_statuses`).
-  shopStatuses: Record<string, string>
+  // Whether each package's shop takes chats, by the shop's slug (the page's `shops_active`).
+  shopsActive: Record<string, boolean>
   chatEnabled: boolean
 }) {
   const allSent = order.shop_orders.every((shopOrder) => !ENDED.has(shopOrder.status))
@@ -303,7 +304,7 @@ export function CustomerOrderView({
               chat={
                 chatEntryVisible({
                   enabled: chatEnabled,
-                  shopStatus: shopStatuses[shopOrder.shop.slug] ?? null,
+                  shopActive: shopsActive[shopOrder.shop.slug] ?? false,
                   place: 'order',
                 })
                   ? {

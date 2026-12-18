@@ -69,7 +69,7 @@ import { ChatLauncher, type ChatEntry } from '~/components/chat/chat_launcher'
  * Chat (chat part C2; 08 §3.1 "Chat"): while chat is on (the shared `chat.enabled`)
  * a Chat button comes first in the shop's links, even when the shop has none, and on
  * a phone a chat icon comes first in the bar. A product on sale has an `active` shop,
- * which `chatEntryVisible` is told; it asks about this product, with its title and
+ * so `chatEntryVisible` is told `shopActive: true`; it asks about this product, with its title and
  * first photo (`ChatEntry`).
  */
 type Money = { amount_minor: number; currency: string }
@@ -201,12 +201,12 @@ export default function ProductPage({ product, selection: linked, seo, chat }: P
   }
   const chatInLinks = chatEntryVisible({
     enabled: chat.enabled,
-    shopStatus: 'active',
+    shopActive: true,
     place: 'product',
   })
   const chatInBar = chatEntryVisible({
     enabled: chat.enabled,
-    shopStatus: 'active',
+    shopActive: true,
     place: 'buy_bar',
   })
   const { buy, buttonRef, soldOutRef } = useAddToCart({

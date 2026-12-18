@@ -61,20 +61,24 @@ export function cartJson(view: CartView) {
  * part 4c): `cartJson`, as `getCart` answers it, with each line's image as
  * `<img>` takes it (`alt`, `src` and `srcset` from the public bucket's base
  * URL, as the listing cards and the product page have them), so the page
- * builds no URL in the browser. Each shop also carries its `status`, which the
- * chat link of the cart and of the checkout's delivery step needs (docs/08
- * §3.1 "Chat", `chatEntryVisible`, `T-UI-072`); `getCart` does not answer it,
- * since `ShopSummary` has no such member. The checkout page reads the cart
- * through this too, so it gains no query.
+ * builds no URL in the browser. Each shop also carries `active`, whether it takes
+ * chats (its status is `active`), which the chat link of the cart and of the
+ * checkout's delivery step needs (docs/08 §3.1 "Chat", `chatEntryVisible`,
+ * `T-UI-072`). It is a boolean and never the status: a customer or a guest may
+ * not learn whether a shop is suspended, closed or not yet open (docs/07 §4.4),
+ * so the status is turned into it here and goes no further. `getCart` does not
+ * answer it, since `ShopSummary` has no such member. The checkout page reads the
+ * cart through this too, so it gains no query.
  */
 export function cartPageJson(view: CartView, mediaBase: string) {
   const cart = cartJson(view)
+  // By slug, not by position: a shop is paired with its own status whatever order `cartJson` lists.
+  const active = new Map(view.shops.map((shop) => [shop.slug, shop.status === 'active']))
   return {
     ...cart,
-    // `cartJson` lists `view.shops` in order, so the group and its shop share an index.
-    shops: cart.shops.map((group, index) => ({
+    shops: cart.shops.map((group) => ({
       ...group,
-      shop: { ...group.shop, status: view.shops[index].status },
+      shop: { ...group.shop, active: active.get(group.shop.slug) === true },
       items: group.items.map(({ image, ...line }) => ({
         ...line,
         image: image ? { alt: image.alt, ...imageSources(image.srcset_keys, mediaBase) } : null,

@@ -5,7 +5,7 @@ import { customerOrder, myOrders } from '#modules/orders/queries'
 import {
   customerOrderJson,
   myOrderJson,
-  shopStatusesJson,
+  shopsActiveJson,
 } from '#transformers/orders/customer_order_transformer'
 
 /*
@@ -34,9 +34,10 @@ import {
  *   wrong shape never reaches this controller: the route's pattern answers 404.
  *   A signed-out visit is sent to `/login` with the page as `return_to` (`auth`),
  *   which is where the account's order-placed email links. The page's second prop,
- *   `shop_statuses` (`shopStatusesJson`), gives each package's shop's status for the
- *   Chat button (docs/08 "Chat from the order page", `T-UI-072`); it comes from the
- *   same read, and `order` stays exactly the operation's answer.
+ *   `shops_active` (`shopsActiveJson`), says whether each package's shop takes chats,
+ *   for the Chat button (docs/08 "Chat from the order page", `T-UI-072`); it is a
+ *   boolean, never the shop's status, which a customer may not learn (docs/07 §4.4).
+ *   It comes from the same read, and `order` stays exactly the operation's answer.
  */
 export default class OrdersController {
   async index(ctx: HttpContext) {
@@ -73,7 +74,7 @@ export default class OrdersController {
     if (!order) throw new DomainError('NOT_FOUND')
     return ctx.inertia.render('account/order', {
       order: customerOrderJson(order),
-      shop_statuses: shopStatusesJson(order),
+      shops_active: shopsActiveJson(order),
     })
   }
 }
