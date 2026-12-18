@@ -245,6 +245,26 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-18 by product owner: guests in chat, four decisions
+Ruling: (1) The limits on new guest chats come with chat part C3, not C6: 3 an hour per
+        guest browser and 5 an hour per client network, the second a setting,
+        `guest_chats_per_network_hour` (proposed; 00 A-70).
+        (2) A guest gets at most 3 email codes an hour and 10 a day per email address.
+        (3) A guest who signs up sees their chats in the account only once they have
+        confirmed the email.
+        (4) The browser pass of chat part C3's screens runs in Chromium and WebKit.
+Evidence: The product owner approved the outline of chat part C3 and these four decisions
+          on 2026-12-18. (1) brings forward limits that the approved design of 2026-12-15
+          left to chat part C6, with the design's numbers. (2) keeps the design's hourly
+          number and adds the daily one. (3) applies the design's rule that only an
+          account's verified email takes a guest's chats in. (4) C2's pass of 2026-12-18
+          ran in Chromium only.
+ADR: ADR-0021, edited 2026-12-18 (a guest browser may open a stream); no new ADR.
+Docs updated: 00 (A-70, A-71); 01 FR-SHOP-015; 02 J-22; 03; 04 and 04a (§14.4 to §14.7,
+              §15.1); 06 §9.1 and §13.8; openapi.yaml; 07 §3.2, §4.6 and §4.8; 09 §13.12;
+              10 §6; 11 §10.16; 12 §9 (chat part C3's first pull request, for (1)); (2)
+              and (3) with its second, (4) with its third  |  Status: Decided
+
 Not an OD — Decided 2026-12-16 by Claude, under the product owner's approval of the plan: chat's conversations, seven rulings
 Ruling: (1) The two read marks, `markConversationRead` and `markShopConversationRead`,
         answer 204 with no body, as a `DELETE` and `logOut` do (06 §3.4 and §3.7).
@@ -1869,3 +1889,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 84. **VX-19 is checked with chat on (2026-12-16, chat part C2).** Since chat part C2 a live-update stream opens only for a signed-in user while `chat_enabled` (proposed) is on, so VX-19 can no longer be checked before the switch is turned on (§2.3, 2026-12-16; the product owner confirmed this order the same day). §3.1's VX-19 row and §3.2's tech lead pack now say that the stream is checked with a signed-in test account right after `chat_enabled` is turned on, and that chat is turned off again if the check fails; §5's R1-S row says that it is checked right after the switch is turned on, which goes off again if it fails. VX-19 stays Open ([12 note 138](12-roadmap-and-backlog.md#consistency-notes-for-editor), [00 note 51](00-context-assumptions-and-questions.md#consistency-notes-for-editor)).
 85. **The live-stream rulings confirmed, and the conversations' rulings logged (2026-12-16, chat part C2).** The product owner confirmed rulings (2) and (3) of §2.3's 2026-12-16 live-stream entry the same day ("decision looks good. go ahead"): no new problem code for the stream's refusals and chat's switch, and part 7 turning `chat_enabled` (proposed) on before the VX-19 check. The entry's heading, Evidence and Status now say that the product owner decided it, and note 84 and the notes that cite the entry name the confirmation ([00 note 51](00-context-assumptions-and-questions.md#consistency-notes-for-editor), [06 note 112](06-api-design.md#consistency-notes-for-editor), [07 note 108](07-security-threat-model-and-permissions.md#consistency-notes-for-editor), [11 note 145](11-deployment-and-operations.md#consistency-notes-for-editor), [12 note 138](12-roadmap-and-backlog.md#consistency-notes-for-editor)). §2.3 also logs, as a "Not an OD" entry, seven calls Claude made under the product owner's approval of chat part C2's plan while building its second pull request: the read marks answer 204; a customer's `SHOP_NOT_ACTIVE` names no shop status; a `pending_verification` user may chat; the customer's read mark checks no shop status and the shop's takes the reads' gate, `messages_view`; `conversation_messages` carries `shop_id` with composite keys; a product card's price is Money or null; and the chat writes read the switch uncached through `assertChatOpen`. Each follows a rule the documents already held, and the product owner may overrule any of them ([06 note 114](06-api-design.md#consistency-notes-for-editor), [12 note 140](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
 86. **Ruling (4) as built (2026-12-16, chat part C2).** §2.3's 2026-12-16 conversations entry said that neither read mark is refused because of the shop's status, but the shop's mark takes `messages_view`, which a `closed` shop does not pass. Ruling (4) now says it as the code has it: the customer's mark checks no shop status, and the shop's takes the reads' gate (a `suspended` shop marks, a `closed` one does not), not `messages_reply`. The entry's "Docs updated" no longer names 04a §15.1, which chat part C2's second pull request did not change, and note 85 restates ruling (4) the same way ([06 note 115](06-api-design.md#consistency-notes-for-editor)).
+87. **Guests in chat (2026-12-18, chat part C3).** §2.3 logs the product owner's four decisions on chat part C3, not an OD: the limits on new guest chats come now, the limits on email codes, a new account takes its chats in once its email is confirmed, and the screens are checked in WebKit too ([12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s), [06 §9.1](06-api-design.md#91-rate-limits)).
