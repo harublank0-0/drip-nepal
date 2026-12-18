@@ -62,7 +62,7 @@ async function authoriseShopInbox(ctx: HttpContext, params: Record<string, strin
  * customer and nobody else (docs/07 §4.8 "The conversation channel",
  * T-SHOP-018). The caller must be signed in and the ID in lower case, as for
  * the shop inbox; `conversationFollowable` then reads the conversation with
- * `customer_user_id` in the query, so another customer, an unknown ID and a
+ * `whereCustomer` in the query, so another customer, an unknown ID and a
  * shop member, the shop's owner included, are refused alike (the members
  * follow the shop's channel instead). No seller session is read, since the
  * caller follows as a customer. Chat part C3 adds the guest's chat cookie.
@@ -74,7 +74,7 @@ async function authoriseConversation(ctx: HttpContext, params: Record<string, st
   if (typeof conversationId !== 'string' || conversationId !== conversationId.toLowerCase()) {
     return false
   }
-  return conversationFollowable(user.id, conversationId)
+  return conversationFollowable({ kind: 'user', userId: user.id }, conversationId)
 }
 
 // The one table of channels that may be followed. A channel not matched by a pattern here is refused.

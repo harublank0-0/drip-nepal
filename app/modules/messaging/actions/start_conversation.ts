@@ -3,7 +3,9 @@ import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { DomainError } from '#exceptions/domain_error'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { chatProductOfShop } from '#modules/catalog/queries'
+import type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
 import type { ConversationStartedFrom } from '#modules/messaging/domain/vocabularies'
+import { whereCustomer } from '#modules/messaging/internal/customer_scope'
 import { appendMessage } from '#modules/messaging/internal/messages'
 import { customerShopOrderRef } from '#modules/orders/queries'
 import { withTx } from '#modules/platform/tx'
@@ -15,7 +17,10 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  * conversation or in the newest one they already have with it. Not ⚷ (06 §7.7):
  * the `client_message_id` makes a retry safe. The controller has checked the
  * user, the chat switch and the body; this action checks what needs the database,
- * in this order:
+ * in this order. The customer is a `ChatCustomer`, and the retry's lookup and the
+ * newest conversation are read through `whereCustomer` (docs/07 §4.6); until a guest
+ * can start a conversation (chat part C3) the controller refuses one, and the action
+ * takes only a signed-in user:
  *
  * 1. The shop by its current slug, in any status, else 404 `NOT_FOUND`.
  * 2. A retry: a plain read for a message with this `client_message_id` in the
@@ -55,7 +60,7 @@ export type ChatItemInput =
   | { type: 'order'; shopOrderNumber: string }
 
 export type StartConversationCommand = {
-  userId: string
+  customer: ChatCustomer
   shopSlug: string
   entryPoint: EntryPoint
   item: ChatItemInput | null
@@ -67,6 +72,7 @@ type ItemRef = { kind: 'product'; productId: string } | { kind: 'order'; shopOrd
 
 async function resolveItem(
   command: StartConversationCommand,
+  userId: string,
   shopId: string
 ): Promise<ItemRef | null> {
   const { entryPoint, item } = command
@@ -87,7 +93,7 @@ async function resolveItem(
     return { kind: 'product', productId: product.productId }
   }
   if (entryPoint === 'order' && item?.type === 'order') {
-    const order = await customerShopOrderRef(command.userId, shopId, item.shopOrderNumber)
+    const order = await customerShopOrderRef(userId, shopId, item.shopOrderNumber)
     if (!order) throw new DomainError('NOT_FOUND')
     return { kind: 'order', shopOrderId: order.shopOrderId }
   }
@@ -147,12 +153,13 @@ async function repeatedStart(
   shopId: string,
   command: StartConversationCommand
 ): Promise<{ conversationId: string; messageId: string } | null> {
-  const row: { id: string; conversation_id: string } | null = await db
+  const query = db
     .from('conversation_messages as m')
     .join('conversations as c', 'c.id', 'm.conversation_id')
-    .where('c.customer_user_id', command.userId)
     .where('c.shop_id', shopId)
     .where('m.client_message_id', command.clientMessageId)
+  whereCustomer(query, command.customer, 'c')
+  const row: { id: string; conversation_id: string } | null = await query
     .select('m.id', 'm.conversation_id')
     .first()
   return row ? { conversationId: row.conversation_id, messageId: row.id } : null
@@ -161,21 +168,26 @@ async function repeatedStart(
 export async function startConversation(
   command: StartConversationCommand
 ): Promise<{ created: boolean; conversationId: string; messageId: string }> {
+  const { customer } = command
+  if (customer.kind !== 'user') {
+    throw new InvariantViolation('only a signed-in customer starts a conversation')
+  }
+  const userId = customer.userId
   const shopId = await shopIdBySlug(command.shopSlug)
   if (!shopId) throw new DomainError('NOT_FOUND')
   const retried = await repeatedStart(shopId, command)
   if (retried) return { created: false, ...retried }
   if (!(await shopIsActive(shopId))) throw new DomainError('NOT_FOUND')
-  const item = await resolveItem(command, shopId)
+  const item = await resolveItem(command, userId, shopId)
 
   return withTx(async (trx) => {
     await trx.rawQuery('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [
-      `chat:start:${shopId}:${command.userId}`,
+      `chat:start:${shopId}:${userId}`,
     ])
     // The index `conversations_customer_idx` serves this: the customer's newest first.
-    const newest: { id: string; shop_id: string } | null = await trx
-      .from('conversations')
-      .where({ shop_id: shopId, customer_user_id: command.userId })
+    const own = trx.from('conversations').where('shop_id', shopId)
+    whereCustomer(own, customer)
+    const newest: { id: string; shop_id: string } | null = await own
       .orderBy([
         { column: 'last_message_at', order: 'desc' },
         { column: 'id', order: 'desc' },
@@ -196,7 +208,7 @@ export async function startConversation(
         return { created: false, conversationId: newest.id, messageId: repeated.id }
       }
       if (item && !(await latestCardIs(trx, newest.id, item))) {
-        await addCard(trx, conversation, command.userId, item)
+        await addCard(trx, conversation, userId, item)
       }
     } else {
       // Both times start equal (`conversations_last_message_check`), and the first message,
@@ -207,19 +219,19 @@ export async function startConversation(
         .table('conversations')
         .insert({
           shop_id: shopId,
-          customer_user_id: command.userId,
+          customer_user_id: userId,
           started_from: command.entryPoint,
           last_message_at: now,
           last_customer_message_at: now,
         })
         .returning(['id', 'shop_id'])) as { id: string; shop_id: string }[]
       conversation = { id: inserted[0].id, shopId: inserted[0].shop_id }
-      if (item) await addCard(trx, conversation, command.userId, item)
+      if (item) await addCard(trx, conversation, userId, item)
     }
 
     const message = await appendMessage(trx, conversation, {
       side: 'customer',
-      authorUserId: command.userId,
+      authorUserId: userId,
       clientMessageId: command.clientMessageId,
       body: command.body,
     })

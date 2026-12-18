@@ -143,7 +143,7 @@ export async function chatProp(ctx: HttpContext): Promise<ChatProp> {
       }
     }
     if (!auth?.user) return none
-    const summary = await customerChatSummary(auth.user.id)
+    const summary = await customerChatSummary({ kind: 'user', userId: auth.user.id })
     return { ...none, unread: summary.unread, has_conversations: summary.total > 0 }
   } catch (error) {
     ctx.logger.error(

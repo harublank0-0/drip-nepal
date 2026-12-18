@@ -5,6 +5,7 @@ import {
   conversationChannel,
   conversationFollowable,
   shopInboxChannel,
+  type ChatCustomer,
 } from '#modules/messaging/queries'
 import { call, customer, forgetMade } from '#tests/support/checkout'
 import { forgetKeys, type Guest } from '#tests/support/identity'
@@ -82,6 +83,9 @@ async function conversationWithLetter(shopId: string, customerUserId?: string) {
   return conversation
 }
 
+// A signed-in user as the customer of `conversationFollowable`.
+const asUser = (userId: string): ChatCustomer => ({ kind: 'user', userId })
+
 test.group('T-SHOP-018 who may follow a conversation', () => {
   test('T-SHOP-018 the channel name is chat/conversations/ and the conversation ID', ({
     assert,
@@ -99,14 +103,14 @@ test.group('T-SHOP-018 who may follow a conversation', () => {
     const manager = await addMember(shop.shopId, 'manager')
     const fulfiller = await addMember(shop.shopId, 'order_fulfiller')
 
-    assert.isTrue(await conversationFollowable(mine.customerUserId, mine.id))
-    assert.isTrue(await conversationFollowable(other.customerUserId, other.id))
+    assert.isTrue(await conversationFollowable(asUser(mine.customerUserId), mine.id))
+    assert.isTrue(await conversationFollowable(asUser(other.customerUserId), other.id))
     // Another customer of the same shop, and the shop's own members, whose channel is the shop's.
-    assert.isFalse(await conversationFollowable(other.customerUserId, mine.id))
-    assert.isFalse(await conversationFollowable(shop.ownerId, mine.id))
-    assert.isFalse(await conversationFollowable(manager, mine.id))
-    assert.isFalse(await conversationFollowable(fulfiller, mine.id))
-    assert.isFalse(await conversationFollowable(mine.customerUserId, randomUUID()))
+    assert.isFalse(await conversationFollowable(asUser(other.customerUserId), mine.id))
+    assert.isFalse(await conversationFollowable(asUser(shop.ownerId), mine.id))
+    assert.isFalse(await conversationFollowable(asUser(manager), mine.id))
+    assert.isFalse(await conversationFollowable(asUser(fulfiller), mine.id))
+    assert.isFalse(await conversationFollowable(asUser(mine.customerUserId), randomUUID()))
   })
 
   test('T-SHOP-018 an ID in upper case or one PostgreSQL would refuse is not followable, and runs no query', async ({
@@ -114,7 +118,7 @@ test.group('T-SHOP-018 who may follow a conversation', () => {
   }) => {
     const shop = await createOwnerShop()
     const mine = await conversationWithLetter(shop.shopId)
-    assert.isTrue(await conversationFollowable(mine.customerUserId, mine.id))
+    assert.isTrue(await conversationFollowable(asUser(mine.customerUserId), mine.id))
     assert.notEqual(mine.id.toUpperCase(), mine.id)
     // Any of these would make PostgreSQL refuse the text if it reached the query.
     const values = [
@@ -128,7 +132,7 @@ test.group('T-SHOP-018 who may follow a conversation', () => {
     ]
     for (const value of values) {
       assert.isFalse(
-        await conversationFollowable(mine.customerUserId, value),
+        await conversationFollowable(asUser(mine.customerUserId), value),
         JSON.stringify(value)
       )
     }

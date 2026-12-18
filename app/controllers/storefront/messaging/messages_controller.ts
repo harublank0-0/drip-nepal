@@ -23,8 +23,9 @@ import { customerConversationJson } from '#transformers/messaging/customer_conve
  *   operation's own parameters (`cursor`, `limit`; 06 §6.3), its sort and its filters, so a cursor
  *   of one works on the other. A parameter the list refuses, `shop_slug` included, which the page
  *   does not take, is dropped by a redirect to the same page without it (08 §7.2). The query has
- *   the caller's ID in itself (07 §4.6, T-SEC-006), so no other customer's conversation, shop or
- *   cursor reaches the props.
+ *   the caller's account in itself (`whereCustomer`, 07 §4.6, T-SEC-006), so no other
+ *   customer's conversation, shop or cursor reaches the props, and a guest's chat is not listed
+ *   here: the page needs a signed-in user.
  */
 export default class MessagesController {
   async index(ctx: HttpContext) {
@@ -46,7 +47,7 @@ export default class MessagesController {
       return ctx.response.redirect().toPath(path)
     }
     const page = await myConversations({
-      customerUserId: ctx.auth.getUserOrFail().id,
+      customer: { kind: 'user', userId: ctx.auth.getUserOrFail().id },
       limit: list.limit,
       seek: list.seek,
     })

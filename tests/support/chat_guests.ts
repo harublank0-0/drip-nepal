@@ -1,0 +1,110 @@
+import { randomUUID } from 'node:crypto'
+import db from '@adonisjs/lucid/services/db'
+import { CHAT_COOKIE, chatTokenHash, newChatToken } from '#modules/messaging/queries'
+import { rateLimiter, rateLimitKey, type RateLimitName } from '#modules/platform/rate_limits'
+import { call } from '#tests/support/checkout'
+import { forgetKeys, type Guest } from '#tests/support/identity'
+import {
+  guestMessageValues,
+  insertGuestConversation,
+  insertVisitor,
+  type GuestConversationRef,
+  type Row,
+} from '#tests/support/schema_rows'
+
+/*
+ * Helpers of the guest chat tests (docs/07 §3.2 "The chat cookie", §4.6; docs/06 §13.8 "Guests";
+ * chat part C3): a guest browser is a `chat_visitors` row found by the SHA-256 of the token the
+ * test holds, so a test can send exactly the `dn_chat` cookie it means to, and a guest's
+ * conversation and message are rows made straight in the tables, as `insertGuestConversation` and
+ * `guestMessageValues` make them.
+ *
+ * The limiter store commits on its own connection, so a test deletes the `chat_guest` keys its
+ * browsers made (`forgetChatGuests`, docs/10 §3.3); the `chat_guest_ip` keys of the networks of
+ * `visitor()` and `customer()` go with `forgetMade` of tests/support/checkout.ts.
+ */
+
+export type ChatVisitor = { id: string; token: string; hash: Buffer }
+
+// The hex of the token hashes of the visitors made since the last `forgetChatGuests`, the keys of `chat_guest`.
+const hexes: string[] = []
+
+// The hex of a token's hash, the key of its `chat_guest` limit; it is remembered for `forgetChatGuests`.
+export function limitKeyOf(token: string) {
+  const hash = chatTokenHash(token)
+  if (!hash) throw new Error('not a well-formed chat token')
+  const hex = hash.toString('hex')
+  hexes.push(hex)
+  return hex
+}
+
+// A guest browser's row and the token that names it. `values` overrides columns (`verified_email` needs `verified_at`).
+export async function chatVisitor(values: Row = {}): Promise<ChatVisitor> {
+  const token = newChatToken()
+  const hash = chatTokenHash(token) as Buffer
+  limitKeyOf(token)
+  const id = await insertVisitor({ token_hash: hash, ...values })
+  return { id, token, hash }
+}
+
+// A browser that has proved `email`, which must be lower case.
+export const verifiedVisitor = (email: string, values: Row = {}) =>
+  chatVisitor({ verified_email: email, verified_at: db.raw('now()'), ...values })
+
+export async function forgetChatGuests() {
+  for (const hex of hexes.splice(0)) await forgetKeys('chat_guest', hex)
+}
+
+// How many points a limiter key has taken, or null when it has none.
+export async function pointsOf(name: RateLimitName, ...parts: string[]) {
+  const state = await rateLimiter(name).get(rateLimitKey(name, ...parts))
+  return state ? state.consumed : null
+}
+
+/*
+ * The `Cookie` header of `client`'s browser with `token` as its `dn_chat`, or with none when
+ * `token` is null: it replaces the browser's own jar, so a test says exactly what is sent. The
+ * session and the XSRF cookie stay, so a signed-in client stays signed in.
+ */
+export function withChatCookie(client: Guest, token: string | null) {
+  const cookies = [
+    `dripnepal_session=${client.browser.cookie('dripnepal_session')}`,
+    `XSRF-TOKEN=${client.browser.cookie('XSRF-TOKEN')}`,
+  ]
+  if (token !== null) cookies.push(`${CHAT_COOKIE}=${token}`)
+  return { Cookie: cookies.join('; ') }
+}
+
+// A call of `client` that sends `token` as its chat cookie, or none when `token` is null.
+export function callWith(
+  client: Guest,
+  token: string | null,
+  method: string,
+  path: string,
+  body?: unknown
+) {
+  return call(client, method, path, body, withChatCookie(client, token))
+}
+
+// The `Set-Cookie` lines of a response that name the chat cookie.
+export const chatCookies = (response: { headers: Headers }) =>
+  response.headers.getSetCookie().filter((cookie) => cookie.startsWith(`${CHAT_COOKIE}=`))
+
+// The value of a `Set-Cookie` line.
+export const cookieValue = (setCookie: string) =>
+  setCookie.slice(setCookie.indexOf('=') + 1).split(';')[0]
+
+// A guest's conversation with `shopId` and its first message, as a guest's start leaves them.
+export async function guestChat(
+  shopId: string,
+  values: Row = {}
+): Promise<GuestConversationRef & { messageId: string; guestEmail: string }> {
+  const guestEmail =
+    (values.guest_email as string | undefined) ?? `guest-${randomUUID()}@example.com`
+  const conversation = await insertGuestConversation(shopId, { guest_email: guestEmail, ...values })
+  const [message] = await db
+    .table('conversation_messages')
+    .insert(guestMessageValues(conversation))
+    .returning('id')
+  return { ...conversation, messageId: message.id as string, guestEmail }
+}

@@ -97,7 +97,7 @@ test.group('T-SHOP-015 T-SHOP-121 the chat races', () => {
         const results = await Promise.allSettled(
           starts.map((start) =>
             startConversation({
-              userId: made.customerId,
+              customer: { kind: 'user', userId: made.customerId },
               shopSlug: made.shop.slug,
               entryPoint: start.entryPoint,
               item: null,
@@ -173,7 +173,7 @@ test.group('T-SHOP-015 T-SHOP-121 the chat races', () => {
       const made = await newRound()
       try {
         const started = await startConversation({
-          userId: made.customerId,
+          customer: { kind: 'user', userId: made.customerId },
           shopSlug: made.shop.slug,
           entryPoint: 'cart',
           item: null,
@@ -183,7 +183,7 @@ test.group('T-SHOP-015 T-SHOP-121 the chat races', () => {
         const clientMessageId = randomUUID()
         const send = () =>
           sendMessage({
-            userId: made.customerId,
+            customer: { kind: 'user', userId: made.customerId },
             conversationId: started.conversationId,
             clientMessageId,
             body: 'Is M in stock?',
@@ -206,7 +206,7 @@ test.group('T-SHOP-015 T-SHOP-121 the chat races', () => {
           .where({ conversation_id: started.conversationId, client_message_id: clientMessageId })
         assert.lengthOf(rows, 1, `round ${round}: rows`)
         assert.deepEqual(
-          answers.map((answer) => answer.messageId),
+          answers.map((answer) => answer.message.id),
           [rows[0].id, rows[0].id],
           `round ${round}: both answers carry the row's ID`
         )
