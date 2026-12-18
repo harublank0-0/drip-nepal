@@ -6,6 +6,9 @@ import {
   CONVERSATION_STARTED_FROM,
   type ConversationStartedFrom,
 } from '#modules/messaging/domain/vocabularies'
+import { accountEmail } from '#validators/support/account_email'
+import { nfcText } from '#validators/support/nfc_text'
+import { ticked } from '#validators/support/ticked'
 
 /*
  * The customer's chat writes (docs/06 §13.8 `startConversation`, `sendMessage`;
@@ -34,6 +37,17 @@ import {
  *   (`startItem`), else 422 on `item`. The product number's alphabet and whether
  *   the product is listed in the shop, and whether the shop order is the caller's
  *   own and visible to the shop, are the action's checks (422, 404).
+ * - `guest` (chat part C3; 06 §13.8 "Guests"): `{ name, email, age_confirmed }`, or `null`, or
+ *   left out. A guest's start sends it and is checked by `startConversationGuestValidator`
+ *   whenever it is sent, also for a conversation that is reused and ignores it; a signed-in
+ *   user's start is checked by `startConversationValidator`, which leaves `guest` to
+ *   `assertNoGuest` (422 `not_allowed`). `name`: trimmed, NFC-normalised, 1 to 80 characters
+ *   counted in code points, no NUL (`required`, `max_length`, `invalid_character`; the column's
+ *   CHECK counts them as `nfcText` does). `email`: the account email rule (`accountEmail`:
+ *   trimmed, lower-cased, at most 254 characters, never in `.invalid`), required. `age_confirmed`:
+ *   the JSON value `true`, a strict boolean, so `false` is `accepted` and a missing one
+ *   `required`. Any other member is `unknown_field` (`START_GUEST_MEMBERS`). Whether a creation
+ *   needs it, and so 422 `required` on `guest` or the 401, is the action's check.
  */
 export const START_CONVERSATION_MEMBERS = [
   'shop_slug',
@@ -41,7 +55,10 @@ export const START_CONVERSATION_MEMBERS = [
   'item',
   'client_message_id',
   'body',
+  'guest',
 ] as const
+export const START_GUEST_MEMBERS = ['name', 'email', 'age_confirmed'] as const
+export const GUEST_NAME_MAX = 80
 export const SEND_MESSAGE_MEMBERS = ['client_message_id', 'body'] as const
 export const MARK_READ_MEMBERS = ['last_message_id'] as const
 
@@ -95,7 +112,19 @@ const messageText = vine.createRule((value, _options, field) => {
 
 const messageBody = () => vine.string().use(messageText())
 
-export const startConversationValidator = vine.create({
+// A NUL is no character of a name, as PostgreSQL's text refuses it (`invalid_character`, as for a body).
+const noNul = vine.createRule((value, _options, field) => {
+  if (typeof value === 'string' && value.includes('\u0000')) {
+    field.report(
+      'The {{ field }} field has a character that is not allowed',
+      'invalidCharacter',
+      field
+    )
+  }
+})
+
+// The members both shapes of the start take, built apart so that the spreads below are not read as a mass assignment.
+const startRules = () => ({
   shop_slug: vine
     .string()
     .trim()
@@ -120,6 +149,40 @@ export const startConversationValidator = vine.create({
   client_message_id: vine.string().uuid(),
   body: messageBody(),
 })
+
+const asUser = startRules()
+
+const asGuest = {
+  ...startRules(),
+  guest: vine
+    .object({
+      name: nfcText({ min: 1, max: GUEST_NAME_MAX }).use(noNul()),
+      email: accountEmail(),
+      age_confirmed: vine.boolean({ strict: true }).use(ticked()),
+    })
+    .nullable()
+    .optional(),
+}
+
+// A signed-in user's start: `guest` is not read here, and `assertNoGuest` refuses it.
+export const startConversationValidator = vine.create(asUser)
+
+// A guest's start: `guest` is checked whenever it is sent.
+export const startConversationGuestValidator = vine.create(asGuest)
+
+// Whether the raw body sends a `guest` that is not null (`null` and a missing member are both none).
+export function guestSent(body: unknown): boolean {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) return false
+  const guest = (body as Record<string, unknown>).guest
+  return guest !== undefined && guest !== null
+}
+
+// From a signed-in user anything but `null` is 422 `not_allowed` on `guest`: the account says who they are.
+export function assertNoGuest(body: unknown) {
+  if (guestSent(body)) {
+    refuse('guest', 'not_allowed', 'You are signed in, so there is nothing to add here.')
+  }
+}
 
 export const sendMessageValidator = vine.create({
   client_message_id: vine.string().uuid(),

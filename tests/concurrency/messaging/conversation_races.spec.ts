@@ -98,6 +98,9 @@ test.group('T-SHOP-015 T-SHOP-121 the chat races', () => {
           starts.map((start) =>
             startConversation({
               customer: { kind: 'user', userId: made.customerId },
+              guest: null,
+              guestOrderNumbers: [],
+              origin: null,
               shopSlug: made.shop.slug,
               entryPoint: start.entryPoint,
               item: null,
@@ -148,7 +151,7 @@ test.group('T-SHOP-015 T-SHOP-121 the chat races', () => {
         )
         assert.sameMembers(
           rows.map((row) => row.id as string),
-          answers.map((answer) => answer.messageId),
+          answers.map((answer) => answer.message.id),
           `round ${round}: message IDs`
         )
 
@@ -174,6 +177,9 @@ test.group('T-SHOP-015 T-SHOP-121 the chat races', () => {
       try {
         const started = await startConversation({
           customer: { kind: 'user', userId: made.customerId },
+          guest: null,
+          guestOrderNumbers: [],
+          origin: null,
           shopSlug: made.shop.slug,
           entryPoint: 'cart',
           item: null,

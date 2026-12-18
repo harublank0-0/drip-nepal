@@ -60,6 +60,7 @@ export async function forgetMade() {
   for (const network of networks.splice(0)) {
     await forgetKeys('cart_guest_ip', network)
     await forgetKeys('chat_guest_ip', network)
+    await forgetKeys('chat_start_guest_ip', network)
     await forgetKeys('place_order_guest', network)
     await forgetKeys('guest_orders', network)
     await forgetKeys('order_lookup', network)

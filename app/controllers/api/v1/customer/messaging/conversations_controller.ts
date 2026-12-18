@@ -4,20 +4,26 @@ import { InvariantViolation } from '#exceptions/programming_errors'
 import { mediaPublicUrl } from '#config/storefront'
 import {
   admitChatCaller,
+  chatCardReader,
   chatCustomerOf,
   renewChatCookie,
+  sessionOrderNumbers,
   setChatCookie,
 } from '#controllers/support/chat_customer'
 import { closedQuery, invalidParameter, listRequest, textFilter } from '#controllers/support/cursor'
 import { markConversationRead } from '#modules/messaging/actions/mark_read'
 import { sendMessage } from '#modules/messaging/actions/send_message'
-import { startConversation } from '#modules/messaging/actions/start_conversation'
 import {
-  conversationMessage,
+  startConversation,
+  type StartConversationCommand,
+} from '#modules/messaging/actions/start_conversation'
+import {
+  chatTokenHash,
   conversationMessages,
   myConversations,
   newChatToken,
 } from '#modules/messaging/queries'
+import { clientNetwork } from '#modules/platform/rate_limits'
 import { assertChatOpen } from '#modules/platform/settings'
 import { customerConversationJson } from '#transformers/messaging/customer_conversation_json'
 import { itemCardJson } from '#transformers/messaging/item_card_json'
@@ -26,8 +32,12 @@ import {
   MARK_READ_MEMBERS,
   SEND_MESSAGE_MEMBERS,
   START_CONVERSATION_MEMBERS,
+  START_GUEST_MEMBERS,
+  assertNoGuest,
+  guestSent,
   markReadValidator,
   sendMessageValidator,
+  startConversationGuestValidator,
   startConversationValidator,
   startItem,
   startItemMembers,
@@ -45,15 +55,16 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  * neither, each call answers 401 `UNAUTHENTICATED` from here. A signed-in user takes a point of
  * `api_user` from the API limits middleware (06 §9.1), and a guest one of `chat_guest`, or of
  * `chat_guest_ip` when no known browser is named, first thing here (429 `RATE_LIMITED`). The order
- * of checks of 06 §13.8 on a write: the caller, its limit (429), then the 401; the chat
- * switch, read uncached (503 `PROVIDER_UNAVAILABLE`, "Chat is paused."); the query string and
- * the body (422); then the action's own: the shop by its slug, in any status, or the
- * conversation in the caller's scope (404); a retry; then for `startConversation` the shop's
- * status (404) and the item (422, 404), and for `sendMessage` the conversation's shop (403
- * `SHOP_NOT_ACTIVE`). A refused call writes nothing and sends no signal. A guest's write that
- * succeeds renews the `dn_chat` cookie and moves the browser's `last_seen_at`, at most once a day
- * (`renewChatCookie`, 07 §3.2); a refused one and a read renew nothing. Until a guest can start a
- * conversation, `startConversation` answers a guest 401.
+ * of checks of 06 §13.8 on a write: the caller, its limit (429), then the 401, which a start
+ * that sends `guest` escapes (below); the chat switch, read uncached (503 `PROVIDER_UNAVAILABLE`,
+ * "Chat is paused."); the query string and the body (422); then the action's own: the shop by its
+ * slug, in any status, or the conversation in the caller's scope (404); a retry; then for
+ * `startConversation` the shop's status (404), the item (422, 404), and, when it must create a
+ * conversation for a guest, `guest` (422 `required`) and the two start limits (429), and for
+ * `sendMessage` the conversation's shop (403 `SHOP_NOT_ACTIVE`). A refused call writes nothing
+ * and sends no signal. A guest's write that succeeds renews the `dn_chat` cookie and moves the
+ * browser's `last_seen_at`, at most once a day (`renewChatCookie`, 07 §3.2); a refused one and a
+ * read renew nothing.
  *
  * Neither write is ⚷ (06 §7.7): a `client_message_id` that the conversation already holds answers
  * 200 with the first message and writes and sends nothing else, before the shop's status or the
@@ -62,7 +73,14 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  *
  * - `startConversation`: 201 `{ data: { conversation_id, message } }` for a new conversation,
  *   200 for the customer's newest one with the shop, reused. The message is the one just written,
- *   or, for a repeat, the first.
+ *   or, for a repeat, the first, as the action read it. A guest sends `guest` (`{ name, email,
+ *   age_confirmed }`), which a signed-in user may not (422 `not_allowed`), and is let through
+ *   whenever it is not null, so a browser that no row names yet (no cookie, or one that no row
+ *   holds) can start a conversation, while one that sends none is 401, before the chat switch
+ *   and the body. The guest's cookie is set (a caller with none gets a fresh token; a well-formed
+ *   one that no row holds keeps its token) or renewed once the start has answered, and never for
+ *   a refusal. The order cards of a guest's start and read are checked and linked against the
+ *   order numbers of its session (`sessionOrderNumbers`).
  * - `sendMessage`: 201 `{ data: message }`, or 200 with the first message for a repeat.
  *
  * The reads check neither the chat switch nor the shop's status (06 §13.8), so a customer reads
@@ -81,7 +99,8 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  *   token cookie with it, and writes no row (07 §3.2); a call refused for its limit sets none.
  * - `listConversationMessages`: one conversation's messages and cards, newest first, 30 a page, a
  *   cursor leading to older ones. Each is a `ConversationMessage`; an order card links the
- *   customer's `/account/orders/{orderNumber}`.
+ *   reader's own page for it (`/account/orders/{orderNumber}` for an account's order,
+ *   `/track/{orderNumber}` for a guest order that this browser's session lists), or nothing.
  * - `markConversationRead`: the body is `{ last_message_id }`; 204. The order of checks is the
  *   writes' (06 §13.8): the caller's limit (429) and the customer (401), the chat switch (503),
  *   the body (422), then the action's own: the conversation in the customer's scope (404) and the
@@ -91,32 +110,62 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
 export default class ConversationsController {
   async startConversation(ctx: HttpContext) {
     const caller = await admitChatCaller(ctx)
-    const customer = chatCustomerOf(caller)
-    // A guest starts a conversation with chat part C3's `guest` member; until then only a user does.
-    if (customer.kind !== 'user') {
-      throw new DomainError('UNAUTHENTICATED', { detail: 'Please log in to continue.' })
-    }
+    const body = ctx.request.body()
+    // With neither a signed-in user nor a known guest browser the start is 401, unless it sends
+    // `guest`: then it is the first start of a browser that no row names yet (06 §13.8 "Guests").
+    if (!caller.customer && !guestSent(body)) chatCustomerOf(caller)
     await assertChatOpen()
     closedQuery(ctx, [])
-    const body = ctx.request.body()
     assertKnownMembers(body, START_CONVERSATION_MEMBERS)
     assertKnownObjectMembers(body, 'item', startItemMembers(body))
-    const input = await ctx.request.validateUsing(startConversationValidator)
-    const item = startItem(input.entry_point, input.item)
 
-    const result = await startConversation({
-      customer,
-      shopSlug: input.shop_slug,
-      entryPoint: input.entry_point,
-      item,
-      clientMessageId: input.client_message_id,
-      body: input.body,
-    })
-    // A signed-in user's conversation never leaves them, so the read-back in their scope finds it.
-    const message = await conversationMessage({ customer }, result.conversationId, result.messageId)
-    if (!message) throw new InvariantViolation('the message just written was not found')
+    const signedIn = caller.customer?.kind === 'user'
+    let command: StartConversationCommand
+    // The cookie's token: the one the browser holds, or a fresh one for a caller with none.
+    let token: string | null = null
+    if (caller.customer?.kind === 'user') {
+      const input = await ctx.request.validateUsing(startConversationValidator)
+      assertNoGuest(body)
+      command = {
+        customer: caller.customer,
+        guest: null,
+        guestOrderNumbers: [],
+        origin: null,
+        shopSlug: input.shop_slug,
+        entryPoint: input.entry_point,
+        item: startItem(input.entry_point, input.item),
+        clientMessageId: input.client_message_id,
+        body: input.body,
+      }
+    } else {
+      assertKnownObjectMembers(body, 'guest', START_GUEST_MEMBERS)
+      const input = await ctx.request.validateUsing(startConversationGuestValidator)
+      token = caller.token ?? newChatToken()
+      const tokenHash = chatTokenHash(token)
+      if (!tokenHash) throw new InvariantViolation('the chat token of a guest start is malformed')
+      command = {
+        customer: caller.customer ?? { kind: 'new_guest', tokenHash },
+        guest: input.guest ? { name: input.guest.name, email: input.guest.email } : null,
+        guestOrderNumbers: sessionOrderNumbers(ctx),
+        origin: { tokenHash, network: clientNetwork(ctx.request.ip()) },
+        shopSlug: input.shop_slug,
+        entryPoint: input.entry_point,
+        item: startItem(input.entry_point, input.item),
+        clientMessageId: input.client_message_id,
+        body: input.body,
+      }
+    }
+
+    const result = await startConversation(command)
+    // A guest's answer carries the cookie: set for a browser that had no row, renewed for a known one.
+    if (!signedIn) {
+      if (caller.customer) await renewChatCookie(ctx, caller)
+      else if (token !== null) setChatCookie(ctx, token)
+    }
     if (result.created) ctx.response.status(201)
-    return { data: { conversation_id: result.conversationId, message: messageJson(message) } }
+    return {
+      data: { conversation_id: result.conversationId, message: messageJson(result.message) },
+    }
   }
 
   async sendMessage(ctx: HttpContext) {
@@ -164,8 +213,9 @@ export default class ConversationsController {
       limit: list.limit,
       seek: list.seek,
     })
+    const reader = chatCardReader(ctx, customer)
     return {
-      data: page.items.map((row) => customerConversationJson(row, mediaPublicUrl)),
+      data: page.items.map((row) => customerConversationJson(row, reader, mediaPublicUrl)),
       meta: list.meta(page.last),
     }
   }
@@ -185,12 +235,10 @@ export default class ConversationsController {
       seek: list.seek,
     })
     if (!page) throw new DomainError('NOT_FOUND')
+    const reader = chatCardReader(ctx, customer)
     return {
       data: page.items.map((row) =>
-        messageJson(
-          row,
-          row.item ? itemCardJson(row.item, { side: 'customer' }, mediaPublicUrl) : null
-        )
+        messageJson(row, row.item ? itemCardJson(row.item, reader, mediaPublicUrl) : null)
       ),
       meta: list.meta(page.last),
     }

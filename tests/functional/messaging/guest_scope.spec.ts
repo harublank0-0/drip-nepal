@@ -495,7 +495,11 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
     assert,
   }) => {
     assert.deepEqual(await linesMatching(withoutRule(await messagingFiles()), CUSTOMER_COLUMNS), [
-      'app/modules/messaging/actions/start_conversation.ts: customer_user_id: userId,',
+      // The insert of a new conversation, an account's or a guest's: values, never a condition.
+      'app/modules/messaging/actions/start_conversation.ts: columns = { customer_user_id: customer.userId }',
+      'app/modules/messaging/actions/start_conversation.ts: guest_email: contact.email,',
+      'app/modules/messaging/actions/start_conversation.ts: started_visitor_id: customer.visitorId,',
+      // The shop's list shows the account's name.
       "app/modules/messaging/queries.ts: .join('users as u', 'u.id', 'c.customer_user_id')",
     ])
   })
@@ -509,18 +513,18 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/modules/messaging/actions/mark_read.ts: shop: `UPDATE conversations c',
       // The shop's send: `shop_id` of the seller context.
       "app/modules/messaging/actions/send_shop_message.ts: .from('conversations')",
-      // `startConversation`: the retry's lookup and the newest conversation through `whereCustomer`, and the insert.
-      "app/modules/messaging/actions/start_conversation.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
+      // `startConversation`: the insert of a new conversation, and the newest one through `whereCustomer`.
       "app/modules/messaging/actions/start_conversation.ts: .table('conversations')",
       "app/modules/messaging/actions/start_conversation.ts: const own = trx.from('conversations').where('shop_id', shopId)",
       // `appendMessage` locks the row the caller found in its own scope, and moves its times.
       "app/modules/messaging/internal/messages.ts: .from('conversations')",
       'app/modules/messaging/internal/messages.ts: customer: `UPDATE conversations c',
       'app/modules/messaging/internal/messages.ts: shop: `UPDATE conversations c',
-      // The reads: each takes `whereCustomer` or the shop's `shop_id`.
+      // The reads: each takes `whereCustomer` or the shop's `shop_id`, the retry's lookup of a start among them.
       "app/modules/messaging/queries.ts: .from('conversations as c')",
       "app/modules/messaging/queries.ts: .from('conversations as c')",
       "app/modules/messaging/queries.ts: .from('conversations as c')",
+      "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
       "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
       "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
       "app/modules/messaging/queries.ts: const query = client.from('conversations').where('id', conversationId)",
@@ -713,7 +717,7 @@ test.group('T-SEC-046 who the caller is', (group) => {
     assert.isNull(await pointsOf('chat_guest_ip', clientNetwork(guest.ip)))
   })
 
-  test('T-SEC-046 each of the five takes one point of chat_guest from a known browser, the 401 of a guest start included', async ({
+  test('T-SEC-046 each of the five takes one point of chat_guest from a known browser, however it is answered', async ({
     assert,
   }) => {
     const a = await chatVisitor()

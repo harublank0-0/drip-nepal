@@ -11,7 +11,7 @@ import type {
   MessageKind,
 } from '#modules/messaging/domain/vocabularies'
 import { whereCustomer } from '#modules/messaging/internal/customer_scope'
-import { chatOrderCards } from '#modules/orders/queries'
+import { chatOrderCards, type ChatOrderCard } from '#modules/orders/queries'
 import { shopMay } from '#modules/shops/permissions'
 import { sellerContextById } from '#modules/shops/queries'
 
@@ -154,6 +154,31 @@ export async function conversationMessage(
 }
 
 /*
+ * The message a retry of `startConversation` asks for (docs/06 §13.8: a `client_message_id` that
+ * one of the customer's conversations with the shop already holds), or null. One statement: the
+ * message is read through its conversation, in the customer's scope (`whereCustomer`, 07 §4.6,
+ * T-SEC-046), so another customer's or another browser's message with the same key is not found,
+ * and a conversation that leaves the customer a moment later cannot turn the answer into an
+ * error. `conversations_customer_idx`, `conversations_visitor_idx` and `conversations_guest_email_idx`
+ * find the customer's conversations, of which the shop's are kept (C3 may give a pair two), and
+ * `conversation_messages_client_key` the message in each.
+ */
+export async function repeatedStartMessage(
+  customer: ChatCustomer,
+  shopId: string,
+  clientMessageId: string
+): Promise<{ conversationId: string; message: ConversationMessageRow } | null> {
+  const query = db
+    .from('conversation_messages as m')
+    .join('conversations as c', 'c.id', 'm.conversation_id')
+    .where('c.shop_id', shopId)
+    .where('m.client_message_id', clientMessageId)
+  whereCustomer(query, customer, 'c')
+  const row = await query.select(...MESSAGE_COLUMNS, 'm.conversation_id').first()
+  return row ? { conversationId: row.conversation_id as string, message: messageRow(row) } : null
+}
+
+/*
  * The conversation `conversationId` when `scope` reaches it, or null: another customer's, another
  * shop's and an unknown ID are the same null (docs/07 §4.6, T-SEC-006, T-SEC-046; T-SEC-001), which
  * the caller answers as an unknown ID. A conversation can change hands: chat part C3 moves a
@@ -187,8 +212,9 @@ export async function conversationInScope(
  */
 // A product card: the title, and the product's `product_listings` row, or null when it is not listed now.
 export type ProductCardSource = { type: 'product' } & ChatProductCard
-// An order card: the parent order's number, `DN-XXXXXXX`, since the customer's page is the order's, not the package's.
-export type OrderCardSource = { type: 'order'; orderNumber: string; shopOrderNumber: string }
+// An order card: the parent order's number, `DN-XXXXXXX`, since the customer's page is the order's,
+// not the package's, and its account (null for a guest's order), which says whose page that is.
+export type OrderCardSource = { type: 'order' } & ChatOrderCard
 export type ItemCardSource = ProductCardSource | OrderCardSource
 
 type CardRef = { productId: string | null; shopOrderId: string | null }

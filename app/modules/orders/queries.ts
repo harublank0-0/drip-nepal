@@ -1994,52 +1994,81 @@ export async function shopOrderCustomer(
 }
 
 /*
- * A shop order of the signed-in customer's own order in this shop that the shop
- * can see, or null (docs/06 §13.8 `startConversation`; chat part C2): the order's
- * `customer_user_id` is the caller, the shop order is the shop's, and its
- * `acceptance_due_at` is set, which is the moment the shop may see it (docs/07
- * §5.2 rule 0). Another customer's shop order, another shop's, one the shop
- * cannot see yet and an unknown number all answer null alike, so a chat about an
- * order never shows a shop an order it has no right to (T-SEC-006). The number
- * is matched as stored, in upper case.
+ * A shop order of the buyer's own order in this shop that the shop can see, or null (docs/06
+ * §13.8 `startConversation`; chat part C2, guests C3). The buyer is the signed-in customer, whose
+ * order has their `customer_user_id`, or a guest browser, whose order has none
+ * (`customer_user_id IS NULL`) and whose number the browser's session lists
+ * (`guestOrderNumbers`: the numbers it placed and those it looked up, 07 §3.2). The shop order is
+ * the shop's, and its `acceptance_due_at` is set, which is the moment the shop may see it (docs/07
+ * §5.2 rule 0). Another buyer's shop order, an account's order to a guest, another shop's, one the
+ * shop cannot see yet and an unknown number all answer null alike, so a chat about an order never
+ * shows a shop an order it has no right to (T-SEC-006). The shop order's number is matched as
+ * stored, in upper case, and the parent order's number the same way.
  */
 export async function customerShopOrderRef(
-  userId: string,
+  buyer: { userId: string } | { guestOrderNumbers: readonly string[] },
   shopId: string,
   shopOrderNumber: string
 ): Promise<{ shopOrderId: string } | null> {
-  const row = await db
+  const query = db
     .from('shop_orders as so')
     .join('orders as o', 'o.id', 'so.order_id')
-    .where('o.customer_user_id', userId)
     .where('so.shop_id', shopId)
     .where('so.number', shopOrderNumber)
     .whereNotNull('so.acceptance_due_at')
-    .select('so.id')
-    .first()
+  if ('userId' in buyer) {
+    query.where('o.customer_user_id', buyer.userId)
+  } else {
+    if (buyer.guestOrderNumbers.length === 0) return null
+    query.whereNull('o.customer_user_id').whereIn('o.number', [...buyer.guestOrderNumbers])
+  }
+  const row = await query.select('so.id').first()
   return row ? { shopOrderId: row.id as string } : null
+}
+
+// An order card's reference as chat answers it, with the parent order's account (null for a guest's).
+export type ChatOrderCard = {
+  orderNumber: string
+  shopOrderNumber: string
+  customerUserId: string | null
 }
 
 /*
  * What an order card of chat shows (docs/06 §13.8 "Item cards"; 04a §14.5): for each shop order
  * ID, its own number and its parent order's, since the customer's page is the order's, not the
- * package's (`/account/orders/{orderNumber}`) and the shop's is the shop order's. The card holds
+ * package's (`/account/orders/{orderNumber}`, or `/track/{orderNumber}` for a guest's order), the
+ * shop's is the shop order's, and the parent order's `customer_user_id`, which says whose page it
+ * is (null for a guest's order, whose card links only a browser that may open it). The card holds
  * only the reference, and `conversation_messages_shop_order_fkey` keeps the shop order in the
  * conversation's shop, so this read adds no scope of its own. One query for all the cards of a
  * page. No amount, address or name is read.
  */
 export async function chatOrderCards(
   shopOrderIds: readonly string[]
-): Promise<Map<string, { orderNumber: string; shopOrderNumber: string }>> {
-  const cards = new Map<string, { orderNumber: string; shopOrderNumber: string }>()
+): Promise<Map<string, ChatOrderCard>> {
+  const cards = new Map<string, ChatOrderCard>()
   if (shopOrderIds.length === 0) return cards
-  const rows: { id: string; order_number: string; shop_order_number: string }[] = await db
+  const rows: {
+    id: string
+    order_number: string
+    shop_order_number: string
+    customer_user_id: string | null
+  }[] = await db
     .from('shop_orders as so')
     .join('orders as o', 'o.id', 'so.order_id')
     .whereIn('so.id', [...shopOrderIds])
-    .select('so.id', 'o.number as order_number', 'so.number as shop_order_number')
+    .select(
+      'so.id',
+      'o.number as order_number',
+      'so.number as shop_order_number',
+      'o.customer_user_id'
+    )
   for (const row of rows) {
-    cards.set(row.id, { orderNumber: row.order_number, shopOrderNumber: row.shop_order_number })
+    cards.set(row.id, {
+      orderNumber: row.order_number,
+      shopOrderNumber: row.shop_order_number,
+      customerUserId: row.customer_user_id,
+    })
   }
   return cards
 }

@@ -19,9 +19,10 @@ import {
  * conversation and message are rows made straight in the tables, as `insertGuestConversation` and
  * `guestMessageValues` make them.
  *
- * The limiter store commits on its own connection, so a test deletes the `chat_guest` keys its
- * browsers made (`forgetChatGuests`, docs/10 §3.3); the `chat_guest_ip` keys of the networks of
- * `visitor()` and `customer()` go with `forgetMade` of tests/support/checkout.ts.
+ * The limiter store commits on its own connection, so a test deletes the `chat_guest` and
+ * `chat_start_guest` keys its browsers made (`forgetChatGuests`, docs/10 §3.3); the
+ * `chat_guest_ip` and `chat_start_guest_ip` keys of the networks of `visitor()` and `customer()`
+ * go with `forgetMade` of tests/support/checkout.ts.
  */
 
 export type ChatVisitor = { id: string; token: string; hash: Buffer }
@@ -52,7 +53,10 @@ export const verifiedVisitor = (email: string, values: Row = {}) =>
   chatVisitor({ verified_email: email, verified_at: db.raw('now()'), ...values })
 
 export async function forgetChatGuests() {
-  for (const hex of hexes.splice(0)) await forgetKeys('chat_guest', hex)
+  for (const hex of hexes.splice(0)) {
+    await forgetKeys('chat_guest', hex)
+    await forgetKeys('chat_start_guest', hex)
+  }
 }
 
 // How many points a limiter key has taken, or null when it has none.

@@ -97,6 +97,26 @@ export async function guestOrdersPerNetworkHour(
 }
 
 /*
+ * `guest_chats_per_network_hour` (docs/04a §15.1; 06 §9.1 `chat_start_guest_ip`; 00 A-70; chat part
+ * C3): the conversations that guests of one client network may start in an hour, 1 to 50 (the
+ * setting's CHECK), read where it is used as `guestOrdersPerNetworkHour` is, since mobile carriers
+ * put many phones behind one address and the figure must be raisable without a deploy. The default
+ * is the seeded value and applies when the key is not seeded.
+ */
+export const GUEST_CHATS_DEFAULT = 5
+
+export async function guestChatsPerNetworkHour(
+  client: QueryClientContract = db.connection()
+): Promise<number> {
+  const key = 'guest_chats_per_network_hour'
+  return wholeNumberSetting(
+    key,
+    await settingIn<unknown>(client, key, GUEST_CHATS_DEFAULT),
+    GUEST_CHATS_DEFAULT
+  )
+}
+
+/*
  * The cache of a setting that pages show (docs/04a §15.1 lets a read that moves no money and no
  * deadline be cached for at most 60 seconds, AC-FR-CHK-007-3). `settingCache` keeps the value
  * `read` returns for `SETTING_CACHE_TTL_MS` (30 seconds), so a change shows on every page within

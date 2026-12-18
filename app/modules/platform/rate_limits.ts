@@ -173,6 +173,15 @@ export const RATE_LIMITS = {
   // per client network, so a token the client chooses is never a new bucket (06 §9.1 `chat_guest_ip`
   // (proposed)). The cart's figure.
   chat_guest_ip: { prefix: 'chat:guest_ip', requests: 60, duration: '1 minute' },
+  // The conversations one guest browser creates with `startConversation`, per browser (the hex of
+  // its token hash, which exists before its row does), taken once the advisory lock has shown that
+  // there is none to reuse and given back when the creation does not happen (06 §9.1
+  // `chat_start_guest` (proposed), chat part C3) [Assumption A-70].
+  chat_start_guest: { prefix: 'chat:start_guest', requests: 3, duration: '1 hour' },
+  // The same, per client network. `requests` is the default of the setting
+  // `guest_chats_per_network_hour`, which the caller passes to `rateLimiter` as it reads it (06 §9.1
+  // `chat_start_guest_ip` (proposed)) [Assumption A-70].
+  chat_start_guest_ip: { prefix: 'chat:start_guest_ip', requests: 5, duration: '1 hour' },
   // Courier callbacks (docs/06 §9.1, M6): per client network before the token, then per account.
   webhook_ip: { prefix: 'webhook:ip', requests: 600, duration: '1 minute' },
   courier_callback: { prefix: 'courier_callback', requests: 120, duration: '1 minute' },

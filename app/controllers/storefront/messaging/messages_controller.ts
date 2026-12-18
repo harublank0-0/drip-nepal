@@ -46,13 +46,15 @@ export default class MessagesController {
       if (path === null) throw error
       return ctx.response.redirect().toPath(path)
     }
+    const userId = ctx.auth.getUserOrFail().id
     const page = await myConversations({
-      customer: { kind: 'user', userId: ctx.auth.getUserOrFail().id },
+      customer: { kind: 'user', userId },
       limit: list.limit,
       seek: list.seek,
     })
+    const reader = { side: 'customer', userId } as const
     return ctx.inertia.render('account/messages', {
-      conversations: page.items.map((row) => customerConversationJson(row, mediaPublicUrl)),
+      conversations: page.items.map((row) => customerConversationJson(row, reader, mediaPublicUrl)),
       next_cursor: list.meta(page.last).next_cursor,
     })
   }

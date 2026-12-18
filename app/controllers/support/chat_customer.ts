@@ -1,6 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { runtime } from '#config/runtime'
 import { DomainError } from '#exceptions/domain_error'
+import { guestOrderNumbers, trackedOrderNumbers } from '#controllers/support/guest_orders'
 import { touchChatVisitor } from '#modules/messaging/actions/touch_chat_visitor'
 import {
   CHAT_COOKIE,
@@ -16,6 +17,7 @@ import {
   rateLimiter,
   type RateLimitName,
 } from '#modules/platform/rate_limits'
+import type { CardReader } from '#transformers/messaging/item_card_json'
 
 /*
  * Who the customer of a chat call is, and the guest's cookie (docs/06 §13.8 "Guests", §9.1;
@@ -136,4 +138,21 @@ export async function renewChatCookie(ctx: HttpContext, caller: ChatCaller) {
       'the chat browser was not marked as seen'
     )
   }
+}
+
+/*
+ * The guest orders this browser's session may attach to a chat and open from a card: the numbers it
+ * placed and the ones it looked up (docs/07 §3.2; 06 §13.8 "Guests", "Item cards"), newest last in
+ * each list. `startConversation` checks an `order` item against them, and an order card links
+ * `/track/{orderNumber}` only while the number is still in them.
+ */
+export function sessionOrderNumbers(ctx: HttpContext): string[] {
+  return [...guestOrderNumbers(ctx), ...trackedOrderNumbers(ctx)]
+}
+
+// Who reads the order cards of a customer's answer: the reader's own orders and pages decide their `url`.
+export function chatCardReader(ctx: HttpContext, customer: ChatCustomer): CardReader {
+  return customer.kind === 'user'
+    ? { side: 'customer', userId: customer.userId }
+    : { side: 'guest', trackable: new Set(sessionOrderNumbers(ctx)) }
 }
