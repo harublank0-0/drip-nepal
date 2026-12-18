@@ -14278,8 +14278,10 @@ components:
         guest:
           description: |
             A guest's contact (chat part C3); null, or left out, for anyone else. Needed when a
-            guest has no conversation with the shop yet (422 `required`), checked but ignored when
-            one is reused, and 422 `not_allowed` from a signed-in user.
+            guest has no conversation with the shop yet: without it, 422 `required` from a browser
+            that has chatted with another shop, and 401 `UNAUTHENTICATED` from one that has sent
+            no message yet, whose cookie names no browser (06 §13.8 "Guests"). Checked but ignored
+            when a conversation is reused, and 422 `not_allowed` from a signed-in user.
           oneOf:
             - $ref: '#/components/schemas/GuestChatContact'
             - type: 'null'
@@ -15359,4 +15361,5 @@ components:
 #     three writes `security: [xsrfHeader]`, as the guest cart's do. `StartConversationRequest`
 #     gains `guest` (`GuestChatContact`, proposed, or null), `ShopConversation.customer` gains
 #     `is_guest`, and an order card's `url` may be null. A guest's first `listMyConversations`
-#     sets the `dn_chat` cookie with its 401.
+#     sets the `dn_chat` cookie with its 401, so without `guest` a start is 401 from a browser
+#     that has sent no message yet, and 422 from one that has chatted with another shop.
