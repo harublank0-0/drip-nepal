@@ -1,8 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { router } from '@inertiajs/react'
 import { MessageCircleIcon } from 'lucide-react'
+import type { BackHold } from '@shared/ui/back_guard'
 import type { ChatEntry } from '@shared/ui/chat_thread'
 import { announce } from '~/lib/announce'
+import { backGuard } from '~/lib/back_guard'
 import { t } from '~/lib/i18n'
 import { cn } from '~/lib/utils'
 
@@ -17,15 +19,19 @@ export type { ChatEntry } from '@shared/ui/chat_thread'
  * client) is a chunk loaded on its first press, so a visitor who never opens a chat downloads
  * none of it (T-UI-012). The caller decides whether to render it (`chatEntryVisible`, T-UI-072).
  *
- * It owns what the window must not: the history entry and Back. Opening adds one entry
- * (`history.pushState` with the current state and URL), so Back has something to take. Inertia
- * answers every `popstate` by restoring the page from its history state with a new key, which
- * remounts the page and loses a half-filled delivery form, so while the window is open a
- * `popstate` listener in the capture phase closes it and stops the event reaching Inertia.
- * Closing by the button or Escape calls `history.back()` to drop the entry and meets the same
- * `popstate`. A link followed inside the window closes it first and drops the entry, and only
- * then visits, so Back from the new page returns to the page under the window. [Assumption: a
- * capture listener on `window` runs before Inertia's, checked in a browser with C2's screens.]
+ * It owns what the window must not: Back. While the window is open it holds the back guard
+ * (`inertia/lib/back_guard.ts`, rules in `shared/ui/back_guard.ts`), which adds one history entry
+ * (the page's own state and URL again) and takes the `popstate` of Back, of the close button and
+ * of Escape before Inertia can hear it. Inertia answers every `popstate` by restoring the page
+ * from its history state with a new key, which remounts the page and loses a half-filled delivery
+ * form; and a listener added when the window opens would run after Inertia's, since the browser
+ * runs the listeners of `window` in the order they were added, so the guard's listener is added in
+ * the entry file before Inertia starts. Closing by the button or Escape asks the guard to drop the
+ * entry. A link followed inside the window closes it first and drops the entry, and only then
+ * visits, so Back from the new page returns to the page under the window. If the launcher unmounts
+ * while the window is open (the buy bar hides, the checkout moves on to its review step), the
+ * entry is dropped all the same, and a visit to another URL that something else starts lets go of
+ * Back and closes the window.
  *
  * Focus returns to the button that opened the window, or to the page's `<h1>` when that button
  * is gone (the buy bar hides once the page's own button is in view); not after a link, whose
@@ -33,9 +39,6 @@ export type { ChatEntry } from '@shared/ui/chat_thread'
  */
 const loadWindow = () => import('~/components/chat/chat_window')
 const ChatWindow = lazy(loadWindow)
-
-// A `popstate` that never comes (the entry was already gone) must not leave the window open.
-const BACK_FALLBACK_MS = 400
 
 type Opened = { entry: ChatEntry; origin: string; returnTo: string }
 
@@ -54,59 +57,41 @@ export function ChatLauncher({
   const trigger = useRef<HTMLButtonElement>(null)
   const [opened, setOpened] = useState<Opened | null>(null)
   const [loading, setLoading] = useState(false)
-  // Whether the window's history entry is still the current one, what runs after it closed, and
-  // the wait for the `popstate` that closes it.
-  const onStack = useRef(false)
-  const after = useRef<(() => void) | null>(null)
-  const waiting = useRef<number | null>(null)
+  // The window's hold on Back, while it is open.
+  const hold = useRef<BackHold | null>(null)
   const following = useRef(false)
   const mounted = useRef(false)
   const isOpen = opened !== null
 
+  // Unmounting with the window open: the guard drops its history entry without Inertia hearing of it.
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
+      hold.current?.abandon()
     }
   }, [])
 
+  // The window is gone: Back, a jump in history, or the guard letting go.
   const finish = useCallback(() => {
-    if (waiting.current !== null) {
-      window.clearTimeout(waiting.current)
-      waiting.current = null
-    }
-    onStack.current = false
+    hold.current = null
     setOpened(null)
-    const run = after.current
-    after.current = null
-    run?.()
   }, [])
 
+  // A visit to another URL that something else starts leaves the guard holding nothing and closes the window.
   useEffect(() => {
     if (!isOpen) return
-    const onPop = (event: PopStateEvent) => {
-      event.stopImmediatePropagation()
-      finish()
-    }
-    window.addEventListener('popstate', onPop, true)
-    return () => window.removeEventListener('popstate', onPop, true)
-  }, [isOpen, finish])
+    return router.on('start', (event) => backGuard.visited(event.detail.visit.url.href))
+  }, [isOpen])
 
   // Closes the window by dropping its history entry; `then` runs once it is gone.
   function dismiss(then?: () => void) {
-    if (waiting.current !== null) {
-      // Already closing: the second ask only adds what to do after.
-      if (then) after.current = then
-      return
-    }
-    after.current = then ?? null
-    if (!onStack.current) {
+    const done = () => {
       finish()
-      return
+      then?.()
     }
-    onStack.current = false
-    window.history.back()
-    waiting.current = window.setTimeout(finish, BACK_FALLBACK_MS)
+    if (hold.current === null) done()
+    else hold.current.release(done)
   }
 
   function open() {
@@ -116,8 +101,13 @@ export function ChatLauncher({
       () => {
         // The page changed while the chunk loaded: there is nothing to open over.
         if (!mounted.current) return
-        window.history.pushState(window.history.state, '', window.location.href)
-        onStack.current = true
+        const held = backGuard.hold(finish)
+        // Another window holds Back already: one entry, one window.
+        if (held === null) {
+          setLoading(false)
+          return
+        }
+        hold.current = held
         following.current = false
         setOpened({
           entry,
