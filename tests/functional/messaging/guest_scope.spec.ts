@@ -441,11 +441,17 @@ test.group('T-SEC-046 whose chat it is', (group) => {
 })
 
 /*
- * T-SEC-046's source check: the customer columns of a conversation are named in no query of
+ * T-SEC-046's source check: the customer columns of a conversation, `customer_user_id`,
+ * `guest_email` and `started_visitor_id` (or their camelCase), are named in no query of
  * `app/modules/messaging/` outside `internal/customer_scope.ts` and the shop's reads, and in no
- * customer-facing controller, middleware or channel rule. Two lines remain, and neither is a
- * condition: the shop's list joins the account's name, and a signed-in customer's new conversation
- * is inserted with its account. A new line that names the columns fails here, to be reviewed.
+ * customer-facing controller, middleware or channel rule. The lines that remain are pinned below,
+ * and none of them is a condition: the shop's list joins the account's name, and a new
+ * conversation is inserted with its customer's columns. A new line that names a column fails
+ * here, to be reviewed.
+ *
+ * A second pin lists every line of `messaging` that opens the `conversations` table, since a
+ * query on it that skips `whereCustomer` or the shop's `shop_id` is the leak this test is for. A
+ * new line there fails too, and whoever adds it says which scope it carries, here.
  */
 test.group('T-SEC-046 the customer columns are named in one place', () => {
   const ROOT = process.cwd()
@@ -464,28 +470,62 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
     return nested.flat()
   }
 
-  async function namingLines(files: string[]) {
+  // The lines of `files`, comments left out, that `pattern` matches, as `file: line`, sorted.
+  async function linesMatching(files: string[], pattern: RegExp) {
     const found: string[] = []
     for (const file of files) {
       const source = withoutComments(await readFile(file, 'utf8'))
       for (const line of source.split('\n')) {
-        if (/customer_?user_?id/i.test(line)) found.push(`${relative(ROOT, file)}: ${line.trim()}`)
+        if (pattern.test(line)) found.push(`${relative(ROOT, file)}: ${line.trim()}`)
       }
     }
     return found.sort()
   }
 
-  test('T-SEC-046 only the rule, the shop’s join and the insert of an account’s conversation name them', async ({
+  const CUSTOMER_COLUMNS = /customer_?user_?id|guest_?email|started_?visitor_?id/i
+  // The table named as a table or an alias, not as a part of `conversation_messages`, a channel or a path.
+  const OPENS_CONVERSATIONS = /(?<![\w/])conversations\b(?![\w/:])/
+
+  const module = join(ROOT, 'app/modules/messaging')
+  const messagingFiles = () => tsFiles(module)
+  const withoutRule = (files: string[]) =>
+    files.filter((file) => relative(module, file) !== join('internal', 'customer_scope.ts'))
+
+  test('T-SEC-046 only the rule, the shop’s join and the insert of a new conversation name the customer columns', async ({
     assert,
   }) => {
-    const module = join(ROOT, 'app/modules/messaging')
-    const all = await tsFiles(module)
-    const files = all.filter(
-      (file) => relative(module, file) !== join('internal', 'customer_scope.ts')
-    )
-    assert.deepEqual(await namingLines(files), [
+    assert.deepEqual(await linesMatching(withoutRule(await messagingFiles()), CUSTOMER_COLUMNS), [
       'app/modules/messaging/actions/start_conversation.ts: customer_user_id: userId,',
       "app/modules/messaging/queries.ts: .join('users as u', 'u.id', 'c.customer_user_id')",
+    ])
+  })
+
+  test('T-SEC-046 the places of messaging that open conversations are these, each with its scope', async ({
+    assert,
+  }) => {
+    assert.deepEqual(await linesMatching(await messagingFiles(), OPENS_CONVERSATIONS), [
+      // The two read marks (`MOVE_READ`): `markConversationRead` finds the row under its lock first.
+      'app/modules/messaging/actions/mark_read.ts: customer: `UPDATE conversations c',
+      'app/modules/messaging/actions/mark_read.ts: shop: `UPDATE conversations c',
+      // The shop's send: `shop_id` of the seller context.
+      "app/modules/messaging/actions/send_shop_message.ts: .from('conversations')",
+      // `startConversation`: the retry's lookup and the newest conversation through `whereCustomer`, and the insert.
+      "app/modules/messaging/actions/start_conversation.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
+      "app/modules/messaging/actions/start_conversation.ts: .table('conversations')",
+      "app/modules/messaging/actions/start_conversation.ts: const own = trx.from('conversations').where('shop_id', shopId)",
+      // `appendMessage` locks the row the caller found in its own scope, and moves its times.
+      "app/modules/messaging/internal/messages.ts: .from('conversations')",
+      'app/modules/messaging/internal/messages.ts: customer: `UPDATE conversations c',
+      'app/modules/messaging/internal/messages.ts: shop: `UPDATE conversations c',
+      // The reads: each takes `whereCustomer` or the shop's `shop_id`.
+      "app/modules/messaging/queries.ts: .from('conversations as c')",
+      "app/modules/messaging/queries.ts: .from('conversations as c')",
+      "app/modules/messaging/queries.ts: .from('conversations as c')",
+      "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
+      "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
+      "app/modules/messaging/queries.ts: const query = client.from('conversations').where('id', conversationId)",
+      "app/modules/messaging/queries.ts: const query = db.from('conversations as c')",
+      "app/modules/messaging/queries.ts: const query = db.from('conversations').where('id', conversationId)",
     ])
   })
 
@@ -499,7 +539,7 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/middleware/inertia_middleware.ts',
       'start/live.ts',
     ].map((file) => join(ROOT, file))
-    assert.deepEqual(await namingLines(files), [])
+    assert.deepEqual(await linesMatching(files, CUSTOMER_COLUMNS), [])
   })
 })
 

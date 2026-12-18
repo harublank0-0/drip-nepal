@@ -83,9 +83,10 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  *   cursor leading to older ones. Each is a `ConversationMessage`; an order card links the
  *   customer's `/account/orders/{orderNumber}`.
  * - `markConversationRead`: the body is `{ last_message_id }`; 204. The order of checks is the
- *   writes' (06 §13.8): the user (401), the chat switch (503), the body (422), then the action's
- *   own: the conversation in the customer's scope (404) and the message, which must belong to it
- *   (422). It is never refused because of the shop's status (ruling R10).
+ *   writes' (06 §13.8): the caller's limit (429) and the customer (401), the chat switch (503),
+ *   the body (422), then the action's own: the conversation in the customer's scope (404) and the
+ *   message, which must belong to it (422). It is never refused because of the shop's status
+ *   (ruling R10).
  */
 export default class ConversationsController {
   async startConversation(ctx: HttpContext) {
