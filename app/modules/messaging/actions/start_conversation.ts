@@ -13,6 +13,7 @@ import {
 } from '#modules/messaging/internal/start_limits'
 import {
   conversationMessage,
+  hasConversationWith,
   repeatedStartMessage,
   type ConversationMessageRow,
 } from '#modules/messaging/queries'
@@ -49,27 +50,37 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    (T-SEC-006). The reads run before the transaction: a card shows live values when it is read,
  *    and the composite keys of `conversation_messages` refuse a product or shop order of another
  *    shop whatever happens in between.
- * 5. One transaction. A guest's browser row first: a `new_guest` inserts it by the token's hash
+ * 5. The start limits, for a guest only and outside the transaction (06 §9.1, ruling R12: the
+ *    limiter's store takes a connection of its own, which a call inside the transaction would
+ *    wait for while holding one). A plain read in the caller's scope (`hasConversationWith`):
+ *    when the guest reaches a conversation with the shop, or step 2 found its message, no point
+ *    is taken. Otherwise, when `guest` is present, the point of `chat_start_guest` and then the
+ *    one of `chat_start_guest_ip` are taken (429, nothing written), and given back when the
+ *    network refuses, when the transaction ends without creating a conversation (a reuse or a
+ *    repeat that the plain read could not see yet) and when it fails. A duplicate sent while the
+ *    first start still runs can be refused at a browser's last point; its next retry finds the
+ *    first message.
+ * 6. One transaction. A guest's browser row first: a `new_guest` inserts it by the token's hash
  *    (`INSERT … ON CONFLICT (token_hash) DO NOTHING`) and reads it back, a known guest's row is
- *    read, and each is locked `FOR KEY SHARE` so that a sign-in cannot delete it before the commit;
- *    a row that is gone is 401. Then an advisory lock on the pair (shop, customer), the customer
- *    being the user or the browser row, so two starts at once, a first start sent again after a
- *    lost answer included, make one conversation (04a §14.4 "Locks"). Then the customer's newest
- *    conversation with the shop, read again under the lock, since chat part C3 can give a pair
- *    two, and locked `FOR UPDATE`: reused (`created` false, `started_from` untouched), or a new
- *    one is made with `started_from` the entry point (`created` true). In a reused conversation a
- *    `client_message_id` it already holds returns that first message and writes nothing, not even
- *    a card: the read of step 2 cannot see a first call that has not committed, so two identical
- *    starts at once meet here. Else the item card goes in before the message, unless the
- *    conversation's latest card is the same product or shop order, and then the message
- *    (`appendMessage`: the times, the read mark and the signals).
- * 6. Only a start that creates a conversation for a guest needs `guest` and takes the start limits
- *    (06 §13.8 "Guests", §9.1). Without `guest` a known browser is 422 `required` on `guest`, and
- *    a browser whose row this very call made is 401. With it the point of `chat_start_guest` and
- *    then the one of `chat_start_guest_ip` are taken (429), and given back when the network
- *    refuses or the creation fails. The conversation records the guest's name, email (lower
- *    case), the server's time of the 18+ confirmation and the privacy notice's current version,
- *    and the browser as `started_visitor_id`; a guest's messages have no author user.
+ *    read, and each is locked `FOR KEY SHARE` so that a sign-in cannot delete it before the
+ *    commit; a row that is gone is 401. Then an advisory lock on the pair (shop, customer), the
+ *    customer being the user or the browser row, so two starts at once, a first start sent again
+ *    after a lost answer included, make one conversation (04a §14.4 "Locks"). Then the
+ *    customer's newest conversation with the shop, read again under the lock, since chat part C3
+ *    can give a pair two, and locked `FOR UPDATE`: reused (`created` false, `started_from`
+ *    untouched), or a new one is made with `started_from` the entry point (`created` true). In a
+ *    reused conversation a `client_message_id` it already holds returns that first message and
+ *    writes nothing, not even a card: the read of step 2 cannot see a first call that has not
+ *    committed, so two identical starts at once meet here. Else the item card goes in before the
+ *    message, unless the conversation's latest card is the same product or shop order, and then
+ *    the message (`appendMessage`: the times, the read mark and the signals). Nothing in it
+ *    takes a second connection: every read uses `trx`.
+ * 7. Only a start that creates a conversation for a guest needs `guest` (06 §13.8 "Guests").
+ *    Without it a known browser is 422 `required` on `guest`, and a browser whose row this very
+ *    call made is 401 (it took no point: step 5 needs `guest`). The conversation records the
+ *    guest's name, email (lower case), the server's time of the 18+ confirmation and the privacy
+ *    notice's current version, and the browser as `started_visitor_id`; a guest's messages have
+ *    no author user.
  *
  * `created` says whether the conversation is new (201) or reused (200), whether or not a message
  * was added. The answer is the message, read in the same transaction (a retry's, by its own single
@@ -254,6 +265,32 @@ export async function startConversation(
   if (!(await shopIsActive(shopId))) throw new DomainError('NOT_FOUND')
   const item = await resolveItem(command, shopId)
 
+  // The start limits, before the transaction (ruling R12).
+  let points: StartPoints | null = null
+  if (command.customer.kind !== 'user' && command.guest) {
+    if (!command.origin) throw new InvariantViolation('a guest start has no origin for its limits')
+    const reuses =
+      command.customer.kind === 'guest' && (await hasConversationWith(command.customer, shopId))
+    if (!reuses) points = await takeGuestStartPoints(command.origin)
+  }
+
+  let started: StartedConversation
+  try {
+    started = await startInTransaction(command, shopId, item)
+  } catch (error) {
+    await points?.giveBack()
+    throw error
+  }
+  // A reuse or a repeat that the plain read could not see made no conversation: no point.
+  if (!started.created) await points?.giveBack()
+  return started
+}
+
+async function startInTransaction(
+  command: StartConversationCommand,
+  shopId: string,
+  item: ItemRef | null
+): Promise<StartedConversation> {
   return withTx(async (trx) => {
     const { customer, rowMade } = await customerIn(trx, command.customer)
     const customerKey = customer.kind === 'user' ? customer.userId : customer.visitorId
@@ -301,21 +338,15 @@ export async function startConversation(
       return answer(newest.id, message.messageId, false)
     }
 
-    // A creation. A guest needs a contact and takes the start limits (06 §13.8 "Guests", §9.1),
-    // now that the lock has shown that nothing is left to reuse.
+    // A creation. A guest needs a contact (06 §13.8 "Guests"), which the limits' step needed too.
     // Both times start equal (`conversations_last_message_check`), and the first message,
     // appended below, moves them to its own `created_at`.
     const now = trx.knexRawQuery('now()')
-    let points: StartPoints | null = null
     let columns: Record<string, unknown>
     if (customer.kind === 'user') {
       columns = { customer_user_id: customer.userId }
     } else {
       const contact = contactOf(command, rowMade)
-      if (!command.origin) {
-        throw new InvariantViolation('a guest start has no origin for its limits')
-      }
-      points = await takeGuestStartPoints(command.origin, trx)
       columns = {
         started_visitor_id: customer.visitorId,
         guest_name: contact.name,
@@ -324,30 +355,25 @@ export async function startConversation(
         guest_notice_version: currentLegalVersions().privacy,
       }
     }
-    try {
-      const inserted = (await trx
-        .knexQuery()
-        .table('conversations')
-        .insert({
-          shop_id: shopId,
-          ...columns,
-          started_from: command.entryPoint,
-          last_message_at: now,
-          last_customer_message_at: now,
-        })
-        .returning(['id', 'shop_id'])) as { id: string; shop_id: string }[]
-      const conversation = { id: inserted[0].id, shopId: inserted[0].shop_id }
-      if (item) await addCard(trx, conversation, authorUserId, item)
-      const message = await appendMessage(trx, conversation, {
-        side: 'customer',
-        authorUserId,
-        clientMessageId: command.clientMessageId,
-        body: command.body,
+    const inserted = (await trx
+      .knexQuery()
+      .table('conversations')
+      .insert({
+        shop_id: shopId,
+        ...columns,
+        started_from: command.entryPoint,
+        last_message_at: now,
+        last_customer_message_at: now,
       })
-      return await answer(conversation.id, message.messageId, true)
-    } catch (error) {
-      await points?.giveBack()
-      throw error
-    }
+      .returning(['id', 'shop_id'])) as { id: string; shop_id: string }[]
+    const conversation = { id: inserted[0].id, shopId: inserted[0].shop_id }
+    if (item) await addCard(trx, conversation, authorUserId, item)
+    const message = await appendMessage(trx, conversation, {
+      side: 'customer',
+      authorUserId,
+      clientMessageId: command.clientMessageId,
+      body: command.body,
+    })
+    return answer(conversation.id, message.messageId, true)
   })
 }

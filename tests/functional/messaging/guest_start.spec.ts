@@ -33,7 +33,7 @@ import {
 } from '#tests/support/checkout'
 import { forgetKeys, type Guest } from '#tests/support/identity'
 import { useJobBoss } from '#tests/support/jobs'
-import { activeShop, listed, type Shop } from '#tests/support/listings'
+import { activeShop, listed } from '#tests/support/listings'
 import { setShopStatus } from '#tests/support/shops'
 
 /*

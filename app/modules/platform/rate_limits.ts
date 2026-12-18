@@ -174,9 +174,9 @@ export const RATE_LIMITS = {
   // (proposed)). The cart's figure.
   chat_guest_ip: { prefix: 'chat:guest_ip', requests: 60, duration: '1 minute' },
   // The conversations one guest browser creates with `startConversation`, per browser (the hex of
-  // its token hash, which exists before its row does), taken once the advisory lock has shown that
-  // there is none to reuse and given back when the creation does not happen (06 §9.1
-  // `chat_start_guest` (proposed), chat part C3) [Assumption A-70].
+  // its token hash, which exists before its row does), taken before the start's transaction for a
+  // guest with no conversation to reuse and given back when none is created (06 §9.1
+  // `chat_start_guest` (proposed), chat part C3, ruling R12) [Assumption A-70].
   chat_start_guest: { prefix: 'chat:start_guest', requests: 3, duration: '1 hour' },
   // The same, per client network. `requests` is the default of the setting
   // `guest_chats_per_network_hour`, which the caller passes to `rateLimiter` as it reads it (06 §9.1

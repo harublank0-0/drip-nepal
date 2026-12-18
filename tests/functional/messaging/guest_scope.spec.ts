@@ -520,7 +520,7 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       "app/modules/messaging/internal/messages.ts: .from('conversations')",
       'app/modules/messaging/internal/messages.ts: customer: `UPDATE conversations c',
       'app/modules/messaging/internal/messages.ts: shop: `UPDATE conversations c',
-      // The reads: each takes `whereCustomer` or the shop's `shop_id`, the retry's lookup of a start among them.
+      // The reads: each takes `whereCustomer` or the shop's `shop_id`, a start's retry lookup and its limits' read among them.
       "app/modules/messaging/queries.ts: .from('conversations as c')",
       "app/modules/messaging/queries.ts: .from('conversations as c')",
       "app/modules/messaging/queries.ts: .from('conversations as c')",
@@ -529,6 +529,7 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
       "app/modules/messaging/queries.ts: const query = client.from('conversations').where('id', conversationId)",
       "app/modules/messaging/queries.ts: const query = db.from('conversations as c')",
+      "app/modules/messaging/queries.ts: const query = db.from('conversations as c').where('c.shop_id', shopId)",
       "app/modules/messaging/queries.ts: const query = db.from('conversations').where('id', conversationId)",
     ])
   })

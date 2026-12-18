@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { test } from '@japa/runner'
 import type { Assert } from '@japa/assert'
+import { errors as limiterErrors } from '@adonisjs/limiter'
 import db from '@adonisjs/lucid/services/db'
+import type { PostgreConfig } from '@adonisjs/lucid/types/database'
 import { DomainError } from '#exceptions/domain_error'
 import {
   startConversation,
@@ -26,11 +28,17 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  * - T-SHOP-019, two first starts at once with one cookie that no row holds yet: the second
  *   `INSERT … ON CONFLICT (token_hash) DO NOTHING` waits for the first, then both meet one
  *   `chat_visitors` row and, under the advisory lock on (shop, browser), one conversation with
- *   both messages. Only the call that created the conversation took a point of each start limit.
- * - T-SHOP-019, a retry sent while the first start still runs, with the browser and the network
- *   one point short of their limits: both are answered with the first message, since only a
- *   creation takes a point and the retry is not one. Were the points taken before the lock, the
- *   retry would be the fourth of the browser and refused.
+ *   both messages. Both took the start points before the transaction (ruling R12), and the call
+ *   that made no conversation gave them back: one point of each limit is left.
+ * - T-SHOP-019, a duplicate sent while the first start still runs, with the browser one point
+ *   short of its limit: the plain read before the transaction cannot see the first start yet, so
+ *   the duplicate takes the browser's last point too and one of the two is refused with 429, which
+ *   gives its point back. The other creates the conversation, and the next retry of the refused
+ *   one finds the first message and takes no point.
+ * - T-SHOP-019, more first starts at once than the pool has connections, each from a browser and
+ *   a network of its own: all are answered. No limiter call, which takes a connection of its own,
+ *   runs inside a start's transaction; were one to, every transaction would hold a connection and
+ *   wait for a second, and the starts would stand still until the pool's acquire timeout.
  * - T-SEC-046, a known browser whose row is deleted while its start waits (a sign-in deletes it,
  *   chat part C3's second pull request): the start holds the row `FOR KEY SHARE`, so the delete
  *   waits, or when the delete came first the start answers 401, and no conversation or point is left.
@@ -68,6 +76,32 @@ async function removeRound(round: Round) {
   await purgeOwnerShop(round.shop)
   await forgetKeys('chat_start_guest', round.hex)
   await forgetKeys('chat_start_guest_ip', round.network)
+}
+
+// Deletes what the starts of many browsers to one shop committed, then the shop and the limiter keys.
+async function removeBrowsers(
+  shop: OwnerShop,
+  browsers: { tokenHash: Buffer; hex: string }[],
+  networks: string[]
+) {
+  const trx = await db.connection(MIGRATOR_CONNECTION).transaction()
+  try {
+    await trx.from('conversations').where('shop_id', shop.shopId).delete()
+    await trx
+      .from('chat_visitors')
+      .whereIn(
+        'token_hash',
+        browsers.map((browser) => browser.tokenHash)
+      )
+      .delete()
+    await trx.commit()
+  } catch (error) {
+    await trx.rollback()
+    throw error
+  }
+  await purgeOwnerShop(shop)
+  for (const browser of browsers) await forgetKeys('chat_start_guest', browser.hex)
+  for (const network of networks) await forgetKeys('chat_start_guest_ip', network)
 }
 
 // A guest's start of a browser that no row names yet; `overrides` replace members of the command.
@@ -189,7 +223,7 @@ test.group('T-SHOP-019 the races of a guest’s first start', () => {
     }
   })
 
-  test('T-SHOP-019 a retry sent while the first start still runs is not refused by the limits, with the browser and the network one point short', async ({
+  test('T-SHOP-019 a duplicate sent while the first start still runs, with the browser one point short, may be refused with 429 and gives its point back; its next retry finds the first message', async ({
     assert,
   }) => {
     for (let round = 1; round <= ROUNDS; round++) {
@@ -209,14 +243,16 @@ test.group('T-SHOP-019 the races of a guest’s first start', () => {
           startConversation(start),
           startConversation(start),
         ])
-        const answers = bothAnswered(assert, results, round)
+        const created = results.filter((result) => result.status === 'fulfilled')
+        const refused = results.filter((result) => result.status === 'rejected')
+        // One call created the conversation; the other took the browser's fourth point and was refused.
+        assert.lengthOf(created, 1, `round ${round}: one call answered`)
+        assert.lengthOf(refused, 1, `round ${round}: one call was refused`)
+        assert.instanceOf(refused[0].reason, limiterErrors.E_TOO_MANY_REQUESTS)
+        const [first] = created
+        assert.isTrue(first.value.created, `round ${round}: it created the conversation`)
 
-        assert.equal(answers[0].message.id, answers[1].message.id, `round ${round}: one message`)
-        assert.deepEqual(
-          answers.map((answer) => answer.created).sort(),
-          [false, true],
-          `round ${round}: one created it`
-        )
+        // One conversation and one message, and each count is the conversations made.
         const rows = await db
           .from('conversation_messages')
           .where('client_message_id', start.clientMessageId)
@@ -226,16 +262,82 @@ test.group('T-SHOP-019 the races of a guest’s first start', () => {
           1,
           `round ${round}: conversations`
         )
-        // The creation took the third and the fifth point; the retry took none, so neither limit refused it.
         assert.equal(await pointsOf('chat_start_guest', made.hex), 3, `round ${round}: browser`)
         assert.equal(
           await pointsOf('chat_start_guest_ip', made.network),
           5,
           `round ${round}: network`
         )
+
+        // The next retry is a known browser's: the first message, and no point.
+        const visitor = await db.from('chat_visitors').where('token_hash', made.tokenHash).first()
+        const again = await startConversation(
+          firstStart(made, {
+            customer: { kind: 'guest', visitorId: visitor.id, verifiedEmail: null },
+            clientMessageId: start.clientMessageId,
+          })
+        )
+        assert.isFalse(again.created, `round ${round}: a retry creates nothing`)
+        assert.equal(again.message.id, first.value.message.id, `round ${round}: the first message`)
+        assert.equal(await pointsOf('chat_start_guest', made.hex), 3, `round ${round}: still`)
+        assert.equal(
+          await pointsOf('chat_start_guest_ip', made.network),
+          5,
+          `round ${round}: still`
+        )
       } finally {
         await removeRound(made)
       }
+    }
+  })
+
+  test('T-SHOP-019 more first starts at once than the pool has connections, each from its own browser and a few networks, are all answered', async ({
+    assert,
+  }) => {
+    const config = db.manager.get(db.primaryConnectionName)?.config as PostgreConfig
+    const poolMax = config.pool?.max ?? 10
+    const count = poolMax + 4
+    const shop = await createOwnerShop()
+    // At most four starts to a network: under the network's limit of five an hour.
+    const networks = new Set<string>()
+    while (networks.size < Math.ceil(count / 4)) networks.add(clientNetwork(randomIPv4()))
+    const places = [...networks]
+    const browsers = Array.from({ length: count }, (_, index) => {
+      const token = newChatToken()
+      const tokenHash = chatTokenHash(token) as Buffer
+      return {
+        shop,
+        token,
+        tokenHash,
+        hex: tokenHash.toString('hex'),
+        network: places[index % places.length],
+      }
+    })
+    try {
+      const started = Date.now()
+      let timer: NodeJS.Timeout | undefined
+      const waited = new Promise<'late'>((resolve) => {
+        timer = setTimeout(() => resolve('late'), 20_000)
+      })
+      const all = Promise.allSettled(
+        browsers.map((browser) => startConversation(firstStart(browser)))
+      )
+      const results = await Promise.race([all, waited])
+      clearTimeout(timer)
+      assert.notEqual(results, 'late', `the starts did not answer within 20 s (pool of ${poolMax})`)
+      const settled = results as PromiseSettledResult<{ created: boolean }>[]
+      assert.deepEqual(
+        settled.map((result) => result.status),
+        browsers.map(() => 'fulfilled'),
+        'every start was answered'
+      )
+      assert.isTrue(
+        settled.every((result) => result.status === 'fulfilled' && result.value.created)
+      )
+      assert.isBelow(Date.now() - started, 20_000)
+      assert.lengthOf(await db.from('conversations').where('shop_id', shop.shopId), count)
+    } finally {
+      await removeBrowsers(shop, browsers, places)
     }
   })
 })
@@ -266,8 +368,9 @@ test.group('T-SEC-046 a guest’s start while its browser row goes', () => {
       assert.equal((error as DomainError).problemCode, 'UNAUTHENTICATED')
       assert.lengthOf(await db.from('conversations').where('shop_id', made.shop.shopId), 0)
       assert.lengthOf(await db.from('chat_visitors').where('token_hash', made.tokenHash), 0)
-      assert.isNull(await pointsOf('chat_start_guest', made.hex))
-      assert.isNull(await pointsOf('chat_start_guest_ip', made.network))
+      // The points were taken before the transaction and given back when it failed.
+      assert.equal((await pointsOf('chat_start_guest', made.hex)) ?? 0, 0)
+      assert.equal((await pointsOf('chat_start_guest_ip', made.network)) ?? 0, 0)
     } finally {
       await removeRound(made)
     }

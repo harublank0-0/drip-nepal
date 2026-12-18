@@ -179,6 +179,22 @@ export async function repeatedStartMessage(
 }
 
 /*
+ * Whether `customer` reaches a conversation with the shop (any one: the newest is what a start
+ * reuses). A plain read, in the customer's scope (`whereCustomer`, 07 §4.6, T-SEC-046), for the
+ * start's limits: a guest that already has a conversation to reuse takes no point (06 §9.1,
+ * ruling R12). It proves nothing for a write, which finds its conversation under the row's lock.
+ */
+export async function hasConversationWith(
+  customer: ChatCustomer,
+  shopId: string
+): Promise<boolean> {
+  const query = db.from('conversations as c').where('c.shop_id', shopId)
+  whereCustomer(query, customer, 'c')
+  const row = await query.select('c.id').first()
+  return row !== null
+}
+
+/*
  * The conversation `conversationId` when `scope` reaches it, or null: another customer's, another
  * shop's and an unknown ID are the same null (docs/07 §4.6, T-SEC-006, T-SEC-046; T-SEC-001), which
  * the caller answers as an unknown ID. A conversation can change hands: chat part C3 moves a

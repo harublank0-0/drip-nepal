@@ -59,9 +59,10 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  * that sends `guest` escapes (below); the chat switch, read uncached (503 `PROVIDER_UNAVAILABLE`,
  * "Chat is paused."); the query string and the body (422); then the action's own: the shop by its
  * slug, in any status, or the conversation in the caller's scope (404); a retry; then for
- * `startConversation` the shop's status (404), the item (422, 404), and, when it must create a
- * conversation for a guest, `guest` (422 `required`) and the two start limits (429), and for
- * `sendMessage` the conversation's shop (403 `SHOP_NOT_ACTIVE`). A refused call writes nothing
+ * `startConversation` the shop's status (404), the item (422, 404), for a guest with `guest` and
+ * no conversation to reuse the two start limits (429), taken before the transaction, and, in it,
+ * when it must create a conversation for a guest, `guest` (422 `required`), and for `sendMessage`
+ * the conversation's shop (403 `SHOP_NOT_ACTIVE`). A refused call writes nothing
  * and sends no signal. A guest's write that succeeds renews the `dn_chat` cookie and moves the
  * browser's `last_seen_at`, at most once a day (`renewChatCookie`, 07 §3.2); a refused one and a
  * read renew nothing.
