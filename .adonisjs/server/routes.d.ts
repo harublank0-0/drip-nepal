@@ -164,6 +164,7 @@ export type ScannedRoutes = {
     'account.order': { paramsTuple: [ParamValue]; params: {'orderNumber': ParamValue} }
     'account.addresses': { paramsTuple?: []; params?: {} }
     'account.security': { paramsTuple?: []; params?: {} }
+    'messages': { paramsTuple?: []; params?: {} }
     'seller.overview': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.settings': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.shipping': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
@@ -266,6 +267,7 @@ export type ScannedRoutes = {
     'account.order': { paramsTuple: [ParamValue]; params: {'orderNumber': ParamValue} }
     'account.addresses': { paramsTuple?: []; params?: {} }
     'account.security': { paramsTuple?: []; params?: {} }
+    'messages': { paramsTuple?: []; params?: {} }
     'seller.overview': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.settings': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.shipping': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
@@ -366,6 +368,7 @@ export type ScannedRoutes = {
     'account.order': { paramsTuple: [ParamValue]; params: {'orderNumber': ParamValue} }
     'account.addresses': { paramsTuple?: []; params?: {} }
     'account.security': { paramsTuple?: []; params?: {} }
+    'messages': { paramsTuple?: []; params?: {} }
     'seller.overview': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.settings': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.shipping': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }

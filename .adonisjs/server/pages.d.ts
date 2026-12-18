@@ -13,6 +13,7 @@ type ExtractProps<T> =
 declare module '@adonisjs/inertia/types' {
   export interface InertiaPages {
     'account/addresses': ExtractProps<(typeof import('../../inertia/pages/account/addresses.tsx'))['default']>
+    'account/messages': ExtractProps<(typeof import('../../inertia/pages/account/messages.tsx'))['default']>
     'account/order': ExtractProps<(typeof import('../../inertia/pages/account/order.tsx'))['default']>
     'account/orders': ExtractProps<(typeof import('../../inertia/pages/account/orders.tsx'))['default']>
     'account/overview': ExtractProps<(typeof import('../../inertia/pages/account/overview.tsx'))['default']>

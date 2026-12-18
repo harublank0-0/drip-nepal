@@ -7,6 +7,7 @@ import { memberRoutesOpen } from '@shared/ui/shop_access'
 import { t } from '~/lib/i18n'
 import { CategoryMenu, type CurrentPage } from '~/components/common/category_menu'
 import { MobileMenu } from '~/components/common/mobile_menu'
+import { NewRepliesDot } from '~/components/common/new_replies_dot'
 import { SignOutButton } from '~/components/common/sign_out_button'
 import { Wordmark } from '~/components/common/wordmark'
 import { SearchModal } from '~/components/search/search_modal'
@@ -35,6 +36,13 @@ import { cn } from '~/lib/utils'
  * from screen readers. The count is the server's: a visit reads it and the
  * product page's "Add to cart" updates it from the answer.
  *
+ * Chat (chat part C2, docs/09 §13.12 rule 12): a signed-in customer with a conversation
+ * (`chat.has_conversations`, false while chat is off) has "Messages", a link to `/messages`, among
+ * the account links, before "Your account", so it is in the row from `lg` and in the phone menu. While
+ * a shop message is unread (`chat.unread` above 0) the link carries a red dot and its name says
+ * "Messages, new replies", and the phone's menu button carries the dot and is named "Menu, new
+ * replies". Both come from the shared prop, so the server HTML and the first browser render agree.
+ *
  * The category menus are native `<details>` disclosures, the phone menu and the
  * search native modal `<dialog>`s: no overlay library is in a storefront page's
  * first JavaScript (08 §10.1), the entries are in the server HTML, and the
@@ -53,7 +61,7 @@ const COUNT_CAP = 99
 
 export function StorefrontHeader() {
   const { props, url, component } = usePage<Data.SharedProps>()
-  const { user, seller_shops: shops, cart_count: cartCount } = props
+  const { user, seller_shops: shops, cart_count: cartCount, chat } = props
   const onHero = component === 'storefront/home' && props.checkout.enabled
   const over = useOverHero(onHero)
   const here = url.split('?')[0]
@@ -61,6 +69,8 @@ export function StorefrontHeader() {
   // Only a shop whose overview opens for this user (docs/07 §4.4) gets the link.
   const shop = shops?.find((candidate) => memberRoutesOpen(candidate.status, candidate.role))
   const countLabel = cartCount > COUNT_CAP ? `${COUNT_CAP}+` : String(cartCount)
+  // The dot and the longer names need an unread answer; nothing at 0 or without a count.
+  const newReplies = chat.unread !== null && chat.unread > 0
 
   // The account links, for the row from `lg` and for the phone menu.
   const accountLinks = (linkClass: string, signOut: ComponentProps<typeof SignOutButton> = {}) =>
@@ -69,6 +79,16 @@ export function StorefrontHeader() {
         {shop && (
           <Link route="seller.overview" routeParams={{ shopSlug: shop.slug }} className={linkClass}>
             {t('common.account.shop_link')}
+          </Link>
+        )}
+        {chat.has_conversations && (
+          <Link
+            href="/messages"
+            aria-label={newReplies ? t('common.chat.messages_new') : undefined}
+            className={linkClass}
+          >
+            {t('common.chat.messages')}
+            {newReplies ? <NewRepliesDot className="ms-1.5 inline-block align-middle" /> : null}
           </Link>
         )}
         <Link route="account.overview" className={linkClass}>
@@ -97,7 +117,11 @@ export function StorefrontHeader() {
     >
       <div className="mx-auto grid h-16 max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 md:px-6 lg:px-8">
         <div className="flex items-center">
-          <MobileMenu current={current} account={accountLinks(SHEET_ACCOUNT_LINK)} />
+          <MobileMenu
+            current={current}
+            account={accountLinks(SHEET_ACCOUNT_LINK)}
+            newReplies={newReplies}
+          />
           <CategoryMenu current={current} />
         </div>
         <Link

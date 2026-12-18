@@ -64,5 +64,8 @@
   "chat.button": "Chat",
   "chat.icon_name": "Chat with {shop}",
   "chat.link": "Questions about delivery or sizes? Chat with {shop}",
-  "chat.open_failed": "Chat did not open. Check your connection and try again."
+  "chat.open_failed": "Chat did not open. Check your connection and try again.",
+  "chat.messages": "Messages",
+  "chat.messages_new": "Messages, new replies",
+  "chat.menu_new": "Menu, new replies"
 }

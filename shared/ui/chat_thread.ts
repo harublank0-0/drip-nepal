@@ -50,6 +50,22 @@ export type ChatMessage = {
 }
 
 /*
+ * One row of the customer's Messages page, as `CustomerConversation` of the API gives it (docs/06
+ * §13.8 `listMyConversations`). `shop.url` is the shop's page `/shops/{slug}`, which does not exist
+ * yet: the page never links it.
+ */
+export type CustomerConversation = {
+  id: string
+  shop: { name: string; slug: string; url: string }
+  started_from: 'product' | 'order' | 'cart' | 'checkout'
+  last_message_at: string
+  last_message_preview: string | null
+  unread: boolean
+  shop_read_at: string | null
+  latest_item: ChatItem | null
+}
+
+/*
  * What `ChatLauncher` hands the window (docs/09 §13.12 rule 9): the entry point with its product
  * or shop order, or, from `/messages`, the conversation. The product's title and photo and the
  * order's number are for "Asking about" only; the card in the thread is read from the server

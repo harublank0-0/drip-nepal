@@ -185,6 +185,7 @@ export interface ApiDefinition {
     addresses: typeof routes['account.addresses']
     security: typeof routes['account.security']
   }
+  messages: typeof routes['messages']
   seller: {
     overview: typeof routes['seller.overview']
     settings: typeof routes['seller.settings']

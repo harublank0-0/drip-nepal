@@ -120,6 +120,9 @@ export const controllers = {
       CheckoutComplete: () => import('#controllers/storefront/checkout/checkout_complete_controller'),
       CheckoutPage: () => import('#controllers/storefront/checkout/checkout_page_controller'),
     },
+    messaging: {
+      Messages: () => import('#controllers/storefront/messaging/messages_controller'),
+    },
     orders: {
       Track: () => import('#controllers/storefront/orders/track_controller'),
     },

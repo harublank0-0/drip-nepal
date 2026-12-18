@@ -966,6 +966,12 @@ const routes = {
     tokens: [{"old":"/account/security","type":0,"val":"account","end":""},{"old":"/account/security","type":0,"val":"security","end":""}],
     types: placeholder as Registry['account.security']['types'],
   },
+  'messages': {
+    methods: ["GET","HEAD"],
+    pattern: '/messages',
+    tokens: [{"old":"/messages","type":0,"val":"messages","end":""}],
+    types: placeholder as Registry['messages']['types'],
+  },
   'seller.overview': {
     methods: ["GET","HEAD"],
     pattern: '/seller/:shopSlug',

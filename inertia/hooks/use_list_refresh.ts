@@ -1,0 +1,44 @@
+import { useEffect, useState } from 'react'
+import { router } from '@inertiajs/react'
+import { createListRefresh } from '@shared/ui/list_refresh'
+
+/*
+ * What the customer's Messages page does to stay current without following a channel (docs/09
+ * §13.12 rule 1; docs/08 §2.4; chat part C2): it reads its own props and the shared `chat` prop
+ * again when its tab is shown again, and when a chat window has closed (the page tells it with
+ * `windowChanged`, from `ChatLauncher`'s `onOpenChange`). `createListRefresh` decides when
+ * (`shared/ui/list_refresh.ts`, T-UI-071); this only does the read.
+ *
+ * The read is an Inertia partial reload of the page's own URL, so a later page by cursor stays the
+ * page shown, the page keeps its component, its state and its scroll, and a row keeps its place in
+ * the document and the focus that returned to it. It is `async`, Inertia's background visit, so it
+ * never cancels a visit the user started and is cancelled with the page it belongs to, and it shows
+ * no progress bar. It carries `X-Poll: 1` because the page sent it by itself (docs/09 §13.12 rule
+ * 7; docs/07 §3.4). The shared `chat` prop is in it, so the header's dot follows.
+ */
+const READ = ['conversations', 'next_cursor', 'chat']
+
+export function useListRefresh() {
+  const [refresh] = useState(() =>
+    createListRefresh({
+      reload: (done) => {
+        router.reload({
+          only: READ,
+          headers: { 'X-Poll': '1' },
+          async: true,
+          onFinish: () => done(),
+        })
+      },
+    })
+  )
+
+  useEffect(() => {
+    const onChange = () => {
+      if (document.visibilityState === 'visible') refresh.shown()
+    }
+    document.addEventListener('visibilitychange', onChange)
+    return () => document.removeEventListener('visibilitychange', onChange)
+  }, [refresh])
+
+  return refresh
+}

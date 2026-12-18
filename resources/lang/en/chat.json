@@ -29,5 +29,15 @@
   "item.live": "Live",
   "item.sold_out": "Sold out",
   "item.unlisted": "No longer listed",
-  "item.order": "Order {number}"
+  "item.order": "Order {number}",
+  "list.title": "Messages",
+  "list.heading": "Messages",
+  "list.intro": "Your chats with shops. Open one to read it or to write back.",
+  "list.empty_heading": "No messages yet",
+  "list.empty_body": "When you chat with a shop, the conversation shows up here.",
+  "list.empty_action": "Continue shopping",
+  "list.shop_unread": "{shop}, unread",
+  "list.pages": "Pages of conversations",
+  "list.older": "Older conversations",
+  "list.newest": "Newest conversations"
 }

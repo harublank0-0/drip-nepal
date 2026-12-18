@@ -1927,6 +1927,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/account/identity/account_controller').default['security']>>>
     }
   }
+  'messages': {
+    methods: ["GET","HEAD"]
+    pattern: '/messages'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/storefront/messaging/messages_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/messaging/messages_controller').default['index']>>>
+    }
+  }
   'seller.overview': {
     methods: ["GET","HEAD"]
     pattern: '/seller/:shopSlug'
