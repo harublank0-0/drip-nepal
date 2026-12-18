@@ -164,7 +164,7 @@ function ChatLinks({ shops, className }: { shops: SummaryProps['chatShops']; cla
         <li key={shop.slug}>
           <ChatLauncher
             entry={{ entryPoint: 'checkout', shopSlug: shop.slug, shopName: shop.name }}
-            variant="link"
+            variant="text"
           />
         </li>
       ))}

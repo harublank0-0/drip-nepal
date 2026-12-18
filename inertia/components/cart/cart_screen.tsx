@@ -571,7 +571,7 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
                       <li key={shop.slug}>
                         <ChatLauncher
                           entry={{ entryPoint: 'cart', shopSlug: shop.slug, shopName: shop.name }}
-                          variant="link"
+                          variant="text"
                         />
                       </li>
                     ))}

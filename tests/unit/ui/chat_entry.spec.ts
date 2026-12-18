@@ -188,10 +188,10 @@ test.group('T-UI-072 the places that ask the rule', () => {
   }) => {
     const cart = read('components/cart/cart_screen.tsx')
     assert.match(cart, /entryPoint:\s*'cart'/)
-    assert.match(cart, /variant="link"/)
+    assert.match(cart, /variant="text"/)
     const summary = read('components/checkout/order_summary.tsx')
     assert.match(summary, /entryPoint:\s*'checkout'/)
-    assert.match(summary, /variant="link"/)
+    assert.match(summary, /variant="text"/)
     // The sticky bar of the phone carries the icon on the product page only.
     assert.match(read('components/catalog/sticky_buy_bar.tsx'), /variant="icon"/)
     for (const path of [

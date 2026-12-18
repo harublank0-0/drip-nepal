@@ -37,6 +37,9 @@ export type { ChatEntry } from '@shared/ui/chat_thread'
  * is gone (the buy bar hides once the page's own button is in view); not after a link, whose
  * visit moves focus to the new page's heading (§9.1).
  *
+ * The `text` variant, the link-looking button of the cart and of the delivery step, is not called
+ * `link`: that is a `Button` variant that sets text in `--primary`, and T-UI-003 reads the name.
+ *
  * The `row` variant is the Messages page's (`/messages`, docs/08 §2.4): one button that holds the
  * row's content, which the page draws as `children`, and takes its accessible name from `label`.
  * It adds only that branch and `onOpenChange` here, and no import (the one new name is a type), so
@@ -63,7 +66,7 @@ export function ChatLauncher({
   onOpenChange,
 }: {
   entry: ChatEntry
-  variant: 'button' | 'icon' | 'link' | 'row'
+  variant: 'button' | 'icon' | 'text' | 'row'
   // The words of the button or link, or the name of the icon or row; a default from `common.json` without it.
   label?: string
   className?: string
@@ -199,7 +202,7 @@ export function ChatLauncher({
         {children}
       </button>
     )
-  } else if (variant === 'link') {
+  } else if (variant === 'text') {
     control = (
       <button
         ref={trigger}
@@ -208,8 +211,8 @@ export function ChatLauncher({
         aria-haspopup="dialog"
         aria-busy={loading || undefined}
         className={cn(
-          'text-link focus-visible:outline-ring inline-flex min-h-11 items-center text-left text-sm',
-          'underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2',
+          'text-link underline underline-offset-4 focus-visible:outline-ring inline-flex min-h-11',
+          'items-center text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-2',
           className
         )}
       >

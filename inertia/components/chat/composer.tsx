@@ -5,6 +5,7 @@ import { t } from '~/lib/chat_text'
 import { cn } from '~/lib/utils'
 import { Button } from '~/components/ui/button'
 import { Textarea } from '~/components/ui/textarea'
+import { useControlSize } from '~/components/forms/control_size'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 
 /*
@@ -50,6 +51,7 @@ export function Composer({
   inputRef?: RefObject<HTMLTextAreaElement | null>
 }) {
   const id = useId()
+  const size = useControlSize()
   const hintId = `${id}-hint`
   const noteRef = useRef<HTMLParagraphElement>(null)
   const draft = draftState(value)
@@ -112,7 +114,7 @@ export function Composer({
           }}
           aria-invalid={draft.over > 0}
           aria-describedby={draft.counter ? hintId : undefined}
-          className="max-h-32 min-h-11 resize-none rounded-2xl py-2.5"
+          className={cn(size.text, 'max-h-32 min-h-11 resize-none rounded-2xl py-2.5')}
         />
         <Button
           type="submit"
