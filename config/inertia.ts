@@ -7,10 +7,11 @@ export const SSR_SURFACES = ['storefront/', 'auth/', 'payments/', 'errors/'] as 
  * (docs/07 §3.11, RF-34), so the back button on a shared phone cannot show
  * the previous user's pages once their history key is cleared: Account
  * (`/account`, `/sell`, `/invitations`, docs/03 §6.1), Seller, Admin and
- * Checkout, and the order-tracking pages (`/track`, R1-S part 5a), which show
- * a guest's order to whoever holds the browser. Other storefront pages are not
- * encrypted. History encryption needs a secure context: HTTPS, or a loopback
- * origin such as http://localhost.
+ * Checkout, the customer's chats (`/messages`, chat part C2: the text of their
+ * conversations is in the page's props), and the order-tracking pages
+ * (`/track`, R1-S part 5a), which show a guest's order to whoever holds the
+ * browser. Other storefront pages are not encrypted. History encryption needs
+ * a secure context: HTTPS, or a loopback origin such as http://localhost.
  */
 export const ENCRYPTED_HISTORY_SURFACES = [
   '/account',
@@ -19,6 +20,7 @@ export const ENCRYPTED_HISTORY_SURFACES = [
   '/seller',
   '/admin',
   '/checkout',
+  '/messages',
   '/track',
 ] as const
 
@@ -37,6 +39,20 @@ export const NO_CART_COUNT_SURFACES = ['/seller', '/admin'] as const
 /** Whether a request path's page may show the cart count: a whole first segment, as `encryptsHistory`. */
 export const readsCartCount = (path: string) =>
   !NO_CART_COUNT_SURFACES.some((surface) => path === surface || path.startsWith(`${surface}/`))
+
+/*
+ * Which of the three chat counts of the shared `chat` prop a request's page may show (docs/09
+ * §13.12 rule 12): the storefront and account pages show the customer's (`unread`,
+ * `has_conversations`), the seller pages the shop's (`shop_unread`), and the admin pages none.
+ * A whole first segment, as `encryptsHistory`, so `/sellers` is a storefront page.
+ */
+export type ChatSurface = 'storefront' | 'seller' | 'admin'
+
+export function chatSurface(path: string): ChatSurface {
+  if (path === '/seller' || path.startsWith('/seller/')) return 'seller'
+  if (path === '/admin' || path.startsWith('/admin/')) return 'admin'
+  return 'storefront'
+}
 
 const inertiaConfig = defineConfig({
   /**

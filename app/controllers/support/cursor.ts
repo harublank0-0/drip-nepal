@@ -185,24 +185,39 @@ export function listRequest(
   if (!/^\d{1,3}$/.test(limitText ?? String(defaultLimit)) || limit < 1 || limit > 100) {
     throw invalidParameter('limit', 'Send a limit from 1 to 100.')
   }
-  const canonical = Object.entries(spec.filters)
-    .filter(([, value]) => value !== undefined && value !== null)
-    .sort(([a], [b]) => a.localeCompare(b))
-  const f = createHash('sha256').update(JSON.stringify(canonical)).digest('hex').slice(0, 8)
+  const f = filterHash(spec.filters)
   const cursorText = single(ctx, 'cursor')
   const seek = cursorText === undefined ? null : decode(cursorText, spec.sort, f, spec.keyKind)
   return {
     limit,
     seek,
-    meta: (last) => ({
-      limit,
-      next_cursor: last
-        ? Buffer.from(JSON.stringify({ v: 1, s: spec.sort, k: [last.key, last.id], f })).toString(
-            'base64url'
-          )
-        : null,
-    }),
+    meta: (last) => ({ limit, next_cursor: cursorAfter(spec, last) }),
   }
+}
+
+// The canonical filter set a cursor is made for, as 8 hex characters (a cursor of other filters is refused).
+function filterHash(filters: Record<string, unknown>) {
+  const canonical = Object.entries(filters)
+    .filter(([, value]) => value !== undefined && value !== null)
+    .sort(([a], [b]) => a.localeCompare(b))
+  return createHash('sha256').update(JSON.stringify(canonical)).digest('hex').slice(0, 8)
+}
+
+/*
+ * The cursor of the page after one that ended at `last`, or null when there is none: what
+ * `listRequest`'s `meta` makes, for a list that is not read from the request's own query. The
+ * seller's Messages page makes the open conversation's with it, since its own `cursor` and `limit`
+ * are the conversation list's, and the cursor works on `listShopConversationMessages` all the same.
+ */
+export function cursorAfter(
+  spec: { sort: string; filters: Record<string, unknown> },
+  last: Seek | null
+): string | null {
+  if (!last) return null
+  const f = filterHash(spec.filters)
+  return Buffer.from(JSON.stringify({ v: 1, s: spec.sort, k: [last.key, last.id], f })).toString(
+    'base64url'
+  )
 }
 
 function decode(text: string, sort: string, f: string, keyKind: 'timestamp' | 'text'): Seek {

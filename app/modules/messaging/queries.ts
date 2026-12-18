@@ -247,6 +247,18 @@ const PREVIEW_SQL = `(SELECT left(m.body, 120)
            LIMIT 1) AS preview`
 
 /*
+ * A shop message newer than the customer's read mark, or one the customer never read: `unread` in
+ * the customer's list (`myConversations`) and the count of the shared `chat` prop
+ * (`customerChatSummary`). The two stored times are compared as they are, so the microseconds
+ * count. A conversation holds a shop message only once the shop has answered
+ * (`last_shop_message_at` is null before).
+ */
+const CUSTOMER_UNREAD_SQL = `(c.last_shop_message_at IS NOT NULL
+          AND (c.customer_read_at IS NULL OR c.last_shop_message_at > c.customer_read_at))`
+const CUSTOMER_UNREAD_COLUMN = `${CUSTOMER_UNREAD_SQL} AS unread`
+const CUSTOMER_UNREAD_COUNT = `(count(*) FILTER (WHERE ${CUSTOMER_UNREAD_SQL}))::int AS unread`
+
+/*
  * One conversation as its customer lists it (`listMyConversations`; 04a §14.4): the shop's name and
  * slug (any shop status), where it started, the time of its newest message, a preview, whether a
  * shop message is newer than the customer's read mark, the time the shop has read up to ("Seen")
@@ -298,12 +310,7 @@ export async function myConversations(filters: {
       'card.shop_order_id'
     )
     .select(db.raw(PREVIEW_SQL))
-    .select(
-      db.raw(
-        `(c.last_shop_message_at IS NOT NULL
-          AND (c.customer_read_at IS NULL OR c.last_shop_message_at > c.customer_read_at)) AS unread`
-      )
-    )
+    .select(db.raw(CUSTOMER_UNREAD_COLUMN))
     .select(sortKey('c.last_message_at'))
     .orderBy('c.last_message_at', 'desc')
     .orderBy('c.id', 'desc')
@@ -349,6 +356,26 @@ export async function myConversations(filters: {
 }
 
 /*
+ * What the shared `chat` prop shows a signed-in customer (docs/09 §13.12 rule 12): how many of
+ * their conversations hold a shop message they have not read (`unread`, `CUSTOMER_UNREAD_SQL`,
+ * the list's own rule) and how many they have at all (`total`, which says whether the Messages
+ * entry shows). One query, and `customer_user_id` is in it, so only the caller's own
+ * conversations count (docs/07 §4.6, T-SEC-006). It names no shop and no message, and runs on
+ * `conversations_customer_idx`.
+ */
+export async function customerChatSummary(
+  userId: string
+): Promise<{ unread: number; total: number }> {
+  const row: { unread: number; total: number } | null = await db
+    .from('conversations as c')
+    .where('c.customer_user_id', userId)
+    .select(db.raw('count(*)::int AS total'))
+    .select(db.raw(CUSTOMER_UNREAD_COUNT))
+    .first()
+  return { unread: row?.unread ?? 0, total: row?.total ?? 0 }
+}
+
+/*
  * One conversation as its shop lists it (`listShopConversations`; 04a §14.4; 07 §5.2 rule 5): the
  * customer as a display name and nothing else of them, where it started, the time of its newest
  * message, a preview, whether a customer message is newer than the shop's read mark, the time the
@@ -388,6 +415,8 @@ export async function shopConversations(filters: {
   unreadOnly: boolean
   limit: number
   seek: { key: string; id: string } | null
+  // Only this conversation, for `shopConversation`: it is still found by `shop_id` first.
+  conversationId?: string
 }): Promise<{
   items: ShopConversationRow[]
   last: { key: string; id: string } | null
@@ -413,6 +442,7 @@ export async function shopConversations(filters: {
     .orderBy('c.id', 'desc')
     .limit(filters.limit + 1)
   if (filters.unreadOnly) query.whereRaw(SHOP_UNREAD_SQL)
+  if (filters.conversationId !== undefined) query.where('c.id', filters.conversationId)
   if (filters.seek) {
     query.whereRaw('(c.last_message_at, c.id) < (?::timestamptz, ?::uuid)', [
       filters.seek.key,
@@ -449,6 +479,44 @@ export async function shopConversations(filters: {
     })),
     last: last ? { key: last.sort_key, id: last.id } : null,
   }
+}
+
+/*
+ * One conversation of the shop as the list shows it, or null (the seller's Messages page, which
+ * holds it as its own row so that the name and "Seen" never depend on the list: a conversation past
+ * the list's first page, or out of the Unread filter once it is read, still opens whole). The
+ * shop's own `shopConversations` read with the conversation's ID added, so `shop_id` is in the
+ * query itself (07 §4.9, T-SEC-001): another shop's conversation and an unknown ID are the same
+ * null, which the page answers as the 404 page of a missing one.
+ */
+export async function shopConversation(
+  shopId: string,
+  conversationId: string
+): Promise<ShopConversationRow | null> {
+  const page = await shopConversations({
+    shopId,
+    unreadOnly: false,
+    limit: 1,
+    seek: null,
+    conversationId,
+  })
+  return page.items[0] ?? null
+}
+
+/*
+ * How many of the shop's conversations hold a customer message the shop has not read, for the
+ * shared `chat` prop's `shop_unread` (docs/09 §13.12 rule 12): the list's own `unread` rule
+ * (`SHOP_UNREAD_SQL`), counted. `shop_id` comes from the seller context, never from input
+ * (docs/07 §4.9, T-SEC-001). One query on `conversations_shop_idx`.
+ */
+export async function shopUnreadConversations(shopId: string): Promise<number> {
+  const row: { unread: number } | null = await db
+    .from('conversations as c')
+    .where('c.shop_id', shopId)
+    .whereRaw(SHOP_UNREAD_SQL)
+    .select(db.raw('count(*)::int AS unread'))
+    .first()
+  return row?.unread ?? 0
 }
 
 /*

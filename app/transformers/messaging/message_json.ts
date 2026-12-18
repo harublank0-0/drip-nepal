@@ -1,5 +1,12 @@
-import type { ConversationMessageRow } from '#modules/messaging/queries'
-import type { ChatItemCardJson } from '#transformers/messaging/item_card_json'
+import type {
+  ConversationMessageRow,
+  ConversationMessageWithItem,
+} from '#modules/messaging/queries'
+import {
+  itemCardJson,
+  type CardReader,
+  type ChatItemCardJson,
+} from '#transformers/messaging/item_card_json'
 
 /*
  * A message or an item card as the chat answers show it (docs/06 §13.8, openapi
@@ -31,4 +38,17 @@ export function messageJson(
     item,
     created_at: row.createdAt.toISOString(),
   }
+}
+
+/*
+ * A row of `conversationMessages` as the shop's answers and its Messages page show it: the card of an
+ * `item` row made for the reader (an order card links the reader's own order page), so the operation
+ * and the page's props cannot differ (docs/09 §3.9).
+ */
+export function messageWithItemJson(
+  row: ConversationMessageWithItem,
+  reader: CardReader,
+  mediaBase: string
+): ConversationMessageJson {
+  return messageJson(row, row.item ? itemCardJson(row.item, reader, mediaBase) : null)
 }

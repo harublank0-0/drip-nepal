@@ -167,6 +167,7 @@ test.group('T-SEC-036 /admin/logistics props', () => {
       'current_shop',
       'checkout',
       'cart_count',
+      'chat',
       'request_id',
       'accounts',
     ])

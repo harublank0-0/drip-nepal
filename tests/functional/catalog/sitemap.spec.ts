@@ -132,6 +132,7 @@ test.group('T-CAT-006 the crawler headers', () => {
     const privatePages = [
       '/seller',
       '/account',
+      '/messages',
       '/admin',
       '/cart',
       '/checkout',
@@ -155,7 +156,16 @@ test.group('T-CAT-006 the crawler headers', () => {
     }
     const payments = await request('/payments/khalti/return')
     assert.equal(payments.headers.get('x-robots-tag'), 'noindex')
-    for (const path of ['/', '/men', '/c/t-shirts', '/search', '/robots.txt', '/accounts']) {
+    // A path that only starts with a private prefix's letters is not below it.
+    for (const path of [
+      '/',
+      '/men',
+      '/c/t-shirts',
+      '/search',
+      '/robots.txt',
+      '/accounts',
+      '/messagesfoo',
+    ]) {
       const response = await request(path)
       assert.isNull(response.headers.get('x-robots-tag'), path)
     }

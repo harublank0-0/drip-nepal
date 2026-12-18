@@ -966,6 +966,12 @@ const routes = {
     tokens: [{"old":"/account/security","type":0,"val":"account","end":""},{"old":"/account/security","type":0,"val":"security","end":""}],
     types: placeholder as Registry['account.security']['types'],
   },
+  'messages': {
+    methods: ["GET","HEAD"],
+    pattern: '/messages',
+    tokens: [{"old":"/messages","type":0,"val":"messages","end":""}],
+    types: placeholder as Registry['messages']['types'],
+  },
   'seller.overview': {
     methods: ["GET","HEAD"],
     pattern: '/seller/:shopSlug',
@@ -1025,6 +1031,18 @@ const routes = {
     pattern: '/seller/:shopSlug/orders/:shopOrderNumber',
     tokens: [{"old":"/seller/:shopSlug/orders/:shopOrderNumber","type":0,"val":"seller","end":""},{"old":"/seller/:shopSlug/orders/:shopOrderNumber","type":1,"val":"shopSlug","end":""},{"old":"/seller/:shopSlug/orders/:shopOrderNumber","type":0,"val":"orders","end":""},{"old":"/seller/:shopSlug/orders/:shopOrderNumber","type":1,"val":"shopOrderNumber","end":""}],
     types: placeholder as Registry['seller.order']['types'],
+  },
+  'seller.messages': {
+    methods: ["GET","HEAD"],
+    pattern: '/seller/:shopSlug/messages',
+    tokens: [{"old":"/seller/:shopSlug/messages","type":0,"val":"seller","end":""},{"old":"/seller/:shopSlug/messages","type":1,"val":"shopSlug","end":""},{"old":"/seller/:shopSlug/messages","type":0,"val":"messages","end":""}],
+    types: placeholder as Registry['seller.messages']['types'],
+  },
+  'seller.messages.conversation': {
+    methods: ["GET","HEAD"],
+    pattern: '/seller/:shopSlug/messages/:conversationId',
+    tokens: [{"old":"/seller/:shopSlug/messages/:conversationId","type":0,"val":"seller","end":""},{"old":"/seller/:shopSlug/messages/:conversationId","type":1,"val":"shopSlug","end":""},{"old":"/seller/:shopSlug/messages/:conversationId","type":0,"val":"messages","end":""},{"old":"/seller/:shopSlug/messages/:conversationId","type":1,"val":"conversationId","end":""}],
+    types: placeholder as Registry['seller.messages.conversation']['types'],
   },
   'admin.logistics': {
     methods: ["GET","HEAD"],

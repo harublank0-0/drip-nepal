@@ -6,6 +6,7 @@ const ShopController = () => import('#controllers/seller/shops/shop_controller')
 const ProductsController = () => import('#controllers/seller/catalog/products_controller')
 const InventoryController = () => import('#controllers/seller/inventory/inventory_controller')
 const OrdersController = () => import('#controllers/seller/orders/orders_controller')
+const MessagesController = () => import('#controllers/seller/messaging/messages_controller')
 
 /*
  * Seller pages (docs/08 §2.5), GET only (ADR-0004 decision 6), rendered in
@@ -17,10 +18,13 @@ const OrdersController = () => import('#controllers/seller/orders/orders_control
  * 404 page of an unknown slug (T-SEC-001). R1-S part 1a builds the
  * overview, 1b `/settings`, 1c `/shipping`, 2f-i the product list, the
  * new product and the product editor, 2f-iv-a `/inventory` and 2f-iv-b
- * `/inventory/:variantId`, a variant's stock history, and 6a the order list
+ * `/inventory/:variantId`, a variant's stock history, 6a the order list
  * and an order's page, whose number has the shape of a shop order's
  * (`SHOP_ORDER_NUMBER_PATTERN`), so any other segment is the router's 404
- * page and every other miss is the controller's, the same page. Each
+ * page and every other miss is the controller's, the same page, and chat part
+ * C2 the Messages page (`/messages` and `/messages/:conversationId`, a UUID,
+ * so any other segment is the router's 404 page and another shop's
+ * conversation is the controller's, docs/08 §2.5). Each
  * page's controller checks the permission and the status gate of the
  * operation that serves it (docs/07 §4.5 "Page routes"). Page routes keep
  * dotted names (docs/09 §4.3).
@@ -46,6 +50,11 @@ router
       .get('/orders/:shopOrderNumber', [OrdersController, 'show'])
       .as('order')
       .where('shopOrderNumber', { match: SHOP_ORDER_NUMBER_PATTERN })
+    router.get('/messages', [MessagesController, 'index']).as('messages')
+    router
+      .get('/messages/:conversationId', [MessagesController, 'index'])
+      .as('messages.conversation')
+      .where('conversationId', router.matchers.uuid())
   })
   .prefix('/seller/:shopSlug')
   .as('seller')

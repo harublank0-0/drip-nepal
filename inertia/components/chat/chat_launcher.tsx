@@ -1,0 +1,282 @@
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { router } from '@inertiajs/react'
+import { MessageCircleIcon } from 'lucide-react'
+import type { BackHold } from '@shared/ui/back_guard'
+import type { ChatEntry } from '@shared/ui/chat_thread'
+import { announce } from '~/lib/announce'
+import { backGuard } from '~/lib/back_guard'
+import { t } from '~/lib/i18n'
+import { cn } from '~/lib/utils'
+
+export type { ChatEntry } from '@shared/ui/chat_thread'
+
+/*
+ * Every chat entry point (docs/08 §3.1 "Chat", §4.3 `ChatLauncher`; docs/09 §13.12 rules 9 and
+ * 10; chat part C2): the Chat button in the shop links, the icon in the phone's buy bar, the link
+ * of the cart and of the delivery step. It is the only chat module a storefront or account page
+ * imports, and it imports nothing heavier than a button: its words are in `common.json`, and the
+ * window (`chat_window.tsx`, with its message list, composer, item card, `chat.json` and the live
+ * client) is a chunk loaded on its first press, so a visitor who never opens a chat downloads
+ * none of it (T-UI-012). The caller decides whether to render it (`chatEntryVisible`, T-UI-072).
+ *
+ * It owns what the window must not: Back. While the window is open it holds the back guard
+ * (`inertia/lib/back_guard.ts`, rules in `shared/ui/back_guard.ts`), which adds one history entry
+ * (the page's own state and URL again) and takes the `popstate` of Back, of the close button and
+ * of Escape before Inertia can hear it. Inertia answers every `popstate` by restoring the page
+ * from its history state with a new key, which remounts the page and loses a half-filled delivery
+ * form; and a listener added when the window opens would run after Inertia's, since the browser
+ * runs the listeners of `window` in the order they were added, so the guard's listener is added in
+ * the entry file before Inertia starts. Closing by the button or Escape asks the guard to drop the
+ * entry. A link followed inside the window closes it first and drops the entry, and only then
+ * visits, so Back from the new page returns to the page under the window. If the launcher unmounts
+ * while the window is open (the buy bar hides, the checkout moves on to its review step), the
+ * entry is dropped all the same, and a visit to another URL that something else starts lets go of
+ * Back and closes the window.
+ *
+ * Focus returns to the button that opened the window, or to the page's `<h1>` when that button
+ * is gone (the buy bar hides once the page's own button is in view); not after a link, whose
+ * visit moves focus to the new page's heading (§9.1).
+ *
+ * The `text` variant, the link-looking button of the cart and of the delivery step, is not called
+ * `link`: that is a `Button` variant that sets text in `--primary`, and T-UI-003 reads the name.
+ *
+ * The `row` variant is the Messages page's (`/messages`, docs/08 §2.4): one button that holds the
+ * row's content, which the page draws as `children`, and takes its accessible name from that
+ * content, never from an `aria-label`, which would replace the visible text and so fail WCAG 2.5.3
+ * (Label in Name). It adds only that branch and `onOpenChange` here, and no import (the one new
+ * name is a type), so a storefront page downloads a few bytes more for it, no new module, and the
+ * page gets the window's open, focus and Back logic as the other variants do. `onOpenChange(open)`
+ * tells the page when a window has opened and when it has closed, which the Messages page needs to
+ * read its list again once the window is gone, after the guard has dropped its history entry:
+ * `finish` is where both end, so it is called there, a tick later, once the event that ended the
+ * window is over, in every case where the launcher is still mounted (a followed link or a visit to
+ * another URL included, which may fail or be cancelled and leave the page where it was), and when
+ * the launcher unmounts with its window open, so the page never believes a window is open for
+ * ever. What to do about it is the page's: the Messages page reads only if it is still the list's
+ * URL.
+ */
+const loadWindow = () => import('~/components/chat/chat_window')
+const ChatWindow = lazy(loadWindow)
+
+type Opened = { entry: ChatEntry; origin: string; returnTo: string }
+
+// What the chunk's load looks like while `aria-busy` is set: dimmed, pulsing unless motion is reduced.
+const BUSY = 'aria-busy:cursor-progress aria-busy:opacity-60 motion-safe:aria-busy:animate-pulse'
+
+export function ChatLauncher({
+  entry,
+  variant,
+  label,
+  className,
+  children,
+  onOpenChange,
+}: {
+  entry: ChatEntry
+  variant: 'button' | 'icon' | 'text' | 'row'
+  // The words of the button or text, or the name of the icon; a default from `common.json` without
+  // it. A row takes its name from `children`.
+  label?: string
+  className?: string
+  // What a row holds, drawn by the page. The row is one button: nothing in it may be a link or a button.
+  children?: ReactNode
+  // The window opened (true) or closed (false), however it closed, the launcher unmounting with
+  // it open included.
+  onOpenChange?: (open: boolean) => void
+}) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const [opened, setOpened] = useState<Opened | null>(null)
+  const [loading, setLoading] = useState(false)
+  // The window's hold on Back, while it is open.
+  const hold = useRef<BackHold | null>(null)
+  const following = useRef(false)
+  const mounted = useRef(false)
+  const notify = useRef(onOpenChange)
+  const isOpen = opened !== null
+
+  useEffect(() => {
+    notify.current = onOpenChange
+  })
+
+  // Unmounting with the window open: the guard drops its history entry without Inertia hearing of it,
+  // and the page is told the window is gone, since `finish` needs a mounted launcher and would not
+  // (a page that kept a window open for ever would never read its list again). A tick later, as
+  // `finish` does, and nothing of this launcher's is set.
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      const held = hold.current
+      if (held === null) return
+      hold.current = null
+      held.abandon()
+      const tell = notify.current
+      window.setTimeout(() => tell?.(false), 0)
+    }
+  }, [])
+
+  // The window is gone: Back, a jump in history, or the guard letting go.
+  const finish = useCallback(() => {
+    hold.current = null
+    setOpened(null)
+    // A tick later: this may run inside the `popstate` of Back, which a read must not start in.
+    window.setTimeout(() => {
+      if (mounted.current) notify.current?.(false)
+    }, 0)
+  }, [])
+
+  // A visit to another URL that something else starts leaves the guard holding nothing and closes the window.
+  useEffect(() => {
+    if (!isOpen) return
+    return router.on('start', (event) => backGuard.visited(event.detail.visit.url.href))
+  }, [isOpen])
+
+  // Closes the window by dropping its history entry; `then` runs once it is gone.
+  function dismiss(then?: () => void) {
+    const done = () => {
+      finish()
+      then?.()
+    }
+    if (hold.current === null) done()
+    else hold.current.release(done)
+  }
+
+  function open() {
+    if (loading || isOpen) return
+    setLoading(true)
+    void loadWindow().then(
+      () => {
+        // The page changed while the chunk loaded: there is nothing to open over.
+        if (!mounted.current) return
+        const held = backGuard.hold(finish)
+        // Another window holds Back already: one entry, one window.
+        if (held === null) {
+          setLoading(false)
+          return
+        }
+        hold.current = held
+        following.current = false
+        setOpened({
+          entry,
+          origin: window.location.origin,
+          returnTo: `${window.location.pathname}${window.location.search}`,
+        })
+        setLoading(false)
+        notify.current?.(true)
+      },
+      () => {
+        setLoading(false)
+        announce(t('common.chat.open_failed'), 'assertive')
+      }
+    )
+  }
+
+  function restoreFocus() {
+    if (following.current) return
+    const button = trigger.current
+    if (button !== null && button.isConnected && button.getClientRects().length > 0) {
+      button.focus()
+      return
+    }
+    document.querySelector<HTMLElement>('#main h1')?.focus()
+  }
+
+  const shop = entry.shopName
+  let control
+  if (variant === 'icon') {
+    control = (
+      <button
+        ref={trigger}
+        type="button"
+        onClick={open}
+        aria-haspopup="dialog"
+        aria-busy={loading || undefined}
+        aria-label={label ?? t('common.chat.icon_name', { shop })}
+        className={cn(
+          'border-foreground hover:bg-muted focus-visible:outline-ring inline-flex size-11 items-center',
+          'justify-center rounded-md border focus-visible:outline-2 focus-visible:outline-offset-2',
+          BUSY,
+          className
+        )}
+      >
+        <MessageCircleIcon aria-hidden="true" className="size-5" />
+      </button>
+    )
+  } else if (variant === 'row') {
+    control = (
+      <button
+        ref={trigger}
+        type="button"
+        onClick={open}
+        aria-haspopup="dialog"
+        aria-busy={loading || undefined}
+        className={cn(
+          'focus-visible:outline-ring min-h-11 text-left focus-visible:outline-2',
+          'focus-visible:outline-offset-2',
+          BUSY,
+          className
+        )}
+      >
+        {children}
+      </button>
+    )
+  } else if (variant === 'text') {
+    control = (
+      <button
+        ref={trigger}
+        type="button"
+        onClick={open}
+        aria-haspopup="dialog"
+        aria-busy={loading || undefined}
+        className={cn(
+          'text-link underline underline-offset-4 focus-visible:outline-ring inline-flex min-h-11',
+          'items-center text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-2',
+          BUSY,
+          className
+        )}
+      >
+        {label ?? t('common.chat.link', { shop })}
+      </button>
+    )
+  } else {
+    control = (
+      <button
+        ref={trigger}
+        type="button"
+        onClick={open}
+        aria-haspopup="dialog"
+        aria-busy={loading || undefined}
+        className={cn(
+          'border-foreground hover:bg-muted focus-visible:outline-ring inline-flex min-h-11 items-center',
+          'gap-2 rounded-md border px-3 text-sm font-semibold focus-visible:outline-2',
+          'focus-visible:outline-offset-2 md:min-h-9',
+          BUSY,
+          className
+        )}
+      >
+        <MessageCircleIcon aria-hidden="true" className="size-4" />
+        {label ?? t('common.chat.button')}
+      </button>
+    )
+  }
+
+  return (
+    <>
+      {control}
+      {opened !== null ? (
+        <Suspense fallback={null}>
+          <ChatWindow
+            entry={opened.entry}
+            origin={opened.origin}
+            returnTo={opened.returnTo}
+            onDismiss={() => dismiss()}
+            onFollow={(href) => {
+              following.current = true
+              dismiss(() => router.visit(href))
+            }}
+            restoreFocus={restoreFocus}
+          />
+        </Suspense>
+      ) : null}
+    </>
+  )
+}

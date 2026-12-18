@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { usePage } from '@inertiajs/react'
+import { Head, usePage } from '@inertiajs/react'
 import type { Data } from '@generated/data'
 import { TooltipProvider } from '~/components/ui/tooltip'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '~/components/ui/sidebar'
@@ -9,6 +9,7 @@ import { SkipLink } from '~/components/common/skip_link'
 import { SignOutButton } from '~/components/common/sign_out_button'
 import { ThemeMenu } from '~/components/common/theme_menu'
 import { ControlDensityProvider } from '~/components/forms/control_size'
+import { useShopInbox } from '~/hooks/use_shop_inbox'
 import { t } from '~/lib/i18n'
 
 /*
@@ -25,14 +26,24 @@ import { t } from '~/lib/i18n'
  * tooltips are the only ones in the app, so `TooltipProvider` is here and not
  * in the root layout, which every storefront page carries. Form controls take
  * the dashboards' dense size from `md` (`ControlDensityProvider`, §6.4).
+ *
+ * Chat part C2 (docs/08 §2.5 "Messages in the seller area"): while the shared prop
+ * `chat.shop_channel` names the shop's inbox channel, the layout keeps the one live connection
+ * of the tab on it, on every seller page (`useShopInbox`), and a signal or a reconnect reloads
+ * `chat`, and the Messages page's own props, in the background. The count `chat.shop_unread`
+ * shows in the sidebar and as "(n) " before the document title (`pageTitle`, inertia/app.tsx).
+ * A page's own `<Head>` makes the title again only when its own title changes, so the empty
+ * `<Head>` below, keyed by the count, makes it again when only the count does.
  */
 export default function SellerLayout({ children }: { children: ReactNode }) {
   const { props } = usePage<Data.SharedProps>()
   const shop = props.current_shop
+  useShopInbox(shop ? props.chat.shop_channel : null)
   if (!shop) return <ControlDensityProvider density="compact">{children}</ControlDensityProvider>
   return (
     <ControlDensityProvider density="compact">
       <TooltipProvider>
+        <Head key={props.chat.shop_unread ?? 'none'} />
         <SidebarProvider className="h-svh">
           <SkipLink href="#main">{t('seller.layout.skip_main')}</SkipLink>
           {/* The navigation is in the page only from `md`; below it, it is a closed sheet. */}

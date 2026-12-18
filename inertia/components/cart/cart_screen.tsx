@@ -28,6 +28,7 @@ import {
   type RemovedRow,
 } from '@shared/ui/cart_notices'
 import { cartFailure, writeGate, type FailedOutcome } from '@shared/ui/cart_writes'
+import { chatEntryVisible } from '@shared/ui/chat_entry'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { announce } from '~/lib/announce'
@@ -37,6 +38,7 @@ import { TOUCH_BUTTON } from '~/lib/forms'
 import { EmptyState } from '~/components/common/empty_state'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import { CartLineItem } from '~/components/cart/cart_line'
+import { ChatLauncher } from '~/components/chat/chat_launcher'
 import { CheckoutReviewDialog } from '~/components/cart/checkout_review_dialog'
 import { ActionBar } from '~/components/common/action_bar'
 
@@ -75,6 +77,11 @@ import { ActionBar } from '~/components/common/action_bar'
  * - "Checkout" links to `/checkout`. While a line carries a blocking notice it
  *   opens `CheckoutReviewDialog` instead, with "Remove unavailable items" and
  *   "Review cart" (focus goes to the summary).
+ * - Chat (chat part C2; 08 §11.3 "Chat link"): under "Checkout", one text link for
+ *   each shop in the cart, opening the chat with `entry_point: cart`. A shop shows
+ *   one only where `chatEntryVisible` allows it: chat on (`chatEnabled`, the shared
+ *   prop) and the shop taking chats (`active`, the boolean each shop group carries). It is a link
+ *   in the summary, never in the phone's bottom bar (`ActionBar`).
  */
 type Answer = {
   item_count: number
@@ -101,7 +108,7 @@ function failureText(outcome: FailedOutcome, context: 'line' | 'product') {
   }
 }
 
-export function CartScreen({ cart }: { cart: Cart }) {
+export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boolean }) {
   // The page's content, whose primary button the phone's bottom bar stands in for.
   const scope = useRef<HTMLDivElement>(null)
   const mutation = useApiMutation()
@@ -132,6 +139,16 @@ export function CartScreen({ cart }: { cart: Cart }) {
   const groups = displayGroups(cart.shops, removed)
   const photoFirst = priorityPhotoLine(cart)
   const blocked = writeGate(updating, mutation.retryIn) !== 'open'
+  // The shops whose chat link shows under "Checkout".
+  const chatShops = cart.shops
+    .filter((group) =>
+      chatEntryVisible({
+        enabled: chatEnabled,
+        shopActive: group.shop.active ?? false,
+        place: 'cart',
+      })
+    )
+    .map((group) => group.shop)
 
   // The summary is announced once, when the page loads (08 §11.3 "Placement").
   const flaggedOnLoad = useRef(flagged.length)
@@ -548,6 +565,18 @@ export function CartScreen({ cart }: { cart: Cart }) {
                     <Link href="/checkout">{t('cart.checkout')}</Link>
                   </Button>
                 )}
+                {chatShops.length > 0 ? (
+                  <ul className="mt-3 flex flex-col">
+                    {chatShops.map((shop) => (
+                      <li key={shop.slug}>
+                        <ChatLauncher
+                          entry={{ entryPoint: 'cart', shopSlug: shop.slug, shopName: shop.name }}
+                          variant="text"
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
               </aside>
             ) : null}
           </div>

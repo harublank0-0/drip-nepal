@@ -27,7 +27,9 @@ import type { CheckoutAccount } from '~/components/checkout/checkout_types'
  * the location cascade; the return policy of each shop in the cart (by shop
  * slug); and the terms of use and privacy notice a guest accepts. There is no
  * quote in them: the page asks for it once it has rendered. The shared
- * `checkout.enabled` and `user` come from the layout's props.
+ * `checkout.enabled` and `user` come from the layout's props, and so does
+ * `chat.enabled`, the switch of the chat link under the delivery step's summary
+ * (chat part C2, T-UI-072).
  */
 type Props = InertiaProps<{
   cart: Cart
@@ -53,6 +55,7 @@ export default function CheckoutPage({
   seo,
   user,
   checkout,
+  chat,
 }: Props) {
   return (
     <>
@@ -68,6 +71,7 @@ export default function CheckoutPage({
         legalDocuments={legal_documents}
         userId={user ? String(user.id) : null}
         enabled={checkout.enabled}
+        chatEnabled={chat.enabled}
       />
     </>
   )

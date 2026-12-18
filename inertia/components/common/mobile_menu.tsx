@@ -4,6 +4,7 @@ import { MenuIcon, XIcon } from 'lucide-react'
 import { t } from '~/lib/i18n'
 import { useModalDialog } from '~/hooks/use_modal_dialog'
 import { AUDIENCES, type CurrentPage } from '~/components/common/category_menu'
+import { NewRepliesDot } from '~/components/common/new_replies_dot'
 import { ThemeChoice } from '~/components/common/theme_menu'
 import { Button } from '~/components/ui/button'
 
@@ -18,9 +19,20 @@ import { Button } from '~/components/ui/button'
  * its own row. Escape, the close button, a click on the backdrop and a
  * followed link close it, and focus goes back to the menu button; so does a
  * window that grows past `lg`, where the button is hidden. The button and the
- * sheet's links are 44 px high (08 §6.4); the sign-out button keeps its size.
+ * sheet's links are 44 px high (08 §6.4); the sign-out button keeps its size. While a customer has
+ * an unread answer from a shop (`newReplies`, chat part C2) the button carries a red dot, since
+ * the phone header has no room for another icon, and is named "Menu, new replies"; the sheet's
+ * "Messages" link, among the account links, carries the dot too.
  */
-export function MobileMenu({ current, account }: { current: CurrentPage; account: ReactNode }) {
+export function MobileMenu({
+  current,
+  account,
+  newReplies = false,
+}: {
+  current: CurrentPage
+  account: ReactNode
+  newReplies?: boolean
+}) {
   const trigger = useRef<HTMLButtonElement>(null)
   const { ref, open, show, close } = useModalDialog(trigger)
   const titleId = useId()
@@ -45,11 +57,16 @@ export function MobileMenu({ current, account }: { current: CurrentPage; account
         size="icon"
         aria-haspopup="dialog"
         aria-expanded={open}
-        className="size-11 lg:hidden over-hero:hover:bg-white/15 over-hero:hover:text-white over-hero:focus-visible:ring-white"
+        className="relative size-11 lg:hidden over-hero:hover:bg-white/15 over-hero:hover:text-white over-hero:focus-visible:ring-white"
         onClick={show}
       >
         <MenuIcon aria-hidden="true" className="size-5" />
-        <span className="sr-only">{t('storefront.header.menu')}</span>
+        {newReplies ? (
+          <NewRepliesDot className="ring-background absolute top-2.5 right-2.5 ring-2" />
+        ) : null}
+        <span className="sr-only">
+          {newReplies ? t('common.chat.menu_new') : t('storefront.header.menu')}
+        </span>
       </Button>
       <dialog
         ref={ref}

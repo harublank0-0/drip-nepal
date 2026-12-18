@@ -4,6 +4,7 @@ import { ORDER_NUMBER_PATTERN } from '#shared/constants/orders'
 
 const AccountController = () => import('#controllers/account/identity/account_controller')
 const OrdersController = () => import('#controllers/account/orders/orders_controller')
+const MessagesController = () => import('#controllers/storefront/messaging/messages_controller')
 
 /*
  * Account pages (docs/08 §2.4), GET only (ADR-0004 decision 6), rendered in
@@ -15,6 +16,11 @@ const OrdersController = () => import('#controllers/account/orders/orders_contro
  * order-complete page's matcher (`ORDER_NUMBER_PATTERN`), so any other
  * segment is the router's 404 page and every other miss is the controller's,
  * the same page. Page routes keep dotted names (docs/09 §4.3).
+ *
+ * The customer's Messages page, `/messages` (chat part C2, docs/08 §2.4), is an account page
+ * too, behind `auth` and rendered in the browser, so it sits here though its path is not under
+ * `/account`: a signed-out visit goes to `/login` first, with the page as `return_to`, whatever the
+ * chat switch says, and the controller answers the 404 page while chat is off.
  */
 router
   .group(() => {
@@ -30,3 +36,5 @@ router
   .prefix('/account')
   .as('account')
   .use(middleware.auth())
+
+router.get('/messages', [MessagesController, 'index']).as('messages').use(middleware.auth())

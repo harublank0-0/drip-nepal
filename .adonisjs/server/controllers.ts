@@ -100,6 +100,9 @@ export const controllers = {
       Inventory: () => import('#controllers/seller/inventory/inventory_controller'),
     },
     Logistics: () => import('#controllers/seller/logistics_controller'),
+    messaging: {
+      Messages: () => import('#controllers/seller/messaging/messages_controller'),
+    },
     orders: {
       Orders: () => import('#controllers/seller/orders/orders_controller'),
     },
@@ -119,6 +122,9 @@ export const controllers = {
     checkout: {
       CheckoutComplete: () => import('#controllers/storefront/checkout/checkout_complete_controller'),
       CheckoutPage: () => import('#controllers/storefront/checkout/checkout_page_controller'),
+    },
+    messaging: {
+      Messages: () => import('#controllers/storefront/messaging/messages_controller'),
     },
     orders: {
       Track: () => import('#controllers/storefront/orders/track_controller'),

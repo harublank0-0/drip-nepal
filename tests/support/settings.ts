@@ -44,3 +44,26 @@ export function failReads() {
     },
   }
 }
+
+/*
+ * Counts the connections the code under test asks the database for, until `restore` is called.
+ * Each query asks for one (`db.from`, `db.rawQuery`, and the default client of a cached setting's
+ * read), so the count is the number of queries made, which is what a test of "at most one query
+ * per render" needs. It runs the read as it would have run.
+ */
+export function countReads() {
+  const own = Object.hasOwn(db, 'connection')
+  const original = db.connection
+  const state = { reads: 0 }
+  db.connection = ((...args: unknown[]) => {
+    state.reads += 1
+    return (original as (...asked: unknown[]) => unknown).apply(db, args)
+  }) as typeof db.connection
+  return {
+    state,
+    restore: () => {
+      if (own) db.connection = original
+      else Reflect.deleteProperty(db, 'connection')
+    },
+  }
+}

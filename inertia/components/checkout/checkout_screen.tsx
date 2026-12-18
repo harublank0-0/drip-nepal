@@ -6,6 +6,7 @@ import type { Problem } from '@shared/api/problem'
 import { ORDER_LIMITS } from '@shared/constants/limits'
 import { formatNPR } from '@shared/format/money'
 import type { Cart } from '@shared/ui/cart_notices'
+import { chatEntryVisible } from '@shared/ui/chat_entry'
 import {
   blockersOf,
   changesBetween,
@@ -254,6 +255,7 @@ export function CheckoutScreen({
   legalDocuments,
   userId,
   enabled,
+  chatEnabled,
 }: {
   cart: Cart
   // The caller's latest order of the last 72 hours, or null (`placed_order`, 08 §11.4).
@@ -268,6 +270,8 @@ export function CheckoutScreen({
   userId: string | null
   // The shared `checkout.enabled` the layout's banner reads.
   enabled: boolean
+  // The shared `chat.enabled`: the switch of the chat link under the delivery step's summary.
+  chatEnabled: boolean
 }) {
   // The page's content, whose primary button the phone's bottom bar stands in for.
   const scope = useRef<HTMLDivElement>(null)
@@ -1133,11 +1137,24 @@ export function CheckoutScreen({
 
   // The two steps have the summary beside them; a panel that takes the page does not.
   const withSummary = !recovery && !placedLookup && !shownPanel && !waiting
+  // The shops whose chat link shows under the summary: on the delivery step only, and the rule,
+  // not this screen, keeps the review step free of it (docs/08 §11.4, T-UI-072).
+  const chatPlace = step === 'delivery' ? 'checkout_delivery' : 'checkout_review'
+  const chatShops = cart.shops
+    .filter((group) =>
+      chatEntryVisible({
+        enabled: chatEnabled,
+        shopActive: group.shop.active ?? false,
+        place: chatPlace,
+      })
+    )
+    .map((group) => group.shop)
   // A quote of an earlier address is stale on step 1, so the summary drops it there.
   const summaryProps = {
     cart,
     quote: step === 'review' ? quote : null,
     addressPending: step === 'delivery',
+    chatShops,
   }
 
   return (

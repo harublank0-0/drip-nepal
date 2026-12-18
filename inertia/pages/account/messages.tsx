@@ -1,0 +1,91 @@
+import { Head, usePage } from '@inertiajs/react'
+import { Link } from '@adonisjs/inertia/react'
+import type { CustomerConversation } from '@shared/ui/chat_thread'
+import type { InertiaProps } from '~/types'
+import { t } from '~/lib/chat_text'
+import { TOUCH_BUTTON } from '~/lib/forms'
+import { useListRefresh } from '~/hooks/use_list_refresh'
+import { Button } from '~/components/ui/button'
+import { EmptyState } from '~/components/common/empty_state'
+import { ConversationList } from '~/components/chat/conversation_list'
+
+/*
+ * `/messages` (docs/08 §2.4 `account/messages`, §3.1 "Chat"; 02 J-21 step 8; chat part C2),
+ * rendered in the browser in the account layout, behind `auth`, with encrypted history. Its props
+ * are one cursor page of `listMyConversations` (`conversations`, each what the operation answers)
+ * and the next page's cursor (`next_cursor`, null on the last page), from
+ * app/controllers/storefront/messaging/messages_controller.ts. With `chat_enabled` off the page is
+ * the 404 page.
+ *
+ * - The heading takes focus after a visit (`tabIndex={-1}`; the layout's `useHeadingFocus`, 08
+ *   §9.1).
+ * - A conversation opens in the chat window over the list (`ConversationList`, one `ChatLauncher`
+ *   for each row); focus comes back to its row when the window closes.
+ * - The page follows no live channel: it reads its props again when its tab is shown again and
+ *   when a chat window closes (`useListRefresh`), so a long list costs no `live_ip` point and the
+ *   account tab's dot follows (docs/09 §13.12 rule 1).
+ * - No conversation: "No messages yet" and a link to the shop (02 J-21 "Empty" row).
+ * - Cursors go forward only (08 §7.2), as on the order list: "Older conversations" opens the next
+ *   page (`?cursor=`), and a later page offers "Newest conversations" back to the first. A read
+ *   again keeps the page in the URL, so it never drops the page shown.
+ */
+type Props = InertiaProps<{
+  conversations: CustomerConversation[]
+  next_cursor: string | null
+}>
+
+export default function AccountMessages({ conversations, next_cursor: next }: Props) {
+  const onLaterPage = usePage().url.includes('cursor=')
+  const refresh = useListRefresh()
+  return (
+    <>
+      <Head title={t('chat.list.title')} />
+      <div className="max-w-2xl space-y-6">
+        <header className="space-y-2">
+          <h1
+            tabIndex={-1}
+            className="font-display text-4xl leading-tight font-semibold break-words outline-none md:text-5xl"
+          >
+            {t('chat.list.heading')}
+          </h1>
+          {conversations.length > 0 ? (
+            <p className="text-muted-foreground">{t('chat.list.intro')}</p>
+          ) : null}
+        </header>
+        {conversations.length === 0 ? (
+          <EmptyState
+            display
+            heading={t('chat.list.empty_heading')}
+            body={t('chat.list.empty_body')}
+          >
+            <Button asChild className={TOUCH_BUTTON}>
+              <Link href="/">{t('chat.list.empty_action')}</Link>
+            </Button>
+          </EmptyState>
+        ) : (
+          <ConversationList
+            conversations={conversations}
+            onOpenChange={(open) => refresh.windowChanged(open)}
+          />
+        )}
+        {next || onLaterPage ? (
+          <nav className="flex gap-4" aria-label={t('chat.list.pages')}>
+            {onLaterPage ? (
+              <Link href="/messages" className="text-link underline underline-offset-4">
+                {t('chat.list.newest')}
+              </Link>
+            ) : null}
+            {next ? (
+              <Link
+                href={`/messages?cursor=${encodeURIComponent(next)}`}
+                className="text-link underline underline-offset-4"
+              >
+                {t('chat.list.older')}
+              </Link>
+            ) : null}
+          </nav>
+        ) : null}
+      </div>
+    </>
+  )
+}

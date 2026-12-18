@@ -161,6 +161,9 @@ export type CartViewShop = {
   id: string
   slug: string
   name: string
+  // `shops.status`: only `cartPageJson` reads it, to tell the cart and checkout pages whether the
+  // shop takes chats (`chatEntryVisible`); the status itself reaches no page, and `getCart` has none.
+  status: string
   items: CartViewLine[]
   itemsSubtotalMinor: number
 }

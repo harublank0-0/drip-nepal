@@ -6,7 +6,9 @@ import { cartCountProp } from '#middleware/inertia_middleware'
 import { FACTORY_PASSWORD, UserFactory } from '#database/factories/user_factory'
 import { guestTokenHash, newGuestToken } from '#modules/cart/domain/guest_token'
 import { clientNetwork } from '#modules/platform/rate_limits'
+import { resetChatEnabledCache } from '#modules/platform/settings'
 import { world } from '#tests/support/catalog'
+import { setSetting } from '#tests/support/checkout'
 import { send, signIn, statusOf } from '#tests/support/courier_http'
 import {
   LOG_IN_PATH,
@@ -18,6 +20,7 @@ import {
   type Guest,
 } from '#tests/support/identity'
 import { useJobBoss } from '#tests/support/jobs'
+import { chatSwitchedOn } from '#tests/support/live'
 import { createOwnerShop, setShopStatus } from '#tests/support/shops'
 import { publishedPlain, publishedTee } from '#tests/support/storefront_products'
 
@@ -126,7 +129,7 @@ type CartProps = {
   version: number
   item_count: number
   shops: {
-    shop: { slug: string; name: string }
+    shop: { slug: string; name: string; active: boolean }
     items: {
       id: string
       variant_id: string
@@ -251,6 +254,15 @@ test.group('T-UI-052 the cart page', (group) => {
     assert.deepEqual(cart.items_subtotal, npr(539700))
     assert.equal(cart.item_count, 6)
     assert.deepEqual(cart.notices, [])
+    // Each shop says whether it takes chats, for the chat link (T-UI-072); `getCart` says nothing.
+    assert.deepEqual(
+      cart.shops.map((entry) => entry.shop.active),
+      [true, true]
+    )
+    const answer = await getCart(client)
+    for (const entry of answer.body.data.shops) {
+      assert.sameMembers(Object.keys(entry.shop), ['slug', 'name'])
+    }
     // Black M's image as `<img>` takes it, with no public store set up in the tests; no keys leak.
     assert.deepEqual(cart.shops[1].items[1].image, { alt: 'Black tee, back', src: '', srcset: '' })
     assert.notInclude(JSON.stringify(cart), 'srcset_keys')
@@ -352,6 +364,14 @@ test.group('T-UI-052 the cart page', (group) => {
       cart.shops.map((entry) => entry.items_subtotal.amount_minor),
       [399700, 0, 0]
     )
+    // The suspended shop does not take chats, which the chat link's rule reads (T-UI-072), and the
+    // page is told only that: a customer or a guest may not learn the shop's status (07 §4.4).
+    assert.deepEqual(
+      cart.shops.map((entry) => entry.shop.active),
+      [true, true, false]
+    )
+    assert.notMatch(JSON.stringify(cart), /suspended|closed|pending_review|rejected/)
+    assert.deepEqual(Object.keys(cart.shops[2].shop).sort(), ['active', 'name', 'slug'])
 
     const text = view.markup
     for (const expected of [
@@ -489,6 +509,48 @@ test.group('T-UI-052 the cart page', (group) => {
       []
     )
     assert.notInclude(second.markup, 'when your carts were combined')
+  })
+})
+
+test.group('T-UI-072 the chat link of the cart page', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
+  group.each.setup(chatSwitchedOn)
+  group.each.teardown(forgetMade)
+
+  test('T-UI-072 /cart shows a chat link under Checkout for each active shop, none for a suspended shop and none while chat is off', async ({
+    assert,
+  }) => {
+    const first = await tee()
+    const second = await world()
+    const plain = await publishedPlain(second, { priceMinor: 50000, onHand: 5 })
+    const client = await visitor()
+    assert.equal(await statusOf(add(client, first.wm, 1)), 200)
+    assert.equal(await statusOf(add(client, plain.variants.get('PL')!, 1)), 200)
+    // The link up to the end of its button, so "Shop 1" is not "Shop 10".
+    const link = (name: string) => `Chat with ${name}<`
+
+    // On, both shops active: a link for each, after the Checkout link.
+    const both = await html(client, '/cart')
+    assert.equal(both.status, 200)
+    for (const name of [first.w.shop.name, second.shop.name]) {
+      assert.equal(both.markup.split(link(name)).length - 1, 1, name)
+      assert.isAbove(both.markup.indexOf(link(name)), both.markup.indexOf('href="/checkout"'))
+    }
+
+    // One shop suspended: its link goes, the other stays.
+    await setShopStatus(second.shop.shopId, 'suspended')
+    const mixed = await html(client, '/cart')
+    assert.include(mixed.markup, link(first.w.shop.name))
+    assert.notInclude(mixed.markup, link(second.shop.name))
+
+    // Chat off: no link, and no list of links in the summary either.
+    await setSetting('chat_enabled', false)
+    resetChatEnabledCache()
+    const off = await html(client, '/cart')
+    assert.equal(off.status, 200)
+    assert.notInclude(off.markup, 'Chat with ')
   })
 })
 

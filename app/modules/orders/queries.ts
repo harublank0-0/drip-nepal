@@ -946,6 +946,8 @@ export type CustomerShopOrder = {
   status: ShopOrderStatus
   shopSlug: string
   shopName: string
+  // `shops.status` now: only `shopsActiveJson` reads it, to tell the account page whether the shop takes chats.
+  shopStatus: string
   social: SocialValues
   estMaxDays: number
   enteredAwaitingAcceptanceAt: Date | null
@@ -1012,6 +1014,7 @@ export async function customerOrder(
     est_max_days_snapshot: number
     shop_slug: string
     shop_name: string
+    shop_status: string
     whatsapp_e164: string | null
     instagram_handle: string | null
     tiktok_handle: string | null
@@ -1028,6 +1031,7 @@ export async function customerOrder(
       'so.est_max_days_snapshot',
       's.slug as shop_slug',
       's.name as shop_name',
+      's.status as shop_status',
       's.whatsapp_e164',
       's.instagram_handle',
       's.tiktok_handle',
@@ -1107,6 +1111,7 @@ export async function customerOrder(
         status: shopOrder.status,
         shopSlug: shopOrder.shop_slug,
         shopName: shopOrder.shop_name,
+        shopStatus: shopOrder.shop_status,
         social: socialValuesOf(shopOrder),
         estMaxDays: shopOrder.est_max_days_snapshot,
         enteredAwaitingAcceptanceAt: entered,

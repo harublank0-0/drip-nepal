@@ -6,6 +6,7 @@ import { TuyauProvider } from '@adonisjs/inertia/react'
 import { resolvePageComponent } from '@adonisjs/inertia/helpers'
 import { layoutFor } from '~/layouts/layout_for'
 import { loadCatalogsFor } from '~/lib/i18n'
+import { pageTitle, shopUnreadOf } from '@shared/ui/page_title'
 
 const appName = import.meta.env.VITE_APP_NAME || 'Drip Nepal'
 
@@ -13,7 +14,7 @@ const appName = import.meta.env.VITE_APP_NAME || 'Drip Nepal'
 export default function render(page: ReturnType<typeof usePage>) {
   return createInertiaApp({
     page,
-    title: (title) => (title ? `${title} - ${appName}` : appName),
+    title: (title, current) => pageTitle(title, appName, shopUnreadOf(current.props)),
     render: ReactDOMServer.renderToString,
     // Inertia 3.11's resolver type takes the component; the adapter's helper
     // returns its module.

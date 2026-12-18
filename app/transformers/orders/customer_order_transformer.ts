@@ -131,5 +131,21 @@ export function customerOrderJson(order: CustomerOrder, now: Date = new Date()) 
   }
 }
 
+/*
+ * The `shops_active` prop of `/account/orders/{orderNumber}`: for each package's shop, by the
+ * shop's slug, whether it takes chats (it is `active`), which the page's Chat button needs
+ * (docs/08 "Chat from the order page", `chatEntryVisible`, `T-UI-072`). A boolean and never the
+ * status: a customer may not learn whether a shop is suspended, closed or not yet open (docs/07
+ * §4.4, docs/06 §13.8), so this is where the status is turned into the one fact the page may
+ * have. It is a prop of the page beside `order`, not a member of the order: `getMyOrder` answers
+ * `ShopSummary` (slug and name) and the page's `order` stays exactly that answer (docs/09 §3.9).
+ * An order has one package for each shop, so the slug names a package's shop.
+ */
+export function shopsActiveJson(order: CustomerOrder): Record<string, boolean> {
+  return Object.fromEntries(
+    order.shopOrders.map((shopOrder) => [shopOrder.shopSlug, shopOrder.shopStatus === 'active'])
+  )
+}
+
 export type CustomerOrderJson = ReturnType<typeof customerOrderJson>
 export type MyOrderJson = ReturnType<typeof myOrderJson>

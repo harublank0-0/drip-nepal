@@ -2,12 +2,18 @@ import type { HttpContext } from '@adonisjs/core/http'
 import type { NextFn } from '@adonisjs/core/types/http'
 import BaseInertiaMiddleware from '@adonisjs/inertia/inertia_middleware'
 import { appUrl, support } from '#config/storefront'
-import { encryptsHistory, readsCartCount } from '#config/inertia'
+import { chatSurface, encryptsHistory, readsCartCount } from '#config/inertia'
 import { readCartOwner } from '#controllers/support/cart_cookie'
 import { parseTheme, THEME_COOKIE } from '#shared/ui/theme'
 import { cartItemCount } from '#modules/cart/queries'
 import { staffPermissions } from '#modules/identity/staff'
-import { checkoutStatus } from '#modules/platform/settings'
+import {
+  customerChatSummary,
+  shopInboxChannel,
+  shopUnreadConversations,
+} from '#modules/messaging/queries'
+import { chatEnabled, checkoutStatus } from '#modules/platform/settings'
+import { shopGateAllows, shopMay } from '#modules/shops/permissions'
 import { shopsOfUser } from '#modules/shops/queries'
 import { currentShopJson, myShopJson } from '#transformers/seller/seller_context_transformer'
 
@@ -80,6 +86,74 @@ export async function cartCountProp(ctx: HttpContext): Promise<number> {
       'cart_count could not be read'
     )
     return 0
+  }
+}
+
+/*
+ * The shared `chat` prop (docs/09 §13.12 rule 12; chat part C2; `T-SHOP-016`, `T-SHOP-017`):
+ * `enabled` is the chat switch as pages read it (`chatEnabled`, its 30-second cache, which never
+ * throws), and the three counts the layouts show:
+ * - `unread` and `has_conversations`, on storefront and account pages for a signed-in user: how
+ *   many of their conversations hold a shop message newer than their read mark, and whether they
+ *   have one at all, which shows the Messages entry (`customerChatSummary`, the caller's own);
+ * - `shop_unread`, on seller pages for a member holding `shop.messages.reply` whose shop's status
+ *   opens `messages_view`: how many of the shop's conversations hold a customer message newer
+ *   than the shop's read mark (`shopUnreadConversations`, in the shop `seller_context` resolved);
+ * - `shop_channel`, exactly where `shop_unread` is a number: the name of the shop's inbox channel
+ *   (`shopInboxChannel`, `chat/shops/{shopId}`), which the seller layout follows. No seller prop
+ *   holds the shop's ID, and the browser never builds the name.
+ * Everything else is `null` (`false` for `has_conversations`): a guest, the other kind of page,
+ * a member without the permission or a shop whose status closes the page, and the admin pages.
+ * A render makes one query at most, and none while chat is off, on admin pages or for a guest.
+ *
+ * Error pages render through share() as well, and their cause may be the database, so a failed
+ * read serves `enabled` with no counts and logs `inertia.chat_failed` with the error's class and
+ * nothing else: a message can quote a value, and a line about chat never carries a name, an
+ * address or an ID.
+ */
+export type ChatProp = {
+  enabled: boolean
+  unread: number | null
+  has_conversations: boolean
+  shop_unread: number | null
+  shop_channel: string | null
+}
+
+export async function chatProp(ctx: HttpContext): Promise<ChatProp> {
+  const enabled = await chatEnabled()
+  const none: ChatProp = {
+    enabled,
+    unread: null,
+    has_conversations: false,
+    shop_unread: null,
+    shop_channel: null,
+  }
+  if (!enabled) return none
+  const surface = chatSurface(ctx.request.url())
+  if (surface === 'admin') return none
+  const { auth, shop } = ctx as Partial<HttpContext>
+  try {
+    if (surface === 'seller') {
+      if (!shop || !shopMay(shop.actor, 'shop.messages.reply')) return none
+      if (!shopGateAllows(shop, 'messages_view')) return none
+      return {
+        ...none,
+        shop_unread: await shopUnreadConversations(shop.id),
+        shop_channel: shopInboxChannel(shop.id),
+      }
+    }
+    if (!auth?.user) return none
+    const summary = await customerChatSummary(auth.user.id)
+    return { ...none, unread: summary.unread, has_conversations: summary.total > 0 }
+  } catch (error) {
+    ctx.logger.error(
+      {
+        event: 'inertia.chat_failed',
+        error_class: error instanceof Error ? error.constructor.name : typeof error,
+      },
+      'the chat counts could not be read'
+    )
+    return none
   }
 }
 
@@ -187,6 +261,12 @@ export default class InertiaMiddleware extends BaseInertiaMiddleware {
        * which do not show the storefront header (`cartCountProp`).
        */
       cart_count: await cartCountProp(ctx),
+      /*
+       * Chat's switch and the counts its entries show (docs/09 §13.12 rule 12):
+       * the header's and the phone menu's Messages entry, the seller sidebar's
+       * count and its live connection (`chatProp`).
+       */
+      chat: await chatProp(ctx),
       // The reference support asks for (docs/08 §8.3).
       request_id: ctx.request.id() ?? null,
     }
