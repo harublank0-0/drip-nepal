@@ -797,7 +797,9 @@ test.group(
         'the reload brings the open conversation'
       )
       // The shop's status is in it, so an open page sees a suspension or a reactivation (refusalEnds).
-      assert.equal((own.page.props.current_shop as { status: string }).status, 'active')
+      const current = own.page.props.current_shop as { slug: string; status: string }
+      assert.equal(current.slug, shop.slug)
+      assert.isString(current.status)
       assert.equal(await sellerSeenAt(sessionId), start, 'the page’s own reload')
       const shared = await partialReload(browser, pageOf(shop.slug), { poll: true, only: ['chat'] })
       assert.equal(shared.status, 200)

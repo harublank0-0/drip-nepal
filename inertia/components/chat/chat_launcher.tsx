@@ -45,14 +45,15 @@ export type { ChatEntry } from '@shared/ui/chat_thread'
  * content, never from an `aria-label`, which would replace the visible text and so fail WCAG 2.5.3
  * (Label in Name). It adds only that branch and `onOpenChange` here, and no import (the one new
  * name is a type), so a storefront page downloads a few bytes more for it, no new module, and the
- * page gets the window's open, focus and Back logic as the other variants do. `onOpenChange(open)` tells the
- * page when a window has opened and when it has closed, which the Messages page needs to read its
- * list again once the window is gone, after the guard has dropped its history entry: `finish` is
- * where both end, so it is called there, a tick later, once the event that ended the window is
- * over, in every case where the launcher is still mounted (a followed link or a visit to another
- * URL included, which may fail or be cancelled and leave the page where it was), and when the
- * launcher unmounts with its window open, so the page never believes a window is open for ever.
- * What to do about it is the page's: the Messages page reads only if it is still the list's URL.
+ * page gets the window's open, focus and Back logic as the other variants do. `onOpenChange(open)`
+ * tells the page when a window has opened and when it has closed, which the Messages page needs to
+ * read its list again once the window is gone, after the guard has dropped its history entry:
+ * `finish` is where both end, so it is called there, a tick later, once the event that ended the
+ * window is over, in every case where the launcher is still mounted (a followed link or a visit to
+ * another URL included, which may fail or be cancelled and leave the page where it was), and when
+ * the launcher unmounts with its window open, so the page never believes a window is open for
+ * ever. What to do about it is the page's: the Messages page reads only if it is still the list's
+ * URL.
  */
 const loadWindow = () => import('~/components/chat/chat_window')
 const ChatWindow = lazy(loadWindow)
@@ -72,12 +73,14 @@ export function ChatLauncher({
 }: {
   entry: ChatEntry
   variant: 'button' | 'icon' | 'text' | 'row'
-  // The words of the button or text, or the name of the icon; a default from `common.json` without it. A row takes its name from `children`.
+  // The words of the button or text, or the name of the icon; a default from `common.json` without
+  // it. A row takes its name from `children`.
   label?: string
   className?: string
   // What a row holds, drawn by the page. The row is one button: nothing in it may be a link or a button.
   children?: ReactNode
-  // The window opened (true) or closed (false), however it closed, the launcher unmounting with it open included.
+  // The window opened (true) or closed (false), however it closed, the launcher unmounting with
+  // it open included.
   onOpenChange?: (open: boolean) => void
 }) {
   const trigger = useRef<HTMLButtonElement>(null)
