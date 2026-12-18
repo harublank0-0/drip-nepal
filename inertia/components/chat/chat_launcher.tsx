@@ -43,11 +43,11 @@ export type { ChatEntry } from '@shared/ui/chat_thread'
  * a storefront page downloads a few bytes more for it, no new module, and the page gets the
  * window's open, focus and Back logic as the other variants do. `onOpenChange(open)` tells the
  * page when a window has opened and when it has closed, which the Messages page needs to read its
- * list again once the window is gone, after the guard has dropped its history entry: `finish` is where both end, so it is called there, a tick
- * later, once the event that ended the window is over, in every case where the launcher is still
- * mounted (a followed link or a visit to another URL included, which may fail or be cancelled and
- * leave the page where it was). What to do about it is the page's: the Messages page reads only
- * if it is still the list's URL.
+ * list again once the window is gone, after the guard has dropped its history entry: `finish` is
+ * where both end, so it is called there, a tick later, once the event that ended the window is
+ * over, in every case where the launcher is still mounted (a followed link or a visit to another
+ * URL included, which may fail or be cancelled and leave the page where it was). What to do about
+ * it is the page's: the Messages page reads only if it is still the list's URL.
  */
 const loadWindow = () => import('~/components/chat/chat_window')
 const ChatWindow = lazy(loadWindow)

@@ -30,6 +30,11 @@ export function useListRefresh() {
   const [refresh] = useState(() =>
     createListRefresh({
       reload: (done) => {
+        // Not the list's address any more (a jump in history, a visit that ended elsewhere): read nothing.
+        if (window.location.pathname !== LIST_PATH) {
+          done()
+          return
+        }
         router.reload({
           only: READ,
           headers: { 'X-Poll': '1' },

@@ -568,7 +568,11 @@ test.group('T-SHOP-016 the Messages tab of the account pages (R19)', (group) => 
   }) => {
     const hook = code(await read('inertia/hooks/use_list_refresh.ts'))
     assert.include(hook, "const LIST_PATH = '/messages'")
-    assert.match(hook, /window\.location\.pathname !== LIST_PATH[\s\S]*?done\(\)/)
+    // Another address ends the run at once, before any read is made.
+    assert.match(
+      hook,
+      /if \(window\.location\.pathname !== LIST_PATH\) \{\s*done\(\)\s*return\s*\}\s*router\.reload/
+    )
     assert.include(hook, 'refresh.start()')
     assert.include(hook, 'refresh.stop()')
     const launcher = code(await read('inertia/components/chat/chat_launcher.tsx'))
