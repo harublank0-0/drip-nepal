@@ -3,10 +3,12 @@ import { ShopLinks } from '~/components/common/shop_links'
 import { Link } from '@adonisjs/inertia/react'
 import { formatDateTime } from '@shared/format/date'
 import { formatNPR } from '@shared/format/money'
+import { chatEntryVisible } from '@shared/ui/chat_entry'
 import { shipmentStageOf, type TrackedOrderStatus } from '@shared/ui/order_tracking'
 import { orderStatusLabel, t, type OrderStatus } from '~/lib/orders_text'
 import { t as shopText } from '~/lib/i18n'
 import { eventLabel } from '~/lib/track_text'
+import { ChatLauncher, type ChatEntry } from '~/components/chat/chat_launcher'
 import { LineThumb } from '~/components/checkout/line_thumb'
 import { Card, CardContent, CardHeader } from '~/components/ui/card'
 import { Separator } from '~/components/ui/separator'
@@ -36,6 +38,12 @@ import { OrderHelp } from '~/components/track/order_help'
  *   landmark, the ward and local level, the district and province); the grand
  *   total, "to pay in cash" only for cash on delivery with no package cancelled
  *   or rejected, as the order-complete page words it; and the support contact.
+ * - Chat (chat part C2; 08 "Chat from the order page"): a Chat button first in
+ *   each package's row of shop links, asking about that package (`entry_point:
+ *   order`), where `chatEntryVisible` allows it: chat on (`chatEnabled`, the shared
+ *   prop) and the package's shop `active` (`shopStatuses`, the page's second prop,
+ *   beside `order`, which stays exactly `getMyOrder`'s answer). The row shows with
+ *   the button although the shop has no social link.
  */
 type Money = { amount_minor: number; currency: string }
 
@@ -135,9 +143,12 @@ function PackageTimeline({
 function PackageCard({
   shopOrder,
   orderNumber,
+  chat,
 }: {
   shopOrder: CustomerShopOrder
   orderNumber: string
+  // The Chat button's entry, or null where it does not show.
+  chat: ChatEntry | null
 }) {
   const headingId = `package-${shopOrder.number}`
   const cancelled = ENDED.has(shopOrder.status)
@@ -157,6 +168,7 @@ function PackageCard({
             social={shopOrder.shop_social}
             shop={shopOrder.shop.name}
             message={shopText('common.shop_links.about_order', { number: shopOrder.number })}
+            chat={chat ? <ChatLauncher entry={chat} variant="button" /> : null}
           />
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -248,7 +260,16 @@ function DeliveryAddress({ address }: { address: CustomerOrder['shipping_address
   )
 }
 
-export function CustomerOrderView({ order }: { order: CustomerOrder }) {
+export function CustomerOrderView({
+  order,
+  shopStatuses,
+  chatEnabled,
+}: {
+  order: CustomerOrder
+  // Each package's shop's status by the shop's slug (the page's `shop_statuses`).
+  shopStatuses: Record<string, string>
+  chatEnabled: boolean
+}) {
   const allSent = order.shop_orders.every((shopOrder) => !ENDED.has(shopOrder.status))
   // Cash is still to pay only while a package's COD payment waits for collection.
   const cashDue = order.shop_orders.some(
@@ -275,7 +296,25 @@ export function CustomerOrderView({ order }: { order: CustomerOrder }) {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-start lg:gap-6">
         <div className="flex min-w-0 flex-col gap-4">
           {order.shop_orders.map((shopOrder) => (
-            <PackageCard key={shopOrder.number} shopOrder={shopOrder} orderNumber={order.number} />
+            <PackageCard
+              key={shopOrder.number}
+              shopOrder={shopOrder}
+              orderNumber={order.number}
+              chat={
+                chatEntryVisible({
+                  enabled: chatEnabled,
+                  shopStatus: shopStatuses[shopOrder.shop.slug] ?? null,
+                  place: 'order',
+                })
+                  ? {
+                      entryPoint: 'order',
+                      shopSlug: shopOrder.shop.slug,
+                      shopName: shopOrder.shop.name,
+                      shopOrderNumber: shopOrder.number,
+                    }
+                  : null
+              }
+            />
           ))}
         </div>
         <div className="flex min-w-0 flex-col gap-4">

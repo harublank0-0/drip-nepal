@@ -14,6 +14,7 @@ import {
 import { testBrowser } from '#tests/support/browser'
 import { cacheControl, html, visit, type Page } from '#tests/support/inertia_pages'
 import { useJobBoss } from '#tests/support/jobs'
+import { setShopStatus } from '#tests/support/shops'
 
 /*
  * The account's order pages, `/account/orders` and `/account/orders/{orderNumber}`
@@ -147,6 +148,37 @@ test.group('T-ORD-015 the account order pages', (group) => {
     assert.equal(visited.page.component, 'account/order')
     assert.include(cacheControl(visited), 'no-store')
     assert.deepEqual(visited.page.props.order, api.body.data)
+  })
+
+  test('T-ORD-015 /account/orders/{number} carries each package’s shop status beside `order`, which stays exactly getMyOrder’s answer (T-UI-072)', async ({
+    assert,
+  }) => {
+    const placed = await placedAccountOrder()
+    const path = pagePathOf(placed.number)
+    const slug = placed.w.shop.slug
+
+    const api = await call(placed.client, 'GET', apiPathOf(placed.number))
+    assert.equal(api.status, 200, api.text)
+    // The API's shop is `ShopSummary`: no status. The page's second prop holds it.
+    assert.deepEqual(api.body.data.shop_orders[0].shop, { slug, name: placed.w.shop.name })
+    const view = await html(placed.client, path)
+    assert.deepEqual(view.page?.props.shop_statuses, { [slug]: 'active' })
+    assert.deepEqual(view.page?.props.order, api.body.data)
+
+    // A shop that is no longer active says so on the next read, as a visit too.
+    await setShopStatus(placed.w.shop.shopId, 'suspended')
+    const after = await call(placed.client, 'GET', apiPathOf(placed.number))
+    const suspended = await html(placed.client, path)
+    assert.deepEqual(suspended.page?.props.shop_statuses, { [slug]: 'suspended' })
+    assert.deepEqual(suspended.page?.props.order, after.body.data)
+    const visited = await visit(placed.client, path)
+    assert.deepEqual(visited.page.props.shop_statuses, { [slug]: 'suspended' })
+
+    // Another customer gets the 404 page with no status of the shop.
+    const other = await customer()
+    const miss = await html(other.client, path)
+    assert.equal(miss.status, 404)
+    assert.notProperty(miss.page!.props, 'shop_statuses')
   })
 
   test('T-ORD-015 /account/orders/{number} is the 404 page for another customer, an unknown number and a malformed one [T-SEC-002]', async ({

@@ -3,6 +3,7 @@ import type { Assert } from '@japa/assert'
 import db from '@adonisjs/lucid/services/db'
 import { appUrl } from '#config/storefront'
 import { recentPlacedOrder } from '#modules/orders/queries'
+import { resetChatEnabledCache } from '#modules/platform/settings'
 import { LEGAL_DOCUMENTS, LEGAL_DOCUMENT_SLUGS } from '#modules/platform/legal_documents'
 import { legalDocumentLinkJson } from '#transformers/legal_document_transformer'
 import { testBrowser } from '#tests/support/browser'
@@ -21,6 +22,7 @@ import {
   guestPlaceBody,
   placeBody,
   savedAddress,
+  setSetting,
   tee,
   tokenOf,
   visitor,
@@ -28,6 +30,7 @@ import {
 import { key } from '#tests/support/courier_http'
 import type { Guest } from '#tests/support/identity'
 import { useJobBoss } from '#tests/support/jobs'
+import { chatSwitchedOn } from '#tests/support/live'
 import {
   insertGuestOrder,
   insertLocation,
@@ -101,7 +104,11 @@ type AddressProps = {
 type CartProps = {
   version: number
   item_count: number
-  shops: { items: { id: string }[]; items_subtotal: Money }[]
+  shops: {
+    shop: { slug: string; name: string; status: string }
+    items: { id: string }[]
+    items_subtotal: Money
+  }[]
 }
 
 // A page as a first visit gets it: the status, the headers, the markup without the page's data, and that data.
@@ -530,6 +537,82 @@ async function guestPlaces() {
   if (response.status !== 201) throw new Error(`placeOrder answered ${response.status}`)
   return { t, client, number: response.body.data.number as string }
 }
+
+test.group('T-UI-072 the chat link of the checkout page', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
+  group.each.setup(chatSwitchedOn)
+  group.each.teardown(forgetMade)
+
+  // The link as the page words it, up to the end of its button (so "Shop 1" is not "Shop 10"); the
+  // phone's summary and the desktop's both carry it.
+  const count = (markup: string, name: string) => markup.split(`Chat with ${name}<`).length - 1
+
+  test('T-UI-072 the delivery step shows a chat link under the summary for each active shop, never for a suspended shop, and none while chat is off', async ({
+    assert,
+  }) => {
+    const first = await tee()
+    const second = await world()
+    const plain = await publishedPlain(second, { priceMinor: 50000, onHand: 5 })
+    const guest = await visitor()
+    await addLine(guest, first.bm, 1)
+    await addLine(guest, plain.variants.get('PL')!, 1)
+    tokenOf(guest)
+
+    // A guest is on step 1. Each shop has its link in the summary below `lg` and in the one from it.
+    const open = await html(guest, PATH)
+    assert.equal(open.status, 200)
+    const statuses = (view: typeof open) =>
+      Object.fromEntries(
+        (propsOf(view.page).cart as CartProps).shops.map((entry) => [
+          entry.shop.slug,
+          entry.shop.status,
+        ])
+      )
+    assert.deepEqual(statuses(open), {
+      [first.w.shop.slug]: 'active',
+      [second.shop.slug]: 'active',
+    })
+    assert.equal(count(open.markup, first.w.shop.name), 2)
+    assert.equal(count(open.markup, second.shop.name), 2)
+
+    // One shop suspended: its line is unavailable, the page still opens, and its link is gone.
+    await setShopStatus(second.shop.shopId, 'suspended')
+    const mixed = await html(guest, PATH)
+    assert.equal(mixed.status, 200)
+    assert.deepEqual(statuses(mixed), {
+      [first.w.shop.slug]: 'active',
+      [second.shop.slug]: 'suspended',
+    })
+    assert.equal(count(mixed.markup, first.w.shop.name), 2)
+    assert.equal(count(mixed.markup, second.shop.name), 0)
+
+    // Chat off: no link at all.
+    await setSetting('chat_enabled', false)
+    resetChatEnabledCache()
+    const off = await html(guest, PATH)
+    assert.equal(off.status, 200)
+    assert.notInclude(off.markup, 'Chat with ')
+  })
+
+  test('T-UI-072 the review step has no chat link, whatever the switch and the shop', async ({
+    assert,
+  }) => {
+    // With no saved address the customer is on step 1 and the link is there.
+    const s = await userWithCart()
+    const delivery = await html(s.client, PATH)
+    assert.equal(delivery.status, 200)
+    assert.equal(count(delivery.markup, s.w.shop.name), 2)
+
+    // With one the page opens on the review (08 §11.4), where there is none.
+    await savedAddress(s.client)
+    const review = await html(s.client, PATH)
+    assert.equal(review.status, 200)
+    assert.equal((propsOf(review.page).cart as CartProps).shops[0].shop.status, 'active')
+    assert.notInclude(review.markup, 'Chat with ')
+  })
+})
 
 test.group('T-CHK-019 the checkout page after an order was placed', (group) => {
   group.setup(async () => {

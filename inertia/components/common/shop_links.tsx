@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { shopLinks, type SocialPlatform, type SocialValues } from '@shared/ui/social_links'
 import { t } from '~/lib/i18n'
 import { cn } from '~/lib/utils'
@@ -8,6 +9,13 @@ import { cn } from '~/lib/utils'
  * when it has none. Each opens in a new tab. WhatsApp starts with `message`,
  * so the shop knows what is asked about. The logos are from Simple Icons (CC0),
  * each beside its name.
+ *
+ * `chat` is the Chat button (chat part C2; docs/08 §3.1 "Chat"), first in the row.
+ * The caller builds it, and only where `chatEntryVisible` allows it (the product
+ * page and the account order page), so this file imports no chat module and the
+ * tracking and order-complete pages, which use these links too, carry none. With a
+ * Chat button the row shows although the shop has no social link; with neither it
+ * is nothing at all.
  */
 const ICON: Record<SocialPlatform, string> = {
   whatsapp:
@@ -31,21 +39,25 @@ export function ShopLinks({
   social,
   shop,
   message,
+  chat,
   className,
 }: {
   social: SocialValues
   // The shop's name, which names the list.
   shop: string
   message: string
+  // The Chat button, first in the row; null or left out where chat does not show.
+  chat?: ReactNode
   className?: string
 }) {
   const links = shopLinks(social, message)
-  if (links.length === 0) return null
+  if (links.length === 0 && !chat) return null
   return (
     <ul
       aria-label={t('common.shop_links.label', { shop })}
       className={cn('flex flex-wrap gap-2', className)}
     >
+      {chat ? <li>{chat}</li> : null}
       {links.map(({ platform, href }) => (
         <li key={platform}>
           <a

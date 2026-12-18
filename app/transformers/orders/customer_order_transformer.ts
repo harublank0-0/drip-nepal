@@ -131,5 +131,19 @@ export function customerOrderJson(order: CustomerOrder, now: Date = new Date()) 
   }
 }
 
+/*
+ * The `shop_statuses` prop of `/account/orders/{orderNumber}`: each package's shop's status by
+ * the shop's slug, which the page's Chat button needs (docs/08 "Chat from the order page",
+ * `chatEntryVisible`, `T-UI-072`). It is a prop of the page beside `order`, not a member of the
+ * order: `getMyOrder` answers `ShopSummary` (slug and name) and the page's `order` stays exactly
+ * that answer (docs/09 §3.9), so the API contract does not change for a page's sake. An order has
+ * one package for each shop, so the slug names a package's shop.
+ */
+export function shopStatusesJson(order: CustomerOrder): Record<string, string> {
+  return Object.fromEntries(
+    order.shopOrders.map((shopOrder) => [shopOrder.shopSlug, shopOrder.shopStatus])
+  )
+}
+
 export type CustomerOrderJson = ReturnType<typeof customerOrderJson>
 export type MyOrderJson = ReturnType<typeof myOrderJson>

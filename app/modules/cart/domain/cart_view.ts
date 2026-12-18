@@ -161,6 +161,9 @@ export type CartViewShop = {
   id: string
   slug: string
   name: string
+  // `shops.status`: the cart and checkout pages carry it for the chat link's rule
+  // (`chatEntryVisible`, `cartPageJson`); `getCart` does not.
+  status: string
   items: CartViewLine[]
   itemsSubtotalMinor: number
 }

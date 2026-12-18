@@ -298,6 +298,7 @@ export async function cartView(
         id: line.shop_id,
         slug: line.shop_slug,
         name: line.shop_name,
+        status: line.shop_status,
         items: [],
         itemsSubtotalMinor: assessment.shopSubtotalsMinor.get(line.shop_id) ?? 0,
       }

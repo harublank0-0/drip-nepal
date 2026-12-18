@@ -7,6 +7,7 @@ import { Link } from '@adonisjs/inertia/react'
 import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react'
 import { discountPercent, formatNPR } from '@shared/format/money'
 import { LOW_STOCK } from '@shared/ui/buy_bar'
+import { chatEntryVisible } from '@shared/ui/chat_entry'
 import {
   axisStates,
   choose,
@@ -26,6 +27,7 @@ import { AddToCart, selectPrompt, useAddToCart } from '~/components/catalog/add_
 import { ServiceSummary } from '~/components/catalog/service_summary'
 import { StickyBuyBar } from '~/components/catalog/sticky_buy_bar'
 import { StockBadge } from '~/components/catalog/stock_badge'
+import { ChatLauncher, type ChatEntry } from '~/components/chat/chat_launcher'
 
 /*
  * The storefront product page `/p/{slug}-{publicId}` (docs/08 §2.2, §3.1,
@@ -63,6 +65,12 @@ import { StockBadge } from '~/components/catalog/stock_badge'
  * price and the button (`StickyBuyBar`) shows while that button is out of view.
  * The description and the details are native disclosures at the foot of the
  * buy column (redesign 2), so the photos have the other column to themselves.
+ *
+ * Chat (chat part C2; 08 §3.1 "Chat"): while chat is on (the shared `chat.enabled`)
+ * a Chat button comes first in the shop's links, even when the shop has none, and on
+ * a phone a chat icon comes first in the bar. A product on sale has an `active` shop,
+ * which `chatEntryVisible` is told; it asks about this product, with its title and
+ * first photo (`ChatEntry`).
  */
 type Money = { amount_minor: number; currency: string }
 
@@ -160,7 +168,7 @@ function weightText(product: Product) {
     : t('storefront.product.weight_range', { min, max })
 }
 
-export default function ProductPage({ product, selection: linked, seo }: Props) {
+export default function ProductPage({ product, selection: linked, seo, chat }: Props) {
   const axes = product.option_axes
   const [selection, setSelection] = useState<Selection>(() =>
     selectionOf(axes, product.variants.find((variant) => variant.id === linked.variant_id) ?? null)
@@ -181,6 +189,26 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
   const linkedSoldOut = product.variants.find(
     (variant) => variant.id === linked.sold_out_variant_id
   )
+  const firstImage = product.media[0]
+  const chatEntry: ChatEntry = {
+    entryPoint: 'product',
+    shopSlug: product.shop.slug,
+    shopName: product.shop.name,
+    productPublicId: product.public_id,
+    productTitle: product.title,
+    // A product without an image store (the tests, a local server) has an empty `src`: no photo.
+    photo: firstImage?.src ? { src: firstImage.src, alt: firstImage.alt } : null,
+  }
+  const chatInLinks = chatEntryVisible({
+    enabled: chat.enabled,
+    shopStatus: 'active',
+    place: 'product',
+  })
+  const chatInBar = chatEntryVisible({
+    enabled: chat.enabled,
+    shopStatus: 'active',
+    place: 'buy_bar',
+  })
   const { buy, buttonRef, soldOutRef } = useAddToCart({
     axes,
     variants: product.variants,
@@ -341,6 +369,7 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
                   title: product.title,
                   url: seo.canonical,
                 })}
+                chat={chatInLinks ? <ChatLauncher entry={chatEntry} variant="button" /> : null}
               />
             </div>
             <div className="flex flex-col gap-1">
@@ -409,6 +438,7 @@ export default function ProductPage({ product, selection: linked, seo }: Props) 
           buy={buy}
           buttonRef={buttonRef}
           soldOutRef={soldOutRef}
+          chat={chatInBar ? chatEntry : null}
           price={{
             min: { amount_minor: min, currency },
             max: { amount_minor: max, currency },

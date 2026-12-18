@@ -61,14 +61,20 @@ export function cartJson(view: CartView) {
  * part 4c): `cartJson`, as `getCart` answers it, with each line's image as
  * `<img>` takes it (`alt`, `src` and `srcset` from the public bucket's base
  * URL, as the listing cards and the product page have them), so the page
- * builds no URL in the browser.
+ * builds no URL in the browser. Each shop also carries its `status`, which the
+ * chat link of the cart and of the checkout's delivery step needs (docs/08
+ * §3.1 "Chat", `chatEntryVisible`, `T-UI-072`); `getCart` does not answer it,
+ * since `ShopSummary` has no such member. The checkout page reads the cart
+ * through this too, so it gains no query.
  */
 export function cartPageJson(view: CartView, mediaBase: string) {
   const cart = cartJson(view)
   return {
     ...cart,
-    shops: cart.shops.map((group) => ({
+    // `cartJson` lists `view.shops` in order, so the group and its shop share an index.
+    shops: cart.shops.map((group, index) => ({
       ...group,
+      shop: { ...group.shop, status: view.shops[index].status },
       items: group.items.map(({ image, ...line }) => ({
         ...line,
         image: image ? { alt: image.alt, ...imageSources(image.srcset_keys, mediaBase) } : null,

@@ -7,6 +7,7 @@ import { cn } from '~/lib/utils'
 import { Button } from '~/components/ui/button'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import { PriceTag } from '~/components/catalog/price_tag'
+import { ChatLauncher, type ChatEntry } from '~/components/chat/chat_launcher'
 import {
   AddedLine,
   Failure,
@@ -30,6 +31,12 @@ import {
  * so the footer's links are never under the bar. The safe area of a
  * notched phone is added by `bottom-bar-safe` (`viewport-fit=cover`). Nothing
  * animates.
+ *
+ * Chat (chat part C2; 08 §3.1 "Chat"): when the page passes an entry, a chat icon
+ * comes first on the row, before the price and the button, so the three stay on one
+ * row at 320 px with 44 px targets (checked in a browser, T-UI-072). The notice has
+ * no such row, so it has no icon. While the bar is out of the page its launcher is
+ * too; the page's own Chat button in the shop links is still there.
  */
 type Money = { amount_minor: number; currency: string }
 
@@ -53,6 +60,7 @@ export function StickyBuyBar({
   buy,
   buttonRef,
   soldOutRef,
+  chat,
   price,
 }: {
   buy: AddToCartControl
@@ -60,6 +68,8 @@ export function StickyBuyBar({
   // out, the "Sold out" line that stands in its place.
   buttonRef: RefObject<HTMLButtonElement | null>
   soldOutRef: RefObject<HTMLDivElement | null>
+  // What the icon asks about; null where `chatEntryVisible` says no (chat off).
+  chat: ChatEntry | null
   price: { min: Money; max: Money; compareAt: Money | null }
 }) {
   const inView = useInView(buy.state.kind === 'sold_out' ? soldOutRef : buttonRef)
@@ -105,7 +115,8 @@ export function StickyBuyBar({
           )}
           <RateLimitNotice id={rateLimitId} seconds={buy.retryIn} />
           {bar.kind === 'notice' ? null : (
-            <div className="flex items-center gap-3">
+            <div className={cn('flex items-center', chat ? 'gap-2' : 'gap-3')}>
+              {chat ? <ChatLauncher entry={chat} variant="icon" className="shrink-0" /> : null}
               <div className="min-w-0 flex-1 text-base">
                 <PriceTag min={price.min} max={price.max} compareAt={price.compareAt} />
               </div>
@@ -114,7 +125,7 @@ export function StickyBuyBar({
                 size="lg"
                 aria-disabled={buy.pending || buy.retryIn > 0 || undefined}
                 aria-describedby={buy.retryIn > 0 ? rateLimitId : undefined}
-                className={cn(LOOK_DISABLED, 'h-12 shrink-0 px-6 text-base')}
+                className={cn(LOOK_DISABLED, 'h-12 shrink-0 text-base', chat ? 'px-4' : 'px-6')}
                 onClick={() => void buy.press()}
               >
                 {bar.kind === 'select'

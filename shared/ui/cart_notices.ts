@@ -39,7 +39,9 @@ export type CartLine = {
   available_capped: number
 }
 
-export type CartShopRef = { slug: string; name: string }
+// `status` is the shop's, which the cart and checkout pages carry for the chat link's rule
+// (`chatEntryVisible`); `getCart` does not answer it, and a row of a removed line leaves it out.
+export type CartShopRef = { slug: string; name: string; status?: string }
 
 export type CartGroup = { shop: CartShopRef; items: CartLine[]; items_subtotal: Money }
 

@@ -2,7 +2,11 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
 import { listRequest, pathWithoutRefused, type ListRequest } from '#controllers/support/cursor'
 import { customerOrder, myOrders } from '#modules/orders/queries'
-import { customerOrderJson, myOrderJson } from '#transformers/orders/customer_order_transformer'
+import {
+  customerOrderJson,
+  myOrderJson,
+  shopStatusesJson,
+} from '#transformers/orders/customer_order_transformer'
 
 /*
  * The account's order pages (docs/08 §2.4 `/account/orders` and
@@ -29,7 +33,10 @@ import { customerOrderJson, myOrderJson } from '#transformers/orders/customer_or
  *   are the same 404 page, with no data in its props (T-SEC-002). A number of the
  *   wrong shape never reaches this controller: the route's pattern answers 404.
  *   A signed-out visit is sent to `/login` with the page as `return_to` (`auth`),
- *   which is where the account's order-placed email links.
+ *   which is where the account's order-placed email links. The page's second prop,
+ *   `shop_statuses` (`shopStatusesJson`), gives each package's shop's status for the
+ *   Chat button (docs/08 "Chat from the order page", `T-UI-072`); it comes from the
+ *   same read, and `order` stays exactly the operation's answer.
  */
 export default class OrdersController {
   async index(ctx: HttpContext) {
@@ -64,6 +71,9 @@ export default class OrdersController {
     const number = String(ctx.params.orderNumber)
     const order = await customerOrder(number, ctx.auth.getUserOrFail().id)
     if (!order) throw new DomainError('NOT_FOUND')
-    return ctx.inertia.render('account/order', { order: customerOrderJson(order) })
+    return ctx.inertia.render('account/order', {
+      order: customerOrderJson(order),
+      shop_statuses: shopStatusesJson(order),
+    })
   }
 }

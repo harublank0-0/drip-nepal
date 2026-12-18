@@ -3,6 +3,7 @@ import { formatNPR } from '@shared/format/money'
 import { blockingNotices, quantityLocked, type Cart, type CartLine } from '@shared/ui/cart_notices'
 import { lineProblems, type Quote } from '@shared/ui/checkout_review'
 import { t } from '~/lib/checkout_text'
+import { ChatLauncher } from '~/components/chat/chat_launcher'
 import { LineThumb, photosByLine } from '~/components/checkout/line_thumb'
 import { cn } from '~/lib/utils'
 
@@ -16,6 +17,13 @@ import { cn } from '~/lib/utils'
  * nothing is added up here (T-SEC-003). A line the total leaves out (sold out,
  * no longer offered, or of a shop that does not deliver) says so instead of
  * showing an amount.
+ *
+ * On the delivery step a chat link for each shop comes under the summary (chat part C2; 08
+ * §11.4 "Chat link on the delivery step"): below `lg` under the closed `<details>`, from `lg`
+ * under the box. The screen hands over only the shops the rule allows (`chatShops`, empty on the
+ * review step and while chat is off or a shop is not active), so with none nothing is drawn. The
+ * link opens the chat as a dialog over the page and the step stays mounted, so the delivery
+ * form keeps what was typed.
  */
 type SummaryLine = {
   key: string
@@ -33,6 +41,8 @@ type SummaryProps = {
   quote: Quote | null
   // Step 1: the delivery fee is not known until the address is.
   addressPending: boolean
+  // The shops that get a chat link under the summary; none on the review step.
+  chatShops: { slug: string; name: string }[]
 }
 
 const LEFT_OUT = ['out_of_stock', 'unavailable']
@@ -145,23 +155,44 @@ function SummaryBody(props: SummaryProps) {
   )
 }
 
+// One link for each shop, opening the chat with `entry_point: checkout`; nothing for no shop.
+function ChatLinks({ shops, className }: { shops: SummaryProps['chatShops']; className?: string }) {
+  if (shops.length === 0) return null
+  return (
+    <ul className={cn('flex flex-col', className)}>
+      {shops.map((shop) => (
+        <li key={shop.slug}>
+          <ChatLauncher
+            entry={{ entryPoint: 'checkout', shopSlug: shop.slug, shopName: shop.name }}
+            variant="link"
+          />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export function MobileOrderSummary({ className, ...props }: SummaryProps & { className?: string }) {
   return (
-    <details className={cn('group border-y', className)}>
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 py-2 text-sm font-medium focus-visible:outline-ring focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
-        <span className="flex items-center gap-2">
-          {t('checkout.page.summary.title', { count: props.cart.item_count })}
-          <ChevronDownIcon
-            aria-hidden="true"
-            className="size-4 transition-transform group-open:rotate-180 motion-reduce:transition-none"
-          />
-        </span>
-        <span className="tabular-nums">{amountOf(props)}</span>
-      </summary>
-      <div className="pb-4">
-        <SummaryBody {...props} />
-      </div>
-    </details>
+    <div className={className}>
+      <details className="group border-y">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 py-2 text-sm font-medium focus-visible:outline-ring focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
+          <span className="flex items-center gap-2">
+            {t('checkout.page.summary.title', { count: props.cart.item_count })}
+            <ChevronDownIcon
+              aria-hidden="true"
+              className="size-4 transition-transform group-open:rotate-180 motion-reduce:transition-none"
+            />
+          </span>
+          <span className="tabular-nums">{amountOf(props)}</span>
+        </summary>
+        <div className="pb-4">
+          <SummaryBody {...props} />
+        </div>
+      </details>
+      {/* Outside the disclosure, so the link shows while the summary is closed. */}
+      <ChatLinks shops={props.chatShops} className="mt-2" />
+    </div>
   )
 }
 
@@ -169,20 +200,18 @@ export function DesktopOrderSummary({
   className,
   ...props
 }: SummaryProps & { className?: string }) {
+  // The column is the sticky element, so the box and the links scroll together.
   return (
-    <aside
-      aria-labelledby="checkout-summary-heading"
-      className={cn(
-        'h-fit rounded-lg border p-4 lg:sticky lg:top-[calc(var(--header-h)+1rem)]',
-        className
-      )}
-    >
-      <h2 id="checkout-summary-heading" className="font-display text-2xl font-semibold">
-        {t('checkout.page.summary.heading')}
-      </h2>
-      <div className="mt-2">
-        <SummaryBody {...props} />
-      </div>
-    </aside>
+    <div className={cn('h-fit lg:sticky lg:top-[calc(var(--header-h)+1rem)]', className)}>
+      <aside aria-labelledby="checkout-summary-heading" className="rounded-lg border p-4">
+        <h2 id="checkout-summary-heading" className="font-display text-2xl font-semibold">
+          {t('checkout.page.summary.heading')}
+        </h2>
+        <div className="mt-2">
+          <SummaryBody {...props} />
+        </div>
+      </aside>
+      <ChatLinks shops={props.chatShops} className="mt-3" />
+    </div>
   )
 }

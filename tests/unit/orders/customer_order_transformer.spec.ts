@@ -10,6 +10,7 @@ import {
   customerOrderJson,
   maskedPhone,
   myOrderJson,
+  shopStatusesJson,
 } from '#transformers/orders/customer_order_transformer'
 
 /*
@@ -44,6 +45,7 @@ const shopOrder = (overrides: Partial<CustomerShopOrder> = {}): CustomerShopOrde
   status: 'accepted',
   shopSlug: 'thulo-pasal',
   shopName: 'Thulo Pasal',
+  shopStatus: 'active',
   social: { whatsapp: null, instagram: null, tiktok: null, facebook: null },
   estMaxDays: 5,
   enteredAwaitingAcceptanceAt: PLACED,
@@ -257,6 +259,29 @@ test.group('T-ORD-015 the account order as the answer gets it', () => {
       shopOrders: [shopOrder({ estMaxDays: 0, shipment: shipment({ status: 'delivered' }) })],
     })
     assert.isFalse(customerOrderJson(delivered, NOW).shop_orders[0].late)
+  })
+})
+
+test.group('T-ORD-015 the shop statuses the order page carries for its Chat button', () => {
+  test('T-ORD-015 each package’s shop status by the shop’s slug, and the order itself carries none (T-UI-072)', ({
+    assert,
+  }) => {
+    const mixed = order({
+      shopOrders: [
+        shopOrder({ number: 'DN-4K7Q2M9-1', shopSlug: 'thulo-pasal', shopStatus: 'active' }),
+        shopOrder({ number: 'DN-4K7Q2M9-2', shopSlug: 'sano-pasal', shopStatus: 'suspended' }),
+      ],
+    })
+    assert.deepEqual(shopStatusesJson(mixed), {
+      'thulo-pasal': 'active',
+      'sano-pasal': 'suspended',
+    })
+    // `getMyOrder`'s answer, which the page's `order` is exactly, has no status: `ShopSummary`.
+    const json = customerOrderJson(mixed, NOW)
+    for (const packaged of json.shop_orders) {
+      assert.sameMembers(Object.keys(packaged.shop), ['slug', 'name'])
+    }
+    assert.notInclude(JSON.stringify(json), 'suspended')
   })
 })
 
