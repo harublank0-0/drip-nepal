@@ -11,10 +11,15 @@
  *   window's history entry (`ChatLauncher`'s `onOpenChange`), so the reload never races it.
  * - Reads never overlap: one asked for while another runs makes one more after it, however many
  *   were asked for, and not while a window is open (its close asks again).
+ * - `stop()` is for the page that is going away: nothing more is read, and a read still running
+ *   starts no other when it ends. `start()` undoes it, so a refresher that React's StrictMode
+ *   stopped between its two mounts works again on the second (a new one starts started).
  */
 export type ListRefresh = {
   shown: () => void
   windowChanged: (open: boolean) => void
+  start: () => void
+  stop: () => void
 }
 
 export type ListRefreshDeps = {
@@ -26,8 +31,10 @@ export function createListRefresh(deps: ListRefreshDeps): ListRefresh {
   let windowOpen = false
   let running = false
   let again = false
+  let stopped = false
 
   function request() {
+    if (stopped) return
     if (running) {
       again = true
       return
@@ -40,7 +47,7 @@ export function createListRefresh(deps: ListRefreshDeps): ListRefresh {
       if (ended) return
       ended = true
       running = false
-      if (again && !windowOpen) request()
+      if (again && !windowOpen && !stopped) request()
     })
   }
 
@@ -51,6 +58,13 @@ export function createListRefresh(deps: ListRefreshDeps): ListRefresh {
     windowChanged(open) {
       windowOpen = open
       if (!open) request()
+    },
+    start() {
+      stopped = false
+    },
+    stop() {
+      stopped = true
+      again = false
     },
   }
 }

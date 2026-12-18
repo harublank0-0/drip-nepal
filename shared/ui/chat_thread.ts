@@ -66,6 +66,22 @@ export type CustomerConversation = {
 }
 
 /*
+ * The name a screen reader says for a row of the Messages page: its parts one after another, each
+ * ending in a full stop. A part that already ends in a stop, "?", "!" or an ellipsis ("Is it
+ * black?", "Thanks!") is not given another, so nothing reads "black.. 3:40 pm"; a part that is
+ * null or empty is left out, and the last one gets no stop.
+ */
+export function spokenName(parts: readonly (string | null)[]): string {
+  let name = ''
+  for (const part of parts) {
+    const text = part === null ? '' : part.trim()
+    if (text === '') continue
+    name = name === '' ? text : `${name}${/[.!?…]$/.test(name) ? '' : '.'} ${text}`
+  }
+  return name
+}
+
+/*
  * What `ChatLauncher` hands the window (docs/09 §13.12 rule 9): the entry point with its product
  * or shop order, or, from `/messages`, the conversation. The product's title and photo and the
  * order's number are for "Asking about" only; the card in the thread is read from the server

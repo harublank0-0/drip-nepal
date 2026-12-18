@@ -3,6 +3,7 @@ import {
   clockTime,
   dayKey,
   describeDay,
+  spokenName,
   todayKey,
   type CustomerConversation,
 } from '@shared/ui/chat_thread'
@@ -40,13 +41,11 @@ function timeLabel(iso: string) {
 // What a screen reader hears for the row: who, unread or not, the first words and when.
 function rowName(conversation: CustomerConversation, time: string) {
   const shop = conversation.shop.name
-  return [
+  return spokenName([
     conversation.unread ? t('chat.list.shop_unread', { shop }) : shop,
     conversation.last_message_preview,
     time,
-  ]
-    .filter((part): part is string => part !== null && part !== '')
-    .join('. ')
+  ])
 }
 
 function Row({

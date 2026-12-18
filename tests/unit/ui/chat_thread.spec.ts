@@ -22,6 +22,7 @@ import {
   plainClick,
   seenUnder,
   sendsOnEnter,
+  spokenName,
   startBody,
   withNewest,
   withOlder,
@@ -669,5 +670,41 @@ test.group('T-UI-071 what the window is asking about', () => {
     assert.equal(new Set(keys).size, 5)
     assert.equal(entryKey(product), entryKey({ ...product, productTitle: 'Renamed' }))
     assert.notEqual(entryKey(product), entryKey({ ...product, productPublicId: 'zz99yy88' }))
+  })
+
+  test('T-UI-071 the name of a Messages row puts a full stop between its parts, and never two', ({
+    assert,
+  }) => {
+    assert.equal(
+      spokenName(['Drip Nepal, unread', 'Is it black?', '3:40 pm']),
+      'Drip Nepal, unread. Is it black? 3:40 pm'
+    )
+    assert.equal(
+      spokenName(['Drip Nepal', 'Thanks!', 'Yesterday']),
+      'Drip Nepal. Thanks! Yesterday'
+    )
+    assert.equal(
+      spokenName(['Drip Nepal', 'It comes in black.', '16 Dec 2026']),
+      'Drip Nepal. It comes in black. 16 Dec 2026'
+    )
+    assert.equal(
+      spokenName(['Drip Nepal', 'Let me check…', '3:40 pm']),
+      'Drip Nepal. Let me check… 3:40 pm'
+    )
+    assert.equal(
+      spokenName(['Drip Nepal', 'Deliver by Friday', '3:40 pm']),
+      'Drip Nepal. Deliver by Friday. 3:40 pm'
+    )
+  })
+
+  test('T-UI-071 the name of a Messages row leaves out an empty part and keeps its edges clean', ({
+    assert,
+  }) => {
+    assert.equal(spokenName(['Drip Nepal', null, '3:40 pm']), 'Drip Nepal. 3:40 pm')
+    assert.equal(spokenName(['Drip Nepal', '   ', '3:40 pm']), 'Drip Nepal. 3:40 pm')
+    assert.equal(spokenName(['Drip Nepal', ' Hello ', '3:40 pm']), 'Drip Nepal. Hello. 3:40 pm')
+    assert.equal(spokenName([null, 'Hello']), 'Hello')
+    assert.equal(spokenName(['Drip Nepal']), 'Drip Nepal')
+    assert.equal(spokenName([null, '']), '')
   })
 })

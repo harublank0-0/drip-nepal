@@ -13,6 +13,8 @@ import { createListRefresh } from '#shared/ui/list_refresh'
  * - Reads never overlap: asked while one runs, any number make exactly one more after it, and
  *   not while a window is open.
  * - A read that ends twice counts once.
+ * - A stopped refresher (the page left) reads nothing, and a read still running starts no other
+ *   when it ends; started again, as React's StrictMode does between its two mounts, it works.
  */
 
 // A refresher over a reload that stays open until the test ends it.
@@ -142,5 +144,51 @@ test.group('T-UI-071 when the Messages page reads its list again', () => {
     refresh.shown()
     refresh.shown()
     assert.equal(reads, 2)
+  })
+
+  test('T-UI-071 a stopped refresher reads nothing, and the read that is running starts no other', ({
+    assert,
+  }) => {
+    const { refresh, reads, running, end } = harness()
+    refresh.shown()
+    refresh.shown()
+    refresh.stop()
+    end()
+    assert.equal(reads(), 1, 'the read queued behind the running one never starts')
+    refresh.shown()
+    refresh.windowChanged(true)
+    refresh.windowChanged(false)
+    assert.equal(reads(), 1, 'nothing is asked of a page that is gone')
+    assert.equal(running(), 0)
+  })
+
+  test('T-UI-071 started again after a stop it works, as React’s double mount needs', ({
+    assert,
+  }) => {
+    const { refresh, reads, end } = harness()
+    // Mount, cleanup, mount: the effect starts, stops and starts.
+    refresh.start()
+    refresh.stop()
+    refresh.start()
+    refresh.shown()
+    assert.equal(reads(), 1)
+    end()
+    refresh.windowChanged(true)
+    refresh.windowChanged(false)
+    assert.equal(reads(), 2)
+  })
+
+  test('T-UI-071 a stop forgets the read that was waiting, and a restart does not run it', ({
+    assert,
+  }) => {
+    const { refresh, reads, end } = harness()
+    refresh.shown()
+    refresh.shown()
+    refresh.stop()
+    refresh.start()
+    end()
+    assert.equal(reads(), 1, 'what was waiting belonged to the page that went away')
+    refresh.shown()
+    assert.equal(reads(), 2)
   })
 })

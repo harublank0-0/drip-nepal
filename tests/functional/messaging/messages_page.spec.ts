@@ -471,3 +471,108 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
     assert.include(config, "'/messages'")
   })
 })
+
+type TabCase = {
+  label: string
+  chat: boolean
+  conversation: 'none' | 'read' | 'unread'
+  expected: { enabled: boolean; unread: number | null; has_conversations: boolean }
+}
+
+// What decides the account tabs' Messages entry: the shared `chat` prop of an account page.
+const TAB_CASES: TabCase[] = [
+  {
+    label: 'a customer who never chatted has no tab',
+    chat: true,
+    conversation: 'none',
+    expected: { enabled: true, unread: 0, has_conversations: false },
+  },
+  {
+    label: 'a customer with a read conversation has the tab, with no dot',
+    chat: true,
+    conversation: 'read',
+    expected: { enabled: true, unread: 0, has_conversations: true },
+  },
+  {
+    label: 'a customer with an unread answer has the tab, with the dot',
+    chat: true,
+    conversation: 'unread',
+    expected: { enabled: true, unread: 1, has_conversations: true },
+  },
+  {
+    label: 'with chat off there is no tab, whatever the customer has',
+    chat: false,
+    conversation: 'unread',
+    expected: { enabled: false, unread: null, has_conversations: false },
+  },
+]
+
+test.group('T-SHOP-016 the Messages tab of the account pages (R19)', (group) => {
+  group.each.setup(chatSwitchedOn)
+  group.each.teardown(forgetMade)
+
+  test('T-SHOP-016 {label}')
+    .with(TAB_CASES)
+    .run(async ({ assert }, { chat, conversation: kind, expected }) => {
+      const owner = await customer()
+      const answered = ago(5)
+      if (kind === 'read') {
+        await conversation(owner, await activeShop(), 'Hello', {
+          customer: ago(60),
+          shop: answered,
+          customerRead: answered,
+        })
+      }
+      if (kind === 'unread') {
+        await conversation(owner, await activeShop(), 'Hello', {
+          customer: ago(60),
+          shop: answered,
+        })
+      }
+      await chatSwitch(chat)
+
+      // The tab shows while `has_conversations` and its dot while `unread` is above 0: the
+      // account pages carry both, whichever of them the customer opens.
+      for (const path of ['/account', '/account/orders', '/account/security']) {
+        const view = await html(owner.client, path)
+        assert.equal(view.status, 200, path)
+        const prop = view.page?.props.chat as Record<string, unknown>
+        assert.equal(prop.enabled, expected.enabled, path)
+        assert.equal(prop.unread, expected.unread, path)
+        assert.equal(prop.has_conversations, expected.has_conversations, path)
+      }
+    })
+
+  test('T-SHOP-016 the tab follows Orders, is current on /messages, shows there with no conversation, and has the header link’s dot and name', async ({
+    assert,
+  }) => {
+    const nav = code(await read('inertia/components/account/account_nav.tsx'))
+    const orders = nav.indexOf('route="account.orders"')
+    const messages = nav.indexOf('href="/messages"')
+    const addresses = nav.indexOf('route="account.addresses"')
+    assert.isTrue(orders > -1 && orders < messages && messages < addresses, 'after Orders')
+    assert.include(nav, "component === 'account/messages'")
+    // On the page itself the tab is always there; elsewhere it follows the shared prop.
+    assert.match(nav, /onMessages \|\| chat\.has_conversations/)
+    assert.match(nav, /aria-current=\{onMessages \? 'page' : undefined\}/)
+    assert.match(nav, /chat\.unread !== null && chat\.unread > 0/)
+    assert.include(nav, '<NewRepliesDot')
+    assert.include(nav, "t('common.chat.messages_new')")
+    assert.include(nav, "t('common.chat.messages')")
+    // The row wraps, so five tabs do not scroll the page sideways at 320 px.
+    assert.include(nav, 'flex flex-wrap')
+  })
+
+  test('T-SHOP-016 the list reads only while it is the list’s URL, the refresher stops with the page and the launcher always tells it a window closed', async ({
+    assert,
+  }) => {
+    const hook = code(await read('inertia/hooks/use_list_refresh.ts'))
+    assert.include(hook, "const LIST_PATH = '/messages'")
+    assert.match(hook, /window\.location\.pathname !== LIST_PATH[\s\S]*?done\(\)/)
+    assert.include(hook, 'refresh.start()')
+    assert.include(hook, 'refresh.stop()')
+    const launcher = code(await read('inertia/components/chat/chat_launcher.tsx'))
+    assert.notInclude(launcher, 'leaving')
+    assert.match(launcher, /if \(mounted\.current\) notify\.current\?\.\(false\)/)
+  })
+})
