@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import db from '@adonisjs/lucid/services/db'
 import type { Assert } from '@japa/assert'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
@@ -8,7 +8,8 @@ import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
  * users, shops and locations, payout accounts (docs/04a §6.7), products
  * (§7.6), courier accounts and pickup addresses (§9.9, §9.10, §6.6), the
  * orders tables of §11, stock (§8.1), COD payments (§12.1, §12.2) and chat
- * conversations and their messages (§14.4, §14.5). Rows are inserted
+ * conversations, their messages and the guest browsers and codes (§14.4 to
+ * §14.7). Rows are inserted
  * directly, as the runtime would, with the smallest set of columns each
  * table's CHECKs accept. Every call makes unique rows; the functional suite
  * rolls each test back.
@@ -460,6 +461,87 @@ export function messageValues(conversation: ConversationRef, values: Row = {}): 
     shop_id: conversation.shopId,
     author_side: 'customer',
     author_user_id: conversation.customerUserId,
+    kind: 'message',
+    body: 'Is this kurta still in stock?',
+    client_message_id: randomUUID(),
+    ...values,
+  }
+}
+
+// The columns of a guest browser (docs/04a §14.6) with a fresh cookie hash, as `guestTokenHash`
+// makes one: 32 bytes. `values` overrides columns; no verified email unless it sets both.
+export function visitorValues(values: Row = {}): Row {
+  return { token_hash: randomBytes(32), ...values }
+}
+
+export async function insertVisitor(values: Row = {}) {
+  const [row] = await db.table('chat_visitors').insert(visitorValues(values)).returning('id')
+  return row.id as string
+}
+
+// The columns of a code asked for by `visitorId` (docs/04a §14.7): a fresh 32-byte hash, valid
+// for 10 minutes, unused, with no tries.
+export function emailCodeValues(visitorId: string, values: Row = {}): Row {
+  return {
+    visitor_id: visitorId,
+    email: `guest-${next()}@example.com`,
+    code_hash: randomBytes(32),
+    expires_at: db.raw(`now() + interval '10 minutes'`),
+    ...values,
+  }
+}
+
+export type GuestConversationRef = { id: string; shopId: string; startedVisitorId: string | null }
+
+// The columns of a guest's conversation with `shopId` (docs/04a §14.4): no account, the four guest
+// columns and a first customer message just sent. `values` overrides columns.
+export function guestConversationValues(shopId: string, values: Row = {}): Row {
+  return {
+    shop_id: shopId,
+    customer_user_id: null,
+    guest_name: 'Sita Shrestha',
+    guest_email: `guest-${next()}@example.com`,
+    guest_age_confirmed_at: db.raw('now()'),
+    guest_notice_version: '2026-12-18',
+    started_from: 'product',
+    last_message_at: db.raw('now()'),
+    last_customer_message_at: db.raw('now()'),
+    ...values,
+  }
+}
+
+// A guest's conversation with `shopId`, started by a new browser unless `values` names one
+// (`started_visitor_id`, which may be null: the browser's row was deleted).
+export async function insertGuestConversation(
+  shopId: string,
+  values: Row = {}
+): Promise<GuestConversationRef> {
+  const startedVisitorId =
+    'started_visitor_id' in values
+      ? (values.started_visitor_id as string | null)
+      : await insertVisitor()
+  const [row] = await db
+    .table('conversations')
+    .insert(guestConversationValues(shopId, { started_visitor_id: startedVisitorId, ...values }))
+    .returning(['id', 'shop_id', 'started_visitor_id'])
+  return {
+    id: row.id as string,
+    shopId: row.shop_id as string,
+    startedVisitorId: row.started_visitor_id as string | null,
+  }
+}
+
+// The columns of a text message of a guest in `conversation` (docs/04a §14.5): the customer's
+// side with no author, since a guest has no user. `values` overrides columns.
+export function guestMessageValues(
+  conversation: { id: string; shopId: string },
+  values: Row = {}
+): Row {
+  return {
+    conversation_id: conversation.id,
+    shop_id: conversation.shopId,
+    author_side: 'customer',
+    author_user_id: null,
     kind: 'message',
     body: 'Is this kurta still in stock?',
     client_message_id: randomUUID(),

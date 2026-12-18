@@ -25,6 +25,8 @@ export default {
   columns: {
     // citext has no built-in mapping (docs/04 §20.3)
     email: { tsType: 'string', decorators: column },
+    guest_email: { tsType: 'string', decorators: column },
+    verified_email: { tsType: 'string', decorators: column },
     slug: { tsType: 'string', decorators: column },
     old_slug: { tsType: 'string', decorators: column },
     shop_slug: { tsType: 'string', decorators: column },
@@ -35,6 +37,8 @@ export default {
     mfa_totp_secret_enc: { tsType: 'string', decorators: secret },
     token_hash: { tsType: 'Buffer', decorators: secret },
     guest_token_hash: { tsType: 'Buffer', decorators: secret },
+    // the HMAC of a chat email code (docs/04a §14.7)
+    code_hash: { tsType: 'Buffer', decorators: secret },
     // courier credentials: Secret, never serialised (docs/04 §19.3, docs/04a §9.9)
     credentials_enc: { tsType: 'string', decorators: secret },
   },

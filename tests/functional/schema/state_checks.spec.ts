@@ -5,6 +5,7 @@ import {
   accepted,
   CIPHERTEXT,
   courierShop,
+  guestConversationValues,
   guestOrderValues,
   insertCodPayment,
   insertConversation,
@@ -18,6 +19,7 @@ import {
   insertShopOrder,
   insertStaff,
   insertUser,
+  insertVisitor,
   messageValues,
   next,
   orderNumber,
@@ -27,6 +29,7 @@ import {
   refused,
   shopOrderValues,
   shopValues,
+  visitorValues,
   type Row,
 } from '#tests/support/schema_rows'
 
@@ -1306,6 +1309,16 @@ const CASES: Case[] = [
     }),
     missing: ['sent_at'],
   },
+  // docs/04a §14.4 conversations: a guest's side needs its four columns (the account's side is
+  // tested with both sides and neither in chat_guests.spec.ts)
+  {
+    constraint: 'conversations_customer_check',
+    table: 'conversations',
+    state: "a guest's conversation",
+    row: async () =>
+      guestConversationValues(await insertShop(), { started_visitor_id: await insertVisitor() }),
+    missing: ['guest_name', 'guest_email', 'guest_age_confirmed_at', 'guest_notice_version'],
+  },
   // docs/04a §14.5 conversation_messages
   {
     constraint: 'conversation_messages_message_check',
@@ -1313,6 +1326,22 @@ const CASES: Case[] = [
     state: 'a text message',
     row: async () => messageValues(await insertConversation(await insertShop())),
     missing: ['body', 'client_message_id'],
+  },
+  {
+    constraint: 'conversation_messages_author_check',
+    table: 'conversation_messages',
+    state: 'a message by the shop',
+    row: async () =>
+      messageValues(await insertConversation(await insertShop()), { author_side: 'shop' }),
+    missing: ['author_user_id'],
+  },
+  // docs/04a §14.6 chat_visitors
+  {
+    constraint: 'chat_visitors_verified_check',
+    table: 'chat_visitors',
+    state: 'a browser with a verified email',
+    row: async () => visitorValues({ verified_email: 'guest@example.com', verified_at: NOW }),
+    missing: ['verified_email', 'verified_at'],
   },
   // docs/04a §15.3 audit_logs
   {
