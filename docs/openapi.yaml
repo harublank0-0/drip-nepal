@@ -8295,7 +8295,10 @@ paths:
         Proposed (06 §13.8; chat part C2, guests chat part C3); waits for the product owner's
         approval. Actor: a signed-in customer, or with no signed-in user the guest browser that
         the `dn_chat` cookie names (07 §3.2). The route is outside the `auth` group: with neither,
-        the controller answers 401 `UNAUTHENTICATED`. Scope, part of the query (07 §4.6):
+        the controller answers 401 `UNAUTHENTICATED`. To a guest without a well-formed cookie
+        that 401 also sets a fresh `dn_chat`, so that the browser has it before its first
+        message; nothing is written, and a well-formed cookie that names no browser yet is kept
+        (06 §13.8 "Guests"). Scope, part of the query (07 §4.6):
         `conversations.customer_user_id = auth.user.id`, whatever cookie the browser holds; for a
         guest, the conversations without an account that this browser started or whose
         `guest_email` it has verified. So nobody else's conversation appears (T-SEC-006,
@@ -8309,9 +8312,10 @@ paths:
         characters), `unread` (a shop message newer than `customer_read_at`), `shop_read_at` (the
         page shows "Seen" under the customer's last message once it reaches that message's
         `created_at`) and `latest_item`, the newest item card with live values, or null. No item
-        names a shop member. No side effects; it answers while `chat_enabled` (proposed) is off.
-        A signed-in user's call is charged to `api_user` (06 §9.1). T-SHOP-016, T-SEC-006,
-        T-SEC-046. Release R1, from the single-seller launch (chat part C2; guests C3).
+        names a shop member. No side effects but that cookie; it answers while `chat_enabled` (proposed) is off.
+        A signed-in user's call is charged to `api_user`, a guest's to `chat_guest`, or to
+        `chat_guest_ip` when no browser is known (06 §9.1), as on the other four. T-SHOP-016,
+        T-SEC-006, T-SEC-046. Release R1, from the single-seller launch (chat part C2; guests C3).
       x-release: R1 (R1-S chat part C2)
       x-proposed: true
       security: []
@@ -8403,9 +8407,10 @@ paths:
         (200) and `guest` ignored, or one is created with `started_from` = `entry_point` (201),
         for a guest with the name, the lower-cased email, the server's time of the 18+
         confirmation and the current privacy-notice version. A browser's first start as a guest
-        also creates its row, with a token the server draws, and sets the `dn_chat` cookie; a
-        refused start sets none, and a first start whose answer is lost is a new first start when
-        it is sent again without the cookie (06 §13.8 "Guests"). Under the conversation's row lock, a
+        creates its row by the token's hash before it takes the lock, so a retry with the same
+        cookie, or two first starts at once, make one conversation. A guest's answer renews the
+        `dn_chat` cookie, or sets it for a caller who had none; a refused start creates no row and
+        sets no cookie (06 §13.8 "Guests"). Under the conversation's row lock, a
         `client_message_id` the conversation already holds answers 200 with that first message
         and writes nothing else; otherwise an item card is added unless the conversation's
         latest card is the same product or shop order, then the message, and `last_message_at`,
@@ -8467,8 +8472,8 @@ paths:
               schema: { $ref: '#/components/schemas/StartConversationResponse' }
         '201':
           description: |
-            A new conversation, with its first message. A browser's first start as a guest also
-            gets the `dn_chat` cookie (07 §3.2).
+            A new conversation, with its first message. A guest's answer carries the `dn_chat`
+            cookie (07 §3.2).
           headers:
             X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
             Cache-Control: { $ref: '#/components/headers/Cache-Control' }
@@ -15353,4 +15358,5 @@ components:
 #     operations also serve a guest browser, so the two reads declare `security: []` and the
 #     three writes `security: [xsrfHeader]`, as the guest cart's do. `StartConversationRequest`
 #     gains `guest` (`GuestChatContact`, proposed, or null), `ShopConversation.customer` gains
-#     `is_guest`, and an order card's `url` may be null.
+#     `is_guest`, and an order card's `url` may be null. A guest's first `listMyConversations`
+#     sets the `dn_chat` cookie with its 401.

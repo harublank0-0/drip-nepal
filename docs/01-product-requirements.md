@@ -704,7 +704,7 @@ Added on 2026-12-15 by product-owner decision, as FR-ORD-008 was; the ID is prop
 - AC-FR-SHOP-015-8: A conversation is deleted 12 months after its last message, unless a report holds it. (chat part C6)
 - AC-FR-SHOP-015-9: DripNepal staff read a conversation only after one side reports it, and each read is audited. The Report button ships when other sellers join. (later)
 - AC-FR-SHOP-015-10: While `chat_enabled` (proposed, [04a §15.1](04a-data-dictionary-tables.md#151-platform_settings)) is off, every chat entry point is hidden, every chat write is refused ([06 §5.2](06-api-design.md#52-codes)) and no new live-update stream opens; a stream also needs a signed-in user or, since chat part C3, a guest browser that has started a chat ([07 §4.8](07-security-threat-model-and-permissions.md#48-how-policies-are-implemented) owns the rules). (chat part C1 for the setting, C2 onwards for its use)
-- AC-FR-SHOP-015-11: A guest browser starts at most 3 new conversations an hour, and the guests of one client network at most `guest_chats_per_network_hour` (proposed, default 5) together [Assumption A-70]; the next one answers 429 `RATE_LIMITED` and writes nothing. Messages in a conversation that exists are not counted here ([06 §9.1](06-api-design.md#91-rate-limits)). (chat part C3)
+- AC-FR-SHOP-015-11: A guest browser starts at most 3 new conversations an hour, and the guests of one client network at most `guest_chats_per_network_hour` (proposed, default 5) together [Assumption A-70]; the next one answers 429 `RATE_LIMITED` and writes nothing. Messages in a conversation that exists are not counted here; a guest's calls have their own limits per minute ([06 §9.1](06-api-design.md#91-rate-limits)). (chat part C3)
 
 ### 7.3 Catalog (FR-CAT)
 
