@@ -60,5 +60,9 @@
   "theme.current": "Theme: {choice}",
   "theme.light": "Light",
   "theme.dark": "Dark",
-  "theme.system": "System"
+  "theme.system": "System",
+  "chat.button": "Chat",
+  "chat.icon_name": "Chat with {shop}",
+  "chat.link": "Questions about delivery or sizes? Chat with {shop}",
+  "chat.open_failed": "Chat did not open. Check your connection and try again."
 }

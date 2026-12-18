@@ -1,0 +1,613 @@
+import { test } from '@japa/runner'
+import {
+  EMPTY_THREAD,
+  MESSAGE_MAX,
+  askingAbout,
+  attemptFor,
+  chatFailure,
+  clockTime,
+  dayGroups,
+  dayKey,
+  describeDay,
+  draftState,
+  entryKey,
+  internalLink,
+  laterTime,
+  linkSegments,
+  mergeMessages,
+  messageLength,
+  messageToMark,
+  plainClick,
+  seenUnder,
+  sendsOnEnter,
+  startBody,
+  withNewest,
+  withOlder,
+  withSent,
+  type ChatEntry,
+  type ChatMessage,
+  type Thread,
+} from '#shared/ui/chat_thread'
+
+/*
+ * T-UI-071 (docs/08 §4.3 `MessageList`, `Composer`, `ItemCard`, `ChatWindow`, §9.2; docs/09
+ * §13.12 rule 11; chat part C2): the chat thread's rules, with no browser. The four the test
+ * registry names are the Kathmandu day lines (`dayGroups`), "Seen" (`seenUnder`), which words
+ * are links (`internalLink`) and the Enter key (`sendsOnEnter`). The rest are the rules the
+ * window's code draws from: how reads that arrive in any order make one list, the length of a
+ * text as the server counts it, the `client_message_id` of a retry, what a refused call means,
+ * and which message a read mark names. The window itself (focus, Back, the live channel) is
+ * checked in a browser.
+ */
+
+const ORIGIN = 'https://dripnepal.test'
+
+const msg = (
+  id: string,
+  side: ChatMessage['side'],
+  at: string,
+  extra: Partial<ChatMessage> = {}
+): ChatMessage => ({ id, side, kind: 'message', body: id, item: null, created_at: at, ...extra })
+
+// A minute of Kathmandu morning on 16 Dec 2026 (05:00 UTC is 10:45 there).
+const at = (minute: number) => `2026-12-16T05:${String(minute).padStart(2, '0')}:00.000Z`
+
+const ids = (messages: readonly { id: string }[]) => messages.map((message) => message.id)
+
+test.group('T-UI-071 day lines', () => {
+  test('T-UI-071 a day starts at 18:15 UTC, Kathmandu midnight, not at 00:00 UTC', ({ assert }) => {
+    const groups = dayGroups([
+      { created_at: '2026-12-15T10:00:00.000Z' },
+      { created_at: '2026-12-15T18:14:59.999Z' },
+      { created_at: '2026-12-15T18:15:00.000Z' },
+      { created_at: '2026-12-16T00:00:00.000Z' },
+    ])
+    assert.deepEqual(groups, [
+      { day: '2026-12-15', indexes: [0, 1] },
+      { day: '2026-12-16', indexes: [2, 3] },
+    ])
+  })
+
+  test('T-UI-071 two times on different UTC days but one Kathmandu day are one group', ({
+    assert,
+  }) => {
+    const groups = dayGroups([
+      { created_at: '2026-12-15T23:00:00.000Z' },
+      { created_at: '2026-12-16T01:00:00.000Z' },
+    ])
+    assert.deepEqual(groups, [{ day: '2026-12-16', indexes: [0, 1] }])
+  })
+
+  test('T-UI-071 no messages make no groups, and each group keeps its indexes in order', ({
+    assert,
+  }) => {
+    assert.deepEqual(dayGroups([]), [])
+    const groups = dayGroups([
+      { created_at: '2026-12-14T05:00:00.000Z' },
+      { created_at: '2026-12-15T05:00:00.000Z' },
+      { created_at: '2026-12-15T06:00:00.000Z' },
+      { created_at: '2026-12-16T05:00:00.000Z' },
+    ])
+    assert.deepEqual(
+      groups.map((group) => group.indexes),
+      [[0], [1, 2], [3]]
+    )
+  })
+
+  test('T-UI-071 dayKey is the Kathmandu date', ({ assert }) => {
+    assert.equal(dayKey('2026-12-15T18:14:59.000Z'), '2026-12-15')
+    assert.equal(dayKey('2026-12-15T18:15:00.000Z'), '2026-12-16')
+  })
+
+  test('T-UI-071 a day is Today, Yesterday, or its date', ({ assert }) => {
+    assert.deepEqual(describeDay('2026-12-16', '2026-12-16'), { kind: 'today' })
+    assert.deepEqual(describeDay('2026-12-15', '2026-12-16'), { kind: 'yesterday' })
+    assert.deepEqual(describeDay('2026-12-14', '2026-12-16'), { kind: 'date', text: '14 Dec 2026' })
+    // Across a month, a year and a leap day.
+    assert.deepEqual(describeDay('2026-02-28', '2026-03-01'), { kind: 'yesterday' })
+    assert.deepEqual(describeDay('2028-02-29', '2028-03-01'), { kind: 'yesterday' })
+    assert.deepEqual(describeDay('2025-12-31', '2026-01-01'), { kind: 'yesterday' })
+    assert.deepEqual(describeDay('2025-12-30', '2026-01-01'), { kind: 'date', text: '30 Dec 2025' })
+  })
+
+  test('T-UI-071 a message time is Kathmandu time, 12-hour', ({ assert }) => {
+    assert.equal(clockTime('2026-12-16T05:00:00.000Z'), '10:45 am')
+    assert.equal(clockTime('2026-12-15T18:15:00.000Z'), '12:00 am')
+    assert.equal(clockTime('2026-12-16T06:15:00.000Z'), '12:00 pm')
+    assert.equal(clockTime('2026-12-16T18:14:00.000Z'), '11:59 pm')
+  })
+})
+
+test.group('T-UI-071 "Seen"', () => {
+  const thread = [msg('a', 'customer', at(0)), msg('b', 'shop', at(1)), msg('c', 'customer', at(2))]
+
+  test('T-UI-071 it sits under the customer last message once the shop has read it', ({
+    assert,
+  }) => {
+    assert.equal(seenUnder(thread, 'customer', at(2)), 2, 'read up to exactly that message')
+    assert.equal(seenUnder(thread, 'customer', at(30)), 2, 'read later')
+  })
+
+  test('T-UI-071 it shows nowhere before the shop has read the last message', ({ assert }) => {
+    assert.isNull(seenUnder(thread, 'customer', null), 'never read')
+    // The first customer message is read, the last is not: not under the first either.
+    assert.isNull(seenUnder(thread, 'customer', '2026-12-16T05:01:59.999Z'))
+    assert.isNull(seenUnder(thread, 'customer', at(0)))
+  })
+
+  test('T-UI-071 it is compared as the answers give the times, to the millisecond', ({
+    assert,
+  }) => {
+    assert.isNull(seenUnder(thread, 'customer', '2026-12-16T05:01:59.999Z'))
+    assert.equal(seenUnder(thread, 'customer', '2026-12-16T05:02:00.000Z'), 2)
+  })
+
+  test('T-UI-071 an item card is not a message, and a shop message after it changes nothing', ({
+    assert,
+  }) => {
+    const withCard = [
+      ...thread,
+      msg('d', 'shop', at(3)),
+      msg('e', 'customer', at(4), { kind: 'item', body: null }),
+    ]
+    assert.equal(seenUnder(withCard, 'customer', at(4)), 2)
+  })
+
+  test('T-UI-071 the shop sees it under the shop last message, and none for a side without one', ({
+    assert,
+  }) => {
+    assert.equal(seenUnder(thread, 'shop', at(1)), 1)
+    assert.isNull(seenUnder(thread, 'shop', at(0)))
+    assert.isNull(seenUnder([msg('a', 'customer', at(0))], 'shop', at(9)))
+    assert.isNull(seenUnder([], 'customer', at(9)))
+  })
+
+  test('T-UI-071 a read time that is not a time shows nothing', ({ assert }) => {
+    assert.isNull(seenUnder(thread, 'customer', 'soon'))
+  })
+
+  test('T-UI-071 a later read time wins', ({ assert }) => {
+    assert.equal(laterTime(at(1), at(5)), at(5))
+    assert.equal(laterTime(at(5), at(1)), at(5))
+    assert.equal(laterTime(null, at(1)), at(1))
+    assert.equal(laterTime(at(1), null), at(1))
+    assert.isNull(laterTime(null, null))
+  })
+})
+
+test.group('T-UI-071 links in a message', () => {
+  test('T-UI-071 {text} is a link, as a path on the app')
+    .with([
+      { text: '/products/ab12cd34', expected: '/products/ab12cd34' },
+      { text: `${ORIGIN}/products/ab12cd34`, expected: '/products/ab12cd34' },
+      {
+        text: `${ORIGIN}/account/orders/DN-1?tab=a#top`,
+        expected: '/account/orders/DN-1?tab=a#top',
+      },
+      { text: 'HTTPS://DripNepal.test/men', expected: '/men' },
+      { text: `  ${ORIGIN}/cart  `, expected: '/cart' },
+    ])
+    .run(({ assert }, { text, expected }) => {
+      assert.equal(internalLink(text, ORIGIN), expected)
+    })
+
+  test('T-UI-071 {text} stays text')
+    .with([
+      { text: 'https://evil.example/x' },
+      { text: 'javascript:alert(1)' },
+      { text: '//evil.example' },
+      { text: '/\\evil.example' },
+      { text: '\\\\evil.example' },
+      { text: 'http://dripnepal.test/x' },
+      { text: 'https://dripnepal.test:8443/x' },
+      { text: 'https://dripnepal.test.evil.example/x' },
+      { text: 'https://dripnepal.test@evil.example/x' },
+      { text: 'data:text/html,hello' },
+      { text: 'products/ab12cd34' },
+      { text: '/products/ab12cd34 and more' },
+      { text: '' },
+    ])
+    .run(({ assert }, { text }) => {
+      assert.isNull(internalLink(text, ORIGIN))
+    })
+
+  test('T-UI-071 an origin that is not one makes no link', ({ assert }) => {
+    assert.isNull(internalLink('/products/ab12cd34', ''))
+    assert.isNull(internalLink('/products/ab12cd34', 'not a url'))
+  })
+
+  test('T-UI-071 a message becomes plain runs and links, with every character kept', ({
+    assert,
+  }) => {
+    const body = 'see /products/ab12cd34. Thanks'
+    assert.deepEqual(linkSegments(body, ORIGIN), [
+      { text: 'see ', href: null },
+      { text: '/products/ab12cd34', href: '/products/ab12cd34' },
+      { text: '. Thanks', href: null },
+    ])
+    assert.deepEqual(linkSegments(`(${ORIGIN}/products/x)`, ORIGIN), [
+      { text: '(', href: null },
+      { text: `${ORIGIN}/products/x`, href: '/products/x' },
+      { text: ')', href: null },
+    ])
+    // Line breaks stay in the text between the words.
+    const lines = linkSegments('first\n/orders/1\nlast', ORIGIN)
+    assert.deepEqual(lines, [
+      { text: 'first\n', href: null },
+      { text: '/orders/1', href: '/orders/1' },
+      { text: '\nlast', href: null },
+    ])
+    assert.equal(lines.map((line) => line.text).join(''), 'first\n/orders/1\nlast')
+  })
+
+  test('T-UI-071 a message with only other sites in it is one plain run', ({ assert }) => {
+    const body = 'go to https://evil.example/x or //evil.example or javascript:alert(1)'
+    assert.deepEqual(linkSegments(body, ORIGIN), [{ text: body, href: null }])
+    assert.deepEqual(linkSegments('', ORIGIN), [])
+  })
+
+  test('T-UI-071 only a plain click is followed in place', ({ assert }) => {
+    const click = { button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false }
+    assert.isTrue(plainClick(click))
+    assert.isFalse(plainClick({ ...click, button: 1 }))
+    assert.isFalse(plainClick({ ...click, metaKey: true }))
+    assert.isFalse(plainClick({ ...click, ctrlKey: true }))
+    assert.isFalse(plainClick({ ...click, shiftKey: true }))
+    assert.isFalse(plainClick({ ...click, altKey: true }))
+  })
+})
+
+test.group('T-UI-071 the Enter key', () => {
+  test('T-UI-071 {label}')
+    .with([
+      { label: 'a fine pointer: Enter sends', pointerFine: true, shiftKey: false, expected: true },
+      {
+        label: 'a fine pointer: Shift+Enter makes a new line',
+        pointerFine: true,
+        shiftKey: true,
+        expected: false,
+      },
+      {
+        label: 'a coarse pointer: Enter makes a new line',
+        pointerFine: false,
+        shiftKey: false,
+        expected: false,
+      },
+      {
+        label: 'a coarse pointer: Shift+Enter makes a new line',
+        pointerFine: false,
+        shiftKey: true,
+        expected: false,
+      },
+    ])
+    .run(({ assert }, { pointerFine, shiftKey, expected }) => {
+      assert.equal(sendsOnEnter({ pointerFine, shiftKey }), expected)
+    })
+
+  test('T-UI-071 Enter never sends while an input method is composing', ({ assert }) => {
+    assert.isFalse(sendsOnEnter({ pointerFine: true, shiftKey: false, composing: true }))
+    assert.isTrue(sendsOnEnter({ pointerFine: true, shiftKey: false, composing: false }))
+  })
+})
+
+test.group('T-UI-071 the length of a message', () => {
+  test('T-UI-071 it is counted in code points of the trimmed NFC text', ({ assert }) => {
+    assert.equal(messageLength('a'), 1)
+    assert.equal(messageLength('  a  '), 1)
+    assert.equal(messageLength('   '), 0)
+    // One emoji is one character, though two UTF-16 units.
+    assert.equal(messageLength('\u{1F600}'), 1)
+    assert.equal(messageLength('\u{1F600}'.repeat(2000)), 2000)
+    // U+0958 normalises to two code points (docs/06 §13.8 "Text").
+    assert.equal(messageLength('\u0958'), 2)
+  })
+
+  test('T-UI-071 the maximum is 2,000 and the counter shows in the last 200', ({ assert }) => {
+    assert.equal(MESSAGE_MAX, 2000)
+    assert.deepEqual(draftState('a'.repeat(1799)), {
+      length: 1799,
+      empty: false,
+      over: 0,
+      counter: false,
+    })
+    assert.isTrue(draftState('a'.repeat(1800)).counter)
+    assert.equal(draftState('a'.repeat(2000)).over, 0)
+    assert.equal(draftState('a'.repeat(2001)).over, 1)
+    assert.equal(draftState('a'.repeat(2050)).over, 50)
+    assert.isTrue(draftState(' \n ').empty)
+  })
+})
+
+test.group('T-UI-071 a send and its retries', () => {
+  test('T-UI-071 a retry of the same text keeps its client_message_id', ({ assert }) => {
+    let drawn = 0
+    const draw = () => {
+      drawn += 1
+      return `id-${drawn}`
+    }
+    const first = attemptFor(null, 'Is M true to size?', draw)
+    assert.equal(first.id, 'id-1')
+    const retry = attemptFor(first, 'Is M true to size?', draw)
+    assert.equal(retry.id, 'id-1')
+    // Spaces around the text are trimmed by the server, so it is still the same message.
+    assert.equal(attemptFor(first, '  Is M true to size?  ', draw).id, 'id-1')
+    assert.equal(drawn, 1, 'no new ID was drawn')
+  })
+
+  test('T-UI-071 another text is another message, with a new ID', ({ assert }) => {
+    let drawn = 0
+    const draw = () => {
+      drawn += 1
+      return `id-${drawn}`
+    }
+    const first = attemptFor(null, 'Is M true to size?', draw)
+    const edited = attemptFor(first, 'Is L true to size?', draw)
+    assert.equal(edited.id, 'id-2')
+    assert.notEqual(edited.id, first.id)
+  })
+})
+
+test.group('T-UI-071 what a refused call means', () => {
+  const rows: {
+    call: Parameters<typeof chatFailure>[1]
+    code: string
+    expected: ReturnType<typeof chatFailure>
+  }[] = [
+    { call: 'send', code: 'UNAUTHENTICATED', expected: 'signed_out' },
+    { call: 'read', code: 'UNAUTHENTICATED', expected: 'signed_out' },
+    { call: 'send', code: 'PROVIDER_UNAVAILABLE', expected: 'paused' },
+    { call: 'mark', code: 'PROVIDER_UNAVAILABLE', expected: 'paused' },
+    { call: 'send', code: 'SHOP_NOT_ACTIVE', expected: 'shop_inactive' },
+    { call: 'start', code: 'NOT_FOUND', expected: 'shop_inactive' },
+    { call: 'send', code: 'NOT_FOUND', expected: 'retry' },
+    { call: 'read', code: 'NOT_FOUND', expected: 'retry' },
+    { call: 'send', code: 'VALIDATION_FAILED', expected: 'retry' },
+    { call: 'start', code: 'INTERNAL', expected: 'retry' },
+  ]
+
+  test('T-UI-071 a {call} answered {code} means {expected}')
+    .with(rows)
+    .run(({ assert }, { call, code, expected }) => {
+      assert.equal(chatFailure({ code }, call), expected)
+    })
+})
+
+test.group('T-UI-071 reads that arrive in any order make one list', () => {
+  const a = msg('a', 'customer', at(1))
+  const b = msg('b', 'shop', at(2))
+  const c = msg('c', 'customer', at(3))
+  const d = msg('d', 'shop', at(4))
+  const e = msg('e', 'customer', at(5))
+  const page = (messages: ChatMessage[], next: string | null = null) => ({ messages, next })
+  const held = (messages: ChatMessage[], older: string | null | undefined): Thread => ({
+    messages,
+    older,
+  })
+
+  test('T-UI-071 a message is kept once, the newer copy of it wins, oldest first', ({ assert }) => {
+    const newer = { ...b, body: 'b, read again' }
+    const merged = mergeMessages([c, b, a], [newer, d])
+    assert.deepEqual(ids(merged), ['a', 'b', 'c', 'd'])
+    assert.equal(merged[1].body, 'b, read again')
+  })
+
+  test('T-UI-071 a card sorts before the message it came with in the same millisecond', ({
+    assert,
+  }) => {
+    const card = msg('zzz', 'customer', at(1), { kind: 'item', body: null })
+    const text = msg('aaa', 'customer', at(1))
+    assert.deepEqual(ids(mergeMessages([text], [card])), ['zzz', 'aaa'])
+    assert.deepEqual(ids(mergeMessages([card], [text])), ['zzz', 'aaa'])
+  })
+
+  test('T-UI-071 the first read gives the list and its cursor', ({ assert }) => {
+    const next = withNewest(EMPTY_THREAD, page([c, d], 'older-1'))
+    assert.deepEqual(ids(next.messages), ['c', 'd'])
+    assert.equal(next.older, 'older-1')
+  })
+
+  test('T-UI-071 reading the newest page again keeps the older pages already loaded', ({
+    assert,
+  }) => {
+    const before = held([a, b, c, d], 'older-0')
+    const next = withNewest(before, page([c, d, e], 'older-from-the-newest-page'))
+    assert.deepEqual(ids(next.messages), ['a', 'b', 'c', 'd', 'e'])
+    assert.equal(next.older, 'older-0', 'the cursor stays the older pages own')
+  })
+
+  test('T-UI-071 an older answer never replaces a newer one, in either order', ({ assert }) => {
+    const newerAnswer = page([c, d, e], 'x')
+    const olderAnswer = page([b, c, d], 'y')
+    const base = held([a, b, c], 'older-0')
+    const inOrder = withNewest(withNewest(base, olderAnswer), newerAnswer)
+    const late = withNewest(withNewest(base, newerAnswer), olderAnswer)
+    assert.deepEqual(ids(inOrder.messages), ['a', 'b', 'c', 'd', 'e'])
+    assert.deepEqual(
+      ids(late.messages),
+      ['a', 'b', 'c', 'd', 'e'],
+      'e survives the late old answer'
+    )
+    assert.equal(inOrder.older, 'older-0')
+    assert.equal(late.older, 'older-0')
+  })
+
+  test('T-UI-071 a message just sent survives a read that began before it was written', ({
+    assert,
+  }) => {
+    const sent = msg('sent', 'customer', at(9))
+    const next = withNewest(withSent(held([a, b], null), sent), page([a, b], null))
+    assert.deepEqual(ids(next.messages), ['a', 'b', 'sent'])
+    // And when the stale page has older messages of its own.
+    const stale = withNewest(withSent(held([b], 'older-0'), sent), page([a, b], 'older-1'))
+    assert.deepEqual(ids(stale.messages), ['a', 'b', 'sent'])
+  })
+
+  test('T-UI-071 a page that holds the start says nothing is older', ({ assert }) => {
+    const next = withNewest(held([b, c], 'older-0'), page([a, b, c], null))
+    assert.isNull(next.older)
+    assert.deepEqual(ids(next.messages), ['a', 'b', 'c'])
+  })
+
+  test('T-UI-071 a cursor not yet known is taken from the page; a known one is kept', ({
+    assert,
+  }) => {
+    const started = withSent(EMPTY_THREAD, a)
+    assert.isUndefined(started.older)
+    assert.equal(withNewest(started, page([a], 'older-1')).older, 'older-1')
+    assert.equal(withNewest(held([a], 'older-0'), page([a], 'older-1')).older, 'older-0')
+  })
+
+  test('T-UI-071 a page past a long gap replaces the list, so none are missing from the middle', ({
+    assert,
+  }) => {
+    const before = held([a, b], 'older-0')
+    const next = withNewest(before, page([d, e], 'older-3'))
+    assert.deepEqual(ids(next.messages), ['d', 'e'])
+    assert.equal(next.older, 'older-3')
+    // A page of only older messages is not past a gap: it joins.
+    const joins = withNewest(held([d, e], 'older-3'), page([a, b], 'older-4'))
+    assert.deepEqual(ids(joins.messages), ['a', 'b', 'd', 'e'])
+  })
+
+  test('T-UI-071 an older page joins while its cursor is still the next one, else it is dropped', ({
+    assert,
+  }) => {
+    const before = held([c, d], 'older-1')
+    const next = withOlder(before, 'older-1', page([a, b], 'older-2'))
+    assert.deepEqual(ids(next.messages), ['a', 'b', 'c', 'd'])
+    assert.equal(next.older, 'older-2')
+    // The same page asked for twice, or after the list was replaced: the second answer is old.
+    assert.strictEqual(withOlder(next, 'older-1', page([a, b], 'older-2')), next)
+    assert.lengthOf(withOlder(held([e], 'other'), 'older-1', page([a], null)).messages, 1)
+  })
+
+  test('T-UI-071 sending adds the message and leaves the cursor alone', ({ assert }) => {
+    const next = withSent(held([a], 'older-0'), b)
+    assert.deepEqual(ids(next.messages), ['a', 'b'])
+    assert.equal(next.older, 'older-0')
+  })
+})
+
+test.group('T-UI-071 which message a read mark names', () => {
+  const customer = msg('mine', 'customer', at(1))
+  const shop = msg('theirs', 'shop', at(2))
+
+  test('T-UI-071 the shop newest message, in a visible tab, once', ({ assert }) => {
+    assert.equal(messageToMark([customer, shop], null, true), 'theirs')
+    // Marked already: the same message is never asked for again, so a refused mark cannot loop.
+    assert.isNull(messageToMark([customer, shop], 'theirs', true))
+  })
+
+  test('T-UI-071 a newer shop message is marked after an earlier one was', ({ assert }) => {
+    const newer = msg('theirs-2', 'shop', at(3))
+    assert.equal(messageToMark([customer, shop, newer], 'theirs', true), 'theirs-2')
+  })
+
+  test('T-UI-071 nothing is marked in a hidden tab, for the own newest message, or for none', ({
+    assert,
+  }) => {
+    assert.isNull(messageToMark([customer, shop], null, false))
+    assert.isNull(messageToMark([shop, customer], null, true))
+    assert.isNull(messageToMark([], null, true))
+  })
+})
+
+test.group('T-UI-071 what the window is asking about', () => {
+  const product: Extract<ChatEntry, { entryPoint: 'product' }> = {
+    entryPoint: 'product',
+    shopSlug: 'drip',
+    shopName: 'Drip',
+    productPublicId: 'ab12cd34',
+    productTitle: 'Washed Hoodie',
+    photo: { src: '/hoodie.jpg', alt: 'A grey hoodie' },
+  }
+  const order: ChatEntry = {
+    entryPoint: 'order',
+    shopSlug: 'drip',
+    shopName: 'Drip',
+    shopOrderNumber: 'DN-1234567-1',
+  }
+  const cart: ChatEntry = { entryPoint: 'cart', shopSlug: 'drip', shopName: 'Drip' }
+  const checkout: ChatEntry = { entryPoint: 'checkout', shopSlug: 'drip', shopName: 'Drip' }
+  const conversation: ChatEntry = { conversationId: 'c-1', shopSlug: 'drip', shopName: 'Drip' }
+
+  const card = (item: ChatMessage['item']) =>
+    msg('card', 'customer', at(1), { kind: 'item', body: null, item })
+
+  test('T-UI-071 a product or an order is shown before its first message, the cart and checkout have none', ({
+    assert,
+  }) => {
+    assert.deepEqual(askingAbout(product, [], false), {
+      type: 'product',
+      title: 'Washed Hoodie',
+      image: { src: '/hoodie.jpg', alt: 'A grey hoodie' },
+    })
+    assert.deepEqual(askingAbout(order, [], false), {
+      type: 'order',
+      shop_order_number: 'DN-1234567-1',
+    })
+    assert.isNull(askingAbout(cart, [], false))
+    assert.isNull(askingAbout(checkout, [], false))
+    assert.isNull(askingAbout(conversation, [], false))
+  })
+
+  test('T-UI-071 it goes once a message has been sent from the window', ({ assert }) => {
+    assert.isNull(askingAbout(product, [], true))
+  })
+
+  test('T-UI-071 it is not shown again while the latest card is already this item', ({
+    assert,
+  }) => {
+    const same = card({ type: 'product', title: 'Washed Hoodie' })
+    const other = card({ type: 'product', title: 'Denim Jacket' })
+    assert.isNull(askingAbout(product, [same, msg('m', 'customer', at(2))], false))
+    assert.isNotNull(askingAbout(product, [other], false))
+    // Only the latest card counts: an earlier card of this product does not hide it.
+    assert.isNotNull(askingAbout(product, [same, other], false))
+    assert.isNull(
+      askingAbout(order, [card({ type: 'order', shop_order_number: 'DN-1234567-1' })], false)
+    )
+    assert.isNotNull(
+      askingAbout(order, [card({ type: 'order', shop_order_number: 'DN-7654321-1' })], false)
+    )
+  })
+
+  test('T-UI-071 the first send starts a conversation with an entry point that agrees with its item', ({
+    assert,
+  }) => {
+    assert.deepEqual(startBody(product, 'cm-1', 'Hi'), {
+      shop_slug: 'drip',
+      entry_point: 'product',
+      item: { type: 'product', product_public_id: 'ab12cd34' },
+      client_message_id: 'cm-1',
+      body: 'Hi',
+    })
+    assert.deepEqual(startBody(order, 'cm-2', 'Hi'), {
+      shop_slug: 'drip',
+      entry_point: 'order',
+      item: { type: 'order', shop_order_number: 'DN-1234567-1' },
+      client_message_id: 'cm-2',
+      body: 'Hi',
+    })
+    assert.deepEqual(startBody(cart, 'cm-3', 'Hi'), {
+      shop_slug: 'drip',
+      entry_point: 'cart',
+      item: null,
+      client_message_id: 'cm-3',
+      body: 'Hi',
+    })
+    assert.equal(startBody(checkout, 'cm-4', 'Hi')?.entry_point, 'checkout')
+    assert.isNull(startBody(checkout, 'cm-4', 'Hi')?.item ?? null)
+    assert.isNull(
+      startBody(conversation, 'cm-5', 'Hi'),
+      'a conversation is written into, not started'
+    )
+  })
+
+  test('T-UI-071 each entry has its own key', ({ assert }) => {
+    const keys = [product, order, cart, checkout, conversation].map(entryKey)
+    assert.equal(new Set(keys).size, 5)
+    assert.equal(entryKey(product), entryKey({ ...product, productTitle: 'Renamed' }))
+    assert.notEqual(entryKey(product), entryKey({ ...product, productPublicId: 'zz99yy88' }))
+  })
+})
