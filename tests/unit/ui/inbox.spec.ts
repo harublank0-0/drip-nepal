@@ -2,10 +2,13 @@ import { test } from '@japa/runner'
 import {
   INBOX_COMPONENT,
   INBOX_PROPS,
+  chatIsOn,
   composerNote,
   reloadProps,
+  rowCard,
   withFirstPage,
   withMore,
+  withOpenRow,
   type ConversationList,
   type ShopConversation,
 } from '#shared/ui/inbox'
@@ -16,10 +19,16 @@ import {
  * page, with no browser.
  *
  * - `withFirstPage`: the list's first page, read again on every signal and reconnect, is the truth
- *   for the part of the list it covers, and the older pages the member loaded below it stay. A row
- *   that left the page by being read under Unread, or is newer than the page's last row and not in
- *   it, is gone; another filter is another list; an older answer never replaces a newer row; "Seen"
- *   only moves forward.
+ *   for the part of the list it covers, and the older pages the member loaded below it stay while
+ *   the page reaches them (its last row is held, unchanged). A page that does not reach them (after
+ *   a long gap, every row of it has changed) replaces the list. A row that left the page by being
+ *   read under Unread, or is newer than the page's last row and not in it, is gone; another filter
+ *   is another list; an older answer never replaces a newer row; "Seen" only moves forward.
+ * - `withOpenRow`: the open conversation's own row refreshes the row the list holds for it (a read
+ *   mark moves no row into the first page), is dropped under Unread once it is read, and is never
+ *   added to a list that does not hold it.
+ * - `rowCard`: what a row shows besides its words, for its accessible name.
+ * - `chatIsOn`: whether the props of a reload say chat is on.
  * - `withMore`: "Load more" joins only while its cursor is still the list's next one, a row held
  *   already is kept once in its newer form.
  * - `reloadProps`: the props a reload asks for, the shared `chat` on every seller page and the
@@ -102,7 +111,12 @@ test.group('T-UI-071 the first page of the list, read again', () => {
   }) => {
     // A row read under Unread is no longer in the first page, nor is it below it.
     const held = list(
-      [row('x', 50, { unread: true }), row('a', 30, { unread: true })],
+      [
+        row('x', 50, { unread: true }),
+        row('a', 30, { unread: true }),
+        row('z', 25, { unread: true }),
+        row('y', 20, { unread: true }),
+      ],
       'cursor-held',
       'unread'
     )
@@ -112,8 +126,8 @@ test.group('T-UI-071 the first page of the list, read again', () => {
       'unread'
     )
     const next = withFirstPage(held, fresh)
-    assert.deepEqual(ids(next), ['a', 'z'])
-    assert.equal(next.next, 'cursor-fresh')
+    assert.deepEqual(ids(next), ['a', 'z', 'y'])
+    assert.equal(next.next, 'cursor-held')
   })
 
   test('T-UI-071 a first page with no next cursor is the whole list: what left the filter is gone', ({
@@ -128,9 +142,41 @@ test.group('T-UI-071 the first page of the list, read again', () => {
   })
 
   test('T-UI-071 another filter is another list, and replaces it', ({ assert }) => {
+    // The page has a next cursor and its last row is held, so the same filter would keep b below it.
     const held = list([row('a', 30), row('b', 20)], 'cursor-held', 'all')
-    const fresh = list([row('b', 20, { unread: true })], null, 'unread')
+    const fresh = list(
+      [row('x', 50, { unread: true }), row('a', 30, { unread: true })],
+      'cursor-fresh',
+      'unread'
+    )
     assert.deepEqual(withFirstPage(held, fresh), fresh)
+  })
+
+  test('T-UI-071 a page that does not reach the held list replaces it: the rows between are missing and the held rows are stale', ({
+    assert,
+  }) => {
+    // A long gap: every row of the page has changed, and the conversations between it and the held rows are unknown.
+    const held = list([row('p1', 30), row('p2', 29), row('p3', 20)], 'cursor-held')
+    const changed = withFirstPage(held, list([row('p3', 60), row('p2', 55)], 'cursor-fresh'))
+    assert.deepEqual(ids(changed), ['p3', 'p2'])
+    assert.equal(changed.next, 'cursor-fresh')
+    // Rows that are all new reach nothing either.
+    const fresh = list([row('n1', 70), row('n2', 65)], 'cursor-fresh')
+    assert.deepEqual(withFirstPage(held, fresh), fresh)
+  })
+
+  test('T-UI-071 a page whose last row is held, unchanged, reaches the held list and keeps the rows below', ({
+    assert,
+  }) => {
+    const held = list([row('p1', 30), row('p2', 29), row('p3', 20)], 'cursor-held')
+    // p1 moved to the top and p2 is the page's last row, as it was.
+    const reached = withFirstPage(held, list([row('p1', 40), row('p2', 29)], 'cursor-fresh'))
+    assert.deepEqual(ids(reached), ['p1', 'p2', 'p3'])
+    assert.equal(reached.next, 'cursor-held')
+    // The same last row with another time is a changed row: it does not reach.
+    const moved = withFirstPage(held, list([row('p1', 40), row('p2', 35)], 'cursor-fresh'))
+    assert.deepEqual(ids(moved), ['p1', 'p2'])
+    assert.equal(moved.next, 'cursor-fresh')
   })
 
   test('T-UI-071 a row held at the last row’s millisecond that the page does not hold stays', ({
@@ -171,9 +217,9 @@ test.group('T-UI-071 the first page of the list, read again', () => {
   test('T-UI-071 rows are newest message first, the ID breaking a tie, whatever order they came in', ({
     assert,
   }) => {
-    const held = list([row('a', 10), row('c', 30)], 'cursor-held')
+    const held = list([row('c', 30), row('b', 30), row('a', 10)], 'cursor-held')
     const fresh = list([row('d', 50), row('b', 30)], 'cursor-fresh')
-    // The page's last row is b at 30, so a (10) and c (30, below by its millisecond) stay.
+    // The page's last row is b at 30, held unchanged, so a (10) and c (30, below by its millisecond) stay.
     assert.deepEqual(ids(withFirstPage(held, fresh)), ['d', 'c', 'b', 'a'])
   })
 })
@@ -210,6 +256,145 @@ test.group('T-UI-071 "Load more"', () => {
     assert.deepEqual(ids(next), ['a', 'b', 'c'])
     assert.equal(next.items[0].last_message_preview, 'New')
     assert.isNull(next.next)
+  })
+})
+
+test.group('T-UI-071 the open conversation’s own row', () => {
+  test('T-UI-071 a conversation read from a loaded page loses its dot: the row the list holds is refreshed', ({
+    assert,
+  }) => {
+    // The member loaded the second page, opened p3 and marked it read: that moves no row into the first page.
+    const held = list(
+      [row('p1', 30, { unread: true }), row('p2', 29), row('p3', 20, { unread: true })],
+      'cursor-3'
+    )
+    const fresh = list([row('p1', 30, { unread: true }), row('p2', 29)], 'cursor-fresh')
+    const reread = withFirstPage(held, fresh)
+    assert.isTrue(
+      reread.items.find((item) => item.id === 'p3')?.unread,
+      'the first page alone leaves it'
+    )
+    const next = withOpenRow(reread, row('p3', 20, { unread: false }))
+    assert.deepEqual(ids(next), ['p1', 'p2', 'p3'])
+    assert.isFalse(next.items[2].unread)
+    assert.equal(next.next, 'cursor-3')
+  })
+
+  test('T-UI-071 under Unread it leaves the list once it is read, as a first page without it does', ({
+    assert,
+  }) => {
+    const held = list(
+      [row('a', 30, { unread: true }), row('b', 20, { unread: true })],
+      'cursor-held',
+      'unread'
+    )
+    assert.deepEqual(ids(withOpenRow(held, row('b', 20, { unread: false }))), ['a'])
+    assert.deepEqual(ids(withOpenRow(held, row('b', 20, { unread: true }))), ['a', 'b'])
+    // Under All the row stays, read.
+    const all = list([row('a', 30), row('b', 20, { unread: true })], 'cursor-held')
+    assert.isFalse(withOpenRow(all, row('b', 20, { unread: false })).items[1].unread)
+  })
+
+  test('T-UI-071 it is never added to a list that does not hold it', ({ assert }) => {
+    const held = list([row('a', 30)], 'cursor-held')
+    assert.strictEqual(withOpenRow(held, row('z', 40, { unread: true })), held)
+    assert.strictEqual(withOpenRow(held, null), held)
+    // Not under Unread either, whatever its state.
+    const unread = list([row('a', 30, { unread: true })], null, 'unread')
+    assert.strictEqual(withOpenRow(unread, row('z', 40, { unread: true })), unread)
+  })
+
+  test('T-UI-071 the later of the two rows wins, and "Seen" only moves forward', ({ assert }) => {
+    const held = list(
+      [row('a', 40, { last_message_preview: 'Newer', unread: true, customer_read_at: at(20) })],
+      null
+    )
+    const stale = row('a', 30, {
+      last_message_preview: 'Older',
+      unread: false,
+      customer_read_at: at(10),
+    })
+    const kept = withOpenRow(held, stale).items[0]
+    assert.equal(kept.last_message_preview, 'Newer')
+    assert.isTrue(kept.unread)
+    assert.equal(kept.customer_read_at, at(20))
+    // A stale row of an unread conversation does not drop it from the Unread list.
+    const unread = list([row('a', 40, { unread: true })], null, 'unread')
+    assert.deepEqual(ids(withOpenRow(unread, row('a', 30, { unread: false }))), ['a'])
+  })
+})
+
+test.group('T-UI-071 what a row shows besides its words', () => {
+  const card = (item: ShopConversation['latest_item'], from: ShopConversation['started_from']) =>
+    row('a', 30, { latest_item: item, started_from: from })
+
+  test('T-UI-071 a conversation from the cart or the checkout with no card is its tag', ({
+    assert,
+  }) => {
+    assert.deepEqual(rowCard(card(null, 'cart')), { tag: 'cart' })
+    assert.deepEqual(rowCard(card(null, 'checkout')), { tag: 'checkout' })
+    assert.isNull(rowCard(card(null, 'product')))
+    assert.isNull(rowCard(card(null, 'order')))
+  })
+
+  test('T-UI-071 an order card is the order’s number', ({ assert }) => {
+    assert.deepEqual(rowCard(card({ type: 'order', shop_order_number: 'DN-4K7Q2M9-1' }, 'order')), {
+      order: 'DN-4K7Q2M9-1',
+    })
+    // A card wins over the tag of the entry the conversation started from.
+    assert.deepEqual(rowCard(card({ type: 'order', shop_order_number: 'DN-4K7Q2M9-1' }, 'cart')), {
+      order: 'DN-4K7Q2M9-1',
+    })
+  })
+
+  test('T-UI-071 a product card is its title only when the thumbnail shows it as text', ({
+    assert,
+  }) => {
+    const photo = { src: '/p.jpg', alt: 'A hoodie' }
+    assert.isNull(
+      rowCard(
+        card(
+          { type: 'product', title: 'Washed Hoodie', image: photo, availability: 'live' },
+          'product'
+        )
+      )
+    )
+    assert.isNull(
+      rowCard(card({ type: 'product', title: 'Washed Hoodie', image: photo }, 'product'))
+    )
+    assert.deepEqual(
+      rowCard(card({ type: 'product', title: 'Washed Hoodie', image: null }, 'product')),
+      { title: 'Washed Hoodie' }
+    )
+    assert.deepEqual(
+      rowCard(
+        card(
+          { type: 'product', title: 'Washed Hoodie', image: photo, availability: 'unavailable' },
+          'product'
+        )
+      ),
+      { title: 'Washed Hoodie' }
+    )
+  })
+})
+
+test.group('T-UI-071 whether a reload says chat is on', () => {
+  test('T-UI-071 only chat.enabled exactly true is on', ({ assert }) => {
+    assert.isTrue(chatIsOn({ chat: { enabled: true } }))
+    for (const props of [
+      undefined,
+      null,
+      'chat',
+      {},
+      { chat: null },
+      { chat: {} },
+      { chat: { enabled: false } },
+      { chat: { enabled: 'true' } },
+      { chat: { enabled: 1 } },
+      { enabled: true },
+    ]) {
+      assert.isFalse(chatIsOn(props), JSON.stringify(props))
+    }
   })
 })
 

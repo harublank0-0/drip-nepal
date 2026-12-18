@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { router } from '@inertiajs/react'
 import {
   EMPTY_THREAD,
   attemptFor,
@@ -15,7 +16,7 @@ import {
   type Page,
   type Thread,
 } from '@shared/ui/chat_thread'
-import { composerNote, type ShopConversation } from '@shared/ui/inbox'
+import { chatIsOn, composerNote, type ShopConversation } from '@shared/ui/inbox'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { apiCall, type ApiOutcome } from '~/lib/api'
@@ -42,7 +43,8 @@ import { apiCall, type ApiOutcome } from '~/lib/api'
  *   own act, and counts as their activity; every later one is the page's own and carries
  *   `X-Poll: 1`, so an open page never keeps a seller session awake (docs/07 §3.4). A conversation
  *   that was read to its end when it opened owes none. While chat is off nothing is marked, and a
- *   503 `PROVIDER_UNAVAILABLE` turns the composer into "Chat is paused."
+ *   503 `PROVIDER_UNAVAILABLE` turns the composer into "Chat is paused.", which the next page that
+ *   says chat is on (a reload or a visit; the thread stays mounted across them) ends.
  */
 const READ_TIMEOUT_MS = 15_000
 const WRITE_TIMEOUT_MS = 30_000
@@ -135,6 +137,15 @@ export function useInboxThread(input: {
   // "Seen" only moves forward, so an older answer never undoes a newer one.
   const seenAt = laterTime(readAt, conversation.customer_read_at)
   if (seenAt !== readAt) setReadAt(seenAt)
+
+  // "Chat is paused." after a 503 lasts until a reload brings the page's own word that chat is on
+  // again: the thread stays mounted across the visits and reloads of the page, so nothing else ends it.
+  useEffect(() => {
+    if (closed !== 'paused') return
+    return router.on('success', (event) => {
+      if (chatIsOn(event.detail.page.props)) setClosed(null)
+    })
+  }, [closed])
 
   // A customer message the member is looking at is marked read; each message is asked for once.
   useEffect(() => {

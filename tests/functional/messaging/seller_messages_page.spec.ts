@@ -906,6 +906,50 @@ test.group('T-SHOP-017 the sources of the seller Messages page', () => {
     assert.include(hook, "if ('offline' in outcome)")
   })
 
+  test('T-SHOP-017 the layout reads once when its channel first goes live, not again on every visit', async ({
+    assert,
+  }) => {
+    const hook = code(await read('inertia/hooks/use_shop_inbox.ts'))
+    // The state of the channel, the channel it caught up for, and one read, in an effect that depends on nothing else.
+    assert.include(hook, 'const live = useLiveChannel(channel')
+    assert.include(
+      hook,
+      "if (live !== 'live' || channel === null || caughtUp.current === channel) return"
+    )
+    assert.include(hook, 'caughtUp.current = channel')
+    assert.match(
+      hook,
+      /caughtUp\.current = channel\s*queue\.current\?\.ask\(\)\s*\}, \[live, channel\]\)/
+    )
+    // The queue is made before that effect runs, in an effect declared above it.
+    assert.isBelow(hook.indexOf('queue.current = made'), hook.indexOf('caughtUp.current = channel'))
+  })
+
+  test('T-SHOP-017 "Chat is paused." after a 503 ends when a page that says chat is on arrives', async ({
+    assert,
+  }) => {
+    const hook = code(await read('inertia/hooks/use_inbox_thread.ts'))
+    assert.match(
+      hook,
+      /if \(closed !== 'paused'\) return\s*return router\.on\('success', \(event\) => \{\s*if \(chatIsOn\(event\.detail\.page\.props\)\) setClosed\(null\)\s*\}\)\s*\}, \[closed\]\)/
+    )
+  })
+
+  test('T-SHOP-017 the list takes the open conversation’s own row, and a row’s name says what the row shows', async ({
+    assert,
+  }) => {
+    const list = code(await read('inertia/components/seller/inbox_list.tsx'))
+    assert.include(list, 'withOpenRow(')
+    assert.include(list, 'source.openRow !== openRow')
+    assert.match(
+      list,
+      /spokenName\(\[\s*row\.unread \? t\('chat\.inbox\.row_unread', \{ name \}\) : name,\s*spoken,\s*row\.last_message_preview,\s*time,\s*\]\)/
+    )
+    assert.include(list, 'rowCard(row)')
+    const page = code(await read('inertia/pages/seller/messages.tsx'))
+    assert.include(page, 'openRow={thread === null ? null : thread.conversation}')
+  })
+
   test('T-SHOP-017 both routes render seller/messages behind the seller group, the conversation’s with a UUID matcher', async ({
     assert,
   }) => {

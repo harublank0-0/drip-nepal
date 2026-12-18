@@ -71,7 +71,7 @@ export default function SellerMessages({
             filter={filter}
             conversations={conversations}
             next={next}
-            openId={thread === null ? null : thread.conversation.id}
+            openRow={thread === null ? null : thread.conversation}
             unread={chat.shop_unread ?? 0}
             className={cn('lg:border-r', open && 'max-lg:hidden')}
           />

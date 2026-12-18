@@ -91,18 +91,24 @@ function union(
 
 /*
  * The list's first page, read again (a signal, a reconnect). It is the truth for the part of the
- * list it covers, down to its last row, and the pages the member loaded below that stay as they were:
+ * list it covers, down to its last row, and the pages the member loaded below that stay as they were,
+ * when the page reaches them:
  *
  * - another filter is another list, and replaces it;
  * - a first page with no next cursor holds the whole list, so it replaces what was held (a
  *   conversation that left the filter, such as one read under Unread, is gone), keeping the later
  *   of two rows for the same conversation;
- * - otherwise the page's rows stay and so do the held rows below its last one that it does not hold:
- *   those older than its last row (at its millisecond too, since the stored times are finer), which
- *   are the pages the member loaded and the rows a new message pushed out of the page. A held row
- *   that is newer than the page's last row and is not in it is gone from the list, and is dropped.
- *   The next cursor is the held list's own when rows below the page stay (they reach to where its
- *   cursor starts), else the page's.
+ * - a page whose last row is held with the same `last_message_at` reaches the held list: a message
+ *   only ever moves a conversation to the top, so every conversation between that row and the held
+ *   rows below it is in the held list, whatever moved above. Then the page's rows stay and so do the
+ *   held rows below its last one that it does not hold: those older than its last row (at its
+ *   millisecond too, since the stored times are finer), which are the pages the member loaded and
+ *   the rows a new message pushed out of the page. A held row that is newer than the page's last
+ *   row and is not in it is gone from the list, and is dropped. The next cursor is the held list's
+ *   own when rows below the page stay (they reach to where its cursor starts), else the page's;
+ * - a page that does not reach the held list (after a long gap its last row is one that has changed,
+ *   so conversations between it and the held rows may be missing, and the held rows are stale)
+ *   replaces the list, and the member loads the rest again.
  */
 export function withFirstPage(held: ConversationList, fresh: ConversationList): ConversationList {
   if (held.filter !== fresh.filter) return fresh
@@ -115,6 +121,8 @@ export function withFirstPage(held: ConversationList, fresh: ConversationList): 
     return { filter: fresh.filter, items: first.sort(newestFirst), next: null }
   const last = fresh.items[fresh.items.length - 1]
   if (last === undefined) return fresh
+  const lastHeld = had.get(last.id)
+  if (lastHeld === undefined || lastHeld.last_message_at !== last.last_message_at) return fresh
   const inPage = new Set(fresh.items.map((row) => row.id))
   const below = held.items.filter((row) => !inPage.has(row.id) && time(row) <= time(last))
   return {
@@ -122,6 +130,49 @@ export function withFirstPage(held: ConversationList, fresh: ConversationList): 
     items: [...first, ...below].sort(newestFirst),
     next: below.length > 0 ? held.next : fresh.next,
   }
+}
+
+/*
+ * The open conversation's own row, read again with the page (`conversation`), joins a list that holds
+ * it: the row below the first page that was read from a loaded page has no fresh first page to
+ * bring its new state (a read mark does not move `last_message_at`, so it never enters the first
+ * page), and would keep its dot while the sidebar says otherwise. It is the later of the two rows
+ * (`laterRow`), and under Unread it is dropped once that row is not unread, as a first page without
+ * it drops it. It is never added to a list that does not hold it: the page says it opens "from its own
+ * row" then, and the list shows what the first page and "Load more" gave it.
+ */
+export function withOpenRow(
+  held: ConversationList,
+  row: ShopConversation | null
+): ConversationList {
+  if (row === null) return held
+  const at = held.items.findIndex((item) => item.id === row.id)
+  if (at === -1) return held
+  const merged = laterRow(held.items[at], row)
+  const items = [...held.items]
+  if (held.filter === 'unread' && !merged.unread) items.splice(at, 1)
+  else items[at] = merged
+  return { ...held, items }
+}
+
+/*
+ * What a row shows besides its name and its words, for the row's accessible name (08 §4.3
+ * `InboxList`, WCAG 2.5.3): the tag of a conversation that started from the cart or the checkout and
+ * has no card, the order card's number, or a product card's title when the thumbnail shows it as text
+ * (no photo, or a product no longer listed); null when the thumbnail is a photo, which is no text.
+ */
+export type RowCard = { tag: 'cart' | 'checkout' } | { order: string } | { title: string } | null
+
+export function rowCard(row: ShopConversation): RowCard {
+  const item = row.latest_item
+  if (item === null) {
+    return row.started_from === 'cart' || row.started_from === 'checkout'
+      ? { tag: row.started_from }
+      : null
+  }
+  if (item.type === 'order') return { order: item.shop_order_number }
+  const photo = item.image ?? null
+  return photo !== null && item.availability !== 'unavailable' ? null : { title: item.title }
 }
 
 /*
@@ -157,4 +208,15 @@ export function composerNote(input: {
   if (input.status === 'suspended') return 'suspended'
   if (!messagesReplyable(input.status) || input.closed === 'shop_inactive') return 'not_active'
   return null
+}
+
+/*
+ * Whether the props of a page say chat is on (`chat.enabled` of the shared prop, exactly `true`). A
+ * reload that brings it, after a 503 `PROVIDER_UNAVAILABLE` turned the composer into "Chat is
+ * paused.", ends that note.
+ */
+export function chatIsOn(props: unknown): boolean {
+  if (typeof props !== 'object' || props === null || !('chat' in props)) return false
+  const chat = props.chat
+  return typeof chat === 'object' && chat !== null && 'enabled' in chat && chat.enabled === true
 }

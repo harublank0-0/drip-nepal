@@ -12,14 +12,13 @@
  *   land on the page the member's visit has just shown. `release()` ends the hold and makes the one
  *   read that is owed, if any, once the cancelled one has ended.
  * - `stop()` is for the layout that is going away: nothing more is read, a read still running is
- *   cancelled and starts no other when it ends. `start()` undoes it, so a queue that React's
- *   StrictMode stopped between its two mounts works again on the second.
+ *   cancelled and starts no other when it ends. The layout makes a new queue each time it mounts,
+ *   as React's StrictMode does twice, so a stopped one is never started again.
  */
 export type ReloadQueue = {
   ask: () => void
   hold: () => void
   release: () => void
-  start: () => void
   stop: () => void
 }
 
@@ -70,9 +69,6 @@ export function createReloadQueue(deps: ReloadQueueDeps): ReloadQueue {
     release() {
       holding = false
       pump()
-    },
-    start() {
-      stopped = false
     },
     stop() {
       stopped = true

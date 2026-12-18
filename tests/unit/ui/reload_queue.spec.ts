@@ -12,9 +12,8 @@ import { createReloadQueue } from '#shared/ui/reload_queue'
  * - A visit the member started holds the reads: nothing starts while it lasts, a read on its way is
  *   cancelled and owed again, and the one read that is owed runs after the visit, once the cancelled
  *   read has ended, so an old answer never lands on the page the visit has just shown.
- * - A stopped queue (the layout left) reads nothing, cancels the read it has and starts no other
- *   when it ends; started again, as React's StrictMode does between its two mounts, it works, and
- *   what was asked while it was stopped is not owed.
+ * - A stopped queue (the layout left) reads nothing, cancels the read it has, starts no other
+ *   when it ends, and owes nothing for what was asked after it stopped.
  */
 
 // A queue over a reload that stays open until the test ends it; a cancel is only recorded.
@@ -166,19 +165,14 @@ test.group('T-UI-071 a layout that is going away', () => {
     assert.equal(reads(), 1)
   })
 
-  test('T-UI-071 started again it reads, and what was asked while it was stopped is not owed', ({
+  test('T-UI-071 what was asked after it stopped is not owed, whatever visit ends', ({
     assert,
   }) => {
-    const { queue, reads, end } = harness()
+    const { queue, reads } = harness()
     queue.stop()
     queue.ask()
-    queue.start()
-    // A visit that ends now owes nothing either.
     queue.hold()
     queue.release()
     assert.equal(reads(), 0)
-    queue.ask()
-    assert.equal(reads(), 1)
-    end()
   })
 })

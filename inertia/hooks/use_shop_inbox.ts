@@ -19,9 +19,11 @@ import { useLiveChannel } from '~/hooks/use_live_channel'
  * (docs/07 §3.4); it is `async`, Inertia's background visit, so it never cancels a visit the member
  * started and shows no progress bar; it keeps the page's state, scroll and focus (a reload does);
  * and a failed one is silent (no error modal for a request nobody asked for): the next signal, a
- * reconnect or the tab shown again reads again. `createReloadQueue` (T-UI-071) keeps reads from
- * overlapping, and holds them while a visit of the member's own runs, cancelling one that is on its
- * way, so an old answer never lands on the page the visit has just shown. It stops with the layout.
+ * reconnect or the tab shown again reads again, and so does the first time the channel is live,
+ * once, for what came between the render and the subscribe. `createReloadQueue` (T-UI-071) keeps
+ * reads from overlapping, and holds them while a visit of the member's own runs, cancelling one
+ * that is on its way, so an old answer never lands on the page the visit has just shown. It stops
+ * with the layout.
  */
 export function useShopInbox(channel: string | null) {
   // The page whose props the reload asks for, as it is when the reload starts.
@@ -67,8 +69,20 @@ export function useShopInbox(channel: string | null) {
     }
   }, [])
 
-  return useLiveChannel(channel, {
+  const live = useLiveChannel(channel, {
     onSignal: () => queue.current?.ask(),
     onReconnect: () => queue.current?.ask(),
   })
+
+  // The first time the channel is live, read once more what the render may have missed: a message
+  // between the page's render and the subscribe sends no signal anyone hears (docs/09 §13.12 rule 8).
+  // Only then: the layout stays across visits, and a reconnect has its own read (`onReconnect`).
+  const caughtUp = useRef<string | null>(null)
+  useEffect(() => {
+    if (live !== 'live' || channel === null || caughtUp.current === channel) return
+    caughtUp.current = channel
+    queue.current?.ask()
+  }, [live, channel])
+
+  return live
 }

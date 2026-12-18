@@ -3,8 +3,10 @@ import { Link } from '@adonisjs/inertia/react'
 import { MessageCircleIcon } from 'lucide-react'
 import { clockTime, dayKey, describeDay, spokenName, todayKey } from '@shared/ui/chat_thread'
 import {
+  rowCard,
   withFirstPage,
   withMore,
+  withOpenRow,
   type ConversationList,
   type InboxFilter,
   type ShopConversation,
@@ -23,8 +25,11 @@ import { ItemCard } from '~/components/chat/item_card'
  * list's first page (`conversations`, each what `listShopConversations` answers, and `next`, the
  * cursor of the next page) as the page's props give it, read again by the layout's reload on every
  * signal. The list holds what the page gave it plus the older pages the member loaded with "Load
- * more", which that reload never drops and an older answer never replaces (`withFirstPage`,
- * `withMore`, T-UI-071): another filter is another list, so the page keys this component by its filter.
+ * more", which that reload never drops while it reaches them and an older answer never replaces
+ * (`withFirstPage`, `withMore`, T-UI-071): another filter is another list, so the page keys this
+ * component by its filter. The open conversation's own row (`openRow`, the page's `conversation`)
+ * refreshes the row the list holds for it (`withOpenRow`), since a read mark moves no row into the
+ * first page: a conversation read from a loaded page loses its dot, and under Unread leaves the list.
  *
  * - Each row is one link to its conversation (`/seller/{shopSlug}/messages/{conversationId}`, the
  *   filter kept), so the whole row is the one press target, 44 px or more. It shows the customer's
@@ -32,10 +37,11 @@ import { ItemCard } from '~/components/chat/item_card'
  *   message (bold while unread), its time, a crimson dot while unread, and the latest card's photo
  *   or order number, or the tag "From the cart" or "From checkout" when it has none. The visit keeps
  *   this component's state and its scroll, so opening a conversation never loses the pages loaded.
- * - The row's accessible name is made here: the name, "unread" in words when it is, the preview
- *   and the time ("Ram T., unread. Is M true to size?. 10:42 am"), so the dot is not the only sign
- *   (WCAG 1.4.1) and it is hidden from a screen reader. The open conversation's row is
- *   `aria-current="page"`.
+ * - The row's accessible name is made here: the name, "unread" in words when it is, what the row
+ *   shows besides its words (the tag "From the cart" or "From checkout", the order's number, a
+ *   title shown as text: `rowCard`), the preview and the time ("Ram T., unread. Order DN-4K7Q2M9-1.
+ *   Is M true to size?. 10:42 am"), so the dot is not the only sign (WCAG 1.4.1, 2.5.3) and it is
+ *   hidden from a screen reader. The open conversation's row is `aria-current="page"`.
  * - All and Unread are links that set `filter` in the URL (08 §7.2), Unread with the count of
  *   unread conversations, `chat.shop_unread`; they replace the history entry and keep the open
  *   conversation. "Load more" reads the next page (`listShopConversations` with the cursor, a read
@@ -62,12 +68,16 @@ function listConversations(
   return apiCall(() => client.request('listShopConversations', args))
 }
 
-// The tag of a conversation that started from the cart or the checkout, which has no card.
-function entryTag(row: ShopConversation) {
-  if (row.latest_item) return null
-  if (row.started_from === 'cart') return t('chat.inbox.tag_cart')
-  if (row.started_from === 'checkout') return t('chat.inbox.tag_checkout')
-  return null
+// What the row shows besides its words, as words (`rowCard`): the tag of a conversation that started
+// from the cart or the checkout, the order card's number, or a title the thumbnail shows as text.
+function cardWords(card: ReturnType<typeof rowCard>) {
+  if (card === null) return { tag: null, spoken: null }
+  if ('tag' in card) {
+    const tag = card.tag === 'cart' ? t('chat.inbox.tag_cart') : t('chat.inbox.tag_checkout')
+    return { tag, spoken: tag }
+  }
+  if ('order' in card) return { tag: null, spoken: t('chat.item.order', { number: card.order }) }
+  return { tag: null, spoken: card.title }
 }
 
 function Row({
@@ -83,7 +93,7 @@ function Row({
 }) {
   const time = timeLabel(row.last_message_at)
   const name = row.customer.display_name
-  const tag = entryTag(row)
+  const { tag, spoken } = cardWords(rowCard(row))
   return (
     <li className="border-b last:border-b-0">
       <Link
@@ -95,6 +105,7 @@ function Row({
         aria-current={open ? 'page' : undefined}
         aria-label={spokenName([
           row.unread ? t('chat.inbox.row_unread', { name }) : name,
+          spoken,
           row.last_message_preview,
           time,
         ])}
@@ -164,7 +175,7 @@ export function InboxList({
   filter,
   conversations,
   next,
-  openId,
+  openRow,
   unread,
   className,
 }: {
@@ -173,13 +184,15 @@ export function InboxList({
   // The first page, as the page's props give it, and the cursor of the page after it.
   conversations: ShopConversation[]
   next: string | null
-  openId: string | null
+  // The open conversation's own row, as the page's props give it, or null.
+  openRow: ShopConversation | null
   // How many conversations are unread, `chat.shop_unread`.
   unread: number
   className?: string
 }) {
   const [list, setList] = useState<ConversationList>({ filter, items: conversations, next })
-  const [source, setSource] = useState({ conversations, next })
+  const [source, setSource] = useState({ conversations, next, openRow })
+  const openId = openRow === null ? null : openRow.id
   const [more, setMore] = useState<'idle' | 'loading' | 'failed'>('idle')
   const session = useRef<AbortController | null>(null)
 
@@ -189,11 +202,21 @@ export function InboxList({
     return () => abort.abort()
   }, [])
 
-  // The first page was read again: it joins the list as the props arrive, so no render shows the
-  // list without it, and the older pages stay.
-  if (source.conversations !== conversations || source.next !== next) {
-    setSource({ conversations, next })
-    setList((held) => withFirstPage(held, { filter, items: conversations, next }))
+  // The page's props were read again: they join the list as they arrive, so no render shows the list
+  // without them, and the older pages stay. The first page first, then the open conversation's row.
+  if (
+    source.conversations !== conversations ||
+    source.next !== next ||
+    source.openRow !== openRow
+  ) {
+    const firstPageRead = source.conversations !== conversations || source.next !== next
+    setSource({ conversations, next, openRow })
+    setList((held) =>
+      withOpenRow(
+        firstPageRead ? withFirstPage(held, { filter, items: conversations, next }) : held,
+        openRow
+      )
+    )
   }
 
   async function loadMore() {
