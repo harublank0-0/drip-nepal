@@ -202,3 +202,58 @@ test.group('T-UI-072 the places that ask the rule', () => {
     }
   })
 })
+
+test.group('T-UI-072 the wiring of the chat window, its launcher and the live hooks', () => {
+  test('T-UI-072 the window and the seller layout read by timer while their channel is not live, and the window follows none once signed out', ({
+    assert,
+  }) => {
+    const customer = read('hooks/use_chat_conversation.ts')
+    const seller = read('hooks/use_shop_inbox.ts')
+    for (const hook of [customer, seller]) {
+      assert.include(hook, 'readsByTimer({')
+      assert.include(hook, 'window.setInterval(')
+      assert.include(hook, 'CATCH_UP_EVERY_MS)')
+      assert.include(hook, 'window.clearInterval(timer)')
+    }
+    // The window reads through the reads a signal makes, so they never overlap; the layout through its queue.
+    assert.match(
+      customer,
+      /void refreshNewest\(\)\s*void refreshListing\(\)\s*\}, CATCH_UP_EVERY_MS\)/
+    )
+    assert.include(seller, 'window.setInterval(() => queue.current?.ask(), CATCH_UP_EVERY_MS)')
+    assert.include(customer, "following: phase !== 'signed_out' && conversationId !== null")
+    assert.include(seller, 'following: channel !== null')
+    assert.match(customer, /conversationId === null \|\| phase === 'signed_out'\s*\? null/)
+  })
+
+  test('T-UI-072 every variant shows a busy state while its window loads', ({ assert }) => {
+    const launcher = read('components/chat/chat_launcher.tsx')
+    // One class string for the state `aria-busy` marks, on each of the four variants.
+    assert.match(launcher, /const BUSY = '[^']*aria-busy:opacity-60[^']*'/)
+    assert.equal(launcher.match(/^\s+BUSY,$/gm)?.length, 4)
+    assert.equal(launcher.match(/aria-busy=\{loading \|\| undefined\}/g)?.length, 4)
+  })
+
+  test('T-UI-072 a launcher that unmounts with its window open tells the page it closed, without setting state', ({
+    assert,
+  }) => {
+    const launcher = read('components/chat/chat_launcher.tsx')
+    assert.match(
+      launcher,
+      /const held = hold\.current\s*if \(held === null\) return\s*hold\.current = null\s*held\.abandon\(\)\s*const tell = notify\.current\s*window\.setTimeout\(\(\) => tell\?\.\(false\), 0\)/
+    )
+  })
+
+  test('T-UI-072 the sign-in and sign-up links of the window follow a plain click only', ({
+    assert,
+  }) => {
+    const chatWindow = read('components/chat/chat_window.tsx')
+    assert.match(
+      chatWindow,
+      /onClick=\{\(event\) => \{\s*if \(!plainClick\(event\)\) return\s*event\.preventDefault\(\)\s*onFollow\(link\.href\)/
+    )
+    // The full-screen sheet below `md` has no left border; the panel from `md` does.
+    assert.include(chatWindow, 'data-[side=right]:border-l-0')
+    assert.include(chatWindow, 'data-[side=right]:md:border-l')
+  })
+})

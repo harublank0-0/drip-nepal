@@ -23,7 +23,7 @@ import { ConversationList } from '~/components/chat/conversation_list'
  *   for each row); focus comes back to its row when the window closes.
  * - The page follows no live channel: it reads its props again when its tab is shown again and
  *   when a chat window closes (`useListRefresh`), so a long list costs no `live_ip` point and the
- *   header's dot follows (docs/09 §13.12 rule 1).
+ *   account tab's dot follows (docs/09 §13.12 rule 1).
  * - No conversation: "No messages yet" and a link to the shop (02 J-21 "Empty" row).
  * - Cursors go forward only (08 §7.2), as on the order list: "Older conversations" opens the next
  *   page (`?cursor=`), and a later page offers "Newest conversations" back to the first. A read

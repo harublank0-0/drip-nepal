@@ -110,7 +110,8 @@ function union(
  *   own when rows below the page stay (they reach to where its cursor starts), else the page's;
  * - a page that does not reach the held list (after a long gap its last row is one that has changed,
  *   so conversations between it and the held rows may be missing, and the held rows are stale)
- *   replaces the list, and the member loads the rest again.
+ *   replaces the list, with the later of two rows for the same conversation (so "Seen" never moves
+ *   back), and the member loads the rest again.
  */
 export function withFirstPage(held: ConversationList, fresh: ConversationList): ConversationList {
   if (held.filter !== fresh.filter) return fresh
@@ -119,12 +120,14 @@ export function withFirstPage(held: ConversationList, fresh: ConversationList): 
     const earlier = had.get(row.id)
     return earlier === undefined ? row : laterRow(earlier, row)
   })
-  if (fresh.next === null)
-    return { filter: fresh.filter, items: first.sort(newestFirst), next: null }
+  first.sort(newestFirst)
+  if (fresh.next === null) return { filter: fresh.filter, items: first, next: null }
+  // A page that replaces the list still carries "Seen" forward, as a merged page does.
+  const replaced = { filter: fresh.filter, items: first, next: fresh.next }
   const last = fresh.items[fresh.items.length - 1]
-  if (last === undefined) return fresh
+  if (last === undefined) return replaced
   const lastHeld = had.get(last.id)
-  if (lastHeld === undefined || lastHeld.last_message_at !== last.last_message_at) return fresh
+  if (lastHeld === undefined || lastHeld.last_message_at !== last.last_message_at) return replaced
   const inPage = new Set(fresh.items.map((row) => row.id))
   const below = held.items.filter((row) => !inPage.has(row.id) && time(row) <= time(last))
   return {

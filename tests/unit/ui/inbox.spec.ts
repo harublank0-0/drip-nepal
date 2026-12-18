@@ -165,6 +165,35 @@ test.group('T-UI-071 the first page of the list, read again', () => {
     assert.deepEqual(withFirstPage(held, fresh), fresh)
   })
 
+  test('T-UI-071 a page that replaces the list keeps "Seen" where it was, and its rows newest first', ({
+    assert,
+  }) => {
+    const held = list(
+      [row('a', 30, { customer_read_at: at(20) }), row('b', 29, { customer_read_at: at(15) })],
+      'cursor-held'
+    )
+    // The page's last row, `a`, has a newer message than the held one, so the page does not reach the
+    // held list and replaces it; its answer for `a` carries an older mark than the one held.
+    const replaced = withFirstPage(
+      held,
+      list(
+        [
+          row('z', 40, { customer_read_at: null }),
+          row('a', 45, { customer_read_at: at(10), last_message_preview: 'New' }),
+        ],
+        'cursor-fresh'
+      )
+    )
+    assert.deepEqual(ids(replaced), ['a', 'z'])
+    assert.equal(replaced.next, 'cursor-fresh')
+    assert.equal(replaced.items[0].customer_read_at, at(20))
+    assert.equal(replaced.items[0].last_message_preview, 'New')
+    assert.isNull(replaced.items[1].customer_read_at)
+    // A page that is the whole list keeps it too, as the other paths do.
+    const whole = withFirstPage(held, list([row('a', 30, { customer_read_at: at(10) })], null))
+    assert.equal(whole.items[0].customer_read_at, at(20))
+  })
+
   test('T-UI-071 a page whose last row is held, unchanged, reaches the held list and keeps the rows below', ({
     assert,
   }) => {

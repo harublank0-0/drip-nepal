@@ -2,7 +2,7 @@ import { useEffect, useRef, type RefObject } from 'react'
 import { usePage } from '@inertiajs/react'
 import { XIcon } from 'lucide-react'
 import type { Data } from '@generated/data'
-import { entryKey, type ChatEntry } from '@shared/ui/chat_thread'
+import { entryKey, plainClick, type ChatEntry } from '@shared/ui/chat_thread'
 import { useChatConversation } from '~/hooks/use_chat_conversation'
 import { t } from '~/lib/chat_text'
 import { Button } from '~/components/ui/button'
@@ -72,7 +72,7 @@ export default function ChatWindow({
           restoreFocus()
         }}
         onInteractOutside={(event) => event.preventDefault()}
-        className="data-[side=right]:md:max-w-[28rem] data-[side=right]:sm:max-w-none data-[side=right]:h-dvh data-[side=right]:w-full gap-0 p-0 data-[side=right]:md:w-[28rem]"
+        className="data-[side=right]:md:max-w-[28rem] data-[side=right]:sm:max-w-none data-[side=right]:h-dvh data-[side=right]:w-full data-[side=right]:border-l-0 data-[side=right]:md:border-l gap-0 p-0 data-[side=right]:md:w-[28rem]"
       >
         <SheetHeader className="h-14 shrink-0 flex-row items-center justify-between gap-2 border-b py-0 pr-2 pl-4">
           <SheetTitle ref={heading} tabIndex={-1} className="truncate text-base font-semibold">
@@ -162,6 +162,8 @@ function Conversation({
               <a
                 href={link.href}
                 onClick={(event) => {
+                  // A new tab or a download is the browser's own, as for the cards and links in messages.
+                  if (!plainClick(event)) return
                   event.preventDefault()
                   onFollow(link.href)
                 }}

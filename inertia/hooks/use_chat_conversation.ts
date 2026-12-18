@@ -254,8 +254,11 @@ export function useChatConversation(entry: ChatEntry, signedIn: boolean) {
     return () => abort.abort()
   }, [signedIn, load])
 
+  // No channel once the customer is signed out: `events` would answer 400 for ever.
   const live = useLiveChannel(
-    conversationId === null ? null : `chat/conversations/${conversationId}`,
+    conversationId === null || phase === 'signed_out'
+      ? null
+      : `chat/conversations/${conversationId}`,
     {
       onSignal: (signal) => {
         if (signal.conversation_id !== openId.current) return

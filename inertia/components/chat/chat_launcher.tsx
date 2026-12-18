@@ -50,13 +50,17 @@ export type { ChatEntry } from '@shared/ui/chat_thread'
  * list again once the window is gone, after the guard has dropped its history entry: `finish` is
  * where both end, so it is called there, a tick later, once the event that ended the window is
  * over, in every case where the launcher is still mounted (a followed link or a visit to another
- * URL included, which may fail or be cancelled and leave the page where it was). What to do about
- * it is the page's: the Messages page reads only if it is still the list's URL.
+ * URL included, which may fail or be cancelled and leave the page where it was), and when the
+ * launcher unmounts with its window open, so the page never believes a window is open for ever.
+ * What to do about it is the page's: the Messages page reads only if it is still the list's URL.
  */
 const loadWindow = () => import('~/components/chat/chat_window')
 const ChatWindow = lazy(loadWindow)
 
 type Opened = { entry: ChatEntry; origin: string; returnTo: string }
+
+// What the chunk's load looks like while `aria-busy` is set: dimmed, pulsing unless motion is reduced.
+const BUSY = 'aria-busy:cursor-progress aria-busy:opacity-60 motion-safe:aria-busy:animate-pulse'
 
 export function ChatLauncher({
   entry,
@@ -73,7 +77,7 @@ export function ChatLauncher({
   className?: string
   // What a row holds, drawn by the page. The row is one button: nothing in it may be a link or a button.
   children?: ReactNode
-  // The window opened (true) or closed (false), however it closed, while the launcher is mounted.
+  // The window opened (true) or closed (false), however it closed, the launcher unmounting with it open included.
   onOpenChange?: (open: boolean) => void
 }) {
   const trigger = useRef<HTMLButtonElement>(null)
@@ -90,12 +94,20 @@ export function ChatLauncher({
     notify.current = onOpenChange
   })
 
-  // Unmounting with the window open: the guard drops its history entry without Inertia hearing of it.
+  // Unmounting with the window open: the guard drops its history entry without Inertia hearing of it,
+  // and the page is told the window is gone, since `finish` needs a mounted launcher and would not
+  // (a page that kept a window open for ever would never read its list again). A tick later, as
+  // `finish` does, and nothing of this launcher's is set.
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
-      hold.current?.abandon()
+      const held = hold.current
+      if (held === null) return
+      hold.current = null
+      held.abandon()
+      const tell = notify.current
+      window.setTimeout(() => tell?.(false), 0)
     }
   }, [])
 
@@ -179,6 +191,7 @@ export function ChatLauncher({
         className={cn(
           'border-foreground hover:bg-muted focus-visible:outline-ring inline-flex size-11 items-center',
           'justify-center rounded-md border focus-visible:outline-2 focus-visible:outline-offset-2',
+          BUSY,
           className
         )}
       >
@@ -196,6 +209,7 @@ export function ChatLauncher({
         className={cn(
           'focus-visible:outline-ring min-h-11 text-left focus-visible:outline-2',
           'focus-visible:outline-offset-2',
+          BUSY,
           className
         )}
       >
@@ -213,6 +227,7 @@ export function ChatLauncher({
         className={cn(
           'text-link underline underline-offset-4 focus-visible:outline-ring inline-flex min-h-11',
           'items-center text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-2',
+          BUSY,
           className
         )}
       >
@@ -231,6 +246,7 @@ export function ChatLauncher({
           'border-foreground hover:bg-muted focus-visible:outline-ring inline-flex min-h-11 items-center',
           'gap-2 rounded-md border px-3 text-sm font-semibold focus-visible:outline-2',
           'focus-visible:outline-offset-2 md:min-h-9',
+          BUSY,
           className
         )}
       >

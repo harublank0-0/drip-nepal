@@ -21,7 +21,7 @@ import { createListRefresh } from '@shared/ui/list_refresh'
  * the document and the focus that returned to it. It is `async`, Inertia's background visit, so it
  * never cancels a visit the user started and is cancelled with the page it belongs to, and it shows
  * no progress bar. It carries `X-Poll: 1` because the page sent it by itself (docs/09 §13.12 rule
- * 7; docs/07 §3.4). The shared `chat` prop is in it, so the header's dot follows.
+ * 7; docs/07 §3.4). The shared `chat` prop is in it, so the account tab's dot follows.
  */
 const READ = ['conversations', 'next_cursor', 'chat']
 const LIST_PATH = '/messages'
