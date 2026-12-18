@@ -708,6 +708,9 @@ test.group('T-SHOP-122 migrations run down and up', () => {
       // and `down()` of the author and account files refuses it, as their comments say.
       await migrator.rawQuery(`DELETE FROM conversation_messages WHERE author_user_id IS NULL`)
       await migrator.rawQuery(`DELETE FROM conversations WHERE customer_user_id IS NULL`)
+      // `down()` of the settings file re-adds the CHECK list it replaced, which names no key that a
+      // later file adds, so no setting may be left to fail it.
+      await migrator.rawQuery(`DELETE FROM platform_settings`)
 
       const before = await shape(migrator)
       assertGuestShape(assert, before)

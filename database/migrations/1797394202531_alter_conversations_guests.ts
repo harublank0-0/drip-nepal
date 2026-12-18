@@ -12,10 +12,12 @@ import { BaseSchema } from '@adonisjs/lucid/schema'
  *
  * The FK and the CHECKs are added NOT VALID, and the next file validates them
  * (docs/09 §8.5). The two indexes are built in this file, as
- * `orders_cod_open_phone_idx` was (1795934416024): both are partial on columns
- * that are null in every existing row, so they build empty, and no production
- * database holds a conversation yet (chat is off, ADR-0011, OD-01), so a
- * `CONCURRENTLY` file for each would guard nothing.
+ * `orders_cod_open_phone_idx` was (1795934416024): both are partial, and no
+ * existing row meets either predicate (`started_visitor_id IS NOT NULL`: the
+ * column is new, so it is null in every row; `customer_user_id IS NULL`: every
+ * row has an account), so they build empty. No production database holds a
+ * conversation yet either (chat is off, ADR-0011, OD-01), so a `CONCURRENTLY`
+ * file for each would guard nothing.
  */
 export default class extends BaseSchema {
   async up() {

@@ -6,8 +6,9 @@ import { BaseSchema } from '@adonisjs/lucid/schema'
  * never stored), as a guest cart is found by `carts.guest_token_hash`. It holds
  * the email the browser has proved with a code, `verified_email` and
  * `verified_at` together or both null. Like `user_tokens` it has no
- * `updated_at`: `last_seen_at` is the time of the browser's last chat write.
- * The purge of chat part C6 deletes the visitors nobody uses (docs/04a §14.6).
+ * `updated_at`: `last_seen_at` is the time of the browser's last chat write,
+ * moved forward at most once a day. The purge of chat part C6 deletes the
+ * visitors nobody uses (docs/04a §14.6).
  */
 export default class extends BaseSchema {
   async up() {
