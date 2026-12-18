@@ -415,6 +415,8 @@ export async function shopConversations(filters: {
   unreadOnly: boolean
   limit: number
   seek: { key: string; id: string } | null
+  // Only this conversation, for `shopConversation`: it is still found by `shop_id` first.
+  conversationId?: string
 }): Promise<{
   items: ShopConversationRow[]
   last: { key: string; id: string } | null
@@ -440,6 +442,7 @@ export async function shopConversations(filters: {
     .orderBy('c.id', 'desc')
     .limit(filters.limit + 1)
   if (filters.unreadOnly) query.whereRaw(SHOP_UNREAD_SQL)
+  if (filters.conversationId !== undefined) query.where('c.id', filters.conversationId)
   if (filters.seek) {
     query.whereRaw('(c.last_message_at, c.id) < (?::timestamptz, ?::uuid)', [
       filters.seek.key,
@@ -476,6 +479,28 @@ export async function shopConversations(filters: {
     })),
     last: last ? { key: last.sort_key, id: last.id } : null,
   }
+}
+
+/*
+ * One conversation of the shop as the list shows it, or null (the seller's Messages page, which
+ * holds it as its own row so that the name and "Seen" never depend on the list: a conversation past
+ * the list's first page, or out of the Unread filter once it is read, still opens whole). The
+ * shop's own `shopConversations` read with the conversation's ID added, so `shop_id` is in the
+ * query itself (07 §4.9, T-SEC-001): another shop's conversation and an unknown ID are the same
+ * null, which the page answers as the 404 page of a missing one.
+ */
+export async function shopConversation(
+  shopId: string,
+  conversationId: string
+): Promise<ShopConversationRow | null> {
+  const page = await shopConversations({
+    shopId,
+    unreadOnly: false,
+    limit: 1,
+    seek: null,
+    conversationId,
+  })
+  return page.items[0] ?? null
 }
 
 /*

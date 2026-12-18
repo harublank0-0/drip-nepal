@@ -394,6 +394,7 @@ test.group('T-SHOP-016 the Messages entries of the storefront header', (group) =
       unread: null,
       has_conversations: false,
       shop_unread: null,
+      shop_channel: null,
     })
   })
 })

@@ -16,7 +16,8 @@ import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
 
 /*
  * The shared `chat` page prop (docs/09 §13.12 rule 12; docs/07 §4.5, §4.6; chat part C2's
- * screens): `{ enabled, unread, has_conversations, shop_unread }`, which `InertiaMiddleware.share()`
+ * screens): `{ enabled, unread, has_conversations, shop_unread, shop_channel }`, which
+ * `InertiaMiddleware.share()`
  * gives every page.
  *
  * - T-SHOP-016, the customer's side: a guest gets no counts; a signed-in customer on a storefront or
@@ -40,8 +41,20 @@ import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
  * outlives a rolled-back test, so each test resets it before and after.
  */
 
-const NO_COUNTS = { enabled: true, unread: null, has_conversations: false, shop_unread: null }
-const OFF = { enabled: false, unread: null, has_conversations: false, shop_unread: null }
+const NO_COUNTS = {
+  enabled: true,
+  unread: null,
+  has_conversations: false,
+  shop_unread: null,
+  shop_channel: null,
+}
+const OFF = {
+  enabled: false,
+  unread: null,
+  has_conversations: false,
+  shop_unread: null,
+  shop_channel: null,
+}
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000)
 
@@ -126,6 +139,7 @@ test.group('T-SHOP-016 the shared chat prop for a customer', (group) => {
       unread: 0,
       has_conversations: false,
       shop_unread: null,
+      shop_channel: null,
     })
   })
 
@@ -166,6 +180,7 @@ test.group('T-SHOP-016 the shared chat prop for a customer', (group) => {
       unread: 2,
       has_conversations: true,
       shop_unread: null,
+      shop_channel: null,
     })
     // Storefront pages carry the same counts.
     const storefront = await chatOn(browser, '/')
@@ -174,6 +189,7 @@ test.group('T-SHOP-016 the shared chat prop for a customer', (group) => {
       unread: 2,
       has_conversations: true,
       shop_unread: null,
+      shop_channel: null,
     })
   })
 
@@ -191,6 +207,7 @@ test.group('T-SHOP-016 the shared chat prop for a customer', (group) => {
       unread: 1,
       has_conversations: true,
       shop_unread: null,
+      shop_channel: null,
     })
 
     const read = await newCustomer()
@@ -205,6 +222,7 @@ test.group('T-SHOP-016 the shared chat prop for a customer', (group) => {
       unread: 0,
       has_conversations: true,
       shop_unread: null,
+      shop_channel: null,
     })
   })
 
@@ -221,6 +239,7 @@ test.group('T-SHOP-016 the shared chat prop for a customer', (group) => {
       unread: null,
       has_conversations: false,
       shop_unread: 0,
+      shop_channel: `chat/shops/${owned.shopId}`,
     })
 
     // A staff member who is also a customer.
@@ -238,7 +257,13 @@ test.group('T-SHOP-016 the shared chat prop for a customer', (group) => {
       const prop = await chatProp(context(path, { userId }))
       assert.deepEqual(
         prop,
-        { enabled: true, unread: 1, has_conversations: true, shop_unread: null },
+        {
+          enabled: true,
+          unread: 1,
+          has_conversations: true,
+          shop_unread: null,
+          shop_channel: null,
+        },
         path
       )
     }
@@ -289,6 +314,7 @@ test.group('T-SHOP-017 the shared chat prop for a shop', (group) => {
       unread: null,
       has_conversations: false,
       shop_unread: 2,
+      shop_channel: `chat/shops/${shop.shopId}`,
     })
     // Every seller page of the shop carries it.
     assert.equal(
@@ -314,7 +340,13 @@ test.group('T-SHOP-017 the shared chat prop for a shop', (group) => {
       const userId = role === 'owner' ? shop.ownerId : await addMember(shop.shopId, role)
       assert.deepEqual(
         await chatOn(await signIn(userId), `/seller/${shop.slug}`),
-        { enabled: true, unread: null, has_conversations: false, shop_unread: expected },
+        {
+          enabled: true,
+          unread: null,
+          has_conversations: false,
+          shop_unread: expected,
+          shop_channel: expected === null ? null : `chat/shops/${shop.shopId}`,
+        },
         role
       )
     }
@@ -351,6 +383,7 @@ test.group('T-SHOP-017 the shared chat prop for a shop', (group) => {
         unread: null,
         has_conversations: false,
         shop_unread: shown ? 1 : null,
+        shop_channel: shown ? `chat/shops/${shopId}` : null,
       })
     })
 

@@ -1,0 +1,236 @@
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  EMPTY_THREAD,
+  attemptFor,
+  chatFailure,
+  draftAfterSend,
+  laterTime,
+  mergeMessages,
+  messageToMark,
+  withNewest,
+  withOlder,
+  withSent,
+  type Attempt,
+  type ChatMessage,
+  type Page,
+  type Thread,
+} from '@shared/ui/chat_thread'
+import { composerNote, type ShopConversation } from '@shared/ui/inbox'
+import { client } from '~/client'
+import { useApiMutation } from '~/hooks/use_api_mutation'
+import { apiCall, type ApiOutcome } from '~/lib/api'
+
+/*
+ * The seller's side of one conversation on the Messages page (docs/08 §4.3 `InboxThread`; docs/09
+ * §13.12 rules 7, 8 and 13; docs/07 §3.4; chat part C2): what it holds, what it writes and what it
+ * marks. The thread is keyed by its conversation, so everything here starts again for another
+ * conversation, and the text typed in its composer belongs to it: opening another one never
+ * carries it over. It follows no channel: the seller layout does (`useShopInbox`), and what a
+ * signal brings reaches this hook as new props, which are merged, never swapped in.
+ *
+ * - The props are the conversation's newest page (`messages`, newest first) and its own row
+ *   (`conversation`). Each time they change, after a reload, the page joins the thread
+ *   (`withNewest`), so the older pages the member loaded with "Show earlier messages", a message
+ *   just sent and the text being typed all stay, and an answer that is older than what the thread
+ *   holds never replaces it. "Seen" (`customer_read_at`) only moves forward.
+ * - A send is `sendShopMessage`. Its message has a `client_message_id` kept for its retries while
+ *   its text is unchanged (`attemptFor`); a failed send keeps the text, and a successful one clears
+ *   only what was sent, since the field stays editable during the call (`draftAfterSend`).
+ * - A customer message in the open conversation, in a visible tab, is marked read
+ *   (`markShopConversationRead`), each message asked for once, so a refused mark is not asked again
+ *   and nothing loops. The first mark, the one that opening the conversation owes, is the member's
+ *   own act, and counts as their activity; every later one is the page's own and carries
+ *   `X-Poll: 1`, so an open page never keeps a seller session awake (docs/07 §3.4). A conversation
+ *   that was read to its end when it opened owes none. While chat is off nothing is marked, and a
+ *   503 `PROVIDER_UNAVAILABLE` turns the composer into "Chat is paused."
+ */
+const READ_TIMEOUT_MS = 15_000
+const WRITE_TIMEOUT_MS = 30_000
+
+type Refused = Extract<ApiOutcome<unknown>, { ok: false }>
+type MessagesAnswer = { items: ChatMessage[]; next_cursor: string | null }
+
+// The server answers newest first; the thread is oldest first.
+function pageOf(answer: MessagesAnswer): Page {
+  return { messages: mergeMessages<ChatMessage>([], answer.items), next: answer.next_cursor }
+}
+
+// `listShopConversationMessages` takes `cursor` in its query, which its generated type leaves out
+// (the controller reads the query itself), so the arguments are a variable: only a literal is
+// checked for members the type lacks.
+function listMessages(
+  shopSlug: string,
+  conversationId: string,
+  cursor: string,
+  signal: AbortSignal
+) {
+  const args = {
+    params: { shopSlug, conversationId },
+    query: { cursor },
+    signal,
+    timeout: READ_TIMEOUT_MS,
+  }
+  return apiCall(() => client.request('listShopConversationMessages', args))
+}
+
+function markRead(shopSlug: string, conversationId: string, messageId: string, poll: boolean) {
+  return apiCall(() =>
+    client.request('markShopConversationRead', {
+      params: { shopSlug, conversationId },
+      body: { last_message_id: messageId },
+      // What the page sends by itself is a poll; the mark that opening owes is the member's own act.
+      ...(poll ? { headers: { 'X-Poll': '1' } } : {}),
+      timeout: READ_TIMEOUT_MS,
+    })
+  )
+}
+
+const subscribeVisibility = (notify: () => void) => {
+  document.addEventListener('visibilitychange', notify)
+  return () => document.removeEventListener('visibilitychange', notify)
+}
+const isVisible = () => document.visibilityState === 'visible'
+const serverVisible = () => true
+
+export function useInboxThread(input: {
+  shopSlug: string
+  shopStatus: string
+  chatEnabled: boolean
+  conversation: ShopConversation
+  messages: MessagesAnswer
+}) {
+  const { shopSlug, shopStatus, chatEnabled, conversation, messages } = input
+  const conversationId = conversation.id
+
+  const mutation = useApiMutation()
+  const [thread, setThread] = useState<Thread>(() => withNewest(EMPTY_THREAD, pageOf(messages)))
+  const [seenMessages, setSeenMessages] = useState(messages)
+  const [readAt, setReadAt] = useState(conversation.customer_read_at)
+  const [draft, setDraft] = useState('')
+  const [closed, setClosed] = useState<'paused' | 'shop_inactive' | null>(null)
+  const [sendFailed, setSendFailed] = useState(false)
+  const [earlier, setEarlier] = useState<'idle' | 'loading' | 'failed'>('idle')
+  const visible = useSyncExternalStore(subscribeVisibility, isVisible, serverVisible)
+
+  const session = useRef<AbortController | null>(null)
+  const attempt = useRef<Attempt | null>(null)
+  // The newest message asked for (undefined until the first look, null when none is owed), and
+  // whether the mark that opening owes is still to come.
+  const marked = useRef<string | null | undefined>(undefined)
+  const opening = useRef(false)
+
+  useEffect(() => {
+    const abort = new AbortController()
+    session.current = abort
+    return () => abort.abort()
+  }, [])
+
+  // A reload brought the newest page again: it joins the thread and never shrinks it. Done as the
+  // props arrive, not in an effect, so no render shows the thread without it.
+  if (seenMessages !== messages) {
+    setSeenMessages(messages)
+    setThread((current) => withNewest(current, pageOf(messages)))
+  }
+
+  // "Seen" only moves forward, so an older answer never undoes a newer one.
+  const seenAt = laterTime(readAt, conversation.customer_read_at)
+  if (seenAt !== readAt) setReadAt(seenAt)
+
+  // A customer message the member is looking at is marked read; each message is asked for once.
+  useEffect(() => {
+    if (!chatEnabled || closed === 'paused') return
+    if (marked.current === undefined) {
+      // As the conversation opened: read to its end owes nothing, else the opening's mark is owed.
+      const newest = thread.messages[thread.messages.length - 1]
+      marked.current = conversation.unread || newest === undefined ? null : newest.id
+      opening.current = conversation.unread
+    }
+    const target = messageToMark(thread.messages, marked.current, visible, 'customer')
+    if (target === null) return
+    marked.current = target
+    const poll = !opening.current
+    opening.current = false
+    void markRead(shopSlug, conversationId, target, poll).then((outcome) => {
+      if (outcome.ok) return
+      if ('offline' in outcome) {
+        // The network failed: ask again at the next chance, a new message or the tab shown again.
+        if (marked.current === target) marked.current = null
+        return
+      }
+      if (chatFailure(outcome.problem, 'mark') === 'paused') setClosed('paused')
+    })
+  }, [chatEnabled, closed, conversation.unread, conversationId, shopSlug, thread.messages, visible])
+
+  const writeFailed = useCallback((outcome: Refused) => {
+    if ('offline' in outcome) {
+      setSendFailed(true)
+      return
+    }
+    const failure = chatFailure(outcome.problem, 'send')
+    if (failure === 'paused') setClosed('paused')
+    else if (failure === 'shop_inactive') setClosed('shop_inactive')
+    // `RATE_LIMITED` says how long to wait by itself (`retryIn`); a 401 visits the sign-in page.
+    else if (failure !== 'signed_out' && outcome.problem.code !== 'RATE_LIMITED') {
+      setSendFailed(true)
+    }
+  }, [])
+
+  // Whether the message was sent, so the caller can put the focus back in the field.
+  async function send(): Promise<boolean> {
+    const text = draft.trim()
+    if (text === '') return false
+    // The field stays editable during the call: what is typed meanwhile is kept (`draftAfterSend`).
+    const sentDraft = draft
+    const next = attemptFor(attempt.current, draft, () => crypto.randomUUID())
+    attempt.current = next
+    setSendFailed(false)
+    const outcome = await mutation.run(() =>
+      client.request('sendShopMessage', {
+        params: { shopSlug, conversationId },
+        body: { client_message_id: next.id, body: text },
+        timeout: WRITE_TIMEOUT_MS,
+      })
+    )
+    if (outcome === null) return false
+    if (!outcome.ok) {
+      writeFailed(outcome)
+      return false
+    }
+    attempt.current = null
+    setDraft((current) => draftAfterSend(current, sentDraft))
+    setThread((current) => withSent(current, outcome.data.data))
+    return true
+  }
+
+  async function showEarlier() {
+    const cursor = thread.older
+    const signal = session.current?.signal
+    if (typeof cursor !== 'string' || signal === undefined || earlier === 'loading') return
+    setEarlier('loading')
+    const outcome = await listMessages(shopSlug, conversationId, cursor, signal)
+    if (signal.aborted) return
+    if (!outcome.ok) {
+      setEarlier('failed')
+      return
+    }
+    const page = pageOf({ items: outcome.data.data, next_cursor: outcome.data.meta.next_cursor })
+    setThread((current) => withOlder(current, cursor, page))
+    setEarlier('idle')
+  }
+
+  return {
+    messages: thread.messages,
+    // "Seen": the time the customer has read up to.
+    customerReadAt: seenAt,
+    hasEarlier: typeof thread.older === 'string',
+    earlier,
+    draft,
+    setDraft,
+    note: composerNote({ chatEnabled, closed, status: shopStatus }),
+    sendFailed,
+    pending: mutation.pending,
+    retryIn: mutation.retryIn,
+    send,
+    showEarlier,
+  }
+}

@@ -38,6 +38,7 @@ declare module '@adonisjs/inertia/types' {
     'errors/not_found': ExtractProps<(typeof import('../../inertia/pages/errors/not_found.tsx'))['default']>
     'errors/server_error': ExtractProps<(typeof import('../../inertia/pages/errors/server_error.tsx'))['default']>
     'seller/inventory': ExtractProps<(typeof import('../../inertia/pages/seller/inventory.tsx'))['default']>
+    'seller/messages': ExtractProps<(typeof import('../../inertia/pages/seller/messages.tsx'))['default']>
     'seller/order': ExtractProps<(typeof import('../../inertia/pages/seller/order.tsx'))['default']>
     'seller/orders': ExtractProps<(typeof import('../../inertia/pages/seller/orders.tsx'))['default']>
     'seller/overview': ExtractProps<(typeof import('../../inertia/pages/seller/overview.tsx'))['default']>

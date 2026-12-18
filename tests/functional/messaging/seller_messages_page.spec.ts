@@ -1,0 +1,944 @@
+import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { test } from '@japa/runner'
+import app from '@adonisjs/core/services/app'
+import { MessageBuilder } from '@adonisjs/core/helpers'
+import router from '@adonisjs/core/services/router'
+import db from '@adonisjs/lucid/services/db'
+import User from '#models/user'
+import { startSession, SESSION_KEYS } from '#controllers/support/session'
+import { resetChatEnabledCache } from '#modules/platform/settings'
+import { INBOX_PROPS } from '#shared/ui/inbox'
+import { testBrowser } from '#tests/support/browser'
+import { insertAccountOrder, setSetting } from '#tests/support/checkout'
+import { send, signIn } from '#tests/support/courier_http'
+import { randomIPv4, type Guest } from '#tests/support/identity'
+import { cacheControl, html, visit, type Page } from '#tests/support/inertia_pages'
+import { chatSwitchedOn } from '#tests/support/live'
+import {
+  CIPHERTEXT,
+  insertConversation,
+  insertShop,
+  messageValues,
+  next,
+  type ConversationRef,
+} from '#tests/support/schema_rows'
+import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
+
+/*
+ * The seller's Messages page, `/seller/{shopSlug}/messages` and `/seller/{shopSlug}/messages/
+ * {conversationId}` (docs/08 §2.5 `seller/messages`, §3.1 "Chat", §4.3 `InboxList`, `InboxThread`;
+ * docs/07 §3.4, §4.5 "Page routes", §5.2; 02 J-21; chat part C2's screens): what the server decides.
+ * The page renders in the browser in the seller layout; what the browser does with its props (the
+ * list, the thread, the reload on a signal, focus) is checked in a browser, and its rules are
+ * tests/unit/ui/inbox.spec.ts, reload_queue.spec.ts and page_title.spec.ts. Conversations are
+ * written straight into the tables, as the operations' own specs do.
+ *
+ * - T-SHOP-017, the page: it opens for the owner as `seller/messages`, as a first visit and as an
+ *   Inertia visit, never stored (`private, no-store`) and with encrypted history (T-SEC-043); its
+ *   props are exactly the first page of `listShopConversations` (`conversations`, `next_cursor`,
+ *   `filter`, read from the URL with the operation's names, a cursor of one working on the other);
+ *   with a conversation ID, its own `ShopConversation` row (`conversation`) and its newest messages
+ *   (`messages`), what `listShopConversationMessages` answers, so a conversation past the list's
+ *   first page or out of the Unread filter opens whole; a parameter the list refuses is dropped by
+ *   a redirect; a guest is sent to `/login` with the page as `return_to`.
+ * - T-SHOP-017, who: the owner, a manager and an order fulfiller open it, a catalog
+ *   editor and a viewer get the 403 page of the order pages, and the page follows the `messages_view`
+ *   gate (`suspended` and the owner's `pending_review` and `rejected` open, `closed` is 403). While
+ *   `chat_enabled` is off the page still opens by its URL and reads, and its shared `chat` prop says
+ *   chat is off, with no channel.
+ * - T-SEC-001: another shop's conversation, an unknown ID and a segment that is not a UUID are the 404
+ *   page with no data in its props.
+ * - T-SHOP-017, privacy (07 §5.2 rules 3 and 5): the page's own props, as JSON text, hold neither
+ *   the customer's email, user ID, phone, address, full name nor another order, and no member's user
+ *   ID; an order card links the shop's own order page and no link to `/shops/{slug}` exists.
+ * - T-SHOP-017 and 07 §3.4, `seller_seen_at`: a read mark sent with `X-Poll: 1` and a partial
+ *   reload of the page's props with `X-Poll: 1`, which is what the page sends by itself after a
+ *   signal, leave it as it was, as do the JSON reads; the same mark without the header, a visit and
+ *   a partial reload without the header refresh it.
+ * - The sources are read for what no render here can show: the page and its thread follow no live
+ *   channel (one connection, the layout's), and the browser builds no channel name.
+ */
+
+const SHARED_PROPS = [
+  'errors',
+  'flash',
+  'support',
+  'appUrl',
+  'theme',
+  'user',
+  'current_staff',
+  'seller_shops',
+  'current_shop',
+  'checkout',
+  'cart_count',
+  'chat',
+  'request_id',
+]
+
+const pageOf = (slug: string) => `/seller/${slug}/messages`
+const openPage = (slug: string, id: string) => `${pageOf(slug)}/${id}`
+const listApi = (slug: string) => `/api/v1/seller/shops/${slug}/conversations`
+const messagesApi = (slug: string, id: string) => `${listApi(slug)}/${id}/messages`
+const readApi = (slug: string, id: string) => `${listApi(slug)}/${id}/read`
+
+const minutesBack = (minutes: number) => new Date(Date.now() - minutes * 60_000)
+
+// The page object of a first visit, with the history flag the seller surface sets (T-SEC-043).
+const encryptsHistory = (page: Page | null) =>
+  (page as (Page & { encryptHistory?: boolean }) | null)?.encryptHistory
+
+// A signed-in member of a shop, as the page helpers take a client.
+async function member(userId: string): Promise<Guest> {
+  return { browser: await signIn(userId), ip: randomIPv4() }
+}
+
+// A redirect's target, path and query, without the origin.
+async function redirectOf(client: Guest, path: string) {
+  const response = await client.browser.request(path, { headers: { Accept: 'text/html' } })
+  await response.arrayBuffer()
+  const location = new URL(response.headers.get('location') ?? '', 'http://localhost')
+  return { status: response.status, target: `${location.pathname}${location.search}` }
+}
+
+async function chatSwitch(on: boolean) {
+  await setSetting('chat_enabled', on)
+  resetChatEnabledCache()
+}
+
+type Customer = { id: string; email: string }
+
+// A customer account with an email, a name and a phone (sealed, as the table keeps it).
+async function customerAccount(fullName = 'Ram Bahadur Thapa'): Promise<Customer> {
+  const n = next()
+  const email = `ram-${n}@customer.example`
+  const [row] = await db
+    .table('users')
+    .insert({
+      email,
+      full_name: fullName,
+      password_hash: 'x',
+      phone_enc: CIPHERTEXT,
+      phone_hash: Buffer.alloc(32, 7),
+      phone_last4: '5903',
+    })
+    .returning('id')
+  return { id: row.id as string, email }
+}
+
+// The ID of a new customer account.
+async function newCustomerId(fullName?: string) {
+  const account = await customerAccount(fullName)
+  return account.id
+}
+
+type Started = ConversationRef & { messageId: string }
+
+/*
+ * A conversation of `customerId` with `shopId`, as a start leaves it: the customer's first message
+ * `minutes` ago, the conversation's times moved to it, and the shop's mark at `shopReadAt`.
+ */
+async function started(
+  shopId: string,
+  customerId: string,
+  options: {
+    minutes?: number
+    text?: string
+    from?: 'product' | 'order' | 'cart' | 'checkout'
+    read?: boolean
+  } = {}
+): Promise<Started> {
+  const sentAt = minutesBack(options.minutes ?? 10)
+  const conversation = await insertConversation(shopId, {
+    customer_user_id: customerId,
+    started_from: options.from ?? 'cart',
+    last_message_at: sentAt,
+    last_customer_message_at: sentAt,
+    customer_read_at: sentAt,
+    shop_read_at: options.read ? sentAt : null,
+  })
+  const [row] = await db
+    .table('conversation_messages')
+    .insert(
+      messageValues(conversation, {
+        body: options.text ?? 'Is M true to size?',
+        created_at: sentAt,
+      })
+    )
+    .returning('id')
+  return { ...conversation, messageId: row.id as string }
+}
+
+// Customer messages after the start, one a minute, the newest `lastMinutes` ago; the times move to the last.
+async function moreMessages(conversation: ConversationRef, count: number, lastMinutes = 1) {
+  const times: Date[] = []
+  for (let index = 0; index < count; index += 1) {
+    const at = minutesBack(lastMinutes + (count - 1 - index))
+    times.push(at)
+    await db
+      .table('conversation_messages')
+      .insert(messageValues(conversation, { body: `Message ${index + 1}`, created_at: at }))
+  }
+  const newest = times[times.length - 1]
+  await db
+    .from('conversations')
+    .where('id', conversation.id)
+    .update({ last_message_at: newest, last_customer_message_at: newest })
+}
+
+// The seller's own sign-in, which can set `seller_seen_at` in the past (docs/07 §3.4).
+router.get('/__test__/seller-messages/sign-in/:id', async (ctx) => {
+  const user = await User.findOrFail(ctx.params.id)
+  await user.refresh()
+  await startSession(ctx, user, user.securityStamp)
+  const seen = ctx.request.qs().seller_seen_at
+  if (typeof seen === 'string') ctx.session.put(SESSION_KEYS.sellerSeenAt, seen)
+  return { session_id: ctx.session.sessionId }
+})
+
+async function signInSeen(userId: string, seenAt: Date) {
+  const browser = testBrowser()
+  const response = await browser.request(
+    `/__test__/seller-messages/sign-in/${userId}?seller_seen_at=${seenAt.toISOString()}`
+  )
+  if (response.status !== 200) throw new Error(`sign-in answered ${response.status}`)
+  const { session_id: sessionId } = (await response.json()) as { session_id: string }
+  return { browser, sessionId }
+}
+
+// `seller_seen_at` as the session row holds it.
+async function sellerSeenAt(sessionId: string) {
+  const row = await db.from('sessions').where('id', sessionId).first()
+  const data = new MessageBuilder().verify<Record<string, unknown>>(row.data, row.id)
+  return String(data?.seller_seen_at)
+}
+
+// The Inertia version of the build, which a partial reload must send.
+async function buildVersion() {
+  const response = await testBrowser().request('/login', { headers: { Accept: 'text/html' } })
+  return /"version":"([^"]*)"/.exec(await response.text())?.[1] ?? ''
+}
+
+/*
+ * What the page sends by itself after a signal or a reconnect: a partial reload of its own props and
+ * the shared `chat`, with `X-Poll: 1` (`poll`) or without it.
+ */
+async function partialReload(
+  browser: Guest['browser'],
+  path: string,
+  options: { poll: boolean; only?: string[] }
+) {
+  const only = options.only ?? ['chat', ...INBOX_PROPS]
+  const response = await browser.request(path, {
+    headers: {
+      'X-Inertia': 'true',
+      'X-Inertia-Version': await buildVersion(),
+      'X-Inertia-Partial-Component': 'seller/messages',
+      'X-Inertia-Partial-Data': only.join(','),
+      ...(options.poll ? { 'X-Poll': '1' } : {}),
+    },
+  })
+  const text = await response.text()
+  return { status: response.status, page: JSON.parse(text) as Page }
+}
+
+// Every key of a JSON value, at any depth.
+function keysOf(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(keysOf)
+  if (typeof value !== 'object' || value === null) return []
+  return Object.entries(value).flatMap(([key, inner]) => [key, ...keysOf(inner)])
+}
+
+// The members of the page's props that are not the shared ones every page carries.
+function ownProps(page: Page | null) {
+  return Object.fromEntries(
+    Object.entries(page?.props ?? {}).filter(([name]) => !SHARED_PROPS.includes(name))
+  )
+}
+
+test.group('T-SHOP-017 the seller Messages page', (group) => {
+  group.each.setup(chatSwitchedOn)
+
+  test('T-SHOP-017 /messages opens for the owner, never stored, its props exactly the first page of listShopConversations [T-SEC-043]', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const owner = await member(shop.ownerId)
+    const first = await customerAccount()
+    const second = await customerAccount('Sita Shrestha')
+    await started(shop.shopId, first.id, { minutes: 20, text: 'Is M true to size?' })
+    await started(shop.shopId, second.id, { minutes: 5, text: 'Can it come on Saturday?' })
+
+    const api = await send(owner.browser, 'GET', listApi(shop.slug))
+    assert.equal(api.status, 200, api.text)
+    assert.lengthOf(api.body.data, 2)
+    const view = await html(owner, pageOf(shop.slug))
+    assert.equal(view.status, 200)
+    assert.equal(view.page?.component, 'seller/messages')
+    assert.equal(cacheControl(view), 'private, no-store')
+    assert.isTrue(encryptsHistory(view.page), 'T-SEC-043')
+    assert.sameMembers(Object.keys(view.page!.props), [...SHARED_PROPS, ...INBOX_PROPS])
+    assert.deepEqual(ownProps(view.page), {
+      filter: 'all',
+      conversations: api.body.data,
+      next_cursor: api.body.meta.next_cursor,
+      conversation: null,
+      messages: null,
+    })
+    // The shared prop gives the sidebar its count, and the layout the channel to follow.
+    assert.deepEqual(view.page?.props.chat, {
+      enabled: true,
+      unread: null,
+      has_conversations: false,
+      shop_unread: 2,
+      shop_channel: `chat/shops/${shop.shopId}`,
+    })
+
+    const visited = await visit(owner, pageOf(shop.slug))
+    assert.equal(visited.status, 200)
+    assert.equal(visited.page.component, 'seller/messages')
+    assert.include(cacheControl(visited), 'no-store')
+    assert.deepEqual(visited.page.props.conversations, api.body.data)
+  })
+
+  test("T-SHOP-017 /messages/{id} adds the conversation's own row and its newest messages, as the operations answer", async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const owner = await member(shop.ownerId)
+    const customer = await customerAccount()
+    const chat = await started(shop.shopId, customer.id, { minutes: 90, from: 'cart' })
+    await moreMessages(chat, 3)
+
+    const list = await send(owner.browser, 'GET', listApi(shop.slug))
+    const thread = await send(owner.browser, 'GET', messagesApi(shop.slug, chat.id))
+    assert.equal(thread.status, 200, thread.text)
+    const view = await html(owner, openPage(shop.slug, chat.id))
+    assert.equal(view.status, 200)
+    assert.equal(view.page?.component, 'seller/messages')
+    assert.equal(cacheControl(view), 'private, no-store')
+    assert.deepEqual(view.page?.props.conversation, list.body.data[0])
+    assert.deepEqual(view.page?.props.messages, {
+      items: thread.body.data,
+      next_cursor: thread.body.meta.next_cursor,
+    })
+    assert.lengthOf(thread.body.data, 4)
+    assert.deepEqual(view.page?.props.conversations, list.body.data)
+
+    // The first page of the conversation is also what an Inertia visit gets.
+    const visited = await visit(owner, openPage(shop.slug, chat.id))
+    assert.deepEqual(visited.page.props.conversation, list.body.data[0])
+  })
+
+  test('T-SHOP-017 a conversation of more than 30 messages gives a cursor that listShopConversationMessages takes', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const owner = await member(shop.ownerId)
+    const customer = await customerAccount()
+    const chat = await started(shop.shopId, customer.id, { minutes: 200 })
+    await moreMessages(chat, 30)
+
+    const view = await html(owner, openPage(shop.slug, chat.id))
+    const messages = view.page?.props.messages as {
+      items: { id: string }[]
+      next_cursor: string | null
+    }
+    assert.lengthOf(messages.items, 30)
+    assert.isString(messages.next_cursor)
+    const api = await send(owner.browser, 'GET', messagesApi(shop.slug, chat.id))
+    assert.deepEqual(
+      messages.items.map((item) => item.id),
+      api.body.data.map((item: { id: string }) => item.id)
+    )
+    assert.equal(messages.next_cursor, api.body.meta.next_cursor)
+    // The page's cursor opens the API's next page, which holds the first message of the start.
+    const older = await send(
+      owner.browser,
+      'GET',
+      `${messagesApi(shop.slug, chat.id)}?cursor=${encodeURIComponent(String(messages.next_cursor))}`
+    )
+    assert.equal(older.status, 200, older.text)
+    assert.deepEqual(
+      older.body.data.map((item: { id: string }) => item.id),
+      [chat.messageId]
+    )
+  })
+
+  test('T-SHOP-017 a conversation past the first page, or out of the Unread filter, opens from its own row', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const owner = await member(shop.ownerId)
+    const newest = await started(shop.shopId, await newCustomerId(), { minutes: 5 })
+    const oldest = await started(shop.shopId, await newCustomerId(), {
+      minutes: 60,
+      read: true,
+      text: 'Thanks, got it',
+    })
+
+    // The page's first page holds one conversation, and the open one is not it.
+    const past = await html(owner, `${openPage(shop.slug, oldest.id)}?limit=1`)
+    assert.equal(past.status, 200)
+    const listed = past.page?.props.conversations as { id: string }[]
+    assert.deepEqual(
+      listed.map((row) => row.id),
+      [newest.id]
+    )
+    assert.equal((past.page?.props.conversation as { id: string }).id, oldest.id)
+    assert.equal(
+      (past.page?.props.messages as { items: { body: string }[] }).items[0].body,
+      'Thanks, got it'
+    )
+
+    // The conversation the shop has read is not under Unread, and still opens whole.
+    const filtered = await html(owner, `${openPage(shop.slug, oldest.id)}?filter=unread`)
+    assert.equal(filtered.status, 200)
+    const unread = filtered.page?.props.conversations as { id: string }[]
+    assert.deepEqual(
+      unread.map((row) => row.id),
+      [newest.id]
+    )
+    assert.equal((filtered.page?.props.conversation as { unread: boolean }).unread, false)
+    assert.equal(filtered.page?.props.filter, 'unread')
+  })
+
+  test('T-SHOP-017 /messages reads filter and cursor from the URL with the operation’s names, and pages by its cursor', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const owner = await member(shop.ownerId)
+    for (const [minutes, read] of [
+      [30, false],
+      [20, false],
+      [10, true],
+    ] as const) {
+      await started(shop.shopId, await newCustomerId(), { minutes, read })
+    }
+
+    const unread = await send(owner.browser, 'GET', `${listApi(shop.slug)}?filter=unread`)
+    const filtered = await visit(owner, `${pageOf(shop.slug)}?filter=unread`)
+    assert.equal(filtered.status, 200)
+    assert.equal(filtered.page.props.filter, 'unread')
+    assert.deepEqual(filtered.page.props.conversations, unread.body.data)
+    assert.lengthOf(unread.body.data, 2)
+
+    // The API's cursor opens the page's next page, and the other way round.
+    const query = 'limit=2'
+    const api = await send(owner.browser, 'GET', `${listApi(shop.slug)}?${query}`)
+    assert.isString(api.body.meta.next_cursor)
+    const first = await visit(owner, `${pageOf(shop.slug)}?${query}`)
+    assert.deepEqual(first.page.props.conversations, api.body.data)
+    assert.equal(first.page.props.next_cursor, api.body.meta.next_cursor)
+    const cursor = encodeURIComponent(String(api.body.meta.next_cursor))
+    const nextApi = await send(
+      owner.browser,
+      'GET',
+      `${listApi(shop.slug)}?${query}&cursor=${cursor}`
+    )
+    const nextPage = await visit(owner, `${pageOf(shop.slug)}?${query}&cursor=${cursor}`)
+    assert.equal(nextPage.status, 200)
+    assert.deepEqual(nextPage.page.props.conversations, nextApi.body.data)
+    assert.lengthOf(nextApi.body.data, 1)
+    assert.isNull(nextPage.page.props.next_cursor)
+  })
+
+  test(
+    'T-SHOP-017 a parameter the page refuses is dropped by a redirect to the page without it: {label}'
+  )
+    .with([
+      { label: 'an unknown parameter', query: '?utm_source=mail', expected: '' },
+      { label: 'an unknown filter', query: '?filter=archived&limit=2', expected: '?limit=2' },
+      { label: 'a limit of 0', query: '?limit=0', expected: '' },
+      {
+        label: 'a foreign cursor',
+        query: '?filter=unread&cursor=bm9wZQ',
+        expected: '?filter=unread',
+      },
+      { label: 'a conversation page', query: '?utm_source=mail', expected: '', conversation: true },
+    ])
+    .run(async ({ assert }, { query, expected, conversation }) => {
+      const shop = await createOwnerShop()
+      const owner = await member(shop.ownerId)
+      const chat = await started(shop.shopId, await newCustomerId())
+      const path = conversation ? openPage(shop.slug, chat.id) : pageOf(shop.slug)
+      const answer = await redirectOf(owner, `${path}${query}`)
+      assert.equal(answer.status, 302)
+      assert.equal(answer.target, `${path}${expected}`)
+    })
+
+  test('T-SHOP-017 a signed-out visit goes to /login with the page as return_to')
+    .with([{ label: 'the list' }, { label: 'a conversation' }])
+    .run(async ({ assert }, { label }) => {
+      const shop = await createOwnerShop()
+      const path = label === 'the list' ? pageOf(shop.slug) : openPage(shop.slug, randomUUID())
+      const response = await testBrowser().request(path, { headers: { Accept: 'text/html' } })
+      await response.arrayBuffer()
+      assert.equal(response.status, 302)
+      const location = new URL(response.headers.get('location') ?? '', 'http://localhost')
+      assert.equal(location.pathname, '/login')
+      assert.equal(location.searchParams.get('return_to'), path)
+    })
+})
+
+test.group('T-SHOP-017 who may open the seller Messages page', (group) => {
+  group.each.setup(chatSwitchedOn)
+
+  test(
+    'T-SHOP-017 the {role} gets {expected}, on the list and on a conversation, as the order pages answer'
+  )
+    .with([
+      { role: 'owner', expected: 200 },
+      { role: 'manager', expected: 200 },
+      { role: 'order_fulfiller', expected: 200 },
+      { role: 'catalog_editor', expected: 403 },
+      { role: 'viewer', expected: 403 },
+    ])
+    .run(async ({ assert }, { role, expected }) => {
+      const shop = await createOwnerShop()
+      const userId = role === 'owner' ? shop.ownerId : await addMember(shop.shopId, role)
+      const client = await member(userId)
+      const chat = await started(shop.shopId, await newCustomerId())
+      // The 403 page of the order pages, which a catalog editor gets.
+      const editor = await member(await addMember(shop.shopId, 'catalog_editor'))
+      const baseline = await html(editor, `/seller/${shop.slug}/orders`)
+      assert.equal(baseline.status, 403)
+
+      for (const path of [pageOf(shop.slug), openPage(shop.slug, chat.id)]) {
+        const view = await html(client, path)
+        assert.equal(view.status, expected, path)
+        if (expected === 403) {
+          assert.equal(view.page?.component, baseline.page?.component, path)
+          assert.notProperty(view.page!.props, 'conversations', path)
+          assert.notProperty(view.page!.props, 'messages', path)
+        }
+      }
+      // The shared prop shows the Messages entry exactly where the page opens.
+      const overview = await html(client, `/seller/${shop.slug}`)
+      const props = overview.page?.props.chat as {
+        shop_unread: number | null
+        shop_channel: string | null
+      }
+      assert.equal(props.shop_unread !== null, expected === 200)
+      assert.equal(props.shop_channel !== null, expected === 200)
+    })
+
+  test('T-SHOP-017 the page follows the messages view gate: {status} {mode}')
+    .with([
+      { status: 'suspended' as const, mode: 'fulfill_existing' as const, expected: 200 },
+      { status: 'suspended' as const, mode: 'frozen' as const, expected: 200 },
+      { status: 'pending_review' as const, mode: null, expected: 200 },
+      { status: 'rejected' as const, mode: null, expected: 200 },
+      { status: 'closed' as const, mode: null, expected: 403 },
+    ])
+    .run(async ({ assert }, { status, mode, expected }) => {
+      const shop = await createOwnerShop()
+      const owner = await member(shop.ownerId)
+      const chat = await started(shop.shopId, await newCustomerId())
+      await setShopStatus(shop.shopId, status, mode)
+      for (const path of [pageOf(shop.slug), openPage(shop.slug, chat.id)]) {
+        const view = await html(owner, path)
+        assert.equal(view.status, expected, path)
+        // The page draws its note for a shop that cannot answer from the status it carries.
+        if (expected === 200) {
+          assert.equal((view.page?.props.current_shop as { status: string }).status, status)
+        }
+      }
+    })
+
+  test('T-SHOP-017 a manager of a pending_review shop gets the 403 page, as for every member page', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const manager = await member(await addMember(shop.shopId, 'manager'))
+    await setShopStatus(shop.shopId, 'pending_review')
+    const view = await html(manager, pageOf(shop.slug))
+    assert.equal(view.status, 403)
+  })
+
+  test('T-SHOP-017 with chat_enabled off the page still opens by its URL and reads, and says chat is off', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const owner = await member(shop.ownerId)
+    const chat = await started(shop.shopId, await newCustomerId(), { text: 'Hello' })
+    await chatSwitch(false)
+
+    for (const path of [pageOf(shop.slug), openPage(shop.slug, chat.id)]) {
+      const view = await html(owner, path)
+      assert.equal(view.status, 200, path)
+      assert.equal(view.page?.component, 'seller/messages', path)
+      assert.deepEqual(view.page?.props.chat, {
+        enabled: false,
+        unread: null,
+        has_conversations: false,
+        shop_unread: null,
+        shop_channel: null,
+      })
+    }
+    const open = await html(owner, openPage(shop.slug, chat.id))
+    assert.lengthOf(open.page?.props.conversations as unknown[], 1)
+    assert.equal(
+      (open.page?.props.messages as { items: { body: string }[] }).items[0].body,
+      'Hello'
+    )
+  })
+})
+
+test.group('T-SEC-001 the seller Messages page is scoped to its shop', (group) => {
+  group.each.setup(chatSwitchedOn)
+
+  test("T-SEC-001 another shop's conversation, an unknown ID and a segment that is not a UUID are the 404 page with no data", async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const owner = await member(shop.ownerId)
+    await started(shop.shopId, await newCustomerId())
+    const elsewhere = await started(await insertShop(), await newCustomerId('Other Person'), {
+      text: 'A secret question of another shop',
+    })
+    const misses: [string, string][] = [
+      ["another shop's conversation", openPage(shop.slug, elsewhere.id)],
+      ['an unknown conversation', openPage(shop.slug, randomUUID())],
+      ['a number', openPage(shop.slug, '12345')],
+      ['a word', openPage(shop.slug, 'not-a-uuid')],
+    ]
+    const pages = []
+    for (const [label, path] of misses) {
+      const view = await html(owner, path)
+      assert.equal(view.status, 404, label)
+      assert.equal(view.page?.component, 'errors/not_found', label)
+      for (const name of INBOX_PROPS) assert.notProperty(view.page!.props, name, label)
+      assert.notInclude(JSON.stringify(view.page), 'A secret question', label)
+      assert.notInclude(JSON.stringify(view.page), 'Other Person', label)
+      pages.push(view.page)
+    }
+    // Another shop's ID answers as an unknown one does.
+    assert.deepEqual(Object.keys(pages[0]!.props), Object.keys(pages[1]!.props))
+  })
+
+  test('T-SEC-001 the list holds only the shop’s own conversations, and the unread count only theirs', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const owner = await member(shop.ownerId)
+    const own = await started(shop.shopId, await newCustomerId())
+    await started(await insertShop(), await newCustomerId())
+    await started(await insertShop(), await newCustomerId())
+
+    const view = await html(owner, pageOf(shop.slug))
+    const listed = view.page?.props.conversations as { id: string }[]
+    assert.deepEqual(
+      listed.map((row) => row.id),
+      [own.id]
+    )
+    assert.equal((view.page?.props.chat as { shop_unread: number }).shop_unread, 1)
+  })
+
+  test('T-SEC-001 a stranger gets the 404 page of an unknown shop on the page, as the order pages do', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const elsewhere = await createOwnerShop()
+    const stranger = await member(elsewhere.ownerId)
+    const view = await html(stranger, pageOf(shop.slug))
+    assert.equal(view.status, 404)
+    assert.equal(view.page?.component, 'errors/not_found')
+  })
+})
+
+test.group('T-SHOP-017 what the seller Messages page tells and never tells', (group) => {
+  group.each.setup(chatSwitchedOn)
+
+  test("T-SHOP-017 the page's own props hold no email, user ID, phone, address, full name, other order or member [T-SEC-001]", async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const owner = await member(shop.ownerId)
+    const managerId = await addMember(shop.shopId, 'manager')
+    const customer = await customerAccount('Ram Bahadur Thapa')
+    // Two orders of the customer with the shop: the conversation's card names one of them.
+    const asked = await insertAccountOrder(customer.id, [shop.shopId], {
+      placedAt: minutesBack(300),
+    })
+    const other = await insertAccountOrder(customer.id, [shop.shopId], {
+      placedAt: minutesBack(200),
+    })
+    const chat = await started(shop.shopId, customer.id, { minutes: 100, from: 'order' })
+    await db.table('conversation_messages').insert(
+      messageValues(chat, {
+        kind: 'item',
+        body: null,
+        client_message_id: null,
+        shop_order_id: asked.shopOrders[0].id,
+        created_at: minutesBack(101),
+      })
+    )
+    // A member's own answer: its author is never a prop.
+    const answeredAt = minutesBack(50)
+    await db.table('conversation_messages').insert(
+      messageValues(chat, {
+        author_side: 'shop',
+        author_user_id: managerId,
+        body: 'Yes, it fits.',
+        created_at: answeredAt,
+      })
+    )
+    await db
+      .from('conversations')
+      .where('id', chat.id)
+      .update({ last_message_at: answeredAt, last_shop_message_at: answeredAt })
+
+    for (const path of [pageOf(shop.slug), openPage(shop.slug, chat.id)]) {
+      const view = await html(owner, path)
+      assert.equal(view.status, 200, path)
+      const own = ownProps(view.page)
+      const text = JSON.stringify(own)
+      for (const secret of [
+        customer.email,
+        customer.id,
+        CIPHERTEXT,
+        'Bahadur',
+        'Gita Tamang',
+        'Baneshwor',
+        'Opposite the temple',
+        other.number,
+        other.shopOrders[0].number,
+        // The order's own number, which only its shop order's number (`DN-…-1`) carries here.
+        `${asked.number}"`,
+        managerId,
+        shop.ownerId,
+      ]) {
+        assert.notInclude(text, secret, `${path}: ${secret}`)
+      }
+      // The name is the first word and the last word's initial.
+      assert.include(text, '"Ram T."')
+      for (const key of keysOf(own)) {
+        assert.notMatch(key, /email|phone|user_id|address|password|author/i, `${path}: ${key}`)
+      }
+    }
+
+    // The card names its shop order and links the shop's own order page, never a link to a shop page.
+    const view = await html(owner, openPage(shop.slug, chat.id))
+    const items = (view.page?.props.messages as { items: { kind: string; item: unknown }[] }).items
+    assert.deepInclude(
+      items.map((item) => item.item).filter((item) => item !== null),
+      {
+        type: 'order',
+        shop_order_number: asked.shopOrders[0].number,
+        url: `/seller/${shop.slug}/orders/${asked.shopOrders[0].number}`,
+      }
+    )
+    assert.notInclude(JSON.stringify(ownProps(view.page)), '/shops/')
+  })
+})
+
+test.group(
+  'T-SHOP-017 the page never refreshes seller_seen_at by itself (docs/07 §3.4)',
+  (group) => {
+    group.each.setup(chatSwitchedOn)
+
+    async function seller() {
+      const shop = await createOwnerShop()
+      const customer = await customerAccount()
+      const chat = await started(shop.shopId, customer.id, { minutes: 15 })
+      const seenAt = minutesBack(120)
+      const { browser, sessionId } = await signInSeen(shop.ownerId, seenAt)
+      return { shop, chat, browser, sessionId, seenAt }
+    }
+
+    test('T-SHOP-017 a read mark sent with X-Poll: 1 leaves seller_seen_at as it was; one without it refreshes it', async ({
+      assert,
+    }) => {
+      const { shop, chat, browser, sessionId, seenAt } = await seller()
+      const start = await sellerSeenAt(sessionId)
+      assert.equal(Date.parse(start), seenAt.getTime())
+
+      // The mark the open page sends by itself for a message that arrives while the tab is visible.
+      const polled = await send(
+        browser,
+        'POST',
+        readApi(shop.slug, chat.id),
+        { last_message_id: chat.messageId },
+        { 'X-Poll': '1' }
+      )
+      assert.equal(polled.status, 204, polled.text)
+      assert.equal(await sellerSeenAt(sessionId), start, 'a mark with X-Poll')
+      const marked = await db.from('conversations').where('id', chat.id).first()
+      assert.isNotNull(marked.shop_read_at, 'the mark was written all the same')
+
+      // The mark that opening a conversation owes is the member's own act.
+      const own = await send(browser, 'POST', readApi(shop.slug, chat.id), {
+        last_message_id: chat.messageId,
+      })
+      assert.equal(own.status, 204, own.text)
+      assert.isAbove(
+        Date.parse(await sellerSeenAt(sessionId)),
+        Date.parse(start),
+        'a mark without it'
+      )
+    })
+
+    test('T-SHOP-017 the reload after a signal, with X-Poll: 1, and the JSON reads leave it; a visit and a reload without the header refresh it', async ({
+      assert,
+    }) => {
+      const { shop, chat, browser, sessionId } = await seller()
+      const start = await sellerSeenAt(sessionId)
+      const path = openPage(shop.slug, chat.id)
+
+      // What the layout sends after a signal: the shared prop alone on any seller page, and on the
+      // Messages page the page's own props with it.
+      const own = await partialReload(browser, path, { poll: true })
+      assert.equal(own.status, 200)
+      assert.equal(own.page.component, 'seller/messages')
+      assert.equal(
+        (own.page.props.conversation as { id: string }).id,
+        chat.id,
+        'the reload brings the open conversation'
+      )
+      assert.equal(await sellerSeenAt(sessionId), start, 'the page’s own reload')
+      const shared = await partialReload(browser, pageOf(shop.slug), { poll: true, only: ['chat'] })
+      assert.equal(shared.status, 200)
+      assert.equal(
+        (shared.page.props.chat as { shop_channel: string }).shop_channel,
+        `chat/shops/${shop.shopId}`
+      )
+      assert.equal(await sellerSeenAt(sessionId), start, 'the shared prop alone')
+
+      // The JSON reads are never user-initiated.
+      await send(browser, 'GET', listApi(shop.slug))
+      await send(browser, 'GET', messagesApi(shop.slug, chat.id))
+      assert.equal(await sellerSeenAt(sessionId), start, 'JSON reads')
+
+      // The header is what makes it a poll: the same reload without it is the member's activity.
+      const without = await partialReload(browser, path, { poll: false })
+      assert.equal(without.status, 200)
+      const afterReload = await sellerSeenAt(sessionId)
+      assert.isAbove(Date.parse(afterReload), Date.parse(start), 'a reload without X-Poll')
+
+      // So is a visit: a page the member opens.
+      const second = await seller()
+      const visitStart = await sellerSeenAt(second.sessionId)
+      const visited = await html(
+        { browser: second.browser, ip: randomIPv4() },
+        pageOf(second.shop.slug)
+      )
+      assert.equal(visited.status, 200)
+      assert.isAbove(
+        Date.parse(await sellerSeenAt(second.sessionId)),
+        Date.parse(visitStart),
+        'a visit'
+      )
+    })
+  }
+)
+
+const read = (path: string) => readFile(app.makePath(path), 'utf8')
+
+// A source with its comments taken out, so a rule's words in a comment do not count as code.
+const code = (source: string) =>
+  source.replaceAll(/\/\*[\s\S]*?\*\//g, '').replaceAll(/^\s*\/\/.*$/gm, '')
+
+test.group('T-SHOP-017 the sources of the seller Messages page', () => {
+  const PAGE_FILES = [
+    'inertia/pages/seller/messages.tsx',
+    'inertia/components/seller/inbox_list.tsx',
+    'inertia/components/seller/inbox_thread.tsx',
+    'inertia/hooks/use_inbox_thread.ts',
+  ]
+
+  test('T-SHOP-017 the page and its thread follow no live channel: the layout holds the one connection', async ({
+    assert,
+  }) => {
+    for (const path of PAGE_FILES) {
+      const source = code(await read(path))
+      assert.notMatch(source, /use_live_channel|useLiveChannel|live_client|followChannel/, path)
+    }
+    const hook = code(await read('inertia/hooks/use_shop_inbox.ts'))
+    assert.include(hook, 'useLiveChannel(channel')
+  })
+
+  test('T-SHOP-017 the browser never builds a channel name: the layout follows the string the server gives', async ({
+    assert,
+  }) => {
+    for (const path of [
+      ...PAGE_FILES,
+      'inertia/hooks/use_shop_inbox.ts',
+      'inertia/layouts/seller_layout.tsx',
+      'inertia/components/seller/seller_sidebar.tsx',
+    ]) {
+      assert.notInclude(code(await read(path)), 'chat/shops', path)
+    }
+  })
+
+  test('T-SHOP-017 the reload is a background partial reload that carries X-Poll: 1, held while the member’s own visit runs', async ({
+    assert,
+  }) => {
+    const hook = code(await read('inertia/hooks/use_shop_inbox.ts'))
+    assert.include(hook, 'router.reload({')
+    assert.include(hook, 'only: reloadProps(current.current)')
+    assert.include(hook, "headers: { 'X-Poll': '1' }")
+    assert.include(hook, 'async: true')
+    assert.include(hook, 'onFinish: () => done()')
+    // A visit of the member's own holds the queue, and its end releases it; the layout going stops it.
+    assert.match(
+      hook,
+      /router\.on\('start'[\s\S]*?!event\.detail\.visit\.async[\s\S]*?made\.hold\(\)/
+    )
+    assert.match(
+      hook,
+      /router\.on\('finish'[\s\S]*?!event\.detail\.visit\.async[\s\S]*?made\.release\(\)/
+    )
+    assert.include(hook, 'made.stop()')
+    assert.include(hook, 'onSignal: () => queue.current?.ask()')
+    assert.include(hook, 'onReconnect: () => queue.current?.ask()')
+  })
+
+  test('T-SHOP-017 a mark the page sends by itself carries X-Poll: 1, the opening mark does not, and nothing is marked while chat is off', async ({
+    assert,
+  }) => {
+    const hook = code(await read('inertia/hooks/use_inbox_thread.ts'))
+    assert.include(hook, "headers: { 'X-Poll': '1' }")
+    assert.include(hook, 'const poll = !opening.current')
+    assert.include(hook, "messageToMark(thread.messages, marked.current, visible, 'customer')")
+    assert.include(hook, 'if (!chatEnabled')
+    // A refused mark is never asked for again: only a network failure resets the message asked for.
+    assert.include(hook, "if ('offline' in outcome)")
+  })
+
+  test('T-SHOP-017 both routes render seller/messages behind the seller group, the conversation’s with a UUID matcher', async ({
+    assert,
+  }) => {
+    const routes = await read('start/routes/seller.ts')
+    assert.include(routes, "router.get('/messages', [MessagesController, 'index']).as('messages')")
+    assert.match(
+      routes,
+      /\.get\('\/messages\/:conversationId', \[MessagesController, 'index'\]\)\s*\.as\('messages\.conversation'\)\s*\.where\('conversationId', router\.matchers\.uuid\(\)\)/
+    )
+    const controller = code(await read('app/controllers/seller/messaging/messages_controller.ts'))
+    assert.include(controller, "assertShopPermission(ctx.shop, 'shop.messages.reply')")
+    assert.include(controller, "assertShopGate(ctx.shop, 'messages_view')")
+    // The page reads no chat switch: it opens while chat is off.
+    assert.notInclude(controller, 'chatEnabled')
+    assert.notInclude(controller, 'assertChatOpen')
+    // `shop_id` is in the query of every read of the page.
+    assert.include(controller, 'shopConversation(ctx.shop.id, conversationId)')
+    assert.include(controller, 'conversationMessages({ shopId: ctx.shop.id }, conversationId')
+    assert.include(controller, 'shopId: ctx.shop.id,')
+  })
+
+  test('T-SHOP-017 the words of the page are in the catalogs: the chat catalog for the inbox, the seller catalog for the shell', async ({
+    assert,
+  }) => {
+    const seller = JSON.parse(await read('resources/lang/en/seller.json')) as Record<string, string>
+    const chat = JSON.parse(await read('resources/lang/en/chat.json')) as Record<string, string>
+    assert.equal(seller['nav.messages'], 'Messages')
+    assert.equal(seller['messages.page_title'], 'Messages · {name}')
+    assert.equal(chat['inbox.paused'], 'Chat is paused.')
+    assert.equal(chat['inbox.suspended'], "This shop can't answer messages while it is suspended.")
+    assert.equal(chat['inbox.empty_unread_heading'], 'No unread messages')
+    assert.equal(chat['inbox.empty_heading'], 'No messages yet')
+    assert.equal(chat['inbox.tag_cart'], 'From the cart')
+    assert.equal(chat['inbox.tag_checkout'], 'From checkout')
+  })
+})

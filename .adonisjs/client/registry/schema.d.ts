@@ -2059,6 +2059,30 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/seller/orders/orders_controller').default['show']>>>
     }
   }
+  'seller.messages': {
+    methods: ["GET","HEAD"]
+    pattern: '/seller/:shopSlug/messages'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/seller/messaging/messages_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/seller/messaging/messages_controller').default['index']>>>
+    }
+  }
+  'seller.messages.conversation': {
+    methods: ["GET","HEAD"]
+    pattern: '/seller/:shopSlug/messages/:conversationId'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; conversationId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/seller/messaging/messages_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/seller/messaging/messages_controller').default['index']>>>
+    }
+  }
   'admin.logistics': {
     methods: ["GET","HEAD"]
     pattern: '/admin/logistics'

@@ -1,4 +1,5 @@
 import { usePage } from '@inertiajs/react'
+import type { Data } from '@generated/data'
 import { Link } from '@adonisjs/inertia/react'
 import {
   Sidebar,
@@ -36,7 +37,14 @@ import { Wordmark } from '~/components/common/wordmark'
  * (`ordersViewable`, the server's `orders_view` gate), current on the list
  * and an order's page; it opens the new-orders tab
  * (`status=awaiting_acceptance`, soonest deadline first), the default of 02
- * J-12 step 2. Links come from route names through the typed client (docs/08
+ * J-12 step 2. Chat part C2 adds Messages between Orders and Shipping (docs/08 §2.5
+ * "Messages in the seller area"), shown exactly when the shared prop `chat.shop_unread`
+ * is a number, which the server gives only to a member holding `shop.messages.reply`
+ * while the shop's status opens `messages_view` and chat is on, so the sidebar repeats no
+ * rule of its own; with a count of unread conversations beside it, a crimson badge that
+ * is decoration, since the link's name says it in words ("Messages, 2 unread") and nothing
+ * shows at 0. Current on the page and on a conversation of it. The phone's sheet draws the
+ * same items. Links come from route names through the typed client (docs/08
  * §2.1), with the shop's current slug.
  */
 type NavItem = {
@@ -45,6 +53,7 @@ type NavItem = {
     | 'seller.products'
     | 'seller.inventory'
     | 'seller.orders'
+    | 'seller.messages'
     | 'seller.shipping'
     | 'seller.settings'
   // The page components the item is current on.
@@ -55,6 +64,8 @@ type NavItem = {
   opens?: (status: string) => boolean
   // The query string the link opens the page with, its default view.
   qs?: Record<string, string>
+  // Shown when the server gives the shared prop `chat.shop_unread` a number, instead of by a permission and a status.
+  byChat?: true
 }
 
 const ITEMS: NavItem[] = [
@@ -87,6 +98,13 @@ const ITEMS: NavItem[] = [
     qs: { status: 'awaiting_acceptance' },
   },
   {
+    route: 'seller.messages',
+    components: ['seller/messages'],
+    label: 'seller.nav.messages',
+    permission: null,
+    byChat: true,
+  },
+  {
     route: 'seller.shipping',
     components: ['seller/shipping'],
     label: 'seller.nav.shipping',
@@ -104,11 +122,13 @@ const ITEMS: NavItem[] = [
 export const SELLER_NAV_ID = 'seller-navigation'
 
 export function SellerSidebar({ shop }: { shop: CurrentShop }) {
-  const { component } = usePage()
-  const items = ITEMS.filter(
-    (item) =>
-      (item.permission === null || can(shop, item.permission)) &&
-      (item.opens === undefined || item.opens(shop.status))
+  const { component, props } = usePage<Data.SharedProps>()
+  const unread = props.chat.shop_unread
+  const items = ITEMS.filter((item) =>
+    item.byChat
+      ? unread !== null
+      : (item.permission === null || can(shop, item.permission)) &&
+        (item.opens === undefined || item.opens(shop.status))
   )
 
   return (
@@ -129,6 +149,7 @@ export function SellerSidebar({ shop }: { shop: CurrentShop }) {
                   const current = item.components.includes(component)
                   // The item's own page is the current page; a page below it marks it as current.
                   const page = component === item.components[0]
+                  const count = item.byChat && unread !== null ? unread : 0
                   return (
                     <SidebarMenuItem key={item.route}>
                       <SidebarMenuButton
@@ -141,8 +162,19 @@ export function SellerSidebar({ shop }: { shop: CurrentShop }) {
                           routeParams={{ shopSlug: shop.slug }}
                           qs={item.qs}
                           aria-current={page ? 'page' : current ? 'true' : undefined}
+                          aria-label={
+                            count > 0 ? t('seller.nav.messages_unread', { count }) : undefined
+                          }
                         >
                           {t(item.label)}
+                          {count > 0 ? (
+                            <span
+                              aria-hidden="true"
+                              className="bg-primary text-primary-foreground ms-auto min-w-5 rounded-full px-1.5 text-center text-xs font-semibold tabular-nums forced-color-adjust-none forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]"
+                            >
+                              {count}
+                            </span>
+                          ) : null}
                         </Link>
                       </SidebarMenuButton>
                     </SidebarMenuItem>

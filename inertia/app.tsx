@@ -4,6 +4,7 @@ import { client } from './client'
 import { layoutFor } from '~/layouts/layout_for'
 import { installBackGuard } from '~/lib/back_guard'
 import { loadCatalogsFor } from '~/lib/i18n'
+import { pageTitle, shopUnreadOf } from '@shared/ui/page_title'
 import { createRoot, hydrateRoot } from 'react-dom/client'
 import { createInertiaApp, type ResolvedComponent } from '@inertiajs/react'
 import { TuyauProvider } from '@adonisjs/inertia/react'
@@ -27,7 +28,7 @@ const pages = import.meta.env.DEV
 installBackGuard()
 
 createInertiaApp({
-  title: (title) => (title ? `${title} - ${appName}` : appName),
+  title: (title, current) => pageTitle(title, appName, shopUnreadOf(current.props)),
   // Inertia 3.11's resolver type takes the component; the adapter's helper
   // returns its module.
   // The page, its layout (a dashboard layout loads with its surface, inertia/layouts/layout_for.ts)

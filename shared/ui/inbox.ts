@@ -1,0 +1,160 @@
+import { laterTime, type ChatItem } from './chat_thread.js'
+import { messagesReplyable } from './shop_access.js'
+
+/*
+ * The rules of the seller's Messages page that need no browser (docs/08 §2.5 "Messages in the
+ * seller area", §3.1 "Chat", §4.3 `InboxList` and `InboxThread`; docs/09 §13.12 rules 8 and 11;
+ * chat part C2; T-UI-071): how the list's first page, which an Inertia partial reload brings again
+ * on every signal, joins the older pages the member loaded with "Load more"; which props that
+ * reload asks for; and what replaces the composer. The page's code (`inertia/pages/seller/
+ * messages.tsx`, `inertia/components/seller/inbox_*.tsx`) only draws what these say.
+ *
+ * Timestamps arrive as the answers give them, RFC 3339 UTC to the millisecond (docs/06 §3.3).
+ */
+
+export const INBOX_COMPONENT = 'seller/messages'
+
+export type InboxFilter = 'all' | 'unread'
+
+/*
+ * One row of the shop's list, as `ShopConversation` of the API gives it (docs/06 §13.8
+ * `listShopConversations`): the customer's display name and nothing else of them (07 §5.2 rule 5),
+ * where the conversation started, its newest message's time and first words, whether a customer
+ * message is unread, the time the customer has read up to ("Seen") and the newest card.
+ */
+export type ShopConversation = {
+  id: string
+  customer: { display_name: string }
+  started_from: 'product' | 'order' | 'cart' | 'checkout'
+  last_message_at: string
+  last_message_preview: string | null
+  unread: boolean
+  customer_read_at: string | null
+  latest_item: ChatItem | null
+}
+
+/*
+ * The list as the page holds it: the filter it was read with, the rows newest message first, and the
+ * cursor of the next older page (null at the end of the list).
+ */
+export type ConversationList = {
+  filter: InboxFilter
+  items: ShopConversation[]
+  next: string | null
+}
+
+/*
+ * The props the page has of its own (08 §2.5): the shared `chat` prop is read with them on a signal
+ * or a reconnect, and with `chat` alone on every other seller page (`reloadProps`).
+ */
+export const INBOX_PROPS = ['filter', 'conversations', 'next_cursor', 'conversation', 'messages']
+
+export function reloadProps(component: string): string[] {
+  return component === INBOX_COMPONENT ? ['chat', ...INBOX_PROPS] : ['chat']
+}
+
+const time = (row: ShopConversation) => Date.parse(row.last_message_at)
+
+// The server's order: newest message first, the ID breaking a tie.
+function newestFirst(a: ShopConversation, b: ShopConversation): number {
+  const later = time(b) - time(a)
+  if (later !== 0) return later
+  if (a.id === b.id) return 0
+  return a.id < b.id ? 1 : -1
+}
+
+/*
+ * What to show for one conversation held twice: the row with the later message, the incoming one on
+ * a tie (its flags are the newest), so an older answer never replaces a newer one; and "Seen" only
+ * moves forward, as a read mark does.
+ */
+function laterRow(held: ShopConversation, incoming: ShopConversation): ShopConversation {
+  const winner = time(held) > time(incoming) ? held : incoming
+  return {
+    ...winner,
+    customer_read_at: laterTime(held.customer_read_at, incoming.customer_read_at),
+  }
+}
+
+// Both lists, each conversation once, newest message first.
+function union(
+  held: readonly ShopConversation[],
+  incoming: readonly ShopConversation[]
+): ShopConversation[] {
+  const byId = new Map(held.map((row) => [row.id, row]))
+  for (const row of incoming) {
+    const had = byId.get(row.id)
+    byId.set(row.id, had === undefined ? row : laterRow(had, row))
+  }
+  return [...byId.values()].sort(newestFirst)
+}
+
+/*
+ * The list's first page, read again (a signal, a reconnect). It is the truth for the part of the
+ * list it covers, down to its last row, and the pages the member loaded below that stay as they were:
+ *
+ * - another filter is another list, and replaces it;
+ * - a first page with no next cursor holds the whole list, so it replaces what was held (a
+ *   conversation that left the filter, such as one read under Unread, is gone), keeping the later
+ *   of two rows for the same conversation;
+ * - otherwise the page's rows stay and so do the held rows below its last one that it does not hold:
+ *   those older than its last row (at its millisecond too, since the stored times are finer), which
+ *   are the pages the member loaded and the rows a new message pushed out of the page. A held row
+ *   that is newer than the page's last row and is not in it is gone from the list, and is dropped.
+ *   The next cursor is the held list's own when rows below the page stay (they reach to where its
+ *   cursor starts), else the page's.
+ */
+export function withFirstPage(held: ConversationList, fresh: ConversationList): ConversationList {
+  if (held.filter !== fresh.filter) return fresh
+  const had = new Map(held.items.map((row) => [row.id, row]))
+  const first = fresh.items.map((row) => {
+    const earlier = had.get(row.id)
+    return earlier === undefined ? row : laterRow(earlier, row)
+  })
+  if (fresh.next === null)
+    return { filter: fresh.filter, items: first.sort(newestFirst), next: null }
+  const last = fresh.items[fresh.items.length - 1]
+  if (last === undefined) return fresh
+  const inPage = new Set(fresh.items.map((row) => row.id))
+  const below = held.items.filter((row) => !inPage.has(row.id) && time(row) <= time(last))
+  return {
+    filter: fresh.filter,
+    items: [...first, ...below].sort(newestFirst),
+    next: below.length > 0 ? held.next : fresh.next,
+  }
+}
+
+/*
+ * An older page, read with the cursor `used` ("Load more"). It joins only while that cursor is still
+ * the list's next one: a read that moved it (or replaced the list) has made this answer old, and
+ * it is dropped. A conversation already held, one a new message has moved to the top meanwhile,
+ * is kept once, in its newer form.
+ */
+export function withMore(
+  held: ConversationList,
+  used: string,
+  page: { items: ShopConversation[]; next: string | null }
+): ConversationList {
+  if (held.next !== used) return held
+  return { filter: held.filter, items: union(held.items, page.items), next: page.next }
+}
+
+/*
+ * What replaces the composer, or null while the shop can answer (docs/08 §3.1 "Chat", key states):
+ * "Chat is paused." while chat is off or after a 503 `PROVIDER_UNAVAILABLE`, which wins since the
+ * switch is for every shop; the suspended shop's own words; and, for the other statuses a member
+ * can open the page in without being able to answer (`messagesReplyable`), or after a 403
+ * `SHOP_NOT_ACTIVE`, a plain "can't answer right now".
+ */
+export type ComposerNote = 'paused' | 'suspended' | 'not_active'
+
+export function composerNote(input: {
+  chatEnabled: boolean
+  closed: 'paused' | 'shop_inactive' | null
+  status: string
+}): ComposerNote | null {
+  if (!input.chatEnabled || input.closed === 'paused') return 'paused'
+  if (input.status === 'suspended') return 'suspended'
+  if (!messagesReplyable(input.status) || input.closed === 'shop_inactive') return 'not_active'
+  return null
+}

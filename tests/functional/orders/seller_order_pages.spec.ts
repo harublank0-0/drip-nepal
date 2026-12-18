@@ -34,7 +34,8 @@ import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
  * - T-SEC-030 and T-SEC-031: a `catalog_editor` gets 403; the "orders view" gate.
  * - T-ORD-016, the sidebar links "Orders" after Stock, in 08 §2.5's order, for
  *   `shop.orders.view` while the gate opens, to the new-orders tab (the layout
- *   renders in the browser, so its source and catalog are read).
+ *   renders in the browser, so its source and catalog are read); the Messages entry
+ *   of chat part C2 sits after it (seller_messages_page.spec.ts owns its rules).
  */
 
 const SHARED_PROPS = [
@@ -359,6 +360,7 @@ test.group('T-ORD-016 the seller order pages', (group) => {
       'seller.products',
       'seller.inventory',
       'seller.orders',
+      'seller.messages',
       'seller.shipping',
       'seller.settings',
     ])

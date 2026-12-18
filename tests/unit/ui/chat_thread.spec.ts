@@ -571,6 +571,26 @@ test.group('T-UI-071 which message a read mark names', () => {
     assert.isNull(messageToMark([shop, customer], null, true))
     assert.isNull(messageToMark([], null, true))
   })
+
+  test('T-UI-071 on the seller page the customer newest message is the one marked, once', ({
+    assert,
+  }) => {
+    assert.equal(messageToMark([shop, customer], null, true, 'customer'), 'mine')
+    // Marked already: never asked for again, so a refused mark cannot loop.
+    assert.isNull(messageToMark([shop, customer], 'mine', true, 'customer'))
+    // A newer customer message is marked after an earlier one was.
+    const newer = msg('mine-2', 'customer', at(3))
+    assert.equal(messageToMark([shop, customer, newer], 'mine', true, 'customer'), 'mine-2')
+  })
+
+  test('T-UI-071 on the seller page nothing is marked in a hidden tab, for the shop own newest message, or for none', ({
+    assert,
+  }) => {
+    assert.isNull(messageToMark([shop, customer], null, false, 'customer'))
+    // The shop's own message was marked by the send itself.
+    assert.isNull(messageToMark([customer, shop], null, true, 'customer'))
+    assert.isNull(messageToMark([], null, true, 'customer'))
+  })
 })
 
 test.group('T-UI-071 what the window is asking about', () => {

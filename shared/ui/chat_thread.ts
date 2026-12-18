@@ -529,19 +529,21 @@ export function withOlder(thread: Thread, used: string, page: Page): Thread {
 }
 
 /*
- * The message a read mark names, or null: the newest message of the list, when it is the shop's,
- * the tab is visible, and it has not been marked already (`marked` is the last one asked for), so
- * a refused mark is never asked again for the same message and nothing loops (docs/09 §13.12
- * rule 7). Sending marks the sender's own side by itself, so the customer's own newest message
+ * The message a read mark names, or null: the newest message of the list, when it is the other
+ * side's (`from`: the shop's in the customer's window, the default; the customer's on the seller's
+ * page), the tab is visible, and it has not been marked already (`marked` is the last one asked
+ * for), so a refused mark is never asked again for the same message and nothing loops (docs/09
+ * §13.12 rule 7). Sending marks the sender's own side by itself, so a reader's own newest message
  * never needs one.
  */
 export function messageToMark(
   messages: readonly Pick<ChatMessage, 'id' | 'side'>[],
   marked: string | null,
-  visible: boolean
+  visible: boolean,
+  from: 'customer' | 'shop' = 'shop'
 ): string | null {
   if (!visible) return null
   const newest = messages[messages.length - 1]
-  if (newest === undefined || newest.side !== 'shop' || newest.id === marked) return null
+  if (newest === undefined || newest.side !== from || newest.id === marked) return null
   return newest.id
 }

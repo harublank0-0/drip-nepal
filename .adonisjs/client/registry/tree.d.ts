@@ -199,6 +199,9 @@ export interface ApiDefinition {
     }
     orders: typeof routes['seller.orders']
     order: typeof routes['seller.order']
+    messages: typeof routes['seller.messages'] & {
+      conversation: typeof routes['seller.messages.conversation']
+    }
   }
   admin: {
     logistics: typeof routes['admin.logistics']

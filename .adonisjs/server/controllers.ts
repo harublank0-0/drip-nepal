@@ -100,6 +100,9 @@ export const controllers = {
       Inventory: () => import('#controllers/seller/inventory/inventory_controller'),
     },
     Logistics: () => import('#controllers/seller/logistics_controller'),
+    messaging: {
+      Messages: () => import('#controllers/seller/messaging/messages_controller'),
+    },
     orders: {
       Orders: () => import('#controllers/seller/orders/orders_controller'),
     },

@@ -12,8 +12,7 @@ import {
 } from '#modules/messaging/queries'
 import { assertChatOpen } from '#modules/platform/settings'
 import { assertShopGate, assertShopPermission } from '#modules/shops/permissions'
-import { itemCardJson } from '#transformers/messaging/item_card_json'
-import { messageJson } from '#transformers/messaging/message_json'
+import { messageJson, messageWithItemJson } from '#transformers/messaging/message_json'
 import { shopConversationJson } from '#transformers/messaging/shop_conversation_json'
 import {
   MARK_READ_MEMBERS,
@@ -108,9 +107,7 @@ export default class ShopConversationsController {
     if (!page) throw new DomainError('NOT_FOUND')
     const reader = { side: 'shop', shopSlug: ctx.shop.slug } as const
     return {
-      data: page.items.map((row) =>
-        messageJson(row, row.item ? itemCardJson(row.item, reader, mediaPublicUrl) : null)
-      ),
+      data: page.items.map((row) => messageWithItemJson(row, reader, mediaPublicUrl)),
       meta: list.meta(page.last),
     }
   }
