@@ -3,7 +3,6 @@ import {
   clockTime,
   dayKey,
   describeDay,
-  spokenName,
   todayKey,
   type CustomerConversation,
 } from '@shared/ui/chat_thread'
@@ -21,11 +20,13 @@ import { ItemCard } from '~/components/chat/item_card'
  * latest item card's thumbnail (or a speech bubble when the conversation has no card), and nothing
  * in it is a link or a button, so nothing is nested in the press target.
  *
- * The row's accessible name is made here and handed over as `label`: the shop's name, "unread" in
- * words when a shop message is unread, the preview and the time, so a screen reader hears what the
- * eye sees and the dot is not the only sign (WCAG 1.4.1, 2.5.3); the dot itself is hidden from it.
- * An unread row also has its preview in bold. The shop's page (`shop.url`) does not exist yet, so
- * the shop's name is text and never a link.
+ * The row's accessible name is its content, with no `aria-label`, so the name always holds the
+ * visible words (WCAG 2.5.3): the shop's name, ", unread" in visually hidden words when a shop message
+ * is unread, the thumbnail's text when it shows one (an order's number as "Order {number}", a
+ * title), the preview and the time, in that order whatever the order on screen (a grid places them),
+ * so a screen reader hears what the eye sees and the dot is not the only sign (WCAG 1.4.1). The dot
+ * is hidden from it. An unread row also has its preview in bold. The shop's page (`shop.url`) does
+ * not exist yet, so the shop's name is text and never a link.
  *
  * The time is the Kathmandu clock time of today's messages, "Yesterday", else the date, as the
  * thread's day lines say it (`describeDay`, `clockTime`). `onOpenChange` is the page's way to hear
@@ -36,16 +37,6 @@ function timeLabel(iso: string) {
   if (day.kind === 'today') return clockTime(iso)
   if (day.kind === 'yesterday') return t('chat.thread.yesterday')
   return day.text
-}
-
-// What a screen reader hears for the row: who, unread or not, the first words and when.
-function rowName(conversation: CustomerConversation, time: string) {
-  const shop = conversation.shop.name
-  return spokenName([
-    conversation.unread ? t('chat.list.shop_unread', { shop }) : shop,
-    conversation.last_message_preview,
-    time,
-  ])
 }
 
 function Row({
@@ -65,44 +56,46 @@ function Row({
           shopName: conversation.shop.name,
         }}
         variant="row"
-        label={rowName(conversation, time)}
         onOpenChange={onOpenChange}
-        className="hover:bg-muted flex w-full items-center gap-3 rounded-lg border p-3"
+        className="hover:bg-muted grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg border p-3"
       >
-        <span className="shrink-0">
+        <span className="col-start-2 row-start-1 min-w-0 self-baseline">
+          <span className="block truncate text-base font-semibold">{conversation.shop.name}</span>
+          {conversation.unread ? <span className="sr-only">{t('chat.list.unread')}</span> : null}
+        </span>
+        <span className="col-start-1 row-span-2 row-start-1 shrink-0">
           {conversation.latest_item ? (
             <ItemCard item={conversation.latest_item} variant="thumb" />
           ) : (
-            <span className="bg-muted text-muted-foreground flex h-12 w-10 items-center justify-center rounded-md">
-              <MessageCircleIcon aria-hidden="true" className="size-4" />
+            <span
+              aria-hidden="true"
+              className="bg-muted text-muted-foreground flex h-12 w-10 items-center justify-center rounded-md"
+            >
+              <MessageCircleIcon className="size-4" />
             </span>
           )}
         </span>
-        <span className="block min-w-0 flex-1">
-          <span className="flex items-baseline justify-between gap-2">
-            <span className="truncate text-base font-semibold">{conversation.shop.name}</span>
-            <time
-              dateTime={conversation.last_message_at}
-              className="text-muted-foreground shrink-0 text-xs tabular-nums"
-            >
-              {time}
-            </time>
+        {conversation.last_message_preview ? (
+          <span
+            className={cn(
+              'col-start-2 row-start-2 mt-0.5 line-clamp-2 block text-sm break-words',
+              !conversation.unread && 'col-span-2',
+              conversation.unread ? 'text-foreground font-semibold' : 'text-muted-foreground'
+            )}
+          >
+            {conversation.last_message_preview}
           </span>
-          {conversation.last_message_preview ? (
-            <span
-              className={cn(
-                'mt-0.5 line-clamp-2 block text-sm break-words',
-                conversation.unread ? 'text-foreground font-semibold' : 'text-muted-foreground'
-              )}
-            >
-              {conversation.last_message_preview}
-            </span>
-          ) : null}
-        </span>
+        ) : null}
+        <time
+          dateTime={conversation.last_message_at}
+          className="text-muted-foreground col-start-3 row-start-1 shrink-0 self-baseline text-xs tabular-nums"
+        >
+          {time}
+        </time>
         {conversation.unread ? (
           <span
             aria-hidden="true"
-            className="bg-primary size-2.5 shrink-0 rounded-full forced-color-adjust-none forced-colors:bg-[Highlight]"
+            className="bg-primary col-start-3 row-start-2 size-2.5 shrink-0 justify-self-end rounded-full forced-color-adjust-none forced-colors:bg-[Highlight]"
           />
         ) : null}
       </ChatLauncher>

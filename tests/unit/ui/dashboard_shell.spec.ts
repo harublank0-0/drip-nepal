@@ -107,16 +107,17 @@ test('T-SHOP-017: the sidebar shows Messages between Orders and Shipping, only w
   assert.include(sidebar, '(item.permission === null || can(shop, item.permission))')
 })
 
-test('T-SHOP-017: the Messages link carries its count in its name, and the badge is decoration, nothing at 0', ({
+test('T-SHOP-017: the Messages link says its count in hidden words after its label, and the badge is decoration, nothing at 0', ({
   assert,
 }) => {
   const sidebar = read('components/seller/seller_sidebar.tsx')
   assert.include(sidebar, 'item.byChat && unread !== null ? unread : 0')
+  // The name is the content, so it holds the visible label (WCAG 2.5.3): the link has no aria-label.
+  assert.match(sidebar, /aria-current=\{page \? 'page' : current \? 'true' : undefined\}\s*>/)
   assert.match(
     sidebar,
-    /aria-label=\{\s*count > 0 \? t\('seller\.nav\.messages_unread', \{ count \}\) : undefined\s*\}/
+    /\{count > 0 \? \(\s*<>\s*<span className="sr-only">\s*\{t\('seller\.nav\.unread_count', \{ count \}\)\}\s*<\/span>\s*<span\s+aria-hidden="true"/
   )
-  assert.match(sidebar, /\{count > 0 \? \(\s*<span\s+aria-hidden="true"/)
   // In forced colours a background is dropped, so the count keeps one there.
   assert.include(sidebar, 'forced-colors:bg-[Highlight]')
 
@@ -127,9 +128,10 @@ test('T-SHOP-017: the Messages link carries its count in its name, and the badge
     )
   ) as Record<string, string>
   assert.equal(catalog['nav.messages'], 'Messages')
-  const name = new IntlMessageFormat(catalog['nav.messages_unread'], 'en')
-  assert.equal(name.format({ count: 2 }), 'Messages, 2 unread')
-  assert.equal(name.format({ count: 12 }), 'Messages, 12 unread')
+  // The label, then the hidden words, which start with the comma: "Messages, 2 unread".
+  const unread = new IntlMessageFormat(catalog['nav.unread_count'], 'en')
+  assert.equal(`${catalog['nav.messages']}${unread.format({ count: 2 })}`, 'Messages, 2 unread')
+  assert.equal(`${catalog['nav.messages']}${unread.format({ count: 12 })}`, 'Messages, 12 unread')
 })
 
 test('T-SHOP-017: the sidebar is one component, in the page on a computer and in the sheet on a phone', ({

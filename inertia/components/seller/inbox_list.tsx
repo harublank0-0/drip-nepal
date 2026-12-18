@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from '@adonisjs/inertia/react'
 import { MessageCircleIcon } from 'lucide-react'
-import { clockTime, dayKey, describeDay, spokenName, todayKey } from '@shared/ui/chat_thread'
+import { clockTime, dayKey, describeDay, todayKey } from '@shared/ui/chat_thread'
 import {
-  rowCard,
+  rowTag,
   withFirstPage,
   withMore,
   withOpenRow,
@@ -37,11 +37,12 @@ import { ItemCard } from '~/components/chat/item_card'
  *   message (bold while unread), its time, a crimson dot while unread, and the latest card's photo
  *   or order number, or the tag "From the cart" or "From checkout" when it has none. The visit keeps
  *   this component's state and its scroll, so opening a conversation never loses the pages loaded.
- * - The row's accessible name is made here: the name, "unread" in words when it is, what the row
- *   shows besides its words (the tag "From the cart" or "From checkout", the order's number, a
- *   title shown as text: `rowCard`), the preview and the time ("Ram T., unread. Order DN-4K7Q2M9-1.
- *   Is M true to size?. 10:42 am"), so the dot is not the only sign (WCAG 1.4.1, 2.5.3) and it is
- *   hidden from a screen reader. The open conversation's row is `aria-current="page"`.
+ * - The row's accessible name is its content, with no `aria-label`, so it always holds the visible
+ *   words (WCAG 2.5.3): the name, "unread" in visually hidden words when it is, the tag, the
+ *   thumbnail's text (an order's number as "Order {number}", or a title shown as text), the preview
+ *   and the time ("Ram T., unread From the cart Is M true to size? 10:42 am"), in that order
+ *   whatever the order on screen (a grid places them), so the dot is not the only sign (WCAG 1.4.1);
+ *   the dot is hidden from a screen reader. The open conversation's row is `aria-current="page"`.
  * - All and Unread are links that set `filter` in the URL (08 §7.2), Unread with the count of
  *   unread conversations, `chat.shop_unread`; they replace the history entry and keep the open
  *   conversation. "Load more" reads the next page (`listShopConversations` with the cursor, a read
@@ -68,18 +69,6 @@ function listConversations(
   return apiCall(() => client.request('listShopConversations', args))
 }
 
-// What the row shows besides its words, as words (`rowCard`): the tag of a conversation that started
-// from the cart or the checkout, the order card's number, or a title the thumbnail shows as text.
-function cardWords(card: ReturnType<typeof rowCard>) {
-  if (card === null) return { tag: null, spoken: null }
-  if ('tag' in card) {
-    const tag = card.tag === 'cart' ? t('chat.inbox.tag_cart') : t('chat.inbox.tag_checkout')
-    return { tag, spoken: tag }
-  }
-  if ('order' in card) return { tag: null, spoken: t('chat.item.order', { number: card.order }) }
-  return { tag: null, spoken: card.title }
-}
-
 function Row({
   row,
   shopSlug,
@@ -93,7 +82,13 @@ function Row({
 }) {
   const time = timeLabel(row.last_message_at)
   const name = row.customer.display_name
-  const { tag, spoken } = cardWords(rowCard(row))
+  const tagKey = rowTag(row)
+  const tag =
+    tagKey === null
+      ? null
+      : tagKey === 'cart'
+        ? t('chat.inbox.tag_cart')
+        : t('chat.inbox.tag_checkout')
   return (
     <li className="border-b last:border-b-0">
       <Link
@@ -103,59 +98,54 @@ function Row({
         preserveState
         preserveScroll
         aria-current={open ? 'page' : undefined}
-        aria-label={spokenName([
-          row.unread ? t('chat.inbox.row_unread', { name }) : name,
-          spoken,
-          row.last_message_preview,
-          time,
-        ])}
         className={cn(
-          'hover:bg-muted focus-visible:outline-ring flex min-h-14 items-center gap-3 px-3 py-2.5',
+          'hover:bg-muted focus-visible:outline-ring grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-2.5',
           'focus-visible:outline-2 focus-visible:-outline-offset-2',
           open && 'bg-muted'
         )}
       >
-        <span className="shrink-0">
-          {row.latest_item ? (
-            <ItemCard item={row.latest_item} variant="thumb" />
-          ) : (
-            <span className="bg-muted text-muted-foreground flex h-12 w-10 items-center justify-center rounded-md">
-              <MessageCircleIcon aria-hidden="true" className="size-4" />
-            </span>
-          )}
-        </span>
-        <span className="block min-w-0 flex-1">
-          <span className="flex items-baseline justify-between gap-2">
-            <span className="flex min-w-0 items-baseline gap-1.5">
-              <span className="truncate text-sm font-semibold">{name}</span>
-              {tag ? (
-                <span className="text-muted-foreground shrink-0 rounded border px-1 text-[0.625rem]">
-                  {tag}
-                </span>
-              ) : null}
-            </span>
-            <time
-              dateTime={row.last_message_at}
-              className="text-muted-foreground shrink-0 text-xs tabular-nums"
-            >
-              {time}
-            </time>
-          </span>
-          {row.last_message_preview ? (
-            <span
-              className={cn(
-                'mt-0.5 line-clamp-2 block text-xs break-words',
-                row.unread ? 'text-foreground font-semibold' : 'text-muted-foreground'
-              )}
-            >
-              {row.last_message_preview}
+        <span className="col-start-2 row-start-1 flex min-w-0 items-baseline gap-1.5 self-baseline">
+          <span className="truncate text-sm font-semibold">{name}</span>
+          {row.unread ? <span className="sr-only">{t('chat.inbox.unread')}</span> : null}
+          {tag ? (
+            <span className="text-muted-foreground shrink-0 rounded border px-1 text-[0.625rem]">
+              {tag}
             </span>
           ) : null}
         </span>
+        <span className="col-start-1 row-span-2 row-start-1 shrink-0">
+          {row.latest_item ? (
+            <ItemCard item={row.latest_item} variant="thumb" />
+          ) : (
+            <span
+              aria-hidden="true"
+              className="bg-muted text-muted-foreground flex h-12 w-10 items-center justify-center rounded-md"
+            >
+              <MessageCircleIcon className="size-4" />
+            </span>
+          )}
+        </span>
+        {row.last_message_preview ? (
+          <span
+            className={cn(
+              'col-start-2 row-start-2 mt-0.5 line-clamp-2 block text-xs break-words',
+              !row.unread && 'col-span-2',
+              row.unread ? 'text-foreground font-semibold' : 'text-muted-foreground'
+            )}
+          >
+            {row.last_message_preview}
+          </span>
+        ) : null}
+        <time
+          dateTime={row.last_message_at}
+          className="text-muted-foreground col-start-3 row-start-1 shrink-0 self-baseline text-xs tabular-nums"
+        >
+          {time}
+        </time>
         {row.unread ? (
           <span
             aria-hidden="true"
-            className="bg-primary size-2.5 shrink-0 rounded-full forced-color-adjust-none forced-colors:bg-[Highlight]"
+            className="bg-primary col-start-3 row-start-2 size-2.5 shrink-0 justify-self-end rounded-full forced-color-adjust-none forced-colors:bg-[Highlight]"
           />
         ) : null}
       </Link>

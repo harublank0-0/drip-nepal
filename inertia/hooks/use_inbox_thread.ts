@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { router } from '@inertiajs/react'
+import { usePage } from '@inertiajs/react'
 import {
   EMPTY_THREAD,
   attemptFor,
@@ -16,7 +16,7 @@ import {
   type Page,
   type Thread,
 } from '@shared/ui/chat_thread'
-import { chatIsOn, composerNote, type ShopConversation } from '@shared/ui/inbox'
+import { composerNote, refusalEnds, type Refusal, type ShopConversation } from '@shared/ui/inbox'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { apiCall, type ApiOutcome } from '~/lib/api'
@@ -42,9 +42,12 @@ import { apiCall, type ApiOutcome } from '~/lib/api'
  *   and nothing loops. The first mark, the one that opening the conversation owes, is the member's
  *   own act, and counts as their activity; every later one is the page's own and carries
  *   `X-Poll: 1`, so an open page never keeps a seller session awake (docs/07 §3.4). A conversation
- *   that was read to its end when it opened owes none. While chat is off nothing is marked, and a
- *   503 `PROVIDER_UNAVAILABLE` turns the composer into "Chat is paused.", which the next page that
- *   says chat is on (a reload or a visit; the thread stays mounted across them) ends.
+ *   that was read to its end when it opened owes none. While chat is off nothing is marked.
+ * - A 503 `PROVIDER_UNAVAILABLE` turns the composer into "Chat is paused.", and a 403
+ *   `SHOP_NOT_ACTIVE` into "can't answer right now". Both end from the page's props, not from an
+ *   event: the next props that Inertia applied after the refusal (a reload or a visit; the thread
+ *   stays mounted across them) end the first when `chat.enabled` is true and the second when the
+ *   shop's `status` can answer (`refusalEnds`; the reload brings `current_shop` for it).
  */
 const READ_TIMEOUT_MS = 15_000
 const WRITE_TIMEOUT_MS = 30_000
@@ -104,17 +107,20 @@ export function useInboxThread(input: {
   const { shopSlug, shopStatus, chatEnabled, conversation, messages } = input
   const conversationId = conversation.id
 
+  const { props } = usePage()
   const mutation = useApiMutation()
   const [thread, setThread] = useState<Thread>(() => withNewest(EMPTY_THREAD, pageOf(messages)))
   const [seenMessages, setSeenMessages] = useState(messages)
   const [readAt, setReadAt] = useState(conversation.customer_read_at)
   const [draft, setDraft] = useState('')
-  const [closed, setClosed] = useState<'paused' | 'shop_inactive' | null>(null)
+  // What the last send or mark was refused for, with the page's props as they were then.
+  const [refusal, setRefusal] = useState<{ kind: Refusal; under: unknown } | null>(null)
   const [sendFailed, setSendFailed] = useState(false)
   const [earlier, setEarlier] = useState<'idle' | 'loading' | 'failed'>('idle')
   const visible = useSyncExternalStore(subscribeVisibility, isVisible, serverVisible)
 
   const session = useRef<AbortController | null>(null)
+  const latestProps = useRef<unknown>(props)
   const attempt = useRef<Attempt | null>(null)
   // The newest message asked for (undefined until the first look, null when none is owed), and
   // whether the mark that opening owes is still to come.
@@ -125,6 +131,13 @@ export function useInboxThread(input: {
     const abort = new AbortController()
     session.current = abort
     return () => abort.abort()
+  }, [])
+
+  useEffect(() => {
+    latestProps.current = props
+  })
+  const refuse = useCallback((kind: Refusal) => {
+    setRefusal({ kind, under: latestProps.current })
   }, [])
 
   // A reload brought the newest page again: it joins the thread and never shrinks it. Done as the
@@ -138,14 +151,21 @@ export function useInboxThread(input: {
   const seenAt = laterTime(readAt, conversation.customer_read_at)
   if (seenAt !== readAt) setReadAt(seenAt)
 
-  // "Chat is paused." after a 503 lasts until a reload brings the page's own word that chat is on
-  // again: the thread stays mounted across the visits and reloads of the page, so nothing else ends it.
-  useEffect(() => {
-    if (closed !== 'paused') return
-    return router.on('success', (event) => {
-      if (chatIsOn(event.detail.page.props)) setClosed(null)
+  // A refusal lasts until the page's props, applied after it, say the shop can answer again (`refusalEnds`):
+  // the thread stays mounted across the visits and reloads of the page, so nothing else ends it. Done as
+  // the props arrive, as the messages are, so no render shows the note after they say otherwise.
+  if (
+    refusal !== null &&
+    refusalEnds({
+      refusal: refusal.kind,
+      fresh: props !== refusal.under,
+      chatEnabled,
+      status: shopStatus,
     })
-  }, [closed])
+  ) {
+    setRefusal(null)
+  }
+  const closed = refusal === null ? null : refusal.kind
 
   // A customer message the member is looking at is marked read; each message is asked for once.
   useEffect(() => {
@@ -168,23 +188,35 @@ export function useInboxThread(input: {
         if (marked.current === target) marked.current = null
         return
       }
-      if (chatFailure(outcome.problem, 'mark') === 'paused') setClosed('paused')
+      if (chatFailure(outcome.problem, 'mark') === 'paused') refuse('paused')
     })
-  }, [chatEnabled, closed, conversation.unread, conversationId, shopSlug, thread.messages, visible])
+  }, [
+    chatEnabled,
+    closed,
+    conversation.unread,
+    conversationId,
+    refuse,
+    shopSlug,
+    thread.messages,
+    visible,
+  ])
 
-  const writeFailed = useCallback((outcome: Refused) => {
-    if ('offline' in outcome) {
-      setSendFailed(true)
-      return
-    }
-    const failure = chatFailure(outcome.problem, 'send')
-    if (failure === 'paused') setClosed('paused')
-    else if (failure === 'shop_inactive') setClosed('shop_inactive')
-    // `RATE_LIMITED` says how long to wait by itself (`retryIn`); a 401 visits the sign-in page.
-    else if (failure !== 'signed_out' && outcome.problem.code !== 'RATE_LIMITED') {
-      setSendFailed(true)
-    }
-  }, [])
+  const writeFailed = useCallback(
+    (outcome: Refused) => {
+      if ('offline' in outcome) {
+        setSendFailed(true)
+        return
+      }
+      const failure = chatFailure(outcome.problem, 'send')
+      if (failure === 'paused') refuse('paused')
+      else if (failure === 'shop_inactive') refuse('shop_inactive')
+      // `RATE_LIMITED` says how long to wait by itself (`retryIn`); a 401 visits the sign-in page.
+      else if (failure !== 'signed_out' && outcome.problem.code !== 'RATE_LIMITED') {
+        setSendFailed(true)
+      }
+    },
+    [refuse]
+  )
 
   // Whether the message was sent, so the caller can put the focus back in the field.
   async function send(): Promise<boolean> {

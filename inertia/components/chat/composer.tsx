@@ -107,8 +107,9 @@ export function Composer({
           onKeyDown={(event) => {
             if (event.key !== 'Enter') return
             const pointerFine = window.matchMedia('(pointer: fine)').matches
-            const composing = event.nativeEvent.isComposing
-            if (!sendsOnEnter({ pointerFine, shiftKey: event.shiftKey, composing })) return
+            // Safari's Enter that commits a word has `isComposing` false and `keyCode` 229.
+            const { isComposing: composing, keyCode } = event.nativeEvent
+            if (!sendsOnEnter({ pointerFine, shiftKey: event.shiftKey, composing, keyCode })) return
             event.preventDefault()
             submit()
           }}

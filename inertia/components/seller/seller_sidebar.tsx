@@ -42,8 +42,9 @@ import { Wordmark } from '~/components/common/wordmark'
  * is a number, which the server gives only to a member holding `shop.messages.reply`
  * while the shop's status opens `messages_view` and chat is on, so the sidebar repeats no
  * rule of its own; with a count of unread conversations beside it, a crimson badge that
- * is decoration, since the link's name says it in words ("Messages, 2 unread") and nothing
- * shows at 0. Current on the page and on a conversation of it. The phone's sheet draws the
+ * is decoration, since the link's name holds the label and says the count in visually hidden
+ * words ("Messages, 2 unread"; no `aria-label`, which would replace the visible label, WCAG 2.5.3)
+ * and nothing shows at 0. Current on the page and on a conversation of it. The phone's sheet draws the
  * same items. Links come from route names through the typed client (docs/08
  * §2.1), with the shop's current slug.
  */
@@ -162,18 +163,20 @@ export function SellerSidebar({ shop }: { shop: CurrentShop }) {
                           routeParams={{ shopSlug: shop.slug }}
                           qs={item.qs}
                           aria-current={page ? 'page' : current ? 'true' : undefined}
-                          aria-label={
-                            count > 0 ? t('seller.nav.messages_unread', { count }) : undefined
-                          }
                         >
                           {t(item.label)}
                           {count > 0 ? (
-                            <span
-                              aria-hidden="true"
-                              className="bg-primary text-primary-foreground ms-auto min-w-5 rounded-full px-1.5 text-center text-xs font-semibold tabular-nums forced-color-adjust-none forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]"
-                            >
-                              {count}
-                            </span>
+                            <>
+                              <span className="sr-only">
+                                {t('seller.nav.unread_count', { count })}
+                              </span>
+                              <span
+                                aria-hidden="true"
+                                className="bg-primary text-primary-foreground ms-auto min-w-5 rounded-full px-1.5 text-center text-xs font-semibold tabular-nums forced-color-adjust-none forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]"
+                              >
+                                {count}
+                              </span>
+                            </>
                           ) : null}
                         </Link>
                       </SidebarMenuButton>

@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import {
+  CATCH_UP_EVERY_MS,
   EMPTY_THREAD,
   MESSAGE_MAX,
   askingAbout,
@@ -20,9 +21,9 @@ import {
   messageToMark,
   noteTakesFocus,
   plainClick,
+  readsByTimer,
   seenUnder,
   sendsOnEnter,
-  spokenName,
   startBody,
   withNewest,
   withOlder,
@@ -291,6 +292,24 @@ test.group('T-UI-071 the Enter key', () => {
   test('T-UI-071 Enter never sends while an input method is composing', ({ assert }) => {
     assert.isFalse(sendsOnEnter({ pointerFine: true, shiftKey: false, composing: true }))
     assert.isTrue(sendsOnEnter({ pointerFine: true, shiftKey: false, composing: false }))
+  })
+
+  test('T-UI-071 Enter never sends on key code 229, which Safari gives the Enter that commits a word', ({
+    assert,
+  }) => {
+    // `isComposing` is already false there, so the key code is what says an input method has it.
+    assert.isFalse(
+      sendsOnEnter({ pointerFine: true, shiftKey: false, composing: false, keyCode: 229 })
+    )
+    assert.isFalse(sendsOnEnter({ pointerFine: true, shiftKey: false, keyCode: 229 }))
+    assert.isFalse(
+      sendsOnEnter({ pointerFine: true, shiftKey: false, composing: true, keyCode: 13 })
+    )
+    // The Enter of a plain key press, and a caller that gives no key code.
+    assert.isTrue(
+      sendsOnEnter({ pointerFine: true, shiftKey: false, composing: false, keyCode: 13 })
+    )
+    assert.isTrue(sendsOnEnter({ pointerFine: true, shiftKey: false }))
   })
 })
 
@@ -691,40 +710,49 @@ test.group('T-UI-071 what the window is asking about', () => {
     assert.equal(entryKey(product), entryKey({ ...product, productTitle: 'Renamed' }))
     assert.notEqual(entryKey(product), entryKey({ ...product, productPublicId: 'zz99yy88' }))
   })
+})
 
-  test('T-UI-071 the name of a Messages row puts a full stop between its parts, and never two', ({
+test.group('T-UI-071 an open chat whose channel is not live reads by itself', () => {
+  type State = Parameters<typeof readsByTimer>[0]['state']
+  const base = { state: 'failed', visible: true, following: true } as const
+
+  test('T-UI-071 it reads every 30 seconds while the channel is failed or retrying', ({
     assert,
   }) => {
-    assert.equal(
-      spokenName(['Drip Nepal, unread', 'Is it black?', '3:40 pm']),
-      'Drip Nepal, unread. Is it black? 3:40 pm'
-    )
-    assert.equal(
-      spokenName(['Drip Nepal', 'Thanks!', 'Yesterday']),
-      'Drip Nepal. Thanks! Yesterday'
-    )
-    assert.equal(
-      spokenName(['Drip Nepal', 'It comes in black.', '16 Dec 2026']),
-      'Drip Nepal. It comes in black. 16 Dec 2026'
-    )
-    assert.equal(
-      spokenName(['Drip Nepal', 'Let me check…', '3:40 pm']),
-      'Drip Nepal. Let me check… 3:40 pm'
-    )
-    assert.equal(
-      spokenName(['Drip Nepal', 'Deliver by Friday', '3:40 pm']),
-      'Drip Nepal. Deliver by Friday. 3:40 pm'
-    )
+    assert.equal(CATCH_UP_EVERY_MS, 30_000)
+    for (const state of ['failed', 'retrying'] as const) {
+      assert.isTrue(readsByTimer({ ...base, state }), state)
+    }
   })
 
-  test('T-UI-071 the name of a Messages row leaves out an empty part and keeps its edges clean', ({
+  test('T-UI-071 it does not read while the channel is live, or before it has been answered', ({
     assert,
   }) => {
-    assert.equal(spokenName(['Drip Nepal', null, '3:40 pm']), 'Drip Nepal. 3:40 pm')
-    assert.equal(spokenName(['Drip Nepal', '   ', '3:40 pm']), 'Drip Nepal. 3:40 pm')
-    assert.equal(spokenName(['Drip Nepal', ' Hello ', '3:40 pm']), 'Drip Nepal. Hello. 3:40 pm')
-    assert.equal(spokenName([null, 'Hello']), 'Hello')
-    assert.equal(spokenName(['Drip Nepal']), 'Drip Nepal')
-    assert.equal(spokenName([null, '']), '')
+    for (const state of ['live', 'connecting'] as const) {
+      assert.isFalse(readsByTimer({ ...base, state }), state)
+    }
+  })
+
+  test('T-UI-071 it stops when the tab is hidden, and where there is nothing to read', ({
+    assert,
+  }) => {
+    for (const state of ['failed', 'retrying'] as const) {
+      assert.isFalse(readsByTimer({ state, visible: false, following: true }), `${state} hidden`)
+      assert.isFalse(readsByTimer({ state, visible: true, following: false }), `${state} alone`)
+    }
+  })
+
+  test('T-UI-071 every state, tab and conversation case has one answer', ({ assert }) => {
+    const states: State[] = ['connecting', 'live', 'retrying', 'failed']
+    const answers: boolean[] = []
+    for (const state of states) {
+      for (const visible of [true, false]) {
+        for (const following of [true, false]) {
+          answers.push(readsByTimer({ state, visible, following }))
+        }
+      }
+    }
+    // Only a visible tab that follows something, in a state that is not live, reads: 2 of 16.
+    assert.equal(answers.filter(Boolean).length, 2)
   })
 })

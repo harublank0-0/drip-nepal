@@ -41,10 +41,11 @@ export type { ChatEntry } from '@shared/ui/chat_thread'
  * `link`: that is a `Button` variant that sets text in `--primary`, and T-UI-003 reads the name.
  *
  * The `row` variant is the Messages page's (`/messages`, docs/08 §2.4): one button that holds the
- * row's content, which the page draws as `children`, and takes its accessible name from `label`.
- * It adds only that branch and `onOpenChange` here, and no import (the one new name is a type), so
- * a storefront page downloads a few bytes more for it, no new module, and the page gets the
- * window's open, focus and Back logic as the other variants do. `onOpenChange(open)` tells the
+ * row's content, which the page draws as `children`, and takes its accessible name from that
+ * content, never from an `aria-label`, which would replace the visible text and so fail WCAG 2.5.3
+ * (Label in Name). It adds only that branch and `onOpenChange` here, and no import (the one new
+ * name is a type), so a storefront page downloads a few bytes more for it, no new module, and the
+ * page gets the window's open, focus and Back logic as the other variants do. `onOpenChange(open)` tells the
  * page when a window has opened and when it has closed, which the Messages page needs to read its
  * list again once the window is gone, after the guard has dropped its history entry: `finish` is
  * where both end, so it is called there, a tick later, once the event that ended the window is
@@ -67,7 +68,7 @@ export function ChatLauncher({
 }: {
   entry: ChatEntry
   variant: 'button' | 'icon' | 'text' | 'row'
-  // The words of the button or link, or the name of the icon or row; a default from `common.json` without it.
+  // The words of the button or text, or the name of the icon; a default from `common.json` without it. A row takes its name from `children`.
   label?: string
   className?: string
   // What a row holds, drawn by the page. The row is one button: nothing in it may be a link or a button.
@@ -192,7 +193,6 @@ export function ChatLauncher({
         onClick={open}
         aria-haspopup="dialog"
         aria-busy={loading || undefined}
-        aria-label={label ?? shop}
         className={cn(
           'focus-visible:outline-ring min-h-11 text-left focus-visible:outline-2',
           'focus-visible:outline-offset-2',

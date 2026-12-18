@@ -2,10 +2,10 @@ import { test } from '@japa/runner'
 import {
   INBOX_COMPONENT,
   INBOX_PROPS,
-  chatIsOn,
   composerNote,
+  refusalEnds,
   reloadProps,
-  rowCard,
+  rowTag,
   withFirstPage,
   withMore,
   withOpenRow,
@@ -27,12 +27,12 @@ import {
  * - `withOpenRow`: the open conversation's own row refreshes the row the list holds for it (a read
  *   mark moves no row into the first page), is dropped under Unread once it is read, and is never
  *   added to a list that does not hold it.
- * - `rowCard`: what a row shows besides its words, for its accessible name.
- * - `chatIsOn`: whether the props of a reload say chat is on.
+ * - `rowTag`: the tag a row shows when its conversation has no card.
+ * - `refusalEnds`: whether the page's props, applied after a refusal, end it.
  * - `withMore`: "Load more" joins only while its cursor is still the list's next one, a row held
  *   already is kept once in its newer form.
- * - `reloadProps`: the props a reload asks for, the shared `chat` on every seller page and the
- *   page's own on the Messages page.
+ * - `reloadProps`: the props a reload asks for, the shared `chat` on every seller page and, on the
+ *   Messages page, the shop's `current_shop` and the page's own.
  * - `composerNote`: what replaces the composer.
  */
 
@@ -324,87 +324,66 @@ test.group('T-UI-071 the open conversation’s own row', () => {
   })
 })
 
-test.group('T-UI-071 what a row shows besides its words', () => {
+test.group('T-UI-071 the tag of a row', () => {
   const card = (item: ShopConversation['latest_item'], from: ShopConversation['started_from']) =>
     row('a', 30, { latest_item: item, started_from: from })
 
-  test('T-UI-071 a conversation from the cart or the checkout with no card is its tag', ({
+  test('T-UI-071 a conversation from the cart or the checkout with no card has its tag', ({
     assert,
   }) => {
-    assert.deepEqual(rowCard(card(null, 'cart')), { tag: 'cart' })
-    assert.deepEqual(rowCard(card(null, 'checkout')), { tag: 'checkout' })
-    assert.isNull(rowCard(card(null, 'product')))
-    assert.isNull(rowCard(card(null, 'order')))
+    assert.equal(rowTag(card(null, 'cart')), 'cart')
+    assert.equal(rowTag(card(null, 'checkout')), 'checkout')
+    assert.isNull(rowTag(card(null, 'product')))
+    assert.isNull(rowTag(card(null, 'order')))
   })
 
-  test('T-UI-071 an order card is the order’s number', ({ assert }) => {
-    assert.deepEqual(rowCard(card({ type: 'order', shop_order_number: 'DN-4K7Q2M9-1' }, 'order')), {
-      order: 'DN-4K7Q2M9-1',
-    })
-    // A card wins over the tag of the entry the conversation started from.
-    assert.deepEqual(rowCard(card({ type: 'order', shop_order_number: 'DN-4K7Q2M9-1' }, 'cart')), {
-      order: 'DN-4K7Q2M9-1',
-    })
-  })
-
-  test('T-UI-071 a product card is its title only when the thumbnail shows it as text', ({
+  test('T-UI-071 a card says what the conversation is about, so a row with one has no tag', ({
     assert,
   }) => {
-    const photo = { src: '/p.jpg', alt: 'A hoodie' }
-    assert.isNull(
-      rowCard(
-        card(
-          { type: 'product', title: 'Washed Hoodie', image: photo, availability: 'live' },
-          'product'
-        )
-      )
-    )
-    assert.isNull(
-      rowCard(card({ type: 'product', title: 'Washed Hoodie', image: photo }, 'product'))
-    )
-    assert.deepEqual(
-      rowCard(card({ type: 'product', title: 'Washed Hoodie', image: null }, 'product')),
-      { title: 'Washed Hoodie' }
-    )
-    assert.deepEqual(
-      rowCard(
-        card(
-          { type: 'product', title: 'Washed Hoodie', image: photo, availability: 'unavailable' },
-          'product'
-        )
-      ),
-      { title: 'Washed Hoodie' }
-    )
+    const order = { type: 'order', shop_order_number: 'DN-4K7Q2M9-1' } as const
+    const product = { type: 'product', title: 'Washed Hoodie', image: null } as const
+    for (const item of [order, product]) {
+      assert.isNull(rowTag(card(item, 'cart')), item.type)
+      assert.isNull(rowTag(card(item, 'checkout')), item.type)
+    }
   })
 })
 
-test.group('T-UI-071 whether a reload says chat is on', () => {
-  test('T-UI-071 only chat.enabled exactly true is on', ({ assert }) => {
-    assert.isTrue(chatIsOn({ chat: { enabled: true } }))
-    for (const props of [
-      undefined,
-      null,
-      'chat',
-      {},
-      { chat: null },
-      { chat: {} },
-      { chat: { enabled: false } },
-      { chat: { enabled: 'true' } },
-      { chat: { enabled: 1 } },
-      { enabled: true },
-    ]) {
-      assert.isFalse(chatIsOn(props), JSON.stringify(props))
+test.group('T-UI-071 when a refusal ends', () => {
+  const base = { fresh: true, chatEnabled: true, status: 'active' } as const
+
+  test('T-UI-071 chat paused ends on props applied after it that say chat is on', ({ assert }) => {
+    assert.isTrue(refusalEnds({ ...base, refusal: 'paused' }))
+    assert.isFalse(refusalEnds({ ...base, refusal: 'paused', chatEnabled: false }))
+    // The shop's status does not end the switch.
+    assert.isTrue(refusalEnds({ ...base, refusal: 'paused', status: 'suspended' }))
+  })
+
+  test('T-UI-071 the shop’s note ends on props applied after it that say the shop can answer', ({
+    assert,
+  }) => {
+    assert.isTrue(refusalEnds({ ...base, refusal: 'shop_inactive' }))
+    for (const status of ['suspended', 'pending_review', 'rejected', 'closed']) {
+      assert.isFalse(refusalEnds({ ...base, refusal: 'shop_inactive', status }), status)
+    }
+    // The chat switch does not end the shop's note.
+    assert.isFalse(refusalEnds({ ...base, refusal: 'shop_inactive', chatEnabled: false }))
+  })
+
+  test('T-UI-071 the props the refusal came under end nothing, whatever they say', ({ assert }) => {
+    for (const refusal of ['paused', 'shop_inactive'] as const) {
+      assert.isFalse(refusalEnds({ ...base, refusal, fresh: false }), refusal)
     }
   })
 })
 
 test.group('T-UI-071 what a reload asks for', () => {
-  test('T-UI-071 the shared chat prop on every seller page, the page’s own props on the Messages page', ({
+  test('T-UI-071 the shared chat prop on every seller page, the shop and the page’s own props on the Messages page', ({
     assert,
   }) => {
     assert.deepEqual(reloadProps('seller/orders'), ['chat'])
     assert.deepEqual(reloadProps('seller/overview'), ['chat'])
-    assert.deepEqual(reloadProps(INBOX_COMPONENT), ['chat', ...INBOX_PROPS])
+    assert.deepEqual(reloadProps(INBOX_COMPONENT), ['chat', 'current_shop', ...INBOX_PROPS])
     assert.equal(INBOX_COMPONENT, 'seller/messages')
     assert.sameMembers(INBOX_PROPS, [
       'filter',

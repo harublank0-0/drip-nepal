@@ -44,13 +44,15 @@ export type ConversationList = {
 }
 
 /*
- * The props the page has of its own (08 §2.5): the shared `chat` prop is read with them on a signal
- * or a reconnect, and with `chat` alone on every other seller page (`reloadProps`).
+ * The props the page has of its own (08 §2.5). A reload on a signal or a reconnect reads them with the
+ * shared `chat` prop and the shared `current_shop` (its `status` says whether the shop can still answer,
+ * and the page would not see a change of it otherwise), and on every other seller page `chat` alone
+ * (`reloadProps`).
  */
 export const INBOX_PROPS = ['filter', 'conversations', 'next_cursor', 'conversation', 'messages']
 
 export function reloadProps(component: string): string[] {
-  return component === INBOX_COMPONENT ? ['chat', ...INBOX_PROPS] : ['chat']
+  return component === INBOX_COMPONENT ? ['chat', 'current_shop', ...INBOX_PROPS] : ['chat']
 }
 
 const time = (row: ShopConversation) => Date.parse(row.last_message_at)
@@ -156,23 +158,13 @@ export function withOpenRow(
 }
 
 /*
- * What a row shows besides its name and its words, for the row's accessible name (08 §4.3
- * `InboxList`, WCAG 2.5.3): the tag of a conversation that started from the cart or the checkout and
- * has no card, the order card's number, or a product card's title when the thumbnail shows it as text
- * (no photo, or a product no longer listed); null when the thumbnail is a photo, which is no text.
+ * The tag a row shows after the name when its conversation started from the cart or the checkout and
+ * has no card ("From the cart", "From checkout"); null otherwise, since a card, which is a photo, an
+ * order number or a title, says what the conversation is about by itself (08 §4.3 `InboxList`).
  */
-export type RowCard = { tag: 'cart' | 'checkout' } | { order: string } | { title: string } | null
-
-export function rowCard(row: ShopConversation): RowCard {
-  const item = row.latest_item
-  if (item === null) {
-    return row.started_from === 'cart' || row.started_from === 'checkout'
-      ? { tag: row.started_from }
-      : null
-  }
-  if (item.type === 'order') return { order: item.shop_order_number }
-  const photo = item.image ?? null
-  return photo !== null && item.availability !== 'unavailable' ? null : { title: item.title }
+export function rowTag(row: ShopConversation): 'cart' | 'checkout' | null {
+  if (row.latest_item !== null) return null
+  return row.started_from === 'cart' || row.started_from === 'checkout' ? row.started_from : null
 }
 
 /*
@@ -191,6 +183,12 @@ export function withMore(
 }
 
 /*
+ * What a send or a mark was refused for, which the page keeps until its props say otherwise: a 503
+ * `PROVIDER_UNAVAILABLE` (chat is paused for every shop) or a 403 `SHOP_NOT_ACTIVE` (this shop is not).
+ */
+export type Refusal = 'paused' | 'shop_inactive'
+
+/*
  * What replaces the composer, or null while the shop can answer (docs/08 §3.1 "Chat", key states):
  * "Chat is paused." while chat is off or after a 503 `PROVIDER_UNAVAILABLE`, which wins since the
  * switch is for every shop; the suspended shop's own words; and, for the other statuses a member
@@ -201,7 +199,7 @@ export type ComposerNote = 'paused' | 'suspended' | 'not_active'
 
 export function composerNote(input: {
   chatEnabled: boolean
-  closed: 'paused' | 'shop_inactive' | null
+  closed: Refusal | null
   status: string
 }): ComposerNote | null {
   if (!input.chatEnabled || input.closed === 'paused') return 'paused'
@@ -211,12 +209,21 @@ export function composerNote(input: {
 }
 
 /*
- * Whether the props of a page say chat is on (`chat.enabled` of the shared prop, exactly `true`). A
- * reload that brings it, after a 503 `PROVIDER_UNAVAILABLE` turned the composer into "Chat is
- * paused.", ends that note.
+ * Whether the page's props end a refusal (`Refusal`): a page that Inertia applied after the refusal
+ * (`fresh`: the page's props are another object than the ones the refusal came under, which an applied
+ * reload or visit brings and an answer Inertia did not apply does not) says chat is on again
+ * (`chatEnabled`, for `paused`) or the shop's `status` can answer again (`messagesReplyable`, for
+ * `shop_inactive`). The props alone cannot tell a fresh `true` from the stale one the refusal came
+ * under, since Inertia keeps an equal prop as the same object, so what is fresh is the whole props
+ * object: a read that was already on its way when the refusal came may end it too, and the next send
+ * is refused again if it was wrong.
  */
-export function chatIsOn(props: unknown): boolean {
-  if (typeof props !== 'object' || props === null || !('chat' in props)) return false
-  const chat = props.chat
-  return typeof chat === 'object' && chat !== null && 'enabled' in chat && chat.enabled === true
+export function refusalEnds(input: {
+  refusal: Refusal
+  fresh: boolean
+  chatEnabled: boolean
+  status: string
+}): boolean {
+  if (!input.fresh) return false
+  return input.refusal === 'paused' ? input.chatEnabled : messagesReplyable(input.status)
 }

@@ -12,7 +12,7 @@
   "nav.inventory": "Stock",
   "nav.orders": "Orders",
   "nav.messages": "Messages",
-  "nav.messages_unread": "Messages, {count, number} unread",
+  "nav.unread_count": ", {count, number} unread",
   "nav.shipping": "Shipping",
   "nav.settings": "Settings",
   "switcher.label": "Switch shop, current shop {name}",

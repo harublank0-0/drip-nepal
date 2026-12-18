@@ -1,4 +1,5 @@
 import { formatDateTime } from '../format/date.js'
+import type { LiveState } from './live_connection.js'
 
 /*
  * The rules of the chat thread that need no browser (docs/08 §4.3 `MessageList`, `Composer`,
@@ -63,22 +64,6 @@ export type CustomerConversation = {
   unread: boolean
   shop_read_at: string | null
   latest_item: ChatItem | null
-}
-
-/*
- * The name a screen reader says for a row of the Messages page: its parts one after another, each
- * ending in a full stop. A part that already ends in a stop, "?", "!" or an ellipsis ("Is it
- * black?", "Thanks!") is not given another, so nothing reads "black.. 3:40 pm"; a part that is
- * null or empty is left out, and the last one gets no stop.
- */
-export function spokenName(parts: readonly (string | null)[]): string {
-  let name = ''
-  for (const part of parts) {
-    const text = part === null ? '' : part.trim()
-    if (text === '') continue
-    name = name === '' ? text : `${name}${/[.!?…]$/.test(name) ? '' : '.'} ${text}`
-  }
-  return name
 }
 
 /*
@@ -346,18 +331,29 @@ export function plainClick(event: {
 
 // ---- the composer (docs/08 §4.3 `Composer`, §9.2) --------------------------------------------
 
+// The `keyCode` of a key that an input method is handling.
+const IME_KEY_CODE = 229
+
 /*
  * Whether Enter sends: with a fine pointer (a mouse or a touchpad) Enter sends and Shift+Enter
  * makes a new line; with a coarse pointer (a touch screen) Enter never sends, since a phone
  * keyboard's Enter key is the only way to start a line; and it never sends while an input method
- * is composing, so a romanized Nepali keyboard can finish its word.
+ * is composing, so a romanized Nepali keyboard can finish its word. Safari fires the Enter that
+ * commits a word after `compositionend`, with `isComposing` already false and `keyCode` 229, so
+ * either one means composing.
  */
 export function sendsOnEnter(input: {
   pointerFine: boolean
   shiftKey: boolean
   composing?: boolean
+  keyCode?: number
 }): boolean {
-  return input.pointerFine && !input.shiftKey && input.composing !== true
+  return (
+    input.pointerFine &&
+    !input.shiftKey &&
+    input.composing !== true &&
+    input.keyCode !== IME_KEY_CODE
+  )
 }
 
 // A text's length as the server counts it: code points of the trimmed NFC text.
@@ -451,6 +447,32 @@ export function writerOf(
  */
 export function noteTakesFocus(input: { replacedField: boolean; focusLost: boolean }): boolean {
   return input.replacedField && input.focusLost
+}
+
+// ---- a channel that is not live (docs/09 §13.12 rule 8) ---------------------------------------
+
+// How often an open chat reads by itself while its channel is not live, in milliseconds [Assumption].
+export const CATCH_UP_EVERY_MS = 30_000
+
+/*
+ * Whether a page that follows a live channel reads by itself on a timer. The channel tells the page
+ * what changed only while it is `live`; when the subscribe was refused (`failed`) or the stream is
+ * down or waiting to be replaced, such as after a 429 on `events` (`retrying`), a signal is lost
+ * and the only other read is a tab shown again, so an open chat would go quiet. `following` is
+ * whether there is something to read (the customer is signed in and the conversation exists, or the
+ * seller layout has a channel); the owner of the timer lives only while its window is open or its
+ * layout is mounted, and the rule ends it when the channel is live again or the tab is hidden, which
+ * is when nothing may be seen anyway. The reads it makes are the ones a signal makes, so they never
+ * overlap (`refreshNewest`, `createReloadQueue`).
+ */
+export function readsByTimer(input: {
+  state: LiveState
+  visible: boolean
+  following: boolean
+}): boolean {
+  return (
+    input.following && input.visible && (input.state === 'failed' || input.state === 'retrying')
+  )
 }
 
 // ---- the list (docs/09 §13.12 rule 8) ---------------------------------------------------------

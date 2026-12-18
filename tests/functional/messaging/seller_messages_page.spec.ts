@@ -8,7 +8,7 @@ import db from '@adonisjs/lucid/services/db'
 import User from '#models/user'
 import { startSession, SESSION_KEYS } from '#controllers/support/session'
 import { resetChatEnabledCache } from '#modules/platform/settings'
-import { INBOX_PROPS } from '#shared/ui/inbox'
+import { INBOX_COMPONENT, INBOX_PROPS, reloadProps } from '#shared/ui/inbox'
 import { testBrowser } from '#tests/support/browser'
 import { insertAccountOrder, setSetting } from '#tests/support/checkout'
 import { send, signIn } from '#tests/support/courier_http'
@@ -228,7 +228,7 @@ async function partialReload(
   path: string,
   options: { poll: boolean; only?: string[] }
 ) {
-  const only = options.only ?? ['chat', ...INBOX_PROPS]
+  const only = options.only ?? reloadProps(INBOX_COMPONENT)
   const response = await browser.request(path, {
     headers: {
       'X-Inertia': 'true',
@@ -796,6 +796,8 @@ test.group(
         chat.id,
         'the reload brings the open conversation'
       )
+      // The shop's status is in it, so an open page sees a suspension or a reactivation (refusalEnds).
+      assert.equal((own.page.props.current_shop as { status: string }).status, 'active')
       assert.equal(await sellerSeenAt(sessionId), start, 'the page’s own reload')
       const shared = await partialReload(browser, pageOf(shop.slug), { poll: true, only: ['chat'] })
       assert.equal(shared.status, 200)
@@ -925,27 +927,29 @@ test.group('T-SHOP-017 the sources of the seller Messages page', () => {
     assert.isBelow(hook.indexOf('queue.current = made'), hook.indexOf('caughtUp.current = channel'))
   })
 
-  test('T-SHOP-017 "Chat is paused." after a 503 ends when a page that says chat is on arrives', async ({
+  test('T-SHOP-017 a refusal ends from the props Inertia applied, never from its global success event', async ({
     assert,
   }) => {
     const hook = code(await read('inertia/hooks/use_inbox_thread.ts'))
-    assert.match(
-      hook,
-      /if \(closed !== 'paused'\) return\s*return router\.on\('success', \(event\) => \{\s*if \(chatIsOn\(event\.detail\.page\.props\)\) setClosed\(null\)\s*\}\)\s*\}, \[closed\]\)/
-    )
+    // `success` also fires for an answer Inertia did not apply; the props object is new only for one it did.
+    assert.notInclude(hook, "router.on('success'")
+    assert.include(hook, 'fresh: props !== refusal.under')
+    assert.include(hook, 'refusalEnds({')
   })
 
-  test('T-SHOP-017 the list takes the open conversation’s own row, and a row’s name says what the row shows', async ({
+  test('T-SHOP-017 the list takes the open conversation’s own row, and a row’s name is its content, with its hidden words', async ({
     assert,
   }) => {
     const list = code(await read('inertia/components/seller/inbox_list.tsx'))
     assert.include(list, 'withOpenRow(')
     assert.include(list, 'source.openRow !== openRow')
-    assert.match(
-      list,
-      /spokenName\(\[\s*row\.unread \? t\('chat\.inbox\.row_unread', \{ name \}\) : name,\s*spoken,\s*row\.last_message_preview,\s*time,\s*\]\)/
-    )
-    assert.include(list, 'rowCard(row)')
+    // No aria-label on a row (it would replace the visible words, WCAG 2.5.3): "unread" is hidden text
+    // after the name, the tag and the thumbnail's words are content, the dot is decoration.
+    const row = list.slice(list.indexOf('function Row('), list.indexOf('const PILL'))
+    assert.notInclude(row, 'aria-label')
+    assert.include(row, `<span className="sr-only">{t('chat.inbox.unread')}</span>`)
+    assert.include(row, 'rowTag(row)')
+    assert.match(row, /<span\s+aria-hidden="true"\s+className="bg-primary/)
     const page = code(await read('inertia/pages/seller/messages.tsx'))
     assert.include(page, 'openRow={thread === null ? null : thread.conversation}')
   })

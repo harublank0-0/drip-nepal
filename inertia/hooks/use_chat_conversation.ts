@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
+  CATCH_UP_EVERY_MS,
   EMPTY_THREAD,
   askingAbout,
   attemptFor,
@@ -8,6 +9,7 @@ import {
   laterTime,
   mergeMessages,
   messageToMark,
+  readsByTimer,
   startBody,
   withNewest,
   withOlder,
@@ -39,6 +41,9 @@ import { apiCall, type ApiOutcome } from '~/lib/api'
  *   reads both once more, so an answer sent between the first read and the subscribe is not
  *   missed; that covers a conversation made by the first send too, which starts being followed
  *   the moment it exists.
+ * - While the channel is not live (`failed` or `retrying`: a refused subscribe, a stream that is
+ *   down or cannot open) and the tab is visible, it reads both every 30 seconds (`readsByTimer`,
+ *   `CATCH_UP_EVERY_MS`); the window closing, the channel going live or the tab hiding stops it.
  * - Reads overlap and can answer in any order; the list is a union (`withNewest`, `withOlder`),
  *   so an older answer never replaces a newer one, a refetch of the newest page never drops the
  *   older pages or a message just sent, and at most one read of each kind is in flight (another
@@ -274,6 +279,23 @@ export function useChatConversation(entry: ChatEntry, signedIn: boolean) {
     void refreshNewest()
     void refreshListing()
   }, [live, conversationId, refreshNewest, refreshListing])
+
+  // A signal is lost while the channel is not live (a refused subscribe, a stream that is down or
+  // cannot open), so the open window reads by itself, through the reads a signal makes, which never
+  // overlap (`readsByTimer`). A tab shown again also reads, in the hook (`useLiveChannel`).
+  const byTimer = readsByTimer({
+    state: live,
+    visible,
+    following: phase !== 'signed_out' && conversationId !== null,
+  })
+  useEffect(() => {
+    if (!byTimer) return
+    const timer = window.setInterval(() => {
+      void refreshNewest()
+      void refreshListing()
+    }, CATCH_UP_EVERY_MS)
+    return () => window.clearInterval(timer)
+  }, [byTimer, refreshNewest, refreshListing])
 
   // A shop message the customer is looking at is marked read; each message is asked for once.
   useEffect(() => {

@@ -101,6 +101,8 @@ test.group('T-SHOP-016 the Messages page', (group) => {
       const response = await testBrowser().request(PAGE, { headers: { Accept: 'text/html' } })
       await response.arrayBuffer()
       assert.equal(response.status, 302)
+      // A redirect carries it too: a crawler is never told the page's address is worth keeping.
+      assert.equal(response.headers.get('x-robots-tag'), 'noindex')
       const location = new URL(response.headers.get('location') ?? '', 'http://localhost')
       assert.equal(location.pathname, '/login')
       assert.equal(location.searchParams.get('return_to'), PAGE)
@@ -150,6 +152,7 @@ test.group('T-SHOP-016 the Messages page', (group) => {
     assert.equal(view.status, 200)
     assert.equal(view.page?.component, 'account/messages')
     assert.include(cacheControl(view), 'no-store')
+    assert.equal(view.headers.get('x-robots-tag'), 'noindex')
     assert.isTrue(encryptsHistory(view.page), 'T-SEC-043')
     // Account pages render in the browser (config/inertia.ts): no server markup of the page.
     assert.notInclude(view.markup, 'Is M true to size?')
@@ -228,6 +231,8 @@ test.group('T-SHOP-016 the Messages page', (group) => {
     const unknown = await html(owner.client, '/no-such-page')
     assert.equal(off.status, 404)
     assert.equal(unknown.status, 404)
+    // The 404 of a page that is off is noindex too; an unknown path is not under /messages.
+    assert.equal(off.headers.get('x-robots-tag'), 'noindex')
     assert.equal(off.page?.component, 'errors/not_found')
     assert.equal(off.page?.component, unknown.page?.component)
     assert.deepEqual(Object.keys(off.page!.props).sort(), Object.keys(unknown.page!.props).sort())
@@ -435,6 +440,17 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
     assert.lengthOf(list.match(/<ChatLauncher\b/g) ?? [], 1)
     // The row holds no link and no button of its own: the launcher's button is the one target.
     assert.notMatch(list, /<a\b|<Link\b|<button\b|<Button\b/)
+    // Its name is its content, so it holds the visible words (WCAG 2.5.3): no label is handed over, and
+    // "unread" is hidden text after the shop's name, the dot decoration.
+    assert.notMatch(list, /aria-label|\blabel=/)
+    assert.include(list, `<span className="sr-only">{t('chat.list.unread')}</span>`)
+    const launcher = code(await read('inertia/components/chat/chat_launcher.tsx'))
+    const branch = launcher.slice(
+      launcher.indexOf("variant === 'row'"),
+      launcher.indexOf("variant === 'text'")
+    )
+    assert.include(branch, '{children}')
+    assert.notInclude(branch, 'aria-label')
     for (const path of [
       'inertia/pages/account/messages.tsx',
       'inertia/components/chat/conversation_list.tsx',

@@ -17,8 +17,9 @@ import { PriceTag } from '~/components/catalog/price_tag'
  *   listed", with no link, photo or price.
  * - An order card: "Order {number}", linking the reader's own order page (the customer's account
  *   order, the seller's order).
- * - `thumb` is the row of a list: the small photo, or the order number, and no link, since the
- *   row is the link. The thread's card sits across the middle.
+ * - `thumb` is the row of a list: the small photo, or the order number (read as "Order {number}"),
+ *   or a title as text, and no link, since the row is the link and takes its name from this text.
+ *   The thread's card sits across the middle.
  *
  * `onFollow` takes a plain click on the link in place of the browser (the chat window closes
  * first and then visits, docs/09 §13.12 rule 10); without it the link is a plain link, and a
@@ -52,7 +53,14 @@ export function ItemCard({
           'rounded-md p-0.5 text-center text-[0.625rem] leading-tight break-all'
         )}
       >
-        {item.type === 'order' ? item.shop_order_number : title}
+        {item.type === 'order' ? (
+          <>
+            <span className="sr-only">{title}</span>
+            <span aria-hidden="true">{item.shop_order_number}</span>
+          </>
+        ) : (
+          title
+        )}
       </span>
     )
   }
