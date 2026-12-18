@@ -395,8 +395,10 @@ test.group('T-UI-071 when a refusal ends', () => {
     for (const status of ['suspended', 'pending_review', 'rejected', 'closed']) {
       assert.isFalse(refusalEnds({ ...base, refusal: 'shop_inactive', status }), status)
     }
-    // The chat switch does not end the shop's note.
-    assert.isFalse(refusalEnds({ ...base, refusal: 'shop_inactive', chatEnabled: false }))
+    // The chat switch is not the shop's note's to end: with chat off and an active shop the note ends,
+    // and the composer then says "Chat is paused." by itself.
+    assert.isTrue(refusalEnds({ ...base, refusal: 'shop_inactive', chatEnabled: false }))
+    assert.equal(composerNote({ chatEnabled: false, closed: null, status: 'active' }), 'paused')
   })
 
   test('T-UI-071 the props the refusal came under end nothing, whatever they say', ({ assert }) => {
