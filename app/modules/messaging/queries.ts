@@ -130,10 +130,11 @@ const sortKey = (column: string) =>
   db.raw(`to_char(?? AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS sort_key`, [column])
 
 /*
- * A message of a conversation by its ID, within `scope`, or null. The controllers of
- * `startConversation` and `sendShopMessage` read the message the action wrote or found, to
- * answer it, and `sendMessage` reads it in its own transaction, under the conversation's lock
- * (`client`).
+ * A message of a conversation by its ID, within `scope`, or null. The actions `startConversation`
+ * and `sendMessage` read the message they wrote or found, in their own transaction (`client`),
+ * with the customer's scope, so that a conversation that leaves the customer after the commit
+ * cannot turn their answer into an error; the controller of `sendShopMessage` reads the message
+ * its action wrote, with the shop's scope.
  */
 export async function conversationMessage(
   scope: ConversationScope,

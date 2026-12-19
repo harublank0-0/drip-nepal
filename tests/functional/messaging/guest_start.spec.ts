@@ -6,6 +6,7 @@ import db from '@adonisjs/lucid/services/db'
 import transmit from '@adonisjs/transmit/services/main'
 import { resetDeliveryFeeCache } from '#modules/logistics/delivery_fee'
 import { startConversation } from '#modules/messaging/actions/start_conversation'
+import { takeGuestStartPoints } from '#modules/messaging/internal/start_limits'
 import { chatTokenHash, newChatToken } from '#modules/messaging/queries'
 import { customerShopOrderRef } from '#modules/orders/queries'
 import { currentLegalVersions } from '#modules/platform/legal_documents'
@@ -34,6 +35,8 @@ import {
 import { forgetKeys, type Guest } from '#tests/support/identity'
 import { useJobBoss } from '#tests/support/jobs'
 import { activeShop, listed } from '#tests/support/listings'
+import { captureLogs, writtenAs } from '#tests/support/logs'
+import { fakeClock } from '#tests/support/settings'
 import { setShopStatus } from '#tests/support/shops'
 
 /*
@@ -56,7 +59,11 @@ import { setShopStatus } from '#tests/support/shops'
  * - T-SHOP-019, a second start reuses the conversation, ignores `guest`, takes no point and renews
  *   the cookie; a retry after a lost answer is 200 with the first message, also once the shop is
  *   suspended; the browser's fourth new conversation in an hour and the network's past
- *   `guest_chats_per_network_hour` are 429, and a refusal gives its points back.
+ *   `guest_chats_per_network_hour` are 429, and a refusal gives its points back, but not a point
+ *   whose window has less than 10 seconds left, which may already be a newer window's.
+ * - T-SHOP-019, a start that fails with an unexpected database error answers 500 `INTERNAL`,
+ *   writes nothing and gives its points back; what the logger writes for it holds neither the
+ *   name, the email nor the message text, which PostgreSQL quotes in the `detail` of its error.
  * - T-SHOP-019, an order card: a guest order this session placed or looked up attaches and links
  *   `/track/{orderNumber}` while the session lists it; another's, an account's, another shop's, one
  *   the shop cannot see and an unknown one are 404.
@@ -785,6 +792,136 @@ test.group('T-SHOP-019 the limits on the conversations a guest starts', (group) 
     assert.equal((await pointsOf('chat_start_guest', hex)) ?? 0, 0)
     assert.equal((await pointsOf('chat_start_guest_ip', network)) ?? 0, 0)
   })
+})
+
+test.group('T-SHOP-019 the points of the start limits that are given back', (group) => {
+  group.each.setup(async () => {
+    await setSetting('chat_enabled', true)
+  })
+  group.each.teardown(forgetAll)
+
+  test('T-SHOP-019 a point goes back only while its window has more than 10 seconds left', async ({
+    assert,
+  }) => {
+    const HOUR = 60 * 60 * 1000
+    const early = { client: await visitor(), token: newChatToken() }
+    const late = { client: await visitor(), token: newChatToken() }
+    const taken = async ({ client, token }: typeof early) => ({
+      points: await takeGuestStartPoints({
+        tokenHash: chatTokenHash(token) as Buffer,
+        network: clientNetwork(client.ip),
+      }),
+      hex: limitKeyOf(token),
+      network: clientNetwork(client.ip),
+    })
+    // Both are taken now, so both windows end an hour from now.
+    const first = await taken(early)
+    const second = await taken(late)
+    for (const point of [first, second]) {
+      assert.equal(await pointsOf('chat_start_guest', point.hex), 1)
+      assert.equal(await pointsOf('chat_start_guest_ip', point.network), 1)
+    }
+
+    const clock = fakeClock()
+    try {
+      // 30 seconds of the window are left: the point goes back.
+      clock.advance(HOUR - 30_000)
+      await first.points.giveBack()
+      // 5 seconds are left: the window may have ended in the store, so a point given back could
+      // lower a newer window's count, and it stays.
+      clock.advance(25_000)
+      await second.points.giveBack()
+    } finally {
+      clock.restore()
+    }
+
+    assert.equal((await pointsOf('chat_start_guest', first.hex)) ?? 0, 0)
+    assert.equal((await pointsOf('chat_start_guest_ip', first.network)) ?? 0, 0)
+    assert.equal(await pointsOf('chat_start_guest', second.hex), 1)
+    assert.equal(await pointsOf('chat_start_guest_ip', second.network), 1)
+  })
+})
+
+/*
+ * What a guest types is a name, an email and a text. When a start fails with an error nobody
+ * expected, the handler logs the error in full (docs/09 §5.4), and PostgreSQL's own error quotes
+ * the failing row in its `detail`, so the values reach the log unless the logger's redaction
+ * (`err.detail`, docs/09 §7.2) holds. The failure is made by a CHECK that refuses the typed value,
+ * added inside the test's transaction, which is rolled back with it.
+ */
+const TYPED = {
+  name: 'Quentin Quincunx',
+  email: 'quentin.quincunx@example.com',
+  text: 'Does the quartz kurta come in a quilted weave?',
+}
+
+test.group('T-SHOP-019 a guest’s start that fails with an unexpected error', (group) => {
+  group.each.setup(async () => {
+    await setSetting('chat_enabled', true)
+  })
+  group.each.teardown(forgetAll)
+
+  test(
+    'T-SHOP-019 a start whose {table} row the database refuses is 500 INTERNAL, writes nothing, and the log holds no name, email or message text'
+  )
+    .with([
+      {
+        table: 'conversations',
+        refuses: `guest_name <> '${TYPED.name}'`,
+        quoted: [TYPED.name, TYPED.email],
+      },
+      {
+        table: 'conversation_messages',
+        refuses: `body <> '${TYPED.text}'`,
+        quoted: [TYPED.text],
+      },
+    ])
+    .run(async ({ assert }, { table, refuses, quoted }) => {
+      const { shop, client } = await scene()
+      const token = newChatToken()
+      const hex = limitKeyOf(token)
+      await db.rawQuery(
+        `ALTER TABLE ${table} ADD CONSTRAINT zz_refuse_typed_start CHECK (${refuses}) NOT VALID`
+      )
+      const before = await written()
+
+      let response: Awaited<ReturnType<typeof callWith>> | undefined
+      const lines = await captureLogs(async () => {
+        response = await callWith(
+          client,
+          token,
+          'POST',
+          START,
+          guestBody(shop, {
+            body: TYPED.text,
+            guest: contact({ name: TYPED.name, email: TYPED.email }),
+          })
+        )
+      })
+
+      assert.equal(response?.status, 500, response?.text)
+      assert.equal(response?.body.code, 'INTERNAL')
+      assert.deepEqual(await written(), before)
+      assert.lengthOf(chatCookies(response!), 0)
+      // Both points taken before the transaction went back.
+      assert.equal((await pointsOf('chat_start_guest', hex)) ?? 0, 0)
+
+      const failure = lines.find((line) => line.message === 'http.error')
+      assert.isDefined(failure)
+      assert.equal(failure!.level, 'error')
+      assert.equal(failure!.fields.sqlstate, '23514')
+      // The test can fail: the error the code logged quotes the row it refused.
+      const detail = String((failure!.fields.err as { detail?: unknown }).detail)
+      for (const value of quoted) assert.include(detail, value)
+
+      // What the logger writes does not, and neither does the answer.
+      const output = writtenAs(lines)
+      assert.include(output, 'http.error')
+      for (const value of [TYPED.name, TYPED.email, TYPED.text]) {
+        assert.notInclude(output, value)
+        assert.notInclude(response!.text, value)
+      }
+    })
 })
 
 test.group(

@@ -58,8 +58,8 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    one of `chat_start_guest_ip` are taken (429, nothing written), and given back when the
  *    network refuses, when the transaction ends without creating a conversation (a reuse or a
  *    repeat that the plain read could not see yet) and when it fails. A duplicate sent while the
- *    first start still runs can be refused at a browser's last point; its next retry finds the
- *    first message.
+ *    first start still runs can be refused at the browser's last point or at the network's; its
+ *    next retry finds the first message.
  * 6. One transaction. A guest's browser row first: a `new_guest` inserts it by the token's hash
  *    (`INSERT … ON CONFLICT (token_hash) DO NOTHING`) and reads it back, a known guest's row is
  *    read, and each is locked `FOR KEY SHARE` so that a sign-in cannot delete it before the
