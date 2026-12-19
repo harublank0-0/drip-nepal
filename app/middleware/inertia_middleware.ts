@@ -112,11 +112,12 @@ export async function cartCountProp(ctx: HttpContext): Promise<number> {
  * seller pages for a member without the count, on admin pages and while chat is off.
  *
  * A page can render before `silent_auth` has looked for the user: the 404 page of an unknown URL
- * has no `auth` at all, and a request refused earlier in the stack has one that has attempted
- * nothing. The browser of a signed-in person is then not known to be a guest's, and its `dn_chat`
- * cookie, if it has one, is not read: the prop is empty. The signal is
- * `auth.authenticationAttempted`, which the auth library sets when `silent_auth` starts, before it
- * loads the user, so it is true whether or not a user is found, and says that the look has begun.
+ * and the page of a request refused earlier in the stack have no `auth` at all, since it is made
+ * right before `silent_auth` runs (`start/kernel.ts`). The browser of a signed-in person is then
+ * not known to be a guest's, and its `dn_chat` cookie, if it has one, is not read: the prop is
+ * empty. The signal is `auth.authenticationAttempted`, which the auth library sets when
+ * `silent_auth` starts, before it loads the user, so it is true whether or not a user is found,
+ * and says that the look has begun.
  * One case is left: when loading the user fails and the reads that follow succeed, the error page
  * renders with the flag set and no user, and counts the chats of a `dn_chat` cookie that the
  * browser still holds, as a guest's (numbers only, never a name or a message). Signing in does not

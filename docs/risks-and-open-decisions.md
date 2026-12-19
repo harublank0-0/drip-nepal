@@ -262,8 +262,9 @@ Ruling: (1) A guest's first `listMyConversations` without a well-formed `dn_chat
         address (07 §4.6). Built in the second pull request, with the email code.
         (6) The two limits on new guest chats are taken before the start's transaction,
         the browser's point first, and not at all when a plain read finds a conversation
-        to reuse or the message of a retry; both points are given back when either limit
-        refuses and when the transaction creates no conversation or fails (06 §9.1).
+        to reuse or the message of a retry; a refusal by the browser's limit takes none
+        of the network's, and the points taken are given back when either limit refuses
+        and when the transaction creates no conversation or fails (06 §9.1).
 Evidence: Claude made these calls while building chat part C3's first pull request, where
           the approved plan was silent or left a gap. (1): with the cookie set only by the
           first start's answer, a lost answer or two starts at once left a conversation

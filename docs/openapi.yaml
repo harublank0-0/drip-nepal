@@ -8384,7 +8384,8 @@ paths:
         (`checkout`) (01 FR-SHOP-015, 02 J-21 and J-22). Actor: a signed-in customer; with no
         signed-in user, the guest browser that the `dn_chat` cookie names (07 §3.2), or a new one
         when the body has a `guest` that is not null. The route is outside the `auth` group: with
-        none of the three it answers 401 `UNAUTHENTICATED`.
+        none of the three it answers 401 `UNAUTHENTICATED`, and so it does for a known browser
+        whose row is gone by the time the start runs.
         Checks, in this order: the caller; the chat switch, read uncached: while
         `chat_enabled` (proposed) is off, 503 `PROVIDER_UNAVAILABLE` with `detail` "Chat is
         paused." and no `Retry-After`; the body (422 `VALIDATION_FAILED`: the text rule of
@@ -15363,3 +15364,5 @@ components:
 #     `is_guest`, and an order card's `url` may be null. A guest's first `listMyConversations`
 #     sets the `dn_chat` cookie with its 401, so without `guest` a start is 401 from a browser
 #     that has sent no message yet, and 422 from one that has chatted with another shop.
+# 98. Chat part C3's server side as built (2026-12-19; 06 note 118): `startConversation` also
+#     answers 401 to a known guest browser whose row is gone by the time the start runs.
