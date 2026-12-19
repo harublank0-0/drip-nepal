@@ -121,6 +121,12 @@ function logRefusal(ctx: HttpContext, reason: RefusalReason) {
   ctx.logger.info({ event: 'live.stream_refused', reason }, 'a live stream request was refused')
 }
 
+// The empty 503 of a process that drains, with its one log line.
+function refuseDraining(ctx: HttpContext) {
+  logRefusal(ctx, 'draining')
+  return ctx.response.serviceUnavailable()
+}
+
 /*
  * The owner of a stream: `user:{id}` for a signed-in user, else `guest:{visitorId}` for the guest
  * browser that a well-formed `dn_chat` cookie names, else null. One read of `chat_visitors` at
@@ -146,25 +152,16 @@ async function openerOf(ctx: HttpContext): Promise<string | null> {
  */
 export async function openStream(ctx: HttpContext, next: NextFn) {
   const { request, response } = ctx
-  if (liveDraining()) {
-    logRefusal(ctx, 'draining')
-    return response.serviceUnavailable()
-  }
+  if (liveDraining()) return refuseDraining(ctx)
   if (!(await chatEnabled())) {
     logRefusal(ctx, 'chat_disabled')
     return response.serviceUnavailable()
   }
   // A SIGTERM may have arrived while the setting was read: no read of the opener starts then.
-  if (liveDraining()) {
-    logRefusal(ctx, 'draining')
-    return response.serviceUnavailable()
-  }
+  if (liveDraining()) return refuseDraining(ctx)
   const opener = await openerOf(ctx)
   // A SIGTERM may have arrived while the opener was read.
-  if (liveDraining()) {
-    logRefusal(ctx, 'draining')
-    return response.serviceUnavailable()
-  }
+  if (liveDraining()) return refuseDraining(ctx)
   /*
    * The client may have gone while the session, the setting or the opener was read. Its response
    * has emitted `close` and will not again, so the library, which forgets a stream on that event,

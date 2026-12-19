@@ -35,6 +35,7 @@ import {
 } from '#tests/support/live'
 import { captureLogs } from '#tests/support/logs'
 import { insertConversation } from '#tests/support/schema_rows'
+import { fromTables } from '#tests/support/settings'
 import { addMember, createOwnerShop } from '#tests/support/shops'
 import { FakeResponse, fakeTimers } from '#tests/support/stream_fakes'
 import { openStream } from '#start/routes/live'
@@ -50,7 +51,8 @@ import { openStream } from '#start/routes/live'
  *   and `unsubscribe` for that `uid` answer the empty 400 and change nothing (the other user is a
  *   manager of the same shop, who may follow the channel on a stream of their own, so the refusal is
  *   the owner check and not the channel rule); an `unsubscribe` for a `uid` nobody holds answers 400;
- *   once a stream has closed its `uid` is held by nobody and opens again.
+ *   once a stream has closed its `uid` is held by nobody and opens again; a `subscribe` or an
+ *   `unsubscribe` for a `uid` that nobody holds is refused before the guest's browser row is read.
  * - T-OPS-028: with `chat_enabled` off, and once the process is marked as draining, `events` answers
  *   an empty 503, logs no `http.error` and holds no stream; a user's 21st open stream answers 429
  *   `RATE_LIMITED` as problem details without `Retry-After`, and closing one lets the next open; each
@@ -416,6 +418,48 @@ test.group('T-SHOP-014 live streams belong to their opener', (group) => {
         )
       },
       { headers: owner.headers }
+    )
+  })
+
+  test('T-SHOP-014 a subscribe or an unsubscribe for a uid that nobody holds answers the empty 400 without reading the guest’s browser row, while one for a held uid reads it', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const browser = await chatGuest()
+    const chat = await guestChat(shop.shopId, { started_visitor_id: browser.id })
+    const channel = conversationChannel(chat.id)
+    // The tables a request asks for through `db.from`, which a session's or a limit's reads are not.
+    const tablesOf = async (path: string, uid: string) => {
+      const reading = fromTables()
+      try {
+        const answer = await postJson(
+          track(browser.client),
+          path,
+          { uid, channel },
+          browser.headers
+        )
+        return { answer, tables: [...reading.seen] }
+      } finally {
+        reading.restore()
+      }
+    }
+
+    await withStream(
+      browser.client,
+      async (stream) => {
+        for (const path of [SUBSCRIBE, UNSUBSCRIBE]) {
+          // A `uid` that nobody holds: the 400, and the browser's row is not read.
+          const unheld = await tablesOf(path, randomUUID())
+          assert.equal(unheld.answer.status, 400, path)
+          assert.equal(unheld.answer.text, '', path)
+          assert.notInclude(unheld.tables, 'chat_visitors', path)
+          // The control, which makes the test able to fail: the held `uid` of the same browser reads its row.
+          const held = await tablesOf(path, stream.uid)
+          assert.equal(held.answer.status, 204, `${path}: ${held.answer.text}`)
+          assert.include(held.tables, 'chat_visitors', path)
+        }
+      },
+      { headers: browser.headers }
     )
   })
 

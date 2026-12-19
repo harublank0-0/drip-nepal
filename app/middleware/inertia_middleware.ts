@@ -114,8 +114,13 @@ export async function cartCountProp(ctx: HttpContext): Promise<number> {
  * A page can render before `silent_auth` has looked for the user: the 404 page of an unknown URL
  * has no `auth` at all, and a request refused earlier in the stack has one that has attempted
  * nothing. The browser of a signed-in person is then not known to be a guest's, and its `dn_chat`
- * cookie, if it has one, is not read: the prop is empty (`auth.authenticationAttempted`, which
- * `silent_auth` sets whether or not it finds a user).
+ * cookie, if it has one, is not read: the prop is empty. The signal is
+ * `auth.authenticationAttempted`, which the auth library sets when `silent_auth` starts, before it
+ * loads the user, so it is true whether or not a user is found, and says that the look has begun.
+ * One case is left: when loading the user fails and the reads that follow succeed, the error page
+ * renders with the flag set and no user, and counts the chats of a `dn_chat` cookie that the
+ * browser still holds, as a guest's (numbers only, never a name or a message). Signing in does not
+ * clear that cookie yet (`clearChatCookie` has no caller until chat part C3's second pull request).
  *
  * Error pages render through share() as well, and their cause may be the database, so a failed
  * read serves `enabled` with no counts and logs `inertia.chat_failed` with the error's class and
