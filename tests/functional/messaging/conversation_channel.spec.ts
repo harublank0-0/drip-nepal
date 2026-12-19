@@ -1,17 +1,37 @@
 import { randomUUID } from 'node:crypto'
 import { test } from '@japa/runner'
+import db from '@adonisjs/lucid/services/db'
 import transmit from '@adonisjs/transmit/services/main'
+import type { HttpContext } from '@adonisjs/core/http'
 import {
+  CONVERSATION_CHANNEL,
   conversationChannel,
   conversationFollowable,
+  newChatToken,
   shopInboxChannel,
   type ChatCustomer,
 } from '#modules/messaging/queries'
+import { liveStreamOpener } from '#modules/platform/live_streams'
+import {
+  callWith,
+  chatGuest,
+  chatVisitor,
+  forgetChatGuests,
+  guestChat,
+  verifiedVisitor,
+  withChatCookie,
+  type ChatGuest,
+} from '#tests/support/chat_guests'
 import { call, customer, forgetMade } from '#tests/support/checkout'
 import { forgetKeys, type Guest } from '#tests/support/identity'
 import { chatSwitchedOn, messagesIn, signedInAs, withStream } from '#tests/support/live'
-import { insertConversation, type ConversationRef } from '#tests/support/schema_rows'
+import {
+  insertConversation,
+  type ConversationRef,
+  type GuestConversationRef,
+} from '#tests/support/schema_rows'
 import { addMember, createOwnerShop, type OwnerShop } from '#tests/support/shops'
+import { LIVE_CHANNEL_RULES } from '#start/live'
 
 /*
  * Who may follow a conversation's channel, `chat/conversations/{conversationId}` (docs/07 §4.8
@@ -31,11 +51,22 @@ import { addMember, createOwnerShop, type OwnerShop } from '#tests/support/shops
  *   of another shop, an unknown ID, a malformed ID, the ID in upper case, the channel with a
  *   leading or a trailing slash, and the customer on the shop's own channel each get the empty
  *   400, with an open stream for the uid, so the 400 is the refusal and not a missing stream.
+ *   So do another guest browser, a signed-in customer (also one whose browser holds the guest's
+ *   cookie) and a guest browser on an account's conversation or on the shop's channel.
+ * - T-SHOP-018, guests (chat part C3): a guest browser that a `dn_chat` cookie names opens a
+ *   stream as `guest:{visitorId}`, follows its own conversation, hears both signals of it and none
+ *   of another guest's; a user signed in on a browser that holds a guest's cookie opens a stream
+ *   as the user and follows the account's conversations only; a guest whose browser row has gone
+ *   cannot subscribe on a stream it opened while it was known; `conversationFollowable` is true
+ *   for the browser that started a guest conversation, and for one that has verified its email,
+ *   and for no other; the rule of the conversation channel, asked directly, answers a guest by its
+ *   cookie and nobody for no cookie, a malformed one or a made-up one.
  * The rule table and its checks are in tests/unit/platform/live_channel.spec.ts, the signals
  * of each operation in start_and_send.spec.ts, customer_reads.spec.ts and shop_conversations.spec.ts,
  * and the shop's rule in tests/functional/shops/shop_inbox_channel.spec.ts. The rows vanish
  * with the test's transaction; the limiter store commits on its own connection, so each test
- * deletes the keys its customers (`forgetMade`) and its owner made (docs/10 §3.3).
+ * deletes the keys its customers (`forgetMade`), its guest browsers (`forgetChatGuests`) and its
+ * owner made (docs/10 §3.3).
  */
 
 const START = '/api/v1/conversations'
@@ -45,6 +76,11 @@ const shopMessagesPath = (slug: string, conversationId: string) =>
   `/api/v1/seller/shops/${slug}/conversations/${conversationId}/messages`
 
 const sendBody = (text: string) => ({ client_message_id: randomUUID(), body: text })
+
+async function forgetAll() {
+  await forgetMade()
+  await forgetChatGuests()
+}
 
 // A customer's first message in a new conversation with `shop`, from the cart: no card.
 async function startChat(client: Guest, shop: OwnerShop) {
@@ -139,17 +175,27 @@ test.group('T-SHOP-018 who may follow a conversation', () => {
   })
 })
 
-type Scene = { shop: OwnerShop; client: Guest; conversation: ConversationRef }
+type Scene = {
+  shop: OwnerShop
+  client: Guest
+  conversation: ConversationRef
+  // A guest browser and its conversation with the shop.
+  guest: ChatGuest
+  guestsChat: GuestConversationRef
+}
 
-// A shop, a signed-in customer and one conversation of theirs with it.
+// A shop, a signed-in customer and one conversation of theirs with it, and a guest with one.
 async function scene(): Promise<Scene> {
   const shop = await createOwnerShop()
   const { user, client } = await customer()
   const conversation = await conversationWithLetter(shop.shopId, user.id)
-  return { shop, client, conversation }
+  const guest = await chatGuest()
+  const guestsChat = await guestChat(shop.shopId, { started_visitor_id: guest.id })
+  return { shop, client, conversation, guest, guestsChat }
 }
 
-type Attempt = { client: Guest; channel: string }
+// Who tries which channel, and the headers that carry the guest's cookie, when the caller is one.
+type Attempt = { client: Guest; channel: string; headers?: Record<string, string> }
 
 const REFUSED: { label: string; attempt: (setup: Scene) => Promise<Attempt> }[] = [
   {
@@ -216,11 +262,54 @@ const REFUSED: { label: string; attempt: (setup: Scene) => Promise<Attempt> }[] 
     label: 'the customer on the shop’s own channel',
     attempt: async ({ client, shop }) => ({ client, channel: shopInboxChannel(shop.shopId) }),
   },
+  {
+    label: 'another guest browser on a guest’s conversation',
+    attempt: async ({ guestsChat }) => {
+      const other = await chatGuest()
+      return {
+        client: other.client,
+        headers: other.headers,
+        channel: conversationChannel(guestsChat.id),
+      }
+    },
+  },
+  {
+    label: 'a signed-in customer on a guest’s conversation',
+    attempt: async ({ client, guestsChat }) => ({
+      client,
+      channel: conversationChannel(guestsChat.id),
+    }),
+  },
+  {
+    label:
+      'a signed-in customer whose browser holds the guest’s cookie, on the guest’s conversation',
+    attempt: async ({ client, guest, guestsChat }) => ({
+      client,
+      headers: withChatCookie(client, guest.token),
+      channel: conversationChannel(guestsChat.id),
+    }),
+  },
+  {
+    label: 'a guest browser on an account’s conversation',
+    attempt: async ({ guest, conversation }) => ({
+      client: guest.client,
+      headers: guest.headers,
+      channel: conversationChannel(conversation.id),
+    }),
+  },
+  {
+    label: 'a guest browser on the shop’s own channel',
+    attempt: async ({ guest, shop }) => ({
+      client: guest.client,
+      headers: guest.headers,
+      channel: shopInboxChannel(shop.shopId),
+    }),
+  },
 ]
 
 test.group('T-SHOP-018 following the chat channels over HTTP', (group) => {
   group.each.setup(chatSwitchedOn)
-  group.each.teardown(forgetMade)
+  group.each.teardown(forgetAll)
 
   test('T-SHOP-018 the customer on the conversation and the owner on the shop hear each message and each read mark that moved, with IDs and no text', async ({
     assert,
@@ -342,12 +431,256 @@ test.group('T-SHOP-018 following the chat channels over HTTP', (group) => {
   test('T-SHOP-018 {label} gets the same empty 400 with an open stream')
     .with(REFUSED)
     .run(async ({ assert }, { attempt }) => {
-      const { client, channel } = await attempt(await scene())
-      await withStream(client, async (stream) => {
+      const { client, channel, headers } = await attempt(await scene())
+      await withStream(
+        client,
+        async (stream) => {
+          const answer = await stream.subscribe(channel)
+          assert.equal(answer.status, 400, answer.text)
+          assert.equal(answer.text, '')
+          assert.notInclude(transmit.getSubscribersFor(channel), stream.uid)
+        },
+        { headers }
+      )
+    })
+})
+
+// The signals of a message and of a read mark that moved, as the conversation's channel carries them.
+const messageSignal = (conversationId: string, messageId: string) => ({
+  type: 'message',
+  conversation_id: conversationId,
+  message_id: messageId,
+})
+const readSignal = (conversationId: string) => ({ type: 'read', conversation_id: conversationId })
+
+test.group('T-SHOP-018 following a conversation as a guest browser', (group) => {
+  group.each.setup(chatSwitchedOn)
+  group.each.teardown(forgetAll)
+
+  test('T-SHOP-018 a guest browser on its own conversation hears each message and each read mark that moved, with IDs and no text, on a stream that is its own', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const owner = await signedInAs(shop.ownerId)
+    const guest = await chatGuest()
+    const chat = await guestChat(shop.shopId, { started_visitor_id: guest.id })
+    const channel = conversationChannel(chat.id)
+    try {
+      await withStream(
+        guest.client,
+        async (stream) => {
+          assert.equal(liveStreamOpener(stream.uid), `guest:${guest.id}`)
+          const followed = await stream.subscribe(channel)
+          assert.equal(followed.status, 204, followed.text)
+          assert.include(transmit.getSubscribersFor(channel), stream.uid)
+
+          const asked = await callWith(
+            guest.client,
+            guest.token,
+            'POST',
+            sendPath(chat.id),
+            sendBody('Is M in stock?')
+          )
+          assert.equal(asked.status, 201, asked.text)
+          const answered = await call(
+            owner,
+            'POST',
+            shopMessagesPath(shop.slug, chat.id),
+            sendBody('Yes, M is in stock.')
+          )
+          assert.equal(answered.status, 201, answered.text)
+          // The guest reads the shop's answer: the mark moves.
+          const mark = { last_message_id: answered.body.data.id as string }
+          const marked = await callWith(guest.client, guest.token, 'POST', readPath(chat.id), mark)
+          assert.equal(marked.status, 204, marked.text)
+          // The same mark again moves nothing, so it sends nothing before the next message.
+          const again = await callWith(guest.client, guest.token, 'POST', readPath(chat.id), mark)
+          assert.equal(again.status, 204, again.text)
+          const followUp = await callWith(
+            guest.client,
+            guest.token,
+            'POST',
+            sendPath(chat.id),
+            sendBody('Please keep one for me.')
+          )
+          assert.equal(followUp.status, 201, followUp.text)
+
+          const sequence = [
+            messageSignal(chat.id, asked.body.data.id),
+            messageSignal(chat.id, answered.body.data.id),
+            readSignal(chat.id),
+            messageSignal(chat.id, followUp.body.data.id),
+          ]
+          const last = followUp.body.data.id as string
+          const text = await stream.readUntil((read) => read.includes(last))
+          assert.deepEqual(
+            heard(text, channel),
+            sequence.map((payload) => ({ channel, payload }))
+          )
+          // The stream heard its own channel and no other, and no text of any message.
+          assert.lengthOf(messagesIn(text), sequence.length)
+          assert.notInclude(text, 'in stock')
+          assert.notInclude(text, 'keep one')
+        },
+        { headers: guest.headers }
+      )
+    } finally {
+      await forgetKeys('api_user', shop.ownerId)
+    }
+  })
+
+  test('T-SHOP-018 a guest browser hears nothing of another guest’s conversation', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const ann = await chatGuest()
+    const bob = await chatGuest()
+    const annsChat = await guestChat(shop.shopId, { started_visitor_id: ann.id })
+    const bobsChat = await guestChat(shop.shopId, { started_visitor_id: bob.id })
+    const channel = conversationChannel(annsChat.id)
+    await withStream(
+      ann.client,
+      async (stream) => {
+        const followed = await stream.subscribe(channel)
+        assert.equal(followed.status, 204, followed.text)
+
+        const bobSays = await callWith(
+          bob.client,
+          bob.token,
+          'POST',
+          sendPath(bobsChat.id),
+          sendBody('Bob again')
+        )
+        assert.equal(bobSays.status, 201, bobSays.text)
+        const annSays = await callWith(
+          ann.client,
+          ann.token,
+          'POST',
+          sendPath(annsChat.id),
+          sendBody('Ann again')
+        )
+        assert.equal(annSays.status, 201, annSays.text)
+
+        const last = annSays.body.data.id as string
+        const text = await stream.readUntil((read) => read.includes(last))
+        assert.deepEqual(heard(text, channel), [
+          { channel, payload: messageSignal(annsChat.id, last) },
+        ])
+        assert.lengthOf(messagesIn(text), 1)
+        assert.notInclude(text, bobsChat.id)
+        assert.notInclude(text, bobSays.body.data.id as string)
+      },
+      { headers: ann.headers }
+    )
+  })
+
+  test('T-SHOP-018 a user signed in on a browser that holds a guest’s cookie opens a stream as the user, and follows the account’s conversations only', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const { user, client } = await customer()
+    const mine = await insertConversation(shop.shopId, { customer_user_id: user.id })
+    const guest = await chatGuest()
+    const theirs = await guestChat(shop.shopId, { started_visitor_id: guest.id })
+    const ours = conversationChannel(mine.id)
+    const guests = conversationChannel(theirs.id)
+
+    await withStream(
+      client,
+      async (stream) => {
+        assert.equal(liveStreamOpener(stream.uid), `user:${user.id}`)
+        const followed = await stream.subscribe(ours)
+        assert.equal(followed.status, 204, followed.text)
+        const refused = await stream.subscribe(guests)
+        assert.equal(refused.status, 400, refused.text)
+        assert.equal(refused.text, '')
+        assert.notInclude(transmit.getSubscribersFor(guests), stream.uid)
+      },
+      { headers: withChatCookie(client, guest.token) }
+    )
+  })
+
+  test('T-SHOP-018 a guest whose browser the database no longer knows can subscribe to nothing on a stream it opened while it was known', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const guest = await chatGuest()
+    const chat = await guestChat(shop.shopId, { started_visitor_id: guest.id })
+    const channel = conversationChannel(chat.id)
+    await withStream(
+      guest.client,
+      async (stream) => {
+        assert.equal(liveStreamOpener(stream.uid), `guest:${guest.id}`)
+        // A sign-in deletes the browser's row (07 §3.2): the same cookie names nobody from then on.
+        await db.from('chat_visitors').where('id', guest.id).delete()
         const answer = await stream.subscribe(channel)
         assert.equal(answer.status, 400, answer.text)
         assert.equal(answer.text, '')
         assert.notInclude(transmit.getSubscribersFor(channel), stream.uid)
-      })
+      },
+      { headers: guest.headers }
+    )
+  })
+
+  test('T-SHOP-018 conversationFollowable is true for the guest browser that started the conversation or has verified its email, and for no other', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const starter = await chatVisitor()
+    const stranger = await chatVisitor()
+    const email = `verified-${randomUUID()}@example.com`
+    const prover = await verifiedVisitor(email)
+    const theirs = await guestChat(shop.shopId, {
+      started_visitor_id: starter.id,
+      guest_email: email,
     })
+    const account = await insertConversation(shop.shopId)
+    const asGuest = (
+      browser: { id: string },
+      verifiedEmail: string | null = null
+    ): ChatCustomer => ({
+      kind: 'guest',
+      visitorId: browser.id,
+      verifiedEmail,
+    })
+
+    assert.isTrue(await conversationFollowable(asGuest(starter), theirs.id))
+    assert.isFalse(await conversationFollowable(asGuest(stranger), theirs.id))
+    // The browser that has verified the conversation's email follows it, though it did not start it.
+    assert.isTrue(await conversationFollowable(asGuest(prover, email), theirs.id))
+    assert.isFalse(await conversationFollowable(asGuest(prover, 'other@example.com'), theirs.id))
+    // A guest never follows an account's conversation, nor an account a guest's.
+    assert.isFalse(await conversationFollowable(asGuest(starter, email), account.id))
+    assert.isFalse(
+      await conversationFollowable(asUser(account.customerUserId), theirs.id),
+      'an account does not follow a guest conversation'
+    )
+  })
+
+  test('T-SHOP-018 the rule of the conversation channel answers a guest by its cookie, and nobody for no cookie, a malformed one or a made-up one', async ({
+    assert,
+  }) => {
+    const rule = LIVE_CHANNEL_RULES.find((entry) => entry.pattern === CONVERSATION_CHANNEL)
+    if (!rule) throw new Error('the conversation channel has no rule')
+    const shop = await createOwnerShop()
+    const starter = await chatVisitor()
+    const other = await chatVisitor()
+    const chat = await guestChat(shop.shopId, { started_visitor_id: starter.id })
+    const params = { conversationId: chat.id }
+    const ctxOf = (user: { id: string } | null, cookie: unknown) =>
+      ({ auth: { user }, request: { plainCookie: () => cookie } }) as unknown as HttpContext
+
+    assert.isTrue(await rule.authorise(ctxOf(null, starter.token), params))
+    assert.isFalse(await rule.authorise(ctxOf(null, other.token), params))
+    for (const cookie of [undefined, null, '', 'abc', 42, newChatToken()]) {
+      assert.isFalse(await rule.authorise(ctxOf(null, cookie), params), JSON.stringify(cookie))
+    }
+    // A user comes first: the starter's cookie on a signed-in user's browser opens nothing.
+    assert.isFalse(await rule.authorise(ctxOf({ id: randomUUID() }, starter.token), params))
+    // The ID in upper case is no way round the rule, when the ID has a letter to change.
+    const upper = chat.id.toUpperCase()
+    if (upper !== chat.id) {
+      assert.isFalse(await rule.authorise(ctxOf(null, starter.token), { conversationId: upper }))
+    }
+  })
 })

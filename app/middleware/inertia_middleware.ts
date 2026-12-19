@@ -4,6 +4,7 @@ import BaseInertiaMiddleware from '@adonisjs/inertia/inertia_middleware'
 import { appUrl, support } from '#config/storefront'
 import { chatSurface, encryptsHistory, readsCartCount } from '#config/inertia'
 import { readCartOwner } from '#controllers/support/cart_cookie'
+import { chatCustomer } from '#controllers/support/chat_customer'
 import { parseTheme, THEME_COOKIE } from '#shared/ui/theme'
 import { cartItemCount } from '#modules/cart/queries'
 import { staffPermissions } from '#modules/identity/staff'
@@ -90,21 +91,31 @@ export async function cartCountProp(ctx: HttpContext): Promise<number> {
 }
 
 /*
- * The shared `chat` prop (docs/09 §13.12 rule 12; chat part C2; `T-SHOP-016`, `T-SHOP-017`):
+ * The shared `chat` prop (docs/09 §13.12 rule 12; chat parts C2 and C3; `T-SHOP-016`, `T-SHOP-017`):
  * `enabled` is the chat switch as pages read it (`chatEnabled`, its 30-second cache, which never
  * throws), and the three counts the layouts show:
- * - `unread` and `has_conversations`, on storefront and account pages for a signed-in user: how
- *   many of their conversations hold a shop message newer than their read mark, and whether they
- *   have one at all, which shows the Messages entry (`customerChatSummary`, the caller's own);
+ * - `unread` and `has_conversations`, on storefront and account pages for a customer of chat, a
+ *   signed-in user or, with no signed-in user, the guest browser that the `dn_chat` cookie names
+ *   (`chatCustomer`): how many of their conversations hold a shop message newer than their read
+ *   mark, and whether they have one at all, which shows the Messages entry (`customerChatSummary`,
+ *   the caller's own). The prop never says that the customer is a guest;
  * - `shop_unread`, on seller pages for a member holding `shop.messages.reply` whose shop's status
  *   opens `messages_view`: how many of the shop's conversations hold a customer message newer
  *   than the shop's read mark (`shopUnreadConversations`, in the shop `seller_context` resolved);
  * - `shop_channel`, exactly where `shop_unread` is a number: the name of the shop's inbox channel
  *   (`shopInboxChannel`, `chat/shops/{shopId}`), which the seller layout follows. No seller prop
  *   holds the shop's ID, and the browser never builds the name.
- * Everything else is `null` (`false` for `has_conversations`): a guest, the other kind of page,
- * a member without the permission or a shop whose status closes the page, and the admin pages.
- * A render makes one query at most, and none while chat is off, on admin pages or for a guest.
+ * Everything else is `null` (`false` for `has_conversations`): a visitor who is neither, the other
+ * kind of page, a member without the permission or a shop whose status closes the page, and the
+ * admin pages. A render makes one query at most, or two for a guest with a well-formed cookie (the
+ * browser's row, then, when there is one, the counts), and none for a visitor without one, on
+ * seller pages for a member without the count, on admin pages and while chat is off.
+ *
+ * A page can render before `silent_auth` has looked for the user: the 404 page of an unknown URL
+ * has no `auth` at all, and a request refused earlier in the stack has one that has attempted
+ * nothing. The browser of a signed-in person is then not known to be a guest's, and its `dn_chat`
+ * cookie, if it has one, is not read: the prop is empty (`auth.authenticationAttempted`, which
+ * `silent_auth` sets whether or not it finds a user).
  *
  * Error pages render through share() as well, and their cause may be the database, so a failed
  * read serves `enabled` with no counts and logs `inertia.chat_failed` with the error's class and
@@ -142,8 +153,11 @@ export async function chatProp(ctx: HttpContext): Promise<ChatProp> {
         shop_channel: shopInboxChannel(shop.id),
       }
     }
-    if (!auth?.user) return none
-    const summary = await customerChatSummary({ kind: 'user', userId: auth.user.id })
+    // Nobody has looked for the user yet, so a signed-in person's browser must not pass for a guest's.
+    if (!auth?.authenticationAttempted) return none
+    const customer = await chatCustomer(ctx)
+    if (!customer) return none
+    const summary = await customerChatSummary(customer)
     return { ...none, unread: summary.unread, has_conversations: summary.total > 0 }
   } catch (error) {
     ctx.logger.error(

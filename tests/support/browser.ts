@@ -32,6 +32,11 @@ export class Browser {
     return this.#cookies.get(name)
   }
 
+  // A cookie the browser holds from now on, as one a response set earlier would be.
+  setCookie(name: string, value: string) {
+    this.#cookies.set(name, value)
+  }
+
   // A second browser holding the same cookies, such as a stale tab.
   clone() {
     const copy = new Browser(this.base)

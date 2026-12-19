@@ -445,8 +445,9 @@ test.group('T-SEC-046 whose chat it is', (group) => {
  * `guest_email` and `started_visitor_id` (or their camelCase), are named in no query of
  * `app/modules/messaging/` outside `internal/customer_scope.ts` and the shop's reads, and in no
  * customer-facing controller, middleware or channel rule. The lines that remain are pinned below,
- * and none of them is a condition: the shop's list joins the account's name, and a new
- * conversation is inserted with its customer's columns. A new line that names a column fails
+ * and none of them is a condition: the shop's list joins the account's name (a left join, since a
+ * guest's conversation has no account), and a new conversation is inserted with its customer's
+ * columns. A new line that names a column fails
  * here, to be reviewed.
  *
  * A second pin lists every line of `messaging` that opens the `conversations` table, since a
@@ -499,8 +500,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/modules/messaging/actions/start_conversation.ts: columns = { customer_user_id: customer.userId }',
       'app/modules/messaging/actions/start_conversation.ts: guest_email: contact.email,',
       'app/modules/messaging/actions/start_conversation.ts: started_visitor_id: customer.visitorId,',
-      // The shop's list shows the account's name.
-      "app/modules/messaging/queries.ts: .join('users as u', 'u.id', 'c.customer_user_id')",
+      // The shop's list shows the account's name, by a left join: a guest's conversation has none.
+      "app/modules/messaging/queries.ts: .leftJoin('users as u', 'u.id', 'c.customer_user_id')",
     ])
   })
 

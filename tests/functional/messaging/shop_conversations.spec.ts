@@ -5,12 +5,16 @@ import db from '@adonisjs/lucid/services/db'
 import transmit from '@adonisjs/transmit/services/main'
 import { mediaPublicUrl } from '#config/storefront'
 import { UserFactory } from '#database/factories/user_factory'
+import { shopUnreadConversations } from '#modules/messaging/queries'
 import { imageSources } from '#shared/ui/image_sources'
+import { verifiedVisitor } from '#tests/support/chat_guests'
 import { call, customer, forgetMade, insertAccountOrder, setSetting } from '#tests/support/checkout'
 import { send, signIn } from '#tests/support/courier_http'
 import { listed, type Listed, type Shop } from '#tests/support/listings'
 import {
+  guestMessageValues,
   insertConversation,
+  insertGuestConversation,
   insertUser,
   messageValues,
   type ConversationRef,
@@ -38,7 +42,10 @@ import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
  * - T-SHOP-017, `listShopConversations`: newest message first, 20 a page and the cursor, `filter`
  *   `unread` (a customer message newer than `shop_read_at`, to the microsecond), the display name,
  *   `started_from`, the newest card with its live values (an order card links the shop's own
- *   order page), none for a start from the cart or the checkout.
+ *   order page), none for a start from the cart or the checkout. A guest's conversation is listed
+ *   with the name they typed, exactly as typed, and `is_guest` true, an account's with `false`; the
+ *   list, its `unread` filter and `shopUnreadConversations` count the same conversations (chat part
+ *   C3).
  * - T-SHOP-017, `listShopConversationMessages`: newest first, 30 a page, the cursor, the card, and
  *   no author.
  * - T-SHOP-017, `sendShopMessage`: the message, the times it moves, the signals, a repeated
@@ -49,7 +56,9 @@ import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
  * - T-SHOP-017, `chat_enabled` off: the reads answer, the writes are 503 "Chat is paused.", after
  *   the permission and the gate and before the body.
  * - T-SHOP-017, privacy: the text of every seller answer and of every signal holds neither the
- *   customer's email, user ID, phone or name nor another order's number, nor a member's user ID.
+ *   customer's email, user ID, phone or name nor another order's number, nor a member's user ID;
+ *   for a guest, neither their email, nor their browser's ID or token, nor the email the browser
+ *   has verified.
  * - T-SEC-001: another shop's conversation answers 404 with the body of an unknown ID on all four,
  *   and a read mark of its real message changes nothing and sends no signal; a stranger gets the
  *   404 of an unknown shop.
@@ -155,6 +164,36 @@ async function conversationOf(shop: Shop, userId: string, options: StartOptions 
     .returning('id')
   const started: Started = { ...conversation, messageId: row.id as string }
   return started
+}
+
+type GuestStartOptions = StartOptions & { name?: string; email?: string; visitorId?: string }
+
+/*
+ * A guest's conversation with `shop`, as `conversationOf` makes an account's: the guest's first
+ * message at `at`, the conversation's times moved to it, and nothing read by the shop. The guest
+ * is the name they typed, and the browser `visitorId` when a test names one.
+ */
+async function guestConversationOf(shop: Shop, options: GuestStartOptions = {}) {
+  const at = options.at ?? (await dbNow())
+  const conversation = await insertGuestConversation(shop.id, {
+    guest_name: options.name ?? 'Sita Shrestha',
+    ...(options.email === undefined ? {} : { guest_email: options.email }),
+    ...(options.visitorId === undefined ? {} : { started_visitor_id: options.visitorId }),
+    started_from: options.startedFrom ?? 'cart',
+    last_message_at: at,
+    last_customer_message_at: at,
+    customer_read_at: at,
+  })
+  const [row] = await db
+    .table('conversation_messages')
+    .insert(
+      guestMessageValues(conversation, {
+        body: options.text ?? 'Can you deliver to Pokhara by Friday?',
+        created_at: at,
+      })
+    )
+    .returning('id')
+  return { ...conversation, messageId: row.id as string }
 }
 
 // A message of the customer after the start, written as `appendMessage` writes one.
@@ -508,7 +547,7 @@ test.group('T-SHOP-017 listShopConversations', (group) => {
     ])
     assert.deepEqual(third, {
       id: old.id,
-      customer: { display_name: 'Ram T.' },
+      customer: { display_name: 'Ram T.', is_guest: false },
       started_from: 'product',
       last_message_at: '2026-11-01T09:00:00.000Z',
       last_message_preview: 'Is M true to size?',
@@ -516,15 +555,57 @@ test.group('T-SHOP-017 listShopConversations', (group) => {
       customer_read_at: '2026-11-01T09:00:00.000Z',
       latest_item: null,
     })
-    assert.deepEqual(second.customer, { display_name: 'Cher' })
+    assert.deepEqual(second.customer, { display_name: 'Cher', is_guest: false })
     assert.equal(second.started_from, 'checkout')
-    assert.deepEqual(first.customer, { display_name: 'राम था.' })
+    assert.deepEqual(first.customer, { display_name: 'राम था.', is_guest: false })
     // The preview is the first 120 characters.
     assert.equal(first.last_message_preview, 'x'.repeat(120))
     // Only the display name of the customer: nothing else of their account.
     for (const hidden of ['Bahadur', 'Thapa', 'थापा', ram.user.email, ram.user.id, cher.user.id]) {
       assert.notInclude(response.text, hidden)
     }
+  })
+
+  test('T-SHOP-017 a guest’s conversation is listed with the name as typed and is_guest true, an account’s with false, and the list, the unread filter and the shop’s count hold the same conversations', async ({
+    assert,
+  }) => {
+    const { shop, owner } = await sellerShop()
+    const ram = await chatCustomer('Ram Bahadur Thapa')
+    const at = (minute: number) => new Date(Date.UTC(2026, 10, 1, 12, minute))
+    const account = await conversationOf(shop, ram.user.id, { at: at(1) })
+    // Names that `customerDisplayName` would shorten: a guest's is shown as typed.
+    const typed = await guestConversationOf(shop, { at: at(2), name: 'Sita Kumari Shrestha' })
+    const devanagari = await guestConversationOf(shop, { at: at(3), name: 'सीता कुमारी श्रेष्ठ' })
+    const read = await guestConversationOf(shop, { at: at(4), name: 'Gita' })
+    await shopHasRead(read.id, read.messageId)
+
+    const all = await send(owner, 'GET', LIST(shop.slug))
+    assert.equal(all.status, 200, all.text)
+    assert.deepEqual(ids(all.body), [read.id, devanagari.id, typed.id, account.id])
+    assert.deepEqual(
+      all.body.data.map((item: { customer: unknown }) => item.customer),
+      [
+        { display_name: 'Gita', is_guest: true },
+        { display_name: 'सीता कुमारी श्रेष्ठ', is_guest: true },
+        { display_name: 'Sita Kumari Shrestha', is_guest: true },
+        { display_name: 'Ram T.', is_guest: false },
+      ]
+    )
+    // A guest's row has the same eight members as an account's.
+    assert.deepEqual(Object.keys(all.body.data[0]), Object.keys(all.body.data[3]))
+
+    // The unread filter and the count the shared `chat` prop reads agree with the list.
+    const unread = await send(owner, 'GET', `${LIST(shop.slug)}?filter=unread`)
+    assert.equal(unread.status, 200, unread.text)
+    assert.deepEqual(ids(unread.body), [devanagari.id, typed.id, account.id])
+    assert.equal(await shopUnreadConversations(shop.id), 3)
+    const listedUnread = all.body.data.filter((item: { unread: boolean }) => item.unread)
+    assert.lengthOf(listedUnread, 3)
+
+    // The thread of a guest's conversation reads, and the open conversation's own row is the list's.
+    const thread = await send(owner, 'GET', messagesPath(shop.slug, typed.id))
+    assert.equal(thread.status, 200, thread.text)
+    assert.deepEqual(ids(thread.body), [typed.messageId])
   })
 
   test('T-SHOP-017 filter=unread keeps the conversations with a customer message newer than shop_read_at, to the microsecond', async ({
@@ -1372,6 +1453,66 @@ test.group('T-SHOP-017 what the shop never sees', (group) => {
       }
       for (const key of keysOf([list.body, read.body, sent.body, seen])) {
         assert.notMatch(key, /email|phone|user_id|address|full_name|author/)
+      }
+    } finally {
+      stop()
+    }
+  })
+
+  test('T-SHOP-017 for a guest, the text of every seller answer and of every signal holds neither their email, nor their browser’s ID or token, nor the email the browser has verified', async ({
+    assert,
+  }) => {
+    const { shop, owner } = await sellerShop()
+    const manager = await memberOf(shop.id, 'manager')
+    const proved = `proved-${randomUUID()}@example.com`
+    const typedEmail = `typed-${randomUUID()}@example.com`
+    const browser = await verifiedVisitor(proved)
+    const conversation = await guestConversationOf(shop, {
+      name: 'Sita Shrestha',
+      email: typedEmail,
+      visitorId: browser.id,
+    })
+
+    const { seen, stop } = listen()
+    try {
+      const list = await send(owner, 'GET', LIST(shop.slug))
+      const read = await send(owner, 'GET', messagesPath(shop.slug, conversation.id))
+      const marked = await send(owner, 'POST', readPath(shop.slug, conversation.id), {
+        last_message_id: conversation.messageId,
+      })
+      const sent = await send(
+        manager.browser,
+        'POST',
+        messagesPath(shop.slug, conversation.id),
+        sendBody('It ships tomorrow.')
+      )
+      assert.equal(list.status, 200, list.text)
+      assert.equal(read.status, 200, read.text)
+      assert.equal(marked.status, 204, marked.text)
+      assert.equal(sent.status, 201, sent.text)
+      await nextTurn()
+      assert.lengthOf(seen, 4, 'a read and a message, each on two channels')
+
+      // The test can fail: the typed name and the mark of a guest are in what it reads.
+      assert.deepEqual(list.body.data[0].customer, {
+        display_name: 'Sita Shrestha',
+        is_guest: true,
+      })
+
+      const texts = [list.text, read.text, marked.text, sent.text, JSON.stringify(seen)]
+      const hidden = [
+        typedEmail,
+        proved,
+        browser.id,
+        browser.token,
+        browser.hash.toString('hex'),
+        manager.userId,
+      ]
+      for (const text of texts) {
+        for (const value of hidden) assert.notInclude(text, value)
+      }
+      for (const key of keysOf([list.body, read.body, sent.body, seen])) {
+        assert.notMatch(key, /email|phone|user_id|address|full_name|author|visitor|verified/)
       }
     } finally {
       stop()

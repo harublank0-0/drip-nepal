@@ -48,8 +48,9 @@ const CONVERSATION_FILTERS = ['all', 'unread'] as const
  *   the 404 page of a missing one with no data in its props (T-SEC-001); a segment that is not a
  *   UUID never reaches this controller (the route's matcher), so it is the router's 404 page.
  *   Without an ID both are null.
- * No prop holds the customer's email, user ID, phone, address or other orders, nor a member's user
- * ID (07 §5.2 rules 3 and 5): `shopConversationJson` and `messageJson` carry none of them.
+ * No prop holds the customer's email, user ID, phone, address or other orders, nor a guest's
+ * browser or verified email, nor a member's user ID (07 §5.2 rules 3 and 5): `shopConversationJson`
+ * and `messageJson` carry none of them, and a guest is the name they typed with `is_guest` true.
  */
 export default class MessagesController {
   async index(ctx: HttpContext) {

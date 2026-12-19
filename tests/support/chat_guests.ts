@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import db from '@adonisjs/lucid/services/db'
 import { CHAT_COOKIE, chatTokenHash, newChatToken } from '#modules/messaging/queries'
 import { rateLimiter, rateLimitKey, type RateLimitName } from '#modules/platform/rate_limits'
-import { call } from '#tests/support/checkout'
+import { call, visitor as newClient } from '#tests/support/checkout'
 import { forgetKeys, type Guest } from '#tests/support/identity'
 import {
   guestMessageValues,
@@ -46,6 +46,19 @@ export async function chatVisitor(values: Row = {}): Promise<ChatVisitor> {
   limitKeyOf(token)
   const id = await insertVisitor({ token_hash: hash, ...values })
   return { id, token, hash }
+}
+
+/*
+ * A guest browser a test can make a stream or a call from: its row and token (`ChatVisitor`), a
+ * client with a session and a client network of its own, and the headers that send its `dn_chat`
+ * cookie (`withChatCookie`). The client's network key is deleted by `forgetMade`.
+ */
+export type ChatGuest = ChatVisitor & { client: Guest; headers: Record<string, string> }
+
+export async function chatGuest(values: Row = {}): Promise<ChatGuest> {
+  const known = await chatVisitor(values)
+  const client = await newClient()
+  return { ...known, client, headers: withChatCookie(client, known.token) }
 }
 
 // A browser that has proved `email`, which must be lower case.

@@ -40,10 +40,12 @@ const CONVERSATION_FILTERS = ['all', 'unread'] as const
  * refused call writes nothing and sends no signal. The reads check no switch, so the shop reads
  * what was written while chat is paused.
  *
- * What the shop sees (07 §5.2 rules 3 and 5): the customer as `customer.display_name` ("Ram T.")
- * and never their email, user ID, phone, address or other orders, and no answer or signal carries
- * the user ID of a member, which `messageJson` and the signals leave out. An order card links
- * `/seller/{shopSlug}/orders/{shopOrderNumber}`, with the shop's current slug.
+ * What the shop sees (07 §5.2 rules 3 and 5): the customer as `customer.display_name` ("Ram T.",
+ * or the name a guest typed, as typed) with `customer.is_guest`, and never their email, user ID,
+ * phone, address or other orders, nor a guest's browser or whether their email is verified, and no
+ * answer or signal carries the user ID of a member, which `messageJson` and the signals leave
+ * out. An order card links `/seller/{shopSlug}/orders/{shopOrderNumber}`, with the shop's current
+ * slug.
  *
  * Every conversation ID is first found with `shop_id` in the query itself, from the seller
  * context and never from input: `conversationMessages`, `sendShopMessage` and

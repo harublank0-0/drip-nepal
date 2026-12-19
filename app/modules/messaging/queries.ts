@@ -470,15 +470,18 @@ export async function customerChatSummary(
 
 /*
  * One conversation as its shop lists it (`listShopConversations`; 04a §14.4; 07 §5.2 rule 5): the
- * customer as a display name and nothing else of them, where it started, the time of its newest
- * message, a preview, whether a customer message is newer than the shop's read mark, the time the
- * customer has read up to ("Seen") and the newest card with its live values. The row holds no
- * user ID, email, phone or address: the name is made in `shopConversations` from `users.full_name`,
- * the one column it reads of `users`, and `full_name` goes no further.
+ * customer as a display name and whether they are a guest, and nothing else of them; where it
+ * started, the time of its newest message, a preview, whether a customer message is newer than the
+ * shop's read mark, the time the customer has read up to ("Seen") and the newest card with its live
+ * values. The row holds no user ID, email, phone or address, and none of a guest's browser or
+ * email: the name is made in `shopConversations` from `users.full_name` for an account, or is the
+ * `guest_name` the guest typed, exactly as typed, and these are the only customer columns it reads.
  */
 export type ShopConversationRow = {
   id: string
   customerDisplayName: string
+  // True when the name is one a guest typed (07 §5.2 rule 5); the shop is told, since nothing checks it.
+  customerIsGuest: boolean
   startedFrom: ConversationStartedFrom
   lastMessageAt: Date
   lastMessagePreview: string | null
@@ -499,9 +502,12 @@ const SHOP_UNREAD_COLUMN = `${SHOP_UNREAD_SQL} AS unread`
  * index scan filters. `seek` and `last` are as for the messages. `unread` is the comparison of
  * the two stored times, so the microseconds count; every conversation holds the customer's first
  * message (`last_customer_message_at` is NOT NULL), so a shop that never read is unread. The
- * preview and the card are the customer's (`PREVIEW_SQL`, `LATEST_CARD_JOIN`), and the name is
- * `customerDisplayName` of `users.full_name`: a customer without a name, such as an anonymised
- * account, is "Customer".
+ * preview and the card are the customer's (`PREVIEW_SQL`, `LATEST_CARD_JOIN`). The customer is
+ * an account (a left join, since a guest's conversation has none) or a guest: an account's name is
+ * `customerDisplayName` of `users.full_name`, and a customer without a name, such as an anonymised
+ * account, is "Customer"; a guest's is `guest_name` as typed, never shortened, and `is_guest` is
+ * true exactly when it is set (`conversations_customer_check` sets it for a conversation without an
+ * account and for no other). So the list holds every conversation `shopUnreadConversations` counts.
  */
 export async function shopConversations(filters: {
   shopId: string
@@ -516,7 +522,7 @@ export async function shopConversations(filters: {
 }> {
   const query = db
     .from('conversations as c')
-    .join('users as u', 'u.id', 'c.customer_user_id')
+    .leftJoin('users as u', 'u.id', 'c.customer_user_id')
     .joinRaw(LATEST_CARD_JOIN)
     .where('c.shop_id', filters.shopId)
     .select(
@@ -524,6 +530,7 @@ export async function shopConversations(filters: {
       'c.started_from',
       'c.last_message_at',
       'c.customer_read_at',
+      'c.guest_name',
       'u.full_name',
       'card.product_id',
       'card.shop_order_id'
@@ -547,6 +554,7 @@ export async function shopConversations(filters: {
     started_from: ConversationStartedFrom
     last_message_at: Date
     customer_read_at: Date | null
+    guest_name: string | null
     full_name: string | null
     product_id: string | null
     shop_order_id: string | null
@@ -562,7 +570,9 @@ export async function shopConversations(filters: {
   return {
     items: page.map((row) => ({
       id: row.id,
-      customerDisplayName: customerDisplayName(row.full_name),
+      customerDisplayName:
+        row.guest_name === null ? customerDisplayName(row.full_name) : row.guest_name,
+      customerIsGuest: row.guest_name !== null,
       startedFrom: row.started_from,
       lastMessageAt: row.last_message_at,
       lastMessagePreview: row.preview,

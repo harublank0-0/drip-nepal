@@ -3,6 +3,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import type { NextFn } from '@adonisjs/core/types/http'
 import { DomainError } from '#exceptions/domain_error'
 import { InvariantViolation } from '#exceptions/programming_errors'
+import { chatCustomer } from '#controllers/support/chat_customer'
 import {
   liveDraining,
   liveStreamOpener,
@@ -46,21 +47,27 @@ import { knownLiveChannel } from '#start/live'
  * empty 400, whatever the caller is allowed. The rules are imported from
  * there, so they are registered exactly when these routes are.
  *
- * A stream belongs to the signed-in user who opened it (chat part C2, docs/07
- * §4.8 "Open streams", docs/06 §2.5 "Streams"), and the registry in
- * `#modules/platform/live_streams` holds who that is. After its field check an
- * `events` request is refused, in this order and before the library runs, when
- * the process drains after SIGTERM (an empty 503), when `chat_enabled` is off
- * (an empty 503), when nobody is signed in or the `uid` is held by an open stream
- * (the empty 400), and when the user or the client network holds its cap of open
- * streams (429 `RATE_LIMITED` as problem details, without `Retry-After`). A
- * `subscribe` or an `unsubscribe` gets the empty 400 unless the `uid` is held by a
- * stream the same user opened, so a `uid` is no longer a bearer, and the answer
- * is the same for a `uid` that another user holds and one that nobody holds. The
- * 503 is empty like the 400: these routes' own refusals carry no body, so no
- * problem code is thrown for it. Each refusal of `events` logs one
- * `live.stream_refused` line with its `reason` and nothing else, never the `uid`,
- * a user ID or a network.
+ * A stream belongs to the caller who opened it (docs/07 §4.8 "Open streams", docs/06 §2.5
+ * "Streams", `T-SHOP-014`, `T-OPS-028`): the signed-in user, whatever cookie the browser holds, or
+ * with no signed-in user the guest browser that the `dn_chat` cookie names (`chatCustomer`, which
+ * reads nothing for a user and nothing for a cookie that is not well-formed). A user and a guest
+ * browser are never the same opener, so a guest's stream cannot be changed after that browser
+ * signs in. The registry in `#modules/platform/live_streams` holds who the opener is.
+ *
+ * After its field check an `events` request is refused, in this order and before the library runs,
+ * when the process drains after SIGTERM (an empty 503), when `chat_enabled` is off (an empty 503),
+ * when the caller is neither a signed-in user nor a known guest browser, or the `uid` is held by an
+ * open stream (the empty 400), and when the opener or the client network holds its cap of open
+ * streams (429 `RATE_LIMITED` as problem details, without `Retry-After`). The opener is read only
+ * once the first two have passed, and the drain and closed-connection checks come again after that
+ * read, which is the last thing the request waits for: a drain or a closed connection that comes
+ * meanwhile is met before the stream is recorded, and the record is made in the same turn as the
+ * last check. A `subscribe` or an `unsubscribe` gets the empty 400 unless the `uid` is held by a
+ * stream the same opener opened, so a `uid` is no bearer, and the answer is the same for a `uid`
+ * that another caller holds and one that nobody holds. The 503 is empty like the 400: these
+ * routes' own refusals carry no body, so no problem code is thrown for it. Each refusal of
+ * `events` logs one `live.stream_refused` line with its `reason` and nothing else, never the
+ * `uid`, a user ID, a guest browser's ID or a network.
  */
 const MAX_UID_LENGTH = 64
 const MAX_CHANNEL_LENGTH = 128
@@ -114,18 +121,28 @@ function logRefusal(ctx: HttpContext, reason: RefusalReason) {
   ctx.logger.info({ event: 'live.stream_refused', reason }, 'a live stream request was refused')
 }
 
-// The owner of a stream: the signed-in user. Chat part C3 adds the guest's chat cookie as a second kind of opener.
-function openerOf(ctx: HttpContext): string | null {
-  const user = ctx.auth.user
-  return user ? `user:${user.id}` : null
+/*
+ * The owner of a stream: `user:{id}` for a signed-in user, else `guest:{visitorId}` for the guest
+ * browser that a well-formed `dn_chat` cookie names, else null. One read of `chat_visitors` at
+ * most, and none for a user or for a cookie that is not well-formed.
+ */
+async function openerOf(ctx: HttpContext): Promise<string | null> {
+  const customer = await chatCustomer(ctx)
+  if (!customer) return null
+  return customer.kind === 'user' ? `user:${customer.userId}` : `guest:${customer.visitorId}`
 }
 
 /*
  * The checks of an `events` request, in the order of docs/06 §2.5 "Streams". The registry
  * records the stream in the call that admits it, so a request that passes is already counted
  * when the library opens the stream, and one that is refused has recorded nothing. Exported
- * for the two tests of T-OPS-028 that call it with a fake context: a request whose connection
- * has already closed, and a drain that begins while the setting is read.
+ * for the tests of T-OPS-028 that call it with a fake context: a request whose connection
+ * closes, and a drain that begins, while the setting or the opener is read.
+ *
+ * The opener is read last, once the process is not draining and chat is on, and it is the
+ * request's last wait: after it come the drain check, the closed-connection check, the answer for
+ * a caller with no opener and the registry's call, with no `await` between them, so that nothing
+ * can change between a check and the record.
  */
 export async function openStream(ctx: HttpContext, next: NextFn) {
   const { request, response } = ctx
@@ -137,19 +154,24 @@ export async function openStream(ctx: HttpContext, next: NextFn) {
     logRefusal(ctx, 'chat_disabled')
     return response.serviceUnavailable()
   }
-  // A SIGTERM may have arrived while the setting was read.
+  // A SIGTERM may have arrived while the setting was read: no read of the opener starts then.
+  if (liveDraining()) {
+    logRefusal(ctx, 'draining')
+    return response.serviceUnavailable()
+  }
+  const opener = await openerOf(ctx)
+  // A SIGTERM may have arrived while the opener was read.
   if (liveDraining()) {
     logRefusal(ctx, 'draining')
     return response.serviceUnavailable()
   }
   /*
-   * The client may have gone while the session or the setting was read. Its response has emitted
-   * `close` and will not again, so the library, which forgets a stream on that event, would keep
-   * the stream for good: a ghost that takes a ping every 30 seconds and sits outside both caps. A
-   * closed request gets nothing, no stream and no log line: there is nobody to answer.
+   * The client may have gone while the session, the setting or the opener was read. Its response
+   * has emitted `close` and will not again, so the library, which forgets a stream on that event,
+   * would keep the stream for good: a ghost that takes a ping every 30 seconds and sits outside
+   * both caps. A closed request gets nothing, no stream and no log line: there is nobody to answer.
    */
   if (response.response.destroyed) return
-  const opener = openerOf(ctx)
   if (opener === null) {
     logRefusal(ctx, 'no_opener')
     return response.badRequest()
@@ -174,13 +196,17 @@ export async function openStream(ctx: HttpContext, next: NextFn) {
   return next()
 }
 
-// Refuses with the empty 400 a `uid` that is not held by an open stream of the calling user, or any `uid` when nobody is signed in.
-function ownStreamOnly(ctx: HttpContext, next: NextFn) {
-  const opener = openerOf(ctx)
+/*
+ * Refuses with the empty 400 a `uid` that is not held by an open stream of the calling opener: one
+ * that nobody holds (checked first, so a made-up `uid` costs no read), one that another opener
+ * holds, and any `uid` from a caller who is neither signed in nor a known guest browser.
+ */
+async function ownStreamOnly(ctx: HttpContext, next: NextFn) {
   const uid = ctx.request.input('uid')
-  if (opener === null || typeof uid !== 'string' || liveStreamOpener(uid) !== opener) {
-    return ctx.response.badRequest()
-  }
+  if (typeof uid !== 'string' || liveStreamOpener(uid) === null) return ctx.response.badRequest()
+  const opener = await openerOf(ctx)
+  // Held again after the read: the stream may have closed meanwhile.
+  if (opener === null || liveStreamOpener(uid) !== opener) return ctx.response.badRequest()
   return next()
 }
 
