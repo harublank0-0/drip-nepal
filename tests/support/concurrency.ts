@@ -6,8 +6,9 @@ import type { OwnerShop } from '#tests/support/shops'
 /*
  * Helpers of the concurrency suite, whose tests commit for real (docs/10
  * §3.1): a wait for a request to block on a row lock, so a race does not
- * depend on timing, the race itself, and the removal of an owner's shop
- * with its catalog and stock after a test.
+ * depend on timing, the race itself, the removal of an owner's shop
+ * with its catalog and stock after a test, and the removal of the guest
+ * sessions that a test's visits made.
  */
 
 /*
@@ -96,4 +97,25 @@ export async function purgeOwnerShop(shop: OwnerShop) {
     await trx.rollback()
     throw error
   }
+}
+
+/*
+ * The guest sessions in the table now. A test that makes a guest visit the server takes this
+ * first and passes it to `removeSessions` afterwards: a guest session has no user, so nothing
+ * else says whose it is.
+ */
+export async function anonymousSessionIds() {
+  const rows = await db
+    .connection(MIGRATOR_CONNECTION)
+    .from('sessions')
+    .whereNull('user_id')
+    .select('id')
+  return new Set(rows.map((row) => row.id as string))
+}
+
+// Deletes, as the migrator, the guest sessions made since `before` was taken; those in `before` stay.
+export async function removeSessions(before: ReadonlySet<string>) {
+  const made = [...(await anonymousSessionIds())].filter((id) => !before.has(id))
+  if (made.length === 0) return
+  await db.connection(MIGRATOR_CONNECTION).from('sessions').whereIn('id', made).delete()
 }

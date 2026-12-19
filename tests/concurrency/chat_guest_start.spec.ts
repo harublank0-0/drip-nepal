@@ -11,10 +11,18 @@ import {
 } from '#modules/messaging/actions/start_conversation'
 import { chatTokenHash, newChatToken } from '#modules/messaging/queries'
 import { clientNetwork, rateLimitKey, rateLimiter } from '#modules/platform/rate_limits'
-import { pointsOf } from '#tests/support/chat_guests'
-import { commitWhileWaiting, purgeOwnerShop } from '#tests/support/concurrency'
+import { readChatEnabled, resetChatEnabledCache } from '#modules/platform/settings'
+import { callWith, chatCookies, pointsOf } from '#tests/support/chat_guests'
+import { forgetMade, setSetting, visitor as guestClient } from '#tests/support/checkout'
+import {
+  anonymousSessionIds,
+  commitWhileWaiting,
+  purgeOwnerShop,
+  removeSessions,
+} from '#tests/support/concurrency'
 import { MIGRATOR_CONNECTION } from '#tests/support/database'
 import { forgetKeys, randomIPv4 } from '#tests/support/identity'
+import { captureLogs, writtenAs } from '#tests/support/logs'
 import { insertVisitor } from '#tests/support/schema_rows'
 import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
 
@@ -22,8 +30,9 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  * The races of a guest's first start, committed for real on separate connections (docs/10 §3.3;
  * docs/06 §13.8 "Guests", §9.1; 04a §14.4 "Locks", §14.6; chat part C3). Each round builds its own
  * active shop and its own browser token, calls the action directly so that every call is a
- * request of its own, and deletes what it committed (`removeRound`). A deadlock, a constraint
- * error or any other rejection fails the round, unless the test says it is the answer.
+ * request of its own (the test of a failed start goes over HTTP, since it is about the exception
+ * handler), and deletes what it committed (`removeRound`). A deadlock, a constraint error or any
+ * other rejection fails the round, unless the test says it is the answer.
  *
  * - T-SHOP-019, two first starts at once with one cookie that no row holds yet: the second
  *   `INSERT … ON CONFLICT (token_hash) DO NOTHING` waits for the first, then both meet one
@@ -42,6 +51,14 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  * - T-SEC-046, a known browser whose row is deleted while its start waits (a sign-in deletes it,
  *   chat part C3's second pull request): the start holds the row `FOR KEY SHARE`, so the delete
  *   waits, or when the delete came first the start answers 401, and no conversation or point is left.
+ * - T-SHOP-019, a guest's start that fails with an unexpected database error, over HTTP so that
+ *   the exception handler runs: a CHECK that refuses the typed name, or the typed text, is added
+ *   as the migrator for the length of the request only (the app role owns no table, so a test
+ *   in the functional suite's transaction cannot add one). The start answers 500 `INTERNAL`,
+ *   sets no cookie, leaves no browser row, conversation or message of the round, and gives its
+ *   points back; PostgreSQL quotes the failing row in the `detail` of its error, and what the
+ *   logger writes for the request, and the answer, hold neither the name, the email nor the text.
+ *   `chat_enabled` is on for the test and put back, with the page cache of the setting.
  */
 
 const ROUNDS = 5
@@ -375,4 +392,119 @@ test.group('T-SEC-046 a guest’s start while its browser row goes', () => {
       await removeRound(made)
     }
   })
+})
+
+/*
+ * What a guest types is a name, an email and a text. When a start fails with an error nobody
+ * expected, the handler logs the error in full (docs/09 §5.4), and PostgreSQL's own error quotes
+ * the failing row in its `detail`, so the values reach the log unless the logger's redaction
+ * (`err.detail`, docs/09 §7.2) holds.
+ */
+const TYPED = {
+  name: 'Quentin Quincunx',
+  email: 'quentin.quincunx@example.com',
+  text: 'Does the quartz kurta come in a quilted weave?',
+}
+const REFUSING_CHECK = 'zz_refuse_typed_start'
+const START = '/api/v1/conversations'
+
+test.group('T-SHOP-019 a guest’s start that fails with an unexpected error', () => {
+  test(
+    'T-SHOP-019 a start whose {table} row the database refuses is 500 INTERNAL, leaves nothing of the round, and the log holds no name, email or message text'
+  )
+    .with([
+      {
+        table: 'conversations',
+        refuses: `guest_name <> '${TYPED.name}'`,
+        quoted: [TYPED.name, TYPED.email],
+      },
+      {
+        table: 'conversation_messages',
+        refuses: `body <> '${TYPED.text}'`,
+        quoted: [TYPED.text],
+      },
+    ])
+    .run(async ({ assert }, { table, refuses, quoted }) => {
+      const sessionsBefore = await anonymousSessionIds()
+      const made = await newRound()
+      // Each is set once the set-up has made it, so the clean-up undoes what was made and nothing else.
+      let chatWasOn: boolean | undefined
+      try {
+        chatWasOn = await readChatEnabled()
+        await setSetting('chat_enabled', true)
+        resetChatEnabledCache()
+        const client = await guestClient()
+        const network = clientNetwork(client.ip)
+
+        const migrator = db.connection(MIGRATOR_CONNECTION)
+        let response: Awaited<ReturnType<typeof callWith>> | undefined
+        let lines: Awaited<ReturnType<typeof captureLogs>> = []
+        try {
+          await migrator.rawQuery(
+            `ALTER TABLE ${table} ADD CONSTRAINT ${REFUSING_CHECK} CHECK (${refuses}) NOT VALID`
+          )
+          lines = await captureLogs(async () => {
+            response = await callWith(client, made.token, 'POST', START, {
+              shop_slug: made.shop.slug,
+              entry_point: 'cart',
+              item: null,
+              client_message_id: randomUUID(),
+              body: TYPED.text,
+              guest: { name: TYPED.name, email: TYPED.email, age_confirmed: true },
+            })
+          })
+        } finally {
+          // Dropped as soon as the request is over, and also when it or the set-up threw.
+          await migrator.rawQuery(
+            `ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${REFUSING_CHECK}`
+          )
+        }
+
+        assert.equal(response?.status, 500, response?.text)
+        assert.equal(response?.body.code, 'INTERNAL')
+        assert.lengthOf(chatCookies(response!), 0)
+        // Nothing of this round: its shop, its browser's token, its points. Other rows are not looked at.
+        assert.lengthOf(await db.from('conversations').where('shop_id', made.shop.shopId), 0)
+        assert.lengthOf(
+          await db.from('conversation_messages').where('shop_id', made.shop.shopId),
+          0
+        )
+        assert.lengthOf(await db.from('chat_visitors').where('token_hash', made.tokenHash), 0)
+        assert.equal((await pointsOf('chat_start_guest', made.hex)) ?? 0, 0, 'the browser’s point')
+        assert.equal(
+          (await pointsOf('chat_start_guest_ip', network)) ?? 0,
+          0,
+          'the network’s point'
+        )
+
+        const failure = lines.find((line) => line.message === 'http.error')
+        assert.isDefined(failure)
+        assert.equal(failure!.level, 'error')
+        assert.equal(failure!.fields.sqlstate, '23514')
+        // The test can fail: the error the code logged quotes the row it refused.
+        const detail = String((failure!.fields.err as { detail?: unknown }).detail)
+        for (const value of quoted) assert.include(detail, value)
+
+        // What the logger writes does not, and neither does the answer.
+        const output = writtenAs(lines)
+        assert.include(output, 'http.error')
+        for (const value of [TYPED.name, TYPED.email, TYPED.text]) {
+          assert.notInclude(output, value)
+          assert.notInclude(response!.text, value)
+        }
+      } finally {
+        // Nested, so a clean-up that throws cannot skip the setting or the committed rows.
+        try {
+          if (chatWasOn !== undefined) await setSetting('chat_enabled', chatWasOn)
+          resetChatEnabledCache()
+        } finally {
+          try {
+            await removeRound(made)
+          } finally {
+            await forgetMade()
+            await removeSessions(sessionsBefore)
+          }
+        }
+      }
+    })
 })
