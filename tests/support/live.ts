@@ -17,7 +17,10 @@ import { forgetKeys, randomIPv4, type Guest } from '#tests/support/identity'
  * Since chat part C2 the event stream opens for a signed-in user, with
  * `chat_enabled` on (docs/06 §2.5), so `withStream` takes a signed-in client
  * (`signedInAs`, `newSignedInUser`) and a test that opens one switches chat on
- * first (`chatSwitchedOn`, as a group hook).
+ * first (`chatSwitchedOn`, as a group hook). Since chat part C3 it opens for a
+ * guest browser too: `withStream` then takes the headers that carry its `dn_chat`
+ * cookie (`withChatCookie` in tests/support/chat_guests.ts), which it sends with
+ * the stream and with each subscribe.
  *
  * Every request is made from the client's own network, sent as
  * `X-Forwarded-For` (loopback is a trusted proxy, config/app.ts), and
@@ -87,17 +90,19 @@ export type LiveStream = {
 
 /*
  * Opens `client`'s event stream with a new uid, runs `run` with it, and
- * closes the stream afterwards, also when `run` throws.
+ * closes the stream afterwards, also when `run` throws. `options.headers` are sent with the
+ * stream and with the stream's subscribes: a guest's `Cookie` header, for one.
  */
 export async function withStream<T>(
   client: Guest,
-  run: (stream: LiveStream) => Promise<T>
+  run: (stream: LiveStream) => Promise<T>,
+  options: { headers?: Record<string, string> } = {}
 ): Promise<T> {
   const uid = randomUUID()
   const controller = new AbortController()
   try {
     const response = await client.browser.request(`/__transmit/events?uid=${uid}`, {
-      headers: { 'X-Forwarded-For': client.ip, 'Accept': 'text/event-stream' },
+      headers: { 'X-Forwarded-For': client.ip, 'Accept': 'text/event-stream', ...options.headers },
       signal: controller.signal,
     })
     if (response.status !== 200) throw new Error(`the event stream answered ${response.status}`)
@@ -113,7 +118,11 @@ export async function withStream<T>(
       async subscribe(channel) {
         const answer = await client.browser.request('/__transmit/subscribe', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': client.ip },
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Forwarded-For': client.ip,
+            ...options.headers,
+          },
           body: JSON.stringify({ uid, channel }),
         })
         return { status: answer.status, text: await answer.text() }

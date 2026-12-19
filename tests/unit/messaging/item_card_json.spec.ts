@@ -12,6 +12,11 @@ import { messageJson } from '#transformers/messaging/message_json'
 
 const MEDIA = 'https://media.example.test/bucket'
 
+// A signed-in customer reading, the account an order card is checked against, and a guest browser
+// whose session lists one placed order.
+const CUSTOMER = { side: 'customer', userId: '01939b10-5c2e-7a41-9b3d-2f6e8a1c4d70' } as const
+const GUEST = { side: 'guest', trackable: new Set(['DN-4K7Q2M9']) } as const
+
 const listing: NonNullable<ProductCardSource['listing']> = {
   slug: 'linen-kurta',
   publicId: '7K3M9QXA',
@@ -26,11 +31,7 @@ test.group('T-SHOP-016 itemCardJson', () => {
   test('T-SHOP-016 a listed product in stock is live, with its page, widest image of at most 640 px and lowest price as Money', ({
     assert,
   }) => {
-    const card = itemCardJson(
-      { type: 'product', title: 'Linen kurta', listing },
-      { side: 'customer' },
-      MEDIA
-    )
+    const card = itemCardJson({ type: 'product', title: 'Linen kurta', listing }, CUSTOMER, MEDIA)
     assert.deepEqual(card, {
       type: 'product',
       title: 'Linen kurta',
@@ -56,7 +57,7 @@ test.group('T-SHOP-016 itemCardJson', () => {
   test('T-SHOP-016 a product that is not listed is unavailable: the title only', ({ assert }) => {
     const card = itemCardJson(
       { type: 'product', title: 'Linen kurta', listing: null },
-      { side: 'customer' },
+      CUSTOMER,
       MEDIA
     )
     assert.deepEqual(card, {
@@ -69,22 +70,45 @@ test.group('T-SHOP-016 itemCardJson', () => {
     })
   })
 
-  test('T-SHOP-016 an order card links the reader’s own page', ({ assert }) => {
-    const order = {
+  test('T-SHOP-016 an order card links the reader’s own page, or nothing', ({ assert }) => {
+    const account = {
       type: 'order',
       orderNumber: 'DN-4K7Q2M9',
       shopOrderNumber: 'DN-4K7Q2M9-2',
+      customerUserId: CUSTOMER.userId,
     } as const
-    assert.deepEqual(itemCardJson(order, { side: 'customer' }, MEDIA), {
+    const guestOrder = { ...account, customerUserId: null } as const
+    const card = (url: string | null) => ({
       type: 'order',
       shop_order_number: 'DN-4K7Q2M9-2',
-      url: '/account/orders/DN-4K7Q2M9',
+      url,
     })
-    assert.deepEqual(itemCardJson(order, { side: 'shop', shopSlug: 'kathmandu-threads' }, MEDIA), {
-      type: 'order',
-      shop_order_number: 'DN-4K7Q2M9-2',
-      url: '/seller/kathmandu-threads/orders/DN-4K7Q2M9-2',
-    })
+
+    // The account's own order links its page; a guest order, or another account's, links nothing.
+    assert.deepEqual(itemCardJson(account, CUSTOMER, MEDIA), card('/account/orders/DN-4K7Q2M9'))
+    assert.deepEqual(itemCardJson(guestOrder, CUSTOMER, MEDIA), card(null))
+    assert.deepEqual(
+      itemCardJson(account, { side: 'customer', userId: 'someone-else' }, MEDIA),
+      card(null)
+    )
+    // A guest's browser links a guest order its session lists, once it does; never an account's.
+    assert.deepEqual(itemCardJson(guestOrder, GUEST, MEDIA), card('/track/DN-4K7Q2M9'))
+    assert.deepEqual(
+      itemCardJson(guestOrder, { side: 'guest', trackable: new Set() }, MEDIA),
+      card(null)
+    )
+    assert.deepEqual(
+      itemCardJson({ ...guestOrder, orderNumber: 'DN-ZZZZZZZ' }, GUEST, MEDIA),
+      card(null)
+    )
+    assert.deepEqual(itemCardJson(account, GUEST, MEDIA), card(null))
+    // The shop's side is unchanged, whoever the customer is.
+    for (const order of [account, guestOrder]) {
+      assert.deepEqual(
+        itemCardJson(order, { side: 'shop', shopSlug: 'kathmandu-threads' }, MEDIA),
+        card('/seller/kathmandu-threads/orders/DN-4K7Q2M9-2')
+      )
+    }
   })
 })
 
@@ -109,8 +133,13 @@ test.group('T-SHOP-016 messageJson', () => {
 
   test('T-SHOP-016 a card message holds the card and no text', ({ assert }) => {
     const card = itemCardJson(
-      { type: 'order', orderNumber: 'DN-4K7Q2M9', shopOrderNumber: 'DN-4K7Q2M9-1' },
-      { side: 'customer' },
+      {
+        type: 'order',
+        orderNumber: 'DN-4K7Q2M9',
+        shopOrderNumber: 'DN-4K7Q2M9-1',
+        customerUserId: CUSTOMER.userId,
+      },
+      CUSTOMER,
       MEDIA
     )
     const json = messageJson(

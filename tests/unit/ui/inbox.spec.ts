@@ -45,7 +45,7 @@ const row = (
   extra: Partial<ShopConversation> = {}
 ): ShopConversation => ({
   id,
-  customer: { display_name: `Customer ${id}` },
+  customer: { display_name: `Customer ${id}`, is_guest: false },
   started_from: 'product',
   last_message_at: at(minute),
   last_message_preview: `Message of ${id}`,

@@ -9,6 +9,7 @@ import { clientNetwork } from '#modules/platform/rate_limits'
 import { readChatEnabled } from '#modules/platform/settings'
 import { Browser } from '#tests/support/browser'
 import { setSetting } from '#tests/support/checkout'
+import { anonymousSessionIds } from '#tests/support/concurrency'
 import { MIGRATOR_CONNECTION } from '#tests/support/database'
 import {
   LOG_IN_PATH,
@@ -174,16 +175,6 @@ async function readToEnd(reader: ReadableStreamDefaultReader<Uint8Array>, signal
   } catch {
     return signal.aborted ? 'aborted' : 'error'
   }
-}
-
-// The guest sessions in the table; the process under test adds one when the test visits it.
-async function anonymousSessionIds() {
-  const rows = await db
-    .connection(MIGRATOR_CONNECTION)
-    .from('sessions')
-    .whereNull('user_id')
-    .select('id')
-  return new Set(rows.map((row) => row.id as string))
 }
 
 const PREFIX = 'conc-shutdown-'

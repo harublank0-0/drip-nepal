@@ -1,14 +1,17 @@
 import db from '@adonisjs/lucid/services/db'
+import type { QueryClientContract } from '@adonisjs/lucid/types/database'
 import { memberRoutesOpen } from '#shared/ui/shop_access'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { chatProductCards, type ChatProductCard } from '#modules/catalog/queries'
+import type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
 import { customerDisplayName } from '#modules/messaging/domain/display_name'
 import type {
   ConversationStartedFrom,
   MessageAuthorSide,
   MessageKind,
 } from '#modules/messaging/domain/vocabularies'
-import { chatOrderCards } from '#modules/orders/queries'
+import { whereCustomer } from '#modules/messaging/internal/customer_scope'
+import { chatOrderCards, type ChatOrderCard } from '#modules/orders/queries'
 import { shopMay } from '#modules/shops/permissions'
 import { sellerContextById } from '#modules/shops/queries'
 
@@ -20,8 +23,18 @@ import { sellerContextById } from '#modules/shops/queries'
  * part C2, the reads of the conversation tables: whether a conversation is in
  * the caller's scope, one message, a conversation's messages, and the
  * customer's and the shop's lists of conversations, with the live values of
- * their item cards.
+ * their item cards. Since chat part C3 the customer is a `ChatCustomer`, a
+ * signed-in user or a guest browser, and `whereCustomer` is the one rule that
+ * says which conversations it reaches (docs/07 §4.6). The pure parts that the
+ * controllers need, the type and the chat cookie's token, are re-exported from here.
  */
+export type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
+export {
+  CHAT_COOKIE,
+  CHAT_COOKIE_DAYS,
+  chatTokenHash,
+  newChatToken,
+} from '#modules/messaging/domain/chat_token'
 
 // The channel a shop's seller follows to hear that its inbox changed. The
 // signal carries IDs only, never message text (docs/07 §4.5).
@@ -55,12 +68,31 @@ export type ConversationMessageRow = {
 }
 
 /*
- * Whose conversations a read or a read mark may reach: the customer's own, or
- * the shop's (the shop resolved from the path, never from input). The scope is
- * in the query itself, so a message of another customer's or another shop's
- * conversation is simply not found (docs/07 §4.6, T-SEC-006; T-SEC-001).
+ * Whose conversations a read or a read mark may reach: the customer's own
+ * (`whereCustomer`: the signed-in user's account, or a guest browser's
+ * conversations), or the shop's (the shop resolved from the path, never from
+ * input). The scope is in the query itself, so a message of another
+ * customer's or another shop's conversation is simply not found (docs/07
+ * §4.6, T-SEC-006, T-SEC-046; T-SEC-001).
  */
-export type ConversationScope = { customerUserId: string } | { shopId: string }
+export type ConversationScope = { customer: ChatCustomer } | { shopId: string }
+
+/*
+ * The guest browser a `dn_chat` token hash names, or null: no row holds it (not used yet, made up,
+ * or deleted). The controllers' one read of a guest's identity, on the unique key
+ * `chat_visitors_token_hash_key` (docs/04a §14.6; 07 §3.2). `verifiedEmail` is the email the
+ * browser has proved, lower-cased, or null.
+ */
+export async function visitorByTokenHash(
+  hash: Buffer
+): Promise<{ id: string; verifiedEmail: string | null } | null> {
+  const row: { id: string; verified_email: string | null } | null = await db
+    .from('chat_visitors')
+    .where('token_hash', hash)
+    .select('id', 'verified_email')
+    .first()
+  return row ? { id: row.id, verifiedEmail: row.verified_email } : null
+}
 
 // A row of `conversation_messages`, as `ConversationMessageRow` holds it.
 const MESSAGE_COLUMNS = [
@@ -98,40 +130,93 @@ const sortKey = (column: string) =>
   db.raw(`to_char(?? AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS sort_key`, [column])
 
 /*
- * A message of a conversation by its ID, within `scope`, or null. The controllers of
- * `startConversation`, `sendMessage` and `sendShopMessage` read the message the action wrote or
- * found, to answer it.
+ * A message of a conversation by its ID, within `scope`, or null. The actions `startConversation`
+ * and `sendMessage` read the message they wrote or found, in their own transaction (`client`),
+ * with the customer's scope, so that a conversation that leaves the customer after the commit
+ * cannot turn their answer into an error; the controller of `sendShopMessage` reads the message
+ * its action wrote, with the shop's scope.
  */
 export async function conversationMessage(
   scope: ConversationScope,
   conversationId: string,
-  messageId: string
+  messageId: string,
+  options: { client?: QueryClientContract } = {}
 ): Promise<ConversationMessageRow | null> {
-  const query = db
+  const client: QueryClientContract = options.client ?? db.connection()
+  const query = client
     .from('conversation_messages as m')
     .join('conversations as c', 'c.id', 'm.conversation_id')
     .where('m.id', messageId)
     .where('m.conversation_id', conversationId)
-  if ('customerUserId' in scope) query.where('c.customer_user_id', scope.customerUserId)
+  if ('customer' in scope) whereCustomer(query, scope.customer, 'c')
   else query.where('c.shop_id', scope.shopId)
   const row = await query.select(...MESSAGE_COLUMNS).first()
   return row ? messageRow(row) : null
 }
 
 /*
+ * The message a retry of `startConversation` asks for (docs/06 §13.8: a `client_message_id` that
+ * one of the customer's conversations with the shop already holds), or null. One statement: the
+ * message is read through its conversation, in the customer's scope (`whereCustomer`, 07 §4.6,
+ * T-SEC-046), so another customer's or another browser's message with the same key is not found,
+ * and a conversation that leaves the customer a moment later cannot turn the answer into an
+ * error. `conversations_customer_idx`, `conversations_visitor_idx` and `conversations_guest_email_idx`
+ * find the customer's conversations, of which the shop's are kept (C3 may give a pair two), and
+ * `conversation_messages_client_key` the message in each.
+ */
+export async function repeatedStartMessage(
+  customer: ChatCustomer,
+  shopId: string,
+  clientMessageId: string
+): Promise<{ conversationId: string; message: ConversationMessageRow } | null> {
+  const query = db
+    .from('conversation_messages as m')
+    .join('conversations as c', 'c.id', 'm.conversation_id')
+    .where('c.shop_id', shopId)
+    .where('m.client_message_id', clientMessageId)
+  whereCustomer(query, customer, 'c')
+  const row = await query.select(...MESSAGE_COLUMNS, 'm.conversation_id').first()
+  return row ? { conversationId: row.conversation_id as string, message: messageRow(row) } : null
+}
+
+/*
+ * Whether `customer` reaches a conversation with the shop (any one: the newest is what a start
+ * reuses). A plain read, in the customer's scope (`whereCustomer`, 07 §4.6, T-SEC-046), for the
+ * start's limits: a guest that already has a conversation to reuse takes no point (06 §9.1,
+ * ruling R12). It proves nothing for a write, which finds its conversation under the row's lock.
+ */
+export async function hasConversationWith(
+  customer: ChatCustomer,
+  shopId: string
+): Promise<boolean> {
+  const query = db.from('conversations as c').where('c.shop_id', shopId)
+  whereCustomer(query, customer, 'c')
+  const row = await query.select('c.id').first()
+  return row !== null
+}
+
+/*
  * The conversation `conversationId` when `scope` reaches it, or null: another customer's, another
- * shop's and an unknown ID are the same null (docs/07 §4.6, T-SEC-006; T-SEC-001), which the
- * caller, `conversationMessages` or `markConversationRead`, answers as an unknown ID.
- * `customer_user_id` and `shop_id` never change, so a plain read before the write that follows is
- * enough.
+ * shop's and an unknown ID are the same null (docs/07 §4.6, T-SEC-006, T-SEC-046; T-SEC-001), which
+ * the caller answers as an unknown ID. A conversation can change hands: chat part C3 moves a
+ * guest's chats into an account, and a verified owner's message takes a chat over from the browser
+ * that started it (docs/07 §4.6), so a read that is not under the row's lock proves nothing for
+ * the write that follows. A write finds the conversation with `lock` in its own transaction
+ * (`client`), `SELECT … FOR UPDATE`, and does everything else under that lock: a caller that lost
+ * the conversation meanwhile waits for the row, then finds nothing (the row is checked against the
+ * scope again once the lock is granted, `READ COMMITTED`). Without `lock` it is a plain read, for
+ * a caller that only reads.
  */
 export async function conversationInScope(
   scope: ConversationScope,
-  conversationId: string
+  conversationId: string,
+  options: { client?: QueryClientContract; lock?: boolean } = {}
 ): Promise<{ id: string; shopId: string } | null> {
-  const query = db.from('conversations').where('id', conversationId)
-  if ('customerUserId' in scope) query.where('customer_user_id', scope.customerUserId)
+  const client: QueryClientContract = options.client ?? db.connection()
+  const query = client.from('conversations').where('id', conversationId)
+  if ('customer' in scope) whereCustomer(query, scope.customer)
   else query.where('shop_id', scope.shopId)
+  if (options.lock) query.forUpdate()
   const row: { id: string; shop_id: string } | null = await query.select('id', 'shop_id').first()
   return row ? { id: row.id, shopId: row.shop_id } : null
 }
@@ -144,8 +229,9 @@ export async function conversationInScope(
  */
 // A product card: the title, and the product's `product_listings` row, or null when it is not listed now.
 export type ProductCardSource = { type: 'product' } & ChatProductCard
-// An order card: the parent order's number, `DN-XXXXXXX`, since the customer's page is the order's, not the package's.
-export type OrderCardSource = { type: 'order'; orderNumber: string; shopOrderNumber: string }
+// An order card: the parent order's number, `DN-XXXXXXX`, since the customer's page is the order's,
+// not the package's, and its account (null for a guest's order), which says whose page that is.
+export type OrderCardSource = { type: 'order' } & ChatOrderCard
 export type ItemCardSource = ProductCardSource | OrderCardSource
 
 type CardRef = { productId: string | null; shopOrderId: string | null }
@@ -184,9 +270,11 @@ export type ConversationMessageWithItem = ConversationMessageRow & { item: ItemC
  * `conversation_messages_conversation_idx`, read backwards (`listConversationMessages`, and the
  * shop's list of chat part C2; docs/06 §6.2, §13.8). `seek` is the last row's `created_at`, as
  * RFC 3339 UTC with microseconds, and its ID; `last` is set only when an older page exists. The
- * conversation is found within `scope` first, in its own query, so another customer's or another
- * shop's answers null whatever the cursor, and an empty page is not mistaken for it. A card
- * comes with its live values, read for the whole page at once.
+ * messages are read through the conversation in `scope`, in the same statement, so a caller that
+ * lost the conversation meanwhile reads none of them. An empty page is then asked once more,
+ * whether `scope` reaches the conversation: another customer's or another shop's conversation
+ * and an unknown ID answer null whatever the cursor, and a page past the oldest message is empty
+ * and not null. A card comes with its live values, read for the whole page at once.
  */
 export async function conversationMessages(
   scope: ConversationScope,
@@ -196,15 +284,17 @@ export async function conversationMessages(
   items: ConversationMessageWithItem[]
   last: { key: string; id: string } | null
 } | null> {
-  if (!(await conversationInScope(scope, conversationId))) return null
   const query = db
     .from('conversation_messages as m')
+    .join('conversations as c', 'c.id', 'm.conversation_id')
     .where('m.conversation_id', conversationId)
     .select(...MESSAGE_COLUMNS)
     .select(sortKey('m.created_at'))
     .orderBy('m.created_at', 'desc')
     .orderBy('m.id', 'desc')
     .limit(filters.limit + 1)
+  if ('customer' in scope) whereCustomer(query, scope.customer, 'c')
+  else query.where('c.shop_id', scope.shopId)
   if (filters.seek) {
     query.whereRaw('(m.created_at, m.id) < (?::timestamptz, ?::uuid)', [
       filters.seek.key,
@@ -212,6 +302,7 @@ export async function conversationMessages(
     ])
   }
   const rows: (Parameters<typeof messageRow>[0] & { sort_key: string })[] = await query
+  if (rows.length === 0 && !(await conversationInScope(scope, conversationId))) return null
   const page = rows.slice(0, filters.limit)
   const last = rows.length > filters.limit ? page[page.length - 1] : null
   const cardOf = await cardResolver(
@@ -276,17 +367,19 @@ export type CustomerConversationRow = {
 }
 
 /*
- * The customer's conversations, newest message first by `(last_message_at, id)` on
- * `conversations_customer_idx` (`listMyConversations`; docs/06 §6.2, §13.8). `customer_user_id` is
- * in the query itself (07 §4.6, T-SEC-006), and `shopSlug`, when given, keeps one shop's, by its
- * current slug in any status (the column is `citext`). `seek` and `last` are as for the messages.
+ * The customer's conversations, newest message first by `(last_message_at, id)`: on
+ * `conversations_customer_idx` for a signed-in user, on `conversations_visitor_idx` and
+ * `conversations_guest_email_idx` for a guest (`listMyConversations`; docs/06 §6.2, §13.8). The
+ * customer's rule, `whereCustomer`, is in the query itself (07 §4.6, T-SEC-006, T-SEC-046), and
+ * `shopSlug`, when given, keeps one shop's, by its current slug in any status (the column is
+ * `citext`). `seek` and `last` are as for the messages.
  * `unread` is the comparison of the two stored times, so the microseconds count: a shop message
  * is unread when the customer has no read mark or the mark is older. The preview is the newest
  * text message's first 120 characters, cut in SQL so that it counts code points as the body's
  * length does, and the card is the newest `item` row, both through the messages' index.
  */
 export async function myConversations(filters: {
-  customerUserId: string
+  customer: ChatCustomer
   shopSlug?: string
   limit: number
   seek: { key: string; id: string } | null
@@ -298,7 +391,6 @@ export async function myConversations(filters: {
     .from('conversations as c')
     .join('shops as s', 's.id', 'c.shop_id')
     .joinRaw(LATEST_CARD_JOIN)
-    .where('c.customer_user_id', filters.customerUserId)
     .select(
       'c.id',
       'c.started_from',
@@ -315,6 +407,7 @@ export async function myConversations(filters: {
     .orderBy('c.last_message_at', 'desc')
     .orderBy('c.id', 'desc')
     .limit(filters.limit + 1)
+  whereCustomer(query, filters.customer, 'c')
   if (filters.shopSlug !== undefined) query.where('s.slug', filters.shopSlug)
   if (filters.seek) {
     query.whereRaw('(c.last_message_at, c.id) < (?::timestamptz, ?::uuid)', [
@@ -356,19 +449,19 @@ export async function myConversations(filters: {
 }
 
 /*
- * What the shared `chat` prop shows a signed-in customer (docs/09 §13.12 rule 12): how many of
- * their conversations hold a shop message they have not read (`unread`, `CUSTOMER_UNREAD_SQL`,
- * the list's own rule) and how many they have at all (`total`, which says whether the Messages
- * entry shows). One query, and `customer_user_id` is in it, so only the caller's own
- * conversations count (docs/07 §4.6, T-SEC-006). It names no shop and no message, and runs on
- * `conversations_customer_idx`.
+ * What the shared `chat` prop shows a customer (docs/09 §13.12 rule 12): how many of their
+ * conversations hold a shop message they have not read (`unread`, `CUSTOMER_UNREAD_SQL`, the
+ * list's own rule) and how many they have at all (`total`, which says whether the Messages entry
+ * shows). One query, and `whereCustomer` is in it, so only the caller's own conversations count
+ * (docs/07 §4.6, T-SEC-006, T-SEC-046). It names no shop and no message, and runs on the list's
+ * indexes.
  */
 export async function customerChatSummary(
-  userId: string
+  customer: ChatCustomer
 ): Promise<{ unread: number; total: number }> {
-  const row: { unread: number; total: number } | null = await db
-    .from('conversations as c')
-    .where('c.customer_user_id', userId)
+  const query = db.from('conversations as c')
+  whereCustomer(query, customer, 'c')
+  const row: { unread: number; total: number } | null = await query
     .select(db.raw('count(*)::int AS total'))
     .select(db.raw(CUSTOMER_UNREAD_COUNT))
     .first()
@@ -377,15 +470,18 @@ export async function customerChatSummary(
 
 /*
  * One conversation as its shop lists it (`listShopConversations`; 04a §14.4; 07 §5.2 rule 5): the
- * customer as a display name and nothing else of them, where it started, the time of its newest
- * message, a preview, whether a customer message is newer than the shop's read mark, the time the
- * customer has read up to ("Seen") and the newest card with its live values. The row holds no
- * user ID, email, phone or address: the name is made in `shopConversations` from `users.full_name`,
- * the one column it reads of `users`, and `full_name` goes no further.
+ * customer as a display name and whether they are a guest, and nothing else of them; where it
+ * started, the time of its newest message, a preview, whether a customer message is newer than the
+ * shop's read mark, the time the customer has read up to ("Seen") and the newest card with its live
+ * values. The row holds no user ID, email, phone or address, and none of a guest's browser or
+ * email: the name is made in `shopConversations` from `users.full_name` for an account, or is the
+ * `guest_name` the guest typed, exactly as typed, and these are the only customer columns it reads.
  */
 export type ShopConversationRow = {
   id: string
   customerDisplayName: string
+  // True when the name is one a guest typed (07 §5.2 rule 5); the shop is told, since nothing checks it.
+  customerIsGuest: boolean
   startedFrom: ConversationStartedFrom
   lastMessageAt: Date
   lastMessagePreview: string | null
@@ -406,9 +502,12 @@ const SHOP_UNREAD_COLUMN = `${SHOP_UNREAD_SQL} AS unread`
  * index scan filters. `seek` and `last` are as for the messages. `unread` is the comparison of
  * the two stored times, so the microseconds count; every conversation holds the customer's first
  * message (`last_customer_message_at` is NOT NULL), so a shop that never read is unread. The
- * preview and the card are the customer's (`PREVIEW_SQL`, `LATEST_CARD_JOIN`), and the name is
- * `customerDisplayName` of `users.full_name`: a customer without a name, such as an anonymised
- * account, is "Customer".
+ * preview and the card are the customer's (`PREVIEW_SQL`, `LATEST_CARD_JOIN`). The customer is
+ * an account (a left join, since a guest's conversation has none) or a guest: an account's name is
+ * `customerDisplayName` of `users.full_name`, and a customer without a name, such as an anonymised
+ * account, is "Customer"; a guest's is `guest_name` as typed, never shortened, and `is_guest` is
+ * true exactly when it is set (`conversations_customer_check` sets it for a conversation without an
+ * account and for no other). So the list holds every conversation `shopUnreadConversations` counts.
  */
 export async function shopConversations(filters: {
   shopId: string
@@ -423,7 +522,7 @@ export async function shopConversations(filters: {
 }> {
   const query = db
     .from('conversations as c')
-    .join('users as u', 'u.id', 'c.customer_user_id')
+    .leftJoin('users as u', 'u.id', 'c.customer_user_id')
     .joinRaw(LATEST_CARD_JOIN)
     .where('c.shop_id', filters.shopId)
     .select(
@@ -431,6 +530,7 @@ export async function shopConversations(filters: {
       'c.started_from',
       'c.last_message_at',
       'c.customer_read_at',
+      'c.guest_name',
       'u.full_name',
       'card.product_id',
       'card.shop_order_id'
@@ -454,6 +554,7 @@ export async function shopConversations(filters: {
     started_from: ConversationStartedFrom
     last_message_at: Date
     customer_read_at: Date | null
+    guest_name: string | null
     full_name: string | null
     product_id: string | null
     shop_order_id: string | null
@@ -469,7 +570,9 @@ export async function shopConversations(filters: {
   return {
     items: page.map((row) => ({
       id: row.id,
-      customerDisplayName: customerDisplayName(row.full_name),
+      customerDisplayName:
+        row.guest_name === null ? customerDisplayName(row.full_name) : row.guest_name,
+      customerIsGuest: row.guest_name !== null,
       startedFrom: row.started_from,
       lastMessageAt: row.last_message_at,
       lastMessagePreview: row.preview,
@@ -538,27 +641,25 @@ export async function shopInboxFollowable(userId: string, shopId: string) {
 const LOWER_CASE_UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/
 
 /*
- * Whether `userId` may follow the channel of conversation `conversationId` (docs/07 §4.8 "The
- * conversation channel"; T-SHOP-018): true only for the conversation's own signed-in customer, so
- * a shop member, the shop's owner included, is refused here and follows the shop's channel
- * instead. Chat part C3 adds the guest's chat cookie. The ID must be a UUID in lower case: the
+ * Whether `customer` may follow the channel of conversation `conversationId` (docs/07 §4.8 "The
+ * conversation channel"; T-SHOP-018): true only for the conversation's own customer, by
+ * `whereCustomer`, so a shop member, the shop's owner included, is refused here and follows the
+ * shop's channel instead. The ID must be a UUID in lower case: the
  * signals are published under PostgreSQL's own text, so a channel in upper case would be a
  * subscription that never hears anything, and the same check keeps a malformed value from reaching
  * a query that PostgreSQL would refuse. Another customer's conversation, an unknown ID and a
  * malformed one all answer false alike, so the answer does not say which IDs exist (T-SEC-006).
- * The row is read with `customer_user_id` in the query itself, as every customer read is; no shop
+ * The row is read with `whereCustomer` in the query itself, as every customer read is; no shop
  * status matters, since a customer may read and follow their chats with a shop that has stopped
  * selling.
  */
 export async function conversationFollowable(
-  userId: string,
+  customer: ChatCustomer,
   conversationId: string
 ): Promise<boolean> {
   if (!LOWER_CASE_UUID.test(conversationId)) return false
-  const row = await db
-    .from('conversations')
-    .where({ id: conversationId, customer_user_id: userId })
-    .select('id')
-    .first()
+  const query = db.from('conversations').where('id', conversationId)
+  whereCustomer(query, customer)
+  const row = await query.select('id').first()
   return Boolean(row)
 }

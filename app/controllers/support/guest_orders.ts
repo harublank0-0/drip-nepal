@@ -17,10 +17,11 @@ import { SESSION_KEYS } from '#controllers/support/session'
  * - `SESSION_KEYS.trackedOrders` (`tracked_orders`): the orders this browser
  *   LOOKED UP, by number and phone (`lookupOrder`, R1-S part 5a) or by the
  *   signed link of a guest's order email (`/track/open/{token}`, part 5b):
- *   both record the number (`rememberTrackedOrder`), and only the tracking page `/track/{number}` reads
- *   it (`trackedMayRead`). A lookup proves that the buyer knows the number and
- *   the phone, not that this browser placed the order, so it never opens the
- *   order-complete page or the checkout recovery, and it never pushes a placed
+ *   both record the number (`rememberTrackedOrder`), and only the tracking page `/track/{number}`
+ *   (`trackedMayRead`) and, since chat part C3, a guest's chat read it (`trackedOrderNumbers`: the
+ *   order a guest attaches to a chat, and the card's link to the tracking page). A lookup proves
+ *   that the buyer knows the number and the phone, not that this browser placed the order, so it
+ *   never opens the order-complete page or the checkout recovery, and it never pushes a placed
  *   order off the first list.
  * - Each list is the newest `GUEST_ORDERS_KEPT` numbers, oldest first
  *   (`withGuestOrder`). A value that is not an array of strings counts as
@@ -66,6 +67,11 @@ export function rememberTrackedOrder(ctx: HttpContext, number: string) {
 // The numbers this session placed, oldest first; none for a session that placed no order.
 export function guestOrderNumbers(ctx: HttpContext): string[] {
   return listOf(ctx, SESSION_KEYS.guestOrders)
+}
+
+// The numbers this session looked up, oldest first; none for a session that looked up no order.
+export function trackedOrderNumbers(ctx: HttpContext): string[] {
+  return listOf(ctx, SESSION_KEYS.trackedOrders)
 }
 
 // Whether this session placed the guest order `number`.

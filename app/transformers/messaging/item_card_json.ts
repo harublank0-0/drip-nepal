@@ -19,16 +19,27 @@ import { money } from '#transformers/catalog/storefront_transformer'
  *   `url`, `image` and `price` null. Where no public bucket is set up (tests,
  *   `MEDIA_PUBLIC_URL` empty) a listed product's `src` is empty, as the
  *   storefront's own cards give it.
- * - An order card: the shop order's number and the reader's own page for it,
- *   `/account/orders/{orderNumber}` for the customer, `/seller/{shopSlug}/orders/{shopOrderNumber}`
- *   for the shop.
+ * - An order card: the shop order's number and the reader's own page for it, or null when the
+ *   reader has none (chat part C3; openapi `ChatItemCard`): `/account/orders/{orderNumber}` for a
+ *   signed-in customer, and only for an order of their own account; `/track/{orderNumber}` for a
+ *   guest, only for a guest order whose number this browser's session still lists
+ *   (`CardReader.trackable`, from the controller: the numbers it placed and looked up);
+ *   `/seller/{shopSlug}/orders/{shopOrderNumber}` for the shop. A guest's card for an order the
+ *   session no longer lists, or one that has since moved into an account, links nothing.
  */
 
 // What the card is made from: the reads of the module (`ItemCardSource`), whose types these re-export.
 export type { ItemCardSource, OrderCardSource, ProductCardSource }
 
-// Who reads the card: the customer, or the shop (whose slug is in the page's address).
-export type CardReader = { side: 'customer' } | { side: 'shop'; shopSlug: string }
+/*
+ * Who reads the card: a signed-in customer (`userId`), a guest browser (`trackable`: the order
+ * numbers its session lists, which the controller reads from it), or the shop (whose slug is in the
+ * page's address).
+ */
+export type CardReader =
+  | { side: 'customer'; userId: string }
+  | { side: 'guest'; trackable: ReadonlySet<string> }
+  | { side: 'shop'; shopSlug: string }
 
 export type ChatItemCardJson =
   | {
@@ -39,7 +50,21 @@ export type ChatItemCardJson =
       price: ReturnType<typeof money> | null
       availability: 'live' | 'sold_out' | 'unavailable'
     }
-  | { type: 'order'; shop_order_number: string; url: string }
+  | { type: 'order'; shop_order_number: string; url: string | null }
+
+// The reader's own page for an order card, or null when they have none.
+function orderUrl(card: OrderCardSource, reader: CardReader): string | null {
+  switch (reader.side) {
+    case 'customer':
+      return card.customerUserId === reader.userId ? `/account/orders/${card.orderNumber}` : null
+    case 'guest':
+      return card.customerUserId === null && reader.trackable.has(card.orderNumber)
+        ? `/track/${card.orderNumber}`
+        : null
+    case 'shop':
+      return `/seller/${reader.shopSlug}/orders/${card.shopOrderNumber}`
+  }
+}
 
 export function itemCardJson(
   card: ItemCardSource,
@@ -50,10 +75,7 @@ export function itemCardJson(
     return {
       type: 'order',
       shop_order_number: card.shopOrderNumber,
-      url:
-        reader.side === 'customer'
-          ? `/account/orders/${card.orderNumber}`
-          : `/seller/${reader.shopSlug}/orders/${card.shopOrderNumber}`,
+      url: orderUrl(card, reader),
     }
   }
   const { listing } = card

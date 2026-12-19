@@ -5,7 +5,8 @@ import db from '@adonisjs/lucid/services/db'
  * `chatEnabled`, `#modules/platform/settings`): a clock the test moves, and a
  * database that cannot be reached. The caches are per process and outlive a
  * test's rolled-back transaction, so a spec that uses these also resets them
- * before and after each test.
+ * before and after each test. `countReads` and `fromTables` count the queries a
+ * piece of code makes, or tell which tables it asks for.
  */
 
 // A clock the test moves: `Date.now` reads it until `restore` is called.
@@ -64,6 +65,29 @@ export function countReads() {
     restore: () => {
       if (own) db.connection = original
       else Reflect.deleteProperty(db, 'connection')
+    },
+  }
+}
+
+/*
+ * Records the table of every `db.from(table)` until `restore` is called, in order, so that a test
+ * can tell whether one read happened among the others that a request makes (a session's, a
+ * limit's) without counting those. Only reads written as `db.from('table')` are seen, which is
+ * how `visitorByTokenHash` reads `chat_visitors`; the read runs as it would have run.
+ */
+export function fromTables() {
+  const own = Object.hasOwn(db, 'from')
+  const original = db.from
+  const seen: string[] = []
+  db.from = ((table: unknown, ...rest: unknown[]) => {
+    if (typeof table === 'string') seen.push(table)
+    return (original as (...asked: unknown[]) => unknown).call(db, table, ...rest)
+  }) as typeof db.from
+  return {
+    seen,
+    restore: () => {
+      if (own) db.from = original
+      else Reflect.deleteProperty(db, 'from')
     },
   }
 }

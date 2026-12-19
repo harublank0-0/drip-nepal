@@ -3,9 +3,11 @@ import type { HttpContext } from '@adonisjs/core/http'
 import logger from '@adonisjs/core/services/logger'
 import { UserFactory } from '#database/factories/user_factory'
 import { chatProp } from '#middleware/inertia_middleware'
+import { CHAT_COOKIE, newChatToken } from '#modules/messaging/queries'
 import { chatEnabled, resetChatEnabledCache } from '#modules/platform/settings'
 import type { SellerContext } from '#modules/shops/queries'
 import { testBrowser, type Browser } from '#tests/support/browser'
+import { chatVisitor, guestChat, type ChatVisitor } from '#tests/support/chat_guests'
 import { setSetting } from '#tests/support/checkout'
 import { minutesAgo, signIn, staffUser } from '#tests/support/courier_http'
 import { chatSwitchedOn } from '#tests/support/live'
@@ -20,25 +22,33 @@ import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
  * `InertiaMiddleware.share()`
  * gives every page.
  *
- * - T-SHOP-016, the customer's side: a guest gets no counts; a signed-in customer on a storefront or
- *   account page gets `unread`, the number of their conversations with a shop message newer than
- *   `customer_read_at` (or one they never read), and `has_conversations`, whether they have one;
- *   only their own conversations count; on seller and admin pages these stay `null` and `false`,
- *   whoever the user is.
+ * - T-SHOP-016, the customer's side: a visitor with no known `dn_chat` cookie gets no counts; a
+ *   signed-in customer on a storefront or account page gets `unread`, the number of their
+ *   conversations with a shop message newer than `customer_read_at` (or one they never read), and
+ *   `has_conversations`, whether they have one; only their own conversations count; on seller and
+ *   admin pages these stay `null` and `false`, whoever the user is.
+ * - T-SHOP-016, a guest (chat part C3): a guest browser that a well-formed `dn_chat` cookie names
+ *   gets the same counts for its own conversations, and the prop never says it is a guest; a
+ *   signed-in user whose browser also holds a guest's cookie gets the account's counts only; a
+ *   context without `auth`, or one on which `silent_auth` has not looked for the user, gets no counts
+ *   and reads nothing, however known its cookie, since a signed-in person's browser must not pass
+ *   for a guest's.
  * - T-SHOP-017, the shop's side: on a seller page, `shop_unread` is the number of the shop's
  *   conversations with a customer message newer than `shop_read_at` (or one the shop never
  *   read), for the owner, a manager and an order fulfiller; a catalog editor and a viewer get
  *   `null`, so do the pages of a shop whose status closes the Messages page, and another shop's
  *   conversations never count.
  * - Both: while `chat_enabled` is off the prop is `{ enabled: false }` with no counts and no chat
- *   query; a render makes one query at most (none for a guest, on admin pages, or for a seller
- *   without the permission), and a failed read serves the counts as empty, with `enabled` as it
- *   was, and logs `inertia.chat_failed` once, by the error's class and nothing else.
+ *   query; a render makes one query at most (none for a visitor without a cookie, on admin pages,
+ *   or for a seller without the permission), two for a guest browser (its row, then the counts), and
+ *   a failed read, a guest's included, serves the counts as empty, with `enabled` as it was, and
+ *   logs `inertia.chat_failed` once, by the error's class and nothing else.
  *
- * The page's HTML answers are read as props (`Browser.props`); the query counts and the failed
- * read call `chatProp` with a context of the fields it reads, since a count of queries needs the
- * setting's cache warm and the request's other queries out of the way. The setting's cache
- * outlives a rolled-back test, so each test resets it before and after.
+ * The page's HTML answers are read as props (`Browser.props`), a guest's with the cookie in the
+ * browser's jar; the query counts and the failed read call `chatProp` with a context of the fields
+ * it reads, since a count of queries needs the setting's cache warm and the request's other
+ * queries out of the way. The setting's cache outlives a rolled-back test, so each test resets it
+ * before and after.
  */
 
 const NO_COUNTS = {
@@ -95,17 +105,58 @@ function conversation(shopId: string, customerUserId: string, times: Times) {
 }
 
 /*
- * The fields `chatProp` reads of a request: the path, the signed-in user and the shop
- * `seller_context` resolved. The real logger stands in for the request's, so the lines it writes
- * can be captured.
+ * The fields `chatProp` reads of a request: the path, the `dn_chat` cookie (`cookie`), the
+ * signed-in user, whether `silent_auth` has looked for one (`looked`, as `auth.authenticationAttempted`
+ * says; it has, unless a test says not), a request that has no `auth` at all (`noAuth`, as a
+ * 404 page has) and the shop `seller_context` resolved. The real logger stands in for the request's,
+ * so the lines it writes can be captured.
  */
-function context(url: string, fields: { userId?: string; shop?: SellerContext } = {}) {
+function context(
+  url: string,
+  fields: {
+    userId?: string
+    shop?: SellerContext
+    cookie?: unknown
+    looked?: boolean
+    noAuth?: boolean
+  } = {}
+) {
   return {
-    request: { url: () => url },
-    auth: { user: fields.userId ? { id: fields.userId } : undefined },
+    request: { url: () => url, plainCookie: () => fields.cookie },
+    auth: fields.noAuth
+      ? undefined
+      : {
+          user: fields.userId ? { id: fields.userId } : undefined,
+          authenticationAttempted: fields.looked ?? true,
+        },
     shop: fields.shop,
     logger,
   } as unknown as HttpContext
+}
+
+// A browser holding a guest's `dn_chat` cookie, as a page request from the guest carries it.
+function browserOf(visitor: ChatVisitor) {
+  const browser = testBrowser()
+  browser.setCookie(CHAT_COOKIE, visitor.token)
+  return browser
+}
+
+/*
+ * A conversation of a guest browser with `shopId`, with the times the way `conversation` makes
+ * them for an account: the guest's message at `customer`, the shop's at `shop` once it answered,
+ * and the guest's mark at `customerRead`.
+ */
+function guestConversation(shopId: string, visitorId: string, times: Times) {
+  const shopAt = times.shop ?? null
+  const last = shopAt && shopAt > times.customer ? shopAt : times.customer
+  return guestChat(shopId, {
+    started_visitor_id: visitorId,
+    last_message_at: last,
+    last_customer_message_at: times.customer,
+    last_shop_message_at: shopAt,
+    customer_read_at: times.customerRead ?? null,
+    shop_read_at: times.shopRead ?? null,
+  })
 }
 
 function sellerContext(shopId: string, values: Partial<SellerContext> = {}): SellerContext {
@@ -273,6 +324,190 @@ test.group('T-SHOP-016 the shared chat prop for a customer', (group) => {
   })
 })
 
+test.group('T-SHOP-016 the shared chat prop for a guest browser', (group) => {
+  group.each.setup(chatSwitchedOn)
+
+  test('T-SHOP-016 a guest browser with a known cookie gets the counts of its own conversations, and nothing in the prop says it is a guest', async ({
+    assert,
+  }) => {
+    const mine = await chatVisitor()
+    const other = await chatVisitor()
+    const answered = ago(10)
+    const shops = [await insertShop(), await insertShop(), await insertShop(), await insertShop()]
+    // The shop answered and the guest never read it: unread.
+    await guestConversation(shops[0], mine.id, { customer: ago(60), shop: answered })
+    // The shop answered after the guest's mark: unread.
+    await guestConversation(shops[1], mine.id, {
+      customer: ago(60),
+      shop: answered,
+      customerRead: ago(30),
+    })
+    // The guest read the shop's answer, at its own time: not unread.
+    await guestConversation(shops[2], mine.id, {
+      customer: ago(60),
+      shop: answered,
+      customerRead: answered,
+    })
+    // Another browser's unread conversation does not count.
+    await guestConversation(shops[3], other.id, { customer: ago(60), shop: answered })
+
+    const counts = {
+      enabled: true,
+      unread: 2,
+      has_conversations: true,
+      shop_unread: null,
+      shop_channel: null,
+    }
+    assert.deepEqual(await chatOn(browserOf(mine), '/'), counts)
+    assert.deepEqual(await chatOn(browserOf(mine), '/men'), counts)
+    // A browser with a known cookie and no conversation of its own has the entry's flag off.
+    assert.deepEqual(await chatOn(browserOf(await chatVisitor()), '/'), {
+      ...NO_COUNTS,
+      unread: 0,
+    })
+  })
+
+  test('T-SHOP-016 a cookie that names no browser, or none at all, gets no counts', async ({
+    assert,
+  }) => {
+    const known = await chatVisitor()
+    await guestConversation(await insertShop(), known.id, { customer: ago(60), shop: ago(5) })
+    // A token of the right form that no row holds.
+    const madeUp = testBrowser()
+    madeUp.setCookie(CHAT_COOKIE, newChatToken())
+    const malformed = testBrowser()
+    malformed.setCookie(CHAT_COOKIE, 'not-a-token')
+    for (const browser of [madeUp, malformed, testBrowser()]) {
+      assert.deepEqual(await chatOn(browser, '/'), NO_COUNTS)
+    }
+    // The control: the same page with the known cookie has counts.
+    assert.equal(((await chatOn(browserOf(known), '/')) as { unread: number }).unread, 1)
+  })
+
+  test('T-SHOP-016 a signed-in customer whose browser also holds a guest’s cookie gets the account’s counts only', async ({
+    assert,
+  }) => {
+    const guest = await chatVisitor()
+    const { userId, browser } = await newCustomer()
+    await guestConversation(await insertShop(), guest.id, { customer: ago(60), shop: ago(5) })
+    browser.setCookie(CHAT_COOKIE, guest.token)
+
+    // The guest's unread conversation is not the account's.
+    assert.deepEqual(await chatOn(browser, '/'), {
+      enabled: true,
+      unread: 0,
+      has_conversations: false,
+      shop_unread: null,
+      shop_channel: null,
+    })
+    await conversation(await insertShop(), userId, { customer: ago(60), shop: ago(5) })
+    assert.deepEqual(await chatOn(browser, '/'), {
+      enabled: true,
+      unread: 1,
+      has_conversations: true,
+      shop_unread: null,
+      shop_channel: null,
+    })
+  })
+
+  test('T-SHOP-016 a guest browser’s counts stay out of seller and admin pages', async ({
+    assert,
+  }) => {
+    const guest = await chatVisitor()
+    await guestConversation(await insertShop(), guest.id, { customer: ago(60), shop: ago(5) })
+    await chatEnabled()
+    for (const path of ['/seller/a-shop/orders', '/admin/logistics']) {
+      const prop = await chatProp(context(path, { cookie: guest.token }))
+      assert.deepEqual(prop, NO_COUNTS, path)
+    }
+    // The control: the same cookie on a storefront page has its count.
+    const storefront = await chatProp(context('/', { cookie: guest.token }))
+    assert.equal(storefront.unread, 1)
+  })
+
+  test('T-SHOP-016 a page rendered before silent_auth looked for the user, or with no auth at all, gets no counts and reads nothing', async ({
+    assert,
+  }) => {
+    const guest = await chatVisitor()
+    await guestConversation(await insertShop(), guest.id, { customer: ago(60), shop: ago(5) })
+    await chatEnabled()
+    const asked = async (fields: Parameters<typeof context>[1]) => {
+      const counting = countReads()
+      try {
+        const prop = await chatProp(context('/', fields))
+        return { prop, reads: counting.state.reads }
+      } finally {
+        counting.restore()
+      }
+    }
+
+    // The control: once `silent_auth` has looked and found no user, the known cookie counts.
+    const looked = await asked({ cookie: guest.token })
+    assert.equal(looked.prop.unread, 1)
+    assert.equal(looked.reads, 2)
+
+    // A request refused before `silent_auth`, and the 404 page of an unknown URL, have not looked.
+    for (const [label, fields] of [
+      ['auth that has attempted nothing', { cookie: guest.token, looked: false }],
+      ['no auth at all', { cookie: guest.token, noAuth: true }],
+    ] as const) {
+      const { prop, reads } = await asked(fields)
+      assert.deepEqual(prop, NO_COUNTS, label)
+      assert.equal(reads, 0, label)
+    }
+  })
+
+  test('T-SHOP-016 a guest’s render makes two queries, the browser’s row and the counts; none without a well-formed cookie, and one for a user whatever cookie the browser holds', async ({
+    assert,
+  }) => {
+    const guest = await chatVisitor()
+    const userId = await insertUser()
+    await guestConversation(await insertShop(), guest.id, { customer: ago(60), shop: ago(5) })
+    await chatEnabled()
+    const asked = async (fields: Parameters<typeof context>[1]) => {
+      const counting = countReads()
+      try {
+        await chatProp(context('/', fields))
+        return counting.state.reads
+      } finally {
+        counting.restore()
+      }
+    }
+
+    assert.equal(await asked({ cookie: guest.token }), 2, 'a known browser')
+    assert.equal(await asked({ cookie: newChatToken() }), 1, 'a token no row holds: the row only')
+    for (const cookie of [undefined, null, '', 'abc', 'x'.repeat(44), 42]) {
+      assert.equal(await asked({ cookie }), 0, `the cookie ${JSON.stringify(cookie)}`)
+    }
+    assert.equal(await asked({ userId, cookie: guest.token }), 1, 'a user: the counts only')
+  })
+
+  test('T-SHOP-016 a failed read for a guest serves no counts, keeps enabled, and logs one line with the error class only', async ({
+    assert,
+  }) => {
+    const guest = await chatVisitor()
+    await chatEnabled()
+    const failing = failReads()
+    try {
+      let prop: unknown
+      const lines = await captureLogs(async () => {
+        prop = await chatProp(context('/', { cookie: guest.token }))
+      })
+      assert.deepEqual(prop, NO_COUNTS)
+      const failures = lines.filter((line) => line.fields.event === 'inertia.chat_failed')
+      assert.lengthOf(failures, 1)
+      assert.equal(failures[0].level, 'error')
+      assert.deepEqual(failures[0].fields, { event: 'inertia.chat_failed', error_class: 'Error' })
+      const text = JSON.stringify(failures)
+      assert.notInclude(text, '10.0.0.7')
+      assert.notInclude(text, guest.token)
+      assert.notInclude(text, guest.id)
+    } finally {
+      failing.restore()
+    }
+  })
+})
+
 type StatusCase = { status: string; actor: SellerContext['actor']; shown: boolean }
 
 // The `messages_view` gate: `active` and `suspended` for every member, `pending_review` and `rejected` for the owner, never `closed`.
@@ -320,6 +555,26 @@ test.group('T-SHOP-017 the shared chat prop for a shop', (group) => {
     assert.equal(
       ((await chatOn(owner, `/seller/${shop.slug}/settings`)) as { shop_unread: number })
         .shop_unread,
+      2
+    )
+  })
+
+  test('T-SHOP-017 shop_unread counts a guest’s conversation as it counts an account’s, and not one the shop has read', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const owner = await signIn(shop.ownerId)
+    const unreadGuest = await chatVisitor()
+    const readGuest = await chatVisitor()
+    await conversation(shop.shopId, await insertUser(), { customer: ago(60) })
+    // The shop never read a guest's: unread.
+    await guestConversation(shop.shopId, unreadGuest.id, { customer: ago(60) })
+    // The shop read up to the other guest's message, at its own time: not unread.
+    const wrote = ago(10)
+    await guestConversation(shop.shopId, readGuest.id, { customer: wrote, shopRead: wrote })
+
+    assert.equal(
+      ((await chatOn(owner, `/seller/${shop.slug}`)) as { shop_unread: number }).shop_unread,
       2
     )
   })
@@ -435,7 +690,7 @@ test.group(
       }
     })
 
-    test('T-SHOP-016 a render makes one chat query at most: none for a guest, on admin pages or for a seller without the permission', async ({
+    test('T-SHOP-016 a render makes one chat query at most: none for a visitor without a cookie, on admin pages or for a seller without the permission', async ({
       assert,
     }) => {
       await setSetting('chat_enabled', true)
@@ -452,7 +707,7 @@ test.group(
         }
       }
 
-      assert.equal(await asked('/', {}), 0, 'a guest')
+      assert.equal(await asked('/', {}), 0, 'a visitor without a cookie')
       assert.equal(await asked('/', { userId }), 1, 'a customer on a storefront page')
       assert.equal(await asked('/account', { userId }), 1, 'a customer on an account page')
       assert.equal(await asked('/admin/logistics', { userId }), 0, 'an admin page')

@@ -213,6 +213,7 @@ const VOCABULARIES: Record<string, Vocabulary> = {
 // The child → parent pairs of docs/04 §2.6, the only cascading foreign keys.
 const CASCADES = [
   'cart_items → carts',
+  'chat_email_codes → chat_visitors',
   'conversation_messages → conversations',
   'product_listings → products',
   'variant_option_values → product_variants',

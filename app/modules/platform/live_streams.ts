@@ -16,15 +16,15 @@ import { InvariantViolation } from '#exceptions/programming_errors'
  * Everything is in memory, per process: one web process holds every stream
  * (ADR-0021, docs/03 D1), and a stream cannot outlive its process. The registry
  * imports nothing from `identity` or `shops`: an opener is a string the route
- * builds (`user:{id}`; chat part C3 adds `visitor:…`), and a network is the
- * string `clientNetwork` gives.
+ * builds (`user:{id}` for a signed-in user, `guest:{visitorId}` for a guest browser), and a
+ * network is the string `clientNetwork` gives.
  *
  * Nothing here logs a `uid`, an opener or a network (docs/09 §7.3): the one line
  * the registry writes is the count, `live.streams`, of numbers only.
  */
 
 export const LIVE_STREAM_LIMITS = {
-  // Open streams for one opener, that is one signed-in user [Assumption].
+  // Open streams for one opener, that is one signed-in user or one guest browser [Assumption].
   perOpener: 20,
   // Open streams for one client network [Assumption].
   perNetwork: 100,

@@ -11,13 +11,16 @@ import { resetChatEnabledCache } from '#modules/platform/settings'
 import { INBOX_COMPONENT, INBOX_PROPS, reloadProps } from '#shared/ui/inbox'
 import { testBrowser } from '#tests/support/browser'
 import { insertAccountOrder, setSetting } from '#tests/support/checkout'
+import { verifiedVisitor } from '#tests/support/chat_guests'
 import { send, signIn } from '#tests/support/courier_http'
 import { randomIPv4, type Guest } from '#tests/support/identity'
 import { cacheControl, html, visit, type Page } from '#tests/support/inertia_pages'
 import { chatSwitchedOn } from '#tests/support/live'
 import {
   CIPHERTEXT,
+  guestMessageValues,
   insertConversation,
+  insertGuestConversation,
   insertShop,
   messageValues,
   next,
@@ -51,7 +54,10 @@ import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
  *   page with no data in its props.
  * - T-SHOP-017, privacy (07 §5.2 rules 3 and 5): the page's own props, as JSON text, hold neither
  *   the customer's email, user ID, phone, address, full name nor another order, and no member's user
- *   ID; an order card links the shop's own order page and no link to `/shops/{slug}` exists.
+ *   ID; an order card links the shop's own order page and no link to `/shops/{slug}` exists. A
+ *   guest's conversation shows the name they typed with `is_guest` true, as the operations answer,
+ *   and the page, as a whole, holds neither their email, nor their browser's ID or token, nor the
+ *   email the browser has verified (chat part C3).
  * - T-SHOP-017 and 07 §3.4, `seller_seen_at`: a read mark sent with `X-Poll: 1` and a partial
  *   reload of the page's props with `X-Poll: 1`, which is what the page sends by itself after a
  *   signal, leave it as it was, as do the JSON reads; the same mark without the header, a visit and
@@ -730,6 +736,61 @@ test.group('T-SHOP-017 what the seller Messages page tells and never tells', (gr
       }
     )
     assert.notInclude(JSON.stringify(ownProps(view.page)), '/shops/')
+  })
+})
+
+test.group('T-SHOP-017 what the seller Messages page tells of a guest', (group) => {
+  group.each.setup(chatSwitchedOn)
+
+  test('T-SHOP-017 a guest’s conversation shows the name they typed and is_guest true, as the operations answer, and the page holds neither their email, their browser nor its verified email', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const owner = await member(shop.ownerId)
+    const proved = `proved-${randomUUID()}@example.com`
+    const typedEmail = `typed-${randomUUID()}@example.com`
+    const browser = await verifiedVisitor(proved)
+    const chat = await insertGuestConversation(shop.shopId, {
+      guest_name: 'Sita Kumari Shrestha',
+      guest_email: typedEmail,
+      started_visitor_id: browser.id,
+    })
+    await db.table('conversation_messages').insert(guestMessageValues(chat))
+
+    const list = await send(owner.browser, 'GET', listApi(shop.slug))
+    const thread = await send(owner.browser, 'GET', messagesApi(shop.slug, chat.id))
+    assert.equal(list.status, 200, list.text)
+    assert.equal(thread.status, 200, thread.text)
+    // As typed, not the "Sita K." an account would be.
+    assert.deepEqual(list.body.data[0].customer, {
+      display_name: 'Sita Kumari Shrestha',
+      is_guest: true,
+    })
+
+    for (const path of [pageOf(shop.slug), openPage(shop.slug, chat.id)]) {
+      const view = await html(owner, path)
+      assert.equal(view.status, 200, path)
+      assert.deepEqual(view.page?.props.conversations, list.body.data, path)
+      // The whole page, shared props included.
+      const text = JSON.stringify(view.page)
+      for (const secret of [typedEmail, proved, browser.id, browser.token]) {
+        assert.notInclude(text, secret, `${path}: ${secret}`)
+      }
+      assert.notInclude(text, browser.hash.toString('hex'), path)
+      for (const key of keysOf(ownProps(view.page))) {
+        assert.notMatch(
+          key,
+          /email|phone|user_id|address|author|visitor|verified/i,
+          `${path}: ${key}`
+        )
+      }
+    }
+    const open = await html(owner, openPage(shop.slug, chat.id))
+    assert.deepEqual(open.page?.props.conversation, list.body.data[0])
+    assert.deepEqual(open.page?.props.messages, {
+      items: thread.body.data,
+      next_cursor: thread.body.meta.next_cursor,
+    })
   })
 })
 

@@ -1,6 +1,7 @@
 import transmit from '@adonisjs/transmit/services/main'
 import logger from '@adonisjs/core/services/logger'
 import type { HttpContext } from '@adonisjs/core/http'
+import { chatCustomer } from '#controllers/support/chat_customer'
 import { SESSION_KEYS } from '#controllers/support/session'
 import { sellerSessionIdle } from '#modules/identity/queries'
 import {
@@ -58,23 +59,25 @@ async function authoriseShopInbox(ctx: HttpContext, params: Record<string, strin
 }
 
 /*
- * `chat/conversations/{conversationId}`: the conversation's own signed-in
- * customer and nobody else (docs/07 §4.8 "The conversation channel",
- * T-SHOP-018). The caller must be signed in and the ID in lower case, as for
- * the shop inbox; `conversationFollowable` then reads the conversation with
- * `customer_user_id` in the query, so another customer, an unknown ID and a
- * shop member, the shop's owner included, are refused alike (the members
- * follow the shop's channel instead). No seller session is read, since the
- * caller follows as a customer. Chat part C3 adds the guest's chat cookie.
+ * `chat/conversations/{conversationId}`: the conversation's own customer and nobody else (docs/07
+ * §4.8 "The conversation channel", T-SHOP-018): the signed-in user, whatever cookie the browser
+ * holds, or with no signed-in user the guest browser that the `dn_chat` cookie names
+ * (`chatCustomer`, which reads nothing for a user or for a cookie that is not well-formed). The ID
+ * must be in lower case, as for the shop inbox, and is checked first, so a channel that cannot name
+ * a conversation reads nothing. `conversationFollowable` then reads the conversation with
+ * `whereCustomer` in the query, so another customer, another guest, an unknown ID, and a shop
+ * member, the shop's owner included, are refused alike (the members follow the shop's channel
+ * instead, and a guest never follows it). No seller session is read, since the caller follows as a
+ * customer.
  */
 async function authoriseConversation(ctx: HttpContext, params: Record<string, string>) {
-  const user = ctx.auth.user
-  if (!user) return false
   const conversationId = params.conversationId
   if (typeof conversationId !== 'string' || conversationId !== conversationId.toLowerCase()) {
     return false
   }
-  return conversationFollowable(user.id, conversationId)
+  const customer = await chatCustomer(ctx)
+  if (!customer) return false
+  return conversationFollowable(customer, conversationId)
 }
 
 // The one table of channels that may be followed. A channel not matched by a pattern here is refused.

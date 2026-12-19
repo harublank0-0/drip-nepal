@@ -1,0 +1,968 @@
+import { randomUUID } from 'node:crypto'
+import { readdir, readFile } from 'node:fs/promises'
+import { join, relative } from 'node:path'
+import { setImmediate as nextTurn } from 'node:timers/promises'
+import { test } from '@japa/runner'
+import db from '@adonisjs/lucid/services/db'
+import transmit from '@adonisjs/transmit/services/main'
+import type { HttpContext } from '@adonisjs/core/http'
+import { runtime } from '#config/runtime'
+import { chatCustomer, renewChatCookie } from '#controllers/support/chat_customer'
+import { whereCustomer } from '#modules/messaging/internal/customer_scope'
+import { chatTokenHash, newChatToken, type ChatCustomer } from '#modules/messaging/queries'
+import { clientNetwork, rateLimiter, rateLimitKey } from '#modules/platform/rate_limits'
+import {
+  callWith,
+  chatCookies,
+  chatVisitor,
+  forgetChatGuests,
+  guestChat,
+  limitKeyOf,
+  pointsOf,
+  cookieValue,
+  verifiedVisitor,
+} from '#tests/support/chat_guests'
+import { call, customer, forgetMade, setSetting, visitor } from '#tests/support/checkout'
+import { activeShop } from '#tests/support/listings'
+import { insertConversation, messageValues } from '#tests/support/schema_rows'
+import { countReads, failReads } from '#tests/support/settings'
+
+/*
+ * Whose chat it is (docs/07 §3.2 "The chat cookie", §4.6 "Guests in chat"; docs/06 §9.1, §13.8
+ * "Guests"; 04a §14.4, §14.6; chat part C3): one rule, `whereCustomer`
+ * (app/modules/messaging/internal/customer_scope.ts), for the customer's five chat operations.
+ *
+ * - T-SEC-046, the rule: with conversations of an account and of guest browsers A and B, each of
+ *   `listMyConversations`, `listConversationMessages`, `sendMessage` and `markConversationRead`
+ *   reaches the caller's own and answers the others 404 with the body of an unknown ID, writing
+ *   nothing and sending no signal (T-SEC-006); a browser with a verified email reaches every guest
+ *   conversation under it and no account's; a signed-in user whose browser holds A's cookie reaches
+ *   the account's only, and the cookie is neither read, renewed nor charged; a conversation moved
+ *   into an account is no guest's any more; the SQL of the rule, and a source check that no other
+ *   file of `messaging` names the customer columns of a conversation.
+ * - T-SEC-046, the caller: a made-up or a malformed cookie answers 401 on all five, the made-up one
+ *   is kept, and only a first `listMyConversations` sets a cookie, with no row; `chat_guest` and
+ *   `chat_guest_ip` answer 429, before the 401, and a signed-in caller takes no point of either;
+ *   `chatCustomer` reads nothing for a user and nothing for a malformed cookie.
+ * - T-SHOP-019, what a guest's later writes do (the start itself is `guest_start.spec.ts`): a send
+ *   and a read mark that succeed renew the cookie with the same token, and move `last_seen_at` once
+ *   a day; a refused write and a read renew nothing; a failure to move `last_seen_at` never fails
+ *   the write; once a browser's row is deleted its cookie is 401 and a browser made later with
+ *   that token does not reach its conversations.
+ *
+ * Rows are made straight in the tables (tests/support/chat_guests.ts), so each test sends exactly
+ * the cookie it means to. The limiter store commits on its own connection, so each test deletes the
+ * keys it made (`forgetMade`, `forgetChatGuests`; docs/10 §3.3).
+ */
+
+const LIST = '/api/v1/conversations'
+const messagesPath = (conversationId: string) => `${LIST}/${conversationId}/messages`
+const readPath = (conversationId: string) => `${LIST}/${conversationId}/read`
+
+async function forgetAll() {
+  await forgetMade()
+  await forgetChatGuests()
+}
+
+type Signal = { channel: string; payload: unknown }
+
+// The chat signals Transmit broadcasts from now on; call `stop` in a `finally`.
+function listen() {
+  const seen: Signal[] = []
+  const stop = transmit.on('broadcast', (message) => {
+    if (message.channel.startsWith('chat/')) seen.push(message)
+  })
+  return { seen, stop }
+}
+
+// A problem body without its `request_id`, which differs per request.
+const withoutRequestId = (body: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(body).filter(([member]) => member !== 'request_id'))
+
+const idsOf = (body: { data: { id: string }[] }) => body.data.map((item) => item.id)
+
+const sendBody = (text = 'Is it still in stock?') => ({
+  client_message_id: randomUUID(),
+  body: text,
+})
+
+async function rowCount(table: string) {
+  const rows = await db.from(table).count('* as n')
+  return Number(rows[0].n)
+}
+
+// The times a read mark and a send move, as text so that the microseconds count.
+async function timesOf(...conversationIds: string[]) {
+  const rows: { id: string; read: string | null; last: string }[] = await db
+    .from('conversations')
+    .whereIn('id', conversationIds)
+    .orderBy('id')
+    .select('id', db.raw('customer_read_at::text AS read'), db.raw('last_message_at::text AS last'))
+  return rows
+}
+
+async function lastSeenOf(visitorId: string) {
+  const rows = await db
+    .from('chat_visitors')
+    .where('id', visitorId)
+    .select(db.raw('last_seen_at::text AS seen'))
+  return rows[0].seen as string
+}
+
+// Makes the browser's `last_seen_at` that long ago, as of the test's transaction.
+const seenAgo = (visitorId: string, interval: string) =>
+  db
+    .from('chat_visitors')
+    .where('id', visitorId)
+    .update({ last_seen_at: db.raw(`now() - interval '${interval}'`) })
+
+/*
+ * An account with a conversation, and guest browsers A and B with one each, in a shop that takes
+ * chats. `guest` is a browser of the test: it sends whichever cookie a call names.
+ */
+async function scene() {
+  const shop = await activeShop()
+  const { user, client: account } = await customer()
+  const mine = await insertConversation(shop.id, { customer_user_id: user.id })
+  const [mineMessage] = await db
+    .table('conversation_messages')
+    .insert(messageValues(mine))
+    .returning('id')
+  const a = await chatVisitor()
+  const b = await chatVisitor()
+  const ca = await guestChat(shop.id, { started_visitor_id: a.id })
+  const cb = await guestChat(shop.id, { started_visitor_id: b.id })
+  const guest = await visitor()
+  return { shop, user, account, mine, mineMessageId: mineMessage.id as string, a, b, ca, cb, guest }
+}
+
+test.group('T-SEC-046 whose chat it is', (group) => {
+  group.each.setup(async () => {
+    await setSetting('chat_enabled', true)
+  })
+  group.each.teardown(forgetAll)
+
+  test('T-SEC-046 a guest browser reaches its own conversation on all four operations; the others answer 404 with the body of an unknown ID, write nothing and send no signal [T-SEC-006]', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    const asA = (method: string, path: string, body?: unknown) =>
+      callWith(s.guest, s.a.token, method, path, body)
+
+    const list = await asA('GET', LIST)
+    assert.equal(list.status, 200, list.text)
+    assert.deepEqual(idsOf(list.body), [s.ca.id])
+    const messages = await asA('GET', messagesPath(s.ca.id))
+    assert.equal(messages.status, 200, messages.text)
+    assert.deepEqual(idsOf(messages.body), [s.ca.messageId])
+    const sent = await asA('POST', messagesPath(s.ca.id), sendBody())
+    assert.equal(sent.status, 201, sent.text)
+    // A guest has no user: the message is the customer side's, with no author.
+    const written = await db.from('conversation_messages').where('id', sent.body.data.id).first()
+    assert.equal(written.author_side, 'customer')
+    assert.isNull(written.author_user_id)
+    const marked = await asA('POST', readPath(s.ca.id), { last_message_id: sent.body.data.id })
+    assert.equal(marked.status, 204, marked.text)
+
+    const unknown = randomUUID()
+    const unknownMessages = await asA('GET', messagesPath(unknown))
+    const unknownSend = await asA('POST', messagesPath(unknown), sendBody())
+    const unknownMark = await asA('POST', readPath(unknown), { last_message_id: s.cb.messageId })
+    for (const answer of [unknownMessages, unknownSend, unknownMark]) {
+      assert.equal(answer.status, 404, answer.text)
+      assert.equal(answer.body.code, 'NOT_FOUND')
+    }
+
+    const before = {
+      messages: await rowCount('conversation_messages'),
+      times: await timesOf(s.mine.id, s.cb.id),
+    }
+    const { seen, stop } = listen()
+    try {
+      for (const [target, messageId] of [
+        [s.mine.id, s.mineMessageId],
+        [s.cb.id, s.cb.messageId],
+      ] as const) {
+        const refused = {
+          messages: await asA('GET', messagesPath(target)),
+          send: await asA('POST', messagesPath(target), sendBody('A private answer')),
+          mark: await asA('POST', readPath(target), { last_message_id: messageId }),
+        }
+        assert.equal(refused.messages.status, 404, refused.messages.text)
+        assert.deepEqual(
+          withoutRequestId(refused.messages.body),
+          withoutRequestId(unknownMessages.body)
+        )
+        assert.equal(refused.send.status, 404, refused.send.text)
+        assert.deepEqual(withoutRequestId(refused.send.body), withoutRequestId(unknownSend.body))
+        assert.equal(refused.mark.status, 404, refused.mark.text)
+        assert.deepEqual(withoutRequestId(refused.mark.body), withoutRequestId(unknownMark.body))
+      }
+      assert.equal(await rowCount('conversation_messages'), before.messages)
+      assert.deepEqual(await timesOf(s.mine.id, s.cb.id), before.times)
+      await nextTurn()
+      assert.lengthOf(seen, 0)
+    } finally {
+      stop()
+    }
+
+    // B sees only its own, and A's conversation is not in its list.
+    const listB = await callWith(s.guest, s.b.token, 'GET', LIST)
+    assert.deepEqual(idsOf(listB.body), [s.cb.id])
+    const peekB = await callWith(s.guest, s.b.token, 'GET', messagesPath(s.ca.id))
+    assert.equal(peekB.status, 404, peekB.text)
+    assert.notInclude(peekB.text, s.ca.id)
+  })
+
+  test('T-SEC-046 an ID in upper case is no way round the rule', async ({ assert }) => {
+    const s = await scene()
+    const asA = (method: string, path: string, body?: unknown) =>
+      callWith(s.guest, s.a.token, method, path, body)
+    const unknown = await asA('GET', messagesPath(randomUUID()))
+    const shouted = s.cb.id.toUpperCase()
+    assert.notEqual(shouted, s.cb.id)
+    const before = await rowCount('conversation_messages')
+
+    const messages = await asA('GET', messagesPath(shouted))
+    assert.equal(messages.status, 404, messages.text)
+    assert.deepEqual(withoutRequestId(messages.body), withoutRequestId(unknown.body))
+    const sent = await asA('POST', messagesPath(shouted), sendBody())
+    assert.equal(sent.status, 404, sent.text)
+    const marked = await asA('POST', readPath(shouted), { last_message_id: s.cb.messageId })
+    assert.equal(marked.status, 404, marked.text)
+    assert.equal(await rowCount('conversation_messages'), before)
+  })
+
+  test('T-SEC-046 a signed-in user whose browser holds a guest cookie reaches the account’s conversation only, and the cookie is neither read, renewed nor charged', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    await seenAgo(s.a.id, '2 days')
+    const seenBefore = await lastSeenOf(s.a.id)
+    const withA = (method: string, path: string, body?: unknown) =>
+      callWith(s.account, s.a.token, method, path, body)
+
+    const list = await withA('GET', LIST)
+    assert.equal(list.status, 200, list.text)
+    assert.deepEqual(idsOf(list.body), [s.mine.id])
+    const unknown = await withA('GET', messagesPath(randomUUID()))
+    const peek = await withA('GET', messagesPath(s.ca.id))
+    assert.equal(peek.status, 404, peek.text)
+    assert.deepEqual(withoutRequestId(peek.body), withoutRequestId(unknown.body))
+    const intrude = await withA('POST', messagesPath(s.ca.id), sendBody())
+    assert.equal(intrude.status, 404, intrude.text)
+    const mark = await withA('POST', readPath(s.ca.id), { last_message_id: s.ca.messageId })
+    assert.equal(mark.status, 404, mark.text)
+
+    const own = await withA('POST', messagesPath(s.mine.id), sendBody())
+    assert.equal(own.status, 201, own.text)
+    const written = await db.from('conversation_messages').where('id', own.body.data.id).first()
+    assert.equal(written.author_user_id, s.user.id)
+    // A made-up token changes nothing for a user either.
+    const other = await callWith(s.account, newChatToken(), 'GET', LIST)
+    assert.deepEqual(idsOf(other.body), [s.mine.id])
+
+    const answers = [list, unknown, peek, intrude, mark, own, other]
+    for (const answer of answers) assert.lengthOf(chatCookies(answer), 0)
+    assert.equal(await lastSeenOf(s.a.id), seenBefore, 'the browser was not seen')
+    assert.isNull(await pointsOf('chat_guest', s.a.hash.toString('hex')))
+    assert.isNull(await pointsOf('chat_guest_ip', clientNetwork(s.account.ip)))
+    assert.equal(await pointsOf('api_user', s.user.id), answers.length)
+  })
+
+  test('T-SEC-046 a browser with a verified email reaches every guest conversation under it, and no account’s, though an account has the same address', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    const email = `verified-${randomUUID()}@example.com`
+    const proved = await verifiedVisitor(email)
+    // An account that has the same address, with a conversation of its own.
+    await db.from('users').where('id', s.user.id).update({ email })
+    const other = await chatVisitor()
+    const g1 = await guestChat(s.shop.id, { started_visitor_id: other.id, guest_email: email })
+    const g2 = await guestChat(s.shop.id, { started_visitor_id: null, guest_email: email })
+    const g3 = await guestChat(s.shop.id, {
+      started_visitor_id: proved.id,
+      guest_email: `typed-${randomUUID()}@example.com`,
+    })
+    const asProved = (method: string, path: string, body?: unknown) =>
+      callWith(s.guest, proved.token, method, path, body)
+
+    const list = await asProved('GET', LIST)
+    assert.equal(list.status, 200, list.text)
+    assert.sameMembers(idsOf(list.body), [g1.id, g2.id, g3.id])
+    for (const reached of [g1, g2, g3]) {
+      const messages = await asProved('GET', messagesPath(reached.id))
+      assert.equal(messages.status, 200, messages.text)
+      assert.deepEqual(idsOf(messages.body), [reached.messageId])
+    }
+    const sent = await asProved('POST', messagesPath(g2.id), sendBody())
+    assert.equal(sent.status, 201, sent.text)
+    const marked = await asProved('POST', readPath(g1.id), { last_message_id: g1.messageId })
+    assert.equal(marked.status, 204, marked.text)
+
+    // Not the account's, not another guest's, whatever the address.
+    for (const [target, messageId] of [
+      [s.mine.id, s.mineMessageId],
+      [s.ca.id, s.ca.messageId],
+      [s.cb.id, s.cb.messageId],
+    ] as const) {
+      const messages = await asProved('GET', messagesPath(target))
+      assert.equal(messages.status, 404, messages.text)
+      const send = await asProved('POST', messagesPath(target), sendBody())
+      assert.equal(send.status, 404, send.text)
+      const mark = await asProved('POST', readPath(target), { last_message_id: messageId })
+      assert.equal(mark.status, 404, mark.text)
+    }
+
+    // The browser that started g1 has verified nothing: it reaches its own, not g2.
+    const listOther = await callWith(s.guest, other.token, 'GET', LIST)
+    assert.deepEqual(idsOf(listOther.body), [g1.id])
+    const peek = await callWith(s.guest, other.token, 'GET', messagesPath(g2.id))
+    assert.equal(peek.status, 404, peek.text)
+  })
+
+  test('T-SEC-046 a conversation moved into an account is no guest’s any more, though the guest’s browser and its verified email are still there', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    const email = `moved-${randomUUID()}@example.com`
+    const proved = await verifiedVisitor(email)
+    const moved = await guestChat(s.shop.id, { started_visitor_id: proved.id, guest_email: email })
+    // As chat part C3 moves it: the account in, every guest column and the browser out.
+    await db.from('conversations').where('id', moved.id).update({
+      customer_user_id: s.user.id,
+      guest_name: null,
+      guest_email: null,
+      started_visitor_id: null,
+      guest_age_confirmed_at: null,
+      guest_notice_version: null,
+    })
+
+    const asProved = (method: string, path: string, body?: unknown) =>
+      callWith(s.guest, proved.token, method, path, body)
+    const list = await asProved('GET', LIST)
+    assert.deepEqual(idsOf(list.body), [])
+    const messages = await asProved('GET', messagesPath(moved.id))
+    assert.equal(messages.status, 404, messages.text)
+    const sent = await asProved('POST', messagesPath(moved.id), sendBody())
+    assert.equal(sent.status, 404, sent.text)
+    const marked = await asProved('POST', readPath(moved.id), { last_message_id: moved.messageId })
+    assert.equal(marked.status, 404, marked.text)
+
+    // The account reaches it, and the message keeps its null author.
+    const owned = await callWith(s.account, null, 'GET', messagesPath(moved.id))
+    assert.equal(owned.status, 200, owned.text)
+    assert.deepEqual(idsOf(owned.body), [moved.messageId])
+    const author = await db.from('conversation_messages').where('id', moved.messageId).first()
+    assert.isNull(author.author_user_id)
+  })
+
+  test('T-SHOP-019 once a browser’s row is deleted its cookie answers 401, and its conversations are reached by nobody without a verified email [T-SEC-046]', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    const email = `deleted-${randomUUID()}@example.com`
+    const gone = await chatVisitor()
+    const chat = await guestChat(s.shop.id, { started_visitor_id: gone.id, guest_email: email })
+    const asGone = (method: string, path: string, body?: unknown) =>
+      callWith(s.guest, gone.token, method, path, body)
+    const before = await asGone('GET', messagesPath(chat.id))
+    assert.equal(before.status, 200, before.text)
+
+    await db.from('chat_visitors').where('id', gone.id).delete()
+    const orphan = await db.from('conversations').where('id', chat.id).first()
+    assert.isNull(orphan.started_visitor_id, 'the conversation stays, without its browser')
+
+    // The cookie names nobody now: 401 on all four, and it is kept (no Set-Cookie at all).
+    const answers = [
+      await asGone('GET', LIST),
+      await asGone('GET', messagesPath(chat.id)),
+      await asGone('POST', messagesPath(chat.id), sendBody()),
+      await asGone('POST', readPath(chat.id), { last_message_id: chat.messageId }),
+    ]
+    for (const answer of answers) {
+      assert.equal(answer.status, 401, answer.text)
+      assert.equal(answer.body.code, 'UNAUTHENTICATED')
+      assert.lengthOf(chatCookies(answer), 0, 'a well-formed token that no row holds is kept')
+    }
+
+    // A browser made later, even with the same token, has not started it and has proved nothing.
+    await db.table('chat_visitors').insert({ token_hash: gone.hash })
+    const remade = await asGone('GET', LIST)
+    assert.equal(remade.status, 200, remade.text)
+    assert.deepEqual(idsOf(remade.body), [])
+    const peek = await asGone('GET', messagesPath(chat.id))
+    assert.equal(peek.status, 404, peek.text)
+    // Another browser, with another address verified, does not reach it either.
+    const stranger = await verifiedVisitor(`other-${randomUUID()}@example.com`)
+    const strange = await callWith(s.guest, stranger.token, 'GET', messagesPath(chat.id))
+    assert.equal(strange.status, 404, strange.text)
+    // Whoever has proved the address reaches it.
+    const proved = await verifiedVisitor(email)
+    const reached = await callWith(s.guest, proved.token, 'GET', messagesPath(chat.id))
+    assert.equal(reached.status, 200, reached.text)
+  })
+
+  test('T-SEC-046 whereCustomer writes the one rule with bindings, and leaves the email term out without a verified email', ({
+    assert,
+  }) => {
+    const userId = randomUUID()
+    const visitorId = randomUUID()
+    const sqlOf = (who: ChatCustomer, alias?: string) => {
+      const query = db.from(alias ? `conversations as ${alias}` : 'conversations')
+      whereCustomer(query, who, alias)
+      return query.toSQL()
+    }
+
+    const user = sqlOf({ kind: 'user', userId })
+    assert.match(user.sql, /where "customer_user_id" = \?$/)
+    assert.deepEqual(user.bindings, [userId])
+
+    const plain = sqlOf({ kind: 'guest', visitorId, verifiedEmail: null })
+    assert.match(plain.sql, /where "customer_user_id" is null and \("started_visitor_id" = \?\)$/)
+    assert.deepEqual(plain.bindings, [visitorId])
+    assert.notInclude(plain.sql, 'guest_email')
+
+    const verified = sqlOf({ kind: 'guest', visitorId, verifiedEmail: 'sita@example.com' })
+    assert.match(
+      verified.sql,
+      /where "customer_user_id" is null and \("started_visitor_id" = \? or "guest_email" = \?\)$/
+    )
+    assert.deepEqual(verified.bindings, [visitorId, 'sita@example.com'])
+    assert.notInclude(verified.sql, '::', 'the email is compared as it is, never cast')
+
+    const aliased = sqlOf({ kind: 'guest', visitorId, verifiedEmail: 'sita@example.com' }, 'c')
+    assert.match(
+      aliased.sql,
+      /"c"\."customer_user_id" is null and \("c"\."started_visitor_id" = \? or "c"\."guest_email" = \?\)$/
+    )
+  })
+})
+
+/*
+ * T-SEC-046's source check: the customer columns of a conversation, `customer_user_id`,
+ * `guest_email` and `started_visitor_id` (or their camelCase), are named in no query of
+ * `app/modules/messaging/` outside `internal/customer_scope.ts` and the shop's reads, and in no
+ * customer-facing controller, middleware or channel rule. The lines that remain are pinned below,
+ * and none of them is a condition: the shop's list joins the account's name (a left join, since a
+ * guest's conversation has no account), and a new conversation is inserted with its customer's
+ * columns. A new line that names a column fails
+ * here, to be reviewed.
+ *
+ * A second pin lists every line of `messaging` that opens the `conversations` table, since a
+ * query on it that skips `whereCustomer` or the shop's `shop_id` is the leak this test is for. A
+ * new line there fails too, and whoever adds it says which scope it carries, here.
+ */
+test.group('T-SEC-046 the customer columns are named in one place', () => {
+  const ROOT = process.cwd()
+  const withoutComments = (source: string) =>
+    source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
+
+  async function tsFiles(directory: string): Promise<string[]> {
+    const entries = await readdir(directory, { withFileTypes: true })
+    const nested = await Promise.all(
+      entries.map((entry) =>
+        entry.isDirectory()
+          ? tsFiles(join(directory, entry.name))
+          : Promise.resolve(entry.name.endsWith('.ts') ? [join(directory, entry.name)] : [])
+      )
+    )
+    return nested.flat()
+  }
+
+  // The lines of `files`, comments left out, that `pattern` matches, as `file: line`, sorted.
+  async function linesMatching(files: string[], pattern: RegExp) {
+    const found: string[] = []
+    for (const file of files) {
+      const source = withoutComments(await readFile(file, 'utf8'))
+      for (const line of source.split('\n')) {
+        if (pattern.test(line)) found.push(`${relative(ROOT, file)}: ${line.trim()}`)
+      }
+    }
+    return found.sort()
+  }
+
+  const CUSTOMER_COLUMNS = /customer_?user_?id|guest_?email|started_?visitor_?id/i
+  // The table named as a table or an alias, not as a part of `conversation_messages`, a channel or a path.
+  const OPENS_CONVERSATIONS = /(?<![\w/])conversations\b(?![\w/:])/
+
+  const module = join(ROOT, 'app/modules/messaging')
+  const messagingFiles = () => tsFiles(module)
+  const withoutRule = (files: string[]) =>
+    files.filter((file) => relative(module, file) !== join('internal', 'customer_scope.ts'))
+
+  test('T-SEC-046 only the rule, the shop’s join and the insert of a new conversation name the customer columns', async ({
+    assert,
+  }) => {
+    assert.deepEqual(await linesMatching(withoutRule(await messagingFiles()), CUSTOMER_COLUMNS), [
+      // The insert of a new conversation, an account's or a guest's: values, never a condition.
+      'app/modules/messaging/actions/start_conversation.ts: columns = { customer_user_id: customer.userId }',
+      'app/modules/messaging/actions/start_conversation.ts: guest_email: contact.email,',
+      'app/modules/messaging/actions/start_conversation.ts: started_visitor_id: customer.visitorId,',
+      // The shop's list shows the account's name, by a left join: a guest's conversation has none.
+      "app/modules/messaging/queries.ts: .leftJoin('users as u', 'u.id', 'c.customer_user_id')",
+    ])
+  })
+
+  test('T-SEC-046 the places of messaging that open conversations are these, each with its scope', async ({
+    assert,
+  }) => {
+    assert.deepEqual(await linesMatching(await messagingFiles(), OPENS_CONVERSATIONS), [
+      // The two read marks (`MOVE_READ`): `markConversationRead` finds the row under its lock first.
+      'app/modules/messaging/actions/mark_read.ts: customer: `UPDATE conversations c',
+      'app/modules/messaging/actions/mark_read.ts: shop: `UPDATE conversations c',
+      // The shop's send: `shop_id` of the seller context.
+      "app/modules/messaging/actions/send_shop_message.ts: .from('conversations')",
+      // `startConversation`: the insert of a new conversation, and the newest one through `whereCustomer`.
+      "app/modules/messaging/actions/start_conversation.ts: .table('conversations')",
+      "app/modules/messaging/actions/start_conversation.ts: const own = trx.from('conversations').where('shop_id', shopId)",
+      // `appendMessage` locks the row the caller found in its own scope, and moves its times.
+      "app/modules/messaging/internal/messages.ts: .from('conversations')",
+      'app/modules/messaging/internal/messages.ts: customer: `UPDATE conversations c',
+      'app/modules/messaging/internal/messages.ts: shop: `UPDATE conversations c',
+      // The reads: each takes `whereCustomer` or the shop's `shop_id`, a start's retry lookup and its limits' read among them.
+      "app/modules/messaging/queries.ts: .from('conversations as c')",
+      "app/modules/messaging/queries.ts: .from('conversations as c')",
+      "app/modules/messaging/queries.ts: .from('conversations as c')",
+      "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
+      "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
+      "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
+      "app/modules/messaging/queries.ts: const query = client.from('conversations').where('id', conversationId)",
+      "app/modules/messaging/queries.ts: const query = db.from('conversations as c')",
+      "app/modules/messaging/queries.ts: const query = db.from('conversations as c').where('c.shop_id', shopId)",
+      "app/modules/messaging/queries.ts: const query = db.from('conversations').where('id', conversationId)",
+    ])
+  })
+
+  test('T-SEC-046 the customer controllers, the shared prop and the channel rule name none', async ({
+    assert,
+  }) => {
+    const files = [
+      'app/controllers/api/v1/customer/messaging/conversations_controller.ts',
+      'app/controllers/storefront/messaging/messages_controller.ts',
+      'app/controllers/support/chat_customer.ts',
+      'app/middleware/inertia_middleware.ts',
+      'start/live.ts',
+    ].map((file) => join(ROOT, file))
+    assert.deepEqual(await linesMatching(files, CUSTOMER_COLUMNS), [])
+  })
+})
+
+test.group('T-SEC-046 who the caller is', (group) => {
+  group.each.setup(async () => {
+    await setSetting('chat_enabled', true)
+  })
+  group.each.teardown(forgetAll)
+
+  // The five operations of the customer's side. A conversation, a message or a shop none of them knows.
+  const OPERATIONS = [
+    { name: 'listMyConversations', method: 'GET', path: () => LIST, body: undefined },
+    {
+      name: 'listConversationMessages',
+      method: 'GET',
+      path: () => messagesPath(randomUUID()),
+      body: undefined,
+    },
+    {
+      name: 'sendMessage',
+      method: 'POST',
+      path: () => messagesPath(randomUUID()),
+      body: sendBody(),
+    },
+    {
+      name: 'markConversationRead',
+      method: 'POST',
+      path: () => readPath(randomUUID()),
+      body: { last_message_id: randomUUID() },
+    },
+    {
+      name: 'startConversation',
+      method: 'POST',
+      path: () => LIST,
+      body: {
+        shop_slug: 'some-shop',
+        entry_point: 'cart',
+        item: null,
+        client_message_id: randomUUID(),
+        body: 'Hello',
+      },
+    },
+  ] as const
+
+  test('T-SEC-046 a made-up token answers 401 on all five, is kept, and takes a point of chat_guest_ip each', async ({
+    assert,
+  }) => {
+    const guest = await visitor()
+    const token = newChatToken()
+    const hex = limitKeyOf(token)
+    for (const operation of OPERATIONS) {
+      const answer = await callWith(
+        guest,
+        token,
+        operation.method,
+        operation.path(),
+        operation.body
+      )
+      assert.equal(answer.status, 401, `${operation.name}: ${answer.text}`)
+      assert.equal(answer.body.code, 'UNAUTHENTICATED')
+      assert.lengthOf(chatCookies(answer), 0, `${operation.name} sets or clears no cookie`)
+    }
+    assert.equal(await pointsOf('chat_guest_ip', clientNetwork(guest.ip)), 5)
+    assert.isNull(await pointsOf('chat_guest', hex))
+  })
+
+  test('T-SEC-046 a malformed cookie counts as none: the first list gives a fresh one with its 401, the others set none', async ({
+    assert,
+  }) => {
+    const guest = await visitor()
+    const real = newChatToken()
+    // The last character of 43 carries two bits that mean nothing: its twin decodes to the same bytes.
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+    const twin = real.slice(0, 42) + alphabet[alphabet.indexOf(real[42]) ^ 1]
+    assert.isNull(chatTokenHash(twin))
+    const malformed = ['', 'abc', 'x'.repeat(42), 'x'.repeat(44), 'x'.repeat(4000), twin]
+
+    for (const value of malformed) {
+      const label = value.slice(0, 8)
+      const first = await callWith(guest, value, 'GET', LIST)
+      assert.equal(first.status, 401, `${label}: ${first.text}`)
+      const fresh = chatCookies(first)
+      assert.lengthOf(fresh, 1, `the first list answers a fresh cookie for '${label}'`)
+      assert.notEqual(cookieValue(fresh[0]), value)
+      assert.isNotNull(chatTokenHash(cookieValue(fresh[0])))
+
+      const messages = await callWith(guest, value, 'GET', messagesPath(randomUUID()))
+      const send = await callWith(guest, value, 'POST', messagesPath(randomUUID()), sendBody())
+      for (const answer of [messages, send]) {
+        assert.equal(answer.status, 401, answer.text)
+        assert.lengthOf(chatCookies(answer), 0)
+      }
+    }
+  })
+
+  test('T-SEC-046 a first listMyConversations without a cookie answers 401, sets dn_chat and writes no row; the next call keeps it', async ({
+    assert,
+  }) => {
+    const guest = await visitor()
+    const visitors = await rowCount('chat_visitors')
+    const conversations = await rowCount('conversations')
+
+    const first = await callWith(guest, null, 'GET', LIST)
+    assert.equal(first.status, 401, first.text)
+    assert.equal(first.body.code, 'UNAUTHENTICATED')
+    const cookies = chatCookies(first)
+    assert.lengthOf(cookies, 1)
+    const token = cookieValue(cookies[0])
+    assert.match(token, /^[A-Za-z0-9_-]{43}$/)
+    assert.isNotNull(chatTokenHash(token))
+    assert.match(cookies[0], /;\s*HttpOnly/i)
+    assert.match(cookies[0], /;\s*SameSite=Lax/i)
+    assert.match(cookies[0], /;\s*Path=\//i)
+    assert.match(cookies[0], /;\s*Max-Age=31536000(;|$)/i)
+    assert.notMatch(cookies[0], /;\s*Domain=/i)
+    // The test environment is not served over HTTPS, as the session cookie is not.
+    assert.equal(/;\s*Secure/i.test(cookies[0]), runtime.secureCookies)
+    assert.equal(await rowCount('chat_visitors'), visitors)
+    assert.equal(await rowCount('conversations'), conversations)
+
+    // The test browser keeps it, as a browser does, and sends it with the next call.
+    assert.equal(guest.browser.cookie('dn_chat'), token)
+    const second = await call(guest, 'GET', LIST)
+    assert.equal(second.status, 401, second.text)
+    assert.lengthOf(chatCookies(second), 0, 'a token that no row holds is not replaced')
+    assert.equal(await rowCount('chat_visitors'), visitors, 'still no row')
+    assert.equal(await pointsOf('chat_guest_ip', clientNetwork(guest.ip)), 2)
+  })
+
+  test('T-SEC-046 no other call sets the cookie: the other four answer 401 and set none', async ({
+    assert,
+  }) => {
+    const guest = await visitor()
+    for (const operation of OPERATIONS.slice(1)) {
+      const answer = await callWith(guest, null, operation.method, operation.path(), operation.body)
+      assert.equal(answer.status, 401, `${operation.name}: ${answer.text}`)
+      assert.lengthOf(chatCookies(answer), 0, operation.name)
+    }
+  })
+
+  test('T-SEC-046 chat_guest answers 429 on all five at its limit, and only for that browser', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const a = await chatVisitor()
+    const b = await chatVisitor()
+    const chat = await guestChat(shop.id, { started_visitor_id: b.id })
+    const guest = await visitor()
+    const key = rateLimitKey('chat_guest', a.hash.toString('hex'))
+
+    // 299 points taken: the 300th call passes, the 301st is refused.
+    await rateLimiter('chat_guest').set(key, 299, '1 minute')
+    const last = await callWith(guest, a.token, 'GET', LIST)
+    assert.equal(last.status, 200, last.text)
+    for (const operation of OPERATIONS) {
+      const answer = await callWith(
+        guest,
+        a.token,
+        operation.method,
+        operation.path(),
+        operation.body
+      )
+      assert.equal(answer.status, 429, `${operation.name}: ${answer.text}`)
+      assert.equal(answer.body.code, 'RATE_LIMITED')
+      assert.isNotNull(answer.headers.get('retry-after'))
+    }
+    // Another browser on the same network is not refused, and takes a point of its own.
+    const other = await callWith(guest, b.token, 'GET', messagesPath(chat.id))
+    assert.equal(other.status, 200, other.text)
+    assert.equal(await pointsOf('chat_guest', b.hash.toString('hex')), 1)
+    assert.isNull(await pointsOf('chat_guest_ip', clientNetwork(guest.ip)))
+  })
+
+  test('T-SEC-046 each of the five takes one point of chat_guest from a known browser, however it is answered', async ({
+    assert,
+  }) => {
+    const a = await chatVisitor()
+    const guest = await visitor()
+    for (const operation of OPERATIONS) {
+      await callWith(guest, a.token, operation.method, operation.path(), operation.body)
+    }
+    assert.equal(await pointsOf('chat_guest', a.hash.toString('hex')), 5)
+    assert.isNull(await pointsOf('chat_guest_ip', clientNetwork(guest.ip)))
+  })
+
+  test('T-SEC-046 chat_guest_ip answers 429 before the 401, and a first list refused for it sets no cookie', async ({
+    assert,
+  }) => {
+    const guest = await visitor()
+    const key = rateLimitKey('chat_guest_ip', clientNetwork(guest.ip))
+    await rateLimiter('chat_guest_ip').set(key, 59, '1 minute')
+
+    const last = await callWith(guest, null, 'GET', LIST)
+    assert.equal(last.status, 401, last.text)
+    assert.lengthOf(chatCookies(last), 1)
+    for (const token of [null, newChatToken()]) {
+      const refused = await callWith(guest, token, 'GET', LIST)
+      assert.equal(refused.status, 429, refused.text)
+      assert.equal(refused.body.code, 'RATE_LIMITED')
+      assert.lengthOf(chatCookies(refused), 0)
+    }
+    const refusedWrite = await callWith(guest, null, 'POST', messagesPath(randomUUID()), sendBody())
+    assert.equal(refusedWrite.status, 429, refusedWrite.text)
+  })
+
+  test('T-SEC-046 a signed-in caller takes no point of chat_guest or chat_guest_ip, and is never refused by them', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const { user, client } = await customer()
+    const a = await chatVisitor()
+    const mine = await insertConversation(shop.id, { customer_user_id: user.id })
+    await db.table('conversation_messages').insert(messageValues(mine))
+    // Both guest limits are spent, for the browser and for the user's network.
+    const guestKey = rateLimitKey('chat_guest', a.hash.toString('hex'))
+    await rateLimiter('chat_guest').set(guestKey, 300, '1 minute')
+    const ipKey = rateLimitKey('chat_guest_ip', clientNetwork(client.ip))
+    await rateLimiter('chat_guest_ip').set(ipKey, 60, '1 minute')
+
+    for (const token of [a.token, newChatToken(), null]) {
+      const answer = await callWith(client, token, 'GET', LIST)
+      assert.equal(answer.status, 200, answer.text)
+      assert.deepEqual(idsOf(answer.body), [mine.id])
+    }
+    assert.equal(await pointsOf('chat_guest', a.hash.toString('hex')), 300)
+    assert.equal(await pointsOf('chat_guest_ip', clientNetwork(client.ip)), 60)
+    assert.equal(await pointsOf('api_user', user.id), 3)
+  })
+
+  test('T-SEC-046 chatCustomer is the user without reading the cookie, a guest with one read, and nobody with none for a malformed cookie', async ({
+    assert,
+  }) => {
+    const plain = await chatVisitor()
+    const email = `verified-${randomUUID()}@example.com`
+    const proved = await verifiedVisitor(email)
+    const userId = randomUUID()
+    const ctxOf = (user: { id: string } | null, cookie: () => unknown) =>
+      ({ auth: { user }, request: { plainCookie: cookie } }) as unknown as HttpContext
+
+    const reads = countReads()
+    try {
+      // A signed-in user: the cookie is not even read.
+      const asUser = await chatCustomer(
+        ctxOf({ id: userId }, () => {
+          throw new Error('the cookie of a signed-in user is not read')
+        })
+      )
+      assert.deepEqual(asUser, { kind: 'user', userId })
+      assert.equal(reads.state.reads, 0)
+
+      // No user and no well-formed cookie: nobody, and no query.
+      for (const value of [undefined, null, '', 'abc', 'x'.repeat(44), 42]) {
+        assert.isNull(await chatCustomer(ctxOf(null, () => value)))
+      }
+      assert.equal(reads.state.reads, 0)
+
+      // A token that names no row: nobody, after one query.
+      assert.isNull(await chatCustomer(ctxOf(null, () => newChatToken())))
+      assert.equal(reads.state.reads, 1)
+
+      // A known browser: one query, whatever it has verified.
+      assert.deepEqual(await chatCustomer(ctxOf(null, () => plain.token)), {
+        kind: 'guest',
+        visitorId: plain.id,
+        verifiedEmail: null,
+      })
+      assert.equal(reads.state.reads, 2)
+      assert.deepEqual(await chatCustomer(ctxOf(null, () => proved.token)), {
+        kind: 'guest',
+        visitorId: proved.id,
+        verifiedEmail: email,
+      })
+      assert.equal(reads.state.reads, 3)
+    } finally {
+      reads.restore()
+    }
+  })
+})
+
+test.group('T-SHOP-019 a guest write renews the cookie', (group) => {
+  group.each.setup(async () => {
+    await setSetting('chat_enabled', true)
+  })
+  group.each.teardown(forgetAll)
+
+  test('T-SHOP-019 a send and a read mark that succeed renew the cookie with the same token; a refused write and a read renew nothing', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    const asA = (method: string, path: string, body?: unknown) =>
+      callWith(s.guest, s.a.token, method, path, body)
+    const renewed = (answer: { headers: Headers }) => {
+      const cookies = chatCookies(answer)
+      assert.lengthOf(cookies, 1)
+      assert.equal(cookieValue(cookies[0]), s.a.token)
+      assert.match(cookies[0], /;\s*Max-Age=31536000(;|$)/i)
+      assert.match(cookies[0], /;\s*HttpOnly/i)
+      assert.match(cookies[0], /;\s*SameSite=Lax/i)
+    }
+
+    const sendId = randomUUID()
+    const sent = await asA('POST', messagesPath(s.ca.id), {
+      client_message_id: sendId,
+      body: 'Is M in stock?',
+    })
+    assert.equal(sent.status, 201, sent.text)
+    renewed(sent)
+    // A repeat answers the first message with 200: it succeeded, so it renews too.
+    const repeated = await asA('POST', messagesPath(s.ca.id), {
+      client_message_id: sendId,
+      body: 'Is M in stock?',
+    })
+    assert.equal(repeated.status, 200, repeated.text)
+    renewed(repeated)
+    const marked = await asA('POST', readPath(s.ca.id), { last_message_id: sent.body.data.id })
+    assert.equal(marked.status, 204, marked.text)
+    renewed(marked)
+
+    const refused = [
+      // Another guest's conversation, an unknown one, an invalid body, then two read marks that
+      // fail: another guest's conversation, and a message that is not the conversation's.
+      await asA('POST', messagesPath(s.cb.id), sendBody()),
+      await asA('POST', messagesPath(randomUUID()), sendBody()),
+      await asA('POST', messagesPath(s.ca.id), { client_message_id: 'x', body: 'Hello' }),
+      await asA('POST', readPath(s.cb.id), { last_message_id: s.cb.messageId }),
+      await asA('POST', readPath(s.ca.id), { last_message_id: s.cb.messageId }),
+      // The reads.
+      await asA('GET', LIST),
+      await asA('GET', messagesPath(s.ca.id)),
+    ]
+    assert.deepEqual(
+      refused.map((answer) => answer.status),
+      [404, 404, 422, 404, 422, 200, 200]
+    )
+    for (const answer of refused) assert.lengthOf(chatCookies(answer), 0)
+
+    // While chat is paused a write is refused with 503 and renews nothing.
+    await setSetting('chat_enabled', false)
+    const paused = await asA('POST', messagesPath(s.ca.id), sendBody())
+    assert.equal(paused.status, 503, paused.text)
+    assert.lengthOf(chatCookies(paused), 0)
+  })
+
+  test('T-SHOP-019 last_seen_at moves once in a day: a send after two days moves it, the next send does not, and one within the day never does', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    const sendA = (text: string) =>
+      callWith(s.guest, s.a.token, 'POST', messagesPath(s.ca.id), sendBody(text))
+
+    await seenAgo(s.a.id, '2 days')
+    const stale = await lastSeenOf(s.a.id)
+    const first = await sendA('First')
+    assert.equal(first.status, 201, first.text)
+    const moved = await lastSeenOf(s.a.id)
+    assert.notEqual(moved, stale)
+    const fresh = await db.rawQuery(
+      `SELECT last_seen_at >= now() - interval '1 minute' AS fresh FROM chat_visitors WHERE id = ?`,
+      [s.a.id]
+    )
+    assert.isTrue(fresh.rows[0].fresh as boolean)
+    // The second send of the day leaves the row as it is.
+    const second = await sendA('Second')
+    assert.equal(second.status, 201, second.text)
+    assert.equal(await lastSeenOf(s.a.id), moved)
+
+    // Seen an hour ago: not moved either.
+    await seenAgo(s.b.id, '1 hour')
+    const hourAgo = await lastSeenOf(s.b.id)
+    const sentB = await callWith(s.guest, s.b.token, 'POST', messagesPath(s.cb.id), sendBody())
+    assert.equal(sentB.status, 201, sentB.text)
+    assert.equal(await lastSeenOf(s.b.id), hourAgo)
+
+    // A refused write and a read never move it.
+    await seenAgo(s.a.id, '2 days')
+    const old = await lastSeenOf(s.a.id)
+    await callWith(s.guest, s.a.token, 'POST', messagesPath(s.cb.id), sendBody())
+    await callWith(s.guest, s.a.token, 'GET', LIST)
+    await callWith(s.guest, s.a.token, 'GET', messagesPath(s.ca.id))
+    assert.equal(await lastSeenOf(s.a.id), old)
+  })
+
+  test('T-SHOP-019 a failure to move last_seen_at never fails the write, and logs no value', async ({
+    assert,
+  }) => {
+    const token = newChatToken()
+    const logged: { fields: Record<string, unknown>; message: string }[] = []
+    const cookies: unknown[][] = []
+    const ctx = {
+      response: { plainCookie: (...args: unknown[]) => cookies.push(args) },
+      logger: {
+        warn: (fields: Record<string, unknown>, message: string) =>
+          logged.push({ fields, message }),
+      },
+    } as unknown as HttpContext
+    const guest = { kind: 'guest', visitorId: randomUUID(), verifiedEmail: null } as const
+
+    const failing = failReads()
+    try {
+      await renewChatCookie(ctx, { customer: guest, token })
+    } finally {
+      failing.restore()
+    }
+    assert.lengthOf(cookies, 1, 'the cookie is renewed')
+    assert.lengthOf(logged, 1)
+    assert.deepEqual(Object.keys(logged[0].fields).sort(), ['error_class', 'event', 'sql_state'])
+    assert.equal(logged[0].fields.event, 'chat.visitor_touch_failed')
+    assert.equal(logged[0].fields.sql_state, '57P01')
+    const text = JSON.stringify(logged)
+    assert.notInclude(text, '10.0.0.7', 'the error’s message is not logged')
+    assert.notInclude(text, token)
+
+    // Nothing is renewed for a signed-in user, for no customer, or for a guest without a token.
+    cookies.length = 0
+    await renewChatCookie(ctx, { customer: { kind: 'user', userId: randomUUID() }, token: null })
+    await renewChatCookie(ctx, { customer: null, token })
+    await renewChatCookie(ctx, { customer: guest, token: null })
+    assert.lengthOf(cookies, 0)
+  })
+})

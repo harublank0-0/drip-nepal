@@ -20,9 +20,10 @@ import { withTx } from '#modules/platform/tx'
  *    `last_message_at`, `last_shop_message_at` and `shop_read_at` to its `created_at`, which turns
  *    the customer's `unread` true, and registers the signals on both channels after the commit.
  *
- * The author is stored (`author_user_id`, NOT NULL for a message) but never answered or signalled
- * (07 §5.2). No shop row is read or locked here (04a §14.4 "Locks"): the gate is the controller's,
- * from the seller context of the request, as every seller operation's is.
+ * The author is stored (`author_user_id`, which `conversation_messages_author_check` requires on
+ * the shop's side; a guest's message has none) but never answered or signalled (07 §5.2). No shop
+ * row is read or locked here (04a §14.4 "Locks"): the gate is the controller's, from the seller
+ * context of the request, as every seller operation's is.
  *
  * The controller reads the message to answer it.
  */

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { test } from '@japa/runner'
 import type { HttpContext } from '@adonisjs/core/http'
+import db from '@adonisjs/lucid/services/db'
 import transmit from '@adonisjs/transmit/services/main'
-import { shopInboxChannel } from '#modules/messaging/queries'
+import { conversationChannel, newChatToken, shopInboxChannel } from '#modules/messaging/queries'
 import {
   LIVE_STREAM_LIMITS,
   liveDraining,
@@ -13,8 +14,15 @@ import {
   setLiveStreamTimers,
 } from '#modules/platform/live_streams'
 import { clientNetwork } from '#modules/platform/rate_limits'
-import { resetChatEnabledCache } from '#modules/platform/settings'
-import { setSetting } from '#tests/support/checkout'
+import { chatEnabled, resetChatEnabledCache } from '#modules/platform/settings'
+import {
+  chatGuest,
+  chatVisitor,
+  forgetChatGuests,
+  guestChat,
+  withChatCookie,
+} from '#tests/support/chat_guests'
+import { forgetMade, setSetting, visitor } from '#tests/support/checkout'
 import { forgetKeys, guest, postJson, type Guest } from '#tests/support/identity'
 import {
   chatSwitchedOn,
@@ -26,6 +34,8 @@ import {
   withStream,
 } from '#tests/support/live'
 import { captureLogs } from '#tests/support/logs'
+import { insertConversation } from '#tests/support/schema_rows'
+import { fromTables } from '#tests/support/settings'
 import { addMember, createOwnerShop } from '#tests/support/shops'
 import { FakeResponse, fakeTimers } from '#tests/support/stream_fakes'
 import { openStream } from '#start/routes/live'
@@ -41,7 +51,8 @@ import { openStream } from '#start/routes/live'
  *   and `unsubscribe` for that `uid` answer the empty 400 and change nothing (the other user is a
  *   manager of the same shop, who may follow the channel on a stream of their own, so the refusal is
  *   the owner check and not the channel rule); an `unsubscribe` for a `uid` nobody holds answers 400;
- *   once a stream has closed its `uid` is held by nobody and opens again.
+ *   once a stream has closed its `uid` is held by nobody and opens again; a `subscribe` or an
+ *   `unsubscribe` for a `uid` that nobody holds is refused before the guest's browser row is read.
  * - T-OPS-028: with `chat_enabled` off, and once the process is marked as draining, `events` answers
  *   an empty 503, logs no `http.error` and holds no stream; a user's 21st open stream answers 429
  *   `RATE_LIMITED` as problem details without `Retry-After`, and closing one lets the next open; each
@@ -52,12 +63,18 @@ import { openStream } from '#start/routes/live'
  * - T-OPS-028, on the age: a real stream is ended at its age, on the fake clock of
  *   `setLiveStreamTimers`, which ends the client's stream, releases its `uid` in the registry and
  *   in the library, and lets the `uid` open again.
- * - T-OPS-028, on `openStream` called with a fake context (`fakeStreamRequest`), for two moments a
+ * - T-OPS-028, on `openStream` called with a fake context (`fakeStreamRequest`), for the moments a
  *   request over HTTP cannot be timed to meet: a request whose connection has already closed (its
- *   response is destroyed before the call) is neither recorded nor handed to the library, where the
- *   library would keep a stream whose `close` has fired and would never forget it, and it gets no
- *   answer; and a request still reading `chat_enabled` when the process is marked as draining, as a
- *   SIGTERM then would, is refused as `draining` by the check after the read.
+ *   response is destroyed before the call), or closes while the guest's opener is read, is neither
+ *   recorded nor handed to the library, where the library would keep a stream whose `close` has
+ *   fired and would never forget it, and it gets no answer; a request still reading `chat_enabled`
+ *   when the process is marked as draining, as a SIGTERM then would, or still reading its opener
+ *   when it is, is refused as `draining` by the check after the read; and no opener is read while
+ *   the process drains or chat is off.
+ * - Guests (chat part C3), over HTTP: a guest browser that a known `dn_chat` cookie names opens a
+ *   stream as `guest:{visitorId}`, which is its own the way a user's is (T-SHOP-014), has the cap of
+ *   20 open streams of its own (T-OPS-028), and a visitor with no cookie, a made-up one, a malformed
+ *   one or one whose row is gone gets the empty 400 logged as `no_opener`.
  * The registry itself is tested in tests/unit/platform/live_streams.spec.ts.
  *
  * The streams a test opens are aborted, and its clients' `live_ip` keys deleted, when it is over;
@@ -85,6 +102,9 @@ async function prepare() {
     await until(() => opened.every((stream) => liveStreamOpener(stream.uid) === null))
     for (const step of [...undo].reverse()) await step()
     for (const client of used) await forgetKeys('live_ip', clientNetwork(client.ip))
+    // The limiter keys of the guest browsers the test made.
+    await forgetMade()
+    await forgetChatGuests()
     resetLiveStreams()
     chatBackToOff()
   }
@@ -100,12 +120,16 @@ function track(client: Guest) {
  * An `events` request from `client` for `uid`, with the answer. A stream that opens is closed when
  * the test is over, or by `close()` before.
  */
-async function open(client: Guest, uid: string = randomUUID()) {
+async function open(
+  client: Guest,
+  uid: string = randomUUID(),
+  headers: Record<string, string> = {}
+) {
   const controller = new AbortController()
   opened.push({ uid, controller })
   track(client)
   const response = await client.browser.request(`${EVENTS}?uid=${uid}`, {
-    headers: { 'X-Forwarded-For': client.ip, 'Accept': 'text/event-stream' },
+    headers: { 'X-Forwarded-For': client.ip, 'Accept': 'text/event-stream', ...headers },
     signal: controller.signal,
   })
   return { response, uid, close: () => controller.abort() }
@@ -154,21 +178,30 @@ async function endOf(reader: ReadableStreamDefaultReader<Uint8Array>) {
   }
 }
 
-// The user of every fake request below.
+// The user of every fake request below, unless a test says that a guest sends it.
 const FAKE_USER_ID = 'fake-stream-user'
 
 /*
- * An `events` request as `openStream` sees one, for the tests that call it without the router: a
- * signed-in user's request for `uid`, from one network, on the response the test gives `context`.
- * `seen` records what `openStream` did: how often it handed the request to the library (`next`),
- * each answer by name with the arguments it was given (none for an empty answer), and the fields
- * of each line it logged.
+ * Who a fake request comes from: a signed-in user, or a browser that sends the `dn_chat` token
+ * `token` (null for none). `onCookieRead` runs when the request's cookie is read, which is where
+ * `openStream` starts reading its opener, so a test can close the connection or mark the drain
+ * while the opener is being read.
  */
-function fakeStreamRequest(uid: string) {
+type FakeCaller = { userId: string } | { token: string | null; onCookieRead?: () => void }
+
+/*
+ * An `events` request as `openStream` sees one, for the tests that call it without the router: a
+ * request for `uid`, from `caller` (a signed-in user unless a test says otherwise), from one network,
+ * on the response the test gives `context`. `seen` records what `openStream` did: how often it
+ * handed the request to the library (`next`), each answer by name with the arguments it was given
+ * (none for an empty answer), the fields of each line it logged, and how often the cookie was read.
+ */
+function fakeStreamRequest(uid: string, caller: FakeCaller = { userId: FAKE_USER_ID }) {
   const seen = {
     next: 0,
     answers: [] as { answer: string; args: unknown[] }[],
     logs: [] as unknown[],
+    cookieReads: 0,
   }
   const answer =
     (name: string) =>
@@ -177,13 +210,21 @@ function fakeStreamRequest(uid: string) {
     }
   const context = (response: FakeResponse) =>
     ({
-      request: { input: () => uid, ip: () => '198.51.100.9' },
+      request: {
+        input: () => uid,
+        ip: () => '198.51.100.9',
+        plainCookie: () => {
+          seen.cookieReads += 1
+          if ('onCookieRead' in caller) caller.onCookieRead?.()
+          return 'token' in caller ? caller.token : undefined
+        },
+      },
       response: {
         response: response.response,
         badRequest: answer('badRequest'),
         serviceUnavailable: answer('serviceUnavailable'),
       },
-      auth: { user: { id: FAKE_USER_ID } },
+      auth: { user: 'userId' in caller ? { id: caller.userId } : undefined },
       logger: {
         info: (fields: unknown) => {
           seen.logs.push(fields)
@@ -297,6 +338,129 @@ test.group('T-SHOP-014 live streams belong to their opener', (group) => {
         [{ channel, payload: signal }]
       )
     })
+  })
+
+  test('T-SHOP-014 a guest browser’s stream is its own: a second events with its uid, another guest, a signed-in customer (also one holding its cookie) and a visitor with no cookie all answer the empty 400, and the stream keeps its signals', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const owner = await chatGuest()
+    const other = await chatGuest()
+    const { client: account, userId } = await newSignedInUser()
+    const ownersChat = await guestChat(shop.shopId, { started_visitor_id: owner.id })
+    const othersChat = await guestChat(shop.shopId, { started_visitor_id: other.id })
+    const accountsChat = await insertConversation(shop.shopId, { customer_user_id: userId })
+    const channel = conversationChannel(ownersChat.id)
+    const stranger = await guest()
+
+    await withStream(
+      owner.client,
+      async (stream) => {
+        assert.equal(liveStreamOpener(stream.uid), `guest:${owner.id}`)
+        const subscribed = await stream.subscribe(channel)
+        assert.equal(subscribed.status, 204, subscribed.text)
+
+        // Each caller below may follow the channel it names on a stream of its own, so the refusal
+        // of the `uid` is the owner check and not the channel rule; a visitor with no cookie follows none.
+        const callers = [
+          ['another guest', other.client, other.headers, conversationChannel(othersChat.id)],
+          ['a signed-in customer', account, {}, conversationChannel(accountsChat.id)],
+          [
+            'a signed-in customer holding the owner’s cookie',
+            account,
+            withChatCookie(account, owner.token),
+            conversationChannel(accountsChat.id),
+          ],
+          ['a visitor with no cookie', stranger, {}, channel],
+        ] as const
+        for (const [label, client, headers, own] of callers) {
+          for (const path of [SUBSCRIBE, UNSUBSCRIBE]) {
+            const answer = await postJson(
+              track(client),
+              path,
+              { uid: stream.uid, channel: own },
+              headers
+            )
+            assert.equal(answer.status, 400, `${label} on ${path}`)
+            assert.equal(answer.text, '', `${label} on ${path}`)
+          }
+          // The `uid` cannot be opened again by it either, and the stream it names is still the owner's.
+          const second = await open(client, stream.uid, headers)
+          assert.equal(second.response.status, 400, label)
+          assert.equal(await second.response.text(), '', label)
+          assert.equal(liveStreamOpener(stream.uid), `guest:${owner.id}`, label)
+        }
+        // The owner's own browser sending the `uid` again is refused too: a held `uid` is held.
+        const again = await open(owner.client, stream.uid, owner.headers)
+        assert.equal(again.response.status, 400)
+        assert.include(transmit.getSubscribersFor(channel), stream.uid)
+
+        // The other guest and the customer may follow their own channels on streams of their own.
+        await withStream(
+          other.client,
+          async (own) => {
+            const followed = await own.subscribe(conversationChannel(othersChat.id))
+            assert.equal(followed.status, 204, followed.text)
+          },
+          { headers: other.headers }
+        )
+        await withStream(account, async (own) => {
+          const followed = await own.subscribe(conversationChannel(accountsChat.id))
+          assert.equal(followed.status, 204, followed.text)
+        })
+
+        const signal = { type: 'message', conversation_id: ownersChat.id }
+        transmit.broadcast(channel, signal)
+        const text = await stream.readUntil((read) => read.includes(ownersChat.id))
+        assert.deepEqual(
+          messagesIn(text).filter((message) => message.channel === channel),
+          [{ channel, payload: signal }]
+        )
+      },
+      { headers: owner.headers }
+    )
+  })
+
+  test('T-SHOP-014 a subscribe or an unsubscribe for a uid that nobody holds answers the empty 400 without reading the guest’s browser row, while one for a held uid reads it', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const browser = await chatGuest()
+    const chat = await guestChat(shop.shopId, { started_visitor_id: browser.id })
+    const channel = conversationChannel(chat.id)
+    // The tables a request asks for through `db.from`, which a session's or a limit's reads are not.
+    const tablesOf = async (path: string, uid: string) => {
+      const reading = fromTables()
+      try {
+        const answer = await postJson(
+          track(browser.client),
+          path,
+          { uid, channel },
+          browser.headers
+        )
+        return { answer, tables: [...reading.seen] }
+      } finally {
+        reading.restore()
+      }
+    }
+
+    await withStream(
+      browser.client,
+      async (stream) => {
+        for (const path of [SUBSCRIBE, UNSUBSCRIBE]) {
+          // A `uid` that nobody holds: the 400, and the browser's row is not read.
+          const unheld = await tablesOf(path, randomUUID())
+          assert.equal(unheld.answer.status, 400, path)
+          assert.equal(unheld.answer.text, '', path)
+          assert.notInclude(unheld.tables, 'chat_visitors', path)
+          // The control, which makes the test able to fail: the held `uid` of the same browser reads its row.
+          const held = await tablesOf(path, stream.uid)
+          assert.equal(held.answer.status, 204, `${path}: ${held.answer.text}`)
+          assert.include(held.tables, 'chat_visitors', path)
+        }
+      },
+      { headers: browser.headers }
+    )
   })
 
   test('T-SHOP-014 an unsubscribe for a uid nobody holds answers 400', async ({ assert }) => {
@@ -565,6 +729,159 @@ test.group('T-OPS-028 open live streams over HTTP', (group) => {
     )
     assert.deepEqual(seen.logs, [{ event: 'live.stream_refused', reason: 'draining' }])
     assert.isNull(liveStreamOpener(uid), 'the registry holds no stream for the uid')
+  })
+
+  test('T-OPS-028 a guest browser’s 21st open stream answers 429 RATE_LIMITED as problem details without Retry-After, and another guest browser’s stream still opens', async ({
+    assert,
+  }) => {
+    const first = await chatGuest()
+    const second = await chatGuest()
+
+    for (let n = 1; n <= LIVE_STREAM_LIMITS.perOpener; n++) {
+      const stream = await open(first.client, randomUUID(), first.headers)
+      assert.equal(stream.response.status, 200, `stream ${n}`)
+      assert.equal(liveStreamOpener(stream.uid), `guest:${first.id}`)
+    }
+    const refused = await open(first.client, randomUUID(), first.headers)
+    assert.equal(refused.response.status, 429)
+    assert.include(refused.response.headers.get('content-type') ?? '', 'application/problem+json')
+    assert.isNull(refused.response.headers.get('retry-after'))
+    assert.equal(((await refused.response.json()) as Record<string, unknown>).code, 'RATE_LIMITED')
+    assert.isNull(liveStreamOpener(refused.uid), 'the refused stream is not held')
+
+    // The cap is the browser's own: another guest browser, on another network, opens.
+    const other = await open(second.client, randomUUID(), second.headers)
+    assert.equal(other.response.status, 200)
+    assert.equal(liveStreamOpener(other.uid), `guest:${second.id}`)
+  })
+
+  test(
+    'T-OPS-028 events from {who} answers the empty 400, logs one no_opener line with its reason only, and holds no stream'
+  )
+    .with([
+      { who: 'a visitor with no cookie', token: async () => null },
+      { who: 'a made-up token', token: async () => newChatToken() },
+      { who: 'a malformed cookie', token: async () => 'not-a-token' },
+      {
+        who: 'the token of a browser whose row is gone',
+        token: async () => {
+          const gone = await chatVisitor()
+          await db.from('chat_visitors').where('id', gone.id).delete()
+          return gone.token
+        },
+      },
+    ])
+    .run(async ({ assert }, { token }) => {
+      const client = await visitor()
+      const cookie = await token()
+      const uid = randomUUID()
+      let status = 0
+      let body = 'unread'
+      const lines = await captureLogs(async () => {
+        const answer = await open(client, uid, withChatCookie(client, cookie))
+        status = answer.response.status
+        body = await answer.response.text()
+      })
+
+      assert.equal(status, 400)
+      assert.equal(body, '')
+      assert.isNull(liveStreamOpener(uid))
+      assert.notInclude(heldStreamUids(), uid)
+      assert.deepEqual(noHttpErrors(lines), [])
+      const refusals = lines.filter((line) => line.fields.event === 'live.stream_refused')
+      assert.lengthOf(refusals, 1)
+      assert.equal(refusals[0].level, 'info')
+      assert.deepEqual(refusals[0].fields, { event: 'live.stream_refused', reason: 'no_opener' })
+      const logged = JSON.stringify(refusals)
+      for (const secret of [uid, client.ip, clientNetwork(client.ip)]) {
+        assert.notInclude(logged, secret)
+      }
+      if (cookie !== null) assert.notInclude(logged, cookie)
+    })
+
+  test('T-OPS-028 a guest browser’s request whose connection closes while its opener is read reaches neither the registry nor the library, and gets no answer', async ({
+    assert,
+  }) => {
+    const browser = await chatVisitor()
+    const uid = randomUUID()
+    const response = new FakeResponse()
+    const { context, next, seen } = fakeStreamRequest(uid, {
+      token: browser.token,
+      onCookieRead: () => response.close(),
+    })
+
+    const result = await openStream(context(response), next)
+    assert.isUndefined(result)
+    assert.equal(seen.cookieReads, 1, 'the opener was read, and the connection closed meanwhile')
+    assert.equal(seen.next, 0, 'the library is not reached')
+    assert.deepEqual(seen.answers, [], 'nobody is answered')
+    assert.deepEqual(seen.logs, [], 'and nothing is logged')
+    assert.isNull(liveStreamOpener(uid))
+    assert.notInclude(heldStreamUids(), uid)
+
+    // The control: the same request on a connection that stays open is the guest's stream.
+    const live = new FakeResponse()
+    undo.push(() => live.close())
+    const control = fakeStreamRequest(uid, { token: browser.token })
+    await openStream(control.context(live), control.next)
+    assert.equal(control.seen.next, 1)
+    assert.equal(liveStreamOpener(uid), `guest:${browser.id}`)
+  })
+
+  test('T-OPS-028 a guest browser’s request still reading its opener when the process is marked as draining is refused as draining after the read, with one empty 503, and reaches neither the registry nor the library', async ({
+    assert,
+  }) => {
+    const browser = await chatVisitor()
+    const uid = randomUUID()
+    // Only a reset clears the mark, so the registry is reset when the test is over.
+    undo.push(() => resetLiveStreams())
+    const { context, next, seen } = fakeStreamRequest(uid, {
+      token: browser.token,
+      onCookieRead: () => markLiveDraining(),
+    })
+    assert.isFalse(liveDraining(), 'the process is not draining when the request arrives')
+
+    await openStream(context(new FakeResponse()), next)
+
+    assert.equal(seen.cookieReads, 1, 'the opener was read, and the drain began meanwhile')
+    assert.equal(seen.next, 0, 'the library is not reached')
+    assert.deepEqual(seen.answers, [{ answer: 'serviceUnavailable', args: [] }])
+    assert.deepEqual(seen.logs, [{ event: 'live.stream_refused', reason: 'draining' }])
+    assert.isNull(liveStreamOpener(uid), 'the registry holds no stream for the uid')
+  })
+
+  test('T-OPS-028 no opener is read while the process drains or chat is off, nor when a drain begins while chat_enabled is read', async ({
+    assert,
+  }) => {
+    const browser = await chatVisitor()
+    const refusedBefore = async (reason: string) => {
+      const { context, next, seen } = fakeStreamRequest(randomUUID(), { token: browser.token })
+      await openStream(context(new FakeResponse()), next)
+      assert.equal(seen.cookieReads, 0, `${reason}: no opener is read`)
+      assert.equal(seen.next, 0, reason)
+      assert.deepEqual(seen.answers, [{ answer: 'serviceUnavailable', args: [] }], reason)
+      assert.deepEqual(seen.logs, [{ event: 'live.stream_refused', reason }], reason)
+    }
+
+    undo.push(() => resetLiveStreams())
+    markLiveDraining()
+    await refusedBefore('draining')
+    resetLiveStreams()
+
+    await setSetting('chat_enabled', false)
+    resetChatEnabledCache()
+    await refusedBefore('chat_disabled')
+
+    await setSetting('chat_enabled', true)
+    resetChatEnabledCache()
+    assert.isTrue(await chatEnabled())
+    const { context, next, seen } = fakeStreamRequest(randomUUID(), { token: browser.token })
+    const pending = openStream(context(new FakeResponse()), next)
+    markLiveDraining()
+    await pending
+    assert.equal(seen.cookieReads, 0, 'a drain during the setting read: no opener is read')
+    assert.equal(seen.next, 0)
+    assert.deepEqual(seen.logs, [{ event: 'live.stream_refused', reason: 'draining' }])
   })
 
   test(

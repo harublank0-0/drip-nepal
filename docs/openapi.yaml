@@ -105,7 +105,8 @@ tags:
   - name: Chat
     description: |
       The customer's side of customer–shop chat under `/api/v1/conversations` (06 §13.8,
-      proposed; chat part C2). The shop's side is under Seller.
+      proposed; chat part C2), for a signed-in customer or a guest browser, named by its
+      `dn_chat` cookie (chat part C3; 07 §3.2). The shop's side is under Seller.
 security:
   - cookieAuth: []
     xsrfHeader: []
@@ -8291,12 +8292,17 @@ paths:
       tags: [Chat]
       summary: The caller's conversations, newest message first (proposed)
       description: |
-        Proposed (06 §13.8; chat part C2); waits for the product owner's approval. Actor: a
-        signed-in customer. The route is outside the `auth` group, so without a signed-in user
-        the controller answers 401 `UNAUTHENTICATED` (chat part C3 admits guests on the same
-        path). Scope: `conversations.customer_user_id = auth.user.id` is part of the query (07
-        §4.6), so another customer's conversation never appears (T-SEC-006). Newest message
-        first by `(last_message_at, id)` on `conversations_customer_idx`, the sort
+        Proposed (06 §13.8; chat part C2, guests chat part C3); waits for the product owner's
+        approval. Actor: a signed-in customer, or with no signed-in user the guest browser that
+        the `dn_chat` cookie names (07 §3.2). The route is outside the `auth` group: with neither,
+        the controller answers 401 `UNAUTHENTICATED`. To a guest without a well-formed cookie
+        that 401 also sets a fresh `dn_chat`, so that the browser has it before its first
+        message; nothing is written, and a well-formed cookie that names no browser yet is kept
+        (06 §13.8 "Guests"). Scope, part of the query (07 §4.6):
+        `conversations.customer_user_id = auth.user.id`, whatever cookie the browser holds; for a
+        guest, the conversations without an account that this browser started or whose
+        `guest_email` it has verified. So nobody else's conversation appears (T-SEC-006,
+        T-SEC-046). Newest message first by `(last_message_at, id)`, the sort
         `last_message_desc` (06 §6.2, §6.3), 20 a page when no `limit` is sent. `shop_slug`
         keeps one shop's conversations, as the chat window asks: a shop's current slug, in any
         shop status; a well-formed slug of no shop gives an empty list. The parameter list is
@@ -8306,13 +8312,13 @@ paths:
         characters), `unread` (a shop message newer than `customer_read_at`), `shop_read_at` (the
         page shows "Seen" under the customer's last message once it reaches that message's
         `created_at`) and `latest_item`, the newest item card with live values, or null. No item
-        names a shop member. No side effects; it answers while `chat_enabled` (proposed) is off.
-        Charged to `api_user` (06 §9.1). T-SHOP-016, T-SEC-006. Release R1, from the
-        single-seller launch (chat part C2).
+        names a shop member. No side effects but that cookie; it answers while `chat_enabled` (proposed) is off.
+        A signed-in user's call is charged to `api_user`, a guest's to `chat_guest`, or to
+        `chat_guest_ip` when no browser is known (06 §9.1), as on the other four. T-SHOP-016,
+        T-SEC-006, T-SEC-046. Release R1, from the single-seller launch (chat part C2; guests C3).
       x-release: R1 (R1-S chat part C2)
       x-proposed: true
-      security:
-        - cookieAuth: []
+      security: []
       parameters:
         - name: shop_slug
           in: query
@@ -8372,28 +8378,40 @@ paths:
       tags: [Chat]
       summary: Ask a shop, in a new conversation or the newest one with it (proposed)
       description: |
-        Proposed (06 §13.8; chat part C2); waits for the product owner's approval. A signed-in
-        customer asks an `active` shop from the product page (`entry_point` `product`), their
-        account order page (`order`), the cart (`cart`) or the delivery step of checkout
-        (`checkout`) (01 FR-SHOP-015, 02 J-21). The route is outside the `auth` group: without a
-        signed-in user it answers 401 `UNAUTHENTICATED` (chat part C3 admits guests on the same
-        path).
-        Checks, in this order: the signed-in user; the chat switch, read uncached: while
+        Proposed (06 §13.8; chat part C2, guests chat part C3); waits for the product owner's
+        approval. A customer asks an `active` shop from the product page (`entry_point`
+        `product`), an order page (`order`), the cart (`cart`) or the delivery step of checkout
+        (`checkout`) (01 FR-SHOP-015, 02 J-21 and J-22). Actor: a signed-in customer; with no
+        signed-in user, the guest browser that the `dn_chat` cookie names (07 §3.2), or a new one
+        when the body has a `guest` that is not null. The route is outside the `auth` group: with
+        none of the three it answers 401 `UNAUTHENTICATED`, and so it does for a known browser
+        whose row is gone by the time the start runs.
+        Checks, in this order: the caller; the chat switch, read uncached: while
         `chat_enabled` (proposed) is off, 503 `PROVIDER_UNAVAILABLE` with `detail` "Chat is
         paused." and no `Retry-After`; the body (422 `VALIDATION_FAILED`: the text rule of
         `MessageBody`; `enum` on an unknown `entry_point`; `item_mismatch` on `item` for an
-        item that does not agree with it, and `required` for a missing item or item ID);
+        item that does not agree with it, and `required` for a missing item or item ID; `guest` by
+        `GuestChatContact`, and `not_allowed` on `guest` from a signed-in user);
         `shop_slug`, a shop's current slug in any status, else 404 `NOT_FOUND`; a retry: a
         `client_message_id` that the caller's conversation with that shop already holds answers
         200 with that first message and writes and sends nothing, whatever the shop's status or
         the item is now; for a new message, the shop `active`, else the same 404 as for an
         unknown shop; the item: a product listed in that shop (`product_listings`), else 422
         `not_listed` on `item.product_public_id`, or a shop order of the caller's own order in
-        that shop that the shop can see (07 §5.2 rule 0), else 404 with the body of an unknown
-        number.
-        Effects, in one transaction under an advisory lock on the pair (shop, customer): the
-        customer's newest conversation with the shop is reused (200), or one is created with
-        `started_from` = `entry_point` (201). Under the conversation's row lock, a
+        that shop that the shop can see (07 §5.2 rule 0), for a guest of a guest order that this
+        browser's session placed or tracked, else 404 with the body of an unknown number; and
+        last, when a guest has no conversation with the shop, `guest`, else 422 `required` on it,
+        and the limits `chat_start_guest` and `chat_start_guest_ip` (429; 06 §9.1), which count
+        conversations created.
+        Effects, in one transaction under an advisory lock on the pair (shop, customer), a guest
+        being their browser's row: the customer's newest conversation with the shop is reused
+        (200) and `guest` ignored, or one is created with `started_from` = `entry_point` (201),
+        for a guest with the name, the lower-cased email, the server's time of the 18+
+        confirmation and the current privacy-notice version. A browser's first start as a guest
+        creates its row by the token's hash before it takes the lock, so a retry with the same
+        cookie, or two first starts at once, make one conversation. A guest's answer renews the
+        `dn_chat` cookie, or sets it for a caller who had none; a refused start creates no row and
+        sets no cookie (06 §13.8 "Guests"). Under the conversation's row lock, a
         `client_message_id` the conversation already holds answers 200 with that first message
         and writes nothing else; otherwise an item card is added unless the conversation's
         latest card is the same product or shop order, then the message, and `last_message_at`,
@@ -8401,11 +8419,14 @@ paths:
         commit the signal `{ type: 'message', conversation_id, message_id }` goes to
         `chat/shops/{shopId}` and `chat/conversations/{conversationId}`. The answer names no
         shop member; the window reads the rest with `listConversationMessages`. Not ⚷: the
-        `client_message_id` makes a retry safe (06 §7.7). Charged to `api_user` (06 §9.1).
-        T-SHOP-015, T-SHOP-016, T-SEC-006, T-SEC-003. Release R1, from the single-seller launch
-        (chat part C2).
+        `client_message_id` makes a retry safe (06 §7.7). A signed-in user's call is
+        charged to `api_user` (06 §9.1). T-SHOP-015, T-SHOP-016, T-SHOP-019, T-SEC-006,
+        T-SEC-046, T-SEC-003. Release R1, from the single-seller launch (chat part C2; guests
+        C3).
       x-release: R1 (R1-S chat part C2)
       x-proposed: true
+      security:
+        - xsrfHeader: []
       parameters:
         - $ref: '#/components/parameters/RequestId'
       requestBody:
@@ -8430,6 +8451,15 @@ paths:
                   item: null
                   client_message_id: 0b9e8d7c-6a5f-4e3d-8c2b-1a0f9e8d7c6b
                   body: Can you deliver to Pokhara by Friday?
+              guest:
+                summary: A guest's first question, from a product page
+                value:
+                  shop_slug: kathmandu-threads
+                  entry_point: product
+                  item: { type: product, product_public_id: 7K3M9QXA }
+                  client_message_id: 3c5d7e9f-1a2b-4c3d-8e4f-5a6b7c8d9e0f
+                  body: Is M true to size?
+                  guest: { name: Sita, email: sita@example.com, age_confirmed: true }
       responses:
         '200':
           description: |
@@ -8442,7 +8472,9 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/StartConversationResponse' }
         '201':
-          description: A new conversation, with its first message.
+          description: |
+            A new conversation, with its first message. A guest's answer carries the `dn_chat`
+            cookie (07 §3.2).
           headers:
             X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
             Cache-Control: { $ref: '#/components/headers/Cache-Control' }
@@ -8480,22 +8512,22 @@ paths:
       tags: [Chat]
       summary: One of the caller's conversations, newest message first (proposed)
       description: |
-        Proposed (06 §13.8; chat part C2); waits for the product owner's approval. Actor: a
-        signed-in customer (401 `UNAUTHENTICATED` without one, as `listMyConversations`). Scope:
-        the conversation's `customer_user_id` is the caller, else 404 `NOT_FOUND` with the body
-        of an unknown ID (07 §4.6, T-SEC-006). Messages and item cards newest first by
+        Proposed (06 §13.8; chat part C2, guests chat part C3); waits for the product owner's
+        approval. Actor: as `listMyConversations`, a signed-in customer or a guest browser (401
+        `UNAUTHENTICATED` with neither). Scope: the conversation is the caller's own (07 §4.6),
+        else 404 `NOT_FOUND` with the body of an unknown ID (T-SEC-006, T-SEC-046). Messages and item cards newest first by
         `(created_at, id)`, the sort `created_desc`, read backwards on
         `conversation_messages_conversation_idx`, 30 a page when no `limit` is sent;
         `next_cursor` leads to older ones (06 §6.2). `cursor` and `limit` only, else 400
         `INVALID_QUERY_PARAMETER`. Each item is a `ConversationMessage`; an order card links the
-        customer's `/account/orders/{orderNumber}`. Nothing names the member who wrote. No side
+        reader's page for that order, or nothing (`ChatItemCard`). Nothing names the member who wrote. No side
         effects; it answers while `chat_enabled` (proposed) is off and while the shop is not
-        `active`. Charged to `api_user` (06 §9.1). T-SHOP-016, T-SEC-006. Release R1, from the
-        single-seller launch (chat part C2).
+        `active`. A signed-in user's call is charged to `api_user` (06 §9.1). T-SHOP-016,
+        T-SEC-006, T-SEC-046. Release R1, from the single-seller launch (chat part C2; guests
+        C3).
       x-release: R1 (R1-S chat part C2)
       x-proposed: true
-      security:
-        - cookieAuth: []
+      security: []
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - name: limit
@@ -8556,12 +8588,13 @@ paths:
       tags: [Chat]
       summary: Write in one's own conversation (proposed)
       description: |
-        Proposed (06 §13.8; chat part C2); waits for the product owner's approval. Actor: a
-        signed-in customer (401 `UNAUTHENTICATED` without one). Checks, in this order: the chat
+        Proposed (06 §13.8; chat part C2, guests chat part C3); waits for the product owner's
+        approval. Actor: a signed-in customer or a guest browser (401 `UNAUTHENTICATED` with
+        neither). Checks, in this order: the chat
         switch, read uncached (while `chat_enabled` (proposed) is off, 503
         `PROVIDER_UNAVAILABLE` with `detail` "Chat is paused." and no `Retry-After`); the body
         (422 on `body` or `client_message_id`); the conversation, the caller's own, else 404
-        `NOT_FOUND` with the body of an unknown ID (T-SEC-006); a retry: a `client_message_id`
+        `NOT_FOUND` with the body of an unknown ID (T-SEC-006, T-SEC-046); a retry: a `client_message_id`
         the conversation already holds answers 200 with that first message and writes and sends
         nothing, whatever the shop's status; for a new message, its shop `active`, else 403
         `SHOP_NOT_ACTIVE` without the `shop_status` and `suspension_mode` extensions.
@@ -8572,11 +8605,14 @@ paths:
         `created_at`, and `last_message_at`, `last_customer_message_at` and `customer_read_at`
         move to it; after the commit the signal `{ type: 'message', conversation_id,
         message_id }` goes to `chat/shops/{shopId}` and `chat/conversations/{conversationId}`.
-        Not ⚷: the `client_message_id` makes a retry safe (06 §7.7). Charged to `api_user` (06
-        §9.1). T-SHOP-016, T-SHOP-121, T-SEC-006, T-SEC-003. Release R1, from the single-seller
-        launch (chat part C2).
+        Not ⚷: the `client_message_id` makes a retry safe (06 §7.7). A guest's call renews the
+        `dn_chat` cookie (07 §3.2). A signed-in user's call is charged to `api_user` (06 §9.1).
+        T-SHOP-016, T-SHOP-121, T-SEC-006, T-SEC-046, T-SEC-003. Release R1, from the
+        single-seller launch (chat part C2; guests C3).
       x-release: R1 (R1-S chat part C2)
       x-proposed: true
+      security:
+        - xsrfHeader: []
       parameters:
         - $ref: '#/components/parameters/RequestId'
       requestBody:
@@ -8654,8 +8690,9 @@ paths:
       tags: [Chat]
       summary: Mark one's own conversation read up to a message (proposed)
       description: |
-        Proposed (06 §13.8; chat part C2); waits for the product owner's approval. Actor and
-        checks as `sendMessage`, but for the shop's status: 401 without a signed-in user; 503
+        Proposed (06 §13.8; chat part C2, guests chat part C3); waits for the product owner's
+        approval. Actor and checks as `sendMessage`, but for the shop's status: 401 without a
+        signed-in user or a known guest browser; 503
         `PROVIDER_UNAVAILABLE` ("Chat is paused.") while `chat_enabled` (proposed) is off; 422
         for the body; 404 for a conversation that is not the caller's. A mark changes only the
         customer's own read state, so it is never refused because the shop is not `active`.
@@ -8667,10 +8704,13 @@ paths:
         unread. Only when it moved, the signal `{ type: 'read', conversation_id }` goes after the
         commit to `chat/shops/{shopId}` and `chat/conversations/{conversationId}`, and the shop's
         page shows "Seen". Not ⚷: a mark only moves forward (06 §7.7). Answers 204 (06 §3.7).
-        Charged to `api_user` (06 §9.1). T-SHOP-016, T-SHOP-018, T-SEC-006. Release R1, from the
-        single-seller launch (chat part C2).
+        A guest's mark renews the `dn_chat` cookie (07 §3.2). A signed-in user's call is charged to
+        `api_user` (06 §9.1). T-SHOP-016, T-SHOP-018, T-SEC-006, T-SEC-046. Release R1, from the
+        single-seller launch (chat part C2; guests C3).
       x-release: R1 (R1-S chat part C2)
       x-proposed: true
+      security:
+        - xsrfHeader: []
       parameters:
         - $ref: '#/components/parameters/RequestId'
       requestBody:
@@ -8716,8 +8756,10 @@ paths:
         customer message newer than `shop_read_at`. Any other parameter or value, a `limit`
         outside 1 to 100 or a cursor this list did not make is 400 `INVALID_QUERY_PARAMETER`.
         Each item: `customer.display_name`, the first word of the customer's name, a space, the
-        first letter (grapheme) of its last word and a full stop ("Ram T."; 07 §5.2 rule 5), and
-        never the customer's email, user ID, phone, address or other orders; `started_from`, which the
+        first letter (grapheme) of its last word and a full stop ("Ram T."; 07 §5.2 rule 5), or
+        for a guest the name they typed, with `customer.is_guest` true (chat part C3), and
+        never the customer's email, user ID, phone, address or other orders, nor a guest's
+        browser or whether their email is verified; `started_from`, which the
         page shows as a tag where a conversation has no card; `last_message_preview`; `unread`;
         `customer_read_at` (the page shows "Seen" under the shop's last message once it reaches
         that message's `created_at`); and `latest_item`, whose order card links
@@ -8757,7 +8799,7 @@ paths:
                   value:
                     data:
                       - id: 01939b12-2b6c-7e40-9a1d-6f3e8b0c2d45
-                        customer: { display_name: Ram T. }
+                        customer: { display_name: Ram T., is_guest: false }
                         started_from: cart
                         last_message_at: '2026-12-16T10:05:44.031Z'
                         last_message_preview: Can you deliver to Pokhara by Friday?
@@ -14173,12 +14215,12 @@ components:
       properties:
         data: { $ref: '#/components/schemas/OrderVerification' }
 
-    # ---------- Chat (06 §13.8, proposed; chat part C2) ----------
+    # ---------- Chat (06 §13.8, proposed; chat parts C2 and C3) ----------
     ChatEntryPoint:
       type: string
       description: |
         Where a chat was started (04a §14.4 `started_from`): the product page, the customer's
-        account order page, the cart or the delivery step of checkout. A label only; it grants
+        own order page, the cart or the delivery step of checkout. A label only; it grants
         nothing.
       enum: [product, order, cart, checkout]
     MessageBody:
@@ -14222,7 +14264,7 @@ components:
                   description: The product's `public_id`, in any case; Crockford's aliases O, I and L read as 0, 1 and 1 (06 §3.1).
                   pattern: '^[0-9A-Za-z]{8}$'
             - type: object
-              description: A shop order of the caller's own order in the shop, else 404 `NOT_FOUND`.
+              description: A shop order of the caller's own order in the shop, or for a guest of a guest order this browser placed or tracked, else 404 `NOT_FOUND`.
               additionalProperties: false
               required: [type, shop_order_number]
               properties:
@@ -14234,6 +14276,44 @@ components:
             - type: 'null'
         client_message_id: { $ref: '#/components/schemas/Uuid' }
         body: { $ref: '#/components/schemas/MessageBody' }
+        guest:
+          description: |
+            A guest's contact (chat part C3); null, or left out, for anyone else. Needed when a
+            guest has no conversation with the shop yet: without it, 422 `required` from a browser
+            that has chatted with another shop, and 401 `UNAUTHENTICATED` from one that has sent
+            no message yet, whose cookie names no browser (06 §13.8 "Guests"). Checked but ignored
+            when a conversation is reused, and 422 `not_allowed` from a signed-in user.
+          oneOf:
+            - $ref: '#/components/schemas/GuestChatContact'
+            - type: 'null'
+    GuestChatContact:
+      type: object
+      description: |
+        Who a guest is, asked once for each shop they chat with (chat part C3, proposed; 06 §13.8
+        "Guests"). The shop sees the name, never the email (07 §5.2 rule 5). The server adds the
+        time of the 18+ confirmation and the version of the current privacy notice (07 §5.3); a
+        client sends neither. Any other member is 422 `unknown_field`.
+      additionalProperties: false
+      required: [name, email, age_confirmed]
+      properties:
+        name:
+          type: string
+          description: |
+            Trimmed and NFC-normalised, then 1 to 80 characters (code points), no NUL:
+            `required`, `max_length` or `invalid_character`.
+          minLength: 1
+          maxLength: 80
+        email:
+          type: string
+          description: |
+            By the rule of `GuestPlaceOrderRequest`'s `guest.email`, but required; trimmed and
+            stored lower-cased.
+          format: email
+          minLength: 3
+          maxLength: 254
+        age_confirmed:
+          const: true
+          description: The guest confirms being 18 or older; `false` is 422 `accepted`.
     SendMessageRequest:
       type: object
       description: |
@@ -14266,8 +14346,10 @@ components:
         when it is listed with none in stock, and `unavailable` when it is not listed
         (unpublished, archived, blocked, or its shop not `active`), with `url`, `image` and
         `price` null. An order card's `url` is the reader's own page:
-        `/account/orders/{orderNumber}` for the customer, `/seller/{shopSlug}/orders/{shopOrderNumber}`
-        for the shop.
+        `/account/orders/{orderNumber}` for a signed-in customer's own order,
+        `/track/{orderNumber}` for a guest whose session still lists the order,
+        `/seller/{shopSlug}/orders/{shopOrderNumber}` for the shop, and null otherwise (chat part
+        C3).
       oneOf:
         - type: object
           additionalProperties: false
@@ -14303,7 +14385,9 @@ components:
           properties:
             type: { type: string, enum: [order] }
             shop_order_number: { $ref: '#/components/schemas/ShopOrderNumber' }
-            url: { type: string }
+            url:
+              description: The reader's page for the order; null when they have none.
+              type: [string, 'null']
     ConversationMessage:
       type: object
       description: |
@@ -14414,10 +14498,12 @@ components:
       type: object
       description: |
         One conversation as the shop lists it (`listShopConversations`, 06 §13.8). The customer
-        appears only as `display_name` (07 §5.2 rule 5): the first word of `users.full_name`, a
+        appears only as `display_name` and `is_guest` (07 §5.2 rule 5): the first word of `users.full_name`, a
         space, the first letter (grapheme) of its last word and a full stop ("Ram Bahadur Thapa"
         gives "Ram T.", "राम थापा" gives "राम था."), a one-word name as it is, and "Customer"
-        when there is no name; never the email, user ID, phone, address or other orders.
+        when there is no name; for a guest (chat part C3), the name they typed, with `is_guest`
+        true. Never the email, user ID, phone, address or other orders, nor a guest's browser or
+        whether their email is verified.
         `unread`: a customer message is newer than `shop_read_at`. `customer_read_at` lets the
         page show "Seen" under the shop's last message. `latest_item` is the newest item card,
         or null for a conversation started from the cart or the checkout, where the page shows
@@ -14439,9 +14525,10 @@ components:
         customer:
           type: object
           additionalProperties: false
-          required: [display_name]
+          required: [display_name, is_guest]
           properties:
             display_name: { type: string, minLength: 1, maxLength: 120 }
+            is_guest: { type: boolean, description: 'True when the name is one a guest typed.' }
         started_from: { $ref: '#/components/schemas/ChatEntryPoint' }
         last_message_at: { $ref: '#/components/schemas/Timestamp' }
         last_message_preview: { type: [string, 'null'], minLength: 1, maxLength: 120 }
@@ -15270,3 +15357,12 @@ components:
 #     first message whatever has changed since; `startConversation` finds the shop by its slug
 #     in any status, and only a new message needs an `active` shop, as `sendMessage`'s 403
 #     now says.
+# 97. Chat part C3, guests on the server (2026-12-18; 06 §13.8 "Guests"): the five customer chat
+#     operations also serve a guest browser, so the two reads declare `security: []` and the
+#     three writes `security: [xsrfHeader]`, as the guest cart's do. `StartConversationRequest`
+#     gains `guest` (`GuestChatContact`, proposed, or null), `ShopConversation.customer` gains
+#     `is_guest`, and an order card's `url` may be null. A guest's first `listMyConversations`
+#     sets the `dn_chat` cookie with its 401, so without `guest` a start is 401 from a browser
+#     that has sent no message yet, and 422 from one that has chatted with another shop.
+# 98. Chat part C3's server side as built (2026-12-19; 06 note 118): `startConversation` also
+#     answers 401 to a known guest browser whose row is gone by the time the start runs.

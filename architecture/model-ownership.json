@@ -33,6 +33,14 @@
       "module": "catalog",
       "model": null
     },
+    "chat_email_codes": {
+      "module": "messaging",
+      "model": "app/models/chat_email_code.ts"
+    },
+    "chat_visitors": {
+      "module": "messaging",
+      "model": "app/models/chat_visitor.ts"
+    },
     "conversation_messages": {
       "module": "messaging",
       "model": "app/models/conversation_message.ts"

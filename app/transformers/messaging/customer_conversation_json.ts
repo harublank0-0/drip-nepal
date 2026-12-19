@@ -1,5 +1,9 @@
 import type { CustomerConversationRow } from '#modules/messaging/queries'
-import { itemCardJson, type ChatItemCardJson } from '#transformers/messaging/item_card_json'
+import {
+  itemCardJson,
+  type CardReader,
+  type ChatItemCardJson,
+} from '#transformers/messaging/item_card_json'
 
 /*
  * One conversation as its customer lists it (docs/06 §13.8 `listMyConversations`, openapi
@@ -9,7 +13,8 @@ import { itemCardJson, type ChatItemCardJson } from '#transformers/messaging/ite
  * null), `unread` (a shop message is newer than the customer's read mark), `shop_read_at` (the
  * time the shop has read up to, which the page shows as "Seen" under the customer's last message
  * once it reaches that message's `created_at`; null until the shop reads) and `latest_item` (the
- * newest card with its live values, made by `itemCardJson` for the customer, or null). Times are
+ * newest card with its live values, made by `itemCardJson` for the reader, a signed-in customer
+ * or a guest browser, whose order cards link what that reader may open, or null). Times are
  * the stored times at the milliseconds a JavaScript time keeps, as the messages' are, so
  * "Seen" compares like with like.
  */
@@ -26,6 +31,7 @@ export type CustomerConversationJson = {
 
 export function customerConversationJson(
   row: CustomerConversationRow,
+  reader: CardReader,
   mediaBase: string
 ): CustomerConversationJson {
   return {
@@ -36,8 +42,6 @@ export function customerConversationJson(
     last_message_preview: row.lastMessagePreview,
     unread: row.unread,
     shop_read_at: row.shopReadAt ? row.shopReadAt.toISOString() : null,
-    latest_item: row.latestItem
-      ? itemCardJson(row.latestItem, { side: 'customer' }, mediaBase)
-      : null,
+    latest_item: row.latestItem ? itemCardJson(row.latestItem, reader, mediaBase) : null,
   }
 }

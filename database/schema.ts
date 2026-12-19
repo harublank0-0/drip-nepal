@@ -259,6 +259,60 @@ export class CategoryAttributeSchema extends BaseModel {
   declare usage: string
 }
 
+export class ChatEmailCodeSchema extends BaseModel {
+  static $columns = [
+    'attempts',
+    'codeHash',
+    'consumedAt',
+    'createdAt',
+    'email',
+    'expiresAt',
+    'id',
+    'visitorId',
+  ] as const
+  $columns = ChatEmailCodeSchema.$columns
+  @column()
+  declare attempts: number
+  @column({ serializeAs: null })
+  declare codeHash: Buffer
+  @column.dateTime()
+  declare consumedAt: DateTime | null
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare email: string
+  @column.dateTime()
+  declare expiresAt: DateTime
+  @column({ isPrimary: true })
+  declare id: string
+  @column()
+  declare visitorId: string
+}
+
+export class ChatVisitorSchema extends BaseModel {
+  static $columns = [
+    'createdAt',
+    'id',
+    'lastSeenAt',
+    'tokenHash',
+    'verifiedAt',
+    'verifiedEmail',
+  ] as const
+  $columns = ChatVisitorSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: string
+  @column.dateTime()
+  declare lastSeenAt: DateTime
+  @column({ serializeAs: null })
+  declare tokenHash: Buffer
+  @column.dateTime()
+  declare verifiedAt: DateTime | null
+  @column()
+  declare verifiedEmail: string | null
+}
+
 export class ConversationMessageSchema extends BaseModel {
   static $columns = [
     'authorSide',
@@ -277,7 +331,7 @@ export class ConversationMessageSchema extends BaseModel {
   @column()
   declare authorSide: string
   @column()
-  declare authorUserId: string
+  declare authorUserId: string | null
   @column()
   declare body: string | null
   @column()
@@ -303,6 +357,10 @@ export class ConversationSchema extends BaseModel {
     'createdAt',
     'customerReadAt',
     'customerUserId',
+    'guestAgeConfirmedAt',
+    'guestEmail',
+    'guestName',
+    'guestNoticeVersion',
     'id',
     'lastCustomerMessageAt',
     'lastMessageAt',
@@ -310,6 +368,7 @@ export class ConversationSchema extends BaseModel {
     'shopId',
     'shopReadAt',
     'startedFrom',
+    'startedVisitorId',
     'updatedAt',
   ] as const
   $columns = ConversationSchema.$columns
@@ -318,7 +377,15 @@ export class ConversationSchema extends BaseModel {
   @column.dateTime()
   declare customerReadAt: DateTime | null
   @column()
-  declare customerUserId: string
+  declare customerUserId: string | null
+  @column.dateTime()
+  declare guestAgeConfirmedAt: DateTime | null
+  @column()
+  declare guestEmail: string | null
+  @column()
+  declare guestName: string | null
+  @column()
+  declare guestNoticeVersion: string | null
   @column({ isPrimary: true })
   declare id: string
   @column.dateTime()
@@ -333,6 +400,8 @@ export class ConversationSchema extends BaseModel {
   declare shopReadAt: DateTime | null
   @column()
   declare startedFrom: string
+  @column()
+  declare startedVisitorId: string | null
   @column.dateTime({ autoCreate: true, autoUpdate: true })
   declare updatedAt: DateTime
 }

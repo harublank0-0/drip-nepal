@@ -491,10 +491,10 @@ export interface Registry {
     methods: ["POST"]
     pattern: '/api/v1/conversations'
     types: {
-      body: ExtractBody<InferInput<(typeof import('#validators/messaging/conversation_validators').startConversationValidator)>>
+      body: ExtractBody<InferInput<(typeof import('#validators/messaging/conversation_validators').startConversationValidator)>|InferInput<(typeof import('#validators/messaging/conversation_validators').startConversationGuestValidator)>>
       paramsTuple: []
       params: {}
-      query: ExtractQuery<InferInput<(typeof import('#validators/messaging/conversation_validators').startConversationValidator)>>
+      query: ExtractQuery<InferInput<(typeof import('#validators/messaging/conversation_validators').startConversationValidator)>|InferInput<(typeof import('#validators/messaging/conversation_validators').startConversationGuestValidator)>>
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['startConversation']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['startConversation']>>> | { status: 422; response: { errors: SimpleError[] } }
     }

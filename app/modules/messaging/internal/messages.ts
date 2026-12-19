@@ -47,7 +47,8 @@ const MOVE_TIMES: Record<MessageAuthorSide, string> = {
 
 export type NewMessage = {
   side: MessageAuthorSide
-  authorUserId: string
+  // Null for a guest's message: a guest has no user (docs/04a §14.5, `conversation_messages_author_check`).
+  authorUserId: string | null
   clientMessageId: string
   body: string
 }
