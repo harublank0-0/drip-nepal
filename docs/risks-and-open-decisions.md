@@ -260,9 +260,10 @@ Ruling: (1) A guest's first `listMyConversations` without a well-formed `dn_chat
         or its start first sets `started_visitor_id` to its own browser, so the browser
         that started it under the typed address loses it unless it has verified the same
         address (07 §4.6). Built in the second pull request, with the email code.
-        (6) The two limits on new guest chats are charged once the advisory lock has shown
-        that there is no conversation to reuse, the browser's point first; a refusal by
-        the network gives the browser's point back.
+        (6) The two limits on new guest chats are taken before the start's transaction,
+        the browser's point first, and not at all when a plain read finds a conversation
+        to reuse or the message of a retry; both points are given back when either limit
+        refuses and when the transaction creates no conversation or fails (06 §9.1).
 Evidence: Claude made these calls while building chat part C3's first pull request, where
           the approved plan was silent or left a gap. (1): with the cookie set only by the
           first start's answer, a lost answer or two starts at once left a conversation
@@ -275,12 +276,17 @@ Evidence: Claude made these calls while building chat part C3's first pull reque
           email is not proved when a guest types it, so a stranger could start a chat
           under somebody's address and read what its owner writes there. The cost: a guest
           who goes on with a chat in another browser needs a code in the first one too.
-          (6): charged earlier, a retry or a second start sent while the first is still
-          running could be refused although it creates nothing. The product owner may
+          (6): first ruled the other way, the points taken under the advisory lock, so that
+          no start which creates nothing is ever refused. Changed the same day, while it was
+          built: the limiter's store takes a connection of its own, so a burst of starts
+          that each hold one would empty the pool and stop the site (03 §8.1). The cost: a
+          duplicate sent while the first start still runs can get one 429 at the last point
+          of either limit; its next retry finds the first message. The product owner may
           overrule any of them.
 ADR: none
-Docs updated: 02 J-22; 04a §14.4 and §14.6; 06 §9.1 and §13.8; openapi.yaml; 07 §3.2,
-              §3.6, §4.6, §4.9 and §4.10; 10 §6; 11 §10.1; 12 §9  |  Status: Decided
+Docs updated: 00 A-70; 02 J-22; 03 §8.1 and §8.3; 04a §14.4 and §14.6; 06 §9.1 and §13.8;
+              openapi.yaml; 07 §3.2, §3.6, §4.6, §4.9 and §4.10; 09 §3.8; 10 §6;
+              11 §10.1; 12 §9  |  Status: Decided
 
 Not an OD — Decided 2026-12-18 by product owner: guests in chat, four decisions
 Ruling: (1) The limits on new guest chats come with chat part C3, not C6: 3 an hour per
@@ -1927,3 +1933,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 85. **The live-stream rulings confirmed, and the conversations' rulings logged (2026-12-16, chat part C2).** The product owner confirmed rulings (2) and (3) of §2.3's 2026-12-16 live-stream entry the same day ("decision looks good. go ahead"): no new problem code for the stream's refusals and chat's switch, and part 7 turning `chat_enabled` (proposed) on before the VX-19 check. The entry's heading, Evidence and Status now say that the product owner decided it, and note 84 and the notes that cite the entry name the confirmation ([00 note 51](00-context-assumptions-and-questions.md#consistency-notes-for-editor), [06 note 112](06-api-design.md#consistency-notes-for-editor), [07 note 108](07-security-threat-model-and-permissions.md#consistency-notes-for-editor), [11 note 145](11-deployment-and-operations.md#consistency-notes-for-editor), [12 note 138](12-roadmap-and-backlog.md#consistency-notes-for-editor)). §2.3 also logs, as a "Not an OD" entry, seven calls Claude made under the product owner's approval of chat part C2's plan while building its second pull request: the read marks answer 204; a customer's `SHOP_NOT_ACTIVE` names no shop status; a `pending_verification` user may chat; the customer's read mark checks no shop status and the shop's takes the reads' gate, `messages_view`; `conversation_messages` carries `shop_id` with composite keys; a product card's price is Money or null; and the chat writes read the switch uncached through `assertChatOpen`. Each follows a rule the documents already held, and the product owner may overrule any of them ([06 note 114](06-api-design.md#consistency-notes-for-editor), [12 note 140](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
 86. **Ruling (4) as built (2026-12-16, chat part C2).** §2.3's 2026-12-16 conversations entry said that neither read mark is refused because of the shop's status, but the shop's mark takes `messages_view`, which a `closed` shop does not pass. Ruling (4) now says it as the code has it: the customer's mark checks no shop status, and the shop's takes the reads' gate (a `suspended` shop marks, a `closed` one does not), not `messages_reply`. The entry's "Docs updated" no longer names 04a §15.1, which chat part C2's second pull request did not change, and note 85 restates ruling (4) the same way ([06 note 115](06-api-design.md#consistency-notes-for-editor)).
 87. **Guests in chat (2026-12-18, chat part C3).** §2.3 logs the product owner's four decisions on chat part C3, not an OD: the limits on new guest chats come now, the limits on email codes, a new account takes its chats in once its email is confirmed, and the screens are checked in WebKit too. It also logs six calls Claude made in the build: the chat cookie comes with the window's first call, guests' calls have limits, a browser's first new chat counts toward its own, the read-only database role cannot read the two new tables, a browser that has proved an email keeps a chat it writes in, and the limits on new chats are charged only once a conversation must be created ([12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s), [06 §9.1](06-api-design.md#91-rate-limits)).
+88. **Ruling (6) as built (2026-12-19, chat part C3).** §2.3's entry of 2026-12-18 on guests in chat, six rulings, said that the two limits on new guest chats are charged under the advisory lock. Ruling (6) now says what the code does, the points taken before the transaction and given back when no conversation is made, with the reason and its cost; note 87 restates the first form ([03 §8.1](03-system-architecture.md#81-the-rule), [06 note 118](06-api-design.md#consistency-notes-for-editor)).
