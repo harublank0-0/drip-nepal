@@ -398,12 +398,13 @@ test.group('T-SEC-046 a guest’s start while its browser row goes', () => {
  * What a guest types is a name, an email and a text. When a start fails with an error nobody
  * expected, the handler logs the error in full (docs/09 §5.4), and PostgreSQL's own error quotes
  * the failing row in its `detail`, so the values reach the log unless the logger's redaction
- * (`err.detail`, docs/09 §7.2) holds.
+ * (`err.detail`, docs/09 §7.2) holds. The text has no question mark: the CHECK quotes it in a raw
+ * query, where one is a placeholder.
  */
 const TYPED = {
   name: 'Quentin Quincunx',
   email: 'quentin.quincunx@example.com',
-  text: 'Does the quartz kurta come in a quilted weave?',
+  text: 'Does the quartz kurta come in a quilted weave',
 }
 const REFUSING_CHECK = 'zz_refuse_typed_start'
 const START = '/api/v1/conversations'
