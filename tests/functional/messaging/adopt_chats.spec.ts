@@ -310,11 +310,17 @@ test.group('T-SHOP-020 the move at sign-in', (group) => {
     const user = await account({ fullName: 'Ram Bahadur Thapa' })
     const a = await chatVisitor()
     const phone = await visitor()
-    await guestChat(made.shopId, {
+    const chat = await guestChat(made.shopId, {
       started_visitor_id: a.id,
       guest_email: user.email,
       guest_name: 'Sita Shrestha',
     })
+    // `written_as_guest` of the chat's one message, as the shop reads the thread.
+    const asGuest = async () => {
+      const response = await send(owner, 'GET', `${shopListPath(made.slug)}/${chat.id}/messages`)
+      assert.equal(response.status, 200, response.text)
+      return response.body.data.map((item: { written_as_guest: boolean }) => item.written_as_guest)
+    }
     try {
       const shown = async () => {
         const response = await send(owner, 'GET', shopListPath(made.slug))
@@ -326,6 +332,8 @@ test.group('T-SHOP-020 the move at sign-in', (group) => {
         first.body.data.map((item: { customer: unknown }) => item.customer),
         [{ display_name: 'Sita Shrestha', is_guest: true }]
       )
+      // Still a guest's chat: `is_guest` says it for all of it, so no message is marked one by one.
+      assert.deepEqual(await asGuest(), [false])
 
       await signedInAs(assert, phone, user, a.token)
       const second = await shown()
@@ -333,6 +341,8 @@ test.group('T-SHOP-020 the move at sign-in', (group) => {
         second.body.data.map((item: { customer: unknown }) => item.customer),
         [{ display_name: 'Ram T.', is_guest: false }]
       )
+      // The move leaves the authors alone, so the guest's message is marked under the account's name.
+      assert.deepEqual(await asGuest(), [true])
       for (const secret of [user.email, a.id, a.token, user.id]) {
         assert.notInclude(second.text, secret)
       }

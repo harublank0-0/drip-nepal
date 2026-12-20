@@ -14,7 +14,7 @@ import {
   shopConversations,
 } from '#modules/messaging/queries'
 import { assertShopGate, assertShopPermission } from '#modules/shops/permissions'
-import { messageWithItemJson } from '#transformers/messaging/message_json'
+import { shopMessageWithItemJson } from '#transformers/messaging/message_json'
 import { shopConversationJson } from '#transformers/messaging/shop_conversation_json'
 
 // `filter` of the list, as `listShopConversations` takes it.
@@ -50,7 +50,7 @@ const CONVERSATION_FILTERS = ['all', 'unread'] as const
  *   Without an ID both are null.
  * No prop holds the customer's email, user ID, phone, address or other orders, nor a guest's
  * browser or verified email, nor a member's user ID (07 §5.2 rules 3 and 5): `shopConversationJson`
- * and `messageJson` carry none of them, and a guest is the name they typed with `is_guest` true.
+ * and `shopMessageJson` carry none of them, and a guest is the name they typed with `is_guest` true.
  */
 export default class MessagesController {
   async index(ctx: HttpContext) {
@@ -109,7 +109,7 @@ async function openConversation(ctx: HttpContext, conversationId: string) {
   return {
     conversation: shopConversationJson(row, ctx.shop.slug, mediaPublicUrl),
     messages: {
-      items: thread.items.map((item) => messageWithItemJson(item, reader, mediaPublicUrl)),
+      items: thread.items.map((item) => shopMessageWithItemJson(item, reader, mediaPublicUrl)),
       next_cursor: cursorAfter(
         { sort: 'created_desc', filters: { conversation_id: conversationId } },
         thread.last

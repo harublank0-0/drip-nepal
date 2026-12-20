@@ -12,7 +12,7 @@ import {
 } from '#modules/messaging/queries'
 import { assertChatOpen } from '#modules/platform/settings'
 import { assertShopGate, assertShopPermission } from '#modules/shops/permissions'
-import { messageJson, messageWithItemJson } from '#transformers/messaging/message_json'
+import { shopMessageJson, shopMessageWithItemJson } from '#transformers/messaging/message_json'
 import { shopConversationJson } from '#transformers/messaging/shop_conversation_json'
 import {
   MARK_READ_MEMBERS,
@@ -43,8 +43,10 @@ const CONVERSATION_FILTERS = ['all', 'unread'] as const
  * What the shop sees (07 §5.2 rules 3 and 5): the customer as `customer.display_name` ("Ram T.",
  * or the name a guest typed, as typed) with `customer.is_guest`, and never their email, user ID,
  * phone, address or other orders, nor a guest's browser or whether their email is verified, and no
- * answer or signal carries the user ID of a member, which `messageJson` and the signals leave
- * out. An order card links `/seller/{shopSlug}/orders/{shopOrderNumber}`, with the shop's current
+ * answer or signal carries the user ID of a member, which `shopMessageJson` and the signals leave
+ * out. A message of the customer's side says whether it was written as a guest (`written_as_guest`):
+ * without an author in a conversation that has an account, so before a guest's chat moved into
+ * one. An order card links `/seller/{shopSlug}/orders/{shopOrderNumber}`, with the shop's current
  * slug.
  *
  * Every conversation ID is first found with `shop_id` in the query itself, from the seller
@@ -58,10 +60,11 @@ const CONVERSATION_FILTERS = ['all', 'unread'] as const
  *   live. The parameter list is closed: any other parameter or value, a `limit` outside 1 to 100
  *   and a cursor another list or other filters made are 400 `INVALID_QUERY_PARAMETER`.
  * - `listShopConversationMessages`: one conversation's messages and cards, newest first, 30 a
- *   page, a cursor leading to older ones. Each is a `ConversationMessage`.
- * - `sendShopMessage`: `{ client_message_id, body }`; 201 `{ data: message }`, or 200 with the first
- *   message for a `client_message_id` the conversation already holds, which writes and sends
- *   nothing else. Not ⚷ (06 §7.7).
+ *   page, a cursor leading to older ones. Each is a `ShopConversationMessage`.
+ * - `sendShopMessage`: `{ client_message_id, body }`; 201 `{ data: message }`, a
+ *   `ShopConversationMessage` whose `written_as_guest` is false, or 200 with the first message for a
+ *   `client_message_id` the conversation already holds, which writes and sends nothing else. Not ⚷
+ *   (06 §7.7).
  * - `markShopConversationRead`: `{ last_message_id }`; 204. Any member's mark is the shop's, and
  *   it only moves forward. A message of another conversation is 422 on `last_message_id`.
  */
@@ -109,7 +112,7 @@ export default class ShopConversationsController {
     if (!page) throw new DomainError('NOT_FOUND')
     const reader = { side: 'shop', shopSlug: ctx.shop.slug } as const
     return {
-      data: page.items.map((row) => messageWithItemJson(row, reader, mediaPublicUrl)),
+      data: page.items.map((row) => shopMessageWithItemJson(row, reader, mediaPublicUrl)),
       meta: list.meta(page.last),
     }
   }
@@ -138,7 +141,8 @@ export default class ShopConversationsController {
     )
     if (!message) throw new InvariantViolation('the message just written was not found')
     if (result.created) ctx.response.status(201)
-    return { data: messageJson(message) }
+    // The shop's own message, which nobody wrote as a guest.
+    return { data: shopMessageJson(message, null, false) }
   }
 
   // markShopConversationRead

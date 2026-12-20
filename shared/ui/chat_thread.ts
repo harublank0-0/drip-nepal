@@ -40,7 +40,11 @@ export type ChatItem =
     }
   | { type: 'order'; shop_order_number: string; url?: string | null }
 
-// A message or an item card of a conversation, as `ConversationMessage` of the API gives it.
+/*
+ * A message or an item card of a conversation, as `ConversationMessage` of the API gives it. The
+ * shop's answers (`ShopConversationMessage`) add `written_as_guest`, which the seller's thread says in
+ * words; the customer's never have it.
+ */
 export type ChatMessage = {
   id: string
   side: 'customer' | 'shop'
@@ -48,6 +52,7 @@ export type ChatMessage = {
   body: string | null
   item: ChatItem | null
   created_at: string
+  written_as_guest?: boolean
 }
 
 /*

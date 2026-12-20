@@ -9,16 +9,19 @@ import { t } from '~/lib/chat_text'
 import { cn } from '~/lib/utils'
 import { Composer } from '~/components/chat/composer'
 import { MessageList } from '~/components/chat/message_list'
+import { GuestTag } from '~/components/seller/guest_tag'
 
 /*
  * The open conversation of the seller's Messages page (docs/08 §2.5, §3.1 "Chat", §4.3
  * `InboxThread`, §6.3, §9.1; 02 J-21; chat part C2). Its header is the
- * customer's display name (never an email or a phone, 07 §5.2 rule 5), from the page's own row
- * for the conversation (`conversation`), and so is "Seen" under the shop's last message
+ * customer's display name (never an email or a phone, 07 §5.2 rule 5), with the tag "Guest" beside
+ * it when a guest typed it, from the page's own row for the conversation (`conversation`), and so
+ * is "Seen" under the shop's last message
  * (`customer_read_at`), so neither depends on the list, which misses a conversation past its first
  * page or one read under Unread. It reuses the chat window's `MessageList` (the viewer is the shop:
- * its messages sit on the right, "Seen" is the customer's read time, a day line between days, links
- * only to this site's own pages) and `Composer`, and each card is an `ItemCard`: a product card
+ * its messages sit on the right, "Seen" is the customer's read time, "Sent as a guest" stands beside
+ * the time of a message with `written_as_guest`, a day line between days, links only to this site's
+ * own pages) and `Composer`, and each card is an `ItemCard`: a product card
  * links its page, an order card the shop's own order page, both from the JSON.
  *
  * What it reads, writes and marks is `useInboxThread`. The page keys this component by the
@@ -82,6 +85,7 @@ export function InboxThread({
         <h2 id={heading} className="truncate text-base font-semibold">
           {name}
         </h2>
+        {conversation.customer.is_guest ? <GuestTag /> : null}
       </div>
       <MessageList
         messages={chat.messages}

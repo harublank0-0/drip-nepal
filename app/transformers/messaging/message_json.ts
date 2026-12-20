@@ -41,14 +41,35 @@ export function messageJson(
 }
 
 /*
+ * A message or an item card as the shop reads it (docs/06 §13.8, openapi `ShopConversationMessage`;
+ * 07 §5.2 rule 5; chat part C3): the six members of `ConversationMessageJson` and `written_as_guest`,
+ * true when the customer's side wrote it without an account and the conversation has one now, so the
+ * account's name does not stand over a stranger's words unmarked. The customer's answers use
+ * `messageJson` and never have it. The shop's own message is never one (`writtenAsGuest` false).
+ */
+export type ShopConversationMessageJson = ConversationMessageJson & { written_as_guest: boolean }
+
+export function shopMessageJson(
+  row: Pick<ConversationMessageRow, 'id' | 'side' | 'kind' | 'body' | 'createdAt'>,
+  item: ChatItemCardJson | null,
+  writtenAsGuest: boolean
+): ShopConversationMessageJson {
+  return { ...messageJson(row, item), written_as_guest: writtenAsGuest }
+}
+
+/*
  * A row of `conversationMessages` as the shop's answers and its Messages page show it: the card of an
  * `item` row made for the reader (an order card links the reader's own order page), so the operation
  * and the page's props cannot differ (docs/09 §3.9).
  */
-export function messageWithItemJson(
+export function shopMessageWithItemJson(
   row: ConversationMessageWithItem,
   reader: CardReader,
   mediaBase: string
-): ConversationMessageJson {
-  return messageJson(row, row.item ? itemCardJson(row.item, reader, mediaBase) : null)
+): ShopConversationMessageJson {
+  return shopMessageJson(
+    row,
+    row.item ? itemCardJson(row.item, reader, mediaBase) : null,
+    row.writtenAsGuest
+  )
 }

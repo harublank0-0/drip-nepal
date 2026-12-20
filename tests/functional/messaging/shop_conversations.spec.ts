@@ -47,7 +47,10 @@ import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
  *   list, its `unread` filter and `shopUnreadConversations` count the same conversations (chat part
  *   C3).
  * - T-SHOP-017, `listShopConversationMessages`: newest first, 30 a page, the cursor, the card, and
- *   no author.
+ *   no author; `written_as_guest` (chat part C3) is true on a customer message with no author in a
+ *   conversation that has an account, false on the account's own, the shop's (`sendShopMessage`'s
+ *   answer too) and every message of a chat that is still a guest's, and the customer's answers
+ *   never have it.
  * - T-SHOP-017, `sendShopMessage`: the message, the times it moves, the signals, a repeated
  *   `client_message_id`, the body's refusals, and the customer's `unread`.
  * - T-SHOP-017, `markShopConversationRead`: the mark moves to the message's own `created_at`, only
@@ -839,6 +842,7 @@ test.group('T-SHOP-017 listShopConversationMessages', (group) => {
       'body',
       'item',
       'created_at',
+      'written_as_guest',
     ])
     const sides = first.body.data
       .slice(0, 5)
@@ -890,6 +894,82 @@ test.group('T-SHOP-017 listShopConversationMessages', (group) => {
     assert.equal(crossed.status, 400, crossed.text)
     assert.equal(crossed.body.code, 'INVALID_QUERY_PARAMETER')
   })
+
+  test('T-SHOP-017 written_as_guest is true on a customer message with no author in a conversation that has an account, false on everything else, and the customer’s answers never have it', async ({
+    assert,
+  }) => {
+    const { shop, owner } = await sellerShop()
+    const { user, client } = await chatCustomer()
+    const at = (second: number) => new Date(Date.UTC(2026, 10, 1, 9, 0, second))
+
+    // A guest's chat that moved into the account: what the guest wrote has no author, what the account's holder writes has one.
+    const moved = await conversationOf(shop, user.id, {
+      at: at(0),
+      text: 'The account’s own first',
+    })
+    await db
+      .table('conversation_messages')
+      .insert(guestMessageValues(moved, { body: 'Written before the move', created_at: at(1) }))
+    const order = await insertAccountOrder(user.id, [shop.id], { placedAt: new Date() })
+    await db.table('conversation_messages').insert(
+      guestMessageValues(moved, {
+        kind: 'item',
+        body: null,
+        client_message_id: null,
+        shop_order_id: order.shopOrders[0].id,
+        created_at: at(2),
+      })
+    )
+    await customerSays(moved, 'Written after the move')
+    // A chat that is still a guest's: every message has no author, and none is "written as a guest" in particular.
+    const still = await guestConversationOf(shop, { at: at(0) })
+    await db
+      .table('conversation_messages')
+      .insert(guestMessageValues(still, { body: 'Still a guest', created_at: at(1) }))
+
+    const shopSays = await send(
+      owner,
+      'POST',
+      messagesPath(shop.slug, moved.id),
+      sendBody('Yes, we can.')
+    )
+    assert.equal(shopSays.status, 201, shopSays.text)
+    // The shop's own answer carries the member, false.
+    assert.isFalse(shopSays.body.data.written_as_guest)
+
+    const bodies = (body: {
+      data: { body: string | null; kind: string; written_as_guest: boolean }[]
+    }) => body.data.map((item) => [item.body ?? item.kind, item.written_as_guest])
+    const movedRead = await send(owner, 'GET', messagesPath(shop.slug, moved.id))
+    assert.equal(movedRead.status, 200, movedRead.text)
+    assert.deepEqual(bodies(movedRead.body), [
+      ['Yes, we can.', false],
+      ['Written after the move', false],
+      ['item', true],
+      ['Written before the move', true],
+      ['The account’s own first', false],
+    ])
+    const stillRead = await send(owner, 'GET', messagesPath(shop.slug, still.id))
+    assert.equal(stillRead.status, 200, stillRead.text)
+    assert.deepEqual(bodies(stillRead.body), [
+      ['Still a guest', false],
+      ['Can you deliver to Pokhara by Friday?', false],
+    ])
+
+    // The customer's own answers on the same conversation have the six members and no mention of it.
+    const customerRead = await call(client, 'GET', `${CUSTOMER_LIST}/${moved.id}/messages`)
+    assert.equal(customerRead.status, 200, customerRead.text)
+    for (const item of customerRead.body.data) {
+      assert.deepEqual(Object.keys(item), ['id', 'side', 'kind', 'body', 'item', 'created_at'])
+    }
+    assert.notInclude(customerRead.text, 'written_as_guest')
+    const customerSend = await call(client, 'POST', `${CUSTOMER_LIST}/${moved.id}/messages`, {
+      client_message_id: randomUUID(),
+      body: 'Thanks',
+    })
+    assert.equal(customerSend.status, 201, customerSend.text)
+    assert.notInclude(customerSend.text, 'written_as_guest')
+  })
 })
 
 test.group('T-SHOP-017 sendShopMessage', (group) => {
@@ -922,7 +1002,17 @@ test.group('T-SHOP-017 sendShopMessage', (group) => {
       assert.equal(response.status, 201, response.text)
       assert.deepEqual(Object.keys(response.body), ['data'])
       const message = response.body.data
-      assert.deepEqual(Object.keys(message), ['id', 'side', 'kind', 'body', 'item', 'created_at'])
+      assert.deepEqual(Object.keys(message), [
+        'id',
+        'side',
+        'kind',
+        'body',
+        'item',
+        'created_at',
+        'written_as_guest',
+      ])
+      // The shop's own message is nobody's guest message.
+      assert.isFalse(message.written_as_guest)
       assert.equal(message.side, 'shop')
       assert.equal(message.kind, 'message')
       assert.equal(message.body, 'Yes, we can deliver by Friday.')
