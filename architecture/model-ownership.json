@@ -49,6 +49,10 @@
       "module": "messaging",
       "model": "app/models/conversation_message.ts"
     },
+    "conversation_photos": {
+      "module": "messaging",
+      "model": null
+    },
     "conversations": {
       "module": "messaging",
       "model": "app/models/conversation.ts"

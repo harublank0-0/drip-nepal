@@ -4,9 +4,11 @@ import db from '@adonisjs/lucid/services/db'
 import {
   accepted,
   CIPHERTEXT,
+  conversationPhotoValues,
   courierShop,
   guestConversationValues,
   guestOrderValues,
+  insertChatImage,
   insertCodPayment,
   insertConversation,
   insertInventoryItem,
@@ -607,6 +609,14 @@ const CASES: Case[] = [
         document_type: 'pan_vat_certificate',
       }),
     missing: ['document_type'],
+  },
+  // chat part C5: only a chat photo may have no uploader (a guest has no user)
+  {
+    constraint: 'media_assets_uploader_check',
+    table: 'media_assets',
+    state: 'a product image',
+    row: async () => mediaRow({}),
+    missing: ['uploaded_by'],
   },
   {
     constraint: 'media_assets_ready_check',
@@ -1334,6 +1344,24 @@ const CASES: Case[] = [
     row: async () =>
       messageValues(await insertConversation(await insertShop()), { author_side: 'shop' }),
     missing: ['author_user_id'],
+  },
+  // docs/04a §14.10 conversation_photos: a photo is in a message at a position, or in neither
+  {
+    constraint: 'conversation_photos_sent_check',
+    table: 'conversation_photos',
+    state: 'a photo in a message',
+    row: async () => {
+      const conversation = await insertConversation(await insertShop())
+      const [message] = await db
+        .table('conversation_messages')
+        .insert(messageValues(conversation))
+        .returning('id')
+      return conversationPhotoValues(conversation, await insertChatImage(conversation.shopId), {
+        message_id: message.id,
+        position: 1,
+      })
+    },
+    missing: ['message_id', 'position'],
   },
   // docs/04a §14.6 chat_visitors
   {

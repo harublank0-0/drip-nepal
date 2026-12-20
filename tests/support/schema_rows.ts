@@ -9,7 +9,7 @@ import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
  * (§7.6), courier accounts and pickup addresses (§9.9, §9.10, §6.6), the
  * orders tables of §11, stock (§8.1), COD payments (§12.1, §12.2) and chat
  * conversations, their messages and the guest browsers and codes (§14.4 to
- * §14.7). Rows are inserted
+ * §14.7), and the media and photos of a chat (§7.13, §14.10). Rows are inserted
  * directly, as the runtime would, with the smallest set of columns each
  * table's CHECKs accept. Every call makes unique rows; the functional suite
  * rolls each test back.
@@ -545,6 +545,45 @@ export function guestMessageValues(
     kind: 'message',
     body: 'Is this kurta still in stock?',
     client_message_id: randomUUID(),
+    ...values,
+  }
+}
+
+// The columns of a chat photo's media asset (docs/04a §7.13) in `shopId`: an upload that has not
+// arrived, with no uploader (a guest has none), which is deleted in 24 hours unless a message
+// takes it. `values` overrides columns.
+export function chatImageValues(shopId: string, values: Row = {}): Row {
+  return {
+    shop_id: shopId,
+    kind: 'chat_image',
+    original_key: `chat-uploads/${shopId}/${randomUUID()}`,
+    mime: 'image/jpeg',
+    bytes: 2048,
+    delete_after: db.raw(`now() + interval '24 hours'`),
+    ...values,
+  }
+}
+
+export async function insertChatImage(shopId: string, values: Row = {}) {
+  const [row] = await db
+    .table('media_assets')
+    .insert(chatImageValues(shopId, values))
+    .returning('id')
+  return row.id as string
+}
+
+// The columns of the photo `mediaAssetId` in `conversation` (docs/04a §14.10), uploaded by the
+// customer's side and not yet in a message. `values` overrides columns.
+export function conversationPhotoValues(
+  conversation: { id: string; shopId: string },
+  mediaAssetId: string,
+  values: Row = {}
+): Row {
+  return {
+    media_asset_id: mediaAssetId,
+    conversation_id: conversation.id,
+    shop_id: conversation.shopId,
+    side: 'customer',
     ...values,
   }
 }

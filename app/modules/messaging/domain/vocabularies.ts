@@ -9,7 +9,9 @@
 export const CONVERSATION_STARTED_FROM = ['product', 'order', 'cart', 'checkout'] as const
 export type ConversationStartedFrom = (typeof CONVERSATION_STARTED_FROM)[number]
 
-// `conversation_messages.author_side`, `conversation_messages_side_check`.
+// `conversation_messages.author_side`, `conversation_messages_side_check`; also
+// `conversation_photos.side`, `conversation_photos_side_check` (chat part C5): the side that
+// uploaded a photo, which is the side of the message that holds it.
 export const MESSAGE_AUTHOR_SIDES = ['customer', 'shop'] as const
 export type MessageAuthorSide = (typeof MESSAGE_AUTHOR_SIDES)[number]
 

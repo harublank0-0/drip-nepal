@@ -1,0 +1,62 @@
+import { BaseSchema } from '@adonisjs/lucid/schema'
+
+/*
+ * Chat part C5 (docs/04a §14.10): a photo of a chat. The row ties one
+ * `chat_image` media asset to one conversation and to the side that uploaded
+ * it, from the moment of the upload: the reader of a photo asks whose side it
+ * is before it is part of a message. `message_id` and `position` are null
+ * until Send puts the photo in a message, and are set together
+ * (`conversation_photos_sent_check`); a message holds its photos at positions
+ * 1 to 5, each once (`conversation_photos_position_key`, and a null
+ * `message_id` is never equal to another).
+ *
+ * The side is stored and not the guest's browser: the browser's row goes at
+ * sign-in and at "Close my chats", and the chat's own ownership rule
+ * (`whereCustomer`) says who may open a photo.
+ *
+ * Composite keys (docs/04 §2.5), as `product_media` has them: the asset key
+ * `(media_asset_id, shop_id, media_kind)` refuses another shop's asset and any
+ * kind but `chat_image` (a KYC document, a product image), and the conversation
+ * key `(conversation_id, shop_id)` refuses another shop's conversation, both
+ * with 23503. Deleting the media row is refused while a photo holds it
+ * (`ON DELETE RESTRICT`); deleting a conversation, or a message, deletes the
+ * photo rows (`ON DELETE CASCADE`, docs/04 §2.6, T-ARCH-011) and leaves the
+ * media rows, which the clean-up of media deletes with their objects. Like
+ * `chat_visitor_openings` the table has no `updated_at`.
+ */
+export default class extends BaseSchema {
+  async up() {
+    this.schema.raw(String.raw`SET LOCAL lock_timeout = '5s'`)
+    this.schema.raw(String.raw`
+      CREATE TABLE conversation_photos (
+        media_asset_id uuid NOT NULL,
+        media_kind text NOT NULL DEFAULT 'chat_image',
+        conversation_id uuid NOT NULL,
+        shop_id uuid NOT NULL,
+        side text NOT NULL,
+        message_id uuid,
+        position smallint,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        CONSTRAINT conversation_photos_pkey PRIMARY KEY (media_asset_id),
+        CONSTRAINT conversation_photos_asset_fkey
+          FOREIGN KEY (media_asset_id, shop_id, media_kind)
+          REFERENCES media_assets (id, shop_id, kind) ON DELETE RESTRICT,
+        CONSTRAINT conversation_photos_conversation_fkey FOREIGN KEY (conversation_id, shop_id)
+          REFERENCES conversations (id, shop_id) ON DELETE CASCADE,
+        CONSTRAINT conversation_photos_message_fkey FOREIGN KEY (message_id)
+          REFERENCES conversation_messages (id) ON DELETE CASCADE,
+        CONSTRAINT conversation_photos_media_kind_check CHECK (media_kind = 'chat_image'),
+        CONSTRAINT conversation_photos_side_check CHECK (side IN ('customer', 'shop')),
+        CONSTRAINT conversation_photos_sent_check CHECK (
+          (message_id IS NULL) = (position IS NULL)
+          AND (position IS NULL OR position BETWEEN 1 AND 5)),
+        CONSTRAINT conversation_photos_position_key UNIQUE (message_id, position)
+      );
+      CREATE INDEX conversation_photos_conversation_idx ON conversation_photos (conversation_id)
+    `)
+  }
+
+  async down() {
+    this.schema.raw(String.raw`DROP TABLE IF EXISTS conversation_photos`)
+  }
+}
