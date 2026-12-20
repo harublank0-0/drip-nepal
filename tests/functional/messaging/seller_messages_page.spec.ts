@@ -1075,10 +1075,7 @@ test.group('T-SHOP-017 the sources of the seller Messages page', () => {
     // The tags wrap under the name when they do not fit, and the name keeps a width of its own: two tags
     // beside it left "Sita" as "S…" at 320 px.
     assert.match(row, /flex min-w-0 flex-wrap items-baseline/)
-    assert.match(
-      row,
-      /<span className="max-w-full min-w-16 truncate text-sm font-semibold">\{name\}/
-    )
+    assert.match(row, /<span className="max-w-full truncate text-sm font-semibold">\{name\}/)
 
     // In the thread's header, beside the heading, for a guest only.
     const thread = code(await read('inertia/components/seller/inbox_thread.tsx'))

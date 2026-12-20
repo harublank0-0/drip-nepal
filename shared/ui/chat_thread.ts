@@ -570,6 +570,8 @@ export function withNewest(thread: Thread, page: Page): Thread {
  * rows of the customer's side are marked first, and the next page, which wins by `id`, brings the
  * account's own new messages as they are. The shop's own messages are nobody's guest messages.
  */
+const MOVED = { wasGuest: true, isGuest: false }
+
 export function withChatMoved(
   thread: Thread,
   move: { wasGuest: boolean; isGuest: boolean }
@@ -588,11 +590,18 @@ export function withChatMoved(
 /*
  * An older page, read with the cursor `used`. It joins only while that cursor is still the
  * list's next one: another read that moved it (or replaced the list) has made this answer
- * old, and it is dropped.
+ * old, and it is dropped. In the seller's thread a page that was read before a guest's chat moved
+ * into an account, and arrives after it, is marked as the held rows were (`withChatMoved`): when
+ * the oldest of the customer's rows held was written as a guest, so was everything older.
  */
 export function withOlder(thread: Thread, used: string, page: Page): Thread {
   if (thread.older !== used) return thread
-  return { messages: mergeMessages(thread.messages, page.messages), older: page.next }
+  const oldest = thread.messages.find((message) => message.side === 'customer')
+  const older =
+    oldest?.written_as_guest === true
+      ? withChatMoved({ messages: page.messages, older: page.next }, MOVED).messages
+      : page.messages
+  return { messages: mergeMessages(thread.messages, older), older: page.next }
 }
 
 /*

@@ -634,6 +634,32 @@ test.group(
       assert.isFalse(oldest?.written_as_guest)
     })
 
+    test('T-UI-071 an older page read before the move that arrives after it is marked too, and one of a chat that did not move is not', ({
+      assert,
+    }) => {
+      const late = {
+        messages: [
+          msg('old-1', 'customer', '2026-12-15T05:00:00.000Z', { written_as_guest: false }),
+          msg('old-2', 'shop', '2026-12-15T05:01:00.000Z', { written_as_guest: false }),
+        ],
+        next: null,
+      }
+      const used = 'older-than-the-newest-page'
+      const marksOf = (thread: Thread) =>
+        thread.messages
+          .filter((row) => row.id.startsWith('old-'))
+          .map((row) => [row.id, row.written_as_guest])
+      const moved = withNewest(withChatMoved(guestChat, { wasGuest: true, isGuest: false }), page)
+      assert.deepEqual(marksOf(withOlder(moved, used, late)), [
+        ['old-1', true],
+        ['old-2', false],
+      ])
+      assert.deepEqual(marksOf(withOlder(guestChat, used, late)), [
+        ['old-1', false],
+        ['old-2', false],
+      ])
+    })
+
     test('T-UI-071 the move marks a held row once and leaves an empty thread and its cursor as they are', ({
       assert,
     }) => {

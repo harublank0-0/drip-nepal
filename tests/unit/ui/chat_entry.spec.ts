@@ -377,10 +377,14 @@ test.group('T-UI-072 the wiring of the chat window, its launcher and the live ho
       source,
       /cancel\(\{ cancelled = false, interrupted = false \}\) \{\s*if \(this\.requestHasFinished\) \{\s*return;\s*\}\s*this\.cancelToken\.abort\(\);\s*this\.requestParams\.markAsCancelled\(\{ cancelled, interrupted \}\);/
     )
-    // A request that was cancelled does not finish as a success: no `onSuccess`, no `flush`.
+    // A request that was cancelled fires no finish events, and its answer calls no `onSuccess`.
     assert.match(
       source,
       /finish\(\) \{\s*if \(this\.requestParams\.wasCancelledAtAll\(\)\) \{\s*return;\s*\}/
+    )
+    assert.match(
+      source,
+      /if \(this\.requestParams\.wasCancelledAtAll\(\) && !this\.pageApplied\) \{\s*return;?/
     )
   })
 

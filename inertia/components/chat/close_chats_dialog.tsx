@@ -21,7 +21,8 @@ import { FailureAlert } from '~/components/chat/guest_links'
  * (`onCloseAutoFocus`, after its exit, so that the page's live region is not hidden behind it) the
  * page is told again (`afterClosed`) to move the focus to its heading and say so. Anything else
  * keeps the dialog open with words of its own (`closeShows`): "still open" when the delete did not
- * run, "couldn't confirm" when there was no answer at all, and a wait next to the button for a 429.
+ * run, "couldn't confirm" when there was no answer at all or the server failed (a 5xx, which a proxy
+ * may give after the delete), and a wait next to the button for a 429.
  * Focus goes back to the button that opened it when nothing was closed.
  */
 const WRITE_TIMEOUT_MS = 30_000

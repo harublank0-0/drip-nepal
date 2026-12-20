@@ -149,6 +149,16 @@ test.group('T-UI-075 the steps and where Back leads', () => {
     }
   })
 
+  test('T-UI-075 "I already have a code" with no usable email says so on the field, reports it and stays in step 3', ({
+    assert,
+  }) => {
+    const source = read('components/chat/continue_chat.tsx')
+    assert.match(
+      source,
+      /function haveCode\(\) \{\s*if \(pending\) return\s*if \(!emailFits\(form\.state\.values\.email\)\) \{\s*showServerErrors\(form, \{ email: t\('chat\.guest\.email_rule'\) \}\)\s*report\.failed\(form\)\s*return\s*\}/
+    )
+  })
+
   test('T-UI-075 "I already have a code" opens step 4 from step 3 only, with no request, and with its own words', ({
     assert,
   }) => {
