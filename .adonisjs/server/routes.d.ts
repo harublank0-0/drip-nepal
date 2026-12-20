@@ -47,6 +47,7 @@ export type ScannedRoutes = {
     'startConversation': { paramsTuple?: []; params?: {} }
     'requestChatCode': { paramsTuple?: []; params?: {} }
     'verifyChatCode': { paramsTuple?: []; params?: {} }
+    'closeGuestChats': { paramsTuple?: []; params?: {} }
     'sendMessage': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
     'listMyConversations': { paramsTuple?: []; params?: {} }
     'listConversationMessages': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
@@ -460,6 +461,7 @@ export type ScannedRoutes = {
     'logOut': { paramsTuple?: []; params?: {} }
     'deleteAddress': { paramsTuple: [ParamValue]; params: {'addressId': ParamValue} }
     'removeCartItem': { paramsTuple: [ParamValue]; params: {'cartItemId': ParamValue} }
+    'closeGuestChats': { paramsTuple?: []; params?: {} }
     'archivePickupAddress': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'addressId': ParamValue} }
     'adminRemoveShopFromLogisticsAccount': { paramsTuple: [ParamValue,ParamValue]; params: {'accountId': ParamValue,'shopId': ParamValue} }
   }

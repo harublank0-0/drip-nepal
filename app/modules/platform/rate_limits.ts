@@ -165,7 +165,7 @@ export const RATE_LIMITS = {
   // network, on every call (06 §9.1 `live_ip` (proposed), 07 TM-24): a page opens one stream and
   // a few subscriptions, and a reconnect after a drop opens them again.
   live_ip: { prefix: 'live:ip', requests: 60, duration: '1 minute' },
-  // A guest's call of the customer's seven chat operations whose `dn_chat` cookie names a browser,
+  // A guest's call of the customer's eight chat operations whose `dn_chat` cookie names a browser,
   // per browser (the hex of its token hash), first thing in the controller (06 §9.1 `chat_guest`
   // (proposed), chat part C3): `api_user` charges no guest. The cart's figure.
   chat_guest: { prefix: 'chat:guest', requests: 300, duration: '1 minute' },

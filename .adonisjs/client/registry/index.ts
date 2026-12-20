@@ -264,6 +264,12 @@ const routes = {
     tokens: [{"old":"/api/v1/conversations/code/verify","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/code/verify","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/code/verify","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/code/verify","type":0,"val":"code","end":""},{"old":"/api/v1/conversations/code/verify","type":0,"val":"verify","end":""}],
     types: placeholder as Registry['verifyChatCode']['types'],
   },
+  'closeGuestChats': {
+    methods: ["DELETE"],
+    pattern: '/api/v1/conversations/browser',
+    tokens: [{"old":"/api/v1/conversations/browser","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/browser","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/browser","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/browser","type":0,"val":"browser","end":""}],
+    types: placeholder as Registry['closeGuestChats']['types'],
+  },
   'sendMessage': {
     methods: ["POST"],
     pattern: '/api/v1/conversations/:conversationId/messages',

@@ -6,12 +6,15 @@ import {
   admitChatCaller,
   chatCardReader,
   chatCustomerOf,
+  clearChatCookie,
   freshCookieThen401,
+  heldChatTokenHash,
   renewChatCookie,
   sessionOrderNumbers,
   setChatCookie,
 } from '#controllers/support/chat_customer'
 import { closedQuery, invalidParameter, listRequest, textFilter } from '#controllers/support/cursor'
+import { forgetChatVisitor } from '#modules/messaging/actions/forget_chat_visitor'
 import { markConversationRead } from '#modules/messaging/actions/mark_read'
 import { sendMessage } from '#modules/messaging/actions/send_message'
 import {
@@ -81,6 +84,13 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  *   start and read are checked and linked against the order numbers of its session
  *   (`sessionOrderNumbers`).
  * - `sendMessage`: 201 `{ data: message }`, or 200 with the first message for a repeat.
+ * - `closeGuestChats`: 204, for a guest who closes their chats on this device (docs/06 §13.8
+ *   "Closing chats on a device"; 07 §3.2 "Cleared by the guest"). It is the one of the eight that
+ *   needs no caller and no chat switch: it takes the call limit (429) and nothing else, deletes the
+ *   `chat_visitors` row that the request's own cookie names, with its email codes, and only then
+ *   clears the cookie, so a delete that fails answers its error (409 for a lost lock) with the row
+ *   and the cookie kept. A caller without a well-formed cookie, with a cookie that no row holds, a
+ *   signed-in user and a request while chat is off all get the same 204 and the same clearing line.
  *
  * The reads check neither the chat switch nor the shop's status (06 §13.8), so a customer reads
  * what was written while chat is paused and after the shop is suspended or closed. Each
@@ -265,6 +275,17 @@ export default class ConversationsController {
       lastMessageId: input.last_message_id,
     })
     await renewChatCookie(ctx, caller)
+    return ctx.response.noContent()
+  }
+
+  async closeGuestChats(ctx: HttpContext) {
+    // The call limit, and no more: no user, no known browser and no chat switch are asked for.
+    await admitChatCaller(ctx)
+    // The browser is the one the cookie names, whoever is signed in: no other row, no account's chat.
+    const tokenHash = heldChatTokenHash(ctx)
+    if (tokenHash) await forgetChatVisitor(tokenHash)
+    // Only after the delete: a failure above leaves the cookie as it was, and the guest can press again.
+    clearChatCookie(ctx)
     return ctx.response.noContent()
   }
 }

@@ -56,15 +56,17 @@ const OrderLookupController = () =>
  * CSRF applies, as to every unsafe route here.
  *
  * The customer's chat operations (`startConversation`, `sendMessage`, `listMyConversations`,
- * `listConversationMessages`, `markConversationRead`; chat part C2, proposed) and chat's email
- * code (`requestChatCode`, `verifyChatCode`; chat part C3, proposed) are in a group of their own,
- * without `auth`, since guests use the same paths: the controller answers 401 `UNAUTHENTICATED`
- * itself when no user is signed in and no known guest browser is named, after which a signed-in
- * user takes `api_user` in the API limits middleware, as every route here does, and a guest takes
- * its call limit in the controller. `:conversationId` must look like a UUID (the matcher of
- * start/routes.ts), so anything else answers 404 like a missing conversation, and the two
- * paths `/conversations/code` and `/conversations/code/verify` match no conversation. CSRF
- * applies, as to every unsafe route here.
+ * `listConversationMessages`, `markConversationRead`; chat part C2, proposed), chat's email
+ * code (`requestChatCode`, `verifyChatCode`; chat part C3, proposed) and `closeGuestChats` (chat
+ * part C3, proposed) are in a group of their own, without `auth`, since guests use the same
+ * paths: the controller answers 401 `UNAUTHENTICATED` itself when no user is signed in and no
+ * known guest browser is named, except for the start with `guest`, the request for a code and
+ * `closeGuestChats`, which needs neither. After that a signed-in user takes `api_user` in the API
+ * limits middleware, as every route here does, and a guest takes its call limit in the
+ * controller. `:conversationId` must look like a UUID (the matcher of start/routes.ts), so
+ * anything else answers 404 like a missing conversation, and the paths `/conversations/code`,
+ * `/conversations/code/verify` and `/conversations/browser` match no conversation. CSRF applies,
+ * as to every unsafe route here.
  */
 router
   .group(() => {
@@ -129,6 +131,9 @@ router
     router
       .post('/conversations/code/verify', [ChatCodesController, 'verifyChatCode'])
       .as('verifyChatCode')
+    router
+      .delete('/conversations/browser', [ConversationsController, 'closeGuestChats'])
+      .as('closeGuestChats')
     router
       .post('/conversations/:conversationId/messages', [ConversationsController, 'sendMessage'])
       .as('sendMessage')
