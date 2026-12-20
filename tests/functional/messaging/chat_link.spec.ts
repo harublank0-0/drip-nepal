@@ -19,6 +19,7 @@ import {
 import { JOB_SCHEMA } from '#modules/platform/jobs'
 import { clientNetwork, rateLimiter, rateLimitKey } from '#modules/platform/rate_limits'
 import { resetCheckoutStatusCache } from '#modules/platform/settings'
+import { tokenOf } from '#shared/ui/chat_link'
 import { ageChat, guestWrites, shopWrites, takeCheck } from '#tests/support/chat_emails'
 import {
   callWith,
@@ -564,8 +565,12 @@ function assertPageFrame(
   for (const tag of tags) assert.notInclude(tag, token, tag)
   assert.lengthOf(headingsOf(view.markup), 1, 'one h1')
   assert.lengthOf(view.markup.match(/<h1\b/g) ?? [], 1)
+  // The markup has the scripts, and so the page object, taken out: a link in the body that holds the
+  // token, as `/login?return_to=` could, is found here, and nowhere else would it be.
+  assert.notInclude(view.markup, token, 'the token is not in the markup')
+  for (const id of token.match(UUID) ?? []) assert.notInclude(view.markup, id, 'nor what it names')
   // The page object holds the address that was asked for, token included, and that is the one
-  // place: with it taken out, neither the token nor what it names is anywhere in the HTML.
+  // place in the response: with it taken out, nothing of the token is left anywhere.
   const rest = withoutOwnAddress(view)
   assert.include(view.text, token, 'the control: the address is there before it is taken out')
   assert.notInclude(rest, token, 'the token is nowhere else')
@@ -649,10 +654,27 @@ test.group('T-UI-076 the page of an emailed link in the server HTML', (group) =>
     const s = await scene()
     const view = await html(await visitor(), pagePath(linkTo(s.chat.id)))
     assert.equal(view.status, 200)
-    // The page object's own address holds the token, and so the chat's ID: it is the one place.
-    const everything = JSON.stringify(view.page?.props) + withoutOwnAddress(view)
+    // The markup has the page object taken out, with the token and so the chat's ID in its address.
+    const everything = JSON.stringify(view.page?.props) + view.markup
     for (const secret of [s.chat.id, s.second.id, s.email, s.otherShop.name, s.starter.token]) {
       assert.notInclude(everything, secret)
+    }
+  })
+
+  test('T-UI-076 a slash at the end of the address opens the same page, and its token is read from the address that the page holds', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    const token = linkTo(s.chat.id)
+    for (const tail of ['', '/']) {
+      const view = await html(await visitor(), `${pagePath(token)}${tail}`)
+      assert.equal(view.status, 200, tail)
+      assert.equal(view.page?.component, 'storefront/chat_link', tail)
+      assert.equal(ownProps(view.page).state, 'ready', tail)
+      // The control: the slash reached the page, whose address is what the browser's page reads.
+      assert.equal(view.page?.url.endsWith('/'), tail === '/', tail)
+      assert.equal(tokenOf(view.page!.url, 'open'), token, tail)
+      assert.isNotNull(buttonSaying(view.markup, 'Open the chat'), tail)
     }
   })
 })
@@ -821,6 +843,29 @@ test.group('T-UI-076 the page of a stop link in the server HTML', (group) => {
         }
       }
     })
+
+  test('T-UI-076 a slash at the end of the address opens the same page, and its token is read from the address that the page holds', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    for (const side of ['customer', 'shop'] as const) {
+      const token = stopLink(
+        side === 'customer' ? { side, conversationId: s.chat.id } : { side, shopId: s.shop.id }
+      )
+      for (const tail of ['', '/']) {
+        const view = await html(await visitor(), `/messages/emails/${token}${tail}`)
+        const label = `${side} ${JSON.stringify(tail)}`
+        assert.equal(view.status, 200, label)
+        assert.equal(view.page?.component, 'storefront/chat_emails', label)
+        assert.equal(ownProps(view.page).state, 'known', label)
+        // The control: the slash reached the page, whose address is what the browser's page reads.
+        assert.equal(view.page?.url.endsWith('/'), tail === '/', label)
+        assert.equal(tokenOf(view.page!.url, 'emails'), token, label)
+        const label2 = side === 'customer' ? 'Stop emails about this chat' : 'Stop chat emails'
+        assert.isNotNull(buttonSaying(view.markup, label2), label)
+      }
+    }
+  })
 })
 
 test.group('T-SEC-048 a guest presses the link', (group) => {

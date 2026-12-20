@@ -58,10 +58,12 @@ export function stopShows(answer: 'offline' | Refusal): StopShows {
 /*
  * The token of a page's own address, `/messages/open/{token}` or `/messages/emails/{token}`: it is
  * no prop, so a page reads it from the URL that the server and the browser render alike, as
- * `/verify-email` does. Null for any other address, and for a longer path under the page's.
+ * `/verify-email` does. The router drops one slash at the end of a path, so the page is the same
+ * with it and the token must be found with it. Null for any other address, and for a longer path
+ * under the page's.
  */
 export function tokenOf(url: string, page: 'open' | 'emails'): string | null {
-  const found = new RegExp(String.raw`^/messages/${page}/([^/?#]+)(?:[?#]|$)`).exec(url)
+  const found = new RegExp(String.raw`^/messages/${page}/([^/?#]+)/?(?:[?#]|$)`).exec(url)
   if (found === null) return null
   try {
     return decodeURIComponent(found[1])
@@ -150,22 +152,6 @@ export function createChatToOpen(): ChatToOpen {
   }
 }
 
-/*
- * `openOnMount` of a launcher is acted on once: the first time it is true. A launcher makes one of
- * these, and asks it each time the prop is read, so a window that has closed, or a render that
- * comes later, opens nothing. The list gives `openOnMount` only while it holds the chat to open and
- * forgets that after it has drawn (`ConversationList`), so a row that comes back is a new launcher
- * that is never given it.
- */
-export function createOpenOnce(): (openOnMount: boolean) => boolean {
-  let done = false
-  return (openOnMount) => {
-    if (!openOnMount || done) return false
-    done = true
-    return true
-  }
-}
-
 // How the press's visit to `/messages` ended: Inertia's own flags of a visit that another one cut short.
 export type VisitEnd = { cancelled: boolean; interrupted: boolean }
 
@@ -178,8 +164,9 @@ export type VisitCame = 'listed' | 'left' | 'failed'
  * - `left`: the reader started another visit, which cut this one short. The chat to open is
  *   forgotten and the page says nothing, since nothing failed;
  * - `listed`: the address is `/messages`. The list draws the chat to open and forgets it, but it
- *   may not be drawn (the 404 or 500 page, a list with no chats), so the chat to open is also
- *   forgotten when the next visit starts (`afterNextVisit`), and no later list opens it;
+ *   may not be drawn (a list with no chats: the chats were closed, or somebody signed in, in
+ *   another tab), so the chat to open is also forgotten when the next visit starts
+ *   (`afterNextVisit`), and no later list opens it;
  * - `failed`: the page is still the link's (the connection was lost, or the page was refused). The
  *   chat to open is forgotten, and the page says that it did not work and lets the press be made
  *   again.

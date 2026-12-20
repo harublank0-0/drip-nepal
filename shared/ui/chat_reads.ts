@@ -68,3 +68,21 @@ export function staysOnPage(pathname: string, answerUrl: string): boolean {
     return false
   }
 }
+
+/*
+ * `openOnMount` of a launcher is acted on once: the first time it is true. A launcher makes one of
+ * these, and asks it each time the prop is read, so a window that has closed, or a render that
+ * comes later, opens nothing. The list gives `openOnMount` only while it holds the chat to open and
+ * forgets that after it has drawn (`ConversationList`), so a row that comes back is a new launcher
+ * that is never given it. It is in this file, which the launcher imports already, so that no rule
+ * of the two pages of chat's emails (`chat_link.ts`) goes into the bundle of every shop page
+ * (chat part C4; T-UI-076).
+ */
+export function createOpenOnce(): (openOnMount: boolean) => boolean {
+  let done = false
+  return (openOnMount) => {
+    if (!openOnMount || done) return false
+    done = true
+    return true
+  }
+}

@@ -108,8 +108,13 @@ export default function ChatEmailsPage({
   }, [shown.state])
 
   async function change() {
-    if (shown.state !== 'known' || !hydrated || token === null || mutation.retryIn > 0) return
+    if (shown.state !== 'known' || !hydrated || mutation.retryIn > 0) return
     setFailed(false)
+    // An address with no token that this page can read: the press failed, and says so.
+    if (token === null) {
+      setFailed(true)
+      return
+    }
     // What is asked is fixed before the press, so that the press sent again asks the same.
     const wanted = !stopped
     const pressed = guestPress({

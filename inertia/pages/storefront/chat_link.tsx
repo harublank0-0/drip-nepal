@@ -134,10 +134,17 @@ export default function ChatLinkPage({ state, shop_name: shopName, user, seo }: 
   }
 
   async function open() {
-    if (!hydrated || token === null || busy.current || mutation.retryIn > 0) return
+    if (!hydrated || busy.current || mutation.retryIn > 0) return
     busy.current = true
     setWorking(true)
     setNotice(null)
+    // An address with no token that this page can read: the press failed, and says so.
+    if (token === null) {
+      busy.current = false
+      setWorking(false)
+      setNotice('failed')
+      return
+    }
     const pressed = guestPress({
       call: 'open_link',
       send: () => client.request('openChatLink', { body: { token }, timeout: WRITE_TIMEOUT_MS }),
