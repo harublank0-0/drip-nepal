@@ -16,6 +16,7 @@ export type ChatReads = {
   start(): void
   stop(): void
   // The window opened.
+  opened(): void
   // The window is gone: one read when something changed in it, none when the page is going away.
   closed(input: { leaving: boolean }): void
   // The chats changed: owed at the close while a window is open, read at once when none is.

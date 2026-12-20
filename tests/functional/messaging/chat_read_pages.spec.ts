@@ -117,7 +117,7 @@ test.group('T-UI-072 what each page with a launcher answers to the read of chat'
   }) => {
     const placed = await placedAccountOrder()
     const pages = await pagesOf(placed)
-    // Each page reads from a copy of the session, since the first stale read ends the session it was sent with.
+    // Each page reads with the cookies as they were, whatever an earlier answer has set.
     const standing = new Map<string, Guest>(
       pages.map((page) => [page.name, sameSession(placed.client)])
     )
@@ -133,9 +133,15 @@ test.group('T-UI-072 what each page with a launcher answers to the read of chat'
       assert.property(answer.page!.props, 'chat', page.name)
     }
 
-    // "Sign out everywhere", or a password change, from another tab.
+    // "Sign out everywhere", or a password change, from another tab. The first stale read ends the
+    // session on the server, and a page a guest may open would then answer as a guest, so the session
+    // is put back before each read.
+    const kept = await db.from('sessions').where('user_id', placed.user.id)
+    assert.lengthOf(kept, 1)
     await db.from('users').where('id', placed.user.id).update({ security_stamp: randomUUID() })
     for (const page of pages) {
+      await db.from('sessions').where('id', kept[0].id).delete()
+      await db.table('sessions').insert(kept[0])
       const answer = await chatRead(ended.get(page.name)!, page.path, page.component)
       assert.equal(answer.status, 302, page.name)
       assert.match(answer.location ?? '', /\/login(\?|$)/, page.name)
