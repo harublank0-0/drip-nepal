@@ -227,6 +227,8 @@ x-pending-operations:
   - cancelPayout
   - revealPayoutAccount
   - revealUserContact # POST /api/v1/admin/users/{userId}/contact-reveal, R1·M1 (06 §13.8, note 41)
+  - openChatLink # POST /api/v1/conversations/open, R1-S chat part C4 (06 §13.8 "The link in an email", note 101)
+  - setChatEmails # POST /api/v1/conversations/emails, R1-S chat part C4 (06 §13.8 "Stopping the emails", note 101)
 
 paths:
   /api/v1/catalog/products:
@@ -8306,8 +8308,9 @@ paths:
         message; nothing is written, and a well-formed cookie that names no browser yet is kept
         (06 §13.8 "Guests"). While `chat_enabled` (proposed) is off it sets none. Scope, part of the query (07 §4.6):
         `conversations.customer_user_id = auth.user.id`, whatever cookie the browser holds; for a
-        guest, the conversations without an account that this browser started or whose
-        `guest_email` it has verified. So nobody else's conversation appears (T-SEC-006,
+        guest, the conversations without an account that this browser started, whose
+        `guest_email` it has verified, or that a link in an email has opened in it (chat part C4).
+        So nobody else's conversation appears (T-SEC-006,
         T-SEC-046). Newest message first by `(last_message_at, id)`, the sort
         `last_message_desc` (06 §6.2, §6.3), 20 a page when no `limit` is sent. `shop_slug`
         keeps one shop's conversations, as the chat window asks: a shop's current slug, in any
@@ -8419,16 +8422,16 @@ paths:
         for a guest with the name, the lower-cased email, the server's time of the 18+
         confirmation and the current privacy-notice version. A browser's first start as a guest
         creates its row by the token's hash before it takes the lock, so a retry with the same
-        cookie, or two first starts at once, make one conversation. A reused conversation that the
-        guest reaches only through its verified email becomes this browser's before the message
-        (07 §4.6). A guest's answer renews the `dn_chat` cookie; a refused start creates no row and
+        cookie, or two first starts at once, make one conversation. A reused conversation that this
+        start takes over becomes this browser's before the message (07 §4.6). A guest's answer renews the `dn_chat` cookie; a refused start creates no row and
         renews nothing (06 §13.8 "Guests"). Under the conversation's row lock, a
         `client_message_id` the conversation already holds answers 200 with that first message
         and writes nothing else; otherwise an item card is added unless the conversation's
         latest card is the same product or shop order, then the message, and `last_message_at`,
         `last_customer_message_at` and `customer_read_at` move to its `created_at`. After the
         commit the signal `{ type: 'message', conversation_id, message_id }` goes to
-        `chat/shops/{shopId}` and `chat/conversations/{conversationId}`. The answer names no
+        `chat/shops/{shopId}` and `chat/conversations/{conversationId}`. The transaction also sends
+        the check of a reply email to the shop (chat part C4; 06 §13.8 "Reply emails"). The answer names no
         shop member; the window reads the rest with `listConversationMessages`. Not ⚷: the
         `client_message_id` makes a retry safe (06 §7.7). A signed-in user's call is
         charged to `api_user` (06 §9.1). T-SHOP-015, T-SHOP-016, T-SHOP-019, T-SEC-006,
@@ -8528,9 +8531,10 @@ paths:
         user's `api_user`; 06 §9.1), so it answers while `chat_enabled` (proposed) is off. It
         takes no input: the browser is the one that the request's own `dn_chat` cookie names.
         Effects, in one transaction: that browser's `chat_visitors` row is locked, then its
-        conversations in `id` order, and the row is deleted, with its email codes and its
-        verified email (04a §14.4, §14.6). Its conversations stay, with `started_visitor_id`
-        null: they open again with an email code. Then the answer clears the cookie. The same 204
+        conversations in `id` order, and the row is deleted, with its email codes, its verified
+        email and what links in emails have opened in it (04a §14.4, §14.6, §14.8). Its
+        conversations stay, with `started_visitor_id` null: they open again with an email code, or
+        one of them with the link in an email about it. Then the answer clears the cookie. The same 204
         answers a caller without a well-formed cookie, a cookie that no row holds, and a
         signed-in user, whose account's chats are untouched. A delete that fails answers its
         error (409 `CONFLICT` with `Retry-After` for a lock timeout) and keeps the row and the
@@ -8633,7 +8637,8 @@ paths:
         Effects, in one transaction with the browser's row locked: the try is counted before the
         code is compared, and stays counted when it is wrong; the right code is used up, and its
         email becomes the browser's verified email in place of an earlier one, so every guest
-        conversation under it opens here (07 §4.6). The answer renews the cookie. A browser's row
+        conversation under it opens here (07 §4.6), and with chat part C4 each of them is marked
+        as proved, so its reply emails have no limit of their own any more. The answer renews the cookie. A browser's row
         that is gone by then is 401. Not ⚷: a repeat after a lost answer is 422 and leaves the
         browser verified (06 §7.7). T-SEC-047. Release R1, from the single-seller launch (chat
         part C3).
@@ -8766,16 +8771,18 @@ paths:
         the conversation already holds answers 200 with that first message and writes and sends
         nothing, whatever the shop's status; for a new message, its shop `active`, else 403
         `SHOP_NOT_ACTIVE` without the `shop_status` and `suspension_mode` extensions.
-        For a guest with a verified email, a browser row that is gone by then is 401 too, and a
-        conversation it reaches only through that email becomes this browser's before the message
-        (07 §4.6).
+        For a guest with a verified email, or with a conversation that a link in an email has
+        opened (chat part C4), a browser row that is gone by then is 401 too, and a conversation
+        that this send takes over becomes this browser's before the message (07 §4.6).
         Effects, in one transaction under the conversation's row lock: the message is inserted
         with `ON CONFLICT (conversation_id, client_message_id) DO NOTHING`; a
         `client_message_id` the conversation already holds answers 200 with that first message
         and writes and sends nothing else. A new message takes `clock_timestamp()` as
         `created_at`, and `last_message_at`, `last_customer_message_at` and `customer_read_at`
         move to it; after the commit the signal `{ type: 'message', conversation_id,
-        message_id }` goes to `chat/shops/{shopId}` and `chat/conversations/{conversationId}`.
+        message_id }` goes to `chat/shops/{shopId}` and `chat/conversations/{conversationId}`. The
+        transaction also sends the check of a reply email to the shop (chat part C4; 06 §13.8
+        "Reply emails").
         Not ⚷: the `client_message_id` makes a retry safe (06 §7.7). A guest's call renews the
         `dn_chat` cookie (07 §3.2). A signed-in user's call is charged to `api_user` (06 §9.1).
         T-SHOP-016, T-SHOP-121, T-SEC-006, T-SEC-046, T-SEC-003. Release R1, from the
@@ -9073,7 +9080,8 @@ paths:
         Effects as `sendMessage`, for the shop's side: the message, with the member as
         `author_user_id`, which is never sent; `last_message_at`, `last_shop_message_at` and
         `shop_read_at` move to its `created_at`, so the customer's `unread` turns true; after the
-        commit the signal `message` goes to both channels. A `client_message_id` the
+        commit the signal `message` goes to both channels. The transaction also sends the check of a
+        reply email to the customer (chat part C4; 06 §13.8 "Reply emails"). A `client_message_id` the
         conversation already holds answers 200 with that first message and writes and sends
         nothing else. The answer is a `ShopConversationMessage` whose `written_as_guest` is
         false. Not ⚷ (06 §7.7). Charged to `api_user` (06 §9.1). T-SHOP-017, T-SHOP-018,
@@ -15651,3 +15659,10 @@ components:
 #     new: the shop's messages gain `written_as_guest` (proposed), so `listShopConversationMessages`
 #     and `sendShopMessage` no longer share a schema with the customer's answers, which must not
 #     have the member.
+# 101. Chat part C4, the reply emails (2026-12-20; 06 note 121), written before the code:
+#     `openChatLink` and `setChatEmails` (proposed) are in `x-pending-operations` and move to
+#     `paths` with their routes, in the same pull request. The descriptions of `startConversation`
+#     and `sendMessage` leave it to 07 §4.6 which write takes a conversation over, and say, as
+#     `sendShopMessage`'s does, that a new message sends the check of a reply email;
+#     `listMyConversations` names what a link has opened, `verifyChatCode` that it proves the
+#     chats under the address, and `closeGuestChats` that it ends what links have opened.

@@ -97,7 +97,7 @@ const charge = (name: RateLimitName, key: string) =>
   rateLimiter(name).consume(rateLimitKey(name, key))
 
 /*
- * The caller of one of the customer's eight chat operations and what the call costs, first thing
+ * The caller of one of the customer's ten chat operations and what the call costs, first thing
  * in each controller method (docs/06 §9.1, §13.8 "Guests"). A signed-in user takes `api_user`
  * from the API limits middleware and no guest point, whatever cookie the browser holds. A guest
  * whose cookie names a known browser takes a point of `chat_guest` on the hex of the token's hash;
