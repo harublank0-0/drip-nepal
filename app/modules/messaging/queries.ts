@@ -16,6 +16,7 @@ import {
   LATEST_CARD_JOIN,
   SHOP_UNREAD_SQL,
 } from '#modules/messaging/internal/conversation_sql'
+import { OPENED_IDS_SQL } from '#modules/messaging/internal/chat_visitor'
 import { whereCustomer } from '#modules/messaging/internal/customer_scope'
 import { chatOrderCards, type ChatOrderCard } from '#modules/orders/queries'
 import { shopMay } from '#modules/shops/permissions'
@@ -54,12 +55,14 @@ export {
 } from '#modules/messaging/domain/chat_link'
 // What the reply emails ask when they are dispatched and sent, and how a name that a stranger typed,
 // a title and a shop's name may be printed in them (docs/06 §13.8 "Reply emails"; 07 §5.2 rule 6;
-// chat part C4).
+// chat part C4). `chatLinkTarget` is what the page of the link in one of them asks.
 export { cleanedForEmail, nameInEmail } from '#modules/messaging/domain/email_name'
 export {
+  chatLinkTarget,
   messagesWaitingEmail,
   replyWaitingEmail,
   type ChatEmailItem,
+  type ChatLinkTarget,
   type ChatRecipient,
   type MessagesWaitingEmail,
   type ReplyWaitingEmail,
@@ -111,17 +114,18 @@ export type ConversationScope = { customer: ChatCustomer } | { shopId: string }
  * The guest browser a `dn_chat` token hash names, or null: no row holds it (not used yet, made up,
  * or deleted). The controllers' one read of a guest's identity, on the unique key
  * `chat_visitors_token_hash_key` (docs/04a §14.6; 07 §3.2). `verifiedEmail` is the email the
- * browser has proved, lower-cased, or null.
+ * browser has proved, lower-cased, or null, and `openedIds` the conversations that links in emails
+ * have opened in it and whose time is not over (04a §14.8), read in the same statement.
  */
 export async function visitorByTokenHash(
   hash: Buffer
-): Promise<{ id: string; verifiedEmail: string | null } | null> {
-  const row: { id: string; verified_email: string | null } | null = await db
+): Promise<{ id: string; verifiedEmail: string | null; openedIds: readonly string[] } | null> {
+  const row: { id: string; verified_email: string | null; opened: string[] } | null = await db
     .from('chat_visitors')
     .where('token_hash', hash)
-    .select('id', 'verified_email')
+    .select('id', 'verified_email', db.raw(OPENED_IDS_SQL))
     .first()
-  return row ? { id: row.id, verifiedEmail: row.verified_email } : null
+  return row ? { id: row.id, verifiedEmail: row.verified_email, openedIds: row.opened } : null
 }
 
 /*

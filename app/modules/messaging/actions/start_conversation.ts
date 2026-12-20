@@ -85,11 +85,12 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    `withTx` retries the one that is cancelled, and its second attempt finds neither row. In a
  *    reused conversation a `client_message_id` it already holds returns that first message and
  *    writes nothing, not even a card: the read of step 2 cannot see a first call that has not
- *    committed, so two identical starts at once meet here. Else, for a browser that reaches the conversation only
- *    through the email it has verified, the conversation becomes this browser's
- *    (`takeOverConversation`, 07 §4.6), before anything is written in it; then the item card goes
- *    in before the message, unless the conversation's latest card is the same product or shop
- *    order, and then the message (`appendMessage`: the times, the read mark and the signals).
+ *    committed, so two identical starts at once meet here. Else, for a browser that reaches the
+ *    conversation only through the email it has verified or a link in an email, the conversation
+ *    becomes this browser's (`takeOverConversation`, 07 §4.6), before anything is written in it;
+ *    then the item card goes in before the message, unless the conversation's latest card is the
+ *    same product or shop order, and then the message (`appendMessage`: the times, the read mark
+ *    and the signals).
  *    Nothing in it takes a second connection: every read uses `trx`.
  * 7. Only a start that creates a conversation for a guest needs `guest` (06 §13.8 "Guests").
  *    Without it a known browser is 422 `required` on `guest`, and a browser whose row this very
@@ -225,8 +226,9 @@ async function addCard(
  * is locked `FOR KEY SHARE` until the commit (`lockVisitor`), which a delete of it (the sign-in of
  * that browser) must wait for, and which the conversation's foreign key to it needs anyway: a row
  * deleted after the controller found it answers 401 here, not a foreign key error. The email the
- * browser has verified is the one this read gives, not the controller's, since a code may have been
- * verified in another tab meanwhile. A `new_guest` makes its row first (`makeVisitorRow`), which
+ * browser has verified and the conversations that links have opened in it are the ones this read
+ * gives, not the controller's, since a code may have been verified, or a link pressed, in another
+ * tab meanwhile. A `new_guest` makes its row first (`makeVisitorRow`), which
  * waits for a first start of the same browser that has not committed, then reads it, so two first
  * starts and a first start sent again meet one row. `rowMade` says whether this call made it. A
  * signed-in user comes back as they are.
@@ -244,7 +246,12 @@ async function customerIn(
     'key_share'
   )
   return {
-    customer: { kind: 'guest', visitorId: row.id, verifiedEmail: row.verifiedEmail },
+    customer: {
+      kind: 'guest',
+      visitorId: row.id,
+      verifiedEmail: row.verifiedEmail,
+      openedIds: row.openedIds,
+    },
     rowMade,
   }
 }
@@ -333,7 +340,7 @@ async function startInTransaction(
         .select('id')
         .first()
       if (repeated) return answer(newest.id, repeated.id, false)
-      // Reached only through its verified email, the conversation becomes this browser's (07 §4.6).
+      // Reached only through its verified email or a link, the conversation becomes this browser's (07 §4.6).
       await takeOverConversation(trx, newest.id, customer)
       if (item && !(await latestCardIs(trx, newest.id, item))) {
         await addCard(trx, conversation, authorUserId, item)

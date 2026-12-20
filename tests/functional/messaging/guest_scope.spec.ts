@@ -33,9 +33,10 @@ import { countReads, failReads } from '#tests/support/settings'
 /*
  * Whose chat it is (docs/07 §3.2 "The chat cookie", §4.6 "Guests in chat"; docs/06 §9.1, §13.8
  * "Guests"; 04a §14.4, §14.6; chat part C3): one rule, `whereCustomer`
- * (app/modules/messaging/internal/customer_scope.ts), for the five of the customer's eight chat
+ * (app/modules/messaging/internal/customer_scope.ts), for the five of the customer's chat
  * operations that read or write a conversation; the two of the email code and `closeGuestChats`
- * name only the browser (tests/functional/messaging/chat_code.spec.ts and close_guest_chats.spec.ts).
+ * name only the browser (tests/functional/messaging/chat_code.spec.ts and close_guest_chats.spec.ts),
+ * and the press on an emailed link gives a browser one conversation more (chat_link.spec.ts).
  *
  * - T-SEC-046, the rule: with conversations of an account and of guest browsers A and B, each of
  *   `listMyConversations`, `listConversationMessages`, `sendMessage` and `markConversationRead`
@@ -43,8 +44,8 @@ import { countReads, failReads } from '#tests/support/settings'
  *   nothing and sending no signal (T-SEC-006); a browser with a verified email reaches every guest
  *   conversation under it and no account's; a signed-in user whose browser holds A's cookie reaches
  *   the account's only, and the cookie is neither read, renewed nor charged; a conversation moved
- *   into an account is no guest's any more; the SQL of the rule, and a source check that no other
- *   file of `messaging` names the customer columns of a conversation.
+ *   into an account is no guest's any more; the SQL of the rule with its three terms, and a source
+ *   check that no other file of `messaging` names the customer columns of a conversation.
  * - T-SEC-046, the caller: a made-up or a malformed cookie answers 401 on all five, the made-up one
  *   is kept, and only a first `listMyConversations` sets a cookie, with no row; `chat_guest` and
  *   `chat_guest_ip` answer 429, before the 401, and a signed-in caller takes no point of either;
@@ -412,7 +413,7 @@ test.group('T-SEC-046 whose chat it is', (group) => {
     assert.equal(reached.status, 200, reached.text)
   })
 
-  test('T-SEC-046 whereCustomer writes the one rule with bindings, and leaves the email term out without a verified email', ({
+  test('T-SEC-046 whereCustomer writes the one rule with bindings, leaves the email term out without a verified email, and the third, by the conversation’s ID, without one that a link has opened', ({
     assert,
   }) => {
     const userId = randomUUID()
@@ -445,14 +446,44 @@ test.group('T-SEC-046 whose chat it is', (group) => {
       aliased.sql,
       /"c"\."customer_user_id" is null and \("c"\."started_visitor_id" = \? or "c"\."guest_email" = \?\)$/
     )
+
+    // What links in emails have opened: the third term, each ID a binding, and always inside the
+    // condition that the conversation has no account.
+    const opened = [randomUUID(), randomUUID()]
+    const linked = sqlOf({ kind: 'guest', visitorId, verifiedEmail: null, openedIds: opened })
+    assert.match(
+      linked.sql,
+      /where "customer_user_id" is null and \("started_visitor_id" = \? or "id" in \(\?, \?\)\)$/
+    )
+    assert.deepEqual(linked.bindings, [visitorId, ...opened])
+    assert.notInclude(linked.sql, 'guest_email', 'a link proves no address to the rule')
+    const all = sqlOf(
+      {
+        kind: 'guest',
+        visitorId,
+        verifiedEmail: 'sita@example.com',
+        openedIds: opened.slice(0, 1),
+      },
+      'c'
+    )
+    assert.match(
+      all.sql,
+      /"c"\."customer_user_id" is null and \("c"\."started_visitor_id" = \? or "c"\."guest_email" = \? or "c"\."id" in \(\?\)\)$/
+    )
+    assert.deepEqual(all.bindings, [visitorId, 'sita@example.com', opened[0]])
+    // An empty list is none: the rule of a browser in which no link was pressed has no third term.
+    const none = sqlOf({ kind: 'guest', visitorId, verifiedEmail: null, openedIds: [] })
+    assert.equal(none.sql, plain.sql)
+    assert.deepEqual(none.bindings, plain.bindings)
   })
 })
 
 /*
  * T-SEC-046's source check: the customer columns of a conversation, `customer_user_id`,
  * `guest_email` and `started_visitor_id` (or their camelCase), are named in no query of
- * `app/modules/messaging/` outside `internal/customer_scope.ts` (the rule, and the take-over that
- * is its one write, `takeOverConversation`) and the shop's reads, and in no customer-facing
+ * `app/modules/messaging/` outside `internal/customer_scope.ts` (the rule and its two writes, the
+ * take-over, `takeOverConversation`, and the press on a link in an email, `openConversationTo`,
+ * chat part C4) and the shop's reads, and in no customer-facing
  * controller, middleware or channel rule. The lines that remain are pinned below, and none of
  * them is a condition on a caller's reach: the shop's list joins the account's name (a left join,
  * since a guest's conversation has no account), a new conversation is inserted with its
@@ -464,9 +495,10 @@ test.group('T-SEC-046 whose chat it is', (group) => {
  * before the browser's row is deleted (`forgetChatVisitor`). Chat part C4 adds the proof by a right
  * code (`verifyChatCode`: the ordered lock of the chats under the address and their mark), the new
  * guest chat that starts proved, and the reply email's reads, which are facts about one conversation
- * or one address and reach none for a caller (`chatRecipient`, `countUnprovedEmails`), and the shop's
- * list of waiting chats, which reads an account's name by the same left join (`messagesWaitingEmail`).
- * A new line that names a column fails here, to be reviewed.
+ * or one address and reach none for a caller (`chatRecipient`, `countUnprovedEmails`), the shop's
+ * list of waiting chats, which reads an account's name by the same left join (`messagesWaitingEmail`),
+ * and what the page of an emailed link says of its conversation to a reader (`chatLinkTarget`),
+ * which is a fact too. A new line that names a column fails here, to be reviewed.
  *
  * A second pin lists every line of `messaging` that opens the `conversations` table, since a
  * query on it that skips `whereCustomer` or the shop's `shop_id` is the leak this test is for. A
@@ -510,7 +542,7 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
   const withoutRule = (files: string[]) =>
     files.filter((file) => relative(module, file) !== join('internal', 'customer_scope.ts'))
 
-  test('T-SEC-046 only the rule, the shop’s join, the insert of a new conversation, the two steps of a sign-in, a right code and the reply emails’ reads name the customer columns', async ({
+  test('T-SEC-046 only the rule, the shop’s join, the insert of a new conversation, the two steps of a sign-in, a right code, the reply emails’ reads and the page of their link name the customer columns', async ({
     assert,
   }) => {
     assert.deepEqual(await linesMatching(withoutRule(await messagingFiles()), CUSTOMER_COLUMNS), [
@@ -532,7 +564,11 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/modules/messaging/actions/verify_chat_code.ts: const PROVE_CHATS = `UPDATE conversations SET guest_email_proved_at = now() WHERE id = ANY(?::uuid[])`',
       // The reply email's reads, for the check and the two notification jobs (`chatRecipient`, `countUnprovedEmails`): facts about one conversation or one address, with no caller. Nothing of a message is read.
       // The shop's email reads the account's name of each waiting chat by a left join, as the shop's list does (`messagesWaitingEmail`): the shop's scope, its `shop_id`, is in the same statement.
+      // The page of an emailed link asks whose its one conversation is (`chatLinkTarget`), for a signed-in reader, whose own ID and verified email are in the statement, and for a visitor. It answers a word and gives no access.
+      'app/modules/messaging/internal/chat_emails.ts: CASE WHEN c.customer_user_id = u.id',
+      "app/modules/messaging/internal/chat_emails.ts: CASE WHEN c.customer_user_id IS NULL THEN 'ready' ELSE 'sign_in' END AS state",
       'app/modules/messaging/internal/chat_emails.ts: LEFT JOIN users u ON u.id = c.customer_user_id',
+      'app/modules/messaging/internal/chat_emails.ts: OR (c.customer_user_id IS NULL AND c.guest_email = u.email AND u.email_verified_at IS NOT NULL)',
       'app/modules/messaging/internal/chat_emails.ts: OR customer_user_id = ?::uuid`',
       'app/modules/messaging/internal/chat_emails.ts: WHERE (customer_user_id IS NULL AND guest_email = ? AND guest_email_proved_at IS NULL)',
       'app/modules/messaging/internal/chat_emails.ts: const READ_RECIPIENT = `SELECT customer_user_id AS account_id, guest_email AS address, guest_email_proved_at IS NOT NULL AS proved',
@@ -571,6 +607,12 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       // The two reads of the notification jobs, which ask whether an email still waits (`replyWaitingEmail`: one conversation by its ID; `messagesWaitingEmail`: the unread chats of one shop by its `shop_id`). A job has no caller, and neither reads a message's text.
       'app/modules/messaging/internal/chat_emails.ts: FROM conversations c',
       'app/modules/messaging/internal/chat_emails.ts: FROM conversations c',
+      // The page of an emailed link (`chatLinkTarget`), for a visitor and for a signed-in user: the one conversation that a verified token names, by its ID. It answers the shop's name and a word, and gives no access.
+      'app/modules/messaging/internal/chat_emails.ts: FROM conversations c',
+      'app/modules/messaging/internal/chat_emails.ts: FROM conversations c',
+      // The press on an emailed link (`openConversationTo`): the one conversation that a verified token names, locked by its ID while it has no account, and its proof of the address under that lock.
+      "app/modules/messaging/internal/customer_scope.ts: .from('conversations')",
+      'app/modules/messaging/internal/customer_scope.ts: const PROVE_CONVERSATION = `UPDATE conversations',
       // The take-over (`takeOverConversation`): one `UPDATE` of the row the caller has locked, in the same `whereCustomer` scope.
       "app/modules/messaging/internal/customer_scope.ts: const query = trx.from('conversations').where('id', conversationId)",
       // `appendMessage` locks the row the caller found in its own scope, and moves its times.
@@ -598,11 +640,13 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
     ])
   })
 
-  test('T-SEC-046 the customer controllers, the shared prop and the channel rule name none', async ({
+  test('T-SEC-046 the customer controllers, those of an emailed link among them, the shared prop and the channel rule name none', async ({
     assert,
   }) => {
     const files = [
+      'app/controllers/api/v1/customer/messaging/chat_links_controller.ts',
       'app/controllers/api/v1/customer/messaging/conversations_controller.ts',
+      'app/controllers/storefront/messaging/chat_links_controller.ts',
       'app/controllers/storefront/messaging/messages_controller.ts',
       'app/controllers/support/chat_customer.ts',
       'app/controllers/support/chat_session.ts',
@@ -922,10 +966,23 @@ test.group('T-SEC-046 who the caller is', (group) => {
     assert.equal(await pointsOf('api_user', user.id), 3)
   })
 
-  test('T-SEC-046 chatCustomer is the user without reading the cookie, a guest with one read, and nobody with none for a malformed cookie', async ({
+  test('T-SEC-046 chatCustomer is the user without reading the cookie, a guest with one read, what links have opened in the browser included, and nobody with none for a malformed cookie', async ({
     assert,
   }) => {
     const plain = await chatVisitor()
+    // A browser in which two links were pressed, one of them longer ago than its link lived.
+    const linked = await chatVisitor()
+    const shop = await activeShop()
+    const open = await guestChat(shop.id)
+    const over = await guestChat(shop.id)
+    await db.table('chat_visitor_openings').multiInsert([
+      {
+        visitor_id: linked.id,
+        conversation_id: open.id,
+        expires_at: db.raw(`now() + interval '1 day'`),
+      },
+      { visitor_id: linked.id, conversation_id: over.id, expires_at: db.raw('now()') },
+    ])
     const email = `verified-${randomUUID()}@example.com`
     const proved = await verifiedVisitor(email)
     const userId = randomUUID()
@@ -958,14 +1015,24 @@ test.group('T-SEC-046 who the caller is', (group) => {
         kind: 'guest',
         visitorId: plain.id,
         verifiedEmail: null,
+        openedIds: [],
       })
       assert.equal(reads.state.reads, 2)
       assert.deepEqual(await chatCustomer(ctxOf(null, () => proved.token)), {
         kind: 'guest',
         visitorId: proved.id,
         verifiedEmail: email,
+        openedIds: [],
       })
       assert.equal(reads.state.reads, 3)
+      // What links have opened comes with the browser's row, in the same query; an opening at its end is over.
+      assert.deepEqual(await chatCustomer(ctxOf(null, () => linked.token)), {
+        kind: 'guest',
+        visitorId: linked.id,
+        verifiedEmail: null,
+        openedIds: [open.id],
+      })
+      assert.equal(reads.state.reads, 4)
     } finally {
       reads.restore()
     }

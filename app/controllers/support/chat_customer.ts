@@ -65,7 +65,12 @@ async function resolve(
   const visitor = await visitorByTokenHash(held.hash)
   return {
     customer: visitor
-      ? { kind: 'guest', visitorId: visitor.id, verifiedEmail: visitor.verifiedEmail }
+      ? {
+          kind: 'guest',
+          visitorId: visitor.id,
+          verifiedEmail: visitor.verifiedEmail,
+          openedIds: visitor.openedIds,
+        }
       : null,
     held,
   }
@@ -160,11 +165,11 @@ export function clearChatCookie(ctx: HttpContext) {
 
 /*
  * After a guest's chat write succeeded (`startConversation`, `sendMessage`, `markConversationRead`,
- * `requestChatCode` and `verifyChatCode`; docs/07 §3.2): the cookie is renewed with the same
- * token for 12 months, and the browser's `last_seen_at` moves, at most once a day (docs/04a
- * §14.6). A refused write and a read renew nothing, and a signed-in user has no chat cookie. A
- * failure to move `last_seen_at` never fails the write: the error's class and SQLSTATE are
- * logged, never a value.
+ * `requestChatCode`, `verifyChatCode` and `openChatLink`; docs/07 §3.2): the cookie is renewed with
+ * the same token for 12 months, and the browser's `last_seen_at` moves, at most once a day
+ * (docs/04a §14.6). A refused write and a read renew nothing, and a signed-in user has no chat
+ * cookie. A failure to move `last_seen_at` never fails the write: the error's class and SQLSTATE
+ * are logged, never a value.
  */
 export async function renewChatCookie(ctx: HttpContext, caller: ChatCaller) {
   const { customer, token } = caller

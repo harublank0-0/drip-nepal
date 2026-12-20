@@ -85,8 +85,8 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  *   (`sessionOrderNumbers`).
  * - `sendMessage`: 201 `{ data: message }`, or 200 with the first message for a repeat.
  * - `closeGuestChats`: 204, for a guest who closes their chats on this device (docs/06 §13.8
- *   "Closing chats on a device"; 07 §3.2 "Cleared by the guest"). It is the one of the eight that
- *   needs no caller and no chat switch: it takes the call limit (429) and nothing else, deletes the
+ *   "Closing chats on a device"; 07 §3.2 "Cleared by the guest"). It needs no caller and no chat
+ *   switch, unlike the operations above: it takes the call limit (429) and nothing else, deletes the
  *   `chat_visitors` row that the request's own cookie names, with its email codes, and only then
  *   clears the cookie, so a delete that fails answers its error (409 for a lost lock) with the row
  *   and the cookie kept. A caller without a well-formed cookie, with a cookie that no row holds, a

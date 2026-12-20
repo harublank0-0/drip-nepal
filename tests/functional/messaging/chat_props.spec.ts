@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import type { HttpContext } from '@adonisjs/core/http'
 import logger from '@adonisjs/core/services/logger'
+import db from '@adonisjs/lucid/services/db'
 import { UserFactory } from '#database/factories/user_factory'
 import { chatProp } from '#middleware/inertia_middleware'
 import { newChatToken } from '#modules/messaging/queries'
@@ -457,13 +458,28 @@ test.group('T-SHOP-016 the shared chat prop for a guest browser', (group) => {
     }
   })
 
-  test('T-SHOP-016 a guest’s render makes two queries, the browser’s row and the counts; none without a well-formed cookie, and one for a user whatever cookie the browser holds', async ({
+  test('T-SHOP-016 a guest’s render makes two queries, the browser’s row and the counts, also when a link in an email has opened a chat there, which counts; none without a well-formed cookie, and one for a user whatever cookie the browser holds', async ({
     assert,
   }) => {
     const guest = await chatVisitor()
+    const other = await chatVisitor()
     const userId = await insertUser()
     await guestConversation(await insertShop(), guest.id, { customer: ago(60), shop: ago(5) })
+    // Another browser started this one, and a link has opened it here (chat part C4, T-SEC-048).
+    const linked = await guestConversation(await insertShop(), other.id, {
+      customer: ago(60),
+      shop: ago(5),
+    })
     await chatEnabled()
+    const before = await chatProp(context('/', { cookie: guest.token }))
+    assert.equal(before.unread, 1)
+    await db.table('chat_visitor_openings').insert({
+      visitor_id: guest.id,
+      conversation_id: linked.id,
+      expires_at: db.raw(`now() + interval '1 day'`),
+    })
+    const after = await chatProp(context('/', { cookie: guest.token }))
+    assert.equal(after.unread, 2)
     const asked = async (fields: Parameters<typeof context>[1]) => {
       const counting = countReads()
       try {

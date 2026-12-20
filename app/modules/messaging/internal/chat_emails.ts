@@ -254,3 +254,52 @@ export async function messagesWaitingEmail(
     })),
   }
 }
+
+/*
+ * What the conversation of an emailed link is to the one who opens the link's page (docs/08 §3.1
+ * "The pages of chat's emails", 07 §3.8 "Chat's emailed links"; chat part C4): its shop's name, and
+ * whether the press would open it. The caller has verified the link first. `userId` is the
+ * signed-in user's, or null for a visitor.
+ *
+ * - `ready`: a guest's chat for a visitor, the user's own account's chat, or a guest's chat under
+ *   the user's verified email, which the press moves in first (07 §4.6 "A guest's chats move into
+ *   the account"). A browser that has the chat already is `ready` too: only a press is a use of the
+ *   link.
+ * - `sign_in`: an account's chat, and no session. `other_account`: the rest.
+ *
+ * Null when the conversation is gone. It is a fact about one conversation and gives no access:
+ * `openChatLink` asks it again for a signed-in user, and every read and write then goes through
+ * `whereCustomer`.
+ */
+export type ChatLinkTarget = {
+  shopName: string
+  state: 'ready' | 'sign_in' | 'other_account'
+}
+
+// The statements are fixed text, one for a visitor and one for a signed-in user.
+const LINK_FOR_VISITOR = `SELECT s.name AS shop_name,
+       CASE WHEN c.customer_user_id IS NULL THEN 'ready' ELSE 'sign_in' END AS state
+  FROM conversations c
+  JOIN shops s ON s.id = c.shop_id
+ WHERE c.id = ?`
+
+const LINK_FOR_USER = `SELECT s.name AS shop_name,
+       CASE WHEN c.customer_user_id = u.id
+              OR (c.customer_user_id IS NULL AND c.guest_email = u.email AND u.email_verified_at IS NOT NULL)
+            THEN 'ready' ELSE 'other_account' END AS state
+  FROM conversations c
+  JOIN shops s ON s.id = c.shop_id
+  JOIN users u ON u.id = ?
+ WHERE c.id = ?`
+
+export async function chatLinkTarget(
+  conversationId: string,
+  userId: string | null
+): Promise<ChatLinkTarget | null> {
+  const result =
+    userId === null
+      ? await db.rawQuery(LINK_FOR_VISITOR, [conversationId])
+      : await db.rawQuery(LINK_FOR_USER, [userId, conversationId])
+  const row: { shop_name: string; state: ChatLinkTarget['state'] } | undefined = result.rows[0]
+  return row ? { shopName: row.shop_name, state: row.state } : null
+}

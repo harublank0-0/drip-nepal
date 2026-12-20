@@ -2,6 +2,7 @@ import router from '@adonisjs/core/services/router'
 import { ORDER_NUMBER_PATTERN } from '#shared/constants/orders'
 
 const CartController = () => import('#controllers/storefront/cart/cart_controller')
+const ChatLinksController = () => import('#controllers/storefront/messaging/chat_links_controller')
 const CheckoutCompleteController = () =>
   import('#controllers/storefront/checkout/checkout_complete_controller')
 const CheckoutPageController = () =>
@@ -114,6 +115,19 @@ router
 router
   .get('/track/open/:token', [TrackController, 'open'])
   .as('track.open')
+  .where('token', { match: /^[^/]{1,200}$/ })
+
+/*
+ * The page of the link in an email about a chat's answer (docs/08 §2.2, §3.1; 07 §3.8 "Chat's
+ * emailed links"; chat part C4), open to everyone, signed in or not. It writes nothing and sets no
+ * chat cookie, since mail scanners open links too: its button is `openChatLink` (06 §13.8). The
+ * route takes any one segment, as the tracking link's does, so a link that a mail program mangled
+ * still gets the page, which says that it opens no chat, with the headers of a token page. `/messages`
+ * itself is in start/routes/account.ts.
+ */
+router
+  .get('/messages/open/:token', [ChatLinksController, 'open'])
+  .as('messages.open')
   .where('token', { match: /^[^/]{1,200}$/ })
 
 /*

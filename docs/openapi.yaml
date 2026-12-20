@@ -227,7 +227,6 @@ x-pending-operations:
   - cancelPayout
   - revealPayoutAccount
   - revealUserContact # POST /api/v1/admin/users/{userId}/contact-reveal, R1·M1 (06 §13.8, note 41)
-  - openChatLink # POST /api/v1/conversations/open, R1-S chat part C4 (06 §13.8 "The link in an email", note 101)
   - setChatEmails # POST /api/v1/conversations/emails, R1-S chat part C4 (06 §13.8 "Stopping the emails", note 101)
 
 paths:
@@ -8677,6 +8676,75 @@ paths:
         '500': { $ref: '#/components/responses/Internal' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
+  /api/v1/conversations/open:
+    post:
+      operationId: openChatLink
+      tags: [Chat]
+      summary: Open the one chat of an emailed link in this browser (proposed)
+      description: |
+        Proposed (06 §13.8 "The link in an email"; chat part C4); waits for the product owner's
+        approval. The press on the page of the link in an email about an answer. Actor: a
+        signed-in customer, or a guest whose `dn_chat` cookie is well formed (07 §3.2), whether or
+        not the database knows the browser yet. The route is outside the `auth` group, and a stale
+        sign-in goes on as a guest's (07 §3.3). Checks, in this order: the call limit (a guest's
+        `chat_guest`, or `chat_guest_ip` when no browser is known; a signed-in user's `api_user`;
+        06 §9.1); the chat switch, read uncached: while `chat_enabled` (proposed) is off, 503
+        `PROVIDER_UNAVAILABLE` with `detail` "Chat is paused." and no `Retry-After`; for a guest
+        without a well-formed cookie, 401 `UNAUTHENTICATED` with a fresh `dn_chat` and nothing
+        written, after which the client sends the same press once more; the query (400) and the
+        body (422); then the link. One same 404 `NOT_FOUND`, with the body of an unknown ID and
+        nothing written, answers a token that does not verify or has expired (07 §3.8), a
+        conversation that is gone, and one that is not this caller's.
+        Effects for a guest, in one transaction: the browser's row is made when there is none, and
+        locked (one that is gone by then is 401); the conversation, while it has no account, opens
+        in this browser and no other does, until the token's own expiry and never longer than the
+        life of a link counted from the press, and an older link shortens nothing (04a §14.8); and
+        the conversation is marked as proved, so its reply emails have no limit of their own any
+        more (07 §4.6). The answer sets or renews the cookie. The browser that started the
+        conversation keeps it: only a message through the link takes it over.
+        Effects for a signed-in user: none when the conversation is the account's; when it is a
+        guest's under the account's verified email, every guest conversation under it moves into
+        the account first, as at a sign-in. No cookie is set.
+        No signal is sent. Not ⚷: a repeat leaves the one row (06 §7.7). T-SEC-048. Release R1,
+        from the single-seller launch (chat part C4).
+      x-release: R1 (R1-S chat part C4)
+      x-proposed: true
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OpenChatLinkRequest' }
+            examples:
+              press:
+                value:
+                  token: 01939b10-5c2f-7a44-b1e9-2f6d8c0a4e17.1767225600.Zk3Qm8sVb1Xo7TfLr2NcYw9HdKe5Jp0GuAiMtBz4RxE
+      responses:
+        '200':
+          description: The conversation is open to the caller.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpenChatLinkResponse' }
+              examples:
+                opened:
+                  value: { data: { conversation_id: 01939b10-5c2f-7a44-b1e9-2f6d8c0a4e17 } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
   /api/v1/conversations/{conversationId}/messages:
     parameters:
       - $ref: '#/components/parameters/ConversationId'
@@ -14550,6 +14618,32 @@ components:
           required: [verified]
           properties:
             verified: { const: true }
+    OpenChatLinkRequest:
+      type: object
+      description: |
+        `openChatLink` (06 §13.8 "The link in an email", proposed). Any other member, the
+        conversation's ID included, is 422 `unknown_field`.
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: |
+            The last segment of the link's address, `/messages/open/{token}`, as the email has it
+            (07 §3.8). One of another shape is 404, as an expired one is.
+          minLength: 1
+          maxLength: 200
+    OpenChatLinkResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [conversation_id]
+          properties:
+            conversation_id: { $ref: '#/components/schemas/Uuid' }
     SendMessageRequest:
       type: object
       description: |
@@ -15660,9 +15754,10 @@ components:
 #     and `sendShopMessage` no longer share a schema with the customer's answers, which must not
 #     have the member.
 # 101. Chat part C4, the reply emails (2026-12-20; 06 note 121), written before the code:
-#     `openChatLink` and `setChatEmails` (proposed) are in `x-pending-operations` and move to
-#     `paths` with their routes, in the same pull request. The descriptions of `startConversation`
-#     and `sendMessage` leave it to 07 §4.6 which write takes a conversation over, and say, as
-#     `sendShopMessage`'s does, that a new message sends the check of a reply email;
-#     `listMyConversations` names what a link has opened, `verifyChatCode` that it proves the
-#     chats under the address, and `closeGuestChats` that it ends what links have opened.
+#     `openChatLink` and `setChatEmails` (proposed) were in `x-pending-operations` and move to
+#     `paths` with their routes, in the same pull request, `openChatLink` first. The
+#     descriptions of `startConversation` and `sendMessage` leave it to 07 §4.6 which write
+#     takes a conversation over, and say, as `sendShopMessage`'s does, that a new message
+#     sends the check of a reply email; `listMyConversations` names what a link has opened,
+#     `verifyChatCode` that it proves the chats under the address, and `closeGuestChats` that
+#     it ends what links have opened.
