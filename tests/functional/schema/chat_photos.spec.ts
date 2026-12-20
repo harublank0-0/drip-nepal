@@ -28,15 +28,15 @@ import {
  * may never have derived keys (it is private for certain) and alone may have `delete_after`;
  * `conversation_messages` gains `photo_count`, which lets a message have photos and no text; and
  * `conversation_photos` ties one `chat_image` to one chat and one side from the moment of the
- * upload, and to a message and a position once Send has put it there. The CHECKs that make a
- * value required also have their cases in `state_checks.spec.ts` (T-ARCH-015), and the lists of
- * values equal their TypeScript arrays in `vocabularies.spec.ts` (T-ARCH-011).
+ * upload, and to a message of that chat and a position once Send has put it there. The CHECKs
+ * that make a value required also have their cases in `state_checks.spec.ts` (T-ARCH-015), and
+ * the lists of values equal their TypeScript arrays in `vocabularies.spec.ts` (T-ARCH-011).
  *
  * Rows are inserted directly, as the runtime would, and each test is rolled back. Every expected
  * refusal runs in its own savepoint and asserts the SQLSTATE and the constraint name; valid rows
  * are accepted first, so each refusal is about the one thing it breaks. The last tests run the
  * files of this part down and up again as the migrator, in transactions they roll back, and
- * check that `down()` refuses while a photo or a message without text exists.
+ * check that `down()` refuses while a chat image, a message without text or a photo row exists.
  */
 
 function into(table: string, values: Row) {
@@ -535,10 +535,56 @@ test.group('T-SHOP-124 conversation_photos', () => {
     )
   })
 
-  test("T-SHOP-124 deleting a conversation deletes its photos and no other chat's, and leaves the media rows", async ({
+  test('T-SHOP-124 a photo is in a message of its own chat only: another chat of the same shop, or of another shop, is refused (23503)', async ({
     assert,
   }) => {
     const { shopId, conversation, mediaId } = await scene()
+    const ownMessageId = await insertPhotoMessage(conversation)
+    const sameShopChat = await insertConversation(shopId)
+    const sameShopMessageId = await insertPhotoMessage(sameShopChat)
+    const otherShopChat = await insertConversation(await insertShop())
+    const otherShopMessageId = await insertPhotoMessage(otherShopChat)
+    const photo = (messageId: string) =>
+      into(
+        'conversation_photos',
+        conversationPhotoValues(conversation, mediaId, { message_id: messageId, position: 1 })
+      )
+    const check = { code: '23503', constraint: 'conversation_photos_message_fkey' }
+
+    await accepted(assert, photo(ownMessageId), 'a message of its own chat')
+    await refused(assert, photo(sameShopMessageId), check, 'a message of another chat of the shop')
+    await refused(assert, photo(otherShopMessageId), check, "a message of another shop's chat")
+    // An unsent photo has no message, so the key checks nothing (MATCH SIMPLE).
+    await accepted(
+      assert,
+      into('conversation_photos', conversationPhotoValues(conversation, mediaId)),
+      'a photo in no message'
+    )
+  })
+
+  test('T-SHOP-124 the key of a message and its chat is a unique constraint, built as a valid index', async ({
+    assert,
+  }) => {
+    const { rows } = await db.rawQuery(
+      `SELECT con.contype, pg_get_constraintdef(con.oid) AS definition,
+              idx.indisvalid, idx.indisunique, idx.indpred IS NULL AS whole
+         FROM pg_constraint con
+         JOIN pg_index idx ON idx.indexrelid = con.conindid
+        WHERE con.conname = 'conversation_messages_id_conversation_id_key'`
+    )
+    assert.lengthOf(rows, 1)
+    assert.equal(rows[0].contype, 'u')
+    assert.equal(rows[0].definition, 'UNIQUE (id, conversation_id)')
+    assert.isTrue(rows[0].indisvalid, 'a failed CONCURRENTLY build leaves an INVALID index')
+    assert.isTrue(rows[0].indisunique)
+    assert.isTrue(rows[0].whole, 'a foreign key cannot use a partial index')
+  })
+
+  test("T-SHOP-124 deleting a conversation deletes its photo rows, sent or not, and no other chat's, and leaves the media rows", async ({
+    assert,
+  }) => {
+    const { shopId, conversation, mediaId } = await scene()
+    const unsentMediaId = await insertChatImage(shopId)
     const other = await insertConversation(shopId)
     const otherMediaId = await insertChatImage(shopId)
     const messageId = await insertPhotoMessage(conversation)
@@ -546,16 +592,20 @@ test.group('T-SHOP-124 conversation_photos', () => {
       .table('conversation_photos')
       .insert([
         conversationPhotoValues(conversation, mediaId, { message_id: messageId, position: 1 }),
+        conversationPhotoValues(conversation, unsentMediaId),
         conversationPhotoValues(other, otherMediaId),
       ])
-    assert.deepEqual(await photosOf(conversation.id), [mediaId])
+    assert.sameMembers(await photosOf(conversation.id), [mediaId, unsentMediaId])
 
     await db.from('conversations').where('id', conversation.id).delete()
 
-    assert.deepEqual(await photosOf(conversation.id), [], 'the photo row goes with its chat')
+    // The unsent photo has no message, so only the conversation's own key deletes its row.
+    assert.deepEqual(await photosOf(conversation.id), [], 'both photo rows go with their chat')
     assert.deepEqual(await photosOf(other.id), [otherMediaId], "the other chat's photo stays")
-    assert.isTrue(await assetExists(mediaId), 'the media row stays, for the clean-up of media')
-    assert.isTrue(await assetExists(otherMediaId))
+    // Nothing deletes them: a conversation's photos are released (docs/04a §7.13) before it goes.
+    for (const id of [mediaId, unsentMediaId, otherMediaId]) {
+      assert.isTrue(await assetExists(id), 'the media row stays')
+    }
   })
 
   test('T-SHOP-124 deleting a message deletes its photos, and a photo holds its media row (23001)', async ({
@@ -718,18 +768,22 @@ test.group('T-SHOP-124 columns, constraints and grants', () => {
   })
 })
 
-// The files of this part, in order (database/migrations/), but the index of `delete_after`:
+// The files of this part, in order (database/migrations/), but the four of the two indexes:
 // `CREATE INDEX CONCURRENTLY` cannot run inside the transaction that these tests roll back, and
-// the test database is built with that file.
+// the file that turns the index of `conversation_messages (id, conversation_id)` into a
+// constraint drops that index in its `down()`, which the `up()` could not build again. The test
+// database is built with all of them, and the key stays where it is while these tests run the
+// other files down and up (its own test is above).
 const ALTER_MEDIA = '1797394208531_alter_media_assets_chat_photos'
 const ALTER_MESSAGES = '1797394210031_alter_conversation_messages_photo_count'
+const CREATE_PHOTOS = '1797394212031_create_conversation_photos'
 const MIGRATIONS = [
   ALTER_MEDIA,
   '1797394209031_validate_media_assets_chat_photo_constraints',
   ALTER_MESSAGES,
   '1797394210531_validate_conversation_messages_photo_constraints',
-  '1797394211031_create_conversation_photos',
-  '1797394211531_grant_conversation_photos',
+  CREATE_PHOTOS,
+  '1797394212531_grant_conversation_photos',
 ]
 
 // Runs one file's `up()` or `down()` on `client`, as the migration runner does (a schema class is
@@ -787,6 +841,10 @@ function assertShape(assert: Assert, found: Awaited<ReturnType<typeof shape>>, r
   }
   assert.include(found.constraints.media_assets_kind_check, "'chat_image'::text")
   assert.include(found.constraints.conversation_messages_message_check, 'photo_count')
+  assert.include(
+    found.constraints.conversation_photos_message_fkey,
+    'FOREIGN KEY (message_id, conversation_id) REFERENCES conversation_messages(id, conversation_id)'
+  )
   assert.deepEqual(found.indexes, [
     'conversation_photos_conversation_idx',
     'conversation_photos_pkey',
@@ -870,17 +928,22 @@ test.group('T-SHOP-124 migrations run down and up', () => {
   }) => {
     const migrator = await db.connection(MIGRATOR_CONNECTION).transaction()
     try {
-      const { shopId } = await shopOn(migrator)
-      // No uploader: the old kind list and `SET NOT NULL` both refuse the row, and either stops
-      // the file, which rolls it back.
-      await migrator.table('media_assets').insert(chatImageValues(shopId))
+      const { userId, shopId } = await shopOn(migrator)
+      // The chat image of a signed-in user, which has an uploader: only the old kind list refuses
+      // it, and that stops the file and rolls it back.
+      await migrator.table('media_assets').insert(chatImageValues(shopId, { uploaded_by: userId }))
 
       const error = await run(migrator, ALTER_MEDIA, 'down').then(
         () => null,
         (e: { code?: string; message: string }) => e
       )
       assert.isNotNull(error, 'down was accepted')
-      assert.oneOf(error!.code, ['23502', '23514'], error!.message)
+      assert.equal(error!.code, '23514', error!.message)
+      // The SQL text is in the message too, so the sentence of PostgreSQL is matched.
+      assert.match(
+        error!.message,
+        /check constraint "media_assets_kind_check" of relation "media_assets" is violated by some row/
+      )
     } finally {
       await migrator.rollback()
     }
@@ -911,7 +974,38 @@ test.group('T-SHOP-124 migrations run down and up', () => {
       )
       assert.isNotNull(error, 'down was accepted')
       assert.equal(error!.code, '23514', error!.message)
-      assert.include(error!.message, 'conversation_messages_message_check')
+      assert.match(
+        error!.message,
+        /check constraint "conversation_messages_message_check" of relation "conversation_messages" is violated by some row/
+      )
+    } finally {
+      await migrator.rollback()
+    }
+  })
+
+  test('T-SHOP-124 down of the table file refuses while a photo row exists', async ({ assert }) => {
+    const migrator = await db.connection(MIGRATOR_CONNECTION).transaction()
+    try {
+      const { userId, shopId } = await shopOn(migrator)
+      const [chat] = await migrator
+        .table('conversations')
+        .insert(conversationValues(shopId, userId))
+        .returning('id')
+      const [image] = await migrator
+        .table('media_assets')
+        .insert(chatImageValues(shopId))
+        .returning('id')
+      await migrator
+        .table('conversation_photos')
+        .insert(conversationPhotoValues({ id: chat.id as string, shopId }, image.id as string))
+
+      const error = await run(migrator, CREATE_PHOTOS, 'down').then(
+        () => null,
+        (e: { code?: string; message: string }) => e
+      )
+      assert.isNotNull(error, 'down was accepted')
+      // The exception that the file raises, not a constraint: P0001, `raise_exception`.
+      assert.equal(error!.code, 'P0001', error!.message)
     } finally {
       await migrator.rollback()
     }

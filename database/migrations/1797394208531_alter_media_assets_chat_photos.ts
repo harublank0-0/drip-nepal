@@ -8,11 +8,13 @@ import { BaseSchema } from '@adonisjs/lucid/schema'
  *   `media_assets_uploader_check` keeps every other kind strict: only a
  *   `chat_image` may have no uploader. The side and the chat of a photo are in
  *   `conversation_photos`, not here: media knows no chat table.
- * - `delete_after` is the one rule for deleting a chat photo that nobody sent:
- *   24 hours from the upload, emptied by Send, set to now by a removal by
- *   hand. `media_assets_delete_after_check` allows it for `chat_image` only,
- *   and `media_assets_delete_after_idx` (the next but one file) serves the
- *   daily clean-up.
+ * - `delete_after` is the one rule for when a chat photo is deleted: 24 hours
+ *   from the upload, emptied by Send while a message holds the photo, and set
+ *   again to a time already past the clean-up's margin when the photo is
+ *   released, by the removal of a sent photo by hand and by the purge of a
+ *   conversation's photos (docs/04a §7.13). `media_assets_delete_after_check`
+ *   allows it for `chat_image` only, and `media_assets_delete_after_idx` (the
+ *   next but one file) serves the daily clean-up.
  * - A photo is private for certain: `media_assets_chat_private_check` refuses
  *   `derived_keys` on a `chat_image`, as `media_assets_kyc_private_check` does
  *   for a KYC document, so nothing of it can ever name a public object. Its two

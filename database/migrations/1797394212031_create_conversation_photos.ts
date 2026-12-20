@@ -16,13 +16,19 @@ import { BaseSchema } from '@adonisjs/lucid/schema'
  *
  * Composite keys (docs/04 §2.5), as `product_media` has them: the asset key
  * `(media_asset_id, shop_id, media_kind)` refuses another shop's asset and any
- * kind but `chat_image` (a KYC document, a product image), and the conversation
- * key `(conversation_id, shop_id)` refuses another shop's conversation, both
- * with 23503. Deleting the media row is refused while a photo holds it
- * (`ON DELETE RESTRICT`); deleting a conversation, or a message, deletes the
- * photo rows (`ON DELETE CASCADE`, docs/04 §2.6, T-ARCH-011) and leaves the
- * media rows, which the clean-up of media deletes with their objects. Like
- * `chat_visitor_openings` the table has no `updated_at`.
+ * kind but `chat_image` (a KYC document, a product image), the conversation
+ * key `(conversation_id, shop_id)` refuses another shop's conversation, and
+ * the message key `(message_id, conversation_id)` refuses a message of another
+ * conversation, in the same shop or in another, all with 23503. The message key
+ * points to the unique key of the two files before this one. Deleting the media
+ * row is refused while a photo holds it (`ON DELETE RESTRICT`); deleting a
+ * conversation, or a message, deletes the photo rows (`ON DELETE CASCADE`,
+ * docs/04 §2.6, T-ARCH-011) and leaves the media rows. A sent photo's
+ * `delete_after` is null, so the clean-up of media never takes it: the photos
+ * of a conversation are released (`delete_after` set to a time already past the
+ * margin, docs/04a §7.13) before the conversation is deleted, or their copies
+ * stay in the private bucket for good. Like `chat_visitor_openings` the table
+ * has no `updated_at`.
  */
 export default class extends BaseSchema {
   async up() {
@@ -43,8 +49,8 @@ export default class extends BaseSchema {
           REFERENCES media_assets (id, shop_id, kind) ON DELETE RESTRICT,
         CONSTRAINT conversation_photos_conversation_fkey FOREIGN KEY (conversation_id, shop_id)
           REFERENCES conversations (id, shop_id) ON DELETE CASCADE,
-        CONSTRAINT conversation_photos_message_fkey FOREIGN KEY (message_id)
-          REFERENCES conversation_messages (id) ON DELETE CASCADE,
+        CONSTRAINT conversation_photos_message_fkey FOREIGN KEY (message_id, conversation_id)
+          REFERENCES conversation_messages (id, conversation_id) ON DELETE CASCADE,
         CONSTRAINT conversation_photos_media_kind_check CHECK (media_kind = 'chat_image'),
         CONSTRAINT conversation_photos_side_check CHECK (side IN ('customer', 'shop')),
         CONSTRAINT conversation_photos_sent_check CHECK (
@@ -56,7 +62,21 @@ export default class extends BaseSchema {
     `)
   }
 
+  /*
+   * Refuses while the table has rows: dropping it would lose which chat and
+   * which message each photo belongs to. Each file goes down in its own
+   * transaction, so when a later file then refused (a chat image or a message
+   * without text), the table would already be gone and its sent photos would
+   * belong to no chat after the next `up`. The error stops the batch here.
+   */
   async down() {
+    this.schema.raw(String.raw`
+      DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM conversation_photos) THEN
+          RAISE EXCEPTION 'conversation_photos holds rows: down would lose their chats and messages';
+        END IF;
+      END $$
+    `)
     this.schema.raw(String.raw`DROP TABLE IF EXISTS conversation_photos`)
   }
 }
