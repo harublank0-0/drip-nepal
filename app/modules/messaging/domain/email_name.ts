@@ -46,10 +46,10 @@ const FULL_STOPS = /[\u3002\uFF0E\uFF61\u2024]/gu
 /*
  * An initial or a short title with its dot, at the start or after a space, when a name follows:
  * one capital letter and at most one more letter, or one letter of a script without capitals and
- * its marks. One pass spaces the first of a chain, which then follows a space, so `withSpacedInitials`
- * goes on until none is left.
+ * its marks, where letters that a Devanagari virama joins (`श्री`) count as one. One pass spaces the
+ * first of a chain, which then follows a space, so `withSpacedInitials` goes on until none is left.
  */
-const INITIAL = /(^| )((?:\p{Lu}\p{L}?|\p{Lo}\p{M}*)\.)(?=[\p{Lu}\p{Lo}])/gu
+const INITIAL = /(^| )((?:\p{Lu}\p{L}?|\p{Lo}(?:\u094D\p{Lo})*\p{M}*)\.)(?=[\p{Lu}\p{Lo}])/gu
 
 const LOOKS_LIKE = [
   // A scheme and `//`, or the schemes that open an app.

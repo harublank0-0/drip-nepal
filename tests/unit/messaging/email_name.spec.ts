@@ -65,6 +65,9 @@ test.group('T-NOT-007 an initial or a short title with its dot gets a space', ()
       { name: 'डा.राम', printed: 'डा. राम' },
       { name: 'डा.राम थापा', printed: 'डा. राम थापा' },
       { name: 'रा.कु.थापा', printed: 'रा. कु. थापा' },
+      { name: 'श्री.राम', printed: 'श्री. राम' },
+      { name: 'स्व.राम', printed: 'स्व. राम' },
+      { name: 'प्रा.डा.राम', printed: 'प्रा. डा. राम' },
       { name: 'Д.Б.Иванов', printed: 'Д. Б. Иванов' },
       // With the space, no mail program makes a link of it, so even this is harmless as printed.
       { name: 'T.Me/x', printed: 'T. Me/x' },

@@ -60,7 +60,7 @@ const ORDER_VALUES: Partial<Record<EmailTemplate, EmailValues>> = {
   // and an account whose names were refused, with more waiting than listed.
   'chat.messages_waiting.shop': {
     shop: MARKUP,
-    count: 4,
+    count: 5,
     chats: [
       { kind: 'product', name: MARKUP, guest: 1, title: MARKUP },
       { kind: 'order', name: MARKUP, guest: 0, number: MARKUP },
