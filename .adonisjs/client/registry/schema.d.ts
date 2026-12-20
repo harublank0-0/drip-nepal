@@ -535,6 +535,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/chat_links_controller').default['openChatLink']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'setChatEmails': {
+    methods: ["POST"]
+    pattern: '/api/v1/conversations/emails'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/messaging/chat_link_validators').setChatEmailsValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/messaging/chat_link_validators').setChatEmailsValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/chat_links_controller').default['setChatEmails']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/chat_links_controller').default['setChatEmails']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'closeGuestChats': {
     methods: ["DELETE"]
     pattern: '/api/v1/conversations/browser'
@@ -1817,6 +1829,18 @@ export interface Registry {
       query: {}
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/storefront/messaging/chat_links_controller').default['open']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/messaging/chat_links_controller').default['open']>>>
+    }
+  }
+  'messages.emails': {
+    methods: ["GET","HEAD"]
+    pattern: '/messages/emails/:token'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { token: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/storefront/messaging/chat_links_controller').default['emails']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/messaging/chat_links_controller').default['emails']>>>
     }
   }
   'seo.robots': {

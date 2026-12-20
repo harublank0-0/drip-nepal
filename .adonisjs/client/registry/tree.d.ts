@@ -50,6 +50,7 @@ export interface ApiDefinition {
   requestChatCode: typeof routes['requestChatCode']
   verifyChatCode: typeof routes['verifyChatCode']
   openChatLink: typeof routes['openChatLink']
+  setChatEmails: typeof routes['setChatEmails']
   closeGuestChats: typeof routes['closeGuestChats']
   sendMessage: typeof routes['sendMessage']
   listMyConversations: typeof routes['listMyConversations']
@@ -174,6 +175,7 @@ export interface ApiDefinition {
   }
   messages: typeof routes['messages'] & {
     open: typeof routes['messages.open']
+    emails: typeof routes['messages.emails']
   }
   seo: {
     robots: typeof routes['seo.robots']

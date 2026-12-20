@@ -48,6 +48,7 @@ export type ScannedRoutes = {
     'requestChatCode': { paramsTuple?: []; params?: {} }
     'verifyChatCode': { paramsTuple?: []; params?: {} }
     'openChatLink': { paramsTuple?: []; params?: {} }
+    'setChatEmails': { paramsTuple?: []; params?: {} }
     'closeGuestChats': { paramsTuple?: []; params?: {} }
     'sendMessage': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
     'listMyConversations': { paramsTuple?: []; params?: {} }
@@ -155,6 +156,7 @@ export type ScannedRoutes = {
     'track.order': { paramsTuple: [ParamValue]; params: {'orderNumber': ParamValue} }
     'track.open': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
     'messages.open': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
+    'messages.emails': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
     'seo.robots': { paramsTuple?: []; params?: {} }
     'seo.sitemap': { paramsTuple?: []; params?: {} }
     'seo.sitemap_file': { paramsTuple: [ParamValue]; params: {'file': ParamValue} }
@@ -261,6 +263,7 @@ export type ScannedRoutes = {
     'track.order': { paramsTuple: [ParamValue]; params: {'orderNumber': ParamValue} }
     'track.open': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
     'messages.open': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
+    'messages.emails': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
     'seo.robots': { paramsTuple?: []; params?: {} }
     'seo.sitemap': { paramsTuple?: []; params?: {} }
     'seo.sitemap_file': { paramsTuple: [ParamValue]; params: {'file': ParamValue} }
@@ -365,6 +368,7 @@ export type ScannedRoutes = {
     'track.order': { paramsTuple: [ParamValue]; params: {'orderNumber': ParamValue} }
     'track.open': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
     'messages.open': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
+    'messages.emails': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
     'seo.robots': { paramsTuple?: []; params?: {} }
     'seo.sitemap': { paramsTuple?: []; params?: {} }
     'seo.sitemap_file': { paramsTuple: [ParamValue]; params: {'file': ParamValue} }
@@ -423,6 +427,7 @@ export type ScannedRoutes = {
     'requestChatCode': { paramsTuple?: []; params?: {} }
     'verifyChatCode': { paramsTuple?: []; params?: {} }
     'openChatLink': { paramsTuple?: []; params?: {} }
+    'setChatEmails': { paramsTuple?: []; params?: {} }
     'sendMessage': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
     'markConversationRead': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
     'createProduct': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
