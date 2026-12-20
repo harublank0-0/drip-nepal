@@ -238,10 +238,11 @@ test.group('T-SEC-035 no page whose address holds a token reports it', () => {
     })
 
   test('T-SEC-035 every route with a token in its address is in the list', ({ assert }) => {
+    // In a full run other specs have added routes of their own, under `/__test__/`: no page of the app.
     const patterns = Object.values(router.toJSON())
       .flat()
       .map((route) => route.pattern)
-      .filter((pattern) => /:\w*token/i.test(pattern))
+      .filter((pattern) => /:\w*token/i.test(pattern) && !pattern.startsWith('/__test__/'))
     // The three that exist today, so the search is known to find them.
     assert.includeMembers(patterns, [
       '/track/open/:token',
