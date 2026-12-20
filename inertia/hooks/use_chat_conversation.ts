@@ -162,6 +162,8 @@ export function useChatConversation(
   // Step 2's notice: a step change clears it, and a new request replaces it.
   const [startFailure, setStartFailure] = useStepFailure<StartFailure>(guest.step)
   const [notice, setNotice] = useState<GuestNotice | null>(null)
+  // Whether a conversation was on the screen when the notice came: its list then reads the notice out.
+  const [noticeListShown, setNoticeListShown] = useState(false)
   const [refreshFailed, setRefreshFailed] = useState(false)
   const [earlier, setEarlier] = useState<'idle' | 'loading' | 'failed'>('idle')
   const [sent, setSent] = useState(false)
@@ -207,6 +209,8 @@ export function useChatConversation(
    */
   const dropChat = useCallback(
     (next: GuestNotice | null) => {
+      // A conversation on the screen means its list was there with its messages before the notice.
+      const shown = openId.current !== null
       if (openId.current !== null) seenRows.current.delete(openId.current)
       openId.current = null
       marked.current = null
@@ -217,6 +221,7 @@ export function useChatConversation(
       setThread(EMPTY_THREAD)
       setSent(false)
       setNotice(next)
+      setNoticeListShown(shown)
       setRefreshFailed(false)
       setEarlier('idle')
       setPhase('ready')
@@ -279,7 +284,7 @@ export function useChatConversation(
         } else {
           readFailed(outcome, 'refresh')
         }
-      } while (mine.newestAgain)
+      } while (mine.newestAgain && stillOpen(openId.current, id))
     } finally {
       mine.newest = false
     }
@@ -314,7 +319,7 @@ export function useChatConversation(
         } else {
           readFailed(outcome, 'refresh')
         }
-      } while (mine.listingAgain)
+      } while (mine.listingAgain && stillOpen(openId.current, id))
     } finally {
       mine.listing = false
     }
@@ -334,6 +339,7 @@ export function useChatConversation(
       })
       if (id === null) {
         setNotice(emptyNotice())
+        setNoticeListShown(false)
         setPhase('ready')
         return 'none'
       }
@@ -729,6 +735,7 @@ export function useChatConversation(
     isGuest: !signedIn,
     guest,
     notice,
+    noticeListShown,
     startFailure,
     startWithGuest,
     openedByCode,

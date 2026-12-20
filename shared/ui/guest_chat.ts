@@ -133,7 +133,7 @@ export function failureAfterStep<K extends string>(failure: K | null, step: Gues
   return failure === 'gone' && step === 'email' ? failure : null
 }
 
-// ---- what the launcher keeps -----// ---- what the launcher keeps -----------------------------------------------------------------
+// ---- what the launcher keeps -----------------------------------------------------------------
 
 /*
  * The text typed and not sent, with its `client_message_id`, which the launcher keeps for as long
@@ -243,13 +243,14 @@ export type StartFailure = 'retry' | 'cookies' | 'signed_in'
 
 /*
  * Whether a notice is announced by the window (`announce`, docs/08 §3.1 "Notices are announced").
- * A list that is mounted with its text in it is not read out, which is how every notice but one
- * arrives: after the right code, or when a row's window opens. The one exception is a chat lost
- * while it is on the screen: its list is there before its text, so its `role="log"` reads the
- * text, and announcing it too would say it twice.
+ * A list that is mounted with its text in it is not read out, which is how most notices arrive:
+ * after the right code, or when a row's window opens. The exception is a chat lost while it is on
+ * the screen, a row's or the question's: its list is there with its messages before the text, so
+ * its `role="log"` reads the text, and announcing it too would say it twice. `listShown` is whether
+ * the window held a conversation when the notice came.
  */
-export function announcesNotice(notice: GuestNotice): boolean {
-  return notice !== 'lost'
+export function announcesNotice(listShown: boolean): boolean {
+  return !listShown
 }
 
 /*

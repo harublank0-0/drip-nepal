@@ -628,10 +628,10 @@ test.group('T-UI-075 what a refused start or send shows, and when the window say
   test('T-UI-075 a notice that comes with its list is announced; one that the list reads out is not', ({
     assert,
   }) => {
-    assert.isFalse(announcesNotice('lost'))
-    for (const notice of ['lost_row', 'no_chat', 'no_chat_row'] as GuestNotice[]) {
-      assert.isTrue(announcesNotice(notice), notice)
-    }
+    // A chat lost while it was on the screen, the question's or a row's, is read by its list's `role="log"`.
+    assert.isFalse(announcesNotice(true))
+    // After the right code, or when a row's window opens, the list is mounted with its text in it.
+    assert.isTrue(announcesNotice(false))
   })
 
   test('T-UI-075 an answer for a chat that is gone, or for another one, changes nothing', ({
@@ -1226,6 +1226,23 @@ test.group('T-UI-075 the wiring of the steps', () => {
     assert.match(hook, /openId\.current = null[\s\S]{0,200}setConversation\(null\)/)
     // A read that was on its way does not bring a dropped chat back.
     assert.include(hook, 'stillOpen(openId.current, id)')
+    // Nor does one more turn of a read that was asked for again just before the drop.
+    assert.include(hook, '} while (mine.newestAgain && stillOpen(openId.current, id))')
+    assert.include(hook, '} while (mine.listingAgain && stillOpen(openId.current, id))')
+  })
+
+  test('T-UI-075 a notice says whether its list was on the screen: a dropped chat had one, a read that finds none had not', ({
+    assert,
+  }) => {
+    const hook = read('hooks/use_chat_conversation.ts')
+    // `dropChat` asks before it lets go of the conversation, and tells it with the notice.
+    assert.match(
+      hook,
+      /const shown = openId\.current !== null[\s\S]{0,600}setNotice\(next\)\s*setNoticeListShown\(shown\)/
+    )
+    // The first read that finds no chat, and a read after a code, mount their list with the text in it.
+    assert.match(hook, /setNotice\(emptyNotice\(\)\)\s*setNoticeListShown\(false\)/)
+    assert.include(hook, '    noticeListShown,')
   })
 
   test('T-UI-075 a guest window with a conversation reads it when its tab is shown, whatever its channel', ({
@@ -1322,7 +1339,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
     const chatWindow = read('components/chat/chat_window.tsx')
     assert.match(
       chatWindow,
-      /useEffect\(\(\) => \{\s*if \(notice !== null && announcesNotice\(notice\)\) announce\(emptyText\(notice, shopName\)\)\s*\}, \[notice, shopName\]\)/
+      /useEffect\(\(\) => \{\s*if \(notice !== null && announcesNotice\(noticeListShown\)\) \{\s*announce\(emptyText\(notice, shopName\)\)\s*\}\s*\}, \[notice, noticeListShown, shopName\]\)/
     )
     assert.include(chatWindow, "import { announce } from '~/lib/announce'")
     // So that the same notice twice in a row is a new one: a code starts from no notice.

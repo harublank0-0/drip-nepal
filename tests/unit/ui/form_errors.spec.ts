@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { test } from '@japa/runner'
 import {
   fallbackProblem,
@@ -142,4 +144,24 @@ test.group('T-UI-005 after a failed submit', () => {
         focus: row.focus,
       })
     })
+})
+
+/*
+ * The summary's links are 24 px apart (WCAG 2.5.8, `target-size`): the list's items are one line of
+ * 20 px each, so axe fails two of them in a form at 390 px unless the list has space between them.
+ * No browser is needed to see the class go: it is read from the source, comments removed.
+ */
+test.group('T-UI-005 the summary keeps its links apart', () => {
+  const source = readFileSync(
+    fileURLToPath(new URL('../../../inertia/components/forms/error_summary.tsx', import.meta.url)),
+    'utf8'
+  )
+    .replaceAll(/\{\/\*[\s\S]*?\*\/\}/g, '')
+    .replaceAll(/^\s*\/\/.*$/gm, '')
+
+  test('T-UI-005 the list of the summary has space between its entries, so two links are 24 px apart', ({
+    assert,
+  }) => {
+    assert.match(source, /<ul className="[^"]*\bspace-y-1\b[^"]*">/)
+  })
 })

@@ -244,11 +244,13 @@ function Conversation({
 
   // A notice that comes with its list is not read out by the list: the text is announced, politely.
   // A chat lost while it is on the screen is the one that the list's `role="log"` reads (`announcesNotice`).
-  const notice = chat.notice
+  const { notice, noticeListShown } = chat
   const shopName = entry.shopName
   useEffect(() => {
-    if (notice !== null && announcesNotice(notice)) announce(emptyText(notice, shopName))
-  }, [notice, shopName])
+    if (notice !== null && announcesNotice(noticeListShown)) {
+      announce(emptyText(notice, shopName))
+    }
+  }, [notice, noticeListShown, shopName])
 
   async function send() {
     if (await chat.send()) field.current?.focus()
