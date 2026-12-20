@@ -68,6 +68,10 @@ export type ChatWindowProps = {
   // Changes what the launcher keeps, also after this window has closed (a request outlives it): the
   // launcher is code-free, so the rule (`heldAfter`) is applied here and it only stores the result.
   onAmend: (update: (held: Held | null) => Held | null) => void
+  // The chats changed (a message was sent, a shop message was marked read, an email code opened a
+  // guest's chats): told also after this window has closed, since a request outlives it. The
+  // launcher reads the header's `chat` prop again for it.
+  onChats: () => void
   onDismiss: () => void
   onFollow: (href: string) => void
   restoreFocus: () => void
@@ -80,6 +84,7 @@ export default function ChatWindow({
   held,
   onHold,
   onAmend,
+  onChats,
   onDismiss,
   onFollow,
   restoreFocus,
@@ -140,6 +145,7 @@ export default function ChatWindow({
           held={held}
           onHold={onHold}
           onChange={onChange}
+          onChats={onChats}
           origin={origin}
           returnTo={returnTo}
           onFollow={onFollow}
@@ -181,6 +187,7 @@ function Conversation({
   held,
   onHold,
   onChange,
+  onChats,
   origin,
   returnTo,
   onFollow,
@@ -193,13 +200,14 @@ function Conversation({
   held: Held | null
   onHold: (held: Held | null) => void
   onChange: (change: WindowChange) => void
+  onChats: () => void
   origin: string
   returnTo: string
   onFollow: (href: string) => void
   heading: RefObject<HTMLHeadingElement | null>
   escapeRef: RefObject<(() => boolean) | null>
 }) {
-  const chat = useChatConversation(entry, { signedIn, held, onHold, onChange })
+  const chat = useChatConversation(entry, { signedIn, held, onHold, onChange, onChats })
   const { guest } = chat
   const field = useRef<HTMLTextAreaElement>(null)
   const focused = useRef(false)

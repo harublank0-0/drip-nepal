@@ -3,10 +3,12 @@ import { router } from '@inertiajs/react'
 import { MessageCircleIcon } from 'lucide-react'
 import type { BackHold } from '@shared/ui/back_guard'
 import type { ChatEntry } from '@shared/ui/chat_thread'
+import { createChatReads } from '@shared/ui/chat_reads'
 import type { Held } from '@shared/ui/guest_chat'
 import { announce } from '~/lib/announce'
 import { backGuard } from '~/lib/back_guard'
 import { t } from '~/lib/i18n'
+import { readChat } from '~/lib/read_chat'
 import { cn } from '~/lib/utils'
 
 export type { ChatEntry } from '@shared/ui/chat_thread'
@@ -66,11 +68,22 @@ export type { ChatEntry } from '@shared/ui/chat_thread'
  * kept the same way. It is held in memory only, never written to storage, and goes with the page;
  * the name, the email and the code of a guest's steps are not kept at all. Its type is imported as
  * a type and the rules are applied in the window's chunk, so this module downloads none of it.
+ *
+ * It also keeps the header's "Messages" link true (chat part C3; docs/08 §2.2, §2.7; docs/09 §13.12
+ * rule 12): the window tells it when the chats changed (`onChats`: a message was sent, a shop
+ * message was marked read, or an email code opened a guest's chats), and when the window has closed
+ * the launcher reads the shared `chat` prop again, once (`readChat`), and not when nothing changed.
+ * A change that is told after the window has closed, the answer to a request that outlived it, is
+ * read at once. A window that closes to follow a link reads nothing, and the `row` variant never
+ * does: the Messages page reads its own list.
  */
 const loadWindow = () => import('~/components/chat/chat_window')
 const ChatWindow = lazy(loadWindow)
 
 type Opened = { entry: ChatEntry; origin: string; returnTo: string; held: Held | null }
+
+// What a row's window tells about the chats: nothing is read for it.
+const ignoreChats = () => {}
 
 // What the chunk's load looks like while `aria-busy` is set: dimmed, pulsing unless motion is reduced.
 const BUSY = 'aria-busy:cursor-progress aria-busy:opacity-60 motion-safe:aria-busy:animate-pulse'
@@ -111,6 +124,9 @@ export function ChatLauncher({
   const hold = useRef<BackHold | null>(null)
   const following = useRef(false)
   const mounted = useRef(false)
+  // When the page reads `chat` again: at the close of a window in which the chats changed, or at
+  // once for a change told after it, and never for a page this launcher has left.
+  const [reads] = useState(() => createChatReads(readChat))
   const notify = useRef(onOpenChange)
   const isOpen = opened !== null
 
@@ -124,8 +140,10 @@ export function ChatLauncher({
   // `finish` does, and nothing of this launcher's is set.
   useEffect(() => {
     mounted.current = true
+    reads.start()
     return () => {
       mounted.current = false
+      reads.stop()
       const held = hold.current
       if (held === null) return
       hold.current = null
@@ -133,7 +151,7 @@ export function ChatLauncher({
       const tell = notify.current
       window.setTimeout(() => tell?.(false), 0)
     }
-  }, [])
+  }, [reads])
 
   // The window is gone: Back, a jump in history, or the guard letting go.
   const finish = useCallback(() => {
@@ -141,9 +159,11 @@ export function ChatLauncher({
     setOpened(null)
     // A tick later: this may run inside the `popstate` of Back, which a read must not start in.
     window.setTimeout(() => {
-      if (mounted.current) notify.current?.(false)
+      if (!mounted.current) return
+      notify.current?.(false)
+      reads.closed({ leaving: following.current })
     }, 0)
-  }, [])
+  }, [reads])
 
   // A visit to another URL that something else starts leaves the guard holding nothing and closes the window.
   useEffect(() => {
@@ -183,6 +203,7 @@ export function ChatLauncher({
           held: unsent.current,
         })
         setLoading(false)
+        reads.opened()
         notify.current?.(true)
       },
       () => {
@@ -293,6 +314,7 @@ export function ChatLauncher({
             held={opened.held}
             onHold={keep}
             onAmend={amend}
+            onChats={variant === 'row' ? ignoreChats : reads.changed}
             onDismiss={() => dismiss()}
             onFollow={(href) => {
               following.current = true

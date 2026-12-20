@@ -1419,7 +1419,12 @@ test.group('T-SHOP-016 the Messages tab of the account pages (R19)', (group) => 
     assert.include(hook, 'refresh.start()')
     assert.include(hook, 'refresh.stop()')
     const launcher = code(await read('inertia/components/chat/chat_launcher.tsx'))
-    assert.notInclude(launcher, 'leaving')
-    assert.match(launcher, /if \(mounted\.current\) notify\.current\?\.\(false\)/)
+    // The page is told whether or not a link is being followed: only the launcher's own read of
+    // `chat` depends on that (chat part C3), and it comes after the page has been told.
+    assert.match(
+      launcher,
+      /if \(!mounted\.current\) return\s*notify\.current\?\.\(false\)\s*reads\.closed\(\{ leaving: following\.current \}\)/
+    )
+    assert.notMatch(launcher, /if \([^)]*(following|leaving)[^)]*\)[^\n]*notify\.current/)
   })
 })

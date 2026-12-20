@@ -277,4 +277,68 @@ test.group('T-UI-072 the wiring of the chat window, its launcher and the live ho
     assert.include(chatWindow, 'data-[side=right]:border-l-0')
     assert.include(chatWindow, 'data-[side=right]:md:border-l')
   })
+
+  test('T-UI-072 the launcher reads chat again once after a window in which the chats changed, never from a row or a link, and the window tells it at the four places where the chats change', ({
+    assert,
+  }) => {
+    const launcher = read('components/chat/chat_launcher.tsx')
+    // One tracker per launcher: started and stopped with it, told when a window opens and closes.
+    assert.include(launcher, 'createChatReads(readChat)')
+    assert.match(
+      launcher,
+      /reads\.start\(\)\s*return \(\) => \{\s*mounted\.current = false\s*reads\.stop\(\)/
+    )
+    assert.match(launcher, /setLoading\(false\)\s*reads\.opened\(\)\s*notify\.current\?\.\(true\)/)
+    // The close reads a tick later, outside the `popstate` of Back, and not for a window that closed to follow a link.
+    assert.match(
+      launcher,
+      /window\.setTimeout\(\(\) => \{\s*if \(!mounted\.current\) return\s*notify\.current\?\.\(false\)\s*reads\.closed\(\{ leaving: following\.current \}\)\s*\}, 0\)/
+    )
+    // A row's window tells nothing: the Messages page reads its own list.
+    assert.include(launcher, "onChats={variant === 'row' ? ignoreChats : reads.changed}")
+    assert.include(launcher, 'const ignoreChats = () => {}')
+    // The launcher makes no read of its own: one function does, and only the tracker calls it.
+    assert.notInclude(launcher, 'router.reload')
+    assert.lengthOf(launcher.match(/readChat/g) ?? [], 2)
+
+    // The window passes the callback down; the hook tells it at a start, a send, a mark and a right code.
+    const chatWindow = read('components/chat/chat_window.tsx')
+    assert.include(chatWindow, 'onChats={onChats}')
+    assert.include(
+      chatWindow,
+      'useChatConversation(entry, { signedIn, held, onHold, onChange, onChats })'
+    )
+    const hook = read('hooks/use_chat_conversation.ts')
+    assert.lengthOf(hook.match(/onChats\(\)/g) ?? [], 4)
+    const sent =
+      /onChange\(\{ kind: 'sent', attemptId: prepared\.next\.id, sentDraft: prepared\.sentDraft \}\)\s*onChats\(\)/g
+    assert.lengthOf(hook.match(sent) ?? [], 2, 'a start and a send')
+    assert.match(
+      hook,
+      /\.then\(\(outcome\) => \{\s*if \(outcome\.ok\) \{\s*onChats\(\)\s*return\s*\}/
+    )
+    assert.match(
+      hook,
+      /codeVerified\.current = true\s*setNotice\(null\)\s*setPhase\('loading'\)\s*onChats\(\)/
+    )
+  })
+
+  test('T-UI-072 the read asks for chat alone, in the background, with X-Poll, drops an error answer and an answer of another path, and keeps the page’s state', ({
+    assert,
+  }) => {
+    const source = read('lib/read_chat.ts')
+    assert.lengthOf(source.match(/router\.reload\(/g) ?? [], 1)
+    assert.include(source, "only: ['chat']")
+    assert.include(source, "headers: { 'X-Poll': '1' }")
+    // An error answer, or none, never takes the page's place; nor does a redirect to another page.
+    assert.include(source, 'onHttpException: () => false')
+    assert.include(source, 'onNetworkError: () => false')
+    assert.match(
+      source,
+      /onBeforeUpdate: \(answer\) => \{\s*if \(!staysOnPage\(from, answer\.url\)\) router\.cancelAll\(\{ sync: false, prefetch: false \}\)\s*\}/
+    )
+    assert.include(source, 'const from = window.location.pathname')
+    // A reload keeps state and scroll by itself; nothing here undoes it, or reads another prop.
+    assert.notMatch(source, /preserveState|preserveScroll|only: \[[^\]]*,/)
+  })
 })

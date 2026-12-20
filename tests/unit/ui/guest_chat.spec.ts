@@ -1719,10 +1719,11 @@ test.group('T-UI-075 the wiring of the steps', () => {
     assert.match(hook, /reading\.current = freshReading\(\)/)
     assert.equal(hook.match(/const mine = reading\.current/g)?.length, 2)
     assert.notMatch(hook, /reading\.current\.(newest|listing)/)
-    // A send that succeeds after the chat was dropped joins no thread, but is not sent again.
+    // A send that succeeds after the chat was dropped joins no thread, but is not sent again, and the
+    // header still learns that the chats changed (chat part C3).
     assert.match(
       hook,
-      /setDraft\(\(current\) => draftAfterSend\(current, prepared\.sentDraft\)\)\s*onChange\(\{[^}]*\}\)\s*if \(!stillOpen\(openId\.current, id\)\) return false\s*setSent\(true\)/
+      /setDraft\(\(current\) => draftAfterSend\(current, prepared\.sentDraft\)\)\s*onChange\(\{[^}]*\}\)\s*onChats\(\)\s*if \(!stillOpen\(openId\.current, id\)\) return false\s*setSent\(true\)/
     )
     // And a chat that is dropped forgets what was open: the next one starts with no "earlier" state.
     assert.match(hook, /reading\.current = freshReading\(\)[\s\S]{0,200}setEarlier\('idle'\)/)

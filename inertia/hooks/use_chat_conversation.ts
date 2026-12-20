@@ -93,10 +93,11 @@ import { pressIo } from '~/lib/guest_press'
  * is shown. What is typed and not sent goes to the launcher (`onHold`) with its
  * `client_message_id`, and comes back from it (`held`); a message that was sent, and a start that
  * was answered, are told to it by `onChange` also when the window has closed, since a request
- * outlives the window. An answer is for the chat that was open when it was asked for: one that
- * comes after the chat was dropped or another took its place changes nothing (`stillOpen`). The
- * steps are `useGuestSteps`; what a refused start or send shows is `guestShows`, which this hook
- * applies.
+ * outlives the window. So is every change of the chats, which the launcher reads the header's
+ * `chat` prop again for (`onChats`: a message sent, a shop message marked read, a right code). An
+ * answer is for the chat that was open when it was asked for: one that comes after the chat was
+ * dropped or another took its place changes nothing (`stillOpen`). The steps are `useGuestSteps`;
+ * what a refused start or send shows is `guestShows`, which this hook applies.
  */
 const WRITE_TIMEOUT_MS = 30_000
 
@@ -136,9 +137,12 @@ export function useChatConversation(
     onHold: (held: Held | null) => void
     // A message was sent, or a start was answered: told to the launcher, also after the window closed.
     onChange: (change: WindowChange) => void
+    // The chats changed, so the header's `chat` prop is read again (a message was sent, a shop
+    // message was marked read, an email code opened chats): told also after the window closed.
+    onChats: () => void
   }
 ) {
-  const { signedIn, held, onHold, onChange } = options
+  const { signedIn, held, onHold, onChange, onChats } = options
   const shopSlug = entry.shopSlug
   const knownId = 'conversationId' in entry ? entry.conversationId : null
   const orderEntry = 'entryPoint' in entry && entry.entryPoint === 'order'
@@ -437,7 +441,11 @@ export function useChatConversation(
     if (target === null) return
     marked.current = target
     void markRead(conversationId, target).then((outcome) => {
-      if (outcome.ok) return
+      if (outcome.ok) {
+        // The unread count of the header changed, whatever the window is by now.
+        onChats()
+        return
+      }
       // A mark for a chat that is gone says nothing about the one on the screen.
       if (!stillOpen(openId.current, conversationId)) return
       if ('offline' in outcome) {
@@ -456,7 +464,17 @@ export function useChatConversation(
       if (failure === 'paused') setClosed('paused')
       else if (failure === 'signed_out') setPhase('signed_out')
     })
-  }, [conversationId, phase, closed, thread.messages, visible, signedIn, dropChat, lostNotice])
+  }, [
+    conversationId,
+    phase,
+    closed,
+    thread.messages,
+    visible,
+    signedIn,
+    dropChat,
+    lostNotice,
+    onChats,
+  ])
 
   // A signed-in customer's refused write.
   function writeFailed(outcome: Refused, call: 'start' | 'send') {
@@ -559,8 +577,10 @@ export function useChatConversation(
       return guestWriteFailed(outcome, call, pressed?.trail ?? null, prepared)
     }
     const { conversation_id: started, message } = outcome.data.data
-    // It is written, whatever the window is by now: the launcher drops the text of this ID.
+    // It is written, whatever the window is by now: the launcher drops the text of this ID, and
+    // the header learns that the customer has a chat (or a guest, one).
     onChange({ kind: 'sent', attemptId: prepared.next.id, sentDraft: prepared.sentDraft })
+    onChats()
     const previous = openId.current
     openId.current = started
     seenRows.current.add(started)
@@ -630,6 +650,7 @@ export function useChatConversation(
     attempt.current = null
     setDraft((current) => draftAfterSend(current, prepared.sentDraft))
     onChange({ kind: 'sent', attemptId: prepared.next.id, sentDraft: prepared.sentDraft })
+    onChats()
     // Into a chat that is gone by now it joins no thread: that one is the notice, or another chat.
     if (!stillOpen(openId.current, id)) return false
     setSent(true)
@@ -655,6 +676,8 @@ export function useChatConversation(
     // Nothing on the screen from before the code, so that a notice that comes now is a new one.
     setNotice(null)
     setPhase('loading')
+    // The browser has chats under the email now, whichever shop they are with: the header's link.
+    onChats()
     const result = await load(signal)
     if (result === 'stopped') return
     goStep({ type: 'to_question' })
