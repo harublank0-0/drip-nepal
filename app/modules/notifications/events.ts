@@ -258,7 +258,7 @@ export type ChatMessagesWaiting = {
   claimed_at: string
 }
 
-// The events of chat's reply emails, each with its own template (written in chat part C4's task 4).
+// The events of chat's reply emails (chat part C4), each with its own template.
 export type ChatNotice = ChatReplyWaiting | ChatMessagesWaiting
 
 // The events about a placed order, each with its own template.

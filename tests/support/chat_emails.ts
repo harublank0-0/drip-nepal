@@ -177,7 +177,18 @@ export async function shopEventsOf(shopId: string) {
 /*
  * For the concurrency suite, whose jobs commit and have no worker: deletes the checks of the
  * conversations and the chat events of the conversations and shops, which would stay queued.
+ * `forgetChecksOfShops` finds the conversations of the shops first, so a clean-up calls it before
+ * it deletes them.
  */
+export async function forgetChecksOfShops(shopIds: string[]) {
+  if (shopIds.length === 0) return
+  const rows = await db.from('conversations').whereIn('shop_id', shopIds).select('id')
+  await forgetChecks(
+    rows.map((row) => row.id as string),
+    shopIds
+  )
+}
+
 export async function forgetChecks(conversationIds: string[], shopIds: string[] = []) {
   if (conversationIds.length > 0) {
     await db.rawQuery(

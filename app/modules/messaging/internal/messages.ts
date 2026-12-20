@@ -1,7 +1,7 @@
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import type { MessageAuthorSide } from '#modules/messaging/domain/vocabularies'
-import { WAITING_DELAY_SECONDS } from '#modules/messaging/domain/waiting_email'
+import { WAITING_DELAY_SECONDS, waitingCheckKey } from '#modules/messaging/domain/waiting_email'
 import { conversationChannel, shopInboxChannel } from '#modules/messaging/queries'
 import { sendJob } from '#modules/platform/jobs'
 import { broadcastAfterCommit } from '#modules/platform/live'
@@ -120,7 +120,7 @@ export async function appendMessage(
       request_id: message.requestId ?? null,
       causation_id: null,
     },
-    { singletonKey: `${conversation.id}:${toTell}`, startAfter: WAITING_DELAY_SECONDS }
+    { singletonKey: waitingCheckKey(conversation.id, toTell), startAfter: WAITING_DELAY_SECONDS }
   )
   const signal = { type: 'message', conversation_id: conversation.id, message_id: row.id }
   broadcastAfterCommit(trx, shopInboxChannel(locked.shop_id), signal)

@@ -20,6 +20,7 @@ import {
 } from '#modules/messaging/domain/waiting_email'
 import { appendMessage } from '#modules/messaging/internal/messages'
 import { checkMessageWaiting, type WaitingOutcome } from '#modules/messaging/jobs/message_waiting'
+import { setJobBoss } from '#modules/platform/jobs'
 import { withTx } from '#modules/platform/tx'
 import {
   accountWrites,
@@ -57,9 +58,8 @@ import { setShopStatus } from '#tests/support/shops'
  * sent, after `takeCheck` has made the waiting job `active` as a worker does: the stately queue
  * (03 §9 "Queue policies") refuses a successor while one still waits. Messages are written by the
  * real actions, so that the check is sent as it is in production, and made old with `ageChat`,
- * since the wait is 10 minutes. What the check sends is read from the queue: the event for
- * `notifications.dispatch` is what Task 4's jobs take over. The races are
- * tests/concurrency/messaging/message_waiting.spec.ts.
+ * since the wait is 10 minutes. What the check sends is read from the queue: its event for
+ * `notifications.dispatch`. The races are tests/concurrency/messaging/message_waiting.spec.ts.
  *
  * - the send: a message of either side queues one check for the other, delayed by the wait, with
  *   IDs only; a second message, a repeat of a `client_message_id` and an item card queue none; a
@@ -93,7 +93,7 @@ type Scene = {
 // A guest's conversation with nobody having written yet, started by a browser of its own.
 async function bareGuest(values: Row = {}, shop?: Shop): Promise<Scene> {
   const owner = shop ?? (await activeShop())
-  const visitorId = await insertVisitor()
+  const visitorId = (values.started_visitor_id as string | undefined) ?? (await insertVisitor())
   const email = (values.guest_email as string | undefined) ?? freshEmail()
   const chat = await insertGuestConversation(owner.id, {
     started_visitor_id: visitorId,
@@ -375,6 +375,55 @@ test.group('T-NOT-006 the send of the check', (group) => {
     assert.lengthOf(messages, 0)
   })
 
+  test('T-NOT-006 a start whose check cannot be sent writes nothing, for a new chat and for a reused one: the message and its check are one transaction', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const user = await UserFactory.create()
+    const start = () =>
+      startConversation({
+        customer: { kind: 'user', userId: user.id },
+        guest: null,
+        guestOrderNumbers: [],
+        origin: null,
+        shopSlug: shop.slug,
+        entryPoint: 'cart',
+        item: null,
+        clientMessageId: randomUUID(),
+        body: CUSTOMER_TEXT,
+      })
+    // With no queue to send to, the send inside the start fails, after the message was inserted.
+    const failing = async () => {
+      setJobBoss(null)
+      try {
+        return await start().then(
+          () => null,
+          (reason: unknown) => reason
+        )
+      } finally {
+        await useJobBoss()
+      }
+    }
+
+    const refusedNew = await failing()
+    assert.instanceOf(refusedNew, Error)
+    assert.match((refusedNew as Error).message, /No pg-boss instance/)
+    const none = await db.from('conversations').where('customer_user_id', user.id)
+    assert.lengthOf(none, 0, 'no conversation, so no message and no check')
+
+    // A start that reuses the chat: its message is not written either, and no check is left.
+    const first = await start()
+    assert.isTrue(first.created)
+    await forgetChecks([first.conversationId])
+    const refusedReuse = await failing()
+    assert.instanceOf(refusedReuse, Error)
+    const messages = await db
+      .from('conversation_messages')
+      .where('conversation_id', first.conversationId)
+    assert.lengthOf(messages, 1, 'only the first start’s message')
+    assert.lengthOf(await checksOf(first.conversationId), 0)
+  })
+
   test('T-NOT-006 while a check runs, the next message queues a new one: the queue allows one job of a key in each state', async ({
     assert,
   }) => {
@@ -493,6 +542,28 @@ test.group('T-NOT-006 the check of a customer’s chat', (group) => {
     assert.equal(await runCheck(scene.chatId), 'emailed')
     assert.lengthOf(await replyEventsOf(scene.chatId), 2)
     assert.equal(await unprovedOf(scene.chatId), 2)
+  })
+
+  test('T-NOT-006 a postponement that the queue refuses, since a younger check waits already, changes nothing: that check stays the only one waiting', async ({
+    assert,
+  }) => {
+    const scene = await bareGuest()
+    await guestWrites(scene.visitorId as string, scene.chatId)
+    await shopWrites(scene.shop.id, scene.authorId, scene.chatId, 'request-first')
+    // The check of that answer runs, and another answer comes meanwhile: its check waits.
+    await takeCheck(scene.chatId, 'customer')
+    await shopWrites(scene.shop.id, scene.authorId, scene.chatId, 'request-newer')
+
+    // Neither answer is 10 minutes old, so the running check sends itself again, and is refused.
+    assert.equal(
+      await checkMessageWaiting(scene.chatId, 'customer', 'request-running'),
+      'postponed'
+    )
+    const waiting = await waitingChecks(scene.chatId, 'customer')
+    assert.lengthOf(waiting, 1)
+    assert.equal(waiting[0].data.request_id, 'request-newer')
+    assert.lengthOf(await replyEventsOf(scene.chatId), 0)
+    assert.isNull(await emailedAtOf(scene.chatId))
   })
 
   test('T-NOT-006 an answer older than the last email was announced by it: nothing more goes, also for a guest whose browser row is gone', async ({
@@ -860,9 +931,8 @@ test.group('T-NOT-006 an address that nobody has proved gets three emails', (gro
     assert.equal(await unprovedOf(scene.chatId), 3)
     assert.isFalse(await newestLast(scene.chatId))
 
-    // A chat that somebody starts later under it begins unproved, with no email used.
+    // A chat that somebody starts later under it counts from 0: its first email is the first.
     const later = await answeredGuest({ guest_email: email })
-    assert.isNull(await provedAtOf(later.chatId))
     assert.equal(await runCheck(later.chatId), 'emailed')
     assert.equal(await unprovedOf(later.chatId), 1)
     assert.isFalse(await firstLast(later.chatId))
@@ -914,6 +984,44 @@ test.group('T-NOT-006 what proves an address, over the actions', (group) => {
     const started = await db.from('conversations').where('shop_id', scene.shop.id)
     assert.lengthOf(started, 1, 'the start reused the conversation')
 
+    assert.equal(await nextEmail(scene), 'address_limit')
+    assert.lengthOf(await replyEventsOf(scene.chatId), 0)
+  })
+
+  test('T-NOT-006 a stranger whose browser has verified an address of its own proves nobody else’s: its send and its reusing start in the chat it started leave Sita’s address unproved', async ({
+    assert,
+  }) => {
+    const email = freshEmail()
+    const strangerEmail = freshEmail()
+    const strangerId = await verifiedBrowser(strangerEmail)
+    const scene = await spent(email, { started_visitor_id: strangerId })
+    const stranger = { kind: 'guest', visitorId: strangerId, verifiedEmail: strangerEmail } as const
+
+    const sent = await sendMessage({
+      customer: stranger,
+      conversationId: scene.chatId,
+      clientMessageId: randomUUID(),
+      body: CUSTOMER_TEXT,
+    })
+    assert.isTrue(sent.created)
+    assert.isNull(await provedAtOf(scene.chatId))
+
+    const started = await startConversation({
+      customer: stranger,
+      guest: null,
+      guestOrderNumbers: [],
+      origin: null,
+      shopSlug: scene.shop.slug,
+      entryPoint: 'cart',
+      item: null,
+      clientMessageId: randomUUID(),
+      body: CUSTOMER_TEXT,
+    })
+    assert.isFalse(started.created)
+    assert.equal(started.conversationId, scene.chatId)
+    assert.isNull(await provedAtOf(scene.chatId))
+
+    // Three emails were used, and nothing proved the address: the fourth is refused.
     assert.equal(await nextEmail(scene), 'address_limit')
     assert.lengthOf(await replyEventsOf(scene.chatId), 0)
   })

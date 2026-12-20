@@ -77,15 +77,15 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    the start waited for the lock (a sign-in moved it into an account), the scope is checked
  *    against the row again once the lock is granted and the statement goes on to the next
  *    conversation the caller still reaches: an older one is reused, and a new one is made only
- *    when there is none (04a §14.4 "Locks"). That start is a third kind of transaction that can
- *    lock more than one conversation, besides the delete of a browser's row and the move, which
- *    take them in `id` order: PostgreSQL keeps the lock on the row that failed the check, and the
- *    start takes the next one newest first. Two starts of two browsers that share a verified
- *    email, while a move commits, could in theory deadlock; `withTx` retries the one that is
- *    cancelled, and its second attempt finds neither row. In a reused conversation a
- *    `client_message_id` it already holds returns that first message and writes nothing, not
- *    even a card: the read of step 2 cannot see a first call that has not committed, so two
- *    identical starts at once meet here. Else, for a browser that reaches the conversation only
+ *    when there is none (04a §14.4 "Locks"). That start is a fourth kind of transaction that can
+ *    lock more than one conversation, besides the delete of a browser's row, the move and a right
+ *    email code (`verifyChatCode`), which take them in `id` order: PostgreSQL keeps the lock on
+ *    the row that failed the check, and the start takes the next one newest first. Two starts of
+ *    two browsers that share a verified email, while a move commits, could in theory deadlock;
+ *    `withTx` retries the one that is cancelled, and its second attempt finds neither row. In a
+ *    reused conversation a `client_message_id` it already holds returns that first message and
+ *    writes nothing, not even a card: the read of step 2 cannot see a first call that has not
+ *    committed, so two identical starts at once meet here. Else, for a browser that reaches the conversation only
  *    through the email it has verified, the conversation becomes this browser's
  *    (`takeOverConversation`, 07 §4.6), before anything is written in it; then the item card goes
  *    in before the message, unless the conversation's latest card is the same product or shop
@@ -96,7 +96,9 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    call made is 401 (it took no point: step 5 needs `guest`). The conversation records the
  *    guest's name, email (lower case), the server's time of the 18+ confirmation and the privacy
  *    notice's current version, and the browser as `started_visitor_id`; a guest's messages have
- *    no author user.
+ *    no author user. It also records that the address is proved (`guest_email_proved_at`) when
+ *    the browser has already verified the address that was typed (docs/07 §4.6 "What proves a
+ *    guest's address"; chat part C4), and not otherwise.
  *
  * `created` says whether the conversation is new (201) or reused (200), whether or not a message
  * was added. The answer is the message, read in the same transaction (a retry's, by its own single

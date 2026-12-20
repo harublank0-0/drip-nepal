@@ -2,6 +2,7 @@ import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import type { PgBoss } from 'pg-boss'
 import {
+  JOB_QUEUES,
   JOB_SCHEMA,
   createJobBoss,
   deadLetterQueue,
@@ -10,6 +11,7 @@ import {
 } from '#modules/platform/jobs'
 import type { PostgreConfig } from '@adonisjs/lucid/types/database'
 import { MIGRATOR_CONNECTION } from '#tests/support/database'
+import { JOB_HANDLERS } from '#start/jobs'
 
 /*
  * T-ARCH-004, the queue part of the schema step (docs/09 §2.3, docs/03 §9):
@@ -130,6 +132,14 @@ test.group('T-ARCH-004 the schema step creates the application queues', (group) 
       dead_letter: 'dlq.messaging.message_waiting',
     })
     assert.isDefined(await queueRow('dlq.messaging.message_waiting'))
+  })
+
+  test('T-ARCH-004 every queue of JOB_QUEUES has its handler in start/jobs.ts, and every handler its queue', ({
+    assert,
+  }) => {
+    // `JOB_HANDLERS` is a partial map, so a queue whose line was left out compiles and is never worked.
+    assert.sameMembers(Object.keys(JOB_HANDLERS), Object.keys(JOB_QUEUES))
+    for (const handler of Object.values(JOB_HANDLERS)) assert.isFunction(handler)
   })
 
   test('T-ARCH-004 a queue made with another policy stops the step, either way', async ({

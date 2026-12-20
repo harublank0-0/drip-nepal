@@ -30,10 +30,11 @@ import { withTx } from '#modules/platform/tx'
  *    `verified_at`, in place of an earlier one: the browser holds one address, and the chats under
  *    the first that other browsers started stop opening here (07 §4.6).
  *    The right code also proves the address for every guest conversation under it at that
- *    moment (chat part C4; docs/07 §4.6 "What proves a guest's address"): they are locked `ORDER BY
- *    id FOR UPDATE`, after the browser's row, as the delete of a browser's row and the move into an
- *    account lock them (04a §14.4 "Locks"), and then `guest_email_proved_at` is set where it is
- *    null. A wrong code proves none. The reply emails of those chats are no longer limited.
+ *    moment (chat part C4; docs/07 §4.6 "What proves a guest's address"): those that are not
+ *    proved yet are locked `ORDER BY id FOR UPDATE`, after the browser's row, as the delete of a
+ *    browser's row and the move into an account lock theirs (04a §14.4 "Locks"), and then
+ *    `guest_email_proved_at` is set. A conversation that is proved already keeps its time and is
+ *    not locked. A wrong code proves none. The reply emails of those chats are no longer limited.
  * 4. Anything else is 422 `VALIDATION_FAILED` with `code_incorrect` on `code`, the same body for
  *    every code that does not work (the item code of a wrong TOTP code), after the commit.
  *
@@ -46,12 +47,14 @@ export type VerifyChatCodeCommand = {
   code: string
 }
 
-// The guest conversations under an address, in `id` order, as the other transactions that lock several take them.
+// The guest conversations under an address that nobody has proved, in `id` order, as the other
+// transactions that lock several take them. One that is proved needs no mark, so no lock.
 const LOCK_CHATS_UNDER_ADDRESS = `SELECT id FROM conversations
-  WHERE customer_user_id IS NULL AND guest_email = ? ORDER BY id FOR UPDATE`
+  WHERE customer_user_id IS NULL AND guest_email = ? AND guest_email_proved_at IS NULL
+  ORDER BY id FOR UPDATE`
 
-const PROVE_CHATS = `UPDATE conversations SET guest_email_proved_at = now()
-  WHERE id = ANY(?::uuid[]) AND guest_email_proved_at IS NULL`
+// The rows are locked and were not proved when they were read, so no guard is needed here.
+const PROVE_CHATS = `UPDATE conversations SET guest_email_proved_at = now() WHERE id = ANY(?::uuid[])`
 
 const INCORRECT_MESSAGE = "That code didn't work. Check it, or ask for a new one."
 

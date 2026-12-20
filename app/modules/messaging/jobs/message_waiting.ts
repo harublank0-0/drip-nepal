@@ -6,6 +6,7 @@ import {
   UNPROVED_EMAILS_MAX,
   WAITING_DELAY_SECONDS,
   WAITING_GAP_SECONDS,
+  waitingCheckKey,
 } from '#modules/messaging/domain/waiting_email'
 import { chatRecipient, countUnprovedEmails } from '#modules/messaging/internal/chat_emails'
 import { sendJob, type JobPayloads } from '#modules/platform/jobs'
@@ -98,9 +99,6 @@ const CLAIM_SHOP = `UPDATE shop_chat_emails SET emailed_at = clock_timestamp()
    WHERE shop_id = ?
 RETURNING ${claimedAt('emailed_at')}`
 
-// The key of one check: one waits for each conversation and side (docs/03 §9 "Queue policies").
-const checkKey = (conversationId: string, side: Side) => `${conversationId}:${side}`
-
 export async function checkMessageWaiting(
   conversationId: string,
   side: Side,
@@ -159,7 +157,7 @@ async function decide(
       trx,
       'messaging.message_waiting',
       { conversation_id: conversationId, side, request_id: requestId, causation_id: null },
-      { singletonKey: checkKey(conversationId, side), startAfter: dueIn }
+      { singletonKey: waitingCheckKey(conversationId, side), startAfter: dueIn }
     )
     return 'postponed'
   }

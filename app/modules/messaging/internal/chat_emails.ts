@@ -11,8 +11,8 @@ import { accountByEmail, accountEmail } from '#modules/identity/queries'
  * The address is the one an email is written to: an account's, or the one a guest typed. It is
  * proved when the account's email is confirmed (`users.email_verified_at`) or, for a guest's chat,
  * when `guest_email_proved_at` of the conversation is set, which a right code, a press on an
- * emailed link and a take-over do (07 §4.6). Reading or writing in the browser that started a chat
- * proves nothing here either.
+ * emailed link, a take-over and a start by a browser that has verified the address do (07 §4.6).
+ * Reading or writing in the browser that started a chat proves nothing here either.
  */
 export type ChatRecipient = {
   // The account, or null for a guest.

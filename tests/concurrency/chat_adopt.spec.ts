@@ -16,6 +16,7 @@ import {
 import { appendMessage } from '#modules/messaging/internal/messages'
 import { conversationInScope } from '#modules/messaging/queries'
 import { clientNetwork } from '#modules/platform/rate_limits'
+import { forgetChecksOfShops } from '#tests/support/chat_emails'
 import {
   chatVisitor,
   forgetChatGuests,
@@ -102,6 +103,7 @@ const newMade = (): Made => ({ shops: [], users: [], visitors: [], networks: [],
 
 // Deletes what a test committed, as the migrator with the retention exemption for the append-only rows.
 async function cleanup(made: Made, sessionsBefore?: ReadonlySet<string>) {
+  await forgetChecksOfShops(made.shops.map((shop) => shop.shopId))
   const trx = await db.connection(MIGRATOR_CONNECTION).transaction()
   try {
     await trx.rawQuery(`SET LOCAL dripnepal.retention_purge = 'on'`)

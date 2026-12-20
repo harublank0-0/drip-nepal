@@ -44,15 +44,16 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  * C4), committed for real on separate connections (docs/10 §3.3). The check takes the
  * conversation's row first and then at most one lock more: the shop's `shop_chat_emails` row for
  * the shop's side, the address's advisory lock `chat:unproved:<address>` for an unproved customer.
- * Each test holds that second lock itself, starts the checks, and releases it once the checks
- * wait on it, so the interleaving is the test's and not the timing's. A call that never waits
- * (a lock that was left out) makes the wait time out, and the test fails.
+ * Each race holds what the calls need itself (the address's lock, the shop's row, or the
+ * conversation's row), starts the calls, and releases it once they wait on it, so the interleaving
+ * is the test's and not the timing's. A call that never waits (a lock that was left out) makes the
+ * wait time out, and the test fails.
  *
  * - the shop writes while the check holds the conversation: the message waits for the row, the
  *   check ends in its email, and the message is written after the claim, so that a new check
  *   exists after the commit and the message is announced later;
  * - two checks of two chats of one shop at once: one event, and the other check finds that the
- *   shop's email has been claimed;
+ *   shop's email has been claimed; also when they meet on the shop's row while it is being made;
  * - two checks of two chats under one unproved address that has had two emails: one email more
  *   and not two, for two guest chats and for a guest's chat against the chat of an account whose
  *   email is not verified;
@@ -197,10 +198,12 @@ const holdAddress = (address: string) => (holder: TransactionClientContract) =>
 test.group('T-NOT-006 the races of the check of a reply email', (group) => {
   group.setup(async () => {
     await useJobBoss()
-    // The check reads the switch, uncached, and the committed value is what it sees.
+    // The check reads the switch, uncached, and the committed value is what it sees. The value
+    // that was there comes back at the end.
+    const found = await db.from('platform_settings').where('key', 'chat_enabled').first()
     await setSetting('chat_enabled', true)
     return async () => {
-      await setSetting('chat_enabled', false)
+      await setSetting('chat_enabled', found ? found.value : false)
     }
   })
 
@@ -431,7 +434,7 @@ test.group('T-NOT-006 the races of the check of a reply email', (group) => {
     }
   })
 
-  test('T-NOT-006 two first checks of one shop at once, with no row of the shop yet, both make it, give one event, deadlock nowhere and log IDs only', async ({
+  test('T-NOT-006 two first checks of one shop meet on its row while it is being made: both wait for it, one email goes, and nothing deadlocks', async ({
     assert,
   }) => {
     const round = await newRound()
@@ -445,10 +448,18 @@ test.group('T-NOT-006 the races of the check of a reply email', (group) => {
 
       let answers: Outcome<unknown>[] = []
       const lines = await captureLogs(async () => {
-        answers = await Promise.all([
-          settled(checkMessageWaiting(first, 'shop', null)),
-          settled(checkMessageWaiting(second, 'shop', null)),
-        ])
+        // The row of the shop is being made by another transaction, which has not committed: both
+        // `INSERT ... ON CONFLICT DO NOTHING` of the checks wait for it.
+        answers = await holdWhile(
+          (holder) =>
+            holder.rawQuery('INSERT INTO shop_chat_emails (shop_id) VALUES (?)', [
+              round.shop.shopId,
+            ]),
+          [first, second].map((chatId) => ({
+            start: () => settled(checkMessageWaiting(chatId, 'shop', null)),
+            relation: 'shop_chat_emails',
+          }))
+        )
       })
       const outcomes = answers.map((answer, index) =>
         valueOf<WaitingOutcome>(assert, answer, `check ${index + 1}`)

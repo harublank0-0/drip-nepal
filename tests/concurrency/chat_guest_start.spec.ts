@@ -12,6 +12,7 @@ import {
 import { chatTokenHash, newChatToken } from '#modules/messaging/queries'
 import { clientNetwork, rateLimitKey, rateLimiter } from '#modules/platform/rate_limits'
 import { readChatEnabled, resetChatEnabledCache } from '#modules/platform/settings'
+import { forgetChecksOfShops } from '#tests/support/chat_emails'
 import { callWith, chatCookies, pointsOf } from '#tests/support/chat_guests'
 import { forgetMade, setSetting, visitor as guestClient } from '#tests/support/checkout'
 import {
@@ -82,6 +83,7 @@ async function newRound(): Promise<Round> {
 
 // Deletes what a round committed, as the migrator, then the shop (`purgeOwnerShop`), and the limiter keys.
 async function removeRound(round: Round) {
+  await forgetChecksOfShops([round.shop.shopId])
   const trx = await db.connection(MIGRATOR_CONNECTION).transaction()
   try {
     await trx.from('conversations').where('shop_id', round.shop.shopId).delete()
@@ -102,6 +104,7 @@ async function removeBrowsers(
   browsers: { tokenHash: Buffer; hex: string }[],
   networks: string[]
 ) {
+  await forgetChecksOfShops([shop.shopId])
   const trx = await db.connection(MIGRATOR_CONNECTION).transaction()
   try {
     await trx.from('conversations').where('shop_id', shop.shopId).delete()

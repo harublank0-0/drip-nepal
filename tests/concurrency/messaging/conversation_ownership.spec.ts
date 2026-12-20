@@ -8,6 +8,7 @@ import { UserFactory } from '#database/factories/user_factory'
 import { DomainError } from '#exceptions/domain_error'
 import { markConversationRead } from '#modules/messaging/actions/mark_read'
 import { sendMessage } from '#modules/messaging/actions/send_message'
+import { forgetChecksOfShops } from '#tests/support/chat_emails'
 import { commitWhileWaiting, purgeOwnerShop } from '#tests/support/concurrency'
 import { MIGRATOR_CONNECTION } from '#tests/support/database'
 import { useJobBoss } from '#tests/support/jobs'
@@ -67,6 +68,7 @@ async function newRound(): Promise<Round> {
 
 // Deletes what a round committed, as the migrator, then the shop (`purgeOwnerShop`).
 async function removeRound(round: Round) {
+  await forgetChecksOfShops([round.shop.shopId])
   const trx = await db.connection(MIGRATOR_CONNECTION).transaction()
   try {
     await trx.from('conversations').where('shop_id', round.shop.shopId).delete()

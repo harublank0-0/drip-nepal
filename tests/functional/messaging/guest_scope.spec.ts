@@ -509,7 +509,7 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
   const withoutRule = (files: string[]) =>
     files.filter((file) => relative(module, file) !== join('internal', 'customer_scope.ts'))
 
-  test('T-SEC-046 only the rule, the shop’s join, the insert of a new conversation and the two steps of a sign-in name the customer columns', async ({
+  test('T-SEC-046 only the rule, the shop’s join, the insert of a new conversation, the two steps of a sign-in, a right code and the reply emails’ reads name the customer columns', async ({
     assert,
   }) => {
     assert.deepEqual(await linesMatching(withoutRule(await messagingFiles()), CUSTOMER_COLUMNS), [
@@ -526,10 +526,9 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       // A new guest chat is proved when its browser has already verified the typed address: a value of the insert too.
       'app/modules/messaging/actions/start_conversation.ts: guest_email_proved_at:',
       'app/modules/messaging/actions/start_conversation.ts: started_visitor_id: customer.visitorId,',
-      // A right code proves the address for the guest chats under it (`verifyChatCode`): the ordered lock of exactly those, then their mark. The caller is the browser that holds the code.
-      'app/modules/messaging/actions/verify_chat_code.ts: WHERE customer_user_id IS NULL AND guest_email = ? ORDER BY id FOR UPDATE`',
-      'app/modules/messaging/actions/verify_chat_code.ts: WHERE id = ANY(?::uuid[]) AND guest_email_proved_at IS NULL`',
-      'app/modules/messaging/actions/verify_chat_code.ts: const PROVE_CHATS = `UPDATE conversations SET guest_email_proved_at = now()',
+      // A right code proves the address for the guest chats under it (`verifyChatCode`): the ordered lock of those not proved yet, then their mark. The caller is the browser that holds the code.
+      'app/modules/messaging/actions/verify_chat_code.ts: WHERE customer_user_id IS NULL AND guest_email = ? AND guest_email_proved_at IS NULL',
+      'app/modules/messaging/actions/verify_chat_code.ts: const PROVE_CHATS = `UPDATE conversations SET guest_email_proved_at = now() WHERE id = ANY(?::uuid[])`',
       // The reply email's reads, for the check and the two notification jobs (`chatRecipient`, `countUnprovedEmails`): facts about one conversation or one address, with no caller. Nothing of a message is read.
       'app/modules/messaging/internal/chat_emails.ts: OR customer_user_id = ?::uuid`',
       'app/modules/messaging/internal/chat_emails.ts: WHERE (customer_user_id IS NULL AND guest_email = ? AND guest_email_proved_at IS NULL)',
@@ -562,7 +561,7 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       "app/modules/messaging/actions/start_conversation.ts: const own = trx.from('conversations').where('shop_id', shopId)",
       // A right code (`verifyChatCode`): the guest conversations under the address, locked in `id` order, and their mark as proved.
       'app/modules/messaging/actions/verify_chat_code.ts: const LOCK_CHATS_UNDER_ADDRESS = `SELECT id FROM conversations',
-      'app/modules/messaging/actions/verify_chat_code.ts: const PROVE_CHATS = `UPDATE conversations SET guest_email_proved_at = now()',
+      'app/modules/messaging/actions/verify_chat_code.ts: const PROVE_CHATS = `UPDATE conversations SET guest_email_proved_at = now() WHERE id = ANY(?::uuid[])`',
       // The recipient of a reply email and the emails already claimed for an address: reads of one conversation by its ID and of one address's sum, for a job that has no caller.
       'app/modules/messaging/internal/chat_emails.ts: FROM conversations',
       'app/modules/messaging/internal/chat_emails.ts: FROM conversations WHERE id = ?`',

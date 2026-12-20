@@ -17,3 +17,11 @@ export const UNPROVED_EMAILS_MAX = 3
 
 // The shop's email names at most 5 chats, and says how many more wait.
 export const SHOP_EMAIL_CHATS_MAX = 5
+
+/*
+ * The key of a check in its `stately` queue (docs/03 §9 "Queue policies"): one check waits for
+ * each conversation and each side to tell. The send of a new message and the check's own
+ * postponement both use it, so they cannot name two keys for one side.
+ */
+export const waitingCheckKey = (conversationId: string, side: 'customer' | 'shop') =>
+  `${conversationId}:${side}`

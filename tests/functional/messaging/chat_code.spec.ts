@@ -659,7 +659,7 @@ test.group('T-SEC-047 verifyChatCode', (group) => {
     assert.deepEqual(await listIds(first), [here.id])
   })
 
-  test('T-SEC-047 the right code marks every guest conversation under the address as proved, and a wrong one marks none, nor a chat of another address or an account’s (chat part C4)', async ({
+  test('T-SEC-047 the right code marks every guest conversation under the address as proved and keeps the time of one that was proved already, and a wrong one marks none, nor a chat of another address or an account’s (chat part C4)', async ({
     assert,
   }) => {
     const shop = await activeShop()
@@ -668,6 +668,12 @@ test.group('T-SEC-047 verifyChatCode', (group) => {
     const starter = await chatGuest()
     const here = await guestChat(shop.id, { started_visitor_id: starter.id, guest_email: email })
     const closed = await guestChat(shop.id, { started_visitor_id: null, guest_email: email })
+    const earlier = new Date('2026-12-01T10:00:00.000Z')
+    const already = await guestChat(shop.id, {
+      started_visitor_id: starter.id,
+      guest_email: email,
+      guest_email_proved_at: earlier,
+    })
     const elsewhere = await guestChat(shop.id, {
       started_visitor_id: sita.id,
       guest_email: freshEmail(),
@@ -695,13 +701,12 @@ test.group('T-SEC-047 verifyChatCode', (group) => {
     assert.equal(entered.status, 200, entered.text)
     assert.isNotNull(await provedAt(here.id))
     assert.isNotNull(await provedAt(closed.id))
+    // A chat that was proved already keeps the time it was proved at.
+    const keptAt = await provedAt(already.id)
+    assert.equal(keptAt?.getTime(), earlier.getTime())
     // Another address's chat and an account's are not under this address.
     assert.isNull(await provedAt(elsewhere.id))
     assert.isNull(await provedAt(account.id))
-
-    // A chat that somebody starts later under the address begins unproved.
-    const later = await guestChat(shop.id, { started_visitor_id: starter.id, guest_email: email })
-    assert.isNull(await provedAt(later.id))
   })
 
   test('T-SEC-047 an address verified later replaces the first, and the chats under the first that other browsers started then answer 404', async ({
