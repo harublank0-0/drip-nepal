@@ -890,7 +890,8 @@ test.group('T-UI-075 the words of the steps', () => {
       )
       assert.notMatch(
         text,
-        /\b(notify|notification|email you|emails you|we will email|we'll email)\b/i,
+        // "The email you used" is an address, not a promise.
+        /\b(notify|notification|email you(?! used)|emails you|we will email|we'll email)\b/i,
         key
       )
     }

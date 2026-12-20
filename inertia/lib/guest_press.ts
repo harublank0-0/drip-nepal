@@ -21,10 +21,12 @@ export const chatProblemOf = (error: unknown): Problem | null =>
  * brings a fresh session and token either way, so both are a yes; a 429, a 5xx or no answer is a no.
  */
 export async function listAnswered(shopSlug: string | undefined): Promise<boolean> {
-  const query = shopSlug === undefined ? {} : { shop_slug: shopSlug }
-  const outcome = await apiCall(() =>
-    client.request('listMyConversations', { query, timeout: READ_TIMEOUT_MS })
-  )
+  // A variable, since the generated type leaves `shop_slug` out and only a literal is checked for it.
+  const args = {
+    query: shopSlug === undefined ? {} : { shop_slug: shopSlug },
+    timeout: READ_TIMEOUT_MS,
+  }
+  const outcome = await apiCall(() => client.request('listMyConversations', args))
   return outcome.ok || ('problem' in outcome && outcome.problem.code === 'UNAUTHENTICATED')
 }
 

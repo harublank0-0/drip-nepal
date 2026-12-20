@@ -13,7 +13,7 @@ import { ErrorMessage } from '~/components/forms/form_field_error'
  * window's chunk with the steps; no page imports them.
  */
 
-// Link text is `text-link` and underlined (docs/08 §1.3, §5.2; T-UI-003); the class list is one line.
+// Link text has `text-link` and `underline` (docs/08 §1.3, §5.2; T-UI-003); the class list is one line.
 const LINK_LOOK =
   'text-link underline underline-offset-4 focus-visible:outline-ring inline-flex min-h-11 items-center text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-2'
 
