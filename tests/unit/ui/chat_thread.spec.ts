@@ -9,6 +9,7 @@ import {
   clockTime,
   dayGroups,
   dayKey,
+  dateText,
   describeDay,
   draftAfterSend,
   draftState,
@@ -113,6 +114,19 @@ test.group('T-UI-071 day lines', () => {
     assert.deepEqual(describeDay('2028-02-29', '2028-03-01'), { kind: 'yesterday' })
     assert.deepEqual(describeDay('2025-12-31', '2026-01-01'), { kind: 'yesterday' })
     assert.deepEqual(describeDay('2025-12-30', '2026-01-01'), { kind: 'date', text: '30 Dec 2025' })
+  })
+
+  test('T-UI-071 a date is the day as "16 Dec 2026", the same whenever it is asked, and the older days of describeDay say it', ({
+    assert,
+  }) => {
+    assert.equal(dateText('2026-12-16'), '16 Dec 2026')
+    assert.equal(dateText('2026-01-05'), '5 Jan 2026')
+    assert.equal(dateText('2025-09-30'), '30 Sep 2025')
+    // `describeDay` says an older day with it, so a server render's row and a browser's say the same.
+    assert.deepEqual(describeDay('2026-12-14', '2026-12-16'), {
+      kind: 'date',
+      text: dateText('2026-12-14'),
+    })
   })
 
   test('T-UI-071 a message time is Kathmandu time, 12-hour', ({ assert }) => {

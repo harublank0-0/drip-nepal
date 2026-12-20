@@ -1,41 +1,67 @@
+import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { test } from '@japa/runner'
 import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
+import { dateText, dayKey } from '#shared/ui/chat_thread'
 import { safeReturnPath } from '#modules/identity/domain/return_path'
+import { newChatToken } from '#modules/messaging/queries'
 import { resetChatEnabledCache } from '#modules/platform/settings'
 import { testBrowser } from '#tests/support/browser'
-import { call, customer, forgetMade, setSetting } from '#tests/support/checkout'
+import {
+  callWith,
+  chatCookieNow,
+  chatCookies,
+  chatGuest,
+  chatVisitor,
+  forgetChatGuests,
+  type ChatGuest,
+} from '#tests/support/chat_guests'
+import { call, customer, forgetMade, setSetting, visitor } from '#tests/support/checkout'
 import { cacheControl, html, visit, type Page } from '#tests/support/inertia_pages'
 import { activeShop, listed, type Shop } from '#tests/support/listings'
 import { chatSwitchedOn } from '#tests/support/live'
-import { insertConversation, messageValues } from '#tests/support/schema_rows'
+import {
+  guestMessageValues,
+  insertConversation,
+  insertGuestConversation,
+  messageValues,
+} from '#tests/support/schema_rows'
 
 /*
- * The customer's Messages page, `/messages`, and the entries that lead to it (docs/08 §2.4, §2.7,
- * §3.1 "Chat"; docs/09 §13.12 rules 1 and 12; 02 J-21 step 8; chat part C2's screens). The page
- * renders in the browser in the account layout, so what the server decides is here: who may open
- * it, what its props hold and what the header's markup says. What the browser does once it
- * renders (the rows, focus, the reload when the tab is shown or the window closes) is checked in
- * a browser, and its rule is `tests/unit/ui/list_refresh.spec.ts`.
+ * The Messages page, `/messages`, and the entries that lead to it (docs/08 §2.2, §2.4, §2.7, §3.1
+ * "Chat"; docs/09 §13.12 rules 1 and 12; 02 J-21 step 8, J-22 step 8; chat parts C2 and C3). One
+ * route, two pages, and no `auth`: a signed-in customer's page renders in the browser in the
+ * account layout, a guest's on the server in the storefront layout, so what the server decides is
+ * here: who gets which page, what its props hold and what the markup and the header say. What the
+ * browser does once it renders (the rows, focus, the steps, the dialog, the reload when the tab is
+ * shown or the window closes) is checked in a browser, and the rules are
+ * `tests/unit/ui/list_refresh.spec.ts` and `guest_chat.spec.ts`.
  *
- * - T-SHOP-016, the page: `/messages` is behind `auth`, so a signed-out visit goes to `/login`
- *   with the page as `return_to`, whatever the chat switch says; a signed-in customer gets
- *   `account/messages`, never stored, with encrypted history (T-SEC-043); its props are
- *   exactly what `listMyConversations` answers, a later page by cursor included, and a
- *   parameter the list refuses is dropped by a redirect. With `chat_enabled` off the page is the
- *   404 page, as an unknown page is.
- * - T-SEC-006: the props hold only the caller's conversations: another customer's, its shop, its
- *   text and its user never reach them, nor does that customer's cursor.
- * - T-SHOP-016, the entries: the storefront header's "Messages" link shows to a signed-in
- *   customer with a conversation and to nobody else, with the red dot and "new replies" in its
- *   name, and the phone's menu button the dot and "Menu, new replies", only while a shop
- *   message is unread; none shows while chat is off. The server HTML carries them, from props,
- *   so the first browser render is the same.
- * - The sources are read for what no render here can show: the page follows no live channel
+ * - T-SHOP-016, the page: with `chat_enabled` off it is the 404 page for everyone, whoever the
+ *   cookie is (the switch comes first); a visit without an account is no longer sent to `/login`
+ *   but gets `storefront/messages`, and a signed-in customer `account/messages`, whatever `dn_chat`
+ *   cookie the browser holds, never stored, `noindex`, with encrypted history (T-SEC-043); the
+ *   account's props are exactly what `listMyConversations` answers, a later page by cursor
+ *   included, and a parameter the list refuses is dropped by a redirect, for both.
+ * - T-SHOP-016, the guest's page: the props are the guest's own `listMyConversations` (its cookie's
+ *   chats and, with a verified email, those under it), `next_cursor`, `can_close` (a verified email
+ *   or a conversation) and `seo`; no cookie, a malformed one and a made-up one give an empty list
+ *   and `can_close` false, and the page sets no cookie and writes no row; its markup holds the
+ *   words of the page and a date, never "Today" or a clock, in each row.
+ * - T-SEC-006, T-SEC-046: the props hold only the caller's conversations: another customer's, its
+ *   shop, its text and its user never reach them, nor does that customer's cursor.
+ * - T-SHOP-016, the entries: the storefront header's "Messages" link shows to a signed-in customer
+ *   or a guest browser with a conversation and to nobody else, before "Your account" or "Sign in",
+ *   with the red dot and "new replies" in its name, and the phone's menu button the dot and "Menu,
+ *   new replies", only while a shop message is unread; none shows while chat is off. The server
+ *   HTML carries them, from props, so the first browser render is the same.
+ * - T-SHOP-016, the shared `user.email_verified`, which the line about guest chats that wait for a
+ *   confirmed email reads.
+ * - The sources are read for what no render here can show: neither page follows a live channel
  *   (R14), never links the shop's page `shop.url`, which does not exist yet, and draws a row as
  *   one `ChatLauncher` of the row variant; the phone menu's entry is in the account links both
- *   menus share.
+ *   menus share; the guest's page loads its steps and its confirmation on a press (T-UI-012).
  *
  * Conversations are written straight into the tables, as the reads' spec does, since the
  * operations that start them are `start_and_send.spec.ts`'s. The limiter keys the customers make
@@ -88,26 +114,90 @@ async function chatSwitch(on: boolean) {
   resetChatEnabledCache()
 }
 
+async function forgetAll() {
+  await forgetMade()
+  await forgetChatGuests()
+}
+
+async function rowCount(table: string) {
+  const rows = await db.from(table).count('* as n')
+  return Number(rows[0].n)
+}
+
+// The members every page carries, which a page's own props are not.
+const SHARED_PROPS = [
+  'errors',
+  'flash',
+  'support',
+  'appUrl',
+  'theme',
+  'user',
+  'current_staff',
+  'seller_shops',
+  'current_shop',
+  'checkout',
+  'cart_count',
+  'chat',
+  'request_id',
+]
+
+// A guest browser that holds its `dn_chat` cookie in its jar, as a visit to the page sends it.
+async function guestWithCookie(values: Record<string, unknown> = {}): Promise<ChatGuest> {
+  const guest = await chatGuest(values)
+  guest.client.browser.setCookie(chatCookieNow(), guest.token)
+  return guest
+}
+
+/*
+ * A guest browser's conversation with `shop`, as the columns say: the guest's message `text` at
+ * `customer`, the shop's at `shop` once it answered, and the mark the guest has read up to;
+ * `values` overrides columns (the guest's email, say).
+ */
+async function guestConversation(
+  shop: Shop,
+  visitorId: string,
+  text: string,
+  times: Times,
+  values: Record<string, unknown> = {}
+) {
+  const shopAt = times.shop ?? null
+  const last = shopAt && shopAt > times.customer ? shopAt : times.customer
+  const row = await insertGuestConversation(shop.id, {
+    started_visitor_id: visitorId,
+    last_message_at: last,
+    last_customer_message_at: times.customer,
+    last_shop_message_at: shopAt,
+    customer_read_at: times.customerRead ?? null,
+    ...values,
+  })
+  await db
+    .table('conversation_messages')
+    .insert(guestMessageValues(row, { body: text, created_at: times.customer }))
+  return row
+}
+
 test.group('T-SHOP-016 the Messages page', (group) => {
   group.each.setup(chatSwitchedOn)
   group.each.teardown(forgetMade)
 
   test(
-    'T-SHOP-016 a signed-out visit goes to /login with /messages as return_to, with chat on or off (chat_enabled {chat}) [T-SEC-006]'
+    'T-SHOP-016 a visit without an account is no longer sent to /login: it gets the guest’s page with chat on and the 404 page with chat off (chat_enabled {chat}) [T-SEC-006]'
   )
-    .with([{ chat: true }, { chat: false }])
-    .run(async ({ assert }, { chat }) => {
+    .with([
+      { chat: true, status: 200, component: 'storefront/messages' },
+      { chat: false, status: 404, component: 'errors/not_found' },
+    ])
+    .run(async ({ assert }, { chat, status, component }) => {
       await chatSwitch(chat)
-      const response = await testBrowser().request(PAGE, { headers: { Accept: 'text/html' } })
-      await response.arrayBuffer()
-      assert.equal(response.status, 302)
-      // A redirect carries it too: a crawler is never told the page's address is worth keeping.
-      assert.equal(response.headers.get('x-robots-tag'), 'noindex')
-      const location = new URL(response.headers.get('location') ?? '', 'http://localhost')
-      assert.equal(location.pathname, '/login')
-      assert.equal(location.searchParams.get('return_to'), PAGE)
-      // The sign-in sends the customer back to the page: the return path is one it accepts.
-      assert.equal(safeReturnPath(location.searchParams.get('return_to')), PAGE)
+      const client = await visitor()
+      const view = await html(client, PAGE)
+      // No redirect to the sign-in page, whatever the switch says: the switch comes first, and `auth` is gone.
+      assert.equal(view.status, status)
+      assert.isNull(view.headers.get('location'))
+      assert.equal(view.page?.component, component)
+      // A crawler is never told the page's address is worth keeping.
+      assert.equal(view.headers.get('x-robots-tag'), 'noindex')
+      if (status === 200) assert.include(cacheControl(view), 'no-store')
     })
 
   test('T-SHOP-016 /messages opens as account/messages, never stored, with encrypted history, its props exactly the first page of listMyConversations [T-SEC-043]', async ({
@@ -303,6 +393,348 @@ test.group('T-SHOP-016 the Messages page', (group) => {
   })
 })
 
+/*
+ * What the server's markup of the guest's page must say, from the catalog of the page's words
+ * (`resources/lang/en/chat.json`): the heading, the empty state and the lines of the page that
+ * carry no apostrophe, since the markup escapes it.
+ */
+const GUEST_WORDS = {
+  intro: 'Your chats with shops on this device. Open one to read it or to write back.',
+  emptyHeading: 'No messages yet',
+  emptyBody: 'When you chat with a shop on this device, the conversation shows up here.',
+  earlier: 'Continue an earlier chat',
+  signIn: 'Chats in your account show once you sign in.',
+  close: 'Close my chats on this device',
+}
+
+test.group('T-SHOP-016 the guest’s Messages page', (group) => {
+  group.each.setup(chatSwitchedOn)
+  group.each.teardown(forgetAll)
+
+  test('T-SHOP-016 a visitor without an account opens /messages as storefront/messages, rendered on the server, never stored, noindex, with encrypted history and no cookie set, its props the first page of listMyConversations for its own cookie [T-SEC-043, T-SEC-046]', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const other = await activeShop()
+    const guest = await guestWithCookie()
+    const stranger = await chatVisitor()
+    const owner = await customer()
+    const asked = await guestConversation(shop, guest.id, 'Is M true to size?', {
+      customer: ago(60),
+      shop: ago(30),
+    })
+    await guestConversation(other, stranger.id, 'A secret about my wedding', { customer: ago(50) })
+    await conversation(owner, shop, 'An account chat', { customer: ago(40) })
+
+    const api = await callWith(guest.client, guest.token, 'GET', LIST)
+    assert.equal(api.status, 200, api.text)
+    assert.deepEqual(
+      api.body.data.map((item: { id: string }) => item.id),
+      [asked.id]
+    )
+    // The case must hold an unread flag, or it proves nothing about the list being made the same way.
+    assert.isTrue(api.body.data[0].unread)
+
+    const view = await html(guest.client, PAGE)
+    assert.equal(view.status, 200)
+    assert.equal(view.page?.component, 'storefront/messages')
+    assert.include(cacheControl(view), 'no-store')
+    assert.equal(view.headers.get('x-robots-tag'), 'noindex')
+    assert.include(view.markup, 'name="robots" content="noindex"')
+    assert.isTrue(encryptsHistory(view.page), 'T-SEC-043')
+    assert.sameMembers(Object.keys(view.page?.props ?? {}), [
+      ...SHARED_PROPS,
+      'conversations',
+      'next_cursor',
+      'can_close',
+      'seo',
+    ])
+    assert.deepEqual(view.page?.props.conversations, api.body.data)
+    assert.isNull(view.page?.props.next_cursor)
+    assert.isTrue(view.page?.props.can_close)
+    assert.match((view.page?.props.seo as { canonical: string }).canonical, /\/messages$/)
+    // The shared user is null: the page is the guest's.
+    assert.isNull(view.page?.props.user)
+    // The page never sets the chat cookie: only the chat window's first call does.
+    assert.lengthOf(chatCookies(view), 0)
+
+    // Rendered on the server: the row's words are in the markup, and nobody else's are in the page.
+    assert.include(view.markup, 'Is M true to size?')
+    const shown = JSON.stringify(view.page?.props.conversations)
+    for (const leak of [
+      'A secret about my wedding',
+      other.name,
+      other.slug,
+      stranger.id,
+      owner.user.id,
+      'An account chat',
+    ]) {
+      assert.notInclude(shown, leak)
+    }
+    assert.notInclude(view.markup, 'A secret about my wedding')
+    assert.notInclude(view.markup, 'An account chat')
+
+    const visited = await visit(guest.client, PAGE)
+    assert.equal(visited.status, 200)
+    assert.equal(visited.page.component, 'storefront/messages')
+    assert.include(cacheControl(visited), 'no-store')
+    assert.deepEqual(visited.page.props.conversations, api.body.data)
+    assert.lengthOf(chatCookies(visited), 0)
+  })
+
+  test('T-SHOP-016 a browser with a verified email gets every guest chat under it, those that other browsers started too, and none of another address’s or of an account’s [T-SEC-046]', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const other = await activeShop()
+    const email = `sita-${randomUUID()}@example.com`
+    const proved = await guestWithCookie({ verified_email: email, verified_at: db.raw('now()') })
+    const starter = await chatVisitor()
+    const theirs = await guestConversation(
+      shop,
+      starter.id,
+      'Asked from another phone',
+      { customer: ago(50) },
+      { guest_email: email }
+    )
+    await guestConversation(
+      other,
+      starter.id,
+      'Under another address',
+      { customer: ago(40) },
+      { guest_email: `sita-${randomUUID()}@example.com` }
+    )
+    const owner = await customer()
+    await conversation(owner, shop, 'An account chat', { customer: ago(30) })
+
+    const api = await callWith(proved.client, proved.token, 'GET', LIST)
+    assert.equal(api.status, 200, api.text)
+    assert.deepEqual(
+      api.body.data.map((item: { id: string }) => item.id),
+      [theirs.id]
+    )
+    const view = await html(proved.client, PAGE)
+    assert.equal(view.page?.component, 'storefront/messages')
+    assert.deepEqual(view.page?.props.conversations, api.body.data)
+    assert.notInclude(JSON.stringify(view.page?.props.conversations), 'Under another address')
+    assert.isTrue(view.page?.props.can_close)
+  })
+
+  test('T-SHOP-016 with no cookie, a malformed one or a made-up one the page lists nothing, offers “Continue an earlier chat” and the sign-in line, closes nothing, sets no cookie and writes no row', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const known = await chatVisitor()
+    await guestConversation(shop, known.id, 'Is M true to size?', { customer: ago(60) })
+    const visitorsBefore = await rowCount('chat_visitors')
+
+    for (const token of [null, 'not-a-token', newChatToken()]) {
+      const client = await visitor()
+      if (token !== null) client.browser.setCookie(chatCookieNow(), token)
+      const view = await html(client, PAGE)
+      assert.equal(view.status, 200, String(token))
+      assert.equal(view.page?.component, 'storefront/messages')
+      assert.deepEqual(view.page?.props.conversations, [])
+      assert.isNull(view.page?.props.next_cursor)
+      assert.isFalse(view.page?.props.can_close)
+      assert.lengthOf(chatCookies(view), 0, String(token))
+      for (const words of [
+        GUEST_WORDS.emptyHeading,
+        GUEST_WORDS.emptyBody,
+        'Continue shopping',
+        GUEST_WORDS.earlier,
+        GUEST_WORDS.signIn,
+      ]) {
+        assert.include(view.markup, words, String(token))
+      }
+      assert.notInclude(view.markup, GUEST_WORDS.close)
+      assert.notInclude(view.markup, GUEST_WORDS.intro)
+      assert.notInclude(view.markup, 'Is M true to size?')
+    }
+    // Nothing made a browser: the page only reads.
+    assert.equal(await rowCount('chat_visitors'), visitorsBefore)
+  })
+
+  test('T-SHOP-016 the words of the page are in the server’s markup in their order: the introduction, the list, “Continue an earlier chat”, the sign-in line with its link, and “Close my chats on this device”', async ({
+    assert,
+  }) => {
+    const guest = await guestWithCookie()
+    await guestConversation(await activeShop(), guest.id, 'Is M true to size?', {
+      customer: ago(60),
+    })
+    const view = await html(guest.client, PAGE)
+    const at = (words: string) => view.markup.indexOf(words)
+    for (const words of [
+      'Is M true to size?',
+      GUEST_WORDS.intro,
+      GUEST_WORDS.earlier,
+      GUEST_WORDS.signIn,
+      GUEST_WORDS.close,
+    ]) {
+      assert.isAbove(at(words), -1, words)
+    }
+    assert.isBelow(at(GUEST_WORDS.intro), at('Is M true to size?'))
+    assert.isBelow(at('Is M true to size?'), at(GUEST_WORDS.earlier))
+    assert.isBelow(at(GUEST_WORDS.earlier), at(GUEST_WORDS.signIn))
+    assert.isBelow(at(GUEST_WORDS.signIn), at(GUEST_WORDS.close))
+    // It is not the empty state, and the sign-in link comes back to the page.
+    assert.notInclude(view.markup, GUEST_WORDS.emptyHeading)
+    const link = /href="(\/login\?return_to=[^"]*)"[^>]*>Sign in</.exec(view.markup)?.[1]
+    assert.isDefined(link)
+    const returnTo = new URL(link!, 'http://localhost').searchParams.get('return_to')
+    assert.equal(safeReturnPath(returnTo), PAGE)
+  })
+
+  test(
+    'T-SHOP-016 can_close is true with a verified email or a conversation and false with neither, and the button is in the markup only then: {label}'
+  )
+    .with([
+      { label: 'nothing to close', verified: false, chats: 0, canClose: false },
+      { label: 'a conversation', verified: false, chats: 1, canClose: true },
+      { label: 'a verified email and no chat', verified: true, chats: 0, canClose: true },
+      { label: 'a verified email and a chat', verified: true, chats: 1, canClose: true },
+    ])
+    .run(async ({ assert }, { verified, chats, canClose }) => {
+      const email = `sita-${randomUUID()}@example.com`
+      const guest = await guestWithCookie(
+        verified ? { verified_email: email, verified_at: db.raw('now()') } : {}
+      )
+      if (chats > 0) {
+        await guestConversation(await activeShop(), guest.id, 'Hello', { customer: ago(10) })
+      }
+      const view = await html(guest.client, PAGE)
+      assert.equal(view.page?.props.can_close, canClose)
+      assert.equal(view.markup.includes(GUEST_WORDS.close), canClose)
+    })
+
+  test('T-SHOP-016 a later page follows the operation’s cursor for a guest too, the same one it makes', async ({
+    assert,
+  }) => {
+    const guest = await guestWithCookie()
+    for (const minute of [30, 20, 10]) {
+      await guestConversation(await activeShop(), guest.id, `Asked ${minute}`, {
+        customer: ago(minute),
+      })
+    }
+
+    const firstApi = await callWith(guest.client, guest.token, 'GET', `${LIST}?limit=2`)
+    const first = await visit(guest.client, `${PAGE}?limit=2`)
+    assert.deepEqual(first.page.props.conversations, firstApi.body.data)
+    assert.equal(first.page.props.next_cursor, firstApi.body.meta.next_cursor)
+    assert.isString(first.page.props.next_cursor)
+
+    const cursor = encodeURIComponent(String(firstApi.body.meta.next_cursor))
+    const secondApi = await callWith(
+      guest.client,
+      guest.token,
+      'GET',
+      `${LIST}?limit=2&cursor=${cursor}`
+    )
+    const second = await visit(guest.client, `${PAGE}?limit=2&cursor=${cursor}`)
+    assert.deepEqual(second.page.props.conversations, secondApi.body.data)
+    assert.lengthOf(second.page.props.conversations as unknown[], 1)
+    assert.isNull(second.page.props.next_cursor)
+    // A later page has something to close too.
+    assert.isTrue(second.page.props.can_close)
+  })
+
+  test('T-SHOP-016 a later page that holds no chat still has something to close: the count is asked for when neither a verified email nor the page says so', async ({
+    assert,
+  }) => {
+    const guest = await guestWithCookie()
+    await guestConversation(await activeShop(), guest.id, 'Newest', { customer: ago(5) })
+    // Another browser's list makes a cursor that lies past this browser's only chat.
+    const other = await chatVisitor()
+    for (const minute of [300, 200, 100]) {
+      await guestConversation(await activeShop(), other.id, `Older ${minute}`, {
+        customer: ago(minute),
+      })
+    }
+    const made = await callWith(await visitor(), other.token, 'GET', `${LIST}?limit=1`)
+    const cursor = encodeURIComponent(String(made.body.meta.next_cursor))
+
+    const view = await html(guest.client, `${PAGE}?limit=1&cursor=${cursor}`)
+    assert.equal(view.status, 200)
+    assert.deepEqual(view.page?.props.conversations, [])
+    assert.isNull(view.page?.props.next_cursor)
+    assert.isTrue(view.page?.props.can_close)
+  })
+
+  test('T-SHOP-016 a parameter the guest’s page refuses is dropped by a redirect to the page without it', async ({
+    assert,
+  }) => {
+    for (const query of ['status=unread', 'limit=0', 'shop_slug=a-shop']) {
+      const client = await visitor()
+      const response = await client.browser.request(`${PAGE}?${query}`, {
+        headers: { 'Accept': 'text/html', 'X-Forwarded-For': client.ip },
+      })
+      await response.arrayBuffer()
+      assert.equal(response.status, 302, query)
+      assert.equal(response.headers.get('location'), PAGE, query)
+    }
+  })
+
+  test('T-SHOP-016 a signed-in customer whose browser also holds a guest’s cookie gets the account’s page and the account’s chats only [T-SEC-046]', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const owner = await customer()
+    const mine = await conversation(owner, shop, 'My own question', { customer: ago(40) })
+    const guest = await chatVisitor()
+    await guestConversation(shop, guest.id, 'A guest question', { customer: ago(20) })
+    owner.client.browser.setCookie(chatCookieNow(), guest.token)
+
+    const view = await html(owner.client, PAGE)
+    assert.equal(view.status, 200)
+    assert.equal(view.page?.component, 'account/messages')
+    assert.sameMembers(await ownProps(owner.client, view.page), ['conversations', 'next_cursor'])
+    assert.deepEqual(
+      (view.page?.props.conversations as { id: string }[]).map((item) => item.id),
+      [mine.id]
+    )
+    assert.notInclude(JSON.stringify(view.page?.props), 'A guest question')
+    assert.lengthOf(chatCookies(view), 0)
+  })
+
+  test('T-SHOP-016 with chat off the guest’s page is the 404 page of an unknown URL too, whoever the cookie is, with no conversation in its props', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const guest = await guestWithCookie()
+    await guestConversation(shop, guest.id, 'A private question', { customer: ago(10) })
+    await chatSwitch(false)
+
+    const off = await html(guest.client, PAGE)
+    const unknown = await html(guest.client, '/no-such-page')
+    assert.equal(off.status, 404)
+    assert.equal(off.headers.get('x-robots-tag'), 'noindex')
+    assert.equal(off.page?.component, 'errors/not_found')
+    assert.equal(off.page?.component, unknown.page?.component)
+    assert.deepEqual(Object.keys(off.page!.props).sort(), Object.keys(unknown.page!.props).sort())
+    assert.notInclude(JSON.stringify(off.page?.props), 'A private question')
+    assert.notProperty(off.page!.props, 'conversations')
+    assert.lengthOf(chatCookies(off), 0)
+
+    // The switch back on gives the page again, with the chat.
+    await chatSwitch(true)
+    const on = await html(guest.client, PAGE)
+    assert.equal(on.status, 200)
+    assert.equal(on.page?.component, 'storefront/messages')
+  })
+
+  test('T-SHOP-016 the server’s markup of a row holds its date, never the clock or “Today”: they depend on the moment, which the browser knows (docs/09 §13.8 rule 2)', async ({
+    assert,
+  }) => {
+    const guest = await guestWithCookie()
+    const sent = ago(5)
+    await guestConversation(await activeShop(), guest.id, 'Is M true to size?', { customer: sent })
+    const view = await html(guest.client, PAGE)
+    // The one `<time>` of the page is the row's.
+    const shown = /<time\b[^>]*>([^<]*)<\/time>/.exec(view.markup)?.[1]
+    assert.equal(shown, dateText(dayKey(sent.toISOString())))
+  })
+})
+
 // The header of a first visit's markup: the element that holds the entries.
 const headerOf = (markup: string) =>
   markup.slice(markup.indexOf('<header'), markup.indexOf('</header>'))
@@ -404,6 +836,126 @@ test.group('T-SHOP-016 the Messages entries of the storefront header', (group) =
   })
 })
 
+test.group(
+  'T-SHOP-016 the Messages entries of the storefront header for a guest browser',
+  (group) => {
+    group.each.setup(chatSwitchedOn)
+    group.each.teardown(forgetAll)
+
+    test('T-SHOP-016 a guest browser with a conversation gets the link before “Sign in”, and no dot while nothing is unread', async ({
+      assert,
+    }) => {
+      const guest = await guestWithCookie()
+      const answered = ago(5)
+      await guestConversation(await activeShop(), guest.id, 'Hello', {
+        customer: ago(60),
+        shop: answered,
+        customerRead: answered,
+      })
+
+      const view = await html(guest.client, '/')
+      const header = headerOf(view.markup)
+      const link = messagesLink(header)
+      assert.isNotNull(link, 'the Messages link')
+      assert.notInclude(link!, 'aria-label')
+      assert.include(header, '>Messages</a>')
+      // Before "Sign in", which a guest has where a customer has "Your account".
+      assert.isBelow(header.indexOf('href="/messages"'), header.indexOf('href="/login"'))
+      assert.notInclude(header, 'href="/account"')
+      assert.equal(dots(header), 0)
+      assert.notInclude(header, 'new replies')
+      assert.include(header, '>Menu</span>')
+      const props = view.page?.props.chat as { unread: number; has_conversations: boolean }
+      assert.deepEqual([props.unread, props.has_conversations], [0, true])
+    })
+
+    test('T-SHOP-016 an unread answer gives a guest’s link and menu button the red dot and “new replies” in their names', async ({
+      assert,
+    }) => {
+      const guest = await guestWithCookie()
+      await guestConversation(await activeShop(), guest.id, 'Hello', {
+        customer: ago(60),
+        shop: ago(5),
+      })
+
+      const view = await html(guest.client, '/')
+      const header = headerOf(view.markup)
+      const link = messagesLink(header)
+      assert.isNotNull(link, 'the Messages link')
+      assert.include(link!, `aria-label="${NEW_REPLIES}"`)
+      assert.match(header, /href="\/messages"[^>]*>Messages<span\b[^>]*\bdata-new-replies-dot/)
+      assert.include(header, '>Menu, new replies</span>')
+      assert.notInclude(header, '>Menu</span>')
+      assert.equal(dots(header), 2, 'one on the menu button and one on the link')
+      assert.equal((view.page?.props.chat as { unread: number }).unread, 1)
+    })
+
+    test('T-SHOP-016 a guest with no conversation, with a made-up cookie or while chat is off gets no entry, no dot and no changed menu name', async ({
+      assert,
+    }) => {
+      const shop = await activeShop()
+      const empty = await guestWithCookie()
+      const made = await visitor()
+      made.browser.setCookie(chatCookieNow(), newChatToken())
+      const chatty = await guestWithCookie()
+      await guestConversation(shop, chatty.id, 'Hello', { customer: ago(60), shop: ago(5) })
+
+      for (const client of [empty.client, made]) {
+        const view = await html(client, '/')
+        const header = headerOf(view.markup)
+        assert.notInclude(header, '/messages')
+        assert.notInclude(header, 'new replies')
+        assert.equal(dots(header), 0)
+        assert.include(header, '>Menu</span>')
+        assert.include(header, 'href="/login"')
+      }
+
+      // With chat off nothing shows, whatever the browser has.
+      await chatSwitch(false)
+      const closed = await html(chatty.client, '/')
+      const off = headerOf(closed.markup)
+      assert.notInclude(off, '/messages')
+      assert.notInclude(off, 'new replies')
+      assert.equal(dots(off), 0)
+      assert.include(off, '>Menu</span>')
+    })
+  }
+)
+
+test.group('T-SHOP-016 the shared user and its email_verified', (group) => {
+  group.each.setup(chatSwitchedOn)
+  group.each.teardown(forgetAll)
+
+  test('T-SHOP-016 the shared user holds email_verified: true for a confirmed account, false for one that has not confirmed its email, on /messages and on an account page', async ({
+    assert,
+  }) => {
+    const confirmed = await customer()
+    const pending = await customer({ state: 'pending_verification' })
+    for (const [who, expected] of [
+      [confirmed, true],
+      [pending, false],
+    ] as const) {
+      for (const path of [PAGE, '/account/security']) {
+        const view = await html(who.client, path)
+        assert.equal(view.status, 200, path)
+        assert.deepEqual(
+          view.page?.props.user,
+          {
+            id: who.user.id,
+            email: who.user.email,
+            full_name: who.user.fullName,
+            email_verified: expected,
+          },
+          path
+        )
+      }
+    }
+    // A guest has no user at all.
+    const guest = await html(await visitor(), PAGE)
+    assert.isNull(guest.page?.props.user)
+  })
+})
+
 const read = (path: string) => readFile(app.makePath(path), 'utf8')
 
 // The source without its comments, so a rule about code is not tripped by the prose that explains it.
@@ -416,7 +968,9 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
   }) => {
     for (const path of [
       'inertia/pages/account/messages.tsx',
+      'inertia/pages/storefront/messages.tsx',
       'inertia/components/chat/conversation_list.tsx',
+      'inertia/components/chat/close_chats_dialog.tsx',
       'inertia/hooks/use_list_refresh.ts',
     ]) {
       assert.notMatch(
@@ -453,6 +1007,7 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
     assert.notInclude(branch, 'aria-label')
     for (const path of [
       'inertia/pages/account/messages.tsx',
+      'inertia/pages/storefront/messages.tsx',
       'inertia/components/chat/conversation_list.tsx',
     ]) {
       assert.notMatch(code(await read(path)), /shop\.url/, path)
@@ -479,13 +1034,176 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
     assert.equal(common['chat.menu_new'], 'Menu, new replies')
   })
 
-  test('T-SHOP-016 /messages is behind auth in the account routes, and its history is encrypted', async ({
+  test('T-SHOP-016 /messages has no auth, its history is encrypted, and the controller sets no chat cookie', async ({
     assert,
   }) => {
     const routes = code(await read('start/routes/account.ts'))
-    assert.match(routes, /router\s*\.get\('\/messages'[\s\S]*?\.use\(middleware\.auth\(\)\)/)
+    // The one route that names `/messages` is a plain `get`: no `auth` and no `guest` after it (T-UI-025).
+    assert.match(
+      routes,
+      /router\.get\('\/messages', \[MessagesController, 'index'\]\)\.as\('messages'\)\n/
+    )
+    assert.notMatch(routes, /'\/messages'[^\n]*(auth|guest)\(\)/)
     const config = code(await read('config/inertia.ts'))
     assert.include(config, "'/messages'")
+    // Only the chat window's first call sets the cookie: the page reads the browser's row and nothing else.
+    const controller = code(
+      await read('app/controllers/storefront/messaging/messages_controller.ts')
+    )
+    assert.notMatch(controller, /setChatCookie|freshCookieThen401|renewChatCookie|clearChatCookie/)
+    // The chat switch is the first thing the page asks, for everyone, before the list is read.
+    assert.isBelow(controller.indexOf('chatEnabled()'), controller.indexOf('listRequest('))
+    assert.isBelow(controller.indexOf('chatEnabled()'), controller.indexOf('ctx.auth.user'))
+  })
+
+  test('T-UI-012 the guest’s page loads the steps and the confirmation on a press, and imports no dialog, no form library and none of the steps statically', async ({
+    assert,
+  }) => {
+    const page = code(await read('inertia/pages/storefront/messages.tsx'))
+    // Imports of the page that are not types: none of them is a step, a dialog or the form library.
+    assert.notMatch(
+      page,
+      /^import (?!type )[^\n]*(continue_chat|close_chats_dialog|guest_details|guest_links|confirm_dialog|alert-dialog|@tanstack\/react-form|use_chat_conversation|chat_launcher)/m
+    )
+    assert.include(page, "import('~/components/chat/continue_chat')")
+    assert.include(page, "lazy(() => import('~/components/chat/close_chats_dialog'))")
+    // The steps are loaded by the press, before they replace the button, so a failed load leaves the page as it was.
+    assert.match(
+      page,
+      /void loadSteps\(\)\.then\(\s*\(\) => \{\s*setLoading\(false\)\s*go\(\{ type: 'to_email' \}\)/
+    )
+    // The dialog is the one place of the guest's chat code that names the confirmation.
+    assert.match(
+      code(await read('inertia/components/chat/close_chats_dialog.tsx')),
+      /^import \{ ConfirmDialog \} from '~\/components\/common\/confirm_dialog'$/m
+    )
+    // And the same for the catalog and the launcher: the page's own chunk holds what `/messages` always held.
+    assert.include(page, "import { t } from '~/lib/chat_text'")
+  })
+
+  test('T-SHOP-016 the guest’s page reads again after a code and after a close, and compares a try that got no answer with the chats it listed when the steps opened', async ({
+    assert,
+  }) => {
+    const page = code(await read('inertia/pages/storefront/messages.tsx'))
+    // The steps are the window's rules over one reducer; `question` is closed here.
+    assert.include(page, 'useReducer(stepsAfter, FIRST_STEPS)')
+    assert.include(page, "place={{ where: 'messages' }}")
+    assert.include(page, 'checkOpened={opened}')
+    assert.match(
+      page,
+      /before\.current = conversations\.map\(\(conversation\) => conversation\.id\)/
+    )
+    assert.match(page, /newChatThere\(\{ before: before\.current, now: now\.map\(/)
+    // A right code: the heading has the focus, the steps close, the page reads and says what it found.
+    assert.match(
+      page,
+      /function verified\(\) \{\s*heading\.current\?\.focus\(\)\s*go\(\{ type: 'to_question' \}\)[\s\S]*?readList\(\)[\s\S]*?codeOpened\(now\.length\)[\s\S]*?announce\(SAID_TEXT\[kind\]\(\)\)/
+    )
+    // Back from the email step closes them onto the button that opened them.
+    assert.match(page, /if \(steps\.step === 'email'\) focusButton\.current = true/)
+    assert.include(page, 'openButton.current?.focus()')
+    // A close: the page reads again, shows the line, and once the dialog is gone moves the focus and announces.
+    assert.match(page, /onClosed=\{\(\) => \{\s*setSaid\('closed'\)\s*void readList\(\)/)
+    assert.match(
+      page,
+      /afterClosed=\{\(\) => \{\s*heading\.current\?\.focus\(\)\s*announce\(SAID_TEXT\.closed\(\)\)/
+    )
+    // The list refresh and the one-off read name the same props, `can_close` among them.
+    const hook = code(await read('inertia/hooks/use_list_refresh.ts'))
+    assert.include(hook, "const READ = ['conversations', 'next_cursor', 'can_close', 'chat']")
+    assert.equal(hook.match(/only: READ/g)?.length, 2)
+    assert.include(hook, 'export function readList()')
+  })
+
+  test('T-SHOP-016 a row shows its date until the page has hydrated: "Today", "Yesterday" and the clock are asked only after `useHydrated` says so', async ({
+    assert,
+  }) => {
+    const list = code(await read('inertia/components/chat/conversation_list.tsx'))
+    assert.include(list, "import { useHydrated } from '~/hooks/use_hydrated'")
+    assert.match(
+      list,
+      /function timeLabel\(iso: string, hydrated: boolean\) \{\s*const key = dayKey\(iso\)\s*if \(!hydrated\) return dateText\(key\)\s*const day = describeDay\(key, todayKey\(\)\)/
+    )
+    assert.include(list, 'const hydrated = useHydrated()')
+    assert.include(list, 'hydrated={hydrated}')
+    // The moment is read nowhere else in the list.
+    assert.lengthOf(list.match(/todayKey\(\)/g) ?? [], 1)
+  })
+
+  test('T-SHOP-016 the line about chats that wait for a confirmed email is in the account’s page, under the introduction or in the empty state, and in the window of a customer with no conversation, while user.email_verified is false', async ({
+    assert,
+  }) => {
+    const account = code(await read('inertia/pages/account/messages.tsx'))
+    assert.include(account, 'const unconfirmed = user !== null && !user.email_verified')
+    assert.match(
+      account,
+      /conversations\.length > 0 && unconfirmed \? <UnconfirmedEmail \/> : null/
+    )
+    assert.match(
+      account,
+      /\{unconfirmed \? <UnconfirmedEmail className="justify-center" \/> : null\}/
+    )
+    const chatWindow = code(await read('inertia/components/chat/chat_window.tsx'))
+    assert.include(chatWindow, 'const unconfirmed = user !== null && !user.email_verified')
+    assert.include(chatWindow, 'unconfirmed={unconfirmed}')
+    // In the empty chat, which is the chat of a customer who has no conversation with this shop.
+    const empty = chatWindow.slice(chatWindow.indexOf('chat.messages.length === 0 ? ('))
+    assert.isBelow(empty.indexOf('<UnconfirmedEmail'), empty.indexOf('</MessageList>'))
+    const line = code(await read('inertia/components/chat/unconfirmed_email.tsx'))
+    assert.include(line, "t('chat.guest.unconfirmed')")
+    assert.include(line, "t('chat.guest.unconfirmed_link')")
+    assert.equal(line.match(/href="\/verify-email"/g)?.length, 2)
+    // No lookup: the line asks nothing of the server.
+    assert.notMatch(line, /client\.request|router\.|fetch\(/)
+  })
+
+  test('T-SHOP-016 the dot never shows where the link does not: one condition, the shared has_conversations, decides the link, the dot and the menu button’s name', async ({
+    assert,
+  }) => {
+    const header = code(await read('inertia/components/common/storefront_header.tsx'))
+    assert.include(
+      header,
+      'const newReplies = chat.has_conversations && chat.unread !== null && chat.unread > 0'
+    )
+    // The link is made once, for a signed-in customer and for a guest.
+    assert.lengthOf(header.match(/href="\/messages"/g) ?? [], 1)
+    const links = header.slice(
+      header.indexOf('const accountLinks'),
+      header.indexOf('return (\n    <header')
+    )
+    assert.match(links, /const messages = chat\.has_conversations \? \(/)
+    assert.equal(links.match(/\{messages\}/g)?.length, 2)
+    assert.isBelow(links.lastIndexOf('{messages}'), links.indexOf('<Link route="login"'))
+    assert.include(header, 'newReplies={newReplies}')
+  })
+
+  test('T-SHOP-016 the words of the guest’s page and of its close are the approved ones', async ({
+    assert,
+  }) => {
+    const chat = JSON.parse(await read('resources/lang/en/chat.json')) as Record<string, string>
+    const words: Record<string, string> = {
+      'mine.intro': 'Your chats with shops on this device. Open one to read it or to write back.',
+      'mine.empty_body':
+        'When you chat with a shop on this device, the conversation shows up here.',
+      'mine.sign_in': 'Chats in your account show once you sign in.',
+      'code.opened': 'Your chats are open on this device.',
+      'code.none': 'There are no chats under this email.',
+      'close.button': 'Close my chats on this device',
+      'close.title': 'Close your chats on this device?',
+      'close.body':
+        "This browser won't open them again without a code sent to the email you gave; nothing is deleted.",
+      'close.confirm': 'Close my chats',
+      'close.pending': 'Closing…',
+      'close.done': 'Your chats are closed on this device.',
+      'close.failed': 'Your chats are still open on this device. Try again.',
+      'close.unknown': "We couldn't confirm that your chats are closed. Try again.",
+      'guest.unconfirmed':
+        'Chatted as a guest with this email before? Those chats come back once you confirm your email.',
+      'guest.unconfirmed_link': 'Confirm your email',
+    }
+    for (const [key, text] of Object.entries(words)) assert.equal(chat[key], text, key)
+    // The button that opens the steps is the first step's own heading.
+    assert.equal(chat['code.email_heading'], 'Continue an earlier chat')
   })
 })
 

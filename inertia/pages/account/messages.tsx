@@ -8,6 +8,7 @@ import { useListRefresh } from '~/hooks/use_list_refresh'
 import { Button } from '~/components/ui/button'
 import { EmptyState } from '~/components/common/empty_state'
 import { ConversationList } from '~/components/chat/conversation_list'
+import { UnconfirmedEmail } from '~/components/chat/unconfirmed_email'
 
 /*
  * `/messages` (docs/08 §2.4 `account/messages`, §3.1 "Chat"; 02 J-21 step 8; chat part C2),
@@ -25,6 +26,9 @@ import { ConversationList } from '~/components/chat/conversation_list'
  *   when a chat window closes (`useListRefresh`), so a long list costs no `live_ip` point and the
  *   account tab's dot follows (docs/09 §13.12 rule 1).
  * - No conversation: "No messages yet" and a link to the shop (02 J-21 "Empty" row).
+ * - While the shared `user.email_verified` is false, the line about guest chats that wait for a
+ *   confirmed email, under the introduction or in the empty state (docs/08 §2.4; chat part C3).
+ *   It looks nothing up and shows to every such customer.
  * - Cursors go forward only (08 §7.2), as on the order list: "Older conversations" opens the next
  *   page (`?cursor=`), and a later page offers "Newest conversations" back to the first. A read
  *   again keeps the page in the URL, so it never drops the page shown.
@@ -34,8 +38,9 @@ type Props = InertiaProps<{
   next_cursor: string | null
 }>
 
-export default function AccountMessages({ conversations, next_cursor: next }: Props) {
+export default function AccountMessages({ conversations, next_cursor: next, user }: Props) {
   const onLaterPage = usePage().url.includes('cursor=')
+  const unconfirmed = user !== null && !user.email_verified
   const refresh = useListRefresh()
   return (
     <>
@@ -51,6 +56,7 @@ export default function AccountMessages({ conversations, next_cursor: next }: Pr
           {conversations.length > 0 ? (
             <p className="text-muted-foreground">{t('chat.list.intro')}</p>
           ) : null}
+          {conversations.length > 0 && unconfirmed ? <UnconfirmedEmail /> : null}
         </header>
         {conversations.length === 0 ? (
           <EmptyState
@@ -58,6 +64,7 @@ export default function AccountMessages({ conversations, next_cursor: next }: Pr
             heading={t('chat.list.empty_heading')}
             body={t('chat.list.empty_body')}
           >
+            {unconfirmed ? <UnconfirmedEmail className="justify-center" /> : null}
             <Button asChild className={TOUCH_BUTTON}>
               <Link href="/">{t('chat.list.empty_action')}</Link>
             </Button>

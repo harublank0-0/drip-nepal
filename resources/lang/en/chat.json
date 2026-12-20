@@ -87,6 +87,8 @@
   "guest.order_lost": "We can't take a question about this order here now. Look the order up again to ask from its page.",
   "guest.order_link": "Track an order",
   "guest.no_chat": "There is no chat with {shop} under this email. Send your question to start one.",
+  "guest.unconfirmed": "Chatted as a guest with this email before? Those chats come back once you confirm your email.",
+  "guest.unconfirmed_link": "Confirm your email",
   "code.email_heading": "Continue an earlier chat",
   "code.email_body": "Enter the email you used for your chat. If there are chats under it, we'll send a 6-digit code that opens them on this device.",
   "code.email_help": "This device opens the chats of one email at a time. A new email takes the place of the last one.",
@@ -107,5 +109,17 @@
   "code.gone": "This code can't be used here any more. Ask for a new one.",
   "code.failed": "That didn't work. Check your connection and try again.",
   "code.no_chat_row": "There are no chats with {shop} under this email.",
-  "mine.sign_in": "Chats in your account show once you sign in."
+  "code.opened": "Your chats are open on this device.",
+  "code.none": "There are no chats under this email.",
+  "mine.intro": "Your chats with shops on this device. Open one to read it or to write back.",
+  "mine.empty_body": "When you chat with a shop on this device, the conversation shows up here.",
+  "mine.sign_in": "Chats in your account show once you sign in.",
+  "close.button": "Close my chats on this device",
+  "close.title": "Close your chats on this device?",
+  "close.body": "This browser won't open them again without a code sent to the email you gave; nothing is deleted.",
+  "close.confirm": "Close my chats",
+  "close.pending": "Closing…",
+  "close.done": "Your chats are closed on this device.",
+  "close.failed": "Your chats are still open on this device. Try again.",
+  "close.unknown": "We couldn't confirm that your chats are closed. Try again."
 }

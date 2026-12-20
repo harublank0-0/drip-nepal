@@ -282,6 +282,12 @@ test.group('T-UI-051 the storefront home', () => {
     await member.open('/')
     const memberProps = await member.props('/')
     assert.sameMembers(Object.keys(memberProps), [...SHARED_PROPS, ...HOME_PROPS])
-    assert.deepEqual(memberProps.user, { id: user.id, email: user.email, full_name: user.fullName })
+    // `email_verified` is for the line about guest chats that wait for a confirmed email (chat part C3).
+    assert.deepEqual(memberProps.user, {
+      id: user.id,
+      email: user.email,
+      full_name: user.fullName,
+      email_verified: true,
+    })
   })
 })

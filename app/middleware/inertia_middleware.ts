@@ -242,10 +242,17 @@ export default class InertiaMiddleware extends BaseInertiaMiddleware {
       theme: parseTheme(ctx.request.plainCookie(THEME_COOKIE, { encoded: false })),
       /*
        * The signed-in user, or null (docs/09 §4.2): enough for the account
-       * menu, nothing more.
+       * menu, nothing more. `email_verified` is whether `email_verified_at`
+       * is set, for the line about guest chats that wait for it (docs/08
+       * §2.4, chat part C3); it says nothing of any chat.
        */
       user: auth?.user
-        ? { id: auth.user.id, email: auth.user.email, full_name: auth.user.fullName }
+        ? {
+            id: auth.user.id,
+            email: auth.user.email,
+            full_name: auth.user.fullName,
+            email_verified: auth.user.emailVerifiedAt !== null,
+          }
         : null,
       /*
        * On admin pages, the staff member's role and the permissions it

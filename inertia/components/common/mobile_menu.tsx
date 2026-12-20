@@ -22,7 +22,8 @@ import { Button } from '~/components/ui/button'
  * sheet's links are 44 px high (08 §6.4); the sign-out button keeps its size. While a customer has
  * an unread answer from a shop (`newReplies`, chat part C2) the button carries a red dot, since
  * the phone header has no room for another icon, and is named "Menu, new replies"; the sheet's
- * "Messages" link, among the account links, carries the dot too.
+ * "Messages" link, among the account links, carries the dot too, for a guest browser as for a
+ * signed-in customer (chat part C3). The header says `newReplies` only where that link shows.
  */
 export function MobileMenu({
   current,

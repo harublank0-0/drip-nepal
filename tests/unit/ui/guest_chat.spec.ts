@@ -16,6 +16,8 @@ import {
   codeFits,
   emailFits,
   announcesNotice,
+  closeShows,
+  codeOpened,
   conversationToOpen,
   escapeTakenByStep,
   failureAfterStep,
@@ -53,13 +55,14 @@ import {
  * browser. The steps, where Back and Escape lead, and what each step keeps; the one
  * `client_message_id` and what the launcher keeps; what each answer means in a guest's window; the
  * one press, which never sends a request more than twice because of refusals, and the repeat of a
- * start after a 429; the checks of a name, an email and a code. The second half reads the sources,
- * as T-UI-072 does: the steps are in the window's own dialog, each heading takes focus, a notice
- * above a button is `role="alert"`, no channel is followed before a conversation exists, no text of
- * `chat.json` says that an answer comes by email, and nothing writes a name, an email, a question
- * or a code to the browser's storage or a log. The steps in Chromium and WebKit at 320, 390 and
- * 1280 px, in both themes, are a browser check, not this test. Comments are removed before a source
- * is read.
+ * start after a 429; the checks of a name, an email and a code; and the two rules of the guest's
+ * Messages page, what a refused close says and what a right code opened. The second half reads
+ * the sources, as T-UI-072 does: the steps are in the window's own dialog, each heading takes
+ * focus, a notice above a button is `role="alert"`, no channel is followed before a conversation
+ * exists, no text of `chat.json` says that an answer comes by email, and nothing writes a name, an
+ * email, a question or a code to the browser's storage or a log. The steps in Chromium and WebKit
+ * at 320, 390 and 1280 px, in both themes, are a browser check, not this test. Comments are
+ * removed before a source is read.
  */
 
 const walk = (events: StepEvent[], from: Steps = FIRST_STEPS) =>
@@ -1011,6 +1014,60 @@ test.group('T-UI-075 the thread of a guest window', () => {
   })
 })
 
+test.group('T-UI-075 the guest’s Messages page: what a close says and what a code opened', () => {
+  const problem = (code: string, status: number): Refusal => ({ code, status })
+
+  test('T-UI-075 a refused close says that the chats are still open, except for a 429, which is the button’s wait, and for no answer at all, which leaves it unknown', ({
+    assert,
+  }) => {
+    // The delete did not run: a second 403 (after the read), the shop's 409, an internal error of the app.
+    assert.equal(closeShows(problem('FORBIDDEN', 403)), 'failed')
+    assert.equal(closeShows(problem('UNAUTHENTICATED', 401)), 'failed')
+    assert.equal(closeShows(problem('CONFLICT', 409)), 'failed')
+    assert.equal(closeShows(problem('NOT_FOUND', 404)), 'failed')
+    // A wait is shown next to the button, never as a failure.
+    assert.equal(closeShows(problem('RATE_LIMITED', 429)), 'wait')
+    // No answer: the network, a timeout, or a failure of the server that may have followed the commit.
+    assert.equal(closeShows('offline'), 'unknown')
+    assert.equal(closeShows(problem('INTERNAL', 500)), 'unknown')
+    assert.equal(closeShows(problem('BAD_GATEWAY', 502)), 'unknown')
+    // Chat paused is an answer, though the close does not ask for the switch: it is still open.
+    assert.equal(closeShows(problem('PROVIDER_UNAVAILABLE', 503)), 'failed')
+  })
+
+  test('T-UI-075 after a right code the page says that the chats are open, or that there are none under the email when its list is still empty', ({
+    assert,
+  }) => {
+    assert.equal(codeOpened(1), 'opened')
+    assert.equal(codeOpened(20), 'opened')
+    assert.equal(codeOpened(0), 'none')
+  })
+
+  test('T-UI-075 the close is pressed as a send is: a 403 goes once more after one read, a second 403 is given back, and none of it says that the browser keeps no cookies', async ({
+    assert,
+  }) => {
+    const mended = await press('send', [stale, 'ok'])
+    assert.deepEqual(mended.data, OK_DATA)
+    assert.equal(mended.log.sends, 2)
+    assert.equal(mended.log.refreshes, 1)
+    // A second 403: given back as it is, and the dialog says that the chats are still open.
+    const refused = await press('send', [stale, stale, 'ok'])
+    assert.equal(refused.thrown, stale)
+    assert.equal(refused.log.sends, 2)
+    assert.isFalse(refused.trail.cookies)
+    assert.equal(closeShows(stale), 'failed')
+    // The read after a 403 fails: nothing is sent again, and the same words.
+    const unread = await press('send', [stale, 'ok'], { refresh: [false] })
+    assert.equal(unread.thrown, stale)
+    assert.equal(unread.log.sends, 1)
+    // A 401 is its own answer, sent once, and never the cookie message.
+    const signedOut = await press('send', [unauthenticated, 'ok'])
+    assert.equal(signedOut.thrown, unauthenticated)
+    assert.equal(signedOut.log.sends, 1)
+    assert.isFalse(signedOut.trail.cookies)
+  })
+})
+
 // ---- the sources --------------------------------------------------------------------------------
 
 const root = fileURLToPath(new URL('../../../inertia/', import.meta.url))
@@ -1450,6 +1507,8 @@ test.group('T-UI-075 the wiring of the steps', () => {
       read('components/chat/guest_links.tsx'),
       read('components/chat/chat_window.tsx'),
       read('components/chat/chat_launcher.tsx'),
+      read('components/chat/close_chats_dialog.tsx'),
+      read('pages/storefront/messages.tsx'),
       read('hooks/use_chat_conversation.ts'),
       read('hooks/use_guest_steps.ts'),
       read('lib/guest_press.ts'),
@@ -1549,5 +1608,40 @@ test.group('T-UI-075 the wiring of the steps', () => {
     // The stale token's code is one definition, with the problem, and the checkout re-exports it.
     assert.include(read('../shared/api/problem.ts'), 'export function isStaleToken(')
     assert.include(readShared('ui/checkout_review.ts'), 'export { isStaleToken }')
+  })
+})
+
+test.group('T-UI-075 the wiring of the guest’s close', () => {
+  test('T-UI-075 the dialog presses closeGuestChats through a send press, shows what closeShows says, and hands the focus and the announcement to the page once it is gone', ({
+    assert,
+  }) => {
+    const dialog = read('components/chat/close_chats_dialog.tsx')
+    assert.include(dialog, "client.request('closeGuestChats'")
+    assert.match(dialog, /guestPress\(\{\s*call: 'send',\s*send: request,/)
+    assert.include(dialog, 'mutation.run(pressed.run)')
+    assert.include(dialog, 'useApiMutation({ signInOnUnauthenticated: false })')
+    assert.include(dialog, "closeShows('offline' in outcome ? 'offline' : outcome.problem)")
+    // Tier 1, not a destructive one: the confirm button is not red (docs/08 §7.3).
+    assert.include(dialog, 'destructive={false}')
+    assert.include(dialog, 'retryIn={mutation.retryIn}')
+    // The words are the catalog's, one for each failure.
+    assert.include(dialog, "failed: () => t('chat.close.failed')")
+    assert.include(dialog, "unknown: () => t('chat.close.unknown')")
+    // The focus moves after the dialog's exit: the page is told then, and not at the 204.
+    assert.match(
+      dialog,
+      /onCloseAutoFocus=\{\(event\) => \{\s*event\.preventDefault\(\)\s*if \(closed\.current\) \{\s*closed\.current = false\s*afterClosed\(\)\s*return\s*\}\s*opener\.current\?\.focus\(\)/
+    )
+    assert.match(dialog, /closed\.current = true\s*onOpenChange\(false\)\s*onClosed\(\)/)
+  })
+
+  test('T-UI-075 the page keeps the steps in the one reducer of the window and the dialog never sends the cookie message', ({
+    assert,
+  }) => {
+    // No `cookies` message in the dialog: it has none of the window's words for it.
+    assert.notInclude(read('components/chat/close_chats_dialog.tsx'), 'chat.guest.cookies')
+    // The page and the window share `stepsAfter`, so Back leads the same way.
+    assert.include(read('pages/storefront/messages.tsx'), 'useReducer(stepsAfter, FIRST_STEPS)')
+    assert.include(read('hooks/use_guest_steps.ts'), 'useReducer(stepsAfter, FIRST_STEPS)')
   })
 })

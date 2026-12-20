@@ -650,3 +650,29 @@ export function guestPress<T>(input: {
 
   return { run, trail }
 }
+
+// ---- the guest's Messages page -----------------------------------------------------------------
+
+/*
+ * What a refused `closeGuestChats` says in the dialog of "Close my chats on this device" (docs/08
+ * §2.4; docs/09 §13.12 rule 14): a 429 shows its wait next to the button (`wait`), no answer at
+ * all, which leaves it unknown whether the delete ran, says so (`unknown`: the network, a timeout,
+ * or a failure of the server that may have followed the commit, `gotNoAnswer`), and any other
+ * refusal, a second 403 or a read after a 403 that failed included, says that the chats are still
+ * open (`failed`): the delete did not run, and the guest can press again.
+ */
+export type CloseShows = 'wait' | 'failed' | 'unknown'
+
+export function closeShows(answer: 'offline' | Refusal): CloseShows {
+  if (answer !== 'offline' && answer.code === 'RATE_LIMITED') return 'wait'
+  return gotNoAnswer(answer) ? 'unknown' : 'failed'
+}
+
+/*
+ * What the page announces once a right code has made it read its props again (docs/08 §2.4 "An
+ * earlier chat"): the chats are open on this device, or the list is still empty, which says that
+ * there are none under this email. `listed` is the number of conversations the page now holds.
+ */
+export function codeOpened(listed: number): 'opened' | 'none' {
+  return listed > 0 ? 'opened' : 'none'
+}

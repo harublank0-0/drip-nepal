@@ -38,10 +38,13 @@ import { cn } from '~/lib/utils'
  *
  * Chat (chat part C2, docs/09 §13.12 rule 12): a signed-in customer with a conversation
  * (`chat.has_conversations`, false while chat is off) has "Messages", a link to `/messages`, among
- * the account links, before "Your account", so it is in the row from `lg` and in the phone menu. While
- * a shop message is unread (`chat.unread` above 0) the link carries a red dot and its name says
+ * the account links, before "Your account", so it is in the row from `lg` and in the phone menu. A
+ * guest browser with a conversation has the same link, before "Sign in" (chat part C3). While a
+ * shop message is unread (`chat.unread` above 0) the link carries a red dot and its name says
  * "Messages, new replies", and the phone's menu button carries the dot and is named "Menu, new
- * replies". Both come from the shared prop, so the server HTML and the first browser render agree.
+ * replies". One condition decides all three, `chat.has_conversations`: the dot and the longer names
+ * show only where the link does, so the menu button never points to a menu that holds no link. All
+ * of it comes from the shared prop, so the server HTML and the first browser render agree.
  *
  * The category menus are native `<details>` disclosures, the phone menu and the
  * search native modal `<dialog>`s: no overlay library is in a storefront page's
@@ -69,38 +72,45 @@ export function StorefrontHeader() {
   // Only a shop whose overview opens for this user (docs/07 §4.4) gets the link.
   const shop = shops?.find((candidate) => memberRoutesOpen(candidate.status, candidate.role))
   const countLabel = cartCount > COUNT_CAP ? `${COUNT_CAP}+` : String(cartCount)
-  // The dot and the longer names need an unread answer; nothing at 0 or without a count.
-  const newReplies = chat.unread !== null && chat.unread > 0
+  // The dot and the longer names need an unread answer, nothing at 0 or without a count, and the
+  // link they point to: a customer or a guest with a conversation.
+  const newReplies = chat.has_conversations && chat.unread !== null && chat.unread > 0
 
   // The account links, for the row from `lg` and for the phone menu.
-  const accountLinks = (linkClass: string, signOut: ComponentProps<typeof SignOutButton> = {}) =>
-    user ? (
+  const accountLinks = (linkClass: string, signOut: ComponentProps<typeof SignOutButton> = {}) => {
+    // The same link for a signed-in customer and for a guest browser: it opens the page that is theirs.
+    const messages = chat.has_conversations ? (
+      <Link
+        href="/messages"
+        aria-label={newReplies ? t('common.chat.messages_new') : undefined}
+        className={linkClass}
+      >
+        {t('common.chat.messages')}
+        {newReplies ? <NewRepliesDot className="ms-1.5 inline-block align-middle" /> : null}
+      </Link>
+    ) : null
+    return user ? (
       <>
         {shop && (
           <Link route="seller.overview" routeParams={{ shopSlug: shop.slug }} className={linkClass}>
             {t('common.account.shop_link')}
           </Link>
         )}
-        {chat.has_conversations && (
-          <Link
-            href="/messages"
-            aria-label={newReplies ? t('common.chat.messages_new') : undefined}
-            className={linkClass}
-          >
-            {t('common.chat.messages')}
-            {newReplies ? <NewRepliesDot className="ms-1.5 inline-block align-middle" /> : null}
-          </Link>
-        )}
+        {messages}
         <Link route="account.overview" className={linkClass}>
           {t('common.account.link')}
         </Link>
         <SignOutButton {...signOut} />
       </>
     ) : (
-      <Link route="login" className={linkClass}>
-        {t('storefront.header.sign_in')}
-      </Link>
+      <>
+        {messages}
+        <Link route="login" className={linkClass}>
+          {t('storefront.header.sign_in')}
+        </Link>
+      </>
     )
+  }
 
   return (
     <header

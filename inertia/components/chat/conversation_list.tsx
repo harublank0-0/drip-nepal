@@ -1,11 +1,13 @@
 import { MessageCircleIcon } from 'lucide-react'
 import {
   clockTime,
+  dateText,
   dayKey,
   describeDay,
   todayKey,
   type CustomerConversation,
 } from '@shared/ui/chat_thread'
+import { useHydrated } from '~/hooks/use_hydrated'
 import { t } from '~/lib/chat_text'
 import { cn } from '~/lib/utils'
 import { ChatLauncher } from '~/components/chat/chat_launcher'
@@ -29,11 +31,15 @@ import { ItemCard } from '~/components/chat/item_card'
  * not exist yet, so the shop's name is text and never a link.
  *
  * The time is the Kathmandu clock time of today's messages, "Yesterday", else the date, as the
- * thread's day lines say it (`describeDay`, `clockTime`). `onOpenChange` is the page's way to hear
- * that a window opened or closed.
+ * thread's day lines say it (`describeDay`, `clockTime`). Both depend on the moment, and the guest's
+ * Messages page renders on the server too, so a row shows its date until the page has hydrated
+ * (`useHydrated`, docs/09 §13.8 rule 2); the account's page, rendered in the browser, is hydrated
+ * from its first render. `onOpenChange` is the page's way to hear that a window opened or closed.
  */
-function timeLabel(iso: string) {
-  const day = describeDay(dayKey(iso), todayKey())
+function timeLabel(iso: string, hydrated: boolean) {
+  const key = dayKey(iso)
+  if (!hydrated) return dateText(key)
+  const day = describeDay(key, todayKey())
   if (day.kind === 'today') return clockTime(iso)
   if (day.kind === 'yesterday') return t('chat.thread.yesterday')
   return day.text
@@ -41,12 +47,14 @@ function timeLabel(iso: string) {
 
 function Row({
   conversation,
+  hydrated,
   onOpenChange,
 }: {
   conversation: CustomerConversation
+  hydrated: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const time = timeLabel(conversation.last_message_at)
+  const time = timeLabel(conversation.last_message_at, hydrated)
   return (
     <li>
       <ChatLauncher
@@ -110,10 +118,16 @@ export function ConversationList({
   conversations: readonly CustomerConversation[]
   onOpenChange: (open: boolean) => void
 }) {
+  const hydrated = useHydrated()
   return (
     <ul className="flex flex-col gap-3">
       {conversations.map((conversation) => (
-        <Row key={conversation.id} conversation={conversation} onOpenChange={onOpenChange} />
+        <Row
+          key={conversation.id}
+          conversation={conversation}
+          hydrated={hydrated}
+          onOpenChange={onOpenChange}
+        />
       ))}
     </ul>
   )

@@ -26,6 +26,7 @@ import { GuestDetails } from '~/components/chat/guest_details'
 import { ContinueLink, SignInLink, TrackLink } from '~/components/chat/guest_links'
 import { ItemCard } from '~/components/chat/item_card'
 import { MessageList } from '~/components/chat/message_list'
+import { UnconfirmedEmail } from '~/components/chat/unconfirmed_email'
 
 /*
  * One conversation with one shop, over the page (docs/08 §3.1 "Chat", §4.3 `ChatWindow`, §9.1;
@@ -83,7 +84,10 @@ export default function ChatWindow({
   onFollow,
   restoreFocus,
 }: ChatWindowProps) {
-  const signedIn = Boolean(usePage<Data.SharedProps>().props.user)
+  const user = usePage<Data.SharedProps>().props.user
+  const signedIn = Boolean(user)
+  // A signed-in customer whose email is not confirmed has no guest chats yet (docs/08 §2.4).
+  const unconfirmed = user !== null && !user.email_verified
   // What the window tells the launcher: a message was sent, or a start was answered.
   const onChange = useCallback(
     (change: WindowChange) => onAmend((current) => heldAfter(current, change)),
@@ -132,6 +136,7 @@ export default function ChatWindow({
           key={entryKey(entry)}
           entry={entry}
           signedIn={signedIn}
+          unconfirmed={unconfirmed}
           held={held}
           onHold={onHold}
           onChange={onChange}
@@ -172,6 +177,7 @@ function emptyText(notice: GuestNotice | null, shop: string): string {
 function Conversation({
   entry,
   signedIn,
+  unconfirmed,
   held,
   onHold,
   onChange,
@@ -183,6 +189,7 @@ function Conversation({
 }: {
   entry: ChatEntry
   signedIn: boolean
+  unconfirmed: boolean
   held: Held | null
   onHold: (held: Held | null) => void
   onChange: (change: WindowChange) => void
@@ -388,6 +395,9 @@ function Conversation({
             <p className="text-muted-foreground text-sm">
               {emptyText(chat.notice, entry.shopName)}
             </p>
+            {unconfirmed ? (
+              <UnconfirmedEmail onFollow={onFollow} className="justify-center text-center" />
+            ) : null}
             {chat.isGuest ? (
               <>
                 {chat.notice === 'lost' || chat.notice === 'lost_row' ? (

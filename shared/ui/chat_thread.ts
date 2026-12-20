@@ -221,6 +221,12 @@ export function todayKey(): string {
 
 export type DayLabel = { kind: 'today' } | { kind: 'yesterday' } | { kind: 'date'; text: string }
 
+// A day key as its date ("16 Dec 2026"), which never depends on the moment it is read.
+export function dateText(day: string): string {
+  const [year, month, date] = day.split('-').map(Number)
+  return `${date} ${MONTHS[month - 1]} ${year}`
+}
+
 // "Today", "Yesterday", else the date ("16 Dec 2026"); `today` is the day key of now.
 export function describeDay(day: string, today: string): DayLabel {
   if (day === today) return { kind: 'today' }
@@ -228,8 +234,7 @@ export function describeDay(day: string, today: string): DayLabel {
   if (day === new Date(Date.UTC(year, month - 1, date - 1)).toISOString().slice(0, 10)) {
     return { kind: 'yesterday' }
   }
-  const [dayYear, dayMonth, dayDate] = day.split('-').map(Number)
-  return { kind: 'date', text: `${dayDate} ${MONTHS[dayMonth - 1]} ${dayYear}` }
+  return { kind: 'date', text: dateText(day) }
 }
 
 // A message's time as "10:42 am", in Kathmandu time (the text of `formatDateTime` after its date).
