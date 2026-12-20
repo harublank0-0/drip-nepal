@@ -289,6 +289,19 @@ export class ChatEmailCodeSchema extends BaseModel {
   declare visitorId: string
 }
 
+export class ChatVisitorOpeningSchema extends BaseModel {
+  static $columns = ['conversationId', 'createdAt', 'expiresAt', 'visitorId'] as const
+  $columns = ChatVisitorOpeningSchema.$columns
+  @column()
+  declare conversationId: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column.dateTime()
+  declare expiresAt: DateTime
+  @column({ isPrimary: true })
+  declare visitorId: string
+}
+
 export class ChatVisitorSchema extends BaseModel {
   static $columns = [
     'createdAt',
@@ -355,10 +368,14 @@ export class ConversationMessageSchema extends BaseModel {
 export class ConversationSchema extends BaseModel {
   static $columns = [
     'createdAt',
+    'customerEmailedAt',
+    'customerEmailsStoppedAt',
     'customerReadAt',
+    'customerUnprovedEmails',
     'customerUserId',
     'guestAgeConfirmedAt',
     'guestEmail',
+    'guestEmailProvedAt',
     'guestName',
     'guestNoticeVersion',
     'id',
@@ -375,13 +392,21 @@ export class ConversationSchema extends BaseModel {
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
   @column.dateTime()
+  declare customerEmailedAt: DateTime | null
+  @column.dateTime()
+  declare customerEmailsStoppedAt: DateTime | null
+  @column.dateTime()
   declare customerReadAt: DateTime | null
+  @column()
+  declare customerUnprovedEmails: number
   @column()
   declare customerUserId: string | null
   @column.dateTime()
   declare guestAgeConfirmedAt: DateTime | null
   @column()
   declare guestEmail: string | null
+  @column.dateTime()
+  declare guestEmailProvedAt: DateTime | null
   @column()
   declare guestName: string | null
   @column()
@@ -2370,6 +2395,21 @@ export class ShopCategoryAssignmentSchema extends BaseModel {
   declare shopCategoryCode: string
   @column({ isPrimary: true })
   declare shopId: string
+}
+
+export class ShopChatEmailSchema extends BaseModel {
+  static $columns = ['createdAt', 'emailedAt', 'shopId', 'stoppedAt', 'updatedAt'] as const
+  $columns = ShopChatEmailSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column.dateTime()
+  declare emailedAt: DateTime | null
+  @column({ isPrimary: true })
+  declare shopId: string
+  @column.dateTime()
+  declare stoppedAt: DateTime | null
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
 }
 
 export class ShopDeliveryCoverageSchema extends BaseModel {
