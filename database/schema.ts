@@ -336,6 +336,7 @@ export class ConversationMessageSchema extends BaseModel {
     'createdAt',
     'id',
     'kind',
+    'photoCount',
     'productId',
     'shopId',
     'shopOrderId',
@@ -358,11 +359,43 @@ export class ConversationMessageSchema extends BaseModel {
   @column()
   declare kind: string
   @column()
+  declare photoCount: number
+  @column()
   declare productId: string | null
   @column()
   declare shopId: string
   @column()
   declare shopOrderId: string | null
+}
+
+export class ConversationPhotoSchema extends BaseModel {
+  static $columns = [
+    'conversationId',
+    'createdAt',
+    'mediaAssetId',
+    'mediaKind',
+    'messageId',
+    'position',
+    'shopId',
+    'side',
+  ] as const
+  $columns = ConversationPhotoSchema.$columns
+  @column()
+  declare conversationId: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare mediaAssetId: string
+  @column()
+  declare mediaKind: string
+  @column()
+  declare messageId: string | null
+  @column()
+  declare position: number | null
+  @column()
+  declare shopId: string
+  @column()
+  declare side: string
 }
 
 export class ConversationSchema extends BaseModel {
@@ -952,6 +985,7 @@ export class MediaAssetSchema extends BaseModel {
   static $columns = [
     'bytes',
     'createdAt',
+    'deleteAfter',
     'derivedKeys',
     'documentType',
     'height',
@@ -975,6 +1009,8 @@ export class MediaAssetSchema extends BaseModel {
   declare bytes: number
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
+  @column.dateTime()
+  declare deleteAfter: DateTime | null
   @column()
   declare derivedKeys: unknown | null
   @column()
@@ -1006,7 +1042,7 @@ export class MediaAssetSchema extends BaseModel {
   @column()
   declare uploadEtag: string | null
   @column()
-  declare uploadedBy: string
+  declare uploadedBy: string | null
   @column()
   declare width: number | null
 }
