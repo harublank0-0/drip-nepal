@@ -16,6 +16,7 @@ import {
   signChatLink,
   signStopLink,
 } from '#modules/messaging/queries'
+import { JOB_SCHEMA } from '#modules/platform/jobs'
 import { clientNetwork, rateLimiter, rateLimitKey } from '#modules/platform/rate_limits'
 import { resetChatEnabledCache, resetCheckoutStatusCache } from '#modules/platform/settings'
 import { ageChat, guestWrites, shopWrites, takeCheck } from '#tests/support/chat_emails'
@@ -155,23 +156,28 @@ async function listIds(client: Guest, chatToken: string | null) {
 }
 
 /*
- * A digest of every row of every table the application can read, with each row's place in its table
- * (`ctid`), so that a row written again with the same values counts as a change too. Two tables are
- * left out: `sessions`, which each request of a browser writes, and `rate_limits`, which an
- * operation's call limit writes on a connection of its own.
+ * A digest of every row of every table of the application and of the job queue (`pgboss.job`), with
+ * each row's place in its table (`ctid`, and the partition for a job), so that a row written again
+ * with the same values counts as a change too, and a job that was sent does. Two tables are left
+ * out: `sessions`, which each request of a browser writes, and `rate_limits`, which an operation's
+ * call limit writes on a connection of its own.
  */
 async function rowsNow() {
   const tables = await db.rawQuery(
-    `SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = 'public' AND c.relkind = 'r'
-        AND c.relname NOT IN ('sessions', 'rate_limits') AND has_table_privilege(c.oid, 'SELECT')
-      ORDER BY c.relname`
+    `SELECT format('%I.%I', n.nspname, c.relname) AS name
+       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE has_table_privilege(c.oid, 'SELECT')
+        AND ((n.nspname = 'public' AND c.relkind = 'r' AND c.relname NOT IN ('sessions', 'rate_limits'))
+          OR (n.nspname = ? AND c.relname = 'job'))
+      ORDER BY 1`,
+    [JOB_SCHEMA]
   )
   const digests: Record<string, string> = {}
   for (const { name } of tables.rows as { name: string }[]) {
     const result = await db.rawQuery(
-      `SELECT md5(COALESCE(string_agg(t.ctid::text || t::text, '|' ORDER BY t.ctid), '')) AS digest
-         FROM "${name}" t`
+      `SELECT md5(COALESCE(string_agg(t.tableoid::text || t.ctid::text || t::text, '|'
+                ORDER BY t.tableoid, t.ctid), '')) AS digest
+         FROM ${name} t`
     )
     digests[name] = result.rows[0].digest as string
   }
@@ -456,11 +462,12 @@ test.group('T-SEC-048 the page of an emailed link', (group) => {
       const { client, token, shopName } = await make()
       const path = pagePath(token)
       const before = await rowsNow()
-      // The control: the digest sees the tables that a press writes.
+      // The control: the digest sees the tables that a press writes, and the jobs.
       assert.includeMembers(Object.keys(before), [
-        'chat_visitors',
-        'chat_visitor_openings',
-        'conversations',
+        'public.chat_visitors',
+        'public.chat_visitor_openings',
+        'public.conversations',
+        `${JOB_SCHEMA}.job`,
       ])
 
       for (const visit of ['first', 'second']) {
@@ -764,6 +771,36 @@ test.group('T-SEC-048 a guest presses the link', (group) => {
     assert.isNull(await pointsOf('chat_start_guest', reader.hash.toString('hex')))
     // The chat with the other shop was not opened, so a start there still needs the contact.
     assert.equal(await statusOf(start(s.otherShop.slug)), 422)
+  })
+
+  test('T-SEC-048 a start sent again through an opened chat answers the first message by the plain read, before the shop’s status, and takes nothing over', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    const reader = await chatGuest()
+    const first = await db.from('conversation_messages').where('id', s.chat.messageId).firstOrFail()
+    const messages = await countOf('conversation_messages')
+    // The key of the chat's first message, which another browser sent. The shop has stopped being
+    // active since, so only the read that comes before its status can answer (06 §13.8).
+    const again = () =>
+      callWith(reader.client, reader.token, 'POST', LIST, {
+        shop_slug: s.shop.slug,
+        entry_point: 'cart',
+        item: null,
+        client_message_id: first.client_message_id,
+        body: 'again',
+      })
+    await setShopStatus(s.shop.id, 'suspended')
+    // Before the press the browser does not reach that message.
+    assert.equal(await statusOf(again()), 404)
+
+    assert.equal(await statusOf(pressAs(reader, linkTo(s.chat.id))), 200)
+    const repeated = await again()
+    assert.equal(repeated.status, 200, repeated.text)
+    assert.equal(repeated.body.data.conversation_id, s.chat.id)
+    assert.equal(repeated.body.data.message.id, s.chat.messageId)
+    assert.equal(await countOf('conversation_messages'), messages)
+    assert.equal(await startedBy(s.chat.id), s.starter.id)
   })
 
   test('T-SEC-048 a bad link, a chat that is gone and one that is in an account answer the one 404 of an unknown ID, write nothing, not even a browser’s row, and set no cookie', async ({
@@ -1174,6 +1211,8 @@ test.group('T-SEC-048 the checks of a press', (group) => {
       assert.equal(answer.body.code, 'PROVIDER_UNAVAILABLE')
       assert.lengthOf(chatCookies(answer), 0, label)
     }
+    // The call limit comes before the switch: past it the answer is 429, also while chat is off.
+    assert.equal(await statusOf(press(limited, null, link)), 429)
     assert.deepEqual(await rowsNow(), off)
   })
 
@@ -1205,12 +1244,21 @@ test.group('T-SEC-048 the checks of a press', (group) => {
     assert.isNull(other.guest_email_proved_at, 'the other chat under the address is not proved')
     assert.equal(await checkMessageWaiting(chat.id, 'customer', null), 'emailed')
 
-    // A second press leaves the time of the first proof.
+    // A second press leaves the time of the first proof, and does not write the row again.
     await db
       .from('conversations')
       .where('id', chat.id)
       .update({ guest_email_proved_at: db.raw(`now() - interval '2 hours'`) })
+    const placeOf = async () => {
+      const found = await db.rawQuery(
+        'SELECT ctid::text AS place FROM conversations WHERE id = ?',
+        [chat.id]
+      )
+      return found.rows[0].place as string
+    }
+    const place = await placeOf()
     assert.equal(await statusOf(pressAs(reader, linkTo(chat.id))), 200)
+    assert.equal(await placeOf(), place)
     const kept = await db.rawQuery(
       `SELECT guest_email_proved_at = now() - interval '2 hours' AS kept FROM conversations WHERE id = ?`,
       [chat.id]

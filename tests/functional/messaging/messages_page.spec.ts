@@ -524,6 +524,49 @@ test.group('T-SHOP-016 the guest’s Messages page', (group) => {
     assert.isTrue(view.page?.props.can_close)
   })
 
+  test('T-SHOP-016 a browser that has only a chat which a link in an email opened gets that chat, can close it, and gets no other chat under the same address [T-SEC-048]', async ({
+    assert,
+  }) => {
+    const email = `sita-${randomUUID()}@example.com`
+    const starter = await chatVisitor()
+    const opened = await guestConversation(
+      await activeShop(),
+      starter.id,
+      'Asked from another phone',
+      { customer: ago(50) },
+      { guest_email: email }
+    )
+    await guestConversation(
+      await activeShop(),
+      starter.id,
+      'The other chat',
+      { customer: ago(40) },
+      { guest_email: email }
+    )
+    const reader = await guestWithCookie()
+    const before = await html(reader.client, PAGE)
+    assert.deepEqual(before.page?.props.conversations, [])
+    assert.isFalse(before.page?.props.can_close)
+
+    await db.table('chat_visitor_openings').insert({
+      visitor_id: reader.id,
+      conversation_id: opened.id,
+      expires_at: db.raw(`now() + interval '1 day'`),
+    })
+    const view = await html(reader.client, PAGE)
+    assert.equal(view.status, 200)
+    assert.equal(view.page?.component, 'storefront/messages')
+    const rows = view.page?.props.conversations as { id: string }[]
+    assert.deepEqual(
+      rows.map((row) => row.id),
+      [opened.id]
+    )
+    assert.isTrue(view.page?.props.can_close)
+    assert.include(view.markup, GUEST_WORDS.close)
+    assert.include(view.markup, 'Asked from another phone')
+    assert.notInclude(view.markup, 'The other chat')
+  })
+
   test('T-SHOP-016 with no cookie, a malformed one or a made-up one the page lists nothing, offers “Continue an earlier chat” and the sign-in line, closes nothing, sets no cookie and writes no row', async ({
     assert,
   }) => {

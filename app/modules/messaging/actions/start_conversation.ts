@@ -81,8 +81,9 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    lock more than one conversation, besides the delete of a browser's row, the move and a right
  *    email code (`verifyChatCode`), which take them in `id` order: PostgreSQL keeps the lock on
  *    the row that failed the check, and the start takes the next one newest first. Two starts of
- *    two browsers that share a verified email, while a move commits, could in theory deadlock;
- *    `withTx` retries the one that is cancelled, and its second attempt finds neither row. In a
+ *    two browsers that share a verified email, or in which links in emails have opened the same
+ *    conversations, while a move commits, could in theory deadlock; `withTx` retries the one that
+ *    is cancelled, and its second attempt finds neither row. In a
  *    reused conversation a `client_message_id` it already holds returns that first message and
  *    writes nothing, not even a card: the read of step 2 cannot see a first call that has not
  *    committed, so two identical starts at once meet here. Else, for a browser that reaches the
@@ -312,7 +313,9 @@ async function startInTransaction(
       `chat:start:${shopId}:${customerKey}`,
     ])
     const authorUserId = customer.kind === 'user' ? customer.userId : null
-    // The customer's newest first, on `conversations_customer_idx` or `conversations_visitor_idx`.
+    // The customer's newest first, on `conversations_customer_idx`, or for a guest on
+    // `conversations_visitor_idx`, `conversations_guest_email_idx` and, for what links in emails
+    // have opened, `conversations_pkey`.
     const own = trx.from('conversations').where('shop_id', shopId)
     whereCustomer(own, customer)
     const newest: { id: string; shop_id: string } | null = await own

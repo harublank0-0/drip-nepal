@@ -99,8 +99,9 @@ export async function takeOverConversation(
  * later end, so an older link pressed after a newer one shortens nothing. The browser's verified
  * email stays as it is, and the conversation stays its starter's: only a message takes it over.
  *
- * The press also proves the typed address for this conversation, once (docs/07 §4.6 "What proves a
- * guest's address"): whoever presses has the email that was sent to it.
+ * The press also proves the typed address for this conversation (docs/07 §4.6 "What proves a guest's
+ * address"): whoever presses has the email that was sent to it. One that is proved already keeps its
+ * time, and its row is not written again.
  */
 const ADD_OPENING = `INSERT INTO chat_visitor_openings (visitor_id, conversation_id, expires_at)
   VALUES (?, ?, LEAST(?::timestamptz, now() + make_interval(days => ?)))
@@ -108,8 +109,8 @@ const ADD_OPENING = `INSERT INTO chat_visitor_openings (visitor_id, conversation
   DO UPDATE SET expires_at = GREATEST(chat_visitor_openings.expires_at, EXCLUDED.expires_at)`
 
 const PROVE_CONVERSATION = `UPDATE conversations
-     SET guest_email_proved_at = COALESCE(guest_email_proved_at, now())
-   WHERE id = ?`
+     SET guest_email_proved_at = now()
+   WHERE id = ? AND guest_email_proved_at IS NULL`
 
 export async function openConversationTo(
   trx: TransactionClientContract,

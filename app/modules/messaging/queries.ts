@@ -239,8 +239,9 @@ export async function conversationMessage(
  * message is read through its conversation, in the customer's scope (`whereCustomer`, 07 §4.6,
  * T-SEC-046), so another customer's or another browser's message with the same key is not found,
  * and a conversation that leaves the customer a moment later cannot turn the answer into an
- * error. `conversations_customer_idx`, `conversations_visitor_idx` and `conversations_guest_email_idx`
- * find the customer's conversations, of which the shop's are kept (C3 may give a pair two), and
+ * error. `conversations_customer_idx`, `conversations_visitor_idx`, `conversations_guest_email_idx`
+ * and, for what links in emails have opened, `conversations_pkey` find the customer's
+ * conversations, of which the shop's are kept (C3 may give a pair two), and
  * `conversation_messages_client_key` the message in each.
  */
 export async function repeatedStartMessage(
@@ -450,8 +451,9 @@ export type CustomerConversationRow = {
 
 /*
  * The customer's conversations, newest message first by `(last_message_at, id)`: on
- * `conversations_customer_idx` for a signed-in user, on `conversations_visitor_idx` and
- * `conversations_guest_email_idx` for a guest (`listMyConversations`; docs/06 §6.2, §13.8). The
+ * `conversations_customer_idx` for a signed-in user, on `conversations_visitor_idx`,
+ * `conversations_guest_email_idx` and, for what links in emails have opened, `conversations_pkey`
+ * for a guest (`listMyConversations`; docs/06 §6.2, §13.8). The
  * customer's rule, `whereCustomer`, is in the query itself (07 §4.6, T-SEC-006, T-SEC-046), and
  * `shopSlug`, when given, keeps one shop's, by its current slug in any status (the column is
  * `citext`). `seek` and `last` are as for the messages.
