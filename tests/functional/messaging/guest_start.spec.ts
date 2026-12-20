@@ -165,6 +165,9 @@ async function scene() {
 }
 
 test.group('T-SHOP-019 a guest starts a conversation', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(async () => {
     await setSetting('chat_enabled', true)
   })
@@ -725,7 +728,8 @@ test.group('T-SHOP-019 a guest starts a conversation', (group) => {
 })
 
 test.group('T-SHOP-019 the limits on the conversations a guest starts', (group) => {
-  group.setup(() => {
+  group.setup(async () => {
+    await useJobBoss()
     // A limiter first built inside a test would keep that test's transaction (tests/bootstrap.ts):
     // build the ones the setting test uses, whose `requests` is the setting's, here.
     rateLimiter('chat_start_guest_ip', { requests: 2 })
@@ -904,6 +908,9 @@ test.group('T-SHOP-019 the points of the start limits that are given back', (gro
 test.group(
   'T-SEC-046 a start never reaches another guest’s or another user’s conversation',
   (group) => {
+    group.setup(async () => {
+      await useJobBoss()
+    })
     group.each.setup(async () => {
       await setSetting('chat_enabled', true)
     })

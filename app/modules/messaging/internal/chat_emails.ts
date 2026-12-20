@@ -67,6 +67,9 @@ const SUM_UNPROVED = `SELECT COALESCE(sum(customer_unproved_emails), 0)::int AS 
     WHERE (customer_user_id IS NULL AND guest_email = ? AND guest_email_proved_at IS NULL)
        OR customer_user_id = ?::uuid`
 
+// The nil UUID, which no account has: a binding cannot be null, and `customer_user_id = nil` matches no chat.
+const NO_ACCOUNT = '00000000-0000-0000-0000-000000000000'
+
 export async function countUnprovedEmails(
   trx: TransactionClientContract,
   address: string
@@ -77,7 +80,7 @@ export async function countUnprovedEmails(
   const account = await accountByEmail(address, { client: trx })
   const result = await trx.rawQuery(SUM_UNPROVED, [
     address,
-    account !== null && !account.verified ? account.userId : null,
+    account !== null && !account.verified ? account.userId : NO_ACCOUNT,
   ])
   return result.rows[0].total as number
 }
