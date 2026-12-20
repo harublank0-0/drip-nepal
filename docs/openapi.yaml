@@ -8586,11 +8586,11 @@ paths:
         Actor: a guest browser the database knows, by its `dn_chat` cookie (07 §3.2). The route is
         outside the `auth` group. Checks, in this order: the call limit (`chat_guest` or
         `chat_guest_ip`, 06 §9.1); 401 `UNAUTHENTICATED` with neither a signed-in user nor a known
-        browser, and that 401 sets no cookie; the chat switch (503, as `requestChatCode`); a signed-in user,
-        422 `not_allowed` on `email`; the body (422); then the code. One same 422, with
-        `code_incorrect` on `code`, answers a wrong, expired, used or replaced code, one whose
-        five tries are gone, one another browser asked for, one asked for another email, and any
-        code in a browser that asked for none (07 §3.8).
+        browser, and that 401 sets no cookie; the chat switch (503, as `requestChatCode`); a
+        signed-in user, 422 `not_allowed` on `email`; the body (422); then the code. One same 422,
+        with `code_incorrect` on `code`, answers a wrong, expired, used or replaced code, one
+        whose five tries are gone, one another browser asked for, one asked for another email, and
+        any code in a browser that asked for none (07 §3.8).
         Effects, in one transaction with the browser's row locked: the try is counted before the
         code is compared, and stays counted when it is wrong; the right code is used up, and its
         email becomes the browser's verified email in place of an earlier one, so every guest
@@ -14767,7 +14767,8 @@ components:
 #     tracking-correction variant of `recordFulfillmentEvent` (05 §6.3, 06 §13.8). The other
 #     proposed operations of 06 §13.8 are in `x-pending-operations` (twenty-one since the
 #     consistency review added eight, note 38; twenty-two since the cross-doc check added
-#     `revealUserContact`, note 41).
+#     `revealUserContact`, note 41). Those built since are in `paths` (the courier's, note 44,
+#     and chat's, notes 94 and 99, among them).
 # 10. Permission `platform.payments.review` (proposed, 07 §4.2 and §4.5); `resolveRefundReview`
 #     declares `platform.ledger.adjust` until the product owner approves the new slug.
 # 11. Limiters `mfa`, `payment_return`, `webhook_ip` and the 64 KB webhook body limit (proposed,
@@ -15548,11 +15549,12 @@ components:
 #     that has sent no message yet, and 422 from one that has chatted with another shop.
 # 98. Chat part C3's server side as built (2026-12-19; 06 note 118): `startConversation` also
 #     answers 401 to a known guest browser whose row is gone by the time the start runs.
-# 99. Chat part C3's email code and the move into an account (2026-12-20; 06 note 119), written
-#     before the code: `requestChatCode` and `verifyChatCode` (proposed) are in
-#     `x-pending-operations` and move to `paths` with their routes, in the same pull request.
-#     `startConversation` with `guest` from a browser without a well-formed cookie is 401 and
-#     sets a fresh one, where it worked and set one with its 201; no answer sets the cookie
-#     while chat is off. The descriptions of `startConversation` and `sendMessage` say when a
-#     guest's write takes a conversation over, and those of `logIn` and `confirmEmail` that a
-#     guest's chats move into the account.
+# 99. Chat part C3's email code and the move into an account (2026-12-20; 06 note 119):
+#     `requestChatCode` and `verifyChatCode` (proposed, `x-proposed`, tag Chat) are new in
+#     `paths`, with `RequestChatCodeRequest`, `VerifyChatCodeRequest`,
+#     `ChatCodeRequestedResponse` and `ChatCodeVerifiedResponse`. `startConversation` with
+#     `guest` from a browser without a well-formed cookie is 401 and sets a fresh one, where it
+#     worked and set one with its 201; no answer sets the cookie while chat is off. The
+#     descriptions of `startConversation` and `sendMessage` say when a guest's write takes a
+#     conversation over, and those of `logIn` and `confirmEmail` that a guest's chats move into
+#     the account.
