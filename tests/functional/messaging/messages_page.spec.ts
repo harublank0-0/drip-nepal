@@ -1155,7 +1155,10 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
       /said === 'list_failed' \? \(\s*<Link href="\/messages" className=\{TEXT_LINK\}>\s*\{commonText\('common\.location\.retry'\)\}\s*<\/Link>/
     )
     // Back from the email step closes them onto the button that opened them.
-    assert.match(page, /if \(steps\.step === 'email'\) focusButton\.current = true/)
+    assert.match(
+      page,
+      /if \(steps\.step !== 'email'\) \{[\s\S]{0,80}\}\s*focusButton\.current = true/
+    )
     assert.include(page, 'openButton.current?.focus()')
     // A close: the steps and the email go, the page forgets its chats and reads, and once the dialog is
     // gone it moves the focus and announces.
