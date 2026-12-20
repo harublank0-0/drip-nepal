@@ -61,6 +61,9 @@ export type StepEvent =
   | { type: 'to_email' }
   | { type: 'to_question' }
   | { type: 'type'; change: Partial<Kept> }
+  // Everything forgotten, the email and the box too: the guest's Messages page does it at a right
+  // code and when the chats are closed, so no address stays on a page that is handed on.
+  | { type: 'reset' }
 
 export function stepsAfter(state: Steps, event: StepEvent): Steps {
   switch (event.type) {
@@ -91,6 +94,8 @@ export function stepsAfter(state: Steps, event: StepEvent): Steps {
       return { ...state, step: 'question' }
     case 'type':
       return { ...state, kept: { ...state.kept, ...event.change } }
+    case 'reset':
+      return FIRST_STEPS
   }
 }
 
@@ -435,8 +440,9 @@ export type Refusal = {
 /*
  * Whether an answer is as good as none for a start with `guest` and for a try of a code: the
  * network or a timeout, and a failure of the server (a 502 or a 504 of a proxy arrives as a 5xx
- * after the server may have committed). Chat paused is an answer. Only these two places read it;
- * a press never sends again for one.
+ * after the server may have committed). Chat paused is an answer. Three places read it, a start
+ * with `guest`, a try of a code and the close of the guest's Messages page (`closeShows`); a press
+ * never sends again for one.
  */
 export function gotNoAnswer(answer: 'offline' | Refusal): boolean {
   if (answer === 'offline') return true
@@ -675,4 +681,27 @@ export function closeShows(answer: 'offline' | Refusal): CloseShows {
  */
 export function codeOpened(listed: number): 'opened' | 'none' {
   return listed > 0 ? 'opened' : 'none'
+}
+
+/*
+ * The reads a guest's page makes, in this order, once a right code has opened chats, until one
+ * brings the list: the list again through the refresher, once more, then a visit to `/messages`;
+ * and on a later page of the list (`?cursor=`), where a chat that the code opened, the newest, is
+ * not, the visit to the first page twice. A page that reads none of them says nothing about what
+ * the code did (docs/08 §2.4 "An earlier chat").
+ */
+export type ListAsk = 'read' | 'visit'
+
+export function asksAfterCode(laterPage: boolean): readonly ListAsk[] {
+  return laterPage ? ['visit', 'visit'] : ['read', 'read', 'visit']
+}
+
+/*
+ * Whether a line that the page said about its list (the chats are open, the chats are closed) is
+ * still true of a list that a later read brought: the same chats, in any order. Another list, from
+ * another tab that closed the chats or opened others, makes the line untrue, and it goes.
+ */
+export function lineStands(said: readonly string[], now: readonly string[]): boolean {
+  const ids = new Set(said)
+  return said.length === now.length && now.every((id) => ids.has(id))
 }

@@ -25,25 +25,41 @@ import { createListRefresh } from '@shared/ui/list_refresh'
  * 7; docs/07 §3.4). The shared `chat` prop is in it, so the account tab's dot, or the header's
  * link and its dot, follow; so is the guest page's `can_close` (chat part C3), which the account's
  * page does not have, and a partial reload that names a prop a page does not send reads nothing
- * for it.
+ * for it. An answer that is an error (the 404 page while chat is off, a failure of the server, no
+ * network) is dropped before Inertia sets it as the page (`onHttpException`, `onNetworkError`, as
+ * the seller's inbox reads), so a page that was open stays as it was; the read then brought nothing.
+ * What a read brought, the conversations of its answer, goes to the refresher (`done`), which
+ * hands it to a page that waits for it (`ListRefresh.read`).
  */
 const READ = ['conversations', 'next_cursor', 'can_close', 'chat']
 const LIST_PATH = '/messages'
 
+// The conversations of an answer, or null when the answer is another page (a sign-in, say) and holds none.
+const conversationsOf = (page: { props: Record<string, unknown> }) =>
+  Array.isArray(page.props.conversations)
+    ? (page.props.conversations as CustomerConversation[])
+    : null
+
 export function useListRefresh() {
   const [refresh] = useState(() =>
-    createListRefresh({
+    createListRefresh<CustomerConversation[]>({
       reload: (done) => {
         // Not the list's address any more (a jump in history, a visit that ended elsewhere): read nothing.
         if (window.location.pathname !== LIST_PATH) {
-          done()
+          done(null)
           return
         }
+        let found: CustomerConversation[] | null = null
         router.reload({
           only: READ,
           headers: { 'X-Poll': '1' },
           async: true,
-          onFinish: () => done(),
+          onHttpException: () => false,
+          onNetworkError: () => false,
+          onSuccess: (page) => {
+            found = conversationsOf(page)
+          },
+          onFinish: () => done(found),
         })
       },
     })
@@ -65,24 +81,22 @@ export function useListRefresh() {
 }
 
 /*
- * One read of the list for a page that waits for the answer (chat part C3): the guest's Messages
- * page reads its props after a right code, before it says that a code did not work, and once its
- * chats are closed, and needs what they then hold. It is the read above, once, without `X-Poll`
- * since the guest's own press asked for it, and it answers the conversations the page now holds,
- * or null when the read failed or the page is not the list's address.
+ * A visit to the first page of the list, which keeps the page's state (the steps, the line above
+ * the list) and its scroll, and answers the conversations it holds, or null when it failed. The
+ * guest's page makes it where a plain read cannot say what a right code opened: after two reads
+ * that failed, and on a later page of the list, where the chat that the code opened, the newest, is
+ * not. An error answer is dropped before it can take the page's place, as for the read above.
  */
-export function readList(): Promise<CustomerConversation[] | null> {
+export function visitList(): Promise<CustomerConversation[] | null> {
   return new Promise((resolve) => {
-    if (window.location.pathname !== LIST_PATH) {
-      resolve(null)
-      return
-    }
     let found: CustomerConversation[] | null = null
-    router.reload({
-      only: READ,
-      async: true,
+    router.visit(LIST_PATH, {
+      preserveState: true,
+      preserveScroll: true,
+      onHttpException: () => false,
+      onNetworkError: () => false,
       onSuccess: (page) => {
-        found = page.props.conversations as CustomerConversation[]
+        found = conversationsOf(page)
       },
       onFinish: () => resolve(found),
     })

@@ -16,6 +16,7 @@ import {
   codeFits,
   emailFits,
   announcesNotice,
+  asksAfterCode,
   closeShows,
   codeOpened,
   conversationToOpen,
@@ -30,6 +31,7 @@ import {
   guestShows,
   heldAfter,
   heldOf,
+  lineStands,
   nameFits,
   newChatThere,
   readsBeforeNo,
@@ -247,6 +249,28 @@ test.group('T-UI-075 what each step keeps', () => {
   test('T-UI-075 a new window starts empty, at the question', ({ assert }) => {
     assert.deepEqual(FIRST_STEPS.kept, { name: '', email: '', ageConfirmed: false })
     assert.equal(FIRST_STEPS.step, 'question')
+  })
+
+  test('T-UI-075 a reset forgets everything, the email and the box too, from every step: the page of a borrowed device keeps no address', ({
+    assert,
+  }) => {
+    // Typed in step 2, carried to steps 3 and 4: where the guest's Messages page ends the steps.
+    for (const events of [
+      [...typed],
+      [{ type: 'send' } as StepEvent, ...typed],
+      [...typed, { type: 'continue' } as StepEvent],
+      [...typed, { type: 'continue' } as StepEvent, { type: 'asked' } as StepEvent],
+      [...typed, { type: 'continue' } as StepEvent, { type: 'have_code' } as StepEvent],
+    ]) {
+      const before = walk(events)
+      assert.equal(before.kept.email, 'sita@example.com')
+      assert.deepEqual(stepsAfter(before, { type: 'reset' }), FIRST_STEPS)
+    }
+    // After it the steps start as a new page's do: the next press finds no address in the field.
+    const again = walk([...typed, { type: 'reset' }, { type: 'continue' }])
+    assert.equal(again.step, 'email')
+    assert.deepEqual(again.kept, { name: '', email: '', ageConfirmed: false })
+    assert.equal(again.emailFrom, 'question')
   })
 
   test('T-UI-075 after the window closes the launcher keeps the question with its ID, and nothing else', ({
@@ -1043,6 +1067,30 @@ test.group('T-UI-075 the guest’s Messages page: what a close says and what a c
     assert.equal(codeOpened(0), 'none')
   })
 
+  test('T-UI-075 after a right code the page asks the refresher, again, then visits /messages, and on a later page visits the first page twice', ({
+    assert,
+  }) => {
+    assert.deepEqual(asksAfterCode(false), ['read', 'read', 'visit'])
+    // A chat the code opened is the newest, so a later page does not hold it: only the first page does.
+    assert.deepEqual(asksAfterCode(true), ['visit', 'visit'])
+    // Each list is bounded, so a page that cannot read stops asking.
+    assert.isAtMost(asksAfterCode(false).length, 3)
+    assert.isAtMost(asksAfterCode(true).length, 3)
+  })
+
+  test('T-UI-075 a line about the list stands against a list with the same chats in any order, and goes with another', ({
+    assert,
+  }) => {
+    assert.isTrue(lineStands([], []), 'closed here, and still nothing')
+    assert.isTrue(lineStands(['a', 'b'], ['b', 'a']), 'the same chats, another order')
+    // Another tab closed the chats: "open on this device" has nothing to say any more.
+    assert.isFalse(lineStands(['a', 'b'], []))
+    // Another tab opened one: "closed on this device" is not true of this list.
+    assert.isFalse(lineStands([], ['a']))
+    assert.isFalse(lineStands(['a', 'b'], ['a', 'c']))
+    assert.isFalse(lineStands(['a'], ['a', 'a']), 'a list that repeats one is not the same list')
+  })
+
   test('T-UI-075 the close is pressed as a send is: a 403 goes once more after one read, a second 403 is given back, and none of it says that the browser keeps no cookies', async ({
     assert,
   }) => {
@@ -1251,13 +1299,16 @@ test.group('T-UI-075 the wiring of the steps', () => {
   test('T-UI-075 each step heading takes focus when it shows', ({ assert }) => {
     for (const path of ['components/chat/guest_details.tsx', 'components/chat/continue_chat.tsx']) {
       const source = read(path)
-      assert.match(source, /<h3 ref=\{heading\} tabIndex=\{-1\}/, path)
+      // Step 2's heading is an `h3`; the email and code steps take their level from the caller.
+      assert.match(source, /<(h3|Heading) ref=\{heading\} tabIndex=\{-1\}/, path)
       assert.match(source, /heading\.current\?\.focus\(\)/, path)
     }
-    // Continue has two headings, one for each of its forms.
+    // Continue has two headings, one for each of its forms, at the level the caller says: `h3`
+    // under the window's title, `h2` under the guest's page's `h1`, so no level is skipped.
     const cont = read('components/chat/continue_chat.tsx')
-    assert.equal(cont.match(/<h3 ref=\{heading\} tabIndex=\{-1\}/g)?.length, 2)
+    assert.equal(cont.match(/<Heading ref=\{heading\} tabIndex=\{-1\}/g)?.length, 2)
     assert.equal(cont.match(/heading\.current\?\.focus\(\)/g)?.length, 2)
+    assert.include(cont, "headingLevel = 'h3'")
   })
 
   test('T-UI-075 back at the question the focus goes to the field, the text in its place, or the heading', ({

@@ -61,7 +61,11 @@ import {
  * - The sources are read for what no render here can show: neither page follows a live channel
  *   (R14), never links the shop's page `shop.url`, which does not exist yet, and draws a row as
  *   one `ChatLauncher` of the row variant; the phone menu's entry is in the account links both
- *   menus share; the guest's page loads its steps and its confirmation on a press (T-UI-012).
+ *   menus share; the guest's page loads its steps and its confirmation on a press, and renders
+ *   the confirmation only once loaded (T-UI-012); it reads through the one refresher, forgets its
+ *   chats at a close until a read that started after it has succeeded, and ends its steps and the
+ *   email they kept at a close and at a right code (the rules are `list_refresh.spec.ts` and
+ *   `guest_chat.spec.ts`).
  *
  * Conversations are written straight into the tables, as the reads' spec does, since the
  * operations that start them are `start_and_send.spec.ts`'s. The limiter keys the customers make
@@ -1056,7 +1060,7 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
     assert.isBelow(controller.indexOf('chatEnabled()'), controller.indexOf('ctx.auth.user'))
   })
 
-  test('T-UI-012 the guest’s page loads the steps and the confirmation on a press, and imports no dialog, no form library and none of the steps statically', async ({
+  test('T-UI-012 the guest’s page loads the steps and the confirmation on a press, before it renders them, and imports no dialog, no form library and none of the steps statically', async ({
     assert,
   }) => {
     const page = code(await read('inertia/pages/storefront/messages.tsx'))
@@ -1065,13 +1069,24 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
       page,
       /^import (?!type )[^\n]*(continue_chat|close_chats_dialog|guest_details|guest_links|confirm_dialog|alert-dialog|@tanstack\/react-form|use_chat_conversation|chat_launcher)/m
     )
-    assert.include(page, "import('~/components/chat/continue_chat')")
-    assert.include(page, "lazy(() => import('~/components/chat/close_chats_dialog'))")
+    assert.include(page, "const loadSteps = () => import('~/components/chat/continue_chat')")
+    assert.include(page, "const loadClose = () => import('~/components/chat/close_chats_dialog')")
+    assert.include(page, 'const CloseChatsDialog = lazy(loadClose)')
     // The steps are loaded by the press, before they replace the button, so a failed load leaves the page as it was.
     assert.match(
       page,
       /void loadSteps\(\)\.then\(\s*\(\) => \{\s*setLoading\(false\)\s*go\(\{ type: 'to_email' \}\)/
     )
+    // So is the confirmation: it is rendered (`closeWanted`) only by the callback of the load, and a
+    // chunk that is gone is announced and shown, with the page as it was, where a lazy component
+    // that failed to load would throw while rendering and take the page away.
+    assert.equal(page.match(/setCloseWanted\(true\)/g)?.length, 1)
+    assert.match(
+      page,
+      /void loadClose\(\)\.then\(\s*\(\) => \{\s*setCloseLoading\(false\)\s*setCloseWanted\(true\)\s*setCloseOpen\(true\)\s*\},\s*\(\) => \{\s*setCloseLoading\(false\)\s*say\('close_failed', null\)\s*announce\(SAID_TEXT\.close_failed\(\), 'assertive'\)/
+    )
+    assert.include(page, 'aria-busy={closeLoading || undefined}')
+    assert.include(page, 'aria-busy={loading || undefined}')
     // The dialog is the one place of the guest's chat code that names the confirmation.
     assert.match(
       code(await read('inertia/components/chat/close_chats_dialog.tsx')),
@@ -1081,7 +1096,7 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
     assert.include(page, "import { t } from '~/lib/chat_text'")
   })
 
-  test('T-SHOP-016 the guest’s page reads again after a code and after a close, and compares a try that got no answer with the chats it listed when the steps opened', async ({
+  test('T-SHOP-016 the guest’s page reads through the refresher after a code and after a close, and compares a try that got no answer with the chats it listed when the steps opened', async ({
     assert,
   }) => {
     const page = code(await read('inertia/pages/storefront/messages.tsx'))
@@ -1089,30 +1104,101 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
     assert.include(page, 'useReducer(stepsAfter, FIRST_STEPS)')
     assert.include(page, "place={{ where: 'messages' }}")
     assert.include(page, 'checkOpened={opened}')
+    assert.match(page, /before\.current = idsOf\(listed\)/)
     assert.match(
       page,
-      /before\.current = conversations\.map\(\(conversation\) => conversation\.id\)/
+      /async function opened\(\) \{\s*const now = await refresh\.read\(\)\s*return now !== null && newChatThere\(\{ before: before\.current, now: idsOf\(now\) \}\)/
     )
-    assert.match(page, /newChatThere\(\{ before: before\.current, now: now\.map\(/)
-    // A right code: the heading has the focus, the steps close, the page reads and says what it found.
+    // A right code: the heading has the focus, the steps close and forget the email, and the page reads.
     assert.match(
       page,
-      /function verified\(\) \{\s*heading\.current\?\.focus\(\)\s*go\(\{ type: 'to_question' \}\)[\s\S]*?readList\(\)[\s\S]*?codeOpened\(now\.length\)[\s\S]*?announce\(SAID_TEXT\[kind\]\(\)\)/
+      /function verified\(\) \{\s*heading\.current\?\.focus\(\)\s*go\(\{ type: 'reset' \}\)\s*unsay\(\)\s*void settle\(\)\s*\}/
+    )
+    // It asks as `asksAfterCode` says: the refresher's read, once more, then a visit to `/messages`, or two visits on a later page.
+    assert.match(
+      page,
+      /for \(const ask of asksAfterCode\(onLaterPage\)\) \{\s*now = await \(ask === 'read' \? refresh\.read\(\) : visitList\(\)\)\s*if \(now !== null\) break\s*\}/
+    )
+    assert.match(
+      page,
+      /if \(now === null\) return\s*[\s\S]*?setForgotten\(null\)[\s\S]*?codeOpened\(now\.length\)/
     )
     // Back from the email step closes them onto the button that opened them.
     assert.match(page, /if \(steps\.step === 'email'\) focusButton\.current = true/)
     assert.include(page, 'openButton.current?.focus()')
-    // A close: the page reads again, shows the line, and once the dialog is gone moves the focus and announces.
-    assert.match(page, /onClosed=\{\(\) => \{\s*setSaid\('closed'\)\s*void readList\(\)/)
+    // A close: the steps and the email go, the page forgets its chats and reads, and once the dialog is
+    // gone it moves the focus and announces.
+    assert.match(
+      page,
+      /function closed\(\) \{\s*go\(\{ type: 'reset' \}\)\s*setForgotten\(refresh\.reads\(\)\)\s*say\('closed', \[\]\)\s*void refresh\.read\(\)\s*\}/
+    )
+    assert.include(page, 'onClosed={closed}')
     assert.match(
       page,
       /afterClosed=\{\(\) => \{\s*heading\.current\?\.focus\(\)\s*announce\(SAID_TEXT\.closed\(\)\)/
     )
-    // The list refresh and the one-off read name the same props, `can_close` among them.
+    // Neither a read of its own nor a second `router.reload`: the page asks the refresher.
+    assert.notMatch(page, /router\.|readList/)
+    // The list refresh names the props once, `can_close` among them, and the page's visit is the other use.
     const hook = code(await read('inertia/hooks/use_list_refresh.ts'))
     assert.include(hook, "const READ = ['conversations', 'next_cursor', 'can_close', 'chat']")
-    assert.equal(hook.match(/only: READ/g)?.length, 2)
-    assert.include(hook, 'export function readList()')
+    assert.equal(hook.match(/router\.reload\(/g)?.length, 1)
+    assert.notInclude(hook, 'readList')
+    assert.include(hook, 'export function visitList()')
+  })
+
+  test('T-SHOP-016 a page that closed the chats shows none until a read that started after the close has succeeded, and the line above the list goes with a list it does not describe', async ({
+    assert,
+  }) => {
+    const page = code(await read('inertia/pages/storefront/messages.tsx'))
+    // Nothing of the chats is drawn while forgotten: no rows, no intro, no close button, no next page.
+    assert.include(page, 'const forgot = forgotten !== null')
+    assert.include(page, 'const listed = forgot ? [] : conversations')
+    assert.include(page, 'const closable = canClose && !forgot')
+    assert.match(page, /<ConversationList\s+conversations=\{listed\}/)
+    assert.include(page, '<ListPages next={forgot ? null : next} onLaterPage={onLaterPage} />')
+    assert.match(page, /\{closable \? \(/)
+    // It forgets at the 204, with the number of reads that had started, and trusts only a read after it.
+    assert.match(
+      page,
+      /refresh\.onRead\(\(read\) => \{\s*if \(read\.result === null\) return\s*setForgotten\(\(mark\) => \(mark !== null && freshAfter\(mark, read\) \? null : mark\)\)/
+    )
+    // The line about a list stands only against a read that came after it.
+    assert.match(
+      page,
+      /line !== null && read\.number > line\.mark && !lineStands\(line\.ids, idsOf\(read\.result\)\)/
+    )
+    // The refresher's reads and the page's visit drop an error answer before it can take the page's place.
+    const hook = code(await read('inertia/hooks/use_list_refresh.ts'))
+    assert.equal(hook.match(/onHttpException: \(\) => false/g)?.length, 2)
+    assert.equal(hook.match(/onNetworkError: \(\) => false/g)?.length, 2)
+    assert.include(hook, 'createListRefresh<CustomerConversation[]>')
+    assert.include(hook, 'onFinish: () => done(found)')
+  })
+
+  test('T-SHOP-016 the steps’ headings are h2 under the guest’s h1 and h3 in the window, and both pages draw the links between their pages with one component', async ({
+    assert,
+  }) => {
+    const page = code(await read('inertia/pages/storefront/messages.tsx'))
+    assert.include(page, 'headingLevel="h2"')
+    const steps = code(await read('inertia/components/chat/continue_chat.tsx'))
+    assert.include(steps, "headingLevel = 'h3'")
+    assert.include(steps, "export type HeadingLevel = 'h2' | 'h3'")
+    assert.equal(steps.match(/<Heading ref=\{heading\} tabIndex=\{-1\}/g)?.length, 2)
+    assert.notMatch(steps, /<h3\b/)
+    // The window passes no level, so it keeps its `h3` under the dialog's title.
+    assert.notInclude(code(await read('inertia/components/chat/chat_window.tsx')), 'headingLevel')
+    for (const path of [
+      'inertia/pages/account/messages.tsx',
+      'inertia/pages/storefront/messages.tsx',
+    ]) {
+      const source = code(await read(path))
+      assert.include(source, '<ListPages next=', path)
+      assert.notInclude(source, 'chat.list.older', path)
+    }
+    const pages = code(await read('inertia/components/chat/list_pages.tsx'))
+    assert.include(pages, "t('chat.list.older')")
+    assert.include(pages, "t('chat.list.newest')")
   })
 
   test('T-SHOP-016 a row shows its date until the page has hydrated: "Today", "Yesterday" and the clock are asked only after `useHydrated` says so', async ({
@@ -1306,7 +1392,7 @@ test.group('T-SHOP-016 the Messages tab of the account pages (R19)', (group) => 
     // Another address ends the run at once, before any read is made.
     assert.match(
       hook,
-      /if \(window\.location\.pathname !== LIST_PATH\) \{\s*done\(\)\s*return\s*\}\s*router\.reload/
+      /if \(window\.location\.pathname !== LIST_PATH\) \{\s*done\(null\)\s*return\s*\}\s*let found: CustomerConversation\[\] \| null = null\s*router\.reload/
     )
     assert.include(hook, 'refresh.start()')
     assert.include(hook, 'refresh.stop()')

@@ -198,9 +198,11 @@ export default class InertiaMiddleware extends BaseInertiaMiddleware {
      * browser's Inertia history, so a logout the client did not start (a
      * forced logout, a session revoked elsewhere) leaves no encrypted page
      * readable through Back. Harmless for guests, whose pages are not
-     * encrypted except the checkout pages (`/checkout`, R1-S part 4g): a new
-     * key at each of their renders only makes Back read such a page from the
-     * server again, which it does anyway, since they are never stored.
+     * encrypted except the checkout pages (`/checkout`, R1-S part 4g), the
+     * tracking pages and the Messages page (`/track`, `/messages`, chat part
+     * C3): a new key at each of their renders only makes Back read such a page
+     * from the server again, which it does anyway, since they are never
+     * stored.
      * share() runs while the page object is built, before the
      * adapter reads the flag. Adapter 5 also puts `inertia.clear_history`
      * in the session, which the same render pulls again: a guest's render

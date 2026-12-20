@@ -7,6 +7,7 @@ import db from '@adonisjs/lucid/services/db'
 import transmit from '@adonisjs/transmit/services/main'
 import { runtime } from '#config/runtime'
 import { conversationChannel, newChatToken } from '#modules/messaging/queries'
+import { liveStreamOpener } from '#modules/platform/live_streams'
 import { clientNetwork, rateLimiter, rateLimitKey } from '#modules/platform/rate_limits'
 import { resetChatEnabledCache } from '#modules/platform/settings'
 import {
@@ -25,6 +26,7 @@ import {
   type ChatGuest,
 } from '#tests/support/chat_guests'
 import { customer, forgetMade, setSetting, visitor } from '#tests/support/checkout'
+import { forgetKeys } from '#tests/support/identity'
 import { useJobBoss } from '#tests/support/jobs'
 import { activeShop } from '#tests/support/listings'
 import { chatSwitchedOn, withStream } from '#tests/support/live'
@@ -208,6 +210,20 @@ test.group('T-SEC-046 closeGuestChats', (group) => {
       },
       { headers: a.headers }
     )
+
+    // A new stream with the old cookie is refused: the cookie names nobody, so no opener is known and the
+    // event stream answers the empty 400, as it does for a visitor with no cookie.
+    const uid = randomUUID()
+    try {
+      const opened = await a.client.browser.request(`/__transmit/events?uid=${uid}`, {
+        headers: { 'X-Forwarded-For': a.client.ip, 'Accept': 'text/event-stream', ...a.headers },
+      })
+      assert.equal(opened.status, 400)
+      assert.equal(await opened.text(), '')
+      assert.isNull(liveStreamOpener(uid))
+    } finally {
+      await forgetKeys('live_ip', clientNetwork(a.client.ip))
+    }
 
     const startBody = {
       shop_slug: shop.slug,

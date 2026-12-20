@@ -61,6 +61,8 @@ import { BackButton, FailureAlert, fieldTexts, SignInLink } from '~/components/c
  *   request for a code say that the browser keeps no cookies.
  * - A notice above a button is a `role="alert"`. "Chats in your account show once you sign in." is
  *   shown in the window only, since the Messages page has its line of its own (`place`).
+ * - The headings are `h3` under the window's title and `h2` under the Messages page's `h1`
+ *   (`headingLevel`), so no level is skipped (docs/08 §9, SC 1.3.1).
  */
 const WRITE_TIMEOUT_MS = 30_000
 
@@ -79,6 +81,8 @@ type Answer =
   | { kind: 'done' }
   | { kind: 'fields'; messages: Partial<Record<FieldName, FieldMessage>> }
   | { kind: 'other' }
+
+export type HeadingLevel = 'h2' | 'h3'
 
 // Where the component is: the chat window, which shows the sign-in line, or the guest's Messages page.
 export type ContinuePlace =
@@ -99,6 +103,7 @@ export function ContinueChat({
   onVerified,
   onBack,
   onBusy,
+  headingLevel = 'h3',
 }: {
   step: Extract<GuestStep, 'email' | 'code'>
   // How step 4 was opened: after a request for a code, or by "I already have a code".
@@ -120,6 +125,8 @@ export function ContinueChat({
   onBack: () => void
   // A request of the steps runs, so the caller's Back and Escape wait for it.
   onBusy?: (busy: boolean) => void
+  // The level of each step's heading: under the window's title, or under a page's `h1`.
+  headingLevel?: HeadingLevel
 }) {
   const ask = useApiMutation({ signInOnUnauthenticated: false })
   const open = useApiMutation({ signInOnUnauthenticated: false })
@@ -273,6 +280,7 @@ export function ContinueChat({
         onAsked={onAsked}
         onHaveCode={onHaveCode}
         signInLine={signInLine}
+        level={headingLevel}
       />
     )
   }
@@ -289,6 +297,7 @@ export function ContinueChat({
       tryCode={tryCode}
       onAsked={onAsked}
       signInLine={signInLine}
+      level={headingLevel}
     />
   )
 }
@@ -305,6 +314,7 @@ function EmailForm({
   onAsked,
   onHaveCode,
   signInLine,
+  level,
 }: {
   email: string
   onEmail: (email: string) => void
@@ -317,7 +327,9 @@ function EmailForm({
   onAsked: () => void
   onHaveCode: () => void
   signInLine: ReactNode
+  level: HeadingLevel
 }) {
+  const Heading = level
   const heading = useRef<HTMLHeadingElement>(null)
   const report = useErrorReport([{ name: 'email', id: 'guest-chat-code-email' }])
 
@@ -366,9 +378,9 @@ function EmailForm({
       }}
     >
       <BackButton busy={busy} onBack={onBack} />
-      <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold">
+      <Heading ref={heading} tabIndex={-1} className="text-lg font-semibold">
         {t('chat.code.email_heading')}
-      </h3>
+      </Heading>
       <p className="text-sm">{t('chat.code.email_body')}</p>
       <ErrorSummary form={form} summary={report.summary} summaryRef={report.summaryRef} />
       <form.Field
@@ -437,6 +449,7 @@ function CodeForm({
   tryCode,
   onAsked,
   signInLine,
+  level,
 }: {
   email: string
   codeKind: 'asked' | 'have'
@@ -449,7 +462,9 @@ function CodeForm({
   tryCode: (email: string, code: string) => Promise<Answer>
   onAsked: () => void
   signInLine: ReactNode
+  level: HeadingLevel
 }) {
+  const Heading = level
   const heading = useRef<HTMLHeadingElement>(null)
   const report = useErrorReport([{ name: 'code', id: 'guest-chat-code' }])
   // "Send a new code" has been answered: the status line says so, politely.
@@ -507,9 +522,9 @@ function CodeForm({
       }}
     >
       <BackButton busy={busy} onBack={onBack} />
-      <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold">
+      <Heading ref={heading} tabIndex={-1} className="text-lg font-semibold">
         {t('chat.code.heading')}
-      </h3>
+      </Heading>
       <p className="text-sm">
         {around.before}
         <strong className="font-semibold [overflow-wrap:anywhere]">{shown}</strong>
