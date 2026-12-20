@@ -199,11 +199,12 @@ test.group('T-SEC-046 closeGuestChats', (group) => {
         assert.equal(followed.status, 204, followed.text)
         assert.equal(await statusOf(closeAs(a, a.token)), 204)
 
-        // The stream it opened while it was known follows nothing more.
+        // The stream it opened while it was known may follow nothing new. What it followed already it
+        // hears until it ends, at its maximum age at the latest, and that is IDs only (07 §4.8).
         const refused = await stream.subscribe(channel)
         assert.equal(refused.status, 400, refused.text)
         assert.equal(refused.text, '')
-        assert.notInclude(transmit.getSubscribersFor(channel), stream.uid)
+        assert.include(transmit.getSubscribersFor(channel), stream.uid)
       },
       { headers: a.headers }
     )

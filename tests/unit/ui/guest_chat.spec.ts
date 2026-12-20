@@ -1562,7 +1562,10 @@ test.group('T-UI-075 the wiring of the steps', () => {
     assert.include(hook, 'newChatThere({')
     assert.include(hook, 'before: [...seenRows.current]')
     // What the code found is told even when it found nothing, and a retried read tells it as well.
-    assert.match(hook, /setNotice\(emptyNotice\(\)\)\s*setPhase\('ready'\)\s*return 'none'/)
+    assert.match(
+      hook,
+      /setNotice\(emptyNotice\(\)\)\s*setNoticeListShown\(false\)\s*setPhase\('ready'\)\s*return 'none'/
+    )
     assert.include(hook, "dropChat(during === 'refresh' ? lostNotice : emptyNotice())")
   })
 
