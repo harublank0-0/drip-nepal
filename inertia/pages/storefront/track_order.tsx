@@ -9,19 +9,23 @@ import { OrderTrackingView, type TrackedOrder } from '~/components/track/order_t
  * and 2; 01 §4.7; R1-S part 5a): where an order is, for the signed-in customer
  * whose order it is or for the guest whose session found it with its number and
  * mobile number. Server-rendered in the storefront layout, `noindex`. The page
- * renders; `OrderTrackingView` does the work.
+ * renders; `OrderTrackingView` does the work. Beside `order` it has `shops_active`, which says
+ * for each package's shop whether it takes chats, and the shared `chat` prop's switch, for the
+ * Chat button of each package (chat part C3).
  */
 type Props = InertiaProps<{
   order: TrackedOrder
+  // Whether each package's shop takes chats, by the shop's slug: a boolean, never the shop's status.
+  shops_active: Record<string, boolean>
   seo: { canonical: string }
 }>
 
-export default function TrackOrderPage({ order, seo }: Props) {
+export default function TrackOrderPage({ order, shops_active, seo, chat }: Props) {
   return (
     <>
       <Head title={t('track.view.title')} />
       <PageSeo canonical={seo.canonical} noindex />
-      <OrderTrackingView order={order} />
+      <OrderTrackingView order={order} shopsActive={shops_active} chatEnabled={chat.enabled} />
     </>
   )
 }

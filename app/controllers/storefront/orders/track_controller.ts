@@ -8,7 +8,10 @@ import {
 } from '#controllers/support/guest_orders'
 import { DomainError } from '#exceptions/domain_error'
 import { isGuestOrder, trackedOrder, verifyOrderLink } from '#modules/orders/queries'
-import { trackedOrderJson } from '#transformers/orders/tracked_order_transformer'
+import {
+  trackedOrderJson,
+  trackedShopsActiveJson,
+} from '#transformers/orders/tracked_order_transformer'
 
 /*
  * The order-tracking pages (docs/08 §2.2; 02 J-07 steps 1 and 2; 01 §4.7; 07 §4.6;
@@ -41,7 +44,10 @@ import { trackedOrderJson } from '#transformers/orders/tracked_order_transformer
  *   an unknown one. A number of the wrong shape never reaches this controller:
  *   the route's pattern answers 404 for it.
  *   `order`: the order's snapshots, shipment and timeline (`trackedOrderJson`),
- *   never the recipient's name, street, phone or email; `seo`: the canonical URL.
+ *   never the recipient's name, street, phone or email; `shops_active`
+ *   (`trackedShopsActiveJson`), whether each package's shop takes chats, by the shop's slug, for
+ *   the Chat button of its package (docs/08 "Chat on these pages"), to the order's account and to a
+ *   guest alike and never the shop's status; `seo`: the canonical URL.
  * - `open`, `/track/open/{token}` (R1-S part 5b): the signed link of a guest's
  *   order-placed email (01 §4.7; `orders/domain/order_link.ts`), which opens the
  *   order's tracking page in any browser. Its answers carry the token in their
@@ -105,6 +111,7 @@ export default class TrackController {
     if (!order) throw new DomainError('NOT_FOUND')
     return ctx.inertia.render('storefront/track_order', {
       order: trackedOrderJson(order),
+      shops_active: trackedShopsActiveJson(order),
       seo: { canonical: `${appUrl}/track/${order.number}` },
     })
   }

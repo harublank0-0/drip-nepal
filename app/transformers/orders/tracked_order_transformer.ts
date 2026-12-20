@@ -29,6 +29,10 @@ import { shipmentStageOf } from '#shared/ui/order_tracking'
  *   makes the same promise with a CHECK; this is the second lock).
  * - `events`: the `customer` rows of `order_events`, oldest first: `type`, `at` and
  *   the number of the shop order it concerns (null for an order-level event).
+ * - `shop_slug` (chat part C3): the shop's slug now, which the package's Chat button asks about. The
+ *   order-complete page shares the rest of the package (`confirmationShopOrderJson`) and does not
+ *   have it: it carries no Chat button. Whether the shop takes chats is the page's own prop,
+ *   `shops_active` (`trackedShopsActiveJson`); no status is a member of the order.
  */
 const httpsOnly = (url: string | null) => (url !== null && url.startsWith('https://') ? url : null)
 
@@ -49,6 +53,7 @@ export function trackedOrderJson(order: TrackedOrder, now: Date = new Date()) {
     ...orderHeadJson(order),
     shop_orders: order.shopOrders.map((shopOrder) => ({
       ...confirmationShopOrderJson(order.paymentMethod, shopOrder, now),
+      shop_slug: shopOrder.shopSlug,
       status: shopOrder.status,
       shipment: shipmentJson(shopOrder.shipment),
       ...cancellationJson(shopOrder),
@@ -59,4 +64,18 @@ export function trackedOrderJson(order: TrackedOrder, now: Date = new Date()) {
       shop_order_number: event.shopOrderNumber,
     })),
   }
+}
+
+/*
+ * The `shops_active` prop of `/track/{orderNumber}` (docs/08 §2.2, "Chat on these pages",
+ * `chatEntryVisible`, `T-UI-072`; chat part C3): for each package's shop, by the shop's slug,
+ * whether it takes chats (it is `active`). A boolean and never the status: a customer may not learn
+ * whether a shop is suspended, closed or not yet open (docs/07 §4.4, docs/06 §13.8), so this is
+ * where the status is turned into the one fact the page may have, as the account order page's
+ * `shopsActiveJson` does. An order has one package for each shop, so the slug names a package's shop.
+ */
+export function trackedShopsActiveJson(order: TrackedOrder): Record<string, boolean> {
+  return Object.fromEntries(
+    order.shopOrders.map((shopOrder) => [shopOrder.shopSlug, shopOrder.shopStatus === 'active'])
+  )
 }

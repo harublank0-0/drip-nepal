@@ -670,6 +670,10 @@ export async function orderConfirmation(
  *   the status, the courier's name, the tracking number and link, and the
  *   shipped and delivered times. The status is the row's own; the page's
  *   transformer reduces it to what the customer is told.
+ * - The shop's slug and status are the shop's now (`shopsOfShopOrders`, one read for the page's shop
+ *   orders): the slug names each package's Chat button, and the status is turned into the one fact
+ *   the page may have, whether the shop takes chats (`trackedShopsActiveJson`), as the account order
+ *   page does (`shopsActiveJson`); the status itself never reaches the page (07 §4.4).
  * - The timeline is the order's `order_events` with `visibility = 'customer'`
  *   (04a §11.4), except the parent's own `order.status_changed` (`UNLISTED_CUSTOMER_EVENTS`),
  *   oldest first (`created_at`, then `id`, which follows time):
@@ -691,6 +695,10 @@ export type TrackedShipment = {
 
 export type TrackedShopOrder = OrderConfirmationShopOrder & {
   shipment: TrackedShipment | null
+  // The shop's slug now, which names the package's Chat button, and its status now, which only
+  // `trackedShopsActiveJson` reads, to tell the page whether the shop takes chats (07 §4.4).
+  shopSlug: string
+  shopStatus: string
 }
 
 export type TrackedEvent = {
@@ -783,6 +791,20 @@ async function customerEventsOf(client: Reader, orderId: string): Promise<Tracke
   }))
 }
 
+// The shop of each shop order as it is now: its slug and status, by the shop order's ID.
+async function shopsOfShopOrders(
+  client: Reader,
+  shopOrderIds: string[]
+): Promise<Map<string, { slug: string; status: string }>> {
+  if (shopOrderIds.length === 0) return new Map()
+  const rows: { shop_order_id: string; slug: string; status: string }[] = await client
+    .from('shop_orders as so')
+    .join('shops as s', 's.id', 'so.shop_id')
+    .whereIn('so.id', shopOrderIds)
+    .select('so.id as shop_order_id', 's.slug', 's.status')
+  return new Map(rows.map((row) => [row.shop_order_id, { slug: row.slug, status: row.status }]))
+}
+
 export async function trackedOrder(
   number: string,
   owner: { customerUserId: string | null },
@@ -792,16 +814,22 @@ export async function trackedOrder(
   const order = await ownedOrderHead(client, number, owner)
   if (!order) return null
   const shopOrders = await shopOrdersOf(client, order.id, { page: true })
-  const shipments = await liveShipmentsByShopOrder(
-    client,
-    shopOrders.map((shopOrder) => shopOrder.id)
-  )
+  const ids = shopOrders.map((shopOrder) => shopOrder.id)
+  const shipments = await liveShipmentsByShopOrder(client, ids)
+  const shops = await shopsOfShopOrders(client, ids)
   return {
     ...order.head,
-    shopOrders: shopOrders.map((shopOrder) => ({
-      ...shopOrder,
-      shipment: shipments.get(shopOrder.id) ?? null,
-    })),
+    shopOrders: shopOrders.map((shopOrder) => {
+      const shop = shops.get(shopOrder.id)
+      // The foreign key makes a shop order's shop always there.
+      if (!shop) throw new InvariantViolation('the shop of a shop order was not found')
+      return {
+        ...shopOrder,
+        shipment: shipments.get(shopOrder.id) ?? null,
+        shopSlug: shop.slug,
+        shopStatus: shop.status,
+      }
+    }),
     events: await customerEventsOf(client, order.id),
   }
 }

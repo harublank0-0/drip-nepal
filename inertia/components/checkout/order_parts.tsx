@@ -29,7 +29,7 @@ import { cn } from '~/lib/utils'
  *   "within" when it starts at 0). A package the shop rejected or that was
  *   cancelled says so instead of the cash, the deadline and the estimate. The
  *   tracking page adds `lead`, the package's progress and shipment, above the
- *   lines.
+ *   lines, and `firstLink`, its Chat button, first in the row of the shop's links.
  * - `OrderTotals`: the delivery district when known and the grand total, which says
  *   "to pay in cash" only for cash on delivery with no package cancelled, since a
  *   cancelled package is not paid for.
@@ -77,10 +77,14 @@ export type ConfirmedOrder = ConfirmedOrderHead & {
 export function ShopOrderBlock({
   shopOrder,
   lead,
+  firstLink,
 }: {
   shopOrder: ConfirmedShopOrder
   // Above the lines: the package's progress and shipment (the tracking page).
   lead?: ReactNode
+  // The button that comes first in the row of the shop's links (the tracking page's Chat button),
+  // built by the caller, so this block imports no module of it and the order-complete page has none.
+  firstLink?: ReactNode
 }) {
   const headingId = `package-${shopOrder.number}`
   return (
@@ -98,6 +102,7 @@ export function ShopOrderBlock({
             social={shopOrder.shop_social}
             shop={shopOrder.shop_name}
             message={shopText('common.shop_links.about_order', { number: shopOrder.number })}
+            chat={firstLink}
           />
         </CardHeader>
         <CardContent className="flex flex-col gap-4">

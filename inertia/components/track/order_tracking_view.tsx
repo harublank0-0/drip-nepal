@@ -1,5 +1,6 @@
 import { ExternalLinkIcon } from 'lucide-react'
 import { formatDateTime } from '@shared/format/date'
+import { chatEntryVisible } from '@shared/ui/chat_entry'
 import {
   orderProgress,
   type ShipmentStage,
@@ -7,6 +8,7 @@ import {
 } from '@shared/ui/order_tracking'
 import { t as commonText } from '~/lib/i18n'
 import { eventLabel, stageLabel, statusLabel, t } from '~/lib/track_text'
+import { ChatLauncher } from '~/components/chat/chat_launcher'
 import { OrderHelp } from '~/components/track/order_help'
 import { OrderProgress } from '~/components/track/order_progress'
 import { CancelPackage } from '~/components/track/cancel_package'
@@ -47,6 +49,11 @@ import {
  * - The timeline of the customer-visible events, oldest first, each with its label,
  *   the package it concerns when it concerns one, and its time. An event of a type
  *   with no label of its own reads "The order was updated".
+ * - A Chat button first in the row of each package's shop links (chat part C3; docs/08 §2.2 "Chat on
+ *   these pages"), to the order's account and to a guest alike, asking about that package
+ *   (`entry_point: order`), where `chatEntryVisible` allows it at `track`: chat is on and the page's
+ *   `shops_active` says the shop takes chats. It is the one chat module the page imports, the
+ *   launcher; the order-complete page, which shares the package block, has none.
  * - The delivery district and the grand total, as the order-complete page has
  *   them (`OrderTotals`), the support contact (`OrderHelp`) and a link back to the
  *   shop: beside the packages on a wide screen, after the timeline on a phone.
@@ -61,6 +68,8 @@ export type TrackedShipment = {
 }
 
 type TrackedShopOrder = ConfirmedShopOrder & {
+  // The shop's slug now, which the package's Chat button asks about.
+  shop_slug: string
   status: TrackedOrderStatus
   shipment: TrackedShipment | null
   can_cancel: boolean
@@ -195,7 +204,16 @@ function Timeline({ events }: { events: TrackedEvent[] }) {
   )
 }
 
-export function OrderTrackingView({ order }: { order: TrackedOrder }) {
+export function OrderTrackingView({
+  order,
+  shopsActive,
+  chatEnabled,
+}: {
+  order: TrackedOrder
+  // Whether each package's shop takes chats, by the shop's slug (the page's `shops_active`).
+  shopsActive: Record<string, boolean>
+  chatEnabled: boolean
+}) {
   return (
     <div className="mx-auto max-w-5xl py-4">
       <h1
@@ -213,6 +231,23 @@ export function OrderTrackingView({ order }: { order: TrackedOrder }) {
             <ShopOrderBlock
               key={shopOrder.number}
               shopOrder={shopOrder}
+              firstLink={
+                chatEntryVisible({
+                  enabled: chatEnabled,
+                  shopActive: shopsActive[shopOrder.shop_slug] ?? false,
+                  place: 'track',
+                }) ? (
+                  <ChatLauncher
+                    entry={{
+                      entryPoint: 'order',
+                      shopSlug: shopOrder.shop_slug,
+                      shopName: shopOrder.shop_name,
+                      shopOrderNumber: shopOrder.number,
+                    }}
+                    variant="button"
+                  />
+                ) : null
+              }
               lead={
                 <PackageStatus
                   status={shopOrder.status}

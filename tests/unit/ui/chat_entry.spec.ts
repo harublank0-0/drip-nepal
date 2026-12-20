@@ -12,8 +12,9 @@ import { chatEntryVisible, type ChatPlace } from '#shared/ui/chat_entry'
  * 44 px targets is checked in a browser, not here. The second half reads the sources, as T-UI-059
  * does, so the places the rule guards stay wired to it: each page asks for its own place, no
  * status string reaches a page, a component or the rule, and the pages that must not carry a
- * Chat button (the review step, the tracking and order-complete pages, the shop links themselves,
- * the sticky action bar) hold no chat code at all. Comments are removed before a source is read.
+ * Chat button (the review step, the order-complete page, the shop links themselves, the sticky
+ * action bar) hold no chat code at all; the tracking page holds the launcher only. Comments are
+ * removed before a source is read.
  */
 
 // Every place and what the rule must say for it while chat is on and the shop takes chats.
@@ -21,6 +22,7 @@ const VISIBLE: Record<ChatPlace, boolean> = {
   product: true,
   buy_bar: true,
   order: true,
+  track: true,
   cart: true,
   checkout_delivery: true,
   checkout_review: false,
@@ -111,6 +113,12 @@ test.group('T-UI-072 the places that ask the rule', () => {
     assert.deepEqual(placesAsked(order), ['order'])
     assert.include(order, 'shopsActive[')
 
+    // The tracking page asks for its own place, by the shop's slug, for a guest as for the account.
+    const track = read('components/track/order_tracking_view.tsx')
+    assert.deepEqual(placesAsked(track), ['track'])
+    assert.include(track, 'shopsActive[shopOrder.shop_slug]')
+    assert.include(track, "entryPoint: 'order'")
+
     const cart = read('components/cart/cart_screen.tsx')
     assert.deepEqual(placesAsked(cart), ['cart'])
     assert.include(cart, 'group.shop.active')
@@ -132,7 +140,9 @@ test.group('T-UI-072 the places that ask the rule', () => {
       'pages/storefront/cart.tsx',
       'pages/storefront/checkout.tsx',
       'pages/account/order.tsx',
+      'pages/storefront/track_order.tsx',
       'components/account/customer_order_view.tsx',
+      'components/track/order_tracking_view.tsx',
       'components/cart/cart_screen.tsx',
       'components/checkout/checkout_screen.tsx',
       'components/checkout/order_summary.tsx',
@@ -160,27 +170,38 @@ test.group('T-UI-072 the places that ask the rule', () => {
     assert.include(read('pages/storefront/cart.tsx'), 'chatEnabled={chat.enabled}')
     assert.include(read('pages/storefront/checkout.tsx'), 'chatEnabled={chat.enabled}')
     assert.include(read('pages/account/order.tsx'), 'chatEnabled={chat.enabled}')
+    assert.include(read('pages/storefront/track_order.tsx'), 'chatEnabled={chat.enabled}')
   })
 
-  test('T-UI-072 the review step, the order-complete and tracking pages, the shop links and the action bar hold no chat code', ({
+  test('T-UI-072 the review step, the order-complete page, the lookup form, the shop links and the action bar hold no chat code, and the tracking page holds the launcher and no other chat module', ({
     assert,
   }) => {
     for (const path of [
       'components/checkout/review_step.tsx',
       'components/checkout/delivery_step.tsx',
-      'components/checkout/order_parts.tsx',
       'components/checkout/order_confirmation.tsx',
       'components/common/action_bar.tsx',
       'pages/storefront/checkout_complete.tsx',
       'pages/storefront/track.tsx',
-      'pages/storefront/track_order.tsx',
     ]) {
       assert.notMatch(read(path), /chat/i, path)
     }
-    // The shop links take the Chat button from their caller: they import no chat module, so the
-    // tracking and order-complete pages, which use them, carry none.
-    const links = read('components/common/shop_links.tsx')
-    assert.notMatch(links, /chat_launcher|ChatLauncher|chatEntryVisible/)
+    // The shop links and the package block take the Chat button from their caller: they import no
+    // chat module, so the order-complete page, which uses both, carries none.
+    const CHAT_CODE = /chat_launcher|ChatLauncher|chatEntryVisible|components\/chat\//
+    assert.notMatch(read('components/common/shop_links.tsx'), CHAT_CODE)
+    assert.notMatch(read('components/checkout/order_parts.tsx'), CHAT_CODE)
+    // The tracking page's own files: the launcher and the rule, and nothing else of chat (the window
+    // is the launcher's chunk), the page reading the switch from the shared prop alone.
+    const view = read('components/track/order_tracking_view.tsx')
+    assert.deepEqual(
+      [...view.matchAll(/from '~\/components\/chat\/([a-z_]+)'/g)].map((match) => match[1]),
+      ['chat_launcher']
+    )
+    assert.notMatch(read('pages/storefront/track_order.tsx'), /components\/chat\/|ChatLauncher/)
+    // The button is built in the tracking view and handed to the package block as its first link.
+    assert.match(view, /firstLink=\{\s*chatEntryVisible\(/)
+    assert.include(read('components/checkout/order_parts.tsx'), 'chat={firstLink}')
   })
 
   test('T-UI-072 the cart link is a link under the checkout button, and the delivery link is under the summary, never in a bar', ({
