@@ -48,7 +48,7 @@ export const NOINDEX_PREFIXES = [
  * address of its page, path and query included, and goes to the error tracker, so on these pages
  * neither policy names a report endpoint: the token must not leave with a report. Both policies stay
  * in force, and a violation shows in the browser's console only. Whatever answers under them, a 404
- * or a redirect too, is treated alike.
+ * or a redirect too, is treated alike, and sends no referrer (`Referrer-Policy: no-referrer`).
  *
  * A new page that a token opens joins this list. tests/functional/platform/security_headers.spec.ts
  * fails for a route with a `:token` parameter, or a page that an email links with `?token=`, that
@@ -89,6 +89,9 @@ export default class SecurityHeadersMiddleware {
         response.header('Reporting-Endpoints', `${REPORT_GROUP}="${reportUri}"`)
       }
     }
+    // A 404 or an error that ends before the page's controller sets no policy of its own, and the
+    // next page would carry this address as its referrer (docker/Caddyfile only fills a missing one).
+    if (isTokenAddress(ctx.request.url())) response.header('Referrer-Policy', 'no-referrer')
     response.header('X-Frame-Options', browserHeaders.frameOptions)
     response.header('X-Content-Type-Options', 'nosniff')
     response.header('Strict-Transport-Security', browserHeaders.strictTransportSecurity)

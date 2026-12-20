@@ -159,8 +159,11 @@ type Visit = { label: string; status?: number; path: () => string | Promise<stri
 
 const TOKEN_VISITS: Visit[] = [
   { label: 'the link of a chat’s email', status: 200, path: () => `/messages/open/${TOKEN}` },
-  // The page is not checked for what it answers here, only for what its answer reports.
-  { label: 'the stop link of a chat’s email', path: () => `/messages/emails/${TOKEN}` },
+  {
+    label: 'the stop link of a chat’s email',
+    status: 200,
+    path: () => `/messages/emails/${TOKEN}`,
+  },
   { label: 'the tracking link', status: 200, path: () => `/track/open/${TOKEN}` },
   {
     label: 'the link that confirms an email',
@@ -184,11 +187,15 @@ const TOKEN_VISITS: Visit[] = [
 ]
 
 test.group('T-SEC-035 no page whose address holds a token reports it', () => {
-  test('T-SEC-035 {label} names no report endpoint, and both policies stay in force')
+  test(
+    'T-SEC-035 {label} names no report endpoint, sends no referrer, and both policies stay in force'
+  )
     .with(TOKEN_VISITS)
     .run(async ({ assert }, { path, status }) => {
       const response = await visitReporting(await path())
       if (status !== undefined) assert.equal(response.status, status)
+      // Also the answers that no controller wrote: a 404 under a token's page, and a redirect.
+      assert.equal(response.headers.get('referrer-policy'), 'no-referrer')
       const enforcedHeader = response.headers.get('content-security-policy')
       const nonce = nonceOf(enforcedHeader)!
       assert.equal(enforcedHeader, enforced(nonce))
@@ -216,6 +223,18 @@ test.group('T-SEC-035 no page whose address holds a token reports it', () => {
         target(nonce) + REPORTING
       )
       assert.equal(response.headers.get('reporting-endpoints'), `csp-endpoint="${REPORT_URI}"`)
+    })
+
+  test('T-SEC-035 an ordinary page near them sets no referrer policy of its own: {path}')
+    .with([
+      { path: '/messages/opening' },
+      { path: '/mfa-help' },
+      { path: '/t-sec-035-no-such-page' },
+    ])
+    .run(async ({ assert }, { path }) => {
+      const response = await visitReporting(path)
+      assert.equal(response.status, 404)
+      assert.isNull(response.headers.get('referrer-policy'))
     })
 
   test('T-SEC-035 every route with a token in its address is in the list', ({ assert }) => {
