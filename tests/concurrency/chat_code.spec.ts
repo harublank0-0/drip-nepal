@@ -194,15 +194,18 @@ test.group('T-SEC-047 the tries of one code at once', (group) => {
         }
         const verified = results.filter((result) => result.status === 'fulfilled')
         assert.isAtMost(verified.length, 1, `place ${place}`)
-        assert.equal(await attemptsOf(codeId), 5, `place ${place}: five were counted, no sixth`)
+        const counted = await attemptsOf(codeId)
 
         const row = await db.from('chat_email_codes').where('id', codeId).first()
         const browser = await db.from('chat_visitors').where('id', visitorId).first()
         if (verified.length === 1) {
+          // The right code was among the first five, and ended the code: none after it was counted.
+          assert.isTrue(counted >= 1 && counted <= 5, `place ${place}: ${counted} tries counted`)
           assert.isNotNull(row.consumed_at)
           assert.equal(browser.verified_email, email)
         } else {
-          // The right code was the sixth to be counted: it was never compared, and the code is dead.
+          // The right code came sixth: it was never compared, and the code is dead.
+          assert.equal(counted, 5, `place ${place}: five were counted, no sixth`)
           assert.isNull(row.consumed_at)
           assert.isNull(browser.verified_email)
         }

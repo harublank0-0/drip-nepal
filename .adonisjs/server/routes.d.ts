@@ -45,6 +45,8 @@ export type ScannedRoutes = {
     'lookupOrder': { paramsTuple?: []; params?: {} }
     'cancelTrackedShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'orderNumber': ParamValue,'shopOrderNumber': ParamValue} }
     'startConversation': { paramsTuple?: []; params?: {} }
+    'requestChatCode': { paramsTuple?: []; params?: {} }
+    'verifyChatCode': { paramsTuple?: []; params?: {} }
     'sendMessage': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
     'listMyConversations': { paramsTuple?: []; params?: {} }
     'listConversationMessages': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
@@ -413,6 +415,8 @@ export type ScannedRoutes = {
     'lookupOrder': { paramsTuple?: []; params?: {} }
     'cancelTrackedShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'orderNumber': ParamValue,'shopOrderNumber': ParamValue} }
     'startConversation': { paramsTuple?: []; params?: {} }
+    'requestChatCode': { paramsTuple?: []; params?: {} }
+    'verifyChatCode': { paramsTuple?: []; params?: {} }
     'sendMessage': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
     'markConversationRead': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
     'createProduct': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }

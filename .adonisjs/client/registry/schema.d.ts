@@ -499,6 +499,30 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['startConversation']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'requestChatCode': {
+    methods: ["POST"]
+    pattern: '/api/v1/conversations/code'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/messaging/chat_code_validators').requestChatCodeValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/messaging/chat_code_validators').requestChatCodeValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/chat_codes_controller').default['requestChatCode']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/chat_codes_controller').default['requestChatCode']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'verifyChatCode': {
+    methods: ["POST"]
+    pattern: '/api/v1/conversations/code/verify'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/messaging/chat_code_validators').verifyChatCodeValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/messaging/chat_code_validators').verifyChatCodeValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/chat_codes_controller').default['verifyChatCode']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/chat_codes_controller').default['verifyChatCode']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'sendMessage': {
     methods: ["POST"]
     pattern: '/api/v1/conversations/:conversationId/messages'

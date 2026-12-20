@@ -252,6 +252,18 @@ const routes = {
     tokens: [{"old":"/api/v1/conversations","type":0,"val":"api","end":""},{"old":"/api/v1/conversations","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations","type":0,"val":"conversations","end":""}],
     types: placeholder as Registry['startConversation']['types'],
   },
+  'requestChatCode': {
+    methods: ["POST"],
+    pattern: '/api/v1/conversations/code',
+    tokens: [{"old":"/api/v1/conversations/code","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/code","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/code","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/code","type":0,"val":"code","end":""}],
+    types: placeholder as Registry['requestChatCode']['types'],
+  },
+  'verifyChatCode': {
+    methods: ["POST"],
+    pattern: '/api/v1/conversations/code/verify',
+    tokens: [{"old":"/api/v1/conversations/code/verify","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/code/verify","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/code/verify","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/code/verify","type":0,"val":"code","end":""},{"old":"/api/v1/conversations/code/verify","type":0,"val":"verify","end":""}],
+    types: placeholder as Registry['verifyChatCode']['types'],
+  },
   'sendMessage': {
     methods: ["POST"],
     pattern: '/api/v1/conversations/:conversationId/messages',

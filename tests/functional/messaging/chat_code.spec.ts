@@ -97,11 +97,14 @@ const verify = (guest: ChatGuest, email: string, code: string) =>
 // Six digits that are not `code`.
 const wrongOf = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, '0')
 
-// What the browser holds and what it is sent, whatever the answer carries that differs per request.
+// What the browser is sent, without what differs per request: the cookie, the request's ID, the
+// date and the value of the Content-Security-Policy nonce.
 function headersOf(response: { headers: Headers }) {
   const kept: [string, string][] = []
   response.headers.forEach((value, name) => {
-    if (!['set-cookie', 'x-request-id', 'date'].includes(name)) kept.push([name, value])
+    if (!['set-cookie', 'x-request-id', 'date'].includes(name)) {
+      kept.push([name, value.replace(/'nonce-[^']+'/g, "'nonce-<nonce>'")])
+    }
   })
   return Object.fromEntries(kept.sort(([a], [b]) => a.localeCompare(b)))
 }
@@ -138,7 +141,6 @@ const verifiedEmailOf = (visitorId: string) =>
     .where('id', visitorId)
     .first()
     .then((row) => row.verified_email as string | null)
-const liveCodeIdOf = (guest: ChatGuest) => liveCodeOf(guest.id).then((row) => row.id as string)
 
 // What the code side of the database and the queue hold now, for "nothing was written".
 async function written() {
