@@ -3,6 +3,7 @@ import type { QueryClientContract, TransactionClientContract } from '@adonisjs/l
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { chatProductCards } from '#modules/catalog/queries'
 import { accountByEmail, accountEmail } from '#modules/identity/queries'
+import type { StopTarget } from '#modules/messaging/domain/chat_link'
 import { customerDisplayName } from '#modules/messaging/domain/display_name'
 import { SHOP_EMAIL_CHATS_MAX } from '#modules/messaging/domain/waiting_email'
 import {
@@ -302,4 +303,35 @@ export async function chatLinkTarget(
       : await db.rawQuery(LINK_FOR_USER, [userId, conversationId])
   const row: { shop_name: string; state: ChatLinkTarget['state'] } | undefined = result.rows[0]
   return row ? { shopName: row.shop_name, state: row.state } : null
+}
+
+/*
+ * What the page of a stop link says (docs/08 §3.1 "The pages of chat's emails"; 06 §13.8 "Stopping
+ * the emails"; 07 §3.8 "Chat's emailed links"; chat part C4): the name of the shop the emails are
+ * about, and whether they are stopped now. The caller has verified the token first. For a customer's
+ * token it is that one conversation's shop and its own stop; for a shop's token, the shop itself
+ * and its row of `shop_chat_emails`, whose absence is "not stopped". Null when the conversation or
+ * the shop is gone. It is a fact about the one row the token names and gives no access to a chat;
+ * the shop's side reads no conversation and no customer.
+ */
+export type ChatEmailsState = { shopName: string; stopped: boolean }
+
+// The statements are fixed text, one for each side.
+const STATE_OF_CUSTOMER = `SELECT s.name AS shop_name, c.customer_emails_stopped_at IS NOT NULL AS stopped
+  FROM conversations c
+  JOIN shops s ON s.id = c.shop_id
+ WHERE c.id = ?`
+
+const STATE_OF_SHOP = `SELECT s.name AS shop_name, e.stopped_at IS NOT NULL AS stopped
+  FROM shops s
+  LEFT JOIN shop_chat_emails e ON e.shop_id = s.id
+ WHERE s.id = ?`
+
+export async function chatEmailsState(target: StopTarget): Promise<ChatEmailsState | null> {
+  const result =
+    target.side === 'customer'
+      ? await db.rawQuery(STATE_OF_CUSTOMER, [target.conversationId])
+      : await db.rawQuery(STATE_OF_SHOP, [target.shopId])
+  const row: { shop_name: string; stopped: boolean } | undefined = result.rows[0]
+  return row ? { shopName: row.shop_name, stopped: row.stopped } : null
 }

@@ -502,7 +502,9 @@ test.group('T-SEC-046 whose chat it is', (group) => {
  *
  * A second pin lists every line of `messaging` that opens the `conversations` table, since a
  * query on it that skips `whereCustomer` or the shop's `shop_id` is the leak this test is for. A
- * new line there fails too, and whoever adds it says which scope it carries, here.
+ * new line there fails too, and whoever adds it says which scope it carries, here. The press on a
+ * stop link (`setChatEmails`) and the page of it (`chatEmailsState`) carry the scope of a signed
+ * token and no caller's, and name no customer column.
  */
 test.group('T-SEC-046 the customer columns are named in one place', () => {
   const ROOT = process.cwd()
@@ -595,6 +597,9 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/modules/messaging/actions/mark_read.ts: shop: `UPDATE conversations c',
       // The shop's send: `shop_id` of the seller context.
       "app/modules/messaging/actions/send_shop_message.ts: .from('conversations')",
+      // The press on a stop link (`setChatEmails`): the one conversation that a signed token names, by its ID, for the one column of the stop. The scope is the signed token, not a caller: the press has no session, no browser and no chat switch, and a stop token opens no chat.
+      'app/modules/messaging/actions/set_chat_emails.ts: SELECT EXISTS (SELECT 1 FROM conversations WHERE id = ?) AS found`',
+      'app/modules/messaging/actions/set_chat_emails.ts: UPDATE conversations',
       // `startConversation`: the insert of a new conversation, and the newest one through `whereCustomer`.
       "app/modules/messaging/actions/start_conversation.ts: .table('conversations')",
       "app/modules/messaging/actions/start_conversation.ts: const own = trx.from('conversations').where('shop_id', shopId)",
@@ -609,6 +614,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/modules/messaging/internal/chat_emails.ts: FROM conversations c',
       // The page of an emailed link (`chatLinkTarget`), for a visitor and for a signed-in user: the one conversation that a verified token names, by its ID. It answers the shop's name and a word, and gives no access.
       'app/modules/messaging/internal/chat_emails.ts: FROM conversations c',
+      'app/modules/messaging/internal/chat_emails.ts: FROM conversations c',
+      // The page of a stop link (`chatEmailsState`): the one conversation that a verified stop token names, by its ID. It answers the shop's name and whether the emails are stopped, and gives no access.
       'app/modules/messaging/internal/chat_emails.ts: FROM conversations c',
       // The press on an emailed link (`openConversationTo`): the one conversation that a verified token names, locked by its ID while it has no account, and its proof of the address under that lock.
       "app/modules/messaging/internal/customer_scope.ts: .from('conversations')",

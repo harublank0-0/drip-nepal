@@ -9,11 +9,14 @@ import {
 } from '#controllers/support/chat_customer'
 import { closedQuery } from '#controllers/support/cursor'
 import { openChatLink, type ChatLinkCaller } from '#modules/messaging/actions/open_chat_link'
+import { setChatEmails } from '#modules/messaging/actions/set_chat_emails'
 import { chatTokenHash } from '#modules/messaging/queries'
 import { assertChatOpen } from '#modules/platform/settings'
 import {
   OPEN_CHAT_LINK_MEMBERS,
+  SET_CHAT_EMAILS_MEMBERS,
   openChatLinkValidator,
+  setChatEmailsValidator,
 } from '#validators/messaging/chat_link_validators'
 import { assertKnownMembers } from '#validators/support/strict_keys'
 
@@ -32,6 +35,14 @@ import { assertKnownMembers } from '#validators/support/strict_keys'
  * is (404, one answer for every reason). The answer is 200 `{ data: { conversation_id } }`. A
  * guest's sets or renews the cookie, with the same token; a signed-in user's sets none; a refusal
  * renews nothing.
+ *
+ * `setChatEmails` (docs/06 §13.8 "Stopping the emails"; 07 §3.8; 02 J-21, J-22; chat part C4), the
+ * press on the stop page, is on the same route group and a guest token route too. It needs no
+ * caller and no chat switch, so it answers while chat is off, signed out, signed in as anybody and
+ * with any cookie or none, and it sets none. In this order: the call limit (429: as above), the
+ * query string (400) and the members (422), then the action: the stop link and the conversation or
+ * shop it names (404, one answer for every reason). The answer is 200 `{ data: { stopped } }`.
+ * A refusal changes nothing.
  */
 
 // Who presses: the signed-in user, a known browser, or one whose well-formed token no row holds yet.
@@ -60,5 +71,15 @@ export default class ChatLinksController {
     if (caller.customer) await renewChatCookie(ctx, caller)
     else if (caller.token !== null) setChatCookie(ctx, caller.token)
     return { data: { conversation_id: opened.conversationId } }
+  }
+
+  async setChatEmails(ctx: HttpContext) {
+    // The call limit and nothing about the caller: no user, no known browser, no cookie, no chat switch.
+    await admitChatCaller(ctx)
+    closedQuery(ctx, [])
+    assertKnownMembers(ctx.request.body(), SET_CHAT_EMAILS_MEMBERS)
+    const input = await ctx.request.validateUsing(setChatEmailsValidator)
+
+    return { data: await setChatEmails({ token: input.token, stopped: input.stopped }) }
   }
 }

@@ -55,13 +55,16 @@ export {
 } from '#modules/messaging/domain/chat_link'
 // What the reply emails ask when they are dispatched and sent, and how a name that a stranger typed,
 // a title and a shop's name may be printed in them (docs/06 §13.8 "Reply emails"; 07 §5.2 rule 6;
-// chat part C4). `chatLinkTarget` is what the page of the link in one of them asks.
+// chat part C4). `chatLinkTarget` is what the page of the link in one of them asks, and
+// `chatEmailsState` what the page of the stop link asks.
 export { cleanedForEmail, nameInEmail } from '#modules/messaging/domain/email_name'
 export {
+  chatEmailsState,
   chatLinkTarget,
   messagesWaitingEmail,
   replyWaitingEmail,
   type ChatEmailItem,
+  type ChatEmailsState,
   type ChatLinkTarget,
   type ChatRecipient,
   type MessagesWaitingEmail,

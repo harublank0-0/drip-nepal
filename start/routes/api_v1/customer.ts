@@ -60,17 +60,18 @@ const OrderLookupController = () =>
  * The customer's chat operations (`startConversation`, `sendMessage`, `listMyConversations`,
  * `listConversationMessages`, `markConversationRead`; chat part C2, proposed), chat's email
  * code (`requestChatCode`, `verifyChatCode`; chat part C3, proposed), the press on the link in an
- * email about an answer (`openChatLink`; chat part C4, proposed) and `closeGuestChats` (chat
+ * email about an answer (`openChatLink`; chat part C4, proposed), the press on the stop page of a
+ * reply email (`setChatEmails`; chat part C4, proposed) and `closeGuestChats` (chat
  * part C3, proposed) are in a group of their own, without `auth`, since guests use the same
  * paths: the controller answers 401 `UNAUTHENTICATED` itself when no user is signed in and no
  * known guest browser is named, except for the start with `guest`, the request for a code and the
- * press on a link, for which a well-formed cookie is enough, and `closeGuestChats`, which needs
- * neither. After that a signed-in user takes `api_user` in the API
+ * press on a link, for which a well-formed cookie is enough, and `closeGuestChats` and
+ * `setChatEmails`, which need neither. After that a signed-in user takes `api_user` in the API
  * limits middleware, as every route here does, and a guest takes its call limit in the
  * controller. `:conversationId` must look like a UUID (the matcher of start/routes.ts), so
  * anything else answers 404 like a missing conversation, and the paths `/conversations/code`,
- * `/conversations/code/verify`, `/conversations/open` and `/conversations/browser` match no
- * conversation. CSRF applies, as to every unsafe route here.
+ * `/conversations/code/verify`, `/conversations/open`, `/conversations/emails` and
+ * `/conversations/browser` match no conversation. CSRF applies, as to every unsafe route here.
  */
 router
   .group(() => {
@@ -136,6 +137,7 @@ router
       .post('/conversations/code/verify', [ChatCodesController, 'verifyChatCode'])
       .as('verifyChatCode')
     router.post('/conversations/open', [ChatLinksController, 'openChatLink']).as('openChatLink')
+    router.post('/conversations/emails', [ChatLinksController, 'setChatEmails']).as('setChatEmails')
     router
       .delete('/conversations/browser', [ConversationsController, 'closeGuestChats'])
       .as('closeGuestChats')

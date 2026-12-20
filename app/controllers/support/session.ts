@@ -106,7 +106,8 @@ export async function endSession(ctx: HttpContext) {
  * (`track.open`, R1-S part 5b), which a buyer may open in a browser that also
  * holds an old sign-in, and for the same reason `/messages/open/{token}`, the
  * link in an email about a chat's answer (`messages.open`), with the press on
- * it, `openChatLink` (chat part C4).
+ * it, `openChatLink`, and `/messages/emails/{token}`, the stop page of a chat's reply email
+ * (`messages.emails`), with its press, `setChatEmails` (chat part C4).
  * On these, a stale session (a stamp that no longer matches, or past the
  * 30-day limit) is ended and the request goes on as a guest's, and no
  * sign-in redirect ever carries their URL as `return_to`, because the URL
@@ -125,6 +126,8 @@ export const GUEST_TOKEN_ROUTES: ReadonlySet<string> = new Set([
   'track.open',
   'messages.open',
   'openChatLink',
+  'messages.emails',
+  'setChatEmails',
 ])
 
 export const onGuestTokenRoute = (ctx: HttpContext) => GUEST_TOKEN_ROUTES.has(ctx.route?.name ?? '')

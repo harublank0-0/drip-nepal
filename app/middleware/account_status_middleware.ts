@@ -34,7 +34,8 @@ import { accountStanding } from '#modules/identity/queries'
  * `/mfa`, the enrolment link's page, M1 part 5, `/track/open/{token}`,
  * the tracking link of a guest's order email, R1-S part 5b, and
  * `/messages/open/{token}`, the link in an email about a chat's answer, with
- * the press on it, `openChatLink`, chat part C4),
+ * the press on it, `openChatLink`, and `/messages/emails/{token}`, its stop page, with the press
+ * on that, `setChatEmails`, chat part C4),
  * the stale session is ended, keeping Shield's CSRF secret, and the request
  * goes on as a guest's. Throwing would answer a page with a sign-in redirect
  * whose `return_to` carries the live token of the URL, and an operation with

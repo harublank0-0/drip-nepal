@@ -131,6 +131,17 @@ router
   .where('token', { match: /^[^/]{1,200}$/ })
 
 /*
+ * The page of the stop link in a reply email (docs/08 §2.2, §3.1; 06 §13.8 "Stopping the emails";
+ * 07 §3.8; chat part C4), open to everyone, with the same token rules as the link above. It writes
+ * nothing and sets no cookie, and it does not look at the chat switch: stopping works while chat
+ * is off. Its button is `setChatEmails`.
+ */
+router
+  .get('/messages/emails/:token', [ChatLinksController, 'emails'])
+  .as('messages.emails')
+  .where('token', { match: /^[^/]{1,200}$/ })
+
+/*
  * The crawler files (ADR-0017 decision 8; R1-S part 3d-iii-a): `robots.txt`
  * and the sitemap the nightly job writes, an index and its numbered files.
  */

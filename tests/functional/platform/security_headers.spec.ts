@@ -223,8 +223,12 @@ test.group('T-SEC-035 no page whose address holds a token reports it', () => {
       .flat()
       .map((route) => route.pattern)
       .filter((pattern) => /:\w*token/i.test(pattern))
-    // The two that exist today, so the search is known to find them.
-    assert.includeMembers(patterns, ['/track/open/:token', '/messages/open/:token'])
+    // The three that exist today, so the search is known to find them.
+    assert.includeMembers(patterns, [
+      '/track/open/:token',
+      '/messages/open/:token',
+      '/messages/emails/:token',
+    ])
     assert.deepEqual(
       patterns.filter((pattern) => !isTokenAddress(pattern)),
       [],
