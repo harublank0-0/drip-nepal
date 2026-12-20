@@ -17,7 +17,8 @@ import { forgetKeys, randomIPv4, type Guest } from '#tests/support/identity'
  * Since chat part C2 the event stream opens for a signed-in user, with
  * `chat_enabled` on (docs/06 §2.5), so `withStream` takes a signed-in client
  * (`signedInAs`, `newSignedInUser`) and a test that opens one switches chat on
- * first (`chatSwitchedOn`, as a group hook). Since chat part C3 it opens for a
+ * first (`chatSwitchedOn`, as a group hook; `switchChatOff` turns it off again in the middle of a
+ * test). Since chat part C3 it opens for a
  * guest browser too: `withStream` then takes the headers that carry its `dn_chat`
  * cookie (`withChatCookie` in tests/support/chat_guests.ts), which it sends with
  * the stream and with each subscribe.
@@ -72,6 +73,12 @@ export async function chatSwitchedOn() {
   await setSetting('chat_enabled', true)
   resetChatEnabledCache()
   return () => resetChatEnabledCache()
+}
+
+// Turns `chat_enabled` off in the middle of a test, and forgets the page cache of the setting.
+export async function switchChatOff() {
+  await setSetting('chat_enabled', false)
+  resetChatEnabledCache()
 }
 
 export type LiveStream = {

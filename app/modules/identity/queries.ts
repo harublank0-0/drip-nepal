@@ -185,10 +185,26 @@ export async function accountExistsWithEmail(email: string) {
  * The same account read without a lock, for `platform:create-shop` to
  * refuse before it asks anything (docs/09 §9.8); its action reads it again
  * with `lockAccountByEmail`. Null when no account holds the email.
+ * `verified` says whether the account's email is confirmed
+ * (`email_verified_at`), which chat's reply emails ask of the account that
+ * holds an address (docs/07 §4.6 "What proves a guest's address"); `client`
+ * reads inside the caller's transaction (docs/09 §3.9).
  */
-export async function accountByEmail(email: string): Promise<NamedAccount | null> {
-  const row = await db.from('users').where('email', email).select('id', 'status').first()
-  return row ? { userId: row.id, status: row.status } : null
+export type AccountByEmail = NamedAccount & { verified: boolean }
+
+export async function accountByEmail(
+  email: string,
+  options: { client?: QueryClientContract } = {}
+): Promise<AccountByEmail | null> {
+  const client: QueryClientContract = options.client ?? db.connection()
+  const row = await client
+    .from('users')
+    .where('email', email)
+    .select('id', 'status', 'email_verified_at')
+    .first()
+  return row
+    ? { userId: row.id, status: row.status, verified: row.email_verified_at !== null }
+    : null
 }
 
 /*
@@ -264,19 +280,38 @@ export async function tokenEmail(
  * notification jobs (docs/09 §2.3 item 7): today the "account already
  * exists" notice of `signUp` (AC-FR-IAM-001-2). `reachable` is false once
  * the account is anonymised, whose address is a placeholder in the
- * reserved `.invalid` domain (docs/04a §5.1). Null for a missing row.
+ * reserved `.invalid` domain (docs/04a §5.1). `maySignIn` is false for a
+ * suspended, deactivated or anonymised account, which chat's reply emails
+ * are not written to, and `verified` says whether its email is confirmed
+ * (docs/07 §4.6 "What proves a guest's address"). Null for a missing row.
  * `client` reads inside the caller's transaction (docs/09 §3.9).
  */
-export type AccountEmail = { userId: string; email: string; reachable: boolean }
+export type AccountEmail = {
+  userId: string
+  email: string
+  reachable: boolean
+  maySignIn: boolean
+  verified: boolean
+}
 
 export async function accountEmail(
   userId: string,
   options: { client?: QueryClientContract } = {}
 ): Promise<AccountEmail | null> {
   const client: QueryClientContract = options.client ?? db.connection()
-  const row = await client.from('users').where('id', userId).select('id', 'email', 'status').first()
+  const row = await client
+    .from('users')
+    .where('id', userId)
+    .select('id', 'email', 'status', 'email_verified_at')
+    .first()
   if (!row) return null
-  return { userId: row.id, email: row.email, reachable: row.status !== 'anonymized' }
+  return {
+    userId: row.id,
+    email: row.email,
+    reachable: row.status !== 'anonymized',
+    maySignIn: maySignIn(row.status),
+    verified: row.email_verified_at !== null,
+  }
 }
 
 /*

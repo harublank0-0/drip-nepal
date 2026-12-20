@@ -77,16 +77,17 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    the start waited for the lock (a sign-in moved it into an account), the scope is checked
  *    against the row again once the lock is granted and the statement goes on to the next
  *    conversation the caller still reaches: an older one is reused, and a new one is made only
- *    when there is none (04a §14.4 "Locks"). That start is a third kind of transaction that can
- *    lock more than one conversation, besides the delete of a browser's row and the move, which
- *    take them in `id` order: PostgreSQL keeps the lock on the row that failed the check, and the
- *    start takes the next one newest first. Two starts of two browsers that share a verified
- *    email, while a move commits, could in theory deadlock; `withTx` retries the one that is
- *    cancelled, and its second attempt finds neither row. In a reused conversation a
- *    `client_message_id` it already holds returns that first message and writes nothing, not
- *    even a card: the read of step 2 cannot see a first call that has not committed, so two
- *    identical starts at once meet here. Else, for a browser that reaches the conversation only
- *    through the email it has verified, the conversation becomes this browser's
+ *    when there is none (04a §14.4 "Locks"). That start is a fourth kind of transaction that can
+ *    lock more than one conversation, besides the delete of a browser's row, the move and a right
+ *    email code (`verifyChatCode`), which take them in `id` order: PostgreSQL keeps the lock on
+ *    the row that failed the check, and the start takes the next one newest first. Two starts of
+ *    two browsers that share a verified email, or in which links in emails have opened the same
+ *    conversations, while a move commits, could in theory deadlock; `withTx` retries the one that
+ *    is cancelled, and its second attempt finds neither row. In a reused conversation a
+ *    `client_message_id` it already holds returns that first message and writes nothing, not even
+ *    a card: the read of step 2 cannot see a first call that has not committed, so two identical
+ *    starts at once meet here. Else, for a browser that reaches the conversation only through the
+ *    email it has verified or a link in an email, the conversation becomes this browser's
  *    (`takeOverConversation`, 07 §4.6), before anything is written in it; then the item card goes
  *    in before the message, unless the conversation's latest card is the same product or shop
  *    order, and then the message (`appendMessage`: the times, the read mark and the signals).
@@ -96,7 +97,9 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    call made is 401 (it took no point: step 5 needs `guest`). The conversation records the
  *    guest's name, email (lower case), the server's time of the 18+ confirmation and the privacy
  *    notice's current version, and the browser as `started_visitor_id`; a guest's messages have
- *    no author user.
+ *    no author user. It also records that the address is proved (`guest_email_proved_at`) when
+ *    the browser has already verified the address that was typed (docs/07 §4.6 "What proves a
+ *    guest's address"; chat part C4), and not otherwise.
  *
  * `created` says whether the conversation is new (201) or reused (200), whether or not a message
  * was added. The answer is the message, read in the same transaction (a retry's, by its own single
@@ -108,7 +111,8 @@ export type ChatItemInput =
   | { type: 'product'; productPublicId: string }
   | { type: 'order'; shopOrderNumber: string }
 
-// A guest browser whose `dn_chat` token no row holds yet: its row is made in the start's transaction.
+// A guest browser whose `dn_chat` token no row holds yet: its row is made in the start's
+// transaction.
 export type NewGuest = { kind: 'new_guest'; tokenHash: Buffer }
 export type StartCustomer = ChatCustomer | NewGuest
 
@@ -129,6 +133,8 @@ export type StartConversationCommand = {
   item: ChatItemInput | null
   clientMessageId: string
   body: string
+  // The request that made the call, for the check of a reply email (docs/09 §7.4).
+  requestId?: string | null
 }
 
 export type StartedConversation = {
@@ -173,7 +179,8 @@ async function resolveItem(
   throw new InvariantViolation('the item of a new conversation does not agree with its entry point')
 }
 
-// Whether the conversation's newest card is this product or shop order (a card is a row of kind `item`).
+// Whether the conversation's newest card is this product or shop order (a card is a row of kind
+// `item`).
 async function latestCardIs(trx: TransactionClientContract, conversationId: string, item: ItemRef) {
   const latest: { product_id: string | null; shop_order_id: string | null } | null = await trx
     .from('conversation_messages')
@@ -221,8 +228,9 @@ async function addCard(
  * is locked `FOR KEY SHARE` until the commit (`lockVisitor`), which a delete of it (the sign-in of
  * that browser) must wait for, and which the conversation's foreign key to it needs anyway: a row
  * deleted after the controller found it answers 401 here, not a foreign key error. The email the
- * browser has verified is the one this read gives, not the controller's, since a code may have been
- * verified in another tab meanwhile. A `new_guest` makes its row first (`makeVisitorRow`), which
+ * browser has verified and the conversations that links have opened in it are the ones this read
+ * gives, not the controller's, since a code may have been verified, or a link pressed, in another
+ * tab meanwhile. A `new_guest` makes its row first (`makeVisitorRow`), which
  * waits for a first start of the same browser that has not committed, then reads it, so two first
  * starts and a first start sent again meet one row. `rowMade` says whether this call made it. A
  * signed-in user comes back as they are.
@@ -240,7 +248,12 @@ async function customerIn(
     'key_share'
   )
   return {
-    customer: { kind: 'guest', visitorId: row.id, verifiedEmail: row.verifiedEmail },
+    customer: {
+      kind: 'guest',
+      visitorId: row.id,
+      verifiedEmail: row.verifiedEmail,
+      openedIds: row.openedIds,
+    },
     rowMade,
   }
 }
@@ -248,7 +261,8 @@ async function customerIn(
 // The contact a creation needs from a guest, else the refusal of 06 §13.8 "Guests".
 function contactOf(command: StartConversationCommand, rowMade: boolean): GuestContact {
   if (command.guest) return command.guest
-  // A browser that no row named has chatted nowhere: it is not known, so 401, with no row left behind.
+  // A browser that no row named has chatted nowhere: it is not known, so 401, with no row left
+  // behind.
   if (rowMade) throw new DomainError('UNAUTHENTICATED', { detail: 'Please log in to continue.' })
   throw new DomainError('VALIDATION_FAILED', {
     detail: 'Some fields need attention.',
@@ -301,7 +315,9 @@ async function startInTransaction(
       `chat:start:${shopId}:${customerKey}`,
     ])
     const authorUserId = customer.kind === 'user' ? customer.userId : null
-    // The customer's newest first, on `conversations_customer_idx` or `conversations_visitor_idx`.
+    // The customer's newest first, on `conversations_customer_idx`, or for a guest on
+    // `conversations_visitor_idx`, `conversations_guest_email_idx` and, for what links in emails
+    // have opened, `conversations_pkey`.
     const own = trx.from('conversations').where('shop_id', shopId)
     whereCustomer(own, customer)
     const newest: { id: string; shop_id: string } | null = await own
@@ -329,7 +345,8 @@ async function startInTransaction(
         .select('id')
         .first()
       if (repeated) return answer(newest.id, repeated.id, false)
-      // Reached only through its verified email, the conversation becomes this browser's (07 §4.6).
+      // Reached only through its verified email or a link, the conversation becomes this browser's
+      // (07 §4.6).
       await takeOverConversation(trx, newest.id, customer)
       if (item && !(await latestCardIs(trx, newest.id, item))) {
         await addCard(trx, conversation, authorUserId, item)
@@ -339,6 +356,7 @@ async function startInTransaction(
         authorUserId,
         clientMessageId: command.clientMessageId,
         body: command.body,
+        requestId: command.requestId,
       })
       return answer(newest.id, message.messageId, false)
     }
@@ -358,6 +376,10 @@ async function startInTransaction(
         guest_email: contact.email,
         guest_age_confirmed_at: now,
         guest_notice_version: currentLegalVersions().privacy,
+        // A browser that has already verified the typed address starts its chat proved (docs/07
+        // §4.6).
+        guest_email_proved_at:
+          customer.verifiedEmail?.toLowerCase() === contact.email.toLowerCase() ? now : null,
       }
     }
     const inserted = (await trx
@@ -378,6 +400,7 @@ async function startInTransaction(
       authorUserId,
       clientMessageId: command.clientMessageId,
       body: command.body,
+      requestId: command.requestId,
     })
     return answer(conversation.id, message.messageId, true)
   })

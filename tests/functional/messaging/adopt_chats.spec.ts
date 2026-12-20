@@ -253,6 +253,9 @@ async function scene() {
 }
 
 test.group('T-SHOP-020 the move at sign-in', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(chatSwitchedOn)
   group.each.teardown(forgetAll)
 

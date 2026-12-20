@@ -15,6 +15,12 @@ export type EmailMessage = {
   template: string
   // Passed to the provider where its transport has one; SMTP has none.
   idempotencyKey: string
+  /*
+   * The page that stops this kind of email, for the `List-Unsubscribe` header so that a mail
+   * program can offer it (docs/07 §3.8 "Chat's emailed links"). Chat's reply emails set it. The
+   * adapter sends no `List-Unsubscribe-Post`: one-click needs a POST route without a CSRF check.
+   */
+  listUnsubscribe?: string
 }
 
 export type EmailSent = { providerMessageId: string }

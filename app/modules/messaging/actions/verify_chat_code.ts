@@ -29,6 +29,12 @@ import { withTx } from '#modules/platform/tx'
  *    in the same transaction, and its address becomes the browser's `verified_email`, with
  *    `verified_at`, in place of an earlier one: the browser holds one address, and the chats under
  *    the first that other browsers started stop opening here (07 §4.6).
+ *    The right code also proves the address for every guest conversation under it at that
+ *    moment (chat part C4; docs/07 §4.6 "What proves a guest's address"): those that are not
+ *    proved yet are locked `ORDER BY id FOR UPDATE`, after the browser's row, as the delete of a
+ *    browser's row and the move into an account lock theirs (04a §14.4 "Locks"), and then
+ *    `guest_email_proved_at` is set. A conversation that is proved already keeps its time and is
+ *    not locked. A wrong code proves none. The reply emails of those chats are no longer limited.
  * 4. Anything else is 422 `VALIDATION_FAILED` with `code_incorrect` on `code`, the same body for
  *    every code that does not work (the item code of a wrong TOTP code), after the commit.
  *
@@ -40,6 +46,15 @@ export type VerifyChatCodeCommand = {
   email: string
   code: string
 }
+
+// The guest conversations under an address that nobody has proved, in `id` order, as the other
+// transactions that lock several take them. One that is proved needs no mark, so no lock.
+const LOCK_CHATS_UNDER_ADDRESS = `SELECT id FROM conversations
+  WHERE customer_user_id IS NULL AND guest_email = ? AND guest_email_proved_at IS NULL
+  ORDER BY id FOR UPDATE`
+
+// The rows are locked and were not proved when they were read, so no guard is needed here.
+const PROVE_CHATS = `UPDATE conversations SET guest_email_proved_at = now() WHERE id = ANY(?::uuid[])`
 
 const INCORRECT_MESSAGE = "That code didn't work. Check it, or ask for a new one."
 
@@ -66,6 +81,12 @@ export async function verifyChatCode(command: VerifyChatCodeCommand): Promise<vo
       'UPDATE chat_visitors SET verified_email = ?, verified_at = now() WHERE id = ?',
       [command.email, visitor.id]
     )
+    const chats: { rows: { id: string }[] } = await trx.rawQuery(LOCK_CHATS_UNDER_ADDRESS, [
+      command.email,
+    ])
+    if (chats.rows.length > 0) {
+      await trx.rawQuery(PROVE_CHATS, [chats.rows.map((chat) => chat.id)])
+    }
     return 'verified'
   })
 

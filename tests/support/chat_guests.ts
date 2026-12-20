@@ -173,3 +173,9 @@ export async function forgetChatCodes(...emails: string[]) {
     await forgetKeys('chat_code_email_day', email)
   }
 }
+
+// A browser that holds its `dn_chat` cookie in its jar, as a visit to a page sends it.
+export function holding(guest: ChatGuest): Guest {
+  guest.client.browser.setCookie(chatCookieNow(), guest.token)
+  return guest.client
+}

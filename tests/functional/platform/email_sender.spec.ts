@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:net'
 import app from '@adonisjs/core/services/app'
 import emitter from '@adonisjs/core/services/emitter'
 import type { Logger } from '@adonisjs/core/logger'
-import { Mailer } from '@adonisjs/mail'
+import { Mailer, Message } from '@adonisjs/mail'
 import { SMTPTransport } from '@adonisjs/mail/transports/smtp'
 import { withTx } from '#modules/platform/tx'
 import { ProviderCallInsideTransaction } from '#exceptions/programming_errors'
@@ -12,6 +12,7 @@ import {
   emailSenderFor,
   isPermanentMailError,
   MailEmailSender,
+  type MailTransport,
 } from '#modules/platform/providers/mail_email_sender'
 
 /*
@@ -22,6 +23,10 @@ import {
  *   timeout is retryable, so retries and a redrive deliver the rest, and
  *   without SMTP outside tests nothing pretends to send. The job part comes
  *   with `notifications.send_email`.
+ * - T-NOT-007, the header (chat part C4): a message with `listUnsubscribe`
+ *   is composed with the `List-Unsubscribe` list header and nothing for
+ *   one-click, and goes out with `List-Unsubscribe: <that address>` and no
+ *   `List-Unsubscribe-Post`; a message without it has neither header.
  */
 
 const MESSAGE: EmailMessage = {
@@ -79,6 +84,66 @@ async function smtpStub(replies: Record<string, string>) {
   })
   const port = await listen(server)
   return { port, close: () => new Promise<void>((resolve) => server.close(() => resolve())) }
+}
+
+// An SMTP server that takes messages, and keeps each one as it came after DATA, headers first.
+async function capturingSmtp() {
+  const messages: string[] = []
+  const server = createServer((socket) => {
+    socket.write('220 stub ESMTP\r\n')
+    let buffer = ''
+    let data: string[] | null = null
+    socket.on('data', (chunk) => {
+      buffer += chunk.toString()
+      let end = buffer.indexOf('\r\n')
+      while (end >= 0) {
+        const line = buffer.slice(0, end)
+        buffer = buffer.slice(end + 2)
+        if (data !== null) {
+          if (line === '.') {
+            messages.push(data.join('\r\n'))
+            data = null
+            socket.write('250 ok\r\n')
+          } else {
+            data.push(line)
+          }
+        } else if (line.toUpperCase() === 'DATA') {
+          data = []
+          socket.write('354 go ahead\r\n')
+        } else if (line.toUpperCase() === 'QUIT') {
+          socket.end('221 bye\r\n')
+        } else {
+          socket.write('250 ok\r\n')
+        }
+        end = buffer.indexOf('\r\n')
+      }
+    })
+    socket.on('error', () => {})
+  })
+  const port = await listen(server)
+  return {
+    port,
+    messages,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  }
+}
+
+// The header lines of a raw message, a folded header on one line.
+const headersOf = (raw: string) => raw.split('\r\n\r\n')[0].replace(/\r\n[ \t]+/g, ' ')
+
+// A transport that composes each message as the real one would and keeps what the adapter wrote on it.
+function recordingTransport() {
+  const sent: ReturnType<Message['toObject']>['message'][] = []
+  const transport: MailTransport = {
+    name: 'recording',
+    send: async (compose) => {
+      const message = new Message()
+      await compose(message)
+      sent.push(message.toObject().message)
+      return { messageId: `recorded-${sent.length}` }
+    },
+  }
+  return { transport, sent }
 }
 
 function smtpSender(port: number, logger: Logger) {
@@ -354,4 +419,46 @@ test.group('T-NOT-001 email adapter failures', () => {
     .run(({ assert }, { error, verdict }) => {
       assert.equal(isPermanentMailError(error), verdict === 'permanent')
     })
+})
+
+const STOP_PAGE =
+  'https://dripnepal.test/messages/emails/c.0193a5d2-7c4e-7a10-9b2f-3c8d5e6f7a01.sig'
+
+test.group('T-NOT-007 the stop page is the message’s List-Unsubscribe', () => {
+  test('T-NOT-007 the adapter sets the list header of a message that names a stop page, and no one-click header', async ({
+    assert,
+  }) => {
+    const { transport, sent } = recordingTransport()
+    const sender = new MailEmailSender(transport, recordingLogger().logger)
+    await sender.send({ ...MESSAGE, listUnsubscribe: STOP_PAGE }, CTX)
+    await sender.send(MESSAGE, CTX)
+
+    assert.lengthOf(sent, 2)
+    // The list header is nodemailer's `list.unsubscribe`, which it writes as `List-Unsubscribe: <…>`.
+    assert.deepEqual(sent[0].list, { unsubscribe: STOP_PAGE })
+    // One-click would add a prepared `List-Unsubscribe-Post` header.
+    assert.notMatch(JSON.stringify(sent[0].headers ?? {}), /list-unsubscribe/i)
+    // Any other email has neither.
+    assert.isUndefined(sent[1].list)
+    assert.notMatch(JSON.stringify(sent[1].headers ?? {}), /list-unsubscribe/i)
+  })
+
+  test('T-NOT-007 over SMTP the message goes out with List-Unsubscribe and no List-Unsubscribe-Post, and another message with neither', async ({
+    assert,
+  }) => {
+    const stub = await capturingSmtp()
+    try {
+      const sender = smtpSender(stub.port, recordingLogger().logger)
+      await sender.send({ ...MESSAGE, listUnsubscribe: STOP_PAGE }, CTX)
+      await sender.send(MESSAGE, CTX)
+
+      assert.lengthOf(stub.messages, 2)
+      const [withStop, without] = stub.messages.map(headersOf)
+      assert.match(withStop, new RegExp(`^List-Unsubscribe: <${STOP_PAGE}>$`, 'im'))
+      assert.notMatch(withStop, /^List-Unsubscribe-Post:/im)
+      assert.notMatch(without, /^List-Unsubscribe/im)
+    } finally {
+      await stub.close()
+    }
+  })
 })

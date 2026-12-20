@@ -10,6 +10,7 @@ import { imageSources } from '#shared/ui/image_sources'
 import { verifiedVisitor } from '#tests/support/chat_guests'
 import { call, customer, forgetMade, insertAccountOrder, setSetting } from '#tests/support/checkout'
 import { send, signIn } from '#tests/support/courier_http'
+import { useJobBoss } from '#tests/support/jobs'
 import { listed, type Listed, type Shop } from '#tests/support/listings'
 import {
   guestMessageValues,
@@ -333,6 +334,9 @@ const signalsOf = (seen: Signal[]) =>
     .sort(([a], [b]) => String(a).localeCompare(String(b)))
 
 test.group('T-SHOP-017 shop conversations: who may', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(async () => {
     await setSetting('chat_enabled', true)
   })
@@ -503,6 +507,9 @@ test.group('T-SHOP-017 shop conversations: who may', (group) => {
 })
 
 test.group('T-SHOP-017 listShopConversations', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(async () => {
     await setSetting('chat_enabled', true)
   })
@@ -792,6 +799,9 @@ test.group('T-SHOP-017 listShopConversations', (group) => {
 })
 
 test.group('T-SHOP-017 listShopConversationMessages', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(async () => {
     await setSetting('chat_enabled', true)
   })
@@ -973,6 +983,9 @@ test.group('T-SHOP-017 listShopConversationMessages', (group) => {
 })
 
 test.group('T-SHOP-017 sendShopMessage', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(async () => {
     await setSetting('chat_enabled', true)
   })
@@ -1164,6 +1177,9 @@ test.group('T-SHOP-017 sendShopMessage', (group) => {
 })
 
 test.group('T-SHOP-017 markShopConversationRead', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(async () => {
     await setSetting('chat_enabled', true)
   })
@@ -1319,6 +1335,9 @@ test.group('T-SHOP-017 markShopConversationRead', (group) => {
 })
 
 test.group('T-SHOP-017 the shop’s status and the chat switch', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(async () => {
     await setSetting('chat_enabled', true)
   })
@@ -1481,6 +1500,9 @@ test.group('T-SHOP-017 the shop’s status and the chat switch', (group) => {
 })
 
 test.group('T-SHOP-017 what the shop never sees', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(async () => {
     await setSetting('chat_enabled', true)
   })

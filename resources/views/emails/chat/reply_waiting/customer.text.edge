@@ -1,0 +1,37 @@
+{{--
+  chat.reply_waiting.customer, the plain-text part (AC-FR-NOT-001-3). A text-only template: it
+  prints the raw values, because text/plain has no markup context (docs/07 TM-11, docs/09
+  §11.2). Values: those of the HTML part.
+--}}
+@if(about === 'product')
+{{{ t('emails.chat.reply_waiting.customer.intro_product', { shop: shop, title: productTitle }) }}}
+@elseif(about === 'order')
+{{{ t('emails.chat.reply_waiting.customer.intro_order', { shop: shop }) }}}
+@else
+{{{ t('emails.chat.reply_waiting.customer.intro_none', { shop: shop }) }}}
+@end
+
+{{{ t('emails.chat.reply_waiting.customer.where') }}}
+
+{{{ t('emails.chat.reply_waiting.customer.action') }}}:
+{{{ link }}}
+
+{{{ t('emails.chat.reply_waiting.customer.expiry', { days: days }) }}}
+
+@if(guest)
+{{{ t('emails.chat.reply_waiting.customer.only') }}}
+
+{{{ t('emails.chat.reply_waiting.customer.not_yours', { shop: shop }) }}}
+
+@end
+@if(last === 'guest')
+{{{ t('emails.chat.reply_waiting.customer.last') }}}
+
+@elseif(last === 'account')
+{{{ t('emails.chat.reply_waiting.customer.last_account') }}}
+
+@end
+{{{ t('emails.chat.reply_waiting.customer.stop') }}}:
+{{{ stopLink }}}
+
+{{{ t('emails.chat.reply_waiting.customer.footer', { shop: shop }) }}}

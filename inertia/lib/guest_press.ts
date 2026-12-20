@@ -8,7 +8,8 @@ import { apiCall } from '~/lib/api'
  * What a press of a guest's button needs from the browser (docs/09 §13.12 rule 14; chat part C3):
  * the problem an error of the typed client carries, the one read that brings a fresh token after a
  * 403 `FORBIDDEN`, and a wait. The rules of the press are `guestPress` of `shared/ui/guest_chat.ts`;
- * this module only hands it the I/O, for the chat window and for the guest's Messages page.
+ * this module only hands it the I/O, for the chat window, for the guest's Messages page and for
+ * the two pages that chat's emails link (chat part C4).
  */
 const READ_TIMEOUT_MS = 15_000
 

@@ -133,6 +133,7 @@ export default class ShopConversationsController {
       conversationId,
       clientMessageId: input.client_message_id,
       body: input.body,
+      requestId: ctx.request.id() ?? null,
     })
     const message = await conversationMessage(
       { shopId: ctx.shop.id },

@@ -12,6 +12,7 @@ import {
 import { chatTokenHash, newChatToken } from '#modules/messaging/queries'
 import { clientNetwork, rateLimitKey, rateLimiter } from '#modules/platform/rate_limits'
 import { readChatEnabled, resetChatEnabledCache } from '#modules/platform/settings'
+import { forgetChecksOfShops } from '#tests/support/chat_emails'
 import { callWith, chatCookies, pointsOf } from '#tests/support/chat_guests'
 import { forgetMade, setSetting, visitor as guestClient } from '#tests/support/checkout'
 import {
@@ -22,6 +23,7 @@ import {
 } from '#tests/support/concurrency'
 import { MIGRATOR_CONNECTION } from '#tests/support/database'
 import { forgetKeys, randomIPv4 } from '#tests/support/identity'
+import { useJobBoss } from '#tests/support/jobs'
 import { captureLogs, writtenAs } from '#tests/support/logs'
 import { insertVisitor } from '#tests/support/schema_rows'
 import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
@@ -81,6 +83,7 @@ async function newRound(): Promise<Round> {
 
 // Deletes what a round committed, as the migrator, then the shop (`purgeOwnerShop`), and the limiter keys.
 async function removeRound(round: Round) {
+  await forgetChecksOfShops([round.shop.shopId])
   const trx = await db.connection(MIGRATOR_CONNECTION).transaction()
   try {
     await trx.from('conversations').where('shop_id', round.shop.shopId).delete()
@@ -101,6 +104,7 @@ async function removeBrowsers(
   browsers: { tokenHash: Buffer; hex: string }[],
   networks: string[]
 ) {
+  await forgetChecksOfShops([shop.shopId])
   const trx = await db.connection(MIGRATOR_CONNECTION).transaction()
   try {
     await trx.from('conversations').where('shop_id', shop.shopId).delete()
@@ -167,7 +171,10 @@ function bothAnswered<T>(
   return results.map((result) => (result as PromiseFulfilledResult<T>).value)
 }
 
-test.group('T-SHOP-019 the races of a guest’s first start', () => {
+test.group('T-SHOP-019 the races of a guest’s first start', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   test('T-SHOP-019 two first starts at once with one cookie give one browser row and one conversation with both messages, and only its creator takes the start points', async ({
     assert,
   }) => {
@@ -359,7 +366,10 @@ test.group('T-SHOP-019 the races of a guest’s first start', () => {
   })
 })
 
-test.group('T-SEC-046 a guest’s start while its browser row goes', () => {
+test.group('T-SEC-046 a guest’s start while its browser row goes', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   test('T-SEC-046 a known browser’s start that waits on its row while a sign-in deletes it answers 401 and leaves no conversation and no point', async ({
     assert,
   }) => {
@@ -409,7 +419,10 @@ const TYPED = {
 const REFUSING_CHECK = 'zz_refuse_typed_start'
 const START = '/api/v1/conversations'
 
-test.group('T-SHOP-019 a guest’s start that fails with an unexpected error', () => {
+test.group('T-SHOP-019 a guest’s start that fails with an unexpected error', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   test(
     'T-SHOP-019 a start whose {table} row the database refuses is 500 INTERNAL, leaves nothing of the round, and the log holds no name, email or message text'
   )

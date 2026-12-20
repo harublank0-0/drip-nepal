@@ -24,6 +24,7 @@ import {
 } from '#tests/support/chat_guests'
 import { call, customer, forgetMade } from '#tests/support/checkout'
 import { forgetKeys, type Guest } from '#tests/support/identity'
+import { useJobBoss } from '#tests/support/jobs'
 import { chatSwitchedOn, messagesIn, signedInAs, withStream } from '#tests/support/live'
 import {
   insertConversation,
@@ -308,6 +309,9 @@ const REFUSED: { label: string; attempt: (setup: Scene) => Promise<Attempt> }[] 
 ]
 
 test.group('T-SHOP-018 following the chat channels over HTTP', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(chatSwitchedOn)
   group.each.teardown(forgetAll)
 
@@ -454,6 +458,9 @@ const messageSignal = (conversationId: string, messageId: string) => ({
 const readSignal = (conversationId: string) => ({ type: 'read', conversation_id: conversationId })
 
 test.group('T-SHOP-018 following a conversation as a guest browser', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(chatSwitchedOn)
   group.each.teardown(forgetAll)
 

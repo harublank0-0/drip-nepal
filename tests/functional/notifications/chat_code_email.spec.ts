@@ -182,6 +182,8 @@ test.group('T-SEC-047 the email of a chat code', (group) => {
     assert.equal(message.to, email)
     assert.equal(message.template, 'chat.code')
     assert.equal(message.idempotencyKey, row.id)
+    // Only chat's reply emails name a stop page (T-NOT-007): no List-Unsubscribe here.
+    assert.isUndefined(message.listUnsubscribe)
     // The code, how long it works, and what to do with it.
     assert.include(message.text, code)
     assert.include(message.html, code)

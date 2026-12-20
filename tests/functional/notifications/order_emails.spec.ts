@@ -290,6 +290,8 @@ test.group('T-NOT-002 the order-placed emails', (group) => {
     const [message] = emails.fake.sent
     assert.equal(message.to, user.email)
     assert.equal(message.template, 'order.placed.customer')
+    // Only chat's reply emails name a stop page (T-NOT-007): no List-Unsubscribe here.
+    assert.isUndefined(message.listUnsubscribe)
     assert.equal(message.subject, `Your DripNepal order ${placed.number}`)
     assert.equal(message.idempotencyKey, deliveryIds[0])
 
@@ -467,6 +469,7 @@ test.group('T-NOT-002 the order-placed emails', (group) => {
     const forbidden = [...RECIPIENT_DATA, user.email, ...(user.fullName ? [user.fullName] : [])]
     for (const message of emails.fake.sent) {
       assert.equal(message.template, 'shop_order.placed.shop')
+      assert.isUndefined(message.listUnsubscribe)
       assert.equal(message.subject, `New order ${placed.number}-1`)
       for (const part of [message.text, message.html]) {
         assert.include(part, `${placed.number}-1`)

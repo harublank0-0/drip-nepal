@@ -127,6 +127,7 @@ if (args.routes) {
     HMAC_KEY_NOTIFY_ADDRESS: key(),
     HMAC_KEY_ORDER_LINK: key(),
     HMAC_KEY_CHAT_CODE: key(),
+    HMAC_KEY_CHAT_LINK: key(),
     COURIER_CALLBACK_KEYS: `routes:${key()}`,
     COURIER_CALLBACK_ACTIVE_KEY_ID: 'routes',
   }

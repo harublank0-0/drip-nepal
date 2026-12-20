@@ -7,8 +7,10 @@ import transmit from '@adonisjs/transmit/services/main'
 import { UserFactory } from '#database/factories/user_factory'
 import { sendMessage } from '#modules/messaging/actions/send_message'
 import { startConversation } from '#modules/messaging/actions/start_conversation'
+import { forgetChecksOfShops } from '#tests/support/chat_emails'
 import { purgeOwnerShop } from '#tests/support/concurrency'
 import { MIGRATOR_CONNECTION } from '#tests/support/database'
+import { useJobBoss } from '#tests/support/jobs'
 import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
 
 /*
@@ -46,6 +48,7 @@ async function newRound(): Promise<Round> {
  * by, then the customer, then the shop with its owner (`purgeOwnerShop`).
  */
 async function removeRound({ shop, customerId }: Round) {
+  await forgetChecksOfShops([shop.shopId])
   const trx = await db.connection(MIGRATOR_CONNECTION).transaction()
   try {
     await trx.from('conversations').where('shop_id', shop.shopId).delete()
@@ -83,7 +86,10 @@ function bothAnswered<T>(
 
 type EntryPoint = 'cart' | 'checkout'
 
-test.group('T-SHOP-015 T-SHOP-121 the chat races', () => {
+test.group('T-SHOP-015 T-SHOP-121 the chat races', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   test('T-SHOP-015 two starts at once for one customer and shop give one conversation, both messages and the first start’s started_from', async ({
     assert,
   }) => {

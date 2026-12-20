@@ -601,6 +601,12 @@ const MIGRATIONS = [
   '1797394205531_grant_chat_guest_tables',
 ]
 
+// `chat_visitor_openings` (chat part C4, docs/04a §14.8) has a foreign key to `chat_visitors`, so
+// `DROP TABLE chat_visitors` in `down()` of the file that creates `chat_visitors` is refused while
+// it exists. Its file goes down first and up last. Its grants go with the table and are not given
+// back: nothing here reads them, and the transaction is rolled back.
+const OPENINGS_MIGRATION = '1797394207031_create_chat_visitor_openings'
+
 const GUEST_TABLES = ['chat_visitors', 'chat_email_codes']
 const CONVERSATION_GUEST_COLUMNS = [
   'guest_name',
@@ -715,6 +721,7 @@ test.group('T-SHOP-122 migrations run down and up', () => {
       const before = await shape(migrator)
       assertGuestShape(assert, before)
 
+      await run(migrator, OPENINGS_MIGRATION, 'down')
       for (const file of [...MIGRATIONS].reverse()) await run(migrator, file, 'down')
       const down = await shape(migrator)
       assert.deepEqual(down.tables, [], 'down drops both tables')
@@ -726,6 +733,7 @@ test.group('T-SHOP-122 migrations run down and up', () => {
       assert.isFalse(down.settingListsGuestChats, 'down takes the key out of the settings CHECK')
 
       for (const file of MIGRATIONS) await run(migrator, file, 'up')
+      await run(migrator, OPENINGS_MIGRATION, 'up')
       const up = await shape(migrator)
       assertGuestShape(assert, up)
       assert.deepEqual(up, before, 'up after down gives the shape it started with')

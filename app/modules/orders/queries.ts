@@ -1,5 +1,5 @@
 import db from '@adonisjs/lucid/services/db'
-import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import type { QueryClientContract, TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { mediaPublicUrl } from '#config/storefront'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { variantPhotos } from '#modules/catalog/queries'
@@ -2069,19 +2069,22 @@ export type ChatOrderCard = {
  * is (null for a guest's order, whose card links only a browser that may open it). The card holds
  * only the reference, and `conversation_messages_shop_order_fkey` keeps the shop order in the
  * conversation's shop, so this read adds no scope of its own. One query for all the cards of a
- * page. No amount, address or name is read.
+ * page. No amount, address or name is read. `client` reads inside the caller's transaction, as
+ * the reply emails' jobs do (docs/09 §3.9).
  */
 export async function chatOrderCards(
-  shopOrderIds: readonly string[]
+  shopOrderIds: readonly string[],
+  options: { client?: QueryClientContract } = {}
 ): Promise<Map<string, ChatOrderCard>> {
   const cards = new Map<string, ChatOrderCard>()
   if (shopOrderIds.length === 0) return cards
+  const client: QueryClientContract = options.client ?? db.connection()
   const rows: {
     id: string
     order_number: string
     shop_order_number: string
     customer_user_id: string | null
-  }[] = await db
+  }[] = await client
     .from('shop_orders as so')
     .join('orders as o', 'o.id', 'so.order_id')
     .whereIn('so.id', [...shopOrderIds])

@@ -23,13 +23,8 @@ import { CheckboxField } from '~/components/forms/checkbox_field'
 import { ErrorSummary } from '~/components/forms/error_summary'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import { TextField } from '~/components/forms/text_field'
-import {
-  BackButton,
-  ContinueLink,
-  FailureAlert,
-  fieldTexts,
-  SignInLink,
-} from '~/components/chat/guest_links'
+import { FailureAlert } from '~/components/chat/failure_alert'
+import { BackButton, ContinueLink, fieldTexts, SignInLink } from '~/components/chat/guest_links'
 
 /*
  * Step 2 of a guest's first message, "Where should the reply go?" (docs/08 §3.1 "The guest's

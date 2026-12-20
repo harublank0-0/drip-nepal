@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { hmacKeys } from '#config/crypto'
 import { DomainError } from '#exceptions/domain_error'
 import { forgetChatVisitor } from '#modules/messaging/actions/forget_chat_visitor'
@@ -11,6 +12,7 @@ import { chatCodeHash } from '#modules/messaging/domain/chat_code'
 import { takeOverConversation } from '#modules/messaging/internal/customer_scope'
 import { chatTokenHash, newChatToken } from '#modules/messaging/queries'
 import { clientNetwork } from '#modules/platform/rate_limits'
+import { forgetChecksOfShops } from '#tests/support/chat_emails'
 import { forgetChatCodes } from '#tests/support/chat_guests'
 import {
   commitWhileWaiting,
@@ -59,6 +61,10 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  *   (04a §14.4) is for.
  * - T-SEC-047, two requests of one browser at once leave one live code and no constraint error, and
  *   two first requests with one cookie that no row holds make one browser row.
+ * - T-SEC-047, what a right code locks, held still (chat part C4): the guest conversations under the
+ *   address that nobody has proved, in `id` order, so a transaction that holds the first of them and
+ *   then asks for the second does not deadlock with it; and none that is proved already, so it does
+ *   not wait for one that is held, and leaves the time of its proof.
  */
 
 type Made = {
@@ -96,6 +102,7 @@ async function visitorOf(made: Made, email: string | null = null) {
 
 // Deletes what a test committed, as the migrator, then its shops (`purgeOwnerShop`) and limiter keys.
 async function cleanup(made: Made) {
+  await forgetChecksOfShops(made.shops.map((shop) => shop.shopId))
   const trx = await db.connection(MIGRATOR_CONNECTION).transaction()
   try {
     const named = made.tokenHashes.length
@@ -559,6 +566,127 @@ test.group('T-SEC-047 requests for a code at once', (group) => {
       } finally {
         await cleanup(made)
       }
+    }
+  })
+})
+
+test.group('T-SEC-047 what a right code locks, held still', () => {
+  // IDs in ascending order, which is the order of a lock on them.
+  const ascendingIds = (count: number) =>
+    Array.from({ length: count }, () => randomUUID()).sort((first, second) =>
+      first < second ? -1 : 1
+    )
+
+  /*
+   * Guest conversations of `shopId` under `email` with the given IDs and times of proof, none of them
+   * started by a browser. They are made from the largest ID to the smallest, and the newest message
+   * is on the largest, so that the order an index gives (newest first) is the reverse of the order
+   * in which a right code must lock them.
+   */
+  async function chatsUnder(shopId: string, email: string, ids: string[], proved: (Date | null)[]) {
+    for (let rank = ids.length - 1; rank >= 0; rank--) {
+      const time = new Date(Date.UTC(2026, 10, 1, 10, rank))
+      await insertGuestConversation(shopId, {
+        id: ids[rank],
+        started_visitor_id: null,
+        guest_email: email,
+        guest_email_proved_at: proved[rank],
+        last_message_at: time,
+        last_customer_message_at: time,
+      })
+    }
+  }
+
+  const holderOf = async (conversationId: string) => {
+    const trx = await db.transaction()
+    await trx.rawQuery('SELECT id FROM conversations WHERE id = ? FOR UPDATE', [conversationId])
+    return trx
+  }
+
+  async function release(trx: TransactionClientContract) {
+    if (!trx.isCompleted) await trx.rollback()
+  }
+
+  const provedAtOf = (conversationId: string) =>
+    db
+      .from('conversations')
+      .where('id', conversationId)
+      .firstOrFail()
+      .then((row) => row.guest_email_proved_at as Date | null)
+
+  test('T-SEC-047 a right code locks the unproved guest conversations under the address in id order: a transaction that holds the first and then asks for the second does not wait for it', async ({
+    assert,
+  }) => {
+    const made = newMade()
+    try {
+      const shop = await createOwnerShop()
+      made.shops.push(shop)
+      const email = emailOf(made)
+      const sita = await visitorOf(made)
+      await codeFor(sita, email, '135790')
+      const [low, high] = ascendingIds(2)
+      await chatsUnder(shop.shopId, email, [low, high], [null, null])
+
+      let outcome: Outcome<void> | undefined
+      const lines = await captureLogs(async () => {
+        // Another transaction that locks conversations in id order, half way: it holds the first.
+        const holder = await holderOf(low)
+        const verifying = settled(verifyChatCode({ visitorId: sita, email, code: '135790' }))
+        try {
+          await waitForLockWaiter('conversations')
+          // The right code has the browser's row and asked for the first conversation only.
+          await holder.rawQuery('SELECT id FROM conversations WHERE id = ? FOR UPDATE', [high])
+          await holder.commit()
+        } catch (error) {
+          await release(holder)
+          await verifying
+          throw error
+        }
+        // Inside the capture: a wrong order has been cancelled and retried before it ends.
+        outcome = await verifying
+      })
+
+      const answered = outcome as Outcome<void>
+      assert.isTrue('value' in answered, 'error' in answered ? describe(answered.error) : '')
+      assert.lengthOf(deadlocks(lines), 0, 'no deadlock was retried')
+      assert.isNotNull(await provedAtOf(low))
+      assert.isNotNull(await provedAtOf(high))
+      const browser = await db.from('chat_visitors').where('id', sita).firstOrFail()
+      assert.equal(browser.verified_email, email)
+    } finally {
+      await cleanup(made)
+    }
+  })
+
+  test('T-SEC-047 a right code does not wait for a conversation that is proved already, and proves the others, leaving the time of the first', async ({
+    assert,
+  }) => {
+    const made = newMade()
+    try {
+      const shop = await createOwnerShop()
+      made.shops.push(shop)
+      const email = emailOf(made)
+      const sita = await visitorOf(made)
+      await codeFor(sita, email, '135790')
+      const [proved, open] = ascendingIds(2)
+      const earlier = new Date('2026-12-01T10:00:00.000Z')
+      await chatsUnder(shop.shopId, email, [proved, open], [earlier, null])
+
+      // Another transaction holds the proved conversation for the whole of the right code's try.
+      const holder = await holderOf(proved)
+      let outcome: Outcome<void>
+      try {
+        outcome = await settled(verifyChatCode({ visitorId: sita, email, code: '135790' }))
+      } finally {
+        await release(holder)
+      }
+
+      assert.isTrue('value' in outcome, 'error' in outcome ? describe(outcome.error) : '')
+      assert.isNotNull(await provedAtOf(open))
+      const kept = await provedAtOf(proved)
+      assert.equal(kept?.getTime(), earlier.getTime())
+    } finally {
+      await cleanup(made)
     }
   })
 })

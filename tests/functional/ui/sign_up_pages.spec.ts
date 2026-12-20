@@ -5,6 +5,7 @@ import { issueUserToken } from '#modules/identity/actions/issue_user_token'
 import { LEGAL_DOCUMENTS, currentLegalVersions } from '#modules/platform/legal_documents'
 import { withTx } from '#modules/platform/tx'
 import { signIn } from '#tests/support/courier_http'
+import { headTagsOf, ogUrlsOf } from '#tests/support/inertia_pages'
 import { rawTokenOf } from '#tests/support/identity'
 import { useJobBoss } from '#tests/support/jobs'
 import { testBrowser, type Browser } from '#tests/support/browser'
@@ -173,6 +174,15 @@ test.group('T-UI-036 /verify-email', (group) => {
     assert.equal(status, 200)
     // The first render, on the server and in the browser alike, is "checking".
     assert.include(html, 'Checking your link')
+    // A shared link is previewed from `og:url`, and this page has no canonical address to name, so
+    // no tag of the head holds the token (07 §3.8).
+    const tags = headTagsOf(html)
+    assert.isAtLeast(tags.length, 5, 'the control: the head tags are read')
+    assert.deepEqual(ogUrlsOf(html), [])
+    for (const tag of tags) {
+      assert.notInclude(tag, token)
+      assert.notInclude(tag, encodeURIComponent(token))
+    }
     const row = await db.from('user_tokens').where('id', issued.id).firstOrFail()
     assert.isNull(row.consumed_at)
     const fresh = await db.from('users').where('id', user.id).firstOrFail()

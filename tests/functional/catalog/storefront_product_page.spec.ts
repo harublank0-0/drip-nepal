@@ -3,6 +3,7 @@ import db from '@adonisjs/lucid/services/db'
 import { appUrl } from '#config/storefront'
 import { testBrowser } from '#tests/support/browser'
 import { world } from '#tests/support/catalog'
+import { headTagsOf, ogUrlsOf } from '#tests/support/inertia_pages'
 import { useJobBoss } from '#tests/support/jobs'
 import { setShopStatus } from '#tests/support/shops'
 import { act, publishedPlain, publishedTee } from '#tests/support/storefront_products'
@@ -36,7 +37,9 @@ import { act, publishedPlain, publishedTee } from '#tests/support/storefront_pro
  * - T-CAT-005 (the product part): the 301 keeps only `variant` and carries
  *   `Cache-Control: public, max-age=86400`.
  * - T-CAT-006 (the product part): the HTML names the canonical URL, without
- *   `variant`, and is not `noindex`.
+ *   `variant`, and is not `noindex`; its `og:url`, the address a shared link is
+ *   previewed from, is that canonical URL too, whatever query the page was opened
+ *   with.
  */
 type ProductProps = {
   product: {
@@ -488,5 +491,23 @@ test.group('T-CAT-006 the product page names its URL', (group) => {
     assert.include(html, `<link rel="canonical" href="${appUrl}${path}"`)
     assert.notInclude(html, 'name="robots" content="noindex"')
     assert.equal(jsonLd(html).url, `${appUrl}${path}`)
+  })
+
+  test('T-CAT-006 og:url is the canonical URL, also when the page is opened with a query string', async ({
+    assert,
+  }) => {
+    const w = await world()
+    const made = await publishedPlain(w)
+    const path = canonicalOf('organic-cotton-crew-tee', made.publicId)
+    for (const query of ['', '?variant=abc', '?utm_source=feed&fbclid=x']) {
+      const response = await request(`${path}${query}`)
+      assert.equal(response.status, 200, query)
+      const html = await response.text()
+      const urls = ogUrlsOf(html)
+      // The control: the tag is there, and every one of them is the canonical URL, not the address asked for.
+      assert.isAtLeast(urls.length, 1, query)
+      assert.deepEqual([...new Set(urls)], [`${appUrl}${path}`], query)
+      assert.isAtLeast(headTagsOf(html).length, 5, query)
+    }
   })
 })

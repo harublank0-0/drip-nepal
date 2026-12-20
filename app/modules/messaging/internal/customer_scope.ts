@@ -1,6 +1,7 @@
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import type { ChainableContract } from '@adonisjs/lucid/types/querybuilder'
 import type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
+import { CHAT_LINK_DAYS } from '#modules/messaging/domain/chat_link'
 
 /*
  * The one place that says which conversations a customer reaches (docs/07 §4.6 "Conversations and
@@ -12,23 +13,31 @@ import type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
  *
  * - A signed-in user reaches the conversations of their account, and no other.
  * - A guest browser reaches a conversation that has no account and that it started
- *   (`started_visitor_id`) or whose `guest_email` is the email it has verified. The email term
- *   exists only for a browser that has verified one, so a browser without one never compares
- *   `guest_email`. The conversation of an account that moved a guest's chats has no guest column
- *   and an account, so no guest reaches it.
+ *   (`started_visitor_id`), or whose `guest_email` is the email it has verified, or that a link in
+ *   an email has opened in it (docs/07 §4.6 "A link in an email opens one chat"; chat part C4). The
+ *   email term exists only for a browser that has verified one, so a browser without one never
+ *   compares `guest_email`, and the third, by the conversation's ID, only for a browser in which a
+ *   link has opened one. The conversation of an account that moved a guest's chats has no guest
+ *   column and an account, so no guest reaches it, whatever a link has opened before.
  *
  * Only values the server read from its own rows go in, as bindings: the user's ID, the visitor's
- * ID and the verified email (`citext`, so the comparison ignores case, and no cast is needed).
- * `alias` is the table's alias in the caller's query.
+ * ID, the verified email (`citext`, so the comparison ignores case, and no cast is needed) and the
+ * opened IDs. Those are bound and not read here by a subquery, which inside the `OR` would cost the
+ * query its indexes. `alias` is the table's alias in the caller's query.
  *
- * The rule has one write, the take-over (docs/07 §4.6 "An email that a guest types is not proved"),
- * since it is the rule's own consequence: a guest's email is not proved when it is typed, so a
- * conversation under an address may have been started by somebody else, and the browser that has
- * proved the address, when it reaches the conversation only through it, becomes its
- * `started_visitor_id` before it writes there. The browser that started it loses it. The start and
- * the send call `takeOverConversation` in the transaction that holds the conversation's row,
- * after the checks that may refuse them and before the message, so a read, a read mark, a retry
- * and a refused write take nothing over.
+ * The rule has two writes, and both are its own consequences. The first is the take-over (docs/07
+ * §4.6 "An email that a guest types is not proved", "What a write through a link does"): a guest's
+ * email is not proved when it is typed, so a conversation under an address may have been started by
+ * somebody else, and the browser that reaches it only through its verified email or through a link
+ * becomes its `started_visitor_id` before it writes there. The browser that started it loses it, and
+ * the writer keeps it when the link's time is over. The start and the send call
+ * `takeOverConversation` in the transaction that holds the conversation's row, after the checks that
+ * may refuse them and before the message, so a read, a read mark, a retry and a refused write take
+ * nothing over. The same `UPDATE` marks the conversation as proved (`guest_email_proved_at`, docs/07
+ * §4.6 "What proves a guest's address"; chat part C4): the browser has shown that it holds the
+ * address or its email, which the take-over means and a stranger's browser cannot do. It keeps an
+ * earlier mark. The second write is `openConversationTo`, the press on an emailed link: the one
+ * place that gives a browser a conversation it did not reach.
  */
 export function whereCustomer(query: ChainableContract, customer: ChatCustomer, alias?: string) {
   const column = (name: string) => (alias ? `${alias}.${name}` : name)
@@ -36,32 +45,99 @@ export function whereCustomer(query: ChainableContract, customer: ChatCustomer, 
     query.where(column('customer_user_id'), customer.userId)
     return
   }
+  const openedIds = customer.openedIds ?? []
   query.whereNull(column('customer_user_id')).where((started) => {
     started.where(column('started_visitor_id'), customer.visitorId)
     if (customer.verifiedEmail !== null) {
       started.orWhere(column('guest_email'), customer.verifiedEmail)
     }
+    if (openedIds.length > 0) started.orWhereIn(column('id'), [...openedIds])
   })
 }
 
 /*
+ * Whether a guest browser may reach a conversation that another browser started: it has a verified
+ * email, or a link in an email has opened one in it. Only such a browser can take a conversation
+ * over, so only its send locks the browser's row first (docs/04a §14.4 "Locks").
+ */
+export const mayTakeOver = (guest: Extract<ChatCustomer, { kind: 'guest' }>): boolean =>
+  guest.verifiedEmail !== null || (guest.openedIds ?? []).length > 0
+
+/*
  * The take-over: the conversation, which the caller has locked in its own scope, becomes the
- * guest's own, when the guest reaches it only through the email its browser has verified. One
- * `UPDATE` in the same scope (`whereCustomer`), which asks that the conversation is not the
- * browser's already, so it changes nothing for a conversation that the browser started or took
- * over. A browser with no verified email, and a signed-in user, take nothing over. Setting the
- * column takes the browser's row through the foreign key, which the caller already holds
- * (`lockVisitor`).
+ * guest's own, when the guest reaches it only through the email its browser has verified or through
+ * a link in an email. One `UPDATE` in the same scope (`whereCustomer`), which asks that the
+ * conversation is not the browser's already, so it changes nothing for a conversation that the
+ * browser started or took over. A browser with neither, and a signed-in user, take nothing over.
+ * Setting the column takes the browser's row through the foreign key, which the caller already
+ * holds (`lockVisitor`).
  */
 export async function takeOverConversation(
   trx: TransactionClientContract,
   conversationId: string,
   customer: ChatCustomer
 ): Promise<void> {
-  if (customer.kind !== 'guest' || customer.verifiedEmail === null) return
+  if (customer.kind !== 'guest' || !mayTakeOver(customer)) return
   const query = trx.from('conversations').where('id', conversationId)
   whereCustomer(query, customer)
-  await query
-    .whereRaw('started_visitor_id IS DISTINCT FROM ?', [customer.visitorId])
-    .update({ started_visitor_id: customer.visitorId })
+  await query.whereRaw('started_visitor_id IS DISTINCT FROM ?', [customer.visitorId]).update({
+    started_visitor_id: customer.visitorId,
+    guest_email_proved_at: trx.knexRawQuery('COALESCE(guest_email_proved_at, now())'),
+  })
+}
+
+/*
+ * The press on a link in an email (`openChatLink`; docs/07 §4.6 "A link in an email opens one chat",
+ * 04a §14.8): the one conversation opens in the browser `visitorId`, and no other. The caller holds
+ * the browser's row (`lockVisitor`, `key_share`) and has verified the link, whose own expiry is
+ * `expiresAt`. False, with nothing written, when the conversation is gone or has an account by then:
+ * it is locked `FOR UPDATE` while it has none, so a press that waited for a move into an account
+ * finds nothing (`READ COMMITTED`), and an account's conversation never opens by a link alone.
+ *
+ * The opening lasts to the link's expiry and never longer than `CHAT_LINK_DAYS` from now, whatever
+ * the link says, so a forged one does not outlive a new key by more than that. `GREATEST` keeps the
+ * later end, so an older link pressed after a newer one shortens nothing. The browser's verified
+ * email stays as it is, and the conversation stays its starter's: only a message takes it over.
+ *
+ * False too when that end has passed already, and then the caller rolls back: the link was valid by
+ * the application's clock, but every read of an opening asks the database's, which may be ahead, or
+ * the press may have waited for the conversation's row past the link's last second. Such an opening
+ * would answer "open" and reach nothing. `clock_timestamp()` is the time of the statement, where
+ * `now()` is the start of the transaction, before that wait.
+ *
+ * The press also proves the typed address for this conversation (docs/07 §4.6 "What proves a guest's
+ * address"): whoever presses has the email that was sent to it. One that is proved already keeps its
+ * time, and its row is not written again.
+ */
+const ADD_OPENING = `INSERT INTO chat_visitor_openings (visitor_id, conversation_id, expires_at)
+  VALUES (?, ?, LEAST(?::timestamptz, now() + make_interval(days => ?)))
+  ON CONFLICT (visitor_id, conversation_id)
+  DO UPDATE SET expires_at = GREATEST(chat_visitor_openings.expires_at, EXCLUDED.expires_at)
+  RETURNING chat_visitor_openings.expires_at > clock_timestamp() AS is_open`
+
+const PROVE_CONVERSATION = `UPDATE conversations
+     SET guest_email_proved_at = now()
+   WHERE id = ? AND guest_email_proved_at IS NULL`
+
+export async function openConversationTo(
+  trx: TransactionClientContract,
+  input: { conversationId: string; visitorId: string; expiresAt: Date }
+): Promise<boolean> {
+  const conversation: { id: string } | null = await trx
+    .from('conversations')
+    .where('id', input.conversationId)
+    .whereNull('customer_user_id')
+    .forUpdate()
+    .select('id')
+    .first()
+  if (!conversation) return false
+  const opening = await trx.rawQuery(ADD_OPENING, [
+    input.visitorId,
+    conversation.id,
+    input.expiresAt,
+    CHAT_LINK_DAYS,
+  ])
+  if (opening.rows[0].is_open !== true) return false
+  await trx.rawQuery(PROVE_CONVERSATION, [conversation.id])
+  return true
 }

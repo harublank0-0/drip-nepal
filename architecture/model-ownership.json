@@ -37,6 +37,10 @@
       "module": "messaging",
       "model": "app/models/chat_email_code.ts"
     },
+    "chat_visitor_openings": {
+      "module": "messaging",
+      "model": "app/models/chat_visitor_opening.ts"
+    },
     "chat_visitors": {
       "module": "messaging",
       "model": "app/models/chat_visitor.ts"
@@ -240,6 +244,10 @@
     "shop_category_assignments": {
       "module": "shops",
       "model": null
+    },
+    "shop_chat_emails": {
+      "module": "messaging",
+      "model": "app/models/shop_chat_email.ts"
     },
     "shop_delivery_coverage": {
       "module": "logistics",

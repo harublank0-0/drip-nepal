@@ -1,9 +1,18 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { router } from '@inertiajs/react'
 import { MessageCircleIcon } from 'lucide-react'
 import type { BackHold } from '@shared/ui/back_guard'
 import type { ChatEntry } from '@shared/ui/chat_thread'
-import { createChatReads } from '@shared/ui/chat_reads'
+import { createChatReads, createOpenOnce } from '@shared/ui/chat_reads'
 import type { Held } from '@shared/ui/guest_chat'
 import { announce } from '~/lib/announce'
 import { backGuard } from '~/lib/back_guard'
@@ -76,6 +85,14 @@ export type { ChatEntry } from '@shared/ui/chat_thread'
  * A change that is told after the window has closed, the answer to a request that outlived it, is
  * read at once. A window that closes to follow a link reads nothing, and the `row` variant never
  * does: the Messages page reads its own list.
+ *
+ * `openOnMount` (chat part C4; docs/08 §3.1 "The pages of chat's emails"; docs/09 §13.12 rule 14)
+ * opens the window by itself, once, as a press would, for the row of the chat that an emailed link
+ * has just opened: the list gives it to the row of that chat while it holds the chat to open, and
+ * forgets that after it has drawn. Back, the focus and the close are the press's own. This launcher
+ * acts on the first time it is true and never again (`createOpenOnce`), so a window that has
+ * closed opens nothing; a row that comes back is a new launcher, and the list, which has forgotten
+ * the chat to open, gives it no `openOnMount`.
  */
 const loadWindow = () => import('~/components/chat/chat_window')
 const ChatWindow = lazy(loadWindow)
@@ -95,6 +112,7 @@ export function ChatLauncher({
   className,
   children,
   onOpenChange,
+  openOnMount = false,
 }: {
   entry: ChatEntry
   variant: 'button' | 'icon' | 'text' | 'row'
@@ -107,6 +125,8 @@ export function ChatLauncher({
   // The window opened (true) or closed (false), however it closed, the launcher unmounting with
   // it open included.
   onOpenChange?: (open: boolean) => void
+  // Open the window once, by itself, when this is true.
+  openOnMount?: boolean
 }) {
   const trigger = useRef<HTMLButtonElement>(null)
   // The text typed and not sent, with its `client_message_id`: kept for the next window, in memory only.
@@ -212,6 +232,14 @@ export function ChatLauncher({
       }
     )
   }
+
+  // `openOnMount`: the first time it is true, as a press would. `open` is the press's own, so it
+  // waits for the chunk, takes Back and sets the focus back to this button when the window closes.
+  const openOnce = useRef(createOpenOnce())
+  const openByItself = useEffectEvent(() => open())
+  useEffect(() => {
+    if (openOnce.current(openOnMount)) openByItself()
+  }, [openOnMount])
 
   function restoreFocus() {
     if (following.current) return

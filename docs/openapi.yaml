@@ -8306,8 +8306,9 @@ paths:
         message; nothing is written, and a well-formed cookie that names no browser yet is kept
         (06 §13.8 "Guests"). While `chat_enabled` (proposed) is off it sets none. Scope, part of the query (07 §4.6):
         `conversations.customer_user_id = auth.user.id`, whatever cookie the browser holds; for a
-        guest, the conversations without an account that this browser started or whose
-        `guest_email` it has verified. So nobody else's conversation appears (T-SEC-006,
+        guest, the conversations without an account that this browser started, whose
+        `guest_email` it has verified, or that a link in an email has opened in it (chat part C4).
+        So nobody else's conversation appears (T-SEC-006,
         T-SEC-046). Newest message first by `(last_message_at, id)`, the sort
         `last_message_desc` (06 §6.2, §6.3), 20 a page when no `limit` is sent. `shop_slug`
         keeps one shop's conversations, as the chat window asks: a shop's current slug, in any
@@ -8419,16 +8420,16 @@ paths:
         for a guest with the name, the lower-cased email, the server's time of the 18+
         confirmation and the current privacy-notice version. A browser's first start as a guest
         creates its row by the token's hash before it takes the lock, so a retry with the same
-        cookie, or two first starts at once, make one conversation. A reused conversation that the
-        guest reaches only through its verified email becomes this browser's before the message
-        (07 §4.6). A guest's answer renews the `dn_chat` cookie; a refused start creates no row and
+        cookie, or two first starts at once, make one conversation. A reused conversation that this
+        start takes over becomes this browser's before the message (07 §4.6). A guest's answer renews the `dn_chat` cookie; a refused start creates no row and
         renews nothing (06 §13.8 "Guests"). Under the conversation's row lock, a
         `client_message_id` the conversation already holds answers 200 with that first message
         and writes nothing else; otherwise an item card is added unless the conversation's
         latest card is the same product or shop order, then the message, and `last_message_at`,
         `last_customer_message_at` and `customer_read_at` move to its `created_at`. After the
         commit the signal `{ type: 'message', conversation_id, message_id }` goes to
-        `chat/shops/{shopId}` and `chat/conversations/{conversationId}`. The answer names no
+        `chat/shops/{shopId}` and `chat/conversations/{conversationId}`. The transaction also sends
+        the check of a reply email to the shop (chat part C4; 06 §13.8 "Reply emails"). The answer names no
         shop member; the window reads the rest with `listConversationMessages`. Not ⚷: the
         `client_message_id` makes a retry safe (06 §7.7). A signed-in user's call is
         charged to `api_user` (06 §9.1). T-SHOP-015, T-SHOP-016, T-SHOP-019, T-SEC-006,
@@ -8528,9 +8529,10 @@ paths:
         user's `api_user`; 06 §9.1), so it answers while `chat_enabled` (proposed) is off. It
         takes no input: the browser is the one that the request's own `dn_chat` cookie names.
         Effects, in one transaction: that browser's `chat_visitors` row is locked, then its
-        conversations in `id` order, and the row is deleted, with its email codes and its
-        verified email (04a §14.4, §14.6). Its conversations stay, with `started_visitor_id`
-        null: they open again with an email code. Then the answer clears the cookie. The same 204
+        conversations in `id` order, and the row is deleted, with its email codes, its verified
+        email and what links in emails have opened in it (04a §14.4, §14.6, §14.8). Its
+        conversations stay, with `started_visitor_id` null: they open again with an email code, or
+        one of them with the link in an email about it. Then the answer clears the cookie. The same 204
         answers a caller without a well-formed cookie, a cookie that no row holds, and a
         signed-in user, whose account's chats are untouched. A delete that fails answers its
         error (409 `CONFLICT` with `Retry-After` for a lock timeout) and keeps the row and the
@@ -8633,7 +8635,8 @@ paths:
         Effects, in one transaction with the browser's row locked: the try is counted before the
         code is compared, and stays counted when it is wrong; the right code is used up, and its
         email becomes the browser's verified email in place of an earlier one, so every guest
-        conversation under it opens here (07 §4.6). The answer renews the cookie. A browser's row
+        conversation under it opens here (07 §4.6), and with chat part C4 each of them is marked
+        as proved, so its reply emails have no limit of their own any more. The answer renews the cookie. A browser's row
         that is gone by then is 401. Not ⚷: a repeat after a lost answer is 422 and leaves the
         browser verified (06 §7.7). T-SEC-047. Release R1, from the single-seller launch (chat
         part C3).
@@ -8671,6 +8674,141 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/conversations/open:
+    post:
+      operationId: openChatLink
+      tags: [Chat]
+      summary: Open the one chat of an emailed link in this browser (proposed)
+      description: |
+        Proposed (06 §13.8 "The link in an email"; chat part C4); waits for the product owner's
+        approval. The press on the page of the link in an email about an answer. Actor: a
+        signed-in customer, or a guest whose `dn_chat` cookie is well formed (07 §3.2), whether or
+        not the database knows the browser yet. The route is outside the `auth` group, and a stale
+        sign-in goes on as a guest's (07 §3.3). Checks, in this order: the call limit (a guest's
+        `chat_guest`, or `chat_guest_ip` when no browser is known; a signed-in user's `api_user`;
+        06 §9.1); the chat switch, read uncached: while `chat_enabled` (proposed) is off, 503
+        `PROVIDER_UNAVAILABLE` with `detail` "Chat is paused." and no `Retry-After`; for a guest
+        without a well-formed cookie, 401 `UNAUTHENTICATED` with a fresh `dn_chat` and nothing
+        written, after which the client sends the same press once more; the query (400) and the
+        body (422); then the link. One same 404 `NOT_FOUND`, with the body of an unknown ID and
+        nothing written, answers a token that does not verify or has expired (07 §3.8), a
+        conversation that is gone, and one that is not this caller's.
+        Effects for a guest, in one transaction: the browser's row is made when there is none, and
+        locked (one that is gone by then is 401); the conversation, while it has no account, opens
+        in this browser and no other does, until the token's own expiry and never longer than the
+        life of a link counted from the press, and an older link shortens nothing (04a §14.8); and
+        the conversation is marked as proved, so its reply emails have no limit of their own any
+        more (07 §4.6). The answer sets or renews the cookie. The browser that started the
+        conversation keeps it: only a message through the link takes it over.
+        Effects for a signed-in user: none when the conversation is the account's; when it is a
+        guest's under the account's verified email, every guest conversation under it moves into
+        the account first, as at a sign-in. No cookie is set.
+        No signal is sent. Not ⚷: a repeat leaves the one row (06 §7.7). T-SEC-048. Release R1,
+        from the single-seller launch (chat part C4).
+      x-release: R1 (R1-S chat part C4)
+      x-proposed: true
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OpenChatLinkRequest' }
+            examples:
+              press:
+                value:
+                  token: 01939b10-5c2f-7a44-b1e9-2f6d8c0a4e17.1767225600.Zk3Qm8sVb1Xo7TfLr2NcYw9HdKe5Jp0GuAiMtBz4RxE
+      responses:
+        '200':
+          description: The conversation is open to the caller.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpenChatLinkResponse' }
+              examples:
+                opened:
+                  value: { data: { conversation_id: 01939b10-5c2f-7a44-b1e9-2f6d8c0a4e17 } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/conversations/emails:
+    post:
+      operationId: setChatEmails
+      tags: [Chat]
+      summary: Stop chat's reply emails from the link in one of them, or start them again (proposed)
+      description: |
+        Proposed (06 §13.8 "Stopping the emails"; chat part C4); waits for the product owner's
+        approval. The press on the page of the stop link in a reply email. Actor: anyone who holds
+        the link, signed in as anybody or as nobody; the route is outside the `auth` group and asks
+        neither for a signed-in user nor for a known guest browser, and a stale sign-in goes on as
+        a guest's (07 §3.3). The one exception is an account that may not sign in (suspended or
+        deactivated): its session ends first and the press is 403 `ACCOUNT_SUSPENDED` (07 §3.3 row
+        1), and the same link works at the next visit. Checks, in this order: the call limit (a guest's `chat_guest`, or
+        `chat_guest_ip` when no browser is known; a signed-in user's `api_user`; 06 §9.1); the
+        query (400) and the body (422); then the token. There is no chat switch, so it answers
+        while `chat_enabled` (proposed) is off, and no cookie is asked for or set. One same 404
+        `NOT_FOUND`, with the body of an unknown ID and nothing written, answers a token that does
+        not verify, a conversation that is gone and a shop that is gone. An open link (`openChatLink`)
+        verifies as no stop token, so it stops nothing, and a stop token opens no chat.
+        Effects, in one statement that takes one row: a customer's token (`c.{conversation_id}.{sig}`)
+        sets `customer_emails_stopped_at` of that conversation, or clears it, so the emails about
+        that one chat stop or go on, and no other chat's; a shop's token (`s.{shop_id}.{sig}`) sets
+        or clears `stopped_at` of the shop's `shop_chat_emails` row (04a §14.9), made when the
+        shop has none, so every chat email of that shop stops or goes on, to its owner and its
+        contact address together, and the customers' emails are not touched. A check that waits
+        finds the emails stopped, and an email already queued fails as `superseded`. Starting
+        them again sends nothing by itself: the next message does. A press that finds the state it
+        asks for writes nothing, but for a shop's first press, which makes its row (04a §14.9).
+        No count of the emails to an unproved address and no proof of an address changes. No signal, no email, no audit row. The same token never expires (07 §3.8
+        "Residuals" says what its holder can do). Not ⚷: a repeat is one state (06 §7.7).
+        T-NOT-008. Release R1, from the single-seller launch (chat part C4).
+      x-release: R1 (R1-S chat part C4)
+      x-proposed: true
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetChatEmailsRequest' }
+            examples:
+              stop:
+                value:
+                  token: c.01939b10-5c2f-7a44-b1e9-2f6d8c0a4e17.Zk3Qm8sVb1Xo7TfLr2NcYw9HdKe5Jp0GuAiMtBz4RxE
+                  stopped: true
+      responses:
+        '200':
+          description: The emails are stopped, or going, as the request said.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SetChatEmailsResponse' }
+              examples:
+                stopped:
+                  value: { data: { stopped: true } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
 
   /api/v1/conversations/{conversationId}/messages:
     parameters:
@@ -8766,16 +8904,18 @@ paths:
         the conversation already holds answers 200 with that first message and writes and sends
         nothing, whatever the shop's status; for a new message, its shop `active`, else 403
         `SHOP_NOT_ACTIVE` without the `shop_status` and `suspension_mode` extensions.
-        For a guest with a verified email, a browser row that is gone by then is 401 too, and a
-        conversation it reaches only through that email becomes this browser's before the message
-        (07 §4.6).
+        For a guest with a verified email, or with a conversation that a link in an email has
+        opened (chat part C4), a browser row that is gone by then is 401 too, and a conversation
+        that this send takes over becomes this browser's before the message (07 §4.6).
         Effects, in one transaction under the conversation's row lock: the message is inserted
         with `ON CONFLICT (conversation_id, client_message_id) DO NOTHING`; a
         `client_message_id` the conversation already holds answers 200 with that first message
         and writes and sends nothing else. A new message takes `clock_timestamp()` as
         `created_at`, and `last_message_at`, `last_customer_message_at` and `customer_read_at`
         move to it; after the commit the signal `{ type: 'message', conversation_id,
-        message_id }` goes to `chat/shops/{shopId}` and `chat/conversations/{conversationId}`.
+        message_id }` goes to `chat/shops/{shopId}` and `chat/conversations/{conversationId}`. The
+        transaction also sends the check of a reply email to the shop (chat part C4; 06 §13.8
+        "Reply emails").
         Not ⚷: the `client_message_id` makes a retry safe (06 §7.7). A guest's call renews the
         `dn_chat` cookie (07 §3.2). A signed-in user's call is charged to `api_user` (06 §9.1).
         T-SHOP-016, T-SHOP-121, T-SEC-006, T-SEC-046, T-SEC-003. Release R1, from the
@@ -9073,7 +9213,8 @@ paths:
         Effects as `sendMessage`, for the shop's side: the message, with the member as
         `author_user_id`, which is never sent; `last_message_at`, `last_shop_message_at` and
         `shop_read_at` move to its `created_at`, so the customer's `unread` turns true; after the
-        commit the signal `message` goes to both channels. A `client_message_id` the
+        commit the signal `message` goes to both channels. The transaction also sends the check of a
+        reply email to the customer (chat part C4; 06 §13.8 "Reply emails"). A `client_message_id` the
         conversation already holds answers 200 with that first message and writes and sends
         nothing else. The answer is a `ShopConversationMessage` whose `written_as_guest` is
         false. Not ⚷ (06 §7.7). Charged to `api_user` (06 §9.1). T-SHOP-017, T-SHOP-018,
@@ -14542,6 +14683,61 @@ components:
           required: [verified]
           properties:
             verified: { const: true }
+    OpenChatLinkRequest:
+      type: object
+      description: |
+        `openChatLink` (06 §13.8 "The link in an email", proposed). Any other member, the
+        conversation's ID included, is 422 `unknown_field`.
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: |
+            The last segment of the link's address, `/messages/open/{token}`, as the email has it
+            (07 §3.8). One of another shape is 404, as an expired one is.
+          minLength: 1
+          maxLength: 200
+    OpenChatLinkResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [conversation_id]
+          properties:
+            conversation_id: { $ref: '#/components/schemas/Uuid' }
+    SetChatEmailsRequest:
+      type: object
+      description: |
+        `setChatEmails` (06 §13.8 "Stopping the emails", proposed). Any other member is 422
+        `unknown_field`.
+      additionalProperties: false
+      required: [token, stopped]
+      properties:
+        token:
+          type: string
+          description: |
+            The last segment of the stop link's address, `/messages/emails/{token}`, as the email
+            has it (07 §3.8). One of another shape, or an open link's, is 404.
+          minLength: 1
+          maxLength: 200
+        stopped:
+          type: boolean
+          description: True stops the emails the token names; false starts them again.
+    SetChatEmailsResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [stopped]
+          properties:
+            stopped: { type: boolean }
     SendMessageRequest:
       type: object
       description: |
@@ -15651,3 +15847,11 @@ components:
 #     new: the shop's messages gain `written_as_guest` (proposed), so `listShopConversationMessages`
 #     and `sendShopMessage` no longer share a schema with the customer's answers, which must not
 #     have the member.
+# 101. Chat part C4, the reply emails (2026-12-20; 06 note 121), written before the code:
+#     `openChatLink` and `setChatEmails` (proposed) were in `x-pending-operations` and moved to
+#     `paths` with their routes, in the same pull request, `openChatLink` first. The
+#     descriptions of `startConversation` and `sendMessage` leave it to 07 §4.6 which write
+#     takes a conversation over, and say, as `sendShopMessage`'s does, that a new message
+#     sends the check of a reply email; `listMyConversations` names what a link has opened,
+#     `verifyChatCode` that it proves the chats under the address, and `closeGuestChats` that
+#     it ends what links have opened.

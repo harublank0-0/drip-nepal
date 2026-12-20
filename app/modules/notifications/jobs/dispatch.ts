@@ -3,7 +3,7 @@ import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { hmacKeys } from '#config/crypto'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { accountEmail, tokenEmail, type UserTokenPurpose } from '#modules/identity/queries'
-import { chatCodeEmail } from '#modules/messaging/queries'
+import { chatCodeEmail, messagesWaitingEmail, replyWaitingEmail } from '#modules/messaging/queries'
 import {
   orderRecipient,
   shipmentEventEmail,
@@ -21,6 +21,8 @@ import {
 import type {
   AccountNotice,
   ChatCodeIssued,
+  ChatMessagesWaiting,
+  ChatReplyWaiting,
   CodCollected,
   OrderNotice,
   OrderPlaced,
@@ -64,6 +66,23 @@ import type {
  * §3.8 "Residuals"), and none when the code no longer works (used, replaced, expired, out of
  * tries); each completes the job with a warning, as a token that can no longer be redeemed does.
  * A replay of an event whose row exists is quiet, whatever has happened to the code since.
+ *
+ * Chat's two reply emails (06 §13.8 "Reply emails"; 07 §3.8 "Chat's emailed links"; chat part
+ * C4), sent by `messaging.message_waiting` in the transaction that claimed them. Each is asked
+ * again here whether it is still waiting (`replyWaitingEmail`, `messagesWaitingEmail`: a message
+ * newer than the side's read time alone, the emails not stopped, chat on, the shop `active` and
+ * the event's `claimed_at` still the stored one), and one that is not is dropped as `not_waiting`
+ * with no row and no warning:
+ * - `chat.reply_waiting`, template `chat.reply_waiting.customer`: the event ID is the event's own
+ *   and the one recipient the conversation's customer, an account (the row names the user) or a
+ *   guest at the address they typed (the row names no user and no shop). The key's recipient part
+ *   is the word `customer` whoever it is, so a replay after the chat has moved into an account adds
+ *   no second row. A conversation that is gone (`chat_missing`) and one with nobody to write to, an
+ *   account that may not sign in (`recipient_unreachable`), give no row, with a warning of IDs.
+ *   The event's `last` is not stored: the send job carries it (the row holds no personal data).
+ * - `chat.messages_waiting`, template `chat.messages_waiting.shop`: the event's own ID, and the
+ *   rows of `dispatchToShop`, to the shop's owner and contact address as the "new order" email. A
+ *   shop that is gone is `chat_missing`.
  *
  * The account notices, which carry no token: `user.signup_attempted` (M1
  * part 2a), whose template is `identity.account_exists`,
@@ -156,6 +175,8 @@ export type DispatchOutcome =
         | 'token_missing'
         | 'token_not_usable'
         | 'no_guest_chat'
+        | 'chat_missing'
+        | 'not_waiting'
         | 'recipient_missing'
         | 'recipient_unreachable'
         | 'order_missing'
@@ -168,6 +189,8 @@ type DispatchPayload = JobPayloads['notifications.dispatch'] & JobEnvelope
 export async function dispatchNotification(payload: DispatchPayload): Promise<DispatchOutcome> {
   if (payload.event === 'user_token.issued') return dispatchTokenEmail(payload)
   if (payload.event === 'chat_code.issued') return dispatchChatCode(payload)
+  if (payload.event === 'chat.reply_waiting') return dispatchChatReply(payload)
+  if (payload.event === 'chat.messages_waiting') return dispatchChatMessages(payload)
   if (isAccountNotice(payload)) return dispatchAccountNotice(payload)
   if (payload.event === 'order.placed') return dispatchOrderPlaced(payload)
   if (payload.event === 'shop_order.placed') return dispatchShopOrderPlaced(payload)
@@ -351,6 +374,63 @@ function dispatchChatCode(payload: ChatCodeIssued & JobEnvelope): Promise<Dispat
   })
 }
 
+function dispatchChatReply(payload: ChatReplyWaiting & JobEnvelope): Promise<DispatchOutcome> {
+  const ids = { conversation_id: payload.conversation_id, event_id: payload.event_id }
+  const template: EmailTemplate = 'chat.reply_waiting.customer'
+  return jobTx(async (trx) => {
+    // The word `customer` and not the account's ID or `guest`: a chat that moves into an account
+    // between a dispatch and its replay keeps one key, so the replay adds no second row.
+    const dedupeKey = `${payload.event_id}:${template}:customer`
+    if (await alreadyDispatched(trx, dedupeKey)) return { kind: 'duplicate' } as const
+    const email = await replyWaitingEmail(payload.conversation_id, payload.claimed_at, {
+      client: trx,
+    })
+    if (!email) {
+      notDispatched(ids, 'chat_missing', payload.request_id)
+      return { kind: 'dropped', reason: 'chat_missing' } as const
+    }
+    // Read, stopped, switched off or replaced meanwhile: nothing to say, and nothing to warn of.
+    if (!email.waiting) return { kind: 'dropped', reason: 'not_waiting' } as const
+    if (!email.recipient) {
+      notDispatched(ids, 'recipient_unreachable', payload.request_id)
+      return { kind: 'dropped', reason: 'recipient_unreachable' } as const
+    }
+
+    const row = await insertDelivery(trx, {
+      dedupeKey,
+      template,
+      userId: email.recipient.userId,
+      email: email.recipient.email,
+    })
+    if (!row) return { kind: 'duplicate' } as const
+
+    // The send job carries the event's own members, `last` and `claimed_at` among them.
+    await queueSend(trx, payload, row.id, payload.event_id)
+    return { kind: 'queued', deliveryId: row.id, deliveryIds: [row.id] } as const
+  })
+}
+
+function dispatchChatMessages(
+  payload: ChatMessagesWaiting & JobEnvelope
+): Promise<DispatchOutcome> {
+  const ids = { shop_id: payload.shop_id, event_id: payload.event_id }
+  const template: EmailTemplate = 'chat.messages_waiting.shop'
+  return jobTx(async (trx) => {
+    const shop = await shopContact(payload.shop_id, { client: trx })
+    if (!shop) {
+      notDispatched(ids, 'chat_missing', payload.request_id)
+      return { kind: 'dropped', reason: 'chat_missing' } as const
+    }
+    // The contact address always has its row, so its key says that the event was dispatched before.
+    if (await alreadyDispatched(trx, `${payload.event_id}:${template}:shop-${shop.id}`)) {
+      return { kind: 'duplicate' } as const
+    }
+    const email = await messagesWaitingEmail(payload.shop_id, payload.claimed_at, { client: trx })
+    if (!email.waiting) return { kind: 'dropped', reason: 'not_waiting' } as const
+    return dispatchToShop(trx, payload, payload.event_id, template, shop)
+  })
+}
+
 function dispatchAccountNotice(payload: AccountNotice & JobEnvelope): Promise<DispatchOutcome> {
   const ids = { event_id: payload.event_id, user_id: payload.user_id }
   return jobTx(async (trx) => {
@@ -390,7 +470,7 @@ function dispatchAccountNotice(payload: AccountNotice & JobEnvelope): Promise<Di
 // The send job of one new row; its cause is the event, whose ID the sender names (docs/03 §10.8).
 async function queueSend(
   trx: TransactionClientContract,
-  payload: OrderNotice & JobEnvelope,
+  payload: (OrderNotice | ChatReplyWaiting | ChatMessagesWaiting) & JobEnvelope,
   deliveryId: string,
   eventId: string
 ) {
@@ -459,7 +539,7 @@ function dispatchShopOrderPlaced(payload: ShopOrderPlaced & JobEnvelope): Promis
  */
 async function dispatchToShop(
   trx: TransactionClientContract,
-  payload: OrderNotice & JobEnvelope,
+  payload: (OrderNotice | ChatMessagesWaiting) & JobEnvelope,
   eventId: string,
   template: EmailTemplate,
   shop: ShopContact

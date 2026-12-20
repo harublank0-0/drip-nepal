@@ -67,6 +67,8 @@ export const PUBLIC_KEY_SHA256 = new Set([
   'ddc8bdc7c074174845cd9faa6c0b9aa6d78a714ef89d127f9b7d03ced1e5af15',
   'e543fc21c583971aca82b5e175efa4808d5bcd1c8937b6df26949296536be362',
   '5673ca7214c7d46418a146c18bfae2ff2801946a50ed24a5e0f7a7f528ea24e6',
+  '7fc5ea6fe88020ee874bf59d1951744d945bf6bca1ec315f9198b5098752db2b',
+  '91378658ae9a2c5a4486253b5bb71c55beb3b7fd36c74f77b94466b113e46f95',
 ])
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')

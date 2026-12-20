@@ -390,16 +390,13 @@ export function readsOnShow(input: { signedIn: boolean; hasConversation: boolean
 
 // ---- what an answer means in a guest's window ------------------------------------------------
 
-// What is asked of the server: the first list, a later read, the two kinds of start, and the rest.
-export type GuestCall =
-  | 'first_list'
-  | 'read'
-  | 'start_guest'
-  | 'start'
-  | 'send'
-  | 'mark'
-  | 'request_code'
-  | 'verify_code'
+/*
+ * What is asked of the server in a guest's window: the first list, a later read, a read mark, and
+ * each write of the window (`WindowWrite`), whose refusals `guestMeaning` reads. The press on the
+ * page of an emailed link is no call of a window: what its refusals show is `openShows`
+ * (`shared/ui/chat_link.ts`), so it has no place here.
+ */
+export type GuestCall = 'first_list' | 'read' | 'mark' | WindowWrite
 
 /*
  * What a refusal means for a guest's window:
@@ -564,11 +561,18 @@ export function readsBeforeNo(input: {
  * The writes of a guest's window that go through a press. `start_guest` is a start with `guest`;
  * `start` one without it.
  */
-export type GuestWrite = 'start_guest' | 'start' | 'send' | 'request_code' | 'verify_code'
+export type WindowWrite = 'start_guest' | 'start' | 'send' | 'request_code' | 'verify_code'
 
-// A start with `guest` and a request for a code are the two that a 401 sends once more, and the
-// two whose second refusal says that the browser keeps no cookies.
-const COOKIE_CALLS: ReadonlySet<GuestWrite> = new Set(['start_guest', 'request_code'])
+/*
+ * What a press can send: the writes of the window, and `open_link`, the press on the page of a
+ * link in an email, the first call of a browser that may hold no chat cookie yet (chat part C4).
+ */
+export type GuestWrite = WindowWrite | 'open_link'
+
+// A start with `guest`, a request for a code and the press on an emailed link are the three that
+// a 401 sends once more, and the three whose second refusal says that the browser keeps no
+// cookies: each may be the first call of a browser that has none yet.
+const COOKIE_CALLS: ReadonlySet<GuestWrite> = new Set(['start_guest', 'request_code', 'open_link'])
 
 // The repeats of a start after a 429 [Assumption, values owned here]: the one exception to "twice".
 export const START_REPEAT_WAIT_MS = 5000
@@ -592,13 +596,13 @@ export type PressTrail = { sends: number; cookies: boolean }
  * more than twice because of refusals, whatever mix of 401 and 403 comes back (docs/09 §13.12
  * rule 14). It is `retryAfterRefresh` (`shared/ui/checkout_review.ts`) for a call whose answers
  * are told apart here:
- * - a 401 to a start with `guest` or a request for a code: the browser held no chat cookie and
- *   the answer has set one, so the same request goes again at once;
+ * - a 401 to a start with `guest`, a request for a code or the press on an emailed link: the
+ *   browser held no chat cookie and the answer has set one, so the same request goes again at once;
  * - a 403 `FORBIDDEN`, the stale page of a guest whose session ended while the page stayed open
  *   (any other 403, `SHOP_NOT_ACTIVE`, is the shop's): `refresh` reads the list, whose answer
  *   brings a fresh token, and the same request goes again. When that read fails, the 403 is
  *   given back, and it means "Not sent. Try again";
- * - the repeat refused again: the error is given back, and `trail.cookies` is set only for the two
+ * - the repeat refused again: the error is given back, and `trail.cookies` is set only for the
  *   calls above, when both refusals were a 401 or a 403 `FORBIDDEN`. On a send, a read mark, a
  *   start without `guest` and a try of a code a 401 keeps its own meaning, after a 403 too.
  * - a 429 to a start with `guest` that was sent before and got no answer (`unanswered`): the first

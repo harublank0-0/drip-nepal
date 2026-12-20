@@ -1,0 +1,30 @@
+{{--
+  chat.messages_waiting.shop, the plain-text part (AC-FR-NOT-001-3). A text-only template: it
+  prints the raw values, because text/plain has no markup context (docs/07 TM-11, docs/09
+  §11.2). Values: those of the HTML part.
+--}}
+{{{ t('emails.chat.messages_waiting.shop.intro', { shop: shop, count: count }) }}}
+
+@each(chat in chats)~
+@let(who = chat.guest ? (chat.name ? t('emails.chat.messages_waiting.shop.guest_name', { name: chat.name }) : t('emails.chat.messages_waiting.shop.guest_unnamed')) : (chat.name || t('emails.chat.messages_waiting.shop.customer_unnamed')))
+@if(chat.kind === 'product')
+- {{{ t('emails.chat.messages_waiting.shop.chat_product', { name: who, title: chat.title }) }}}
+@elseif(chat.kind === 'order')
+- {{{ t('emails.chat.messages_waiting.shop.chat_order', { name: who, number: chat.number }) }}}
+@else
+- {{{ t('emails.chat.messages_waiting.shop.chat_none', { name: who }) }}}
+@end
+@end
+@if(more)
+{{{ t('emails.chat.messages_waiting.shop.more', { more: more }) }}}
+@end
+
+{{{ t('emails.chat.messages_waiting.shop.where') }}}
+
+{{{ t('emails.chat.messages_waiting.shop.action') }}}:
+{{{ link }}}
+
+{{{ t('emails.chat.messages_waiting.shop.stop', { shop: shop }) }}}:
+{{{ stopLink }}}
+
+{{{ t('emails.chat.messages_waiting.shop.footer', { shop: shop }) }}}

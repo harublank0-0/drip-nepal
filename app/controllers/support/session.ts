@@ -101,10 +101,13 @@ export async function endSession(ctx: HttpContext) {
  * The routes a guest may use with an emailed token, and the reset request
  * that leads to one (docs/07 §3.3 row 3, its exception): the pages
  * `/verify-email`, `/forgot-password`, `/reset-password` and `/mfa` (the
- * enrolment link, M1 part 5), the operations the first three post to, and
+ * enrolment link, M1 part 5), the operations the first three post to,
  * `/track/open/{token}`, the signed tracking link of a guest's order email
  * (`track.open`, R1-S part 5b), which a buyer may open in a browser that also
- * holds an old sign-in.
+ * holds an old sign-in, and for the same reason `/messages/open/{token}`, the
+ * link in an email about a chat's answer (`messages.open`), with the press on
+ * it, `openChatLink`, and `/messages/emails/{token}`, the stop page of a chat's reply email
+ * (`messages.emails`), with its press, `setChatEmails` (chat part C4).
  * On these, a stale session (a stamp that no longer matches, or past the
  * 30-day limit) is ended and the request goes on as a guest's, and no
  * sign-in redirect ever carries their URL as `return_to`, because the URL
@@ -121,6 +124,10 @@ export const GUEST_TOKEN_ROUTES: ReadonlySet<string> = new Set([
   'requestPasswordReset',
   'resetPassword',
   'track.open',
+  'messages.open',
+  'openChatLink',
+  'messages.emails',
+  'setChatEmails',
 ])
 
 export const onGuestTokenRoute = (ctx: HttpContext) => GUEST_TOKEN_ROUTES.has(ctx.route?.name ?? '')

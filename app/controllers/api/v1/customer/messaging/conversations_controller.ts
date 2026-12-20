@@ -56,8 +56,9 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  * `chat_guest_ip` when no known browser is named, first thing here (429 `RATE_LIMITED`). The order
  * of checks of 06 §13.8 on a write: the caller, its limit (429), then the 401, which a start
  * that sends `guest` moves behind the chat switch (below); the chat switch, read uncached (503
- * `PROVIDER_UNAVAILABLE`, "Chat is paused."); the query string and the body (422); then the action's own: the shop by its
- * slug, in any status, or the conversation in the caller's scope (404); a retry; then for
+ * `PROVIDER_UNAVAILABLE`, "Chat is paused."); the query string (400) and the body (422); then the
+ * action's own: the shop by its slug, in any status, or the conversation in the caller's scope
+ * (404); a retry; then for
  * `startConversation` the shop's status (404), the item (422, 404), for a guest with `guest` and
  * no conversation to reuse the two start limits (429), taken before the transaction, and, in it,
  * when it must create a conversation for a guest, `guest` (422 `required`), and for `sendMessage`
@@ -85,8 +86,8 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  *   (`sessionOrderNumbers`).
  * - `sendMessage`: 201 `{ data: message }`, or 200 with the first message for a repeat.
  * - `closeGuestChats`: 204, for a guest who closes their chats on this device (docs/06 §13.8
- *   "Closing chats on a device"; 07 §3.2 "Cleared by the guest"). It is the one of the eight that
- *   needs no caller and no chat switch: it takes the call limit (429) and nothing else, deletes the
+ *   "Closing chats on a device"; 07 §3.2 "Cleared by the guest"). It needs no caller and no chat
+ *   switch, unlike the operations above: it takes the call limit (429) and nothing else, deletes the
  *   `chat_visitors` row that the request's own cookie names, with its email codes, and only then
  *   clears the cookie, so a delete that fails answers its error (409 for a lost lock) with the row
  *   and the cookie kept. A caller without a well-formed cookie, with a cookie that no row holds, a
@@ -149,6 +150,7 @@ export default class ConversationsController {
         item: startItem(input.entry_point, input.item),
         clientMessageId: input.client_message_id,
         body: input.body,
+        requestId: ctx.request.id() ?? null,
       }
     } else {
       assertKnownObjectMembers(body, 'guest', START_GUEST_MEMBERS)
@@ -166,6 +168,7 @@ export default class ConversationsController {
         item: startItem(input.entry_point, input.item),
         clientMessageId: input.client_message_id,
         body: input.body,
+        requestId: ctx.request.id() ?? null,
       }
     }
 
@@ -196,6 +199,7 @@ export default class ConversationsController {
       conversationId,
       clientMessageId: input.client_message_id,
       body: input.body,
+      requestId: ctx.request.id() ?? null,
     })
     await renewChatCookie(ctx, caller)
     if (result.created) ctx.response.status(201)

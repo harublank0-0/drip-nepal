@@ -13,6 +13,7 @@ import {
   setSetting,
   visitor,
 } from '#tests/support/checkout'
+import { useJobBoss } from '#tests/support/jobs'
 import { activeShop, listed, type Shop } from '#tests/support/listings'
 import { setShopStatus } from '#tests/support/shops'
 
@@ -116,6 +117,9 @@ async function scene() {
 }
 
 test.group('T-SHOP-015 startConversation', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(async () => {
     // Every chat write reads the switch uncached, inside the test's own transaction.
     await setSetting('chat_enabled', true)
@@ -709,6 +713,9 @@ test.group('T-SHOP-015 startConversation', (group) => {
 })
 
 test.group('T-SHOP-016 sendMessage', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(async () => {
     await setSetting('chat_enabled', true)
   })

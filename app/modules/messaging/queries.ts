@@ -11,6 +11,12 @@ import type {
   MessageAuthorSide,
   MessageKind,
 } from '#modules/messaging/domain/vocabularies'
+import {
+  CUSTOMER_UNREAD_SQL,
+  LATEST_CARD_JOIN,
+  SHOP_UNREAD_SQL,
+} from '#modules/messaging/internal/conversation_sql'
+import { OPENED_IDS_SQL } from '#modules/messaging/internal/chat_visitor'
 import { whereCustomer } from '#modules/messaging/internal/customer_scope'
 import { chatOrderCards, type ChatOrderCard } from '#modules/orders/queries'
 import { shopMay } from '#modules/shops/permissions'
@@ -27,7 +33,8 @@ import { sellerContextById } from '#modules/shops/queries'
  * their item cards. Since chat part C3 the customer is a `ChatCustomer`, a
  * signed-in user or a guest browser, and `whereCustomer` is the one rule that
  * says which conversations it reaches (docs/07 §4.6). The pure parts that the
- * controllers need, the type and the chat cookie's token, are re-exported from here.
+ * controllers and `notifications` need, the type, the chat cookie's token and, since chat
+ * part C4, the signed links of the reply emails, are re-exported from here.
  */
 export type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
 export {
@@ -36,6 +43,34 @@ export {
   chatTokenHash,
   newChatToken,
 } from '#modules/messaging/domain/chat_token'
+// The signed links of chat's reply emails (docs/07 §3.8; chat part C4): the key is a parameter.
+export {
+  CHAT_LINK_DAYS,
+  chatLinkExpiry,
+  signChatLink,
+  signStopLink,
+  verifyChatLink,
+  verifyStopLink,
+  type StopTarget,
+} from '#modules/messaging/domain/chat_link'
+// What the reply emails ask when they are dispatched and sent, and how a name that a stranger typed,
+// a title and a shop's name may be printed in them (docs/06 §13.8 "Reply emails"; 07 §5.2 rule 6;
+// chat part C4). `chatLinkTarget` is what the page of the link in one of them asks, and
+// `chatEmailsState` what the page of the stop link asks.
+export { cleanedForEmail, nameInEmail } from '#modules/messaging/domain/email_name'
+export {
+  chatEmailsState,
+  chatLinkTarget,
+  messagesWaitingEmail,
+  replyWaitingEmail,
+  type ChatEmailItem,
+  type ChatEmailsState,
+  type ChatLinkTarget,
+  type ChatRecipient,
+  type MessagesWaitingEmail,
+  type ReplyWaitingEmail,
+  type WaitingChat,
+} from '#modules/messaging/internal/chat_emails'
 
 // The channel a shop's seller follows to hear that its inbox changed. The
 // signal carries IDs only, never message text (docs/07 §4.5).
@@ -82,17 +117,18 @@ export type ConversationScope = { customer: ChatCustomer } | { shopId: string }
  * The guest browser a `dn_chat` token hash names, or null: no row holds it (not used yet, made up,
  * or deleted). The controllers' one read of a guest's identity, on the unique key
  * `chat_visitors_token_hash_key` (docs/04a §14.6; 07 §3.2). `verifiedEmail` is the email the
- * browser has proved, lower-cased, or null.
+ * browser has proved, lower-cased, or null, and `openedIds` the conversations that links in emails
+ * have opened in it and whose time is not over (04a §14.8), read in the same statement.
  */
 export async function visitorByTokenHash(
   hash: Buffer
-): Promise<{ id: string; verifiedEmail: string | null } | null> {
-  const row: { id: string; verified_email: string | null } | null = await db
+): Promise<{ id: string; verifiedEmail: string | null; openedIds: readonly string[] } | null> {
+  const row: { id: string; verified_email: string | null; opened: string[] } | null = await db
     .from('chat_visitors')
     .where('token_hash', hash)
-    .select('id', 'verified_email')
+    .select('id', 'verified_email', db.raw(OPENED_IDS_SQL))
     .first()
-  return row ? { id: row.id, verifiedEmail: row.verified_email } : null
+  return row ? { id: row.id, verifiedEmail: row.verified_email, openedIds: row.opened } : null
 }
 
 /*
@@ -206,8 +242,9 @@ export async function conversationMessage(
  * message is read through its conversation, in the customer's scope (`whereCustomer`, 07 §4.6,
  * T-SEC-046), so another customer's or another browser's message with the same key is not found,
  * and a conversation that leaves the customer a moment later cannot turn the answer into an
- * error. `conversations_customer_idx`, `conversations_visitor_idx` and `conversations_guest_email_idx`
- * find the customer's conversations, of which the shop's are kept (C3 may give a pair two), and
+ * error. `conversations_customer_idx`, `conversations_visitor_idx`, `conversations_guest_email_idx`
+ * and, for what links in emails have opened, `conversations_pkey` find the customer's
+ * conversations, of which the shop's are kept (C3 may give a pair two), and
  * `conversation_messages_client_key` the message in each.
  */
 export async function repeatedStartMessage(
@@ -382,34 +419,19 @@ export async function conversationMessages(
 }
 
 /*
- * The two reads of a conversation's list rows that both sides' lists share. The newest `item` row
- * of the conversation, for its card: a lateral join, one index probe per listed conversation on
- * `conversation_messages_conversation_idx`. And the preview, the newest text message's first 120
- * characters, cut in SQL so that it counts code points as the body's length does. No side
- * differs in either: the shop sees what the customer sees of the thread.
+ * The preview, a list row's newest text message's first 120 characters, cut in SQL so that it counts
+ * code points as the body's length does. No side differs: the shop sees what the customer sees of
+ * the thread. It stays here with the other reads of a message's text, and not in
+ * `internal/conversation_sql.ts`, whose pieces the reply emails use and which therefore names no
+ * `body`. The newest card (`LATEST_CARD_JOIN`) and the two unread rules are there.
  */
-const LATEST_CARD_JOIN = `LEFT JOIN LATERAL (
-         SELECT m.product_id, m.shop_order_id
-           FROM conversation_messages m
-          WHERE m.conversation_id = c.id AND m.kind = 'item'
-          ORDER BY m.created_at DESC, m.id DESC
-          LIMIT 1) card ON true`
-
 const PREVIEW_SQL = `(SELECT left(m.body, 120)
             FROM conversation_messages m
            WHERE m.conversation_id = c.id AND m.kind = 'message'
            ORDER BY m.created_at DESC, m.id DESC
            LIMIT 1) AS preview`
 
-/*
- * A shop message newer than the customer's read mark, or one the customer never read: `unread` in
- * the customer's list (`myConversations`) and the count of the shared `chat` prop
- * (`customerChatSummary`). The two stored times are compared as they are, so the microseconds
- * count. A conversation holds a shop message only once the shop has answered
- * (`last_shop_message_at` is null before).
- */
-const CUSTOMER_UNREAD_SQL = `(c.last_shop_message_at IS NOT NULL
-          AND (c.customer_read_at IS NULL OR c.last_shop_message_at > c.customer_read_at))`
+// `CUSTOMER_UNREAD_SQL` (`internal/conversation_sql.ts`): `unread` here and the count of the shared `chat` prop.
 const CUSTOMER_UNREAD_COLUMN = `${CUSTOMER_UNREAD_SQL} AS unread`
 const CUSTOMER_UNREAD_COUNT = `(count(*) FILTER (WHERE ${CUSTOMER_UNREAD_SQL}))::int AS unread`
 
@@ -432,8 +454,9 @@ export type CustomerConversationRow = {
 
 /*
  * The customer's conversations, newest message first by `(last_message_at, id)`: on
- * `conversations_customer_idx` for a signed-in user, on `conversations_visitor_idx` and
- * `conversations_guest_email_idx` for a guest (`listMyConversations`; docs/06 §6.2, §13.8). The
+ * `conversations_customer_idx` for a signed-in user, on `conversations_visitor_idx`,
+ * `conversations_guest_email_idx` and, for what links in emails have opened, `conversations_pkey`
+ * for a guest (`listMyConversations`; docs/06 §6.2, §13.8). The
  * customer's rule, `whereCustomer`, is in the query itself (07 §4.6, T-SEC-006, T-SEC-046), and
  * `shopSlug`, when given, keeps one shop's, by its current slug in any status (the column is
  * `citext`). `seek` and `last` are as for the messages.
@@ -554,8 +577,7 @@ export type ShopConversationRow = {
   latestItem: ItemCardSource | null
 }
 
-// A customer message newer than the shop's read mark, or a shop that has not read at all: `unread`, and the `unread` filter.
-const SHOP_UNREAD_SQL = `(c.shop_read_at IS NULL OR c.last_customer_message_at > c.shop_read_at)`
+// `SHOP_UNREAD_SQL` (`internal/conversation_sql.ts`): `unread`, and the `unread` filter.
 const SHOP_UNREAD_COLUMN = `${SHOP_UNREAD_SQL} AS unread`
 
 /*

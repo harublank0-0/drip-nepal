@@ -16,6 +16,7 @@ import {
 import { appendMessage } from '#modules/messaging/internal/messages'
 import { conversationInScope } from '#modules/messaging/queries'
 import { clientNetwork } from '#modules/platform/rate_limits'
+import { forgetChecksOfShops } from '#tests/support/chat_emails'
 import {
   chatVisitor,
   forgetChatGuests,
@@ -47,6 +48,7 @@ import {
   postJson,
   randomIPv4,
 } from '#tests/support/identity'
+import { useJobBoss } from '#tests/support/jobs'
 import { captureLogs, type LogLine } from '#tests/support/logs'
 import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
 
@@ -101,6 +103,7 @@ const newMade = (): Made => ({ shops: [], users: [], visitors: [], networks: [],
 
 // Deletes what a test committed, as the migrator with the retention exemption for the append-only rows.
 async function cleanup(made: Made, sessionsBefore?: ReadonlySet<string>) {
+  await forgetChecksOfShops(made.shops.map((shop) => shop.shopId))
   const trx = await db.connection(MIGRATOR_CONNECTION).transaction()
   try {
     await trx.rawQuery(`SET LOCAL dripnepal.retention_purge = 'on'`)
@@ -407,7 +410,10 @@ test.group('T-SHOP-020 the order of the locks, held still', () => {
   })
 })
 
-test.group('T-SHOP-020 a guest’s send against the move', () => {
+test.group('T-SHOP-020 a guest’s send against the move', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   // A guest's send to `conversationId`, as the browser `browserId` that started it.
   const sendTo = (browserId: string, conversationId: string, body: string) =>
     settled(
@@ -534,129 +540,135 @@ test.group('T-SHOP-020 a guest’s send against the move', () => {
   })
 })
 
-test.group('T-SHOP-020 a start whose newest conversation leaves its caller while it waits', () => {
-  // As the start of a browser that has a row and no verified email, with a contact for a creation.
-  function startOf(
-    made: Made,
-    shop: OwnerShop,
-    browser: ChatVisitor,
-    overrides: Partial<StartConversationCommand> = {}
-  ): StartConversationCommand {
-    return {
-      customer: { kind: 'guest', visitorId: browser.id, verifiedEmail: null },
-      guest: { name: 'Sita Shrestha', email: 'sita@example.com' },
-      guestOrderNumbers: [],
-      origin: { tokenHash: browser.hash, network: networkOf(made) },
-      shopSlug: shop.slug,
-      entryPoint: 'cart',
-      item: null,
-      clientMessageId: randomUUID(),
-      body: 'Is it still there?',
-      ...overrides,
+test.group(
+  'T-SHOP-020 a start whose newest conversation leaves its caller while it waits',
+  (group) => {
+    group.setup(async () => {
+      await useJobBoss()
+    })
+    // As the start of a browser that has a row and no verified email, with a contact for a creation.
+    function startOf(
+      made: Made,
+      shop: OwnerShop,
+      browser: ChatVisitor,
+      overrides: Partial<StartConversationCommand> = {}
+    ): StartConversationCommand {
+      return {
+        customer: { kind: 'guest', visitorId: browser.id, verifiedEmail: null },
+        guest: { name: 'Sita Shrestha', email: 'sita@example.com' },
+        guestOrderNumbers: [],
+        origin: { tokenHash: browser.hash, network: networkOf(made) },
+        shopSlug: shop.slug,
+        entryPoint: 'cart',
+        item: null,
+        clientMessageId: randomUUID(),
+        body: 'Is it still there?',
+        ...overrides,
+      }
     }
+
+    // As the move gives the conversation to the account, in the transaction a test holds open.
+    const giveTo =
+      (conversationId: string, userId: string) => async (trx: TransactionClientContract) => {
+        await trx.from('conversations').where('id', conversationId).update({
+          customer_user_id: userId,
+          guest_name: null,
+          guest_email: null,
+          started_visitor_id: null,
+          guest_age_confirmed_at: null,
+          guest_notice_version: null,
+        })
+      }
+
+    test('T-SHOP-020 it goes on with the next conversation it still reaches: that one is written in, no conversation is made, and no point is taken', async ({
+      assert,
+    }) => {
+      const made = newMade()
+      try {
+        const shop = await newShop(made)
+        const user = await newUser(made)
+        const x = await newBrowser(made)
+        const [older, newest] = ascendingIds(2)
+        // The newest message is on `newest`, whatever its ID.
+        await guestChat(shop.shopId, {
+          id: newest,
+          started_visitor_id: x.id,
+          last_message_at: new Date(Date.UTC(2026, 10, 1, 11)),
+          last_customer_message_at: new Date(Date.UTC(2026, 10, 1, 11)),
+        })
+        await guestChat(shop.shopId, {
+          id: older,
+          started_visitor_id: x.id,
+          last_message_at: new Date(Date.UTC(2026, 10, 1, 10)),
+          last_customer_message_at: new Date(Date.UTC(2026, 10, 1, 10)),
+        })
+        const command = startOf(made, shop, x)
+
+        const trx = await db.transaction()
+        const outcome = await commitWhileWaiting(trx, {
+          write: giveTo(newest, user.id),
+          request: () => settled(startConversation(command)),
+          relation: 'conversations',
+        })
+
+        assert.isFalse('error' in outcome, JSON.stringify(outcome))
+        const started = (outcome as { value: { created: boolean; conversationId: string } }).value
+        assert.isFalse(started.created, 'a conversation was reused')
+        assert.equal(started.conversationId, older, 'the next one the caller still reaches')
+        const rows = await db.from('conversations').where('shop_id', shop.shopId)
+        assert.lengthOf(rows, 2, 'none was made')
+        const texts = await db
+          .from('conversation_messages')
+          .where('conversation_id', older)
+          .where('client_message_id', command.clientMessageId)
+        assert.lengthOf(texts, 1, 'the message is in the older conversation')
+        const given = await db.from('conversations').where('id', newest).firstOrFail()
+        assert.equal(given.customer_user_id, user.id)
+        assert.isNull(await pointsOf('chat_start_guest', x.hash.toString('hex')))
+        assert.isNull(await pointsOf('chat_start_guest_ip', command.origin!.network))
+      } finally {
+        await cleanup(made)
+      }
+    })
+
+    test('T-SHOP-020 it makes a new conversation when it has no other, and takes no point of the start limits, since it took none before', async ({
+      assert,
+    }) => {
+      const made = newMade()
+      try {
+        const shop = await newShop(made)
+        const user = await newUser(made)
+        const x = await newBrowser(made)
+        const [only] = ascendingIds(1)
+        await guestChat(shop.shopId, { id: only, started_visitor_id: x.id })
+        const command = startOf(made, shop, x)
+
+        const trx = await db.transaction()
+        const outcome = await commitWhileWaiting(trx, {
+          write: giveTo(only, user.id),
+          request: () => settled(startConversation(command)),
+          relation: 'conversations',
+        })
+
+        assert.isFalse('error' in outcome, JSON.stringify(outcome))
+        const started = (outcome as { value: { created: boolean; conversationId: string } }).value
+        assert.isTrue(started.created, 'a new conversation was made')
+        assert.notEqual(started.conversationId, only)
+        const rows = await db.from('conversations').where('shop_id', shop.shopId).orderBy('id')
+        assert.lengthOf(rows, 2)
+        const fresh = rows.find((row) => row.id === started.conversationId)
+        assert.equal(fresh.started_visitor_id, x.id)
+        assert.equal(fresh.guest_email, 'sita@example.com')
+        assert.isNull(fresh.customer_user_id)
+        // The plain read before the transaction saw the old conversation and took no point.
+        assert.isNull(await pointsOf('chat_start_guest', x.hash.toString('hex')))
+        assert.isNull(await pointsOf('chat_start_guest_ip', command.origin!.network))
+      } finally {
+        await cleanup(made)
+      }
+    })
   }
-
-  // As the move gives the conversation to the account, in the transaction a test holds open.
-  const giveTo =
-    (conversationId: string, userId: string) => async (trx: TransactionClientContract) => {
-      await trx.from('conversations').where('id', conversationId).update({
-        customer_user_id: userId,
-        guest_name: null,
-        guest_email: null,
-        started_visitor_id: null,
-        guest_age_confirmed_at: null,
-        guest_notice_version: null,
-      })
-    }
-
-  test('T-SHOP-020 it goes on with the next conversation it still reaches: that one is written in, no conversation is made, and no point is taken', async ({
-    assert,
-  }) => {
-    const made = newMade()
-    try {
-      const shop = await newShop(made)
-      const user = await newUser(made)
-      const x = await newBrowser(made)
-      const [older, newest] = ascendingIds(2)
-      // The newest message is on `newest`, whatever its ID.
-      await guestChat(shop.shopId, {
-        id: newest,
-        started_visitor_id: x.id,
-        last_message_at: new Date(Date.UTC(2026, 10, 1, 11)),
-        last_customer_message_at: new Date(Date.UTC(2026, 10, 1, 11)),
-      })
-      await guestChat(shop.shopId, {
-        id: older,
-        started_visitor_id: x.id,
-        last_message_at: new Date(Date.UTC(2026, 10, 1, 10)),
-        last_customer_message_at: new Date(Date.UTC(2026, 10, 1, 10)),
-      })
-      const command = startOf(made, shop, x)
-
-      const trx = await db.transaction()
-      const outcome = await commitWhileWaiting(trx, {
-        write: giveTo(newest, user.id),
-        request: () => settled(startConversation(command)),
-        relation: 'conversations',
-      })
-
-      assert.isFalse('error' in outcome, JSON.stringify(outcome))
-      const started = (outcome as { value: { created: boolean; conversationId: string } }).value
-      assert.isFalse(started.created, 'a conversation was reused')
-      assert.equal(started.conversationId, older, 'the next one the caller still reaches')
-      const rows = await db.from('conversations').where('shop_id', shop.shopId)
-      assert.lengthOf(rows, 2, 'none was made')
-      const texts = await db
-        .from('conversation_messages')
-        .where('conversation_id', older)
-        .where('client_message_id', command.clientMessageId)
-      assert.lengthOf(texts, 1, 'the message is in the older conversation')
-      const given = await db.from('conversations').where('id', newest).firstOrFail()
-      assert.equal(given.customer_user_id, user.id)
-      assert.isNull(await pointsOf('chat_start_guest', x.hash.toString('hex')))
-      assert.isNull(await pointsOf('chat_start_guest_ip', command.origin!.network))
-    } finally {
-      await cleanup(made)
-    }
-  })
-
-  test('T-SHOP-020 it makes a new conversation when it has no other, and takes no point of the start limits, since it took none before', async ({
-    assert,
-  }) => {
-    const made = newMade()
-    try {
-      const shop = await newShop(made)
-      const user = await newUser(made)
-      const x = await newBrowser(made)
-      const [only] = ascendingIds(1)
-      await guestChat(shop.shopId, { id: only, started_visitor_id: x.id })
-      const command = startOf(made, shop, x)
-
-      const trx = await db.transaction()
-      const outcome = await commitWhileWaiting(trx, {
-        write: giveTo(only, user.id),
-        request: () => settled(startConversation(command)),
-        relation: 'conversations',
-      })
-
-      assert.isFalse('error' in outcome, JSON.stringify(outcome))
-      const started = (outcome as { value: { created: boolean; conversationId: string } }).value
-      assert.isTrue(started.created, 'a new conversation was made')
-      assert.notEqual(started.conversationId, only)
-      const rows = await db.from('conversations').where('shop_id', shop.shopId).orderBy('id')
-      assert.lengthOf(rows, 2)
-      const fresh = rows.find((row) => row.id === started.conversationId)
-      assert.equal(fresh.started_visitor_id, x.id)
-      assert.equal(fresh.guest_email, 'sita@example.com')
-      assert.isNull(fresh.customer_user_id)
-      // The plain read before the transaction saw the old conversation and took no point.
-      assert.isNull(await pointsOf('chat_start_guest', x.hash.toString('hex')))
-      assert.isNull(await pointsOf('chat_start_guest_ip', command.origin!.network))
-    } finally {
-      await cleanup(made)
-    }
-  })
-})
+)
 
 /*
  * The failures, over HTTP, since the answer, the cookie and the log line are the subject. A step
