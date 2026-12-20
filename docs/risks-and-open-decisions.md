@@ -245,22 +245,25 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
-Not an OD — Decided 2026-12-20 by Claude, under the product owner's approval of the outline: chat's reply emails, fourteen rulings
+Not an OD — Decided 2026-12-20 by Claude, under the product owner's approval of the outline: chat's reply emails, fifteen rulings
 Ruling: (1) Each chat and side has one check, also on the shop's side. The shop's hour for all
         its chats is kept on a row of its own, `shop_chat_emails` (proposed).
-        (2) The time of the last email also says which messages are announced. A message is
-        never announced twice, and a guest who can never mark a chat read gets no second
-        email until the shop writes again.
+        (2) The time of the last email also says which messages count as announced. A message
+        older than the last claim leads to no further email, and a guest who can never mark a
+        chat read gets no second email until the shop writes again. Nothing looks again for an
+        answer that a check passed over, as while chat is off: the next message does (06
+        §13.8 "Reply emails", "Known limits").
         (3) The email is claimed when it is decided, not when the mail server takes it. A
         claim that ends in no email still counts. After an outage only the newest email goes.
         (4) The emails to an address that nobody has proved are counted over all its chats,
-        and the count does not start again with time.
+        a guest's and those of an unverified account with that address together, and the count
+        does not start again with time.
         (5) What proves an address is listed in 07 §4.6. Reading or writing in the browser
-        that started the chat proves nothing. An account whose email is not confirmed has
-        the same limit.
+        that started the chat proves nothing.
         (6) What a link opens is a row for one browser and one chat, which adds to what the
         browser reaches and ends with the link, the browser's row or a move into an account.
-        Opening and reading take the chat from nobody; what writing does is in 07 §4.6.
+        It never lasts longer than the life of a link from the press. A guest's press and
+        reading take the chat from nobody; what writing does, and keeps, is in 07 §4.6.
         (7) Accounts get the same signed link as guests; for an account's chat it gives no
         access, and its page asks for the sign-in.
         (8) A signed-in customer who presses the link of a guest's chat under their verified
@@ -276,18 +279,20 @@ Ruling: (1) Each chat and side has one check, also on the shop's side. The shop'
         (13) The customer's email never prints an order's number nor the name a guest typed.
         (14) After the press the chat opens over `/messages` by itself, and the ID to open is
         kept in memory only.
+        (15) The last email that an address nobody has proved gets says that it is the last.
 Evidence: Claude made these calls before chat part C4 was built, where the approved outline was
           silent. (1): a key for the whole shop would make messages in two chats wait for each
           other's transaction (03 §9), and no chat action may lock a `shops` row. (3): the
           decision, the mark and the job are then one transaction. (4) and (5): a stranger can
-          start several chats under somebody's address, and their own browser reads and writes
-          there too. (6): a chat taken by its reader would close on the phone that asked. (7):
+          start several chats under somebody's address, and sign up under it, and their own browser
+          reads and writes there too. (6): a chat taken by its reader would close on the phone that asked. (7):
           the same link works whatever has happened to the chat since the email was sent.
-          (10): a stop link that has died is worse than one that lives on, and all it can do
-          is stop or start the emails. (11): one-click needs a route without the CSRF check,
+          (10): a stop link that has died is worse than one that lives on; what somebody else
+          can do to a shop with it is a residual of 07 §3.8. (11): one-click needs a route without the CSRF check,
           and these are not bulk emails. (12): mail programs turn such text into links. (13):
           the address may be a stranger's. (14): on the link's own page the window's sign-in
-          link would carry the token. The product owner is asked about three of them, and the
+          link would carry the token. (15): a guest who always comes back in the browser that
+          started the chat proves nothing, and the window promised them an email. The product owner is asked about three of them, and the
           documents follow the recommended answers until then: what writing through a link
           does to the browser that started the chat (07 §4.6), what a stop from the shop's
           email covers (06 §13.8), and what the shop's email lists (07 §5.2 rule 6). The
@@ -2123,4 +2128,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 88. **Ruling (6) as built (2026-12-19, chat part C3).** §2.3's entry of 2026-12-18 on guests in chat, six rulings, said that the two limits on new guest chats are charged under the advisory lock. Ruling (6) now says what the code does, the points taken before the transaction and given back when no conversation is made, with the reason and its cost; note 87 restates the first form ([03 §8.1](03-system-architecture.md#81-the-rule), [06 note 118](06-api-design.md#consistency-notes-for-editor)).
 89. **Guests continue a chat elsewhere (2026-12-20, chat part C3).** §2.3 logs eight calls Claude made before C3's second pull request was built: a first start or a request for a code without the chat cookie answers 401 and sets it; the cookie's `__Host-` name in staging and production; no cookie while chat is off; the item code of a code that does not work; a new code ends only the same browser's earlier one; sign-in deletes the browser's row; one lock order; and the start that takes no point. OD-62's row adds what it now also decides: an account whose password a stranger set takes in the guest chats under its address once the owner verifies it ([06 note 119](06-api-design.md#consistency-notes-for-editor), [07 note 115](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
 90. **The guest's chat screens (2026-12-20, chat part C3).** §2.3 logs ten calls Claude made for C3's third pull request, before it was built: a guest can close their chats on a device; the shop is told which messages were written as a guest; what a 401 and a 404 mean in a guest's window; the typed email is shown back; no page says which email a browser has verified; where "Continue that chat" shows; what Back and Escape do and what is kept; the line for an unconfirmed email; the read of `chat` after a window, which never takes the page's place (changed while the screens were built); and a code in hand. An expiry for a verified email is left to the product owner ([08 note 167](08-ui-ux-and-design-system.md#consistency-notes-for-editor), [06 note 120](06-api-design.md#consistency-notes-for-editor), [07 note 116](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
-91. **Chat's reply emails (2026-12-20, chat part C4).** §2.3 logs the product owner's three decisions on chat part C4, not an OD: an emailed link opens one chat and no other, an address that nobody has proved gets few emails, and a shop gets one email for all its chats. It also logs fourteen calls that Claude made before the build; the product owner is asked about three of them, each stated in one place, 07 §4.6, 06 §13.8 "Stopping the emails" and 07 §5.2 rule 6, so that another answer changes that place ([06 note 121](06-api-design.md#consistency-notes-for-editor), [07 note 117](07-security-threat-model-and-permissions.md#consistency-notes-for-editor), [12 note 147](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
+91. **Chat's reply emails (2026-12-20, chat part C4).** §2.3 logs the product owner's three decisions on chat part C4, not an OD: an emailed link opens one chat and no other, an address that nobody has proved gets few emails, and a shop gets one email for all its chats. It also logs fifteen calls that Claude made before the build; the product owner is asked about three of them, each stated in one place, 07 §4.6, 06 §13.8 "Stopping the emails" and 07 §5.2 rule 6, so that another answer changes that place ([06 note 121](06-api-design.md#consistency-notes-for-editor), [07 note 117](07-security-threat-model-and-permissions.md#consistency-notes-for-editor), [12 note 147](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
