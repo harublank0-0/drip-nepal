@@ -245,22 +245,22 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
-Not an OD — Decided 2026-12-20 by Claude, under the product owner's approval of the plan: the guest's chat screens, eight rulings
+Not an OD — Decided 2026-12-20 by Claude, under the product owner's approval of the plan: the guest's chat screens, ten rulings
 Ruling: (1) A guest can close their chats on a device: `closeGuestChats` (proposed),
         `DELETE /api/v1/conversations/browser`, deletes the browser's `chat_visitors` row and
         clears the `dn_chat` cookie. It answers the same 204 to anyone, also while
         `chat_enabled` (proposed) is off; a failure is an error, and leaves both as they were.
         No chat is deleted. A verified email gets no expiry of its own.
         (2) The shop's messages say which of them were written without an account before their
-        chat moved into one, `written_as_guest` (proposed), and the seller's thread says it in
-        words.
+        chat moved into one, `written_as_guest` (proposed), and the seller's thread says so,
+        "Sent as a guest", and claims no more.
         (3) In a guest's chat window a 401 on the first list means "no chats yet" and is not
         sent again. A first message and a request for a code that answer 401 are sent once
-        more, exactly once, with the same `client_message_id`; a second 401 says that the
-        browser blocks cookies. A 403, the stale token of a page left open, is followed by one
-        read and the same request once more, as at the checkout, and counts the same. A 401
-        or a 404 on anything later takes the messages away and goes back to the question, the
-        typed text kept.
+        more, with the same `client_message_id`; a write that answers 403 `FORBIDDEN`, the
+        stale token of a page left open, is sent once more after one read, as at the
+        checkout. 09 §13.12 rule 14 has the whole rule, and what a second refusal says.
+        A 401 or a 404 on anything later takes the messages away and goes back to the
+        question, the typed text kept; an open chat is read again each time its tab is shown.
         (4) The typed email is shown back above "Send message", before the first message goes.
         (5) No page says which email a browser has verified, not even masked.
         (6) "Chatted with us before? Continue that chat" also shows under the empty chat, not
@@ -268,8 +268,13 @@ Ruling: (1) A guest can close their chats on a device: `closeGuestChats` (propos
         (7) "Back" and Escape go one step back in the guest's steps; the browser's Back closes
         the window from each of them. Text typed and not sent stays in the page's memory, so
         it is there when the window is opened again; the name and the email do not stay.
-        (8) A signed-in customer whose email is not confirmed is told that guest chats come
-        back with the confirmation, whether or not any exist.
+        (8) A signed-in customer whose email is not confirmed is told that the chats made as
+        a guest with this email come back with the confirmation, whether or not any exist.
+        (9) On the tracking page a guest's closing window does not read the shared `chat` prop
+        again, as it does on every other page; the Messages link comes with the next visit.
+        (10) A guest who has a code can enter it without asking for another, and after a try
+        that got no answer the window looks for the chat before it says that a code did not
+        work.
 Evidence: Claude made these calls before chat part C3's third pull request, from the final
           review of the second and where the approved plan and mockup were silent. (1): a code
           entered on a borrowed phone or a shop's computer opened every guest chat under that
@@ -279,15 +284,21 @@ Evidence: Claude made these calls before chat part C3's third pull request, from
           somebody else may have written. The product owner was told of (1) and (2) before the
           work began. (3): the chat cookie is `HttpOnly`, so the window cannot see whether an
           answer set it. A guest's session ends after 2 hours idle, so without the rule for
-          the 403 the first message from a page left open on a phone would fail until a
-          reload, and a browser that refuses every cookie meets that 403 and never a 401.
+          the 403 the first press on a page left open on a phone would fail for no reason
+          that the guest can see, and a browser that refuses every cookie meets that 403 and
+          never a 401. The stream of another tab outlives a sign-in or a closing by up to 35
+          minutes, so without the read a shared phone would go on showing the chat.
           (4): a chat under a mistyped address opens for that address's owner, and moves into
           their account by itself (07 §4.6). (5): no screen needs it. (6): a guest who comes
           back on another device to read an answer has no question to type, so beside the name
           and the email alone they would not find the link. (7): on a phone,
           Back is how people close things, and the approved mockup promises that the question
           is kept. (8): looking up whether chats exist would tell a stranger who signed up
-          under somebody's address that they do. The product owner may overrule any of them.
+          under somebody's address that they do. (9): the read is a visit to the page's own
+          address, which is the 404 page once the guest's session has ended, and Inertia
+          would show it in place of the order. (10): on a phone the mail app often costs the
+          guest the window, and a new code ends the one in hand. The product owner may
+          overrule any of them.
 ADR: none
 Docs updated: 01 FR-SHOP-015; 02 J-21 and J-22; 03 §6.1; 04a §14.4 to §14.6; 06 §2.1, §5.2,
               §7.7, §9.1 and §13.8; openapi.yaml; 07 §3.2, §3.8, §4.5, §4.6, §4.8, §4.9 and
@@ -2033,4 +2044,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 87. **Guests in chat (2026-12-18, chat part C3).** §2.3 logs the product owner's four decisions on chat part C3, not an OD: the limits on new guest chats come now, the limits on email codes, a new account takes its chats in once its email is confirmed, and the screens are checked in WebKit too. It also logs six calls Claude made in the build: the chat cookie comes with the window's first call, guests' calls have limits, a browser's first new chat counts toward its own, the read-only database role cannot read the two new tables, a browser that has proved an email keeps a chat it writes in, and the limits on new chats are charged only once a conversation must be created ([12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s), [06 §9.1](06-api-design.md#91-rate-limits)).
 88. **Ruling (6) as built (2026-12-19, chat part C3).** §2.3's entry of 2026-12-18 on guests in chat, six rulings, said that the two limits on new guest chats are charged under the advisory lock. Ruling (6) now says what the code does, the points taken before the transaction and given back when no conversation is made, with the reason and its cost; note 87 restates the first form ([03 §8.1](03-system-architecture.md#81-the-rule), [06 note 118](06-api-design.md#consistency-notes-for-editor)).
 89. **Guests continue a chat elsewhere (2026-12-20, chat part C3).** §2.3 logs eight calls Claude made before C3's second pull request was built: a first start or a request for a code without the chat cookie answers 401 and sets it; the cookie's `__Host-` name in staging and production; no cookie while chat is off; the item code of a code that does not work; a new code ends only the same browser's earlier one; sign-in deletes the browser's row; one lock order; and the start that takes no point. OD-62's row adds what it now also decides: an account whose password a stranger set takes in the guest chats under its address once the owner verifies it ([06 note 119](06-api-design.md#consistency-notes-for-editor), [07 note 115](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
-90. **The guest's chat screens (2026-12-20, chat part C3).** §2.3 logs eight calls Claude made before C3's third pull request was built: a guest can close their chats on a device; the shop is told which messages were written as a guest; what a 401 and a 404 mean in a guest's window; the typed email is shown back; no page says which email a browser has verified; where "Continue that chat" shows; what Back and Escape do and what is kept; and the line for an unconfirmed email. An expiry for a verified email is left to the product owner ([08 note 167](08-ui-ux-and-design-system.md#consistency-notes-for-editor), [06 note 120](06-api-design.md#consistency-notes-for-editor), [07 note 116](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
+90. **The guest's chat screens (2026-12-20, chat part C3).** §2.3 logs ten calls Claude made before C3's third pull request was built: a guest can close their chats on a device; the shop is told which messages were written as a guest; what a 401 and a 404 mean in a guest's window; the typed email is shown back; no page says which email a browser has verified; where "Continue that chat" shows; what Back and Escape do and what is kept; the line for an unconfirmed email; no read of `chat` after a guest's window on the tracking page; and a code in hand. An expiry for a verified email is left to the product owner ([08 note 167](08-ui-ux-and-design-system.md#consistency-notes-for-editor), [06 note 120](06-api-design.md#consistency-notes-for-editor), [07 note 116](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
