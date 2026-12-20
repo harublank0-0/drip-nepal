@@ -19,7 +19,9 @@ import { shopIsActive } from '#modules/shops/queries'
  * (docs/06 §13.8 "Reply emails"; 07 §4.6 "What proves a guest's address"; 04a §14.4 "Locks"; chat
  * part C4). The check of `messaging.message_waiting` asks it under the conversation's row lock,
  * and the notification jobs ask `chatRecipient` again when the email is dispatched and sent. It
- * reads no message and no name: an address, an ID and a fact.
+ * reads no message and no name: an address, an ID and a fact. The reads of the two reply emails
+ * further down, `replyWaitingEmail` and `messagesWaitingEmail`, read no message text either, and
+ * the names that the shop's one lists are those of its Messages page.
  *
  * The address is the one an email is written to: an account's, or the one a guest typed. It is
  * proved when the account's email is confirmed (`users.email_verified_at`) or, for a guest's chat,
@@ -109,9 +111,9 @@ export async function countUnprovedEmails(
  * shop is not `active` is not waiting, and neither is one whose claim a newer one has replaced.
  *
  * `claimedAt` is the event's text, with its microseconds, and is compared as a time in the
- * database, never through a JavaScript `Date`. Nothing reads a message's text, a card or an
- * order's contents: the latest card gives a product's title or a shop order's number, and the
- * shop's list gives the name that its Messages page shows. `client` reads inside the caller's
+ * database, never through a JavaScript `Date`. Nothing reads a message's text or an order's
+ * contents: the latest card gives a product's title or a shop order's number, and the shop's
+ * list gives the name that its Messages page shows. `client` reads inside the caller's
  * transaction (docs/09 §3.9).
  */
 export type ChatEmailItem =

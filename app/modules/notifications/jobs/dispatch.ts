@@ -404,13 +404,8 @@ function dispatchChatReply(payload: ChatReplyWaiting & JobEnvelope): Promise<Dis
     })
     if (!row) return { kind: 'duplicate' } as const
 
-    // The event's own members, `last` and `claimed_at` among them; its cause is the event (docs/03 §10.8).
-    const jobId = await sendJob(trx, 'notifications.send_email', {
-      ...payload,
-      delivery_id: row.id,
-      causation_id: payload.event_id,
-    })
-    if (!jobId) throw new InvariantViolation('notifications.send_email refused the delivery job')
+    // The send job carries the event's own members, `last` and `claimed_at` among them.
+    await queueSend(trx, payload, row.id, payload.event_id)
     return { kind: 'queued', deliveryId: row.id, deliveryIds: [row.id] } as const
   })
 }
@@ -475,7 +470,7 @@ function dispatchAccountNotice(payload: AccountNotice & JobEnvelope): Promise<Di
 // The send job of one new row; its cause is the event, whose ID the sender names (docs/03 §10.8).
 async function queueSend(
   trx: TransactionClientContract,
-  payload: (OrderNotice | ChatMessagesWaiting) & JobEnvelope,
+  payload: (OrderNotice | ChatReplyWaiting | ChatMessagesWaiting) & JobEnvelope,
   deliveryId: string,
   eventId: string
 ) {

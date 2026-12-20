@@ -82,6 +82,7 @@
   "chat.messages_waiting.shop.chat_none": "{name}",
   "chat.messages_waiting.shop.guest_name": "{name} (guest)",
   "chat.messages_waiting.shop.guest_unnamed": "A guest",
+  "chat.messages_waiting.shop.customer_unnamed": "A customer",
   "chat.messages_waiting.shop.more": "and {more, plural, one {# more chat} other {# more chats}}",
   "chat.messages_waiting.shop.where": "Messages aren't put in emails. Read and answer them in your seller area.",
   "chat.messages_waiting.shop.action": "Open your messages",

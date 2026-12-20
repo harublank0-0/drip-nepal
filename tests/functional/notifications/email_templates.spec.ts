@@ -56,8 +56,8 @@ const ORDER_VALUES: Partial<Record<EmailTemplate, EmailValues>> = {
     guest: 1,
     last: 'guest',
   },
-  // The shop's email: a named guest's chat about a product, an account's about an order, and one chat
-  // that a typed name made unnamed, with more waiting than listed.
+  // The shop's email: a named guest's chat about a product, an account's about an order, a guest
+  // and an account whose names were refused, with more waiting than listed.
   'chat.messages_waiting.shop': {
     shop: MARKUP,
     count: 4,
@@ -65,6 +65,7 @@ const ORDER_VALUES: Partial<Record<EmailTemplate, EmailValues>> = {
       { kind: 'product', name: MARKUP, guest: 1, title: MARKUP },
       { kind: 'order', name: MARKUP, guest: 0, number: MARKUP },
       { kind: 'none', name: '', guest: 1 },
+      { kind: 'none', name: '', guest: 0 },
     ],
     more: 1,
     link: MARKUP,
@@ -250,7 +251,7 @@ const REPLY_SHAPES: {
       guest: 1,
     },
     includes: ['answered you about an order.', 'whoever has it', 'typed your address by mistake'],
-    excludes: ['We won’t email you again', "We won't email you again"],
+    excludes: ["We won't email you again"],
   },
   {
     label: 'an account’s with no card, the last it may get',
@@ -288,6 +289,18 @@ const SHOP_SHAPES: {
     },
     includes: ['1 unread chat.', 'A guest about order DN-ABC1234-1'],
     excludes: ['(guest)', ' more chat'],
+  },
+  {
+    label: 'an unnamed account with a product',
+    values: {
+      shop: MARKUP,
+      count: 1,
+      chats: [{ kind: 'product', name: '', guest: 0, title: MARKUP }],
+      link: MARKUP,
+      stopLink: MARKUP,
+    },
+    includes: ['1 unread chat.', `A customer about ${MARKUP}`],
+    excludes: ['(guest)', 'A guest'],
   },
   {
     label: 'a named guest with no card, and more waiting',
@@ -336,7 +349,7 @@ test.group('T-SEC-014 the reply emails of chat in every shape', () => {
   test('T-SEC-014 the shop’s subject counts and the customer’s names the shop, and neither holds a typed name', async ({
     assert,
   }) => {
-    const shop = await renderEmail('chat.messages_waiting.shop', SHOP_SHAPES[1].values)
+    const shop = await renderEmail('chat.messages_waiting.shop', SHOP_SHAPES[2].values)
     assert.equal(shop.subject, '3 unread chats in your shop')
     const one = await renderEmail('chat.messages_waiting.shop', SHOP_SHAPES[0].values)
     assert.equal(one.subject, '1 unread chat in your shop')

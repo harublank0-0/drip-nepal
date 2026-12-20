@@ -52,9 +52,10 @@ export {
   verifyStopLink,
   type StopTarget,
 } from '#modules/messaging/domain/chat_link'
-// What the reply emails ask when they are dispatched and sent, and how a guest's typed name may be
-// printed in the shop's email (docs/06 §13.8 "Reply emails"; 07 §5.2 rule 6; chat part C4).
-export { guestNameInEmail } from '#modules/messaging/domain/email_name'
+// What the reply emails ask when they are dispatched and sent, and how a name that a stranger typed,
+// a title and a shop's name may be printed in them (docs/06 §13.8 "Reply emails"; 07 §5.2 rule 6;
+// chat part C4).
+export { cleanedForEmail, nameInEmail } from '#modules/messaging/domain/email_name'
 export {
   messagesWaitingEmail,
   replyWaitingEmail,

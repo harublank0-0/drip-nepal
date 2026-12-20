@@ -3,12 +3,13 @@
   wait in a shop's chats (docs/07 §5.2 rule 6; docs/06 §13.8 "Reply emails"; chat part C4), to the
   shop's owner and contact address. It says how many chats are unread and lists the newest of
   them, each by the name the shop's Messages page shows and by what its latest card is about: a
-  product's title or a shop order's number. A guest's name has "(guest)" after it, and a guest
-  whose typed name looks like a link, an address or a number has an empty `name`, which prints as
-  "A guest". It holds no word of a message and nothing else of a customer. Every value is printed
-  escaped. Values: `t`, `shop`, `count`, `chats` (each a `kind` of `product`, `order` or `none`, a
-  `name`, `guest` as 1 or 0, and `title` or `number`), `more` when more chats wait than are listed,
-  `link` (the shop's unread chats) and `stopLink` (signed when the email is rendered).
+  product's title or a shop order's number. A guest's name has "(guest)" after it. A guest or an
+  account whose name looks like a link, an address or a number has an empty `name`, which prints
+  as "A guest" or "A customer". It holds no word of a message and nothing else of a customer.
+  Every value is printed escaped. Values: `t`, `shop`, `count`, `chats` (each a `kind` of
+  `product`, `order` or `none`, a `name`, `guest` as 1 or 0, and `title` or `number`), `more` when
+  more chats wait than are listed, `link` (the shop's unread chats) and `stopLink` (signed when
+  the email is rendered).
 --}}
 @component('emails/layouts/html', {
   t: t,
@@ -29,7 +30,7 @@
         ? chat.name
           ? t('emails.chat.messages_waiting.shop.guest_name', { name: chat.name })
           : t('emails.chat.messages_waiting.shop.guest_unnamed')
-        : chat.name)
+        : chat.name || t('emails.chat.messages_waiting.shop.customer_unnamed'))
       <li style="margin: 0 0 4px;">
         @if(chat.kind === 'product')
           {{

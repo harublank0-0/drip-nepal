@@ -49,9 +49,12 @@
  *   email that an unproved address may get also says that no other follows. The second goes to
  *   the shop's owner and contact address: how many chats wait, the newest of them
  *   (`SHOP_EMAIL_CHATS_MAX`) by the name the Messages page shows ("(guest)" after a guest's, "A
- *   guest" for a typed name that looks like a link, an address or a number) and what each is
- *   about, a link to the unread chats, and a link that stops the shop's chat emails. Both links are signed when the email is rendered and depend on the event
- *   alone, so a retry renders the same email; both emails name their stop link in `List-Unsubscribe`.
+ *   guest" or "A customer" for a typed name that looks like a link, an address or a number) and
+ *   what each is about, a link to the unread chats, and a link that stops the shop's chat emails.
+ *   The open link and both stop links are signed when the email is rendered, and every link
+ *   depends on the event alone, so a retry renders the same email; both emails name their stop
+ *   link in `List-Unsubscribe`. The shop's name and a product's title are cleaned of line breaks
+ *   and direction marks.
  * - `order.placed.customer`: the "order placed" email of `placeOrder` (01
  *   AC-FR-NOT-002-1; R1-S part 4f-iii), one for the whole order, grouped by
  *   shop: each shop's lines, delivery fee, total (the cash to pay at the door

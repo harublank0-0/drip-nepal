@@ -6,7 +6,7 @@
 {{{ t('emails.chat.messages_waiting.shop.intro', { shop: shop, count: count }) }}}
 
 @each(chat in chats)
-@let(who = chat.guest ? (chat.name ? t('emails.chat.messages_waiting.shop.guest_name', { name: chat.name }) : t('emails.chat.messages_waiting.shop.guest_unnamed')) : chat.name)
+@let(who = chat.guest ? (chat.name ? t('emails.chat.messages_waiting.shop.guest_name', { name: chat.name }) : t('emails.chat.messages_waiting.shop.guest_unnamed')) : (chat.name || t('emails.chat.messages_waiting.shop.customer_unnamed')))
 @if(chat.kind === 'product')
 - {{{ t('emails.chat.messages_waiting.shop.chat_product', { name: who, title: chat.title }) }}}
 @elseif(chat.kind === 'order')

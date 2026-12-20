@@ -47,6 +47,7 @@ import {
 } from '#modules/notifications/domain/email_templates'
 import {
   messagesWaitingValues,
+  replyLinkExpired,
   replyWaitingValues,
 } from '#modules/notifications/internal/chat_email_values'
 import {
@@ -136,8 +137,10 @@ import { isAccountNotice } from '#modules/notifications/jobs/dispatch'
  *   `recipient_unreachable`, and a changed address `address_changed`. A conversation that has moved
  *   into an account since dispatch is the same address and the same email, so the row's user is not
  *   compared for it; the shop's row keeps the shop check. The customer's email says that no other
- *   follows only when the event's `last` is true and the address is still unproved now, and its
- *   stop link goes with the message as `List-Unsubscribe`.
+ *   follows only when the event's `last` is true and the address is still unproved now. An email
+ *   whose open link has expired meanwhile (a redrive of the dead-letter queue can send it days
+ *   late) is `failed` with `superseded` too: it would promise days that the link does not give.
+ *   Each of the two emails names its stop link as `List-Unsubscribe`.
  * `last_error` holds short reasons, never an address (04a §14.3): a final
  * reason is appended to the transport error before it, within 1,000
  * characters. Log lines hold IDs only (docs/09 §7.2).
@@ -742,8 +745,9 @@ function shopCancelledSendable(
 /*
  * The customer's reply email to send, or why it can no longer be sent: the conversation must
  * still exist, still be waiting (not read, not stopped, chat on, the shop `active`, this claim
- * the stored one), have someone to write to, and that someone's address must be the one dispatch
- * hashed. The links and the "no other follows" line come from the rows as they are now.
+ * the stored one) and its open link not have expired (`replyLinkExpired`), have someone to write
+ * to, and that someone's address must be the one dispatch hashed. The links and the "no other
+ * follows" line come from the rows as they are now.
  */
 function replyWaitingSendable(
   row: ClaimedRow,
@@ -752,7 +756,7 @@ function replyWaitingSendable(
 ): Ready | { reason: string } {
   const { data, shop } = recipient
   if (!data || !shop) return { reason: 'recipient_unreachable' }
-  if (!data.waiting) return { reason: 'superseded' }
+  if (!data.waiting || replyLinkExpired(payload.claimed_at)) return { reason: 'superseded' }
   if (!data.recipient) return { reason: 'recipient_unreachable' }
   if (!sameAddress(data.recipient.email, row.to_address_hash)) return { reason: 'address_changed' }
   const email = replyWaitingValues({

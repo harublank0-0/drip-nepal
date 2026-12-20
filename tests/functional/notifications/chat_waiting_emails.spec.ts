@@ -5,6 +5,7 @@ import db from '@adonisjs/lucid/services/db'
 import { appUrl } from '#config/app'
 import { hmacKeys } from '#config/crypto'
 import { UserFactory } from '#database/factories/user_factory'
+import { InvariantViolation } from '#exceptions/programming_errors'
 import { adoptGuestConversations } from '#modules/messaging/actions/adopt_guest_conversations'
 import {
   CHAT_LINK_DAYS,
@@ -23,6 +24,8 @@ import {
   accountWrites,
   ageChat,
   guestWrites,
+  replyEventsOf,
+  shopEventsOf,
   shopWrites,
   takeCheck,
   type Side,
@@ -62,12 +65,15 @@ import { setShopStatus } from '#tests/support/shops'
  *   address is proved by the time of the send (a guest proved, an account confirmed, a chat moved
  *   into a verified account);
  * - the shop's email: to the owner and the contact address (one row when they are one), the count,
- *   the newest chats up to the number of A-73, "(guest)", "A guest" for a name that looks like a link,
- *   an address or a number, markup escaped in the HTML part and the words of the catalog only;
+ *   the newest chats up to the number of A-73, "(guest)", "A guest" for a guest's name and "A
+ *   customer" for an account's that looks like a link, an address or a number, initials with a
+ *   space after their dots, markup escaped in the HTML part, a shop's name and a title cleaned of
+ *   line breaks and direction marks, and the words of the catalog only;
  * - what is not sent: an event read, stopped, switched off, for a suspended shop or replaced by a
  *   newer claim, at dispatch (no row, no warning) and at the send, also between two attempts (`failed`
- *   with `superseded`); a conversation or a shop that is gone, and an account that may not sign in,
- *   at dispatch (no row, a warning of IDs);
+ *   with `superseded`), and one whose open link has expired meanwhile (`superseded`); a conversation
+ *   or a shop that is gone, and an account that may not sign in, at dispatch (no row, a warning of
+ *   IDs) and at the send (`recipient_unreachable`); a row of another shop (`InvariantViolation`);
  * - a chat that moves into an account between the check and the dispatch, and between the dispatch
  *   and the send, gives one email to the same address; an account whose email changed gives
  *   `address_changed`; a replayed event and a job run twice send once (T-NOT-101);
@@ -197,16 +203,8 @@ async function addCard(scene: Scene, card: { productId: string } | { shopOrderId
     )
 }
 
-// The events the real check queued, the oldest claim first (a test's jobs share their creation time).
-async function replyEvents(chatId: string): Promise<ReplyEvent[]> {
-  const jobs = await queued<Dispatch>('notifications.dispatch')
-  return jobs
-    .map((job) => job.data)
-    .filter((data): data is ReplyEvent => {
-      return data.event === 'chat.reply_waiting' && data.conversation_id === chatId
-    })
-    .sort((left, right) => left.claimed_at.localeCompare(right.claimed_at))
-}
+// The events the real check queued, the oldest claim first (`tests/support/chat_emails.ts`).
+const replyEvents = async (chatId: string) => (await replyEventsOf(chatId)) as ReplyEvent[]
 
 async function replyEvent(chatId: string) {
   const events = await replyEvents(chatId)
@@ -214,15 +212,7 @@ async function replyEvent(chatId: string) {
   return events[0]
 }
 
-async function shopEvents(shopId: string): Promise<ShopEvent[]> {
-  const jobs = await queued<Dispatch>('notifications.dispatch')
-  return jobs
-    .map((job) => job.data)
-    .filter((data): data is ShopEvent => {
-      return data.event === 'chat.messages_waiting' && data.shop_id === shopId
-    })
-    .sort((left, right) => left.claimed_at.localeCompare(right.claimed_at))
-}
+const shopEvents = async (shopId: string) => (await shopEventsOf(shopId)) as ShopEvent[]
 
 async function shopEvent(shopId: string) {
   const events = await shopEvents(shopId)
@@ -289,6 +279,9 @@ async function userOfRow(id: string) {
 const warningsOf = (lines: Awaited<ReturnType<typeof captureLogs>>) =>
   lines.filter((line) => line.fields.event === 'notifications.email_not_sent')
 
+// The lines of the chats in a shop's email, as the text part prints them, newest first.
+const chatLinesOf = (text: string) => text.split('\n').filter((line) => line.startsWith('- '))
+
 const OPEN_LINK = /\/messages\/open\/([\w.-]+)/
 const STOP_LINK = /\/messages\/emails\/([\w.-]+)/
 
@@ -327,6 +320,9 @@ const sentTo = (emails: ReturnType<typeof captureEmails>, address: string) =>
 const CLAIMED_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/
 
 const GUEST_LAST = "We won't email you again about this chat until you open it from an email."
+// What neither part of an email that does not say it holds: the HTML part spells the apostrophe as a character reference.
+const LAST_IN_TEXT = "won't email you again"
+const LAST_IN_HTML = 'won&#x27;t email you again'
 const ACCOUNT_LAST =
   "We won't email you again about your chats until you confirm your email address."
 const ONLY_LINE = "It opens this chat for whoever has it, so don't forward this email."
@@ -448,6 +444,49 @@ test.group('T-NOT-007 a guest’s email', (group) => {
     }
   })
 
+  test('T-NOT-007 a shop’s name and a product’s title with line breaks and direction marks are cleaned in both emails, subject and text part', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    await db.from('shops').where('id', shop.id).update({ name: 'Thulo\nPasal\u202E' })
+    const product = await listed(shop, { title: 'Linen\n\nSTOP emails\u202E kurta\u200B' })
+    const answered = await answeredGuest({}, shop)
+    await addCard(answered, { productId: product.productId })
+    const asked = await askedGuest(shop)
+    await addCard(asked, { productId: product.productId })
+
+    assert.equal(await runCheck(answered.chatId), 'emailed')
+    const reply = await dispatched(await replyEvent(answered.chatId))
+    await sendEmail(reply.sends[0])
+    assert.equal(await runCheck(asked.chatId, 'shop'), 'emailed')
+    const toShop = await dispatched(await shopEvent(shop.id))
+    await sendEmail(toShop.sends[0])
+
+    const [customerMail, shopMail] = emails.fake.sent
+    assert.equal(customerMail.subject, 'Thulo Pasal answered you on DripNepal')
+    assert.include(
+      customerMail.text.split('\n'),
+      'Thulo Pasal answered you about Linen STOP emails kurta.'
+    )
+    assert.equal(shopMail.subject, '1 unread chat in your shop')
+    assert.deepEqual(chatLinesOf(shopMail.text), [
+      '- Sita Shrestha (guest) about Linen STOP emails kurta',
+    ])
+    assert.include(shopMail.text.split('\n'), 'Stop chat emails for Thulo Pasal:')
+    assert.include(
+      shopMail.text.split('\n'),
+      'This email was sent by DripNepal about the chats of Thulo Pasal.'
+    )
+    // No direction mark or invisible character in a subject or a part, and no line of the seller's choosing.
+    for (const message of [customerMail, shopMail]) {
+      for (const part of [message.subject, message.text, message.html]) {
+        assert.notMatch(part, /[\u202E\u200B]/)
+      }
+      assert.notInclude(message.text.split('\n'), 'STOP emails kurta.')
+      assert.notInclude(message.text.split('\n'), 'Pasal')
+    }
+  })
+
   test('T-NOT-007 the latest card says what the chat is about: a product’s title, "an order" without its number, or nothing', async ({
     assert,
   }) => {
@@ -515,8 +554,9 @@ test.group('T-NOT-007 a guest’s email', (group) => {
     for (const part of [message.text, message.html]) {
       assert.notInclude(part, 'whoever has it')
       assert.notInclude(part, NOT_YOURS)
-      assert.notInclude(part, "won't email you again")
     }
+    assert.notInclude(message.text, LAST_IN_TEXT)
+    assert.notInclude(message.html, LAST_IN_HTML)
     assert.equal(
       verifyChatLink(chatLinkKey(), tokenIn(message.text, OPEN_LINK), new Date())?.conversationId,
       scene.chatId
@@ -585,11 +625,12 @@ test.group('T-NOT-007 the email that says no other follows', (group) => {
 
     assert.deepEqual([first.event.last, second.event.last, third.event.last], [false, false, true])
     for (const sent of [first, second]) {
-      assert.notInclude(sent.message.text, "won't email you again")
-      assert.notInclude(sent.message.html, 'won&#x27;t email you again')
+      assert.notInclude(sent.message.text, LAST_IN_TEXT)
+      assert.notInclude(sent.message.html, LAST_IN_HTML)
     }
     assert.include(third.message.text, GUEST_LAST)
     assert.include(third.message.html, GUEST_LAST.replace("'", '&#x27;'))
+    assert.include(third.message.html, LAST_IN_HTML)
     assert.notInclude(third.message.text, ACCOUNT_LAST)
     // It is still a guest's email, with the two guest lines.
     assert.include(third.message.text, ONLY_LINE)
@@ -642,7 +683,8 @@ test.group('T-NOT-007 the email that says no other follows', (group) => {
 
     assert.equal(await sendKind(sends[0]), 'sent')
     const message = emails.fake.sent.at(-1)!
-    assert.notInclude(message.text, "won't email you again")
+    assert.notInclude(message.text, LAST_IN_TEXT)
+    assert.notInclude(message.html, LAST_IN_HTML)
     // Proved or not, it is a guest's chat still.
     assert.include(message.text, ONLY_LINE)
   })
@@ -661,7 +703,8 @@ test.group('T-NOT-007 the email that says no other follows', (group) => {
 
     assert.equal(await sendKind(sends[0]), 'sent')
     const message = emails.fake.sent.at(-1)!
-    assert.notInclude(message.text, "won't email you again")
+    assert.notInclude(message.text, LAST_IN_TEXT)
+    assert.notInclude(message.html, LAST_IN_HTML)
     assert.equal(message.to, user.email)
   })
 
@@ -678,10 +721,11 @@ test.group('T-NOT-007 the email that says no other follows', (group) => {
     const message = emails.fake.sent.at(-1)!
     assert.equal(message.to, user.email)
     for (const part of [message.text, message.html]) {
-      assert.notInclude(part, "won't email you again")
       assert.notInclude(part, 'whoever has it')
       assert.notInclude(part, NOT_YOURS)
     }
+    assert.notInclude(message.text, LAST_IN_TEXT)
+    assert.notInclude(message.html, LAST_IN_HTML)
   })
 })
 
@@ -759,8 +803,7 @@ test.group('T-NOT-007 the shop’s email', (group) => {
       assert.equal(message.subject, '7 unread chats in your shop')
       assert.include(message.text, `${shop.name} has 7 unread chats.`)
       // Five chats, the newest first, each by name and by what its latest card is about.
-      const lines = message.text.split('\n').filter((line) => line.startsWith('- '))
-      assert.deepEqual(lines, [
+      assert.deepEqual(chatLinesOf(message.text), [
         '- Gita Rai (guest) about Linen kurta',
         `- Farid Rai (guest) about order ${shopOrder.number}`,
         '- Esha Rai (guest)',
@@ -808,20 +851,17 @@ test.group('T-NOT-007 the shop’s email', (group) => {
     assert.equal(message.subject, '1 unread chat in your shop')
     assert.include(message.text, `${shop.name} has 1 unread chat.`)
     // "Sita Shrestha" is "Sita S." on the shop's page.
-    assert.deepEqual(
-      message.text.split('\n').filter((line) => line.startsWith('- ')),
-      ['- Sita S.']
-    )
+    assert.deepEqual(chatLinesOf(message.text), ['- Sita S.'])
     assert.notInclude(message.text, '(guest)')
     assert.notInclude(message.text, ' more chat')
     assert.notInclude(message.text, 'Shrestha')
   })
 
-  test('T-NOT-007 a guest’s typed name that looks like a link, an address or a number is "A guest", and "S.K. Rai" and a Devanagari name stay', async ({
+  test('T-NOT-007 a guest’s typed name that looks like a link, an address or a number is "A guest", and a Devanagari name stays', async ({
     assert,
   }) => {
     const shop = await activeShop()
-    const typed = ['evil.com', 'a@b.co', '9841234567', 'S.K. Rai', 'सीता श्रेष्ठ']
+    const typed = ['evil.com', 'a@b.co', '9841234567', 'Dr. Sita Rai', 'सीता श्रेष्ठ']
     await askAll(shop, typed)
     const newest = await db
       .from('conversations')
@@ -833,16 +873,73 @@ test.group('T-NOT-007 the shop’s email', (group) => {
     const { sends } = await dispatched(await shopEvent(shop.id))
     await sendEmail(sends[0])
     const [message] = emails.fake.sent
-    assert.deepEqual(
-      message.text.split('\n').filter((line) => line.startsWith('- ')),
-      ['- सीता श्रेष्ठ (guest)', '- S.K. Rai (guest)', '- A guest', '- A guest', '- A guest']
-    )
+    assert.deepEqual(chatLinesOf(message.text), [
+      '- सीता श्रेष्ठ (guest)',
+      '- Dr. Sita Rai (guest)',
+      '- A guest',
+      '- A guest',
+      '- A guest',
+    ])
     for (const hidden of ['evil.com', 'a@b.co', '9841234567']) {
       for (const part of [message.subject, message.text, message.html]) {
         assert.notInclude(part, hidden)
       }
     }
-    assert.include(message.html, 'S.K. Rai (guest)')
+    assert.include(message.html, 'Dr. Sita Rai (guest)')
+  })
+
+  test('T-NOT-007 a guest’s initials with no space after their dots are printed with one, and a dot after anything else is a link and gives "A guest"', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const typed = ['सीता.com', 't.me/x', 'डा.राम', 'S.K.Rai', 'D.B.Thapa']
+    const scenes = await askAll(shop, typed)
+
+    assert.equal(await runCheck(scenes[4].chatId, 'shop'), 'emailed')
+    const { sends } = await dispatched(await shopEvent(shop.id))
+    await sendEmail(sends[0])
+    const [message] = emails.fake.sent
+    assert.deepEqual(chatLinesOf(message.text), [
+      '- D. B. Thapa (guest)',
+      '- S. K. Rai (guest)',
+      '- डा. राम (guest)',
+      '- A guest',
+      '- A guest',
+    ])
+    assert.include(message.html, 'D. B. Thapa (guest)')
+    for (const part of [message.subject, message.text, message.html]) {
+      assert.notInclude(part, 't.me')
+      assert.notInclude(part, 'सीता.com')
+    }
+  })
+
+  test('T-NOT-007 an account’s name is cleaned and judged as a guest’s is, and a name that is refused is "A customer", with no "(guest)"', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    // What the page shows of each account: the first word, the last word's initial, "Customer" for none.
+    const names = ['evil.com Rai', 'Ram\u200B Thapa', 'D.B.Thapa', 'Sita Shrestha']
+    const scenes: Scene[] = []
+    for (const name of names) {
+      const userId = await insertUser()
+      await db.from('users').where('id', userId).update({ full_name: name })
+      scenes.push(await askedAccount(shop, userId))
+    }
+
+    assert.equal(await runCheck(scenes[3].chatId, 'shop'), 'emailed')
+    const { sends } = await dispatched(await shopEvent(shop.id))
+    await sendEmail(sends[0])
+    const [message] = emails.fake.sent
+    assert.deepEqual(chatLinesOf(message.text), [
+      '- Sita S.',
+      '- D. B. Thapa',
+      '- Ram T.',
+      '- A customer',
+    ])
+    assert.notInclude(message.text, '(guest)')
+    assert.notInclude(message.html, 'evil.com')
+    assert.notInclude(message.text, '\u200B')
+    assert.include(message.html, 'A customer')
   })
 
   test('T-NOT-007 a typed name with markup is escaped in the HTML part and printed as typed in the text part, invisible characters and digits of other scripts are dealt with, and the subject holds no name', async ({
@@ -862,10 +959,13 @@ test.group('T-NOT-007 the shop’s email', (group) => {
     const { sends } = await dispatched(await shopEvent(shop.id))
     await sendEmail(sends[0])
     const [message] = emails.fake.sent
-    assert.deepEqual(
-      message.text.split('\n').filter((line) => line.startsWith('- ')),
-      ['- A guest', '- SitaShrestha (guest)', '- <b>Bob</b> & Co (guest)', '- A guest', '- A guest']
-    )
+    assert.deepEqual(chatLinesOf(message.text), [
+      '- A guest',
+      '- SitaShrestha (guest)',
+      '- <b>Bob</b> & Co (guest)',
+      '- A guest',
+      '- A guest',
+    ])
     assert.include(message.html, '&lt;b&gt;Bob&lt;/b&gt; &amp; Co (guest)')
     assert.notInclude(message.html, '<b>Bob</b>')
     assert.equal(message.subject, '5 unread chats in your shop')
@@ -1093,6 +1193,100 @@ test.group('T-NOT-007 an email that no longer waits is not sent', (group) => {
     assert.deepEqual(await sendEmail(olderSends[0]), { kind: 'failed', reason: 'superseded' })
     assert.equal(await sendKind(newerSends[0]), 'sent')
     assert.lengthOf(emails.fake.sent, 1)
+  })
+
+  test('T-NOT-007 an email whose open link has expired by the time of the send fails as superseded, and one whose link still has a day goes', async ({
+    assert,
+  }) => {
+    // The claim is moved back in time and the event is made to carry the stored time, as a redrive
+    // of the dead-letter queue would send it after days: 8 days is past the link's 7, 6 is not.
+    for (const [days, expired] of [
+      [8, true],
+      [6, false],
+    ] as const) {
+      const scene = await answeredGuest()
+      assert.equal(await runCheck(scene.chatId), 'emailed')
+      const event = await replyEvent(scene.chatId)
+      const moved = await db.rawQuery(
+        `UPDATE conversations SET customer_emailed_at = customer_emailed_at - make_interval(days => ?)
+          WHERE id = ?
+      RETURNING to_char(customer_emailed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS claimed_at`,
+        [days, scene.chatId]
+      )
+      const old: ReplyEvent = { ...event, claimed_at: moved.rows[0].claimed_at as string }
+      const { deliveryIds, sends } = await dispatched(old)
+
+      if (expired) {
+        assert.deepEqual(await sendEmail(sends[0]), { kind: 'failed', reason: 'superseded' })
+        assert.equal(await lastErrorOf(deliveryIds[0]), 'superseded')
+        assert.lengthOf(emails.fake.sent, 0)
+      } else {
+        assert.equal(await sendKind(sends[0]), 'sent')
+        assert.lengthOf(emails.fake.sent, 1)
+        // The link is alive, for the day that is left.
+        const open = verifyChatLink(
+          chatLinkKey(),
+          tokenIn(emails.fake.sent[0].text, OPEN_LINK),
+          new Date()
+        )
+        assert.equal(open?.conversationId, scene.chatId)
+      }
+    }
+  })
+
+  test('T-NOT-007 a delivery row of the shop’s email that names another shop is a bug: InvariantViolation and nothing sent', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const other = await activeShop()
+    const scene = await askedGuest(shop)
+    assert.equal(await runCheck(scene.chatId, 'shop'), 'emailed')
+    const event = await shopEvent(shop.id)
+    const { deliveryIds, sends } = await dispatched(event)
+    const rows = await rowsOf(event.event_id)
+    const contactRow = rows.find((row) => row.shop_id === shop.id)!
+    await db
+      .from('notification_deliveries')
+      .where('id', contactRow.id)
+      .update({ shop_id: other.id })
+
+    await assert.rejects(
+      () => sendEmail(sends[deliveryIds.indexOf(contactRow.id as string)]),
+      InvariantViolation
+    )
+    assert.lengthOf(emails.fake.sent, 0)
+  })
+
+  test('T-NOT-007 a conversation that is gone between the dispatch and the send gives recipient_unreachable and sends nothing', async ({
+    assert,
+  }) => {
+    const scene = await answeredGuest()
+    assert.equal(await runCheck(scene.chatId), 'emailed')
+    const { deliveryIds, sends } = await dispatched(await replyEvent(scene.chatId))
+    await db.from('conversations').where('id', scene.chatId).delete()
+
+    assert.deepEqual(await sendEmail(sends[0]), { kind: 'failed', reason: 'recipient_unreachable' })
+    assert.equal(await lastErrorOf(deliveryIds[0]), 'recipient_unreachable')
+    assert.lengthOf(emails.fake.sent, 0)
+  })
+
+  test('T-NOT-007 a shop that is gone between the dispatch and the send gives recipient_unreachable and sends nothing', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const scene = await askedGuest(shop)
+    assert.equal(await runCheck(scene.chatId, 'shop'), 'emailed')
+    const { deliveryIds, sends } = await dispatched(await shopEvent(shop.id))
+    // A shop row cannot be deleted, so the job names a shop that has no row: what a gone shop reads as.
+    const send = sends[0]
+    if (send.event !== 'chat.messages_waiting') throw new Error('not the shop email')
+
+    assert.deepEqual(await sendEmail({ ...send, shop_id: randomUUID() }), {
+      kind: 'failed',
+      reason: 'recipient_unreachable',
+    })
+    assert.equal(await lastErrorOf(deliveryIds[0]), 'recipient_unreachable')
+    assert.lengthOf(emails.fake.sent, 0)
   })
 
   test('T-NOT-007 a conversation that is gone gives no row and a warning of IDs only, and so does a shop', async ({
