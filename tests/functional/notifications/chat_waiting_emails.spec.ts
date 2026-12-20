@@ -810,7 +810,8 @@ test.group('T-NOT-007 the shop’s email', (group) => {
         '- Dev Rai (guest)',
         '- Chandra Rai (guest)',
       ])
-      assert.include(message.text, 'and 2 more chats')
+      // One block in the text part: no blank line between the chats, and the rest right under them.
+      assert.include(message.text, '\n- Dev Rai (guest)\n- Chandra Rai (guest)\nand 2 more chats\n')
       for (const left of ['Asha Rai', 'Bina Rai']) {
         assert.notInclude(message.text, left)
         assert.notInclude(message.html, left)
