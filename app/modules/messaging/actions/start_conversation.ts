@@ -59,9 +59,11 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    is taken. Otherwise, when `guest` is present, the point of `chat_start_guest` and then the
  *    one of `chat_start_guest_ip` are taken (429, nothing written), and given back when the
  *    network refuses, when the transaction ends without creating a conversation (a reuse or a
- *    repeat that the plain read could not see yet) and when it fails. A duplicate sent while the
- *    first start still runs can be refused at the browser's last point or at the network's; its
- *    next retry finds the first message.
+ *    repeat that the plain read could not see yet) and when it fails. A start that took no point
+ *    because that read saw a conversation, and whose transaction then makes one since the
+ *    conversation left the caller while it waited (step 6), takes none either (06 §9.1). A
+ *    duplicate sent while the first start still runs can be refused at the browser's last point
+ *    or at the network's; its next retry finds the first message.
  * 6. One transaction. A guest's browser row first: a `new_guest` inserts it by the token's hash
  *    (`INSERT … ON CONFLICT (token_hash) DO NOTHING`) and reads it back, a known guest's row is
  *    read, and each is locked `FOR KEY SHARE` so that a sign-in cannot delete it before the
@@ -70,10 +72,15 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    after a lost answer included, make one conversation (04a §14.4 "Locks"). Then the
  *    customer's newest conversation with the shop, read again under the lock, since chat part C3
  *    can give a pair two, and locked `FOR UPDATE`: reused (`created` false, `started_from`
- *    untouched), or a new one is made with `started_from` the entry point (`created` true). In a
- *    reused conversation a `client_message_id` it already holds returns that first message and
- *    writes nothing, not even a card: the read of step 2 cannot see a first call that has not
- *    committed, so two identical starts at once meet here. Else, for a browser that reaches the
+ *    untouched), or a new one is made with `started_from` the entry point (`created` true). The
+ *    statement is `ORDER BY … LIMIT 1 FOR UPDATE`, so when its row left the caller's scope while
+ *    the start waited for the lock (a sign-in moved it into an account), the scope is checked
+ *    against the row again once the lock is granted and the statement goes on to the next
+ *    conversation the caller still reaches: an older one is reused, and a new one is made only
+ *    when there is none (04a §14.4 "Locks"). In a reused conversation a `client_message_id` it
+ *    already holds returns that first message and writes nothing, not even a card: the read of
+ *    step 2 cannot see a first call that has not committed, so two identical starts at once meet
+ *    here. Else, for a browser that reaches the
  *    conversation only through the email it has verified, the conversation becomes this browser's
  *    (`takeOverConversation`, 07 §4.6), before anything is written in it; then the item card goes
  *    in before the message, unless the conversation's latest card is the same product or shop

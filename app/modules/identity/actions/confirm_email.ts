@@ -29,12 +29,17 @@ import { withTx } from '#modules/platform/tx'
  *
  * Every refusal is the same 422 on `token` with no account data
  * (AC-FR-IAM-002-4). Nobody is signed in (docs/07 TM-09).
+ *
+ * The result holds the account's ID too, in both branches, for the controller,
+ * which moves the guest chats under the account's address into it once this
+ * has answered (docs/07 §4.6; chat part C3). The answer to the client never
+ * carries it.
  */
 
 export type ConfirmEmailContext = { requestId: string | null; ipHash: Buffer | null }
-export type ConfirmEmailResult = { status: 'active' }
+export type ConfirmEmailResult = { status: 'active'; userId: string }
 
-const ACTIVE: ConfirmEmailResult = { status: 'active' }
+const active = (userId: string): ConfirmEmailResult => ({ status: 'active', userId })
 
 function invalidToken() {
   return new DomainError('VALIDATION_FAILED', {
@@ -67,7 +72,7 @@ export async function confirmEmail(
       token.user_id,
     ])
     const user: { status: string } | undefined = locked.rows[0]
-    if (user?.status === 'active') return ACTIVE
+    if (user?.status === 'active') return active(token.user_id)
     if (user?.status !== 'pending_verification') throw invalidToken()
 
     const redeemed = await trx.rawQuery(
@@ -100,6 +105,6 @@ export async function confirmEmail(
       ipHash: context.ipHash,
       changes: { status: { from: 'pending_verification', to: 'active' } },
     })
-    return ACTIVE
+    return active(token.user_id)
   })
 }

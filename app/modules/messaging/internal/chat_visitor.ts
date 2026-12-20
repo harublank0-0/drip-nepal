@@ -12,22 +12,26 @@ import { DomainError } from '#exceptions/domain_error'
  *   conversation's foreign key to the row, which a take-over sets, needs nothing more.
  * - `no_key_update`: `FOR NO KEY UPDATE`, for a request for an email code and for a try, which
  *   queue on the browser's row and so run one after the other.
+ * - `update`: `FOR UPDATE`, for the delete of the row at sign-in (`forgetChatVisitor`), which waits
+ *   for every holder above and is waited for by them.
  *
  * The statements are fixed text, one per way to find the row and per lock: no column name or lock
  * mode is ever built from a value. A row that is gone answers null, and the caller answers 401:
  * `lockKnownVisitor` is the variant that throws it, for the callers that have no other answer.
  */
-export type VisitorLock = 'key_share' | 'no_key_update'
+export type VisitorLock = 'key_share' | 'no_key_update' | 'update'
 export type LockedVisitor = { id: string; verifiedEmail: string | null }
 export type VisitorKey = { id: string } | { tokenHash: Buffer }
 
 const BY_ID: Record<VisitorLock, string> = {
   key_share: `SELECT id, verified_email FROM chat_visitors WHERE id = ? FOR KEY SHARE`,
   no_key_update: `SELECT id, verified_email FROM chat_visitors WHERE id = ? FOR NO KEY UPDATE`,
+  update: `SELECT id, verified_email FROM chat_visitors WHERE id = ? FOR UPDATE`,
 }
 const BY_TOKEN: Record<VisitorLock, string> = {
   key_share: `SELECT id, verified_email FROM chat_visitors WHERE token_hash = ? FOR KEY SHARE`,
   no_key_update: `SELECT id, verified_email FROM chat_visitors WHERE token_hash = ? FOR NO KEY UPDATE`,
+  update: `SELECT id, verified_email FROM chat_visitors WHERE token_hash = ? FOR UPDATE`,
 }
 
 export async function lockVisitor(

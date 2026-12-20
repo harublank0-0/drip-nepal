@@ -120,8 +120,10 @@ export async function cartCountProp(ctx: HttpContext): Promise<number> {
  * and says that the look has begun.
  * One case is left: when loading the user fails and the reads that follow succeed, the error page
  * renders with the flag set and no user, and counts the chats of a `dn_chat` cookie that the
- * browser still holds, as a guest's (numbers only, never a name or a message). Signing in does not
- * clear that cookie yet (`clearChatCookie` has no caller until chat part C3's second pull request).
+ * browser holds, as a guest's (numbers only, never a name or a message). The browser of a person
+ * who has signed in holds none that names a row: `logIn` clears the cookie and deletes the
+ * browser's row (docs/07 §3.2 "Cleared at sign-in"), and a cookie that a late answer brings back
+ * names nobody, so it counts nothing.
  *
  * Error pages render through share() as well, and their cause may be the database, so a failed
  * read serves `enabled` with no counts and logs `inertia.chat_failed` with the error's class and

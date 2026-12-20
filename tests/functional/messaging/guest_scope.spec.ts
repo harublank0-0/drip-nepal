@@ -452,9 +452,11 @@ test.group('T-SEC-046 whose chat it is', (group) => {
  * controller, middleware or channel rule. The lines that remain are pinned below, and none of
  * them is a condition on a caller's reach: the shop's list joins the account's name (a left join,
  * since a guest's conversation has no account), a new conversation is inserted with its
- * customer's columns, and the job that emails a chat code asks whether any conversation without
- * an account has an address, a fact about the address that reaches no conversation. A new line
- * that names a column fails here, to be reviewed.
+ * customer's columns, the job that emails a chat code asks whether any conversation without an
+ * account has an address, a fact about the address that reaches no conversation, and the two
+ * steps of a sign-in act on the conversations of one browser and of one verified address: the
+ * move into the account (`adoptGuestConversations`) and the ordered lock before the browser's row
+ * is deleted (`forgetChatVisitor`). A new line that names a column fails here, to be reviewed.
  *
  * A second pin lists every line of `messaging` that opens the `conversations` table, since a
  * query on it that skips `whereCustomer` or the shop's `shop_id` is the leak this test is for. A
@@ -498,10 +500,17 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
   const withoutRule = (files: string[]) =>
     files.filter((file) => relative(module, file) !== join('internal', 'customer_scope.ts'))
 
-  test('T-SEC-046 only the rule, the shop’s join and the insert of a new conversation name the customer columns', async ({
+  test('T-SEC-046 only the rule, the shop’s join, the insert of a new conversation and the two steps of a sign-in name the customer columns', async ({
     assert,
   }) => {
     assert.deepEqual(await linesMatching(withoutRule(await messagingFiles()), CUSTOMER_COLUMNS), [
+      // The move into an account (`adoptGuestConversations`): the conversations without an account under
+      // the address of the account's verified email, locked in `id` order and then changed in one statement.
+      'app/modules/messaging/actions/adopt_guest_conversations.ts: AND c.customer_user_id IS NULL AND c.guest_email = u.email',
+      'app/modules/messaging/actions/adopt_guest_conversations.ts: AND c.customer_user_id IS NULL AND c.guest_email = u.email',
+      'app/modules/messaging/actions/adopt_guest_conversations.ts: SET customer_user_id = u.id, guest_name = NULL, guest_email = NULL, started_visitor_id = NULL,',
+      // The ordered lock of one browser's conversations before its row is deleted (`forgetChatVisitor`).
+      'app/modules/messaging/actions/forget_chat_visitor.ts: const LOCK_CONVERSATIONS = `SELECT id FROM conversations WHERE started_visitor_id = ? ORDER BY id FOR UPDATE`',
       // The insert of a new conversation, an account's or a guest's: values, never a condition.
       'app/modules/messaging/actions/start_conversation.ts: columns = { customer_user_id: customer.userId }',
       'app/modules/messaging/actions/start_conversation.ts: guest_email: contact.email,',
@@ -517,6 +526,11 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
     assert,
   }) => {
     assert.deepEqual(await linesMatching(await messagingFiles(), OPENS_CONVERSATIONS), [
+      // The move into an account: the locking read and the update of the same conversations, found by the address of the verified email.
+      'app/modules/messaging/actions/adopt_guest_conversations.ts: const LOCK_GUEST_CHATS = `SELECT c.id FROM conversations c JOIN users u ON u.id = ?',
+      'app/modules/messaging/actions/adopt_guest_conversations.ts: const MOVE_GUEST_CHATS = `UPDATE conversations c',
+      // The ordered lock of one browser's conversations (`started_visitor_id` of the row about to be deleted).
+      'app/modules/messaging/actions/forget_chat_visitor.ts: const LOCK_CONVERSATIONS = `SELECT id FROM conversations WHERE started_visitor_id = ? ORDER BY id FOR UPDATE`',
       // The two read marks (`MOVE_READ`): `markConversationRead` finds the row under its lock first.
       'app/modules/messaging/actions/mark_read.ts: customer: `UPDATE conversations c',
       'app/modules/messaging/actions/mark_read.ts: shop: `UPDATE conversations c',
@@ -554,6 +568,7 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/controllers/api/v1/customer/messaging/conversations_controller.ts',
       'app/controllers/storefront/messaging/messages_controller.ts',
       'app/controllers/support/chat_customer.ts',
+      'app/controllers/support/chat_session.ts',
       'app/middleware/inertia_middleware.ts',
       'start/live.ts',
     ].map((file) => join(ROOT, file))

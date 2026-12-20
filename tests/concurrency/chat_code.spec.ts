@@ -3,6 +3,7 @@ import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import { hmacKeys } from '#config/crypto'
 import { DomainError } from '#exceptions/domain_error'
+import { forgetChatVisitor } from '#modules/messaging/actions/forget_chat_visitor'
 import { requestChatCode } from '#modules/messaging/actions/request_chat_code'
 import { sendMessage } from '#modules/messaging/actions/send_message'
 import { verifyChatCode } from '#modules/messaging/actions/verify_chat_code'
@@ -44,8 +45,9 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  * - T-SEC-047, a stranger's send that waits for the conversation's row while the owner of the
  *   address takes the chat over answers 404 and writes nothing; the owner's send whose browser's row
  *   is deleted while it waits (a sign-in deletes it) answers 401 and writes nothing, and takes
- *   nothing over; that send and a delete of the same browser at once do not deadlock, which the
- *   order "the browser's row before the conversation's" (04a §14.4) is for.
+ *   nothing over; that send and a sign-in's delete of the same browser (`forgetChatVisitor`) at
+ *   once do not deadlock, which the order "the browser's row before the conversation's"
+ *   (04a §14.4) is for.
  * - T-SEC-047, two requests of one browser at once leave one live code and no constraint error, and
  *   two first requests with one cookie that no row holds make one browser row.
  */
@@ -428,6 +430,8 @@ test.group('T-SEC-047 the owner of an address takes a chat over', (group) => {
       try {
         // A chat the browser started itself, which the delete's `SET NULL` has to touch.
         await insertGuestConversation(shop.shopId, { started_visitor_id: sita, guest_email: email })
+        const sitaRow = await db.from('chat_visitors').where('id', sita).firstOrFail()
+        const sitaHash = sitaRow.token_hash as Buffer
         let results: [Outcome<unknown>, Outcome<unknown>] | undefined
         const lines = await captureLogs(async () => {
           results = await Promise.all([
@@ -439,18 +443,8 @@ test.group('T-SEC-047 the owner of an address takes a chat over', (group) => {
                 body: 'Yes, it is Sita',
               })
             ),
-            settled(
-              (async () => {
-                const trx = await db.transaction()
-                try {
-                  await trx.from('chat_visitors').where('id', sita).delete()
-                  await trx.commit()
-                } catch (error) {
-                  await trx.rollback()
-                  throw error
-                }
-              })()
-            ),
+            // The delete of a sign-in: the browser's row, its conversations in `id` order, then the delete.
+            settled(forgetChatVisitor(sitaHash)),
           ])
         })
         const [send, signIn] = results!

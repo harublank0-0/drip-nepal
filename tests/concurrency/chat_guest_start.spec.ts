@@ -49,7 +49,7 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  *   runs inside a start's transaction; were one to, every transaction would hold a connection and
  *   wait for a second, and the starts would stand still until the pool's acquire timeout.
  * - T-SEC-046, a known browser whose row is deleted while its start waits (a sign-in deletes it,
- *   chat part C3's second pull request): the start holds the row `FOR KEY SHARE`, so the delete
+ *   `forgetChatVisitor`): the start holds the row `FOR KEY SHARE`, so the delete
  *   waits, or when the delete came first the start answers 401, and no conversation or point is left.
  * - T-SHOP-019, a guest's start that fails with an unexpected database error, over HTTP so that
  *   the exception handler runs: a CHECK that refuses the typed name, or the typed text, is added

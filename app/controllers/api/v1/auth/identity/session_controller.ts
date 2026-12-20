@@ -1,5 +1,6 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { mergeGuestCartAtSignIn } from '#controllers/support/cart_session'
+import { adoptGuestChatsAtSignIn } from '#controllers/support/chat_session'
 import { SESSION_KEYS, endSession, startSession } from '#controllers/support/session'
 import { auditIpHash } from '#modules/audit/actions/record_audit'
 import { logIn } from '#modules/identity/actions/log_in'
@@ -25,7 +26,13 @@ import { LOG_IN_MEMBERS, logInValidator } from '#validators/identity/log_in'
  * `startSession`, a well-formed `dripnepal_cart` cookie has its guest cart
  * merged into the user's and is cleared, and the merge's notices wait in the
  * session for the next cart read (docs/04a §10.1, 01 AC-FR-CART-001-3; R1-S
- * part 4b; `mergeGuestCartAtSignIn`).
+ * part 4b; `mergeGuestCartAtSignIn`). Then chat (docs/07 §3.2 "Cleared at
+ * sign-in", §4.6; chat part C3; `adoptGuestChatsAtSignIn`): the answer always
+ * clears the `dn_chat` cookie and the browser's `chat_visitors` row is
+ * deleted, so a guest's chats do not stay open on a shared phone, and the
+ * guest chats under the account's verified email move into the account, from
+ * whichever browser. Each of the two is a transaction of its own that never
+ * fails the sign-in.
  *
  * `logOut` runs behind `auth`: `endSession` logs out, untags, clears and
  * regenerates the session, so the old row is deleted and the old cookie
@@ -55,6 +62,9 @@ export default class SessionController {
     await startSession(ctx, result.user, result.securityStamp)
     // The guest cart of this browser joins the user's; a failed merge never fails the sign-in.
     await mergeGuestCartAtSignIn(ctx, result.user.id)
+    // The browser forgets its guest chats and the ones under the account's email join it; neither
+    // step fails the sign-in.
+    await adoptGuestChatsAtSignIn(ctx, result.user.id)
 
     const returnTo = input.return_to ?? null
     const redirectTo = safeReturnPath(returnTo)

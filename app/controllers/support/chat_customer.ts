@@ -36,27 +36,47 @@ import type { CardReader } from '#transformers/messaging/item_card_json'
  * of `chat_visitors`; no read at all without a well-formed cookie. A token that no row holds
  * (not used yet, made up, or its row deleted) names nobody, and its cookie is neither cleared nor
  * replaced, since the server may have just drawn it.
+ *
+ * Only a sign-in clears the cookie, and it deletes the browser's row with it (`logIn`, through
+ * `adoptGuestChatsAtSignIn` of controllers/support/chat_session.ts). The session has started by
+ * then, so `resolve` would take the user and not read the cookie: `heldChatTokenHash` reads it,
+ * and this file stays the one place that knows the cookie's name.
  */
 type HeldToken = { token: string; hash: Buffer }
 
 // The cookie's name in this deployment (docs/07 §3.2).
 const cookieName = () => chatCookieName(runtime.secureCookies)
 
+// The well-formed token the request's cookie holds, or null: no cookie, or a value that is no token.
+function heldToken(ctx: HttpContext): HeldToken | null {
+  const value: unknown = ctx.request.plainCookie(cookieName(), { encoded: false })
+  const hash = chatTokenHash(value)
+  return typeof value === 'string' && hash ? { token: value, hash } : null
+}
+
 async function resolve(
   ctx: HttpContext
 ): Promise<{ customer: ChatCustomer | null; held: HeldToken | null }> {
   const user = ctx.auth.user
   if (user) return { customer: { kind: 'user', userId: user.id }, held: null }
-  const value: unknown = ctx.request.plainCookie(cookieName(), { encoded: false })
-  const hash = chatTokenHash(value)
-  if (typeof value !== 'string' || !hash) return { customer: null, held: null }
-  const visitor = await visitorByTokenHash(hash)
+  const held = heldToken(ctx)
+  if (!held) return { customer: null, held: null }
+  const visitor = await visitorByTokenHash(held.hash)
   return {
     customer: visitor
       ? { kind: 'guest', visitorId: visitor.id, verifiedEmail: visitor.verifiedEmail }
       : null,
-    held: { token: value, hash },
+    held,
   }
+}
+
+/*
+ * The hash of the token the browser's cookie holds, or null when it holds none or a malformed one,
+ * whoever the caller is: `logIn` asks it after the session has started, to forget the browser's
+ * row (docs/07 §3.2 "Cleared at sign-in"). It reads no row and charges no limit.
+ */
+export function heldChatTokenHash(ctx: HttpContext): Buffer | null {
+  return heldToken(ctx)?.hash ?? null
 }
 
 // The customer of the call, or null when it has none: no user and no known browser. It charges no limit.
@@ -126,7 +146,8 @@ export function setChatCookie(ctx: HttpContext, token: string) {
   })
 }
 
-// Drops the cookie: `logIn` does, once the browser is signed in (docs/07 §3.2).
+// Drops the cookie with the attributes it was set with, which a `__Host-` cookie needs (docs/07 §3.2).
+// `logIn` does, always.
 export function clearChatCookie(ctx: HttpContext) {
   ctx.response.clearCookie(cookieName(), {
     httpOnly: true,
