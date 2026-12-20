@@ -390,16 +390,13 @@ export function readsOnShow(input: { signedIn: boolean; hasConversation: boolean
 
 // ---- what an answer means in a guest's window ------------------------------------------------
 
-// What is asked of the server: the first list, a later read, the two kinds of start, and the rest.
-export type GuestCall =
-  | 'first_list'
-  | 'read'
-  | 'start_guest'
-  | 'start'
-  | 'send'
-  | 'mark'
-  | 'request_code'
-  | 'verify_code'
+/*
+ * What is asked of the server in a guest's window: the first list, a later read, a read mark, and
+ * each write of the window (`WindowWrite`), whose refusals `guestMeaning` reads. The press on the
+ * page of an emailed link is no call of a window: what its refusals show is `openShows`
+ * (`shared/ui/chat_link.ts`), so it has no place here.
+ */
+export type GuestCall = 'first_list' | 'read' | 'mark' | WindowWrite
 
 /*
  * What a refusal means for a guest's window:
@@ -562,16 +559,15 @@ export function readsBeforeNo(input: {
 
 /*
  * The writes of a guest's window that go through a press. `start_guest` is a start with `guest`;
- * `start` one without it; `open_link` is the press on the page of a link in an email, the first
- * call of a browser that may hold no chat cookie yet (chat part C4).
+ * `start` one without it.
  */
-export type GuestWrite =
-  | 'start_guest'
-  | 'start'
-  | 'send'
-  | 'request_code'
-  | 'verify_code'
-  | 'open_link'
+export type WindowWrite = 'start_guest' | 'start' | 'send' | 'request_code' | 'verify_code'
+
+/*
+ * What a press can send: the writes of the window, and `open_link`, the press on the page of a
+ * link in an email, the first call of a browser that may hold no chat cookie yet (chat part C4).
+ */
+export type GuestWrite = WindowWrite | 'open_link'
 
 // A start with `guest`, a request for a code and the press on an emailed link are the three that
 // a 401 sends once more, and the three whose second refusal says that the browser keeps no

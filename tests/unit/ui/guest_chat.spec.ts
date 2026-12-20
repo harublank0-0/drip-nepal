@@ -50,8 +50,9 @@ import {
   type Refusal,
   type StepEvent,
   type Steps,
+  type WindowWrite,
 } from '#shared/ui/guest_chat'
-import { openShows } from '#shared/ui/chat_link'
+import { openShows, stopShows } from '#shared/ui/chat_link'
 
 /*
  * T-UI-075 (docs/08 §3.1 "The guest's steps in the chat window", §4.3 `GuestDetails`,
@@ -859,7 +860,7 @@ test.group('T-UI-075 one press of a button', () => {
   test('T-UI-075 on a send, a start without `guest` and a try of a code a 401 keeps its own meaning, also after a 403', async ({
     assert,
   }) => {
-    for (const call of ['send', 'start', 'verify_code'] as GuestWrite[]) {
+    for (const call of ['send', 'start', 'verify_code'] as WindowWrite[]) {
       // At once: not sent again.
       const at = await press(call, [unauthenticated, 'ok'])
       assert.equal(at.log.sends, 1, call)
@@ -894,7 +895,7 @@ test.group('T-UI-075 one press of a button', () => {
   test('T-UI-075 a read after a 403 that fails gives the 403 back, which says "try again"', async ({
     assert,
   }) => {
-    for (const call of ['start_guest', 'send', 'request_code', 'verify_code'] as GuestWrite[]) {
+    for (const call of ['start_guest', 'send', 'request_code', 'verify_code'] as WindowWrite[]) {
       const result = await press(call, [stale, 'ok'], { refresh: [false] })
       assert.equal(result.log.sends, 1, call)
       assert.equal(result.log.refreshes, 1, call)
@@ -1067,6 +1068,43 @@ test.group('T-UI-076 the press on the link in an email', () => {
       }
     }
     assert.equal(presses, answers.length ** 3)
+  })
+
+  test('T-UI-076 the stop press is a `send`: sent once more after the 403 of a stale page and one read, and no cookie step, so a page left open does not fail an unsubscribe', async ({
+    assert,
+  }) => {
+    const mended = await press('send', [stale, 'ok'])
+    assert.deepEqual(mended.data, OK_DATA)
+    assert.equal(mended.log.sends, 2)
+    assert.equal(mended.log.refreshes, 1)
+    assert.isFalse(mended.trail.cookies)
+    // A page whose token is stale again, or whose read fails, says that it did not work, and says nothing of cookies.
+    const again = await press('send', [stale, stale, 'ok'])
+    assert.equal(again.log.sends, 2)
+    assert.isFalse(again.trail.cookies)
+    assert.equal(stopShows(again.thrown as Refusal), 'failed')
+    const unread = await press('send', [stale, 'ok'], { refresh: [false] })
+    assert.equal(unread.log.sends, 1)
+    assert.equal(stopShows(unread.thrown as Refusal), 'failed')
+    // A 401 is no cookie step here: it is given back at once, and the page says that it did not work.
+    const signedOut = await press('send', [unauthenticated, 'ok'])
+    assert.equal(signedOut.log.sends, 1)
+    assert.isFalse(signedOut.trail.cookies)
+    assert.equal(stopShows(signedOut.thrown as Refusal), 'failed')
+    // A 404 and a 429 are the page's own answers and are never sent again.
+    for (const [answer, expected] of [
+      [notFound, 'not_open'],
+      [tooMany, 'wait'],
+    ] as const) {
+      const result = await press('send', [answer, 'ok'])
+      assert.equal(result.log.sends, 1, answer.code)
+      assert.equal(result.log.refreshes, 0, answer.code)
+      assert.equal(stopShows(result.thrown as Refusal), expected, answer.code)
+    }
+    // No answer at all is not sent again either.
+    const offline = await press('send', ['offline', 'ok'])
+    assert.equal(offline.log.sends, 1)
+    assert.equal(stopShows('offline'), 'failed')
   })
 
   test('T-UI-076 nothing is sent again once the page has been left', async ({ assert }) => {

@@ -38,7 +38,14 @@ import {
 } from '#tests/support/chat_guests'
 import { customer, forgetMade, setSetting, visitor } from '#tests/support/checkout'
 import { LOG_IN_PATH, forgetKeys, forgetLogin, postJson, type Guest } from '#tests/support/identity'
-import { cacheControl, headTagsOf, html, ogUrlsOf, type Page } from '#tests/support/inertia_pages'
+import {
+  cacheControl,
+  headTagsOf,
+  html,
+  ogUrlsOf,
+  withoutOwnAddress,
+  type Page,
+} from '#tests/support/inertia_pages'
 import { useJobBoss } from '#tests/support/jobs'
 import { activeShop } from '#tests/support/listings'
 import { chatSwitchedOn, withStream } from '#tests/support/live'
@@ -584,6 +591,9 @@ test.group('T-SEC-048 the page of an emailed link', (group) => {
   })
 })
 
+// The ID of a conversation or a shop, which a link names.
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g
+
 // The markup escapes `&`, `<`, `>`, a quote and an apostrophe, and the words of the pages have some.
 const escaped = (text: string) =>
   text
@@ -628,7 +638,12 @@ function assertPageFrame(
   for (const tag of tags) assert.notInclude(tag, token, tag)
   assert.lengthOf(headingsOf(view.markup), 1, 'one h1')
   assert.lengthOf(view.markup.match(/<h1\b/g) ?? [], 1)
-  assert.notInclude(view.markup, token, 'the token is not in the markup')
+  // The page object holds the address that was asked for, token included, and that is the one
+  // place: with it taken out, neither the token nor what it names is anywhere in the HTML.
+  const rest = withoutOwnAddress(view)
+  assert.include(view.text, token, 'the control: the address is there before it is taken out')
+  assert.notInclude(rest, token, 'the token is nowhere else')
+  for (const id of token.match(UUID) ?? []) assert.notInclude(rest, id, 'nor what it names')
   assert.notInclude(JSON.stringify(view.page?.props), token, 'nor in the props')
   assert.lengthOf(chatCookies(view), 0)
 }
@@ -704,7 +719,8 @@ test.group('T-UI-076 the page of an emailed link in the server HTML', (group) =>
     const s = await scene()
     const view = await html(await visitor(), pagePath(linkTo(s.chat.id)))
     assert.equal(view.status, 200)
-    const everything = JSON.stringify(view.page?.props) + view.markup
+    // The page object's own address holds the token, and so the chat's ID: it is the one place.
+    const everything = JSON.stringify(view.page?.props) + withoutOwnAddress(view)
     for (const secret of [s.chat.id, s.second.id, s.email, s.otherShop.name, s.starter.token]) {
       assert.notInclude(everything, secret)
     }

@@ -377,7 +377,7 @@ test.group('T-UI-076 the page of the link', () => {
   }) => {
     for (const [path, form] of [
       [LINK, 'body: { token }'],
-      [EMAILS, 'body: { token, stopped: !stopped }'],
+      [EMAILS, 'body: { token, stopped: wanted }'],
     ] as const) {
       const source = read(path)
       assert.lengthOf(source.match(/\btoken\b/g) ?? [], 3, path)
@@ -519,20 +519,23 @@ test.group('T-UI-076 the page of the link', () => {
 })
 
 test.group('T-UI-076 the page of the stop link', () => {
-  test('T-UI-076 it presses `setChatEmails` for the opposite of what is on, in a mutation that never visits the sign-in page', ({
+  test('T-UI-076 it presses `setChatEmails` for the opposite of what is on, fixed before the press, in a mutation that never visits the sign-in page', ({
     assert,
   }) => {
     const page = read(EMAILS)
     assert.include(page, "const token = tokenOf(url, 'emails')")
+    // What is asked is fixed once, so that the press sent again after a stale page asks the same.
     assert.match(
       page,
-      /client\.request\('setChatEmails', \{\s*body: \{ token, stopped: !stopped \},/
+      /const wanted = !stopped\s*const pressed = guestPress\(\{\s*call: 'send',\s*send: \(\) =>\s*client\.request\('setChatEmails', \{\s*body: \{ token, stopped: wanted \},/
     )
     assert.include(page, 'useApiMutation({ signInOnUnauthenticated: false })')
-    assert.include(page, 'mutation.run(')
+    assert.include(page, 'mutation.run(pressed.run)')
     assert.include(page, 'stopShows(')
-    // It takes no session, no cookie and no chat switch, so it is not pressed as a guest's call is.
-    assert.notMatch(page, /guestPress|pressIo|chat_calls/)
+    // The repeat is `guestPress`'s one, after the 403 of a stale page, and only that: the call is
+    // `send`, which no 401 and no cookie step belongs to, and the page never asks for cookies.
+    assert.include(page, 'io: pressIo(undefined, () => !mounted.current)')
+    assert.notMatch(page, /open_link|trail\.cookies|chat\.guest\.cookies|chat_calls/)
   })
 
   test('T-UI-076 the sentence follows the answer and is announced once, the focus stays on the button, and the history keeps what the answer said', ({

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Head, router, usePage } from '@inertiajs/react'
 import { emailsShows, stopShows, tokenOf } from '@shared/ui/chat_link'
+import { guestPress } from '@shared/ui/guest_chat'
 import type { InertiaProps } from '~/types'
 import { client } from '~/client'
 import { announce } from '~/lib/announce'
 import { t } from '~/lib/chat_text'
 import { PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
+import { pressIo } from '~/lib/guest_press'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useHydrated } from '~/hooks/use_hydrated'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
@@ -20,7 +22,10 @@ import { PageSeo } from '~/components/seo/page_seo'
  * storefront layout. It says whether the emails go and has one button that stops them or turns
  * them back on (`setChatEmails`); nothing changes before the press, and the text is there before
  * the script has loaded, the button waiting for it (`useHydrated`). The token is read from the
- * page's own address, since it is no prop, and only the press sends it.
+ * page's own address, since it is no prop, and only the press sends it. A page left open longer
+ * than its session lives answers the press with a stale-page 403: the press goes once more after
+ * one read of the list, as every guest's write does (`guestPress`, call `send`, so a 401 is its own
+ * answer and no cookie is asked for), because an unsubscribe link must not fail for that.
  *
  * It works for anyone, signed in as anybody or not, and while chat is off. After the answer the
  * sentence follows it and is announced once, politely (`announce`), and the focus stays on the
@@ -105,12 +110,18 @@ export default function ChatEmailsPage({
   async function change() {
     if (shown.state !== 'known' || !hydrated || token === null || mutation.retryIn > 0) return
     setFailed(false)
-    const outcome = await mutation.run(() =>
-      client.request('setChatEmails', {
-        body: { token, stopped: !stopped },
-        timeout: WRITE_TIMEOUT_MS,
-      })
-    )
+    // What is asked is fixed before the press, so that the press sent again asks the same.
+    const wanted = !stopped
+    const pressed = guestPress({
+      call: 'send',
+      send: () =>
+        client.request('setChatEmails', {
+          body: { token, stopped: wanted },
+          timeout: WRITE_TIMEOUT_MS,
+        }),
+      io: pressIo(undefined, () => !mounted.current),
+    })
+    const outcome = await mutation.run(pressed.run)
     if (outcome === null || !mounted.current) return
     if (outcome.ok) {
       const next = outcome.data.data.stopped

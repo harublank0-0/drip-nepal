@@ -9,12 +9,12 @@ import type { Guest } from '#tests/support/identity'
  * send the client's own network as the forwarded address, so a page test
  * made from a guest's browser is that guest's.
  */
-export type Page = { component: string; props: Record<string, unknown> }
+export type Page = { component: string; props: Record<string, unknown>; url: string }
 
 export const cacheControl = (response: { headers: Headers }) =>
   response.headers.get('cache-control') ?? ''
 
-// A page as a first visit gets it: the status, the headers, the markup without the page's data, and that data.
+// A page as a first visit gets it: the status, the headers, the response as it was sent (`text`), the markup without the page's data, and that data.
 export async function html(client: Guest, path: string) {
   const response = await client.browser.request(path, {
     headers: { 'Accept': 'text/html', 'X-Forwarded-For': client.ip },
@@ -24,6 +24,7 @@ export async function html(client: Guest, path: string) {
   return {
     status: response.status,
     headers: response.headers,
+    text,
     markup: text.replaceAll(/<script[\s\S]*?<\/script>/g, '').replaceAll(/data-page="[^"]*"/g, ''),
     page: JSON.parse(json ?? 'null') as Page | null,
   }
@@ -40,6 +41,18 @@ export const ogUrlsOf = (text: string) =>
   headTagsOf(text)
     .filter((tag) => /\bproperty="og:url"/.test(tag))
     .map((tag) => /\bcontent="([^"]*)"/.exec(tag)?.[1] ?? '')
+
+/*
+ * What a page of a first visit holds besides the address it was opened at: the response as it was
+ * sent, with that address taken out wherever the page object (`data-page`) writes it, plain or
+ * with its slashes escaped. The page object's `url` is the address as asked for, the same on every
+ * token page (07 §3.8), and no other copy of a token may be in the HTML.
+ */
+export function withoutOwnAddress(view: { text: string; page: Page | null }) {
+  const own = view.page?.url
+  if (!own) throw new Error('the page object holds no url')
+  return view.text.replaceAll(own, '').replaceAll(own.replaceAll('/', '\\/'), '')
+}
 
 // The Inertia version of the build, which a client-side visit must send.
 let inertiaVersion: string | null = null

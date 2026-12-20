@@ -41,9 +41,9 @@ export function openShows(answer: 'offline' | Refusal, cookies: boolean): OpenSh
 /*
  * What a refused press on the page of the stop link shows (`setChatEmails`): `wait` for a 429;
  * `not_open` for a 404, a link that does not verify or whose chat or shop is gone, which says that
- * the link does not work any more and takes the button away; `failed` for anything else. The
- * operation takes no session and no cookie and answers while chat is off, so it has no `paused`
- * and no `cookies`.
+ * the link does not work any more and takes the button away; `failed` for anything else, a stale
+ * page that was sent once more and refused again included. The operation takes no session and no
+ * cookie and answers while chat is off, so it has no `paused` and no `cookies`.
  */
 export type StopShows = 'wait' | 'not_open' | 'failed'
 
