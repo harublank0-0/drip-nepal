@@ -649,6 +649,7 @@ test.group('T-SHOP-018 following a conversation as a guest browser', (group) => 
       kind: 'guest',
       visitorId: browser.id,
       verifiedEmail,
+      openedIds: [],
     })
 
     assert.isTrue(await conversationFollowable(asGuest(starter), theirs.id))

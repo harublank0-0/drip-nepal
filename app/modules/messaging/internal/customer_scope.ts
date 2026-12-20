@@ -45,7 +45,7 @@ export function whereCustomer(query: ChainableContract, customer: ChatCustomer, 
     query.where(column('customer_user_id'), customer.userId)
     return
   }
-  const openedIds = customer.openedIds ?? []
+  const { openedIds } = customer
   query.whereNull(column('customer_user_id')).where((started) => {
     started.where(column('started_visitor_id'), customer.visitorId)
     if (customer.verifiedEmail !== null) {
@@ -61,7 +61,7 @@ export function whereCustomer(query: ChainableContract, customer: ChatCustomer, 
  * over, so only its send locks the browser's row first (docs/04a §14.4 "Locks").
  */
 export const mayTakeOver = (guest: Extract<ChatCustomer, { kind: 'guest' }>): boolean =>
-  guest.verifiedEmail !== null || (guest.openedIds ?? []).length > 0
+  guest.verifiedEmail !== null || guest.openedIds.length > 0
 
 /*
  * The take-over: the conversation, which the caller has locked in its own scope, becomes the

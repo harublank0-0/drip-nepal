@@ -297,7 +297,7 @@ test.group('T-SHOP-019 the races of a guest’s first start', (group) => {
         const visitor = await db.from('chat_visitors').where('token_hash', made.tokenHash).first()
         const again = await startConversation(
           firstStart(made, {
-            customer: { kind: 'guest', visitorId: visitor.id, verifiedEmail: null },
+            customer: { kind: 'guest', visitorId: visitor.id, verifiedEmail: null, openedIds: [] },
             clientMessageId: start.clientMessageId,
           })
         )
@@ -381,7 +381,9 @@ test.group('T-SEC-046 a guest’s start while its browser row goes', (group) => 
         write: (writer) => writer.from('chat_visitors').where('id', visitorId).delete(),
         request: () =>
           startConversation(
-            firstStart(made, { customer: { kind: 'guest', visitorId, verifiedEmail: null } })
+            firstStart(made, {
+              customer: { kind: 'guest', visitorId, verifiedEmail: null, openedIds: [] },
+            })
           ).then(
             (value) => ({ value }),
             (error: unknown) => ({ error })

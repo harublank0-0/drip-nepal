@@ -989,14 +989,14 @@ test.group('T-SEC-047 a stranger’s chat under somebody’s address', (group) =
     }
     assert.isFalse(
       await conversationFollowable(
-        { kind: 'guest', visitorId: stranger.id, verifiedEmail: null },
+        { kind: 'guest', visitorId: stranger.id, verifiedEmail: null, openedIds: [] },
         chat.id
       ),
       'the live channel refuses the stranger'
     )
     assert.isTrue(
       await conversationFollowable(
-        { kind: 'guest', visitorId: sita.id, verifiedEmail: email },
+        { kind: 'guest', visitorId: sita.id, verifiedEmail: email, openedIds: [] },
         chat.id
       )
     )
@@ -1074,7 +1074,7 @@ test.group('T-SEC-047 a stranger’s chat under somebody’s address', (group) =
     // The caller's read is stale: the browser's row now holds another address.
     await db.from('chat_visitors').where('id', sita.id).update({ verified_email: freshEmail() })
     const stale = await sendMessage({
-      customer: { kind: 'guest', visitorId: sita.id, verifiedEmail: email },
+      customer: { kind: 'guest', visitorId: sita.id, verifiedEmail: email, openedIds: [] },
       conversationId: chat.id,
       clientMessageId: randomUUID(),
       body: 'Too late',
@@ -1087,7 +1087,7 @@ test.group('T-SEC-047 a stranger’s chat under somebody’s address', (group) =
     await db.from('chat_visitors').where('id', sita.id).delete()
     const messages = await db.from('conversation_messages').where('conversation_id', chat.id)
     const gone = await sendMessage({
-      customer: { kind: 'guest', visitorId: sita.id, verifiedEmail: email },
+      customer: { kind: 'guest', visitorId: sita.id, verifiedEmail: email, openedIds: [] },
       conversationId: chat.id,
       clientMessageId: randomUUID(),
       body: 'Nobody home',

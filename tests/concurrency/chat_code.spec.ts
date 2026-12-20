@@ -364,11 +364,12 @@ test.group('T-SEC-047 the owner of an address takes a chat over', (group) => {
             kind: 'guest',
             visitorId: sita,
             verifiedEmail: email,
+            openedIds: [],
           }),
         request: () =>
           settled(
             sendMessage({
-              customer: { kind: 'guest', visitorId: stranger, verifiedEmail: null },
+              customer: { kind: 'guest', visitorId: stranger, verifiedEmail: null, openedIds: [] },
               conversationId: chat.id,
               clientMessageId: randomUUID(),
               body: 'Still mine',
@@ -398,7 +399,7 @@ test.group('T-SEC-047 the owner of an address takes a chat over', (group) => {
         request: () =>
           settled(
             sendMessage({
-              customer: { kind: 'guest', visitorId: sita, verifiedEmail: email },
+              customer: { kind: 'guest', visitorId: sita, verifiedEmail: email, openedIds: [] },
               conversationId: chat.id,
               clientMessageId: randomUUID(),
               body: 'Yes, it is Sita',
@@ -430,7 +431,7 @@ test.group('T-SEC-047 the owner of an address takes a chat over', (group) => {
           results = await Promise.all([
             settled(
               sendMessage({
-                customer: { kind: 'guest', visitorId: sita, verifiedEmail: email },
+                customer: { kind: 'guest', visitorId: sita, verifiedEmail: email, openedIds: [] },
                 conversationId: chat.id,
                 clientMessageId: randomUUID(),
                 body: 'Yes, it is Sita',

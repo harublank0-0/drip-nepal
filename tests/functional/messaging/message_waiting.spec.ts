@@ -302,7 +302,7 @@ test.group('T-NOT-006 the send of the check', (group) => {
 
     // The action finds the repeat before it writes anything, and sends none either.
     const again = await sendMessage({
-      customer: { kind: 'guest', visitorId, verifiedEmail: null },
+      customer: { kind: 'guest', visitorId, verifiedEmail: null, openedIds: [] },
       conversationId: scene.chatId,
       clientMessageId,
       body: CUSTOMER_TEXT,
@@ -960,7 +960,7 @@ test.group('T-NOT-006 what proves an address, over the actions', (group) => {
     const email = freshEmail()
     const scene = await spent(email)
     const visitorId = scene.visitorId as string
-    const guest = { kind: 'guest', visitorId, verifiedEmail: null } as const
+    const guest = { kind: 'guest', visitorId, verifiedEmail: null, openedIds: [] } as const
 
     // It writes, reads and starts again, as a stranger's browser does.
     const written = await guestWrites(visitorId, scene.chatId)
@@ -995,7 +995,12 @@ test.group('T-NOT-006 what proves an address, over the actions', (group) => {
     const strangerEmail = freshEmail()
     const strangerId = await verifiedBrowser(strangerEmail)
     const scene = await spent(email, { started_visitor_id: strangerId })
-    const stranger = { kind: 'guest', visitorId: strangerId, verifiedEmail: strangerEmail } as const
+    const stranger = {
+      kind: 'guest',
+      visitorId: strangerId,
+      verifiedEmail: strangerEmail,
+      openedIds: [],
+    } as const
 
     const sent = await sendMessage({
       customer: stranger,
@@ -1034,7 +1039,7 @@ test.group('T-NOT-006 what proves an address, over the actions', (group) => {
     // The owner of the address, whose browser has verified it, writes in the stranger's chat.
     const ownerId = await verifiedBrowser(email)
     const sent = await sendMessage({
-      customer: { kind: 'guest', visitorId: ownerId, verifiedEmail: email },
+      customer: { kind: 'guest', visitorId: ownerId, verifiedEmail: email, openedIds: [] },
       conversationId: scene.chatId,
       clientMessageId: randomUUID(),
       body: CUSTOMER_TEXT,
@@ -1056,7 +1061,7 @@ test.group('T-NOT-006 what proves an address, over the actions', (group) => {
     const scene = await spent(email)
     const ownerId = await verifiedBrowser(email)
     const started = await startConversation({
-      customer: { kind: 'guest', visitorId: ownerId, verifiedEmail: email },
+      customer: { kind: 'guest', visitorId: ownerId, verifiedEmail: email, openedIds: [] },
       guest: null,
       guestOrderNumbers: [],
       origin: null,
@@ -1079,7 +1084,7 @@ test.group('T-NOT-006 what proves an address, over the actions', (group) => {
     const otherEmail = freshEmail()
     const otherId = await verifiedBrowser(otherEmail)
     const error = await sendMessage({
-      customer: { kind: 'guest', visitorId: otherId, verifiedEmail: otherEmail },
+      customer: { kind: 'guest', visitorId: otherId, verifiedEmail: otherEmail, openedIds: [] },
       conversationId: scene.chatId,
       clientMessageId: randomUUID(),
       body: CUSTOMER_TEXT,

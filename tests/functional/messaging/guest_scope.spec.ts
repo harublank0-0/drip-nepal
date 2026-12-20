@@ -428,12 +428,17 @@ test.group('T-SEC-046 whose chat it is', (group) => {
     assert.match(user.sql, /where "customer_user_id" = \?$/)
     assert.deepEqual(user.bindings, [userId])
 
-    const plain = sqlOf({ kind: 'guest', visitorId, verifiedEmail: null })
+    const plain = sqlOf({ kind: 'guest', visitorId, verifiedEmail: null, openedIds: [] })
     assert.match(plain.sql, /where "customer_user_id" is null and \("started_visitor_id" = \?\)$/)
     assert.deepEqual(plain.bindings, [visitorId])
     assert.notInclude(plain.sql, 'guest_email')
 
-    const verified = sqlOf({ kind: 'guest', visitorId, verifiedEmail: 'sita@example.com' })
+    const verified = sqlOf({
+      kind: 'guest',
+      visitorId,
+      verifiedEmail: 'sita@example.com',
+      openedIds: [],
+    })
     assert.match(
       verified.sql,
       /where "customer_user_id" is null and \("started_visitor_id" = \? or "guest_email" = \?\)$/
@@ -441,7 +446,10 @@ test.group('T-SEC-046 whose chat it is', (group) => {
     assert.deepEqual(verified.bindings, [visitorId, 'sita@example.com'])
     assert.notInclude(verified.sql, '::', 'the email is compared as it is, never cast')
 
-    const aliased = sqlOf({ kind: 'guest', visitorId, verifiedEmail: 'sita@example.com' }, 'c')
+    const aliased = sqlOf(
+      { kind: 'guest', visitorId, verifiedEmail: 'sita@example.com', openedIds: [] },
+      'c'
+    )
     assert.match(
       aliased.sql,
       /"c"\."customer_user_id" is null and \("c"\."started_visitor_id" = \? or "c"\."guest_email" = \?\)$/
@@ -1165,7 +1173,12 @@ test.group('T-SHOP-019 a guest write renews the cookie', (group) => {
           logged.push({ fields, message }),
       },
     } as unknown as HttpContext
-    const guest = { kind: 'guest', visitorId: randomUUID(), verifiedEmail: null } as const
+    const guest = {
+      kind: 'guest',
+      visitorId: randomUUID(),
+      verifiedEmail: null,
+      openedIds: [],
+    } as const
 
     const failing = failReads()
     try {
