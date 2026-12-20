@@ -264,6 +264,12 @@ const routes = {
     tokens: [{"old":"/api/v1/conversations/code/verify","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/code/verify","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/code/verify","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/code/verify","type":0,"val":"code","end":""},{"old":"/api/v1/conversations/code/verify","type":0,"val":"verify","end":""}],
     types: placeholder as Registry['verifyChatCode']['types'],
   },
+  'openChatLink': {
+    methods: ["POST"],
+    pattern: '/api/v1/conversations/open',
+    tokens: [{"old":"/api/v1/conversations/open","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/open","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/open","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/open","type":0,"val":"open","end":""}],
+    types: placeholder as Registry['openChatLink']['types'],
+  },
   'closeGuestChats': {
     methods: ["DELETE"],
     pattern: '/api/v1/conversations/browser',
@@ -899,6 +905,12 @@ const routes = {
     pattern: '/track/open/:token',
     tokens: [{"old":"/track/open/:token","type":0,"val":"track","end":""},{"old":"/track/open/:token","type":0,"val":"open","end":""},{"old":"/track/open/:token","type":1,"val":"token","end":""}],
     types: placeholder as Registry['track.open']['types'],
+  },
+  'messages.open': {
+    methods: ["GET","HEAD"],
+    pattern: '/messages/open/:token',
+    tokens: [{"old":"/messages/open/:token","type":0,"val":"messages","end":""},{"old":"/messages/open/:token","type":0,"val":"open","end":""},{"old":"/messages/open/:token","type":1,"val":"token","end":""}],
+    types: placeholder as Registry['messages.open']['types'],
   },
   'seo.robots': {
     methods: ["GET","HEAD"],

@@ -49,6 +49,7 @@ declare module '@adonisjs/inertia/types' {
     'seller/shipping': ExtractProps<(typeof import('../../inertia/pages/seller/shipping.tsx'))['default']>
     'seller/stock_history': ExtractProps<(typeof import('../../inertia/pages/seller/stock_history.tsx'))['default']>
     'storefront/cart': ExtractProps<(typeof import('../../inertia/pages/storefront/cart.tsx'))['default']>
+    'storefront/chat_link': ExtractProps<(typeof import('../../inertia/pages/storefront/chat_link.tsx'))['default']>
     'storefront/checkout_complete': ExtractProps<(typeof import('../../inertia/pages/storefront/checkout_complete.tsx'))['default']>
     'storefront/checkout': ExtractProps<(typeof import('../../inertia/pages/storefront/checkout.tsx'))['default']>
     'storefront/home': ExtractProps<(typeof import('../../inertia/pages/storefront/home.tsx'))['default']>

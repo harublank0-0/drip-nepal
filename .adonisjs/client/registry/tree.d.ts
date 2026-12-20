@@ -49,6 +49,7 @@ export interface ApiDefinition {
   startConversation: typeof routes['startConversation']
   requestChatCode: typeof routes['requestChatCode']
   verifyChatCode: typeof routes['verifyChatCode']
+  openChatLink: typeof routes['openChatLink']
   closeGuestChats: typeof routes['closeGuestChats']
   sendMessage: typeof routes['sendMessage']
   listMyConversations: typeof routes['listMyConversations']
@@ -171,6 +172,9 @@ export interface ApiDefinition {
     order: typeof routes['track.order']
     open: typeof routes['track.open']
   }
+  messages: typeof routes['messages'] & {
+    open: typeof routes['messages.open']
+  }
   seo: {
     robots: typeof routes['seo.robots']
     sitemap: typeof routes['seo.sitemap']
@@ -188,7 +192,6 @@ export interface ApiDefinition {
     addresses: typeof routes['account.addresses']
     security: typeof routes['account.security']
   }
-  messages: typeof routes['messages']
   seller: {
     overview: typeof routes['seller.overview']
     settings: typeof routes['seller.settings']

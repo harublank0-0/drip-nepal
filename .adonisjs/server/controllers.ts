@@ -42,6 +42,7 @@ export const controllers = {
         },
         messaging: {
           ChatCodes: () => import('#controllers/api/v1/customer/messaging/chat_codes_controller'),
+          ChatLinks: () => import('#controllers/api/v1/customer/messaging/chat_links_controller'),
           Conversations: () => import('#controllers/api/v1/customer/messaging/conversations_controller'),
         },
         orders: {
@@ -125,6 +126,7 @@ export const controllers = {
       CheckoutPage: () => import('#controllers/storefront/checkout/checkout_page_controller'),
     },
     messaging: {
+      ChatLinks: () => import('#controllers/storefront/messaging/chat_links_controller'),
       Messages: () => import('#controllers/storefront/messaging/messages_controller'),
     },
     orders: {
