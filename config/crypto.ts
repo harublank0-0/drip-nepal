@@ -20,6 +20,8 @@ export const hmacKeys = {
   orderLink: env.get('HMAC_KEY_ORDER_LINK'),
   // Keys `chat_email_codes.code_hash`, the 6-digit email codes of chat (messaging/domain/chat_code.ts; chat part C3).
   chatCode: env.get('HMAC_KEY_CHAT_CODE'),
+  // Signs the links in chat's reply emails, the open link and the stop link (messaging/domain/chat_link.ts; chat part C4).
+  chatLink: env.get('HMAC_KEY_CHAT_LINK'),
   // Unset until the error tracker is (docs/09 §5.6).
   telemetry: env.get('HMAC_KEY_TELEMETRY'),
 }

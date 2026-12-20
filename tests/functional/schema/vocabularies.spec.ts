@@ -214,6 +214,8 @@ const VOCABULARIES: Record<string, Vocabulary> = {
 const CASCADES = [
   'cart_items → carts',
   'chat_email_codes → chat_visitors',
+  'chat_visitor_openings → chat_visitors',
+  'chat_visitor_openings → conversations',
   'conversation_messages → conversations',
   'product_listings → products',
   'variant_option_values → product_variants',

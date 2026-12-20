@@ -27,7 +27,8 @@ import { sellerContextById } from '#modules/shops/queries'
  * their item cards. Since chat part C3 the customer is a `ChatCustomer`, a
  * signed-in user or a guest browser, and `whereCustomer` is the one rule that
  * says which conversations it reaches (docs/07 §4.6). The pure parts that the
- * controllers need, the type and the chat cookie's token, are re-exported from here.
+ * controllers and `notifications` need, the type, the chat cookie's token and, since chat
+ * part C4, the signed links of the reply emails, are re-exported from here.
  */
 export type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
 export {
@@ -36,6 +37,16 @@ export {
   chatTokenHash,
   newChatToken,
 } from '#modules/messaging/domain/chat_token'
+// The signed links of chat's reply emails (docs/07 §3.8; chat part C4): the key is a parameter.
+export {
+  CHAT_LINK_DAYS,
+  chatLinkExpiry,
+  signChatLink,
+  signStopLink,
+  verifyChatLink,
+  verifyStopLink,
+  type StopTarget,
+} from '#modules/messaging/domain/chat_link'
 
 // The channel a shop's seller follows to hear that its inbox changed. The
 // signal carries IDs only, never message text (docs/07 §4.5).
