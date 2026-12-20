@@ -11,6 +11,7 @@ import { chatCustomer, renewChatCookie } from '#controllers/support/chat_custome
 import { whereCustomer } from '#modules/messaging/internal/customer_scope'
 import { chatTokenHash, newChatToken, type ChatCustomer } from '#modules/messaging/queries'
 import { clientNetwork, rateLimiter, rateLimitKey } from '#modules/platform/rate_limits'
+import { resetChatEnabledCache } from '#modules/platform/settings'
 import {
   callWith,
   chatCookies,
@@ -23,6 +24,7 @@ import {
   verifiedVisitor,
 } from '#tests/support/chat_guests'
 import { call, customer, forgetMade, setSetting, visitor } from '#tests/support/checkout'
+import { chatSwitchedOn } from '#tests/support/live'
 import { activeShop } from '#tests/support/listings'
 import { insertConversation, messageValues } from '#tests/support/schema_rows'
 import { countReads, failReads } from '#tests/support/settings'
@@ -550,9 +552,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
 })
 
 test.group('T-SEC-046 who the caller is', (group) => {
-  group.each.setup(async () => {
-    await setSetting('chat_enabled', true)
-  })
+  // Chat is on for the pages' cache too, which the first list reads before it sets a cookie.
+  group.each.setup(chatSwitchedOn)
   group.each.teardown(forgetAll)
 
   // The five operations of the customer's side. A conversation, a message or a shop none of them knows.
@@ -683,6 +684,87 @@ test.group('T-SEC-046 who the caller is', (group) => {
       const answer = await callWith(guest, null, operation.method, operation.path(), operation.body)
       assert.equal(answer.status, 401, `${operation.name}: ${answer.text}`)
       assert.lengthOf(chatCookies(answer), 0, operation.name)
+    }
+  })
+
+  test('T-SEC-046 while chat is off no answer sets or renews the cookie: a first list is 401 without one, the writes are 503', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    await setSetting('chat_enabled', false)
+    resetChatEnabledCache()
+
+    const visitors = await rowCount('chat_visitors')
+    const first = await callWith(s.guest, null, 'GET', LIST)
+    assert.equal(first.status, 401, first.text)
+    assert.lengthOf(chatCookies(first), 0)
+    assert.equal(await rowCount('chat_visitors'), visitors)
+
+    // A known browser's reads answer as before, and set nothing; its writes are paused, and set nothing.
+    const read = await callWith(s.guest, s.a.token, 'GET', LIST)
+    assert.equal(read.status, 200, read.text)
+    assert.lengthOf(chatCookies(read), 0)
+    for (const write of [
+      callWith(s.guest, s.a.token, 'POST', messagesPath(s.ca.id), sendBody()),
+      callWith(s.guest, s.a.token, 'POST', readPath(s.ca.id), {
+        last_message_id: s.ca.messageId,
+      }),
+      callWith(s.guest, null, 'POST', LIST, {
+        shop_slug: s.shop.slug,
+        entry_point: 'cart',
+        item: null,
+        client_message_id: randomUUID(),
+        body: 'Hello',
+        guest: { name: 'Sita Shrestha', email: 'sita@example.com', age_confirmed: true },
+      }),
+    ]) {
+      const answer = await write
+      assert.equal(answer.status, 503, answer.text)
+      assert.lengthOf(chatCookies(answer), 0)
+    }
+
+    // Switched on again, the same first list gets its cookie.
+    await setSetting('chat_enabled', true)
+    resetChatEnabledCache()
+    const again = await callWith(s.guest, null, 'GET', LIST)
+    assert.equal(again.status, 401, again.text)
+    assert.lengthOf(chatCookies(again), 1)
+  })
+
+  test('T-SEC-046 where cookies are Secure the cookie is __Host-dn_chat alone, and only that name is read', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    const was = runtime.secureCookies
+    runtime.secureCookies = true
+    try {
+      // The first list sets the cookie under the prefixed name: Secure, Path=/, no Domain, no other name.
+      const first = await callWith(s.guest, null, 'GET', LIST)
+      assert.equal(first.status, 401, first.text)
+      const set = first.headers.getSetCookie().filter((line) => /^(__Host-)?dn_chat=/.test(line))
+      assert.lengthOf(set, 1)
+      assert.match(set[0], /^__Host-dn_chat=[A-Za-z0-9_-]{43};/)
+      assert.match(set[0], /;\s*Secure/i)
+      assert.match(set[0], /;\s*Path=\//i)
+      assert.notMatch(set[0], /;\s*Domain=/i)
+
+      // The known browser's token under the prefixed name is read; under the plain name it counts as none.
+      const prefixed = await callWith(s.guest, s.a.token, 'GET', LIST)
+      assert.equal(prefixed.status, 200, prefixed.text)
+      assert.deepEqual(idsOf(prefixed.body), [s.ca.id])
+      const plain = await call(s.guest, 'GET', LIST, undefined, {
+        Cookie: [
+          `dripnepal_session=${s.guest.browser.cookie('dripnepal_session')}`,
+          `XSRF-TOKEN=${s.guest.browser.cookie('XSRF-TOKEN')}`,
+          `dn_chat=${s.a.token}`,
+        ].join('; '),
+      })
+      assert.equal(plain.status, 401, plain.text)
+      const fresh = plain.headers.getSetCookie().filter((line) => /^(__Host-)?dn_chat=/.test(line))
+      assert.lengthOf(fresh, 1)
+      assert.match(fresh[0], /^__Host-dn_chat=/)
+    } finally {
+      runtime.secureCookies = was
     }
   })
 

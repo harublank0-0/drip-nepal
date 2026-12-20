@@ -26,8 +26,8 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  * `startConversation` (docs/06 §13.8; 04a §14.4, §14.5, §14.6; 01 FR-SHOP-015, 02 J-21, J-22; chat
  * parts C2 and C3): a customer asks an `active` shop, in a new conversation or in the newest one
  * they already have with it. The customer is a signed-in user or a guest browser, which may be one
- * that no row names yet (`new_guest`, with the hash of the token its cookie holds, or the one the
- * controller drew). Not ⚷ (06 §7.7): the `client_message_id` makes a retry safe. The controller
+ * that no row names yet (`new_guest`, with the hash of the token its cookie holds: a start with no
+ * well-formed cookie is 401 in the controller and never gets here). Not ⚷ (06 §7.7): the `client_message_id` makes a retry safe. The controller
  * has checked the caller, the chat switch and the body; this action checks what needs the
  * database, in this order. Both ownership lookups, the retry's and the newest conversation, go
  * through `whereCustomer` (07 §4.6, T-SEC-046), so a start never reaches, answers or writes in

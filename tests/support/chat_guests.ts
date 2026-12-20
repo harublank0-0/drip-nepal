@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import db from '@adonisjs/lucid/services/db'
-import { CHAT_COOKIE, chatTokenHash, newChatToken } from '#modules/messaging/queries'
+import { runtime } from '#config/runtime'
+import { chatCookieName, chatTokenHash, newChatToken } from '#modules/messaging/queries'
 import { rateLimiter, rateLimitKey, type RateLimitName } from '#modules/platform/rate_limits'
 import { call, visitor as newClient } from '#tests/support/checkout'
 import { forgetKeys, type Guest } from '#tests/support/identity'
@@ -26,6 +27,9 @@ import {
  */
 
 export type ChatVisitor = { id: string; token: string; hash: Buffer }
+
+// The name the chat cookie has in this run: `dn_chat`, as tests are not served over HTTPS.
+export const chatCookieNow = () => chatCookieName(runtime.secureCookies)
 
 // The hex of the token hashes of the visitors made since the last `forgetChatGuests`, the keys of `chat_guest`.
 const hexes: string[] = []
@@ -88,7 +92,7 @@ export function withChatCookie(client: Guest, token: string | null) {
     `dripnepal_session=${client.browser.cookie('dripnepal_session')}`,
     `XSRF-TOKEN=${client.browser.cookie('XSRF-TOKEN')}`,
   ]
-  if (token !== null) cookies.push(`${CHAT_COOKIE}=${token}`)
+  if (token !== null) cookies.push(`${chatCookieNow()}=${token}`)
   return { Cookie: cookies.join('; ') }
 }
 
@@ -105,7 +109,7 @@ export function callWith(
 
 // The `Set-Cookie` lines of a response that name the chat cookie.
 export const chatCookies = (response: { headers: Headers }) =>
-  response.headers.getSetCookie().filter((cookie) => cookie.startsWith(`${CHAT_COOKIE}=`))
+  response.headers.getSetCookie().filter((cookie) => cookie.startsWith(`${chatCookieNow()}=`))
 
 // The value of a `Set-Cookie` line.
 export const cookieValue = (setCookie: string) =>

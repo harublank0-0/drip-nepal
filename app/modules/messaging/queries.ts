@@ -30,8 +30,8 @@ import { sellerContextById } from '#modules/shops/queries'
  */
 export type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
 export {
-  CHAT_COOKIE,
   CHAT_COOKIE_DAYS,
+  chatCookieName,
   chatTokenHash,
   newChatToken,
 } from '#modules/messaging/domain/chat_token'

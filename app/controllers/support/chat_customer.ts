@@ -4,8 +4,8 @@ import { DomainError } from '#exceptions/domain_error'
 import { guestOrderNumbers, trackedOrderNumbers } from '#controllers/support/guest_orders'
 import { touchChatVisitor } from '#modules/messaging/actions/touch_chat_visitor'
 import {
-  CHAT_COOKIE,
   CHAT_COOKIE_DAYS,
+  chatCookieName,
   chatTokenHash,
   visitorByTokenHash,
   type ChatCustomer,
@@ -25,8 +25,10 @@ import type { CardReader } from '#transformers/messaging/item_card_json'
  * 43 base64url characters, which needs no encoding and is not encrypted or signed: 256 random
  * bits are the secret, and only their hash is stored (`chat_visitors.token_hash`). It is
  * `httpOnly`, `SameSite=Lax`, `Secure` where the session cookie is (`runtime.secureCookies`) and
- * lasts 12 months, renewed by each guest write that succeeds. It is read and written with
- * `plainCookie` and no encoding, as the cart's cookie is.
+ * lasts 12 months, renewed by each guest write that succeeds. Where it is `Secure` its name is
+ * `__Host-dn_chat`, with `Path=/` and no `Domain`, and only the name in force is read (the one
+ * place that says which is `cookieName` below). It is read and written with `plainCookie` and no
+ * encoding, as the cart's cookie is.
  *
  * The caller is the signed-in user, whatever cookie the browser holds: the cookie is not even
  * read then. Without a user it is the browser that a well-formed cookie names, found by one read
@@ -36,12 +38,15 @@ import type { CardReader } from '#transformers/messaging/item_card_json'
  */
 type HeldToken = { token: string; hash: Buffer }
 
+// The cookie's name in this deployment (docs/07 §3.2).
+const cookieName = () => chatCookieName(runtime.secureCookies)
+
 async function resolve(
   ctx: HttpContext
 ): Promise<{ customer: ChatCustomer | null; held: HeldToken | null }> {
   const user = ctx.auth.user
   if (user) return { customer: { kind: 'user', userId: user.id }, held: null }
-  const value: unknown = ctx.request.plainCookie(CHAT_COOKIE, { encoded: false })
+  const value: unknown = ctx.request.plainCookie(cookieName(), { encoded: false })
   const hash = chatTokenHash(value)
   if (typeof value !== 'string' || !hash) return { customer: null, held: null }
   const visitor = await visitorByTokenHash(hash)
@@ -70,7 +75,7 @@ const charge = (name: RateLimitName, key: string) =>
   rateLimiter(name).consume(rateLimitKey(name, key))
 
 /*
- * The caller of one of the customer's five chat operations and what the call costs, first thing
+ * The caller of one of the customer's seven chat operations and what the call costs, first thing
  * in each controller method (docs/06 §9.1, §13.8 "Guests"). A signed-in user takes `api_user`
  * from the API limits middleware and no guest point, whatever cookie the browser holds. A guest
  * whose cookie names a known browser takes a point of `chat_guest` on the hex of the token's hash;
@@ -99,7 +104,7 @@ export function chatCustomerOf(caller: ChatCaller): ChatCustomer {
 
 // Sets the cookie, or renews its 12 months.
 export function setChatCookie(ctx: HttpContext, token: string) {
-  ctx.response.plainCookie(CHAT_COOKIE, token, {
+  ctx.response.plainCookie(cookieName(), token, {
     encode: false,
     httpOnly: true,
     sameSite: 'lax',
@@ -111,7 +116,7 @@ export function setChatCookie(ctx: HttpContext, token: string) {
 
 // Drops the cookie: `logIn` does, once the browser is signed in (docs/07 §3.2).
 export function clearChatCookie(ctx: HttpContext) {
-  ctx.response.clearCookie(CHAT_COOKIE, {
+  ctx.response.clearCookie(cookieName(), {
     httpOnly: true,
     sameSite: 'lax',
     path: '/',
