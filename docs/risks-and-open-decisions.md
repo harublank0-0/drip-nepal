@@ -245,6 +245,67 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-20 by Claude, under the product owner's approval of the outline: chat's photos, eleven rulings
+Ruling: (1) A photo belongs to one chat and one side from the moment its upload begins, in a
+        row of its own, `conversation_photos` (proposed). The row holds the side and not the
+        guest's browser.
+        (2) Two copies are kept, always both, in the private bucket. Their keys follow from
+        the IDs, so no column holds them.
+        (3) One time on the photo, `delete_after` (proposed), is the only rule for when it is
+        deleted. Send takes a photo only before that time, and the clean-up waits one hour
+        more.
+        (4) An upload takes a chat over from nobody; sending the photo does, as any message.
+        (5) `startConversation` takes photos too, when it goes on with the chat that holds
+        them. One that would begin a chat with photos is refused.
+        (6) A photo that cannot be sent refuses the whole message, with one answer for every
+        cause.
+        (7) A message says how many photos it was sent with, so both sides can be told that
+        one was removed.
+        (8) Our own server answers the pictures, under `/api/v1`. It is the one exception to
+        `private, no-store`: the browser may keep a picture and must ask each time.
+        (9) Who asks is checked before the browser's copy is allowed, so a chat that is lost
+        closes its photos at once.
+        (10) Beside the approved 30 uploads an hour for each side: 30 for one guest browser
+        over all its chats, and 600 views a minute for one reader.
+        (11) An operator removes a sent photo with a command on the host, which leaves the
+        message and writes an audit row of IDs.
+Evidence: Claude made these calls before chat part C5 was built, where the approved outline was
+          silent. (1): the design of 2026-12-15 tied a photo to its message, which an unsent
+          one does not have, and recorded the browser, whose row goes at a sign-in and when
+          the chats are closed. (3): the media module then never reads a chat's table, and a
+          send and the clean-up cannot meet on one photo. (4): choosing a photo and changing
+          one's mind must not take the chat from the person's other device. (8): under a page
+          address, a picture that loads by itself would keep an idle seller signed in; with
+          no copy in the browser every look at a thread would cost the customer's data again,
+          and with a longer life photos would stay open on a shared phone. (10): 300 calls a
+          minute are too few when one page of a chat may show 150 photos. The product owner
+          may overrule any of them.
+ADR: ADR-0013 (edited 2026-12-20)
+Docs updated: 00 A-74; 01 FR-SHOP-015; 02 J-21 and J-22; 03 §3.5, §4.1, §4.4, §7.5, §9, §11.5
+              and §12.5; 04 §2.6, §4, §17.2 and §19; 04a §7.13, §14.4, §14.5, §14.10 and
+              §15.3; 06 §2, §3.4, §3.7, §3.8, §4.4, §4.5, §5.2, §7.7, §8, §9 and §13.8;
+              openapi.yaml; 07 §3.2, §3.4, §3.8, §3.11, §4.4 to §4.6, §4.8, §4.9, §5, TM-15
+              and TM-16; 09 §1.2, §2.2, §3.4, §3.5, §4.3, §6.1 and §12.5; 10 §6; 11 §3.6,
+              §3.8, §5.8, §10.1, §10.11, §10.18 and §11.4; 12 §9  |  Status: Decided
+
+Not an OD — Decided 2026-12-20 by product owner: chat's photos, three decisions
+Ruling: (1) The first message of a new chat is text only. Photos come once the chat exists,
+        for guests and accounts alike.
+        (2) The phone makes a photo smaller first, at most 1,600 pixels on its long side.
+        Only small copies are kept, and the uploaded file is deleted.
+        (3) Nobody can take back a sent photo at launch. DripNepal deletes one by hand when
+        somebody asks.
+Evidence: The product owner approved the outline of chat part C5 and these three on 2026-12-20.
+          (1) narrows the rule of 2026-12-15 for the first message only: otherwise a guest
+          could upload files before giving a name, an email or the 18+ word. (2): about 3
+          seconds a photo on a slow line, where the full one takes 30 to 80, from the
+          customer's data; the full file would also still say where it was taken. Tiny print
+          may not be readable. (3) keeps the rule that a sent message cannot be deleted: a
+          photo can be the proof of a damaged item. Up to 5 photos in a message and 30 an
+          hour for each side are of 2026-12-15 (00 A-74).
+ADR: none
+Docs updated: as the entry above  |  Status: Decided
+
 Not an OD — Decided 2026-12-20 by Claude, while chat's reply emails were built: seven rulings
 Ruling: (1) No page whose address holds a token names a CSP report endpoint or sends a referrer:
         the two pages of chat's emails, and `/track/open`, `/verify-email`, `/reset-password`
@@ -2170,3 +2231,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 89. **Guests continue a chat elsewhere (2026-12-20, chat part C3).** §2.3 logs eight calls Claude made before C3's second pull request was built: a first start or a request for a code without the chat cookie answers 401 and sets it; the cookie's `__Host-` name in staging and production; no cookie while chat is off; the item code of a code that does not work; a new code ends only the same browser's earlier one; sign-in deletes the browser's row; one lock order; and the start that takes no point. OD-62's row adds what it now also decides: an account whose password a stranger set takes in the guest chats under its address once the owner verifies it ([06 note 119](06-api-design.md#consistency-notes-for-editor), [07 note 115](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
 90. **The guest's chat screens (2026-12-20, chat part C3).** §2.3 logs ten calls Claude made for C3's third pull request, before it was built: a guest can close their chats on a device; the shop is told which messages were written as a guest; what a 401 and a 404 mean in a guest's window; the typed email is shown back; no page says which email a browser has verified; where "Continue that chat" shows; what Back and Escape do and what is kept; the line for an unconfirmed email; the read of `chat` after a window, which never takes the page's place (changed while the screens were built); and a code in hand. An expiry for a verified email is left to the product owner ([08 note 167](08-ui-ux-and-design-system.md#consistency-notes-for-editor), [06 note 120](06-api-design.md#consistency-notes-for-editor), [07 note 116](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
 91. **Chat's reply emails (2026-12-20, chat part C4).** §2.3 logs the product owner's three decisions on chat part C4, not an OD: an emailed link opens one chat and no other, an address that nobody has proved gets few emails, and a shop gets one email for all its chats. It also logs fifteen calls that Claude made before the build; the product owner is asked about three of them, each stated in one place: 07 §4.6, 06 §13.8 "Stopping the emails" and 07 §5.2 rule 6. Another answer to the second or the third changes that place, and for the second the texts quoted in 08 §3.1. It also logs seven calls made while the emails were built: two rules for every page whose address holds a token, names in the shop's email, the stop press, and the words of the link's page. Another answer to the first also touches what says how long a writer keeps the chat: 07 §3.8, §4.9 and §5.5, 04a §14.8, 11 §14.4, AC-J22-31 and `T-SEC-048` ([06 note 121](06-api-design.md#consistency-notes-for-editor), [07 note 117](07-security-threat-model-and-permissions.md#consistency-notes-for-editor), [12 note 147](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
+92. **Chat's photos (2026-12-20, chat part C5).** §2.3 logs the product owner's three decisions on chat part C5, not an OD: the first message of a chat is text only, only small copies of a photo are kept, and nobody takes back a sent photo, which DripNepal deletes by hand on request. It also logs eleven calls that Claude made before the server side was built; none of them waits for an answer. VX-15's checks at hosting gain two: a lifecycle rule for one folder of the private bucket, and that Cloudflare keeps no copy of a chat photo ([11 §3.6 and §3.8](11-deployment-and-operations.md#36-object-storage-access)). The calls about the screens are logged with the screens ([06 note 122](06-api-design.md#consistency-notes-for-editor), [07 note 118](07-security-threat-model-and-permissions.md#consistency-notes-for-editor), [12 note 148](12-roadmap-and-backlog.md#consistency-notes-for-editor)).

@@ -33,8 +33,9 @@ info:
     **Envelope (06 §3.4).** One resource: `{ "data": {...} }`. Lists: `{ "data": [...], "meta": {...} }`
     where `meta` is `PageMeta` (public catalog only) or `CursorMeta` (every other list).
     `204 No Content` only for `DELETE` endpoints, `logOut` and the two chat read marks
-    (proposed, 06 §13.8). Errors are RFC 9457 `application/problem+json` (`Problem`, 06 §5;
-    ADR-0018).
+    (proposed, 06 §13.8). Two reads answer a picture and no envelope: `viewChatPhoto` and
+    `viewShopChatPhoto` (proposed, chat part C5). Errors are RFC 9457
+    `application/problem+json` (`Problem`, 06 §5; ADR-0018).
 
     **Authentication (06 §4).** Session cookie `dripnepal_session` (ADR-0005). Unsafe methods
     also need the `X-XSRF-TOKEN` header, which Tuyau and Inertia's axios copy from the
@@ -106,8 +107,8 @@ tags:
     description: |
       The customer's side of customer–shop chat under `/api/v1/conversations` (06 §13.8,
       proposed; chat part C2), for a signed-in customer or a guest browser, named by its
-      `dn_chat` cookie (chat part C3; 07 §3.2, which gives its name in production). The shop's
-      side is under Seller.
+      `dn_chat` cookie (chat part C3; 07 §3.2, which gives its name in production). Photos come
+      with chat part C5. The shop's side is under Seller.
 security:
   - cookieAuth: []
     xsrfHeader: []
@@ -8315,8 +8316,9 @@ paths:
         shop status; a well-formed slug of no shop gives an empty list. The parameter list is
         closed: any other parameter, a malformed `shop_slug`, a `limit` outside 1 to 100 or a
         cursor this list did not make is 400 `INVALID_QUERY_PARAMETER`. Each item: the shop, `started_from`,
-        `last_message_at`, `last_message_preview` (the last text message's first 120
-        characters), `unread` (a shop message newer than `customer_read_at`), `shop_read_at` (the
+        `last_message_at`, `last_message_preview` (the last message's text, its first 120
+        characters, null for photos without text), `last_message_photo_count` (chat part C5),
+        `unread` (a shop message newer than `customer_read_at`), `shop_read_at` (the
         page shows "Seen" under the customer's last message once it reaches that message's
         `created_at`) and `latest_item`, the newest item card with live values, or null. No item
         names a shop member. No side effects but that cookie; it answers while `chat_enabled` (proposed) is off.
@@ -8364,6 +8366,7 @@ paths:
                         started_from: product
                         last_message_at: '2026-12-16T09:42:10.512Z'
                         last_message_preview: Yes, M is true to size. We can deliver tomorrow.
+                        last_message_photo_count: 0
                         unread: true
                         shop_read_at: '2026-12-16T09:42:10.512Z'
                         latest_item:
@@ -8402,7 +8405,8 @@ paths:
         asked for no cookie and gets the 422 below; the body (422 `VALIDATION_FAILED`: the text rule of
         `MessageBody`; `enum` on an unknown `entry_point`; `item_mismatch` on `item` for an
         item that does not agree with it, and `required` for a missing item or item ID; `guest` by
-        `GuestChatContact`, and `not_allowed` on `guest` from a signed-in user);
+        `GuestChatContact`, and `not_allowed` on `guest` from a signed-in user; `photo_ids` by
+        `ChatPhotoIds`);
         `shop_slug`, a shop's current slug in any status, else 404 `NOT_FOUND`; a retry: a
         `client_message_id` that the caller's conversation with that shop already holds answers
         200 with that first message and writes and sends nothing, whatever the shop's status or
@@ -8426,14 +8430,20 @@ paths:
         `client_message_id` the conversation already holds answers 200 with that first message
         and writes nothing else; otherwise an item card is added unless the conversation's
         latest card is the same product or shop order, then the message, and `last_message_at`,
-        `last_customer_message_at` and `customer_read_at` move to its `created_at`. After the
+        `last_customer_message_at` and `customer_read_at` move to its `created_at`.
+        `photo_ids` (chat part C5) works only when the conversation that holds the photos is
+        reused: a photo that cannot be sent, and any photo on a start that would create a
+        conversation, is 422 `photo_unavailable` on `photo_ids.<index>`, with nothing written and
+        no point of the start limits taken.
+        After the
         commit the signal `{ type: 'message', conversation_id, message_id }` goes to
         `chat/shops/{shopId}` and `chat/conversations/{conversationId}`. The transaction also sends
         the check of a reply email to the shop (chat part C4; 06 §13.8 "Reply emails"). The answer names no
         shop member; the window reads the rest with `listConversationMessages`. Not ⚷: the
         `client_message_id` makes a retry safe (06 §7.7). A signed-in user's call is
-        charged to `api_user` (06 §9.1). T-SHOP-015, T-SHOP-016, T-SHOP-019, T-SEC-006,
-        T-SEC-046, T-SEC-003. Release R1, from the single-seller launch (chat part C2; guests
+        charged to `api_user` (06 §9.1). T-SHOP-015, T-SHOP-016, T-SHOP-019, T-SHOP-021,
+        T-SEC-006, T-SEC-046, T-SEC-003. Release R1, from the single-seller launch (chat part C2;
+        guests
         C3).
       x-release: R1 (R1-S chat part C2)
       x-proposed: true
@@ -8505,6 +8515,8 @@ paths:
                         kind: message
                         body: Is M true to size?
                         item: null
+                        photo_count: 0
+                        photos: []
                         created_at: '2026-12-16T09:40:12.104Z'
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
@@ -8826,7 +8838,8 @@ paths:
         `conversation_messages_conversation_idx`, 30 a page when no `limit` is sent;
         `next_cursor` leads to older ones (06 §6.2). `cursor` and `limit` only, else 400
         `INVALID_QUERY_PARAMETER`. Each item is a `ConversationMessage`; an order card links the
-        reader's page for that order, or nothing (`ChatItemCard`). Nothing names the member who wrote. No side
+        reader's page for that order, or nothing (`ChatItemCard`), and a message's photos carry the
+        reader's own addresses (`ChatPhoto`, chat part C5). Nothing names the member who wrote. No side
         effects; it answers while `chat_enabled` (proposed) is off and while the shop is not
         `active`. A signed-in user's call is charged to `api_user` (06 §9.1). T-SHOP-016,
         T-SEC-006, T-SEC-046. Release R1, from the single-seller launch (chat part C2; guests
@@ -8861,12 +8874,16 @@ paths:
                         kind: message
                         body: Yes, M is true to size. We can deliver tomorrow.
                         item: null
+                        photo_count: 0
+                        photos: []
                         created_at: '2026-12-16T09:42:10.512Z'
                       - id: 01939b10-5c31-7b02-8c4e-3a7f9b2d5e81
                         side: customer
                         kind: message
                         body: Is M true to size?
                         item: null
+                        photo_count: 0
+                        photos: []
                         created_at: '2026-12-16T09:40:12.104Z'
                       - id: 01939b10-5c30-7f11-a2d4-6b8c0e1f3a92
                         side: customer
@@ -8881,6 +8898,8 @@ paths:
                             alt: Black organic cotton crew tee, front
                           price: { amount_minor: 129900, currency: NPR }
                           availability: live
+                        photo_count: 0
+                        photos: []
                         created_at: '2026-12-16T09:40:12.101Z'
                     meta: { limit: 30, next_cursor: null }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -8899,11 +8918,14 @@ paths:
         neither). Checks, in this order: the chat
         switch, read uncached (while `chat_enabled` (proposed) is off, 503
         `PROVIDER_UNAVAILABLE` with `detail` "Chat is paused." and no `Retry-After`); the body
-        (422 on `body` or `client_message_id`); the conversation, the caller's own, else 404
+        (422 on `body`, `client_message_id` or `photo_ids`); the conversation, the caller's own, else 404
         `NOT_FOUND` with the body of an unknown ID (T-SEC-006, T-SEC-046); a retry: a `client_message_id`
         the conversation already holds answers 200 with that first message and writes and sends
         nothing, whatever the shop's status; for a new message, its shop `active`, else 403
-        `SHOP_NOT_ACTIVE` without the `shop_status` and `suspension_mode` extensions.
+        `SHOP_NOT_ACTIVE` without the `shop_status` and `suspension_mode` extensions; last the
+        photos (chat part C5): one that is not this conversation's and this side's, unsent,
+        `ready` and in time is 422 `photo_unavailable` on `photo_ids.<index>`, and the text is
+        not written either.
         For a guest with a verified email, or with a conversation that a link in an email has
         opened (chat part C4), a browser row that is gone by then is 401 too, and a conversation
         that this send takes over becomes this browser's before the message (07 §4.6).
@@ -8918,7 +8940,7 @@ paths:
         "Reply emails").
         Not ⚷: the `client_message_id` makes a retry safe (06 §7.7). A guest's call renews the
         `dn_chat` cookie (07 §3.2). A signed-in user's call is charged to `api_user` (06 §9.1).
-        T-SHOP-016, T-SHOP-121, T-SEC-006, T-SEC-046, T-SEC-003. Release R1, from the
+        T-SHOP-016, T-SHOP-021, T-SHOP-121, T-SEC-006, T-SEC-046, T-SEC-003. Release R1, from the
         single-seller launch (chat part C2; guests C3).
       x-release: R1 (R1-S chat part C2)
       x-proposed: true
@@ -8936,6 +8958,13 @@ paths:
                 value:
                   client_message_id: 9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a
                   body: Do you have it in black?
+              photos:
+                summary: Two photos without text (chat part C5)
+                value:
+                  client_message_id: 5b7c9d1e-2f3a-4b5c-8d6e-7f8091a2b3c4
+                  photo_ids:
+                    - 01939c20-1a2b-7c3d-8e4f-5a6b7c8d9e0f
+                    - 01939c20-2b3c-7d4e-9f5a-6b7c8d9e0f1a
       responses:
         '200':
           description: A retry with a `client_message_id` the conversation already holds; the first message.
@@ -8962,7 +8991,26 @@ paths:
                       kind: message
                       body: Do you have it in black?
                       item: null
+                      photo_count: 0
+                      photos: []
                       created_at: '2026-12-16T09:45:03.870Z'
+                withPhoto:
+                  summary: A photo without text (chat part C5)
+                  value:
+                    data:
+                      id: 01939c21-0e4a-7d21-8f3b-5c9d1e2f4a61
+                      side: customer
+                      kind: message
+                      body: null
+                      item: null
+                      photo_count: 1
+                      photos:
+                        - id: 01939c20-1a2b-7c3d-8e4f-5a6b7c8d9e0f
+                          width: 1200
+                          height: 1600
+                          thumb_url: /api/v1/conversations/01939b10-5c2e-7a41-9b3d-2f6e8a1c4d70/photos/01939c20-1a2b-7c3d-8e4f-5a6b7c8d9e0f/thumb
+                          full_url: /api/v1/conversations/01939b10-5c2e-7a41-9b3d-2f6e8a1c4d70/photos/01939c20-1a2b-7c3d-8e4f-5a6b7c8d9e0f/full
+                      created_at: '2026-12-20T09:45:03.870Z'
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403':
@@ -9048,6 +9096,249 @@ paths:
         '500': { $ref: '#/components/responses/Internal' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
+  /api/v1/conversations/{conversationId}/photos:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      operationId: createChatPhoto
+      tags: [Chat]
+      summary: Start the upload of a photo for a chat (proposed)
+      description: |
+        Proposed (06 §13.8 "Photos"; chat part C5); waits for the product owner's approval. Actor: a
+        signed-in customer or a guest browser (401 `UNAUTHENTICATED` with neither). Checks, in this
+        order: the caller and the call limit (429); the chat switch, read uncached (while
+        `chat_enabled` (proposed) is off, 503 `PROVIDER_UNAVAILABLE` with `detail` "Chat is paused."
+        and no `Retry-After`); the query (400) and the body (422); the conversation, the caller's
+        own, else 404 `NOT_FOUND` with the body of an unknown ID (T-SEC-006, T-SEC-046); its shop
+        `active`, else 403 `SHOP_NOT_ACTIVE` without the `shop_status` and `suspension_mode`
+        extensions; then `chat_photo`, for this side of the conversation, and for a guest
+        `chat_photo_guest`, over all the browser's chats (429; 06 §9.1) [Assumption A-74]. Only then
+        the URL is signed, 503 when the store cannot, with nothing written.
+        Effects, in one transaction: a `media_assets` row of kind `chat_image`, `pending_upload`, with
+        the time after which it is deleted when no message holds it, and its `conversation_photos`
+        row for the customer's side (04a §7.13, §14.10). It takes the conversation over from nobody,
+        sends no signal and writes no audit row. A guest's answer renews the `dn_chat` cookie (07
+        §3.2).
+        The photo goes up only into a conversation that exists, so the first message of one is text
+        only. The PUT targets one fixed key of the private bucket for 10 minutes, with `content-type`
+        among its signed headers, so the browser sends `headers` exactly. This URL is the only
+        storage address that any chat answer holds. Not ⚷: a repeat starts another upload (06 §7.7).
+        T-SHOP-021, T-SEC-003, T-SEC-046. Release R1, from the single-seller launch (chat part C5).
+      x-release: R1 (R1-S chat part C5)
+      x-proposed: true
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateChatPhotoRequest' }
+            examples:
+              photo:
+                summary: A photo that the browser has made smaller
+                value: { mime: image/jpeg, bytes: 412000 }
+      responses:
+        '201':
+          description: The presigned upload; the photo is `pending_upload`.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatPhotoUploadResponse' }
+              examples:
+                created:
+                  summary: IDs and signature illustrative
+                  value:
+                    data:
+                      photo_id: 01939c20-1a2b-7c3d-8e4f-5a6b7c8d9e0f
+                      upload_url: https://account.r2.cloudflarestorage.com/dripnepal-production-private/chat-uploads/01929a40-0000-7000-8000-000000000001/01939c20-1a2b-7c3d-8e4f-5a6b7c8d9e0f?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=600&X-Amz-SignedHeaders=content-type%3Bhost&X-Amz-Signature=9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+                      headers: { Content-Type: image/jpeg }
+                      expires_at: '2026-12-20T09:55:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/conversations/{conversationId}/photos/{photoId}:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/ChatPhotoId'
+    get:
+      operationId: getChatPhoto
+      tags: [Chat]
+      summary: The state of one's own photo upload (proposed)
+      description: |
+        Proposed (06 §13.8 "Photos"; chat part C5); waits for the product owner's approval. How far an
+        upload is: the page asks while the worker checks the photo. Actor and scope as
+        `completeChatPhoto`: the photo of this conversation and of the customer's side, the
+        conversation the caller's own, else 404 `NOT_FOUND` with the body of an unknown ID. Any query
+        parameter is 400 `INVALID_QUERY_PARAMETER`. No side effects and no cookie; it answers while
+        `chat_enabled` (proposed) is off and while the shop is not `active`. A signed-in user's call
+        is charged to `api_user`, a guest's to `chat_guest` (06 §9.1). T-SHOP-021, T-SEC-006,
+        T-SEC-046. Release R1, from the single-seller launch (chat part C5).
+      x-release: R1 (R1-S chat part C5)
+      x-proposed: true
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The upload's state.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatPhotoStateResponse' }
+              examples:
+                ready:
+                  summary: Checked, and ready to send
+                  value:
+                    data:
+                      id: 01939c20-1a2b-7c3d-8e4f-5a6b7c8d9e0f
+                      status: ready
+                      rejection_reason: null
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /api/v1/conversations/{conversationId}/photos/{photoId}/complete:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/ChatPhotoId'
+    post:
+      operationId: completeChatPhoto
+      tags: [Chat]
+      summary: Finish the upload of a photo (proposed)
+      description: |
+        Proposed (06 §13.8 "Photos"; chat part C5); waits for the product owner's approval. The file
+        has arrived. Actor as `createChatPhoto`. Checks, in this order: the caller and the call limit
+        (429); the chat switch (503 "Chat is paused."); the query (400); the body, which must be empty
+        or `{}` (422 `unknown_field`); the photo, by its ID, this conversation in the caller's scope
+        and the customer's side, else 404 `NOT_FOUND` with the body of an unknown ID, the same for
+        another side's photo, another conversation's and any other upload. The shop's status is not
+        asked, since sending the photo asks it. Then as `completeMediaUpload`: no file yet is 409
+        `CONFLICT` with `upload_missing`; a photo no longer `pending_upload` is 409
+        `INVALID_STATE_TRANSITION`, after which `getChatPhoto` says where it is; a file that is empty,
+        above 10 MB or of another type is `rejected` at once (200, with the reason); otherwise 202
+        `processing`, with the job `media.process_upload` sent in the same transaction. The worker
+        then keeps two small copies without metadata and deletes the uploaded file (03 §7.5). A
+        guest's answer renews the `dn_chat` cookie. Not ⚷ (06 §7.7). T-SHOP-021, T-MED-008,
+        T-SEC-003, T-SEC-046. Release R1, from the single-seller launch (chat part C5).
+      x-release: R1 (R1-S chat part C5)
+      x-proposed: true
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The file was refused at once; `status` is `rejected`, with its reason.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatPhotoStateResponse' }
+        '202':
+          description: The file waits for the worker; `status` is `processing`.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatPhotoStateResponse' }
+              examples:
+                processing:
+                  value:
+                    data:
+                      id: 01939c20-1a2b-7c3d-8e4f-5a6b7c8d9e0f
+                      status: processing
+                      rejection_reason: null
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/conversations/{conversationId}/photos/{photoId}/{size}:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/ChatPhotoId'
+      - $ref: '#/components/parameters/ChatPhotoSize'
+    get:
+      operationId: viewChatPhoto
+      tags: [Chat]
+      summary: The picture of a photo in a chat (proposed)
+      description: |
+        Proposed (06 §13.8 "Photos"; chat part C5); waits for the product owner's approval. The
+        picture of a sent photo, as a message's `thumb_url` and `full_url` name it. On every request,
+        whatever the browser has in its cache, in this order: the caller with a point of
+        `chat_photo_view` (429; 06 §9.1), a browser that is not known with one of `chat_guest_ip`;
+        401 `UNAUTHENTICATED` with neither a signed-in user nor a known guest browser; the photo, held
+        by a message, in this conversation, and the conversation the caller's own (07 §4.6), all in
+        one statement, else 404 `NOT_FOUND` with the body of an unknown ID; then `If-None-Match`: the
+        picture's own `ETag` is 304, with no storage call. Otherwise the private copy is read and
+        answered: 404 when it is gone, 503 `PROVIDER_UNAVAILABLE` when storage does not answer. A
+        refused request is never a 304. A photo that is not sent opens for nobody, its sender
+        included.
+        200 and 304 carry `Cache-Control: private, no-cache` and the `ETag`, the one exception to
+        `private, no-store` (03 §12.5, 06 §3.8); every other answer carries `private, no-store`. No
+        answer names an object key or a storage address. No side effects and no cookie; it answers
+        while `chat_enabled` (proposed) is off and while the shop is not `active`. T-SEC-049,
+        T-API-014. Release R1, from the single-seller launch (chat part C5).
+      x-release: R1 (R1-S chat part C5)
+      x-proposed: true
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The private copy, a WebP without metadata.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/ChatPhotoCacheControl' }
+            ETag: { $ref: '#/components/headers/ChatPhotoETag' }
+            Content-Length:
+              description: The size of the copy in bytes.
+              schema: { type: integer, minimum: 1 }
+            Content-Disposition:
+              description: Always `inline`; no file name is sent, since none is stored.
+              schema: { type: string, enum: [inline] }
+          content:
+            image/webp:
+              schema: { type: string, format: binary }
+        '304':
+          description: The browser's own copy is still right, and this caller may see it. No body.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/ChatPhotoCacheControl' }
+            ETag: { $ref: '#/components/headers/ChatPhotoETag' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
   /api/v1/seller/shops/{shopSlug}/conversations:
     parameters:
       - $ref: '#/components/parameters/ShopSlug'
@@ -9071,7 +9362,8 @@ paths:
         for a guest the name they typed, with `customer.is_guest` true (chat part C3), and
         never the customer's email, user ID, phone, address or other orders, nor a guest's
         browser or whether their email is verified; `started_from`, which the
-        page shows as a tag where a conversation has no card; `last_message_preview`; `unread`;
+        page shows as a tag where a conversation has no card; `last_message_preview`;
+        `last_message_photo_count` (chat part C5); `unread`;
         `customer_read_at` (the page shows "Seen" under the shop's last message once it reaches
         that message's `created_at`); and `latest_item`, whose order card links
         `/seller/{shopSlug}/orders/{shopOrderNumber}`. No side effects; it answers while
@@ -9114,6 +9406,7 @@ paths:
                         started_from: cart
                         last_message_at: '2026-12-16T10:05:44.031Z'
                         last_message_preview: Can you deliver to Pokhara by Friday?
+                        last_message_photo_count: 0
                         unread: true
                         customer_read_at: '2026-12-16T10:05:44.031Z'
                         latest_item: null
@@ -9178,6 +9471,8 @@ paths:
                         kind: message
                         body: When will this ship?
                         item: null
+                        photo_count: 0
+                        photos: []
                         created_at: '2026-12-16T11:20:07.640Z'
                         written_as_guest: false
                       - id: 01939b13-4d2d-7a31-9c4e-8b2f0d1e3a95
@@ -9190,6 +9485,8 @@ paths:
                             shop_order_number: DN-7K3M9QX-1,
                             url: /seller/kathmandu-threads/orders/DN-7K3M9QX-1,
                           }
+                        photo_count: 0
+                        photos: []
                         created_at: '2026-12-16T11:20:07.637Z'
                         written_as_guest: false
                     meta: { limit: 30, next_cursor: null }
@@ -9209,7 +9506,8 @@ paths:
         `active`, else 403 `SHOP_NOT_ACTIVE` (07 §4.4). Then the chat switch, read uncached
         (while `chat_enabled` (proposed) is off, 503 `PROVIDER_UNAVAILABLE` with `detail` "Chat
         is paused." and no `Retry-After`); the body (422); the conversation, one of the shop's,
-        else 404 `NOT_FOUND` with the body of an unknown ID (T-SEC-001).
+        else 404 `NOT_FOUND` with the body of an unknown ID (T-SEC-001); last the photos, as
+        `sendMessage` (422 `photo_unavailable`, chat part C5), here the shop's side's own.
         Effects as `sendMessage`, for the shop's side: the message, with the member as
         `author_user_id`, which is never sent; `last_message_at`, `last_shop_message_at` and
         `shop_read_at` move to its `created_at`, so the customer's `unread` turns true; after the
@@ -9218,7 +9516,7 @@ paths:
         conversation already holds answers 200 with that first message and writes and sends
         nothing else. The answer is a `ShopConversationMessage` whose `written_as_guest` is
         false. Not ⚷ (06 §7.7). Charged to `api_user` (06 §9.1). T-SHOP-017, T-SHOP-018,
-        T-SEC-001, T-SEC-003. Release R1, from the single-seller launch (chat part C2).
+        T-SHOP-021, T-SEC-001, T-SEC-003. Release R1, from the single-seller launch (chat part C2).
       x-release: R1 (R1-S chat part C2)
       x-proposed: true
       x-permission: shop.messages.reply
@@ -9260,6 +9558,8 @@ paths:
                       kind: message
                       body: Yes, we can deliver to Pokhara by Friday.
                       item: null
+                      photo_count: 0
+                      photos: []
                       created_at: '2026-12-16T10:07:12.918Z'
                       written_as_guest: false
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -9316,6 +9616,226 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/seller/shops/{shopSlug}/conversations/{conversationId}/photos:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      operationId: createShopChatPhoto
+      tags: [Seller]
+      summary: Start the upload of a photo, for the shop (proposed)
+      description: |
+        Proposed (06 §13.8 "Photos"; chat part C5); waits for the product owner's approval. As
+        `createChatPhoto`, for the shop's side. Actor: `shop.messages.reply` (proposed); the status
+        gate `messages_reply`: the shop must be `active`, else 403 `SHOP_NOT_ACTIVE` (07 §4.4). Then
+        the chat switch (503 "Chat is paused."), the query (400), the body (422), the conversation,
+        one of the shop's, else 404 `NOT_FOUND` with the body of an unknown ID (T-SEC-001), and
+        `chat_photo` for the shop's side of it (429; 06 §9.1) [Assumption A-74]; it does not count
+        toward the shop's `media_upload`. The member is stored as the uploader and never answered.
+        Not ⚷ (06 §7.7). Charged to `api_user` too (06 §9.1). T-SHOP-021, T-SEC-001, T-SEC-003.
+        Release R1, from the single-seller launch (chat part C5).
+      x-release: R1 (R1-S chat part C5)
+      x-proposed: true
+      x-permission: shop.messages.reply
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateChatPhotoRequest' }
+            examples:
+              photo:
+                summary: A photo that the browser has made smaller
+                value: { mime: image/jpeg, bytes: 412000 }
+      responses:
+        '201':
+          description: The presigned upload; the photo is `pending_upload`.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatPhotoUploadResponse' }
+              examples:
+                created:
+                  summary: IDs and signature illustrative
+                  value:
+                    data:
+                      photo_id: 01939c20-1a2b-7c3d-8e4f-5a6b7c8d9e0f
+                      upload_url: https://account.r2.cloudflarestorage.com/dripnepal-production-private/chat-uploads/01929a40-0000-7000-8000-000000000001/01939c20-1a2b-7c3d-8e4f-5a6b7c8d9e0f?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=600&X-Amz-SignedHeaders=content-type%3Bhost&X-Amz-Signature=9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+                      headers: { Content-Type: image/jpeg }
+                      expires_at: '2026-12-20T09:55:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/seller/shops/{shopSlug}/conversations/{conversationId}/photos/{photoId}:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+      - $ref: '#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/ChatPhotoId'
+    get:
+      operationId: getShopChatPhoto
+      tags: [Seller]
+      summary: The state of the shop's photo upload (proposed)
+      description: |
+        Proposed (06 §13.8 "Photos"; chat part C5); waits for the product owner's approval. As
+        `getChatPhoto`, for a photo of the shop's side in one of the shop's conversations, else 404
+        `NOT_FOUND` with the body of an unknown ID (T-SEC-001). Actor: `shop.messages.reply`
+        (proposed); the gate `messages_view`, so it answers while the shop is `suspended`, and while
+        `chat_enabled` (proposed) is off. No side effects. Charged to `api_user` (06 §9.1).
+        T-SHOP-021, T-SEC-001. Release R1, from the single-seller launch (chat part C5).
+      x-release: R1 (R1-S chat part C5)
+      x-proposed: true
+      x-permission: shop.messages.reply
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The upload's state.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatPhotoStateResponse' }
+              examples:
+                ready:
+                  summary: Checked, and ready to send
+                  value:
+                    data:
+                      id: 01939c20-1a2b-7c3d-8e4f-5a6b7c8d9e0f
+                      status: ready
+                      rejection_reason: null
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /api/v1/seller/shops/{shopSlug}/conversations/{conversationId}/photos/{photoId}/complete:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+      - $ref: '#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/ChatPhotoId'
+    post:
+      operationId: completeShopChatPhoto
+      tags: [Seller]
+      summary: Finish the upload of a photo, for the shop (proposed)
+      description: |
+        Proposed (06 §13.8 "Photos"; chat part C5); waits for the product owner's approval. As
+        `completeChatPhoto`, for a photo of the shop's side in one of the shop's conversations, else
+        404 `NOT_FOUND` with the body of an unknown ID (T-SEC-001). Actor: `shop.messages.reply`
+        (proposed); the gate `messages_reply`, else 403 `SHOP_NOT_ACTIVE` (07 §4.4). Not ⚷ (06 §7.7).
+        Charged to `api_user` (06 §9.1). T-SHOP-021, T-MED-008, T-SEC-001, T-SEC-003. Release R1, from
+        the single-seller launch (chat part C5).
+      x-release: R1 (R1-S chat part C5)
+      x-proposed: true
+      x-permission: shop.messages.reply
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The file was refused at once; `status` is `rejected`, with its reason.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatPhotoStateResponse' }
+        '202':
+          description: The file waits for the worker; `status` is `processing`.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatPhotoStateResponse' }
+              examples:
+                processing:
+                  value:
+                    data:
+                      id: 01939c20-1a2b-7c3d-8e4f-5a6b7c8d9e0f
+                      status: processing
+                      rejection_reason: null
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/seller/shops/{shopSlug}/conversations/{conversationId}/photos/{photoId}/{size}:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+      - $ref: '#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/ChatPhotoId'
+      - $ref: '#/components/parameters/ChatPhotoSize'
+    get:
+      operationId: viewShopChatPhoto
+      tags: [Seller]
+      summary: The picture of a photo in a chat, for the shop (proposed)
+      description: |
+        Proposed (06 §13.8 "Photos"; chat part C5); waits for the product owner's approval. As
+        `viewChatPhoto`, for the shop's side: the photo is held by a message of one of the shop's
+        conversations, else 404 `NOT_FOUND` with the body of an unknown ID (T-SEC-001). Actor:
+        `shop.messages.reply` (proposed), so a `catalog_editor` or a `viewer` gets 403 `FORBIDDEN`;
+        the gate `messages_view`, so a `suspended` shop still sees its photos. The member's point of
+        `chat_photo_view` comes first (06 §9.1). A view never counts as the seller being active (07
+        §3.4). T-SEC-049, T-SEC-001, T-API-014. Release R1, from the single-seller launch (chat part
+        C5).
+      x-release: R1 (R1-S chat part C5)
+      x-proposed: true
+      x-permission: shop.messages.reply
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The private copy, a WebP without metadata.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/ChatPhotoCacheControl' }
+            ETag: { $ref: '#/components/headers/ChatPhotoETag' }
+            Content-Length:
+              description: The size of the copy in bytes.
+              schema: { type: integer, minimum: 1 }
+            Content-Disposition:
+              description: Always `inline`; no file name is sent, since none is stored.
+              schema: { type: string, enum: [inline] }
+          content:
+            image/webp:
+              schema: { type: string, format: binary }
+        '304':
+          description: The browser's own copy is still right, and this caller may see it. No body.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/ChatPhotoCacheControl' }
+            ETag: { $ref: '#/components/headers/ChatPhotoETag' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
@@ -9533,6 +10053,32 @@ components:
         customer's own conversations, or the resolved shop's; anything else is 404 with the body
         of an unknown ID (07 §4.6, T-SEC-001, T-SEC-006).
       schema: { $ref: '#/components/schemas/Uuid' }
+    ChatPhotoId:
+      name: photoId
+      in: path
+      required: true
+      description: |
+        The UUID of a photo in a chat (`conversation_photos.media_asset_id`, proposed; 04a
+        §14.10). The route's UUID matcher refuses any other value as an unknown route (404).
+        Looked up together with the conversation of the path and the caller's scope; anything
+        else is 404 with the body of an unknown ID (07 §4.6 "Photos in a chat").
+      schema: { $ref: '#/components/schemas/Uuid' }
+    ChatPhotoSize:
+      name: size
+      in: path
+      required: true
+      description: |
+        Which of the two copies: `thumb` for the thread, `full` for the whole screen; 00 A-74
+        gives their sizes. Any other word matches no route (404).
+      schema: { type: string, enum: [thumb, full] }
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: |
+        The `ETag` of the picture that the browser still has (06 §13.8 "Photos", proposed). It
+        is looked at only after the caller may see the photo.
+      schema: { type: string, maxLength: 200 }
     ShopId:
       name: shopId
       in: path
@@ -9570,9 +10116,18 @@ components:
       required: true
       schema: { type: string, pattern: '^[A-Za-z0-9-]{8,64}$' }
     Cache-Control:
-      description: '`private, no-store` on every `/api/v1` response in R1 (06 §3.8); `no-store` on problems and the return page.'
+      description: '`private, no-store` on every `/api/v1` response in R1 but a 200 or 304 of the two chat photo views (`ChatPhotoCacheControl`; 06 §3.8); `no-store` on problems and the return page.'
       schema: { type: string }
       example: private, no-store
+    ChatPhotoCacheControl:
+      description: The one exception of 06 §3.8 (proposed, chat part C5), on a 200 or 304 of `viewChatPhoto` and `viewShopChatPhoto` only. The browser may keep the picture and must ask before each use.
+      schema: { type: string, enum: ['private, no-cache'] }
+      example: private, no-cache
+    ChatPhotoETag:
+      description: The photo's ID and the size, quoted (proposed, chat part C5). A copy never changes, so the tag does not either. It is no version, and no operation takes it as `If-Match` (06 §8).
+      schema:
+        { type: string, pattern: '^"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}-(?:thumb|full)"$' }
+      example: '"01939c20-1a2b-7c3d-8e4f-5a6b7c8d9e0f-thumb"'
     Retry-After:
       description: |
         Seconds before retrying: 429 `RATE_LIMITED`, 409 `IDEMPOTENCY_IN_PROGRESS` (2), transient
@@ -9586,7 +10141,8 @@ components:
         Path of the created resource, sent only when a read operation serves it (06 §3.7:
         `createProduct` → `getShopProduct`, `placeOrder` → `getMyOrder` for a signed-in customer
         (none for a guest, R1-S part 4f-ii), `openSupportCase` →
-        `getMySupportCase`); on an idempotent replay it is rebuilt from the stored resource only
+        `getMySupportCase`, `createChatPhoto` → `getChatPhoto`, `createShopChatPhoto` →
+        `getShopChatPhoto`); on an idempotent replay it is rebuilt from the stored resource only
         when the first response sent one (06 §7.5).
       schema: { type: string, format: uri-reference }
     ETag:
@@ -9736,6 +10292,19 @@ components:
                 request_id: 01929a80-0000-7000-8000-000000000422
                 errors:
                   - { field: shop_id, code: unknown_field, message: This field is not allowed. }
+            photoUnavailable:
+              summary: A chat message names a photo that cannot be sent (06 §13.8 "Photos", proposed)
+              value:
+                type: https://dripnepal.com/problems/validation-failed
+                title: Validation failed
+                status: 422
+                detail: Some fields are not valid.
+                code: VALIDATION_FAILED
+                request_id: 01939c21-0000-7000-8000-000000000422
+                errors:
+                  - field: photo_ids.1
+                    code: photo_unavailable
+                    message: This photo can't be sent any more. Add it again.
     PreconditionRequired:
       description: '428 `PRECONDITION_REQUIRED`: a ⟳ operation without a single `If-Match` tag (missing, `*` or a list; 06 §8).'
       headers:
@@ -9772,7 +10341,8 @@ components:
         `INTERNAL`; a query cancelled on any other path stays 500); `Retry-After` is sent (06
         §5.2, §5.3). `listProducts` declares its own 503. Since chat part C2, also every chat
         write while `chat_enabled` (proposed) is off: `detail` "Chat is paused.", no
-        `Retry-After` (06 §5.2, §13.8).
+        `Retry-After` (06 §5.2, §13.8). Since chat part C5, also a chat photo while storage does
+        not answer.
       headers:
         X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
         Cache-Control: { $ref: '#/components/headers/Cache-Control' }
@@ -14534,7 +15104,7 @@ components:
       properties:
         data: { $ref: '#/components/schemas/OrderVerification' }
 
-    # ---------- Chat (06 §13.8, proposed; chat parts C2 and C3) ----------
+    # ---------- Chat (06 §13.8, proposed; chat parts C2 to C5) ----------
     ChatEntryPoint:
       type: string
       description: |
@@ -14559,9 +15129,11 @@ components:
         `product`, a shop order for `order`, `null` for `cart` and `checkout`; anything else is
         422 `VALIDATION_FAILED`, `item_mismatch` on `item`, or `required` for a missing item or
         item ID. `client_message_id` is a UUID the client draws for the message
-        (`crypto.randomUUID()`) and sends again with every retry of it.
+        (`crypto.randomUUID()`) and sends again with every retry of it. `body` may be null or
+        left out only beside `photo_ids` (chat part C5), which a start takes only when it goes on
+        with the conversation that holds the photos.
       additionalProperties: false
-      required: [shop_slug, entry_point, item, client_message_id, body]
+      required: [shop_slug, entry_point, item, client_message_id]
       properties:
         shop_slug:
           type: string
@@ -14594,7 +15166,12 @@ components:
                   pattern: '^[Dd][Nn]-[0-9A-Za-z]{7}-[1-9][0-9]?$'
             - type: 'null'
         client_message_id: { $ref: '#/components/schemas/Uuid' }
-        body: { $ref: '#/components/schemas/MessageBody' }
+        body:
+          description: Null or left out only beside at least one photo, else 422 `required`.
+          oneOf:
+            - $ref: '#/components/schemas/MessageBody'
+            - type: 'null'
+        photo_ids: { $ref: '#/components/schemas/ChatPhotoIds' }
         guest:
           description: |
             A guest's contact (chat part C3); null, or left out, for anyone else. Needed when a
@@ -14744,12 +15321,98 @@ components:
         `sendMessage` and `sendShopMessage` (06 §13.8). `client_message_id` is a UUID the client
         draws for each message (`crypto.randomUUID()`) and sends again with every retry of it:
         a conversation that already holds it answers the first message with 200 and posts
-        nothing.
+        nothing, before any photo is looked at, so a message with other photos needs another ID.
+        `body`, `photo_ids` or both (chat part C5).
       additionalProperties: false
-      required: [client_message_id, body]
+      required: [client_message_id]
       properties:
         client_message_id: { $ref: '#/components/schemas/Uuid' }
-        body: { $ref: '#/components/schemas/MessageBody' }
+        body:
+          description: Null or left out only beside at least one photo, else 422 `required`.
+          oneOf:
+            - $ref: '#/components/schemas/MessageBody'
+            - type: 'null'
+        photo_ids: { $ref: '#/components/schemas/ChatPhotoIds' }
+    ChatPhotoIds:
+      type: [array, 'null']
+      description: |
+        The photos of a message (06 §13.8 "Photos", proposed, chat part C5), in the order they
+        are shown; null or left out for none. No photo, more than 5 or one twice is 422 on
+        `photo_ids`. Each must be of this conversation and the sender's side, not sent yet,
+        `ready` and not past its time (00 A-74); one that is not is 422 `photo_unavailable` on
+        `photo_ids.<index>`, whatever the cause, and nothing of the message is written.
+      minItems: 1
+      maxItems: 5
+      uniqueItems: true
+      items: { $ref: '#/components/schemas/Uuid' }
+    CreateChatPhotoRequest:
+      type: object
+      description: '`createChatPhoto` and `createShopChatPhoto` (06 §13.8 "Photos", proposed). The type and the size of the file that goes up, after the browser has made it smaller. Any other member, a file name among them, is 422 `unknown_field`.'
+      additionalProperties: false
+      required: [mime, bytes]
+      properties:
+        mime: { type: string, enum: [image/jpeg, image/png, image/webp] }
+        bytes:
+          type: integer
+          minimum: 1
+          maximum: 10485760
+          description: The declared size; the finish and the worker check the file itself.
+    ChatPhotoUploadResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [photo_id, upload_url, headers, expires_at]
+          properties:
+            photo_id: { $ref: '#/components/schemas/Uuid' }
+            upload_url:
+              type: string
+              format: uri
+              description: The presigned PUT, valid until `expires_at`; never logged.
+            headers:
+              type: object
+              description: Send these with the PUT exactly; `Content-Type` is signed.
+              additionalProperties: false
+              required: [Content-Type]
+              properties:
+                Content-Type: { type: string, enum: [image/jpeg, image/png, image/webp] }
+            expires_at: { $ref: '#/components/schemas/Timestamp' }
+    ChatPhotoStateResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          description: |
+            How far an upload is (04a §7.13): `pending_upload`, `processing` while the worker
+            checks it, then `ready`, when it can be sent, or `rejected`, with a text for the
+            person; `deleted` once its time is over.
+          additionalProperties: false
+          required: [id, status, rejection_reason]
+          properties:
+            id: { $ref: '#/components/schemas/Uuid' }
+            status: { type: string, enum: [pending_upload, processing, ready, rejected, deleted] }
+            rejection_reason: { type: [string, 'null'], maxLength: 500 }
+    ChatPhoto:
+      type: object
+      description: |
+        A photo of a message as its reader gets it (06 §13.8 "Photos", proposed, chat part C5).
+        `width` and `height` are the photo's size as displayed, so a page can keep its place
+        before it loads; the copies have the same shape and are never larger. The two addresses
+        are the reader's own view operation, `viewChatPhoto` or `viewShopChatPhoto`, and open
+        nothing without the session or the chat cookie that reaches the conversation.
+      additionalProperties: false
+      required: [id, width, height, thumb_url, full_url]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        width: { type: integer, minimum: 1 }
+        height: { type: integer, minimum: 1 }
+        thumb_url: { type: string, format: uri-reference }
+        full_url: { type: string, format: uri-reference }
     MarkReadRequest:
       type: object
       description: |
@@ -14817,10 +15480,13 @@ components:
       description: |
         One message or item card of a conversation (06 §13.8, 04a §14.5), as its customer reads
         it; the shop reads `ShopConversationMessage`.
-        A `message` has `body` and a null `item`; an `item` has `item` and a null `body`.
+        A `message` has a null `item` and `body`, photos or both, with a null `body` for photos
+        alone; an `item` has `item`, a null `body` and no photos. `photo_count` says how many
+        photos it was sent with and `photos` holds those still there, in order, so the difference
+        is how many DripNepal has removed by hand (proposed, chat part C5).
         Nothing names the member who wrote: `author_user_id` is never sent.
       additionalProperties: false
-      required: [id, side, kind, body, item, created_at]
+      required: [id, side, kind, body, item, photo_count, photos, created_at]
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
         side: { type: string, enum: [customer, shop] }
@@ -14830,6 +15496,11 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ChatItemCard'
             - type: 'null'
+        photo_count: { type: integer, minimum: 0, maximum: 5 }
+        photos:
+          type: array
+          maxItems: 5
+          items: { $ref: '#/components/schemas/ChatPhoto' }
         created_at: { $ref: '#/components/schemas/Timestamp' }
     ConversationMessageResponse:
       type: object
@@ -14858,7 +15529,7 @@ components:
         `ShopConversation`'s `customer.is_guest` says it for all. Nothing names the member who
         wrote: `author_user_id` is never sent.
       additionalProperties: false
-      required: [id, side, kind, body, item, created_at, written_as_guest]
+      required: [id, side, kind, body, item, photo_count, photos, created_at, written_as_guest]
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
         side: { type: string, enum: [customer, shop] }
@@ -14868,6 +15539,11 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ChatItemCard'
             - type: 'null'
+        photo_count: { type: integer, minimum: 0, maximum: 5 }
+        photos:
+          type: array
+          maxItems: 5
+          items: { $ref: '#/components/schemas/ChatPhoto' }
         created_at: { $ref: '#/components/schemas/Timestamp' }
         written_as_guest: { type: boolean }
     ShopConversationMessageResponse:
@@ -14906,8 +15582,9 @@ components:
         One conversation as its customer lists it (`listMyConversations`, 06 §13.8). `unread`:
         a shop message is newer than `customer_read_at`. `shop_read_at` lets the page show
         "Seen" under the customer's last message once it reaches that message's `created_at`.
-        `last_message_preview` is the last text message's first 120 characters (null when the
-        conversation has none); `latest_item` is the newest item card, or null. Nothing names a
+        `last_message_preview` is the last message's text, its first 120 characters, null for
+        photos without text, and `last_message_photo_count` how many photos that message was sent
+        with (proposed, chat part C5); `latest_item` is the newest item card, or null. Nothing names a
         shop member.
       additionalProperties: false
       required:
@@ -14917,6 +15594,7 @@ components:
           started_from,
           last_message_at,
           last_message_preview,
+          last_message_photo_count,
           unread,
           shop_read_at,
           latest_item,
@@ -14940,6 +15618,7 @@ components:
         started_from: { $ref: '#/components/schemas/ChatEntryPoint' }
         last_message_at: { $ref: '#/components/schemas/Timestamp' }
         last_message_preview: { type: [string, 'null'], minLength: 1, maxLength: 120 }
+        last_message_photo_count: { type: integer, minimum: 0, maximum: 5 }
         unread: { type: boolean }
         shop_read_at:
           oneOf:
@@ -14969,7 +15648,9 @@ components:
         true. Never the email, user ID, phone, address or other orders, nor a guest's browser or
         whether their email is verified.
         `unread`: a customer message is newer than `shop_read_at`. `customer_read_at` lets the
-        page show "Seen" under the shop's last message. `latest_item` is the newest item card,
+        page show "Seen" under the shop's last message. `last_message_preview` is null for photos
+        without text, and `last_message_photo_count` says how many (proposed, chat part C5).
+        `latest_item` is the newest item card,
         or null for a conversation started from the cart or the checkout, where the page shows
         `started_from` instead.
       additionalProperties: false
@@ -14980,6 +15661,7 @@ components:
           started_from,
           last_message_at,
           last_message_preview,
+          last_message_photo_count,
           unread,
           customer_read_at,
           latest_item,
@@ -14996,6 +15678,7 @@ components:
         started_from: { $ref: '#/components/schemas/ChatEntryPoint' }
         last_message_at: { $ref: '#/components/schemas/Timestamp' }
         last_message_preview: { type: [string, 'null'], minLength: 1, maxLength: 120 }
+        last_message_photo_count: { type: integer, minimum: 0, maximum: 5 }
         unread: { type: boolean }
         customer_read_at:
           oneOf:
@@ -15855,3 +16538,14 @@ components:
 #     sends the check of a reply email; `listMyConversations` names what a link has opened,
 #     `verifyChatCode` that it proves the chats under the address, and `closeGuestChats` that
 #     it ends what links have opened.
+# 102. Chat part C5, photos (2026-12-20; 06 note 122), written before the code: eight operations
+#     (proposed, `x-proposed`) are new in `paths`, four for each side: `createChatPhoto`,
+#     `completeChatPhoto`, `getChatPhoto` and `viewChatPhoto` (tag Chat), and the same with `Shop`
+#     under Seller. The parameters `ChatPhotoId`, `ChatPhotoSize` and `IfNoneMatch`, the headers
+#     `ChatPhotoCacheControl` and `ChatPhotoETag`, and the schemas `ChatPhotoIds`,
+#     `CreateChatPhotoRequest`, `ChatPhotoUploadResponse`, `ChatPhotoStateResponse` and
+#     `ChatPhoto` are new. The two views answer `image/webp` or 304, with no envelope, and are the
+#     one exception to `private, no-store` (06 §3.8). The three message writes take `photo_ids`,
+#     and `body` may be null beside a photo; `photo_unavailable` is a new 422 item code and no
+#     problem code. Both message schemas gain `photo_count` and `photos`, and both conversation
+#     schemas `last_message_photo_count`.
