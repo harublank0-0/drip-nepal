@@ -1,12 +1,12 @@
 import { lazy, Suspense, useEffect, useReducer, useRef, useState } from 'react'
-import { Head, usePage } from '@inertiajs/react'
+import { Head, router, usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import type { CustomerConversation } from '@shared/ui/chat_thread'
 import {
   FIRST_STEPS,
-  asksAfterCode,
   codeOpened,
   lineStands,
+  listAfterCode,
   newChatThere,
   stepsAfter,
 } from '@shared/ui/guest_chat'
@@ -57,8 +57,13 @@ import { ListPages } from '~/components/chat/list_pages'
  * A try of a code that got no answer may have been the right one, so before `ContinueChat` says
  * that a code did not work it asks the page to read its props (`opened`), and a chat that was not
  * in the list when the steps opened counts as the code's. After a right code the page reads the
- * list, again, and visits `/messages`, until one brings it; on a later page of the list it visits
- * the first page, where the chat that the code opened, the newest, is (`asksAfterCode`).
+ * list, again, and visits `/messages`, until one brings it; on a later page of the list it makes
+ * one visit to the first page, where the chat that the code opened, the newest, is
+ * (`listAfterCode`). That loop belongs to the page as it was: it stops, and says nothing, once
+ * the page is left or the chats are closed (`generation`), and only a visit ends the forgetting
+ * by itself, a read does it through the refresher's listener, with its mark. When every ask
+ * fails and the page is still the list's, it says so and offers to try again, since the code is
+ * used up and the guest cannot tell that it worked.
  */
 type Props = InertiaProps<{
   conversations: CustomerConversation[]
@@ -72,14 +77,16 @@ const ContinueChat = lazy(() => loadSteps().then((module) => ({ default: module.
 const loadClose = () => import('~/components/chat/close_chats_dialog')
 const CloseChatsDialog = lazy(loadClose)
 
-// What the page says above its list: after a right code, after a close, or when the confirmation did not load.
-type Said = 'opened' | 'none' | 'closed' | 'close_failed'
+// What the page says above its list: after a right code, after a close, when the confirmation did
+// not load, or when a right code could be followed by no read.
+type Said = 'opened' | 'none' | 'closed' | 'close_failed' | 'list_failed'
 
 const SAID_TEXT: Record<Said, () => string> = {
   opened: () => t('chat.code.opened'),
   none: () => t('chat.code.none'),
   closed: () => t('chat.close.done'),
   close_failed: () => t('chat.close.failed'),
+  list_failed: () => commonText('common.location.load_failed'),
 }
 
 // A button while its chunk loads: dimmed, and pulsing unless motion is reduced (the launcher's own).
@@ -113,8 +120,12 @@ export default function GuestMessages({
   const focusButton = useRef(false)
   // The chats the page listed when the steps opened: what a code that "opened" something is compared with.
   const before = useRef<readonly string[]>([])
-  // What the line above the list says about the list: its chats, and the read it came after.
-  const saidAt = useRef<{ ids: readonly string[]; mark: number } | null>(null)
+  // What the line above the list says about the list: its chats (null: any list ends it), and the
+  // number of reads that had started when it was said.
+  const saidAt = useRef<{ ids: readonly string[] | null; mark: number } | null>(null)
+  // The loop after a right code that is running, by number: a close, a new code and the unmounting
+  // raise it, and the loop stops and says nothing when it is no longer its own.
+  const generation = useRef(0)
 
   // After a close the page shows nothing of the chats it had: they come back only when a read that
   // started after the close has brought them, and the line goes when a read brings another list.
@@ -124,12 +135,23 @@ export default function GuestMessages({
         if (read.result === null) return
         setForgotten((mark) => (mark !== null && freshAfter(mark, read) ? null : mark))
         const line = saidAt.current
-        if (line !== null && read.number > line.mark && !lineStands(line.ids, idsOf(read.result))) {
-          saidAt.current = null
-          setSaid(null)
+        // A line about a list stands against the same chats; a line that no list belongs to goes with any list.
+        if (line !== null && read.number > line.mark) {
+          if (line.ids === null || !lineStands(line.ids, idsOf(read.result))) {
+            saidAt.current = null
+            setSaid(null)
+          }
         }
       }),
     [refresh]
+  )
+
+  // A page that is left asks nothing more of a right code.
+  useEffect(
+    () => () => {
+      generation.current += 1
+    },
+    []
   )
 
   // The steps closed by Back: the button that opened them is back, and has the focus.
@@ -144,8 +166,15 @@ export default function GuestMessages({
   const listed = forgot ? [] : conversations
   const closable = canClose && !forgot
 
+  // `ids` are the chats the line talks about; null is a line that no list belongs to, which a later read ends.
   function say(kind: Said, ids: readonly string[] | null) {
-    saidAt.current = ids === null ? null : { ids, mark: refresh.reads() }
+    saidAt.current = { ids, mark: refresh.reads() }
+    setSaid(kind)
+  }
+
+  // A line that a read has nothing to say about: the next press takes it away.
+  function sayAlone(kind: Said) {
+    saidAt.current = null
     setSaid(kind)
   }
 
@@ -187,18 +216,26 @@ export default function GuestMessages({
   }
 
   async function settle() {
-    let now: CustomerConversation[] | null = null
-    for (const ask of asksAfterCode(onLaterPage)) {
-      now = await (ask === 'read' ? refresh.read() : visitList())
-      if (now !== null) break
+    generation.current += 1
+    const mine = generation.current
+    const answer = await listAfterCode({
+      laterPage: onLaterPage,
+      read: () => refresh.read(),
+      visit: visitList,
+      // The page was left (the unmounting, or an address that is not the list's) or the chats were closed.
+      stopped: () => generation.current !== mine || window.location.pathname !== '/messages',
+    })
+    if (answer.kind === 'stopped') return
+    if (answer.kind === 'failed') {
+      // The code was right and nothing could be read: say so, with a way to try again.
+      say('list_failed', null)
+      announce(SAID_TEXT.list_failed())
+      return
     }
-    // Nothing could be read (no network): the page says nothing of what the code did, and reads
-    // again when its tab is shown again.
-    if (now === null) return
-    // A read that started after the code has brought the list: chats closed here earlier may show again.
-    setForgotten(null)
-    const kind = codeOpened(now.length)
-    say(kind, idsOf(now))
+    // A visit that started after the code is the page's own answer; a read ended the forgetting itself, with its mark.
+    if (answer.by === 'visit') setForgotten(null)
+    const kind = codeOpened(answer.list.length)
+    say(kind, idsOf(answer.list))
     announce(SAID_TEXT[kind]())
   }
 
@@ -221,14 +258,18 @@ export default function GuestMessages({
       },
       () => {
         setCloseLoading(false)
-        say('close_failed', null)
+        sayAlone('close_failed')
         announce(SAID_TEXT.close_failed(), 'assertive')
       }
     )
   }
 
-  // The 204: the steps and what they kept go, the page forgets its chats, and reads to show the list as it is now.
+  // The 204: the loop of a right code stops, the steps and what they kept go, the page forgets its
+  // chats, and reads to show the list as it is now. The page that was on the screen holds the chats in
+  // the browser's history entry, whose key stays good until it is changed, so it is changed now.
   function closed() {
+    generation.current += 1
+    router.clearHistory()
     go({ type: 'reset' })
     setForgotten(refresh.reads())
     say('closed', [])
@@ -252,7 +293,16 @@ export default function GuestMessages({
             <p className="text-muted-foreground">{t('chat.mine.intro')}</p>
           ) : null}
         </header>
-        {said === null ? null : <p className="text-sm font-medium">{SAID_TEXT[said]()}</p>}
+        {said === null ? null : (
+          <p className="flex flex-wrap items-center gap-x-3 text-sm font-medium">
+            {SAID_TEXT[said]()}
+            {said === 'list_failed' ? (
+              <Link href="/messages" className={TEXT_LINK}>
+                {commonText('common.location.retry')}
+              </Link>
+            ) : null}
+          </p>
+        )}
         {listed.length === 0 ? (
           <EmptyState
             display

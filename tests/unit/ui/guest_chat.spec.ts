@@ -32,6 +32,7 @@ import {
   heldAfter,
   heldOf,
   lineStands,
+  listAfterCode,
   nameFits,
   newChatThere,
   readsBeforeNo,
@@ -1067,15 +1068,13 @@ test.group('T-UI-075 the guest’s Messages page: what a close says and what a c
     assert.equal(codeOpened(0), 'none')
   })
 
-  test('T-UI-075 after a right code the page asks the refresher, again, then visits /messages, and on a later page visits the first page twice', ({
+  test('T-UI-075 after a right code the page asks the refresher, again, then visits /messages, and on a later page makes one visit to the first page', ({
     assert,
   }) => {
     assert.deepEqual(asksAfterCode(false), ['read', 'read', 'visit'])
     // A chat the code opened is the newest, so a later page does not hold it: only the first page does.
-    assert.deepEqual(asksAfterCode(true), ['visit', 'visit'])
-    // Each list is bounded, so a page that cannot read stops asking.
-    assert.isAtMost(asksAfterCode(false).length, 3)
-    assert.isAtMost(asksAfterCode(true).length, 3)
+    // One visit: a second would cancel what the guest pressed after an interrupted first.
+    assert.deepEqual(asksAfterCode(true), ['visit'])
   })
 
   test('T-UI-075 a line about the list stands against a list with the same chats in any order, and goes with another', ({
@@ -1089,6 +1088,130 @@ test.group('T-UI-075 the guest’s Messages page: what a close says and what a c
     assert.isFalse(lineStands([], ['a']))
     assert.isFalse(lineStands(['a', 'b'], ['a', 'c']))
     assert.isFalse(lineStands(['a'], ['a', 'a']), 'a list that repeats one is not the same list')
+  })
+
+  // The loop after a right code over fakes that count their asks and give up after ten, so a guard
+  // that is gone ends the test with a count that fails it, not with a hang.
+  function loop(options: {
+    laterPage?: boolean
+    read?: (string[] | null)[]
+    visit?: (string[] | null)[]
+    // Whether the page has been left or the chats closed, from the asks made so far.
+    stopped?: (asks: string[]) => boolean
+  }) {
+    const asks: string[] = []
+    const answers = { read: [...(options.read ?? [])], visit: [...(options.visit ?? [])] }
+    const ask = (name: 'read' | 'visit') => async () => {
+      if (asks.length >= 10) throw new Error('more than ten asks')
+      asks.push(name)
+      return answers[name].shift() ?? null
+    }
+    const done = listAfterCode<string[]>({
+      laterPage: options.laterPage ?? false,
+      read: ask('read'),
+      visit: ask('visit'),
+      stopped: () => options.stopped?.(asks) ?? false,
+    })
+    return { done, asks }
+  }
+
+  test('T-UI-075 the loop after a right code stops at the first ask that brings the list, and says which', async ({
+    assert,
+  }) => {
+    const first = loop({ read: [['a']] })
+    assert.deepEqual(await first.done, { kind: 'list', list: ['a'], by: 'read' })
+    assert.deepEqual(first.asks, ['read'])
+    const second = loop({ read: [null, ['a', 'b']] })
+    assert.deepEqual(await second.done, { kind: 'list', list: ['a', 'b'], by: 'read' })
+    assert.deepEqual(second.asks, ['read', 'read'])
+    // An empty list is a list: the code opened nothing, which the page says.
+    const empty = loop({ read: [[]] })
+    assert.deepEqual(await empty.done, { kind: 'list', list: [], by: 'read' })
+    // Only a visit says `visit`, and the page ends its forgetting by itself then.
+    const visited = loop({ read: [null, null], visit: [['a']] })
+    assert.deepEqual(await visited.done, { kind: 'list', list: ['a'], by: 'visit' })
+    assert.deepEqual(visited.asks, ['read', 'read', 'visit'])
+  })
+
+  test('T-UI-075 when every ask fails and the page is still there, the loop says failed, after three asks on the first page and one visit on a later page', async ({
+    assert,
+  }) => {
+    const first = loop({})
+    assert.deepEqual(await first.done, { kind: 'failed' })
+    assert.deepEqual(first.asks, ['read', 'read', 'visit'])
+    const later = loop({ laterPage: true })
+    assert.deepEqual(await later.done, { kind: 'failed' })
+    assert.deepEqual(later.asks, ['visit'], 'nothing follows an interrupted visit')
+    const laterOk = loop({ laterPage: true, visit: [['new']] })
+    assert.deepEqual(await laterOk.done, { kind: 'list', list: ['new'], by: 'visit' })
+    assert.deepEqual(laterOk.asks, ['visit'])
+  })
+
+  test('T-UI-075 the loop runs on no more once the page is left (Back, a link, the unmounting) while a read runs, and uses no answer', async ({
+    assert,
+  }) => {
+    // The page is left while the first read runs: that read answers null (it was cancelled) or even
+    // the list, and neither is for the page that is there now. No second read, no visit.
+    for (const answer of [null, ['a']]) {
+      const left = loop({ read: [answer], stopped: (asks) => asks.length >= 1 })
+      assert.deepEqual(await left.done, { kind: 'stopped' })
+      assert.deepEqual(left.asks, ['read'])
+    }
+    // The same on a later page, where a link pressed during the visit interrupts it.
+    const link = loop({ laterPage: true, stopped: (asks) => asks.length >= 1 })
+    assert.deepEqual(await link.done, { kind: 'stopped' })
+    assert.deepEqual(link.asks, ['visit'])
+    // Left before the first ask: nothing is asked.
+    const gone = loop({ read: [['a']], stopped: () => true })
+    assert.deepEqual(await gone.done, { kind: 'stopped' })
+    assert.deepEqual(gone.asks, [])
+    // Left between two asks: the second is not made.
+    const between = loop({ read: [null, ['a']], stopped: (asks) => asks.length >= 1 })
+    assert.deepEqual(await between.done, { kind: 'stopped' })
+    assert.deepEqual(between.asks, ['read'])
+  })
+
+  test('T-UI-075 a close while the code’s read is under way stops the loop, and the chats that the read brought do not undo it', async ({
+    assert,
+  }) => {
+    // The read began before the close and brings the chats that the close has just ended: the loop
+    // is stopped by then, so it brings no list and ends no forgetting.
+    const closing = loop({ read: [['old chat']], stopped: (asks) => asks.length >= 1 })
+    assert.deepEqual(await closing.done, { kind: 'stopped' })
+    // And in the second read, or in the visit, the same.
+    const second = loop({ read: [null, ['old chat']], stopped: (asks) => asks.length >= 2 })
+    assert.deepEqual(await second.done, { kind: 'stopped' })
+    assert.deepEqual(second.asks, ['read', 'read'])
+    const visit = loop({
+      read: [null, null],
+      visit: [['old chat']],
+      stopped: (asks) => asks.length >= 3,
+    })
+    assert.deepEqual(await visit.done, { kind: 'stopped' })
+    assert.deepEqual(visit.asks, ['read', 'read', 'visit'])
+  })
+
+  test('T-UI-075 no order makes the loop ask more than three times', async ({ assert }) => {
+    // Every combination of answers and of the moment the page goes: the loop always ends, and in three asks at most.
+    const answers: (string[] | null)[] = [null, ['a']]
+    for (const laterPage of [false, true]) {
+      for (const first of answers) {
+        for (const second of answers) {
+          for (const third of answers) {
+            for (const leaves of [1, 2, 3, 99]) {
+              const run = loop({
+                laterPage,
+                read: [first, second],
+                visit: [third],
+                stopped: (asks) => asks.length >= leaves,
+              })
+              await run.done
+              assert.isAtMost(run.asks.length, 3)
+            }
+          }
+        }
+      }
+    }
   })
 
   test('T-UI-075 the close is pressed as a send is: a 403 goes once more after one read, a second 403 is given back, and none of it says that the browser keeps no cookies', async ({

@@ -1083,7 +1083,7 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
     assert.equal(page.match(/setCloseWanted\(true\)/g)?.length, 1)
     assert.match(
       page,
-      /void loadClose\(\)\.then\(\s*\(\) => \{\s*setCloseLoading\(false\)\s*setCloseWanted\(true\)\s*setCloseOpen\(true\)\s*\},\s*\(\) => \{\s*setCloseLoading\(false\)\s*say\('close_failed', null\)\s*announce\(SAID_TEXT\.close_failed\(\), 'assertive'\)/
+      /void loadClose\(\)\.then\(\s*\(\) => \{\s*setCloseLoading\(false\)\s*setCloseWanted\(true\)\s*setCloseOpen\(true\)\s*\},\s*\(\) => \{\s*setCloseLoading\(false\)\s*sayAlone\('close_failed'\)\s*announce\(SAID_TEXT\.close_failed\(\), 'assertive'\)/
     )
     assert.include(page, 'aria-busy={closeLoading || undefined}')
     assert.include(page, 'aria-busy={loading || undefined}')
@@ -1114,14 +1114,29 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
       page,
       /function verified\(\) \{\s*heading\.current\?\.focus\(\)\s*go\(\{ type: 'reset' \}\)\s*unsay\(\)\s*void settle\(\)\s*\}/
     )
-    // It asks as `asksAfterCode` says: the refresher's read, once more, then a visit to `/messages`, or two visits on a later page.
+    // It asks as `listAfterCode` says (the refresher's read, once more, then a visit to `/messages`,
+    // or one visit on a later page), and the loop belongs to the page as it was: it stops, and says
+    // nothing, once the page is left, the address is not the list's or a close or a new code has come.
     assert.match(
       page,
-      /for \(const ask of asksAfterCode\(onLaterPage\)\) \{\s*now = await \(ask === 'read' \? refresh\.read\(\) : visitList\(\)\)\s*if \(now !== null\) break\s*\}/
+      /async function settle\(\) \{\s*generation\.current \+= 1\s*const mine = generation\.current\s*const answer = await listAfterCode\(\{\s*laterPage: onLaterPage,\s*read: \(\) => refresh\.read\(\),\s*visit: visitList,\s*stopped: \(\) => generation\.current !== mine \|\| window\.location\.pathname !== '\/messages',\s*\}\)\s*if \(answer\.kind === 'stopped'\) return/
     )
     assert.match(
       page,
-      /if \(now === null\) return\s*[\s\S]*?setForgotten\(null\)[\s\S]*?codeOpened\(now\.length\)/
+      /useEffect\(\s*\(\) => \(\) => \{\s*generation\.current \+= 1\s*\},\s*\[\]\s*\)/
+    )
+    // Only a visit ends the forgetting by itself; a read does it through the listener and its mark.
+    assert.match(page, /if \(answer\.by === 'visit'\) setForgotten\(null\)/)
+    assert.equal(page.match(/setForgotten\(null\)/g)?.length, 1)
+    // Every ask failed and the page is still there: say so, show and announce it, with a way to try again.
+    assert.match(
+      page,
+      /if \(answer\.kind === 'failed'\) \{[^}]*say\('list_failed', null\)\s*announce\(SAID_TEXT\.list_failed\(\)\)\s*return\s*\}/
+    )
+    assert.include(page, "list_failed: () => commonText('common.location.load_failed')")
+    assert.match(
+      page,
+      /said === 'list_failed' \? \(\s*<Link href="\/messages" className=\{TEXT_LINK\}>\s*\{commonText\('common\.location\.retry'\)\}\s*<\/Link>/
     )
     // Back from the email step closes them onto the button that opened them.
     assert.match(page, /if \(steps\.step === 'email'\) focusButton\.current = true/)
@@ -1130,21 +1145,28 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
     // gone it moves the focus and announces.
     assert.match(
       page,
-      /function closed\(\) \{\s*go\(\{ type: 'reset' \}\)\s*setForgotten\(refresh\.reads\(\)\)\s*say\('closed', \[\]\)\s*void refresh\.read\(\)\s*\}/
+      /function closed\(\) \{\s*generation\.current \+= 1\s*router\.clearHistory\(\)\s*go\(\{ type: 'reset' \}\)\s*setForgotten\(refresh\.reads\(\)\)\s*say\('closed', \[\]\)\s*void refresh\.read\(\)\s*\}/
     )
     assert.include(page, 'onClosed={closed}')
     assert.match(
       page,
       /afterClosed=\{\(\) => \{\s*heading\.current\?\.focus\(\)\s*announce\(SAID_TEXT\.closed\(\)\)/
     )
-    // Neither a read of its own nor a second `router.reload`: the page asks the refresher.
-    assert.notMatch(page, /router\.|readList/)
+    // Neither a read of its own nor a second `router.reload` or visit: the page asks the refresher,
+    // and its one `router` call is the history's, which the close changes (the key stays good otherwise).
+    assert.notMatch(page, /router\.(reload|visit)|readList/)
+    assert.equal(page.match(/router\./g)?.length, 1)
     // The list refresh names the props once, `can_close` among them, and the page's visit is the other use.
     const hook = code(await read('inertia/hooks/use_list_refresh.ts'))
     assert.include(hook, "const READ = ['conversations', 'next_cursor', 'can_close', 'chat']")
     assert.equal(hook.match(/router\.reload\(/g)?.length, 1)
     assert.notInclude(hook, 'readList')
     assert.include(hook, 'export function visitList()')
+    // A visit makes no visit to a page that is not the list's: it answers null, as the read does.
+    assert.match(
+      hook,
+      /export function visitList\(\)[^{]*\{\s*return new Promise\(\(resolve\) => \{\s*if \(window\.location\.pathname !== LIST_PATH\) \{\s*resolve\(null\)\s*return\s*\}/
+    )
   })
 
   test('T-SHOP-016 a page that closed the chats shows none until a read that started after the close has succeeded, and the line above the list goes with a list it does not describe', async ({
@@ -1166,7 +1188,7 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
     // The line about a list stands only against a read that came after it.
     assert.match(
       page,
-      /line !== null && read\.number > line\.mark && !lineStands\(line\.ids, idsOf\(read\.result\)\)/
+      /if \(line !== null && read\.number > line\.mark\) \{\s*if \(line\.ids === null \|\| !lineStands\(line\.ids, idsOf\(read\.result\)\)\) \{/
     )
     // The refresher's reads and the page's visit drop an error answer before it can take the page's place.
     const hook = code(await read('inertia/hooks/use_list_refresh.ts'))

@@ -85,10 +85,16 @@ export function useListRefresh() {
  * the list) and its scroll, and answers the conversations it holds, or null when it failed. The
  * guest's page makes it where a plain read cannot say what a right code opened: after two reads
  * that failed, and on a later page of the list, where the chat that the code opened, the newest, is
- * not. An error answer is dropped before it can take the page's place, as for the read above.
+ * not. An error answer is dropped before it can take the page's place, as for the read above, and
+ * a page that is no longer the list's (the guest went back or followed a link) is not visited: the
+ * answer is null, as for the read.
  */
 export function visitList(): Promise<CustomerConversation[] | null> {
   return new Promise((resolve) => {
+    if (window.location.pathname !== LIST_PATH) {
+      resolve(null)
+      return
+    }
     let found: CustomerConversation[] | null = null
     router.visit(LIST_PATH, {
       preserveState: true,

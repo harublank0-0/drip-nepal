@@ -684,16 +684,50 @@ export function codeOpened(listed: number): 'opened' | 'none' {
 }
 
 /*
- * The reads a guest's page makes, in this order, once a right code has opened chats, until one
+ * The asks a guest's page makes, in this order, once a right code has opened chats, until one
  * brings the list: the list again through the refresher, once more, then a visit to `/messages`;
  * and on a later page of the list (`?cursor=`), where a chat that the code opened, the newest, is
- * not, the visit to the first page twice. A page that reads none of them says nothing about what
- * the code did (docs/08 §2.4 "An earlier chat").
+ * not, one visit to the first page. A visit, unlike a read, is cancelled by whatever the guest
+ * presses meanwhile, and a second would then cancel that press, so there is one (docs/08 §2.4 "An
+ * earlier chat").
  */
 export type ListAsk = 'read' | 'visit'
 
 export function asksAfterCode(laterPage: boolean): readonly ListAsk[] {
-  return laterPage ? ['visit', 'visit'] : ['read', 'read', 'visit']
+  return laterPage ? ['visit'] : ['read', 'read', 'visit']
+}
+
+/*
+ * What the asks of `asksAfterCode` came to, from the first that brought the list:
+ * - `list`: the list, and the ask that brought it. Only a visit ends the page's forgetting by
+ *   itself; a read does it through the refresher's listener, with its mark, so a read that began
+ *   before a close cannot undo it;
+ * - `failed`: every ask failed while the page was still there, so the page says that the list could
+ *   not be loaded and offers to try again, since the code is used up and the guest cannot tell
+ *   that it worked;
+ * - `stopped`: the page was left or its chats were closed (`stopped`, asked before each ask and
+ *   after each answer). Nothing runs on, and an answer that came after is not used: it belongs to
+ *   a page that has moved on. The refresher's read and the visit are passed in, so these orders
+ *   run without a browser (T-UI-075).
+ */
+export type AfterCode<L> =
+  | { kind: 'list'; list: L; by: ListAsk }
+  | { kind: 'failed' }
+  | { kind: 'stopped' }
+
+export async function listAfterCode<L>(input: {
+  laterPage: boolean
+  read: () => Promise<L | null>
+  visit: () => Promise<L | null>
+  stopped: () => boolean
+}): Promise<AfterCode<L>> {
+  for (const ask of asksAfterCode(input.laterPage)) {
+    if (input.stopped()) return { kind: 'stopped' }
+    const list = await (ask === 'read' ? input.read() : input.visit())
+    if (input.stopped()) return { kind: 'stopped' }
+    if (list !== null) return { kind: 'list', list, by: ask }
+  }
+  return { kind: 'failed' }
 }
 
 /*
