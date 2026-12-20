@@ -10,11 +10,13 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
  * - The open link, `/messages/open/{token}`, is `{conversation_id}.{exp}.{sig}`, `exp` in whole
  *   epoch seconds, signed over `chat-link:v1|open|{conversation_id}|{exp}`. It lives
  *   `CHAT_LINK_DAYS` from the claim of the email (`chatLinkExpiry`), so every attempt of one email
- *   carries the same token. What it opens is the caller's rule (04a §14.8, 07 §4.6), not this file's.
+ *   carries the same token. What it opens is the caller's rule (04a §14.8, 07 §4.6), not this file's:
+ *   `verifyChatLink` hands out `expiresAt` as signed, and the caller never opens the chat for longer
+ *   than `CHAT_LINK_DAYS` from the press, whatever `exp` says.
  * - The stop link, `/messages/emails/{token}`, is `c.{conversation_id}.{sig}` for the customer's
  *   side and `s.{shop_id}.{sig}` for the shop's, signed over `chat-link:v1|stop|c|{id}` or
  *   `chat-link:v1|stop|s|{id}`. It has no expiry: an unsubscribe link that has died is worse than
- *   one that lives, and all it can do is stop the emails or start them again.
+ *   one that lives (07 §3.8 "Residuals" says what its holder can do).
  * - The signed text names the use, so an open token stops nothing and a stop token opens nothing,
  *   and the stop text names the side, so a customer's token is none for a shop.
  * - Whatever does not fit exactly is no token: IDs are in lower case, `exp` has 1 to 11 digits, the

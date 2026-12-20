@@ -70,33 +70,10 @@ test.group('T-SHOP-123 the columns of conversations', () => {
     }
   })
 
-  test('T-SHOP-123 the four columns have the types, nulls and defaults of docs/04a §14.4', async ({
+  test('T-SHOP-123 the columns of both tables, and the four new ones of conversations, have the types, nulls and defaults of docs/04a §14.4, §14.8 and §14.9', async ({
     assert,
   }) => {
-    const { rows } = await db.rawQuery(
-      `SELECT column_name, data_type, is_nullable, column_default
-         FROM information_schema.columns
-        WHERE table_schema = 'public' AND table_name = 'conversations'
-          AND column_name IN ('customer_emailed_at', 'customer_emails_stopped_at',
-                              'customer_unproved_emails', 'guest_email_proved_at')
-        ORDER BY column_name`
-    )
-    assert.deepEqual(
-      (
-        rows as {
-          column_name: string
-          data_type: string
-          is_nullable: string
-          column_default: string | null
-        }[]
-      ).map((row) => [row.column_name, row.data_type, row.is_nullable, row.column_default]),
-      [
-        ['customer_emailed_at', 'timestamp with time zone', 'YES', null],
-        ['customer_emails_stopped_at', 'timestamp with time zone', 'YES', null],
-        ['customer_unproved_emails', 'smallint', 'NO', '0'],
-        ['guest_email_proved_at', 'timestamp with time zone', 'YES', null],
-      ]
-    )
+    assert.deepEqual(await columnLines(db), COLUMNS_AFTER_UP)
   })
 
   test('T-SHOP-123 a negative customer_unproved_emails is refused by conversations_unproved_emails_check (23514)', async ({
@@ -206,31 +183,6 @@ test.group('T-SHOP-123 chat_visitor_openings', () => {
       into('chat_visitor_openings', openingValues(otherVisitorId, conversation.id)),
       'another browser, the same conversation'
     )
-  })
-
-  test('T-SHOP-123 the primary key is the ON CONFLICT target of a press, and the later expiry wins', async ({
-    assert,
-  }) => {
-    const shopId = await insertShop()
-    const conversation = await insertGuestConversation(shopId)
-    const visitorId = await insertVisitor()
-    const press = (expiresAt: string) =>
-      db.rawQuery(
-        `INSERT INTO chat_visitor_openings (visitor_id, conversation_id, expires_at)
-         VALUES (?, ?, ?::timestamptz)
-         ON CONFLICT (visitor_id, conversation_id)
-         DO UPDATE SET expires_at = GREATEST(chat_visitor_openings.expires_at, EXCLUDED.expires_at)`,
-        [visitorId, conversation.id, expiresAt]
-      )
-
-    await press('2027-01-10T10:00:00.000000Z')
-    await press('2027-01-05T10:00:00.000000Z')
-    await press('2027-01-12T10:00:00.000000Z')
-    await press('2027-01-11T10:00:00.000000Z')
-
-    const rows = await db.from('chat_visitor_openings').where('visitor_id', visitorId)
-    assert.lengthOf(rows, 1)
-    assert.equal((rows[0].expires_at as Date).toISOString(), '2027-01-12T10:00:00.000Z')
   })
 
   test('T-SHOP-123 a browser and a conversation must exist (23503), and the expiry is required (23502)', async ({
@@ -380,13 +332,14 @@ test.group('T-SHOP-123 shop_chat_emails', () => {
   })
 })
 
-// What the database says about the two roles' rights on the two tables, as `shape` reads them.
 const ROLES = ['dripnepal_app', 'dripnepal_readonly']
 const TABLES = ['chat_visitor_openings', 'shop_chat_emails']
 const PRIVILEGES = ['SELECT', 'INSERT', 'UPDATE', 'DELETE']
 
+type Querying = Pick<TransactionClientContract, 'rawQuery'>
+
 // The roles that exist: a developer's database may lack them, and then there is nothing to check.
-async function existingRoles(client: Pick<TransactionClientContract, 'rawQuery'>) {
+async function existingRoles(client: Querying) {
   const { rows } = await client.rawQuery(
     `SELECT rolname FROM pg_roles WHERE rolname IN (?, ?)`,
     ROLES
@@ -396,11 +349,7 @@ async function existingRoles(client: Pick<TransactionClientContract, 'rawQuery'>
 }
 
 // The privileges of `role` on `table` among SELECT, INSERT, UPDATE and DELETE.
-async function privilegesOf(
-  client: Pick<TransactionClientContract, 'rawQuery'>,
-  role: string,
-  table: string
-) {
+async function privilegesOf(client: Querying, role: string, table: string) {
   const granted: string[] = []
   for (const privilege of PRIVILEGES) {
     const { rows } = await client.rawQuery(`SELECT has_table_privilege(?, ?, ?) AS granted`, [
@@ -411,6 +360,30 @@ async function privilegesOf(
     if (rows[0].granted) granted.push(privilege)
   }
   return granted
+}
+
+// The lines that `sql` selects as `line`, sorted here so that the order does not depend on the
+// database's collation.
+async function lines(client: Querying, sql: string, bindings: string[] = []) {
+  const { rows } = await client.rawQuery(sql, bindings)
+  return (rows as { line: string }[]).map((row) => row.line).sort()
+}
+
+// Every column of the two new tables and the four new ones of `conversations`, as
+// `table.column: type, null or not null, default`.
+function columnLines(client: Querying) {
+  return lines(
+    client,
+    `SELECT table_name || '.' || column_name || ': ' || data_type || ', ' ||
+            CASE is_nullable WHEN 'YES' THEN 'null' ELSE 'not null' END ||
+            ', default ' || COALESCE(column_default, 'none') AS line
+       FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND (table_name IN ('chat_visitor_openings', 'shop_chat_emails')
+             OR (table_name = 'conversations'
+                 AND column_name IN ('customer_emailed_at', 'customer_emails_stopped_at',
+                                     'customer_unproved_emails', 'guest_email_proved_at')))`
+  )
 }
 
 test.group('T-SHOP-123 grants', () => {
@@ -450,15 +423,10 @@ async function run(client: TransactionClientContract, file: string, direction: '
 
 // What the catalogue says about the objects of this part, read on `client`.
 async function shape(client: TransactionClientContract) {
-  const lines = async (sql: string, bindings: string[] = []) => {
-    const { rows } = await client.rawQuery(sql, bindings)
-    // Sorted here, so the order does not depend on the database's collation.
-    return (rows as { line: string }[]).map((row) => row.line).sort()
-  }
   const tables = await lines(
+    client,
     `SELECT relname AS line FROM pg_class
-      WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND relname IN (?, ?)
-      ORDER BY 1`,
+      WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND relname IN (?, ?)`,
     TABLES
   )
   const grants: string[] = []
@@ -470,34 +438,26 @@ async function shape(client: TransactionClientContract) {
   }
   return {
     tables,
-    columns: await lines(
-      `SELECT column_name || ': ' || data_type || ', ' ||
-              CASE is_nullable WHEN 'YES' THEN 'null' ELSE 'not null' END ||
-              ', default ' || COALESCE(column_default, 'none') AS line
-         FROM information_schema.columns
-        WHERE table_schema = 'public' AND table_name = 'conversations'
-          AND column_name IN ('customer_emailed_at', 'customer_emails_stopped_at',
-                              'customer_unproved_emails', 'guest_email_proved_at')
-        ORDER BY column_name`
-    ),
+    columns: await columnLines(client),
     // The name, whether it is validated and, for a foreign key, what a delete does (c cascade, r restrict).
     constraints: await lines(
+      client,
       `SELECT conname || ' ' || CASE WHEN convalidated THEN 'valid' ELSE 'not valid' END || ' ' ||
               CASE WHEN contype = 'f' THEN confdeltype::text ELSE '-' END AS line
          FROM pg_constraint
         WHERE conname IN ('conversations_unproved_emails_check', 'chat_visitor_openings_pkey',
                           'chat_visitor_openings_visitor_fkey',
                           'chat_visitor_openings_conversation_fkey', 'shop_chat_emails_pkey',
-                          'shop_chat_emails_shop_fkey')
-        ORDER BY conname`
+                          'shop_chat_emails_shop_fkey')`
     ),
     indexes: await lines(
+      client,
       `SELECT indexname AS line FROM pg_indexes
         WHERE indexname IN ('chat_visitor_openings_conversation_idx', 'chat_visitor_openings_pkey',
-                            'shop_chat_emails_pkey')
-        ORDER BY 1`
+                            'shop_chat_emails_pkey')`
     ),
     triggers: await lines(
+      client,
       `SELECT tgname AS line FROM pg_trigger
         WHERE tgname = 'shop_chat_emails_set_updated_at' AND NOT tgisinternal`
     ),
@@ -506,10 +466,19 @@ async function shape(client: TransactionClientContract) {
 }
 
 const COLUMNS_AFTER_UP = [
-  'customer_emailed_at: timestamp with time zone, null, default none',
-  'customer_emails_stopped_at: timestamp with time zone, null, default none',
-  'customer_unproved_emails: smallint, not null, default 0',
-  'guest_email_proved_at: timestamp with time zone, null, default none',
+  'chat_visitor_openings.conversation_id: uuid, not null, default none',
+  'chat_visitor_openings.created_at: timestamp with time zone, not null, default now()',
+  'chat_visitor_openings.expires_at: timestamp with time zone, not null, default none',
+  'chat_visitor_openings.visitor_id: uuid, not null, default none',
+  'conversations.customer_emailed_at: timestamp with time zone, null, default none',
+  'conversations.customer_emails_stopped_at: timestamp with time zone, null, default none',
+  'conversations.customer_unproved_emails: smallint, not null, default 0',
+  'conversations.guest_email_proved_at: timestamp with time zone, null, default none',
+  'shop_chat_emails.created_at: timestamp with time zone, not null, default now()',
+  'shop_chat_emails.emailed_at: timestamp with time zone, null, default none',
+  'shop_chat_emails.shop_id: uuid, not null, default none',
+  'shop_chat_emails.stopped_at: timestamp with time zone, null, default none',
+  'shop_chat_emails.updated_at: timestamp with time zone, not null, default now()',
 ]
 const CONSTRAINTS_AFTER_UP = [
   'chat_visitor_openings_conversation_fkey valid c',
@@ -523,7 +492,7 @@ const CONSTRAINTS_AFTER_UP = [
 // The shape of the database with this part's files applied, as `shape` reads it.
 function assertShape(assert: Assert, found: Awaited<ReturnType<typeof shape>>, roles: string[]) {
   assert.deepEqual(found.tables, TABLES, 'both tables exist')
-  assert.deepEqual(found.columns, COLUMNS_AFTER_UP, 'the four columns exist')
+  assert.deepEqual(found.columns, COLUMNS_AFTER_UP, 'the columns exist, as 04a has them')
   assert.deepEqual(found.constraints, CONSTRAINTS_AFTER_UP, 'the constraints exist, validated')
   assert.deepEqual(found.indexes, [
     'chat_visitor_openings_conversation_idx',
@@ -570,12 +539,26 @@ test.group('T-SHOP-123 migrations run down and up', () => {
       }
       const down = await shape(migrator)
       assert.deepEqual(down.tables, [], 'down drops both tables')
-      assert.deepEqual(down.columns, [], 'down drops the four columns')
+      assert.deepEqual(
+        down.columns,
+        [],
+        'down drops the columns of both tables and the four of conversations'
+      )
       assert.deepEqual(down.constraints, [], 'down drops the constraints')
       assert.deepEqual(down.indexes, [], 'down drops the indexes')
       assert.deepEqual(down.triggers, [], 'down drops the trigger')
 
-      for (const file of MIGRATIONS) await run(migrator, file, 'up')
+      for (const file of MIGRATIONS) {
+        await run(migrator, file, 'up')
+        if (file.endsWith('_alter_conversations_waiting_emails')) {
+          const added = await shape(migrator)
+          assert.deepEqual(
+            added.constraints,
+            ['conversations_unproved_emails_check not valid -'],
+            'the first file adds the check NOT VALID, and the second validates it'
+          )
+        }
+      }
       const up = await shape(migrator)
       assertShape(assert, up, roles)
       assert.deepEqual(up, before, 'up after down gives the shape it started with')

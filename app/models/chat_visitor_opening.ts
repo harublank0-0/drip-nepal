@@ -7,9 +7,9 @@ import Conversation from './conversation.js'
 /*
  * docs/04a §14.8 (messaging, proposed; chat part C4). One conversation that a link in an email has
  * opened in a guest browser. The table has a composite primary key, so no code reads or writes a
- * row through this model (docs/04 §2.15): the press inserts with the query builder and the one
- * ownership rule reads the rows in the statement that finds the browser. The model holds the two
- * relations only, as `ChatEmailCode` does.
+ * row through this model (docs/04 §2.15): the press inserts with the query builder, and the read
+ * that finds the browser brings the IDs of its rows. The model holds the two relations only, as
+ * `ChatEmailCode` does.
  */
 export default class ChatVisitorOpening extends ChatVisitorOpeningSchema {
   @belongsTo(() => ChatVisitor, { foreignKey: 'visitorId' })

@@ -198,18 +198,15 @@ test.group('T-SEC-048 the signed open link', () => {
       { name: 'padded base64', token: () => `${openToken()}=` },
       { name: 'a signature one character short', token: () => openToken().slice(0, -1) },
       {
+        // The key has signed it, so only the shape rule can refuse it.
         name: 'an expiry that is not digits',
-        token: () => {
-          const { first, signature } = partsOf(openToken())
-          return `${first}.17x4.${signature}`
-        },
+        token: () => `${CONVERSATION}.17x4.${hmac(`chat-link:v1|open|${CONVERSATION}|17x4`)}`,
       },
       {
-        name: 'a negative expiry',
-        token: () => {
-          const { first, signature } = partsOf(openToken())
-          return `${first}.-${EXP}.${signature}`
-        },
+        // An Invalid Date gives the expiry `NaN`, which no clock passes: without the shape rule the
+        // token would never expire.
+        name: 'an expiry that is not a number, signed from an Invalid Date',
+        token: () => signChatLink(KEY, CONVERSATION, new Date(Number.NaN)),
       },
       {
         name: 'an expiry of 12 digits',
@@ -346,12 +343,13 @@ test.group('T-SEC-048 the signed stop link', () => {
     .with([
       { name: 'empty', token: () => '' },
       {
+        // The key has signed it, so only the shape rule can refuse it.
         name: 'a side that is neither c nor s',
-        token: () => `x.${CONVERSATION}.${partsOf(customerStopToken()).signature}`,
+        token: () => `x.${CONVERSATION}.${hmac(`chat-link:v1|stop|x|${CONVERSATION}`)}`,
       },
       {
         name: 'an upper-case side',
-        token: () => `C.${CONVERSATION}.${partsOf(customerStopToken()).signature}`,
+        token: () => `C.${CONVERSATION}.${hmac(`chat-link:v1|stop|C|${CONVERSATION}`)}`,
       },
       {
         name: 'no side',

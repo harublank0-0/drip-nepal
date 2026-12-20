@@ -2,6 +2,7 @@ import { test } from '@japa/runner'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
+import { hmacKeys } from '#config/crypto'
 import { envSchema } from '#start/env_schema'
 import { PUBLIC_KEY_SHA256 } from '#start/env_policy'
 
@@ -119,5 +120,61 @@ test.group('T-ARCH-024 env key validators', () => {
     assert.throws(() => envSchema.DB_POOL_MAX('DB_POOL_MAX', '0'))
     assert.throws(() => envSchema.DB_POOL_MAX('DB_POOL_MAX', '21'))
     assert.equal(envSchema.DB_POOL_MAX('DB_POOL_MAX', '8'), 8)
+  })
+})
+
+/*
+ * T-ARCH-024, the wiring of the HMAC keys: a key that the schema requires is also a key of the
+ * policy in start/env.ts, which staging and production check for a committed placeholder and for a
+ * repeat of another key (docs/07 §5.5, docs/09 §6.2), and config/crypto.ts reads each from the
+ * variable of its own name. The policy test builds its own list, so neither is proved by it.
+ */
+const HMAC_VARIABLES = Object.keys(envSchema)
+  .filter((name) => name.startsWith('HMAC_KEY_'))
+  .sort()
+
+// `chatLink` is read from `HMAC_KEY_CHAT_LINK`.
+const variableOf = (property: string) =>
+  `HMAC_KEY_${property.replaceAll(/[A-Z]/g, (letter) => `_${letter}`).toUpperCase()}`
+
+test.group('T-ARCH-024 the HMAC keys are in the policy and read from their own variables', () => {
+  test('T-ARCH-024 each HMAC_KEY_* of the schema is in the KEYS of start/env.ts, from its own variable', async ({
+    assert,
+  }) => {
+    const source = await readFile(join(process.cwd(), 'start/env.ts'), 'utf8')
+    assert.isAbove(HMAC_VARIABLES.length, 5)
+    for (const name of HMAC_VARIABLES) {
+      assert.match(
+        source,
+        new RegExp(String.raw`^\s+${name}: base64\(env\.get\('${name}'\)\),$`, 'm'),
+        `${name} is missing from the KEYS of start/env.ts, or reads another variable`
+      )
+    }
+  })
+
+  test('T-ARCH-024 hmacKeys has one member for each HMAC_KEY_*, and each holds the value of its variable in .env.test', async ({
+    assert,
+  }) => {
+    const committed = new Map<string, string>()
+    const text = await readFile(join(process.cwd(), '.env.test'), 'utf8')
+    for (const line of text.split('\n')) {
+      const match = /^(HMAC_KEY_\w+)=(.+)$/.exec(line.trim())
+      if (match) committed.set(match[1], match[2])
+    }
+
+    assert.deepEqual(Object.keys(hmacKeys).map(variableOf).sort(), HMAC_VARIABLES)
+    for (const [property, secret] of Object.entries(hmacKeys)) {
+      const name = variableOf(property)
+      const wanted = committed.get(name)
+      // Unset in .env.test: the error tracker's key.
+      if (!wanted) continue
+      assert.equal(
+        secret?.release().toString('base64'),
+        wanted,
+        `hmacKeys.${property} does not hold the value of ${name}`
+      )
+    }
+    // The values differ, so a member that reads another variable holds a value that is not its own.
+    assert.lengthOf([...new Set(committed.values())], committed.size, 'two keys share a value')
   })
 })

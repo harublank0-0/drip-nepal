@@ -3,10 +3,11 @@ import { BaseSchema } from '@adonisjs/lucid/schema'
 /*
  * Chat part C4 (docs/04a §14.8): the single conversations that a link in an
  * email has opened in a guest's browser. One row for each pair of a browser and
- * a conversation, and the row is the whole of the access the link gives: the
- * one ownership rule reads it (docs/07 §4.6 "A link in an email opens one
- * chat"). `expires_at` is the expiry the link itself carries, however late it
- * was pressed.
+ * a conversation. While nothing is written through the link, the row is all the
+ * access it gives (docs/07 §4.6 "A link in an email opens one chat"): the read
+ * that finds the browser's row brings the IDs of its rows, and the ownership
+ * rule takes them as bound values. `expires_at` is the link's own expiry, and
+ * never later than the life of a link counted from the press.
  *
  * Both foreign keys cascade (docs/04 §2.6): an opening belongs to the browser it
  * was pressed in, so a sign-in or `closeGuestChats` that deletes the browser's
