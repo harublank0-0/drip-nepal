@@ -524,7 +524,15 @@ test.group('T-NOT-008 the page of a stop link', (group) => {
       'stopped',
     ])
     const everything = JSON.stringify(page.page?.props) + page.markup
-    for (const secret of [s.chat.id, s.chat.guestEmail, 'Sita Shrestha', s.starter.token]) {
+    // The two messages of the chat are written for this test, and none of their words is on the page.
+    const words = ['Is it still in stock?', 'Is this kurta still in stock?']
+    for (const secret of [
+      s.chat.id,
+      s.chat.guestEmail,
+      'Sita Shrestha',
+      s.starter.token,
+      ...words,
+    ]) {
       assert.notInclude(everything, secret)
     }
   })
@@ -771,8 +779,11 @@ test.group('T-NOT-008 the press on a stop link', (group) => {
     assert.equal(await statusOf(press(bare, null, link, true)), 200)
     assert.equal(await pointsOf('chat_guest_ip', clientNetwork(bare.ip)), 1)
 
+    // A customer whose browser also holds a known guest cookie: the cookie is not even read.
     const { user, client } = await customer()
-    assert.equal(await statusOf(press(client, null, link, true)), 200)
+    const held = await chatGuest()
+    assert.equal(await statusOf(press(client, held.token, link, true)), 200)
+    assert.isNull(await pointsOf('chat_guest', held.hash.toString('hex')))
     assert.isNull(await pointsOf('chat_guest_ip', clientNetwork(client.ip)))
     assert.equal(await pointsOf('api_user', user.id), 1)
   })
@@ -843,6 +854,29 @@ test.group('T-NOT-008 the press on a stop link', (group) => {
     assert.lengthOf(await shopEvents(shopB.id), 1)
     // The customers' emails are not the shop's: they go on.
     assert.equal(await runCheck(answeredA.chat.id), 'emailed')
+  })
+
+  test('T-NOT-008 the first press of a shop makes its row, also a restart, which leaves it going, and a later stop keeps writing the one row', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    const client = await visitor()
+    assert.notExists(await shopRow(s.shop.id))
+
+    assert.equal(await statusOf(press(client, null, shopLink(s.shop.id), false)), 200)
+    const made = await shopRow(s.shop.id)
+    assert.isNotNull(made)
+    assert.isNull(made.stopped_at)
+    assert.isNull(made.emailed_at)
+    assert.isFalse(await shopStopped(s.shop.id))
+
+    // The same restart again writes nothing, and a stop then changes the one row.
+    const place = await placeOf('shop_chat_emails', 'shop_id', s.shop.id)
+    assert.equal(await statusOf(press(client, null, shopLink(s.shop.id), false)), 200)
+    assert.equal(await placeOf('shop_chat_emails', 'shop_id', s.shop.id), place)
+    assert.equal(await statusOf(press(client, null, shopLink(s.shop.id), true)), 200)
+    assert.isTrue(await shopStopped(s.shop.id))
+    assert.equal(await countOf('shop_chat_emails'), 1)
   })
 
   test('T-NOT-008 neither press changes how many emails an unproved address has had, or proves the address, and a restart gives none back', async ({
@@ -1196,7 +1230,8 @@ test.group('T-NOT-008 the tokens and the checks of a press', (group) => {
     assert.equal(refused.status, 429, refused.text)
     assert.lengthOf(chatCookies(refused), 0)
 
-    const query = await pressRaw(client, null, { token: link, stopped: true }, '?token=x')
+    // A bad query with a body that is wrong in every way: the query is refused first.
+    const query = await pressRaw(client, null, { token: bad, stopped: 'yes', extra: 1 }, '?token=x')
     assert.equal(query.status, 400, query.text)
     assert.equal(query.body.code, 'INVALID_QUERY_PARAMETER')
     const cases: [string, unknown, string[][]][] = [
@@ -1212,9 +1247,9 @@ test.group('T-NOT-008 the tokens and the checks of a press', (group) => {
       ],
       ['no token', { stopped: true }, [['token', 'required']]],
       ['an empty token', { token: '', stopped: true }, [['token', 'required']]],
-      ['no state', { token: link }, [['stopped', 'required']]],
-      ['a state that is text', { token: link, stopped: 'true' }, [['stopped', 'boolean']]],
-      ['a state that is a number', { token: link, stopped: 1 }, [['stopped', 'boolean']]],
+      ['no state', { token: bad }, [['stopped', 'required']]],
+      ['a state that is text', { token: bad, stopped: 'true' }, [['stopped', 'boolean']]],
+      ['a state that is a number', { token: bad, stopped: 1 }, [['stopped', 'boolean']]],
       [
         'a token past the longest address',
         { token: 'x'.repeat(201), stopped: true },
@@ -1243,6 +1278,55 @@ test.group('T-NOT-008 the tokens and the checks of a press', (group) => {
     assert.deepEqual(await rowsNow(), off, 'the 404 wrote nothing either')
     assert.isFalse(await stoppedOf(s.chat.id))
   })
+
+  test(
+    'T-NOT-008 an account that may not sign in, {status}, is refused first on the page and the press, its session ends, and the same link works at the next visit [07 §3.3 row 1]'
+  )
+    .with([{ status: 'suspended' }, { status: 'deactivated' }])
+    .run(async ({ assert }, { status }) => {
+      const s = await scene()
+      const token = customerLink(s.chat.id)
+      const sessionsOf = (userId: string) => db.from('sessions').where('user_id', userId)
+      const refuse = async () => {
+        const { user, client } = await customer()
+        await db
+          .from('users')
+          .where('id', user.id)
+          .update(
+            status === 'deactivated'
+              ? { status, deletion_requested_at: db.raw('now()') }
+              : { status }
+          )
+        assert.lengthOf(await sessionsOf(user.id), 1, 'the account has a session before')
+        return { user, client }
+      }
+
+      // The page: the sign-in page, with no part of the link, and nothing of the chat is shown.
+      const reader = await refuse()
+      const redirected = await html(reader.client, pagePath(token))
+      assert.equal(redirected.status, 302)
+      assert.equal(redirected.headers.get('location'), '/login')
+      assert.isNull(redirected.page)
+      assert.lengthOf(await sessionsOf(reader.user.id), 0, 'the session ended')
+      const next = await html(reader.client, pagePath(token))
+      assert.equal(next.status, 200)
+      assert.deepEqual(ownProps(next.page), { ...known('customer', s.shop.name), seo: SEO })
+      assert.isNull(next.page?.props.user)
+
+      // The press: 403, nothing stops, and after a visit that brings the new session's token it works.
+      const presser = await refuse()
+      const refused = await press(presser.client, null, token, true)
+      assert.equal(refused.status, 403, refused.text)
+      assert.equal(refused.body.code, 'ACCOUNT_SUSPENDED')
+      assert.isFalse(await stoppedOf(s.chat.id))
+      assert.lengthOf(await sessionsOf(presser.user.id), 0, 'the session ended')
+      const visit = await html(presser.client, pagePath(token))
+      assert.equal(visit.status, 200)
+      const later = await press(presser.client, null, token, true)
+      assert.equal(later.status, 200, later.text)
+      assert.deepEqual(later.body, { data: { stopped: true } })
+      assert.isTrue(await stoppedOf(s.chat.id))
+    })
 
   test('T-NOT-008 no log line of the page, a press or a refusal holds a token, the cookie’s token, the address or the name', async ({
     assert,

@@ -3,8 +3,11 @@ import { test } from '@japa/runner'
 import type { Assert } from '@japa/assert'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import { hmacKeys } from '#config/crypto'
 import { UserFactory } from '#database/factories/user_factory'
+import { setChatEmails } from '#modules/messaging/actions/set_chat_emails'
 import { checkMessageWaiting, type WaitingOutcome } from '#modules/messaging/jobs/message_waiting'
+import { messagesWaitingEmail, replyWaitingEmail, signStopLink } from '#modules/messaging/queries'
 import {
   accountWrites,
   ageChat,
@@ -58,6 +61,19 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  *   and not two, for two guest chats and for a guest's chat against the chat of an account whose
  *   email is not verified;
  * - a check against a move into an account sends to whichever side holds the chat.
+ *
+ * The second group, T-NOT-008 (docs/06 §13.8 "Stopping the emails"; 04a §14.4 "Locks", §14.9), holds
+ * the press on a stop link, `setChatEmails`, against the claim of an email in the same way: a press
+ * takes one row and no more, and what each then holds is the stop and the claim, neither
+ * overwritten by the other.
+ *
+ * - two presses on a shop whose first email is being claimed, its row made and not committed, both
+ *   wait for it and end in one row, stopped, with the claim kept; the same for a row that exists
+ *   while its claim is held, where the email that was claimed is then found stopped;
+ * - a press that waits for the conversation's row while the real check holds it, which waits for
+ *   the address: the email is claimed and kept, and the stop is set after it, so the email that
+ *   went out is found stopped and the next message is the first to lead to another;
+ * - a check that waits for a stop that is being written ends as `stopped` and claims nothing.
  *
  * Each test builds its own shop and deletes what it committed, jobs included, which have no worker.
  */
@@ -479,6 +495,193 @@ test.group('T-NOT-006 the races of the check of a reply email', (group) => {
           'side',
         ])
       }
+    } finally {
+      await removeRound(round)
+    }
+  })
+})
+
+// The stop token of a shop or of a chat, as the emails sign it.
+const shopStop = (shopId: string) =>
+  signStopLink(hmacKeys.chatLink.release(), { side: 'shop', shopId })
+const chatStop = (conversationId: string) =>
+  signStopLink(hmacKeys.chatLink.release(), { side: 'customer', conversationId })
+
+// A stored time as the event of a claim carries it: UTC, with microseconds.
+const CLAIMED_AT = `to_char(emailed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at`
+
+test.group('T-NOT-008 the races of the stop of a reply email', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+    // The check reads the switch, uncached, and the committed value is what it sees. The value
+    // that was there comes back at the end.
+    const found = await db.from('platform_settings').where('key', 'chat_enabled').first()
+    await setSetting('chat_enabled', true)
+    return async () => {
+      await setSetting('chat_enabled', found ? found.value : false)
+    }
+  })
+
+  test('T-NOT-008 two presses of Stop on a shop whose first email is being claimed both wait for its row, and end in one row, stopped, with the claim kept and no deadlock', async ({
+    assert,
+  }) => {
+    const round = await newRound()
+    try {
+      const { shopId } = round.shop
+      const token = shopStop(shopId)
+      assert.lengthOf(await db.from('shop_chat_emails').where('shop_id', shopId), 0)
+
+      // The first claim of the shop: its row is made, with the time of the email, and not committed.
+      let claimed = ''
+      const answers = await holdWhile(
+        async (holder) => {
+          const made = await holder.rawQuery(
+            `INSERT INTO shop_chat_emails (shop_id, emailed_at) VALUES (?, clock_timestamp())
+          RETURNING ${CLAIMED_AT}`,
+            [shopId]
+          )
+          claimed = made.rows[0].at as string
+        },
+        [token, token].map((stop) => ({
+          start: () => settled(setChatEmails({ token: stop, stopped: true })),
+          relation: 'shop_chat_emails',
+        }))
+      )
+      for (const [index, answer] of answers.entries()) {
+        const value = valueOf<{ stopped: boolean }>(assert, answer, `press ${index + 1}`)
+        assert.deepEqual(value, { stopped: true })
+      }
+      assert.lengthOf(await db.from('shop_chat_emails').where('shop_id', shopId), 1)
+      const row = await db.rawQuery(
+        `SELECT stopped_at IS NOT NULL AS stopped, emailed_at = ?::timestamptz AS kept
+           FROM shop_chat_emails WHERE shop_id = ?`,
+        [claimed, shopId]
+      )
+      assert.isTrue(row.rows[0].stopped, 'the stop was set on the row the claim made')
+      assert.isTrue(row.rows[0].kept, 'and the claim was not overwritten')
+    } finally {
+      await removeRound(round)
+    }
+  })
+
+  test('T-NOT-008 a press on a shop whose row exists waits while a claim holds it, and then the stop and the claim are both there: the email that was claimed is found stopped, and starting again finds it waiting', async ({
+    assert,
+  }) => {
+    const round = await newRound()
+    try {
+      const { shopId } = round.shop
+      await askedGuest(round)
+      await db.table('shop_chat_emails').insert({ shop_id: shopId })
+
+      let claimed = ''
+      const answers = await holdWhile(
+        async (holder) => {
+          const made = await holder.rawQuery(
+            `UPDATE shop_chat_emails SET emailed_at = clock_timestamp() WHERE shop_id = ?
+          RETURNING ${CLAIMED_AT}`,
+            [shopId]
+          )
+          claimed = made.rows[0].at as string
+        },
+        [
+          {
+            start: () => settled(setChatEmails({ token: shopStop(shopId), stopped: true })),
+            relation: 'shop_chat_emails',
+          },
+        ]
+      )
+      assert.deepEqual(valueOf<{ stopped: boolean }>(assert, answers[0], 'the press'), {
+        stopped: true,
+      })
+      const row = await db.rawQuery(
+        `SELECT stopped_at IS NOT NULL AS stopped, emailed_at = ?::timestamptz AS kept
+           FROM shop_chat_emails WHERE shop_id = ?`,
+        [claimed, shopId]
+      )
+      assert.isTrue(row.rows[0].stopped)
+      assert.isTrue(row.rows[0].kept)
+      // What the dispatch and the send of the claimed email read.
+      const stopped = await messagesWaitingEmail(shopId, claimed)
+      assert.equal(stopped.count, 1)
+      assert.isFalse(stopped.waiting, 'the stop reaches the email that was claimed')
+      // The control: with the stop lifted, the same claim waits.
+      await setChatEmails({ token: shopStop(shopId), stopped: false })
+      const restarted = await messagesWaitingEmail(shopId, claimed)
+      assert.isTrue(restarted.waiting)
+    } finally {
+      await removeRound(round)
+    }
+  })
+
+  test('T-NOT-008 a press that waits for the conversation’s row while the check holds it ends after the claim: the email is claimed and kept, the stop is set, and the claimed email is found stopped', async ({
+    assert,
+  }) => {
+    const round = await newRound()
+    try {
+      const email = freshEmail()
+      const chatId = await answeredGuest(round, { guest_email: email })
+      await takeCheck(chatId, 'customer')
+
+      // The check holds the conversation and waits for the address; the press then waits for the conversation.
+      const answers = await holdWhile(holdAddress(email), [
+        {
+          start: () => settled(checkMessageWaiting(chatId, 'customer', null)),
+          relation: 'pg_advisory_xact_lock',
+        },
+        {
+          start: () => settled(setChatEmails({ token: chatStop(chatId), stopped: true })),
+          relation: 'conversations',
+        },
+      ])
+      assert.equal(valueOf<WaitingOutcome>(assert, answers[0], 'the check'), 'emailed')
+      assert.deepEqual(valueOf<{ stopped: boolean }>(assert, answers[1], 'the press'), {
+        stopped: true,
+      })
+
+      const row = await rowOf(chatId)
+      assert.isNotNull(row.customer_emails_stopped_at, 'the stop is set')
+      assert.isNotNull(row.customer_emailed_at, 'the claim is kept')
+      assert.equal(row.customer_unproved_emails, 1, 'and so is its count')
+      const events = await replyEventsOf(chatId)
+      assert.lengthOf(events, 1)
+      const claimed = await replyWaitingEmail(chatId, events[0].claimed_at)
+      assert.isFalse(claimed!.waiting, 'the email that went out is found stopped')
+
+      // The control: with the stop lifted, the same claim waits, so the stop is what said no.
+      await setChatEmails({ token: chatStop(chatId), stopped: false })
+      const lifted = await replyWaitingEmail(chatId, events[0].claimed_at)
+      assert.isTrue(lifted!.waiting)
+    } finally {
+      await removeRound(round)
+    }
+  })
+
+  test('T-NOT-008 a check that waits for the conversation’s row while a stop is being written ends as stopped, and claims nothing', async ({
+    assert,
+  }) => {
+    const round = await newRound()
+    try {
+      const chatId = await answeredGuest(round)
+      await takeCheck(chatId, 'customer')
+
+      const answers = await holdWhile(
+        (holder) =>
+          holder.rawQuery(
+            'UPDATE conversations SET customer_emails_stopped_at = now() WHERE id = ?',
+            [chatId]
+          ),
+        [
+          {
+            start: () => settled(checkMessageWaiting(chatId, 'customer', null)),
+            relation: 'conversations',
+          },
+        ]
+      )
+      assert.equal(valueOf<WaitingOutcome>(assert, answers[0], 'the check'), 'stopped')
+      const row = await rowOf(chatId)
+      assert.isNull(row.customer_emailed_at)
+      assert.equal(row.customer_unproved_emails, 0)
+      assert.lengthOf(await replyEventsOf(chatId), 0)
     } finally {
       await removeRound(round)
     }

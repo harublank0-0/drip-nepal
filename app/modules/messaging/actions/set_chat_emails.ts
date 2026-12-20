@@ -25,8 +25,9 @@ import { verifyStopLink } from '#modules/messaging/domain/chat_link'
  * through its foreign key too, which no chat transaction ever locks any stronger (04a §14.4). The
  * check of a reply email takes the conversation and then the shop's row. A press holds neither
  * while it waits for the other, since it takes one row only, so the two cannot wait for each
- * other. A press that finds the state it asks for writes nothing: the first time of a stop stays,
- * and a repeat is one state (06 §7.7, not ⚷). The statement also answers whether the conversation
+ * other. A press that finds the state it asks for writes nothing, but for a shop's first press,
+ * which makes its row (04a §14.9): the first time of a stop stays, and a repeat is one state
+ * (06 §7.7, not ⚷). The statement also answers whether the conversation
  * or the shop exists at all, so a token for one that is gone is the 404 of any unknown token.
  *
  * Nothing but the state is changed: no message, no read time, no `customer_emailed_at` or

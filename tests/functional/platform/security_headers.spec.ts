@@ -155,7 +155,7 @@ test.group('T-SEC-035 browser headers on every answer', () => {
 // A token of no kind: it opens nothing, and its page is a token page all the same.
 const TOKEN = 'a-token-that-opens-nothing'
 
-type Visit = { label: string; status?: number; path: () => string | Promise<string> }
+type Visit = { label: string; status: number; path: () => string | Promise<string> }
 
 const TOKEN_VISITS: Visit[] = [
   { label: 'the link of a chat’s email', status: 200, path: () => `/messages/open/${TOKEN}` },
@@ -193,7 +193,7 @@ test.group('T-SEC-035 no page whose address holds a token reports it', () => {
     .with(TOKEN_VISITS)
     .run(async ({ assert }, { path, status }) => {
       const response = await visitReporting(await path())
-      if (status !== undefined) assert.equal(response.status, status)
+      assert.equal(response.status, status)
       // Also the answers that no controller wrote: a 404 under a token's page, and a redirect.
       assert.equal(response.headers.get('referrer-policy'), 'no-referrer')
       const enforcedHeader = response.headers.get('content-security-policy')

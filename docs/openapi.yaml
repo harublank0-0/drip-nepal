@@ -8753,7 +8753,9 @@ paths:
         approval. The press on the page of the stop link in a reply email. Actor: anyone who holds
         the link, signed in as anybody or as nobody; the route is outside the `auth` group and asks
         neither for a signed-in user nor for a known guest browser, and a stale sign-in goes on as
-        a guest's (07 §3.3). Checks, in this order: the call limit (a guest's `chat_guest`, or
+        a guest's (07 §3.3). The one exception is an account that may not sign in (suspended or
+        deactivated): its session ends first and the press is 403 `ACCOUNT_SUSPENDED` (07 §3.3 row
+        1), and the same link works at the next visit. Checks, in this order: the call limit (a guest's `chat_guest`, or
         `chat_guest_ip` when no browser is known; a signed-in user's `api_user`; 06 §9.1); the
         query (400) and the body (422); then the token. There is no chat switch, so it answers
         while `chat_enabled` (proposed) is off, and no cookie is asked for or set. One same 404
@@ -8768,8 +8770,8 @@ paths:
         contact address together, and the customers' emails are not touched. A check that waits
         finds the emails stopped, and an email already queued fails as `superseded`. Starting
         them again sends nothing by itself: the next message does. A press that finds the state it
-        asks for writes nothing. No count of the emails to an unproved address and no proof of an
-        address changes. No signal, no email, no audit row. The same token never expires (07 §3.8
+        asks for writes nothing, but for a shop's first press, which makes its row (04a §14.9).
+        No count of the emails to an unproved address and no proof of an address changes. No signal, no email, no audit row. The same token never expires (07 §3.8
         "Residuals" says what its holder can do). Not ⚷: a repeat is one state (06 §7.7).
         T-NOT-008. Release R1, from the single-seller launch (chat part C4).
       x-release: R1 (R1-S chat part C4)

@@ -39,7 +39,9 @@ import { assertKnownMembers } from '#validators/support/strict_keys'
  * `setChatEmails` (docs/06 §13.8 "Stopping the emails"; 07 §3.8; 02 J-21, J-22; chat part C4), the
  * press on the stop page, is on the same route group and a guest token route too. It needs no
  * caller and no chat switch, so it answers while chat is off, signed out, signed in as anybody and
- * with any cookie or none, and it sets none. In this order: the call limit (429: as above), the
+ * with any cookie or none, and it sets none. An account that may not sign in (suspended or
+ * deactivated) is the one exception: its session ends first and the press is 403
+ * `ACCOUNT_SUSPENDED` (07 §3.3 row 1), and the same link works at the next visit. In this order: the call limit (429: as above), the
  * query string (400) and the members (422), then the action: the stop link and the conversation or
  * shop it names (404, one answer for every reason). The answer is 200 `{ data: { stopped } }`.
  * A refusal changes nothing.

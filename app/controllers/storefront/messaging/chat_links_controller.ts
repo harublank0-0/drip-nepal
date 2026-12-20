@@ -6,6 +6,7 @@ import {
   chatLinkTarget,
   verifyChatLink,
   verifyStopLink,
+  type ChatEmailsState,
   type ChatLinkTarget,
 } from '#modules/messaging/queries'
 import { chatEnabled } from '#modules/platform/settings'
@@ -29,8 +30,10 @@ import { chatEnabled } from '#modules/platform/settings'
  *
  * The page of the stop link in either reply email, `/messages/emails/{token}` (docs/08 §3.1; 06
  * §13.8 "Stopping the emails"; 07 §3.8; T-NOT-008), is `emails`. It is for everyone, signed in as
- * anybody or as nobody, writes no row, sets no cookie and has the headers of the page above. It
- * asks no chat switch, since stopping works while chat is off. Its props are `state`, `known` for a
+ * anybody or as nobody, writes no row, sets no cookie and has the headers of the page above. The
+ * one exception is an account that may not sign in (suspended or deactivated): its session ends
+ * first and it is sent to `/login` with no part of the link (07 §3.3 row 1), and the same link
+ * works at the next visit. It asks no chat switch, since stopping works while chat is off. Its props are `state`, `known` for a
  * token that verifies for a conversation or a shop that exists, else `not_open`, with `side`
  * (`customer` or `shop`), `shop_name` and `stopped`; `not_open` has none of them, so a link that is
  * none of ours learns nothing. For the shop's side the page names the shop and no chat or customer.
@@ -46,7 +49,7 @@ function renderLink(ctx: HttpContext, state: ChatLinkState, shopName: string | n
 }
 
 // What `emails` renders: what the token names, or nothing for a token that names none.
-type ChatEmailsView = { side: 'customer' | 'shop'; shopName: string; stopped: boolean }
+type ChatEmailsView = ChatEmailsState & { side: 'customer' | 'shop' }
 
 function renderEmails(ctx: HttpContext, view: ChatEmailsView | null) {
   return ctx.inertia.render('storefront/chat_emails', {
