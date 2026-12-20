@@ -39,7 +39,8 @@ import { ListPages } from '~/components/chat/list_pages'
  *
  * What is its own, in this order below the list: "Continue an earlier chat", whose press loads the
  * email and code steps (`ContinueChat`, with the form library) and then shows them in its place,
- * "Back" from the first step closing them and giving the focus back to the button; the line
+ * "Back" from the first step closing them, forgetting the email and giving the focus back to the
+ * button; the line
  * "Chats in your account show once you sign in." with its link; and, while `can_close` is true,
  * "Close my chats on this device", whose press loads the confirmation (`CloseChatsDialog`) and
  * then opens it, so the page carries neither until then (T-UI-012) and a chunk that does not load
@@ -78,14 +79,15 @@ const ContinueChat = lazy(() => loadSteps().then((module) => ({ default: module.
 const loadClose = () => import('~/components/chat/close_chats_dialog')
 const CloseChatsDialog = lazy(loadClose)
 
-// What the page says above its list: after a right code, after a close, when the confirmation did
-// not load, or when a right code could be followed by no read.
-type Said = 'opened' | 'none' | 'closed' | 'close_failed' | 'list_failed'
+// What the page says above its list: after a right code, after a close, when the steps or the
+// confirmation did not load, or when a right code could be followed by no read.
+type Said = 'opened' | 'none' | 'closed' | 'steps_failed' | 'close_failed' | 'list_failed'
 
 const SAID_TEXT: Record<Said, () => string> = {
   opened: () => t('chat.code.opened'),
   none: () => t('chat.code.none'),
   closed: () => t('chat.close.done'),
+  steps_failed: () => commonText('common.chat.open_failed'),
   close_failed: () => t('chat.close.failed'),
   list_failed: () => commonText('common.location.load_failed'),
 }
@@ -209,15 +211,21 @@ export default function GuestMessages({
       },
       () => {
         setLoading(false)
-        announce(commonText('common.chat.open_failed'), 'assertive')
+        sayAlone('steps_failed')
+        announce(SAID_TEXT.steps_failed(), 'assertive')
       }
     )
   }
 
-  // From the code step Back is the email step; from the email step it closes them.
+  // From the code step Back is the email step. From the email step it closes the steps, which then
+  // forget the address: the page stays open, and the next person at a borrowed device must not find it.
   function back() {
-    if (steps.step === 'email') focusButton.current = true
-    go({ type: 'back' })
+    if (steps.step !== 'email') {
+      go({ type: 'back' })
+      return
+    }
+    focusButton.current = true
+    go({ type: 'reset' })
   }
 
   // The right code: the steps close and forget the email, the heading has the focus, and the page reads what the code opened.

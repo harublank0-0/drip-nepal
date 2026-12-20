@@ -161,9 +161,9 @@ export function heldOf(draft: string, attempt: Attempt | null, unanswered = fals
 
 /*
  * What happened in the window that the launcher learns even when the window has closed, since a
- * request outlives it: a message was sent, or a start was answered. A later part adds "the chats
- * changed" (a message sent, a read mark, a code that opened chats) here, to the launcher's one
- * handler, and builds nothing else around it.
+ * request outlives it: a message was sent, or a start was answered. That the chats changed (a
+ * message sent, a read mark, a code that opened chats) goes to the launcher by a callback of its
+ * own, `onChats`, whose rules are `createChatReads` (`shared/ui/chat_reads.ts`).
  */
 export type WindowChange =
   | { kind: 'sent'; attemptId: string; sentDraft: string }

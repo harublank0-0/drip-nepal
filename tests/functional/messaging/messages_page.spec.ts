@@ -1077,6 +1077,16 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
       page,
       /void loadSteps\(\)\.then\(\s*\(\) => \{\s*setLoading\(false\)\s*go\(\{ type: 'to_email' \}\)/
     )
+    // A chunk of the steps that is gone is shown as a line and announced, not announced alone.
+    assert.match(
+      page,
+      /\(\) => \{\s*setLoading\(false\)\s*sayAlone\('steps_failed'\)\s*announce\(SAID_TEXT\.steps_failed\(\), 'assertive'\)/
+    )
+    // Back from the email step closes the steps and forgets the address: the page may be handed on.
+    assert.match(
+      page,
+      /function back\(\) \{\s*if \(steps\.step !== 'email'\) \{\s*go\(\{ type: 'back' \}\)\s*return\s*\}\s*focusButton\.current = true\s*go\(\{ type: 'reset' \}\)\s*\}/
+    )
     // So is the confirmation: it is rendered (`closeWanted`) only by the callback of the load, and a
     // chunk that is gone is announced and shown, with the page as it was, where a lazy component
     // that failed to load would throw while rendering and take the page away.

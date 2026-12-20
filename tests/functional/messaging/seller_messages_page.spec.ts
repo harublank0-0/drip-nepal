@@ -1072,8 +1072,7 @@ test.group('T-SHOP-017 the sources of the seller Messages page', () => {
       /\{name\}<\/span>\s*\{row\.customer\.is_guest \? <GuestTag \/> : null\}\s*\{row\.unread \? <span className="sr-only">/
     )
     assert.notInclude(row, 'aria-label')
-    // The tags wrap under the name when they do not fit, and the name keeps a width of its own: two tags
-    // beside it left "Sita" as "S…" at 320 px.
+    // The tags wrap under the name when they do not fit beside it: two tags left "Sita" as "S…" at 320 px.
     assert.match(row, /flex min-w-0 flex-wrap items-baseline/)
     assert.match(row, /<span className="max-w-full truncate text-sm font-semibold">\{name\}/)
 
