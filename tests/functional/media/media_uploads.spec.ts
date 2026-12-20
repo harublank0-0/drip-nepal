@@ -7,6 +7,7 @@ import { fields, world, type World } from '#tests/support/catalog'
 import { signIn, send } from '#tests/support/courier_http'
 import { queued, useJobBoss } from '#tests/support/jobs'
 import { fakeObjectStorage, type MemoryObjectStorage } from '#tests/support/object_storage'
+import { insertChatImage } from '#tests/support/schema_rows'
 import { addMember, setShopStatus } from '#tests/support/shops'
 
 /*
@@ -28,7 +29,9 @@ import { addMember, setShopStatus } from '#tests/support/shops'
  *   one above 10 MB, of another type or with an ETag the column cannot hold
  *   is `rejected` with a reason and deleted, with no job (200), also when
  *   the delete fails; a second finish is 409 `INVALID_STATE_TRANSITION`; an
- *   asset of a kind R1-S does not offer is 403.
+ *   asset of a kind R1-S does not offer is 403. A chat photo is not uploaded
+ *   here (chat part C5): its kind is 422 to create, and its ID 403 to finish
+ *   and to read, the owner's included.
  * - T-SEC-001: another shop's asset, an unknown one or a non-UUID is 404
  *   and changes nothing.
  * - T-SEC-003: `shop_id` or any other member is `unknown_field`; the finish
@@ -41,6 +44,8 @@ import { addMember, setShopStatus } from '#tests/support/shops'
 const uploadsPath = (w: World) => `/api/v1/seller/shops/${w.shop.slug}/media/uploads`
 const completePath = (w: World, id: string) =>
   `/api/v1/seller/shops/${w.shop.slug}/media/${id}/complete`
+
+const statusPath = (w: World, id: string) => `/api/v1/seller/shops/${w.shop.slug}/media/${id}`
 
 const image = (overrides: Record<string, unknown> = {}) => ({
   kind: 'product_image',
@@ -150,6 +155,7 @@ test.group('T-MED-004 createMediaUpload and completeMediaUpload', (group) => {
     const cases: [unknown, [string, string]][] = [
       [image({ kind: 'shop_logo' }), ['kind', 'enum']],
       [image({ kind: 'kyc_document' }), ['kind', 'enum']],
+      [image({ kind: 'chat_image' }), ['kind', 'enum']],
       [image({ mime: 'image/gif' }), ['mime', 'enum']],
       [image({ mime: 'application/pdf' }), ['mime', 'enum']],
       [image({ bytes: 0 }), ['bytes', 'min']],
@@ -269,6 +275,25 @@ test.group('T-MED-004 createMediaUpload and completeMediaUpload', (group) => {
     assert.equal(response.status, 403)
     assert.equal(response.body.code, 'FORBIDDEN')
     const row = await assetRow(logo.id)
+    assert.equal(row.status, 'pending_upload')
+    assert.lengthOf(storage.fake.contexts, 0, 'the store is not asked')
+  })
+
+  test('T-MED-004 a chat photo of the shop is 403 to finish and to read here', async ({
+    assert,
+  }) => {
+    const w = await world()
+    const id = await insertChatImage(w.shop.shopId)
+    const editor = await signIn(await addMember(w.shop.shopId, 'catalog_editor'))
+    for (const browser of [w.owner, editor]) {
+      const finished = await complete(w, id, browser)
+      const read = await send(browser, 'GET', statusPath(w, id))
+      for (const response of [finished, read]) {
+        assert.equal(response.status, 403, response.text)
+        assert.equal(response.body.code, 'FORBIDDEN')
+      }
+    }
+    const row = await assetRow(id)
     assert.equal(row.status, 'pending_upload')
     assert.lengthOf(storage.fake.contexts, 0, 'the store is not asked')
   })
@@ -409,8 +434,6 @@ test.group('T-SEC-001 T-SEC-003 T-SEC-030 T-SEC-031 upload access', (group) => {
     assert.equal(row.status, 'pending_upload')
   })
 })
-
-const statusPath = (w: World, id: string) => `/api/v1/seller/shops/${w.shop.slug}/media/${id}`
 
 test.group('T-MED-007 getMediaUpload', (group) => {
   let storage: ReturnType<typeof fakeObjectStorage>

@@ -3,8 +3,19 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
 import { sniffImageType } from '#modules/media/domain/magic_bytes'
-import { derivedKey, finalKey, uploadKey } from '#modules/media/domain/media_keys'
-import { DERIVED_WIDTHS, derivedWidthsFor } from '#modules/media/domain/media_limits'
+import {
+  chatCopyKey,
+  chatPhotoKeys,
+  chatUploadKey,
+  derivedKey,
+  finalKey,
+  uploadKey,
+} from '#modules/media/domain/media_keys'
+import {
+  CHAT_PHOTO_SIDES,
+  DERIVED_WIDTHS,
+  derivedWidthsFor,
+} from '#modules/media/domain/media_limits'
 
 /*
  * The worker's pure rules (docs/03 §7.5, ADR-0013 decision 3, 07 TM-15;
@@ -17,6 +28,8 @@ import { DERIVED_WIDTHS, derivedWidthsFor } from '#modules/media/domain/media_li
  *   never wider than the image, and one at its own width when it is narrower than 320; the
  *   final key differs from the upload key, and the derived keys are
  *   content-addressed.
+ * - T-MED-008: a chat photo's three keys follow from its IDs, its upload key in
+ *   a folder where nothing is kept, and the sides of its two copies (chat part C5).
  */
 const bytes = (...values: number[]) => Uint8Array.from(values)
 const text = (value: string) => new TextEncoder().encode(value)
@@ -109,5 +122,23 @@ test.group('T-MED-001 derivative widths and keys', () => {
     assert.notEqual(finalKey(shop, asset), uploadKey(shop, asset))
     assert.equal(derivedKey(asset, sha, 640), `p/${asset}/${'ab'.repeat(8)}-640.webp`)
     assert.notEqual(derivedKey(asset, 'cd'.repeat(32), 640), derivedKey(asset, sha, 640))
+  })
+})
+
+test.group('T-MED-008 the keys and sides of a chat photo', () => {
+  test('T-MED-008 the upload key has a folder of its own; the copies are elsewhere', ({
+    assert,
+  }) => {
+    const shop = '01929a50-0000-7000-8000-000000000001'
+    const photo = '01929a50-0000-7000-8000-0000000000a1'
+    assert.equal(chatUploadKey(shop, photo), `chat-uploads/${shop}/${photo}`)
+    assert.equal(chatCopyKey(shop, photo, 'thumb'), `chat/${shop}/${photo}/thumb`)
+    assert.equal(chatCopyKey(shop, photo, 'full'), `chat/${shop}/${photo}/full`)
+    assert.deepEqual(chatPhotoKeys(shop, photo), [
+      `chat-uploads/${shop}/${photo}`,
+      `chat/${shop}/${photo}/thumb`,
+      `chat/${shop}/${photo}/full`,
+    ])
+    assert.deepEqual(CHAT_PHOTO_SIDES, { thumb: 480, full: 1600 })
   })
 })

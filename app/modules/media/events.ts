@@ -4,12 +4,13 @@
  * `sendJob`.
  *
  * - `media.process_upload`: validates one uploaded original and writes its
- *   derivatives (ADR-0013 decision 3; `jobs/process_upload.ts`). Sent by
+ *   derivatives (ADR-0013 decision 3; `jobs/process_upload.ts`), or the two
+ *   private copies of a chat photo (chat part C5). Sent by
  *   `completeMediaUpload` in the transaction that moves the asset to
  *   `processing`; the worker runs one at a time.
  * - `media.cleanup_abandoned`: daily, deletes the objects of uploads never
- *   finished or rejected more than 24 hours ago (ADR-0013 decision 6;
- *   `jobs/cleanup_abandoned.ts`).
+ *   finished or rejected more than 24 hours ago (ADR-0013 decision 6), and of
+ *   chat photos past their time (chat part C5; `jobs/cleanup_abandoned.ts`).
  */
 declare module '#modules/platform/jobs' {
   interface JobPayloads {

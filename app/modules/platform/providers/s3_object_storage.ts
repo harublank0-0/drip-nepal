@@ -37,7 +37,8 @@ import { PortAdapter } from '#modules/platform/ports/port_adapter'
  *   `content-type` among its signed headers, so the browser must send the
  *   declared type or the store answers 403 (07 TM-16); `expiresAt` is the
  *   signing time plus the lifetime, exactly.
- * - `read` sends `If-Match`: a 412 is `changed`, a 404 `missing`; a
+ * - `read` sends `If-Match` when it is given one, and no condition
+ *   otherwise: a 412 is `changed`, a 404 `missing`; a
  *   `Content-Length` above `maxBytes` is `too_large` before any byte is
  *   read, and so is a body that sends more than that, whose stream is
  *   destroyed as soon as the count passes the limit, so at most one more
@@ -181,7 +182,7 @@ export class S3ObjectStorage extends PortAdapter implements ObjectStorage {
   async read(
     bucket: StorageBucket,
     key: string,
-    options: { ifMatch: string; maxBytes: number },
+    options: { ifMatch?: string; maxBytes: number },
     ctx: CallContext
   ): Promise<ReadObject> {
     this.guard('read')
@@ -192,6 +193,7 @@ export class S3ObjectStorage extends PortAdapter implements ObjectStorage {
           new GetObjectCommand({
             Bucket: this.buckets[bucket],
             Key: key,
+            // Undefined sends no header.
             IfMatch: options.ifMatch,
           }),
           { abortSignal }
@@ -347,7 +349,7 @@ export class UnconfiguredObjectStorage extends PortAdapter implements ObjectStor
   async read(
     _bucket: StorageBucket,
     _key: string,
-    _options: { ifMatch: string; maxBytes: number },
+    _options: { ifMatch?: string; maxBytes: number },
     ctx: CallContext
   ): Promise<ReadObject> {
     this.guard('read')

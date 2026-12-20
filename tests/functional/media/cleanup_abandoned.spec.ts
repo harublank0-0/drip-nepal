@@ -4,6 +4,7 @@ import { ProviderUnavailableError } from '#exceptions/provider_errors'
 import { finalKey, uploadKey } from '#modules/media/domain/media_keys'
 import { cleanupAbandoned } from '#modules/media/jobs/cleanup_abandoned'
 import { fakeObjectStorage, type MemoryObjectStorage } from '#tests/support/object_storage'
+import { insertChatImage } from '#tests/support/schema_rows'
 import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
 
 /*
@@ -16,7 +17,9 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  * `pending_upload` asset's final key is left alone, since the asset may be
  * finished and processed while the run goes. An object already gone is no error.
  * An asset whose delete fails is skipped, the others are still deleted, and
- * the run then fails; the next run deletes the skipped one.
+ * the run then fails; the next run deletes the skipped one. A chat photo
+ * (`chat_image`, chat part C5) is never taken by this rule: it has one of its
+ * own (`T-MED-008`, `chat_photos.spec.ts`).
  */
 
 type Fixture = { shop: OwnerShop; storage: MemoryObjectStorage }
@@ -116,5 +119,29 @@ test.group('T-MED-003 media.cleanup_abandoned', (group) => {
     await cleanupAbandoned(null)
     assert.equal(await statusOf(stuck.id), 'deleted')
     assert.isFalse(f.storage.has('private', stuck.key))
+  })
+
+  test('T-MED-003 a chat photo is left to its own rule, in any status and however old', async ({
+    assert,
+  }) => {
+    const photos: [string, string][] = []
+    const uploaded = { upload_etag: '"e"', upload_bytes: 2048 }
+    for (const [status, values] of [
+      ['pending_upload', {}],
+      ['rejected', { rejection_reason: 'The file is empty.' }],
+      ['processing', uploaded],
+    ] as const) {
+      // Old enough for the rule above, and with an hour left by its own.
+      const id = await insertChatImage(f.shop.shopId, {
+        status,
+        ...values,
+        created_at: db.raw(`now() - interval '90 days'`),
+        delete_after: db.raw(`now() + interval '1 hour'`),
+      })
+      photos.push([id, status])
+    }
+    await cleanupAbandoned(null)
+    for (const [id, status] of photos) assert.equal(await statusOf(id), status)
+    assert.deepEqual(f.storage.deleted, [])
   })
 })

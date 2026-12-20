@@ -5,7 +5,6 @@ import { DomainError, InvalidStateTransition } from '#exceptions/domain_error'
 import type { MediaKind } from '#modules/media/domain/media_kind'
 import { MEDIA_MAX_BYTES } from '#modules/media/domain/media_limits'
 import { mediaAssetRow, shopMediaAsset, type MediaAssetRow } from '#modules/media/queries'
-import type { Actor } from '#modules/platform/actor'
 import { sendJob } from '#modules/platform/jobs'
 import { ObjectStorage, type StoredObject } from '#modules/platform/ports/object_storage'
 import { withTx } from '#modules/platform/tx'
@@ -16,8 +15,9 @@ import { withTx } from '#modules/platform/tx'
  *
  * 1. the asset is loaded inside the shop (another shop's is 404, T-SEC-001),
  *    then `authorize` applies its kind's permission and status gate
- *    (`mediaByKind`, 07 §4.8); an asset no longer `pending_upload` is 409
- *    `INVALID_STATE_TRANSITION`;
+ *    (`mediaByKind`, 07 §4.8; for a chat photo `messaging` has found it in
+ *    the caller's own chat and refuses any other kind here, chat part C5); an
+ *    asset no longer `pending_upload` is 409 `INVALID_STATE_TRANSITION`;
  * 2. a `HEAD` of the upload key, outside any transaction (03 §8.3): no
  *    object is 409 `CONFLICT` (`upload_missing`) and writes nothing, so the
  *    seller can PUT again while the URL lasts and finish once more;
@@ -45,7 +45,7 @@ function refusalOf(asset: MediaAssetRow, stored: StoredObject): string | null {
 
 export async function completeMediaUpload(
   command: CompleteMediaUploadCommand,
-  context: { actor: Actor; authorize: (kind: MediaKind) => void }
+  context: { requestId: string | null; authorize: (kind: MediaKind) => void }
 ): Promise<MediaAssetRow> {
   const asset = await shopMediaAsset(db.connection(), command.shopId, command.mediaAssetId)
   if (!asset) throw new DomainError('NOT_FOUND')
@@ -53,7 +53,7 @@ export async function completeMediaUpload(
   if (asset.status !== 'pending_upload') throw new InvalidStateTransition(asset.status, [])
 
   const storage = await app.container.make(ObjectStorage)
-  const ctx = { requestId: context.actor.requestId, timeoutMs: 5000 }
+  const ctx = { requestId: context.requestId, timeoutMs: 5000 }
   const stored = await storage.head('private', asset.originalKey, ctx)
   if (!stored) {
     throw new DomainError('CONFLICT', {
@@ -83,7 +83,7 @@ export async function completeMediaUpload(
     if (!refusal) {
       await sendJob(trx, 'media.process_upload', {
         media_asset_id: asset.id,
-        request_id: context.actor.requestId,
+        request_id: context.requestId,
         causation_id: null,
       })
     }

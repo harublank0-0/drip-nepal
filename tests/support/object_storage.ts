@@ -14,8 +14,8 @@ import { PortAdapter } from '#modules/platform/ports/port_adapter'
  * objects in a map instead of a bucket, so a test uploads with `upload` as
  * the browser would PUT to the presigned URL (a size only, or real bytes for
  * the worker to read), and asserts what was presigned, read, written and
- * deleted. `read` honours `If-Match` and the size limit as the S3 adapter
- * does; `put` is the worker's write. Like the real adapter it extends `PortAdapter`, so a
+ * deleted. `read` honours `If-Match`, when it is given one, and the size limit as the
+ * S3 adapter does; `put` is the worker's write. Like the real adapter it extends `PortAdapter`, so a
  * call inside a `withTx` transaction throws (T-ARCH-003). `failNext` makes
  * the next calls throw, as an outage would, and `failNextOn` the next call
  * of one operation; `gateHeads(n)` holds each `head` until `n` of them wait,
@@ -148,7 +148,7 @@ export class MemoryObjectStorage extends PortAdapter implements ObjectStorage {
   async read(
     bucket: StorageBucket,
     key: string,
-    options: { ifMatch: string; maxBytes: number },
+    options: { ifMatch?: string; maxBytes: number },
     ctx: CallContext
   ): Promise<ReadObject> {
     this.guard('read')
@@ -156,7 +156,9 @@ export class MemoryObjectStorage extends PortAdapter implements ObjectStorage {
     this.reads.push(`${bucket}/${key}`)
     const stored = this.objects.get(`${bucket}/${key}`)
     if (!stored) return { outcome: 'missing' }
-    if (stored.etag !== options.ifMatch) return { outcome: 'changed' }
+    if (options.ifMatch !== undefined && stored.etag !== options.ifMatch) {
+      return { outcome: 'changed' }
+    }
     if (stored.bytes > options.maxBytes) return { outcome: 'too_large' }
     if (!stored.body) throw new Error(`MemoryObjectStorage: ${key} was uploaded without bytes`)
     return {

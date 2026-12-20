@@ -5,7 +5,8 @@
  * 10 minutes. `media_assets_bytes_check` and `media_assets_mime_check` are
  * the database's half.
  */
-import { MEDIA_UPLOAD_LIMITS } from '#shared/constants/limits'
+import type { ChatPhotoSize } from '#modules/media/domain/media_keys'
+import { CHAT_PHOTO_LIMITS, MEDIA_UPLOAD_LIMITS } from '#shared/constants/limits'
 
 // Shared with the editor's uploader (shared/constants/limits.ts; R1-S part 2g-ii).
 export const MEDIA_MAX_BYTES = MEDIA_UPLOAD_LIMITS.maxBytes
@@ -34,3 +35,20 @@ export function derivedWidthsFor(width: number): number[] {
   const widths = DERIVED_WIDTHS.filter((candidate) => candidate <= width)
   return widths.length > 0 ? widths : [width]
 }
+
+// The square, in pixels, that each copy of a chat photo fits in [Assumption A-74] (chat part C5).
+export const CHAT_PHOTO_SIDES: Record<ChatPhotoSize, number> = {
+  thumb: CHAT_PHOTO_LIMITS.thumbSide,
+  full: CHAT_PHOTO_LIMITS.longSide,
+}
+
+/*
+ * How long a chat photo that no message holds stays [Assumption A-74]
+ * (docs/04a §7.13 "Chat photos"). It can be sent for `UNUSED_PHOTO_HOURS` after
+ * its upload began (`delete_after`), and `media.cleanup_abandoned` takes it
+ * `CLEANUP_MARGIN_HOURS` after that. The margin is what keeps a send and the
+ * clean-up apart: a send decides and commits within seconds, so by the time the
+ * clean-up looks at a photo no send can still be taking it.
+ */
+export const UNUSED_PHOTO_HOURS = 24
+export const CLEANUP_MARGIN_HOURS = 1
