@@ -3824,7 +3824,7 @@ CONSTRAINT chat_visitor_openings_conversation_fkey FOREIGN KEY (conversation_id)
   REFERENCES conversations (id) ON DELETE CASCADE
 ```
 
-- **Writing one.** In the transaction that holds the browser's row and the conversation's (§14.4 "Locks"): `INSERT … ON CONFLICT (visitor_id, conversation_id) DO UPDATE SET expires_at = GREATEST(…)`, where the new end is the earlier of the link's expiry and the life of a link from now; so two presses at once leave one row, with the later end. A conversation that has an account by then gets none.
+- **Writing one.** In the transaction that holds the browser's row and the conversation's (§14.4 "Locks"): `INSERT … ON CONFLICT (visitor_id, conversation_id) DO UPDATE SET expires_at = GREATEST(…)`, where the new end is the earlier of the link's expiry and the life of a link from now; so two presses at once leave one row, with the later end. A conversation that has an account by then gets none. Neither does a link whose end has passed by the database's clock at that moment, though the application's clock still took it: the press answers 404.
 - **Reading them.** The read that finds the browser's row brings the IDs of its conversations with `expires_at > now()` in the same statement, so a page makes no query more, and the ownership rule takes them as bound values. An expired row opens nothing, whether or not it has been deleted.
 
 Rules tested by `T-SHOP-123` and, for what a row opens, `T-SEC-048` (proposed). None of the constraints is on the [06 §5.3](06-api-design.md#53-domain-errors-to-http) allowlist.
