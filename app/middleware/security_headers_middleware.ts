@@ -41,9 +41,34 @@ export const NOINDEX_PREFIXES = [
   '/mfa',
 ]
 
-export function isNoindexPath(path: string) {
-  return NOINDEX_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))
-}
+/*
+ * The pages whose address holds a live token, in the path or as `?token=` (docs/07 §3.8, TM-14): the
+ * two links of chat's emails (chat part C4), the tracking link of an order's email, and the links
+ * that confirm an email, reset a password and set up two-step verification. A CSP report names the
+ * address of its page, path and query included, and goes to the error tracker, so on these pages
+ * neither policy names a report endpoint: the token must not leave with a report. Both policies stay
+ * in force, and a violation shows in the browser's console only. Whatever answers under them, a 404
+ * or a redirect too, is treated alike.
+ *
+ * A new page that a token opens joins this list. tests/functional/platform/security_headers.spec.ts
+ * fails for a route with a `:token` parameter, or a page that an email links with `?token=`, that
+ * is not under it.
+ */
+export const TOKEN_ADDRESS_PREFIXES = [
+  '/messages/open',
+  '/messages/emails',
+  '/track/open',
+  '/verify-email',
+  '/reset-password',
+  '/mfa',
+]
+
+// Whole segments: `/track/opening` is not under `/track/open`.
+const isUnder = (prefixes: readonly string[], path: string) =>
+  prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))
+
+export const isNoindexPath = (path: string) => isUnder(NOINDEX_PREFIXES, path)
+export const isTokenAddress = (path: string) => isUnder(TOKEN_ADDRESS_PREFIXES, path)
 
 export default class SecurityHeadersMiddleware {
   async handle(ctx: HttpContext, next: NextFn) {
@@ -53,16 +78,15 @@ export default class SecurityHeadersMiddleware {
     ctx.view.share({ cspNonce: nonce })
 
     if (csp.enabled) {
-      response.header(
-        'Content-Security-Policy',
-        serializePolicy(csp.enforced, nonce, csp.reportUri)
-      )
+      // No report leaves a page whose address holds a token: it would carry the address.
+      const reportUri = isTokenAddress(ctx.request.url()) ? undefined : csp.reportUri
+      response.header('Content-Security-Policy', serializePolicy(csp.enforced, nonce, reportUri))
       response.header(
         'Content-Security-Policy-Report-Only',
-        serializePolicy(csp.target, nonce, csp.reportUri)
+        serializePolicy(csp.target, nonce, reportUri)
       )
-      if (csp.reportUri) {
-        response.header('Reporting-Endpoints', `${REPORT_GROUP}="${csp.reportUri}"`)
+      if (reportUri) {
+        response.header('Reporting-Endpoints', `${REPORT_GROUP}="${reportUri}"`)
       }
     }
     response.header('X-Frame-Options', browserHeaders.frameOptions)

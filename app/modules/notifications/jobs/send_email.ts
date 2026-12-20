@@ -166,8 +166,9 @@ const SHOP_ORDER_CUSTOMER_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
 // Below the queue's `expireInSeconds` (120 s, docs/03 §9) [Assumption].
 const SEND_TIMEOUT_MS = 30_000
 
-// The page that redeems each token (docs/08 §2.3; docs/02 J-04, J-18).
-const TOKEN_PAGES: Record<UserTokenPurpose, string> = {
+// The page that redeems each token (docs/08 §2.3; docs/02 J-04, J-18). Its address holds the token, so
+// each is in `TOKEN_ADDRESS_PREFIXES` (app/middleware/security_headers_middleware.ts), which a test checks.
+export const TOKEN_PAGES: Record<UserTokenPurpose, string> = {
   email_verification: '/verify-email',
   password_reset: '/reset-password',
   mfa_enrollment: '/mfa',

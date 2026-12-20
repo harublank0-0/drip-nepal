@@ -1,6 +1,14 @@
+import { readdir, readFile } from 'node:fs/promises'
+import { join, relative } from 'node:path'
 import { test } from '@japa/runner'
+import router from '@adonisjs/core/services/router'
 import env from '#start/env'
+import { hmacKeys } from '#config/crypto'
 import { csp } from '#config/shield'
+import { isTokenAddress } from '#middleware/security_headers_middleware'
+import { TOKEN_PAGES } from '#modules/notifications/jobs/send_email'
+import { signOrderLink } from '#modules/orders/domain/order_link'
+import { insertGuestOrder } from '#tests/support/schema_rows'
 
 /*
  * T-SEC-035, the report-only part (docs/07 §7.3, RF-34): every answer of the
@@ -12,6 +20,12 @@ import { csp } from '#config/shield'
  * theme script carries the same one. They are on in every environment except
  * development, this test run included. CSP_REPORT_URI is unset here
  * (.env.test), so no report endpoint is named unless a test sets one.
+ *
+ * With one set, every answer names it but those of the pages whose address holds
+ * a token (docs/07 §3.8, TM-14), since a CSP report carries the address of its
+ * page: no report leaves them, whatever they answer, and both policies stay in
+ * force. Two checks keep the list whole: the routes with a `:token` parameter,
+ * and the pages that the emails link with `?token=`.
  */
 
 const base = () => `http://${env.get('HOST')}:${env.get('PORT')}`
@@ -28,6 +42,33 @@ const enforced = (nonce: string) =>
   `default-src 'self'; script-src 'self' 'nonce-${nonce}' 'report-sample'; style-src 'self' 'unsafe-inline'; ` +
   `img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; form-action 'self'; ` +
   `frame-ancestors 'none'; base-uri 'self'; object-src 'none'`
+
+const REPORT_URI = 'https://o1.ingest.sentry.io/api/2/security/?sentry_key=k'
+
+// What a policy ends with when it reports.
+const REPORTING = `; report-uri ${REPORT_URI}; report-to csp-endpoint`
+
+// Runs `run` with a report endpoint configured, as staging and production have one.
+async function whileReporting<T>(run: () => Promise<T>) {
+  const saved = csp.reportUri
+  csp.reportUri = REPORT_URI
+  try {
+    return await run()
+  } finally {
+    csp.reportUri = saved
+  }
+}
+
+// The answer to a visit of `path`, redirects not followed, with a report endpoint configured.
+const visitReporting = (path: string) =>
+  whileReporting(async () => {
+    const response = await fetch(`${base()}${path}`, {
+      headers: { Accept: 'text/html' },
+      redirect: 'manual',
+    })
+    await response.arrayBuffer()
+    return response
+  })
 
 test.group('T-SEC-035 browser headers on every answer', () => {
   test('T-SEC-035 {label} carries the browser headers')
@@ -81,26 +122,15 @@ test.group('T-SEC-035 browser headers on every answer', () => {
   test('T-SEC-035 a report endpoint is named in both policies and Reporting-Endpoints', async ({
     assert,
   }) => {
-    const uri = 'https://o1.ingest.sentry.io/api/2/security/?sentry_key=k'
-    const saved = csp.reportUri
-    csp.reportUri = uri
-    try {
-      const response = await fetch(`${base()}/t-sec-035-no-such-page`, {
-        headers: { Accept: 'text/html' },
-      })
-      await response.arrayBuffer()
-      const enforcedHeader = response.headers.get('content-security-policy')
-      const nonce = nonceOf(enforcedHeader)!
-      const reporting = `; report-uri ${uri}; report-to csp-endpoint`
-      assert.equal(enforcedHeader, enforced(nonce) + reporting)
-      assert.equal(
-        response.headers.get('content-security-policy-report-only'),
-        target(nonce) + reporting
-      )
-      assert.equal(response.headers.get('reporting-endpoints'), `csp-endpoint="${uri}"`)
-    } finally {
-      csp.reportUri = saved
-    }
+    const response = await visitReporting('/t-sec-035-no-such-page')
+    const enforcedHeader = response.headers.get('content-security-policy')
+    const nonce = nonceOf(enforcedHeader)!
+    assert.equal(enforcedHeader, enforced(nonce) + REPORTING)
+    assert.equal(
+      response.headers.get('content-security-policy-report-only'),
+      target(nonce) + REPORTING
+    )
+    assert.equal(response.headers.get('reporting-endpoints'), `csp-endpoint="${REPORT_URI}"`)
   })
 
   // Every inline script the server writes must carry the nonce, or the enforced
@@ -119,5 +149,124 @@ test.group('T-SEC-035 browser headers on every answer', () => {
       )
     assert.isAtLeast(inline.length, 2)
     for (const attributes of inline) assert.include(attributes, `nonce="${nonce}"`)
+  })
+})
+
+// A token of no kind: it opens nothing, and its page is a token page all the same.
+const TOKEN = 'a-token-that-opens-nothing'
+
+type Visit = { label: string; status?: number; path: () => string | Promise<string> }
+
+const TOKEN_VISITS: Visit[] = [
+  { label: 'the link of a chat’s email', status: 200, path: () => `/messages/open/${TOKEN}` },
+  // The page is not checked for what it answers here, only for what its answer reports.
+  { label: 'the stop link of a chat’s email', path: () => `/messages/emails/${TOKEN}` },
+  { label: 'the tracking link', status: 200, path: () => `/track/open/${TOKEN}` },
+  {
+    label: 'the link that confirms an email',
+    status: 200,
+    path: () => `/verify-email?token=${TOKEN}`,
+  },
+  { label: 'the password reset', status: 200, path: () => `/reset-password?token=${TOKEN}` },
+  { label: 'the two-step set-up', status: 200, path: () => `/mfa?token=${TOKEN}` },
+  // An unknown URL, which never reaches the router middleware.
+  { label: 'a 404 under a token’s page', status: 404, path: () => `/messages/open/${TOKEN}/more` },
+  { label: 'a 404 under a page with ?token=', status: 404, path: () => `/verify-email/${TOKEN}` },
+  {
+    label: 'a redirect from a token’s page',
+    status: 302,
+    path: async () => {
+      const order = await insertGuestOrder()
+      const inAnHour = new Date(Date.now() + 3_600_000)
+      return `/track/open/${signOrderLink(hmacKeys.orderLink.release(), order.number, inAnHour)}`
+    },
+  },
+]
+
+test.group('T-SEC-035 no page whose address holds a token reports it', () => {
+  test('T-SEC-035 {label} names no report endpoint, and both policies stay in force')
+    .with(TOKEN_VISITS)
+    .run(async ({ assert }, { path, status }) => {
+      const response = await visitReporting(await path())
+      if (status !== undefined) assert.equal(response.status, status)
+      const enforcedHeader = response.headers.get('content-security-policy')
+      const nonce = nonceOf(enforcedHeader)!
+      assert.equal(enforcedHeader, enforced(nonce))
+      assert.equal(response.headers.get('content-security-policy-report-only'), target(nonce))
+      assert.isNull(response.headers.get('reporting-endpoints'))
+    })
+
+  test('T-SEC-035 the ordinary pages beside them still report: {path}')
+    .with([
+      { path: '/login', status: 200 },
+      { path: '/track', status: 200 },
+      { path: '/forgot-password', status: 200 },
+      // A whole segment is compared, so these are no token pages.
+      { path: '/messages/opening', status: 404 },
+      { path: '/mfa-help', status: 404 },
+    ])
+    .run(async ({ assert }, { path, status }) => {
+      const response = await visitReporting(path)
+      assert.equal(response.status, status)
+      const enforcedHeader = response.headers.get('content-security-policy')
+      const nonce = nonceOf(enforcedHeader)!
+      assert.equal(enforcedHeader, enforced(nonce) + REPORTING)
+      assert.equal(
+        response.headers.get('content-security-policy-report-only'),
+        target(nonce) + REPORTING
+      )
+      assert.equal(response.headers.get('reporting-endpoints'), `csp-endpoint="${REPORT_URI}"`)
+    })
+
+  test('T-SEC-035 every route with a token in its address is in the list', ({ assert }) => {
+    const patterns = Object.values(router.toJSON())
+      .flat()
+      .map((route) => route.pattern)
+      .filter((pattern) => /:\w*token/i.test(pattern))
+    // The two that exist today, so the search is known to find them.
+    assert.includeMembers(patterns, ['/track/open/:token', '/messages/open/:token'])
+    assert.deepEqual(
+      patterns.filter((pattern) => !isTokenAddress(pattern)),
+      [],
+      'add the page to TOKEN_ADDRESS_PREFIXES: its address would go out in CSP reports'
+    )
+  })
+
+  test('T-SEC-035 every page that an email links with ?token= is in the list, and one place makes those links', async ({
+    assert,
+  }) => {
+    const pages = Object.values(TOKEN_PAGES)
+    assert.isNotEmpty(pages)
+    assert.deepEqual(
+      pages.filter((page) => !isTokenAddress(page)),
+      [],
+      'add the page to TOKEN_ADDRESS_PREFIXES: its address would go out in CSP reports'
+    )
+
+    // The links are made by `tokenLink` of the send job, which reads TOKEN_PAGES. Another line that puts
+    // a token into a query would escape the check above, so it fails here first.
+    const found: string[] = []
+    for (const folder of ['app', 'resources/views/emails']) {
+      const root = join(process.cwd(), folder)
+      for (const entry of await readdir(root, { withFileTypes: true, recursive: true })) {
+        if (!entry.isFile()) continue
+        const file = join(entry.parentPath, entry.name)
+        const source = await readFile(file, 'utf8')
+        const code = source
+          .replace(/\/\*[\s\S]*?\*\//g, '')
+          .replace(/\{\{--[\s\S]*?--\}\}/g, '')
+          .replace(/(^|\s)\/\/.*$/gm, '$1')
+        for (const line of code.split('\n')) {
+          if (/[?&]token=|searchParams\.(?:set|append)\(\s*['"`]token/i.test(line)) {
+            found.push(`${relative(process.cwd(), file)}: ${line.trim()}`)
+          }
+        }
+      }
+    }
+    assert.deepEqual(found.sort(), [
+      // The address a courier calls (docs/06 §12), which no browser opens: a seller's page shows it as text.
+      "app/controllers/support/shop_logistics.ts: return `${appUrl.replace(/\\/$/, '')}/api/v1/webhooks/couriers/${providerCode}/${accountId}?token=${token}`",
+      "app/modules/notifications/jobs/send_email.ts: url.searchParams.set('token', token)",
+    ])
   })
 })
