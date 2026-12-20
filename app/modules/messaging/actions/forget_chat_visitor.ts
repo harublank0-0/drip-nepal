@@ -7,11 +7,12 @@ import { withTx } from '#modules/platform/tx'
  * the browser's `chat_visitors` row by the hash of the token its cookie held. The controller
  * calls it (`adoptGuestChatsAtSignIn`), since `identity` may not import `messaging`, and never
  * lets its failure fail the sign-in. Phones are shared, so when B signs in where A chatted as a
- * guest, A's chats must not stay open there: the row is gone, and a cookie that a late guest
- * write of A's renews names nobody. The browser's email codes go with the row (`ON DELETE
- * CASCADE`), and its conversations stay, with `started_visitor_id` null (`ON DELETE SET NULL`):
- * they open again for a browser that proves their email, or in the account they move into
- * (`adoptGuestConversations`). A token that no row holds is nothing to forget.
+ * guest, A's chats must not stay open there: the row is gone, so a cookie that a late guest write
+ * of A's renews names nobody, but for the two residuals of docs/07 §3.2 "Cleared at sign-in". The
+ * browser's email codes go with the row (`ON DELETE CASCADE`), and its conversations stay, with
+ * `started_visitor_id` null (`ON DELETE SET NULL`): they open again for a browser that proves
+ * their email, or in the account they move into (`adoptGuestConversations`). A token that no row
+ * holds is nothing to forget.
  *
  * One transaction of its own, so that a failed move after it does not bring the row back. In
  * lock order (04a §14.4): the browser's row `FOR UPDATE`, which waits for a start, a send of a

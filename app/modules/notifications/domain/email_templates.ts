@@ -34,9 +34,11 @@
  *   closed, so a password reset would do nothing, and the holder who did
  *   not ask contacts support.
  * - `chat.code`: the 6-digit code of `requestChatCode` (07 §3.8 "Chat's email code"; chat part
- *   C3), to a guest's address, with no account, shop or link: the code, how long it works, that
- *   whoever did not ask for it can ignore it, and that it is for nobody else. The subject does
- *   not hold the code, since a lock screen shows it.
+ *   C3), to a guest's address, with no account, shop or link: the code, that it works once and
+ *   only for the minutes after it was asked for (`chat.code.expiry`), that it is entered only on
+ *   the chat page and that nobody from DripNepal or a shop will ask for it (`chat.code.keep`),
+ *   and that whoever did not ask for it can ignore it. The subject does not hold the code, since
+ *   a lock screen shows it.
  * - `order.placed.customer`: the "order placed" email of `placeOrder` (01
  *   AC-FR-NOT-002-1; R1-S part 4f-iii), one for the whole order, grouped by
  *   shop: each shop's lines, delivery fee, total (the cash to pay at the door

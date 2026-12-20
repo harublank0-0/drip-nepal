@@ -77,11 +77,16 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    the start waited for the lock (a sign-in moved it into an account), the scope is checked
  *    against the row again once the lock is granted and the statement goes on to the next
  *    conversation the caller still reaches: an older one is reused, and a new one is made only
- *    when there is none (04a §14.4 "Locks"). In a reused conversation a `client_message_id` it
- *    already holds returns that first message and writes nothing, not even a card: the read of
- *    step 2 cannot see a first call that has not committed, so two identical starts at once meet
- *    here. Else, for a browser that reaches the
- *    conversation only through the email it has verified, the conversation becomes this browser's
+ *    when there is none (04a §14.4 "Locks"). That start is a third kind of transaction that can
+ *    lock more than one conversation, besides the delete of a browser's row and the move, which
+ *    take them in `id` order: PostgreSQL keeps the lock on the row that failed the check, and the
+ *    start takes the next one newest first. Two starts of two browsers that share a verified
+ *    email, while a move commits, could in theory deadlock; `withTx` retries the one that is
+ *    cancelled, and its second attempt finds neither row. In a reused conversation a
+ *    `client_message_id` it already holds returns that first message and writes nothing, not
+ *    even a card: the read of step 2 cannot see a first call that has not committed, so two
+ *    identical starts at once meet here. Else, for a browser that reaches the conversation only
+ *    through the email it has verified, the conversation becomes this browser's
  *    (`takeOverConversation`, 07 §4.6), before anything is written in it; then the item card goes
  *    in before the message, unless the conversation's latest card is the same product or shop
  *    order, and then the message (`appendMessage`: the times, the read mark and the signals).

@@ -47,7 +47,7 @@ type HeldToken = { token: string; hash: Buffer }
 // The cookie's name in this deployment (docs/07 §3.2).
 const cookieName = () => chatCookieName(runtime.secureCookies)
 
-// The well-formed token the request's cookie holds, or null: no cookie, or a value that is no token.
+// The well-formed token the request's cookie holds, or null: no cookie, or a value that is none.
 function heldToken(ctx: HttpContext): HeldToken | null {
   const value: unknown = ctx.request.plainCookie(cookieName(), { encoded: false })
   const hash = chatTokenHash(value)
@@ -146,7 +146,7 @@ export function setChatCookie(ctx: HttpContext, token: string) {
   })
 }
 
-// Drops the cookie with the attributes it was set with, which a `__Host-` cookie needs (docs/07 §3.2).
+// Drops the cookie with the attributes it was set with, which a `__Host-` cookie needs (07 §3.2).
 // `logIn` does, always.
 export function clearChatCookie(ctx: HttpContext) {
   ctx.response.clearCookie(cookieName(), {
@@ -159,10 +159,11 @@ export function clearChatCookie(ctx: HttpContext) {
 
 /*
  * After a guest's chat write succeeded (`startConversation`, `sendMessage`, `markConversationRead`,
- * `requestChatCode` and `verifyChatCode`; docs/07 §3.2): the cookie is renewed with the same token for 12 months, and the browser's
- * `last_seen_at` moves, at most once a day (docs/04a §14.6). A refused write and a read renew
- * nothing, and a signed-in user has no chat cookie. A failure to move `last_seen_at` never fails
- * the write: the error's class and SQLSTATE are logged, never a value.
+ * `requestChatCode` and `verifyChatCode`; docs/07 §3.2): the cookie is renewed with the same
+ * token for 12 months, and the browser's `last_seen_at` moves, at most once a day (docs/04a
+ * §14.6). A refused write and a read renew nothing, and a signed-in user has no chat cookie. A
+ * failure to move `last_seen_at` never fails the write: the error's class and SQLSTATE are
+ * logged, never a value.
  */
 export async function renewChatCookie(ctx: HttpContext, caller: ChatCaller) {
   const { customer, token } = caller

@@ -6,7 +6,6 @@ import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import transmit from '@adonisjs/transmit/services/main'
 import { FACTORY_PASSWORD, UserFactory } from '#database/factories/user_factory'
-import { DomainError } from '#exceptions/domain_error'
 import { adoptGuestConversations } from '#modules/messaging/actions/adopt_guest_conversations'
 import { forgetChatVisitor } from '#modules/messaging/actions/forget_chat_visitor'
 import { sendMessage } from '#modules/messaging/actions/send_message'
@@ -29,9 +28,14 @@ import {
 import {
   anonymousSessionIds,
   commitWhileWaiting,
+  deadlocks,
+  describe,
+  problemOf,
   purgeOwnerShop,
   removeSessions,
+  settled,
   waitForLockWaiter,
+  type Outcome,
 } from '#tests/support/concurrency'
 import { MIGRATOR_CONNECTION } from '#tests/support/database'
 import {
@@ -74,11 +78,12 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  *   one that has no other makes a new conversation; neither takes a point of the start limits,
  *   since the plain read before the transaction saw a conversation and took none.
  * - T-SHOP-020, a step that fails never fails the sign-in or the confirmation (over HTTP): a
- *   browser's row held past the 5-second lock timeout, a conversation held the same way, and a
- *   delete that the database refuses with another error. Each answers 200, clears the cookie, and
- *   logs one line with the error's class and SQLSTATE and no value, at `warn` for the lost lock
- *   race and at `error` for the other; the step that did not fail still runs, and the chats that
- *   did not move move at the next sign-in or the same link again.
+ *   browser's row and a conversation held past the 5-second lock timeout, in a sign-in, and a
+ *   delete and a move that the database refuses with another error, in a sign-in and in a
+ *   `confirmEmail`. Each answers 200, clears the cookie where it is a sign-in, and logs one line
+ *   with the error's class and SQLSTATE and no value, at `warn` for the lost lock race and at
+ *   `error` for the other; the step that did not fail still runs, and the chats that did not move
+ *   move at the next sign-in or the same link again.
  */
 
 const PREFIX = 'conc-adopt-'
@@ -179,29 +184,6 @@ async function chatsWithIds(
     })
   }
 }
-
-// What a call answered, or what it threw: the race must end in one or the other.
-type Outcome<T> = { value: T } | { error: unknown }
-const settled = <T>(call: Promise<T>): Promise<Outcome<T>> =>
-  call.then(
-    (value) => ({ value }),
-    (error: unknown) => ({ error })
-  )
-
-const problemOf = (outcome: Outcome<unknown>) =>
-  'error' in outcome && outcome.error instanceof DomainError ? outcome.error.problemCode : null
-
-// What a rejected call was, for a failure message: its class and SQLSTATE or problem code, never its text.
-function describe(error: unknown) {
-  const reason = error as { constructor?: { name?: string }; code?: unknown; problemCode?: unknown }
-  const name = reason?.constructor?.name ?? typeof error
-  const code = reason?.problemCode ?? reason?.code
-  return typeof code === 'string' ? `${name} ${code}` : name
-}
-
-// The lines `withTx` logs when it retries a deadlock: none may exist.
-const deadlocks = (lines: readonly LogLine[]) =>
-  lines.filter((line) => line.fields.event === 'db.deadlock_retry')
 
 type Signal = { channel: string; payload: unknown }
 
@@ -356,12 +338,12 @@ test.group('T-SHOP-020 the order of the locks, held still', () => {
       const [low, high] = ascendingIds(2)
       await chatsWithIds(shop.shopId, user.email, [low, high], [x.id, x.id])
 
-      let forgotten: Promise<Outcome<boolean>> | undefined
+      let outcome: Outcome<boolean> | undefined
       const lines = await captureLogs(async () => {
         // The move, half way: it holds the first conversation in id order and has asked for no other.
         const holder = await holderOf(low)
+        const forgotten = settled(forgetChatVisitor(x.hash))
         try {
-          forgotten = settled(forgetChatVisitor(x.hash))
           await waitForLockWaiter('conversations')
           // The delete has the browser's row and asked for the first conversation only, so the second is free.
           await holder.rawQuery('SELECT id FROM conversations WHERE id = ? FOR UPDATE', [high])
@@ -371,9 +353,12 @@ test.group('T-SHOP-020 the order of the locks, held still', () => {
           await forgotten
           throw error
         }
+        // Inside the capture: the delete, which a wrong order has cancelled and retried, is over
+        // before the capture ends, so the line `withTx` logs for the retry cannot arrive after it.
+        outcome = await forgotten
       })
 
-      assert.deepEqual(await forgotten, { value: true })
+      assert.deepEqual(outcome, { value: true })
       assert.lengthOf(deadlocks(lines), 0, 'no deadlock was retried')
       assert.isNull(await db.from('chat_visitors').where('id', x.id).first())
       for (const row of await conversationsOf([low, high])) assert.isNull(row.started_visitor_id)
@@ -393,12 +378,12 @@ test.group('T-SHOP-020 the order of the locks, held still', () => {
       const ids = ascendingIds(3)
       await chatsWithIds(shop.shopId, user.email, ids, [x.id, null, null])
 
-      let moving: Promise<Outcome<{ moved: number }>> | undefined
+      let outcome: Outcome<{ moved: number }> | undefined
       const lines = await captureLogs(async () => {
         // Another sign-in or confirmation, half way: it holds the first conversation in id order.
         const holder = await holderOf(ids[0])
+        const moving = settled(adoptGuestConversations(user.id))
         try {
-          moving = settled(adoptGuestConversations(user.id))
           await waitForLockWaiter('conversations')
           for (const id of ids.slice(1)) {
             await holder.rawQuery('SELECT id FROM conversations WHERE id = ? FOR UPDATE', [id])
@@ -409,9 +394,11 @@ test.group('T-SHOP-020 the order of the locks, held still', () => {
           await moving
           throw error
         }
+        // Inside the capture, as above: the move is over before the capture ends.
+        outcome = await moving
       })
 
-      assert.deepEqual(await moving, { value: { moved: 3 } })
+      assert.deepEqual(outcome, { value: { moved: 3 } })
       assert.lengthOf(deadlocks(lines), 0, 'no deadlock was retried')
       for (const row of await conversationsOf(ids)) assert.equal(row.customer_user_id, user.id)
     } finally {
@@ -673,8 +660,9 @@ test.group('T-SHOP-020 a start whose newest conversation leaves its caller while
 
 /*
  * The failures, over HTTP, since the answer, the cookie and the log line are the subject. A step
- * that fails is held past the 5-second lock timeout of `withTx`, or refused by the database, so
- * each of these takes a few seconds.
+ * fails because a row is held past the 5-second lock timeout of `withTx`, which takes the two
+ * tests that show the lost race a few seconds each, or because a trigger refuses it (`REFUSALS`),
+ * which answers at once.
  */
 type Answer = Awaited<ReturnType<typeof postJson>>
 
@@ -707,30 +695,56 @@ const clearsCookie = (answer: Answer) =>
     .getSetCookie()
     .some((line) => /^(__Host-)?dn_chat=;/.test(line) && /Expires=Thu, 01 Jan 1970/i.test(line))
 
-// The verified email of the one browser whose row the trigger below refuses to delete.
+// The verified email of the one browser whose row the trigger of `delete` refuses to delete.
 const REFUSED_EMAIL = 'zz-refuse-forget@example.com'
 
 /*
- * Runs `run` while a trigger, made as the migrator, refuses the delete of the row of the browser
- * with `REFUSED_EMAIL` with an error of SQLSTATE P0001, and drops it afterwards, also when `run`
+ * The statements of a trigger, made as the migrator, that refuses one step of a sign-in with an
+ * error of SQLSTATE P0001, which is no lost race: `delete`, the delete of the row of the browser
+ * with `REFUSED_EMAIL`, and `move`, the update that gives a guest conversation of this spec's
+ * addresses (`PREFIX`) to an account. They replace what a killed run left behind.
+ */
+const REFUSALS = {
+  delete: {
+    create: [
+      `CREATE OR REPLACE FUNCTION zz_refuse_forget_chat_visitor() RETURNS trigger LANGUAGE plpgsql AS $$
+       BEGIN RAISE EXCEPTION 'refused' USING ERRCODE = 'P0001'; END $$`,
+      `CREATE OR REPLACE TRIGGER zz_refuse_forget_chat_visitor BEFORE DELETE ON chat_visitors
+         FOR EACH ROW WHEN (OLD.verified_email = 'zz-refuse-forget@example.com')
+         EXECUTE FUNCTION zz_refuse_forget_chat_visitor()`,
+    ],
+    drop: [
+      'DROP TRIGGER IF EXISTS zz_refuse_forget_chat_visitor ON chat_visitors',
+      'DROP FUNCTION IF EXISTS zz_refuse_forget_chat_visitor()',
+    ],
+  },
+  move: {
+    create: [
+      `CREATE OR REPLACE FUNCTION zz_refuse_move_conversation() RETURNS trigger LANGUAGE plpgsql AS $$
+       BEGIN RAISE EXCEPTION 'refused' USING ERRCODE = 'P0001'; END $$`,
+      `CREATE OR REPLACE TRIGGER zz_refuse_move_conversation BEFORE UPDATE ON conversations
+         FOR EACH ROW WHEN (OLD.customer_user_id IS NULL AND NEW.customer_user_id IS NOT NULL
+                            AND OLD.guest_email::text LIKE 'conc-adopt-%')
+         EXECUTE FUNCTION zz_refuse_move_conversation()`,
+    ],
+    drop: [
+      'DROP TRIGGER IF EXISTS zz_refuse_move_conversation ON conversations',
+      'DROP FUNCTION IF EXISTS zz_refuse_move_conversation()',
+    ],
+  },
+} as const
+
+/*
+ * Runs `run` while the trigger of `step` is in place, and drops it afterwards, also when `run`
  * throws: it would refuse the clean-up too.
  */
-async function whileDeleteIsRefused<T>(run: () => Promise<T>) {
+async function whileRefused<T>(step: keyof typeof REFUSALS, run: () => Promise<T>) {
   const migrator = db.connection(MIGRATOR_CONNECTION)
   try {
-    await migrator.rawQuery(
-      `CREATE FUNCTION zz_refuse_forget_chat_visitor() RETURNS trigger LANGUAGE plpgsql AS $$
-       BEGIN RAISE EXCEPTION 'refused' USING ERRCODE = 'P0001'; END $$`
-    )
-    await migrator.rawQuery(
-      `CREATE TRIGGER zz_refuse_forget_chat_visitor BEFORE DELETE ON chat_visitors
-         FOR EACH ROW WHEN (OLD.verified_email = 'zz-refuse-forget@example.com')
-         EXECUTE FUNCTION zz_refuse_forget_chat_visitor()`
-    )
+    for (const statement of REFUSALS[step].create) await migrator.rawQuery(statement)
     return await run()
   } finally {
-    await migrator.rawQuery('DROP TRIGGER IF EXISTS zz_refuse_forget_chat_visitor ON chat_visitors')
-    await migrator.rawQuery('DROP FUNCTION IF EXISTS zz_refuse_forget_chat_visitor()')
+    for (const statement of REFUSALS[step].drop) await migrator.rawQuery(statement)
   }
 }
 
@@ -814,7 +828,7 @@ test.group('T-SHOP-020 a step that fails never fails the sign-in or the confirma
     }
   }).timeout(30_000)
 
-  test('T-SHOP-020 with a conversation held past the lock timeout, confirmEmail answers 200 with the status alone, logs a warning, moves nothing, and the same link again moves the chats', async ({
+  test('T-SHOP-020 with the move refused by the database, confirmEmail answers 200 with the status alone, logs an error of the class and SQLSTATE, moves nothing, and the same link again moves the chats', async ({
     assert,
   }) => {
     const made = newMade()
@@ -833,8 +847,7 @@ test.group('T-SHOP-020 a step that fails never fails the sign-in or the confirma
       })
       const client = await guest(randomIPv4())
 
-      const holder = await holderOf(chat)
-      const { answer, lines } = await whileHolding(holder, async () => {
+      const { answer, lines } = await whileRefused('move', async () => {
         let confirmed: Answer | undefined
         const logged = await captureLogs(async () => {
           confirmed = await postJson(client, CONFIRM_PATH, { token: raw })
@@ -845,9 +858,12 @@ test.group('T-SHOP-020 a step that fails never fails the sign-in or the confirma
       assert.equal(answer.status, 200, answer.text)
       assert.deepEqual(answer.body, { data: { status: 'active' } })
       const failure = failureOf(assert, lines, 'chat.move_failed', answer)
-      assert.equal(failure.level, 'warn')
-      assert.equal(failure.fields.sql_state, '55P03')
-      assert.notInclude(JSON.stringify(failure), user.email)
+      assert.equal(failure.level, 'error', 'anything but a lost race is an error')
+      assert.equal(failure.fields.sql_state, 'P0001')
+      assert.isUndefined(lines.find((line) => line.fields.event === 'chat.browser_forget_failed'))
+      for (const secret of [user.email, 'refused']) {
+        assert.notInclude(JSON.stringify(failure), secret)
+      }
       const [held] = await conversationsOf([chat])
       assert.isNull(held.customer_user_id, 'nothing moved')
       const account = await db.from('users').where('id', user.id).firstOrFail()
@@ -860,7 +876,7 @@ test.group('T-SHOP-020 a step that fails never fails the sign-in or the confirma
     } finally {
       await cleanup(made, sessionsBefore)
     }
-  }).timeout(30_000)
+  })
 
   test('T-SHOP-020 a delete that the database refuses is logged at error, and the sign-in answers 200, clears the cookie and still moves the chats', async ({
     assert,
@@ -873,7 +889,7 @@ test.group('T-SHOP-020 a step that fails never fails the sign-in or the confirma
       const [chat] = ascendingIds(1)
       await chatsWithIds(shop.shopId, user.email, [chat], [x.id])
 
-      const { answer, lines } = await whileDeleteIsRefused(() => signInOver(made, user, x))
+      const { answer, lines } = await whileRefused('delete', () => signInOver(made, user, x))
 
       assert.equal(answer.status, 200, answer.text)
       assert.isTrue(clearsCookie(answer))

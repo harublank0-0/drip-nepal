@@ -16,7 +16,7 @@ import { commitWhileWaiting, purgeOwnerShop, waitForLockWaiter } from '#tests/su
 import { MIGRATOR_CONNECTION } from '#tests/support/database'
 import { forgetKeys, randomIPv4 } from '#tests/support/identity'
 import { queued, useJobBoss } from '#tests/support/jobs'
-import { captureLogs, type LogLine } from '#tests/support/logs'
+import { captureLogs } from '#tests/support/logs'
 import {
   emailCodeValues,
   guestMessageValues,
@@ -115,29 +115,6 @@ async function cleanup(made: Made) {
   await forgetChatCodes(...made.emails)
   for (const network of made.networks) await forgetKeys('chat_code_ip', network)
 }
-
-// What a call answered, or what it threw: the race must end in one or the other.
-type Outcome<T> = { value: T } | { error: unknown }
-const settled = <T>(call: Promise<T>): Promise<Outcome<T>> =>
-  call.then(
-    (value) => ({ value }),
-    (error: unknown) => ({ error })
-  )
-
-const problemOf = (outcome: Outcome<unknown>) =>
-  'error' in outcome && outcome.error instanceof DomainError ? outcome.error.problemCode : null
-
-// What a rejected call was, for a failure message: its class and SQLSTATE or problem code, never its text.
-function describe(error: unknown) {
-  const reason = error as { constructor?: { name?: string }; code?: unknown; problemCode?: unknown }
-  const name = reason?.constructor?.name ?? typeof error
-  const code = reason?.problemCode ?? reason?.code
-  return typeof code === 'string' ? `${name} ${code}` : name
-}
-
-// The lines `withTx` logs when it retries a deadlock: none may exist.
-const deadlocks = (lines: LogLine[]) =>
-  lines.filter((line) => line.fields.event === 'db.deadlock_retry')
 
 // A code made straight in the table, with a known hash.
 async function codeFor(visitorId: string, email: string, code: string) {

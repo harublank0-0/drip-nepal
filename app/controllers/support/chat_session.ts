@@ -2,7 +2,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { clearChatCookie, heldChatTokenHash } from '#controllers/support/chat_customer'
 import { adoptGuestConversations } from '#modules/messaging/actions/adopt_guest_conversations'
 import { forgetChatVisitor } from '#modules/messaging/actions/forget_chat_visitor'
-import { errorLogFields } from '#modules/platform/log_fields'
+import { errorLogFields, isLostRace } from '#modules/platform/log_fields'
 
 /*
  * What a sign-in and a confirmation do about chat (docs/07 §3.2 "Cleared at sign-in", §4.6 "A
@@ -30,9 +30,6 @@ import { errorLogFields } from '#modules/platform/log_fields'
  * tries it again; a failed move is made at the next sign-in or confirmation.
  */
 
-// What a step fails with when it only lost a race: a lock timeout and a deadlock.
-const LOST_RACE_SQL_STATES: ReadonlySet<string> = new Set(['55P03', '40P01'])
-
 function logFailure(
   ctx: HttpContext,
   event: 'chat.browser_forget_failed' | 'chat.move_failed',
@@ -40,7 +37,7 @@ function logFailure(
   error: unknown
 ) {
   const fields = { event, ...errorLogFields(error) }
-  if (fields.sql_state !== null && LOST_RACE_SQL_STATES.has(fields.sql_state)) {
+  if (isLostRace(fields.sql_state)) {
     ctx.logger.warn(fields, message)
   } else {
     ctx.logger.error(fields, message)

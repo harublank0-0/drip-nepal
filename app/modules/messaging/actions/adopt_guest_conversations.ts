@@ -13,13 +13,15 @@ import { withTx } from '#modules/platform/tx'
  * One transaction of its own, which runs whether or not the delete of the browser's row at
  * sign-in (`forgetChatVisitor`) did. In lock order (04a §14.4):
  *
- * 1. The conversations it will move are locked `ORDER BY id FOR UPDATE`, which every transaction
- *    that locks more than one conversation does, so two sign-ins of one account at once, or a
- *    sign-in and a confirmation, queue on the first of them and cannot deadlock. A conversation
- *    that the other has moved meanwhile no longer matches once the lock is granted
- *    (`READ COMMITTED`), so each moves once. The account's email and whether it is verified are
- *    read by the statement itself, never passed in, so a value read earlier cannot be stale. No
- *    `users` row is locked.
+ * 1. The conversations it will move are locked `ORDER BY id FOR UPDATE`, as the delete of a
+ *    browser's row does, so two sign-ins of one account at once, or a sign-in and a confirmation,
+ *    queue on the first of them and cannot deadlock (a start that goes on to the next
+ *    conversation is the one other case, `startConversation` says which). A conversation that
+ *    the other has moved meanwhile no longer matches once the lock is granted (`READ COMMITTED`),
+ *    so each moves once. The account's email and whether it is verified are read by the
+ *    statement itself, never passed in, so a value read earlier cannot be stale. No `users` row
+ *    is locked `FOR UPDATE`: setting `customer_user_id` makes the foreign key take `FOR KEY
+ *    SHARE` on the account's row, which nothing in chat holds against it.
  * 2. One `UPDATE … FROM users` over exactly those conversations, which asks again for the
  *    verified email: `customer_user_id` is set, and the four guest columns and
  *    `started_visitor_id` are cleared (`conversations_customer_check`). The messages are not

@@ -14,3 +14,13 @@ export function errorLogFields(error: unknown): { error_class: string; sql_state
     sql_state: typeof code === 'string' ? code : null,
   }
 }
+
+/*
+ * Whether a SQLSTATE says a transaction only lost a race for a lock: a lock timeout (55P03) or a
+ * deadlock that was not retried (40P01). A step that fails so is expected to succeed the next
+ * time and is logged at `warn`; anything else is a broken step and is logged at `error`. A
+ * caller whose errors can also be lost races of its own (the cart merge's 409) says so itself.
+ */
+export function isLostRace(sqlState: string | null): boolean {
+  return sqlState === '55P03' || sqlState === '40P01'
+}

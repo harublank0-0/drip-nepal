@@ -59,10 +59,11 @@ import type {
  * no shop in the row, so the key's recipient part is the word `guest`. The decision to send is
  * made here and not by the request, whose answer must not depend on it (docs/07 §3.8 "One
  * answer"): no row, and so no email, when no conversation without an account has that address,
- * which keeps a stranger from filling a stranger's inbox, and none when the code no longer works
- * (used, replaced, expired, out of tries); each completes the job with a warning, as a token that
- * can no longer be redeemed does. A replay of an event whose row exists is quiet, whatever has
- * happened to the code since.
+ * which keeps codes from going to addresses that were never used in a chat here (a stranger who
+ * first starts a chat under an address can still have up to 10 codes a day sent to it, docs/07
+ * §3.8 "Residuals"), and none when the code no longer works (used, replaced, expired, out of
+ * tries); each completes the job with a warning, as a token that can no longer be redeemed does.
+ * A replay of an event whose row exists is quiet, whatever has happened to the code since.
  *
  * The account notices, which carry no token: `user.signup_attempted` (M1
  * part 2a), whose template is `identity.account_exists`,
