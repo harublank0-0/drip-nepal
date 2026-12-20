@@ -111,7 +111,13 @@ export function ThemeMenu({ className }: { className?: string }) {
     document.addEventListener('keydown', onKeyDown)
     document.addEventListener('pointerdown', onPointerDown)
     details.addEventListener('focusout', onFocusOut)
-    const offs = [router.on('start', onVisit), router.on('navigate', onVisit)]
+    // A background visit (the read of `chat` after a chat window) leaves the page, and the menu, alone.
+    const offs = [
+      router.on('start', (event) => {
+        if (!event.detail.visit.async) onVisit()
+      }),
+      router.on('navigate', onVisit),
+    ]
     return () => {
       document.removeEventListener('keydown', onKeyDown)
       document.removeEventListener('pointerdown', onPointerDown)

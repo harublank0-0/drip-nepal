@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from '@japa/runner'
 import { chatEntryVisible, type ChatPlace } from '#shared/ui/chat_entry'
@@ -340,5 +341,64 @@ test.group('T-UI-072 the wiring of the chat window, its launcher and the live ho
     assert.include(source, 'const from = window.location.pathname')
     // A reload keeps state and scroll by itself; nothing here undoes it, or reads another prop.
     assert.notMatch(source, /preserveState|preserveScroll|only: \[[^\]]*,/)
+  })
+
+  test('T-UI-072 the installed Inertia still calls onBeforeUpdate before it commits a page, does not commit a request that was cancelled there, and cancels a request that has its answer', ({
+    assert,
+  }) => {
+    // `readChat` drops a redirected answer by cancelling there; it rests on the order of these lines
+    // of Inertia's own code. If this fails after an upgrade, repeat browser check B (a read that the
+    // session's end redirects leaves the page, its form and its address as they are) before changing it.
+    const repository = fileURLToPath(new URL('../../../', import.meta.url))
+    const core = join(
+      dirname(realpathSync(join(repository, 'node_modules/@inertiajs/react'))),
+      'core',
+      'dist',
+      'index.js'
+    )
+    const source = readFileSync(core, 'utf8')
+    // The visit's callback runs with the page about to be set, and `page.set` is told how to ask whether the request was cancelled.
+    assert.match(
+      source,
+      /this\.requestParams\.all\(\)\.onBeforeUpdate\(pageResponse\);[^]*?return page\.set\(pageResponse, \{[^]*?isCancelled: \(\) => this\.requestParams\.wasCancelledAtAll\(\)/
+    )
+    // `page.set` asks after it has resolved the component, and returns before it commits anything.
+    assert.match(
+      source,
+      /if \(componentId !== this\.componentId \|\| isCancelled\(\)\) \{[^]*?return;\s*\}\s*onCommit\(\);/
+    )
+    // `cancelAll` reaches the requests in flight, and a request whose answer has come is still cancelled by it.
+    assert.match(
+      source,
+      /cancelAll\(\{ async = true, prefetch = true, sync = true \} = \{\}\) \{\s*if \(async\) \{\s*this\.asyncRequestStream\.cancelInFlight\(\{ prefetch \}\);/
+    )
+    assert.match(source, /\.forEach\(\(request\) => request\.cancel\(\{ cancelled: true \}\)\)/)
+    assert.match(
+      source,
+      /cancel\(\{ cancelled = false, interrupted = false \}\) \{\s*if \(this\.requestHasFinished\) \{\s*return;\s*\}\s*this\.cancelToken\.abort\(\);\s*this\.requestParams\.markAsCancelled\(\{ cancelled, interrupted \}\);/
+    )
+    // A request that was cancelled does not finish as a success: no `onSuccess`, no `flush`.
+    assert.match(
+      source,
+      /finish\(\) \{\s*if \(this\.requestParams\.wasCancelledAtAll\(\)\) \{\s*return;\s*\}/
+    )
+  })
+
+  test('T-UI-072 a background visit closes no menu, search or dialog: only a visit the customer started does', ({
+    assert,
+  }) => {
+    for (const path of [
+      'hooks/use_modal_dialog.ts',
+      'components/common/category_menu.tsx',
+      'components/common/theme_menu.tsx',
+    ]) {
+      const source = read(path)
+      assert.match(
+        source,
+        /router\.on\('start', \(event\) => \{\s*if \(!event\.detail\.visit\.async\) [a-zA-Z]+\(\)\s*\}\)/,
+        path
+      )
+      assert.notMatch(source, /router\.on\('start', (close|closeAll|onVisit)\)/, path)
+    }
   })
 })

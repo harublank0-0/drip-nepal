@@ -5,8 +5,9 @@ import { staysOnPage } from '@shared/ui/chat_reads'
  * The read of the shared `chat` prop after a chat window (docs/08 §2.2, §2.7; docs/09 §13.12 rule 12;
  * chat part C3; `T-UI-072`): one Inertia partial reload of the page's own address that asks for
  * `chat` alone, in the background, with `X-Poll: 1` because the page sent it by itself (rule 7,
- * docs/07 §3.4). It keeps what the page holds: a reload keeps its state and its scroll, and no other
- * prop is read again, so a half-filled delivery form stays as it is.
+ * docs/07 §3.4). It keeps what the page holds: a reload keeps its state and its scroll, and none
+ * of the page's own props is sent again (Inertia adds `errors` and `flash` to every partial
+ * reload, and nothing here uses them), so a half-filled delivery form stays as it is.
  *
  * Nothing it brings may take the page's place. An error answer (the 404 page of a product that is
  * no longer listed or an order that is gone, a failure of the server, no network) is dropped before

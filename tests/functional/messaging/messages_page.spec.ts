@@ -1119,11 +1119,17 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
     // nothing, once the page is left, the address is not the list's or a close or a new code has come.
     assert.match(
       page,
-      /async function settle\(\) \{\s*generation\.current \+= 1\s*const mine = generation\.current\s*const answer = await listAfterCode\(\{\s*laterPage: onLaterPage,\s*read: \(\) => refresh\.read\(\),\s*visit: visitList,\s*stopped: \(\) => generation\.current !== mine \|\| window\.location\.pathname !== '\/messages',\s*\}\)\s*if \(answer\.kind === 'stopped'\) return/
+      /async function settle\(\) \{\s*generation\.current \+= 1\s*const mine = generation\.current\s*const answer = await listAfterCode\(\{\s*laterPage: onLaterPage,\s*read: \(\) => refresh\.read\(\),\s*visit: \(\) => \{\s*ownVisit\.current = true\s*try \{\s*return visitList\(\)\s*\} finally \{\s*ownVisit\.current = false\s*\}\s*\},\s*stopped: \(\) => generation\.current !== mine \|\| window\.location\.pathname !== '\/messages',\s*\}\)\s*if \(answer\.kind === 'stopped'\) return/
     )
     assert.match(
       page,
       /useEffect\(\s*\(\) => \(\) => \{\s*generation\.current \+= 1\s*\},\s*\[\]\s*\)/
+    )
+    // A visit that the guest starts meanwhile stops the loop; the loop's own visit, which starts inside
+    // the call `settle` hands it, and a background read do not.
+    assert.match(
+      page,
+      /router\.on\('start', \(event\) => \{\s*if \(!event\.detail\.visit\.async && !ownVisit\.current\) generation\.current \+= 1\s*\}\)/
     )
     // Only a visit ends the forgetting by itself; a read does it through the listener and its mark.
     assert.match(page, /if \(answer\.by === 'visit'\) setForgotten\(null\)/)
@@ -1145,17 +1151,18 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
     // gone it moves the focus and announces.
     assert.match(
       page,
-      /function closed\(\) \{\s*generation\.current \+= 1\s*router\.clearHistory\(\)\s*go\(\{ type: 'reset' \}\)\s*setForgotten\(refresh\.reads\(\)\)\s*say\('closed', \[\]\)\s*void refresh\.read\(\)\s*\}/
+      /function closed\(\) \{\s*generation\.current \+= 1\s*router\.cancelAll\(\{ prefetch: false \}\)\s*router\.clearHistory\(\)\s*go\(\{ type: 'reset' \}\)\s*setForgotten\(refresh\.reads\(\)\)\s*say\('closed', \[\]\)\s*void refresh\.read\(\)\s*\}/
     )
     assert.include(page, 'onClosed={closed}')
     assert.match(
       page,
       /afterClosed=\{\(\) => \{\s*heading\.current\?\.focus\(\)\s*announce\(SAID_TEXT\.closed\(\)\)/
     )
-    // Neither a read of its own nor a second `router.reload` or visit: the page asks the refresher,
-    // and its one `router` call is the history's, which the close changes (the key stays good otherwise).
+    // Neither a read of its own nor a second `router.reload` or visit: the page asks the refresher.
+    // Its `router` calls are the history's, which the close changes (the key stays good otherwise), the
+    // close's cancelling of what started before it, and the listener for a visit of the guest's.
     assert.notMatch(page, /router\.(reload|visit)|readList/)
-    assert.equal(page.match(/router\./g)?.length, 1)
+    assert.equal(page.match(/router\./g)?.length, 3)
     // The list refresh names the props once, `can_close` among them, and the page's visit is the other use.
     const hook = code(await read('inertia/hooks/use_list_refresh.ts'))
     assert.include(hook, "const READ = ['conversations', 'next_cursor', 'can_close', 'chat']")

@@ -70,7 +70,13 @@ export function CategoryMenu({ current }: { current: CurrentPage }) {
     document.addEventListener('pointerdown', onPointerDown)
     root.addEventListener('focusout', onFocusOut)
     root.addEventListener('toggle', onToggle, true)
-    const offs = [router.on('start', closeAll), router.on('navigate', closeAll)]
+    // A background visit (the read of `chat` after a chat window) leaves the page, and the menu, alone.
+    const offs = [
+      router.on('start', (event) => {
+        if (!event.detail.visit.async) closeAll()
+      }),
+      router.on('navigate', closeAll),
+    ]
     return () => {
       document.removeEventListener('keydown', onKeyDown)
       document.removeEventListener('pointerdown', onPointerDown)

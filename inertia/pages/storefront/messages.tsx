@@ -60,8 +60,9 @@ import { ListPages } from '~/components/chat/list_pages'
  * list, again, and visits `/messages`, until one brings it; on a later page of the list it makes
  * one visit to the first page, where the chat that the code opened, the newest, is
  * (`listAfterCode`). That loop belongs to the page as it was: it stops, and says nothing, once
- * the page is left or the chats are closed (`generation`), and only a visit ends the forgetting
- * by itself, a read does it through the refresher's listener, with its mark. When every ask
+ * the page is left, the chats are closed or the guest starts a visit of their own (`generation`),
+ * and only a visit ends the forgetting by itself, a read does it through the refresher's listener,
+ * with its mark. A close also cancels what had started before it, so no older answer comes after. When every ask
  * fails and the page is still the list's, it says so and offers to try again, since the code is
  * used up and the guest cannot tell that it worked.
  */
@@ -154,6 +155,18 @@ export default function GuestMessages({
     []
   )
 
+  // A visit the guest starts while the loop runs (a header link, say) is theirs: the loop stops and
+  // says nothing, and does not cancel it with a visit of its own. The loop's own visit starts inside
+  // the call that `settle` hands it (`ownVisit`), and a background read is not a visit of the guest's.
+  const ownVisit = useRef(false)
+  useEffect(
+    () =>
+      router.on('start', (event) => {
+        if (!event.detail.visit.async && !ownVisit.current) generation.current += 1
+      }),
+    []
+  )
+
   // The steps closed by Back: the button that opened them is back, and has the focus.
   useEffect(() => {
     if (steps.step === 'question' && focusButton.current) {
@@ -221,8 +234,16 @@ export default function GuestMessages({
     const answer = await listAfterCode({
       laterPage: onLaterPage,
       read: () => refresh.read(),
-      visit: visitList,
-      // The page was left (the unmounting, or an address that is not the list's) or the chats were closed.
+      visit: () => {
+        ownVisit.current = true
+        try {
+          return visitList()
+        } finally {
+          ownVisit.current = false
+        }
+      },
+      // The page was left (the unmounting, a visit of the guest's, or an address that is not the
+      // list's) or the chats were closed.
       stopped: () => generation.current !== mine || window.location.pathname !== '/messages',
     })
     if (answer.kind === 'stopped') return
@@ -269,6 +290,8 @@ export default function GuestMessages({
   // the browser's history entry, whose key stays good until it is changed, so it is changed now.
   function closed() {
     generation.current += 1
+    // Nothing that started before the close, a read or the loop's visit, may answer after it.
+    router.cancelAll({ prefetch: false })
     router.clearHistory()
     go({ type: 'reset' })
     setForgotten(refresh.reads())

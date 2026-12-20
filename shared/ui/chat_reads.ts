@@ -56,11 +56,10 @@ export function createChatReads(read: () => void): ChatReads {
 /*
  * Whether a read's answer is the page that asked for it: its address has the same path as the
  * page's, whatever its query or hash. A read of the page's own address can be answered by another
- * page when it is redirected: the sign-in page when the session has ended, the cart when the
- * delivery step has nothing left to check out, the product's new address when its slug changed.
- * Inertia puts such an answer in the page's place, also for a background read, so a read that is
- * not this page's own is dropped (`readChat`). `answerUrl` is the page object's `url`, a path and
- * a query, or an address.
+ * page when it is redirected: the sign-in page when the session has ended, the product's new
+ * address when its slug changed. Inertia puts such an answer in the page's place, also for a
+ * background read, so a read that is not this page's own is dropped (`readChat`). `answerUrl` is
+ * the page object's `url`, a path and a query, or an address.
  */
 export function staysOnPage(pathname: string, answerUrl: string): boolean {
   try {

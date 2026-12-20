@@ -78,10 +78,18 @@ export function useModalDialog(
 
   // A followed link, or Back and Forward, leaves the dialog behind on the next page. On a
   // history visit Inertia swaps the page before `navigate`, so `popstate` closes the dialog
-  // first and the new page's heading can take focus (08 §9.1).
+  // first and the new page's heading can take focus (08 §9.1). A background visit, such as the
+  // read of `chat` after a chat window, leaves the page where it is and closes nothing.
   useEffect(() => {
     if (!open) return
-    const offs = closeOnVisit ? [router.on('start', close), router.on('navigate', close)] : []
+    const offs = closeOnVisit
+      ? [
+          router.on('start', (event) => {
+            if (!event.detail.visit.async) close()
+          }),
+          router.on('navigate', close),
+        ]
+      : []
     window.addEventListener('popstate', close)
     return () => {
       for (const off of offs) off()

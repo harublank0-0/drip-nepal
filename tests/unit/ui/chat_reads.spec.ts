@@ -144,7 +144,7 @@ test.group('T-UI-072 which answer to the read is the page’s own', () => {
     // A session that has ended, from a page whose address a signed-in customer holds.
     assert.isFalse(staysOnPage('/checkout', '/login?return_to=%2Fcheckout'))
     assert.isFalse(staysOnPage('/account/orders/DN-4K7Q2M9', '/login?return_to=%2Faccount'))
-    // The delivery step with nothing left to check out.
+    // Any other page's path, whatever sent the read there.
     assert.isFalse(staysOnPage('/checkout', '/cart'))
     // A product whose slug changed meanwhile.
     assert.isFalse(staysOnPage('/p/old-tee-abc123', '/p/new-tee-abc123'))
