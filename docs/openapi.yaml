@@ -15848,7 +15848,7 @@ components:
 #     and `sendShopMessage` no longer share a schema with the customer's answers, which must not
 #     have the member.
 # 101. Chat part C4, the reply emails (2026-12-20; 06 note 121), written before the code:
-#     `openChatLink` and `setChatEmails` (proposed) were in `x-pending-operations` and move to
+#     `openChatLink` and `setChatEmails` (proposed) were in `x-pending-operations` and moved to
 #     `paths` with their routes, in the same pull request, `openChatLink` first. The
 #     descriptions of `startConversation` and `sendMessage` leave it to 07 §4.6 which write
 #     takes a conversation over, and say, as `sendShopMessage`'s does, that a new message

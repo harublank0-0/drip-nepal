@@ -245,6 +245,45 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-20 by Claude, while chat's reply emails were built: seven rulings
+Ruling: (1) No page whose address holds a token names a CSP report endpoint or sends a referrer:
+        the two pages of chat's emails, and `/track/open`, `/verify-email`, `/reset-password`
+        and `/mfa`, which are older. One list names them, and a test fails for a token page
+        that is not on it (07 §7.3).
+        (2) `og:url` is a page's canonical address, or absent, on every page.
+        (3) In the shop's email an account's name passes the same test as a guest's, and one
+        that looks like a link, an address or a number is printed as "A customer" (07 §5.2
+        rule 6).
+        (4) The dot after an initial or a short title gets a space there when a name follows,
+        in place of "A guest".
+        (5) The press that stops the emails, or starts them again, is sent once more after the
+        refusal of a page left open.
+        (6) The page of the link says "This link opens only this chat.".
+        (7) A signed-in press asks first whose the linked chat is, and moves nothing for a
+        link to somebody else's.
+        Settled in the review of the documents, before the code, and kept in the entry below:
+        one limit for each address, guest chats and an unverified account together (4); an
+        opening that never outlasts the life of a link from the press (6); and the last
+        email's line, which a guest and an account get in words of their own, and only while
+        the address is still unproved as the email is sent (15).
+Evidence: Claude made these calls from the reviews of each step. (1): a CSP report names the
+          address of its page and goes to the error tracker, and a chat's link works for days
+          and more than once. `CSP_REPORT_URI` is not set anywhere yet, so nothing had been
+          sent. The cost: no CSP reports from six pages. (2): the tag carried the page's own
+          address, with the token of chat's pages, `/verify-email` and `/reset-password`, and
+          phones and apps may share it. (3): anybody can sign up under any name, and an
+          unconfirmed account may chat. (4): initials are how Nepali names are written, and
+          no mail program makes a link of text with a space after its dot. (5): an
+          unsubscribe must not fail because a page was left open. The cost: the read before
+          the second press can leave an empty chat cookie in a browser that never chatted
+          (07 §3.2). (6): the first words, "Only this chat opens here. Your other chats need a
+          code.", are untrue in the browser that started the chat. (7): the outline would have
+          moved the reader's own waiting chats on somebody else's link. The product owner may
+          overrule any of them.
+ADR: none
+Docs updated: 06 §13.8; 07 §3.2, §3.8, §5.2 and §7.3; 08 §3.1; 09 §1.2, §5.6 and §13.12; 10 §6;
+              11 §9.6; 12 §9  |  Status: Decided
+
 Not an OD — Decided 2026-12-20 by Claude, under the product owner's approval of the outline: chat's reply emails, fifteen rulings
 Ruling: (1) Each chat and side has one check, also on the shop's side. The shop's hour for all
         its chats is kept on a row of its own, `shop_chat_emails` (proposed).
@@ -274,7 +313,7 @@ Ruling: (1) Each chat and side has one check, also on the shop's side. The shop'
         §13.8 "Stopping the emails".
         (11) `List-Unsubscribe` names the page that stops the emails, without the one-click
         header.
-        (12) What the shop's email lists is in 07 §5.2 rule 6. A typed name that looks like a
+        (12) What the shop's email lists is in 07 §5.2 rule 6. A guest's name that looks like a
         link, an address or a phone number is printed as "A guest".
         (13) The customer's email never prints an order's number nor the name a guest typed.
         (14) After the press the chat opens over `/messages` by itself, and the ID to open is
@@ -2130,4 +2169,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 88. **Ruling (6) as built (2026-12-19, chat part C3).** §2.3's entry of 2026-12-18 on guests in chat, six rulings, said that the two limits on new guest chats are charged under the advisory lock. Ruling (6) now says what the code does, the points taken before the transaction and given back when no conversation is made, with the reason and its cost; note 87 restates the first form ([03 §8.1](03-system-architecture.md#81-the-rule), [06 note 118](06-api-design.md#consistency-notes-for-editor)).
 89. **Guests continue a chat elsewhere (2026-12-20, chat part C3).** §2.3 logs eight calls Claude made before C3's second pull request was built: a first start or a request for a code without the chat cookie answers 401 and sets it; the cookie's `__Host-` name in staging and production; no cookie while chat is off; the item code of a code that does not work; a new code ends only the same browser's earlier one; sign-in deletes the browser's row; one lock order; and the start that takes no point. OD-62's row adds what it now also decides: an account whose password a stranger set takes in the guest chats under its address once the owner verifies it ([06 note 119](06-api-design.md#consistency-notes-for-editor), [07 note 115](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
 90. **The guest's chat screens (2026-12-20, chat part C3).** §2.3 logs ten calls Claude made for C3's third pull request, before it was built: a guest can close their chats on a device; the shop is told which messages were written as a guest; what a 401 and a 404 mean in a guest's window; the typed email is shown back; no page says which email a browser has verified; where "Continue that chat" shows; what Back and Escape do and what is kept; the line for an unconfirmed email; the read of `chat` after a window, which never takes the page's place (changed while the screens were built); and a code in hand. An expiry for a verified email is left to the product owner ([08 note 167](08-ui-ux-and-design-system.md#consistency-notes-for-editor), [06 note 120](06-api-design.md#consistency-notes-for-editor), [07 note 116](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
-91. **Chat's reply emails (2026-12-20, chat part C4).** §2.3 logs the product owner's three decisions on chat part C4, not an OD: an emailed link opens one chat and no other, an address that nobody has proved gets few emails, and a shop gets one email for all its chats. It also logs fifteen calls that Claude made before the build; the product owner is asked about three of them, each stated in one place: 07 §4.6, 06 §13.8 "Stopping the emails" and 07 §5.2 rule 6. Another answer to the second or the third changes that place, and for the second the texts quoted in 08 §3.1. Another answer to the first also touches what says how long a writer keeps the chat: 07 §3.8, §4.9 and §5.5, 04a §14.8, 11 §14.4, AC-J22-31 and `T-SEC-048` ([06 note 121](06-api-design.md#consistency-notes-for-editor), [07 note 117](07-security-threat-model-and-permissions.md#consistency-notes-for-editor), [12 note 147](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
+91. **Chat's reply emails (2026-12-20, chat part C4).** §2.3 logs the product owner's three decisions on chat part C4, not an OD: an emailed link opens one chat and no other, an address that nobody has proved gets few emails, and a shop gets one email for all its chats. It also logs fifteen calls that Claude made before the build; the product owner is asked about three of them, each stated in one place: 07 §4.6, 06 §13.8 "Stopping the emails" and 07 §5.2 rule 6. Another answer to the second or the third changes that place, and for the second the texts quoted in 08 §3.1. It also logs seven calls made while the emails were built: two rules for every page whose address holds a token, names in the shop's email, the stop press, and the words of the link's page. Another answer to the first also touches what says how long a writer keeps the chat: 07 §3.8, §4.9 and §5.5, 04a §14.8, 11 §14.4, AC-J22-31 and `T-SEC-048` ([06 note 121](06-api-design.md#consistency-notes-for-editor), [07 note 117](07-security-threat-model-and-permissions.md#consistency-notes-for-editor), [12 note 147](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
