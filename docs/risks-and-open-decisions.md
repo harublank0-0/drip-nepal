@@ -279,7 +279,9 @@ Ruling: (1) Each chat and side has one check, also on the shop's side. The shop'
         (13) The customer's email never prints an order's number nor the name a guest typed.
         (14) After the press the chat opens over `/messages` by itself, and the ID to open is
         kept in memory only.
-        (15) The last email that an address nobody has proved gets says that it is the last.
+        (15) The last email that an address nobody has proved gets says that it is the last,
+        and what ends the limit: for a guest to open a chat from an email, for an account to
+        confirm its email address.
 Evidence: Claude made these calls before chat part C4 was built, where the approved outline was
           silent. (1): a key for the whole shop would make messages in two chats wait for each
           other's transaction (03 §9), and no chat action may lock a `shops` row. (3): the
