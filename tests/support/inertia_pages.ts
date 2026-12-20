@@ -29,6 +29,18 @@ export async function html(client: Guest, path: string) {
   }
 }
 
+/*
+ * The `<meta>` and `<link>` tags of a page's HTML, each as written, and the addresses its `og:url`
+ * tags name (the tag that a shared link's preview is made from, T-CAT-006). A page whose address
+ * holds a token (07 §3.8) must have no tag that holds it.
+ */
+export const headTagsOf = (text: string) => text.match(/<(?:meta|link)\b[^>]*>/g) ?? []
+
+export const ogUrlsOf = (text: string) =>
+  headTagsOf(text)
+    .filter((tag) => /\bproperty="og:url"/.test(tag))
+    .map((tag) => /\bcontent="([^"]*)"/.exec(tag)?.[1] ?? '')
+
 // The Inertia version of the build, which a client-side visit must send.
 let inertiaVersion: string | null = null
 async function versionOfBuild() {

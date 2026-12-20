@@ -38,7 +38,7 @@ import {
 } from '#tests/support/chat_guests'
 import { customer, forgetMade, setSetting, visitor } from '#tests/support/checkout'
 import { LOG_IN_PATH, forgetKeys, forgetLogin, postJson, type Guest } from '#tests/support/identity'
-import { cacheControl, html, type Page } from '#tests/support/inertia_pages'
+import { cacheControl, headTagsOf, html, ogUrlsOf, type Page } from '#tests/support/inertia_pages'
 import { useJobBoss } from '#tests/support/jobs'
 import { activeShop } from '#tests/support/listings'
 import { chatSwitchedOn, withStream } from '#tests/support/live'
@@ -621,6 +621,11 @@ function assertPageFrame(
   assert.match(view.markup, /<meta[^>]*name="referrer"[^>]*content="no-referrer"/)
   assert.match(view.markup, new RegExp(`<title[^>]*>${escaped(title)}`))
   assert.include(view.markup, `<link rel="canonical" href="${SEO.canonical}"`)
+  // A shared link is previewed from `og:url`: it names `/messages`, and no tag of the head holds the token (ruling P15).
+  const tags = headTagsOf(view.markup)
+  assert.isAtLeast(tags.length, 5, 'the control: the head tags are read')
+  assert.deepEqual([...new Set(ogUrlsOf(view.markup))], [SEO.canonical])
+  for (const tag of tags) assert.notInclude(tag, token, tag)
   assert.lengthOf(headingsOf(view.markup), 1, 'one h1')
   assert.lengthOf(view.markup.match(/<h1\b/g) ?? [], 1)
   assert.notInclude(view.markup, token, 'the token is not in the markup')
