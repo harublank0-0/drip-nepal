@@ -1061,25 +1061,6 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
     }
   })
 
-  test('T-UI-076 both Messages pages draw their rows with the one list, which alone takes the chat to open from memory, with the server’s snapshot empty, so the server’s markup is the same whatever the browser holds', async ({
-    assert,
-  }) => {
-    for (const path of [
-      'inertia/pages/account/messages.tsx',
-      'inertia/pages/storefront/messages.tsx',
-    ]) {
-      const page = code(await read(path))
-      assert.include(page, '<ConversationList', path)
-      assert.notMatch(page, /chat_to_open|openNext|chatToOpen|openOnMount/, path)
-    }
-    const list = code(await read('inertia/components/chat/conversation_list.tsx'))
-    assert.include(list, 'useSyncExternalStore(subscribeToChatToOpen, chatToOpen, () => null)')
-    assert.include(list, 'openOnMount={conversation.id === opening}')
-    // The window never opens on the link's own page: its sign-in link would take that address into `return_to`.
-    const link = code(await read('inertia/pages/storefront/chat_link.tsx'))
-    assert.notMatch(link, /ChatLauncher|chat_launcher|openOnMount/)
-  })
-
   test('T-SHOP-016 the phone menu’s Messages entry is in the account links that both menus share, and the menu button’s name is a word of the catalog', async ({
     assert,
   }) => {

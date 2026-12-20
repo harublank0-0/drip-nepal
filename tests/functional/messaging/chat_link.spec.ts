@@ -648,9 +648,13 @@ function assertPageFrame(
   assert.lengthOf(chatCookies(view), 0)
 }
 
+// The attribute `disabled`, which keeps a button from taking the focus: not `aria-disabled`, and not the
+// class `disabled:pointer-events-none`, which every `Button` carries.
+const DISABLED_ATTRIBUTE = /\sdisabled(?![-:\w])/
+
 const LINK_WORDS = {
   ready: (shop: string) => `${shop} answered you. Open the chat to read it on this device.`,
-  only: 'Only this chat opens here. Your other chats need a code.',
+  only: 'This link opens only this chat.',
   signIn: 'This chat is in an account now. Sign in to read it.',
   otherAccount:
     "This chat isn't in the account you're signed in to. Sign out, then open the link in the email again.",
@@ -692,10 +696,10 @@ test.group('T-UI-076 the page of an emailed link in the server HTML', (group) =>
       if (button !== null) {
         assert.include(button, 'aria-disabled="true"')
         assert.include(button, 'type="button"')
-        assert.notMatch(button, /(?<![-\w])disabled/)
+        assert.notMatch(button, DISABLED_ATTRIBUTE)
         assert.include(markup, escaped(LINK_WORDS.ready(shopName ?? '')))
       }
-      // "Only this chat opens here" is for a visitor without an account, in `ready`.
+      // "This link opens only this chat." is for a visitor without an account, in `ready`.
       assert.equal(markup.includes(escaped(LINK_WORDS.only)), state === 'ready' && !signedIn)
 
       assert.equal(markup.includes(escaped(LINK_WORDS.signIn)), state === 'sign_in')
@@ -887,7 +891,7 @@ test.group('T-UI-076 the page of a stop link in the server HTML', (group) => {
         if (attributes !== null) {
           assert.include(attributes, 'aria-disabled="true"')
           assert.include(attributes, 'type="button"')
-          assert.notMatch(attributes, /(?<![-\w])disabled/)
+          assert.notMatch(attributes, DISABLED_ATTRIBUTE)
         }
       }
     })

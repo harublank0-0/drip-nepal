@@ -58,10 +58,10 @@ export function stopShows(answer: 'offline' | Refusal): StopShows {
 /*
  * The token of a page's own address, `/messages/open/{token}` or `/messages/emails/{token}`: it is
  * no prop, so a page reads it from the URL that the server and the browser render alike, as
- * `/verify-email` does. Null for any other address.
+ * `/verify-email` does. Null for any other address, and for a longer path under the page's.
  */
 export function tokenOf(url: string, page: 'open' | 'emails'): string | null {
-  const found = new RegExp(String.raw`^/messages/${page}/([^/?#]+)`).exec(url)
+  const found = new RegExp(String.raw`^/messages/${page}/([^/?#]+)(?:[?#]|$)`).exec(url)
   if (found === null) return null
   try {
     return decodeURIComponent(found[1])
@@ -76,7 +76,7 @@ export type LinkState = 'ready' | 'sign_in' | 'other_account' | 'paused' | 'not_
  * What the page of the link shows. The server's `state` stands, with two exceptions that both end
  * in `not_open`: a `ready` page whose press was answered 404 and which read its state again
  * (`refused`) and still says `ready`; and a state that names a shop when the page holds no name.
- * "Only this chat opens here." is for a visitor without an account (`signedIn` false), in `ready`.
+ * "This link opens only this chat." is for a visitor without an account (`signedIn` false), in `ready`.
  */
 export function linkShows(input: {
   state: LinkState
@@ -151,10 +151,55 @@ export function createChatToOpen(): ChatToOpen {
 }
 
 /*
- * Which row of the list opens: the chat to open, when it is one of the rows that the page shows
- * (the first page of the list, newest first). A chat that is not there opens nothing, and the list
- * shows as it is.
+ * `openOnMount` of a launcher is acted on once: the first time it is true. A launcher makes one of
+ * these, and asks it each time the prop is read, so a window that has closed, or a render that
+ * comes later, opens nothing. The list gives `openOnMount` only while it holds the chat to open and
+ * forgets that after it has drawn (`ConversationList`), so a row that comes back is a new launcher
+ * that is never given it.
  */
-export function rowToOpen(chatId: string | null, rows: readonly string[]): string | null {
-  return chatId !== null && rows.includes(chatId) ? chatId : null
+export function createOpenOnce(): (openOnMount: boolean) => boolean {
+  let done = false
+  return (openOnMount) => {
+    if (!openOnMount || done) return false
+    done = true
+    return true
+  }
+}
+
+// How the press's visit to `/messages` ended: Inertia's own flags of a visit that another one cut short.
+export type VisitEnd = { cancelled: boolean; interrupted: boolean }
+
+// What it came to: the list's page (`listed`), another page that the reader went to (`left`), or none (`failed`).
+export type VisitCame = 'listed' | 'left' | 'failed'
+
+/*
+ * What the end of the press's visit to `/messages` does to the chat to open, and what the page
+ * says (docs/09 §13.12 rule 14):
+ * - `left`: the reader started another visit, which cut this one short. The chat to open is
+ *   forgotten and the page says nothing, since nothing failed;
+ * - `listed`: the address is `/messages`. The list draws the chat to open and forgets it, but it
+ *   may not be drawn (the 404 or 500 page, a list with no chats), so the chat to open is also
+ *   forgotten when the next visit starts (`afterNextVisit`), and no later list opens it;
+ * - `failed`: the page is still the link's (the connection was lost, or the page was refused). The
+ *   chat to open is forgotten, and the page says that it did not work and lets the press be made
+ *   again.
+ * The address, the memory and the router are passed in, so these orders run without a browser.
+ */
+export function afterVisit(input: {
+  end: VisitEnd
+  path: string
+  forgetChatToOpen: () => void
+  afterNextVisit: (forget: () => void) => void
+}): VisitCame {
+  const { end, path, forgetChatToOpen, afterNextVisit } = input
+  if (end.cancelled || end.interrupted) {
+    forgetChatToOpen()
+    return 'left'
+  }
+  if (path === '/messages') {
+    afterNextVisit(forgetChatToOpen)
+    return 'listed'
+  }
+  forgetChatToOpen()
+  return 'failed'
 }

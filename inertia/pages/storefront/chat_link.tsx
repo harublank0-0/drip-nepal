@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Head, router, usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import { guestPress } from '@shared/ui/guest_chat'
-import { linkShows, openShows, tokenOf, type LinkState } from '@shared/ui/chat_link'
+import { afterVisit, linkShows, openShows, tokenOf, type LinkState } from '@shared/ui/chat_link'
 import type { InertiaProps } from '~/types'
 import { client } from '~/client'
 import { announce } from '~/lib/announce'
@@ -14,7 +14,7 @@ import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useHydrated } from '~/hooks/use_hydrated'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import { Button } from '~/components/ui/button'
-import { FailureAlert } from '~/components/chat/guest_links'
+import { FailureAlert } from '~/components/chat/failure_alert'
 import { PageSeo } from '~/components/seo/page_seo'
 
 /*
@@ -35,10 +35,15 @@ import { PageSeo } from '~/components/seo/page_seo'
  * What a refused press shows is `openShows`: a notice above the button for cookies, a paused chat
  * and no answer (`role="alert"`, read out when it comes), the button's own wait for a 429, and for
  * a 404 the page reads its own state once more and says that the link does not open a chat any
- * more when it still says `ready`. One press runs at a time, from the click to the end of the visit,
- * and the button keeps the focus (`aria-disabled`, not `disabled`). When the state changes under a
- * reader, so that the pressed button is gone, the heading takes the focus and the new words are
- * announced once, politely.
+ * more when it still says `ready`. That read, like the visit, drops an answer that is an error or
+ * no answer at all (`onHttpException`, `onNetworkError`), as the list's reads do, so no error page
+ * takes this page's place. What the end of the visit does is `afterVisit`: the reader's own next
+ * visit says nothing, a visit that did not come to `/messages` is a notice and a button that works
+ * again, and the chat to open is forgotten in both, and when the next visit starts after a visit
+ * that did come, in case the list was never drawn. One press runs at a time, from the click to the
+ * end of the visit, and the button keeps the focus (`aria-disabled`, not `disabled`). When the
+ * state changes under a reader, so that the pressed button is gone, the heading takes the focus
+ * and the new words are announced once, politely.
  */
 type Props = InertiaProps<{
   state: LinkState
@@ -115,9 +120,13 @@ export default function ChatLinkPage({ state, shop_name: shopName, user, seo }: 
 
   function readAgain() {
     router.reload({
-      onFinish: () => {
+      // An error page or no answer is not this page's new state: the 404 stands as it is read.
+      onHttpException: () => false,
+      onNetworkError: () => false,
+      onFinish: (visit) => {
         if (!mounted.current) return
-        setRefused(true)
+        // A read that the reader's own visit cut short has said nothing about the link.
+        if (!visit.cancelled && !visit.interrupted) setRefused(true)
         busy.current = false
         setWorking(false)
       },
@@ -146,16 +155,26 @@ export default function ChatLinkPage({ state, shop_name: shopName, user, seo }: 
       openNext(outcome.data.data.conversation_id)
       router.visit('/messages', {
         replace: true,
-        onFinish: () => {
-          // Away from here: the list has the chat to open.
-          if (window.location.pathname === '/messages') return
-          // Still here (a lost connection, a page refused): nothing is left to open, and the
-          // press can be made again.
-          forgetChatToOpen()
-          if (!mounted.current) return
+        // A page that is refused or no answer leaves the reader here, with the notice below.
+        onHttpException: () => false,
+        onNetworkError: () => false,
+        onFinish: (visit) => {
+          const came = afterVisit({
+            end: visit,
+            path: window.location.pathname,
+            forgetChatToOpen,
+            afterNextVisit: (forget) => {
+              const off = router.on('start', () => {
+                off()
+                forget()
+              })
+            },
+          })
+          // On the list's page, this page is gone; the list has the chat to open.
+          if (came === 'listed' || !mounted.current) return
           busy.current = false
           setWorking(false)
-          setNotice('failed')
+          if (came === 'failed') setNotice('failed')
         },
       })
       return

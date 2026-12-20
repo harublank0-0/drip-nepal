@@ -1,6 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { MessageCircleIcon } from 'lucide-react'
-import { rowToOpen } from '@shared/ui/chat_link'
 import {
   clockTime,
   dateText,
@@ -45,8 +44,8 @@ import { ItemCard } from '~/components/chat/item_card'
  * empty, so the server render and the render that hydrates it are the same (as `useHydrated`), and
  * forgets it in an effect. The row of that chat gets `openOnMount` while the value is there; the
  * row's launcher acts on it in the same commit's effects, which run before the list's, so a list
- * read again, a row that comes back or a reload opens nothing. A chat that is not on the page gives
- * no row and opens nothing.
+ * read again, a row that comes back or a reload opens nothing. A chat that is not on the page
+ * matches no row and opens nothing.
  */
 function timeLabel(iso: string, hydrated: boolean) {
   const key = dayKey(iso)
@@ -139,10 +138,6 @@ export function ConversationList({
   useEffect(() => {
     if (toOpen !== null) forgetChatToOpen()
   }, [toOpen])
-  const opening = rowToOpen(
-    toOpen,
-    conversations.map((conversation) => conversation.id)
-  )
   return (
     <ul className="flex flex-col gap-3">
       {conversations.map((conversation) => (
@@ -151,7 +146,7 @@ export function ConversationList({
           conversation={conversation}
           hydrated={hydrated}
           onOpenChange={onOpenChange}
-          openOnMount={conversation.id === opening}
+          openOnMount={conversation.id === toOpen}
         />
       ))}
     </ul>

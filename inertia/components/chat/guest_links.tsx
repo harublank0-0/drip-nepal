@@ -3,8 +3,6 @@ import { plainClick } from '@shared/ui/chat_thread'
 import { GUEST_NAME_MAX, type FieldMessage, type FieldName } from '@shared/ui/guest_chat'
 import { t } from '~/lib/chat_text'
 import { cn } from '~/lib/utils'
-import { Button } from '~/components/ui/button'
-import { ErrorMessage } from '~/components/forms/form_field_error'
 
 /*
  * The small controls that the guest's steps share (docs/08 §3.1 "The guest's steps in the chat
@@ -104,28 +102,6 @@ export function fieldTexts(
   const texts: Record<string, string> = {}
   for (const [name, message] of Object.entries(messages)) texts[name] = fieldText(message)
   return texts
-}
-
-/*
- * A notice above a step's button (docs/08 §3.1 "Notices are announced"): a `role="alert"`, in text
- * after an icon. "Signed in meanwhile" also offers "Reload the page", which is the way on.
- */
-export function FailureAlert({ message, reload = false }: { message: string; reload?: boolean }) {
-  return (
-    <div role="alert" className="text-destructive space-y-2 text-sm">
-      <ErrorMessage message={message} />
-      {reload ? (
-        <Button
-          type="button"
-          variant="outline"
-          className="min-h-11"
-          onClick={() => window.location.reload()}
-        >
-          {t('chat.guest.reload')}
-        </Button>
-      ) : null}
-    </div>
-  )
 }
 
 // "Track an order": where a guest looks an order up again, when the one asked about is not theirs here any more.

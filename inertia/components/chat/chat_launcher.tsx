@@ -12,6 +12,7 @@ import { router } from '@inertiajs/react'
 import { MessageCircleIcon } from 'lucide-react'
 import type { BackHold } from '@shared/ui/back_guard'
 import type { ChatEntry } from '@shared/ui/chat_thread'
+import { createOpenOnce } from '@shared/ui/chat_link'
 import { createChatReads } from '@shared/ui/chat_reads'
 import type { Held } from '@shared/ui/guest_chat'
 import { announce } from '~/lib/announce'
@@ -88,9 +89,11 @@ export type { ChatEntry } from '@shared/ui/chat_thread'
  *
  * `openOnMount` (chat part C4; docs/08 §3.1 "The pages of chat's emails"; docs/09 §13.12 rule 14)
  * opens the window by itself, once, as a press would, for the row of the chat that an emailed link
- * has just opened: the list gives it to one row when the chat to open turns out to be on the page.
- * Back, the focus and the close are the press's own. It is acted on the first time it is true and
- * never again, so a window that has closed, or a row that comes back, opens nothing.
+ * has just opened: the list gives it to the row of that chat while it holds the chat to open, and
+ * forgets that after it has drawn. Back, the focus and the close are the press's own. This launcher
+ * acts on the first time it is true and never again (`createOpenOnce`), so a window that has
+ * closed opens nothing; a row that comes back is a new launcher, and the list, which has forgotten
+ * the chat to open, gives it no `openOnMount`.
  */
 const loadWindow = () => import('~/components/chat/chat_window')
 const ChatWindow = lazy(loadWindow)
@@ -233,12 +236,10 @@ export function ChatLauncher({
 
   // `openOnMount`: the first time it is true, as a press would. `open` is the press's own, so it
   // waits for the chunk, takes Back and sets the focus back to this button when the window closes.
-  const autoOpened = useRef(false)
+  const openOnce = useRef(createOpenOnce())
   const openByItself = useEffectEvent(() => open())
   useEffect(() => {
-    if (!openOnMount || autoOpened.current) return
-    autoOpened.current = true
-    openByItself()
+    if (openOnce.current(openOnMount)) openByItself()
   }, [openOnMount])
 
   function restoreFocus() {

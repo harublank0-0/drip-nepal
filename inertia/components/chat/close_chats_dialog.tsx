@@ -5,7 +5,7 @@ import { useApiMutation } from '~/hooks/use_api_mutation'
 import { pressIo } from '~/lib/guest_press'
 import { t } from '~/lib/chat_text'
 import { ConfirmDialog } from '~/components/common/confirm_dialog'
-import { FailureAlert } from '~/components/chat/guest_links'
+import { FailureAlert } from '~/components/chat/failure_alert'
 
 /*
  * The dialog of "Close my chats on this device" (docs/08 §2.4 "Closing the chats", §7.3 tier 1;

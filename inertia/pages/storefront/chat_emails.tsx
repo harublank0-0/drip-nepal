@@ -12,7 +12,7 @@ import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useHydrated } from '~/hooks/use_hydrated'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import { Button } from '~/components/ui/button'
-import { FailureAlert } from '~/components/chat/guest_links'
+import { FailureAlert } from '~/components/chat/failure_alert'
 import { PageSeo } from '~/components/seo/page_seo'
 
 /*

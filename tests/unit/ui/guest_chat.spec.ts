@@ -64,10 +64,10 @@ import { openShows, stopShows } from '#shared/ui/chat_link'
  * Messages page, what a refused close says and what a right code opened. The second half reads
  * the sources, as T-UI-072 does: the steps are in the window's own dialog, each heading takes
  * focus, a notice above a button is `role="alert"`, no channel is followed before a conversation
- * exists, no text of `chat.json` says that an answer comes by email, and nothing writes a name, an
- * email, a question or a code to the browser's storage or a log. The steps in Chromium and WebKit
- * at 320, 390 and 1280 px, in both themes, are a browser check, not this test. Comments are
- * removed before a source is read. One group is T-UI-076's (chat part C4): the press on the
+ * exists, of the texts of the guest's steps only the help under "Your email" says that an answer
+ * comes by email, and nothing writes a name, an email, a question or a code to the browser's
+ * storage or a log. The steps in Chromium and WebKit at 320, 390 and 1280 px, in both themes, are
+ * a browser check, not this test. Comments are removed before a source is read. One group is T-UI-076's (chat part C4): the press on the
  * page of a link in an email goes through the same `guestPress`, as a first call of a browser that
  * may hold no cookie yet; what its refusals show is `tests/unit/ui/chat_link.spec.ts`.
  */
@@ -1577,6 +1577,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
       'components/chat/guest_details.tsx',
       'components/chat/continue_chat.tsx',
       'components/chat/guest_links.tsx',
+      'components/chat/failure_alert.tsx',
     ]) {
       assert.notMatch(
         read(path),
@@ -1744,7 +1745,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
     assert,
   }) => {
     // `FailureAlert` is the one notice above a button, in step 2 and in steps 3 and 4.
-    assert.match(read('components/chat/guest_links.tsx'), /<div role="alert"/)
+    assert.match(read('components/chat/failure_alert.tsx'), /<div role="alert"/)
     for (const path of ['components/chat/guest_details.tsx', 'components/chat/continue_chat.tsx']) {
       assert.include(read(path), '<FailureAlert', path)
     }
@@ -1867,6 +1868,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
       read('components/chat/guest_details.tsx'),
       read('components/chat/continue_chat.tsx'),
       read('components/chat/guest_links.tsx'),
+      read('components/chat/failure_alert.tsx'),
       read('components/chat/chat_window.tsx'),
       read('components/chat/chat_launcher.tsx'),
       read('components/chat/close_chats_dialog.tsx'),

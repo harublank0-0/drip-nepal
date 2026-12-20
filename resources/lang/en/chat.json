@@ -127,7 +127,7 @@
   "link.title": "Open your chat",
   "link.heading": "Your chat with {shop}",
   "link.ready": "{shop} answered you. Open the chat to read it on this device.",
-  "link.only": "Only this chat opens here. Your other chats need a code.",
+  "link.only": "This link opens only this chat.",
   "link.open": "Open the chat",
   "link.opening": "Opening…",
   "link.sign_in_body": "This chat is in an account now. Sign in to read it.",

@@ -28,7 +28,8 @@ import { Button } from '~/components/ui/button'
 import { ErrorSummary } from '~/components/forms/error_summary'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import { TextField } from '~/components/forms/text_field'
-import { BackButton, FailureAlert, fieldTexts, SignInLink } from '~/components/chat/guest_links'
+import { FailureAlert } from '~/components/chat/failure_alert'
+import { BackButton, fieldTexts, SignInLink } from '~/components/chat/guest_links'
 
 /*
  * Steps 3 and 4 of a guest's chat, "Continue an earlier chat" and "Enter the code" (docs/08 §3.1

@@ -3,14 +3,16 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from '@japa/runner'
 import {
+  afterVisit,
   createChatToOpen,
+  createOpenOnce,
   emailsShows,
   linkShows,
   openShows,
-  rowToOpen,
   stopShows,
   tokenOf,
   type LinkState,
+  type VisitEnd,
 } from '#shared/ui/chat_link'
 import type { Refusal } from '#shared/ui/guest_chat'
 
@@ -20,14 +22,16 @@ import type { Refusal } from '#shared/ui/guest_chat'
  * browser. What each refusal of the two presses shows (`openShows`, `stopShows`), the token that a
  * page reads from its own address, what each page shows for its state (`linkShows`,
  * `emailsShows`), and the chat that opens by itself, once and only when it is on the page
- * (`createChatToOpen`, `rowToOpen`). The press sent again after a 401 or a stale 403 is
- * `guest_chat.spec.ts`'s, and the pages in the server's HTML are in the functional
- * `chat_link.spec.ts` of `messaging`. The second half reads the sources, as T-UI-072 and T-UI-075 do: which words
- * each page uses, that the token and the conversation's ID are never in an address, a storage or a
- * `return_to`, that nothing is pressed before the script has loaded, and that the list opens one
- * row once. The press, the focus and the announcements in Chromium and WebKit at 320, 390 and
- * 1280 px, in both themes, are a browser check, not this test. Comments are removed before a
- * source is read.
+ * (`createChatToOpen`, `createOpenOnce`), and how the press's visit to `/messages` ends
+ * (`afterVisit`). The press sent again after a 401 or a stale 403 is `guest_chat.spec.ts`'s, and
+ * the pages in the server's HTML are in the functional `chat_link.spec.ts` of `messaging`. The
+ * second half reads the sources, as T-UI-072 and T-UI-075 do, for what no rule above can show:
+ * which words each page uses, that the token and the conversation's ID are never in an address, a
+ * storage or a `return_to`, that nothing is pressed before the script has loaded, and that the
+ * pages and the list are wired to the rules above. What the browser does with them (the window
+ * that opens once, the focus, the announcements, the visit that fails) is a browser check, in
+ * Chromium and WebKit at 320, 390 and 1280 px, in both themes, and is not claimed here. Comments
+ * are removed before a source is read.
  */
 
 const refusal = (code: string, status?: number): Refusal => ({ code, status })
@@ -54,16 +58,16 @@ test.group('T-UI-076 what a refused press on the link shows', () => {
     }
   })
 
-  test('T-UI-076 two refusals of one press say that the browser keeps no cookies, whatever the second answer was', ({
+  test('T-UI-076 two refusals of one press, a 401 or a stale 403 each, say that the browser keeps no cookies', ({
     assert,
   }) => {
+    // `guestPress` gives the flag only for these two answers (see `guest_chat.spec.ts`), so no other is paired with it.
     for (const answer of [
       refusal('UNAUTHENTICATED', 401),
       refusal('FORBIDDEN', 403),
     ] as Refusal[]) {
       assert.equal(openShows(answer, true), 'cookies', answer.code)
     }
-    assert.equal(openShows(refusal('NOT_FOUND', 404), true), 'cookies')
   })
 
   test('T-UI-076 each refusal of setChatEmails has its own words, and a 404 takes the button away', ({
@@ -98,12 +102,15 @@ test.group('T-UI-076 the token of a page is read from its own address', () => {
     assert.equal(tokenOf(`/messages/emails/${TOKEN}#top`, 'emails'), TOKEN)
   })
 
-  test('T-UI-076 another address, a path of the other page, an empty segment or a longer path gives none', ({
+  test('T-UI-076 another address, a path of the other page, an empty segment, a longer path or a longer prefix gives none', ({
     assert,
   }) => {
     assert.isNull(tokenOf('/messages', 'open'))
     assert.isNull(tokenOf('/messages/open/', 'open'))
     assert.isNull(tokenOf('/messages/open', 'open'))
+    assert.isNull(tokenOf(`/messages/open/${TOKEN}/more`, 'open'))
+    assert.isNull(tokenOf('/messages/open/x/y', 'open'))
+    assert.isNull(tokenOf(`/messages/emails/${TOKEN}/more`, 'emails'))
     assert.isNull(tokenOf(`/messages/emails/${TOKEN}`, 'open'))
     assert.isNull(tokenOf(`/messages/open/${TOKEN}`, 'emails'))
     assert.isNull(tokenOf(`/account/messages/open/${TOKEN}`, 'open'))
@@ -128,7 +135,7 @@ test.group('T-UI-076 what the page of the link shows for its state', () => {
     }
   })
 
-  test('T-UI-076 "Only this chat opens here" is for a visitor without an account, in `ready` only', ({
+  test('T-UI-076 "This link opens only this chat." is for a visitor without an account, in `ready` only', ({
     assert,
   }) => {
     for (const state of STATES) {
@@ -239,13 +246,134 @@ test.group('T-UI-076 the chat that opens by itself', () => {
     assert.isNull(second.chatToOpen())
   })
 
-  test('T-UI-076 the row opens only when the chat is one of the rows of the page', ({ assert }) => {
+  test('T-UI-076 a launcher acts on `openOnMount` the first time it is true, and never again', ({
+    assert,
+  }) => {
+    const never = createOpenOnce()
+    assert.isFalse(never(false))
+    assert.isFalse(never(false))
+
+    const once = createOpenOnce()
+    assert.isFalse(once(false), 'not while it is false')
+    assert.isTrue(once(true), 'the first time it is true')
+    // The window has closed, or the launcher renders again: the prop is still true, and nothing opens.
+    assert.isFalse(once(true))
+    assert.isFalse(once(false))
+    assert.isFalse(once(true), 'not when it turns true again')
+    // Each launcher has its own: a row that comes back is a new one.
+    assert.isTrue(createOpenOnce()(true))
+  })
+
+  test('T-UI-076 the chat opens once: the list that draws it opens it, and no list drawn later does, whatever happens to its rows', ({
+    assert,
+  }) => {
+    const memory = createChatToOpen()
+    // What `ConversationList` does with it: a draw reads it (the snapshot) and gives `openOnMount` to the
+    // row of that chat; the launchers act in this commit's effects; then the list forgets it.
+    const draw = (rows: string[], launchers: Map<string, (openOnMount: boolean) => boolean>) => {
+      const toOpen = memory.chatToOpen()
+      const opened: string[] = []
+      for (const id of rows) {
+        if (!launchers.has(id)) launchers.set(id, createOpenOnce())
+        if (launchers.get(id)!(id === toOpen)) opened.push(id)
+      }
+      // The effect of the list, after the launchers'.
+      if (toOpen !== null) memory.forgetChatToOpen()
+      return opened
+    }
     const rows = ['chat-2', 'chat-1', 'chat-3']
-    assert.equal(rowToOpen('chat-1', rows), 'chat-1')
-    // A chat that is not on the first page opens nothing, and so does no chat at all.
-    assert.isNull(rowToOpen('chat-9', rows))
-    assert.isNull(rowToOpen(null, rows))
-    assert.isNull(rowToOpen('chat-1', []))
+    memory.openNext('chat-1')
+
+    // The page that the press visited: its list opens that chat, and no other.
+    const launchers = new Map<string, (openOnMount: boolean) => boolean>()
+    assert.deepEqual(draw(rows, launchers), ['chat-1'])
+    assert.isNull(memory.chatToOpen())
+    // The same list drawn again (a read, a close, the tab shown again): nothing.
+    assert.deepEqual(draw(rows, launchers), [])
+    assert.deepEqual(draw([...rows], launchers), [])
+    // A row that comes back, as a new launcher, and a list that is drawn from nothing: nothing.
+    assert.deepEqual(draw(['chat-1'], new Map()), [])
+    assert.deepEqual(draw(rows, new Map()), [])
+    // A chat that is not on the page matches no row, opens nothing, and is forgotten all the same.
+    memory.openNext('chat-9')
+    assert.deepEqual(draw(rows, new Map()), [])
+    assert.isNull(memory.chatToOpen())
+    assert.deepEqual(draw(['chat-9'], new Map()), [])
+  })
+})
+
+test.group('T-UI-076 how the press’s visit to `/messages` ends', () => {
+  const ran = { cancelled: false, interrupted: false }
+
+  // The memory with the router's one-shot, as the page passes them in.
+  function world() {
+    const memory = createChatToOpen()
+    memory.openNext('chat-1')
+    const waiting: (() => void)[] = []
+    const input = (end: VisitEnd, path: string) => ({
+      end,
+      path,
+      forgetChatToOpen: memory.forgetChatToOpen,
+      afterNextVisit: (forget: () => void) => {
+        waiting.push(forget)
+      },
+    })
+    // The next visit starts: what was left to do on it is done once.
+    const nextVisitStarts = () => waiting.splice(0).forEach((forget) => forget())
+    return { memory, input, waiting, nextVisitStarts }
+  }
+
+  test('T-UI-076 a visit that came to the list leaves the chat for the list, and forgets it when the next visit starts, if the list never took it', ({
+    assert,
+  }) => {
+    const { memory, input, waiting, nextVisitStarts } = world()
+    assert.equal(afterVisit(input(ran, '/messages')), 'listed')
+    // Not forgotten yet: the list may not have been drawn, and it takes the chat when it is.
+    assert.equal(memory.chatToOpen(), 'chat-1')
+    assert.lengthOf(waiting, 1)
+    // A 404 or 500 page, or a list with no chats, drew nothing: the next visit puts an end to it.
+    nextVisitStarts()
+    assert.isNull(memory.chatToOpen())
+    assert.lengthOf(waiting, 0)
+  })
+
+  test('T-UI-076 a visit that the reader cut short with another says nothing and forgets the chat at once', ({
+    assert,
+  }) => {
+    for (const end of [
+      { cancelled: true, interrupted: false },
+      { cancelled: false, interrupted: true },
+      { cancelled: true, interrupted: true },
+    ]) {
+      const { memory, input, waiting } = world()
+      // Even when the address is already the list's.
+      for (const path of ['/messages/open/token', '/messages', '/account']) {
+        memory.openNext('chat-1')
+        assert.equal(afterVisit(input(end, path)), 'left', `${JSON.stringify(end)} ${path}`)
+        assert.isNull(memory.chatToOpen(), `${JSON.stringify(end)} ${path}`)
+      }
+      assert.lengthOf(waiting, 0)
+    }
+  })
+
+  test('T-UI-076 a visit that left the reader on the link’s page forgets the chat and says that it failed, so the press can be made again', ({
+    assert,
+  }) => {
+    for (const path of ['/messages/open/0f1e2d3c', '/messages/open/x?y=1', '/']) {
+      const { memory, input, waiting } = world()
+      assert.equal(afterVisit(input(ran, path)), 'failed', path)
+      assert.isNull(memory.chatToOpen(), path)
+      assert.lengthOf(waiting, 0, path)
+    }
+  })
+
+  test('T-UI-076 a chat that was forgotten is not opened by a list drawn after the visit that failed', ({
+    assert,
+  }) => {
+    const { memory, input } = world()
+    afterVisit(input(ran, '/messages/open/token'))
+    // The reader finds the list by the menu: nothing is there to open.
+    assert.isNull(memory.chatToOpen())
   })
 })
 
@@ -290,7 +418,7 @@ test.group('T-UI-076 the words of the two pages and of the steps', () => {
       'link.title': 'Open your chat',
       'link.heading': 'Your chat with {shop}',
       'link.ready': '{shop} answered you. Open the chat to read it on this device.',
-      'link.only': 'Only this chat opens here. Your other chats need a code.',
+      'link.only': 'This link opens only this chat.',
       'link.open': 'Open the chat',
       'link.opening': 'Opening…',
       'link.sign_in_body': 'This chat is in an account now. Sign in to read it.',
@@ -386,7 +514,7 @@ test.group('T-UI-076 the page of the link', () => {
     }
   })
 
-  test('T-UI-076 the 200 keeps the ID in memory, then visits `/messages` with `replace`, which takes the token out of the address and the history', ({
+  test('T-UI-076 the page is wired as the rules say: the 200 keeps the ID in memory and visits `/messages` with `replace`, and the end of the visit is `afterVisit`', ({
     assert,
   }) => {
     const page = read(LINK)
@@ -399,17 +527,29 @@ test.group('T-UI-076 the page of the link', () => {
     assert.lengthOf(page.match(/router\.visit\(/g) ?? [], 1)
     assert.lengthOf(page.match(/router\.reload\(/g) ?? [], 1)
     assert.notMatch(page, /router\.(replace|push|get|post|put|patch|delete)\(/)
-    // A visit that did not take the page away leaves nothing to open and lets the press be made again.
-    assert.match(page, /forgetChatToOpen\(\)\s*if \(!mounted\.current\) return/)
+    // What the visit's end does is the rule's; the router's one-shot on the next visit is passed in.
+    assert.match(
+      page,
+      /afterVisit\(\{\s*end: visit,\s*path: window\.location\.pathname,\s*forgetChatToOpen,\s*afterNextVisit: \(forget\) => \{\s*const off = router\.on\('start', \(\) => \{\s*off\(\)\s*forget\(\)\s*\}\)\s*\},\s*\}\)/
+    )
+    assert.include(page, "if (came === 'failed') setNotice('failed')")
+    // An error page and no answer are dropped by the visit and by the read, as the list's reads do,
+    // so neither takes the page's place.
+    assert.lengthOf(page.match(/onHttpException: \(\) => false/g) ?? [], 2)
+    assert.lengthOf(page.match(/onNetworkError: \(\) => false/g) ?? [], 2)
   })
 
   test('T-UI-076 neither the ID nor the token is written to the address, the storage or a `return_to`, and the only `return_to` is the Messages page', ({
     assert,
   }) => {
+    // The files that the token passes through are read too: the press, its I/O and its mutation.
     for (const path of [
       LINK,
       EMAILS,
       'lib/chat_to_open.ts',
+      'lib/guest_press.ts',
+      'lib/api.ts',
+      'hooks/use_api_mutation.ts',
       'components/chat/conversation_list.tsx',
       'components/chat/chat_launcher.tsx',
     ]) {
@@ -419,20 +559,51 @@ test.group('T-UI-076 the page of the link', () => {
       LINK,
       EMAILS,
       'lib/chat_to_open.ts',
+      'lib/guest_press.ts',
+      'lib/api.ts',
+      'hooks/use_api_mutation.ts',
       'components/chat/conversation_list.tsx',
     ]) {
       assert.notMatch(read(path), ADDRESS_WRITES, path)
+    }
+    // The one exception: the mutation writes the page's own address into a `return_to` for a 401 and
+    // for a missing enrolment. Both pages switch the 401 off (`signInOnUnauthenticated: false`), and
+    // neither operation can answer the enrolment (only the admin middleware does).
+    const mutation = read('hooks/use_api_mutation.ts')
+    assert.lengthOf(mutation.match(/return_to/g) ?? [], 2)
+    assert.include(
+      mutation,
+      'if (signInOnUnauthenticated) router.visit(`/login?return_to=${here}`)'
+    )
+    assert.include(mutation, 'router.visit(`/mfa?return_to=${here}`)')
+    for (const path of [LINK, EMAILS]) {
+      assert.include(read(path), 'useApiMutation({ signInOnUnauthenticated: false })', path)
     }
     assert.notMatch(readShared('ui/chat_link.ts'), LEAKS)
     // The pathname is read, never written; no address is built from the token or the ID.
     const page = read(LINK)
     assert.lengthOf(page.match(/window\.location\./g) ?? [], 1)
-    assert.include(page, "window.location.pathname === '/messages'")
+    assert.include(page, 'path: window.location.pathname,')
     assert.lengthOf(page.match(/return_to/g) ?? [], 1)
     assert.include(page, "`/login?return_to=${encodeURIComponent('/messages')}`")
     assert.notMatch(page, /href=\{[^}]*\b(token|url)\b/)
     assert.notMatch(page, /\$\{[^}]*\b(token|conversation_id)\b[^}]*\}/)
     assert.notMatch(read(EMAILS), /return_to|router\.(visit|reload|push|get)/)
+  })
+
+  test('T-UI-076 every button of the two pages is 44 px high and the width of the screen on a phone', ({
+    assert,
+  }) => {
+    // The button that presses, the link made a button to sign in, and the one to Messages.
+    for (const [path, buttons] of [
+      [LINK, 3],
+      [EMAILS, 1],
+    ] as const) {
+      const source = read(path)
+      assert.lengthOf(source.match(/<Button\b/g) ?? [], buttons, path)
+      assert.lengthOf(source.match(/\$\{TOUCH_BUTTON\} w-full sm:w-auto/g) ?? [], buttons, path)
+    }
+    assert.include(read('lib/forms.ts'), "export const TOUCH_BUTTON = 'h-11 px-6 text-base'")
   })
 
   test('T-UI-076 the chat window never opens on this page', ({ assert }) => {
@@ -508,9 +679,10 @@ test.group('T-UI-076 the page of the link', () => {
   }) => {
     const page = read(LINK)
     assert.match(page, /if \(shows === 'read_again'\) \{\s*readAgain\(\)\s*return\s*\}/)
+    // The read the reader's own visit cut short has said nothing about the link, so it refuses nothing.
     assert.match(
       page,
-      /router\.reload\(\{\s*onFinish: \(\) => \{\s*if \(!mounted\.current\) return\s*setRefused\(true\)/
+      /router\.reload\(\{\s*onHttpException: \(\) => false,\s*onNetworkError: \(\) => false,\s*onFinish: \(visit\) => \{\s*if \(!mounted\.current\) return\s*if \(!visit\.cancelled && !visit\.interrupted\) setRefused\(true\)/
     )
     assert.include(page, 'linkShows({ state, shopName, signedIn: user !== null, refused })')
     // The sign-in button never carries the link, and "Go to Messages" is the plain list.
@@ -583,64 +755,63 @@ test.group('T-UI-076 the page of the stop link', () => {
   })
 })
 
-test.group('T-UI-076 the list opens one row, once', () => {
-  test('T-UI-076 the list reads the chat to open with the server snapshot empty, forgets it in an effect, and gives the one row `openOnMount`', ({
-    assert,
-  }) => {
-    const list = read('components/chat/conversation_list.tsx')
-    // No memory is read while the server renders or while the page hydrates: both get no ID.
-    assert.include(list, 'useSyncExternalStore(subscribeToChatToOpen, chatToOpen, () => null)')
-    assert.match(
-      list,
-      /useEffect\(\(\) => \{\s*if \(toOpen !== null\) forgetChatToOpen\(\)\s*\}, \[toOpen\]\)/
-    )
-    assert.match(
-      list,
-      /const opening = rowToOpen\(\s*toOpen,\s*conversations\.map\(\(conversation\) => conversation\.id\)\s*\)/
-    )
-    assert.include(list, 'openOnMount={conversation.id === opening}')
-    // The list never sets state from an effect or reads the page's own address.
-    assert.notMatch(list, /\bwindow\b|\bdocument\b|useState/)
-  })
-
-  test('T-UI-076 the launcher acts on `openOnMount` the first time it is true and never again, as a press would', ({
-    assert,
-  }) => {
-    const launcher = read('components/chat/chat_launcher.tsx')
-    assert.include(launcher, 'openOnMount = false,')
-    assert.match(
-      launcher,
-      /const autoOpened = useRef\(false\)\s*const openByItself = useEffectEvent\(\(\) => open\(\)\)\s*useEffect\(\(\) => \{\s*if \(!openOnMount \|\| autoOpened\.current\) return\s*autoOpened\.current = true\s*openByItself\(\)\s*\}, \[openOnMount\]\)/
-    )
-    // The press's own `open`, so Back, the busy state and the focus on close are the press's.
-    assert.match(launcher, /function open\(\) \{\s*if \(loading \|\| isOpen\) return/)
-  })
-
-  test('T-UI-076 the memory is a module of its own, which only the link page sets and only the list reads', ({
-    assert,
-  }) => {
-    const users = sourceFiles(root)
-      .filter((path) =>
-        /from '~\/lib\/chat_to_open'/.test(withoutComments(readFileSync(path, 'utf8')))
+test.group(
+  'T-UI-076 the list and the launcher are wired to the rules of the chat that opens by itself',
+  () => {
+    test('T-UI-076 the list reads the chat to open with the server snapshot empty, forgets it in an effect, and gives `openOnMount` to the row of that chat', ({
+      assert,
+    }) => {
+      const list = read('components/chat/conversation_list.tsx')
+      // No memory is read while the server renders or while the page hydrates: both get no ID.
+      assert.include(list, 'useSyncExternalStore(subscribeToChatToOpen, chatToOpen, () => null)')
+      assert.match(
+        list,
+        /useEffect\(\(\) => \{\s*if \(toOpen !== null\) forgetChatToOpen\(\)\s*\}, \[toOpen\]\)/
       )
-      .map((path) => path.slice(root.length))
-      .sort()
-    assert.deepEqual(users, [
-      'components/chat/conversation_list.tsx',
-      'pages/storefront/chat_link.tsx',
-    ])
-    assert.include(read('pages/storefront/chat_link.tsx'), 'openNext(')
-    assert.notMatch(read('components/chat/conversation_list.tsx'), /openNext/)
-    // A value in memory and nothing else.
-    assert.notMatch(read('lib/chat_to_open.ts'), LEAKS)
-  })
+      assert.include(list, 'openOnMount={conversation.id === toOpen}')
+      // The list never sets state from an effect or reads the page's own address.
+      assert.notMatch(list, /\bwindow\b|\bdocument\b|useState/)
+    })
 
-  test('T-UI-076 the rules are pure: no React, no page and no request in `chat_link.ts`', ({
-    assert,
-  }) => {
-    const source = readShared('ui/chat_link.ts')
-    const imports = [...source.matchAll(/\bfrom '([^']+)'/g)].map((match) => match[1])
-    assert.deepEqual(imports, ['./guest_chat.js'])
-    assert.notMatch(source, /\bwindow\b|\bdocument\b|\bfetch\(|setTimeout|Date\.now|crypto\./)
-  })
-})
+    test('T-UI-076 the launcher asks `createOpenOnce` each time `openOnMount` is read, and opens as a press would', ({
+      assert,
+    }) => {
+      const launcher = read('components/chat/chat_launcher.tsx')
+      assert.include(launcher, 'openOnMount = false,')
+      assert.match(
+        launcher,
+        /const openOnce = useRef\(createOpenOnce\(\)\)\s*const openByItself = useEffectEvent\(\(\) => open\(\)\)\s*useEffect\(\(\) => \{\s*if \(openOnce\.current\(openOnMount\)\) openByItself\(\)\s*\}, \[openOnMount\]\)/
+      )
+      // The press's own `open`, so Back, the busy state and the focus on close are the press's.
+      assert.match(launcher, /function open\(\) \{\s*if \(loading \|\| isOpen\) return/)
+    })
+
+    test('T-UI-076 the memory is a module of its own, which only the link page sets and only the list reads', ({
+      assert,
+    }) => {
+      const users = sourceFiles(root)
+        .filter((path) =>
+          /from '~\/lib\/chat_to_open'/.test(withoutComments(readFileSync(path, 'utf8')))
+        )
+        .map((path) => path.slice(root.length))
+        .sort()
+      assert.deepEqual(users, [
+        'components/chat/conversation_list.tsx',
+        'pages/storefront/chat_link.tsx',
+      ])
+      assert.include(read('pages/storefront/chat_link.tsx'), 'openNext(')
+      assert.notMatch(read('components/chat/conversation_list.tsx'), /openNext/)
+      // A value in memory and nothing else.
+      assert.notMatch(read('lib/chat_to_open.ts'), LEAKS)
+    })
+
+    test('T-UI-076 the rules are pure: no React, no page and no request in `chat_link.ts`', ({
+      assert,
+    }) => {
+      const source = readShared('ui/chat_link.ts')
+      const imports = [...source.matchAll(/\bfrom '([^']+)'/g)].map((match) => match[1])
+      assert.deepEqual(imports, ['./guest_chat.js'])
+      assert.notMatch(source, /\bwindow\b|\bdocument\b|\bfetch\(|setTimeout|Date\.now|crypto\./)
+    })
+  }
+)
