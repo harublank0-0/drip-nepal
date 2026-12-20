@@ -672,8 +672,8 @@ export async function orderConfirmation(
  *   transformer reduces it to what the customer is told.
  * - The shop's slug and status are the shop's now (`shopsOfShopOrders`, one read for the page's shop
  *   orders): the slug names each package's Chat button, and the status is turned into the one fact
- *   the page may have, whether the shop takes chats (`trackedShopsActiveJson`), as the account order
- *   page does (`shopsActiveJson`); the status itself never reaches the page (07 §4.4).
+ *   the page may have, whether the shop takes chats (`shopsActiveJson`, the rule of the account
+ *   order page too); the status itself never reaches the page (07 §4.4).
  * - The timeline is the order's `order_events` with `visibility = 'customer'`
  *   (04a §11.4), except the parent's own `order.status_changed` (`UNLISTED_CUSTOMER_EVENTS`),
  *   oldest first (`created_at`, then `id`, which follows time):
@@ -696,7 +696,7 @@ export type TrackedShipment = {
 export type TrackedShopOrder = OrderConfirmationShopOrder & {
   shipment: TrackedShipment | null
   // The shop's slug now, which names the package's Chat button, and its status now, which only
-  // `trackedShopsActiveJson` reads, to tell the page whether the shop takes chats (07 §4.4).
+  // `shopsActiveJson` reads, to tell the page whether the shop takes chats (07 §4.4).
   shopSlug: string
   shopStatus: string
 }

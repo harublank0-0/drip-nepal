@@ -1,9 +1,7 @@
 import { test } from '@japa/runner'
 import type { TrackedOrder, TrackedShipment, TrackedShopOrder } from '#modules/orders/queries'
-import {
-  trackedOrderJson,
-  trackedShopsActiveJson,
-} from '#transformers/orders/tracked_order_transformer'
+import { shopsActiveJson } from '#transformers/orders/customer_order_transformer'
+import { trackedOrderJson } from '#transformers/orders/tracked_order_transformer'
 
 /*
  * T-ORD-013 (the transformer part): the tracking page's `order` prop (docs/08 §2.2;
@@ -299,7 +297,7 @@ test.group('T-ORD-013 whether the shops take chats, beside the order (chat part 
       json.shop_orders.map((entry) => entry.shop_slug),
       statuses.map((status) => `shop-${status}`)
     )
-    const active = trackedShopsActiveJson(tracked)
+    const active = shopsActiveJson(tracked)
     assert.deepEqual(active, {
       'shop-active': true,
       'shop-suspended': false,

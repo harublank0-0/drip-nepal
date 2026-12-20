@@ -26,6 +26,7 @@ import {
   seenUnder,
   sendsOnEnter,
   startBody,
+  withChatMoved,
   withNewest,
   withOlder,
   withSent,
@@ -581,6 +582,75 @@ test.group('T-UI-071 reads that arrive in any order make one list', () => {
     assert.equal(next.older, 'older-0')
   })
 })
+
+test.group(
+  'T-UI-071 a guest’s chat that moves into an account while the seller has it open',
+  () => {
+    // The seller holds 40 customer and shop messages of a guest's chat, none marked: `is_guest` says it for all.
+    const heldRows = Array.from({ length: 40 }, (_, index) =>
+      msg(`m${String(index).padStart(2, '0')}`, index % 5 === 4 ? 'shop' : 'customer', at(index), {
+        written_as_guest: false,
+      })
+    )
+    const guestChat: Thread = { messages: heldRows, older: 'older-than-the-newest-page' }
+    // After the sign-in the newest 30 come again, marked by the server, and the account writes a new one.
+    const incoming = [
+      ...heldRows.slice(10).map((row) => ({
+        ...row,
+        written_as_guest: row.side === 'customer',
+      })),
+    ]
+    const accounts = msg('account', 'customer', at(41), { written_as_guest: false })
+    const page = { messages: [...incoming, accounts], next: 'older-than-the-newest-page' }
+
+    test('T-UI-071 every customer message held, also past the newest page, is marked once the chat has an account, the shop’s and the account’s own new ones are not', ({
+      assert,
+    }) => {
+      const moved = withChatMoved(guestChat, { wasGuest: true, isGuest: false })
+      const next = withNewest(moved, page)
+      const byId = new Map(next.messages.map((row) => [row.id, row]))
+      assert.lengthOf(next.messages, 41)
+      // The ten held beyond the page: the customer's marked, the shop's not.
+      for (const row of heldRows.slice(0, 10)) {
+        assert.equal(byId.get(row.id)?.written_as_guest, row.side === 'customer', row.id)
+      }
+      // The page's own rows are as the server marked them, and the account's new message is not one.
+      for (const row of incoming) {
+        assert.equal(byId.get(row.id)?.written_as_guest, row.side === 'customer', row.id)
+      }
+      assert.isFalse(byId.get('account')?.written_as_guest)
+      // The cursor of the older pages is the thread's own.
+      assert.equal(next.older, 'older-than-the-newest-page')
+    })
+
+    test('T-UI-071 without the move the held ones stay as they were: a chat that is still a guest’s says it for all', ({
+      assert,
+    }) => {
+      assert.strictEqual(withChatMoved(guestChat, { wasGuest: true, isGuest: true }), guestChat)
+      // An account's chat, which was never a guest's, is left alone too.
+      assert.strictEqual(withChatMoved(guestChat, { wasGuest: false, isGuest: false }), guestChat)
+      const withoutMove = withNewest(guestChat, page)
+      const oldest = withoutMove.messages.find((row) => row.id === 'm00')
+      assert.isFalse(oldest?.written_as_guest)
+    })
+
+    test('T-UI-071 the move marks a held row once and leaves an empty thread and its cursor as they are', ({
+      assert,
+    }) => {
+      const marked = withChatMoved(guestChat, { wasGuest: true, isGuest: false })
+      assert.deepEqual(
+        marked.messages.map((row) => [row.id, row.written_as_guest]),
+        heldRows.map((row) => [row.id, row.side === 'customer'])
+      )
+      assert.deepEqual(
+        withChatMoved(marked, { wasGuest: true, isGuest: false }).messages,
+        marked.messages
+      )
+      const empty = withChatMoved(EMPTY_THREAD, { wasGuest: true, isGuest: false })
+      assert.deepEqual(empty, EMPTY_THREAD)
+    })
+  }
+)
 
 test.group('T-UI-071 which message a read mark names', () => {
   const customer = msg('mine', 'customer', at(1))

@@ -562,6 +562,30 @@ export function withNewest(thread: Thread, page: Page): Thread {
 }
 
 /*
+ * A guest's chat that moves into an account while the seller has it open (docs/06 §13.8, 07 §5.2
+ * rule 5; chat part C3). While `customer.is_guest` is true the conversation says it for all of its
+ * messages, so each held one has `written_as_guest: false`. Once the row says the customer has an
+ * account, the server marks what a guest wrote, and it marks the newest page of the next read only.
+ * Everything the thread holds until then was a guest's, whatever page it came with, so the held
+ * rows of the customer's side are marked first, and the next page, which wins by `id`, brings the
+ * account's own new messages as they are. The shop's own messages are nobody's guest messages.
+ */
+export function withChatMoved(
+  thread: Thread,
+  move: { wasGuest: boolean; isGuest: boolean }
+): Thread {
+  if (!move.wasGuest || move.isGuest) return thread
+  return {
+    messages: thread.messages.map((message) =>
+      message.side === 'customer' && message.written_as_guest !== true
+        ? { ...message, written_as_guest: true }
+        : message
+    ),
+    older: thread.older,
+  }
+}
+
+/*
  * An older page, read with the cursor `used`. It joins only while that cursor is still the
  * list's next one: another read that moved it (or replaced the list) has made this answer
  * old, and it is dropped.

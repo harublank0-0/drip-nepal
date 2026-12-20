@@ -582,13 +582,10 @@ test.group('T-ORD-013 the tracking page', (group) => {
   }) => {
     const guestOrder = await placedGuestOrder()
     const accountOrder = await placedAccountOrder()
-    // What a customer may not learn (07 §4.4): looked for in what the page says of the shop.
+    // What a customer may not learn (07 §4.4): looked for in the whole of `order`, with its shop's
+    // slug, name and social links, and in `shops_active`, the page's own props.
     const WORDS = /suspended|closed|pending_review|rejected/
-    const aboutShop = (page: Page) =>
-      JSON.stringify([
-        page.props.shops_active,
-        orderOf(page).shop_orders.map((entry) => entry.shop_slug),
-      ])
+    const aboutShop = (page: Page) => JSON.stringify([page.props.order, page.props.shops_active])
     // The launcher's Chat button in the server HTML: the button's own text.
     const buttons = (markup: string) => markup.match(/>Chat<\/button>/g)?.length ?? 0
     const placedOrders = [

@@ -8,6 +8,7 @@ import {
   laterTime,
   mergeMessages,
   messageToMark,
+  withChatMoved,
   withNewest,
   withOlder,
   withSent,
@@ -33,7 +34,10 @@ import { apiCall, type ApiOutcome } from '~/lib/api'
  *   (`conversation`). Each time they change, after a reload, the page joins the thread
  *   (`withNewest`), so the older pages the member loaded with "Show earlier messages", a message
  *   just sent and the text being typed all stay, and an answer that is older than what the thread
- *   holds never replaces it. "Seen" (`customer_read_at`) only moves forward.
+ *   holds never replaces it. "Seen" (`customer_read_at`) only moves forward. When the row says that
+ *   the chat has moved into an account (`is_guest` turns false), the held messages of the customer's
+ *   side are marked as written as a guest first, so the pages held beyond the newest are as the
+ *   page is (`withChatMoved`).
  * - A send is `sendShopMessage`. Its message has a `client_message_id` kept for its retries while
  *   its text is unchanged (`attemptFor`); a failed send keeps the text, and a successful one clears
  *   only what was sent, since the field stays editable during the call (`draftAfterSend`).
@@ -111,6 +115,7 @@ export function useInboxThread(input: {
   const mutation = useApiMutation()
   const [thread, setThread] = useState<Thread>(() => withNewest(EMPTY_THREAD, pageOf(messages)))
   const [seenMessages, setSeenMessages] = useState(messages)
+  const [guestChat, setGuestChat] = useState(conversation.customer.is_guest)
   const [readAt, setReadAt] = useState(conversation.customer_read_at)
   const [draft, setDraft] = useState('')
   // What the last send or mark was refused for, with the page's props as they were then.
@@ -139,6 +144,15 @@ export function useInboxThread(input: {
   const refuse = useCallback((kind: Refusal) => {
     setRefusal({ kind, under: latestProps.current })
   }, [])
+
+  // The customer signed in and the chat moved into their account while it is open: what the thread
+  // holds was a guest's, whatever page it came with, so it is marked before the next page joins it
+  // (`withChatMoved`). Done as the props arrive, as the page below is, and first.
+  const isGuest = conversation.customer.is_guest
+  if (guestChat !== isGuest) {
+    setGuestChat(isGuest)
+    setThread((current) => withChatMoved(current, { wasGuest: guestChat, isGuest }))
+  }
 
   // A reload brought the newest page again: it joins the thread and never shrinks it. Done as the
   // props arrive, not in an effect, so no render shows the thread without it.

@@ -107,8 +107,9 @@ function Row({
           open && 'bg-muted'
         )}
       >
-        <span className="col-start-2 row-start-1 flex min-w-0 items-baseline gap-1.5 self-baseline">
-          <span className="truncate text-sm font-semibold">{name}</span>
+        {/* The tags wrap under the name when they do not fit beside it, and the name keeps a width of its own. */}
+        <span className="col-start-2 row-start-1 flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 self-baseline">
+          <span className="max-w-full min-w-16 truncate text-sm font-semibold">{name}</span>
           {row.customer.is_guest ? <GuestTag /> : null}
           {row.unread ? <span className="sr-only">{t('chat.inbox.unread')}</span> : null}
           {tag ? (

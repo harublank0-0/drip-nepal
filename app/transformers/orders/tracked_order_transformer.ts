@@ -32,7 +32,8 @@ import { shipmentStageOf } from '#shared/ui/order_tracking'
  * - `shop_slug` (chat part C3): the shop's slug now, which the package's Chat button asks about. The
  *   order-complete page shares the rest of the package (`confirmationShopOrderJson`) and does not
  *   have it: it carries no Chat button. Whether the shop takes chats is the page's own prop,
- *   `shops_active` (`trackedShopsActiveJson`); no status is a member of the order.
+ *   `shops_active` (`shopsActiveJson` of the customer's order page, the one rule for both); no
+ *   status is a member of the order.
  */
 const httpsOnly = (url: string | null) => (url !== null && url.startsWith('https://') ? url : null)
 
@@ -64,18 +65,4 @@ export function trackedOrderJson(order: TrackedOrder, now: Date = new Date()) {
       shop_order_number: event.shopOrderNumber,
     })),
   }
-}
-
-/*
- * The `shops_active` prop of `/track/{orderNumber}` (docs/08 §2.2, "Chat on these pages",
- * `chatEntryVisible`, `T-UI-072`; chat part C3): for each package's shop, by the shop's slug,
- * whether it takes chats (it is `active`). A boolean and never the status: a customer may not learn
- * whether a shop is suspended, closed or not yet open (docs/07 §4.4, docs/06 §13.8), so this is
- * where the status is turned into the one fact the page may have, as the account order page's
- * `shopsActiveJson` does. An order has one package for each shop, so the slug names a package's shop.
- */
-export function trackedShopsActiveJson(order: TrackedOrder): Record<string, boolean> {
-  return Object.fromEntries(
-    order.shopOrders.map((shopOrder) => [shopOrder.shopSlug, shopOrder.shopStatus === 'active'])
-  )
 }
