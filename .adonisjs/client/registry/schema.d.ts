@@ -523,6 +523,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/chat_codes_controller').default['verifyChatCode']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'closeGuestChats': {
+    methods: ["DELETE"]
+    pattern: '/api/v1/conversations/browser'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['closeGuestChats']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['closeGuestChats']>>>
+    }
+  }
   'sendMessage': {
     methods: ["POST"]
     pattern: '/api/v1/conversations/:conversationId/messages'

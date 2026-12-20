@@ -32,9 +32,9 @@ import { countReads, failReads } from '#tests/support/settings'
 /*
  * Whose chat it is (docs/07 §3.2 "The chat cookie", §4.6 "Guests in chat"; docs/06 §9.1, §13.8
  * "Guests"; 04a §14.4, §14.6; chat part C3): one rule, `whereCustomer`
- * (app/modules/messaging/internal/customer_scope.ts), for the five of the customer's seven chat
- * operations that read or write a conversation; the two of the email code name only the browser
- * (tests/functional/messaging/chat_code.spec.ts).
+ * (app/modules/messaging/internal/customer_scope.ts), for the five of the customer's eight chat
+ * operations that read or write a conversation; the two of the email code and `closeGuestChats`
+ * name only the browser (tests/functional/messaging/chat_code.spec.ts and close_guest_chats.spec.ts).
  *
  * - T-SEC-046, the rule: with conversations of an account and of guest browsers A and B, each of
  *   `listMyConversations`, `listConversationMessages`, `sendMessage` and `markConversationRead`
@@ -453,10 +453,12 @@ test.group('T-SEC-046 whose chat it is', (group) => {
  * them is a condition on a caller's reach: the shop's list joins the account's name (a left join,
  * since a guest's conversation has no account), a new conversation is inserted with its
  * customer's columns, the job that emails a chat code asks whether any conversation without an
- * account has an address, a fact about the address that reaches no conversation, and the two
- * steps of a sign-in act on the conversations of one browser and of one verified address: the
- * move into the account (`adoptGuestConversations`) and the ordered lock before the browser's row
- * is deleted (`forgetChatVisitor`). A new line that names a column fails here, to be reviewed.
+ * account has an address, a fact about the address that reaches no conversation, the shop's
+ * `written_as_guest` reads whether the conversation has an account, a fact about a message that
+ * reaches nothing, and the two steps of a sign-in act on the conversations of one browser and of
+ * one verified address: the move into the account (`adoptGuestConversations`) and the ordered lock
+ * before the browser's row is deleted (`forgetChatVisitor`). A new line that names a column fails
+ * here, to be reviewed.
  *
  * A second pin lists every line of `messaging` that opens the `conversations` table, since a
  * query on it that skips `whereCustomer` or the shop's `shop_id` is the leak this test is for. A
@@ -519,6 +521,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       "app/modules/messaging/queries.ts: .leftJoin('users as u', 'u.id', 'c.customer_user_id')",
       // The job of an email code asks whether a conversation without an account has its address (`chatCodeEmail`).
       'app/modules/messaging/queries.ts: WHERE g.customer_user_id IS NULL AND g.guest_email = c.email) AS has_guest_chat',
+      // The shop's `written_as_guest`: a customer's message with no author in a conversation that has an account.
+      "app/modules/messaging/queries.ts: `(m.author_side = 'customer' AND m.author_user_id IS NULL AND c.customer_user_id IS NOT NULL) AS written_as_guest`",
     ])
   })
 

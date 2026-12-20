@@ -4,16 +4,16 @@ import { DomainError } from '#exceptions/domain_error'
 /*
  * A guest browser's row, read and locked inside a chat transaction (docs/04a §14.4 "Locks", §14.6,
  * §14.7; 07 §4.6; chat part C3). Every chat transaction that locks both takes the browser's row
- * before any conversation's or code's, so a sign-in, which deletes the row and with it nulls
- * `started_visitor_id` and removes the codes, cannot deadlock with them:
+ * before any conversation's or code's, so a sign-in or a guest's close, which delete the row and
+ * with it null `started_visitor_id` and remove the codes, cannot deadlock with them:
  *
  * - `key_share`: `FOR KEY SHARE`, for a start and for the send of a browser that has a verified
  *   email. The lock lasts until the commit, so a delete of the row waits for it, and the
  *   conversation's foreign key to the row, which a take-over sets, needs nothing more.
  * - `no_key_update`: `FOR NO KEY UPDATE`, for a request for an email code and for a try, which
  *   queue on the browser's row and so run one after the other.
- * - `update`: `FOR UPDATE`, for the delete of the row at sign-in (`forgetChatVisitor`), which waits
- *   for every holder above and is waited for by them.
+ * - `update`: `FOR UPDATE`, for the delete of the row at sign-in and at a guest's close
+ *   (`forgetChatVisitor`), which waits for every holder above and is waited for by them.
  *
  * The statements are fixed text, one per way to find the row and per lock: no column name or lock
  * mode is ever built from a value. A row that is gone answers null, and the caller answers 401:

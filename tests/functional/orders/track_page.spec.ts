@@ -4,7 +4,7 @@ import db from '@adonisjs/lucid/services/db'
 import { appUrl } from '#config/storefront'
 import { resetDeliveryFeeCache } from '#modules/logistics/delivery_fee'
 import { clientNetwork } from '#modules/platform/rate_limits'
-import { resetCheckoutStatusCache } from '#modules/platform/settings'
+import { resetChatEnabledCache, resetCheckoutStatusCache } from '#modules/platform/settings'
 import { normalizeOrderNumber } from '#shared/constants/orders'
 import {
   PHONE,
@@ -20,7 +20,9 @@ import {
 import { forgetKeys, type Guest } from '#tests/support/identity'
 import { cacheControl, html, visit, type Page } from '#tests/support/inertia_pages'
 import { useJobBoss } from '#tests/support/jobs'
+import { chatSwitchedOn } from '#tests/support/live'
 import { insertCourierAccount, insertPickupAddress, insertStaff } from '#tests/support/schema_rows'
+import { setShopStatus } from '#tests/support/shops'
 
 /*
  * The order-tracking pages, `/track` and `/track/{orderNumber}` (docs/08 §2.2
@@ -46,6 +48,11 @@ import { insertCourierAccount, insertPickupAddress, insertStaff } from '#tests/s
  *   browser on an account's order, another signed-in customer, a signed-in customer
  *   on a guest order, an unknown well-formed number and malformed ones all get the
  *   same 404 page, with no `order` in its props.
+ * - T-ORD-013 and T-UI-072, chat (chat part C3): beside `order` the page says by slug whether each
+ *   package's shop takes chats (`shops_active`), and each package its `shop_slug`, to the order's
+ *   account and to a guest alike, never the shop's status; the markup has one Chat button for
+ *   each active package while chat is on, none while it is off or the shop is not active, and the
+ *   order-complete page, which shares the package block, has none.
  * - T-ORD-013, no personal data (T-SEC-002): neither the props nor the markup of the
  *   guest's page hold the name, the email, the area, the street or the mobile number
  *   (in any of its forms) given at checkout, while the order number, the shop and
@@ -116,7 +123,12 @@ type ShipmentProps = {
   shipped_at: string | null
   delivered_at: string | null
 }
-type ShopOrderProps = { number: string; status: string; shipment: ShipmentProps | null }
+type ShopOrderProps = {
+  number: string
+  shop_slug: string
+  status: string
+  shipment: ShipmentProps | null
+}
 type EventProps = { type: string; at: string; shop_order_number: string | null }
 type OrderProps = {
   number: string
@@ -563,5 +575,75 @@ test.group('T-ORD-013 the tracking page', (group) => {
       assert.notInclude(props, hidden)
       assert.notInclude(view.markup, hidden)
     }
+  })
+
+  test('T-ORD-013 /track/{number} says by slug whether each package’s shop takes chats beside `order`, and each package its shop_slug, never the shop’s status; the page has one Chat button for each active package, to a guest and to the account, none while chat is off, and the order-complete page has none (T-UI-072)', async ({
+    assert,
+  }) => {
+    const guestOrder = await placedGuestOrder()
+    const accountOrder = await placedAccountOrder()
+    // What a customer may not learn (07 §4.4): looked for in the whole of `order`, with its shop's
+    // slug, name and social links, and in `shops_active`, the page's own props.
+    const WORDS = /suspended|closed|pending_review|rejected/
+    const aboutShop = (page: Page) => JSON.stringify([page.props.order, page.props.shops_active])
+    // The launcher's Chat button in the server HTML: the button's own text.
+    const buttons = (markup: string) => markup.match(/>Chat<\/button>/g)?.length ?? 0
+    const placedOrders = [
+      { label: 'a guest', placed: guestOrder },
+      { label: 'an account', placed: accountOrder },
+    ]
+
+    // Chat is off: the page still says the shop takes chats, and no button shows.
+    resetChatEnabledCache()
+    for (const { label, placed } of placedOrders) {
+      const view = await html(placed.client, pathOf(placed.number))
+      assert.equal(view.status, 200, label)
+      assert.deepEqual(view.page?.props.shops_active, { [placed.w.shop.slug]: true }, label)
+      assert.equal(buttons(view.markup), 0, `${label}: chat is off`)
+    }
+
+    const switchedOff = await chatSwitchedOn()
+    try {
+      for (const { label, placed } of placedOrders) {
+        const path = pathOf(placed.number)
+        const slug = placed.w.shop.slug
+        const view = await html(placed.client, path)
+        assert.equal(view.status, 200, label)
+        assert.deepEqual(view.page?.props.shops_active, { [slug]: true }, label)
+        assert.deepEqual(
+          orderOf(view.page).shop_orders.map((entry) => entry.shop_slug),
+          [slug],
+          label
+        )
+        assert.equal(buttons(view.markup), 1, `${label}: one Chat button for the one package`)
+        const visited = await visit(placed.client, path)
+        assert.deepEqual(visited.page.props.shops_active, { [slug]: true }, `${label}, visited`)
+
+        // The order-complete page shares the package block and has no Chat button, nor the prop.
+        const complete = await html(placed.client, `/checkout/complete/${placed.number}`)
+        assert.equal(complete.status, 200, label)
+        assert.equal(buttons(complete.markup), 0, `${label}: the order-complete page`)
+        assert.notProperty(complete.page!.props, 'shops_active')
+        assert.notInclude(JSON.stringify(complete.page!.props), 'shop_slug')
+
+        // A shop that is not active is `false` on the next read, whichever status it has, and the
+        // page never says which; the button goes.
+        for (const status of ['suspended', 'closed', 'pending_review', 'rejected'] as const) {
+          await setShopStatus(placed.w.shop.shopId, status)
+          const after = await html(placed.client, path)
+          assert.deepEqual(after.page?.props.shops_active, { [slug]: false }, `${label} ${status}`)
+          assert.equal(buttons(after.markup), 0, `${label} ${status}`)
+          assert.notMatch(aboutShop(after.page!), WORDS, `${label} ${status}`)
+        }
+      }
+    } finally {
+      switchedOff()
+    }
+
+    // A browser that may not read the order gets the 404 page with nothing of the shop.
+    const stranger = await visitor()
+    const miss = await html(stranger, pathOf(guestOrder.number))
+    assert.equal(miss.status, 404)
+    assert.notProperty(miss.page!.props, 'shops_active')
   })
 })

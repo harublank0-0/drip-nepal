@@ -18,6 +18,7 @@ import { cn } from '~/lib/utils'
 import { Button } from '~/components/ui/button'
 import { EmptyState } from '~/components/common/empty_state'
 import { ItemCard } from '~/components/chat/item_card'
+import { GuestTag } from '~/components/seller/guest_tag'
 
 /*
  * The shop's conversations, newest message first, beside the open one (docs/08 §2.5, §3.1 "Chat",
@@ -33,16 +34,18 @@ import { ItemCard } from '~/components/chat/item_card'
  *
  * - Each row is one link to its conversation (`/seller/{shopSlug}/messages/{conversationId}`, the
  *   filter kept), so the whole row is the one press target, 44 px or more. It shows the customer's
- *   display name ("Ram T."; never an email or a phone, 07 §5.2 rule 5), the first words of the last
- *   message (bold while unread), its time, a crimson dot while unread, and the latest card's photo
- *   or order number, or the tag "From the cart" or "From checkout" when it has none. The visit keeps
- *   this component's state and its scroll, so opening a conversation never loses the pages loaded.
+ *   display name ("Ram T."; never an email or a phone, 07 §5.2 rule 5) with the tag "Guest" beside
+ *   it when a guest typed it (`customer.is_guest`), the first words of the last message (bold while
+ *   unread), its time, a crimson dot while unread, and the latest card's photo or order number, or
+ *   the tag "From the cart" or "From checkout" when it has none. The visit keeps this component's
+ *   state and its scroll, so opening a conversation never loses the pages loaded.
  * - The row's accessible name is its content, with no `aria-label`, so it always holds the visible
- *   words (WCAG 2.5.3): the name, "unread" in visually hidden words when it is, the tag, the
- *   thumbnail's text (an order's number as "Order {number}", or a title shown as text), the preview
- *   and the time ("Ram T., unread From the cart Is M true to size? 10:42 am"), in that order
- *   whatever the order on screen (a grid places them), so the dot is not the only sign (WCAG 1.4.1);
- *   the dot is hidden from a screen reader. The open conversation's row is `aria-current="page"`.
+ *   words (WCAG 2.5.3): the name, "Guest" for a guest, "unread" in visually hidden words when it is,
+ *   the tag, the thumbnail's text (an order's number as "Order {number}", or a title shown as text),
+ *   the preview and the time ("Ram T., unread From the cart Is M true to size? 10:42 am"), in that
+ *   order whatever the order on screen (a grid places them), so the dot is not the only sign
+ *   (WCAG 1.4.1); the dot is hidden from a screen reader. The open conversation's row is
+ *   `aria-current="page"`.
  * - All and Unread are links that set `filter` in the URL (08 §7.2), Unread with the count of
  *   unread conversations, `chat.shop_unread`; they replace the history entry and keep the open
  *   conversation. "Load more" reads the next page (`listShopConversations` with the cursor, a read
@@ -104,8 +107,10 @@ function Row({
           open && 'bg-muted'
         )}
       >
-        <span className="col-start-2 row-start-1 flex min-w-0 items-baseline gap-1.5 self-baseline">
-          <span className="truncate text-sm font-semibold">{name}</span>
+        {/* The tags wrap under the name when they do not fit beside it, so they never squeeze it. */}
+        <span className="col-start-2 row-start-1 flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 self-baseline">
+          <span className="max-w-full truncate text-sm font-semibold">{name}</span>
+          {row.customer.is_guest ? <GuestTag /> : null}
           {row.unread ? <span className="sr-only">{t('chat.inbox.unread')}</span> : null}
           {tag ? (
             <span className="text-muted-foreground shrink-0 rounded border px-1 text-[0.625rem]">

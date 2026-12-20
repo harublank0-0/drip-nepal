@@ -49,6 +49,7 @@ export interface ApiDefinition {
   startConversation: typeof routes['startConversation']
   requestChatCode: typeof routes['requestChatCode']
   verifyChatCode: typeof routes['verifyChatCode']
+  closeGuestChats: typeof routes['closeGuestChats']
   sendMessage: typeof routes['sendMessage']
   listMyConversations: typeof routes['listMyConversations']
   listConversationMessages: typeof routes['listConversationMessages']

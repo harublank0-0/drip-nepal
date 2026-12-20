@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type RefObject } from 'react'
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react'
 import { SendHorizontalIcon } from 'lucide-react'
 import { MESSAGE_MAX, draftState, noteTakesFocus, sendsOnEnter } from '@shared/ui/chat_thread'
 import { t } from '~/lib/chat_text'
@@ -27,7 +27,9 @@ import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
  * - `note` replaces the field and Send when the conversation cannot take a message (chat paused,
  *   a shop that is not `active`). When it replaces a field and the focus was lost with it, it
  *   takes the focus, so it is read out; a note that is there from the first render leaves the
- *   focus where the page put it (docs/08 §9.1; `noteTakesFocus`).
+ *   focus where the page put it (docs/08 §9.1; `noteTakesFocus`). `noteExtra` is what sits under
+ *   the note (a link, for an order that takes no question here); it is part of the note, so it is
+ *   there with it and the note's focus covers both.
  */
 export function Composer({
   value,
@@ -35,6 +37,7 @@ export function Composer({
   onSend,
   label,
   note = null,
+  noteExtra,
   pending,
   failed,
   retryIn = 0,
@@ -45,6 +48,7 @@ export function Composer({
   onSend: () => void
   label: string
   note?: string | null
+  noteExtra?: ReactNode
   pending: boolean
   failed: boolean
   retryIn?: number
@@ -77,6 +81,7 @@ export function Composer({
         <p ref={noteRef} tabIndex={-1} role="status" className="text-sm outline-none">
           {note}
         </p>
+        {noteExtra}
       </div>
     )
   }

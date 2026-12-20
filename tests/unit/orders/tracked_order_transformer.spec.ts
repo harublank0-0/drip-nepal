@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import type { TrackedOrder, TrackedShipment, TrackedShopOrder } from '#modules/orders/queries'
+import { shopsActiveJson } from '#transformers/orders/customer_order_transformer'
 import { trackedOrderJson } from '#transformers/orders/tracked_order_transformer'
 
 /*
@@ -42,6 +43,8 @@ const shopOrder = (overrides: Partial<TrackedShopOrder> = {}): TrackedShopOrder 
   status: 'accepted',
   acceptanceDueAt: null,
   shipment: null,
+  shopSlug: 'thulo-pasal',
+  shopStatus: 'active',
   ...overrides,
 })
 
@@ -85,6 +88,7 @@ test.group('T-ORD-013 the tracked order as the page gets it', () => {
     assert.sameMembers(Object.keys(first(json)), [
       'number',
       'shop_name',
+      'shop_slug',
       'shop_social',
       'lines',
       'shipping_fee',
@@ -275,5 +279,38 @@ test.group('T-ORD-013 the tracked order as the page gets it', () => {
         ['shipment.shipped', 'DN-4K7Q2M9-1'],
       ]
     )
+  })
+})
+
+test.group('T-ORD-013 whether the shops take chats, beside the order (chat part C3)', () => {
+  test('T-ORD-013 each package says its shop’s slug, and the page’s shops_active is true for an active shop and false for every other status, by slug, with no status in either', ({
+    assert,
+  }) => {
+    const statuses = ['active', 'suspended', 'closed', 'pending_review', 'rejected']
+    const tracked = order({
+      shopOrders: statuses.map((shopStatus, index) =>
+        shopOrder({ number: `DN-4K7Q2M9-${index + 1}`, shopSlug: `shop-${shopStatus}`, shopStatus })
+      ),
+    })
+    const json = trackedOrderJson(tracked, NOW)
+    assert.deepEqual(
+      json.shop_orders.map((entry) => entry.shop_slug),
+      statuses.map((status) => `shop-${status}`)
+    )
+    const active = shopsActiveJson(tracked)
+    assert.deepEqual(active, {
+      'shop-active': true,
+      'shop-suspended': false,
+      'shop-closed': false,
+      'shop-pending_review': false,
+      'shop-rejected': false,
+    })
+    // A customer may not learn which of the other statuses a shop has (07 §4.4): only the slug carries the word here.
+    for (const value of Object.values(active)) assert.isBoolean(value)
+    const text = JSON.stringify(json).replaceAll(
+      /shop-(active|suspended|closed|pending_review|rejected)/g,
+      ''
+    )
+    assert.notMatch(text, /suspended|closed|pending_review|rejected|shopStatus|shop_status/)
   })
 })

@@ -35,7 +35,8 @@ export function ErrorSummary({
       className="border-destructive space-y-1 rounded-md border p-3 text-sm outline-none"
     >
       <p className="font-medium">{t('common.form.error_summary', { count: items.length })}</p>
-      <ul className="ml-4 list-disc">
+      {/* The links sit 24 px apart, as WCAG 2.5.8 asks of targets that are not in a sentence. */}
+      <ul className="ml-4 list-disc space-y-1">
         {items.map((item, index) => (
           // Two entries may share a message; the list is rebuilt on every change.
           <li key={`${item.target ?? 'form'}-${index}`}>

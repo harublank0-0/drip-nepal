@@ -198,9 +198,11 @@ export default class InertiaMiddleware extends BaseInertiaMiddleware {
      * browser's Inertia history, so a logout the client did not start (a
      * forced logout, a session revoked elsewhere) leaves no encrypted page
      * readable through Back. Harmless for guests, whose pages are not
-     * encrypted except the checkout pages (`/checkout`, R1-S part 4g): a new
-     * key at each of their renders only makes Back read such a page from the
-     * server again, which it does anyway, since they are never stored.
+     * encrypted except the checkout pages (`/checkout`, R1-S part 4g), the
+     * tracking pages and the Messages page (`/track`, `/messages`, chat part
+     * C3): a new key at each of their renders only makes Back read such a page
+     * from the server again, which it does anyway, since they are never
+     * stored.
      * share() runs while the page object is built, before the
      * adapter reads the flag. Adapter 5 also puts `inertia.clear_history`
      * in the session, which the same render pulls again: a guest's render
@@ -242,10 +244,17 @@ export default class InertiaMiddleware extends BaseInertiaMiddleware {
       theme: parseTheme(ctx.request.plainCookie(THEME_COOKIE, { encoded: false })),
       /*
        * The signed-in user, or null (docs/09 §4.2): enough for the account
-       * menu, nothing more.
+       * menu, nothing more. `email_verified` is whether `email_verified_at`
+       * is set, for the line about guest chats that wait for it (docs/08
+       * §2.4, chat part C3); it says nothing of any chat.
        */
       user: auth?.user
-        ? { id: auth.user.id, email: auth.user.email, full_name: auth.user.fullName }
+        ? {
+            id: auth.user.id,
+            email: auth.user.email,
+            full_name: auth.user.fullName,
+            email_verified: auth.user.emailVerifiedAt !== null,
+          }
         : null,
       /*
        * On admin pages, the staff member's role and the permissions it

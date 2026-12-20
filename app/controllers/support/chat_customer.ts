@@ -37,10 +37,11 @@ import type { CardReader } from '#transformers/messaging/item_card_json'
  * (not used yet, made up, or its row deleted) names nobody, and its cookie is neither cleared nor
  * replaced, since the server may have just drawn it.
  *
- * Only a sign-in clears the cookie, and it deletes the browser's row with it (`logIn`, through
- * `adoptGuestChatsAtSignIn` of controllers/support/chat_session.ts). The session has started by
- * then, so `resolve` would take the user and not read the cookie: `heldChatTokenHash` reads it,
- * and this file stays the one place that knows the cookie's name.
+ * Two things clear the cookie, and each deletes the browser's row with it: a sign-in (`logIn`,
+ * through `adoptGuestChatsAtSignIn` of controllers/support/chat_session.ts), which never fails
+ * for it, and the guest's own `closeGuestChats`, whose failure is its answer. The session has
+ * started by then, so `resolve` would take the user and not read the cookie: `heldChatTokenHash`
+ * reads it, and this file stays the one place that knows the cookie's name.
  */
 type HeldToken = { token: string; hash: Buffer }
 
@@ -96,7 +97,7 @@ const charge = (name: RateLimitName, key: string) =>
   rateLimiter(name).consume(rateLimitKey(name, key))
 
 /*
- * The caller of one of the customer's seven chat operations and what the call costs, first thing
+ * The caller of one of the customer's eight chat operations and what the call costs, first thing
  * in each controller method (docs/06 §9.1, §13.8 "Guests"). A signed-in user takes `api_user`
  * from the API limits middleware and no guest point, whatever cookie the browser holds. A guest
  * whose cookie names a known browser takes a point of `chat_guest` on the hex of the token's hash;
@@ -147,7 +148,7 @@ export function setChatCookie(ctx: HttpContext, token: string) {
 }
 
 // Drops the cookie with the attributes it was set with, which a `__Host-` cookie needs (07 §3.2).
-// `logIn` does, always.
+// `logIn` does, always, and `closeGuestChats` once its delete has succeeded.
 export function clearChatCookie(ctx: HttpContext) {
   ctx.response.clearCookie(cookieName(), {
     httpOnly: true,

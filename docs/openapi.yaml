@@ -8515,6 +8515,45 @@ paths:
         '500': { $ref: '#/components/responses/Internal' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
+  /api/v1/conversations/browser:
+    delete:
+      operationId: closeGuestChats
+      tags: [Chat]
+      summary: Close a guest's chats in this browser (proposed)
+      description: |
+        Proposed (06 §13.8 "Closing chats on a device"; chat part C3); waits for the product
+        owner's approval. Actor: anyone; the route is outside the `auth` group and asks neither
+        for a signed-in user nor for a known guest browser. It checks the call limit and nothing
+        else (a guest's `chat_guest`, or `chat_guest_ip` when no browser is known; a signed-in
+        user's `api_user`; 06 §9.1), so it answers while `chat_enabled` (proposed) is off. It
+        takes no input: the browser is the one that the request's own `dn_chat` cookie names.
+        Effects, in one transaction: that browser's `chat_visitors` row is locked, then its
+        conversations in `id` order, and the row is deleted, with its email codes and its
+        verified email (04a §14.4, §14.6). Its conversations stay, with `started_visitor_id`
+        null: they open again with an email code. Then the answer clears the cookie. The same 204
+        answers a caller without a well-formed cookie, a cookie that no row holds, and a
+        signed-in user, whose account's chats are untouched. A delete that fails answers its
+        error (409 `CONFLICT` with `Retry-After` for a lock timeout) and keeps the row and the
+        cookie, so it can be sent again. No signal is sent. Not ⚷: a repeat finds nothing to
+        delete (06 §7.7). T-SEC-046. Release R1, from the single-seller launch (chat part C3).
+      x-release: R1 (R1-S chat part C3)
+      x-proposed: true
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: The browser holds no guest chats any more; the `dn_chat` cookie is cleared.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
   /api/v1/conversations/code:
     post:
       operationId: requestChatCode
@@ -8959,7 +8998,10 @@ paths:
         gate as `listShopConversations` (`shop.messages.reply`, `messages_view`). Scope: a
         conversation of the shop of `{shopSlug}`, else 404 `NOT_FOUND` with the body of an
         unknown ID (T-SEC-001). As `listConversationMessages`: newest first by `(created_at,
-        id)`, 30 a page when no `limit` is sent, `cursor` and `limit` only. An order card links
+        id)`, 30 a page when no `limit` is sent, `cursor` and `limit` only. Each item is a
+        `ShopConversationMessage`, which also says whether the customer's side wrote it as a
+        guest before the conversation moved into an account (`written_as_guest`, chat part C3;
+        07 §5.2 rule 5). An order card links
         `/seller/{shopSlug}/orders/{shopOrderNumber}`. `author_user_id` is never sent, and no
         answer carries the customer's email, user ID, phone, address or other orders. No side
         effects; it answers while `chat_enabled` (proposed) is off. Charged to `api_user` (06
@@ -8985,7 +9027,7 @@ paths:
             Cache-Control: { $ref: '#/components/headers/Cache-Control' }
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ConversationMessageList' }
+              schema: { $ref: '#/components/schemas/ShopConversationMessageList' }
               examples:
                 orderCard:
                   summary: A question about an order, with its order card
@@ -8997,6 +9039,7 @@ paths:
                         body: When will this ship?
                         item: null
                         created_at: '2026-12-16T11:20:07.640Z'
+                        written_as_guest: false
                       - id: 01939b13-4d2d-7a31-9c4e-8b2f0d1e3a95
                         side: customer
                         kind: item
@@ -9008,6 +9051,7 @@ paths:
                             url: /seller/kathmandu-threads/orders/DN-7K3M9QX-1,
                           }
                         created_at: '2026-12-16T11:20:07.637Z'
+                        written_as_guest: false
                     meta: { limit: 30, next_cursor: null }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
@@ -9031,7 +9075,8 @@ paths:
         `shop_read_at` move to its `created_at`, so the customer's `unread` turns true; after the
         commit the signal `message` goes to both channels. A `client_message_id` the
         conversation already holds answers 200 with that first message and writes and sends
-        nothing else. Not ⚷ (06 §7.7). Charged to `api_user` (06 §9.1). T-SHOP-017, T-SHOP-018,
+        nothing else. The answer is a `ShopConversationMessage` whose `written_as_guest` is
+        false. Not ⚷ (06 §7.7). Charged to `api_user` (06 §9.1). T-SHOP-017, T-SHOP-018,
         T-SEC-001, T-SEC-003. Release R1, from the single-seller launch (chat part C2).
       x-release: R1 (R1-S chat part C2)
       x-proposed: true
@@ -9056,7 +9101,7 @@ paths:
             Cache-Control: { $ref: '#/components/headers/Cache-Control' }
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ConversationMessageResponse' }
+              schema: { $ref: '#/components/schemas/ShopConversationMessageResponse' }
         '201':
           description: The new message.
           headers:
@@ -9064,7 +9109,7 @@ paths:
             Cache-Control: { $ref: '#/components/headers/Cache-Control' }
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ConversationMessageResponse' }
+              schema: { $ref: '#/components/schemas/ShopConversationMessageResponse' }
               examples:
                 answered:
                   value:
@@ -9075,6 +9120,7 @@ paths:
                       body: Yes, we can deliver to Pokhara by Friday.
                       item: null
                       created_at: '2026-12-16T10:07:12.918Z'
+                      written_as_guest: false
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -14573,7 +14619,8 @@ components:
     ConversationMessage:
       type: object
       description: |
-        One message or item card of a conversation (06 §13.8, 04a §14.5), as both sides read it.
+        One message or item card of a conversation (06 §13.8, 04a §14.5), as its customer reads
+        it; the shop reads `ShopConversationMessage`.
         A `message` has `body` and a null `item`; an `item` has `item` and a null `body`.
         Nothing names the member who wrote: `author_user_id` is never sent.
       additionalProperties: false
@@ -14602,6 +14649,45 @@ components:
         data:
           type: array
           items: { $ref: '#/components/schemas/ConversationMessage' }
+        meta: { $ref: '#/components/schemas/CursorMeta' }
+    ShopConversationMessage:
+      type: object
+      description: |
+        One message or item card of a conversation as the shop reads it (06 §13.8): the members
+        of `ConversationMessage` and `written_as_guest` (proposed, chat part C3). That is true
+        when the customer's side wrote it without an account, as a guest whose email nobody had
+        checked, and the conversation has moved into an account since (07 §5.2 rule 5, 04a
+        §14.5). It is false on everything else: what the account's holder wrote, the shop's own
+        messages, and every message of a conversation that is still a guest's, where
+        `ShopConversation`'s `customer.is_guest` says it for all. Nothing names the member who
+        wrote: `author_user_id` is never sent.
+      additionalProperties: false
+      required: [id, side, kind, body, item, created_at, written_as_guest]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        side: { type: string, enum: [customer, shop] }
+        kind: { type: string, enum: [message, item] }
+        body: { type: [string, 'null'], minLength: 1, maxLength: 2000 }
+        item:
+          oneOf:
+            - $ref: '#/components/schemas/ChatItemCard'
+            - type: 'null'
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        written_as_guest: { type: boolean }
+    ShopConversationMessageResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/ShopConversationMessage' }
+    ShopConversationMessageList:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/ShopConversationMessage' }
         meta: { $ref: '#/components/schemas/CursorMeta' }
     StartConversationResponse:
       type: object
@@ -15558,3 +15644,10 @@ components:
 #     descriptions of `startConversation` and `sendMessage` say when a guest's write takes a
 #     conversation over, and those of `logIn` and `confirmEmail` that a guest's chats move into
 #     the account.
+# 100. Chat part C3's screens (2026-12-20; 06 note 120), written before the code and built the
+#     same day:
+#     `closeGuestChats` (proposed) was in `x-pending-operations` and moved to `paths` with its
+#     route, in the same pull request. `ShopConversationMessage`, its response and its list are
+#     new: the shop's messages gain `written_as_guest` (proposed), so `listShopConversationMessages`
+#     and `sendShopMessage` no longer share a schema with the customer's answers, which must not
+#     have the member.

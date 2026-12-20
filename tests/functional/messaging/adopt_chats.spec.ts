@@ -21,6 +21,7 @@ import {
   cookieValue,
   forgetChatGuests,
   guestChat,
+  verifiedVisitor,
   withChatCookie,
 } from '#tests/support/chat_guests'
 import { call, forgetMade, insertAccountOrder, setSetting, visitor } from '#tests/support/checkout'
@@ -309,11 +310,17 @@ test.group('T-SHOP-020 the move at sign-in', (group) => {
     const user = await account({ fullName: 'Ram Bahadur Thapa' })
     const a = await chatVisitor()
     const phone = await visitor()
-    await guestChat(made.shopId, {
+    const chat = await guestChat(made.shopId, {
       started_visitor_id: a.id,
       guest_email: user.email,
       guest_name: 'Sita Shrestha',
     })
+    // `written_as_guest` of the chat's one message, as the shop reads the thread.
+    const asGuest = async () => {
+      const response = await send(owner, 'GET', `${shopListPath(made.slug)}/${chat.id}/messages`)
+      assert.equal(response.status, 200, response.text)
+      return response.body.data.map((item: { written_as_guest: boolean }) => item.written_as_guest)
+    }
     try {
       const shown = async () => {
         const response = await send(owner, 'GET', shopListPath(made.slug))
@@ -325,6 +332,8 @@ test.group('T-SHOP-020 the move at sign-in', (group) => {
         first.body.data.map((item: { customer: unknown }) => item.customer),
         [{ display_name: 'Sita Shrestha', is_guest: true }]
       )
+      // Still a guest's chat: `is_guest` says it for all of it, so no message is marked one by one.
+      assert.deepEqual(await asGuest(), [false])
 
       await signedInAs(assert, phone, user, a.token)
       const second = await shown()
@@ -332,6 +341,8 @@ test.group('T-SHOP-020 the move at sign-in', (group) => {
         second.body.data.map((item: { customer: unknown }) => item.customer),
         [{ display_name: 'Ram T.', is_guest: false }]
       )
+      // The move leaves the authors alone, so the guest's message is marked under the account's name.
+      assert.deepEqual(await asGuest(), [true])
       for (const secret of [user.email, a.id, a.token, user.id]) {
         assert.notInclude(second.text, secret)
       }
@@ -376,6 +387,68 @@ test.group('T-SHOP-020 the move at sign-in', (group) => {
       assert.equal(read.status, 401, read.text)
       assert.lengthOf(chatCookies(read), 0)
     }
+  })
+
+  test('T-SHOP-020 B signing in on a browser that has verified an email and opens chats that other browsers started: the old cookie then answers 401 on its list, on those chats and on a send, the chats are not in B’s account, and the browsers that started them keep them', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const b = await account()
+    const address = `sita-${randomUUID()}@example.com`
+    // The phone's browser has proved the address; one chat is its own, one another browser's.
+    const proved = await verifiedVisitor(address)
+    const starter = await chatVisitor()
+    const second = await verifiedVisitor(address)
+    const phone = await visitor()
+    const own = await guestChat(shop.id, { started_visitor_id: proved.id, guest_email: address })
+    const theirs = await guestChat(shop.id, {
+      started_visitor_id: starter.id,
+      guest_email: address,
+    })
+    const before = await conversationsOf([own.id, theirs.id])
+    const opened = await callWith(phone, proved.token, 'GET', LIST)
+    assert.sameMembers(idsOf(opened.body), [own.id, theirs.id])
+
+    const answer = await signInAs(phone, b, proved.token)
+    assert.equal(answer.status, 200, answer.text)
+    clearingLine(assert, answer)
+    assert.isNull(await visitorRow(proved.id))
+    assert.isNotNull(await visitorRow(starter.id))
+    assert.isNotNull(await visitorRow(second.id))
+
+    // Neither chat is in B's account: its list is empty, the chats stay guests'.
+    const list = await call(phone, 'GET', LIST)
+    assert.equal(list.status, 200, list.text)
+    assert.deepEqual(idsOf(list.body), [])
+    const after = await conversationsOf([own.id, theirs.id])
+    assert.deepEqual(
+      withoutUpdatedAt(after),
+      withoutUpdatedAt(
+        before.map((row) => (row.id === own.id ? { ...row, started_visitor_id: null } : row))
+      )
+    )
+
+    // After logout the browser is a new guest and the old cookie names nobody: 401 on the list, on each chat and on a send.
+    const next = await visitor()
+    const refused = [
+      await callWith(next, proved.token, 'GET', LIST),
+      await callWith(next, proved.token, 'GET', messagesPath(own.id)),
+      await callWith(next, proved.token, 'GET', messagesPath(theirs.id)),
+      await callWith(next, proved.token, 'POST', messagesPath(theirs.id), {
+        client_message_id: randomUUID(),
+        body: 'Is M in stock?',
+      }),
+    ]
+    for (const read of refused) {
+      assert.equal(read.status, 401, read.text)
+      assert.lengthOf(chatCookies(read), 0)
+    }
+
+    // The browser that started the other chat keeps it, and the one that verified the address keeps both.
+    const kept = await callWith(await visitor(), starter.token, 'GET', LIST)
+    assert.deepEqual(idsOf(kept.body), [theirs.id])
+    const both = await callWith(await visitor(), second.token, 'GET', LIST)
+    assert.sameMembers(idsOf(both.body), [own.id, theirs.id])
   })
 
   test('T-SHOP-020 after the sign-in the old cookie answers 401 on a read, also when a late send’s answer has set it again, and a late start with guest makes a row that reaches none of the old chats', async ({

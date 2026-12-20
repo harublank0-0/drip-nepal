@@ -9,6 +9,7 @@ import {
   clockTime,
   dayGroups,
   dayKey,
+  dateText,
   describeDay,
   draftAfterSend,
   draftState,
@@ -25,6 +26,7 @@ import {
   seenUnder,
   sendsOnEnter,
   startBody,
+  withChatMoved,
   withNewest,
   withOlder,
   withSent,
@@ -113,6 +115,19 @@ test.group('T-UI-071 day lines', () => {
     assert.deepEqual(describeDay('2028-02-29', '2028-03-01'), { kind: 'yesterday' })
     assert.deepEqual(describeDay('2025-12-31', '2026-01-01'), { kind: 'yesterday' })
     assert.deepEqual(describeDay('2025-12-30', '2026-01-01'), { kind: 'date', text: '30 Dec 2025' })
+  })
+
+  test('T-UI-071 a date is the day as "16 Dec 2026", the same whenever it is asked, and the older days of describeDay say it', ({
+    assert,
+  }) => {
+    assert.equal(dateText('2026-12-16'), '16 Dec 2026')
+    assert.equal(dateText('2026-01-05'), '5 Jan 2026')
+    assert.equal(dateText('2025-09-30'), '30 Sep 2025')
+    // `describeDay` says an older day with it, so a server render's row and a browser's say the same.
+    assert.deepEqual(describeDay('2026-12-14', '2026-12-16'), {
+      kind: 'date',
+      text: dateText('2026-12-14'),
+    })
   })
 
   test('T-UI-071 a message time is Kathmandu time, 12-hour', ({ assert }) => {
@@ -568,6 +583,101 @@ test.group('T-UI-071 reads that arrive in any order make one list', () => {
   })
 })
 
+test.group(
+  'T-UI-071 a guest’s chat that moves into an account while the seller has it open',
+  () => {
+    // The seller holds 40 customer and shop messages of a guest's chat, none marked: `is_guest` says it for all.
+    const heldRows = Array.from({ length: 40 }, (_, index) =>
+      msg(`m${String(index).padStart(2, '0')}`, index % 5 === 4 ? 'shop' : 'customer', at(index), {
+        written_as_guest: false,
+      })
+    )
+    const guestChat: Thread = { messages: heldRows, older: 'older-than-the-newest-page' }
+    // After the sign-in the newest 30 come again, marked by the server, and the account writes a new one.
+    const incoming = [
+      ...heldRows.slice(10).map((row) => ({
+        ...row,
+        written_as_guest: row.side === 'customer',
+      })),
+    ]
+    const accounts = msg('account', 'customer', at(41), { written_as_guest: false })
+    const page = { messages: [...incoming, accounts], next: 'older-than-the-newest-page' }
+
+    test('T-UI-071 every customer message held, also past the newest page, is marked once the chat has an account, the shop’s and the account’s own new ones are not', ({
+      assert,
+    }) => {
+      const moved = withChatMoved(guestChat, { wasGuest: true, isGuest: false })
+      const next = withNewest(moved, page)
+      const byId = new Map(next.messages.map((row) => [row.id, row]))
+      assert.lengthOf(next.messages, 41)
+      // The ten held beyond the page: the customer's marked, the shop's not.
+      for (const row of heldRows.slice(0, 10)) {
+        assert.equal(byId.get(row.id)?.written_as_guest, row.side === 'customer', row.id)
+      }
+      // The page's own rows are as the server marked them, and the account's new message is not one.
+      for (const row of incoming) {
+        assert.equal(byId.get(row.id)?.written_as_guest, row.side === 'customer', row.id)
+      }
+      assert.isFalse(byId.get('account')?.written_as_guest)
+      // The cursor of the older pages is the thread's own.
+      assert.equal(next.older, 'older-than-the-newest-page')
+    })
+
+    test('T-UI-071 without the move the held ones stay as they were: a chat that is still a guest’s says it for all', ({
+      assert,
+    }) => {
+      assert.strictEqual(withChatMoved(guestChat, { wasGuest: true, isGuest: true }), guestChat)
+      // An account's chat, which was never a guest's, is left alone too.
+      assert.strictEqual(withChatMoved(guestChat, { wasGuest: false, isGuest: false }), guestChat)
+      const withoutMove = withNewest(guestChat, page)
+      const oldest = withoutMove.messages.find((row) => row.id === 'm00')
+      assert.isFalse(oldest?.written_as_guest)
+    })
+
+    test('T-UI-071 an older page read before the move that arrives after it is marked too, and one of a chat that did not move is not', ({
+      assert,
+    }) => {
+      const late = {
+        messages: [
+          msg('old-1', 'customer', '2026-12-15T05:00:00.000Z', { written_as_guest: false }),
+          msg('old-2', 'shop', '2026-12-15T05:01:00.000Z', { written_as_guest: false }),
+        ],
+        next: null,
+      }
+      const used = 'older-than-the-newest-page'
+      const marksOf = (thread: Thread) =>
+        thread.messages
+          .filter((row) => row.id.startsWith('old-'))
+          .map((row) => [row.id, row.written_as_guest])
+      const moved = withNewest(withChatMoved(guestChat, { wasGuest: true, isGuest: false }), page)
+      assert.deepEqual(marksOf(withOlder(moved, used, late)), [
+        ['old-1', true],
+        ['old-2', false],
+      ])
+      assert.deepEqual(marksOf(withOlder(guestChat, used, late)), [
+        ['old-1', false],
+        ['old-2', false],
+      ])
+    })
+
+    test('T-UI-071 the move marks a held row once and leaves an empty thread and its cursor as they are', ({
+      assert,
+    }) => {
+      const marked = withChatMoved(guestChat, { wasGuest: true, isGuest: false })
+      assert.deepEqual(
+        marked.messages.map((row) => [row.id, row.written_as_guest]),
+        heldRows.map((row) => [row.id, row.side === 'customer'])
+      )
+      assert.deepEqual(
+        withChatMoved(marked, { wasGuest: true, isGuest: false }).messages,
+        marked.messages
+      )
+      const empty = withChatMoved(EMPTY_THREAD, { wasGuest: true, isGuest: false })
+      assert.deepEqual(empty, EMPTY_THREAD)
+    })
+  }
+)
+
 test.group('T-UI-071 which message a read mark names', () => {
   const customer = msg('mine', 'customer', at(1))
   const shop = msg('theirs', 'shop', at(2))
@@ -702,6 +812,33 @@ test.group('T-UI-071 what the window is asking about', () => {
       startBody(conversation, 'cm-5', 'Hi'),
       'a conversation is written into, not started'
     )
+  })
+
+  test('T-UI-071 the body holds `guest` only when a guest details are given, as the server takes them', ({
+    assert,
+  }) => {
+    const guest = { name: 'Sita', email: 'sita@example.com', age_confirmed: true } as const
+    // With the details: the member is the server's `{ name, email, age_confirmed: true }`, whatever the entry point.
+    assert.deepEqual(startBody(product, 'cm-1', 'Hi', guest), {
+      shop_slug: 'drip',
+      entry_point: 'product',
+      item: { type: 'product', product_public_id: 'ab12cd34' },
+      client_message_id: 'cm-1',
+      body: 'Hi',
+      guest,
+    })
+    assert.deepEqual(startBody(order, 'cm-2', 'Hi', guest)?.guest, guest)
+    assert.deepEqual(startBody(cart, 'cm-3', 'Hi', guest)?.guest, guest)
+    assert.deepEqual(startBody(checkout, 'cm-4', 'Hi', guest)?.guest, guest)
+    // Without them there is no member at all, not `null` and not `undefined`: a start that reuses a conversation leaves it out.
+    for (const entry of [product, order, cart, checkout]) {
+      const body = startBody(entry, 'cm-5', 'Hi')
+      assert.isNotNull(body)
+      assert.notProperty(body, 'guest')
+      assert.notProperty(startBody(entry, 'cm-5', 'Hi', undefined), 'guest')
+    }
+    // A conversation is written into, with or without a guest.
+    assert.isNull(startBody(conversation, 'cm-6', 'Hi', guest))
   })
 
   test('T-UI-071 each entry has its own key', ({ assert }) => {

@@ -30,7 +30,10 @@ import { ItemCard } from '~/components/chat/item_card'
  *   hidden "{name} wrote:", `names.mine` for the reader's own and `names.theirs` for the other
  *   side's, so a screen reader hears who wrote it, in the log's announcement too.
  * - A day line between days ("Today", "Yesterday", else the date) and a time under each message,
- *   in Asia/Kathmandu (§11.8); "Seen" next to the time of the reader's own last message.
+ *   in Asia/Kathmandu (§11.8); "Seen" next to the time of the reader's own last message, and, on the
+ *   seller's page, "Sent as a guest" next to the time of a message with `written_as_guest` (07 §5.2
+ *   rule 5), in those words and no more: it claims neither that the account's holder wrote it nor
+ *   that somebody else did.
  * - Text is text: React escapes it and `whitespace-pre-wrap` keeps its line breaks. Only a URL of
  *   this site's own origin, or a path on it, becomes a link, underlined in the bubble's colour
  *   (`internalLink`, docs/07 TM-11); another site, `//host` and `javascript:` stay text.
@@ -186,6 +189,9 @@ export function MessageList({
                   </div>
                   <div className="text-muted-foreground flex gap-2 text-xs">
                     <time dateTime={message.created_at}>{clockTime(message.created_at)}</time>
+                    {message.written_as_guest === true ? (
+                      <span>{t('chat.thread.as_guest')}</span>
+                    ) : null}
                     {seen === index ? <span>{t('chat.thread.seen')}</span> : null}
                   </div>
                 </li>

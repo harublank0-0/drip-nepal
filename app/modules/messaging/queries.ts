@@ -309,7 +309,15 @@ async function cardResolver(refs: readonly CardRef[]) {
   }
 }
 
-export type ConversationMessageWithItem = ConversationMessageRow & { item: ItemCardSource | null }
+/*
+ * `writtenAsGuest` is the shop's `written_as_guest` (docs/04a §14.5, 06 §13.8): a customer's row with
+ * no author in a conversation that has an account was written as a guest, before the move. Only the
+ * shop's transformer sends it; the customer's `messageJson` leaves it out.
+ */
+export type ConversationMessageWithItem = ConversationMessageRow & {
+  item: ItemCardSource | null
+  writtenAsGuest: boolean
+}
 
 /*
  * One page of a conversation's messages and cards, newest first by `(created_at, id)` on
@@ -320,7 +328,8 @@ export type ConversationMessageWithItem = ConversationMessageRow & { item: ItemC
  * lost the conversation meanwhile reads none of them. An empty page is then asked once more,
  * whether `scope` reaches the conversation: another customer's or another shop's conversation
  * and an unknown ID answer null whatever the cursor, and a page past the oldest message is empty
- * and not null. A card comes with its live values, read for the whole page at once.
+ * and not null. A card comes with its live values, read for the whole page at once, and each row
+ * says whether it was written as a guest (`writtenAsGuest`), from the joined conversation.
  */
 export async function conversationMessages(
   scope: ConversationScope,
@@ -335,6 +344,11 @@ export async function conversationMessages(
     .join('conversations as c', 'c.id', 'm.conversation_id')
     .where('m.conversation_id', conversationId)
     .select(...MESSAGE_COLUMNS)
+    .select(
+      db.raw(
+        `(m.author_side = 'customer' AND m.author_user_id IS NULL AND c.customer_user_id IS NOT NULL) AS written_as_guest`
+      )
+    )
     .select(sortKey('m.created_at'))
     .orderBy('m.created_at', 'desc')
     .orderBy('m.id', 'desc')
@@ -347,7 +361,10 @@ export async function conversationMessages(
       filters.seek.id,
     ])
   }
-  const rows: (Parameters<typeof messageRow>[0] & { sort_key: string })[] = await query
+  const rows: (Parameters<typeof messageRow>[0] & {
+    sort_key: string
+    written_as_guest: boolean
+  })[] = await query
   if (rows.length === 0 && !(await conversationInScope(scope, conversationId))) return null
   const page = rows.slice(0, filters.limit)
   const last = rows.length > filters.limit ? page[page.length - 1] : null
@@ -358,6 +375,7 @@ export async function conversationMessages(
     items: page.map((row) => ({
       ...messageRow(row),
       item: cardOf({ productId: row.product_id, shopOrderId: row.shop_order_id }),
+      writtenAsGuest: row.written_as_guest,
     })),
     last: last ? { key: last.sort_key, id: last.id } : null,
   }

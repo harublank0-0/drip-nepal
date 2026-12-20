@@ -29,6 +29,11 @@ import { shipmentStageOf } from '#shared/ui/order_tracking'
  *   makes the same promise with a CHECK; this is the second lock).
  * - `events`: the `customer` rows of `order_events`, oldest first: `type`, `at` and
  *   the number of the shop order it concerns (null for an order-level event).
+ * - `shop_slug` (chat part C3): the shop's slug now, which the package's Chat button asks about. The
+ *   order-complete page shares the rest of the package (`confirmationShopOrderJson`) and does not
+ *   have it: it carries no Chat button. Whether the shop takes chats is the page's own prop,
+ *   `shops_active` (`shopsActiveJson` of the customer's order page, the one rule for both); no
+ *   status is a member of the order.
  */
 const httpsOnly = (url: string | null) => (url !== null && url.startsWith('https://') ? url : null)
 
@@ -49,6 +54,7 @@ export function trackedOrderJson(order: TrackedOrder, now: Date = new Date()) {
     ...orderHeadJson(order),
     shop_orders: order.shopOrders.map((shopOrder) => ({
       ...confirmationShopOrderJson(order.paymentMethod, shopOrder, now),
+      shop_slug: shopOrder.shopSlug,
       status: shopOrder.status,
       shipment: shipmentJson(shopOrder.shipment),
       ...cancellationJson(shopOrder),

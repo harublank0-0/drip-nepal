@@ -791,6 +791,43 @@ test.group('T-SHOP-017 what the seller Messages page tells of a guest', (group) 
       items: thread.body.data,
       next_cursor: thread.body.meta.next_cursor,
     })
+    // Still a guest's chat: `is_guest` says it for all, so no message carries the mark.
+    assert.deepEqual(
+      thread.body.data.map((item: { written_as_guest: boolean }) => item.written_as_guest),
+      [false]
+    )
+  })
+
+  test('T-SHOP-017 the page’s messages say written_as_guest as the operation does: true on what a guest wrote before the chat moved into an account, false on the account’s own', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const owner = await member(shop.ownerId)
+    const customer = await customerAccount()
+    // The account's own message, then one with no author, as a move leaves a guest's.
+    const chat = await started(shop.shopId, customer.id, { minutes: 20, text: 'From the account' })
+    await db
+      .table('conversation_messages')
+      .insert(guestMessageValues(chat, { body: 'From a guest', created_at: minutesBack(10) }))
+
+    const thread = await send(owner.browser, 'GET', messagesApi(shop.slug, chat.id))
+    assert.equal(thread.status, 200, thread.text)
+    assert.deepEqual(
+      thread.body.data.map((item: { body: string; written_as_guest: boolean }) => [
+        item.body,
+        item.written_as_guest,
+      ]),
+      [
+        ['From a guest', true],
+        ['From the account', false],
+      ]
+    )
+    const view = await html(owner, openPage(shop.slug, chat.id))
+    assert.equal(view.status, 200)
+    assert.deepEqual(view.page?.props.messages, {
+      items: thread.body.data,
+      next_cursor: thread.body.meta.next_cursor,
+    })
   })
 })
 
@@ -1015,6 +1052,54 @@ test.group('T-SHOP-017 the sources of the seller Messages page', () => {
     assert.match(row, /<span\s+aria-hidden="true"\s+className="bg-primary/)
     const page = code(await read('inertia/pages/seller/messages.tsx'))
     assert.include(page, 'openRow={thread === null ? null : thread.conversation}')
+  })
+
+  test('T-SHOP-017 the row and the thread say "Guest" in words only for is_guest, inside the row’s name, and the thread says "Sent as a guest", no more, only beside a message with written_as_guest', async ({
+    assert,
+  }) => {
+    const chat = JSON.parse(await read('resources/lang/en/chat.json')) as Record<string, string>
+    assert.equal(chat['inbox.guest'], 'Guest')
+    assert.equal(chat['thread.as_guest'], 'Sent as a guest')
+    const tag = code(await read('inertia/components/seller/guest_tag.tsx'))
+    assert.include(tag, "{t('chat.inbox.guest')}")
+
+    // In the row, the tag is content of the row's link after the name and before the hidden "unread": no aria-label, so the name holds it.
+    const list = code(await read('inertia/components/seller/inbox_list.tsx'))
+    const row = list.slice(list.indexOf('function Row('), list.indexOf('const PILL'))
+    const link = row.slice(row.indexOf('<Link'), row.indexOf('</Link>'))
+    assert.match(
+      link,
+      /\{name\}<\/span>\s*\{row\.customer\.is_guest \? <GuestTag \/> : null\}\s*\{row\.unread \? <span className="sr-only">/
+    )
+    assert.notInclude(row, 'aria-label')
+    // The tags wrap under the name when they do not fit beside it: two tags left "Sita" as "S…" at 320 px.
+    assert.match(row, /flex min-w-0 flex-wrap items-baseline/)
+    assert.match(row, /<span className="max-w-full truncate text-sm font-semibold">\{name\}/)
+
+    // In the thread's header, beside the heading, for a guest only.
+    const thread = code(await read('inertia/components/seller/inbox_thread.tsx'))
+    assert.match(thread, /<\/h2>\s*\{conversation\.customer\.is_guest \? <GuestTag \/> : null\}/)
+
+    // The words under a message: beside its time, only when the member is true, and nowhere else.
+    const messages = code(await read('inertia/components/chat/message_list.tsx'))
+    assert.match(
+      messages,
+      /<time dateTime=\{message\.created_at\}>[^<]*<\/time>\s*\{message\.written_as_guest === true \? \(\s*<span>\{t\('chat\.thread\.as_guest'\)\}<\/span>\s*\) : null\}/
+    )
+    for (const source of [list, thread, messages, tag]) {
+      assert.notInclude(source, 'Sent as a guest')
+    }
+  })
+
+  test('T-SHOP-017 a chat that moves into an account while its thread is open marks what is held before the next page joins it', async ({
+    assert,
+  }) => {
+    const hook = code(await read('inertia/hooks/use_inbox_thread.ts'))
+    assert.match(
+      hook,
+      /if \(guestChat !== isGuest\) \{\s*setGuestChat\(isGuest\)\s*setThread\(\(current\) => withChatMoved\(current, \{ wasGuest: guestChat, isGuest \}\)\)\s*\}\s*[^]*?if \(seenMessages !== messages\) \{\s*setSeenMessages\(messages\)\s*setThread\(\(current\) => withNewest\(current, pageOf\(messages\)\)\)/
+    )
+    assert.include(hook, 'useState(conversation.customer.is_guest)')
   })
 
   test('T-SHOP-017 both routes render seller/messages behind the seller group, the conversation’s with a UUID matcher', async ({

@@ -12,10 +12,10 @@ import { cn } from '~/lib/utils'
  *
  * `chat` is the Chat button (chat part C2; docs/08 §3.1 "Chat"), first in the row.
  * The caller builds it, and only where `chatEntryVisible` allows it (the product
- * page and the account order page), so this file imports no chat module and the
- * tracking and order-complete pages, which use these links too, carry none. With a
- * Chat button the row shows although the shop has no social link; with neither it
- * is nothing at all.
+ * page, the account order page and, since chat part C3, the tracking page), so this
+ * file imports no chat module and the order-complete page, which uses these links
+ * too, carries none. With a Chat button the row shows although the shop has no
+ * social link; with neither it is nothing at all.
  */
 const ICON: Record<SocialPlatform, string> = {
   whatsapp:

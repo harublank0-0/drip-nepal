@@ -17,10 +17,11 @@ const MessagesController = () => import('#controllers/storefront/messaging/messa
  * segment is the router's 404 page and every other miss is the controller's,
  * the same page. Page routes keep dotted names (docs/09 §4.3).
  *
- * The customer's Messages page, `/messages` (chat part C2, docs/08 §2.4), is an account page
- * too, behind `auth` and rendered in the browser, so it sits here though its path is not under
- * `/account`: a signed-out visit goes to `/login` first, with the page as `return_to`, whatever the
- * chat switch says, and the controller answers the 404 page while chat is off.
+ * The Messages page, `/messages` (chat parts C2 and C3, docs/08 §2.4), is one route with two
+ * pages, and sits here because the account page is the first of them though its path is not under
+ * `/account`: it has no `auth`, so a visitor without an account gets the guest's page of the
+ * storefront (rendered on the server, with the guest browser's own chats) where `auth` once sent
+ * them to `/login`, and the controller answers the 404 page to everyone while chat is off.
  */
 router
   .group(() => {
@@ -37,4 +38,4 @@ router
   .as('account')
   .use(middleware.auth())
 
-router.get('/messages', [MessagesController, 'index']).as('messages').use(middleware.auth())
+router.get('/messages', [MessagesController, 'index']).as('messages')

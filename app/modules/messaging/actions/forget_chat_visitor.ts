@@ -2,11 +2,13 @@ import { lockVisitor } from '#modules/messaging/internal/chat_visitor'
 import { withTx } from '#modules/platform/tx'
 
 /*
- * `forgetChatVisitor` (docs/07 §3.2 "Cleared at sign-in"; 04a §14.4 "Locks", §14.6; 06 §13.3
- * `logIn`; chat part C3): the first of the two steps of a sign-in that concern chat, the delete of
- * the browser's `chat_visitors` row by the hash of the token its cookie held. The controller
- * calls it (`adoptGuestChatsAtSignIn`), since `identity` may not import `messaging`, and never
- * lets its failure fail the sign-in. Phones are shared, so when B signs in where A chatted as a
+ * `forgetChatVisitor` (docs/07 §3.2 "Cleared at sign-in", "Cleared by the guest"; 04a §14.4
+ * "Locks", §14.6; 06 §13.3 `logIn`, §13.8 `closeGuestChats`; chat part C3): the first of the two
+ * steps of a sign-in that concern chat, the delete of the browser's `chat_visitors` row by the
+ * hash of the token its cookie held, and the whole of a guest's close. The controllers call it,
+ * since `identity` may not import `messaging`: the sign-in (`adoptGuestChatsAtSignIn`) never lets
+ * its failure fail the sign-in, and the close lets it out as its answer, with the row and the
+ * cookie kept. Phones are shared, so when B signs in where A chatted as a
  * guest, A's chats must not stay open there: the row is gone, so a cookie that a late guest write
  * of A's renews names nobody, but for the two residuals of docs/07 §3.2 "Cleared at sign-in". The
  * browser's email codes go with the row (`ON DELETE CASCADE`), and its conversations stay, with
