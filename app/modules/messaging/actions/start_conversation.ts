@@ -4,7 +4,7 @@ import { InvariantViolation } from '#exceptions/programming_errors'
 import { chatProductOfShop } from '#modules/catalog/queries'
 import type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
 import type { ConversationStartedFrom } from '#modules/messaging/domain/vocabularies'
-import { lockVisitor, makeVisitorRow } from '#modules/messaging/internal/chat_visitor'
+import { lockKnownVisitor, makeVisitorRow } from '#modules/messaging/internal/chat_visitor'
 import { takeOverConversation, whereCustomer } from '#modules/messaging/internal/customer_scope'
 import { appendMessage } from '#modules/messaging/internal/messages'
 import {
@@ -222,12 +222,11 @@ async function customerIn(
   if (customer.kind === 'user') return { customer, rowMade: false }
   let rowMade = false
   if (customer.kind === 'new_guest') rowMade = await makeVisitorRow(trx, customer.tokenHash)
-  const row = await lockVisitor(
+  const row = await lockKnownVisitor(
     trx,
     customer.kind === 'new_guest' ? { tokenHash: customer.tokenHash } : { id: customer.visitorId },
     'key_share'
   )
-  if (!row) throw new DomainError('UNAUTHENTICATED', { detail: 'Please log in to continue.' })
   return {
     customer: { kind: 'guest', visitorId: row.id, verifiedEmail: row.verifiedEmail },
     rowMade,

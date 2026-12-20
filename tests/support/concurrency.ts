@@ -12,14 +12,16 @@ import type { OwnerShop } from '#tests/support/shops'
  */
 
 /*
- * Until another backend of this database waits on a lock in a statement
- * that reads `relation` (at most 10 s), so an unrelated waiter, such as a
- * job worker, does not end the wait early. `pg_stat_activity.query` shows
- * only the sessions of the same role (or to a superuser); the server and
- * the tests connect as one role, and were that to change the wait would
- * time out, never pass falsely.
+ * Until `waiters` other backends of this database (one, unless a test says
+ * more) wait on a lock in a statement that reads `relation` (at most 10 s),
+ * so an unrelated waiter, such as a job worker, does not end the wait early.
+ * A test that queues requests on one row sends the next after the count has
+ * reached the one before, which fixes the order they are served in.
+ * `pg_stat_activity.query` shows only the sessions of the same role (or to a
+ * superuser); the server and the tests connect as one role, and were that to
+ * change the wait would time out, never pass falsely.
  */
-export async function waitForLockWaiter(relation = 'inventory_items') {
+export async function waitForLockWaiter(relation = 'inventory_items', waiters = 1) {
   for (let tries = 0; tries < 100; tries++) {
     const result = await db.rawQuery(
       `SELECT count(*)::int AS waiting FROM pg_stat_activity
@@ -27,10 +29,10 @@ export async function waitForLockWaiter(relation = 'inventory_items') {
           AND wait_event_type = 'Lock' AND query LIKE ?`,
       [`%${relation}%`]
     )
-    if (result.rows[0].waiting > 0) return
+    if (result.rows[0].waiting >= waiters) return
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
-  throw new Error(`the request never waited on a lock in ${relation}`)
+  throw new Error(`${waiters} request(s) never waited on a lock in ${relation}`)
 }
 
 /*

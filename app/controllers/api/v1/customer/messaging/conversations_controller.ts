@@ -6,6 +6,7 @@ import {
   admitChatCaller,
   chatCardReader,
   chatCustomerOf,
+  freshCookieThen401,
   renewChatCookie,
   sessionOrderNumbers,
   setChatCookie,
@@ -17,12 +18,7 @@ import {
   startConversation,
   type StartConversationCommand,
 } from '#modules/messaging/actions/start_conversation'
-import {
-  chatTokenHash,
-  conversationMessages,
-  myConversations,
-  newChatToken,
-} from '#modules/messaging/queries'
+import { chatTokenHash, conversationMessages, myConversations } from '#modules/messaging/queries'
 import { clientNetwork } from '#modules/platform/rate_limits'
 import { assertChatOpen, chatEnabled } from '#modules/platform/settings'
 import { customerConversationJson } from '#transformers/messaging/customer_conversation_json'
@@ -121,10 +117,7 @@ export default class ConversationsController {
     await assertChatOpen()
     // A start with `guest` from a browser with no well-formed cookie gets a fresh one with its 401
     // and writes nothing; the client sends the same start once more, now with the cookie.
-    if (!caller.customer && caller.token === null) {
-      setChatCookie(ctx, newChatToken())
-      chatCustomerOf(caller)
-    }
+    if (!caller.customer && caller.token === null) freshCookieThen401(ctx)
     closedQuery(ctx, [])
     assertKnownMembers(body, START_CONVERSATION_MEMBERS)
     assertKnownObjectMembers(body, 'item', startItemMembers(body))
@@ -204,7 +197,7 @@ export default class ConversationsController {
     // The chat window's first call: no user and no well-formed cookie gets one, with the 401, but
     // only while chat is on, as the pages' cached switch has it (07 §3.2).
     if (!caller.customer && caller.token === null && (await chatEnabled())) {
-      setChatCookie(ctx, newChatToken())
+      freshCookieThen401(ctx)
     }
     const customer = chatCustomerOf(caller)
     const shopSlug = textFilter(ctx, 'shop_slug', 40)

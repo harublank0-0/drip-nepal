@@ -11,10 +11,10 @@ import { takeOverConversation } from '#modules/messaging/internal/customer_scope
 import { chatTokenHash, newChatToken } from '#modules/messaging/queries'
 import { clientNetwork } from '#modules/platform/rate_limits'
 import { forgetChatCodes } from '#tests/support/chat_guests'
-import { commitWhileWaiting, purgeOwnerShop } from '#tests/support/concurrency'
+import { commitWhileWaiting, purgeOwnerShop, waitForLockWaiter } from '#tests/support/concurrency'
 import { MIGRATOR_CONNECTION } from '#tests/support/database'
 import { forgetKeys, randomIPv4 } from '#tests/support/identity'
-import { useJobBoss } from '#tests/support/jobs'
+import { queued, useJobBoss } from '#tests/support/jobs'
 import { captureLogs, type LogLine } from '#tests/support/logs'
 import {
   emailCodeValues,
@@ -37,7 +37,10 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  *   at most five are compared, whichever holds the right code, and none fails with a constraint
  *   error; the browser's row is locked first, so tries of one browser queue on it.
  * - T-SEC-047, six wrong tries from two tabs: the code is dead after the fifth, and the right code
- *   after them is refused.
+ *   after them is refused. The same with the browser's row held: five wrong tries queue on it in a
+ *   fixed order, the right one comes sixth, and it is refused with the code at five tries.
+ * - T-SEC-047, a request, and a try, whose browser's row is deleted while it waits for the row (a
+ *   sign-in deletes it): 401, no code row and no job.
  * - T-SEC-047, a stranger's send that waits for the conversation's row while the owner of the
  *   address takes the chat over answers 404 and writes nothing; the owner's send whose browser's row
  *   is deleted while it waits (a sign-in deletes it) answers 401 and writes nothing, and takes
@@ -249,6 +252,79 @@ test.group('T-SEC-047 the tries of one code at once', (group) => {
       }
     }
   })
+
+  test('T-SEC-047 five wrong tries queued on the held row of the browser and then the right one: the right one is refused with the code at five tries', async ({
+    assert,
+  }) => {
+    const made = newMade()
+    try {
+      const email = emailOf(made)
+      const visitorId = await visitorOf(made)
+      const code = '315264'
+      const codeId = await codeFor(visitorId, email, code)
+
+      const tries: Promise<Outcome<void>>[] = []
+      const holder = await db.transaction()
+      try {
+        // The holder has the browser's row, as a request or a try of the same browser would.
+        await holder.rawQuery('SELECT id FROM chat_visitors WHERE id = ? FOR NO KEY UPDATE', [
+          visitorId,
+        ])
+        for (let sent = 1; sent <= 6; sent++) {
+          const attempt = sent <= 5 ? wrongOf(code, sent) : code
+          tries.push(settled(verifyChatCode({ visitorId, email, code: attempt })))
+          // Each try waits on the row before the next is sent, so they are served in this order.
+          await waitForLockWaiter('chat_visitors', sent)
+        }
+        await holder.commit()
+      } catch (error) {
+        if (!holder.isCompleted) await holder.rollback()
+        await Promise.allSettled(tries)
+        throw error
+      }
+      const outcomes = await Promise.all(tries)
+
+      assert.deepEqual(
+        outcomes.map(problemOf),
+        Array.from({ length: 6 }, () => 'VALIDATION_FAILED'),
+        'all six are refused, the right one last'
+      )
+      assert.equal(await attemptsOf(codeId), 5)
+      const row = await db.from('chat_email_codes').where('id', codeId).first()
+      assert.isNull(row.consumed_at)
+      const browser = await db.from('chat_visitors').where('id', visitorId).first()
+      assert.isNull(browser.verified_email)
+    } finally {
+      await cleanup(made)
+    }
+  })
+
+  test('T-SEC-047 a try whose browser’s row is deleted while it waits for the row answers 401 and leaves no code row and no job', async ({
+    assert,
+  }) => {
+    const made = newMade()
+    try {
+      const email = emailOf(made)
+      const visitorId = await visitorOf(made)
+      const codeId = await codeFor(visitorId, email, '482910')
+      const before = await queued('notifications.dispatch')
+
+      const trx = await db.transaction()
+      const outcome = await commitWhileWaiting(trx, {
+        // A sign-in deletes the browser's row, and with it the code.
+        write: (writer) => writer.from('chat_visitors').where('id', visitorId).delete(),
+        request: () => settled(verifyChatCode({ visitorId, email, code: '482910' })),
+        relation: 'chat_visitors',
+      })
+
+      assert.equal(problemOf(outcome), 'UNAUTHENTICATED')
+      assert.isNull(await db.from('chat_email_codes').where('id', codeId).first())
+      assert.isNull(await db.from('chat_visitors').where('id', visitorId).first())
+      assert.lengthOf(await queued('notifications.dispatch'), before.length, 'no job was sent')
+    } finally {
+      await cleanup(made)
+    }
+  })
 })
 
 test.group('T-SEC-047 the owner of an address takes a chat over', (group) => {
@@ -433,6 +509,40 @@ test.group('T-SEC-047 requests for a code at once', (group) => {
       } finally {
         await cleanup(made)
       }
+    }
+  })
+
+  test('T-SEC-047 a request whose browser’s row is deleted while it waits for the row answers 401 and leaves no code row and no job', async ({
+    assert,
+  }) => {
+    const made = newMade()
+    try {
+      const email = emailOf(made)
+      const visitorId = await visitorOf(made)
+      const before = await queued('notifications.dispatch')
+
+      const trx = await db.transaction()
+      const outcome = await commitWhileWaiting(trx, {
+        // A sign-in deletes the browser's row while the request waits to lock it.
+        write: (writer) => writer.from('chat_visitors').where('id', visitorId).delete(),
+        request: () =>
+          settled(
+            requestChatCode({
+              browser: { kind: 'guest', visitorId },
+              email,
+              ip: networkOf(made),
+              requestId: null,
+            })
+          ),
+        relation: 'chat_visitors',
+      })
+
+      assert.equal(problemOf(outcome), 'UNAUTHENTICATED')
+      assert.lengthOf(await db.from('chat_email_codes').where('visitor_id', visitorId), 0)
+      assert.isNull(await db.from('chat_visitors').where('id', visitorId).first())
+      assert.lengthOf(await queued('notifications.dispatch'), before.length, 'no job was sent')
+    } finally {
+      await cleanup(made)
     }
   })
 

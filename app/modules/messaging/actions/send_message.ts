@@ -1,7 +1,7 @@
 import { DomainError } from '#exceptions/domain_error'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
-import { lockVisitor } from '#modules/messaging/internal/chat_visitor'
+import { lockKnownVisitor } from '#modules/messaging/internal/chat_visitor'
 import { takeOverConversation } from '#modules/messaging/internal/customer_scope'
 import { appendMessage } from '#modules/messaging/internal/messages'
 import {
@@ -60,10 +60,7 @@ export async function sendMessage(
   return withTx(async (trx) => {
     let customer = command.customer
     if (customer.kind === 'guest' && customer.verifiedEmail !== null) {
-      const visitor = await lockVisitor(trx, { id: customer.visitorId }, 'key_share')
-      if (!visitor) {
-        throw new DomainError('UNAUTHENTICATED', { detail: 'Please log in to continue.' })
-      }
+      const visitor = await lockKnownVisitor(trx, { id: customer.visitorId }, 'key_share')
       customer = { kind: 'guest', visitorId: visitor.id, verifiedEmail: visitor.verifiedEmail }
     }
     const scope = { customer }

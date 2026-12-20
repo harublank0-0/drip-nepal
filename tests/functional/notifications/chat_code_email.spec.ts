@@ -38,8 +38,9 @@ import { insertConversation, insertUser } from '#tests/support/schema_rows'
  *   not hold the code.
  * - T-SEC-047, what is not: for an address no guest conversation has, an account's included, and for
  *   a code used, replaced, expired, out of tries, or gone with its browser's row, no row and no
- *   job, with a warning of IDs only; an event dispatched again, also after its code was used, adds
- *   nothing, and a job run twice sends once (T-NOT-101).
+ *   job, with a warning of IDs only; an event dispatched again, also after its code was used or
+ *   went with its browser's row, adds nothing and logs nothing, and a job run twice sends once
+ *   (T-NOT-101).
  * - T-SEC-047, the second look of `sendEmail` (07 §3.8 "Retries"): a row whose code stopped working
  *   after dispatch fails with `token_not_usable` and sends nothing, a `token_enc` that does not
  *   decrypt for its purpose with `token_undecryptable`, an address that is no longer the one
@@ -184,9 +185,10 @@ test.group('T-SEC-047 the email of a chat code', (group) => {
     // The code, how long it works, and what to do with it.
     assert.include(message.text, code)
     assert.include(message.html, code)
-    assert.match(message.text, /expires in 10 minutes/)
+    assert.match(message.text, /only for 10 minutes after it was asked for/)
     assert.match(message.text, /didn't ask/)
-    assert.match(message.text, /Give this code to nobody/)
+    assert.match(message.text, /Enter it only on DripNepal's chat page/)
+    assert.match(message.text, /Nobody from DripNepal or a shop will ever ask you for it/)
     // No link of any kind, and nothing of the chat: no shop, guest name or message.
     assert.notMatch(message.text, /https?:\/\//)
     assert.notMatch(message.html, /href=/)
@@ -305,6 +307,29 @@ test.group('T-SEC-047 the email of a chat code', (group) => {
     // The guest enters the code: the code is used up.
     const entered = await verifyChatCode({ visitorId, email, code: await codeInJob(codeId) })
     assert.isUndefined(entered)
+
+    const outcomes: string[] = []
+    const lines = await captureLogs(async () => {
+      const outcome = await dispatchNotification(event)
+      outcomes.push(outcome.kind)
+    })
+    assert.deepEqual(outcomes, ['duplicate'])
+    assert.isUndefined(lines.find((line) => line.fields.event === 'notifications.email_not_sent'))
+    assert.lengthOf(await deliveriesOf(codeId), 1)
+    assert.lengthOf(emails.fake.sent, 1)
+  })
+
+  test('T-SEC-047 an event replayed after its code is gone with its browser’s row is a quiet duplicate', async ({
+    assert,
+  }) => {
+    const email = freshEmail()
+    await chattedUnder(email)
+    const { codeId, event, visitorId } = await asked(email)
+    const { job } = await dispatched(event)
+    await sendEmail(job)
+    // A sign-in deletes the browser's row, and the code with it.
+    await db.from('chat_visitors').where('id', visitorId).delete()
+    assert.isNull(await db.from('chat_email_codes').where('id', codeId).first())
 
     const outcomes: string[] = []
     const lines = await captureLogs(async () => {

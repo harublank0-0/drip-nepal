@@ -9,6 +9,7 @@ import { chatTokenHash, conversationFollowable, newChatToken } from '#modules/me
 import { clientNetwork, rateLimiter, rateLimitKey } from '#modules/platform/rate_limits'
 import {
   callWith,
+  chatCookieNow,
   chatCookies,
   chatGuest,
   codeInJob,
@@ -109,6 +110,13 @@ function headersOf(response: { headers: Headers }) {
   return Object.fromEntries(kept.sort(([a], [b]) => a.localeCompare(b)))
 }
 
+// The names of every cookie a response sets, sorted: what is set must not tell the two answers apart.
+const cookieNames = (response: { headers: Headers }) =>
+  response.headers
+    .getSetCookie()
+    .map((line) => line.slice(0, line.indexOf('=')))
+    .sort()
+
 // A `Set-Cookie` line without its date, and without the token that is the one thing that differs.
 const cookieShape = (line: string, token: string) =>
   line.replace(token, '<token>').replace(/;\s*Expires=[^;]*/i, '')
@@ -199,6 +207,9 @@ test.group('T-SEC-047 requestChatCode', (group) => {
     assert.deepEqual(first.body, { data: { status: 'sent_if_known' } })
     assert.deepEqual(second.body, first.body)
     assert.deepEqual(headersOf(second), headersOf(first))
+    // The cookies are compared by name too, every one a response sets and not only the chat's.
+    assert.include(cookieNames(first), chatCookieNow())
+    assert.deepEqual(cookieNames(second), cookieNames(first))
 
     // The cookie, renewed with each browser's own token and the same attributes.
     const renewedA = chatCookies(first)
@@ -795,6 +806,26 @@ test.group('T-SEC-047 verifyChatCode', (group) => {
     const lastCode = await codeInJob(last.id)
     for (let attempt = 0; attempt < 4; attempt++) await verify(guest, email2, wrongOf(lastCode))
     assert.equal(await statusOf(verify(guest, email2, lastCode)), 200)
+  })
+
+  test('T-SEC-047 neither the code, the wrong one, the address nor the token is in a log line of a wrong try and a right one', async ({
+    assert,
+  }) => {
+    const email = freshEmail()
+    const guest = await chatGuest()
+    assert.equal(await statusOf(ask(guest, email)), 202)
+    const live = await liveCodeOf(guest.id)
+    const code = await codeInJob(live.id)
+    const wrong = wrongOf(code)
+
+    const statuses: number[] = []
+    const lines = await captureLogs(async () => {
+      statuses.push(await statusOf(verify(guest, email, wrong)))
+      statuses.push(await statusOf(verify(guest, email, code)))
+    })
+    assert.deepEqual(statuses, [422, 200])
+    const output = writtenAs(lines)
+    for (const secret of [code, wrong, email, guest.token]) assert.notInclude(output, secret)
   })
 })
 

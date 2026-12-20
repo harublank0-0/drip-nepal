@@ -308,15 +308,15 @@ function dispatchChatCode(payload: ChatCodeIssued & JobEnvelope): Promise<Dispat
   const ids = { chat_email_code_id: payload.chat_email_code_id }
   const template: EmailTemplate = 'chat.code'
   return jobTx(async (trx) => {
+    // Made from the event's own ID, so a replay is quiet whatever has happened to the code since,
+    // its row gone with its browser's too.
+    const dedupeKey = `${payload.chat_email_code_id}:${template}:guest`
+    if (await alreadyDispatched(trx, dedupeKey)) return { kind: 'duplicate' } as const
     const code = await chatCodeEmail(payload.chat_email_code_id, { client: trx })
     if (!code) {
       notDispatched(ids, 'token_missing', payload.request_id)
       return { kind: 'dropped', reason: 'token_missing' } as const
     }
-    const dedupeKey = `${code.id}:${template}:guest`
-
-    // A replay of an event already dispatched is quiet, even once its code is spent.
-    if (await alreadyDispatched(trx, dedupeKey)) return { kind: 'duplicate' } as const
     if (!code.usable) {
       notDispatched(ids, 'token_not_usable', payload.request_id)
       return { kind: 'dropped', reason: 'token_not_usable' } as const

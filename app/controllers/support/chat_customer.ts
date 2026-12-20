@@ -7,6 +7,7 @@ import {
   CHAT_COOKIE_DAYS,
   chatCookieName,
   chatTokenHash,
+  newChatToken,
   visitorByTokenHash,
   type ChatCustomer,
 } from '#modules/messaging/queries'
@@ -94,12 +95,23 @@ export async function admitChatCaller(ctx: HttpContext): Promise<ChatCaller> {
   return { customer, token: held?.token ?? null }
 }
 
+const unauthenticated = () =>
+  new DomainError('UNAUTHENTICATED', { detail: 'Please log in to continue.' })
+
 // The customer of an admitted call, else 401 `UNAUTHENTICATED`: neither a signed-in user nor a known guest browser.
 export function chatCustomerOf(caller: ChatCaller): ChatCustomer {
-  if (!caller.customer) {
-    throw new DomainError('UNAUTHENTICATED', { detail: 'Please log in to continue.' })
-  }
+  if (!caller.customer) throw unauthenticated()
   return caller.customer
+}
+
+/*
+ * The answer to a guest's call that holds no well-formed cookie: a fresh token in the cookie with
+ * the 401, and nothing written. The client sends the same call once more, now with the cookie
+ * (docs/07 §3.2 "The chat cookie", "Set").
+ */
+export function freshCookieThen401(ctx: HttpContext): never {
+  setChatCookie(ctx, newChatToken())
+  throw unauthenticated()
 }
 
 // Sets the cookie, or renews its 12 months.
@@ -125,8 +137,8 @@ export function clearChatCookie(ctx: HttpContext) {
 }
 
 /*
- * After a guest's chat write succeeded (`startConversation`, `sendMessage`, `markConversationRead`;
- * docs/07 §3.2): the cookie is renewed with the same token for 12 months, and the browser's
+ * After a guest's chat write succeeded (`startConversation`, `sendMessage`, `markConversationRead`,
+ * `requestChatCode` and `verifyChatCode`; docs/07 §3.2): the cookie is renewed with the same token for 12 months, and the browser's
  * `last_seen_at` moves, at most once a day (docs/04a §14.6). A refused write and a read renew
  * nothing, and a signed-in user has no chat cookie. A failure to move `last_seen_at` never fails
  * the write: the error's class and SQLSTATE are logged, never a value.

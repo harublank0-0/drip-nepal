@@ -1,13 +1,12 @@
 import encryption from '@adonisjs/core/services/encryption'
 import { hmacKeys } from '#config/crypto'
-import { DomainError } from '#exceptions/domain_error'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import {
   CHAT_CODE_LIFETIME_SECONDS,
   chatCodeHash,
   newChatCode,
 } from '#modules/messaging/domain/chat_code'
-import { lockVisitor, makeVisitorRow } from '#modules/messaging/internal/chat_visitor'
+import { lockKnownVisitor, makeVisitorRow } from '#modules/messaging/internal/chat_visitor'
 import { sendJob } from '#modules/platform/jobs'
 import { clientNetwork, rateLimitKey, rateLimiter } from '#modules/platform/rate_limits'
 import { withTx } from '#modules/platform/tx'
@@ -66,12 +65,11 @@ export async function requestChatCode(command: RequestChatCodeCommand): Promise<
   await withTx(async (trx) => {
     const { browser } = command
     if (browser.kind === 'new_guest') await makeVisitorRow(trx, browser.tokenHash)
-    const visitor = await lockVisitor(
+    const visitor = await lockKnownVisitor(
       trx,
       browser.kind === 'new_guest' ? { tokenHash: browser.tokenHash } : { id: browser.visitorId },
       'no_key_update'
     )
-    if (!visitor) throw new DomainError('UNAUTHENTICATED', { detail: 'Please log in to continue.' })
 
     await trx.rawQuery(
       `UPDATE chat_email_codes SET consumed_at = now()

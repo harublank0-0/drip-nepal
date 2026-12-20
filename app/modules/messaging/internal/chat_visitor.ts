@@ -1,4 +1,5 @@
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import { DomainError } from '#exceptions/domain_error'
 
 /*
  * A guest browser's row, read and locked inside a chat transaction (docs/04a §14.4 "Locks", §14.6,
@@ -13,7 +14,8 @@ import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
  *   queue on the browser's row and so run one after the other.
  *
  * The statements are fixed text, one per way to find the row and per lock: no column name or lock
- * mode is ever built from a value. A row that is gone answers null, and the caller answers 401.
+ * mode is ever built from a value. A row that is gone answers null, and the caller answers 401:
+ * `lockKnownVisitor` is the variant that throws it, for the callers that have no other answer.
  */
 export type VisitorLock = 'key_share' | 'no_key_update'
 export type LockedVisitor = { id: string; verifiedEmail: string | null }
@@ -39,6 +41,17 @@ export async function lockVisitor(
       : await trx.rawQuery(BY_TOKEN[lock], [key.tokenHash])
   const row = found.rows[0]
   return row ? { id: row.id, verifiedEmail: row.verified_email } : null
+}
+
+// `lockVisitor` for a caller whose only answer to a missing row is 401 `UNAUTHENTICATED`, nothing written.
+export async function lockKnownVisitor(
+  trx: TransactionClientContract,
+  key: VisitorKey,
+  lock: VisitorLock
+): Promise<LockedVisitor> {
+  const visitor = await lockVisitor(trx, key, lock)
+  if (!visitor) throw new DomainError('UNAUTHENTICATED', { detail: 'Please log in to continue.' })
+  return visitor
 }
 
 /*

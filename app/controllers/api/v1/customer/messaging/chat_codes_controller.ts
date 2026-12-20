@@ -3,13 +3,14 @@ import { InvariantViolation } from '#exceptions/programming_errors'
 import {
   admitChatCaller,
   chatCustomerOf,
+  freshCookieThen401,
   renewChatCookie,
   setChatCookie,
 } from '#controllers/support/chat_customer'
 import { closedQuery } from '#controllers/support/cursor'
 import { requestChatCode, type CodeBrowser } from '#modules/messaging/actions/request_chat_code'
 import { verifyChatCode } from '#modules/messaging/actions/verify_chat_code'
-import { chatTokenHash, newChatToken } from '#modules/messaging/queries'
+import { chatTokenHash } from '#modules/messaging/queries'
 import { assertChatOpen } from '#modules/platform/settings'
 import {
   REQUEST_CHAT_CODE_MEMBERS,
@@ -52,10 +53,7 @@ export default class ChatCodesController {
     await assertChatOpen()
     if (caller.customer?.kind === 'user') refuseSignedIn()
     // No well-formed cookie: a fresh one with the 401, and the client asks once more.
-    if (!caller.customer && caller.token === null) {
-      setChatCookie(ctx, newChatToken())
-      chatCustomerOf(caller)
-    }
+    if (!caller.customer && caller.token === null) freshCookieThen401(ctx)
     closedQuery(ctx, [])
     assertKnownMembers(ctx.request.body(), REQUEST_CHAT_CODE_MEMBERS)
     const input = await ctx.request.validateUsing(requestChatCodeValidator)

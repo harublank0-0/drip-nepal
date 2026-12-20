@@ -1,7 +1,7 @@
 import { hmacKeys } from '#config/crypto'
 import { DomainError } from '#exceptions/domain_error'
 import { CHAT_CODE_MAX_TRIES, chatCodeMatches } from '#modules/messaging/domain/chat_code'
-import { lockVisitor } from '#modules/messaging/internal/chat_visitor'
+import { lockKnownVisitor } from '#modules/messaging/internal/chat_visitor'
 import { withTx } from '#modules/platform/tx'
 
 /*
@@ -47,8 +47,7 @@ type Outcome = 'verified' | 'incorrect'
 
 export async function verifyChatCode(command: VerifyChatCodeCommand): Promise<void> {
   const outcome = await withTx(async (trx): Promise<Outcome> => {
-    const visitor = await lockVisitor(trx, { id: command.visitorId }, 'no_key_update')
-    if (!visitor) throw new DomainError('UNAUTHENTICATED', { detail: 'Please log in to continue.' })
+    const visitor = await lockKnownVisitor(trx, { id: command.visitorId }, 'no_key_update')
 
     const tried = await trx.rawQuery(
       `UPDATE chat_email_codes SET attempts = attempts + 1

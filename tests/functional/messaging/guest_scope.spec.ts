@@ -32,7 +32,9 @@ import { countReads, failReads } from '#tests/support/settings'
 /*
  * Whose chat it is (docs/07 §3.2 "The chat cookie", §4.6 "Guests in chat"; docs/06 §9.1, §13.8
  * "Guests"; 04a §14.4, §14.6; chat part C3): one rule, `whereCustomer`
- * (app/modules/messaging/internal/customer_scope.ts), for the customer's five chat operations.
+ * (app/modules/messaging/internal/customer_scope.ts), for the five of the customer's seven chat
+ * operations that read or write a conversation; the two of the email code name only the browser
+ * (tests/functional/messaging/chat_code.spec.ts).
  *
  * - T-SEC-046, the rule: with conversations of an account and of guest browsers A and B, each of
  *   `listMyConversations`, `listConversationMessages`, `sendMessage` and `markConversationRead`
