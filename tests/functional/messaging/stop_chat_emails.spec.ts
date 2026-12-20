@@ -851,7 +851,8 @@ test.group('T-NOT-008 the press on a stop link', (group) => {
     const shop = await activeShop()
     const email = `sita-${randomUUID()}@example.com`
     const used = await answeredGuest(shop, { guest_email: email, customer_unproved_emails: 3 })
-    const sibling = await guestChat(await activeShop(), {
+    const other = await activeShop()
+    const sibling = await guestChat(other.id, {
       started_visitor_id: used.starter.id,
       guest_email: email,
       customer_unproved_emails: 1,
@@ -1150,10 +1151,11 @@ test.group('T-NOT-008 the tokens and the checks of a press', (group) => {
       { name: 'a shop that is gone', token: shopLink(randomUUID()) },
       { name: 'an empty-looking segment', token: '.' },
     ]
-    const before = await rowsNow()
 
+    // One digest for each state of the switch: turning chat off writes the settings table.
     for (const off of [false, true]) {
       if (off) await switchChatOff()
+      const before = await rowsNow()
       for (const { name, token } of links) {
         for (const stopped of [true, false]) {
           for (const answer of [
@@ -1166,8 +1168,12 @@ test.group('T-NOT-008 the tokens and the checks of a press', (group) => {
           }
         }
       }
+      assert.deepEqual(
+        await rowsNow(),
+        before,
+        `nothing was written, not even a shop’s row${off ? ', while chat is off' : ''}`
+      )
     }
-    assert.deepEqual(await rowsNow(), before, 'nothing was written, not even a shop’s row')
     assert.notExists(await shopRow(s.shop.id))
     assert.isFalse(await stoppedOf(s.chat.id))
   })
@@ -1228,10 +1234,13 @@ test.group('T-NOT-008 the tokens and the checks of a press', (group) => {
       conversation_id: 'x',
     })
     assert.equal(extra.status, 422, extra.text)
-    // Only then the token, with no cookie, no user and chat off: not 401, not 503.
-    await switchChatOff()
-    assert.equal(await statusOf(press(client, null, bad, true)), 404)
     assert.deepEqual(await rowsNow(), before, 'no refusal wrote anything')
+    // Only then the token, with no cookie, no user and chat off: not 401, not 503. Turning chat off
+    // writes the settings table, so the digest of this state is taken after it.
+    await switchChatOff()
+    const off = await rowsNow()
+    assert.equal(await statusOf(press(client, null, bad, true)), 404)
+    assert.deepEqual(await rowsNow(), off, 'the 404 wrote nothing either')
     assert.isFalse(await stoppedOf(s.chat.id))
   })
 
