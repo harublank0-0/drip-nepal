@@ -30,6 +30,26 @@ export async function html(client: Guest, path: string) {
   }
 }
 
+// The members every page carries, which the page's own props are not.
+export const SHARED_PROPS = new Set([
+  'errors',
+  'flash',
+  'support',
+  'appUrl',
+  'theme',
+  'user',
+  'current_staff',
+  'seller_shops',
+  'current_shop',
+  'checkout',
+  'cart_count',
+  'chat',
+  'request_id',
+])
+
+export const ownProps = (page: Page | null) =>
+  Object.fromEntries(Object.entries(page?.props ?? {}).filter(([name]) => !SHARED_PROPS.has(name)))
+
 /*
  * The `<meta>` and `<link>` tags of a page's HTML, each as written, and the addresses its `og:url`
  * tags name (the tag that a shared link's preview is made from, T-CAT-006). A page whose address

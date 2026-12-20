@@ -18,11 +18,10 @@ import {
 } from '#modules/messaging/queries'
 import { JOB_SCHEMA } from '#modules/platform/jobs'
 import { clientNetwork, rateLimiter, rateLimitKey } from '#modules/platform/rate_limits'
-import { resetChatEnabledCache, resetCheckoutStatusCache } from '#modules/platform/settings'
+import { resetCheckoutStatusCache } from '#modules/platform/settings'
 import { ageChat, guestWrites, shopWrites, takeCheck } from '#tests/support/chat_emails'
 import {
   callWith,
-  chatCookieNow,
   chatCookies,
   chatGuest,
   codeInJob,
@@ -30,32 +29,29 @@ import {
   forgetChatCodes,
   forgetChatGuests,
   guestChat,
+  holding,
   limitKeyOf,
   liveCodeOf,
   pointsOf,
   withChatCookie,
   type ChatGuest,
 } from '#tests/support/chat_guests'
-import { customer, forgetMade, setSetting, visitor } from '#tests/support/checkout'
+import { customer, forgetMade, visitor } from '#tests/support/checkout'
+import { rowsNow } from '#tests/support/database'
 import { LOG_IN_PATH, forgetKeys, forgetLogin, postJson, type Guest } from '#tests/support/identity'
 import {
   cacheControl,
   headTagsOf,
   html,
   ogUrlsOf,
+  ownProps,
   withoutOwnAddress,
-  type Page,
 } from '#tests/support/inertia_pages'
 import { useJobBoss } from '#tests/support/jobs'
 import { activeShop } from '#tests/support/listings'
-import { chatSwitchedOn, withStream } from '#tests/support/live'
+import { chatSwitchedOn, switchChatOff, withStream } from '#tests/support/live'
 import { captureLogs, writtenAs } from '#tests/support/logs'
-import {
-  insertConversation,
-  insertGuestConversation,
-  insertUser,
-  messageValues,
-} from '#tests/support/schema_rows'
+import { accountChat, insertGuestConversation, insertUser } from '#tests/support/schema_rows'
 import { countReads } from '#tests/support/settings'
 import { setShopStatus } from '#tests/support/shops'
 
@@ -166,35 +162,6 @@ async function listIds(client: Guest, chatToken: string | null) {
   return (list.body.data as { id: string }[]).map((item) => item.id)
 }
 
-/*
- * A digest of every row of every table of the application and of the job queue (`pgboss.job`), with
- * each row's place in its table (`ctid`, and the partition for a job), so that a row written again
- * with the same values counts as a change too, and a job that was sent does. Two tables are left
- * out: `sessions`, which each request of a browser writes, and `rate_limits`, which an operation's
- * call limit writes on a connection of its own.
- */
-async function rowsNow() {
-  const tables = await db.rawQuery(
-    `SELECT format('%I.%I', n.nspname, c.relname) AS name
-       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE has_table_privilege(c.oid, 'SELECT')
-        AND ((n.nspname = 'public' AND c.relkind = 'r' AND c.relname NOT IN ('sessions', 'rate_limits'))
-          OR (n.nspname = ? AND c.relname = 'job'))
-      ORDER BY 1`,
-    [JOB_SCHEMA]
-  )
-  const digests: Record<string, string> = {}
-  for (const { name } of tables.rows as { name: string }[]) {
-    const result = await db.rawQuery(
-      `SELECT md5(COALESCE(string_agg(t.tableoid::text || t.ctid::text || t::text, '|'
-                ORDER BY t.tableoid, t.ctid), '')) AS digest
-         FROM ${name} t`
-    )
-    digests[name] = result.rows[0].digest as string
-  }
-  return digests
-}
-
 const visitorRow = (id: string) => db.from('chat_visitors').where('id', id).first()
 const chatRow = (id: string) => db.from('conversations').where('id', id).firstOrFail()
 const startedBy = (id: string) => chatRow(id).then((row) => row.started_visitor_id as string | null)
@@ -217,16 +184,6 @@ const runOut = (...visitorIds: string[]) =>
 async function countOf(table: string) {
   const rows = await db.from(table).count('* as n')
   return Number(rows[0].n)
-}
-
-// An account's conversation and its first message.
-async function accountChat(shopId: string, userId: string) {
-  const conversation = await insertConversation(shopId, { customer_user_id: userId })
-  const [message] = await db
-    .table('conversation_messages')
-    .insert(messageValues(conversation))
-    .returning('id')
-  return { id: conversation.id, messageId: message.id as string }
 }
 
 /*
@@ -269,38 +226,7 @@ async function assertNotReached(
   assert.notInclude(await listIds(guest.client, guest.token), chat.id, label)
 }
 
-// A browser that holds its `dn_chat` cookie in its jar, as a visit to a page sends it.
-function holding(guest: ChatGuest): Guest {
-  guest.client.browser.setCookie(chatCookieNow(), guest.token)
-  return guest.client
-}
-
-// The members every page carries, which the page's own props are not.
-const SHARED_PROPS = new Set([
-  'errors',
-  'flash',
-  'support',
-  'appUrl',
-  'theme',
-  'user',
-  'current_staff',
-  'seller_shops',
-  'current_shop',
-  'checkout',
-  'cart_count',
-  'chat',
-  'request_id',
-])
-
-const ownProps = (page: Page | null) =>
-  Object.fromEntries(Object.entries(page?.props ?? {}).filter(([name]) => !SHARED_PROPS.has(name)))
-
 const SEO = { canonical: `${appUrl}/messages` }
-
-async function switchChatOff() {
-  await setSetting('chat_enabled', false)
-  resetChatEnabledCache()
-}
 
 // The tokens that open nothing, each made from a conversation that exists.
 const BAD_TOKENS: { name: string; token: (conversationId: string) => string }[] = [

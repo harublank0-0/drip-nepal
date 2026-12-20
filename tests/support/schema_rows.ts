@@ -592,3 +592,13 @@ export async function refused(
     assert.match(error!.message, expected.message, label)
   }
 }
+
+// An account's conversation and its first message.
+export async function accountChat(shopId: string, userId: string) {
+  const conversation = await insertConversation(shopId, { customer_user_id: userId })
+  const [message] = await db
+    .table('conversation_messages')
+    .insert(messageValues(conversation))
+    .returning('id')
+  return { id: conversation.id, messageId: message.id as string }
+}

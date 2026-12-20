@@ -76,3 +76,32 @@ export function prepareTestDatabase() {
   })()
   return prepared
 }
+
+/*
+ * A digest of every row of every table of the application and of the job queue (`pgboss.job`), with
+ * each row's place in its table (`ctid`, and the partition for a job), so that a row written again
+ * with the same values counts as a change too, and a job that was sent does. Two tables are left
+ * out: `sessions`, which each request of a browser writes, and `rate_limits`, which an operation's
+ * call limit writes on a connection of its own.
+ */
+export async function rowsNow() {
+  const tables = await db.rawQuery(
+    `SELECT format('%I.%I', n.nspname, c.relname) AS name
+       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE has_table_privilege(c.oid, 'SELECT')
+        AND ((n.nspname = 'public' AND c.relkind = 'r' AND c.relname NOT IN ('sessions', 'rate_limits'))
+          OR (n.nspname = ? AND c.relname = 'job'))
+      ORDER BY 1`,
+    [JOB_SCHEMA]
+  )
+  const digests: Record<string, string> = {}
+  for (const { name } of tables.rows as { name: string }[]) {
+    const result = await db.rawQuery(
+      `SELECT md5(COALESCE(string_agg(t.tableoid::text || t.ctid::text || t::text, '|'
+                ORDER BY t.tableoid, t.ctid), '')) AS digest
+         FROM ${name} t`
+    )
+    digests[name] = result.rows[0].digest as string
+  }
+  return digests
+}
