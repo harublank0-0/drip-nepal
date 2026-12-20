@@ -7,7 +7,6 @@ import {
   chatFailure,
   draftAfterSend,
   laterTime,
-  mergeMessages,
   messageToMark,
   readsByTimer,
   startBody,
@@ -16,30 +15,39 @@ import {
   withSent,
   type Attempt,
   type ChatEntry,
-  type ChatMessage,
-  type Page,
   type StartGuest,
   type Thread,
 } from '@shared/ui/chat_thread'
 import {
+  conversationToOpen,
   fieldMessages,
+  gotNoAnswer,
   guestMeaning,
   guestPress,
+  guestShows,
   heldOf,
+  newChatThere,
   readsOnShow,
   requiresGuest,
   startedThread,
+  stillOpen,
+  type ChatClosed,
   type FieldMessage,
   type FieldName,
+  type GuestNotice,
   type GuestWrite,
   type Held,
   type PressTrail,
+  type Showing,
+  type StartFailure,
+  type WindowChange,
 } from '@shared/ui/guest_chat'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
-import { useGuestSteps } from '~/hooks/use_guest_steps'
+import { useGuestSteps, useStepFailure } from '~/hooks/use_guest_steps'
 import { useLiveChannel } from '~/hooks/use_live_channel'
-import { apiCall, type ApiOutcome } from '~/lib/api'
+import type { ApiOutcome } from '~/lib/api'
+import { listConversations, listMessages, markRead, pageOf } from '~/lib/chat_calls'
 import { pressIo } from '~/lib/guest_press'
 
 /*
@@ -83,22 +91,19 @@ import { pressIo } from '~/lib/guest_press'
  * (401 or 404) is dropped with its messages, its channel and its timer, the typed text kept
  * (`dropChat`). While it holds a conversation, a guest's window reads it again each time its tab
  * is shown. What is typed and not sent goes to the launcher (`onHold`) with its
- * `client_message_id`, and comes back from it (`held`). The steps are `useGuestSteps`.
+ * `client_message_id`, and comes back from it (`held`); a message that was sent, and a start that
+ * was answered, are told to it by `onChange` also when the window has closed, since a request
+ * outlives the window. An answer is for the chat that was open when it was asked for: one that
+ * comes after the chat was dropped or another took its place changes nothing (`stillOpen`). The
+ * steps are `useGuestSteps`; what a refused start or send shows is `guestShows`, which this hook
+ * applies.
  */
-const READ_TIMEOUT_MS = 15_000
 const WRITE_TIMEOUT_MS = 30_000
 
 type Refused = Extract<ApiOutcome<unknown>, { ok: false }>
 
+export type { ChatClosed, GuestNotice, StartFailure }
 export type ChatPhase = 'loading' | 'ready' | 'failed' | 'signed_out'
-// What takes the composer's place: chat paused, a shop that does not take chats, a product off sale
-// (a guest's start answers `not_listed`), an order that takes no question here (a guest's start).
-export type ChatClosed = 'paused' | 'shop_inactive' | 'not_for_sale' | 'order_lost'
-// What the question step says in place of "Ask {shop} a question": the chat left this browser, or
-// the code opened nothing; the two `_row` ones are for a window opened from a row of `/messages`.
-export type GuestNotice = 'lost' | 'lost_row' | 'no_chat' | 'no_chat_row'
-// What step 2 says above its button when its start did not go through.
-export type StartFailure = 'retry' | 'cookies' | 'signed_in'
 // What a start with `guest` answers its form: sent, a 422 on its fields, or anything else.
 export type StartAnswer =
   | { kind: 'sent' }
@@ -107,41 +112,13 @@ export type StartAnswer =
 
 type Prepared = { text: string; sentDraft: string; next: Attempt }
 
-// `listMyConversations` takes `shop_slug` in its query, which its generated type leaves out (the
-// controller reads the query itself), so the arguments are a variable: only a literal is checked
-// for members the type lacks.
-function listConversations(shopSlug: string, signal: AbortSignal) {
-  const args = { query: { shop_slug: shopSlug }, signal, timeout: READ_TIMEOUT_MS }
-  return apiCall(() => client.request('listMyConversations', args))
-}
-
-// The same for `cursor` of `listConversationMessages`.
-function listMessages(conversationId: string, cursor: string | null, signal: AbortSignal) {
-  const args = {
-    params: { conversationId },
-    query: cursor === null ? {} : { cursor },
-    signal,
-    timeout: READ_TIMEOUT_MS,
-  }
-  return apiCall(() => client.request('listConversationMessages', args))
-}
-
-function markRead(conversationId: string, messageId: string) {
-  return apiCall(() =>
-    client.request('markConversationRead', {
-      params: { conversationId },
-      body: { last_message_id: messageId },
-      // The page sent this by itself: it never counts as a seller's activity (docs/07 §3.4).
-      headers: { 'X-Poll': '1' },
-      timeout: READ_TIMEOUT_MS,
-    })
-  )
-}
-
-// The server answers newest first; the thread is oldest first.
-function pageOf(answer: { data: ChatMessage[]; meta: { next_cursor: string | null } }): Page {
-  return { messages: mergeMessages<ChatMessage>([], answer.data), next: answer.meta.next_cursor }
-}
+// Reads in flight, per conversation: a read of a chat that is gone must not swallow the first of the next.
+const freshReading = () => ({
+  newest: false,
+  newestAgain: false,
+  listing: false,
+  listingAgain: false,
+})
 
 const subscribeVisibility = (notify: () => void) => {
   document.addEventListener('visibilitychange', notify)
@@ -157,9 +134,11 @@ export function useChatConversation(
     // What the launcher kept of an earlier window on this page, and where this one keeps its own.
     held: Held | null
     onHold: (held: Held | null) => void
+    // A message was sent, or a start was answered: told to the launcher, also after the window closed.
+    onChange: (change: WindowChange) => void
   }
 ) {
-  const { signedIn, held, onHold } = options
+  const { signedIn, held, onHold, onChange } = options
   const shopSlug = entry.shopSlug
   const knownId = 'conversationId' in entry ? entry.conversationId : null
   const orderEntry = 'entryPoint' in entry && entry.entryPoint === 'order'
@@ -180,11 +159,17 @@ export function useChatConversation(
   const [draft, setDraft] = useState(held?.text ?? '')
   const [closed, setClosed] = useState<ChatClosed | null>(null)
   const [sendFailed, setSendFailed] = useState(false)
-  const [startFailure, setStartFailure] = useState<StartFailure | null>(null)
+  // Step 2's notice: a step change clears it, and a new request replaces it.
+  const [startFailure, setStartFailure] = useStepFailure<StartFailure>(guest.step)
   const [notice, setNotice] = useState<GuestNotice | null>(null)
   const [refreshFailed, setRefreshFailed] = useState(false)
   const [earlier, setEarlier] = useState<'idle' | 'loading' | 'failed'>('idle')
   const [sent, setSent] = useState(false)
+  // The `client_message_id` of a start with `guest` that was sent and has no answer (yet): sent
+  // again, a 429 may be its own (`guestPress`). The launcher keeps it with the text.
+  const [unansweredId, setUnansweredId] = useState<string | null>(
+    held?.unanswered === true ? (held.attempt?.id ?? null) : null
+  )
   const visible = useSyncExternalStore(subscribeVisibility, isVisible, serverVisible)
 
   const session = useRef<AbortController | null>(null)
@@ -193,11 +178,13 @@ export function useChatConversation(
   const heldIds = useRef<ReadonlySet<string>>(new Set())
   const marked = useRef<string | null>(null)
   const attempt = useRef<Attempt | null>(held?.attempt ?? null)
-  // The `client_message_id` of a start with `guest` that got no answer: sent again, a 429 may be its own.
-  const unanswered = useRef<string | null>(null)
   const caughtUp = useRef<string | null>(null)
-  const reading = useRef({ newest: false, newestAgain: false, listing: false, listingAgain: false })
+  const reading = useRef(freshReading())
   const wasVisible = useRef(visible)
+  // The shop's conversations that the window last saw: what a code that "opened" something is compared with.
+  const seenRows = useRef<Set<string>>(new Set())
+  // A right code was entered: a row's window then opens the shop's newest chat if its own is gone.
+  const codeVerified = useRef(false)
 
   const conversationId = conversation === null ? null : conversation.id
 
@@ -207,31 +194,43 @@ export function useChatConversation(
 
   // What is typed and not sent goes to the launcher, with the ID it was given, never to storage.
   useEffect(() => {
-    onHold(heldOf(draft, attempt.current))
-  }, [draft, onHold])
+    onHold(
+      heldOf(draft, attempt.current, unansweredId !== null && unansweredId === attempt.current?.id)
+    )
+  }, [draft, unansweredId, onHold])
 
   /*
    * The chat is not this browser's any more (somebody signed in here, its chats were closed, or it
    * went to its email's owner or into an account): the messages go at once, the channel and the
-   * timer let go (no conversation, nothing followed), and the window is at the question again with
-   * the typed text kept and `notice` saying so.
+   * timer let go (no conversation, nothing followed), the reads on their way are forgotten, and the
+   * window is at the question again with the typed text kept and `notice` saying so.
    */
   const dropChat = useCallback(
     (next: GuestNotice | null) => {
+      if (openId.current !== null) seenRows.current.delete(openId.current)
       openId.current = null
       marked.current = null
       caughtUp.current = null
       heldIds.current = new Set()
+      reading.current = freshReading()
       setConversation(null)
       setThread(EMPTY_THREAD)
       setSent(false)
       setNotice(next)
       setRefreshFailed(false)
+      setEarlier('idle')
       setPhase('ready')
       goStep({ type: 'to_question' })
     },
     [goStep]
   )
+
+  // What a window with no chat says: nothing for a new one, the row's own words for a row, and "no chat under this email" once a code was right.
+  const emptyNotice = useCallback((): GuestNotice | null => {
+    if (signedIn) return null
+    if (codeVerified.current) return knownId === null ? 'no_chat' : 'no_chat_row'
+    return knownId === null ? null : lostNotice
+  }, [knownId, lostNotice, signedIn])
 
   // What a refused read leaves: no chat (a guest's first list, or a chat that is gone) or a failed read.
   const readFailed = useCallback(
@@ -240,8 +239,8 @@ export function useChatConversation(
         if (!signedIn) {
           const meaning = guestMeaning(first ? 'first_list' : 'read', outcome.problem)
           if (meaning === 'no_chats' || meaning === 'lost') {
-            // Opening, there was no chat on the screen to lose: only a row has something to say.
-            dropChat(during === 'refresh' || knownId !== null ? lostNotice : null)
+            // Opening, there was no chat on the screen to lose: only a row, or a code, has something to say.
+            dropChat(during === 'refresh' ? lostNotice : emptyNotice())
             return 'none'
           }
         } else if (chatFailure(outcome.problem, 'read') === 'signed_out') {
@@ -253,7 +252,7 @@ export function useChatConversation(
       else setRefreshFailed(true)
       return 'failed'
     },
-    [dropChat, knownId, lostNotice, signedIn]
+    [dropChat, emptyNotice, lostNotice, signedIn]
   )
 
   // The newest page, again: one read at a time, and a signal meanwhile asks for one more after it.
@@ -261,17 +260,18 @@ export function useChatConversation(
     const id = openId.current
     const signal = session.current?.signal
     if (id === null || signal === undefined) return
-    if (reading.current.newest) {
-      reading.current.newestAgain = true
+    const mine = reading.current
+    if (mine.newest) {
+      mine.newestAgain = true
       return
     }
-    reading.current.newest = true
+    mine.newest = true
     try {
       do {
-        reading.current.newestAgain = false
+        mine.newestAgain = false
         const outcome = await listMessages(id, null, signal)
         // A chat that was dropped meanwhile is not to come back with this answer.
-        if (signal.aborted || openId.current !== id) return
+        if (signal.aborted || !stillOpen(openId.current, id)) return
         if (outcome.ok) {
           const page = pageOf(outcome.data)
           setThread((current) => withNewest(current, page))
@@ -279,28 +279,31 @@ export function useChatConversation(
         } else {
           readFailed(outcome, 'refresh')
         }
-      } while (reading.current.newestAgain)
+      } while (mine.newestAgain)
     } finally {
-      reading.current.newest = false
+      mine.newest = false
     }
   }, [readFailed])
 
   // The conversation's own row, again, for `shop_read_at`: "Seen" only moves forward.
   const refreshListing = useCallback(async () => {
+    const id = openId.current
     const signal = session.current?.signal
-    if (signal === undefined) return
-    if (reading.current.listing) {
-      reading.current.listingAgain = true
+    if (id === null || signal === undefined) return
+    const mine = reading.current
+    if (mine.listing) {
+      mine.listingAgain = true
       return
     }
-    reading.current.listing = true
+    mine.listing = true
     try {
       do {
-        reading.current.listingAgain = false
+        mine.listingAgain = false
         const outcome = await listConversations(shopSlug, signal)
-        if (signal.aborted) return
+        if (signal.aborted || !stillOpen(openId.current, id)) return
         if (outcome.ok) {
-          const row = outcome.data.data.find((item) => item.id === openId.current)
+          seenRows.current = new Set(outcome.data.data.map((item) => item.id))
+          const row = outcome.data.data.find((item) => item.id === id)
           if (row) {
             setConversation((current) =>
               current && current.id === row.id
@@ -311,9 +314,9 @@ export function useChatConversation(
         } else {
           readFailed(outcome, 'refresh')
         }
-      } while (reading.current.listingAgain)
+      } while (mine.listingAgain)
     } finally {
-      reading.current.listing = false
+      mine.listing = false
     }
   }, [readFailed, shopSlug])
 
@@ -323,12 +326,18 @@ export function useChatConversation(
       if (signal.aborted) return 'stopped'
       if (!listed.ok) return readFailed(listed, 'load', true)
       const rows = listed.data.data
-      const row = knownId === null ? rows[0] : rows.find((item) => item.id === knownId)
-      const id = knownId ?? row?.id ?? null
+      seenRows.current = new Set(rows.map((item) => item.id))
+      const id = conversationToOpen({
+        knownId,
+        afterCode: codeVerified.current,
+        rows: rows.map((item) => item.id),
+      })
       if (id === null) {
+        setNotice(emptyNotice())
         setPhase('ready')
         return 'none'
       }
+      const row = rows.find((item) => item.id === id)
       const first = await listMessages(id, null, signal)
       if (signal.aborted) return 'stopped'
       if (!first.ok) return readFailed(first, 'load')
@@ -343,7 +352,7 @@ export function useChatConversation(
       setPhase('ready')
       return 'opened'
     },
-    [knownId, readFailed, shopSlug]
+    [emptyNotice, knownId, readFailed, shopSlug]
   )
 
   // A guest's window starts with the same first list as a customer's, whose answer it needs before
@@ -423,6 +432,8 @@ export function useChatConversation(
     marked.current = target
     void markRead(conversationId, target).then((outcome) => {
       if (outcome.ok) return
+      // A mark for a chat that is gone says nothing about the one on the screen.
+      if (!stillOpen(openId.current, conversationId)) return
       if ('offline' in outcome) {
         // The network failed: ask again at the next chance, which is a new message or the tab shown again.
         if (marked.current === target) marked.current = null
@@ -460,53 +471,38 @@ export function useChatConversation(
     else if (outcome.problem.code !== 'RATE_LIMITED') setSendFailed(true)
   }
 
-  // A guest's refused send or start without `guest`, in the composer; and a start with `guest`, in step 2.
+  // What a guest's refused start or send decided to show (`guestShows`), applied.
+  function show(showing: Showing) {
+    if (showing.closed !== null) setClosed(showing.closed)
+    if (showing.drop !== null) dropChat(showing.drop.notice)
+    if (showing.step !== null)
+      goStep({ type: showing.step === 'question' ? 'to_question' : 'to_details' })
+    if (showing.failure !== null) setStartFailure(showing.failure)
+    if (showing.sendFailed) setSendFailed(true)
+  }
+
+  // A guest's refused send or start: in the composer, or, for a start with `guest`, in step 2.
   function guestWriteFailed(
     outcome: Refused,
     call: 'start_guest' | 'start' | 'send',
     trail: PressTrail | null,
     prepared: Prepared
   ): StartAnswer {
-    const inDetails = call === 'start_guest'
-    const failed = () => {
-      if (inDetails) setStartFailure('retry')
-      else setSendFailed(true)
+    const problem = 'problem' in outcome ? outcome.problem : null
+    const noAnswer = gotNoAnswer(problem ?? 'offline')
+    if (call === 'start_guest' && !noAnswer) {
+      // An answer: the start is not still running, and the launcher is told, also if the window is gone.
+      setUnansweredId(null)
+      onChange({ kind: 'answered', attemptId: prepared.next.id })
     }
-    if ('offline' in outcome) {
-      // The first may have made the chat and used a point: a 429 to its repeat is waited out (`guestPress`).
-      if (inDetails) unanswered.current = prepared.next.id
-      failed()
-      return { kind: 'other' }
-    }
-    if (trail?.cookies === true) {
-      setStartFailure('cookies')
-      return { kind: 'other' }
-    }
-    const meaning = guestMeaning(call, outcome.problem, { order: orderEntry })
-    if (meaning === 'fields') return { kind: 'fields', messages: fieldMessages(outcome.problem) }
-    if (
-      meaning === 'paused' ||
-      meaning === 'shop_inactive' ||
-      meaning === 'order_lost' ||
-      meaning === 'not_for_sale'
-    ) {
-      // In place of the composer, with the question kept: step 1 again.
-      setClosed(meaning)
-      goStep({ type: 'to_question' })
-    } else if (meaning === 'lost') {
-      dropChat(lostNotice)
-    } else if (meaning === 'details') {
-      // A conversation that left this browser since the window read it: the name and email are asked.
-      dropChat(null)
-      goStep({ type: 'to_details' })
-    } else if (meaning === 'signed_in') {
-      setStartFailure('signed_in')
-    } else if (meaning === 'question') {
-      goStep({ type: 'to_question' })
-      setSendFailed(true)
-    } else if (meaning !== 'wait') {
-      // `wait` says how long by itself (`retryIn`); anything else is "Not sent. Try again".
-      failed()
+    let answer: 'no_answer' | 'cookies' | ReturnType<typeof guestMeaning>
+    if (problem === null || noAnswer) answer = 'no_answer'
+    else if (trail?.cookies === true) answer = 'cookies'
+    else answer = guestMeaning(call, problem, { order: orderEntry })
+    const showing = guestShows({ call, answer, lostNotice })
+    show(showing)
+    if (showing.fields && problem !== null) {
+      return { kind: 'fields', messages: fieldMessages(problem) }
     }
     return { kind: 'other' }
   }
@@ -518,7 +514,7 @@ export function useChatConversation(
     // The field stays editable during the call: what is typed meanwhile is kept (`draftAfterSend`).
     const next = attemptFor(attempt.current, draft, () => crypto.randomUUID())
     attempt.current = next
-    onHold(heldOf(draft, next))
+    onHold(heldOf(draft, next, unansweredId === next.id))
     return { text, sentDraft: draft, next }
   }
 
@@ -539,10 +535,16 @@ export function useChatConversation(
           call,
           send: request,
           io: pressTools(),
-          unanswered: details !== null && unanswered.current === prepared.next.id,
+          unanswered: details !== null && unansweredId === prepared.next.id,
         })
+    // A start with `guest` is "sent, not answered" from here on: the launcher keeps that with the text.
+    const before = unansweredId
+    if (details !== null) setUnansweredId(prepared.next.id)
     const outcome = await mutation.run(pressed ? pressed.run : request)
-    if (outcome === null) return { kind: 'other' }
+    if (outcome === null) {
+      if (details !== null) setUnansweredId(before)
+      return { kind: 'other' }
+    }
     if (!outcome.ok) {
       if (signedIn) {
         writeFailed(outcome, 'start')
@@ -551,10 +553,13 @@ export function useChatConversation(
       return guestWriteFailed(outcome, call, pressed?.trail ?? null, prepared)
     }
     const { conversation_id: started, message } = outcome.data.data
+    // It is written, whatever the window is by now: the launcher drops the text of this ID.
+    onChange({ kind: 'sent', attemptId: prepared.next.id, sentDraft: prepared.sentDraft })
     const previous = openId.current
     openId.current = started
+    seenRows.current.add(started)
     attempt.current = null
-    unanswered.current = null
+    setUnansweredId(null)
     setDraft((current) => draftAfterSend(current, prepared.sentDraft))
     setSent(true)
     setStartFailure(null)
@@ -565,6 +570,8 @@ export function useChatConversation(
     if (previous !== null && previous !== started) {
       marked.current = null
       caughtUp.current = null
+      reading.current = freshReading()
+      setEarlier('idle')
     }
     // A guest's start can land in another conversation than the one on the screen (somebody else
     // signed in here meanwhile): the thread is then the new one's alone, never both.
@@ -606,13 +613,19 @@ export function useChatConversation(
     const outcome = await mutation.run(pressed ? pressed.run : request)
     if (outcome === null) return false
     if (!outcome.ok) {
+      // A refusal for a chat that is gone says nothing about the one on the screen.
+      if (!stillOpen(openId.current, id)) return false
       if (signedIn) writeFailed(outcome, 'send')
       else guestWriteFailed(outcome, 'send', pressed?.trail ?? null, prepared)
       return false
     }
     const message = outcome.data.data
+    // It is written: the text is not sent again, and the launcher drops it.
     attempt.current = null
     setDraft((current) => draftAfterSend(current, prepared.sentDraft))
+    onChange({ kind: 'sent', attemptId: prepared.next.id, sentDraft: prepared.sentDraft })
+    // Into a chat that is gone by now it joins no thread: that one is the notice, or another chat.
+    if (!stillOpen(openId.current, id)) return false
     setSent(true)
     setThread((current) => withSent(current, message))
     return true
@@ -628,26 +641,31 @@ export function useChatConversation(
   }
 
   // The right code: the guest's conversation with this shop is read again and opens, or the question
-  // comes back and says that the email has no chat with this shop.
+  // comes back and says that the email has no chat with this shop (`load`).
   async function openedByCode() {
     const signal = session.current?.signal
     if (signal === undefined) return
+    codeVerified.current = true
+    // Nothing on the screen from before the code, so that a notice that comes now is a new one.
+    setNotice(null)
     setPhase('loading')
     const result = await load(signal)
     if (result === 'stopped') return
-    if (result === 'none') setNotice(knownId === null ? 'no_chat' : 'no_chat_row')
     goStep({ type: 'to_question' })
   }
 
-  // Whether this browser holds a conversation with the shop now: after a try of a code that got no
-  // answer, the code may have been used, and a second try is refused though the chats are open.
+  // Whether the shop has a chat for this browser that it did not have before the code: after a try
+  // of a code that got no answer, the code may have been used, and a second try is refused though
+  // the chats are open.
   async function chatIsThere(): Promise<boolean> {
     const signal = session.current?.signal
     if (signal === undefined) return false
     const outcome = await listConversations(shopSlug, signal)
     if (signal.aborted || !outcome.ok) return false
-    const rows = outcome.data.data
-    return knownId === null ? rows.length > 0 : rows.some((row) => row.id === knownId)
+    return newChatThere({
+      before: [...seenRows.current],
+      now: outcome.data.data.map((row) => row.id),
+    })
   }
 
   async function showEarlier() {
@@ -658,7 +676,7 @@ export function useChatConversation(
     if (earlier === 'loading') return
     setEarlier('loading')
     const outcome = await listMessages(id, cursor, signal)
-    if (signal.aborted) return
+    if (signal.aborted || !stillOpen(openId.current, id)) return
     if (!outcome.ok) {
       setEarlier('failed')
       if ('problem' in outcome) {

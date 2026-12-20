@@ -60,10 +60,12 @@ export type { ChatEntry } from '@shared/ui/chat_thread'
  * long as the page stays open (chat part C3; docs/08 §3.1 "What each step keeps"; docs/09 §13.12
  * rule 9): the window reports it as it changes and gets it back when it opens again from this
  * launcher, so a question is not lost when the window is closed on a phone by Back, and a message
- * whose answer was lost is never posted twice. A signed-in customer's text is kept the same way.
- * It is held in memory only, never written to storage, and goes with the page; the name, the
- * email and the code of a guest's steps are not kept at all. Its type is imported as a type, so
- * this module still downloads none of the window's code.
+ * whose answer was lost is never posted twice. A request outlives its window: a message that is
+ * written after Back drops its text here (`amend`), and a start that is still running is kept as
+ * one, so the reopened window waits out a 429 to it as rule 14 asks. A signed-in customer's text is
+ * kept the same way. It is held in memory only, never written to storage, and goes with the page;
+ * the name, the email and the code of a guest's steps are not kept at all. Its type is imported as
+ * a type and the rules are applied in the window's chunk, so this module downloads none of it.
  */
 const loadWindow = () => import('~/components/chat/chat_window')
 const ChatWindow = lazy(loadWindow)
@@ -98,6 +100,10 @@ export function ChatLauncher({
   const unsent = useRef<Held | null>(null)
   const keep = useCallback((next: Held | null) => {
     unsent.current = next
+  }, [])
+  // A request outlives the window: what it learns later (a message that was sent) changes what is kept.
+  const amend = useCallback((update: (held: Held | null) => Held | null) => {
+    unsent.current = update(unsent.current)
   }, [])
   const [opened, setOpened] = useState<Opened | null>(null)
   const [loading, setLoading] = useState(false)
@@ -286,6 +292,7 @@ export function ChatLauncher({
             returnTo={opened.returnTo}
             held={opened.held}
             onHold={keep}
+            onAmend={amend}
             onDismiss={() => dismiss()}
             onFollow={(href) => {
               following.current = true

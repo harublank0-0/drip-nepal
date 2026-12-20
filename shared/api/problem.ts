@@ -46,6 +46,16 @@ export function problemFrom(body: unknown, status: number | undefined): Problem 
   return isProblem(value) ? value : fallbackProblem(status)
 }
 
+/*
+ * A stale XSRF token: 403 `FORBIDDEN`, "This page is out of date" (docs/06 §4.1). Only this code is
+ * the stale page; another 403, such as `SHOP_NOT_ACTIVE`, is something else. The checkout reads it
+ * (`shared/ui/checkout_review.ts` re-exports it, with the rule of what it means there) and so does
+ * the guest's chat window (`shared/ui/guest_chat.ts`), which should not carry the checkout's code.
+ */
+export function isStaleToken(problem: Pick<Problem, 'code'>): boolean {
+  return problem.code === 'FORBIDDEN'
+}
+
 /** A problem for an answer that is not problem+json. */
 export function fallbackProblem(status: number | undefined): Problem {
   return {

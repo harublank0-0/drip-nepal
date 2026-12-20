@@ -1,6 +1,6 @@
 import { pinFor, type LocationPin } from '../location/pin.js'
 import { ORDER_LIMITS } from '../constants/limits.js'
-import type { Problem, ProblemItem } from '../api/problem.js'
+import { isStaleToken, type Problem, type ProblemItem } from '../api/problem.js'
 import { toNepalMobileE164 } from '../format/phone.js'
 import type { Money } from './cart_notices.js'
 
@@ -388,9 +388,7 @@ export function changesBetween(before: Quote, after: Quote): QuoteChanges {
  * Callers ask this only on a page rendered with an account (`account !== null`): the
  * answer on a guest's page is not the end of a session (`isStaleToken`).
  */
-export function isStaleToken(problem: Pick<Problem, 'code'>): boolean {
-  return problem.code === 'FORBIDDEN'
-}
+export { isStaleToken }
 
 function refusedAccountBody(problem: Problem): boolean {
   return (

@@ -26,9 +26,11 @@ import { t } from '~/lib/i18n'
  * still receives the outcome and shows no other message for it.
  *
  * `signInOnUnauthenticated: false` hands `UNAUTHENTICATED` back to the
- * caller instead of visiting the sign-in page, for the two operations
- * whose 401 means something else: `logIn` (a wrong email or password) and
- * `logOut` (the session is already gone, which is the outcome asked for).
+ * caller instead of visiting the sign-in page, for the operations whose
+ * 401 means something else: `logIn` (a wrong email or password), `logOut`
+ * (the session is already gone, which is the outcome asked for), and the
+ * chat window's (a guest's 401 is "no chats yet", a browser the server no
+ * longer knows, or one more press, docs/09 §13.12 rule 14).
  */
 export function useApiMutation({ signInOnUnauthenticated = true } = {}) {
   const [pending, setPending] = useState(false)

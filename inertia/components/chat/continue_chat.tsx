@@ -9,6 +9,7 @@ import {
   codeFits,
   emailFits,
   fieldMessages,
+  gotNoAnswer,
   guestMeaning,
   guestPress,
   readsBeforeNo,
@@ -18,6 +19,7 @@ import {
 } from '@shared/ui/guest_chat'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
+import { useStepFailure } from '~/hooks/use_guest_steps'
 import { useErrorReport } from '~/hooks/use_error_report'
 import { pressIo } from '~/lib/guest_press'
 import { changeAndRecheck, PENDING_BUTTON, showServerErrors, TOUCH_BUTTON } from '~/lib/forms'
@@ -121,8 +123,9 @@ export function ContinueChat({
 }) {
   const ask = useApiMutation({ signInOnUnauthenticated: false })
   const open = useApiMutation({ signInOnUnauthenticated: false })
-  const [askFailure, setAskFailure] = useState<CodeFailure | null>(null)
-  const [openFailure, setOpenFailure] = useState<CodeFailure | null>(null)
+  // One notice for the component, above the button of the step: each request clears it as it
+  // starts and replaces it, and a step change clears it, but for `gone` (`useStepFailure`).
+  const [failure, setFailure] = useStepFailure<CodeFailure>(step)
   // The list is read before a try of a code is said not to have worked.
   const [checking, setChecking] = useState(false)
   const earlierWithoutAnswer = useRef(false)
@@ -142,22 +145,18 @@ export function ContinueChat({
   }, [busy, onBusy])
 
   // The failure of a request that is neither a field's nor a wait: the words a step says above its button.
-  function failure(
-    call: 'request_code' | 'verify_code',
-    problem: Problem,
-    set: (failure: CodeFailure) => void
-  ): Answer {
+  function refusedWith(call: 'request_code' | 'verify_code', problem: Problem): Answer {
     const meaning = guestMeaning(call, problem)
     if (meaning === 'fields') return { kind: 'fields', messages: fieldMessages(problem) }
     // `wait` shows its own time next to the button that was pressed.
-    if (meaning === 'paused') set('paused')
-    else if (meaning === 'signed_in') set('signed_in')
-    else if (meaning !== 'wait') set('retry')
+    if (meaning === 'paused') setFailure('paused')
+    else if (meaning === 'signed_in') setFailure('signed_in')
+    else if (meaning !== 'wait') setFailure('retry')
     return { kind: 'other' }
   }
 
   async function requestCode(address: string): Promise<Answer> {
-    setAskFailure(null)
+    setFailure(null)
     const request = () =>
       client.request('requestChatCode', {
         body: { email: cleanEmail(address) },
@@ -172,14 +171,14 @@ export function ContinueChat({
     if (outcome === null) return { kind: 'other' }
     if (outcome.ok) return { kind: 'done' }
     if ('offline' in outcome) {
-      setAskFailure('retry')
+      setFailure('retry')
       return { kind: 'other' }
     }
     if (pressed.trail.cookies) {
-      setAskFailure('cookies')
+      setFailure('cookies')
       return { kind: 'other' }
     }
-    return failure('request_code', outcome.problem, setAskFailure)
+    return refusedWith('request_code', outcome.problem)
   }
 
   // The chats are there after all: the answer was lost, and the try had been the right one.
@@ -191,7 +190,7 @@ export function ContinueChat({
   }
 
   async function tryCode(address: string, typed: string): Promise<Answer> {
-    setOpenFailure(null)
+    setFailure(null)
     const request = () =>
       client.request('verifyChatCode', {
         body: { email: cleanEmail(address), code: cleanCode(typed) },
@@ -209,7 +208,8 @@ export function ContinueChat({
       onVerified()
       return { kind: 'done' }
     }
-    if ('offline' in outcome) {
+    // No answer is the network, a timeout, or a failure of the server that may have followed the commit.
+    if ('offline' in outcome || gotNoAnswer(outcome.problem)) {
       const earlier = earlierWithoutAnswer.current
       earlierWithoutAnswer.current = true
       if (
@@ -219,14 +219,14 @@ export function ContinueChat({
         onVerified()
         return { kind: 'done' }
       }
-      setOpenFailure('retry')
+      setFailure('retry')
       return { kind: 'other' }
     }
     const meaning = guestMeaning('verify_code', outcome.problem)
     if (meaning === 'email_step') {
       // The server no longer knows this browser: only a new code helps, so step 3 says so.
       earlierWithoutAnswer.current = false
-      setAskFailure('gone')
+      setFailure('gone')
       onUnusable()
       return { kind: 'other' }
     }
@@ -248,7 +248,7 @@ export function ContinueChat({
       return { kind: 'fields', messages }
     }
     // A try never says "cookies": a 401 or a second 403 to it keep their own meaning (rule 14).
-    return failure('verify_code', outcome.problem, setOpenFailure)
+    return refusedWith('verify_code', outcome.problem)
   }
 
   const signInLine =
@@ -266,7 +266,7 @@ export function ContinueChat({
         onEmail={onEmail}
         pending={ask.pending}
         retryIn={ask.retryIn}
-        failure={askFailure}
+        failure={failure}
         busy={busy}
         onBack={onBack}
         requestCode={requestCode}
@@ -282,7 +282,7 @@ export function ContinueChat({
       codeKind={codeKind}
       ask={{ pending: ask.pending, retryIn: ask.retryIn }}
       open={{ pending: open.pending || checking, retryIn: open.retryIn }}
-      failure={openFailure ?? askFailure}
+      failure={failure}
       busy={busy}
       onBack={onBack}
       requestCode={requestCode}
@@ -480,6 +480,8 @@ function CodeForm({
   async function sendAgain() {
     if (ask.pending || ask.retryIn > 0) return
     report.clear()
+    // The line of the last one goes first, so that a new answer is read out again.
+    setSentAgain(false)
     const answer = await requestCode(email)
     if (answer.kind !== 'done') return
     form.setFieldValue('code', '')

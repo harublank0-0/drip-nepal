@@ -245,7 +245,7 @@ export function GuestDetails({
         </a>
       </p>
       <div className="flex flex-col items-start">
-        <ContinueLink onClick={onContinue} />
+        <ContinueLink onClick={onContinue} busy={busy} />
         <p className="flex flex-wrap items-center gap-x-2 text-sm">
           {t('chat.guest.have_account')}
           <SignInLink returnTo={signIn.returnTo} onFollow={signIn.onFollow} />

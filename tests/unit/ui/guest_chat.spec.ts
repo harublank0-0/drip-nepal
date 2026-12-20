@@ -15,21 +15,30 @@ import {
   cleanName,
   codeFits,
   emailFits,
+  announcesNotice,
+  conversationToOpen,
   escapeTakenByStep,
+  failureAfterStep,
   fieldMessages,
+  focusAfterStep,
+  gotNoAnswer,
   guestMeaning,
   guestOf,
   guestPress,
+  guestShows,
+  heldAfter,
   heldOf,
   nameFits,
-  noteTakesFocusAfterStep,
+  newChatThere,
   readsBeforeNo,
   readsOnShow,
   requiresGuest,
   startedThread,
   stepsAfter,
+  stillOpen,
   type GuestCall,
   type GuestMeaning,
+  type GuestNotice,
   type GuestStep,
   type GuestWrite,
   type PressIo,
@@ -116,6 +125,17 @@ test.group('T-UI-075 the steps and where Back leads', () => {
     }
   })
 
+  test('T-UI-075 "Continue that chat" waits for the answer of a request, as Back does', ({
+    assert,
+  }) => {
+    for (const events of [[], [{ type: 'send' }]] as StepEvent[][]) {
+      const state = walk(events)
+      assert.equal(stepsAfter(state, { type: 'continue', busy: true }), state)
+      assert.equal(stepsAfter(state, { type: 'continue', busy: false }).step, 'email')
+      assert.equal(stepsAfter(state, { type: 'continue' }).step, 'email')
+    }
+  })
+
   test('T-UI-075 Escape belongs to steps 2 to 4 and to nothing else', ({ assert }) => {
     assert.isFalse(escapeTakenByStep('question'))
     for (const step of ['details', 'email', 'code'] as GuestStep[]) {
@@ -156,17 +176,22 @@ test.group('T-UI-075 the steps and where Back leads', () => {
     }
   })
 
-  test('T-UI-075 back at the question, a text in the composer place takes the focus the step had', ({
+  test('T-UI-075 back at the question the focus goes to the text in the composer place, the field, or the heading', ({
     assert,
   }) => {
     for (const from of ['details', 'email', 'code'] as GuestStep[]) {
-      assert.isTrue(noteTakesFocusAfterStep({ from, to: 'question', note: true }), from)
-      // No note: the message field has it (the window's own rule).
-      assert.isFalse(noteTakesFocusAfterStep({ from, to: 'question', note: false }), from)
+      assert.equal(focusAfterStep({ from, to: 'question', note: true, composer: true }), 'note')
+      assert.equal(focusAfterStep({ from, to: 'question', note: false, composer: true }), 'field')
+      // A window from a row whose chat is gone has no composer: its heading has the focus.
+      assert.equal(
+        focusAfterStep({ from, to: 'question', note: false, composer: false }),
+        'heading'
+      )
+      assert.equal(focusAfterStep({ from, to: 'question', note: true, composer: false }), 'heading')
     }
     // Staying at the question, or going deeper, moves nothing.
-    assert.isFalse(noteTakesFocusAfterStep({ from: 'question', to: 'question', note: true }))
-    assert.isFalse(noteTakesFocusAfterStep({ from: 'question', to: 'details', note: true }))
+    assert.isNull(focusAfterStep({ from: 'question', to: 'question', note: true, composer: true }))
+    assert.isNull(focusAfterStep({ from: 'question', to: 'details', note: true, composer: true }))
   })
 })
 
@@ -230,20 +255,65 @@ test.group('T-UI-075 what each step keeps', () => {
     assert.deepEqual(heldOf(' Is M true to size? ', attempt), {
       text: ' Is M true to size? ',
       attempt,
+      unanswered: false,
     })
     assert.sameMembers(Object.keys(heldOf('Is M true to size?', attempt) ?? {}), [
       'text',
       'attempt',
+      'unanswered',
     ])
     // The ID belongs to its text: once the text changed, it is drawn again at the next "Send".
     assert.deepEqual(heldOf('Is L true to size?', attempt), {
       text: 'Is L true to size?',
       attempt: null,
+      unanswered: false,
     })
     // Nothing typed, nothing kept; a question not yet sent has no ID.
     assert.isNull(heldOf('', attempt))
     assert.isNull(heldOf('  \n ', null))
-    assert.deepEqual(heldOf('Hi', null), { text: 'Hi', attempt: null })
+    assert.deepEqual(heldOf('Hi', null), { text: 'Hi', attempt: null, unanswered: false })
+  })
+
+  test('T-UI-075 a start that was sent and not answered is kept with its text, and only with it', ({
+    assert,
+  }) => {
+    const attempt = attemptFor(null, 'Is M true to size?', () => 'id-1')
+    assert.isTrue(heldOf('Is M true to size?', attempt, true)?.unanswered)
+    // The ID goes when the text changes, and what it said with it.
+    assert.isFalse(heldOf('Is L true to size?', attempt, true)?.unanswered)
+    assert.isFalse(heldOf('Hi', null, true)?.unanswered)
+  })
+
+  test('T-UI-075 a message that was sent after the window closed drops its text from the launcher', ({
+    assert,
+  }) => {
+    const attempt = attemptFor(null, 'Is M true to size?', () => 'id-1')
+    const held = heldOf('Is M true to size?', attempt, true)
+    assert.isNull(
+      heldAfter(held, { kind: 'sent', attemptId: 'id-1', sentDraft: 'Is M true to size?' })
+    )
+    // What was typed after the sent text stays, with no ID.
+    const more = heldOf('Is M true to size? And L?', attempt, true)
+    assert.deepEqual(
+      heldAfter(more, { kind: 'sent', attemptId: 'id-9', sentDraft: 'Is M true to size?' }),
+      { text: 'And L?', attempt: null, unanswered: false }
+    )
+    // The text of the ID, edited since, is the sent one all the same.
+    const edited = heldOf(' Is M true to size?  ', attempt)
+    assert.isNull(
+      heldAfter(edited, { kind: 'sent', attemptId: 'id-1', sentDraft: 'Is M true to size?' })
+    )
+    // Nothing kept, nothing to drop.
+    assert.isNull(heldAfter(null, { kind: 'sent', attemptId: 'id-1', sentDraft: 'x' }))
+  })
+
+  test('T-UI-075 a start that was answered is no longer one that may be running', ({ assert }) => {
+    const attempt = attemptFor(null, 'Is M true to size?', () => 'id-1')
+    const held = heldOf('Is M true to size?', attempt, true)
+    assert.isFalse(heldAfter(held, { kind: 'answered', attemptId: 'id-1' })?.unanswered)
+    // Another ID's answer changes nothing.
+    assert.equal(heldAfter(held, { kind: 'answered', attemptId: 'id-2' }), held)
+    assert.isNull(heldAfter(null, { kind: 'answered', attemptId: 'id-1' }))
   })
 
   test('T-UI-075 one client_message_id from the first "Send" to the answer', ({ assert }) => {
@@ -480,6 +550,159 @@ test.group('T-UI-075 what each answer means in a guest window', () => {
   })
 })
 
+test.group('T-UI-075 what a refused start or send shows, and when the window says so', () => {
+  const lost: GuestNotice = 'lost'
+  const shows = (
+    call: 'start_guest' | 'start' | 'send',
+    answer: Parameters<typeof guestShows>[0]['answer'],
+    lostNotice: GuestNotice = lost
+  ) => guestShows({ call, answer, lostNotice })
+  const nothing = {
+    step: null,
+    drop: null,
+    closed: null,
+    failure: null,
+    sendFailed: false,
+    fields: false,
+  }
+
+  test('T-UI-075 no answer, and a failure to try again, say "Not sent. Try again" where the press was', ({
+    assert,
+  }) => {
+    for (const answer of ['no_answer', 'retry', 'email_step', 'no_chats'] as const) {
+      assert.deepEqual(shows('start_guest', answer), { ...nothing, failure: 'retry' }, answer)
+      assert.deepEqual(shows('start', answer), { ...nothing, sendFailed: true }, answer)
+      assert.deepEqual(shows('send', answer), { ...nothing, sendFailed: true }, answer)
+    }
+  })
+
+  test('T-UI-075 the cookie message and "signed in meanwhile" are step 2\'s notices', ({
+    assert,
+  }) => {
+    assert.deepEqual(shows('start_guest', 'cookies'), { ...nothing, failure: 'cookies' })
+    assert.deepEqual(shows('start_guest', 'signed_in'), { ...nothing, failure: 'signed_in' })
+  })
+
+  test('T-UI-075 a 422 on the fields shows nothing but the fields, a wait shows nothing at all', ({
+    assert,
+  }) => {
+    assert.deepEqual(shows('start_guest', 'fields'), { ...nothing, fields: true })
+    assert.deepEqual(shows('start_guest', 'wait'), nothing)
+    assert.deepEqual(shows('send', 'wait'), nothing)
+  })
+
+  test('T-UI-075 paused, a shop that stopped, an order and a product off sale take the composer place at the question', ({
+    assert,
+  }) => {
+    for (const closed of ['paused', 'shop_inactive', 'order_lost', 'not_for_sale'] as const) {
+      for (const call of ['start_guest', 'start', 'send'] as const) {
+        assert.deepEqual(shows(call, closed), { ...nothing, step: 'question', closed }, closed)
+      }
+    }
+  })
+
+  test('T-UI-075 a chat that is gone is dropped with the notice of the window, and names the account', ({
+    assert,
+  }) => {
+    assert.deepEqual(shows('send', 'lost'), { ...nothing, drop: { notice: 'lost' } })
+    assert.deepEqual(shows('start', 'lost', 'lost_row'), {
+      ...nothing,
+      drop: { notice: 'lost_row' },
+    })
+    // `required` on `guest` drops it with no notice and opens step 2.
+    assert.deepEqual(shows('start', 'details'), {
+      ...nothing,
+      step: 'details',
+      drop: { notice: null },
+    })
+  })
+
+  test('T-UI-075 another 422 of a first message goes back to the question', ({ assert }) => {
+    assert.deepEqual(shows('start_guest', 'question'), {
+      ...nothing,
+      step: 'question',
+      sendFailed: true,
+    })
+  })
+
+  test('T-UI-075 a notice that comes with its list is announced; one that the list reads out is not', ({
+    assert,
+  }) => {
+    assert.isFalse(announcesNotice('lost'))
+    for (const notice of ['lost_row', 'no_chat', 'no_chat_row'] as GuestNotice[]) {
+      assert.isTrue(announcesNotice(notice), notice)
+    }
+  })
+
+  test('T-UI-075 an answer for a chat that is gone, or for another one, changes nothing', ({
+    assert,
+  }) => {
+    assert.isTrue(stillOpen('c-1', 'c-1'))
+    // Dropped, or another chat opened since: the answer is not for what is on the screen.
+    assert.isFalse(stillOpen(null, 'c-1'))
+    assert.isFalse(stillOpen('c-2', 'c-1'))
+    // Asked when no chat was open: there is nothing to apply it to.
+    assert.isFalse(stillOpen(null, null))
+    assert.isFalse(stillOpen('c-1', null))
+  })
+
+  test("T-UI-075 a row's window opens its own chat, and after a right code the shop's newest when its own is gone", ({
+    assert,
+  }) => {
+    const rows = ['c-9', 'c-4', 'c-2']
+    // An entry point opens the newest.
+    assert.equal(conversationToOpen({ knownId: null, afterCode: false, rows }), 'c-9')
+    assert.equal(conversationToOpen({ knownId: null, afterCode: false, rows: [] }), null)
+    // A row opens its own, before and after a code.
+    assert.equal(conversationToOpen({ knownId: 'c-4', afterCode: false, rows }), 'c-4')
+    assert.equal(conversationToOpen({ knownId: 'c-4', afterCode: true, rows }), 'c-4')
+    // Its own is gone: before a code it is read all the same (its 404 is "not open here any more") ...
+    assert.equal(conversationToOpen({ knownId: 'c-7', afterCode: false, rows }), 'c-7')
+    // ... after one the shop's newest opens, and with none the window says there are none.
+    assert.equal(conversationToOpen({ knownId: 'c-7', afterCode: true, rows }), 'c-9')
+    assert.equal(conversationToOpen({ knownId: 'c-7', afterCode: true, rows: [] }), null)
+  })
+
+  test('T-UI-075 a code that opened a chat is told by a chat that was not there before', ({
+    assert,
+  }) => {
+    assert.isTrue(newChatThere({ before: [], now: ['c-1'] }))
+    assert.isTrue(newChatThere({ before: ['c-1'], now: ['c-1', 'c-2'] }))
+    assert.isFalse(newChatThere({ before: ['c-1'], now: ['c-1'] }))
+    assert.isFalse(newChatThere({ before: ['c-1'], now: [] }))
+    assert.isFalse(newChatThere({ before: [], now: [] }))
+  })
+
+  test('T-UI-075 an answer is none when the network failed or the server did, chat paused excepted', ({
+    assert,
+  }) => {
+    assert.isTrue(gotNoAnswer('offline'))
+    assert.isTrue(gotNoAnswer({ code: 'INTERNAL', status: 500 }))
+    assert.isTrue(gotNoAnswer({ code: 'INTERNAL', status: 502 }))
+    assert.isTrue(gotNoAnswer({ code: 'INTERNAL', status: 504 }))
+    // An answer: chat paused, a refusal, a 422, a 429.
+    assert.isFalse(gotNoAnswer({ code: 'PROVIDER_UNAVAILABLE', status: 503 }))
+    assert.isFalse(gotNoAnswer({ code: 'RATE_LIMITED', status: 429 }))
+    assert.isFalse(gotNoAnswer({ code: 'VALIDATION_FAILED', status: 422 }))
+    assert.isFalse(gotNoAnswer({ code: 'UNAUTHENTICATED', status: 401 }))
+    assert.isFalse(gotNoAnswer({ code: 'INTERNAL' }))
+  })
+
+  test('T-UI-075 a notice of a step is gone with the step, but "gone" goes with the guest to step 3', ({
+    assert,
+  }) => {
+    for (const kind of ['retry', 'cookies', 'paused', 'signed_in'] as const) {
+      for (const step of ['question', 'details', 'email', 'code'] as GuestStep[]) {
+        assert.isNull(failureAfterStep(kind, step), `${kind} ${step}`)
+      }
+    }
+    assert.equal(failureAfterStep('gone', 'email'), 'gone')
+    assert.isNull(failureAfterStep('gone', 'code'))
+    assert.isNull(failureAfterStep('gone', 'details'))
+    assert.isNull(failureAfterStep(null, 'email'))
+  })
+})
+
 // A scripted answer of the server, and the press over it.
 type Answer = 'ok' | 'offline' | Refusal
 const OK_DATA = { answered: true }
@@ -500,6 +723,9 @@ function scripted(answers: Answer[], options: { refresh?: boolean[]; stopAfter?:
     stopped: () => options.stopAfter !== undefined && log.sends >= options.stopAfter,
   }
   const send = async () => {
+    // A press that has lost its "once" would never end: past ten sends the network "fails", which
+    // ends it, and the count it leaves fails the test instead of hanging it.
+    if (log.sends >= 10) throw new Error('more than ten sends')
     const answer = answers[log.sends] ?? answers[answers.length - 1]
     log.sends += 1
     if (answer === 'ok') return OK_DATA
@@ -977,13 +1203,16 @@ test.group('T-UI-075 the wiring of the steps', () => {
     assert.equal(cont.match(/heading\.current\?\.focus\(\)/g)?.length, 2)
   })
 
-  test('T-UI-075 back at the question the message field has the focus, or the text that took its place', ({
+  test('T-UI-075 back at the question the focus goes to the field, the text in its place, or the heading', ({
     assert,
   }) => {
     const chatWindow = read('components/chat/chat_window.tsx')
-    assert.include(chatWindow, 'noteTakesFocusAfterStep({')
+    assert.include(chatWindow, 'focusAfterStep({')
     assert.include(chatWindow, 'field.current?.focus()')
     assert.include(chatWindow, `querySelector<HTMLElement>('[tabindex="-1"]')?.focus()`)
+    // A window from a row whose chat is gone has no composer: the heading has the focus.
+    assert.include(chatWindow, 'heading.current?.focus()')
+    assert.include(chatWindow, 'composer: !rowGone')
   })
 
   test('T-UI-075 the hook follows no channel before a conversation exists, nor once it is gone', ({
@@ -996,7 +1225,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
     assert.match(hook, /const dropChat = useCallback\(/)
     assert.match(hook, /openId\.current = null[\s\S]{0,200}setConversation\(null\)/)
     // A read that was on its way does not bring a dropped chat back.
-    assert.include(hook, 'openId.current !== id')
+    assert.include(hook, 'stillOpen(openId.current, id)')
   })
 
   test('T-UI-075 a guest window with a conversation reads it when its tab is shown, whatever its channel', ({
@@ -1028,10 +1257,17 @@ test.group('T-UI-075 the wiring of the steps', () => {
       read('hooks/use_chat_conversation.ts'),
       'useGuestSteps(mutation.pending || codeBusy)'
     )
-    // "Back" is `aria-disabled` while a request runs, as the buttons with a wait are.
+    // "Back" and "Continue that chat" are `aria-disabled` while a request runs, as the buttons with a wait are.
     const links = read('components/chat/guest_links.tsx')
-    assert.match(links, /aria-disabled=\{busy \|\| undefined\}/)
+    assert.equal(links.match(/aria-disabled=\{busy \|\| undefined\}/g)?.length, 2)
     assert.match(links, /if \(!busy\) onBack\(\)/)
+    assert.match(links, /if \(!busy\) onClick\(\)/)
+    assert.match(steps, /go\(\{ type: 'continue', busy \}\)/)
+    assert.include(
+      read('components/chat/guest_details.tsx'),
+      '<ContinueLink onClick={onContinue} busy={busy} />'
+    )
+    assert.include(chatWindow, '<ContinueLink onClick={guest.continueChat} busy={guest.busy} />')
     // The close button is the dialog's own and is not tied to a request.
     assert.include(chatWindow, '<SheetClose asChild>')
   })
@@ -1081,13 +1317,19 @@ test.group('T-UI-075 the wiring of the steps', () => {
       read('components/chat/continue_chat.tsx'),
       /<p role="status" className="text-sm">\s*\{sentAgain/
     )
-    // The notices of the question sit in the message list's `role="log"`, which reads them out.
+    // A notice that comes with its list is not read out by the list: the window announces it, and
+    // only for the ones that `announcesNotice` says (the chat lost on the screen is the log's).
     const chatWindow = read('components/chat/chat_window.tsx')
-    const from = chatWindow.indexOf('<MessageList')
-    const to = chatWindow.indexOf('</MessageList>')
-    assert.isBelow(from, chatWindow.indexOf('emptyText(chat.notice'))
-    assert.isAbove(to, chatWindow.indexOf('emptyText(chat.notice'))
-    assert.include(read('components/chat/message_list.tsx'), 'role="log"')
+    assert.match(
+      chatWindow,
+      /useEffect\(\(\) => \{\s*if \(notice !== null && announcesNotice\(notice\)\) announce\(emptyText\(notice, shopName\)\)\s*\}, \[notice, shopName\]\)/
+    )
+    assert.include(chatWindow, "import { announce } from '~/lib/announce'")
+    // So that the same notice twice in a row is a new one: a code starts from no notice.
+    assert.match(
+      read('hooks/use_chat_conversation.ts'),
+      /codeVerified\.current = true\s*setNotice\(null\)\s*setPhase\('loading'\)/
+    )
   })
 
   test('T-UI-075 ContinueChat is told where it is, and only the window shows the sign-in line', ({
@@ -1109,14 +1351,21 @@ test.group('T-UI-075 the wiring of the steps', () => {
     )
   })
 
-  test('T-UI-075 a product that is not for sale and an order that takes no question take the composer place', ({
+  test('T-UI-075 a product that is not for sale and an order that takes no question are the composer note, which has the focus', ({
     assert,
   }) => {
     const chatWindow = read('components/chat/chat_window.tsx')
     assert.include(chatWindow, "t('chat.guest.not_for_sale', { shop })")
-    assert.include(chatWindow, "{t('chat.guest.order_lost')}")
-    assert.include(chatWindow, '<TrackLink onFollow={onFollow} />')
-    assert.match(chatWindow, /chat\.closed === 'order_lost'/)
+    assert.include(chatWindow, "if (closed === 'order_lost') return t('chat.guest.order_lost')")
+    // The link is the note's child, and no block of the window's own stands in for the composer:
+    // the composer is what moves the focus to its note when it replaced the field (`noteTakesFocus`).
+    assert.include(
+      chatWindow,
+      "noteExtra={chat.closed === 'order_lost' ? <TrackLink onFollow={onFollow} /> : undefined}"
+    )
+    assert.notMatch(chatWindow, /chat\.closed === 'order_lost' \? \(/)
+    assert.equal(chatWindow.match(/<Composer\b/g)?.length, 1)
+    assert.match(read('components/chat/composer.tsx'), /<\/p>\s*\{noteExtra\}/)
   })
 
   test('T-UI-075 in a signed-in customer window, `required` on `guest` reads as signed out', ({
@@ -1151,7 +1400,25 @@ test.group('T-UI-075 the wiring of the steps', () => {
     assert.match(launcher, /const unsent = useRef<Held \| null>\(null\)/)
     assert.include(launcher, 'held: unsent.current')
     assert.include(launcher, 'onHold={keep}')
+    // A request outlives the window: what it learns later amends what is kept, and the launcher
+    // only stores the result: the rule is applied in the window's chunk, not downloaded with a page.
+    assert.match(
+      launcher,
+      /const amend = useCallback\(\(update: \(held: Held \| null\) => Held \| null\) => \{\s*unsent\.current = update\(unsent\.current\)/
+    )
+    assert.include(launcher, 'onAmend={amend}')
+    assert.notInclude(launcher, 'heldAfter')
+    assert.include(read('components/chat/chat_window.tsx'), 'heldAfter(current, change)')
     const hook = read('hooks/use_chat_conversation.ts')
+    // A message that is written tells it, whatever the window is by then; a start that is answered too.
+    assert.equal(hook.match(/onChange\(\{\s*kind: 'sent'/g)?.length, 2)
+    assert.equal(hook.match(/onChange\(\{\s*kind: 'answered'/g)?.length, 1)
+    // A start with `guest` is "sent, not answered" for the launcher from the moment it goes.
+    assert.match(
+      hook,
+      /if \(details !== null\) setUnansweredId\(prepared\.next\.id\)\s*const outcome/
+    )
+    assert.include(hook, 'useState<string | null>(\n    held?.unanswered === true')
     assert.include(hook, 'heldOf(draft, ')
     assert.include(hook, 'held?.attempt')
     assert.include(hook, "useState(held?.text ?? '')")
@@ -1169,6 +1436,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
       read('hooks/use_chat_conversation.ts'),
       read('hooks/use_guest_steps.ts'),
       read('lib/guest_press.ts'),
+      read('lib/chat_calls.ts'),
       readShared('ui/guest_chat.ts'),
     ]
     for (const source of sources) {
@@ -1185,7 +1453,84 @@ test.group('T-UI-075 the wiring of the steps', () => {
     const source = readShared('ui/guest_chat.ts')
     const imports = [...source.matchAll(/\bfrom '([^']+)'/g)].map((match) => match[1])
     assert.isAtLeast(imports.length, 2)
-    for (const path of imports) assert.match(path, /^\.\//, path)
+    for (const path of imports) assert.match(path, /^\.\/|^\.\.\/api\/problem\.js$/, path)
+    // The one line of the checkout it needs lives with the problem, not in the checkout's module.
+    assert.include(source, "import { isStaleToken } from '../api/problem.js'")
+    assert.notInclude(source, 'checkout_review')
     assert.notMatch(source, /\bwindow\b|\bdocument\b|\bfetch\(|setTimeout|Date\.now|crypto\./)
+  })
+  test('T-UI-075 a late answer is for the chat it was asked for: reads, a send, a mark, earlier messages', ({
+    assert,
+  }) => {
+    const hook = read('hooks/use_chat_conversation.ts')
+    // The four reads and the two writes check that the chat is still the one open.
+    assert.isAtLeast(hook.match(/stillOpen\(openId\.current, /g)?.length ?? 0, 6)
+    // Reads on their way belong to their chat: a new chat has fresh flags, so its first read is made.
+    assert.match(hook, /reading\.current = freshReading\(\)/)
+    assert.equal(hook.match(/const mine = reading\.current/g)?.length, 2)
+    assert.notMatch(hook, /reading\.current\.(newest|listing)/)
+    // A send that succeeds after the chat was dropped joins no thread, but is not sent again.
+    assert.match(
+      hook,
+      /setDraft\(\(current\) => draftAfterSend\(current, prepared\.sentDraft\)\)\s*onChange\(\{[^}]*\}\)\s*if \(!stillOpen\(openId\.current, id\)\) return false\s*setSent\(true\)/
+    )
+    // And a chat that is dropped forgets what was open: the next one starts with no "earlier" state.
+    assert.match(hook, /reading\.current = freshReading\(\)[\s\S]{0,200}setEarlier\('idle'\)/)
+  })
+
+  test('T-UI-075 from a row, a right code opens the shop newest chat, and counts only a chat that was not there before', ({
+    assert,
+  }) => {
+    const hook = read('hooks/use_chat_conversation.ts')
+    assert.match(hook, /conversationToOpen\(\{\s*knownId,\s*afterCode: codeVerified\.current,/)
+    assert.include(hook, 'newChatThere({')
+    assert.include(hook, 'before: [...seenRows.current]')
+    // What the code found is told even when it found nothing, and a retried read tells it as well.
+    assert.match(hook, /setNotice\(emptyNotice\(\)\)\s*setPhase\('ready'\)\s*return 'none'/)
+    assert.include(hook, "dropChat(during === 'refresh' ? lostNotice : emptyNotice())")
+  })
+
+  test('T-UI-075 one notice for the steps of the code, cleared by each request and each step, and one for step 2', ({
+    assert,
+  }) => {
+    const cont = read('components/chat/continue_chat.tsx')
+    assert.include(cont, 'useStepFailure<CodeFailure>(step)')
+    assert.notMatch(cont, /useState<CodeFailure/)
+    assert.equal(cont.match(/setFailure\(null\)/g)?.length, 2)
+    // "Send a new code" empties the status line before it asks, so a new answer is read again.
+    assert.match(cont, /setSentAgain\(false\)\s*const answer = await requestCode\(email\)/)
+    assert.include(
+      read('hooks/use_chat_conversation.ts'),
+      'useStepFailure<StartFailure>(guest.step)'
+    )
+    // The state is adjusted while rendering, not in an effect.
+    assert.match(read('hooks/use_guest_steps.ts'), /if \(seen !== step\) \{\s*setSeen\(step\)/)
+  })
+
+  test('T-UI-075 no answer is read the same for a start with `guest` and for a try of a code', ({
+    assert,
+  }) => {
+    assert.include(read('hooks/use_chat_conversation.ts'), "gotNoAnswer(problem ?? 'offline')")
+    assert.include(
+      read('components/chat/continue_chat.tsx'),
+      "'offline' in outcome || gotNoAnswer(outcome.problem)"
+    )
+  })
+
+  test('T-UI-075 what a refused start shows is decided by `guestShows`, and the calls are in `chat_calls.ts`', ({
+    assert,
+  }) => {
+    const hook = read('hooks/use_chat_conversation.ts')
+    assert.include(hook, 'guestShows({ call, answer, lostNotice })')
+    assert.notMatch(hook, /meaning === '(order_lost|not_for_sale|shop_inactive|details)'/)
+    assert.include(hook, "from '~/lib/chat_calls'")
+    assert.notMatch(hook, /function (listConversations|listMessages|markRead|pageOf)\b/)
+    const calls = read('lib/chat_calls.ts')
+    for (const name of ['listConversations', 'listMessages', 'markRead', 'pageOf']) {
+      assert.include(calls, `export function ${name}(`)
+    }
+    // The stale token's code is one definition, with the problem, and the checkout re-exports it.
+    assert.include(read('../shared/api/problem.ts'), 'export function isStaleToken(')
+    assert.include(readShared('ui/checkout_review.ts'), 'export { isStaleToken }')
   })
 })

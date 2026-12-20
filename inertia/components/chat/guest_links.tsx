@@ -42,9 +42,21 @@ export function BackButton({ busy, onBack }: { busy: boolean; onBack: () => void
   )
 }
 
-export function ContinueLink({ onClick }: { onClick: () => void }) {
+/*
+ * "Chatted with us before? Continue that chat". Like "Back" it waits while a request of a step
+ * runs, `aria-disabled` and doing nothing, so that its answer cannot pull the guest out of step 3
+ * or hide a field's 422 (docs/08 §3.1).
+ */
+export function ContinueLink({ onClick, busy }: { onClick: () => void; busy: boolean }) {
   return (
-    <button type="button" onClick={onClick} className={LINK_LOOK}>
+    <button
+      type="button"
+      aria-disabled={busy || undefined}
+      onClick={() => {
+        if (!busy) onClick()
+      }}
+      className={cn(LINK_LOOK, 'aria-disabled:cursor-progress aria-disabled:opacity-50')}
+    >
       {t('chat.guest.continue')}
     </button>
   )
