@@ -270,8 +270,11 @@ Ruling: (1) A guest can close their chats on a device: `closeGuestChats` (propos
         it is there when the window is opened again; the name and the email do not stay.
         (8) A signed-in customer whose email is not confirmed is told that the chats made as
         a guest with this email come back with the confirmation, whether or not any exist.
-        (9) On the tracking page a guest's closing window does not read the shared `chat` prop
-        again, as it does on every other page; the Messages link comes with the next visit.
+        (9) A closing window in which the chats changed reads the shared `chat` prop again on
+        every page that has a Chat button, the tracking page included, and nothing that this
+        read is answered takes the page's place: an error and an answer of another page are
+        dropped (09 §13.12 rule 12). Changed the same day, while the screens were built: at
+        first a guest's window on the tracking page made no such read.
         (10) A guest who has a code can enter it without asking for another, and after a try
         that got no answer the window looks for the chat before it says that a code did not
         work.
@@ -295,8 +298,11 @@ Evidence: Claude made these calls before chat part C3's third pull request, from
           Back is how people close things, and the approved mockup promises that the question
           is kept. (8): looking up whether chats exist would tell a stranger who signed up
           under somebody's address that they do. (9): the read is a visit to the page's own
-          address, which is the 404 page once the guest's session has ended, and Inertia
-          would show it in place of the order. (10): on a phone the mail app often costs the
+          address, which is the 404 page once the guest's session has ended, and the sign-in
+          page for a customer whose session has ended, and Inertia would show either in place
+          of the order or of a half-filled delivery form. It can be told to drop them, which
+          a browser check in Chromium and WebKit confirmed. The cost is that such a customer
+          is not told at once that they are signed out. (10): on a phone the mail app often costs the
           guest the window, and a new code ends the one in hand. The product owner may
           overrule any of them.
 ADR: none
@@ -2044,4 +2050,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 87. **Guests in chat (2026-12-18, chat part C3).** §2.3 logs the product owner's four decisions on chat part C3, not an OD: the limits on new guest chats come now, the limits on email codes, a new account takes its chats in once its email is confirmed, and the screens are checked in WebKit too. It also logs six calls Claude made in the build: the chat cookie comes with the window's first call, guests' calls have limits, a browser's first new chat counts toward its own, the read-only database role cannot read the two new tables, a browser that has proved an email keeps a chat it writes in, and the limits on new chats are charged only once a conversation must be created ([12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s), [06 §9.1](06-api-design.md#91-rate-limits)).
 88. **Ruling (6) as built (2026-12-19, chat part C3).** §2.3's entry of 2026-12-18 on guests in chat, six rulings, said that the two limits on new guest chats are charged under the advisory lock. Ruling (6) now says what the code does, the points taken before the transaction and given back when no conversation is made, with the reason and its cost; note 87 restates the first form ([03 §8.1](03-system-architecture.md#81-the-rule), [06 note 118](06-api-design.md#consistency-notes-for-editor)).
 89. **Guests continue a chat elsewhere (2026-12-20, chat part C3).** §2.3 logs eight calls Claude made before C3's second pull request was built: a first start or a request for a code without the chat cookie answers 401 and sets it; the cookie's `__Host-` name in staging and production; no cookie while chat is off; the item code of a code that does not work; a new code ends only the same browser's earlier one; sign-in deletes the browser's row; one lock order; and the start that takes no point. OD-62's row adds what it now also decides: an account whose password a stranger set takes in the guest chats under its address once the owner verifies it ([06 note 119](06-api-design.md#consistency-notes-for-editor), [07 note 115](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
-90. **The guest's chat screens (2026-12-20, chat part C3).** §2.3 logs ten calls Claude made before C3's third pull request was built: a guest can close their chats on a device; the shop is told which messages were written as a guest; what a 401 and a 404 mean in a guest's window; the typed email is shown back; no page says which email a browser has verified; where "Continue that chat" shows; what Back and Escape do and what is kept; the line for an unconfirmed email; no read of `chat` after a guest's window on the tracking page; and a code in hand. An expiry for a verified email is left to the product owner ([08 note 167](08-ui-ux-and-design-system.md#consistency-notes-for-editor), [06 note 120](06-api-design.md#consistency-notes-for-editor), [07 note 116](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
+90. **The guest's chat screens (2026-12-20, chat part C3).** §2.3 logs ten calls Claude made for C3's third pull request, before it was built: a guest can close their chats on a device; the shop is told which messages were written as a guest; what a 401 and a 404 mean in a guest's window; the typed email is shown back; no page says which email a browser has verified; where "Continue that chat" shows; what Back and Escape do and what is kept; the line for an unconfirmed email; the read of `chat` after a window, which never takes the page's place (changed while the screens were built); and a code in hand. An expiry for a verified email is left to the product owner ([08 note 167](08-ui-ux-and-design-system.md#consistency-notes-for-editor), [06 note 120](06-api-design.md#consistency-notes-for-editor), [07 note 116](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).

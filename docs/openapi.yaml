@@ -15644,7 +15644,8 @@ components:
 #     descriptions of `startConversation` and `sendMessage` say when a guest's write takes a
 #     conversation over, and those of `logIn` and `confirmEmail` that a guest's chats move into
 #     the account.
-# 100. Chat part C3's screens (2026-12-20; 06 note 120), written before the code:
+# 100. Chat part C3's screens (2026-12-20; 06 note 120), written before the code and built the
+#     same day:
 #     `closeGuestChats` (proposed) was in `x-pending-operations` and moved to `paths` with its
 #     route, in the same pull request. `ShopConversationMessage`, its response and its list are
 #     new: the shop's messages gain `written_as_guest` (proposed), so `listShopConversationMessages`
