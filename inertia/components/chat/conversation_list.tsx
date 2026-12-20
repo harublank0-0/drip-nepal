@@ -1,4 +1,6 @@
+import { useEffect, useSyncExternalStore } from 'react'
 import { MessageCircleIcon } from 'lucide-react'
+import { rowToOpen } from '@shared/ui/chat_link'
 import {
   clockTime,
   dateText,
@@ -8,6 +10,7 @@ import {
   type CustomerConversation,
 } from '@shared/ui/chat_thread'
 import { useHydrated } from '~/hooks/use_hydrated'
+import { chatToOpen, forgetChatToOpen, subscribeToChatToOpen } from '~/lib/chat_to_open'
 import { t } from '~/lib/chat_text'
 import { cn } from '~/lib/utils'
 import { ChatLauncher } from '~/components/chat/chat_launcher'
@@ -35,6 +38,15 @@ import { ItemCard } from '~/components/chat/item_card'
  * Messages page renders on the server too, so a row shows its date until the page has hydrated
  * (`useHydrated`, docs/09 §13.8 rule 2); the account's page, rendered in the browser, is hydrated
  * from its first render. `onOpenChange` is the page's way to hear that a window opened or closed.
+ *
+ * After the press on an emailed link (chat part C4; docs/08 §3.1 "The pages of chat's emails";
+ * docs/09 §13.12 rule 14) one row opens its window by itself. The chat to open is in memory
+ * (`chat_to_open.ts`), and the list reads it with `useSyncExternalStore`, whose server snapshot is
+ * empty, so the server render and the render that hydrates it are the same (as `useHydrated`), and
+ * forgets it in an effect. The row of that chat gets `openOnMount` while the value is there; the
+ * row's launcher acts on it in the same commit's effects, which run before the list's, so a list
+ * read again, a row that comes back or a reload opens nothing. A chat that is not on the page gives
+ * no row and opens nothing.
  */
 function timeLabel(iso: string, hydrated: boolean) {
   const key = dayKey(iso)
@@ -49,10 +61,12 @@ function Row({
   conversation,
   hydrated,
   onOpenChange,
+  openOnMount,
 }: {
   conversation: CustomerConversation
   hydrated: boolean
   onOpenChange: (open: boolean) => void
+  openOnMount: boolean
 }) {
   const time = timeLabel(conversation.last_message_at, hydrated)
   return (
@@ -65,6 +79,7 @@ function Row({
         }}
         variant="row"
         onOpenChange={onOpenChange}
+        openOnMount={openOnMount}
         className="hover:bg-muted grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg border p-3"
       >
         <span className="col-start-2 row-start-1 min-w-0 self-baseline">
@@ -119,6 +134,15 @@ export function ConversationList({
   onOpenChange: (open: boolean) => void
 }) {
   const hydrated = useHydrated()
+  const toOpen = useSyncExternalStore(subscribeToChatToOpen, chatToOpen, () => null)
+  // Once: the row's launcher has the value by now (child effects run first), and it is forgotten.
+  useEffect(() => {
+    if (toOpen !== null) forgetChatToOpen()
+  }, [toOpen])
+  const opening = rowToOpen(
+    toOpen,
+    conversations.map((conversation) => conversation.id)
+  )
   return (
     <ul className="flex flex-col gap-3">
       {conversations.map((conversation) => (
@@ -127,6 +151,7 @@ export function ConversationList({
           conversation={conversation}
           hydrated={hydrated}
           onOpenChange={onOpenChange}
+          openOnMount={conversation.id === opening}
         />
       ))}
     </ul>

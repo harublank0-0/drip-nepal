@@ -51,6 +51,7 @@ import {
   type StepEvent,
   type Steps,
 } from '#shared/ui/guest_chat'
+import { openShows } from '#shared/ui/chat_link'
 
 /*
  * T-UI-075 (docs/08 §3.1 "The guest's steps in the chat window", §4.3 `GuestDetails`,
@@ -65,7 +66,9 @@ import {
  * exists, no text of `chat.json` says that an answer comes by email, and nothing writes a name, an
  * email, a question or a code to the browser's storage or a log. The steps in Chromium and WebKit
  * at 320, 390 and 1280 px, in both themes, are a browser check, not this test. Comments are
- * removed before a source is read.
+ * removed before a source is read. One group is T-UI-076's (chat part C4): the press on the
+ * page of a link in an email goes through the same `guestPress`, as a first call of a browser that
+ * may hold no cookie yet; what its refusals show is `tests/unit/ui/chat_link.spec.ts`.
  */
 
 const walk = (events: StepEvent[], from: Steps = FIRST_STEPS) =>
@@ -949,6 +952,133 @@ test.group('T-UI-075 one press of a button', () => {
   })
 })
 
+test.group('T-UI-076 the press on the link in an email', () => {
+  const notFound = refusal('NOT_FOUND')
+  const paused = refusal('PROVIDER_UNAVAILABLE')
+  const tooMany = refusal('RATE_LIMITED')
+
+  test('T-UI-076 an answer is sent once, with no read and no word about cookies', async ({
+    assert,
+  }) => {
+    const result = await press('open_link', ['ok'])
+    assert.deepEqual(result.data, OK_DATA)
+    assert.equal(result.log.sends, 1)
+    assert.equal(result.log.refreshes, 0)
+    assert.isFalse(result.trail.cookies)
+  })
+
+  test('T-UI-076 a 401 is sent once more, at once and with no read: the answer has set the browser a cookie', async ({
+    assert,
+  }) => {
+    const mended = await press('open_link', [unauthenticated, 'ok'])
+    assert.deepEqual(mended.data, OK_DATA)
+    assert.equal(mended.log.sends, 2)
+    assert.equal(mended.log.refreshes, 0)
+    assert.isFalse(mended.trail.cookies)
+  })
+
+  test('T-UI-076 the 403 of a stale page is followed by one read of the list and the same request once more', async ({
+    assert,
+  }) => {
+    const mended = await press('open_link', [stale, 'ok'])
+    assert.deepEqual(mended.data, OK_DATA)
+    assert.equal(mended.log.sends, 2)
+    assert.equal(mended.log.refreshes, 1)
+    assert.isFalse(mended.trail.cookies)
+    // A read that fails gives the 403 back and sends nothing more.
+    const unread = await press('open_link', [stale, 'ok'], { refresh: [false] })
+    assert.equal(unread.thrown, stale)
+    assert.equal(unread.log.sends, 1)
+    assert.isFalse(unread.trail.cookies)
+    assert.equal(openShows(stale, unread.trail.cookies), 'failed')
+  })
+
+  test('T-UI-076 two refusals of one press, each a 401 or a stale 403, say that the browser keeps no cookies', async ({
+    assert,
+  }) => {
+    const refusals = [unauthenticated, stale]
+    for (const first of refusals) {
+      for (const second of refusals) {
+        const result = await press('open_link', [first, second, 'ok'])
+        const mix = `${first.code}, ${second.code}`
+        assert.equal(result.log.sends, 2, mix)
+        assert.isTrue(result.trail.cookies, mix)
+        assert.equal(result.thrown, second, mix)
+        // The page's words for it.
+        assert.equal(openShows(result.thrown as Refusal, result.trail.cookies), 'cookies', mix)
+      }
+    }
+    // The repeat answered something else: no cookie message, and the page reads its own state again.
+    const other = await press('open_link', [unauthenticated, notFound])
+    assert.isFalse(other.trail.cookies)
+    assert.equal(openShows(other.thrown as Refusal, other.trail.cookies), 'read_again')
+  })
+
+  test('T-UI-076 a 404, a paused chat and a 429 are given back at once, and are not sent again', async ({
+    assert,
+  }) => {
+    const shows: [Refusal, ReturnType<typeof openShows>][] = [
+      [notFound, 'read_again'],
+      [paused, 'paused'],
+      [tooMany, 'wait'],
+    ]
+    for (const [answer, expected] of shows) {
+      // Not even a press that is marked as sent before and unanswered, which is a start's rule.
+      const result = await press('open_link', [answer, 'ok'], { unanswered: true })
+      assert.equal(result.log.sends, 1, answer.code)
+      assert.equal(result.log.refreshes, 0, answer.code)
+      assert.deepEqual(result.log.waits, [], answer.code)
+      assert.equal(result.thrown, answer, answer.code)
+      assert.equal(openShows(answer, result.trail.cookies), expected, answer.code)
+    }
+  })
+
+  test('T-UI-076 no answer is sent again: the connection may have been lost after the server answered', async ({
+    assert,
+  }) => {
+    const result = await press('open_link', ['offline', 'ok'])
+    assert.equal(result.log.sends, 1)
+    assert.instanceOf(result.thrown, Error)
+    assert.equal(openShows('offline', result.trail.cookies), 'failed')
+  })
+
+  test('T-UI-076 no mix of answers makes a press send more than twice or read more than once', async ({
+    assert,
+  }) => {
+    const answers: Answer[] = [
+      unauthenticated,
+      stale,
+      notFound,
+      tooMany,
+      refusal('INTERNAL'),
+      'offline',
+      'ok',
+    ]
+    let presses = 0
+    for (const first of answers) {
+      for (const second of answers) {
+        for (const third of answers) {
+          const result = await press('open_link', [first, second, third])
+          presses += 1
+          const mix = [first, second, third].map(label).join(', ')
+          assert.isAtMost(result.log.sends, 2, mix)
+          assert.isAtMost(result.log.refreshes, 1, mix)
+        }
+      }
+    }
+    assert.equal(presses, answers.length ** 3)
+  })
+
+  test('T-UI-076 nothing is sent again once the page has been left', async ({ assert }) => {
+    const first = await press('open_link', [unauthenticated, 'ok'], { stopAfter: 1 })
+    assert.equal(first.log.sends, 1)
+    assert.equal(first.thrown, unauthenticated)
+    const second = await press('open_link', [stale, 'ok'], { stopAfter: 1 })
+    assert.equal(second.log.sends, 1)
+    assert.equal(second.log.refreshes, 0)
+  })
+})
+
 test.group('T-UI-075 a first message sent again after a lost answer', () => {
   const tooMany = refusal('RATE_LIMITED')
 
@@ -1285,7 +1415,8 @@ test.group('T-UI-075 the words of the steps', () => {
       'guest.name': 'Your name',
       'guest.name_rule': 'Enter your name, up to {max} characters.',
       'guest.email': 'Your email',
-      'guest.email_help': 'The shop sees your name, never your email.',
+      'guest.email_help':
+        "We'll email you here if the shop answers while you're away. The shop sees your name, never your email.",
       'guest.email_rule': 'Enter an email address, like name@example.com.',
       'guest.age': "I'm 18 or older",
       'guest.age_rule': 'Confirm that you are 18 or older to send your message.',
@@ -1326,14 +1457,14 @@ test.group('T-UI-075 the words of the steps', () => {
       'code.have_body':
         'Enter the newest code you asked for on this device. We emailed it to {email}.',
       'code.field': '6-digit code',
-      'code.help': 'Use the newest email if you asked more than once.',
+      'code.help': 'Use the newest code if you asked more than once.',
       'code.rule': 'Enter the 6 digits from the email.',
-      'code.incorrect': "That code didn't work. Use the newest email, or ask for a new code.",
+      'code.incorrect': "That code didn't work. Use the newest code, or ask for another one.",
       'code.open': 'Open my chats',
       'code.opening': 'Checking…',
       'code.again': 'Send a new code',
       'code.sent_again':
-        "If you've chatted with us using this email, we've sent a new code. Use the newest email.",
+        "If you've chatted with us using this email, we've sent a new code. Use the newest code.",
       'code.gone': "This code can't be used here any more. Ask for a new one.",
       'code.failed': "That didn't work. Check your connection and try again.",
       'code.no_chat_row': 'There are no chats with {shop} under this email.',
@@ -1342,23 +1473,32 @@ test.group('T-UI-075 the words of the steps', () => {
     for (const [key, text] of Object.entries(words)) assert.equal(chat[key], text, key)
   })
 
-  test('T-UI-075 no text of the guest steps says that an answer comes by email', ({ assert }) => {
+  test('T-UI-075 of the texts of the guest steps only the help under "Your email" says that an answer comes by email, and none says "the newest email"', ({
+    assert,
+  }) => {
     const chat = chatCatalog()
     const steps = Object.entries(chat).filter(([key]) => /^(guest|code|mine)\./.test(key))
     assert.isAtLeast(steps.length, 40)
-    for (const [key, text] of steps) {
-      assert.notMatch(
-        text,
-        /\b(answer|answers|reply|replies|response|message|messages)\b[^.?]{0,60}\b(emailed|by email|to your email|in your inbox|to your inbox)\b/i,
-        key
+    // What a promise of an email looks like: the answer and "by email", or a verb that says it will email.
+    const promises = (text: string) =>
+      /\b(answer|answers|reply|replies|response|message|messages)\b[^.?]{0,60}\b(emailed|by email|to your email|in your inbox|to your inbox)\b/i.test(
+        text
+      ) ||
+      // "The email you used" is an address, not a promise.
+      /\b(notify|notification|email you(?! used)|emails you|we will email|we'll email)\b/i.test(
+        text
       )
-      assert.notMatch(
-        text,
-        // "The email you used" is an address, not a promise.
-        /\b(notify|notification|email you(?! used)|emails you|we will email|we'll email)\b/i,
-        key
-      )
-    }
+    // One key may promise it (chat part C4), and it is exactly this one, in the words of 08 §3.1.
+    assert.deepEqual(
+      steps.filter(([, text]) => promises(text)).map(([key]) => key),
+      ['guest.email_help']
+    )
+    assert.equal(
+      chat['guest.email_help'],
+      "We'll email you here if the shop answers while you're away. The shop sees your name, never your email."
+    )
+    // Two kinds of chat email reach one inbox, so a code is "the newest code", never "the newest email".
+    for (const [key, text] of Object.entries(chat)) assert.notMatch(text, /newest email/i, key)
     // The chat says "the answer shows up here", never "by email".
     assert.equal(chat['thread.empty'], 'Ask {shop} a question. The answer shows up here.')
   })

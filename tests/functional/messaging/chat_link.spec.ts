@@ -79,6 +79,10 @@ import { setShopStatus } from '#tests/support/shops'
  * - T-SEC-048, the order of the checks, the limits and the members (T-SEC-003); that a press proves
  *   the address for that one chat (T-NOT-006); and that no log line holds a token, the cookie or an
  *   address.
+ * - T-UI-076, the server's HTML of each state of both pages, `/messages/open/{token}` and
+ *   `/messages/emails/{token}`: one `h1`, the words of 08 §3.1, the one button waiting for the
+ *   script, `noindex`, `no-store` and `no-referrer`, and no token anywhere. What the browser does
+ *   with them is tests/unit/ui/chat_link.spec.ts and a browser check.
  *
  * `now()` is the start of a functional test's transaction, so an opening that has run out is made
  * by moving its `expires_at`. The limiter store commits on its own connection, so each test deletes
@@ -578,6 +582,294 @@ test.group('T-SEC-048 the page of an emailed link', (group) => {
     assert.equal(opened.status, 200, opened.text)
     assert.deepEqual(await listIds(presser.client, token), [s.chat.id])
   })
+})
+
+// The markup escapes `&`, `<`, `>`, a quote and an apostrophe, and the words of the pages have some.
+const escaped = (text: string) =>
+  text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#x27;')
+
+// The text of the one `h1`, and how many there are.
+const headingsOf = (markup: string) =>
+  [...markup.matchAll(/<h1\b[^>]*>([^<]*)<\/h1>/g)].map((match) => match[1])
+
+// The attributes of the button that says `label`, or null when no button does.
+const buttonSaying = (markup: string, label: string) =>
+  new RegExp(String.raw`<button\b([^>]*)>${escaped(label)}</button>`).exec(markup)?.[1] ?? null
+
+/*
+ * What every one of the two pages sends and says before any script runs (08 §3.1, 07 §3.8): the
+ * headers, the tags of the head, one `h1`, and nothing that is the link.
+ */
+function assertPageFrame(
+  assert: Assert,
+  view: Awaited<ReturnType<typeof html>>,
+  token: string,
+  title: string
+) {
+  assert.equal(view.status, 200)
+  assert.isNull(view.headers.get('location'))
+  assert.include(cacheControl(view), 'private')
+  assert.include(cacheControl(view), 'no-store')
+  assert.equal(view.headers.get('referrer-policy'), 'no-referrer')
+  assert.equal(view.headers.get('x-robots-tag'), 'noindex')
+  assert.include(view.markup, 'name="robots" content="noindex"')
+  assert.match(view.markup, /<meta[^>]*name="referrer"[^>]*content="no-referrer"/)
+  assert.match(view.markup, new RegExp(`<title[^>]*>${escaped(title)}`))
+  assert.include(view.markup, `<link rel="canonical" href="${SEO.canonical}"`)
+  assert.lengthOf(headingsOf(view.markup), 1, 'one h1')
+  assert.lengthOf(view.markup.match(/<h1\b/g) ?? [], 1)
+  assert.notInclude(view.markup, token, 'the token is not in the markup')
+  assert.notInclude(JSON.stringify(view.page?.props), token, 'nor in the props')
+  assert.lengthOf(chatCookies(view), 0)
+}
+
+const LINK_WORDS = {
+  ready: (shop: string) => `${shop} answered you. Open the chat to read it on this device.`,
+  only: 'Only this chat opens here. Your other chats need a code.',
+  signIn: 'This chat is in an account now. Sign in to read it.',
+  otherAccount:
+    "This chat isn't in the account you're signed in to. Sign out, then open the link in the email again.",
+  paused: 'Chat is paused. Try again later.',
+  notOpenHeading: "This link doesn't open a chat any more",
+  notOpen:
+    'It may be more than 7 days old. Your chats are under Messages: sign in, or continue with a code sent to your email.',
+}
+
+test.group('T-UI-076 the page of an emailed link in the server HTML', (group) => {
+  group.each.setup(chatSwitchedOn)
+  group.each.teardown(forgetAll)
+
+  test('T-UI-076 each state of the page has one h1, its words, and its one button or link: {name}')
+    .with(PAGE_CASES)
+    .run(async ({ assert }, { state, make }) => {
+      const { client, token, shopName } = await make()
+      const view = await html(client, pagePath(token))
+      assertPageFrame(assert, view, token, 'Open your chat')
+      assert.equal(view.page?.component, 'storefront/chat_link')
+      const signedIn = view.page?.props.user !== null
+      const markup = view.markup
+      const heading = headingsOf(markup)[0]
+      const shop = shopName === null ? '' : escaped(shopName)
+
+      if (state === 'not_open') {
+        assert.equal(heading, escaped(LINK_WORDS.notOpenHeading))
+        assert.include(markup, escaped(LINK_WORDS.notOpen))
+        // "Go to Messages" is a plain link to the list, whoever is looking.
+        assert.match(markup, /<a\b[^>]*href="\/messages"[^>]*>Go to Messages<\/a>/)
+      } else {
+        assert.equal(heading, `Your chat with ${shop}`)
+      }
+      assert.equal(state === 'not_open', markup.includes('Go to Messages'))
+
+      // Only `ready` has the one button, which waits for the script: `aria-disabled`, never `disabled`.
+      const button = buttonSaying(markup, 'Open the chat')
+      assert.equal(button !== null, state === 'ready')
+      if (button !== null) {
+        assert.include(button, 'aria-disabled="true"')
+        assert.include(button, 'type="button"')
+        assert.notMatch(button, /(?<![-\w])disabled/)
+        assert.include(markup, escaped(LINK_WORDS.ready(shopName ?? '')))
+      }
+      // "Only this chat opens here" is for a visitor without an account, in `ready`.
+      assert.equal(markup.includes(escaped(LINK_WORDS.only)), state === 'ready' && !signedIn)
+
+      assert.equal(markup.includes(escaped(LINK_WORDS.signIn)), state === 'sign_in')
+      // "Sign in" goes to the list after signing in, and never carries the link.
+      const signIn = /<a\b[^>]*href="(\/login\?return_to=[^"]*)"[^>]*>Sign in<\/a>/.exec(
+        markup
+      )?.[1]
+      if (state === 'sign_in') assert.equal(signIn, '/login?return_to=%2Fmessages')
+      assert.equal(markup.includes(escaped(LINK_WORDS.otherAccount)), state === 'other_account')
+      assert.equal(markup.includes(LINK_WORDS.paused), state === 'paused')
+      assert.equal(
+        markup.includes(escaped(LINK_WORDS.notOpen)),
+        state === 'not_open',
+        'the words of `not_open` are on that page and no other'
+      )
+    })
+
+  test('T-UI-076 the page names no conversation, customer or text: the shop’s name and its words are all it shows', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    const view = await html(await visitor(), pagePath(linkTo(s.chat.id)))
+    assert.equal(view.status, 200)
+    const everything = JSON.stringify(view.page?.props) + view.markup
+    for (const secret of [s.chat.id, s.second.id, s.email, s.otherShop.name, s.starter.token]) {
+      assert.notInclude(everything, secret)
+    }
+  })
+})
+
+type EmailsCase = {
+  name: string
+  make: () => Promise<{
+    client: Guest
+    token: string
+    // The words the page must hold: null for a link that does not work.
+    page: { heading: string; sentence: string; button: string } | null
+  }>
+}
+
+const stopLink = (target: Parameters<typeof signStopLink>[1]) =>
+  signStopLink(hmacKeys.chatLink.release(), target)
+
+const EMAILS_WORDS = {
+  onCustomer: (shop: string) => `We email you when ${shop} answers and you haven't read it.`,
+  offCustomer: 'Emails about this chat are stopped. The shop can still answer you in the chat.',
+  onShop:
+    "We email the owner and the shop's contact address when messages stay unread, at most once an hour.",
+  offShop:
+    "Chat emails are stopped for the owner and the shop's contact address. New messages still show in your seller area.",
+  keep: 'Keep the email that brought you here if you may want to turn them back on.',
+  notOpen: "This link doesn't work any more.",
+}
+
+const EMAILS_CASES: EmailsCase[] = [
+  {
+    name: 'a customer’s link while the emails go',
+    make: async () => {
+      const s = await scene()
+      return {
+        client: await visitor(),
+        token: stopLink({ side: 'customer', conversationId: s.chat.id }),
+        page: {
+          heading: `Emails about your chat with ${s.shop.name}`,
+          sentence: EMAILS_WORDS.onCustomer(s.shop.name),
+          button: 'Stop emails about this chat',
+        },
+      }
+    },
+  },
+  {
+    name: 'a customer’s link while they are stopped',
+    make: async () => {
+      const s = await scene()
+      await db
+        .from('conversations')
+        .where('id', s.chat.id)
+        .update({ customer_emails_stopped_at: db.raw('now()') })
+      return {
+        client: await visitor(),
+        token: stopLink({ side: 'customer', conversationId: s.chat.id }),
+        page: {
+          heading: `Emails about your chat with ${s.shop.name}`,
+          sentence: EMAILS_WORDS.offCustomer,
+          button: 'Turn emails back on',
+        },
+      }
+    },
+  },
+  {
+    name: 'a customer’s link while chat is off, signed in as somebody else',
+    make: async () => {
+      const s = await scene()
+      await switchChatOff()
+      const { client } = await customer()
+      return {
+        client,
+        token: stopLink({ side: 'customer', conversationId: s.chat.id }),
+        page: {
+          heading: `Emails about your chat with ${s.shop.name}`,
+          sentence: EMAILS_WORDS.onCustomer(s.shop.name),
+          button: 'Stop emails about this chat',
+        },
+      }
+    },
+  },
+  {
+    name: 'the shop’s link while the emails go',
+    make: async () => {
+      const s = await scene()
+      return {
+        client: await visitor(),
+        token: stopLink({ side: 'shop', shopId: s.shop.id }),
+        page: {
+          heading: `Chat emails for ${s.shop.name}`,
+          sentence: EMAILS_WORDS.onShop,
+          button: 'Stop chat emails',
+        },
+      }
+    },
+  },
+  {
+    name: 'the shop’s link while they are stopped',
+    make: async () => {
+      const s = await scene()
+      await db.table('shop_chat_emails').insert({ shop_id: s.shop.id, stopped_at: db.raw('now()') })
+      return {
+        client: await visitor(),
+        token: stopLink({ side: 'shop', shopId: s.shop.id }),
+        page: {
+          heading: `Chat emails for ${s.shop.name}`,
+          sentence: EMAILS_WORDS.offShop,
+          button: 'Turn emails back on',
+        },
+      }
+    },
+  },
+  {
+    name: 'a link whose conversation is gone',
+    make: async () => ({
+      client: await visitor(),
+      token: stopLink({ side: 'customer', conversationId: randomUUID() }),
+      page: null,
+    }),
+  },
+  {
+    name: 'a link whose shop is gone',
+    make: async () => ({
+      client: await visitor(),
+      token: stopLink({ side: 'shop', shopId: randomUUID() }),
+      page: null,
+    }),
+  },
+]
+
+test.group('T-UI-076 the page of a stop link in the server HTML', (group) => {
+  group.each.setup(chatSwitchedOn)
+  group.each.teardown(forgetAll)
+
+  test(
+    'T-UI-076 each state of the page has one h1, what is on now, and one button that changes it, or says that the link does not work: {name}'
+  )
+    .with(EMAILS_CASES)
+    .run(async ({ assert }, { make }) => {
+      const { client, token, page } = await make()
+      const view = await html(client, `/messages/emails/${token}`)
+      assertPageFrame(assert, view, token, 'Chat emails')
+      assert.equal(view.page?.component, 'storefront/chat_emails')
+      const markup = view.markup
+      const buttons = ['Stop emails about this chat', 'Stop chat emails', 'Turn emails back on']
+
+      if (page === null) {
+        assert.equal(headingsOf(markup)[0], 'Chat emails')
+        assert.include(markup, escaped(EMAILS_WORDS.notOpen))
+        // No button, and none of the words about the emails that go.
+        for (const label of buttons) assert.isNull(buttonSaying(markup, label), label)
+        assert.notInclude(markup, escaped(EMAILS_WORDS.keep))
+        return
+      }
+      assert.equal(headingsOf(markup)[0], escaped(page.heading))
+      assert.include(markup, escaped(page.sentence))
+      assert.include(markup, escaped(EMAILS_WORDS.keep))
+      assert.notInclude(markup, escaped(EMAILS_WORDS.notOpen))
+      // One button of the three, waiting for the script (`aria-disabled`, never `disabled`).
+      for (const label of buttons) {
+        const attributes = buttonSaying(markup, label)
+        assert.equal(attributes !== null, label === page.button, label)
+        if (attributes !== null) {
+          assert.include(attributes, 'aria-disabled="true"')
+          assert.include(attributes, 'type="button"')
+          assert.notMatch(attributes, /(?<![-\w])disabled/)
+        }
+      }
+    })
 })
 
 test.group('T-SEC-048 a guest presses the link', (group) => {
