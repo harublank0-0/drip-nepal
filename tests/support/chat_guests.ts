@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto'
+import encryption from '@adonisjs/core/services/encryption'
 import db from '@adonisjs/lucid/services/db'
 import { runtime } from '#config/runtime'
 import { chatCookieName, chatTokenHash, newChatToken } from '#modules/messaging/queries'
 import { rateLimiter, rateLimitKey, type RateLimitName } from '#modules/platform/rate_limits'
 import { call, visitor as newClient } from '#tests/support/checkout'
 import { forgetKeys, type Guest } from '#tests/support/identity'
+import { queued } from '#tests/support/jobs'
 import {
   guestMessageValues,
   insertGuestConversation,
@@ -128,4 +130,46 @@ export async function guestChat(
     .insert(guestMessageValues(conversation))
     .returning('id')
   return { ...conversation, messageId: message.id as string, guestEmail }
+}
+
+/*
+ * The email codes of the chat tests (docs/07 §3.8, 04a §14.7; chat part C3). A code is in the
+ * database only as its HMAC, and in the `chat_code.issued` job only encrypted, so a test reads it
+ * the way the job's handler does: `codeInJob` decrypts the job's `token_enc` for its purpose.
+ * The limiter store commits on its own connection, so a test deletes the two keys of an address
+ * (`forgetChatCodes`); the `chat_code_ip` key of a network goes with `forgetMade` of
+ * tests/support/checkout.ts.
+ */
+export const liveCodeOf = (visitorId: string) =>
+  db.from('chat_email_codes').where('visitor_id', visitorId).whereNull('consumed_at').first()
+
+export const codeRow = (codeId: string) => db.from('chat_email_codes').where('id', codeId).first()
+
+// The code of the `chat_code.issued` job of `codeId`, as its email would print it.
+export async function codeInJob(codeId: string): Promise<string> {
+  const jobs = await queued<{ chat_email_code_id?: string; token_enc?: string }>(
+    'notifications.dispatch'
+  )
+  const job = jobs.find((queuedJob) => queuedJob.data.chat_email_code_id === codeId)
+  if (!job?.data.token_enc) throw new Error(`no chat_code.issued job for code ${codeId}`)
+  const code = encryption.decrypt<string>(job.data.token_enc, 'email_token:chat_code')
+  if (!code) throw new Error(`the job of code ${codeId} does not decrypt`)
+  return code
+}
+
+// The `chat_code.issued` jobs of the codes of `visitorIds`, oldest first.
+export async function codeJobsOf(visitorIds: string[]) {
+  const rows = await db.from('chat_email_codes').whereIn('visitor_id', visitorIds).select('id')
+  const ids = new Set(rows.map((row) => row.id as string))
+  const jobs = await queued<Record<string, unknown>>('notifications.dispatch')
+  return jobs.filter(
+    (job) => typeof job.data.chat_email_code_id === 'string' && ids.has(job.data.chat_email_code_id)
+  )
+}
+
+export async function forgetChatCodes(...emails: string[]) {
+  for (const email of emails) {
+    await forgetKeys('chat_code_email', email)
+    await forgetKeys('chat_code_email_day', email)
+  }
 }

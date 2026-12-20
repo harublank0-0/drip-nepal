@@ -13,6 +13,7 @@ import {
   type TokenEmail,
   type UserTokenPurpose,
 } from '#modules/identity/queries'
+import { chatCodeEmail, type ChatCodeEmail } from '#modules/messaging/queries'
 import {
   codOutcomeOf,
   orderEmail,
@@ -76,6 +77,11 @@ import { isAccountNotice } from '#modules/notifications/jobs/dispatch'
  *   rotation dropped its key): `failed` without a send, and the job
  *   completes with a warning; the user asks for a new link (docs/07 §3.8
  *   rule 4);
+ * - a guest's chat code (`chat_code.issued`, chat part C3) is such a token email: the code is
+ *   read again before each attempt, and one that was used, replaced, has expired or is out of
+ *   tries, or whose `token_enc` no longer decrypts, is `failed` with `token_not_usable` or
+ *   `token_undecryptable`, so only the first two or three retries, which come within its 10
+ *   minutes, can send it (docs/07 §3.8 "Retries"); the guest asks for a new code;
  * - an address that is no longer the one dispatch hashed into
  *   `to_address_hash`: `failed` with `address_changed` and no send, so the
  *   row never claims a send to an address it does not record (04a §14.3);
@@ -187,10 +193,12 @@ export type SendOutcome =
 
 type SendPayload = JobPayloads['notifications.send_email'] & JobEnvelope
 type TokenSend = Extract<SendPayload, { event: 'user_token.issued' }>
+type ChatCodeSend = Extract<SendPayload, { event: 'chat_code.issued' }>
 
 // What the claim read about the recipient, in the claim's transaction.
 type Recipient =
   | { kind: 'token'; token: TokenEmail | null }
+  | { kind: 'chat_code'; code: ChatCodeEmail | null }
   | { kind: 'account'; account: AccountEmail | null }
   | { kind: 'order'; order: OrderEmail | null }
   | {
@@ -248,7 +256,7 @@ function errorReason(error: unknown) {
 }
 
 // The raw token, or null when `token_enc` no longer decrypts for its purpose.
-function decryptToken(tokenEnc: string, purpose: UserTokenPurpose) {
+function decryptToken(tokenEnc: string, purpose: UserTokenPurpose | 'chat_code') {
   try {
     const value = encryption.decrypt<unknown>(tokenEnc, `email_token:${purpose}`)
     return typeof value === 'string' && value.length > 0 ? value : null
@@ -342,6 +350,9 @@ async function readRecipient(
   if (payload.event === 'user_token.issued') {
     return { kind: 'token', token: await tokenEmail(payload.user_token_id, { client }) }
   }
+  if (payload.event === 'chat_code.issued') {
+    return { kind: 'chat_code', code: await chatCodeEmail(payload.chat_email_code_id, { client }) }
+  }
   if (isAccountNotice(payload)) {
     return { kind: 'account', account: await accountEmail(payload.user_id, { client }) }
   }
@@ -424,6 +435,9 @@ function userOf(recipient: Recipient): string | null | undefined {
   switch (recipient.kind) {
     case 'token':
       return recipient.token?.userId
+    case 'chat_code':
+      // A guest's address: the row names no user.
+      return null
     case 'account':
       return recipient.account?.userId
     case 'order':
@@ -470,6 +484,24 @@ function tokenSendable(
   return raw === null
     ? { reason: 'token_undecryptable' }
     : { to: token.email, values: tokenValues(token, raw) }
+}
+
+/*
+ * The chat code's email to send, or why it can no longer be sent: the code must still work, and
+ * its address must be the one dispatch hashed. The values are the code and how many minutes it
+ * lives; there is no link (docs/07 §3.8).
+ */
+function chatCodeSendable(
+  row: ClaimedRow,
+  code: ChatCodeEmail | null,
+  payload: ChatCodeSend
+): Ready | { reason: string } {
+  if (!code?.usable) return { reason: 'token_not_usable' }
+  if (!sameAddress(code.email, row.to_address_hash)) return { reason: 'address_changed' }
+  const raw = decryptToken(payload.token_enc, 'chat_code')
+  return raw === null
+    ? { reason: 'token_undecryptable' }
+    : { to: code.email, values: { code: raw, minutes: Math.round(code.lifetimeSeconds / 60) } }
 }
 
 // An account notice to send, or why it can no longer be sent.
@@ -647,6 +679,9 @@ function sendable(
 ): Ready | { reason: string } {
   if (recipient.kind === 'token' && payload.event === 'user_token.issued') {
     return tokenSendable(row, recipient.token, payload)
+  }
+  if (recipient.kind === 'chat_code' && payload.event === 'chat_code.issued') {
+    return chatCodeSendable(row, recipient.code, payload)
   }
   if (recipient.kind === 'account') return accountSendable(row, recipient.account, template)
   if (recipient.kind === 'order' && template === 'order.placed.customer') {

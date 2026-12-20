@@ -227,8 +227,6 @@ x-pending-operations:
   - cancelPayout
   - revealPayoutAccount
   - revealUserContact # POST /api/v1/admin/users/{userId}/contact-reveal, R1·M1 (06 §13.8, note 41)
-  - requestChatCode # POST /api/v1/conversations/code, R1-S chat part C3 (06 §13.8 "Email codes", note 99)
-  - verifyChatCode # POST /api/v1/conversations/code/verify, R1-S chat part C3 (as above)
 
 paths:
   /api/v1/catalog/products:
@@ -8397,9 +8395,10 @@ paths:
         it does for a known browser whose row is gone by the time the start runs.
         Checks, in this order: the caller; the chat switch, read uncached: while
         `chat_enabled` (proposed) is off, 503 `PROVIDER_UNAVAILABLE` with `detail` "Chat is
-        paused." and no `Retry-After`; for a `guest` without a well-formed cookie, 401 with a
-        fresh `dn_chat` and nothing written, after which the client sends the same request once
-        more (06 §13.8 "Guests"); the body (422 `VALIDATION_FAILED`: the text rule of
+        paused." and no `Retry-After`; for a guest whose `guest` comes without a well-formed
+        cookie, 401 with a fresh `dn_chat` and nothing written, after which the client sends the
+        same request once more (06 §13.8 "Guests"), where a signed-in user who sends `guest` is
+        asked for no cookie and gets the 422 below; the body (422 `VALIDATION_FAILED`: the text rule of
         `MessageBody`; `enum` on an unknown `entry_point`; `item_mismatch` on `item` for an
         item that does not agree with it, and `required` for a missing item or item ID; `guest` by
         `GuestChatContact`, and `not_allowed` on `guest` from a signed-in user);
@@ -8510,6 +8509,124 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/conversations/code:
+    post:
+      operationId: requestChatCode
+      tags: [Chat]
+      summary: Email a code that opens a guest's chats in this browser (proposed)
+      description: |
+        Proposed (06 §13.8 "Email codes"; chat part C3); waits for the product owner's approval.
+        Actor: a guest whose `dn_chat` cookie is well formed (07 §3.2), whether or not the
+        database knows the browser yet. The route is outside the `auth` group. Checks, in this
+        order: the call limit (`chat_guest`, or `chat_guest_ip` when no browser is known; 06
+        §9.1); the chat switch, read uncached: while `chat_enabled` (proposed) is off, 503
+        `PROVIDER_UNAVAILABLE` with `detail` "Chat is paused." and no `Retry-After`; a signed-in
+        user, 422 `not_allowed` on `email`, whatever the rest holds and with no cookie asked
+        for or set; without a well-formed cookie, 401 `UNAUTHENTICATED` with a fresh `dn_chat` and
+        nothing written, after which the client sends the same request once more; the body (422);
+        then `chat_code_ip` (10 per hour per client network), `chat_code_email` (3 per hour per
+        address) and `chat_code_email_day` (10 per 24 hours per address), each taken whether or
+        not chats exist for the address (429).
+        Answer: the same 202, body and headers whether or not chats exist, and it renews the
+        cookie. Effects, in one transaction with the browser's row locked, and made when there
+        is none: the browser's earlier live code is ended, never another browser's; a new 6-digit
+        code is stored as an HMAC, for 10 minutes and five tries (07 §3.8); and the event
+        `chat_code.issued` (proposed) goes to `notifications.dispatch`, whose job emails the code
+        only when a guest conversation has the address. A browser's row that is gone by then is
+        401. Not ⚷: a repeat sends a new code (06 §7.7). T-SEC-047. Release R1, from the
+        single-seller launch (chat part C3).
+      x-release: R1 (R1-S chat part C3)
+      x-proposed: true
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RequestChatCodeRequest' }
+            examples:
+              request:
+                value: { email: sita@example.com }
+      responses:
+        '202':
+          description: Accepted, for every address alike; nothing says whether chats exist for it.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatCodeRequestedResponse' }
+              examples:
+                accepted:
+                  value: { data: { status: sent_if_known } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/conversations/code/verify:
+    post:
+      operationId: verifyChatCode
+      tags: [Chat]
+      summary: Open a guest's chats in this browser with the emailed code (proposed)
+      description: |
+        Proposed (06 §13.8 "Email codes"; chat part C3); waits for the product owner's approval.
+        Actor: a guest browser the database knows, by its `dn_chat` cookie (07 §3.2). The route is
+        outside the `auth` group. Checks, in this order: the call limit (`chat_guest` or
+        `chat_guest_ip`, 06 §9.1); 401 `UNAUTHENTICATED` with neither a signed-in user nor a known
+        browser, and that 401 sets no cookie; the chat switch (503, as `requestChatCode`); a signed-in user,
+        422 `not_allowed` on `email`; the body (422); then the code. One same 422, with
+        `code_incorrect` on `code`, answers a wrong, expired, used or replaced code, one whose
+        five tries are gone, one another browser asked for, one asked for another email, and any
+        code in a browser that asked for none (07 §3.8).
+        Effects, in one transaction with the browser's row locked: the try is counted before the
+        code is compared, and stays counted when it is wrong; the right code is used up, and its
+        email becomes the browser's verified email in place of an earlier one, so every guest
+        conversation under it opens here (07 §4.6). The answer renews the cookie. A browser's row
+        that is gone by then is 401. Not ⚷: a repeat after a lost answer is 422 and leaves the
+        browser verified (06 §7.7). T-SEC-047. Release R1, from the single-seller launch (chat
+        part C3).
+      x-release: R1 (R1-S chat part C3)
+      x-proposed: true
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VerifyChatCodeRequest' }
+            examples:
+              verify:
+                value: { email: sita@example.com, code: '042817' }
+      responses:
+        '200':
+          description: The browser holds the email; its conversations open here.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatCodeVerifiedResponse' }
+              examples:
+                verified:
+                  value: { data: { verified: true } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '422': { $ref: '#/components/responses/UnprocessableContent' }
         '429': { $ref: '#/components/responses/RateLimited' }
@@ -14329,6 +14446,56 @@ components:
         age_confirmed:
           const: true
           description: The guest confirms being 18 or older; `false` is 422 `accepted`.
+    RequestChatCodeRequest:
+      type: object
+      description: '`requestChatCode` (06 §13.8 "Email codes", proposed). Any other member is 422 `unknown_field`.'
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          type: string
+          description: By the rule of `GuestChatContact`'s `email`; trimmed and lower-cased.
+          format: email
+          minLength: 3
+          maxLength: 254
+    VerifyChatCodeRequest:
+      type: object
+      description: '`verifyChatCode` (06 §13.8 "Email codes", proposed). Any other member is 422 `unknown_field`.'
+      additionalProperties: false
+      required: [email, code]
+      properties:
+        email:
+          type: string
+          description: The email the code was asked for, as in `RequestChatCodeRequest`.
+          format: email
+          minLength: 3
+          maxLength: 254
+        code:
+          type: string
+          description: The six digits of the email, after trimming; 422 `regex` for another shape.
+          pattern: '^[0-9]{6}$'
+    ChatCodeRequestedResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [status]
+          properties:
+            status: { type: string, enum: [sent_if_known] }
+    ChatCodeVerifiedResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [verified]
+          properties:
+            verified: { const: true }
     SendMessageRequest:
       type: object
       description: |

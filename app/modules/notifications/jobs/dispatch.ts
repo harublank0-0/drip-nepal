@@ -3,6 +3,7 @@ import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { hmacKeys } from '#config/crypto'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { accountEmail, tokenEmail, type UserTokenPurpose } from '#modules/identity/queries'
+import { chatCodeEmail } from '#modules/messaging/queries'
 import {
   orderRecipient,
   shipmentEventEmail,
@@ -19,6 +20,7 @@ import {
 } from '#modules/notifications/domain/email_templates'
 import type {
   AccountNotice,
+  ChatCodeIssued,
   CodCollected,
   OrderNotice,
   OrderPlaced,
@@ -51,6 +53,16 @@ import type {
  * (replaced by a newer one, consumed, expired, or its user suspended) gets
  * no row: there is nothing to send, so the job completes with a warning,
  * as a permanent outcome does (docs/03 §10.4).
+ *
+ * `chat_code.issued` (chat part C3, template `chat.code`): the event ID is the `chat_email_codes`
+ * row's ID and the one recipient the address the code was asked for, a guest's, with no user and
+ * no shop in the row, so the key's recipient part is the word `guest`. The decision to send is
+ * made here and not by the request, whose answer must not depend on it (docs/07 §3.8 "One
+ * answer"): no row, and so no email, when no conversation without an account has that address,
+ * which keeps a stranger from filling a stranger's inbox, and none when the code no longer works
+ * (used, replaced, expired, out of tries); each completes the job with a warning, as a token that
+ * can no longer be redeemed does. A replay of an event whose row exists is quiet, whatever has
+ * happened to the code since.
  *
  * The account notices, which carry no token: `user.signup_attempted` (M1
  * part 2a), whose template is `identity.account_exists`,
@@ -142,6 +154,7 @@ export type DispatchOutcome =
       reason:
         | 'token_missing'
         | 'token_not_usable'
+        | 'no_guest_chat'
         | 'recipient_missing'
         | 'recipient_unreachable'
         | 'order_missing'
@@ -153,6 +166,7 @@ type DispatchPayload = JobPayloads['notifications.dispatch'] & JobEnvelope
 
 export async function dispatchNotification(payload: DispatchPayload): Promise<DispatchOutcome> {
   if (payload.event === 'user_token.issued') return dispatchTokenEmail(payload)
+  if (payload.event === 'chat_code.issued') return dispatchChatCode(payload)
   if (isAccountNotice(payload)) return dispatchAccountNotice(payload)
   if (payload.event === 'order.placed') return dispatchOrderPlaced(payload)
   if (payload.event === 'shop_order.placed') return dispatchShopOrderPlaced(payload)
@@ -283,6 +297,52 @@ function dispatchTokenEmail(payload: UserTokenIssued & JobEnvelope): Promise<Dis
       request_id: payload.request_id,
       // The cause of the send is the event; its ID is the token's (docs/03 §10.8).
       causation_id: payload.user_token_id,
+    })
+    // A standard queue never refuses a send; a null ID would lose the email.
+    if (!jobId) throw new InvariantViolation('notifications.send_email refused the delivery job')
+    return { kind: 'queued', deliveryId: row.id, deliveryIds: [row.id] } as const
+  })
+}
+
+function dispatchChatCode(payload: ChatCodeIssued & JobEnvelope): Promise<DispatchOutcome> {
+  const ids = { chat_email_code_id: payload.chat_email_code_id }
+  const template: EmailTemplate = 'chat.code'
+  return jobTx(async (trx) => {
+    const code = await chatCodeEmail(payload.chat_email_code_id, { client: trx })
+    if (!code) {
+      notDispatched(ids, 'token_missing', payload.request_id)
+      return { kind: 'dropped', reason: 'token_missing' } as const
+    }
+    const dedupeKey = `${code.id}:${template}:guest`
+
+    // A replay of an event already dispatched is quiet, even once its code is spent.
+    if (await alreadyDispatched(trx, dedupeKey)) return { kind: 'duplicate' } as const
+    if (!code.usable) {
+      notDispatched(ids, 'token_not_usable', payload.request_id)
+      return { kind: 'dropped', reason: 'token_not_usable' } as const
+    }
+    // Nobody has chatted here under this address: the code goes nowhere, and nobody is written to.
+    if (!code.hasGuestChat) {
+      notDispatched(ids, 'no_guest_chat', payload.request_id)
+      return { kind: 'dropped', reason: 'no_guest_chat' } as const
+    }
+
+    const row = await insertDelivery(trx, {
+      dedupeKey,
+      template,
+      userId: null,
+      email: code.email,
+    })
+    if (!row) return { kind: 'duplicate' } as const
+
+    const jobId = await sendJob(trx, 'notifications.send_email', {
+      delivery_id: row.id,
+      event: payload.event,
+      chat_email_code_id: payload.chat_email_code_id,
+      token_enc: payload.token_enc,
+      request_id: payload.request_id,
+      // The cause of the send is the event; its ID is the code's (docs/03 §10.8).
+      causation_id: payload.chat_email_code_id,
     })
     // A standard queue never refuses a send; a null ID would lose the email.
     if (!jobId) throw new InvariantViolation('notifications.send_email refused the delivery job')

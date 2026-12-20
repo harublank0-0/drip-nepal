@@ -445,12 +445,14 @@ test.group('T-SEC-046 whose chat it is', (group) => {
 /*
  * T-SEC-046's source check: the customer columns of a conversation, `customer_user_id`,
  * `guest_email` and `started_visitor_id` (or their camelCase), are named in no query of
- * `app/modules/messaging/` outside `internal/customer_scope.ts` and the shop's reads, and in no
- * customer-facing controller, middleware or channel rule. The lines that remain are pinned below,
- * and none of them is a condition: the shop's list joins the account's name (a left join, since a
- * guest's conversation has no account), and a new conversation is inserted with its customer's
- * columns. A new line that names a column fails
- * here, to be reviewed.
+ * `app/modules/messaging/` outside `internal/customer_scope.ts` (the rule, and the take-over that
+ * is its one write, `takeOverConversation`) and the shop's reads, and in no customer-facing
+ * controller, middleware or channel rule. The lines that remain are pinned below, and none of
+ * them is a condition on a caller's reach: the shop's list joins the account's name (a left join,
+ * since a guest's conversation has no account), a new conversation is inserted with its
+ * customer's columns, and the job that emails a chat code asks whether any conversation without
+ * an account has an address, a fact about the address that reaches no conversation. A new line
+ * that names a column fails here, to be reviewed.
  *
  * A second pin lists every line of `messaging` that opens the `conversations` table, since a
  * query on it that skips `whereCustomer` or the shop's `shop_id` is the leak this test is for. A
@@ -504,6 +506,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/modules/messaging/actions/start_conversation.ts: started_visitor_id: customer.visitorId,',
       // The shop's list shows the account's name, by a left join: a guest's conversation has none.
       "app/modules/messaging/queries.ts: .leftJoin('users as u', 'u.id', 'c.customer_user_id')",
+      // The job of an email code asks whether a conversation without an account has its address (`chatCodeEmail`).
+      'app/modules/messaging/queries.ts: WHERE g.customer_user_id IS NULL AND g.guest_email = c.email) AS has_guest_chat',
     ])
   })
 
@@ -519,6 +523,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       // `startConversation`: the insert of a new conversation, and the newest one through `whereCustomer`.
       "app/modules/messaging/actions/start_conversation.ts: .table('conversations')",
       "app/modules/messaging/actions/start_conversation.ts: const own = trx.from('conversations').where('shop_id', shopId)",
+      // The take-over (`takeOverConversation`): one `UPDATE` of the row the caller has locked, in the same `whereCustomer` scope.
+      "app/modules/messaging/internal/customer_scope.ts: const query = trx.from('conversations').where('id', conversationId)",
       // `appendMessage` locks the row the caller found in its own scope, and moves its times.
       "app/modules/messaging/internal/messages.ts: .from('conversations')",
       'app/modules/messaging/internal/messages.ts: customer: `UPDATE conversations c',
@@ -530,6 +536,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
       "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
       "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
+      // The email code's job: whether an address has a guest conversation, a fact that reaches none.
+      'app/modules/messaging/queries.ts: EXISTS (SELECT 1 FROM conversations g',
       "app/modules/messaging/queries.ts: const query = client.from('conversations').where('id', conversationId)",
       "app/modules/messaging/queries.ts: const query = db.from('conversations as c')",
       "app/modules/messaging/queries.ts: const query = db.from('conversations as c').where('c.shop_id', shopId)",

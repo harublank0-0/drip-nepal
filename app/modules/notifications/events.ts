@@ -21,6 +21,22 @@ export type UserTokenIssued = {
 }
 
 /*
+ * A guest asked for a 6-digit code to open their chats in another browser, by `requestChatCode`
+ * (docs/07 §3.8 "Chat's email code"; chat part C3; proposed event name). The payload carries the
+ * `chat_email_codes` row's ID and the code encrypted with the application `encryption` service
+ * for the purpose `email_token:chat_code` and the code's own 10 minutes, never the code or the
+ * address in clear, and it names the code `token_enc` so that the log redaction and the retention
+ * of the token queues hold for it as they do for a token (07 §3.8 rules 1 to 3). The handlers read
+ * the address and whether the code still works from the row, and send nothing when no conversation
+ * without an account has that address. Its event ID is the row's ID.
+ */
+export type ChatCodeIssued = {
+  event: 'chat_code.issued'
+  chat_email_code_id: string
+  token_enc: string
+}
+
+/*
  * Someone signed up with an email that already has an account, whose
  * holder gets the "account already exists" email instead of a verification
  * email (AC-FR-IAM-001-2; M1 part 2a). The event has no row of its own, so
@@ -226,7 +242,7 @@ export type OrderNotice =
   | ShopOrderCodReminder
 
 // The events `notifications.dispatch` turns into emails.
-export type NotificationEvent = UserTokenIssued | AccountNotice | OrderNotice
+export type NotificationEvent = UserTokenIssued | ChatCodeIssued | AccountNotice | OrderNotice
 
 /*
  * One `notification_deliveries` row to send (docs/04a §14.3): the row's ID

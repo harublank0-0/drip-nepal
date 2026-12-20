@@ -15,6 +15,9 @@ import { renderEmail, type EmailValues } from '#modules/notifications/internal/r
  * a shop order's acceptance and rejection (part 6b-i). The grep
  * half is tests/unit/scripts/check_email_templates.spec.ts.
  *
+ * The chat code's email (T-SEC-047, chat part C3) is rendered here with a code that holds markup; what
+ * it says, and that its subject does not hold the code, is tests/functional/notifications/chat_code_email.spec.ts.
+ *
  * T-UI-034, the email case of the message catalogs (docs/08 §11.8): where
  * the UI renders a missing key, an email whose subject is missing from the
  * catalog throws, so no email goes out with `emails.<name>.subject` as its
@@ -33,6 +36,8 @@ const MARKUP_LINE = {
 
 // What the templates print besides a link, which the account emails take.
 const ORDER_VALUES: Partial<Record<EmailTemplate, EmailValues>> = {
+  // A guest's chat code (chat part C3): no link, only the code and how long it works.
+  'chat.code': { code: MARKUP, minutes: 10 },
   'order.placed.customer': {
     number: 'DN-ABC1234',
     trackUrl: MARKUP,

@@ -33,6 +33,10 @@
  *   6a), with a link to the privacy notice and no token: the account is
  *   closed, so a password reset would do nothing, and the holder who did
  *   not ask contacts support.
+ * - `chat.code`: the 6-digit code of `requestChatCode` (07 §3.8 "Chat's email code"; chat part
+ *   C3), to a guest's address, with no account, shop or link: the code, how long it works, that
+ *   whoever did not ask for it can ignore it, and that it is for nobody else. The subject does
+ *   not hold the code, since a lock screen shows it.
  * - `order.placed.customer`: the "order placed" email of `placeOrder` (01
  *   AC-FR-NOT-002-1; R1-S part 4f-iii), one for the whole order, grouped by
  *   shop: each shop's lines, delivery fee, total (the cash to pay at the door
@@ -84,6 +88,7 @@ export const EMAIL_TEMPLATES = [
   'identity.sessions_revoked',
   'identity.mfa_enabled',
   'identity.deletion_requested',
+  'chat.code',
   'order.placed.customer',
   'shop_order.placed.shop',
   'shop_order.accepted.customer',
