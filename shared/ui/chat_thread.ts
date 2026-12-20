@@ -129,6 +129,9 @@ export function askingAbout(
   return item
 }
 
+// What a guest's first message carries as `guest` (docs/06 §13.8 "Guests"; chat part C3): the checked name and email, and the 18+ confirmation, which is always `true`.
+export type StartGuest = { name: string; email: string; age_confirmed: true }
+
 // The body of `startConversation` (docs/06 §13.8): the entry point and its item agree, or the API answers 422.
 export type StartBody = {
   shop_slug: string
@@ -139,16 +142,24 @@ export type StartBody = {
     | null
   client_message_id: string
   body: string
+  // Only a guest's start that must make the conversation has it; a start that reuses one leaves it out.
+  guest?: StartGuest
 }
 
 // Null for an entry that is a conversation already: it never starts one, it writes into it.
 export function startBody(
   entry: ChatEntry,
   clientMessageId: string,
-  body: string
+  body: string,
+  guest?: StartGuest
 ): StartBody | null {
   if ('conversationId' in entry) return null
-  const base = { shop_slug: entry.shopSlug, client_message_id: clientMessageId, body }
+  const base = {
+    shop_slug: entry.shopSlug,
+    client_message_id: clientMessageId,
+    body,
+    ...(guest === undefined ? {} : { guest }),
+  }
   if (entry.entryPoint === 'product') {
     return {
       ...base,

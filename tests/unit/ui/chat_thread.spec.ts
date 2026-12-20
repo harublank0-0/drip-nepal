@@ -704,6 +704,33 @@ test.group('T-UI-071 what the window is asking about', () => {
     )
   })
 
+  test('T-UI-071 the body holds `guest` only when a guest details are given, as the server takes them', ({
+    assert,
+  }) => {
+    const guest = { name: 'Sita', email: 'sita@example.com', age_confirmed: true } as const
+    // With the details: the member is the server's `{ name, email, age_confirmed: true }`, whatever the entry point.
+    assert.deepEqual(startBody(product, 'cm-1', 'Hi', guest), {
+      shop_slug: 'drip',
+      entry_point: 'product',
+      item: { type: 'product', product_public_id: 'ab12cd34' },
+      client_message_id: 'cm-1',
+      body: 'Hi',
+      guest,
+    })
+    assert.deepEqual(startBody(order, 'cm-2', 'Hi', guest)?.guest, guest)
+    assert.deepEqual(startBody(cart, 'cm-3', 'Hi', guest)?.guest, guest)
+    assert.deepEqual(startBody(checkout, 'cm-4', 'Hi', guest)?.guest, guest)
+    // Without them there is no member at all, not `null` and not `undefined`: a start that reuses a conversation leaves it out.
+    for (const entry of [product, order, cart, checkout]) {
+      const body = startBody(entry, 'cm-5', 'Hi')
+      assert.isNotNull(body)
+      assert.notProperty(body, 'guest')
+      assert.notProperty(startBody(entry, 'cm-5', 'Hi', undefined), 'guest')
+    }
+    // A conversation is written into, with or without a guest.
+    assert.isNull(startBody(conversation, 'cm-6', 'Hi', guest))
+  })
+
   test('T-UI-071 each entry has its own key', ({ assert }) => {
     const keys = [product, order, cart, checkout, conversation].map(entryKey)
     assert.equal(new Set(keys).size, 5)

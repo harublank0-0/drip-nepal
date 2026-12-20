@@ -27,6 +27,21 @@ export function applyServerErrors(form: AnyFormApi, problem: Problem, known: Rea
 }
 
 /*
+ * One message into each named field's `errorMap.onServer`, as `applyServerErrors` does for a
+ * problem: the form clears it on the field's next change or blur. For answers whose words the
+ * form chooses itself (the guest's chat steps, docs/08 §3.1) and for a check the server did not
+ * make.
+ */
+export function showServerErrors(form: AnyFormApi, messages: Record<string, string>) {
+  for (const [path, message] of Object.entries(messages)) {
+    form.setFieldMeta(path, (prev) => ({
+      ...prev,
+      errorMap: { ...prev.errorMap, onServer: message },
+    }))
+  }
+}
+
+/*
  * A field's change handler (docs/08 §7.1): once the field shows a blur error,
  * it is checked again as the user types, so a fixed value clears its message
  * before the next click. A message that only cleared on blur would vanish as

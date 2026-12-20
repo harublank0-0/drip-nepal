@@ -1,0 +1,469 @@
+import { isStaleToken } from './checkout_review.js'
+import {
+  withSent,
+  type Attempt,
+  type ChatMessage,
+  type StartGuest,
+  type Thread,
+} from './chat_thread.js'
+
+/*
+ * The rules of a guest's window that need no browser (docs/08 §3.1 "The guest's steps in the chat
+ * window", §4.3 `GuestDetails`, `ContinueChat`; docs/09 §13.12 rule 14; chat part C3; T-UI-075):
+ * the steps and where Back leads, what each keeps, what each answer means in a guest's window,
+ * how often one press may send, and the checks of a name, an email and a code. The components
+ * and hooks (`inertia/components/chat/`, `use_guest_steps.ts`, `use_chat_conversation.ts`) only
+ * draw and send what these say. Nothing here reads the page, the network or the clock.
+ */
+
+// ---- the steps -----------------------------------------------------------------------------
+
+/*
+ * 1 `question` (the messages and the composer), 2 `details` ("Where should the reply go?"),
+ * 3 `email` ("Continue an earlier chat") and 4 `code` ("Enter the code"). `emailFrom` is the step
+ * that opened step 3, where Back from it leads. `codeKind` says how step 4 was opened: after a
+ * request for a code, or by "I already have a code", which sent no request.
+ */
+export type GuestStep = 'question' | 'details' | 'email' | 'code'
+
+// What the steps share while the window is open: the name, one email for steps 2 to 4, the box.
+// The code is not here: it is the code form's own, gone with the step.
+export type Kept = { name: string; email: string; ageConfirmed: boolean }
+
+export type Steps = {
+  step: GuestStep
+  emailFrom: 'question' | 'details'
+  codeKind: 'asked' | 'have'
+  kept: Kept
+}
+
+export const FIRST_STEPS: Steps = {
+  step: 'question',
+  emailFrom: 'question',
+  codeKind: 'asked',
+  kept: { name: '', email: '', ageConfirmed: false },
+}
+
+export type StepEvent =
+  // "Send" with no conversation: step 1 to 2, and no call.
+  | { type: 'send' }
+  // "Chatted with us before? Continue that chat", from step 1 or 2.
+  | { type: 'continue' }
+  // A code was asked for (from step 3, or "Send a new code" in step 4).
+  | { type: 'asked' }
+  // "I already have a code": step 3 to 4 with no request.
+  | { type: 'have_code' }
+  // Back, or Escape. While a request runs (`busy`) it waits for the answer.
+  | { type: 'back'; busy?: boolean }
+  | { type: 'to_details' }
+  | { type: 'to_email' }
+  | { type: 'to_question' }
+  | { type: 'type'; change: Partial<Kept> }
+
+export function stepsAfter(state: Steps, event: StepEvent): Steps {
+  switch (event.type) {
+    case 'send':
+      return state.step === 'question' ? { ...state, step: 'details' } : state
+    case 'continue':
+      return state.step === 'question' || state.step === 'details'
+        ? { ...state, step: 'email', emailFrom: state.step }
+        : state
+    case 'asked':
+      return state.step === 'email' || state.step === 'code'
+        ? { ...state, step: 'code', codeKind: 'asked' }
+        : state
+    case 'have_code':
+      return state.step === 'email' ? { ...state, step: 'code', codeKind: 'have' } : state
+    case 'back':
+      if (event.busy === true) return state
+      if (state.step === 'details') return { ...state, step: 'question' }
+      if (state.step === 'email') return { ...state, step: state.emailFrom }
+      if (state.step === 'code') return { ...state, step: 'email' }
+      return state
+    case 'to_details':
+      return { ...state, step: 'details' }
+    case 'to_email':
+      return { ...state, step: 'email' }
+    case 'to_question':
+      return { ...state, step: 'question' }
+    case 'type':
+      return { ...state, kept: { ...state.kept, ...event.change } }
+  }
+}
+
+/*
+ * Whether Escape belongs to the steps: in steps 2 to 4 the window takes it before the dialog does
+ * and goes one step back, or waits while a request runs; in step 1 and in a chat it closes the
+ * window, as before (docs/08 §9.1).
+ */
+export function escapeTakenByStep(step: GuestStep): boolean {
+  return step !== 'question'
+}
+
+/*
+ * Whether a text that takes the composer's place (chat paused, a shop that does not take chats, a
+ * product off sale, an order that takes no question) takes the focus: when the window comes back to
+ * the question from a step, the step that had the focus is gone and no field was there, which
+ * `noteTakesFocus` (`chat_thread.ts`) does not cover (docs/08 §9.1).
+ */
+export function noteTakesFocusAfterStep(input: {
+  from: GuestStep
+  to: GuestStep
+  note: boolean
+}): boolean {
+  return input.note && input.from !== 'question' && input.to === 'question'
+}
+
+// ---- what the launcher keeps -----------------------------------------------------------------
+
+/*
+ * The text typed and not sent, with its `client_message_id`, which the launcher keeps for as long
+ * as the page stays open and hands to the window when it opens again (docs/09 §13.12 rule 9). A
+ * signed-in customer's text is kept the same way. Nothing else of the window is: the name, the
+ * email, the box and the code go with the window, and none of it is ever written to storage.
+ */
+export type Held = { text: string; attempt: Attempt | null }
+
+const normalised = (raw: string) => raw.trim().normalize('NFC')
+
+// Null when nothing is typed; the ID only while it still belongs to the text (`attemptFor`).
+export function heldOf(draft: string, attempt: Attempt | null): Held | null {
+  if (draft.trim() === '') return null
+  return {
+    text: draft,
+    attempt: attempt !== null && attempt.text === normalised(draft) ? attempt : null,
+  }
+}
+
+// ---- name, email and code --------------------------------------------------------------------
+
+// A guest's name is 1 to 80 characters in code points (`GUEST_NAME_MAX` of the validator).
+export const GUEST_NAME_MAX = 80
+
+export const cleanName = normalised
+
+export function nameFits(raw: string): boolean {
+  const name = cleanName(raw)
+  const length = [...name].length
+  return length >= 1 && length <= GUEST_NAME_MAX && !name.includes('\u0000')
+}
+
+// The address as the server keeps it: trimmed and in lower case.
+export const cleanEmail = (raw: string) => raw.trim().toLowerCase()
+
+/*
+ * Whether an address looks like one, by the server's rule (`accountEmail`): at most 254
+ * characters, an `@` with text on both sides and a dot after it, no space, and never in the
+ * reserved domain `.invalid`. The server is still the authority; this only catches typing slips
+ * before a request, and decides when the typed address is shown back.
+ */
+export function emailFits(raw: string): boolean {
+  const email = cleanEmail(raw)
+  if (email.length < 3 || email.length > 254) return false
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return false
+  return email.slice(email.lastIndexOf('.') + 1) !== 'invalid'
+}
+
+// Spaces typed in a code, which a phone's keyboard or a paste brings, are dropped before it is sent.
+export const cleanCode = (raw: string) => raw.replace(/\s+/g, '')
+
+export const codeFits = (raw: string) => /^[0-9]{6}$/.test(cleanCode(raw))
+
+// What `startConversation` takes as `guest`: the checked name and email, and the confirmation.
+export function guestOf(kept: Kept): StartGuest {
+  return { name: cleanName(kept.name), email: cleanEmail(kept.email), age_confirmed: true }
+}
+
+/*
+ * A message that holds an address (`{email}`) is drawn with the address in bold, wrapped and never
+ * cut: the catalog is given this mark for `{email}`, and the component cuts the text at it.
+ */
+export const EMAIL_MARK = '\u2063'
+
+export function aroundEmail(text: string): { before: string; after: string } {
+  const at = text.indexOf(EMAIL_MARK)
+  if (at === -1) return { before: text, after: '' }
+  return { before: text.slice(0, at), after: text.slice(at + EMAIL_MARK.length) }
+}
+
+// ---- the thread of a guest's window ----------------------------------------------------------
+
+/*
+ * What a start's answer does to the thread. A start that answers with another `conversation_id`
+ * than the open one (somebody else signed in on this browser meanwhile, and the message went
+ * into their account) replaces the thread and never joins it: the messages on the screen are not
+ * the answer's (docs/09 §13.12 rule 14).
+ */
+export function startedThread(
+  thread: Thread,
+  openId: string | null,
+  startedId: string,
+  message: ChatMessage
+): Thread {
+  if (openId !== null && openId !== startedId) return { messages: [message], older: undefined }
+  return withSent(thread, message)
+}
+
+/*
+ * Whether a window that has just been shown again reads its conversation: a guest's window holding
+ * one does, whatever the state of its channel, because the stream outlives the browser's row for
+ * a long time and the read answers 401 or 404 as soon as the chat is not this browser's. A
+ * signed-in customer's window reads by signal and by timer only.
+ */
+export function readsOnShow(input: { signedIn: boolean; hasConversation: boolean }): boolean {
+  return !input.signedIn && input.hasConversation
+}
+
+// ---- what an answer means in a guest's window ------------------------------------------------
+
+// What is asked of the server: the first list, a later read, the two kinds of start, and the rest.
+export type GuestCall =
+  | 'first_list'
+  | 'read'
+  | 'start_guest'
+  | 'start'
+  | 'send'
+  | 'mark'
+  | 'request_code'
+  | 'verify_code'
+
+/*
+ * What a refusal means for a guest's window:
+ * - `no_chats`: the first list answered 401, so this browser has no chats yet;
+ * - `lost`: the server no longer knows this browser or this chat: the messages go;
+ * - `details`: 422 `required` on `guest`, so step 2 opens;
+ * - `signed_in`: 422 `not_allowed`, somebody signed in on this browser meanwhile;
+ * - `fields`: 422 on the fields of the step (`fieldMessages`);
+ * - `question`: any other 422 of a first message, back to step 1 with "Not sent. Try again";
+ * - `not_for_sale`: 422 `not_listed` on the product, which no repeat will change;
+ * - `email_step`: a 401 to a try of a code, back to step 3;
+ * - `wait`: 429, which the button's own wait shows;
+ * - `paused`, `shop_inactive`, `order_lost`: the states that replace the composer;
+ * - `retry`: anything else, which a person may try again.
+ */
+export type GuestMeaning =
+  | 'no_chats'
+  | 'lost'
+  | 'details'
+  | 'signed_in'
+  | 'fields'
+  | 'question'
+  | 'not_for_sale'
+  | 'email_step'
+  | 'wait'
+  | 'paused'
+  | 'shop_inactive'
+  | 'order_lost'
+  | 'retry'
+
+// A problem as far as these rules read it; `Problem` of `shared/api/problem.ts` fits.
+export type Refusal = {
+  code: string
+  errors?: readonly { field: string | null; code: string }[]
+}
+
+const GUEST_FIELDS = ['guest.name', 'guest.email', 'guest.age_confirmed']
+
+function items(problem: Refusal) {
+  return problem.errors ?? []
+}
+
+function unprocessable(call: GuestCall, problem: Refusal): GuestMeaning {
+  const found = items(problem)
+  if (call === 'start' || call === 'start_guest') {
+    if (found.some((item) => item.code === 'not_allowed')) return 'signed_in'
+    if (found.some((item) => item.field === 'guest' && item.code === 'required')) return 'details'
+    if (
+      found.some((item) => item.field === 'item.product_public_id' && item.code === 'not_listed')
+    ) {
+      return 'not_for_sale'
+    }
+    if (call === 'start_guest' && found.some((item) => GUEST_FIELDS.includes(item.field ?? ''))) {
+      return 'fields'
+    }
+    return 'question'
+  }
+  if (call === 'request_code' || call === 'verify_code') {
+    if (found.some((item) => item.code === 'not_allowed')) return 'signed_in'
+    if (found.some((item) => item.field === 'email' || item.field === 'code')) return 'fields'
+  }
+  return 'retry'
+}
+
+/*
+ * The meaning of a refusal to `call` (docs/09 §13.12 rule 14). `about.order` is a start from an
+ * order's entry point, whose 404 speaks of the order. A 401 that follows two refusals of a start
+ * with `guest` or of a request for a code is the cookie message, which the press decides
+ * (`PressTrail.cookies`), so here it is `retry`.
+ */
+export function guestMeaning(
+  call: GuestCall,
+  problem: Refusal,
+  about: { order?: boolean } = {}
+): GuestMeaning {
+  switch (problem.code) {
+    case 'RATE_LIMITED':
+      return 'wait'
+    case 'PROVIDER_UNAVAILABLE':
+      return 'paused'
+    case 'SHOP_NOT_ACTIVE':
+      return 'shop_inactive'
+    case 'UNAUTHENTICATED':
+      if (call === 'first_list') return 'no_chats'
+      if (call === 'verify_code') return 'email_step'
+      if (call === 'start_guest' || call === 'request_code') return 'retry'
+      return 'lost'
+    case 'NOT_FOUND':
+      if (call === 'start' || call === 'start_guest') {
+        return about.order === true ? 'order_lost' : 'shop_inactive'
+      }
+      if (call === 'read' || call === 'send' || call === 'mark') return 'lost'
+      return 'retry'
+    case 'VALIDATION_FAILED':
+      return unprocessable(call, problem)
+    default:
+      return 'retry'
+  }
+}
+
+/*
+ * Whether a 422 is "this page has no account": a signed-in customer's window, whose start the
+ * server answers `required` on `guest` once the browser has become a known guest, means the
+ * session ended. It is the one answer of a guest's window that the signed-in one reads too.
+ */
+export function requiresGuest(problem: Refusal): boolean {
+  return (
+    problem.code === 'VALIDATION_FAILED' &&
+    items(problem).some((item) => item.field === 'guest' && item.code === 'required')
+  )
+}
+
+// The form fields of the steps, and the message each gets (the component picks the words).
+export type FieldName = 'name' | 'email' | 'age_confirmed' | 'code'
+export type FieldMessage = 'name_rule' | 'email_rule' | 'age_rule' | 'code_rule' | 'code_incorrect'
+
+// The server's 422 on a field, as the field that shows it: a code that does not work is one message.
+export function fieldMessages(problem: Refusal): Partial<Record<FieldName, FieldMessage>> {
+  const messages: Partial<Record<FieldName, FieldMessage>> = {}
+  for (const item of items(problem)) {
+    if (item.field === 'guest.name') messages.name = 'name_rule'
+    else if (item.field === 'guest.email' || item.field === 'email') messages.email = 'email_rule'
+    else if (item.field === 'guest.age_confirmed') messages.age_confirmed = 'age_rule'
+    else if (item.field === 'code') {
+      messages.code = item.code === 'code_incorrect' ? 'code_incorrect' : 'code_rule'
+    }
+  }
+  return messages
+}
+
+/*
+ * Whether the window reads its list before it says that a code did not work: after a try that got
+ * no answer, and after a `code_incorrect` that follows one, since the first try may have been the
+ * right one, which uses the code up (docs/06 §7.7). A chat that is there then opens as after a
+ * right code.
+ */
+export function readsBeforeNo(input: {
+  answer: 'no_answer' | 'incorrect'
+  earlierWithoutAnswer: boolean
+}): boolean {
+  return input.answer === 'no_answer' || input.earlierWithoutAnswer
+}
+
+// ---- one press ---------------------------------------------------------------------------------
+
+/*
+ * The writes of a guest's window that go through a press. `start_guest` is a start with `guest`;
+ * `start` one without it.
+ */
+export type GuestWrite = 'start_guest' | 'start' | 'send' | 'request_code' | 'verify_code'
+
+// A start with `guest` and a request for a code are the two that a 401 sends once more, and the
+// two whose second refusal says that the browser keeps no cookies.
+const COOKIE_CALLS: ReadonlySet<GuestWrite> = new Set(['start_guest', 'request_code'])
+
+// The repeats of a start after a 429 [Assumption, values owned here]: the one exception to "twice".
+export const START_REPEAT_WAIT_MS = 5000
+export const START_REPEATS = 3
+
+export type PressIo = {
+  // The problem an error carries; null for an error that is no answer (the network, a timeout).
+  problemOf: (error: unknown) => Refusal | null
+  // One read of the guest's list, which answers 200 or 401 and brings a fresh token; whether it did.
+  refresh: () => Promise<boolean>
+  wait: (ms: number) => Promise<void>
+  // The window closed or the page left: nothing more is sent.
+  stopped: () => boolean
+}
+
+// What the press did, for the caller to read after the answer: how often it sent, and the cookie message.
+export type PressTrail = { sends: number; cookies: boolean }
+
+/*
+ * One press of a button: `send` once, and again after a refusal that a repeat can mend, never
+ * more than twice because of refusals, whatever mix of 401 and 403 comes back (docs/09 §13.12
+ * rule 14). It is `retryAfterRefresh` (`shared/ui/checkout_review.ts`) for a call whose answers
+ * are told apart here:
+ * - a 401 to a start with `guest` or a request for a code: the browser held no chat cookie and
+ *   the answer has set one, so the same request goes again at once;
+ * - a 403 `FORBIDDEN`, the stale page of a guest whose session ended while the page stayed open
+ *   (any other 403, `SHOP_NOT_ACTIVE`, is the shop's): `refresh` reads the list, whose answer
+ *   brings a fresh token, and the same request goes again. When that read fails, the 403 is
+ *   given back, and it means "Not sent. Try again";
+ * - the repeat refused again: the error is given back, and `trail.cookies` is set only for the two
+ *   calls above, when both refusals were a 401 or a 403 `FORBIDDEN`. On a send, a read mark, a
+ *   start without `guest` and a try of a code a 401 keeps its own meaning, after a 403 too.
+ * - a 429 to a start with `guest` that was sent before and got no answer (`unanswered`): the first
+ *   one may have made the chat and used the point, so it goes again after 5 seconds, three times
+ *   at most, and then the 429 is given back for its wait to show.
+ * A refusal is given back as the error `send` threw, so the mutation that wraps the press reads it.
+ */
+export function guestPress<T>(input: {
+  call: GuestWrite
+  send: () => Promise<T>
+  io: PressIo
+  unanswered?: boolean
+}): { run: () => Promise<T>; trail: PressTrail } {
+  const { call, send, io } = input
+  const trail: PressTrail = { sends: 0, cookies: false }
+
+  async function run(): Promise<T> {
+    let repeated = false
+    let waits = 0
+    for (;;) {
+      trail.sends += 1
+      try {
+        return await send()
+      } catch (error) {
+        const problem = io.problemOf(error)
+        if (problem === null || io.stopped()) throw error
+        if (problem.code === 'RATE_LIMITED') {
+          if (call !== 'start_guest' || input.unanswered !== true || waits >= START_REPEATS) {
+            throw error
+          }
+          waits += 1
+          await io.wait(START_REPEAT_WAIT_MS)
+          if (io.stopped()) throw error
+          continue
+        }
+        const unauthenticated = problem.code === 'UNAUTHENTICATED'
+        const stale = isStaleToken(problem)
+        if (repeated) {
+          trail.cookies = COOKIE_CALLS.has(call) && (unauthenticated || stale)
+          throw error
+        }
+        if (unauthenticated && COOKIE_CALLS.has(call)) {
+          repeated = true
+          continue
+        }
+        if (stale) {
+          repeated = true
+          if (!(await io.refresh()) || io.stopped()) throw error
+          continue
+        }
+        throw error
+      }
+    }
+  }
+
+  return { run, trail }
+}

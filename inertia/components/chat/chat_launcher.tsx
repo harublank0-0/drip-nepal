@@ -3,6 +3,7 @@ import { router } from '@inertiajs/react'
 import { MessageCircleIcon } from 'lucide-react'
 import type { BackHold } from '@shared/ui/back_guard'
 import type { ChatEntry } from '@shared/ui/chat_thread'
+import type { Held } from '@shared/ui/guest_chat'
 import { announce } from '~/lib/announce'
 import { backGuard } from '~/lib/back_guard'
 import { t } from '~/lib/i18n'
@@ -54,11 +55,20 @@ export type { ChatEntry } from '@shared/ui/chat_thread'
  * the launcher unmounts with its window open, so the page never believes a window is open for
  * ever. What to do about it is the page's: the Messages page reads only if it is still the list's
  * URL.
+ *
+ * It also keeps what was typed and not sent, with the `client_message_id` of that text, for as
+ * long as the page stays open (chat part C3; docs/08 §3.1 "What each step keeps"; docs/09 §13.12
+ * rule 9): the window reports it as it changes and gets it back when it opens again from this
+ * launcher, so a question is not lost when the window is closed on a phone by Back, and a message
+ * whose answer was lost is never posted twice. A signed-in customer's text is kept the same way.
+ * It is held in memory only, never written to storage, and goes with the page; the name, the
+ * email and the code of a guest's steps are not kept at all. Its type is imported as a type, so
+ * this module still downloads none of the window's code.
  */
 const loadWindow = () => import('~/components/chat/chat_window')
 const ChatWindow = lazy(loadWindow)
 
-type Opened = { entry: ChatEntry; origin: string; returnTo: string }
+type Opened = { entry: ChatEntry; origin: string; returnTo: string; held: Held | null }
 
 // What the chunk's load looks like while `aria-busy` is set: dimmed, pulsing unless motion is reduced.
 const BUSY = 'aria-busy:cursor-progress aria-busy:opacity-60 motion-safe:aria-busy:animate-pulse'
@@ -84,6 +94,11 @@ export function ChatLauncher({
   onOpenChange?: (open: boolean) => void
 }) {
   const trigger = useRef<HTMLButtonElement>(null)
+  // The text typed and not sent, with its `client_message_id`: kept for the next window, in memory only.
+  const unsent = useRef<Held | null>(null)
+  const keep = useCallback((next: Held | null) => {
+    unsent.current = next
+  }, [])
   const [opened, setOpened] = useState<Opened | null>(null)
   const [loading, setLoading] = useState(false)
   // The window's hold on Back, while it is open.
@@ -159,6 +174,7 @@ export function ChatLauncher({
           entry,
           origin: window.location.origin,
           returnTo: `${window.location.pathname}${window.location.search}`,
+          held: unsent.current,
         })
         setLoading(false)
         notify.current?.(true)
@@ -268,6 +284,8 @@ export function ChatLauncher({
             entry={opened.entry}
             origin={opened.origin}
             returnTo={opened.returnTo}
+            held={opened.held}
+            onHold={keep}
             onDismiss={() => dismiss()}
             onFollow={(href) => {
               following.current = true

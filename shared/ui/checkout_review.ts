@@ -388,7 +388,7 @@ export function changesBetween(before: Quote, after: Quote): QuoteChanges {
  * Callers ask this only on a page rendered with an account (`account !== null`): the
  * answer on a guest's page is not the end of a session (`isStaleToken`).
  */
-export function isStaleToken(problem: Problem): boolean {
+export function isStaleToken(problem: Pick<Problem, 'code'>): boolean {
   return problem.code === 'FORBIDDEN'
 }
 

@@ -1,0 +1,1190 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { test } from '@japa/runner'
+import { EMPTY_THREAD, attemptFor, type ChatMessage } from '#shared/ui/chat_thread'
+import {
+  EMAIL_MARK,
+  FIRST_STEPS,
+  GUEST_NAME_MAX,
+  START_REPEATS,
+  START_REPEAT_WAIT_MS,
+  aroundEmail,
+  cleanCode,
+  cleanEmail,
+  cleanName,
+  codeFits,
+  emailFits,
+  escapeTakenByStep,
+  fieldMessages,
+  guestMeaning,
+  guestOf,
+  guestPress,
+  heldOf,
+  nameFits,
+  noteTakesFocusAfterStep,
+  readsBeforeNo,
+  readsOnShow,
+  requiresGuest,
+  startedThread,
+  stepsAfter,
+  type GuestCall,
+  type GuestMeaning,
+  type GuestStep,
+  type GuestWrite,
+  type PressIo,
+  type Refusal,
+  type StepEvent,
+  type Steps,
+} from '#shared/ui/guest_chat'
+
+/*
+ * T-UI-075 (docs/08 §3.1 "The guest's steps in the chat window", §4.3 `GuestDetails`,
+ * `ContinueChat`, §9.1; docs/09 §13.12 rule 14; 02 J-22; chat part C3): a guest's window, with no
+ * browser. The steps, where Back and Escape lead, and what each step keeps; the one
+ * `client_message_id` and what the launcher keeps; what each answer means in a guest's window; the
+ * one press, which never sends a request more than twice because of refusals, and the repeat of a
+ * start after a 429; the checks of a name, an email and a code. The second half reads the sources,
+ * as T-UI-072 does: the steps are in the window's own dialog, each heading takes focus, a notice
+ * above a button is `role="alert"`, no channel is followed before a conversation exists, no text of
+ * `chat.json` says that an answer comes by email, and nothing writes a name, an email, a question
+ * or a code to the browser's storage or a log. The steps in Chromium and WebKit at 320, 390 and
+ * 1280 px, in both themes, are a browser check, not this test. Comments are removed before a source
+ * is read.
+ */
+
+const walk = (events: StepEvent[], from: Steps = FIRST_STEPS) =>
+  events.reduce((state, event) => stepsAfter(state, event), from)
+
+const stepOf = (events: StepEvent[], from?: Steps) => walk(events, from).step
+
+test.group('T-UI-075 the steps and where Back leads', () => {
+  test('T-UI-075 "Send" without a conversation opens step 2, and from nowhere else', ({
+    assert,
+  }) => {
+    assert.equal(stepOf([{ type: 'send' }]), 'details')
+    for (const step of ['details', 'email', 'code'] as GuestStep[]) {
+      assert.equal(stepsAfter({ ...FIRST_STEPS, step }, { type: 'send' }).step, step)
+    }
+  })
+
+  test('T-UI-075 "Continue that chat" opens step 3 from the question and from step 2', ({
+    assert,
+  }) => {
+    assert.equal(stepOf([{ type: 'continue' }]), 'email')
+    assert.equal(stepOf([{ type: 'send' }, { type: 'continue' }]), 'email')
+    // It is not offered in step 3 and 4, so it does nothing there.
+    assert.equal(stepOf([{ type: 'continue' }, { type: 'continue' }]), 'email')
+    assert.equal(stepOf([{ type: 'continue' }, { type: 'asked' }, { type: 'continue' }]), 'code')
+  })
+
+  test('T-UI-075 Back goes from 2 to 1, from 4 to 3, and from 3 to the step that opened it', ({
+    assert,
+  }) => {
+    assert.equal(stepOf([{ type: 'send' }, { type: 'back' }]), 'question')
+    assert.equal(stepOf([{ type: 'continue' }, { type: 'asked' }, { type: 'back' }]), 'email')
+    // Step 3 opened from the question leads back to the question ...
+    assert.equal(stepOf([{ type: 'continue' }, { type: 'back' }]), 'question')
+    // ... and step 3 opened from step 2 leads back to step 2.
+    assert.equal(stepOf([{ type: 'send' }, { type: 'continue' }, { type: 'back' }]), 'details')
+    assert.equal(
+      stepOf([
+        { type: 'send' },
+        { type: 'continue' },
+        { type: 'asked' },
+        { type: 'back' },
+        { type: 'back' },
+      ]),
+      'details'
+    )
+    // Step 1 has nothing before it: Escape there closes the window, which is the dialog's own.
+    assert.equal(stepOf([{ type: 'back' }]), 'question')
+  })
+
+  test('T-UI-075 Back and Escape do nothing while a request runs, and go on when it is answered', ({
+    assert,
+  }) => {
+    for (const events of [
+      [{ type: 'send' }],
+      [{ type: 'continue' }],
+      [{ type: 'continue' }, { type: 'asked' }],
+    ] as StepEvent[][]) {
+      const state = walk(events)
+      assert.equal(stepsAfter(state, { type: 'back', busy: true }), state)
+      assert.notEqual(stepsAfter(state, { type: 'back', busy: false }).step, state.step)
+      assert.notEqual(stepsAfter(state, { type: 'back' }).step, state.step)
+    }
+  })
+
+  test('T-UI-075 Escape belongs to steps 2 to 4 and to nothing else', ({ assert }) => {
+    assert.isFalse(escapeTakenByStep('question'))
+    for (const step of ['details', 'email', 'code'] as GuestStep[]) {
+      assert.isTrue(escapeTakenByStep(step), step)
+    }
+  })
+
+  test('T-UI-075 "I already have a code" opens step 4 from step 3 only, with no request, and with its own words', ({
+    assert,
+  }) => {
+    const have = walk([{ type: 'continue' }, { type: 'have_code' }])
+    assert.equal(have.step, 'code')
+    assert.equal(have.codeKind, 'have')
+    assert.equal(stepOf([{ type: 'have_code' }]), 'question')
+    assert.equal(stepOf([{ type: 'send' }, { type: 'have_code' }]), 'details')
+    // After a request for a code, step 4 is the one that says a code was sent.
+    assert.equal(walk([{ type: 'continue' }, { type: 'asked' }]).codeKind, 'asked')
+    // "Send a new code" in step 4 turns it into that one too.
+    assert.equal(
+      walk([{ type: 'continue' }, { type: 'have_code' }, { type: 'asked' }]).codeKind,
+      'asked'
+    )
+    // Back from it leads to step 3, as from the other.
+    assert.equal(stepOf([{ type: 'continue' }, { type: 'have_code' }, { type: 'back' }]), 'email')
+  })
+
+  test('T-UI-075 an answer can send the window to step 2, step 3 or step 1', ({ assert }) => {
+    // 422 `required` on `guest`: the conversation left this browser.
+    assert.equal(stepOf([{ type: 'to_details' }]), 'details')
+    // 401 to a try of a code: step 3 again.
+    assert.equal(stepOf([{ type: 'continue' }, { type: 'asked' }, { type: 'to_email' }]), 'email')
+    // A chat that is lost, a right code, no chat under the email: the question.
+    for (const events of [
+      [{ type: 'send' }, { type: 'to_question' }],
+      [{ type: 'continue' }, { type: 'asked' }, { type: 'to_question' }],
+    ] as StepEvent[][]) {
+      assert.equal(stepOf(events), 'question')
+    }
+  })
+
+  test('T-UI-075 back at the question, a text in the composer place takes the focus the step had', ({
+    assert,
+  }) => {
+    for (const from of ['details', 'email', 'code'] as GuestStep[]) {
+      assert.isTrue(noteTakesFocusAfterStep({ from, to: 'question', note: true }), from)
+      // No note: the message field has it (the window's own rule).
+      assert.isFalse(noteTakesFocusAfterStep({ from, to: 'question', note: false }), from)
+    }
+    // Staying at the question, or going deeper, moves nothing.
+    assert.isFalse(noteTakesFocusAfterStep({ from: 'question', to: 'question', note: true }))
+    assert.isFalse(noteTakesFocusAfterStep({ from: 'question', to: 'details', note: true }))
+  })
+})
+
+test.group('T-UI-075 what each step keeps', () => {
+  const typed: StepEvent[] = [
+    { type: 'type', change: { name: 'Sita' } },
+    { type: 'type', change: { email: 'sita@example.com' } },
+    { type: 'type', change: { ageConfirmed: true } },
+  ]
+
+  test('T-UI-075 the name, the box and one email stay through Back and forward', ({ assert }) => {
+    const there = walk([{ type: 'send' }, ...typed, { type: 'back' }, { type: 'send' }])
+    assert.equal(there.step, 'details')
+    assert.deepEqual(there.kept, { name: 'Sita', email: 'sita@example.com', ageConfirmed: true })
+    // Steps 3 and 4 use the same email, and typing there changes it for step 2.
+    const through = walk([
+      { type: 'send' },
+      ...typed,
+      { type: 'continue' },
+      { type: 'type', change: { email: 'sita@home.test' } },
+      { type: 'asked' },
+      { type: 'back' },
+      { type: 'back' },
+    ])
+    assert.equal(through.step, 'details')
+    assert.deepEqual(through.kept, { name: 'Sita', email: 'sita@home.test', ageConfirmed: true })
+  })
+
+  test('T-UI-075 an answer that sends the window elsewhere keeps what was typed', ({ assert }) => {
+    const state = walk([
+      { type: 'send' },
+      ...typed,
+      { type: 'to_question' },
+      { type: 'to_details' },
+    ])
+    assert.deepEqual(state.kept, { name: 'Sita', email: 'sita@example.com', ageConfirmed: true })
+  })
+
+  test('T-UI-075 the code is never kept: the state has no place for it', ({ assert }) => {
+    const state = walk([
+      { type: 'continue' },
+      { type: 'asked' },
+      { type: 'back' },
+      { type: 'back' },
+    ])
+    assert.sameMembers(Object.keys(state.kept), ['name', 'email', 'ageConfirmed'])
+    assert.notProperty(state, 'code')
+  })
+
+  test('T-UI-075 a new window starts empty, at the question', ({ assert }) => {
+    assert.deepEqual(FIRST_STEPS.kept, { name: '', email: '', ageConfirmed: false })
+    assert.equal(FIRST_STEPS.step, 'question')
+  })
+
+  test('T-UI-075 after the window closes the launcher keeps the question with its ID, and nothing else', ({
+    assert,
+  }) => {
+    let drawn = 0
+    const draw = () => `id-${++drawn}`
+    const attempt = attemptFor(null, ' Is M true to size? ', draw)
+    assert.deepEqual(heldOf(' Is M true to size? ', attempt), {
+      text: ' Is M true to size? ',
+      attempt,
+    })
+    assert.sameMembers(Object.keys(heldOf('Is M true to size?', attempt) ?? {}), [
+      'text',
+      'attempt',
+    ])
+    // The ID belongs to its text: once the text changed, it is drawn again at the next "Send".
+    assert.deepEqual(heldOf('Is L true to size?', attempt), {
+      text: 'Is L true to size?',
+      attempt: null,
+    })
+    // Nothing typed, nothing kept; a question not yet sent has no ID.
+    assert.isNull(heldOf('', attempt))
+    assert.isNull(heldOf('  \n ', null))
+    assert.deepEqual(heldOf('Hi', null), { text: 'Hi', attempt: null })
+  })
+
+  test('T-UI-075 one client_message_id from the first "Send" to the answer', ({ assert }) => {
+    let drawn = 0
+    const draw = () => `id-${++drawn}`
+    // "Send" in step 1 draws it; step 2, the request sent once more and a retry reuse it.
+    const first = attemptFor(null, 'Is M true to size?', draw)
+    const inDetails = attemptFor(first, 'Is M true to size?', draw)
+    const resent = attemptFor(inDetails, ' Is M true to size?', draw)
+    assert.equal(first.id, 'id-1')
+    assert.equal(inDetails.id, 'id-1')
+    assert.equal(resent.id, 'id-1')
+    // A held question comes back with it, so a window opened again keeps it.
+    const held = heldOf('Is M true to size?', first)
+    assert.equal(attemptFor(held?.attempt ?? null, 'Is M true to size?', draw).id, 'id-1')
+    // Another text is another message.
+    assert.equal(attemptFor(first, 'Is L true to size?', draw).id, 'id-2')
+  })
+})
+
+test.group('T-UI-075 the name, the email and the code', () => {
+  test('T-UI-075 a name is 1 to 80 characters in code points after trimming', ({ assert }) => {
+    assert.isTrue(nameFits('Sita'))
+    assert.isTrue(nameFits('  Sita  '))
+    assert.isFalse(nameFits(''))
+    assert.isFalse(nameFits('   '))
+    assert.isTrue(nameFits('a'.repeat(GUEST_NAME_MAX)))
+    assert.isFalse(nameFits('a'.repeat(GUEST_NAME_MAX + 1)))
+    // 80 emoji are 80 code points, though 160 UTF-16 units.
+    assert.isTrue(nameFits('😀'.repeat(GUEST_NAME_MAX)))
+    assert.isFalse(nameFits('😀'.repeat(GUEST_NAME_MAX + 1)))
+    assert.isFalse(nameFits('Sita\u0000'))
+  })
+
+  test('T-UI-075 a name is trimmed and NFC-normalised, as the server keeps it', ({ assert }) => {
+    assert.equal(cleanName('  Rene\u0301e '), 'Ren\u00e9e')
+    assert.equal(GUEST_NAME_MAX, 80)
+  })
+
+  test('T-UI-075 an email is shown back trimmed and in lower case, once it looks like one', ({
+    assert,
+  }) => {
+    assert.equal(cleanEmail('  Sita@Example.COM '), 'sita@example.com')
+    assert.isTrue(emailFits('  Sita@Example.COM '))
+    assert.isTrue(emailFits('a@b.co'))
+    for (const bad of ['', 'sita', 'sita@', '@example.com', 'sita@example', 'si ta@example.com']) {
+      assert.isFalse(emailFits(bad), bad)
+    }
+    // The reserved domain has no mailbox, and more than 254 characters is refused.
+    assert.isFalse(emailFits('sita@example.invalid'))
+    assert.isFalse(emailFits(`${'a'.repeat(250)}@b.co`))
+    assert.isTrue(emailFits(`${'a'.repeat(247)}@b.co`))
+  })
+
+  test('T-UI-075 spaces in a code are dropped, and only six digits are sent', ({ assert }) => {
+    assert.equal(cleanCode(' 123 456 '), '123456')
+    assert.equal(cleanCode('123\u00a0456'), '123456')
+    assert.isTrue(codeFits('123456'))
+    assert.isTrue(codeFits('123 456'))
+    for (const bad of ['', '12345', '1234567', '12345a', 'abcdef', '12-3456']) {
+      assert.isFalse(codeFits(bad), bad)
+    }
+  })
+
+  test('T-UI-075 a guest is sent as the checked name and email with the confirmation', ({
+    assert,
+  }) => {
+    assert.deepEqual(
+      guestOf({ name: '  Sita ', email: ' Sita@Example.com ', ageConfirmed: true }),
+      { name: 'Sita', email: 'sita@example.com', age_confirmed: true }
+    )
+  })
+
+  test('T-UI-075 the address in a message is cut at its mark, so it can be set in bold', ({
+    assert,
+  }) => {
+    const text = `Is ${EMAIL_MARK} right? Whoever reads email at that address can open this chat.`
+    assert.deepEqual(aroundEmail(text), {
+      before: 'Is ',
+      after: ' right? Whoever reads email at that address can open this chat.',
+    })
+    assert.deepEqual(aroundEmail('No address here.'), { before: 'No address here.', after: '' })
+  })
+})
+
+const refusal = (code: string, errors: Refusal['errors'] = undefined): Refusal => ({
+  code,
+  errors,
+})
+const unauthenticated = refusal('UNAUTHENTICATED')
+const stale = refusal('FORBIDDEN')
+const onField = (field: string, code: string) => refusal('VALIDATION_FAILED', [{ field, code }])
+
+test.group('T-UI-075 what each answer means in a guest window', () => {
+  const rows: { call: GuestCall; problem: Refusal; expected: GuestMeaning; order?: boolean }[] = [
+    // The first list: a 401 is "no chats yet" and is not sent again.
+    { call: 'first_list', problem: unauthenticated, expected: 'no_chats' },
+    { call: 'first_list', problem: refusal('INTERNAL'), expected: 'retry' },
+    { call: 'first_list', problem: refusal('RATE_LIMITED'), expected: 'wait' },
+    // A later read, a send, a read mark and a start without `guest`: the browser or the chat is gone.
+    { call: 'read', problem: unauthenticated, expected: 'lost' },
+    { call: 'read', problem: refusal('NOT_FOUND'), expected: 'lost' },
+    { call: 'read', problem: refusal('INTERNAL'), expected: 'retry' },
+    { call: 'send', problem: unauthenticated, expected: 'lost' },
+    { call: 'send', problem: refusal('NOT_FOUND'), expected: 'lost' },
+    { call: 'mark', problem: unauthenticated, expected: 'lost' },
+    { call: 'mark', problem: refusal('NOT_FOUND'), expected: 'lost' },
+    { call: 'mark', problem: refusal('PROVIDER_UNAVAILABLE'), expected: 'paused' },
+    { call: 'start', problem: unauthenticated, expected: 'lost' },
+    // A 403 that is not the stale page is the shop's, and the stale page alone is "try again".
+    { call: 'send', problem: refusal('SHOP_NOT_ACTIVE'), expected: 'shop_inactive' },
+    { call: 'send', problem: stale, expected: 'retry' },
+    { call: 'start_guest', problem: stale, expected: 'retry' },
+    { call: 'verify_code', problem: stale, expected: 'retry' },
+    { call: 'request_code', problem: stale, expected: 'retry' },
+    // A start with `guest` or a request for a code that is still refused: the press says why.
+    { call: 'start_guest', problem: unauthenticated, expected: 'retry' },
+    { call: 'request_code', problem: unauthenticated, expected: 'retry' },
+    // A try of a code that the server no longer knows a browser for: step 3 again.
+    { call: 'verify_code', problem: unauthenticated, expected: 'email_step' },
+    // Chat paused, and a start that finds no active shop; an order's start speaks of the order.
+    { call: 'send', problem: refusal('PROVIDER_UNAVAILABLE'), expected: 'paused' },
+    { call: 'start_guest', problem: refusal('PROVIDER_UNAVAILABLE'), expected: 'paused' },
+    { call: 'request_code', problem: refusal('PROVIDER_UNAVAILABLE'), expected: 'paused' },
+    { call: 'verify_code', problem: refusal('PROVIDER_UNAVAILABLE'), expected: 'paused' },
+    { call: 'start_guest', problem: refusal('NOT_FOUND'), expected: 'shop_inactive' },
+    { call: 'start', problem: refusal('NOT_FOUND'), expected: 'shop_inactive' },
+    { call: 'start_guest', problem: refusal('NOT_FOUND'), expected: 'order_lost', order: true },
+    { call: 'start', problem: refusal('NOT_FOUND'), expected: 'order_lost', order: true },
+    { call: 'request_code', problem: refusal('NOT_FOUND'), expected: 'retry' },
+    // 429 is the button's own wait.
+    { call: 'start_guest', problem: refusal('RATE_LIMITED'), expected: 'wait' },
+    { call: 'request_code', problem: refusal('RATE_LIMITED'), expected: 'wait' },
+    { call: 'verify_code', problem: refusal('RATE_LIMITED'), expected: 'wait' },
+    { call: 'send', problem: refusal('INTERNAL'), expected: 'retry' },
+    { call: 'start_guest', problem: refusal('INTERNAL'), expected: 'retry' },
+  ]
+
+  test('T-UI-075 a {call} answered {label} means {expected}')
+    .with(
+      rows.map((row) => ({
+        ...row,
+        label: `${row.problem.code}${row.order === true ? ' for an order' : ''}`,
+      }))
+    )
+    .run(({ assert }, { call, problem, expected, order }) => {
+      assert.equal(guestMeaning(call, problem, { order }), expected)
+    })
+
+  test('T-UI-075 a 422 on the guest members lands on their fields', ({ assert }) => {
+    for (const field of ['guest.name', 'guest.email', 'guest.age_confirmed']) {
+      assert.equal(guestMeaning('start_guest', onField(field, 'required')), 'fields', field)
+    }
+    assert.deepEqual(
+      fieldMessages(
+        refusal('VALIDATION_FAILED', [
+          { field: 'guest.name', code: 'max_length' },
+          { field: 'guest.email', code: 'email' },
+          { field: 'guest.age_confirmed', code: 'accepted' },
+        ])
+      ),
+      { name: 'name_rule', email: 'email_rule', age_confirmed: 'age_rule' }
+    )
+  })
+
+  test('T-UI-075 a 422 in the steps of the code lands on `email` and `code`', ({ assert }) => {
+    assert.equal(guestMeaning('request_code', onField('email', 'email')), 'fields')
+    assert.equal(guestMeaning('verify_code', onField('email', 'email')), 'fields')
+    assert.equal(guestMeaning('verify_code', onField('code', 'regex')), 'fields')
+    assert.deepEqual(fieldMessages(onField('email', 'email')), { email: 'email_rule' })
+    // Every code that does not work is one message; a malformed one is the rule.
+    assert.deepEqual(fieldMessages(onField('code', 'code_incorrect')), { code: 'code_incorrect' })
+    assert.deepEqual(fieldMessages(onField('code', 'regex')), { code: 'code_rule' })
+    assert.deepEqual(fieldMessages(onField('code', 'required')), { code: 'code_rule' })
+  })
+
+  test('T-UI-075 `required` on `guest` opens step 2, `not_allowed` says somebody signed in', ({
+    assert,
+  }) => {
+    for (const call of ['start', 'start_guest'] as GuestCall[]) {
+      assert.equal(guestMeaning(call, onField('guest', 'required')), 'details', call)
+      assert.equal(guestMeaning(call, onField('guest', 'not_allowed')), 'signed_in', call)
+    }
+    assert.equal(guestMeaning('start_guest', onField('guest.email', 'not_allowed')), 'signed_in')
+    assert.equal(guestMeaning('request_code', onField('email', 'not_allowed')), 'signed_in')
+    assert.equal(guestMeaning('verify_code', onField('email', 'not_allowed')), 'signed_in')
+  })
+
+  test('T-UI-075 any other 422 of a first message leads back to the question', ({ assert }) => {
+    for (const field of [
+      'body',
+      'client_message_id',
+      'item',
+      'item.shop_order_number',
+      'entry_point',
+    ]) {
+      assert.equal(guestMeaning('start_guest', onField(field, 'invalid')), 'question', field)
+      assert.equal(guestMeaning('start', onField(field, 'invalid')), 'question', field)
+    }
+    // A 422 of a later message is only "try again".
+    assert.equal(guestMeaning('send', onField('body', 'max_length')), 'retry')
+  })
+
+  test('T-UI-075 a product that is no longer for sale is a state of its own, not a repeat', ({
+    assert,
+  }) => {
+    const notListed = onField('item.product_public_id', 'not_listed')
+    assert.equal(guestMeaning('start_guest', notListed), 'not_for_sale')
+    assert.equal(guestMeaning('start', notListed), 'not_for_sale')
+    assert.equal(
+      guestMeaning('start_guest', onField('item.product_public_id', 'regex')),
+      'question'
+    )
+  })
+
+  test('T-UI-075 a signed-in customer window reads `required` on `guest` as signed out, and nothing else', ({
+    assert,
+  }) => {
+    assert.isTrue(requiresGuest(onField('guest', 'required')))
+    assert.isFalse(requiresGuest(onField('guest', 'not_allowed')))
+    assert.isFalse(requiresGuest(onField('body', 'required')))
+    assert.isFalse(requiresGuest(refusal('UNAUTHENTICATED')))
+    assert.isFalse(requiresGuest({ code: 'VALIDATION_FAILED' }))
+  })
+
+  test('T-UI-075 a try of a code that got no answer is checked against the list before it says no', ({
+    assert,
+  }) => {
+    assert.isTrue(readsBeforeNo({ answer: 'no_answer', earlierWithoutAnswer: false }))
+    assert.isTrue(readsBeforeNo({ answer: 'no_answer', earlierWithoutAnswer: true }))
+    // A wrong code after one that got no answer: the first may have been the right one.
+    assert.isTrue(readsBeforeNo({ answer: 'incorrect', earlierWithoutAnswer: true }))
+    assert.isFalse(readsBeforeNo({ answer: 'incorrect', earlierWithoutAnswer: false }))
+  })
+})
+
+// A scripted answer of the server, and the press over it.
+type Answer = 'ok' | 'offline' | Refusal
+const OK_DATA = { answered: true }
+
+function scripted(answers: Answer[], options: { refresh?: boolean[]; stopAfter?: number } = {}) {
+  const log = { sends: 0, refreshes: 0, waits: [] as number[] }
+  const refresh = [...(options.refresh ?? [])]
+  const io: PressIo = {
+    problemOf: (error) =>
+      error !== null && typeof error === 'object' && 'code' in error ? (error as Refusal) : null,
+    refresh: async () => {
+      log.refreshes += 1
+      return refresh.shift() ?? true
+    },
+    wait: async (ms) => {
+      log.waits.push(ms)
+    },
+    stopped: () => options.stopAfter !== undefined && log.sends >= options.stopAfter,
+  }
+  const send = async () => {
+    const answer = answers[log.sends] ?? answers[answers.length - 1]
+    log.sends += 1
+    if (answer === 'ok') return OK_DATA
+    if (answer === 'offline') throw new Error('network')
+    throw answer
+  }
+  return { io, send, log }
+}
+
+async function press(
+  call: GuestWrite,
+  answers: Answer[],
+  options: { unanswered?: boolean; refresh?: boolean[]; stopAfter?: number } = {}
+) {
+  const { io, send, log } = scripted(answers, options)
+  const pressed = guestPress({ call, send, io, unanswered: options.unanswered })
+  let thrown: unknown = null
+  let data: unknown = null
+  try {
+    data = await pressed.run()
+  } catch (error) {
+    thrown = error
+  }
+  return { data, thrown, log, trail: pressed.trail }
+}
+
+const label = (answer: Answer) => (typeof answer === 'string' ? answer : answer.code)
+
+test.group('T-UI-075 one press of a button', () => {
+  test('T-UI-075 an answer sends nothing more', async ({ assert }) => {
+    const result = await press('start_guest', ['ok'])
+    assert.deepEqual(result.data, OK_DATA)
+    assert.equal(result.log.sends, 1)
+    assert.equal(result.log.refreshes, 0)
+    assert.isFalse(result.trail.cookies)
+  })
+
+  test('T-UI-075 a start with `guest` and a request for a code that answer 401 are sent once more, exactly once', async ({
+    assert,
+  }) => {
+    for (const call of ['start_guest', 'request_code'] as GuestWrite[]) {
+      const mended = await press(call, [unauthenticated, 'ok'])
+      assert.deepEqual(mended.data, OK_DATA, call)
+      assert.equal(mended.log.sends, 2, call)
+      assert.equal(mended.log.refreshes, 0, 'a 401 is mended by the cookie it set, not by a read')
+      const refused = await press(call, [unauthenticated, unauthenticated, 'ok'])
+      assert.equal(refused.log.sends, 2, call)
+      assert.equal(refused.thrown, unauthenticated)
+      assert.isTrue(refused.trail.cookies, 'a second 401 says the browser keeps no cookies')
+    }
+  })
+
+  test('T-UI-075 a 403 FORBIDDEN is followed by one read and the same request once more', async ({
+    assert,
+  }) => {
+    for (const call of [
+      'start_guest',
+      'start',
+      'send',
+      'request_code',
+      'verify_code',
+    ] as GuestWrite[]) {
+      const result = await press(call, [stale, 'ok'])
+      assert.deepEqual(result.data, OK_DATA, call)
+      assert.equal(result.log.sends, 2, call)
+      assert.equal(result.log.refreshes, 1, call)
+      assert.isFalse(result.trail.cookies, call)
+    }
+  })
+
+  test('T-UI-075 the cookie message is for a start with `guest` and a request for a code, after two refusals', async ({
+    assert,
+  }) => {
+    const refusals = [unauthenticated, stale]
+    for (const call of ['start_guest', 'request_code'] as GuestWrite[]) {
+      for (const first of refusals) {
+        for (const second of refusals) {
+          const result = await press(call, [first, second])
+          assert.equal(result.log.sends, 2, `${call} ${first.code} ${second.code}`)
+          assert.isTrue(result.trail.cookies, `${call} ${first.code} ${second.code}`)
+          assert.equal(result.thrown, second)
+        }
+      }
+    }
+    // The repeat answered something else: no cookie message.
+    const other = await press('start_guest', [unauthenticated, refusal('VALIDATION_FAILED')])
+    assert.isFalse(other.trail.cookies)
+  })
+
+  test('T-UI-075 on a send, a start without `guest` and a try of a code a 401 keeps its own meaning, also after a 403', async ({
+    assert,
+  }) => {
+    for (const call of ['send', 'start', 'verify_code'] as GuestWrite[]) {
+      // At once: not sent again.
+      const at = await press(call, [unauthenticated, 'ok'])
+      assert.equal(at.log.sends, 1, call)
+      assert.equal(at.thrown, unauthenticated, call)
+      assert.isFalse(at.trail.cookies, call)
+      // After a 403 and its read: the 401 is the answer, not a cookie message.
+      const after = await press(call, [stale, unauthenticated])
+      assert.equal(after.log.sends, 2, call)
+      assert.equal(after.log.refreshes, 1, call)
+      assert.equal(after.thrown, unauthenticated, call)
+      assert.isFalse(after.trail.cookies, call)
+      // A second 403 is not the cookie message either: it says "try again".
+      const again = await press(call, [stale, stale])
+      assert.equal(again.log.sends, 2, call)
+      assert.isFalse(again.trail.cookies, call)
+      assert.equal(guestMeaning(call, stale), 'retry', call)
+    }
+  })
+
+  test('T-UI-075 only the code FORBIDDEN is the stale page: SHOP_NOT_ACTIVE is the shop', async ({
+    assert,
+  }) => {
+    const shop = refusal('SHOP_NOT_ACTIVE')
+    for (const call of ['send', 'start', 'start_guest'] as GuestWrite[]) {
+      const result = await press(call, [shop, 'ok'])
+      assert.equal(result.log.sends, 1, call)
+      assert.equal(result.log.refreshes, 0, call)
+      assert.equal(result.thrown, shop)
+    }
+  })
+
+  test('T-UI-075 a read after a 403 that fails gives the 403 back, which says "try again"', async ({
+    assert,
+  }) => {
+    for (const call of ['start_guest', 'send', 'request_code', 'verify_code'] as GuestWrite[]) {
+      const result = await press(call, [stale, 'ok'], { refresh: [false] })
+      assert.equal(result.log.sends, 1, call)
+      assert.equal(result.log.refreshes, 1, call)
+      assert.equal(result.thrown, stale, call)
+      assert.isFalse(result.trail.cookies, call)
+      assert.equal(guestMeaning(call, stale), 'retry', call)
+    }
+  })
+
+  test('T-UI-075 no press sends a request more than twice, whatever mix of 401 and 403 comes back', async ({
+    assert,
+  }) => {
+    const answers: Answer[] = [
+      unauthenticated,
+      stale,
+      refusal('SHOP_NOT_ACTIVE'),
+      refusal('INTERNAL'),
+      'offline',
+      'ok',
+    ]
+    const calls: GuestWrite[] = ['start_guest', 'start', 'send', 'request_code', 'verify_code']
+    let presses = 0
+    for (const call of calls) {
+      for (const first of answers) {
+        for (const second of answers) {
+          for (const third of answers) {
+            const result = await press(call, [first, second, third])
+            presses += 1
+            const mix = `${call}: ${[first, second, third].map(label).join(', ')}`
+            assert.isAtMost(result.log.sends, 2, mix)
+            assert.isAtMost(result.log.refreshes, 1, mix)
+          }
+        }
+      }
+    }
+    assert.equal(presses, calls.length * answers.length ** 3)
+  })
+
+  test('T-UI-075 an error that is no answer (the network) is not sent again', async ({
+    assert,
+  }) => {
+    for (const call of ['start_guest', 'request_code', 'send'] as GuestWrite[]) {
+      const result = await press(call, ['offline', 'ok'])
+      assert.equal(result.log.sends, 1, call)
+      assert.instanceOf(result.thrown, Error)
+    }
+  })
+
+  test('T-UI-075 nothing is sent again once the window is closed', async ({ assert }) => {
+    const result = await press('start_guest', [unauthenticated, 'ok'], { stopAfter: 1 })
+    assert.equal(result.log.sends, 1)
+    assert.equal(result.thrown, unauthenticated)
+    const stopped = await press('send', [stale, 'ok'], { stopAfter: 1 })
+    assert.equal(stopped.log.sends, 1)
+  })
+})
+
+test.group('T-UI-075 a first message sent again after a lost answer', () => {
+  const tooMany = refusal('RATE_LIMITED')
+
+  test('T-UI-075 a 429 to a start sent for the first time shows its wait at once', async ({
+    assert,
+  }) => {
+    const result = await press('start_guest', [tooMany, 'ok'])
+    assert.equal(result.log.sends, 1)
+    assert.deepEqual(result.log.waits, [])
+    assert.equal(result.thrown, tooMany)
+  })
+
+  test('T-UI-075 a 429 to a start that was sent before and got no answer is sent again after 5 seconds', async ({
+    assert,
+  }) => {
+    const result = await press('start_guest', [tooMany, 'ok'], { unanswered: true })
+    assert.deepEqual(result.data, OK_DATA)
+    assert.equal(result.log.sends, 2)
+    assert.deepEqual(result.log.waits, [START_REPEAT_WAIT_MS])
+    assert.equal(START_REPEAT_WAIT_MS, 5000)
+  })
+
+  test('T-UI-075 it goes at most three times more, and then the wait of the last 429 shows', async ({
+    assert,
+  }) => {
+    const result = await press('start_guest', [tooMany], { unanswered: true })
+    assert.equal(START_REPEATS, 3)
+    assert.equal(result.log.sends, 1 + START_REPEATS)
+    assert.deepEqual(result.log.waits, [5000, 5000, 5000])
+    assert.equal(result.thrown, tooMany)
+  })
+
+  test('T-UI-075 only a start with `guest` is sent again after a 429', async ({ assert }) => {
+    for (const call of ['start', 'send', 'request_code', 'verify_code'] as GuestWrite[]) {
+      const result = await press(call, [tooMany, 'ok'], { unanswered: true })
+      assert.equal(result.log.sends, 1, call)
+      assert.deepEqual(result.log.waits, [], call)
+    }
+  })
+
+  test('T-UI-075 the repeat is the same request, and a 401 after it is still mended once', async ({
+    assert,
+  }) => {
+    const result = await press('start_guest', [tooMany, unauthenticated, 'ok'], {
+      unanswered: true,
+    })
+    assert.deepEqual(result.data, OK_DATA)
+    assert.equal(result.log.sends, 3)
+  })
+})
+
+test.group('T-UI-075 the thread of a guest window', () => {
+  const message = (id: string): ChatMessage => ({
+    id,
+    side: 'customer',
+    kind: 'message',
+    body: id,
+    item: null,
+    created_at: '2026-12-20T05:00:00.000Z',
+  })
+  const open = { messages: [message('old-1'), message('old-2')], older: null }
+
+  test('T-UI-075 a start that answers with the open conversation joins the thread', ({
+    assert,
+  }) => {
+    const thread = startedThread(open, 'c-1', 'c-1', message('new'))
+    assert.deepEqual(
+      thread.messages.map((item) => item.id),
+      ['new', 'old-1', 'old-2']
+    )
+    assert.isNull(thread.older)
+    // With no conversation open, the first message is the thread.
+    const first = startedThread(EMPTY_THREAD, null, 'c-1', message('new'))
+    assert.deepEqual(
+      first.messages.map((item) => item.id),
+      ['new']
+    )
+  })
+
+  test('T-UI-075 a start that answers with another conversation replaces the thread, never joins it', ({
+    assert,
+  }) => {
+    const thread = startedThread(open, 'c-1', 'c-2', message('new'))
+    assert.deepEqual(
+      thread.messages.map((item) => item.id),
+      ['new']
+    )
+    assert.isUndefined(thread.older)
+  })
+
+  test('T-UI-075 a guest window with a conversation reads it again when its tab is shown, a signed-in one does not', ({
+    assert,
+  }) => {
+    assert.isTrue(readsOnShow({ signedIn: false, hasConversation: true }))
+    assert.isFalse(readsOnShow({ signedIn: false, hasConversation: false }))
+    assert.isFalse(readsOnShow({ signedIn: true, hasConversation: true }))
+    assert.isFalse(readsOnShow({ signedIn: true, hasConversation: false }))
+  })
+})
+
+// ---- the sources --------------------------------------------------------------------------------
+
+const root = fileURLToPath(new URL('../../../inertia/', import.meta.url))
+const shared = fileURLToPath(new URL('../../../shared/', import.meta.url))
+const lang = fileURLToPath(new URL('../../../resources/lang/en/', import.meta.url))
+
+const withoutComments = (source: string) =>
+  source
+    .replaceAll(/\{\/\*[\s\S]*?\*\/\}/g, '')
+    .replaceAll(/(?<=^|[\s{(])\/\*[\s\S]*?\*\//gm, '')
+    .replaceAll(/^\s*\/\/.*$/gm, '')
+
+const read = (path: string) => withoutComments(readFileSync(root + path, 'utf8'))
+const readShared = (path: string) => withoutComments(readFileSync(shared + path, 'utf8'))
+const chatCatalog = () =>
+  JSON.parse(readFileSync(`${lang}chat.json`, 'utf8')) as Record<string, string>
+
+function sourceFiles(dir: string, files: string[] = []): string[] {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) sourceFiles(path, files)
+    else if (/\.tsx?$/.test(entry.name)) files.push(path)
+  }
+  return files
+}
+
+test.group('T-UI-075 the words of the steps', () => {
+  test('T-UI-075 the words are the approved ones', ({ assert }) => {
+    const chat = chatCatalog()
+    const words: Record<string, string> = {
+      'guest.continue': 'Chatted with us before? Continue that chat',
+      'guest.back': 'Back',
+      'guest.heading': 'Where should the reply go?',
+      'guest.name': 'Your name',
+      'guest.name_rule': 'Enter your name, up to {max} characters.',
+      'guest.email': 'Your email',
+      'guest.email_help': 'The shop sees your name, never your email.',
+      'guest.email_rule': 'Enter an email address, like name@example.com.',
+      'guest.age': "I'm 18 or older",
+      'guest.age_rule': 'Confirm that you are 18 or older to send your message.',
+      'guest.check_email':
+        'Is {email} right? Whoever reads email at that address can open this chat.',
+      'guest.send': 'Send message',
+      'guest.sending': 'Sending…',
+      'guest.accept': 'By sending you accept the',
+      'guest.accept_link': 'privacy notice',
+      'guest.have_account': 'Have an account?',
+      'guest.sign_in': 'Sign in',
+      'guest.cookies':
+        'Your browser is blocking cookies, and chat needs one to keep your chat open on this device. Allow cookies for this site, then try again.',
+      'guest.signed_in': "You're signed in on this browser now. Reload the page to go on.",
+      'guest.reload': 'Reload the page',
+      'guest.lost':
+        "This chat isn't open on this device any more. If you have an account, sign in to find it. Or continue it with a code, or send your message to start a new one.",
+      'guest.lost_row':
+        "This chat isn't open on this device any more. If you have an account, sign in to find it, or continue it with a code.",
+      'guest.not_for_sale':
+        "This product isn't for sale any more, so you can't ask about it here. Ask {shop} from another product's page.",
+      'guest.order_lost':
+        "We can't take a question about this order here now. Look the order up again to ask from its page.",
+      'guest.order_link': 'Track an order',
+      'guest.no_chat':
+        'There is no chat with {shop} under this email. Send your question to start one.',
+      'code.email_heading': 'Continue an earlier chat',
+      'code.email_body':
+        "Enter the email you used for your chat. If there are chats under it, we'll send a 6-digit code that opens them on this device.",
+      'code.email_help':
+        'This device opens the chats of one email at a time. A new email takes the place of the last one.',
+      'code.send': 'Send code',
+      'code.sending': 'Sending…',
+      'code.have_code': 'I already have a code',
+      'code.heading': 'Enter the code',
+      'code.body':
+        "If you've chatted with us using this email, we've sent a code to {email}. It works for 10 minutes.",
+      'code.have_body':
+        'Enter the newest code you asked for on this device. We emailed it to {email}.',
+      'code.field': '6-digit code',
+      'code.help': 'Use the newest email if you asked more than once.',
+      'code.rule': 'Enter the 6 digits from the email.',
+      'code.incorrect': "That code didn't work. Use the newest email, or ask for a new code.",
+      'code.open': 'Open my chats',
+      'code.opening': 'Checking…',
+      'code.again': 'Send a new code',
+      'code.sent_again':
+        "If you've chatted with us using this email, we've sent a new code. Use the newest email.",
+      'code.gone': "This code can't be used here any more. Ask for a new one.",
+      'code.failed': "That didn't work. Check your connection and try again.",
+      'code.no_chat_row': 'There are no chats with {shop} under this email.',
+      'mine.sign_in': 'Chats in your account show once you sign in.',
+    }
+    for (const [key, text] of Object.entries(words)) assert.equal(chat[key], text, key)
+  })
+
+  test('T-UI-075 no text of the guest steps says that an answer comes by email', ({ assert }) => {
+    const chat = chatCatalog()
+    const steps = Object.entries(chat).filter(([key]) => /^(guest|code|mine)\./.test(key))
+    assert.isAtLeast(steps.length, 40)
+    for (const [key, text] of steps) {
+      assert.notMatch(
+        text,
+        /\b(answer|answers|reply|replies|response|message|messages)\b[^.?]{0,60}\b(emailed|by email|to your email|in your inbox|to your inbox)\b/i,
+        key
+      )
+      assert.notMatch(
+        text,
+        /\b(notify|notification|email you|emails you|we will email|we'll email)\b/i,
+        key
+      )
+    }
+    // The chat says "the answer shows up here", never "by email".
+    assert.equal(chat['thread.empty'], 'Ask {shop} a question. The answer shows up here.')
+  })
+
+  test('T-UI-075 the lost chat names the account first, with the link "Sign in"', ({ assert }) => {
+    const chat = chatCatalog()
+    assert.match(chat['guest.lost'], /any more\. If you have an account, sign in to find it\./)
+    assert.match(chat['guest.lost_row'], /any more\. If you have an account, sign in to find it/)
+    const chatWindow = read('components/chat/chat_window.tsx')
+    // The lost words come with the link, in a window of the question and in one of a row.
+    assert.match(
+      chatWindow,
+      /chat\.notice === 'lost' \|\| chat\.notice === 'lost_row'\s*\?\s*\(\s*<SignInLink returnTo=\{returnTo\} onFollow=\{onFollow\} \/>/
+    )
+  })
+})
+
+test.group('T-UI-075 the wiring of the steps', () => {
+  test('T-UI-075 the steps are in the window own dialog, in the window chunk, and no second dialog opens', ({
+    assert,
+  }) => {
+    const chatWindow = read('components/chat/chat_window.tsx')
+    assert.match(
+      chatWindow,
+      /^import \{ GuestDetails \} from '~\/components\/chat\/guest_details'$/m
+    )
+    assert.match(
+      chatWindow,
+      /^import \{ ContinueChat \} from '~\/components\/chat\/continue_chat'$/m
+    )
+    assert.include(chatWindow, '<GuestDetails')
+    assert.include(chatWindow, '<ContinueChat')
+    // Both are drawn inside `Conversation`, under the one `SheetContent` and its header.
+    assert.equal(chatWindow.match(/<SheetContent\b/g)?.length, 1)
+    assert.isBelow(chatWindow.indexOf('<SheetContent'), chatWindow.indexOf('<GuestDetails'))
+    assert.isBelow(chatWindow.indexOf('<SheetContent'), chatWindow.indexOf('<ContinueChat'))
+    for (const path of [
+      'components/chat/guest_details.tsx',
+      'components/chat/continue_chat.tsx',
+      'components/chat/guest_links.tsx',
+    ]) {
+      assert.notMatch(
+        read(path),
+        /components\/ui\/(dialog|sheet|alert-dialog|drawer|popover)|confirm_dialog|<Dialog\b|<Sheet\b/,
+        path
+      )
+    }
+  })
+
+  test('T-UI-075 the steps load with the window on its first press, and with no page', ({
+    assert,
+  }) => {
+    const launcher = read('components/chat/chat_launcher.tsx')
+    // The launcher knows the unsent text by a type only, which costs no code.
+    assert.notMatch(
+      launcher,
+      /^import (?!type )[^\n]*(guest_details|continue_chat|guest_chat|guest_links|@tanstack\/react-form)/m
+    )
+    assert.include(launcher, "import('~/components/chat/chat_window')")
+    // Only the window imports the steps statically; a page that wants `ContinueChat` loads it on a press.
+    const importers: string[] = []
+    for (const path of sourceFiles(root)) {
+      const source = withoutComments(readFileSync(path, 'utf8'))
+      if (/^import [^\n]*from '~\/components\/chat\/(guest_details|continue_chat)'/m.test(source)) {
+        importers.push(path.slice(root.length))
+      }
+    }
+    assert.deepEqual(importers, ['components/chat/chat_window.tsx'])
+  })
+
+  test('T-UI-075 each step heading takes focus when it shows', ({ assert }) => {
+    for (const path of ['components/chat/guest_details.tsx', 'components/chat/continue_chat.tsx']) {
+      const source = read(path)
+      assert.match(source, /<h3 ref=\{heading\} tabIndex=\{-1\}/, path)
+      assert.match(source, /heading\.current\?\.focus\(\)/, path)
+    }
+    // Continue has two headings, one for each of its forms.
+    const cont = read('components/chat/continue_chat.tsx')
+    assert.equal(cont.match(/<h3 ref=\{heading\} tabIndex=\{-1\}/g)?.length, 2)
+    assert.equal(cont.match(/heading\.current\?\.focus\(\)/g)?.length, 2)
+  })
+
+  test('T-UI-075 back at the question the message field has the focus, or the text that took its place', ({
+    assert,
+  }) => {
+    const chatWindow = read('components/chat/chat_window.tsx')
+    assert.include(chatWindow, 'noteTakesFocusAfterStep({')
+    assert.include(chatWindow, 'field.current?.focus()')
+    assert.include(chatWindow, `querySelector<HTMLElement>('[tabindex="-1"]')?.focus()`)
+  })
+
+  test('T-UI-075 the hook follows no channel before a conversation exists, nor once it is gone', ({
+    assert,
+  }) => {
+    const hook = read('hooks/use_chat_conversation.ts')
+    assert.match(hook, /conversationId === null \|\| phase === 'signed_out'\s*\? null/)
+    assert.include(hook, "following: phase !== 'signed_out' && conversationId !== null")
+    // A chat that is gone drops its conversation, so the channel and the timer let go.
+    assert.match(hook, /const dropChat = useCallback\(/)
+    assert.match(hook, /openId\.current = null[\s\S]{0,200}setConversation\(null\)/)
+    // A read that was on its way does not bring a dropped chat back.
+    assert.include(hook, 'openId.current !== id')
+  })
+
+  test('T-UI-075 a guest window with a conversation reads it when its tab is shown, whatever its channel', ({
+    assert,
+  }) => {
+    const hook = read('hooks/use_chat_conversation.ts')
+    // A listener of its own: `useLiveChannel` reads on `visibilitychange` in the state `failed` only.
+    assert.include(hook, 'wasVisible')
+    assert.match(
+      hook,
+      /readsOnShow\(\{ signedIn, hasConversation: openId\.current !== null \}\)\) \{\s*void refreshNewest\(\)/
+    )
+    // A start answered with another conversation clears the thread first (`withNewest` merges).
+    assert.include(hook, 'startedThread(current, previous, started, message)')
+  })
+
+  test('T-UI-075 Back, Escape and the close button: Escape is the steps, and Back waits', ({
+    assert,
+  }) => {
+    const chatWindow = read('components/chat/chat_window.tsx')
+    assert.match(
+      chatWindow,
+      /onEscapeKeyDown=\{\(event\) => \{\s*if \(escapeRef\.current\?\.\(\)\) event\.preventDefault\(\)/
+    )
+    const steps = read('hooks/use_guest_steps.ts')
+    assert.include(steps, 'escapeTakenByStep(')
+    assert.match(steps, /go\(\{ type: 'back', busy \}\)/)
+    assert.include(
+      read('hooks/use_chat_conversation.ts'),
+      'useGuestSteps(mutation.pending || codeBusy)'
+    )
+    // "Back" is `aria-disabled` while a request runs, as the buttons with a wait are.
+    const links = read('components/chat/guest_links.tsx')
+    assert.match(links, /aria-disabled=\{busy \|\| undefined\}/)
+    assert.match(links, /if \(!busy\) onBack\(\)/)
+    // The close button is the dialog's own and is not tied to a request.
+    assert.include(chatWindow, '<SheetClose asChild>')
+  })
+
+  test('T-UI-075 each button has its own wait, and a 401 never visits the sign-in page', ({
+    assert,
+  }) => {
+    const cont = read('components/chat/continue_chat.tsx')
+    assert.equal(cont.match(/useApiMutation\(\{ signInOnUnauthenticated: false \}\)/g)?.length, 2)
+    assert.include(cont, 'ask.run(pressed.run)')
+    assert.include(cont, 'open.run(pressed.run)')
+    assert.include(
+      read('hooks/use_chat_conversation.ts'),
+      'useApiMutation({ signInOnUnauthenticated: false })'
+    )
+    // "I already have a code" sends nothing, so it waits for no 429, and stays usable during one.
+    assert.match(
+      cont,
+      /<Button[^>]*aria-disabled=\{pending \|\| undefined\}[^>]*onClick=\{haveCode\}[^>]*>\s*\{t\('chat\.code\.have_code'\)\}/
+    )
+    assert.notMatch(cont, /function haveCode\(\) \{[^}]*retryIn/)
+  })
+
+  test('T-UI-075 the press that repeats a request is inside the send the mutation is given', ({
+    assert,
+  }) => {
+    const hook = read('hooks/use_chat_conversation.ts')
+    assert.equal(hook.match(/mutation\.run\(pressed \? pressed\.run : request\)/g)?.length, 2)
+    assert.include(hook, "guestPress({ call: 'send'")
+    assert.match(hook, /const call: GuestWrite = details === null \? 'start' : 'start_guest'/)
+    assert.match(
+      read('components/chat/continue_chat.tsx'),
+      /call: 'request_code'[\s\S]*call: 'verify_code'/
+    )
+  })
+
+  test('T-UI-075 a notice above a button is a role="alert", and the steps of the question are read out politely', ({
+    assert,
+  }) => {
+    // `FailureAlert` is the one notice above a button, in step 2 and in steps 3 and 4.
+    assert.match(read('components/chat/guest_links.tsx'), /<div role="alert"/)
+    for (const path of ['components/chat/guest_details.tsx', 'components/chat/continue_chat.tsx']) {
+      assert.include(read(path), '<FailureAlert', path)
+    }
+    // "A new code was asked for" is a status line that is there before its text is.
+    assert.match(
+      read('components/chat/continue_chat.tsx'),
+      /<p role="status" className="text-sm">\s*\{sentAgain/
+    )
+    // The notices of the question sit in the message list's `role="log"`, which reads them out.
+    const chatWindow = read('components/chat/chat_window.tsx')
+    const from = chatWindow.indexOf('<MessageList')
+    const to = chatWindow.indexOf('</MessageList>')
+    assert.isBelow(from, chatWindow.indexOf('emptyText(chat.notice'))
+    assert.isAbove(to, chatWindow.indexOf('emptyText(chat.notice'))
+    assert.include(read('components/chat/message_list.tsx'), 'role="log"')
+  })
+
+  test('T-UI-075 ContinueChat is told where it is, and only the window shows the sign-in line', ({
+    assert,
+  }) => {
+    const cont = read('components/chat/continue_chat.tsx')
+    assert.match(cont, /place\.where === 'window'/)
+    assert.include(cont, "t('chat.mine.sign_in')")
+    assert.match(cont, /\| \{ where: 'messages' \}/)
+    // The window says it is the window, and hands the link what a plain click needs.
+    assert.include(
+      read('components/chat/chat_window.tsx'),
+      "place={{ where: 'window', returnTo, onFollow }}"
+    )
+    // The link follows a plain click only, as the window's sign-in links do.
+    assert.match(
+      read('components/chat/guest_links.tsx'),
+      /onClick=\{\(event\) => \{\s*if \(!plainClick\(event\)\) return\s*event\.preventDefault\(\)\s*onFollow\(href\)/
+    )
+  })
+
+  test('T-UI-075 a product that is not for sale and an order that takes no question take the composer place', ({
+    assert,
+  }) => {
+    const chatWindow = read('components/chat/chat_window.tsx')
+    assert.include(chatWindow, "t('chat.guest.not_for_sale', { shop })")
+    assert.include(chatWindow, "{t('chat.guest.order_lost')}")
+    assert.include(chatWindow, '<TrackLink onFollow={onFollow} />')
+    assert.match(chatWindow, /chat\.closed === 'order_lost'/)
+  })
+
+  test('T-UI-075 in a signed-in customer window, `required` on `guest` reads as signed out', ({
+    assert,
+  }) => {
+    const hook = read('hooks/use_chat_conversation.ts')
+    assert.match(
+      hook,
+      /call === 'start' && requiresGuest\(outcome\.problem\)\) \{\s*setPhase\('signed_out'\)/
+    )
+    // A signed-in customer's writes are not pressed: the 403 rule is a guest's.
+    assert.match(hook, /const pressed = signedIn\s*\? null\s*: guestPress\(/)
+  })
+
+  test('T-UI-075 the first list answers before anything can be sent, for a guest too', ({
+    assert,
+  }) => {
+    const hook = read('hooks/use_chat_conversation.ts')
+    // The window starts loading whoever the customer is; the composer shows once it has answered.
+    assert.include(hook, "useState<ChatPhase>('loading')")
+    assert.notInclude(hook, "signedIn ? 'loading' : 'signed_out'")
+    assert.notMatch(hook, /if \(!signedIn\) return\s*\n\s*const abort/)
+    assert.match(read('components/chat/chat_window.tsx'), /chat\.phase === 'loading'/)
+    // A guest's first list is `first_list`, whose 401 is "no chats yet".
+    assert.include(hook, "guestMeaning(first ? 'first_list' : 'read', outcome.problem)")
+  })
+
+  test('T-UI-075 the launcher keeps the unsent question with its ID while the page stays open', ({
+    assert,
+  }) => {
+    const launcher = read('components/chat/chat_launcher.tsx')
+    assert.match(launcher, /const unsent = useRef<Held \| null>\(null\)/)
+    assert.include(launcher, 'held: unsent.current')
+    assert.include(launcher, 'onHold={keep}')
+    const hook = read('hooks/use_chat_conversation.ts')
+    assert.include(hook, 'heldOf(draft, ')
+    assert.include(hook, 'held?.attempt')
+    assert.include(hook, "useState(held?.text ?? '')")
+  })
+
+  test('T-UI-075 nothing writes a name, an email, a question or a code to storage or a log', ({
+    assert,
+  }) => {
+    const sources = [
+      read('components/chat/guest_details.tsx'),
+      read('components/chat/continue_chat.tsx'),
+      read('components/chat/guest_links.tsx'),
+      read('components/chat/chat_window.tsx'),
+      read('components/chat/chat_launcher.tsx'),
+      read('hooks/use_chat_conversation.ts'),
+      read('hooks/use_guest_steps.ts'),
+      read('lib/guest_press.ts'),
+      readShared('ui/guest_chat.ts'),
+    ]
+    for (const source of sources) {
+      assert.notMatch(
+        source,
+        /localStorage|sessionStorage|indexedDB|document\.cookie|window\.name|useRemember|\bconsole\.|\blogger\b|setItem\(|history\.(pushState|replaceState)|cookieStore/
+      )
+    }
+  })
+
+  test('T-UI-075 the rules are pure: no React, no page, no request in `guest_chat.ts`', ({
+    assert,
+  }) => {
+    const source = readShared('ui/guest_chat.ts')
+    const imports = [...source.matchAll(/\bfrom '([^']+)'/g)].map((match) => match[1])
+    assert.isAtLeast(imports.length, 2)
+    for (const path of imports) assert.match(path, /^\.\//, path)
+    assert.notMatch(source, /\bwindow\b|\bdocument\b|\bfetch\(|setTimeout|Date\.now|crypto\./)
+  })
+})

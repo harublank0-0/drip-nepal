@@ -3,12 +3,20 @@ import { usePage } from '@inertiajs/react'
 import { XIcon } from 'lucide-react'
 import type { Data } from '@generated/data'
 import { entryKey, plainClick, type ChatEntry } from '@shared/ui/chat_thread'
-import { useChatConversation } from '~/hooks/use_chat_conversation'
+import { noteTakesFocusAfterStep, type Held } from '@shared/ui/guest_chat'
+import {
+  useChatConversation,
+  type ChatClosed,
+  type GuestNotice,
+} from '~/hooks/use_chat_conversation'
 import { t } from '~/lib/chat_text'
 import { Button } from '~/components/ui/button'
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle } from '~/components/ui/sheet'
 import { Skeleton } from '~/components/ui/skeleton'
 import { Composer } from '~/components/chat/composer'
+import { ContinueChat } from '~/components/chat/continue_chat'
+import { GuestDetails } from '~/components/chat/guest_details'
+import { ContinueLink, SignInLink, TrackLink } from '~/components/chat/guest_links'
 import { ItemCard } from '~/components/chat/item_card'
 import { MessageList } from '~/components/chat/message_list'
 
@@ -27,16 +35,28 @@ import { MessageList } from '~/components/chat/message_list'
  *
  * Its states: loading; empty (a new chat: the composer, and what the question is about); signed
  * out ("Sign in to chat with {shop name}", with sign-in and sign-up links that come back to the
- * page; chat part C3 puts the guest's sheet here); a failed read with "Try again"; chat paused
+ * page, for a page whose user's session has ended); a failed read with "Try again"; chat paused
  * and a shop that is not `active` (the messages stay, the composer is a note); a failed send
  * ("Not sent. Try again", the text kept). What it reads, writes and follows is
  * `useChatConversation`.
+ *
+ * On a page without a user the window is a guest's (chat part C3; docs/08 §3.1 "The guest's steps
+ * in the chat window"; T-UI-075): the composer shows first, "Send" with no conversation opens
+ * step 2 (`GuestDetails`) and "Chatted with us before? Continue that chat" steps 3 and 4
+ * (`ContinueChat`). Each step takes the place of the messages and the composer in this same
+ * dialog, under the same header, and its heading takes the focus. In steps 2 to 4 Escape is the
+ * steps' (it goes one step back, or waits for a request on its way), registered by `Conversation`
+ * for the dialog to ask first; anywhere else it closes the window. The unsent question and its
+ * `client_message_id` go to the launcher (`held`, `onHold`) and come back with it.
  */
 export type ChatWindowProps = {
   entry: ChatEntry
   // The site's origin and the page's own address (path and query), read when the window opened.
   origin: string
   returnTo: string
+  // The text typed and not sent that the launcher kept from an earlier window, and where this one keeps its own.
+  held: Held | null
+  onHold: (held: Held | null) => void
   onDismiss: () => void
   onFollow: (href: string) => void
   restoreFocus: () => void
@@ -46,12 +66,16 @@ export default function ChatWindow({
   entry,
   origin,
   returnTo,
+  held,
+  onHold,
   onDismiss,
   onFollow,
   restoreFocus,
 }: ChatWindowProps) {
   const signedIn = Boolean(usePage<Data.SharedProps>().props.user)
   const heading = useRef<HTMLHeadingElement>(null)
+  // A guest's step takes Escape before the dialog does; the conversation below registers how.
+  const escapeRef = useRef<(() => boolean) | null>(null)
   return (
     <Sheet
       open
@@ -72,6 +96,9 @@ export default function ChatWindow({
           restoreFocus()
         }}
         onInteractOutside={(event) => event.preventDefault()}
+        onEscapeKeyDown={(event) => {
+          if (escapeRef.current?.()) event.preventDefault()
+        }}
         className="data-[side=right]:md:max-w-[28rem] data-[side=right]:sm:max-w-none data-[side=right]:h-dvh data-[side=right]:w-full data-[side=right]:border-l-0 data-[side=right]:md:border-l gap-0 p-0 data-[side=right]:md:w-[28rem]"
       >
         <SheetHeader className="h-14 shrink-0 flex-row items-center justify-between gap-2 border-b py-0 pr-2 pl-4">
@@ -89,10 +116,13 @@ export default function ChatWindow({
           key={entryKey(entry)}
           entry={entry}
           signedIn={signedIn}
+          held={held}
+          onHold={onHold}
           origin={origin}
           returnTo={returnTo}
           onFollow={onFollow}
           heading={heading}
+          escapeRef={escapeRef}
         />
       </SheetContent>
     </Sheet>
@@ -104,24 +134,51 @@ const NOTE = {
   shop_inactive: 'chat.composer.shop_inactive',
 } as const
 
+// What takes the composer's place, as a text; an order that takes no question has a block of its own.
+function closedNote(closed: ChatClosed | null, shop: string): string | null {
+  if (closed === null || closed === 'order_lost') return null
+  if (closed === 'not_for_sale') return t('chat.guest.not_for_sale', { shop })
+  return t(NOTE[closed])
+}
+
+// What the empty chat says: a new chat, or why a guest's chat is not here (it sits in the message list's `role="log"`, so it is read out).
+function emptyText(notice: GuestNotice | null, shop: string): string {
+  if (notice === 'lost') return t('chat.guest.lost')
+  if (notice === 'lost_row') return t('chat.guest.lost_row')
+  if (notice === 'no_chat') return t('chat.guest.no_chat', { shop })
+  if (notice === 'no_chat_row') return t('chat.code.no_chat_row', { shop })
+  return t('chat.thread.empty', { shop })
+}
+
 function Conversation({
   entry,
   signedIn,
+  held,
+  onHold,
   origin,
   returnTo,
   onFollow,
   heading,
+  escapeRef,
 }: {
   entry: ChatEntry
   signedIn: boolean
+  held: Held | null
+  onHold: (held: Held | null) => void
   origin: string
   returnTo: string
   onFollow: (href: string) => void
   heading: RefObject<HTMLHeadingElement | null>
+  escapeRef: RefObject<(() => boolean) | null>
 }) {
-  const chat = useChatConversation(entry, signedIn)
+  const chat = useChatConversation(entry, { signedIn, held, onHold })
+  const { guest } = chat
   const field = useRef<HTMLTextAreaElement>(null)
   const focused = useRef(false)
+  // The composer, or the text in its place: where the focus goes when a step leaves one behind.
+  const footer = useRef<HTMLDivElement>(null)
+  const lastStep = useRef(guest.step)
+  const wantsField = useRef(false)
 
   // Once the chat can take a message, focus moves from the heading to the field, if it is still there.
   const canWrite = chat.phase === 'ready' && chat.closed === null
@@ -131,6 +188,32 @@ function Conversation({
     const active = document.activeElement
     if (active === heading.current || active === document.body) field.current?.focus()
   }, [canWrite, heading])
+
+  // Escape belongs to the steps 2 to 4: the dialog asks for it first (`onEscapeKeyDown`).
+  useEffect(() => {
+    escapeRef.current = guest.escape
+    return () => {
+      escapeRef.current = null
+    }
+  })
+
+  // Back at the question (after Back, the first message or the right code) the step that had the
+  // focus is gone: the message field has it again, or the text that took the composer's place.
+  useEffect(() => {
+    const from = lastStep.current
+    lastStep.current = guest.step
+    if (guest.step === 'question' && from !== 'question') {
+      if (noteTakesFocusAfterStep({ from, to: guest.step, note: chat.closed !== null })) {
+        footer.current?.querySelector<HTMLElement>('[tabindex="-1"]')?.focus()
+      } else {
+        wantsField.current = true
+      }
+    }
+    if (wantsField.current && canWrite && guest.step === 'question') {
+      wantsField.current = false
+      field.current?.focus()
+    }
+  }, [guest.step, chat.closed, canWrite])
 
   async function send() {
     if (await chat.send()) field.current?.focus()
@@ -201,6 +284,51 @@ function Conversation({
     )
   }
 
+  if (guest.step === 'details') {
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <GuestDetails
+          kept={guest.kept}
+          onKeep={(change) => guest.go({ type: 'type', change })}
+          pending={chat.pending}
+          retryIn={chat.retryIn}
+          failure={chat.startFailure}
+          busy={guest.busy}
+          onBack={guest.back}
+          onContinue={() => guest.go({ type: 'continue' })}
+          onSubmit={chat.startWithGuest}
+          signIn={{ returnTo, onFollow }}
+        />
+      </div>
+    )
+  }
+
+  if (guest.step === 'email' || guest.step === 'code') {
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <ContinueChat
+          step={guest.step}
+          codeKind={guest.codeKind}
+          email={guest.kept.email}
+          onEmail={(email) => guest.go({ type: 'type', change: { email } })}
+          place={{ where: 'window', returnTo, onFollow }}
+          shopSlug={entry.shopSlug}
+          checkOpened={chat.chatIsThere}
+          onAsked={() => guest.go({ type: 'asked' })}
+          onHaveCode={() => guest.go({ type: 'have_code' })}
+          onUnusable={() => guest.go({ type: 'to_email' })}
+          onVerified={() => void chat.openedByCode()}
+          onBack={guest.back}
+          onBusy={chat.setCodeBusy}
+        />
+      </div>
+    )
+  }
+
+  // A window opened from a row of `/messages` has no question to send: it has no composer when its chat is gone.
+  const rowGone = chat.notice === 'lost_row' || chat.notice === 'no_chat_row'
+  const note = closedNote(chat.closed, entry.shopName)
+
   return (
     <>
       <MessageList
@@ -221,9 +349,19 @@ function Conversation({
           </div>
         ) : null}
         {chat.messages.length === 0 ? (
-          <p className="text-muted-foreground py-4 text-center text-sm">
-            {t('chat.thread.empty', { shop: entry.shopName })}
-          </p>
+          <div className="flex flex-col items-center gap-1 py-4 text-center">
+            <p className="text-muted-foreground text-sm">
+              {emptyText(chat.notice, entry.shopName)}
+            </p>
+            {chat.isGuest ? (
+              <>
+                {chat.notice === 'lost' || chat.notice === 'lost_row' ? (
+                  <SignInLink returnTo={returnTo} onFollow={onFollow} />
+                ) : null}
+                <ContinueLink onClick={() => guest.go({ type: 'continue' })} />
+              </>
+            ) : null}
+          </div>
         ) : null}
       </MessageList>
       {chat.refreshFailed ? (
@@ -237,17 +375,30 @@ function Conversation({
           </Button>
         </div>
       ) : null}
-      <Composer
-        value={chat.draft}
-        onChange={chat.setDraft}
-        onSend={() => void send()}
-        label={t('chat.composer.label', { shop: entry.shopName })}
-        note={chat.closed === null ? null : t(NOTE[chat.closed])}
-        pending={chat.pending}
-        failed={chat.sendFailed}
-        retryIn={chat.retryIn}
-        inputRef={field}
-      />
+      {rowGone ? null : (
+        <div ref={footer} className="contents">
+          {chat.closed === 'order_lost' ? (
+            <div className="space-y-1 border-t p-4">
+              <p tabIndex={-1} role="status" className="text-sm outline-none">
+                {t('chat.guest.order_lost')}
+              </p>
+              <TrackLink onFollow={onFollow} />
+            </div>
+          ) : (
+            <Composer
+              value={chat.draft}
+              onChange={chat.setDraft}
+              onSend={() => void send()}
+              label={t('chat.composer.label', { shop: entry.shopName })}
+              note={note}
+              pending={chat.pending}
+              failed={chat.sendFailed}
+              retryIn={chat.retryIn}
+              inputRef={field}
+            />
+          )}
+        </div>
+      )}
     </>
   )
 }
