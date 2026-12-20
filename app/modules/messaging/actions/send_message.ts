@@ -52,6 +52,8 @@ export type SendMessageCommand = {
   conversationId: string
   clientMessageId: string
   body: string
+  // The request that made the call, for the check of a reply email (docs/09 §7.4).
+  requestId?: string | null
 }
 
 export async function sendMessage(
@@ -92,6 +94,7 @@ export async function sendMessage(
       authorUserId: customer.kind === 'user' ? customer.userId : null,
       clientMessageId: command.clientMessageId,
       body: command.body,
+      requestId: command.requestId,
     })
     return answer(written.messageId, written.created)
   })

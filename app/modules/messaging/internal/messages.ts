@@ -1,7 +1,9 @@
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import type { MessageAuthorSide } from '#modules/messaging/domain/vocabularies'
+import { WAITING_DELAY_SECONDS } from '#modules/messaging/domain/waiting_email'
 import { conversationChannel, shopInboxChannel } from '#modules/messaging/queries'
+import { sendJob } from '#modules/platform/jobs'
 import { broadcastAfterCommit } from '#modules/platform/live'
 
 /*
@@ -27,6 +29,14 @@ import { broadcastAfterCommit } from '#modules/platform/live'
  * that the microseconds survive (a JavaScript time keeps milliseconds), and
  * registers the `message` signal on both channels (docs/07 §4.5). The signal
  * holds IDs only, never the text.
+ *
+ * A new message also sends the check of a reply email for the other side, the side to tell
+ * (`messaging.message_waiting`, docs/06 §13.8 "Reply emails"; chat part C4), to run after the wait
+ * of [Assumption A-73]. The queue is `stately` and the key names the conversation and that side,
+ * so while a check waits the send is refused and returns null, which is expected and no error:
+ * the waiting check covers this message too. The row lock above is held, so the key adds no new
+ * wait (docs/03 §9 "Queue policies"). The job holds IDs only. A retry and an item card, which
+ * does not come through here, send none.
  */
 
 // The statements are fixed text, one per side: no column name is ever built from a value.
@@ -51,6 +61,8 @@ export type NewMessage = {
   authorUserId: string | null
   clientMessageId: string
   body: string
+  // The request that wrote it, for the check's envelope (docs/09 §7.4).
+  requestId?: string | null
 }
 
 export async function appendMessage(
@@ -98,6 +110,18 @@ export async function appendMessage(
   }
 
   await trx.rawQuery(MOVE_TIMES[message.side], [row.id, conversation.id])
+  const toTell = message.side === 'customer' ? 'shop' : 'customer'
+  await sendJob(
+    trx,
+    'messaging.message_waiting',
+    {
+      conversation_id: conversation.id,
+      side: toTell,
+      request_id: message.requestId ?? null,
+      causation_id: null,
+    },
+    { singletonKey: `${conversation.id}:${toTell}`, startAfter: WAITING_DELAY_SECONDS }
+  )
   const signal = { type: 'message', conversation_id: conversation.id, message_id: row.id }
   broadcastAfterCommit(trx, shopInboxChannel(locked.shop_id), signal)
   broadcastAfterCommit(trx, conversationChannel(conversation.id), signal)

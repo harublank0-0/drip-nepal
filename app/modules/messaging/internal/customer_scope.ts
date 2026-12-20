@@ -28,7 +28,10 @@ import type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
  * `started_visitor_id` before it writes there. The browser that started it loses it. The start and
  * the send call `takeOverConversation` in the transaction that holds the conversation's row,
  * after the checks that may refuse them and before the message, so a read, a read mark, a retry
- * and a refused write take nothing over.
+ * and a refused write take nothing over. The same `UPDATE` marks the conversation as proved
+ * (`guest_email_proved_at`, docs/07 §4.6 "What proves a guest's address"; chat part C4): the
+ * browser has shown that it holds the address, which the take-over means and a stranger's browser
+ * cannot do. It keeps an earlier mark.
  */
 export function whereCustomer(query: ChainableContract, customer: ChatCustomer, alias?: string) {
   const column = (name: string) => (alias ? `${alias}.${name}` : name)
@@ -61,7 +64,8 @@ export async function takeOverConversation(
   if (customer.kind !== 'guest' || customer.verifiedEmail === null) return
   const query = trx.from('conversations').where('id', conversationId)
   whereCustomer(query, customer)
-  await query
-    .whereRaw('started_visitor_id IS DISTINCT FROM ?', [customer.visitorId])
-    .update({ started_visitor_id: customer.visitorId })
+  await query.whereRaw('started_visitor_id IS DISTINCT FROM ?', [customer.visitorId]).update({
+    started_visitor_id: customer.visitorId,
+    guest_email_proved_at: trx.knexRawQuery('COALESCE(guest_email_proved_at, now())'),
+  })
 }

@@ -16,7 +16,8 @@ import { MIGRATOR_CONNECTION } from '#tests/support/database'
  * `jobs:install` creates the queues of `JOB_QUEUES` with the 03 §9
  * settings (the two `notifications.*` queues, which carry `token_enc`, are
  * checked here, and the first `stately` queue, `orders.cod_outcome_reminder`,
- * R1-S part 6e-ii), and `ensureQueues` can run again over existing queues, also
+ * R1-S part 6e-ii, and the second, `messaging.message_waiting`, chat part C4),
+ * and `ensureQueues` can run again over existing queues, also
  * for a queue that sets nothing but the defaults; a queue that exists with
  * another policy stops it, since pg-boss cannot change a policy. The queues are
  * written to `pgboss.queue` for real, so the probe queues are deleted afterwards.
@@ -113,6 +114,22 @@ test.group('T-ARCH-004 the schema step creates the application queues', (group) 
       retry_backoff: true,
       dead_letter: 'dlq.orders.cod_outcome_reminder',
     })
+  })
+
+  test('T-ARCH-004 messaging.message_waiting is the second stately queue, with the 03 §9 retries and its dead-letter queue (chat part C4)', async ({
+    assert,
+  }) => {
+    const result = await db.rawQuery(
+      `SELECT policy, retry_limit, retry_backoff, dead_letter FROM ${JOB_SCHEMA}.queue WHERE name = ?`,
+      ['messaging.message_waiting']
+    )
+    assert.deepEqual(result.rows[0], {
+      policy: 'stately',
+      retry_limit: 3,
+      retry_backoff: true,
+      dead_letter: 'dlq.messaging.message_waiting',
+    })
+    assert.isDefined(await queueRow('dlq.messaging.message_waiting'))
   })
 
   test('T-ARCH-004 a queue made with another policy stops the step, either way', async ({

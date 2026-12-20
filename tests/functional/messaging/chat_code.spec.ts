@@ -52,7 +52,9 @@ import { setShopStatus } from '#tests/support/shops'
  *   the members; the fourth request for an address in an hour, the eleventh in 24 hours and the
  *   eleventh of a network in an hour, 429 with and without chats.
  * - T-SEC-047, a try: the right code renews the cookie and opens every guest conversation under
- *   the address in that browser, and no account's; another address verified later replaces the
+ *   the address in that browser, and no account's, and marks each as proved (chat part C4, a wrong
+ *   code marks none; the limit that this ends is tests/functional/messaging/message_waiting.spec.ts);
+ *   another address verified later replaces the
  *   first; one same 422 for a wrong, an expired, a used, a replaced and an exhausted code, another
  *   browser's and another email's, and in a browser that asked for none; the fifth wrong try ends
  *   the code; a malformed code is no try; no known browser is 401 and sets no cookie.
@@ -655,6 +657,51 @@ test.group('T-SEC-047 verifyChatCode', (group) => {
     }
     // The other browsers did not gain anything: the first still reads only its own.
     assert.deepEqual(await listIds(first), [here.id])
+  })
+
+  test('T-SEC-047 the right code marks every guest conversation under the address as proved, and a wrong one marks none, nor a chat of another address or an account’s (chat part C4)', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const email = freshEmail()
+    const sita = await chatGuest()
+    const starter = await chatGuest()
+    const here = await guestChat(shop.id, { started_visitor_id: starter.id, guest_email: email })
+    const closed = await guestChat(shop.id, { started_visitor_id: null, guest_email: email })
+    const elsewhere = await guestChat(shop.id, {
+      started_visitor_id: sita.id,
+      guest_email: freshEmail(),
+    })
+    const { user } = await customer()
+    const account = await insertConversation(shop.id, { customer_user_id: user.id })
+    const provedAt = (conversationId: string) =>
+      db
+        .from('conversations')
+        .where('id', conversationId)
+        .firstOrFail()
+        .then((row) => row.guest_email_proved_at as Date | null)
+
+    assert.equal(await statusOf(ask(sita, email)), 202)
+    const live = await liveCodeOf(sita.id)
+    const code = await codeInJob(live.id)
+
+    // A wrong code proves nothing.
+    assert.equal(await statusOf(verify(sita, email, wrongOf(code))), 422)
+    for (const chat of [here, closed, elsewhere, account]) {
+      assert.isNull(await provedAt(chat.id))
+    }
+
+    const entered = await verify(sita, email, code)
+    assert.equal(entered.status, 200, entered.text)
+    assert.isNotNull(await provedAt(here.id))
+    assert.isNotNull(await provedAt(closed.id))
+    // Another address's chat and an account's are not under this address.
+    assert.isNull(await provedAt(elsewhere.id))
+    assert.isNull(await provedAt(account.id))
+
+    // A chat that somebody starts later under the address begins unproved.
+    const later = await guestChat(shop.id, { started_visitor_id: starter.id, guest_email: email })
+    assert.isNull(await provedAt(later.id))
   })
 
   test('T-SEC-047 an address verified later replaces the first, and the chats under the first that other browsers started then answer 404', async ({

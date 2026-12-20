@@ -11,6 +11,11 @@ import type {
   MessageAuthorSide,
   MessageKind,
 } from '#modules/messaging/domain/vocabularies'
+import {
+  CUSTOMER_UNREAD_SQL,
+  LATEST_CARD_JOIN,
+  SHOP_UNREAD_SQL,
+} from '#modules/messaging/internal/conversation_sql'
 import { whereCustomer } from '#modules/messaging/internal/customer_scope'
 import { chatOrderCards, type ChatOrderCard } from '#modules/orders/queries'
 import { shopMay } from '#modules/shops/permissions'
@@ -393,34 +398,19 @@ export async function conversationMessages(
 }
 
 /*
- * The two reads of a conversation's list rows that both sides' lists share. The newest `item` row
- * of the conversation, for its card: a lateral join, one index probe per listed conversation on
- * `conversation_messages_conversation_idx`. And the preview, the newest text message's first 120
- * characters, cut in SQL so that it counts code points as the body's length does. No side
- * differs in either: the shop sees what the customer sees of the thread.
+ * The preview, a list row's newest text message's first 120 characters, cut in SQL so that it counts
+ * code points as the body's length does. No side differs: the shop sees what the customer sees of
+ * the thread. It stays here with the other reads of a message's text, and not in
+ * `internal/conversation_sql.ts`, whose pieces the reply emails use and which therefore names no
+ * `body`. The newest card (`LATEST_CARD_JOIN`) and the two unread rules are there.
  */
-const LATEST_CARD_JOIN = `LEFT JOIN LATERAL (
-         SELECT m.product_id, m.shop_order_id
-           FROM conversation_messages m
-          WHERE m.conversation_id = c.id AND m.kind = 'item'
-          ORDER BY m.created_at DESC, m.id DESC
-          LIMIT 1) card ON true`
-
 const PREVIEW_SQL = `(SELECT left(m.body, 120)
             FROM conversation_messages m
            WHERE m.conversation_id = c.id AND m.kind = 'message'
            ORDER BY m.created_at DESC, m.id DESC
            LIMIT 1) AS preview`
 
-/*
- * A shop message newer than the customer's read mark, or one the customer never read: `unread` in
- * the customer's list (`myConversations`) and the count of the shared `chat` prop
- * (`customerChatSummary`). The two stored times are compared as they are, so the microseconds
- * count. A conversation holds a shop message only once the shop has answered
- * (`last_shop_message_at` is null before).
- */
-const CUSTOMER_UNREAD_SQL = `(c.last_shop_message_at IS NOT NULL
-          AND (c.customer_read_at IS NULL OR c.last_shop_message_at > c.customer_read_at))`
+// `CUSTOMER_UNREAD_SQL` (`internal/conversation_sql.ts`): `unread` here and the count of the shared `chat` prop.
 const CUSTOMER_UNREAD_COLUMN = `${CUSTOMER_UNREAD_SQL} AS unread`
 const CUSTOMER_UNREAD_COUNT = `(count(*) FILTER (WHERE ${CUSTOMER_UNREAD_SQL}))::int AS unread`
 
@@ -565,8 +555,7 @@ export type ShopConversationRow = {
   latestItem: ItemCardSource | null
 }
 
-// A customer message newer than the shop's read mark, or a shop that has not read at all: `unread`, and the `unread` filter.
-const SHOP_UNREAD_SQL = `(c.shop_read_at IS NULL OR c.last_customer_message_at > c.shop_read_at)`
+// `SHOP_UNREAD_SQL` (`internal/conversation_sql.ts`): `unread`, and the `unread` filter.
 const SHOP_UNREAD_COLUMN = `${SHOP_UNREAD_SQL} AS unread`
 
 /*

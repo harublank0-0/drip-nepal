@@ -129,6 +129,8 @@ export type StartConversationCommand = {
   item: ChatItemInput | null
   clientMessageId: string
   body: string
+  // The request that made the call, for the check of a reply email (docs/09 §7.4).
+  requestId?: string | null
 }
 
 export type StartedConversation = {
@@ -339,6 +341,7 @@ async function startInTransaction(
         authorUserId,
         clientMessageId: command.clientMessageId,
         body: command.body,
+        requestId: command.requestId,
       })
       return answer(newest.id, message.messageId, false)
     }
@@ -358,6 +361,9 @@ async function startInTransaction(
         guest_email: contact.email,
         guest_age_confirmed_at: now,
         guest_notice_version: currentLegalVersions().privacy,
+        // A browser that has already verified the typed address starts its chat proved (docs/07 §4.6).
+        guest_email_proved_at:
+          customer.verifiedEmail?.toLowerCase() === contact.email.toLowerCase() ? now : null,
       }
     }
     const inserted = (await trx
@@ -378,6 +384,7 @@ async function startInTransaction(
       authorUserId,
       clientMessageId: command.clientMessageId,
       body: command.body,
+      requestId: command.requestId,
     })
     return answer(conversation.id, message.messageId, true)
   })

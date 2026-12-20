@@ -24,6 +24,7 @@ import {
   verifiedVisitor,
 } from '#tests/support/chat_guests'
 import { call, customer, forgetMade, setSetting, visitor } from '#tests/support/checkout'
+import { useJobBoss } from '#tests/support/jobs'
 import { chatSwitchedOn } from '#tests/support/live'
 import { activeShop } from '#tests/support/listings'
 import { insertConversation, messageValues } from '#tests/support/schema_rows'
@@ -141,6 +142,9 @@ async function scene() {
 }
 
 test.group('T-SEC-046 whose chat it is', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(async () => {
     await setSetting('chat_enabled', true)
   })
@@ -457,8 +461,11 @@ test.group('T-SEC-046 whose chat it is', (group) => {
  * `written_as_guest` reads whether the conversation has an account, a fact about a message that
  * reaches nothing, and the two steps of a sign-in act on the conversations of one browser and of
  * one verified address: the move into the account (`adoptGuestConversations`) and the ordered lock
- * before the browser's row is deleted (`forgetChatVisitor`). A new line that names a column fails
- * here, to be reviewed.
+ * before the browser's row is deleted (`forgetChatVisitor`). Chat part C4 adds the proof by a right
+ * code (`verifyChatCode`: the ordered lock of the chats under the address and their mark), the new
+ * guest chat that starts proved, and the reply email's reads, which are facts about one conversation
+ * or one address and reach none for a caller (`chatRecipient`, `countUnprovedEmails`). A new line
+ * that names a column fails here, to be reviewed.
  *
  * A second pin lists every line of `messaging` that opens the `conversations` table, since a
  * query on it that skips `whereCustomer` or the shop's `shop_id` is the leak this test is for. A
@@ -516,7 +523,17 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       // The insert of a new conversation, an account's or a guest's: values, never a condition.
       'app/modules/messaging/actions/start_conversation.ts: columns = { customer_user_id: customer.userId }',
       'app/modules/messaging/actions/start_conversation.ts: guest_email: contact.email,',
+      // A new guest chat is proved when its browser has already verified the typed address: a value of the insert too.
+      'app/modules/messaging/actions/start_conversation.ts: guest_email_proved_at:',
       'app/modules/messaging/actions/start_conversation.ts: started_visitor_id: customer.visitorId,',
+      // A right code proves the address for the guest chats under it (`verifyChatCode`): the ordered lock of exactly those, then their mark. The caller is the browser that holds the code.
+      'app/modules/messaging/actions/verify_chat_code.ts: WHERE customer_user_id IS NULL AND guest_email = ? ORDER BY id FOR UPDATE`',
+      'app/modules/messaging/actions/verify_chat_code.ts: WHERE id = ANY(?::uuid[]) AND guest_email_proved_at IS NULL`',
+      'app/modules/messaging/actions/verify_chat_code.ts: const PROVE_CHATS = `UPDATE conversations SET guest_email_proved_at = now()',
+      // The reply email's reads, for the check and the two notification jobs (`chatRecipient`, `countUnprovedEmails`): facts about one conversation or one address, with no caller. Nothing of a message is read.
+      'app/modules/messaging/internal/chat_emails.ts: OR customer_user_id = ?::uuid`',
+      'app/modules/messaging/internal/chat_emails.ts: WHERE (customer_user_id IS NULL AND guest_email = ? AND guest_email_proved_at IS NULL)',
+      'app/modules/messaging/internal/chat_emails.ts: const READ_RECIPIENT = `SELECT customer_user_id AS account_id, guest_email AS address, guest_email_proved_at IS NOT NULL AS proved',
       // The shop's list shows the account's name, by a left join: a guest's conversation has none.
       "app/modules/messaging/queries.ts: .leftJoin('users as u', 'u.id', 'c.customer_user_id')",
       // The job of an email code asks whether a conversation without an account has its address (`chatCodeEmail`).
@@ -543,12 +560,23 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       // `startConversation`: the insert of a new conversation, and the newest one through `whereCustomer`.
       "app/modules/messaging/actions/start_conversation.ts: .table('conversations')",
       "app/modules/messaging/actions/start_conversation.ts: const own = trx.from('conversations').where('shop_id', shopId)",
+      // A right code (`verifyChatCode`): the guest conversations under the address, locked in `id` order, and their mark as proved.
+      'app/modules/messaging/actions/verify_chat_code.ts: const LOCK_CHATS_UNDER_ADDRESS = `SELECT id FROM conversations',
+      'app/modules/messaging/actions/verify_chat_code.ts: const PROVE_CHATS = `UPDATE conversations SET guest_email_proved_at = now()',
+      // The recipient of a reply email and the emails already claimed for an address: reads of one conversation by its ID and of one address's sum, for a job that has no caller.
+      'app/modules/messaging/internal/chat_emails.ts: FROM conversations',
+      'app/modules/messaging/internal/chat_emails.ts: FROM conversations WHERE id = ?`',
       // The take-over (`takeOverConversation`): one `UPDATE` of the row the caller has locked, in the same `whereCustomer` scope.
       "app/modules/messaging/internal/customer_scope.ts: const query = trx.from('conversations').where('id', conversationId)",
       // `appendMessage` locks the row the caller found in its own scope, and moves its times.
       "app/modules/messaging/internal/messages.ts: .from('conversations')",
       'app/modules/messaging/internal/messages.ts: customer: `UPDATE conversations c',
       'app/modules/messaging/internal/messages.ts: shop: `UPDATE conversations c',
+      // The check of a reply email (`messaging.message_waiting`): one conversation by its ID under its lock, the statements that say whether its email is due, and its claim. A job has no caller, and none of them reads a message's text.
+      "app/modules/messaging/jobs/message_waiting.ts: .from('conversations')",
+      'app/modules/messaging/jobs/message_waiting.ts: FROM conversations c',
+      'app/modules/messaging/jobs/message_waiting.ts: FROM conversations c',
+      'app/modules/messaging/jobs/message_waiting.ts: const CLAIM_CUSTOMER = `UPDATE conversations',
       // The reads: each takes `whereCustomer` or the shop's `shop_id`, a start's retry lookup and its limits' read among them.
       "app/modules/messaging/queries.ts: .from('conversations as c')",
       "app/modules/messaging/queries.ts: .from('conversations as c')",
@@ -581,6 +609,9 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
 })
 
 test.group('T-SEC-046 who the caller is', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   // Chat is on for the pages' cache too, which the first list reads before it sets a cookie.
   group.each.setup(chatSwitchedOn)
   group.each.teardown(forgetAll)
@@ -937,6 +968,9 @@ test.group('T-SEC-046 who the caller is', (group) => {
 })
 
 test.group('T-SHOP-019 a guest write renews the cookie', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(async () => {
     await setSetting('chat_enabled', true)
   })

@@ -149,6 +149,7 @@ export default class ConversationsController {
         item: startItem(input.entry_point, input.item),
         clientMessageId: input.client_message_id,
         body: input.body,
+        requestId: ctx.request.id() ?? null,
       }
     } else {
       assertKnownObjectMembers(body, 'guest', START_GUEST_MEMBERS)
@@ -166,6 +167,7 @@ export default class ConversationsController {
         item: startItem(input.entry_point, input.item),
         clientMessageId: input.client_message_id,
         body: input.body,
+        requestId: ctx.request.id() ?? null,
       }
     }
 
@@ -196,6 +198,7 @@ export default class ConversationsController {
       conversationId,
       clientMessageId: input.client_message_id,
       body: input.body,
+      requestId: ctx.request.id() ?? null,
     })
     await renewChatCookie(ctx, caller)
     if (result.created) ctx.response.status(201)

@@ -1,0 +1,31 @@
+/*
+ * The pieces of SQL that the lists of conversations and the reply emails share (docs/04a §14.4;
+ * docs/06 §13.8 "Reply emails"; chat part C4), moved here from `queries.ts` unchanged. None of them
+ * reads a message's text: the reads that do stay in `queries.ts`, so nothing that uses this file
+ * can print a message.
+ */
+
+/*
+ * The newest `item` row of the conversation, for its card: a lateral join, one index probe per
+ * listed conversation on `conversation_messages_conversation_idx`. No side differs: the shop sees
+ * what the customer sees of the thread.
+ */
+export const LATEST_CARD_JOIN = `LEFT JOIN LATERAL (
+         SELECT m.product_id, m.shop_order_id
+           FROM conversation_messages m
+          WHERE m.conversation_id = c.id AND m.kind = 'item'
+          ORDER BY m.created_at DESC, m.id DESC
+          LIMIT 1) card ON true`
+
+/*
+ * A shop message newer than the customer's read mark, or one the customer never read: `unread` in
+ * the customer's list (`myConversations`) and the count of the shared `chat` prop
+ * (`customerChatSummary`). The two stored times are compared as they are, so the microseconds
+ * count. A conversation holds a shop message only once the shop has answered
+ * (`last_shop_message_at` is null before).
+ */
+export const CUSTOMER_UNREAD_SQL = `(c.last_shop_message_at IS NOT NULL
+          AND (c.customer_read_at IS NULL OR c.last_shop_message_at > c.customer_read_at))`
+
+// A customer message newer than the shop's read mark, or a shop that has not read at all: `unread`, and the `unread` filter.
+export const SHOP_UNREAD_SQL = `(c.shop_read_at IS NULL OR c.last_customer_message_at > c.shop_read_at)`

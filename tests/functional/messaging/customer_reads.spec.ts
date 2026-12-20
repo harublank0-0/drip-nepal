@@ -14,6 +14,7 @@ import {
   setSetting,
   visitor,
 } from '#tests/support/checkout'
+import { useJobBoss } from '#tests/support/jobs'
 import { activeShop, categoryRow, listed, type Listed, type Shop } from '#tests/support/listings'
 import {
   insertConversation,
@@ -191,6 +192,9 @@ const messageAt = (
 ) => messageValues(conversation, { created_at: createdAt, ...values })
 
 test.group('T-SHOP-016 listMyConversations', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(async () => {
     await setSetting('chat_enabled', true)
   })
@@ -445,6 +449,9 @@ test.group('T-SHOP-016 listMyConversations', (group) => {
 })
 
 test.group('T-SHOP-016 listConversationMessages', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(async () => {
     await setSetting('chat_enabled', true)
   })
@@ -654,6 +661,9 @@ test.group('T-SHOP-016 listConversationMessages', (group) => {
 })
 
 test.group('T-SHOP-016 markConversationRead', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(async () => {
     await setSetting('chat_enabled', true)
   })
@@ -893,6 +903,9 @@ test.group('T-SHOP-016 markConversationRead', (group) => {
 })
 
 test.group('T-SEC-006 another customer’s conversation', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(async () => {
     await setSetting('chat_enabled', true)
   })

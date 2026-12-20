@@ -33,6 +33,8 @@ export type SendShopMessageCommand = {
   conversationId: string
   clientMessageId: string
   body: string
+  // The request that made the call, for the check of a reply email (docs/09 §7.4).
+  requestId?: string | null
 }
 
 export async function sendShopMessage(
@@ -54,6 +56,7 @@ export async function sendShopMessage(
         authorUserId: command.authorUserId,
         clientMessageId: command.clientMessageId,
         body: command.body,
+        requestId: command.requestId,
       }
     )
   })

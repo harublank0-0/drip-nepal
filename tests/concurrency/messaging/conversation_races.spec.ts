@@ -9,6 +9,7 @@ import { sendMessage } from '#modules/messaging/actions/send_message'
 import { startConversation } from '#modules/messaging/actions/start_conversation'
 import { purgeOwnerShop } from '#tests/support/concurrency'
 import { MIGRATOR_CONNECTION } from '#tests/support/database'
+import { useJobBoss } from '#tests/support/jobs'
 import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
 
 /*
@@ -83,7 +84,10 @@ function bothAnswered<T>(
 
 type EntryPoint = 'cart' | 'checkout'
 
-test.group('T-SHOP-015 T-SHOP-121 the chat races', () => {
+test.group('T-SHOP-015 T-SHOP-121 the chat races', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   test('T-SHOP-015 two starts at once for one customer and shop give one conversation, both messages and the first start’s started_from', async ({
     assert,
   }) => {

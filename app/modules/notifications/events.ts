@@ -227,6 +227,40 @@ export type ShopOrderCodReminder = {
   missing: 'collection' | 'delivery'
 }
 
+/*
+ * An answer waits in a chat for the customer, who has not read it (chat part C4; docs/06 §13.8
+ * "Reply emails"; proposed event name): `messaging.message_waiting` claimed the email under the
+ * conversation's row, so the claim and this event are one transaction. `claimed_at` is the
+ * `customer_emailed_at` just stored, as text with its microseconds, and the handlers ask whether it
+ * is still the stored one (an outage sends only the newest email). `last` is true when this claim
+ * is the third of an address that nobody has proved, which the email then says. The payload holds
+ * IDs and times only: the address, the name and the text are read when the handlers run (docs/07
+ * §3.8, 09 §7.2). The event ID is random, since the claim is its own event.
+ */
+export type ChatReplyWaiting = {
+  event: 'chat.reply_waiting'
+  event_id: string
+  conversation_id: string
+  claimed_at: string
+  last: boolean
+}
+
+/*
+ * Customers' messages wait in the chats of a shop (chat part C4): one event for the whole shop,
+ * claimed under the shop's `shop_chat_emails` row, so two chats of one shop give one email. The
+ * payload is as for `chat.reply_waiting`, and names the shop, not a chat: the handlers read which
+ * chats wait.
+ */
+export type ChatMessagesWaiting = {
+  event: 'chat.messages_waiting'
+  event_id: string
+  shop_id: string
+  claimed_at: string
+}
+
+// The events of chat's reply emails, each with its own template (written in chat part C4's task 4).
+export type ChatNotice = ChatReplyWaiting | ChatMessagesWaiting
+
 // The events about a placed order, each with its own template.
 export type OrderNotice =
   | OrderPlaced
@@ -242,7 +276,12 @@ export type OrderNotice =
   | ShopOrderCodReminder
 
 // The events `notifications.dispatch` turns into emails.
-export type NotificationEvent = UserTokenIssued | ChatCodeIssued | AccountNotice | OrderNotice
+export type NotificationEvent =
+  | UserTokenIssued
+  | ChatCodeIssued
+  | ChatNotice
+  | AccountNotice
+  | OrderNotice
 
 /*
  * One `notification_deliveries` row to send (docs/04a §14.3): the row's ID

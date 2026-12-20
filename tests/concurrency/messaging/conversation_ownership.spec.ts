@@ -10,6 +10,7 @@ import { markConversationRead } from '#modules/messaging/actions/mark_read'
 import { sendMessage } from '#modules/messaging/actions/send_message'
 import { commitWhileWaiting, purgeOwnerShop } from '#tests/support/concurrency'
 import { MIGRATOR_CONNECTION } from '#tests/support/database'
+import { useJobBoss } from '#tests/support/jobs'
 import {
   guestMessageValues,
   insertGuestConversation,
@@ -147,7 +148,10 @@ async function raceAgainstGift<T>(round: Round, request: () => Promise<T>) {
   }
 }
 
-test.group('T-SEC-046 a conversation that changes hands while a call waits', () => {
+test.group('T-SEC-046 a conversation that changes hands while a call waits', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
   test('T-SEC-046 a guest’s send that waits on the row while the conversation goes to an account answers 404 and writes nothing', async ({
     assert,
   }) => {
