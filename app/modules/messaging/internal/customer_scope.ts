@@ -99,6 +99,12 @@ export async function takeOverConversation(
  * later end, so an older link pressed after a newer one shortens nothing. The browser's verified
  * email stays as it is, and the conversation stays its starter's: only a message takes it over.
  *
+ * False too when that end has passed already, and then the caller rolls back: the link was valid by
+ * the application's clock, but every read of an opening asks the database's, which may be ahead, or
+ * the press may have waited for the conversation's row past the link's last second. Such an opening
+ * would answer "open" and reach nothing. `clock_timestamp()` is the time of the statement, where
+ * `now()` is the start of the transaction, before that wait.
+ *
  * The press also proves the typed address for this conversation (docs/07 §4.6 "What proves a guest's
  * address"): whoever presses has the email that was sent to it. One that is proved already keeps its
  * time, and its row is not written again.
@@ -106,7 +112,8 @@ export async function takeOverConversation(
 const ADD_OPENING = `INSERT INTO chat_visitor_openings (visitor_id, conversation_id, expires_at)
   VALUES (?, ?, LEAST(?::timestamptz, now() + make_interval(days => ?)))
   ON CONFLICT (visitor_id, conversation_id)
-  DO UPDATE SET expires_at = GREATEST(chat_visitor_openings.expires_at, EXCLUDED.expires_at)`
+  DO UPDATE SET expires_at = GREATEST(chat_visitor_openings.expires_at, EXCLUDED.expires_at)
+  RETURNING chat_visitor_openings.expires_at > clock_timestamp() AS is_open`
 
 const PROVE_CONVERSATION = `UPDATE conversations
      SET guest_email_proved_at = now()
@@ -124,12 +131,13 @@ export async function openConversationTo(
     .select('id')
     .first()
   if (!conversation) return false
-  await trx.rawQuery(ADD_OPENING, [
+  const opening = await trx.rawQuery(ADD_OPENING, [
     input.visitorId,
     conversation.id,
     input.expiresAt,
     CHAT_LINK_DAYS,
   ])
+  if (opening.rows[0].is_open !== true) return false
   await trx.rawQuery(PROVE_CONVERSATION, [conversation.id])
   return true
 }

@@ -83,15 +83,14 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    the row that failed the check, and the start takes the next one newest first. Two starts of
  *    two browsers that share a verified email, or in which links in emails have opened the same
  *    conversations, while a move commits, could in theory deadlock; `withTx` retries the one that
- *    is cancelled, and its second attempt finds neither row. In a
- *    reused conversation a `client_message_id` it already holds returns that first message and
- *    writes nothing, not even a card: the read of step 2 cannot see a first call that has not
- *    committed, so two identical starts at once meet here. Else, for a browser that reaches the
- *    conversation only through the email it has verified or a link in an email, the conversation
- *    becomes this browser's (`takeOverConversation`, 07 §4.6), before anything is written in it;
- *    then the item card goes in before the message, unless the conversation's latest card is the
- *    same product or shop order, and then the message (`appendMessage`: the times, the read mark
- *    and the signals).
+ *    is cancelled, and its second attempt finds neither row. In a reused conversation a
+ *    `client_message_id` it already holds returns that first message and writes nothing, not even
+ *    a card: the read of step 2 cannot see a first call that has not committed, so two identical
+ *    starts at once meet here. Else, for a browser that reaches the conversation only through the
+ *    email it has verified or a link in an email, the conversation becomes this browser's
+ *    (`takeOverConversation`, 07 §4.6), before anything is written in it; then the item card goes
+ *    in before the message, unless the conversation's latest card is the same product or shop
+ *    order, and then the message (`appendMessage`: the times, the read mark and the signals).
  *    Nothing in it takes a second connection: every read uses `trx`.
  * 7. Only a start that creates a conversation for a guest needs `guest` (06 §13.8 "Guests").
  *    Without it a known browser is 422 `required` on `guest`, and a browser whose row this very
@@ -112,7 +111,8 @@ export type ChatItemInput =
   | { type: 'product'; productPublicId: string }
   | { type: 'order'; shopOrderNumber: string }
 
-// A guest browser whose `dn_chat` token no row holds yet: its row is made in the start's transaction.
+// A guest browser whose `dn_chat` token no row holds yet: its row is made in the start's
+// transaction.
 export type NewGuest = { kind: 'new_guest'; tokenHash: Buffer }
 export type StartCustomer = ChatCustomer | NewGuest
 
@@ -179,7 +179,8 @@ async function resolveItem(
   throw new InvariantViolation('the item of a new conversation does not agree with its entry point')
 }
 
-// Whether the conversation's newest card is this product or shop order (a card is a row of kind `item`).
+// Whether the conversation's newest card is this product or shop order (a card is a row of kind
+// `item`).
 async function latestCardIs(trx: TransactionClientContract, conversationId: string, item: ItemRef) {
   const latest: { product_id: string | null; shop_order_id: string | null } | null = await trx
     .from('conversation_messages')
@@ -260,7 +261,8 @@ async function customerIn(
 // The contact a creation needs from a guest, else the refusal of 06 §13.8 "Guests".
 function contactOf(command: StartConversationCommand, rowMade: boolean): GuestContact {
   if (command.guest) return command.guest
-  // A browser that no row named has chatted nowhere: it is not known, so 401, with no row left behind.
+  // A browser that no row named has chatted nowhere: it is not known, so 401, with no row left
+  // behind.
   if (rowMade) throw new DomainError('UNAUTHENTICATED', { detail: 'Please log in to continue.' })
   throw new DomainError('VALIDATION_FAILED', {
     detail: 'Some fields need attention.',
@@ -343,7 +345,8 @@ async function startInTransaction(
         .select('id')
         .first()
       if (repeated) return answer(newest.id, repeated.id, false)
-      // Reached only through its verified email or a link, the conversation becomes this browser's (07 §4.6).
+      // Reached only through its verified email or a link, the conversation becomes this browser's
+      // (07 §4.6).
       await takeOverConversation(trx, newest.id, customer)
       if (item && !(await latestCardIs(trx, newest.id, item))) {
         await addCard(trx, conversation, authorUserId, item)
@@ -373,7 +376,8 @@ async function startInTransaction(
         guest_email: contact.email,
         guest_age_confirmed_at: now,
         guest_notice_version: currentLegalVersions().privacy,
-        // A browser that has already verified the typed address starts its chat proved (docs/07 §4.6).
+        // A browser that has already verified the typed address starts its chat proved (docs/07
+        // §4.6).
         guest_email_proved_at:
           customer.verifiedEmail?.toLowerCase() === contact.email.toLowerCase() ? now : null,
       }

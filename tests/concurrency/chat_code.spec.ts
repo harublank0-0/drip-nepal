@@ -61,6 +61,10 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  *   (04a §14.4) is for.
  * - T-SEC-047, two requests of one browser at once leave one live code and no constraint error, and
  *   two first requests with one cookie that no row holds make one browser row.
+ * - T-SEC-047, what a right code locks, held still (chat part C4): the guest conversations under the
+ *   address that nobody has proved, in `id` order, so a transaction that holds the first of them and
+ *   then asks for the second does not deadlock with it; and none that is proved already, so it does
+ *   not wait for one that is held, and leaves the time of its proof.
  */
 
 type Made = {

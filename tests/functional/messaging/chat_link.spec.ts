@@ -6,7 +6,9 @@ import { hmacKeys } from '#config/crypto'
 import { appUrl } from '#config/storefront'
 import { FACTORY_PASSWORD, UserFactory } from '#database/factories/user_factory'
 import { DomainError } from '#exceptions/domain_error'
+import { openChatLink, type ChatLinkCaller } from '#modules/messaging/actions/open_chat_link'
 import { sendMessage } from '#modules/messaging/actions/send_message'
+import { openConversationTo } from '#modules/messaging/internal/customer_scope'
 import { checkMessageWaiting } from '#modules/messaging/jobs/message_waiting'
 import {
   CHAT_LINK_DAYS,
@@ -15,10 +17,12 @@ import {
   newChatToken,
   signChatLink,
   signStopLink,
+  verifyChatLink,
 } from '#modules/messaging/queries'
 import { JOB_SCHEMA } from '#modules/platform/jobs'
 import { clientNetwork, rateLimiter, rateLimitKey } from '#modules/platform/rate_limits'
 import { resetCheckoutStatusCache } from '#modules/platform/settings'
+import { withTx } from '#modules/platform/tx'
 import { tokenOf } from '#shared/ui/chat_link'
 import { ageChat, guestWrites, shopWrites, takeCheck } from '#tests/support/chat_emails'
 import {
@@ -37,6 +41,7 @@ import {
   withChatCookie,
   type ChatGuest,
 } from '#tests/support/chat_guests'
+import { EMAIL_GAP_WORDS, LINK_LIFE_WORDS } from '#tests/support/chat_words'
 import { customer, forgetMade, visitor } from '#tests/support/checkout'
 import { rowsNow } from '#tests/support/database'
 import { LOG_IN_PATH, forgetKeys, forgetLogin, postJson, type Guest } from '#tests/support/identity'
@@ -77,7 +82,9 @@ import { setShopStatus } from '#tests/support/shops'
  *   the 404 of an unknown ID with nothing written.
  * - T-SEC-048, how long it lasts: to the token's own expiry and never more than `CHAT_LINK_DAYS`
  *   from the press, until a close or a sign-in on that browser, or until the chat moves into an
- *   account; a browser that has written through the link keeps the chat past the expiry.
+ *   account; a browser that has written through the link keeps the chat past the expiry; and a link
+ *   that has ended by the database's clock when it is pressed opens nothing, though the
+ *   application's still takes it.
  * - T-SEC-048, a signed-in press: the account's own chat, or a guest's under its verified email,
  *   which moves in first; for anything else nothing moves.
  * - T-SEC-048, the order of the checks, the limits and the members (T-SEC-003); that a press proves
@@ -591,8 +598,7 @@ const LINK_WORDS = {
     "This chat isn't in the account you're signed in to. Sign out, then open the link in the email again.",
   paused: 'Chat is paused. Try again later.',
   notOpenHeading: "This link doesn't open a chat any more",
-  notOpen:
-    'It may be more than 7 days old. Your chats are under Messages: sign in, or continue with a code sent to your email.',
+  notOpen: `It may be more than ${LINK_LIFE_WORDS} old. Your chats are under Messages: sign in, or continue with a code sent to your email.`,
 }
 
 test.group('T-UI-076 the page of an emailed link in the server HTML', (group) => {
@@ -695,8 +701,7 @@ const stopLink = (target: Parameters<typeof signStopLink>[1]) =>
 const EMAILS_WORDS = {
   onCustomer: (shop: string) => `We email you when ${shop} answers and you haven't read it.`,
   offCustomer: 'Emails about this chat are stopped. The shop can still answer you in the chat.',
-  onShop:
-    "We email the owner and the shop's contact address when messages stay unread, at most once an hour.",
+  onShop: `We email the owner and the shop's contact address when messages stay unread, at most ${EMAIL_GAP_WORDS}.`,
   offShop:
     "Chat emails are stopped for the owner and the shop's contact address. New messages still show in your seller area.",
   keep: 'Keep the email that brought you here if you may want to turn them back on.',
@@ -1266,6 +1271,67 @@ test.group('T-SEC-048 how long a link’s access lasts', (group) => {
     assert.equal(await statusOf(pressAs(reader, linkTo(s.chat.id, older))), 200)
     assert.equal(await expiryOf(reader.id, s.chat.id), wholeSeconds(newer), 'not shortened')
     assert.equal(await countOf('chat_visitor_openings'), 1, 'one row for the pair')
+  })
+
+  // The database's clock at this moment, to the millisecond below.
+  const databaseTime = async () => {
+    const result = await db.rawQuery('SELECT clock_timestamp() AS time')
+    return result.rows[0].time as Date
+  }
+
+  test('T-SEC-048 a link that the application’s clock still takes, and that has ended by the database’s, is the 404 of an expired one and writes nothing, not even a new browser’s row', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    const reader = await chatGuest()
+    // Both clocks are given, so nothing here depends on how fast the test runs: the link ended a
+    // second ago by the database's, and the application's is a minute behind that end.
+    const time = await databaseTime()
+    const ended = new Date(time.getTime() - 1000)
+    const behind = new Date(ended.getTime() - 60_000)
+    const token = linkTo(s.chat.id, ended)
+    const pressLate = (caller: ChatLinkCaller) =>
+      openChatLink({ token, caller }, behind).then(
+        () => 'opened',
+        (reason: unknown) => (reason instanceof DomainError ? reason.problemCode : reason)
+      )
+    const known: ChatLinkCaller = { kind: 'guest', visitorId: reader.id }
+    const tokenHash = chatTokenHash(newChatToken()) as Buffer
+
+    // The control: the application's clock takes this link, so only the database's can refuse it.
+    assert.isNotNull(verifyChatLink(hmacKeys.chatLink.release(), token, behind))
+    const before = await rowsNow()
+    assert.equal(await pressLate(known), 'NOT_FOUND')
+    assert.equal(await pressLate({ kind: 'new_guest', tokenHash }), 'NOT_FOUND')
+    assert.deepEqual(await rowsNow(), before, 'no opening, no proof and no browser’s row')
+
+    // A browser in which a newer link has opened the chat keeps it, to that link's end.
+    const newer = inDays(2)
+    assert.equal(await statusOf(pressAs(reader, linkTo(s.chat.id, newer))), 200)
+    assert.equal(await pressLate(known), 'opened')
+    assert.equal(await expiryOf(reader.id, s.chat.id), wholeSeconds(newer))
+  })
+
+  test('T-SEC-048 a link that ends while the press waits for the chat opens nothing: its end is compared with the time of the statement, not with the start of the transaction', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    const reader = await chatGuest()
+    // After the start of the transaction, which is the test's own, and before the statement below.
+    const end = await databaseTime()
+    const order = await db.rawQuery('SELECT ?::timestamptz > now() AS after_start', [end])
+    assert.isTrue(order.rows[0].after_start, 'the control: the link was valid as it began')
+
+    const opened = await withTx((trx) =>
+      openConversationTo(trx, {
+        conversationId: s.chat.id,
+        visitorId: reader.id,
+        expiresAt: end,
+      })
+    )
+    assert.isFalse(opened)
+    const row = await chatRow(s.chat.id)
+    assert.isNull(row.guest_email_proved_at, 'nothing was proved')
   })
 
   test('T-SEC-048 a token with the right signature whose expiry is years ahead opens for the life of a link from the press, and no longer however often it is pressed', async ({

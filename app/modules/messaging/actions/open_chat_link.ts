@@ -20,15 +20,18 @@ import { withTx } from '#modules/platform/tx'
  *
  * - A guest, in one transaction and in lock order (04a §14.4): the browser's row, made when the
  *   cookie's token has none (a `new_guest`) and locked `FOR KEY SHARE`, else 401 when it is gone;
- *   then the conversation, opened in that browser by `openConversationTo` while it has no account.
- *   The refusal is thrown inside the transaction, so a row made for it is rolled back.
+ *   then the conversation, opened in that browser by `openConversationTo` while it has no account
+ *   and the link has not ended by the database's clock either. The refusal is thrown inside the
+ *   transaction, so a row made for it is rolled back.
  * - A signed-in user: the conversation of their account is theirs already, and nothing is written.
  *   A guest's conversation under their verified email moves into the account first, with every chat
  *   under it, exactly as at their next sign-in (`adoptGuestConversations`, a transaction of its
  *   own). `chatLinkTarget` says which it is, so somebody else's link moves nothing. Nothing is
  *   opened in the browser: for an account's chat only the session gives access.
  *
- * No signal is sent, and nothing is logged: the link leaves this function in no error.
+ * No signal is sent, and nothing is logged: the link leaves this function in no error. `now` is the
+ * application's clock, by which the link is checked first; a test sets it to be behind the
+ * database's.
  */
 
 // The signed-in user, a browser with a row, or one that holds a well-formed token that no row holds yet.
@@ -49,10 +52,11 @@ async function openForUser(conversationId: string, userId: string): Promise<bool
 }
 
 export async function openChatLink(
-  command: OpenChatLinkCommand
+  command: OpenChatLinkCommand,
+  now = new Date()
 ): Promise<{ conversationId: string }> {
   const { token, caller } = command
-  const link = verifyChatLink(hmacKeys.chatLink.release(), token, new Date())
+  const link = verifyChatLink(hmacKeys.chatLink.release(), token, now)
   if (!link) throw new DomainError('NOT_FOUND')
   const { conversationId, expiresAt } = link
 

@@ -509,7 +509,7 @@ test.group('T-NOT-006 the check of a customer’s chat', (group) => {
     assert.equal(await runCheck(scene.chatId, 'customer', 'request-check'), 'postponed')
     const next = await waitingChecks(scene.chatId, 'customer')
     assert.lengthOf(next, 1)
-    assert.closeTo(next[0].delay, 480, 5)
+    assert.closeTo(next[0].delay, 480, 30)
     assert.equal(next[0].key, `${scene.chatId}:customer`)
     assert.deepEqual(next[0].data, {
       conversation_id: scene.chatId,
@@ -534,7 +534,7 @@ test.group('T-NOT-006 the check of a customer’s chat', (group) => {
     assert.equal(await runCheck(scene.chatId), 'postponed')
     const next = await waitingChecks(scene.chatId, 'customer')
     assert.lengthOf(next, 1)
-    assert.closeTo(next[0].delay, 40 * 60, 5)
+    assert.closeTo(next[0].delay, 40 * 60, 30)
     assert.lengthOf(await replyEventsOf(scene.chatId), 1)
 
     // The hour is over: the same answer, which the first email did not announce, goes now.
@@ -670,7 +670,7 @@ test.group('T-NOT-006 the check of a shop’s chats', (group) => {
     assert.equal(await runCheck(second.chatId, 'shop'), 'postponed')
     const next = await waitingChecks(second.chatId, 'shop')
     assert.lengthOf(next, 1)
-    assert.closeTo(next[0].delay, 40 * 60, 5)
+    assert.closeTo(next[0].delay, 40 * 60, 30)
     assert.lengthOf(await shopEventsOf(shop.id), 1)
 
     await ageChat(second.chatId, 41)

@@ -15,6 +15,7 @@ import {
 } from '#shared/ui/chat_link'
 import { createOpenOnce } from '#shared/ui/chat_reads'
 import type { Refusal } from '#shared/ui/guest_chat'
+import { EMAIL_GAP_WORDS, LINK_LIFE_WORDS } from '#tests/support/chat_words'
 
 /*
  * T-UI-076 (docs/08 §3.1 "The pages of chat's emails", §4.3 `ChatLauncher`; docs/09 §13.12 rule
@@ -437,15 +438,13 @@ test.group('T-UI-076 the words of the two pages and of the steps', () => {
       'link.other_account':
         "This chat isn't in the account you're signed in to. Sign out, then open the link in the email again.",
       'link.not_open_heading': "This link doesn't open a chat any more",
-      'link.not_open':
-        'It may be more than 7 days old. Your chats are under Messages: sign in, or continue with a code sent to your email.',
+      'link.not_open': `It may be more than ${LINK_LIFE_WORDS} old. Your chats are under Messages: sign in, or continue with a code sent to your email.`,
       'link.messages': 'Go to Messages',
       'emails.title': 'Chat emails',
       'emails.heading_customer': 'Emails about your chat with {shop}',
       'emails.heading_shop': 'Chat emails for {shop}',
       'emails.on_customer': "We email you when {shop} answers and you haven't read it.",
-      'emails.on_shop':
-        "We email the owner and the shop's contact address when messages stay unread, at most once an hour.",
+      'emails.on_shop': `We email the owner and the shop's contact address when messages stay unread, at most ${EMAIL_GAP_WORDS}.`,
       'emails.off_customer':
         'Emails about this chat are stopped. The shop can still answer you in the chat.',
       'emails.off_shop':
