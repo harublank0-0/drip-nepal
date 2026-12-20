@@ -39,6 +39,19 @@
  *   the chat page and that nobody from DripNepal or a shop will ask for it (`chat.code.keep`),
  *   and that whoever did not ask for it can ignore it. The subject does not hold the code, since
  *   a lock screen shows it.
+ * - `chat.reply_waiting.customer` and `chat.messages_waiting.shop`: chat's two reply emails (06
+ *   §13.8 "Reply emails"; 07 §3.8 "Chat's emailed links", §5.2 rule 6; chat part C4), which say
+ *   that an answer or messages wait and never what they say. The first goes to a customer's
+ *   account or to the address a guest typed: the shop, what the chat's latest card is about (a
+ *   product's title, or only "an order", never its number), a link that opens that chat for
+ *   `CHAT_LINK_DAYS` days, a link that stops the emails, and for a guest also that the link opens
+ *   the chat for whoever has it and what to do for somebody who asked the shop nothing; the last
+ *   email that an unproved address may get also says that no other follows. The second goes to
+ *   the shop's owner and contact address: how many chats wait, the newest of them
+ *   (`SHOP_EMAIL_CHATS_MAX`) by the name the Messages page shows ("(guest)" after a guest's, "A
+ *   guest" for a typed name that looks like a link, an address or a number) and what each is
+ *   about, a link to the unread chats, and a link that stops the shop's chat emails. Both links are signed when the email is rendered and depend on the event
+ *   alone, so a retry renders the same email; both emails name their stop link in `List-Unsubscribe`.
  * - `order.placed.customer`: the "order placed" email of `placeOrder` (01
  *   AC-FR-NOT-002-1; R1-S part 4f-iii), one for the whole order, grouped by
  *   shop: each shop's lines, delivery fee, total (the cash to pay at the door
@@ -91,6 +104,8 @@ export const EMAIL_TEMPLATES = [
   'identity.mfa_enabled',
   'identity.deletion_requested',
   'chat.code',
+  'chat.reply_waiting.customer',
+  'chat.messages_waiting.shop',
   'order.placed.customer',
   'shop_order.placed.shop',
   'shop_order.accepted.customer',

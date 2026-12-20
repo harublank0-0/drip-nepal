@@ -1,0 +1,67 @@
+{{--
+  chat.reply_waiting.customer, the HTML part (docs/09 §11.2): the email that says a shop's answer
+  waits in a chat (docs/07 §3.8 "Chat's emailed links"; docs/06 §13.8 "Reply emails"; chat part
+  C4). It holds the shop, what the chat is about (a product's title, or only "an order", never
+  its number, or nothing), the button that opens the chat, how many days the link works, and the
+  link that stops these emails. A guest's also says that the link opens the chat for whoever has
+  it, and what to do for somebody who asked the shop nothing. The last email that an address
+  nobody has proved may get says that no other follows. It holds no word of a message, no name a
+  guest typed and no order number. Every value is printed escaped. Values: `t`, `shop`, `about`
+  (`product`, `order` or `none`), `productTitle` for a product, `link` and `stopLink` (signed when the
+  email is rendered), `days`, `guest` for a guest's, and `last` (`guest` or `account`) for the
+  email that says no other follows.
+--}}
+@component('emails/layouts/html', {
+  t: t,
+  title: t('emails.chat.reply_waiting.customer.subject', { shop: shop }),
+  footer: t('emails.chat.reply_waiting.customer.footer', { shop: shop }),
+})
+  <p style="margin: 0 0 16px;">
+    @if(about === 'product')
+      {{
+        t('emails.chat.reply_waiting.customer.intro_product', {
+          shop: shop,
+          title: productTitle,
+        })
+      }}
+    @elseif(about === 'order')
+      {{ t('emails.chat.reply_waiting.customer.intro_order', { shop: shop }) }}
+    @else
+      {{ t('emails.chat.reply_waiting.customer.intro_none', { shop: shop }) }}
+    @end
+  </p>
+  <p style="margin: 0 0 16px;">{{ t('emails.chat.reply_waiting.customer.where') }}</p>
+  <p style="margin: 16px 0;">
+    <a
+      href="{{ link }}"
+      style="display: inline-block; padding: 12px 20px; border-radius: 6px; background-color: #18181b; color: #ffffff; font-weight: bold; text-decoration: none;"
+    >
+      {{ t('emails.chat.reply_waiting.customer.action') }}
+    </a>
+  </p>
+  <p style="margin: 0 0 16px; color: #52525b; font-size: 14px; word-break: break-all;">
+    {{ t('emails.chat.reply_waiting.customer.link_hint') }}
+    <br />
+    {{ link }}
+  </p>
+  <p style="margin: 0 0 16px;">
+    {{ t('emails.chat.reply_waiting.customer.expiry', { days: days }) }}
+  </p>
+  @if(guest)
+    <p style="margin: 0 0 16px;">{{ t('emails.chat.reply_waiting.customer.only') }}</p>
+    <p style="margin: 0 0 16px;">
+      {{ t('emails.chat.reply_waiting.customer.not_yours', { shop: shop }) }}
+    </p>
+  @end
+  @if(last === 'guest')
+    <p style="margin: 0 0 16px;">{{ t('emails.chat.reply_waiting.customer.last') }}</p>
+  @elseif(last === 'account')
+    <p style="margin: 0 0 16px;">{{ t('emails.chat.reply_waiting.customer.last_account') }}</p>
+  @end
+
+  <p style="margin: 0; color: #52525b; font-size: 14px; word-break: break-all;">
+    <a href="{{ stopLink }}" style="color: #52525b;">
+      {{ t('emails.chat.reply_waiting.customer.stop') }}
+    </a>
+  </p>
+@end

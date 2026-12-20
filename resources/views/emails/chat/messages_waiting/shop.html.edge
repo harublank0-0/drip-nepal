@@ -1,0 +1,79 @@
+{{--
+  chat.messages_waiting.shop, the HTML part (docs/09 §11.2): the email that says customers' messages
+  wait in a shop's chats (docs/07 §5.2 rule 6; docs/06 §13.8 "Reply emails"; chat part C4), to the
+  shop's owner and contact address. It says how many chats are unread and lists the newest of
+  them, each by the name the shop's Messages page shows and by what its latest card is about: a
+  product's title or a shop order's number. A guest's name has "(guest)" after it, and a guest
+  whose typed name looks like a link, an address or a number has an empty `name`, which prints as
+  "A guest". It holds no word of a message and nothing else of a customer. Every value is printed
+  escaped. Values: `t`, `shop`, `count`, `chats` (each a `kind` of `product`, `order` or `none`, a
+  `name`, `guest` as 1 or 0, and `title` or `number`), `more` when more chats wait than are listed,
+  `link` (the shop's unread chats) and `stopLink` (signed when the email is rendered).
+--}}
+@component('emails/layouts/html', {
+  t: t,
+  title: t('emails.chat.messages_waiting.shop.subject', { count: count }),
+  footer: t('emails.chat.messages_waiting.shop.footer', { shop: shop }),
+})
+  <p style="margin: 0 0 16px;">
+    {{
+      t('emails.chat.messages_waiting.shop.intro', {
+        shop: shop,
+        count: count,
+      })
+    }}
+  </p>
+  <ul style="margin: 0 0 16px; padding-left: 20px;">
+    @each(chat in chats)
+      @let(who = chat.guest
+        ? chat.name
+          ? t('emails.chat.messages_waiting.shop.guest_name', { name: chat.name })
+          : t('emails.chat.messages_waiting.shop.guest_unnamed')
+        : chat.name)
+      <li style="margin: 0 0 4px;">
+        @if(chat.kind === 'product')
+          {{
+            t('emails.chat.messages_waiting.shop.chat_product', {
+              name: who,
+              title: chat.title,
+            })
+          }}
+        @elseif(chat.kind === 'order')
+          {{
+            t('emails.chat.messages_waiting.shop.chat_order', {
+              name: who,
+              number: chat.number,
+            })
+          }}
+        @else
+          {{ t('emails.chat.messages_waiting.shop.chat_none', { name: who }) }}
+        @end
+      </li>
+    @end
+  </ul>
+  @if(more)
+    <p style="margin: 0 0 16px;">
+      {{ t('emails.chat.messages_waiting.shop.more', { more: more }) }}
+    </p>
+  @end
+
+  <p style="margin: 0 0 16px;">{{ t('emails.chat.messages_waiting.shop.where') }}</p>
+  <p style="margin: 16px 0;">
+    <a
+      href="{{ link }}"
+      style="display: inline-block; padding: 12px 20px; border-radius: 6px; background-color: #18181b; color: #ffffff; font-weight: bold; text-decoration: none;"
+    >
+      {{ t('emails.chat.messages_waiting.shop.action') }}
+    </a>
+  </p>
+  <p style="margin: 0 0 16px; color: #52525b; font-size: 14px; word-break: break-all;">
+    {{ t('emails.chat.messages_waiting.shop.link_hint') }}
+    <br />
+    {{ link }}
+  </p>
+  <p style="margin: 0; color: #52525b; font-size: 14px; word-break: break-all;">
+    <a href="{{ stopLink }}" style="color: #52525b;">
+      {{ t('emails.chat.messages_waiting.shop.stop', { shop: shop }) }}
+    </a>
+  </p>
+@end

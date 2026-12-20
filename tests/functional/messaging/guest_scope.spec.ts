@@ -464,8 +464,9 @@ test.group('T-SEC-046 whose chat it is', (group) => {
  * before the browser's row is deleted (`forgetChatVisitor`). Chat part C4 adds the proof by a right
  * code (`verifyChatCode`: the ordered lock of the chats under the address and their mark), the new
  * guest chat that starts proved, and the reply email's reads, which are facts about one conversation
- * or one address and reach none for a caller (`chatRecipient`, `countUnprovedEmails`). A new line
- * that names a column fails here, to be reviewed.
+ * or one address and reach none for a caller (`chatRecipient`, `countUnprovedEmails`), and the shop's
+ * list of waiting chats, which reads an account's name by the same left join (`messagesWaitingEmail`).
+ * A new line that names a column fails here, to be reviewed.
  *
  * A second pin lists every line of `messaging` that opens the `conversations` table, since a
  * query on it that skips `whereCustomer` or the shop's `shop_id` is the leak this test is for. A
@@ -530,6 +531,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/modules/messaging/actions/verify_chat_code.ts: WHERE customer_user_id IS NULL AND guest_email = ? AND guest_email_proved_at IS NULL',
       'app/modules/messaging/actions/verify_chat_code.ts: const PROVE_CHATS = `UPDATE conversations SET guest_email_proved_at = now() WHERE id = ANY(?::uuid[])`',
       // The reply email's reads, for the check and the two notification jobs (`chatRecipient`, `countUnprovedEmails`): facts about one conversation or one address, with no caller. Nothing of a message is read.
+      // The shop's email reads the account's name of each waiting chat by a left join, as the shop's list does (`messagesWaitingEmail`): the shop's scope, its `shop_id`, is in the same statement.
+      'app/modules/messaging/internal/chat_emails.ts: LEFT JOIN users u ON u.id = c.customer_user_id',
       'app/modules/messaging/internal/chat_emails.ts: OR customer_user_id = ?::uuid`',
       'app/modules/messaging/internal/chat_emails.ts: WHERE (customer_user_id IS NULL AND guest_email = ? AND guest_email_proved_at IS NULL)',
       'app/modules/messaging/internal/chat_emails.ts: const READ_RECIPIENT = `SELECT customer_user_id AS account_id, guest_email AS address, guest_email_proved_at IS NOT NULL AS proved',
@@ -565,6 +568,9 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       // The recipient of a reply email and the emails already claimed for an address: reads of one conversation by its ID and of one address's sum, for a job that has no caller.
       'app/modules/messaging/internal/chat_emails.ts: FROM conversations',
       'app/modules/messaging/internal/chat_emails.ts: FROM conversations WHERE id = ?`',
+      // The two reads of the notification jobs, which ask whether an email still waits (`replyWaitingEmail`: one conversation by its ID; `messagesWaitingEmail`: the unread chats of one shop by its `shop_id`). A job has no caller, and neither reads a message's text.
+      'app/modules/messaging/internal/chat_emails.ts: FROM conversations c',
+      'app/modules/messaging/internal/chat_emails.ts: FROM conversations c',
       // The take-over (`takeOverConversation`): one `UPDATE` of the row the caller has locked, in the same `whereCustomer` scope.
       "app/modules/messaging/internal/customer_scope.ts: const query = trx.from('conversations').where('id', conversationId)",
       // `appendMessage` locks the row the caller found in its own scope, and moves its times.

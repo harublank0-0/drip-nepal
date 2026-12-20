@@ -18,6 +18,13 @@ import { renderEmail, type EmailValues } from '#modules/notifications/internal/r
  * The chat code's email (T-SEC-047, chat part C3) is rendered here with a code that holds markup; what
  * it says, and that its subject does not hold the code, is tests/functional/notifications/chat_code_email.spec.ts.
  *
+ * The two reply emails of chat (`chat.reply_waiting.customer` and `chat.messages_waiting.shop`, T-SEC-014
+ * and T-NOT-007, chat part C4) are rendered with a shop name, a product's title, a typed name and
+ * both links that hold markup or an apostrophe, in each of the shapes the templates have: a
+ * product, an order or no card, a guest's or an account's, the line that says no other email
+ * follows in its two wordings, and the shop's chats of each kind, named or not, with "more".
+ * What they say, from real messages, is tests/functional/notifications/chat_waiting_emails.spec.ts.
+ *
  * T-UI-034, the email case of the message catalogs (docs/08 §11.8): where
  * the UI renders a missing key, an email whose subject is missing from the
  * catalog throws, so no email goes out with `emails.<name>.subject` as its
@@ -38,6 +45,31 @@ const MARKUP_LINE = {
 const ORDER_VALUES: Partial<Record<EmailTemplate, EmailValues>> = {
   // A guest's chat code (chat part C3): no link, only the code and how long it works.
   'chat.code': { code: MARKUP, minutes: 10 },
+  // Chat's reply emails (chat part C4): a guest's customer email about a product, the last it may get.
+  'chat.reply_waiting.customer': {
+    shop: MARKUP,
+    about: 'product',
+    productTitle: MARKUP,
+    link: MARKUP,
+    stopLink: MARKUP,
+    days: 7,
+    guest: 1,
+    last: 'guest',
+  },
+  // The shop's email: a named guest's chat about a product, an account's about an order, and one chat
+  // that a typed name made unnamed, with more waiting than listed.
+  'chat.messages_waiting.shop': {
+    shop: MARKUP,
+    count: 4,
+    chats: [
+      { kind: 'product', name: MARKUP, guest: 1, title: MARKUP },
+      { kind: 'order', name: MARKUP, guest: 0, number: MARKUP },
+      { kind: 'none', name: '', guest: 1 },
+    ],
+    more: 1,
+    link: MARKUP,
+    stopLink: MARKUP,
+  },
   'order.placed.customer': {
     number: 'DN-ABC1234',
     trackUrl: MARKUP,
@@ -166,6 +198,9 @@ const APOSTROPHES: Partial<Record<EmailTemplate, string>> = {
   'shop_order.cancelled.shop': "there's",
   'shop_order.cancellation_requested.shop': "Don't",
   'shop_order.cancellation_declined.customer': "couldn't",
+  // "We don't put messages in emails." and "Messages aren't put in emails." are always printed.
+  'chat.reply_waiting.customer': "don't",
+  'chat.messages_waiting.shop': "aren't",
 }
 
 test.group('T-SEC-014 email templates escape HTML and keep plain text raw', () => {
@@ -195,6 +230,119 @@ test.group('T-SEC-014 email templates escape HTML and keep plain text raw', () =
         assert.notMatch(part, /\bemails\.[a-z_]+\.[a-z_.]+/, 'a catalog key left unrendered')
       }
     })
+})
+
+// Every shape of the two reply emails that the dataset above does not render: all values hold markup.
+const REPLY_SHAPES: {
+  label: string
+  values: EmailValues
+  includes: string[]
+  excludes: string[]
+}[] = [
+  {
+    label: 'a guest’s about an order, no last line',
+    values: {
+      shop: MARKUP,
+      about: 'order',
+      link: MARKUP,
+      stopLink: MARKUP,
+      days: 7,
+      guest: 1,
+    },
+    includes: ['answered you about an order.', 'whoever has it', 'typed your address by mistake'],
+    excludes: ['We won’t email you again', "We won't email you again"],
+  },
+  {
+    label: 'an account’s with no card, the last it may get',
+    values: {
+      shop: MARKUP,
+      about: 'none',
+      link: MARKUP,
+      stopLink: MARKUP,
+      days: 1,
+      last: 'account',
+    },
+    includes: [
+      'answered you.',
+      'The link works for 1 day.',
+      "We won't email you again about your chats until you confirm your email address.",
+    ],
+    excludes: ['whoever has it', 'typed your address by mistake', 'about this chat until you open'],
+  },
+]
+
+const SHOP_SHAPES: {
+  label: string
+  values: EmailValues
+  includes: string[]
+  excludes: string[]
+}[] = [
+  {
+    label: 'one unread chat, an order and an unnamed guest',
+    values: {
+      shop: MARKUP,
+      count: 1,
+      chats: [{ kind: 'order', name: '', guest: 1, number: 'DN-ABC1234-1' }],
+      link: MARKUP,
+      stopLink: MARKUP,
+    },
+    includes: ['1 unread chat.', 'A guest about order DN-ABC1234-1'],
+    excludes: ['(guest)', ' more chat'],
+  },
+  {
+    label: 'a named guest with no card, and more waiting',
+    values: {
+      shop: MARKUP,
+      count: 3,
+      chats: [{ kind: 'none', name: MARKUP, guest: 1 }],
+      more: 2,
+      link: MARKUP,
+      stopLink: MARKUP,
+    },
+    includes: ['3 unread chats.', `${MARKUP} (guest)`, 'and 2 more chats'],
+    excludes: ['(guest) about'],
+  },
+]
+
+test.group('T-SEC-014 the reply emails of chat in every shape', () => {
+  test('T-SEC-014 {label} escapes every value in the HTML part and prints it raw in the text part')
+    .with([
+      ...REPLY_SHAPES.map((shape) => ({
+        template: 'chat.reply_waiting.customer' as const,
+        ...shape,
+      })),
+      ...SHOP_SHAPES.map((shape) => ({
+        template: 'chat.messages_waiting.shop' as const,
+        ...shape,
+      })),
+    ])
+    .run(async ({ assert }, { template, values, includes, excludes }) => {
+      const email = await renderEmail(template, values)
+
+      assert.notInclude(email.html, '<script>')
+      assert.include(email.html, '&lt;script&gt;')
+      assert.include(email.text, MARKUP)
+      for (const entity of ['&lt;', '&gt;', '&quot;', '&#x27;', '&amp;']) {
+        assert.notInclude(email.text, entity)
+      }
+      for (const part of [email.subject, email.html, email.text]) {
+        assert.notMatch(part, /\bemails\.[a-z_]+\.[a-z_.]+/, 'a catalog key left unrendered')
+      }
+      // The words, in the text part, which Edge does not escape.
+      for (const wanted of includes) assert.include(email.text, wanted)
+      for (const unwanted of excludes) assert.notInclude(email.text, unwanted)
+    })
+
+  test('T-SEC-014 the shop’s subject counts and the customer’s names the shop, and neither holds a typed name', async ({
+    assert,
+  }) => {
+    const shop = await renderEmail('chat.messages_waiting.shop', SHOP_SHAPES[1].values)
+    assert.equal(shop.subject, '3 unread chats in your shop')
+    const one = await renderEmail('chat.messages_waiting.shop', SHOP_SHAPES[0].values)
+    assert.equal(one.subject, '1 unread chat in your shop')
+    const customer = await renderEmail('chat.reply_waiting.customer', REPLY_SHAPES[0].values)
+    assert.equal(customer.subject, `${MARKUP} answered you on DripNepal`)
+  })
 })
 
 test.group('T-UI-034 email subjects come from the catalog', () => {

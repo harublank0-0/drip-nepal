@@ -15,6 +15,8 @@ import {
  * the JSON transport in tests (config/mail.ts).
  *
  * - Never inside a transaction: `guard` throws first (docs/03 §11.4, T-ARCH-003).
+ * - An email that names a stop page (`EmailMessage.listUnsubscribe`, chat's reply emails) gets
+ *   the `List-Unsubscribe` header and no `List-Unsubscribe-Post`; any other has neither.
  * - One `provider.call` line per send: the mailer, the template, the outcome,
  *   a reason on failure (an error code and SMTP reply code) and the duration;
  *   never the address, subject, body or link (docs/09 §7.2, §7.4).
@@ -116,6 +118,8 @@ export class MailEmailSender extends PortAdapter implements EmailSender {
       const sent = await Promise.race([
         this.transport.send((mail) => {
           mail.to(message.to).subject(message.subject).html(message.html).text(message.text)
+          // `List-Unsubscribe` alone: no one-click form (docs/07 §3.8), so no `List-Unsubscribe-Post`.
+          if (message.listUnsubscribe) mail.listUnsubscribe(message.listUnsubscribe)
         }),
         limit.reached,
       ])

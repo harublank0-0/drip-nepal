@@ -52,6 +52,18 @@ export {
   verifyStopLink,
   type StopTarget,
 } from '#modules/messaging/domain/chat_link'
+// What the reply emails ask when they are dispatched and sent, and how a guest's typed name may be
+// printed in the shop's email (docs/06 §13.8 "Reply emails"; 07 §5.2 rule 6; chat part C4).
+export { guestNameInEmail } from '#modules/messaging/domain/email_name'
+export {
+  messagesWaitingEmail,
+  replyWaitingEmail,
+  type ChatEmailItem,
+  type ChatRecipient,
+  type MessagesWaitingEmail,
+  type ReplyWaitingEmail,
+  type WaitingChat,
+} from '#modules/messaging/internal/chat_emails'
 
 // The channel a shop's seller follows to hear that its inbox changed. The
 // signal carries IDs only, never message text (docs/07 §4.5).

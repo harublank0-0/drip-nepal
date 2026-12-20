@@ -13,7 +13,14 @@ import {
   type TokenEmail,
   type UserTokenPurpose,
 } from '#modules/identity/queries'
-import { chatCodeEmail, type ChatCodeEmail } from '#modules/messaging/queries'
+import {
+  chatCodeEmail,
+  messagesWaitingEmail,
+  replyWaitingEmail,
+  type ChatCodeEmail,
+  type MessagesWaitingEmail,
+  type ReplyWaitingEmail,
+} from '#modules/messaging/queries'
 import {
   codOutcomeOf,
   orderEmail,
@@ -38,6 +45,10 @@ import {
   shipmentTemplateOf,
   type EmailTemplate,
 } from '#modules/notifications/domain/email_templates'
+import {
+  messagesWaitingValues,
+  replyWaitingValues,
+} from '#modules/notifications/internal/chat_email_values'
 import {
   codReminderValues,
   shopCancelledValues,
@@ -116,6 +127,17 @@ import { isAccountNotice } from '#modules/notifications/jobs/dispatch'
  *   cancellation email whose shop order is not cancelled, a receipt whose payment is no
  *   longer `collected` (a hand correction, 11 §10.15), and a step's email whose shop order
  *   was cancelled meanwhile (the return to origin) are `failed` with `superseded`.
+ * - chat's two reply emails (`chat.reply_waiting` to a customer and `chat.messages_waiting` to a
+ *   shop, chat part C4; 06 §13.8 "Reply emails"): read again at each attempt, as at dispatch, and
+ *   rendered from the rows as they are then and the event's `claimed_at`, so a retry has the same
+ *   links. One that is no longer waiting (read, the emails stopped, chat switched off, the shop
+ *   not `active`, or a newer claim) is `failed` with `superseded`, so after an outage only the
+ *   newest email goes. A conversation that is gone, or nobody to write to, is
+ *   `recipient_unreachable`, and a changed address `address_changed`. A conversation that has moved
+ *   into an account since dispatch is the same address and the same email, so the row's user is not
+ *   compared for it; the shop's row keeps the shop check. The customer's email says that no other
+ *   follows only when the event's `last` is true and the address is still unproved now, and its
+ *   stop link goes with the message as `List-Unsubscribe`.
  * `last_error` holds short reasons, never an address (04a §14.3): a final
  * reason is appended to the transport error before it, within 1,000
  * characters. Log lines hold IDs only (docs/09 §7.2).
@@ -194,11 +216,25 @@ export type SendOutcome =
 type SendPayload = JobPayloads['notifications.send_email'] & JobEnvelope
 type TokenSend = Extract<SendPayload, { event: 'user_token.issued' }>
 type ChatCodeSend = Extract<SendPayload, { event: 'chat_code.issued' }>
+type ChatReplySend = Extract<SendPayload, { event: 'chat.reply_waiting' }>
 
 // What the claim read about the recipient, in the claim's transaction.
 type Recipient =
   | { kind: 'token'; token: TokenEmail | null }
   | { kind: 'chat_code'; code: ChatCodeEmail | null }
+  | {
+      // An answer waits for a customer (chat part C4): the conversation, as the email would say it, and its shop.
+      kind: 'reply_waiting'
+      data: ReplyWaitingEmail | null
+      shop: ShopContact | null
+    }
+  | {
+      // Customers' messages wait in a shop's chats: the shop's own row names the address, as for a new order.
+      kind: 'messages_waiting'
+      data: MessagesWaitingEmail
+      shop: ShopContact | null
+      owner: AccountEmail | null
+    }
   | { kind: 'account'; account: AccountEmail | null }
   | { kind: 'order'; order: OrderEmail | null }
   | {
@@ -353,6 +389,25 @@ async function readRecipient(
   if (payload.event === 'chat_code.issued') {
     return { kind: 'chat_code', code: await chatCodeEmail(payload.chat_email_code_id, { client }) }
   }
+  if (payload.event === 'chat.reply_waiting') {
+    const data = await replyWaitingEmail(payload.conversation_id, payload.claimed_at, { client })
+    return {
+      kind: 'reply_waiting',
+      data,
+      shop: data ? await shopContact(data.shopId, { client }) : null,
+    }
+  }
+  if (payload.event === 'chat.messages_waiting') {
+    return {
+      kind: 'messages_waiting',
+      data: await messagesWaitingEmail(payload.shop_id, payload.claimed_at, { client }),
+      shop: await shopContact(payload.shop_id, { client }),
+      owner:
+        row.recipient_user_id === null
+          ? null
+          : await accountEmail(row.recipient_user_id, { client }),
+    }
+  }
   if (isAccountNotice(payload)) {
     return { kind: 'account', account: await accountEmail(payload.user_id, { client }) }
   }
@@ -445,9 +500,13 @@ function userOf(recipient: Recipient): string | null | undefined {
     case 'shop_order_customer':
     case 'shipment_customer':
       return recipient.data?.order.customerUserId
+    // A shop's rows are checked by shop instead. A chat's customer may have moved into an account
+    // since dispatch: then the address is the same and the email still goes.
     case 'shop_order':
     case 'shop_reminder':
     case 'shop_cancelled':
+    case 'messages_waiting':
+    case 'reply_waiting':
       return undefined
   }
 }
@@ -468,9 +527,18 @@ function assertSameRecipient(row: ClaimedRow, recipient: Recipient) {
   ) {
     throw new InvariantViolation(`notification_deliveries ${row.id} and its event name other shops`)
   }
+  if (
+    recipient.kind === 'messages_waiting' &&
+    row.shop_id !== null &&
+    recipient.shop !== null &&
+    row.shop_id !== recipient.shop.id
+  ) {
+    throw new InvariantViolation(`notification_deliveries ${row.id} and its event name other shops`)
+  }
 }
 
-type Ready = { to: string; values: EmailValues }
+// `listUnsubscribe` is the stop page of an email that has one (chat's reply emails), for the header.
+type Ready = { to: string; values: EmailValues; listUnsubscribe?: string }
 
 // The token email to send, or why it can no longer be sent.
 function tokenSendable(
@@ -671,6 +739,49 @@ function shopCancelledSendable(
   return { to: address.to, values: shopCancelledValues(shopOrder, shop) }
 }
 
+/*
+ * The customer's reply email to send, or why it can no longer be sent: the conversation must
+ * still exist, still be waiting (not read, not stopped, chat on, the shop `active`, this claim
+ * the stored one), have someone to write to, and that someone's address must be the one dispatch
+ * hashed. The links and the "no other follows" line come from the rows as they are now.
+ */
+function replyWaitingSendable(
+  row: ClaimedRow,
+  recipient: Extract<Recipient, { kind: 'reply_waiting' }>,
+  payload: ChatReplySend
+): Ready | { reason: string } {
+  const { data, shop } = recipient
+  if (!data || !shop) return { reason: 'recipient_unreachable' }
+  if (!data.waiting) return { reason: 'superseded' }
+  if (!data.recipient) return { reason: 'recipient_unreachable' }
+  if (!sameAddress(data.recipient.email, row.to_address_hash)) return { reason: 'address_changed' }
+  const email = replyWaitingValues({
+    email: data,
+    shop,
+    claimedAt: payload.claimed_at,
+    last: payload.last,
+  })
+  return { to: data.recipient.email, values: email.values, listUnsubscribe: email.listUnsubscribe }
+}
+
+/*
+ * The shop's email of chats that wait, or why it can no longer be sent: to the shop's contact
+ * address when the row names the shop, and otherwise to the owner the row names, as the "new
+ * order" email (`shopAddress`); and the chats must still be waiting.
+ */
+function messagesWaitingSendable(
+  row: ClaimedRow,
+  recipient: Extract<Recipient, { kind: 'messages_waiting' }>
+): Ready | { reason: string } {
+  const { data, shop, owner } = recipient
+  if (!shop) return { reason: 'recipient_unreachable' }
+  if (!data.waiting) return { reason: 'superseded' }
+  const address = shopAddress(row, shop, owner)
+  if ('reason' in address) return address
+  const email = messagesWaitingValues({ email: data, shop })
+  return { to: address.to, values: email.values, listUnsubscribe: email.listUnsubscribe }
+}
+
 function sendable(
   row: ClaimedRow,
   recipient: Recipient,
@@ -682,6 +793,16 @@ function sendable(
   }
   if (recipient.kind === 'chat_code' && payload.event === 'chat_code.issued') {
     return chatCodeSendable(row, recipient.code, payload)
+  }
+  if (
+    recipient.kind === 'reply_waiting' &&
+    payload.event === 'chat.reply_waiting' &&
+    template === 'chat.reply_waiting.customer'
+  ) {
+    return replyWaitingSendable(row, recipient, payload)
+  }
+  if (recipient.kind === 'messages_waiting' && template === 'chat.messages_waiting.shop') {
+    return messagesWaitingSendable(row, recipient)
   }
   if (recipient.kind === 'account') return accountSendable(row, recipient.account, template)
   if (recipient.kind === 'order' && template === 'order.placed.customer') {
@@ -726,7 +847,13 @@ async function send(
   const rendered = await renderEmail(template, ready.values)
   const sender = await app.container.make(EmailSender)
   return sender.send(
-    { to: ready.to, template, idempotencyKey: deliveryId, ...rendered },
+    {
+      to: ready.to,
+      template,
+      idempotencyKey: deliveryId,
+      ...rendered,
+      ...(ready.listUnsubscribe ? { listUnsubscribe: ready.listUnsubscribe } : {}),
+    },
     { requestId, timeoutMs: SEND_TIMEOUT_MS }
   )
 }
