@@ -245,7 +245,7 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
-Not an OD — Decided 2026-12-20 by Claude, under the product owner's approval of the plan: guests continue a chat elsewhere, seven rulings
+Not an OD — Decided 2026-12-20 by Claude, under the product owner's approval of the plan: guests continue a chat elsewhere, eight rulings
 Ruling: (1) A guest's `startConversation` that sends `guest`, and a `requestChatCode`
         (proposed), from a browser without a well-formed `dn_chat` cookie (proposed) answer
         401 with a fresh cookie and write nothing, as the first `listMyConversations` does;
@@ -262,8 +262,12 @@ Ruling: (1) A guest's `startConversation` that sends `guest`, and a `requestChat
         in a transaction of its own before the chats move; a failure of either never fails
         the sign-in.
         (7) Every chat transaction locks the browser's row before any conversation's, so the
-        send of a guest with a verified email reads that row first; the move locks the
-        conversations in `id` order (04a §14.4).
+        send of a guest with a verified email reads that row first; and a transaction that
+        locks more than one conversation, the delete of a browser's row or the move, does so
+        in `id` order (04a §14.4).
+        (8) A start that took no point of the start limits, because it found a conversation to
+        reuse, and loses that conversation before its transaction locks it, takes none for the
+        conversation it then makes (06 §9.1).
 Evidence: Claude made these calls before chat part C3's second pull request, from the final
           review of the first and where the approved plan was silent. (1) replaces a rule the
           first built, that a start without a cookie works and sets it with its 201: a lost
@@ -278,11 +282,15 @@ Evidence: Claude made these calls before chat part C3's second pull request, fro
           again after the sign-in has cleared it, and the earlier person's chats would open.
           The cost: after a sign-in those chats need an email code. (7): taking a conversation
           over locks the browser's row through a foreign key, in the opposite order to the
-          delete of (6), so the two could deadlock. The product owner may overrule any of them.
+          delete of (6), so the two could deadlock; and the delete, left to the foreign key,
+          locks its conversations in another order than the move. (8): the points are taken
+          before the transaction, and the case needs a move or a take-over in the same moment;
+          the cost is one new chat that no limit counted. The product owner may overrule any of
+          them.
 ADR: none
 Docs updated: 00 A-72; 01 FR-SHOP-015; 02 J-04 and J-22; 03 §4.4 and §9; 04a §14.3, §14.4,
               §14.6, §14.7 and §15.5; 06 §5.2, §7.7, §9.1, §13.3 and §13.8; openapi.yaml;
-              07 §3.2, §3.6, §3.8, §3.11, §4.6, §4.8, §4.9 and §5.5; 09 §2.2, §2.3, §3.5 and
+              07 §3.2, §3.6, §3.8, §3.11, §3.13, §4.6, §4.8, §4.9 and §5.5; 09 §2.2, §2.3, §3.5 and
               §6.1; 10 §6; 11 §5.7 and §14.4; 12 §9  |  Status: Decided
 
 Not an OD — Decided 2026-12-18 by Claude, under the product owner's approval of the plan: guests in chat, six rulings
@@ -1975,4 +1983,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 86. **Ruling (4) as built (2026-12-16, chat part C2).** §2.3's 2026-12-16 conversations entry said that neither read mark is refused because of the shop's status, but the shop's mark takes `messages_view`, which a `closed` shop does not pass. Ruling (4) now says it as the code has it: the customer's mark checks no shop status, and the shop's takes the reads' gate (a `suspended` shop marks, a `closed` one does not), not `messages_reply`. The entry's "Docs updated" no longer names 04a §15.1, which chat part C2's second pull request did not change, and note 85 restates ruling (4) the same way ([06 note 115](06-api-design.md#consistency-notes-for-editor)).
 87. **Guests in chat (2026-12-18, chat part C3).** §2.3 logs the product owner's four decisions on chat part C3, not an OD: the limits on new guest chats come now, the limits on email codes, a new account takes its chats in once its email is confirmed, and the screens are checked in WebKit too. It also logs six calls Claude made in the build: the chat cookie comes with the window's first call, guests' calls have limits, a browser's first new chat counts toward its own, the read-only database role cannot read the two new tables, a browser that has proved an email keeps a chat it writes in, and the limits on new chats are charged only once a conversation must be created ([12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s), [06 §9.1](06-api-design.md#91-rate-limits)).
 88. **Ruling (6) as built (2026-12-19, chat part C3).** §2.3's entry of 2026-12-18 on guests in chat, six rulings, said that the two limits on new guest chats are charged under the advisory lock. Ruling (6) now says what the code does, the points taken before the transaction and given back when no conversation is made, with the reason and its cost; note 87 restates the first form ([03 §8.1](03-system-architecture.md#81-the-rule), [06 note 118](06-api-design.md#consistency-notes-for-editor)).
-89. **Guests continue a chat elsewhere (2026-12-20, chat part C3).** §2.3 logs seven calls Claude made before C3's second pull request was built: a first start or a request for a code without the chat cookie answers 401 and sets it; the cookie's `__Host-` name in staging and production; no cookie while chat is off; the item code of a code that does not work; a new code ends only the same browser's earlier one; sign-in deletes the browser's row; and one lock order. OD-62's row adds what it now also decides: an account whose password a stranger set takes in the guest chats under its address once the owner verifies it ([06 note 119](06-api-design.md#consistency-notes-for-editor), [07 note 115](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
+89. **Guests continue a chat elsewhere (2026-12-20, chat part C3).** §2.3 logs eight calls Claude made before C3's second pull request was built: a first start or a request for a code without the chat cookie answers 401 and sets it; the cookie's `__Host-` name in staging and production; no cookie while chat is off; the item code of a code that does not work; a new code ends only the same browser's earlier one; sign-in deletes the browser's row; one lock order; and the start that takes no point. OD-62's row adds what it now also decides: an account whose password a stranger set takes in the guest chats under its address once the owner verifies it ([06 note 119](06-api-design.md#consistency-notes-for-editor), [07 note 115](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
