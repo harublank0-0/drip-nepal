@@ -165,7 +165,7 @@ export const RATE_LIMITS = {
   // network, on every call (06 §9.1 `live_ip` (proposed), 07 TM-24): a page opens one stream and
   // a few subscriptions, and a reconnect after a drop opens them again.
   live_ip: { prefix: 'live:ip', requests: 60, duration: '1 minute' },
-  // A guest's call of the customer's five chat operations whose `dn_chat` cookie names a browser,
+  // A guest's call of the customer's seven chat operations whose `dn_chat` cookie names a browser,
   // per browser (the hex of its token hash), first thing in the controller (06 §9.1 `chat_guest`
   // (proposed), chat part C3): `api_user` charges no guest. The cart's figure.
   chat_guest: { prefix: 'chat:guest', requests: 300, duration: '1 minute' },
@@ -182,6 +182,18 @@ export const RATE_LIMITS = {
   // `guest_chats_per_network_hour`, which the caller passes to `rateLimiter` as it reads it (06 §9.1
   // `chat_start_guest_ip` (proposed)) [Assumption A-70].
   chat_start_guest_ip: { prefix: 'chat:start_guest_ip', requests: 5, duration: '1 hour' },
+  // requestChatCode, per client network, on every valid request before anything is looked up, and
+  // never given back (06 §9.1 `chat_code_ip` (proposed), chat part C3) [Assumption A-72]: the
+  // figure of `pwreset_ip`. It comes before the two limits of the address, so one network cannot
+  // ask for codes for many addresses.
+  chat_code_ip: { prefix: 'chat:code_ip', requests: 10, duration: '1 hour' },
+  // The same request, per email address, whichever browser asks, taken after `chat_code_ip`
+  // whether or not chats exist for the address, so a 429 says nothing about them (06 §9.1
+  // `chat_code_email` (proposed)) [Assumption A-72]: the figure of `pwreset_email`.
+  chat_code_email: { prefix: 'chat:code_email', requests: 3, duration: '1 hour' },
+  // The same, per address and 24 hours, taken last (06 §9.1 `chat_code_email_day` (proposed))
+  // [Assumption A-72]: with five tries a code it leaves at most 50 guesses a day at one address.
+  chat_code_email_day: { prefix: 'chat:code_email_day', requests: 10, duration: '24 hours' },
   // Courier callbacks (docs/06 §9.1, M6): per client network before the token, then per account.
   webhook_ip: { prefix: 'webhook:ip', requests: 600, duration: '1 minute' },
   courier_callback: { prefix: 'courier_callback', requests: 120, duration: '1 minute' },

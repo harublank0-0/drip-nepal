@@ -195,6 +195,7 @@ test.group('T-SEC-012 and T-IAM-105 sign-up and verification races', (group) => 
     for (const result of results) {
       assert.deepEqual(result.status === 'fulfilled' ? result.value : result.reason, {
         status: 'active',
+        userId: id,
       })
     }
     const user = await db.from('users').where('id', id).firstOrFail()

@@ -6,6 +6,7 @@ import {
   admitChatCaller,
   chatCardReader,
   chatCustomerOf,
+  freshCookieThen401,
   renewChatCookie,
   sessionOrderNumbers,
   setChatCookie,
@@ -17,14 +18,9 @@ import {
   startConversation,
   type StartConversationCommand,
 } from '#modules/messaging/actions/start_conversation'
-import {
-  chatTokenHash,
-  conversationMessages,
-  myConversations,
-  newChatToken,
-} from '#modules/messaging/queries'
+import { chatTokenHash, conversationMessages, myConversations } from '#modules/messaging/queries'
 import { clientNetwork } from '#modules/platform/rate_limits'
-import { assertChatOpen } from '#modules/platform/settings'
+import { assertChatOpen, chatEnabled } from '#modules/platform/settings'
 import { customerConversationJson } from '#transformers/messaging/customer_conversation_json'
 import { itemCardJson } from '#transformers/messaging/item_card_json'
 import { messageJson } from '#transformers/messaging/message_json'
@@ -56,8 +52,8 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  * `api_user` from the API limits middleware (06 §9.1), and a guest one of `chat_guest`, or of
  * `chat_guest_ip` when no known browser is named, first thing here (429 `RATE_LIMITED`). The order
  * of checks of 06 §13.8 on a write: the caller, its limit (429), then the 401, which a start
- * that sends `guest` escapes (below); the chat switch, read uncached (503 `PROVIDER_UNAVAILABLE`,
- * "Chat is paused."); the query string and the body (422); then the action's own: the shop by its
+ * that sends `guest` moves behind the chat switch (below); the chat switch, read uncached (503
+ * `PROVIDER_UNAVAILABLE`, "Chat is paused."); the query string and the body (422); then the action's own: the shop by its
  * slug, in any status, or the conversation in the caller's scope (404); a retry; then for
  * `startConversation` the shop's status (404), the item (422, 404), for a guest with `guest` and
  * no conversation to reuse the two start limits (429), taken before the transaction, and, in it,
@@ -76,12 +72,14 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  *   200 for the customer's newest one with the shop, reused. The message is the one just written,
  *   or, for a repeat, the first, as the action read it. A guest sends `guest` (`{ name, email,
  *   age_confirmed }`), which a signed-in user may not (422 `not_allowed`), and is let through
- *   whenever it is not null, so a browser that no row names yet (no cookie, or one that no row
- *   holds) can start a conversation, while one that sends none is 401, before the chat switch
- *   and the body. The guest's cookie is set (a caller with none gets a fresh token; a well-formed
- *   one that no row holds keeps its token) or renewed once the start has answered, and never for
- *   a refusal. The order cards of a guest's start and read are checked and linked against the
- *   order numbers of its session (`sessionOrderNumbers`).
+ *   whenever it is not null, so a browser that holds a well-formed cookie that no row names yet
+ *   can start a conversation, which makes its row, while one that sends none is 401, before the
+ *   chat switch and the body. A start with `guest` from a browser with no well-formed cookie is
+ *   401 too, but behind the chat switch, and with a fresh token cookie: nothing is written, and
+ *   the client sends the same start once more, with the cookie (07 §3.2). The guest's cookie is
+ *   renewed once the start has answered, and never for a refusal. The order cards of a guest's
+ *   start and read are checked and linked against the order numbers of its session
+ *   (`sessionOrderNumbers`).
  * - `sendMessage`: 201 `{ data: message }`, or 200 with the first message for a repeat.
  *
  * The reads check neither the chat switch nor the shop's status (06 §13.8), so a customer reads
@@ -97,7 +95,8 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  *   a shop through it); a malformed slug is 400, a well-formed one of no shop gives an empty list.
  *   Each is a `CustomerConversation`, with the item card read live. It is the chat window's first
  *   call: from a caller with no user and no well-formed `dn_chat` it answers 401 and sets a fresh
- *   token cookie with it, and writes no row (07 §3.2); a call refused for its limit sets none.
+ *   token cookie with it, and writes no row (07 §3.2), while chat is on as the pages' cached switch
+ *   says (`chatEnabled`); a call refused for its limit sets none, and so does a paused chat.
  * - `listConversationMessages`: one conversation's messages and cards, newest first, 30 a page, a
  *   cursor leading to older ones. Each is a `ConversationMessage`; an order card links the
  *   reader's own page for it (`/account/orders/{orderNumber}` for an account's order,
@@ -113,16 +112,19 @@ export default class ConversationsController {
     const caller = await admitChatCaller(ctx)
     const body = ctx.request.body()
     // With neither a signed-in user nor a known guest browser the start is 401, unless it sends
-    // `guest`: then it is the first start of a browser that no row names yet (06 §13.8 "Guests").
+    // `guest`: then it may be the first start of a browser that no row names yet (06 §13.8 "Guests").
     if (!caller.customer && !guestSent(body)) chatCustomerOf(caller)
     await assertChatOpen()
+    // A start with `guest` from a browser with no well-formed cookie gets a fresh one with its 401
+    // and writes nothing; the client sends the same start once more, now with the cookie.
+    if (!caller.customer && caller.token === null) freshCookieThen401(ctx)
     closedQuery(ctx, [])
     assertKnownMembers(body, START_CONVERSATION_MEMBERS)
     assertKnownObjectMembers(body, 'item', startItemMembers(body))
 
     const signedIn = caller.customer?.kind === 'user'
     let command: StartConversationCommand
-    // The cookie's token: the one the browser holds, or a fresh one for a caller with none.
+    // The guest's cookie token: always the one the browser holds, since a caller with none is 401 above.
     let token: string | null = null
     if (caller.customer?.kind === 'user') {
       const input = await ctx.request.validateUsing(startConversationValidator)
@@ -141,7 +143,7 @@ export default class ConversationsController {
     } else {
       assertKnownObjectMembers(body, 'guest', START_GUEST_MEMBERS)
       const input = await ctx.request.validateUsing(startConversationGuestValidator)
-      token = caller.token ?? newChatToken()
+      token = caller.token
       const tokenHash = chatTokenHash(token)
       if (!tokenHash) throw new InvariantViolation('the chat token of a guest start is malformed')
       command = {
@@ -158,7 +160,8 @@ export default class ConversationsController {
     }
 
     const result = await startConversation(command)
-    // A guest's answer carries the cookie: set for a browser that had no row, renewed for a known one.
+    // A guest's answer carries the cookie: renewed for a known browser, and set again, with the same
+    // token, for one whose row this start made.
     if (!signedIn) {
       if (caller.customer) await renewChatCookie(ctx, caller)
       else if (token !== null) setChatCookie(ctx, token)
@@ -191,8 +194,11 @@ export default class ConversationsController {
 
   async listMyConversations(ctx: HttpContext) {
     const caller = await admitChatCaller(ctx)
-    // The chat window's first call: no user and no well-formed cookie gets one, with the 401 (07 §3.2).
-    if (!caller.customer && caller.token === null) setChatCookie(ctx, newChatToken())
+    // The chat window's first call: no user and no well-formed cookie gets one, with the 401, but
+    // only while chat is on, as the pages' cached switch has it (07 §3.2).
+    if (!caller.customer && caller.token === null && (await chatEnabled())) {
+      freshCookieThen401(ctx)
+    }
     const customer = chatCustomerOf(caller)
     const shopSlug = textFilter(ctx, 'shop_slug', 40)
     if (shopSlug !== undefined && !SHOP_SLUG_FILTER.test(shopSlug)) {

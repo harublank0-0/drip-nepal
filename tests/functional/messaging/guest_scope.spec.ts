@@ -11,6 +11,7 @@ import { chatCustomer, renewChatCookie } from '#controllers/support/chat_custome
 import { whereCustomer } from '#modules/messaging/internal/customer_scope'
 import { chatTokenHash, newChatToken, type ChatCustomer } from '#modules/messaging/queries'
 import { clientNetwork, rateLimiter, rateLimitKey } from '#modules/platform/rate_limits'
+import { resetChatEnabledCache } from '#modules/platform/settings'
 import {
   callWith,
   chatCookies,
@@ -23,6 +24,7 @@ import {
   verifiedVisitor,
 } from '#tests/support/chat_guests'
 import { call, customer, forgetMade, setSetting, visitor } from '#tests/support/checkout'
+import { chatSwitchedOn } from '#tests/support/live'
 import { activeShop } from '#tests/support/listings'
 import { insertConversation, messageValues } from '#tests/support/schema_rows'
 import { countReads, failReads } from '#tests/support/settings'
@@ -30,7 +32,9 @@ import { countReads, failReads } from '#tests/support/settings'
 /*
  * Whose chat it is (docs/07 §3.2 "The chat cookie", §4.6 "Guests in chat"; docs/06 §9.1, §13.8
  * "Guests"; 04a §14.4, §14.6; chat part C3): one rule, `whereCustomer`
- * (app/modules/messaging/internal/customer_scope.ts), for the customer's five chat operations.
+ * (app/modules/messaging/internal/customer_scope.ts), for the five of the customer's seven chat
+ * operations that read or write a conversation; the two of the email code name only the browser
+ * (tests/functional/messaging/chat_code.spec.ts).
  *
  * - T-SEC-046, the rule: with conversations of an account and of guest browsers A and B, each of
  *   `listMyConversations`, `listConversationMessages`, `sendMessage` and `markConversationRead`
@@ -443,12 +447,16 @@ test.group('T-SEC-046 whose chat it is', (group) => {
 /*
  * T-SEC-046's source check: the customer columns of a conversation, `customer_user_id`,
  * `guest_email` and `started_visitor_id` (or their camelCase), are named in no query of
- * `app/modules/messaging/` outside `internal/customer_scope.ts` and the shop's reads, and in no
- * customer-facing controller, middleware or channel rule. The lines that remain are pinned below,
- * and none of them is a condition: the shop's list joins the account's name (a left join, since a
- * guest's conversation has no account), and a new conversation is inserted with its customer's
- * columns. A new line that names a column fails
- * here, to be reviewed.
+ * `app/modules/messaging/` outside `internal/customer_scope.ts` (the rule, and the take-over that
+ * is its one write, `takeOverConversation`) and the shop's reads, and in no customer-facing
+ * controller, middleware or channel rule. The lines that remain are pinned below, and none of
+ * them is a condition on a caller's reach: the shop's list joins the account's name (a left join,
+ * since a guest's conversation has no account), a new conversation is inserted with its
+ * customer's columns, the job that emails a chat code asks whether any conversation without an
+ * account has an address, a fact about the address that reaches no conversation, and the two
+ * steps of a sign-in act on the conversations of one browser and of one verified address: the
+ * move into the account (`adoptGuestConversations`) and the ordered lock before the browser's row
+ * is deleted (`forgetChatVisitor`). A new line that names a column fails here, to be reviewed.
  *
  * A second pin lists every line of `messaging` that opens the `conversations` table, since a
  * query on it that skips `whereCustomer` or the shop's `shop_id` is the leak this test is for. A
@@ -492,16 +500,25 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
   const withoutRule = (files: string[]) =>
     files.filter((file) => relative(module, file) !== join('internal', 'customer_scope.ts'))
 
-  test('T-SEC-046 only the rule, the shop’s join and the insert of a new conversation name the customer columns', async ({
+  test('T-SEC-046 only the rule, the shop’s join, the insert of a new conversation and the two steps of a sign-in name the customer columns', async ({
     assert,
   }) => {
     assert.deepEqual(await linesMatching(withoutRule(await messagingFiles()), CUSTOMER_COLUMNS), [
+      // The move into an account (`adoptGuestConversations`): the conversations without an account under
+      // the address of the account's verified email, locked in `id` order and then changed in one statement.
+      'app/modules/messaging/actions/adopt_guest_conversations.ts: AND c.customer_user_id IS NULL AND c.guest_email = u.email',
+      'app/modules/messaging/actions/adopt_guest_conversations.ts: AND c.customer_user_id IS NULL AND c.guest_email = u.email',
+      'app/modules/messaging/actions/adopt_guest_conversations.ts: SET customer_user_id = u.id, guest_name = NULL, guest_email = NULL, started_visitor_id = NULL,',
+      // The ordered lock of one browser's conversations before its row is deleted (`forgetChatVisitor`).
+      'app/modules/messaging/actions/forget_chat_visitor.ts: const LOCK_CONVERSATIONS = `SELECT id FROM conversations WHERE started_visitor_id = ? ORDER BY id FOR UPDATE`',
       // The insert of a new conversation, an account's or a guest's: values, never a condition.
       'app/modules/messaging/actions/start_conversation.ts: columns = { customer_user_id: customer.userId }',
       'app/modules/messaging/actions/start_conversation.ts: guest_email: contact.email,',
       'app/modules/messaging/actions/start_conversation.ts: started_visitor_id: customer.visitorId,',
       // The shop's list shows the account's name, by a left join: a guest's conversation has none.
       "app/modules/messaging/queries.ts: .leftJoin('users as u', 'u.id', 'c.customer_user_id')",
+      // The job of an email code asks whether a conversation without an account has its address (`chatCodeEmail`).
+      'app/modules/messaging/queries.ts: WHERE g.customer_user_id IS NULL AND g.guest_email = c.email) AS has_guest_chat',
     ])
   })
 
@@ -509,6 +526,11 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
     assert,
   }) => {
     assert.deepEqual(await linesMatching(await messagingFiles(), OPENS_CONVERSATIONS), [
+      // The move into an account: the locking read and the update of the same conversations, found by the address of the verified email.
+      'app/modules/messaging/actions/adopt_guest_conversations.ts: const LOCK_GUEST_CHATS = `SELECT c.id FROM conversations c JOIN users u ON u.id = ?',
+      'app/modules/messaging/actions/adopt_guest_conversations.ts: const MOVE_GUEST_CHATS = `UPDATE conversations c',
+      // The ordered lock of one browser's conversations (`started_visitor_id` of the row about to be deleted).
+      'app/modules/messaging/actions/forget_chat_visitor.ts: const LOCK_CONVERSATIONS = `SELECT id FROM conversations WHERE started_visitor_id = ? ORDER BY id FOR UPDATE`',
       // The two read marks (`MOVE_READ`): `markConversationRead` finds the row under its lock first.
       'app/modules/messaging/actions/mark_read.ts: customer: `UPDATE conversations c',
       'app/modules/messaging/actions/mark_read.ts: shop: `UPDATE conversations c',
@@ -517,6 +539,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       // `startConversation`: the insert of a new conversation, and the newest one through `whereCustomer`.
       "app/modules/messaging/actions/start_conversation.ts: .table('conversations')",
       "app/modules/messaging/actions/start_conversation.ts: const own = trx.from('conversations').where('shop_id', shopId)",
+      // The take-over (`takeOverConversation`): one `UPDATE` of the row the caller has locked, in the same `whereCustomer` scope.
+      "app/modules/messaging/internal/customer_scope.ts: const query = trx.from('conversations').where('id', conversationId)",
       // `appendMessage` locks the row the caller found in its own scope, and moves its times.
       "app/modules/messaging/internal/messages.ts: .from('conversations')",
       'app/modules/messaging/internal/messages.ts: customer: `UPDATE conversations c',
@@ -528,6 +552,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
       "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
       "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
+      // The email code's job: whether an address has a guest conversation, a fact that reaches none.
+      'app/modules/messaging/queries.ts: EXISTS (SELECT 1 FROM conversations g',
       "app/modules/messaging/queries.ts: const query = client.from('conversations').where('id', conversationId)",
       "app/modules/messaging/queries.ts: const query = db.from('conversations as c')",
       "app/modules/messaging/queries.ts: const query = db.from('conversations as c').where('c.shop_id', shopId)",
@@ -542,6 +568,7 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/controllers/api/v1/customer/messaging/conversations_controller.ts',
       'app/controllers/storefront/messaging/messages_controller.ts',
       'app/controllers/support/chat_customer.ts',
+      'app/controllers/support/chat_session.ts',
       'app/middleware/inertia_middleware.ts',
       'start/live.ts',
     ].map((file) => join(ROOT, file))
@@ -550,9 +577,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
 })
 
 test.group('T-SEC-046 who the caller is', (group) => {
-  group.each.setup(async () => {
-    await setSetting('chat_enabled', true)
-  })
+  // Chat is on for the pages' cache too, which the first list reads before it sets a cookie.
+  group.each.setup(chatSwitchedOn)
   group.each.teardown(forgetAll)
 
   // The five operations of the customer's side. A conversation, a message or a shop none of them knows.
@@ -683,6 +709,87 @@ test.group('T-SEC-046 who the caller is', (group) => {
       const answer = await callWith(guest, null, operation.method, operation.path(), operation.body)
       assert.equal(answer.status, 401, `${operation.name}: ${answer.text}`)
       assert.lengthOf(chatCookies(answer), 0, operation.name)
+    }
+  })
+
+  test('T-SEC-046 while chat is off no answer sets or renews the cookie: a first list is 401 without one, the writes are 503', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    await setSetting('chat_enabled', false)
+    resetChatEnabledCache()
+
+    const visitors = await rowCount('chat_visitors')
+    const first = await callWith(s.guest, null, 'GET', LIST)
+    assert.equal(first.status, 401, first.text)
+    assert.lengthOf(chatCookies(first), 0)
+    assert.equal(await rowCount('chat_visitors'), visitors)
+
+    // A known browser's reads answer as before, and set nothing; its writes are paused, and set nothing.
+    const read = await callWith(s.guest, s.a.token, 'GET', LIST)
+    assert.equal(read.status, 200, read.text)
+    assert.lengthOf(chatCookies(read), 0)
+    for (const write of [
+      callWith(s.guest, s.a.token, 'POST', messagesPath(s.ca.id), sendBody()),
+      callWith(s.guest, s.a.token, 'POST', readPath(s.ca.id), {
+        last_message_id: s.ca.messageId,
+      }),
+      callWith(s.guest, null, 'POST', LIST, {
+        shop_slug: s.shop.slug,
+        entry_point: 'cart',
+        item: null,
+        client_message_id: randomUUID(),
+        body: 'Hello',
+        guest: { name: 'Sita Shrestha', email: 'sita@example.com', age_confirmed: true },
+      }),
+    ]) {
+      const answer = await write
+      assert.equal(answer.status, 503, answer.text)
+      assert.lengthOf(chatCookies(answer), 0)
+    }
+
+    // Switched on again, the same first list gets its cookie.
+    await setSetting('chat_enabled', true)
+    resetChatEnabledCache()
+    const again = await callWith(s.guest, null, 'GET', LIST)
+    assert.equal(again.status, 401, again.text)
+    assert.lengthOf(chatCookies(again), 1)
+  })
+
+  test('T-SEC-046 where cookies are Secure the cookie is __Host-dn_chat alone, and only that name is read', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    const was = runtime.secureCookies
+    runtime.secureCookies = true
+    try {
+      // The first list sets the cookie under the prefixed name: Secure, Path=/, no Domain, no other name.
+      const first = await callWith(s.guest, null, 'GET', LIST)
+      assert.equal(first.status, 401, first.text)
+      const set = first.headers.getSetCookie().filter((line) => /^(__Host-)?dn_chat=/.test(line))
+      assert.lengthOf(set, 1)
+      assert.match(set[0], /^__Host-dn_chat=[A-Za-z0-9_-]{43};/)
+      assert.match(set[0], /;\s*Secure/i)
+      assert.match(set[0], /;\s*Path=\//i)
+      assert.notMatch(set[0], /;\s*Domain=/i)
+
+      // The known browser's token under the prefixed name is read; under the plain name it counts as none.
+      const prefixed = await callWith(s.guest, s.a.token, 'GET', LIST)
+      assert.equal(prefixed.status, 200, prefixed.text)
+      assert.deepEqual(idsOf(prefixed.body), [s.ca.id])
+      const plain = await call(s.guest, 'GET', LIST, undefined, {
+        Cookie: [
+          `dripnepal_session=${s.guest.browser.cookie('dripnepal_session')}`,
+          `XSRF-TOKEN=${s.guest.browser.cookie('XSRF-TOKEN')}`,
+          `dn_chat=${s.a.token}`,
+        ].join('; '),
+      })
+      assert.equal(plain.status, 401, plain.text)
+      const fresh = plain.headers.getSetCookie().filter((line) => /^(__Host-)?dn_chat=/.test(line))
+      assert.lengthOf(fresh, 1)
+      assert.match(fresh[0], /^__Host-dn_chat=/)
+    } finally {
+      runtime.secureCookies = was
     }
   })
 

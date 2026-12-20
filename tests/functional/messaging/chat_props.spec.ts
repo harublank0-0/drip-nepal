@@ -3,11 +3,11 @@ import type { HttpContext } from '@adonisjs/core/http'
 import logger from '@adonisjs/core/services/logger'
 import { UserFactory } from '#database/factories/user_factory'
 import { chatProp } from '#middleware/inertia_middleware'
-import { CHAT_COOKIE, newChatToken } from '#modules/messaging/queries'
+import { newChatToken } from '#modules/messaging/queries'
 import { chatEnabled, resetChatEnabledCache } from '#modules/platform/settings'
 import type { SellerContext } from '#modules/shops/queries'
 import { testBrowser, type Browser } from '#tests/support/browser'
-import { chatVisitor, guestChat, type ChatVisitor } from '#tests/support/chat_guests'
+import { chatCookieNow, chatVisitor, guestChat, type ChatVisitor } from '#tests/support/chat_guests'
 import { setSetting } from '#tests/support/checkout'
 import { minutesAgo, signIn, staffUser } from '#tests/support/courier_http'
 import { chatSwitchedOn } from '#tests/support/live'
@@ -137,7 +137,7 @@ function context(
 // A browser holding a guest's `dn_chat` cookie, as a page request from the guest carries it.
 function browserOf(visitor: ChatVisitor) {
   const browser = testBrowser()
-  browser.setCookie(CHAT_COOKIE, visitor.token)
+  browser.setCookie(chatCookieNow(), visitor.token)
   return browser
 }
 
@@ -374,9 +374,9 @@ test.group('T-SHOP-016 the shared chat prop for a guest browser', (group) => {
     await guestConversation(await insertShop(), known.id, { customer: ago(60), shop: ago(5) })
     // A token of the right form that no row holds.
     const madeUp = testBrowser()
-    madeUp.setCookie(CHAT_COOKIE, newChatToken())
+    madeUp.setCookie(chatCookieNow(), newChatToken())
     const malformed = testBrowser()
-    malformed.setCookie(CHAT_COOKIE, 'not-a-token')
+    malformed.setCookie(chatCookieNow(), 'not-a-token')
     for (const browser of [madeUp, malformed, testBrowser()]) {
       assert.deepEqual(await chatOn(browser, '/'), NO_COUNTS)
     }
@@ -390,7 +390,7 @@ test.group('T-SHOP-016 the shared chat prop for a guest browser', (group) => {
     const guest = await chatVisitor()
     const { userId, browser } = await newCustomer()
     await guestConversation(await insertShop(), guest.id, { customer: ago(60), shop: ago(5) })
-    browser.setCookie(CHAT_COOKIE, guest.token)
+    browser.setCookie(chatCookieNow(), guest.token)
 
     // The guest's unread conversation is not the account's.
     assert.deepEqual(await chatOn(browser, '/'), {

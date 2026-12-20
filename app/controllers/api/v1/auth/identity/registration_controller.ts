@@ -1,4 +1,5 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import { adoptGuestChats } from '#controllers/support/chat_session'
 import { auditIpHash } from '#modules/audit/actions/record_audit'
 import { confirmEmail } from '#modules/identity/actions/confirm_email'
 import { resendEmailVerification } from '#modules/identity/actions/resend_email_verification'
@@ -13,7 +14,12 @@ import { SIGN_UP_MEMBERS, signUpValidator } from '#validators/identity/sign_up'
  * method refuses unknown members, validates, calls one identity action and
  * answers. No method signs anyone in or changes the session (docs/07
  * TM-09); `signUp` and `confirmEmail` take no session, and
- * `resendEmailVerification` runs behind `auth`.
+ * `resendEmailVerification` runs behind `auth`. `confirmEmail` is the one
+ * that touches chat (docs/07 §4.6; chat part C3): after it has answered 200,
+ * also for the same link again, the guest chats under the account's address
+ * move into the account (`adoptGuestChats`), a step that never fails the
+ * confirmation. It leaves the `dn_chat` cookie alone, since the link may be
+ * opened in a browser that holds none, or another's.
  */
 export default class RegistrationController {
   // signUp: 202 with the same body for a new and a registered email (AC-FR-IAM-001-2).
@@ -46,6 +52,8 @@ export default class RegistrationController {
       requestId: ctx.request.id() ?? null,
       ipHash: auditIpHash(ctx.request.ip()),
     })
+    // The account's ID is for this call only: the answer never carries it.
+    await adoptGuestChats(ctx, result.userId)
     return { data: { status: result.status } }
   }
 

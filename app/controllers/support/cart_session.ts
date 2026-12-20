@@ -4,6 +4,7 @@ import { clearGuestCookie, readGuestToken } from '#controllers/support/cart_cook
 import { SESSION_KEYS } from '#controllers/support/session'
 import { mergeGuestCart } from '#modules/cart/actions/merge_guest_cart'
 import { mergeCappedNotice, type CartNotice, type CartView } from '#modules/cart/queries'
+import { isLostRace } from '#modules/platform/log_fields'
 
 /*
  * The guest-cart merge at sign-in and its notices (docs/04a §10.1 "Merge on
@@ -19,9 +20,6 @@ import { mergeCappedNotice, type CartNotice, type CartView } from '#modules/cart
  * earlier sign-in, so another browser or a later sign-in never sees them.
  */
 const MERGE_NOTICES_KEY = SESSION_KEYS.cartMergeNotices
-
-// What a merge fails with when it only lost a race: a lock timeout and a deadlock.
-const LOST_RACE_SQL_STATES: ReadonlySet<string> = new Set(['55P03', '40P01'])
 
 /*
  * For `logIn` only, after the session is started. A request with a
@@ -55,7 +53,7 @@ export async function mergeGuestCartAtSignIn(ctx: HttpContext, userId: string) {
       sql_state: sqlState,
     }
     // A lost race is expected and the next sign-in merges; anything else is a broken merge.
-    if (lost || (sqlState !== null && LOST_RACE_SQL_STATES.has(sqlState))) {
+    if (lost || isLostRace(sqlState)) {
       ctx.logger.warn(fields, 'the guest cart was not merged at sign-in')
     } else {
       ctx.logger.error(fields, 'the guest cart was not merged at sign-in')

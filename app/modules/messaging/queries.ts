@@ -3,6 +3,7 @@ import type { QueryClientContract } from '@adonisjs/lucid/types/database'
 import { memberRoutesOpen } from '#shared/ui/shop_access'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { chatProductCards, type ChatProductCard } from '#modules/catalog/queries'
+import { CHAT_CODE_MAX_TRIES } from '#modules/messaging/domain/chat_code'
 import type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
 import { customerDisplayName } from '#modules/messaging/domain/display_name'
 import type {
@@ -30,8 +31,8 @@ import { sellerContextById } from '#modules/shops/queries'
  */
 export type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
 export {
-  CHAT_COOKIE,
   CHAT_COOKIE_DAYS,
+  chatCookieName,
   chatTokenHash,
   newChatToken,
 } from '#modules/messaging/domain/chat_token'
@@ -92,6 +93,51 @@ export async function visitorByTokenHash(
     .select('id', 'verified_email')
     .first()
   return row ? { id: row.id, verifiedEmail: row.verified_email } : null
+}
+
+/*
+ * What the notification jobs need of an email code (docs/07 §3.8 "The job", docs/09 §2.3 item 7;
+ * chat part C3): the address it was asked for, how long it lives, whether it still works, and
+ * whether a conversation without an account has that address, which is the one reason to send it.
+ * `usable` is false for a code that was used or replaced, has expired or has no tries left, as
+ * `verifyChatCode` would find it; a code is gone with its browser's row, and then the answer is
+ * null. The code is never read, only its address: the job holds it encrypted. The question about
+ * the conversations asks a fact about an address, on `conversations_guest_email_idx`, and reaches
+ * no conversation, so it takes no caller's scope. `client` reads inside the caller's transaction
+ * (docs/09 §3.9).
+ */
+export type ChatCodeEmail = {
+  id: string
+  email: string
+  lifetimeSeconds: number
+  usable: boolean
+  hasGuestChat: boolean
+}
+
+export async function chatCodeEmail(
+  codeId: string,
+  options: { client?: QueryClientContract } = {}
+): Promise<ChatCodeEmail | null> {
+  const client: QueryClientContract = options.client ?? db.connection()
+  const result = await client.rawQuery(
+    `SELECT c.id, c.email,
+            extract(epoch FROM c.expires_at - c.created_at)::int AS lifetime_seconds,
+            (c.consumed_at IS NULL AND c.expires_at > now() AND c.attempts < ?) AS live,
+            EXISTS (SELECT 1 FROM conversations g
+                     WHERE g.customer_user_id IS NULL AND g.guest_email = c.email) AS has_guest_chat
+       FROM chat_email_codes c
+      WHERE c.id = ?`,
+    [CHAT_CODE_MAX_TRIES, codeId]
+  )
+  const row = result.rows[0]
+  if (!row) return null
+  return {
+    id: row.id,
+    email: row.email,
+    lifetimeSeconds: row.lifetime_seconds,
+    usable: row.live === true,
+    hasGuestChat: row.has_guest_chat === true,
+  }
 }
 
 // A row of `conversation_messages`, as `ConversationMessageRow` holds it.

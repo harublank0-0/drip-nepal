@@ -41,6 +41,7 @@ export const controllers = {
           Addresses: () => import('#controllers/api/v1/customer/identity/addresses_controller'),
         },
         messaging: {
+          ChatCodes: () => import('#controllers/api/v1/customer/messaging/chat_codes_controller'),
           Conversations: () => import('#controllers/api/v1/customer/messaging/conversations_controller'),
         },
         orders: {

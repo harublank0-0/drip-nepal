@@ -1,0 +1,16 @@
+{{--
+  chat.code, the plain-text part (AC-FR-NOT-001-3). A text-only template: it prints the raw
+  values, because text/plain has no markup context (docs/07 TM-11, docs/09 §11.2). Values: `t`,
+  `code`, `minutes`.
+--}}
+{{{ t('emails.chat.code.intro') }}}
+
+{{{ code }}}
+
+{{{ t('emails.chat.code.expiry', { minutes: minutes }) }}}
+
+{{{ t('emails.chat.code.keep') }}}
+
+{{{ t('emails.chat.code.ignore') }}}
+
+{{{ t('emails.chat.code.footer') }}}

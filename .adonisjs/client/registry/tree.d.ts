@@ -47,6 +47,8 @@ export interface ApiDefinition {
   lookupOrder: typeof routes['lookupOrder']
   cancelTrackedShopOrder: typeof routes['cancelTrackedShopOrder']
   startConversation: typeof routes['startConversation']
+  requestChatCode: typeof routes['requestChatCode']
+  verifyChatCode: typeof routes['verifyChatCode']
   sendMessage: typeof routes['sendMessage']
   listMyConversations: typeof routes['listMyConversations']
   listConversationMessages: typeof routes['listConversationMessages']

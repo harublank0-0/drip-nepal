@@ -1,0 +1,22 @@
+{{--
+  chat.code, the HTML part (docs/09 §11.2): the 6-digit code of a guest's request to open their
+  chats in another browser (docs/07 §3.8 "Chat's email code"; chat part C3). It has no link,
+  and names no shop, guest or message: the code, how long it works, and that whoever did not ask
+  for it can ignore it and should give it to nobody. The reader has no account, so the footer is
+  its own. Every value is printed escaped. Values: `t`, `code`, `minutes`.
+--}}
+@component('emails/layouts/html', {
+  t: t,
+  title: t('emails.chat.code.subject'),
+  footer: t('emails.chat.code.footer'),
+})
+  <p style="margin: 0 0 16px;">{{ t('emails.chat.code.intro') }}</p>
+  <p
+    style="margin: 0 0 16px; font-size: 32px; font-weight: bold; letter-spacing: 6px; font-family: 'Courier New', Courier, monospace;"
+  >
+    {{ code }}
+  </p>
+  <p style="margin: 0 0 16px;">{{ t('emails.chat.code.expiry', { minutes: minutes }) }}</p>
+  <p style="margin: 0 0 16px;">{{ t('emails.chat.code.keep') }}</p>
+  <p style="margin: 0;">{{ t('emails.chat.code.ignore') }}</p>
+@end

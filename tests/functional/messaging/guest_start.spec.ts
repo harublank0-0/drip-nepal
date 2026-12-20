@@ -14,6 +14,7 @@ import { clientNetwork, rateLimiter } from '#modules/platform/rate_limits'
 import { resetCheckoutStatusCache } from '#modules/platform/settings'
 import {
   callWith,
+  chatCookieNow,
   chatCookies,
   chatVisitor,
   cookieValue,
@@ -46,12 +47,14 @@ import { setShopStatus } from '#tests/support/shops'
  * first starts is `tests/concurrency/chat_guest_start.spec.ts`; the cookie after the start, the
  * later sends and the scope of the reads are `guest_scope.spec.ts`.
  *
- * - T-SHOP-019, the first start: 201, the cookie set once with its attributes (a caller with none
- *   gets a fresh token; a well-formed one that no row holds keeps its token), only the token's
- *   SHA-256 stored, the name in NFC, the email in lower case, the server's time of the 18+
- *   confirmation, the current privacy notice's version, no account and no author, the card and the
- *   message, and the answer without the email or the browser's row; the points of the call and of
- *   the two start limits.
+ * - T-SHOP-019, the first start: with no well-formed cookie (none, or a malformed one) a start with
+ *   `guest` is 401 with a fresh token, behind the chat switch and before the body, writing nothing;
+ *   the same start with that token is 201, the cookie set once with its attributes and the same
+ *   token (a well-formed one that no row holds keeps its token), only the token's SHA-256 stored,
+ *   the name in NFC, the email in lower case, the server's time of the 18+ confirmation, the
+ *   current privacy notice's version, no account and no author, the card and the message, and the
+ *   answer without the email or the browser's row; the points of the calls and of the two start
+ *   limits; sent once more it is 200 and makes no second conversation.
  * - T-SHOP-019, the refusals, each writing nothing and setting no cookie: `guest` and its
  *   members, the 401 of a browser that no row names and the 422 of one that is known, a signed-in
  *   user's `guest`, the order of the checks, an item that is refused.
@@ -167,37 +170,46 @@ test.group('T-SHOP-019 a guest starts a conversation', (group) => {
   })
   group.each.teardown(forgetAll)
 
-  test('T-SHOP-019 the first start of a browser with no cookie: 201, one cookie, the hash only, the guest’s contact and consent, the card and the message with no author', async ({
+  test('T-SHOP-019 the first start of a browser: with no cookie 401 and a fresh one, nothing written; with it 201, the cookie kept, the hash only, the guest’s contact and consent, the card and the message with no author', async ({
     assert,
   }) => {
     const { shop, product, client } = await scene()
     const clientMessageId = randomUUID()
+    const start = guestBody(shop, {
+      // The slug and the product's ID read in any case; the contact is trimmed, in NFC and lower case.
+      shop_slug: shop.slug.toUpperCase(),
+      entry_point: 'product',
+      item: productItem(product.publicId.toLowerCase()),
+      client_message_id: clientMessageId,
+      body: '  Is M true to size?  ',
+      guest: contact({ name: '  Zoe\u0308  ', email: '  Sita.Shrestha@Example.COM ' }),
+    })
     const before = await written()
     const { seen, stop } = listen()
     try {
-      const response = await callWith(
-        client,
-        null,
-        'POST',
-        START,
-        guestBody(shop, {
-          // The slug and the product's ID read in any case; the contact is trimmed, in NFC and lower case.
-          shop_slug: shop.slug.toUpperCase(),
-          entry_point: 'product',
-          item: productItem(product.publicId.toLowerCase()),
-          client_message_id: clientMessageId,
-          body: '  Is M true to size?  ',
-          guest: contact({ name: '  Zoe\u0308  ', email: '  Sita.Shrestha@Example.COM ' }),
-        })
-      )
-      assert.equal(response.status, 201, response.text)
-
-      // The cookie: set once, a fresh token, with the attributes of 07 §3.2.
-      const cookies = chatCookies(response)
-      assert.lengthOf(cookies, 1)
-      const token = cookieValue(cookies[0])
+      // No cookie: 401 with a fresh token, and nothing is written, sent or counted as a start.
+      const bare = await callWith(client, null, 'POST', START, start)
+      assert.equal(bare.status, 401, bare.text)
+      assert.equal(bare.body.code, 'UNAUTHENTICATED')
+      const drawn = chatCookies(bare)
+      assert.lengthOf(drawn, 1)
+      const token = cookieValue(drawn[0])
       const hex = limitKeyOf(token)
       assert.match(token, /^[A-Za-z0-9_-]{43}$/)
+      assert.deepEqual(await written(), before)
+      assert.isNull(await pointsOf('chat_start_guest', hex))
+      assert.isNull(await pointsOf('chat_start_guest_ip', clientNetwork(client.ip)))
+      await nextTurn()
+      assert.lengthOf(seen, 0)
+
+      // The same start again, with the cookie it was given: the row is made and the token kept.
+      const response = await callWith(client, token, 'POST', START, start)
+      assert.equal(response.status, 201, response.text)
+
+      // The cookie: set once, the token it was given, with the attributes of 07 §3.2.
+      const cookies = chatCookies(response)
+      assert.lengthOf(cookies, 1)
+      assert.equal(cookieValue(cookies[0]), token)
       assert.match(cookies[0], /;\s*HttpOnly/i)
       assert.match(cookies[0], /;\s*SameSite=Lax/i)
       assert.match(cookies[0], /;\s*Path=\//i)
@@ -269,9 +281,9 @@ test.group('T-SHOP-019 a guest starts a conversation', (group) => {
         assert.notInclude(response.text, secret)
       }
 
-      // The points: the call (no known browser yet) and the two start limits, one each.
+      // The points: the two calls (no known browser until the second one made its row) and the two start limits, one each.
       const network = clientNetwork(client.ip)
-      assert.equal(await pointsOf('chat_guest_ip', network), 1)
+      assert.equal(await pointsOf('chat_guest_ip', network), 2)
       assert.equal(await pointsOf('chat_start_guest', hex), 1)
       assert.equal(await pointsOf('chat_start_guest_ip', network), 1)
 
@@ -284,13 +296,19 @@ test.group('T-SHOP-019 a guest starts a conversation', (group) => {
       assert.notInclude(JSON.stringify(seen), browser.id)
 
       // The browser is known now: the cookie it holds lists the conversation.
-      assert.equal(client.browser.cookie('dn_chat'), token)
+      assert.equal(client.browser.cookie(chatCookieNow()), token)
       const list = await callWith(client, token, 'GET', START)
       assert.equal(list.status, 200, list.text)
       assert.deepEqual(
         list.body.data.map((item: { id: string }) => item.id),
         [conversation.id]
       )
+
+      // The same start once more with the cookie makes no second conversation: the first message again.
+      const again = await callWith(client, token, 'POST', START, start)
+      assert.equal(again.status, 200, again.text)
+      assert.deepEqual(again.body.data, response.body.data)
+      assert.lengthOf(await conversationsOfVisitor(browser.id), 1)
     } finally {
       stop()
     }
@@ -313,19 +331,62 @@ test.group('T-SHOP-019 a guest starts a conversation', (group) => {
     assert.equal(await pointsOf('chat_start_guest', hex), 1)
   })
 
-  test('T-SHOP-019 a malformed cookie counts as none: the start draws a fresh token', async ({
+  test('T-SHOP-019 a malformed cookie counts as none: 401 with a fresh token and nothing written, and the same start with that token is 201', async ({
     assert,
   }) => {
     const { shop, client } = await scene()
-    const response = await callWith(client, 'not-a-token', 'POST', START, guestBody(shop))
-    assert.equal(response.status, 201, response.text)
-    const cookies = chatCookies(response)
+    const start = guestBody(shop)
+    const before = await written()
+    const refused = await callWith(client, 'not-a-token', 'POST', START, start)
+    assert.equal(refused.status, 401, refused.text)
+    assert.equal(refused.body.code, 'UNAUTHENTICATED')
+    const cookies = chatCookies(refused)
     assert.lengthOf(cookies, 1)
     const token = cookieValue(cookies[0])
-    limitKeyOf(token)
+    const hex = limitKeyOf(token)
     assert.notEqual(token, 'not-a-token')
     assert.isNotNull(chatTokenHash(token))
+    assert.deepEqual(await written(), before)
+    assert.isNull(await visitorOfToken(token))
+    assert.isNull(await pointsOf('chat_start_guest', hex))
+
+    const created = await callWith(client, token, 'POST', START, start)
+    assert.equal(created.status, 201, created.text)
     assert.isNotNull(await visitorOfToken(token))
+    assert.equal(cookieValue(chatCookies(created)[0]), token)
+  })
+
+  test('T-SHOP-019 a start with guest and no well-formed cookie is 401 behind the chat switch and before the body, takes a point of chat_guest_ip, and a paused chat sets no cookie', async ({
+    assert,
+  }) => {
+    const { shop, client } = await scene()
+    const before = await written()
+    const network = clientNetwork(client.ip)
+
+    // The body is not read yet: an invalid one is 401 as well, with the fresh cookie.
+    for (const [index, token] of [null, 'abc', ''].entries()) {
+      const answer = await callWith(
+        client,
+        token,
+        'POST',
+        START,
+        guestBody(shop, { body: '', guest: contact({ age_confirmed: false }) })
+      )
+      assert.equal(answer.status, 401, answer.text)
+      assert.equal(answer.body.code, 'UNAUTHENTICATED')
+      const cookies = chatCookies(answer)
+      assert.lengthOf(cookies, 1)
+      assert.isNotNull(chatTokenHash(cookieValue(cookies[0])))
+      assert.equal(await pointsOf('chat_guest_ip', network), index + 1)
+    }
+    assert.deepEqual(await written(), before)
+
+    // While chat is paused the switch comes first: 503, and no cookie.
+    await setSetting('chat_enabled', false)
+    const paused = await callWith(client, null, 'POST', START, guestBody(shop))
+    assert.equal(paused.status, 503, paused.text)
+    assert.lengthOf(chatCookies(paused), 0)
+    assert.deepEqual(await written(), before)
   })
 
   test('T-SHOP-019 a guest start whose answer was lost, sent again with the same cookie and client_message_id, is 200 with the first message and one conversation', async ({
@@ -584,6 +645,8 @@ test.group('T-SHOP-019 a guest starts a conversation', (group) => {
       const response = await call(client, 'POST', START, guestBody(shop, { guest }))
       assert.equal(response.status, 422, response.text)
       assert.deepEqual(fields(response.body), [['guest', 'not_allowed']])
+      // The account holds no chat cookie, so none is asked for: no 401, and no cookie in the answer.
+      assert.lengthOf(chatCookies(response), 0)
     }
     // The body's own errors come first.
     const bad = await call(client, 'POST', START, guestBody(shop, { body: '' }))

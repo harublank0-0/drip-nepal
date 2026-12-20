@@ -4,7 +4,8 @@ import { InvariantViolation } from '#exceptions/programming_errors'
 import { chatProductOfShop } from '#modules/catalog/queries'
 import type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
 import type { ConversationStartedFrom } from '#modules/messaging/domain/vocabularies'
-import { whereCustomer } from '#modules/messaging/internal/customer_scope'
+import { lockKnownVisitor, makeVisitorRow } from '#modules/messaging/internal/chat_visitor'
+import { takeOverConversation, whereCustomer } from '#modules/messaging/internal/customer_scope'
 import { appendMessage } from '#modules/messaging/internal/messages'
 import {
   takeGuestStartPoints,
@@ -26,12 +27,13 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  * `startConversation` (docs/06 §13.8; 04a §14.4, §14.5, §14.6; 01 FR-SHOP-015, 02 J-21, J-22; chat
  * parts C2 and C3): a customer asks an `active` shop, in a new conversation or in the newest one
  * they already have with it. The customer is a signed-in user or a guest browser, which may be one
- * that no row names yet (`new_guest`, with the hash of the token its cookie holds, or the one the
- * controller drew). Not ⚷ (06 §7.7): the `client_message_id` makes a retry safe. The controller
- * has checked the caller, the chat switch and the body; this action checks what needs the
- * database, in this order. Both ownership lookups, the retry's and the newest conversation, go
- * through `whereCustomer` (07 §4.6, T-SEC-046), so a start never reaches, answers or writes in
- * another customer's conversation, whatever `client_message_id` it sends:
+ * that no row names yet (`new_guest`, with the hash of the token its cookie holds: a start with no
+ * well-formed cookie is 401 in the controller and never gets here). Not ⚷ (06 §7.7): the
+ * `client_message_id` makes a retry safe. The controller has checked the caller, the chat switch
+ * and the body; this action checks what needs the database, in this order. Both ownership
+ * lookups, the retry's and the newest conversation, go through `whereCustomer` (07 §4.6,
+ * T-SEC-046), so a start never reaches, answers or writes in another customer's conversation,
+ * whatever `client_message_id` it sends:
  *
  * 1. The shop by its current slug, in any status, else 404 `NOT_FOUND`.
  * 2. A retry: a plain read for a message with this `client_message_id` in the customer's
@@ -57,9 +59,11 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    is taken. Otherwise, when `guest` is present, the point of `chat_start_guest` and then the
  *    one of `chat_start_guest_ip` are taken (429, nothing written), and given back when the
  *    network refuses, when the transaction ends without creating a conversation (a reuse or a
- *    repeat that the plain read could not see yet) and when it fails. A duplicate sent while the
- *    first start still runs can be refused at the browser's last point or at the network's; its
- *    next retry finds the first message.
+ *    repeat that the plain read could not see yet) and when it fails. A start that took no point
+ *    because that read saw a conversation, and whose transaction then makes one since the
+ *    conversation left the caller while it waited (step 6), takes none either (06 §9.1). A
+ *    duplicate sent while the first start still runs can be refused at the browser's last point
+ *    or at the network's; its next retry finds the first message.
  * 6. One transaction. A guest's browser row first: a `new_guest` inserts it by the token's hash
  *    (`INSERT … ON CONFLICT (token_hash) DO NOTHING`) and reads it back, a known guest's row is
  *    read, and each is locked `FOR KEY SHARE` so that a sign-in cannot delete it before the
@@ -68,13 +72,25 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    after a lost answer included, make one conversation (04a §14.4 "Locks"). Then the
  *    customer's newest conversation with the shop, read again under the lock, since chat part C3
  *    can give a pair two, and locked `FOR UPDATE`: reused (`created` false, `started_from`
- *    untouched), or a new one is made with `started_from` the entry point (`created` true). In a
- *    reused conversation a `client_message_id` it already holds returns that first message and
- *    writes nothing, not even a card: the read of step 2 cannot see a first call that has not
- *    committed, so two identical starts at once meet here. Else the item card goes in before the
- *    message, unless the conversation's latest card is the same product or shop order, and then
- *    the message (`appendMessage`: the times, the read mark and the signals). Nothing in it
- *    takes a second connection: every read uses `trx`.
+ *    untouched), or a new one is made with `started_from` the entry point (`created` true). The
+ *    statement is `ORDER BY … LIMIT 1 FOR UPDATE`, so when its row left the caller's scope while
+ *    the start waited for the lock (a sign-in moved it into an account), the scope is checked
+ *    against the row again once the lock is granted and the statement goes on to the next
+ *    conversation the caller still reaches: an older one is reused, and a new one is made only
+ *    when there is none (04a §14.4 "Locks"). That start is a third kind of transaction that can
+ *    lock more than one conversation, besides the delete of a browser's row and the move, which
+ *    take them in `id` order: PostgreSQL keeps the lock on the row that failed the check, and the
+ *    start takes the next one newest first. Two starts of two browsers that share a verified
+ *    email, while a move commits, could in theory deadlock; `withTx` retries the one that is
+ *    cancelled, and its second attempt finds neither row. In a reused conversation a
+ *    `client_message_id` it already holds returns that first message and writes nothing, not
+ *    even a card: the read of step 2 cannot see a first call that has not committed, so two
+ *    identical starts at once meet here. Else, for a browser that reaches the conversation only
+ *    through the email it has verified, the conversation becomes this browser's
+ *    (`takeOverConversation`, 07 §4.6), before anything is written in it; then the item card goes
+ *    in before the message, unless the conversation's latest card is the same product or shop
+ *    order, and then the message (`appendMessage`: the times, the read mark and the signals).
+ *    Nothing in it takes a second connection: every read uses `trx`.
  * 7. Only a start that creates a conversation for a guest needs `guest` (06 §13.8 "Guests").
  *    Without it a known browser is 422 `required` on `guest`, and a browser whose row this very
  *    call made is 401 (it took no point: step 5 needs `guest`). The conversation records the
@@ -200,19 +216,16 @@ async function addCard(
     })
 }
 
-// Fixed statements, one per way to find the guest's row: no column name is ever built from a value.
-const VISITOR_BY_TOKEN = `SELECT id, verified_email FROM chat_visitors WHERE token_hash = ? FOR KEY SHARE`
-const VISITOR_BY_ID = `SELECT id, verified_email FROM chat_visitors WHERE id = ? FOR KEY SHARE`
-
 /*
  * The customer as the transaction sees it (`whereCustomer` takes a `ChatCustomer`). A guest's row
- * is locked `FOR KEY SHARE` until the commit, which a delete of it (the sign-in of that browser,
- * chat part C3's second pull request) must wait for, and which the conversation's foreign key to
- * it needs anyway: a row deleted after the controller found it answers 401 here, not a foreign
- * key error. A `new_guest` makes its row first: `INSERT … ON CONFLICT (token_hash) DO NOTHING`,
- * which waits for a first start of the same browser that has not committed, then a read, so two
- * first starts and a first start sent again meet one row. `rowMade` says whether this call made
- * it. A signed-in user comes back as they are.
+ * is locked `FOR KEY SHARE` until the commit (`lockVisitor`), which a delete of it (the sign-in of
+ * that browser) must wait for, and which the conversation's foreign key to it needs anyway: a row
+ * deleted after the controller found it answers 401 here, not a foreign key error. The email the
+ * browser has verified is the one this read gives, not the controller's, since a code may have been
+ * verified in another tab meanwhile. A `new_guest` makes its row first (`makeVisitorRow`), which
+ * waits for a first start of the same browser that has not committed, then reads it, so two first
+ * starts and a first start sent again meet one row. `rowMade` says whether this call made it. A
+ * signed-in user comes back as they are.
  */
 async function customerIn(
   trx: TransactionClientContract,
@@ -220,24 +233,14 @@ async function customerIn(
 ): Promise<{ customer: ChatCustomer; rowMade: boolean }> {
   if (customer.kind === 'user') return { customer, rowMade: false }
   let rowMade = false
-  let found: { rows: { id: string; verified_email: string | null }[] }
-  if (customer.kind === 'new_guest') {
-    const inserted = (await trx
-      .knexQuery()
-      .table('chat_visitors')
-      .insert({ token_hash: customer.tokenHash })
-      .onConflict('token_hash')
-      .ignore()
-      .returning('id')) as { id: string }[]
-    rowMade = inserted.length > 0
-    found = await trx.rawQuery(VISITOR_BY_TOKEN, [customer.tokenHash])
-  } else {
-    found = await trx.rawQuery(VISITOR_BY_ID, [customer.visitorId])
-  }
-  const row = found.rows[0]
-  if (!row) throw new DomainError('UNAUTHENTICATED', { detail: 'Please log in to continue.' })
+  if (customer.kind === 'new_guest') rowMade = await makeVisitorRow(trx, customer.tokenHash)
+  const row = await lockKnownVisitor(
+    trx,
+    customer.kind === 'new_guest' ? { tokenHash: customer.tokenHash } : { id: customer.visitorId },
+    'key_share'
+  )
   return {
-    customer: { kind: 'guest', visitorId: row.id, verifiedEmail: row.verified_email },
+    customer: { kind: 'guest', visitorId: row.id, verifiedEmail: row.verifiedEmail },
     rowMade,
   }
 }
@@ -326,6 +329,8 @@ async function startInTransaction(
         .select('id')
         .first()
       if (repeated) return answer(newest.id, repeated.id, false)
+      // Reached only through its verified email, the conversation becomes this browser's (07 §4.6).
+      await takeOverConversation(trx, newest.id, customer)
       if (item && !(await latestCardIs(trx, newest.id, item))) {
         await addCard(trx, conversation, authorUserId, item)
       }

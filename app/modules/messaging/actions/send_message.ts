@@ -1,6 +1,8 @@
 import { DomainError } from '#exceptions/domain_error'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
+import { lockKnownVisitor } from '#modules/messaging/internal/chat_visitor'
+import { takeOverConversation } from '#modules/messaging/internal/customer_scope'
 import { appendMessage } from '#modules/messaging/internal/messages'
 import {
   conversationInScope,
@@ -16,6 +18,13 @@ import { shopIsActive } from '#modules/shops/queries'
  * (06 §7.7): the `client_message_id` makes a retry safe. The controller has checked the customer,
  * the chat switch and the body; in one transaction this action checks, in this order:
  *
+ * 0. For a guest whose browser has a verified email, the browser's row is read first, `FOR KEY
+ *    SHARE`, and the email is the one that read gives, else 401 `UNAUTHENTICATED` when the row is
+ *    gone (a sign-in deleted it). Only such a send can take a conversation over (step 4), and
+ *    setting `started_visitor_id` locks the browser's row through the foreign key, so the row is
+ *    taken before the conversation's, in the order a start takes them and a sign-in's delete
+ *    needs (04a §14.4 "Locks", docs/06 §13.8 "Guests"). A guest without a verified email takes
+ *    no such lock, and a conversation that is not its own is 404.
  * 1. The conversation is the caller's own, found by its ID and `whereCustomer` in the query
  *    itself and locked (`SELECT … FOR UPDATE`), else 404 `NOT_FOUND` with the body of an unknown
  *    ID (T-SEC-006, T-SEC-046). A conversation can change hands (a guest's chats move into an
@@ -28,9 +37,11 @@ import { shopIsActive } from '#modules/shops/queries'
  * 3. Its shop is `active`, else 403 `SHOP_NOT_ACTIVE` with no `shop_status` or
  *    `suspension_mode`, which a customer may not learn. The shop row is read, not locked
  *    (04a §14.4 "Locks": no chat action locks a `shops` row).
- * 4. `appendMessage` writes under the same row lock: a new message moves `last_message_at`,
- *    `last_customer_message_at` and `customer_read_at` to its `created_at` and registers the
- *    signals. A guest's message has no author user.
+ * 4. A conversation that the guest reaches only through its verified email becomes the guest's
+ *    own (`takeOverConversation`, 07 §4.6), here and not before: a retry and a refused send take
+ *    nothing over. Then `appendMessage` writes under the same row lock: a new message moves
+ *    `last_message_at`, `last_customer_message_at` and `customer_read_at` to its `created_at` and
+ *    registers the signals. A guest's message has no author user.
  *
  * The action answers the message, read in the same transaction and so under the lock, which the
  * controller shapes: a conversation that leaves the caller after the commit does not turn the
@@ -46,8 +57,13 @@ export type SendMessageCommand = {
 export async function sendMessage(
   command: SendMessageCommand
 ): Promise<{ created: boolean; message: ConversationMessageRow }> {
-  const scope = { customer: command.customer }
   return withTx(async (trx) => {
+    let customer = command.customer
+    if (customer.kind === 'guest' && customer.verifiedEmail !== null) {
+      const visitor = await lockKnownVisitor(trx, { id: customer.visitorId }, 'key_share')
+      customer = { kind: 'guest', visitorId: visitor.id, verifiedEmail: visitor.verifiedEmail }
+    }
+    const scope = { customer }
     const conversation = await conversationInScope(scope, command.conversationId, {
       client: trx,
       lock: true,
@@ -70,9 +86,10 @@ export async function sendMessage(
     if (repeated) return answer(repeated.id, false)
     if (!(await shopIsActive(conversation.shopId, trx))) throw new DomainError('SHOP_NOT_ACTIVE')
 
+    await takeOverConversation(trx, conversation.id, customer)
     const written = await appendMessage(trx, conversation, {
       side: 'customer',
-      authorUserId: command.customer.kind === 'user' ? command.customer.userId : null,
+      authorUserId: customer.kind === 'user' ? customer.userId : null,
       clientMessageId: command.clientMessageId,
       body: command.body,
     })

@@ -106,7 +106,8 @@ tags:
     description: |
       The customer's side of customer–shop chat under `/api/v1/conversations` (06 §13.8,
       proposed; chat part C2), for a signed-in customer or a guest browser, named by its
-      `dn_chat` cookie (chat part C3; 07 §3.2). The shop's side is under Seller.
+      `dn_chat` cookie (chat part C3; 07 §3.2, which gives its name in production). The shop's
+      side is under Seller.
 security:
   - cookieAuth: []
     xsrfHeader: []
@@ -908,7 +909,9 @@ paths:
         same link again, a double click or a second tab, is not an error (AC-J04-06). For a
         `pending_verification` user, a live token is consumed and the user becomes `active`
         with `email_verified_at` (compare-and-set, 07 §3.12), with one `user.email_verify`
-        audit row. A suspended or deactivated user's link answers 422 and stays unconsumed.
+        audit row. After that transaction, on every 200, the guest chats under the address move
+        into the account (chat part C3, proposed; 07 §4.6, T-SHOP-020); a failure there is logged
+        and changes nothing in the answer. A suspended or deactivated user's link answers 422 and stays unconsumed.
         An unknown, malformed, expired or replaced token, or one of another purpose, which
         stays unconsumed (T-SEC-012), is 422 on `token` with the item code `token_invalid`
         and no account data (AC-FR-IAM-002-4); nothing changes. A `token` that is missing or
@@ -1014,7 +1017,10 @@ paths:
         the answer clears the cookie; the `merge_capped` notices wait in the session for the next
         `getCart`. A failed merge is logged and the sign-in still answers 200, keeping the guest
         cart and its cookie for the next sign-in.
-        T-IAM-003, T-CART-004. Release R1·M1.
+        Guest chats (chat part C3, proposed): the answer always clears the `dn_chat` cookie, the
+        browser's row is deleted, and the guest chats under the account's verified email move into
+        the account (07 §3.2, §4.6). A failure there is logged and the sign-in still answers 200.
+        T-IAM-003, T-CART-004, T-SHOP-020. Release R1·M1.
       x-release: R1·M1
       security:
         - xsrfHeader: []
@@ -8298,7 +8304,7 @@ paths:
         the controller answers 401 `UNAUTHENTICATED`. To a guest without a well-formed cookie
         that 401 also sets a fresh `dn_chat`, so that the browser has it before its first
         message; nothing is written, and a well-formed cookie that names no browser yet is kept
-        (06 §13.8 "Guests"). Scope, part of the query (07 §4.6):
+        (06 §13.8 "Guests"). While `chat_enabled` (proposed) is off it sets none. Scope, part of the query (07 §4.6):
         `conversations.customer_user_id = auth.user.id`, whatever cookie the browser holds; for a
         guest, the conversations without an account that this browser started or whose
         `guest_email` it has verified. So nobody else's conversation appears (T-SEC-006,
@@ -8314,7 +8320,8 @@ paths:
         `created_at`) and `latest_item`, the newest item card with live values, or null. No item
         names a shop member. No side effects but that cookie; it answers while `chat_enabled` (proposed) is off.
         A signed-in user's call is charged to `api_user`, a guest's to `chat_guest`, or to
-        `chat_guest_ip` when no browser is known (06 §9.1), as on the other four. T-SHOP-016,
+        `chat_guest_ip` when no browser is known (06 §9.1), as on the customer's other chat
+        operations. T-SHOP-016,
         T-SEC-006, T-SEC-046. Release R1, from the single-seller launch (chat part C2; guests C3).
       x-release: R1 (R1-S chat part C2)
       x-proposed: true
@@ -8383,12 +8390,15 @@ paths:
         `product`), an order page (`order`), the cart (`cart`) or the delivery step of checkout
         (`checkout`) (01 FR-SHOP-015, 02 J-21 and J-22). Actor: a signed-in customer; with no
         signed-in user, the guest browser that the `dn_chat` cookie names (07 §3.2), or a new one
-        when the body has a `guest` that is not null. The route is outside the `auth` group: with
-        none of the three it answers 401 `UNAUTHENTICATED`, and so it does for a known browser
-        whose row is gone by the time the start runs.
+        when the body has a `guest` that is not null and the cookie is well formed. The route is
+        outside the `auth` group: with none of the three it answers 401 `UNAUTHENTICATED`, and so
+        it does for a known browser whose row is gone by the time the start runs.
         Checks, in this order: the caller; the chat switch, read uncached: while
         `chat_enabled` (proposed) is off, 503 `PROVIDER_UNAVAILABLE` with `detail` "Chat is
-        paused." and no `Retry-After`; the body (422 `VALIDATION_FAILED`: the text rule of
+        paused." and no `Retry-After`; for a guest whose `guest` comes without a well-formed
+        cookie, 401 with a fresh `dn_chat` and nothing written, after which the client sends the
+        same request once more (06 §13.8 "Guests"), where a signed-in user who sends `guest` is
+        asked for no cookie and gets the 422 below; the body (422 `VALIDATION_FAILED`: the text rule of
         `MessageBody`; `enum` on an unknown `entry_point`; `item_mismatch` on `item` for an
         item that does not agree with it, and `required` for a missing item or item ID; `guest` by
         `GuestChatContact`, and `not_allowed` on `guest` from a signed-in user);
@@ -8409,9 +8419,10 @@ paths:
         for a guest with the name, the lower-cased email, the server's time of the 18+
         confirmation and the current privacy-notice version. A browser's first start as a guest
         creates its row by the token's hash before it takes the lock, so a retry with the same
-        cookie, or two first starts at once, make one conversation. A guest's answer renews the
-        `dn_chat` cookie, or sets it for a caller who had none; a refused start creates no row and
-        sets no cookie (06 §13.8 "Guests"). Under the conversation's row lock, a
+        cookie, or two first starts at once, make one conversation. A reused conversation that the
+        guest reaches only through its verified email becomes this browser's before the message
+        (07 §4.6). A guest's answer renews the `dn_chat` cookie; a refused start creates no row and
+        renews nothing (06 §13.8 "Guests"). Under the conversation's row lock, a
         `client_message_id` the conversation already holds answers 200 with that first message
         and writes nothing else; otherwise an item card is added unless the conversation's
         latest card is the same product or shop order, then the message, and `last_message_at`,
@@ -8473,7 +8484,7 @@ paths:
               schema: { $ref: '#/components/schemas/StartConversationResponse' }
         '201':
           description: |
-            A new conversation, with its first message. A guest's answer carries the `dn_chat`
+            A new conversation, with its first message. A guest's answer renews the `dn_chat`
             cookie (07 §3.2).
           headers:
             X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
@@ -8498,6 +8509,124 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/conversations/code:
+    post:
+      operationId: requestChatCode
+      tags: [Chat]
+      summary: Email a code that opens a guest's chats in this browser (proposed)
+      description: |
+        Proposed (06 §13.8 "Email codes"; chat part C3); waits for the product owner's approval.
+        Actor: a guest whose `dn_chat` cookie is well formed (07 §3.2), whether or not the
+        database knows the browser yet. The route is outside the `auth` group. Checks, in this
+        order: the call limit (`chat_guest`, or `chat_guest_ip` when no browser is known; 06
+        §9.1); the chat switch, read uncached: while `chat_enabled` (proposed) is off, 503
+        `PROVIDER_UNAVAILABLE` with `detail` "Chat is paused." and no `Retry-After`; a signed-in
+        user, 422 `not_allowed` on `email`, whatever the rest holds and with no cookie asked
+        for or set; without a well-formed cookie, 401 `UNAUTHENTICATED` with a fresh `dn_chat` and
+        nothing written, after which the client sends the same request once more; the body (422);
+        then `chat_code_ip` (10 per hour per client network), `chat_code_email` (3 per hour per
+        address) and `chat_code_email_day` (10 per 24 hours per address), each taken whether or
+        not chats exist for the address (429).
+        Answer: the same 202, body and headers whether or not chats exist, and it renews the
+        cookie. Effects, in one transaction with the browser's row locked, and made when there
+        is none: the browser's earlier live code is ended, never another browser's; a new 6-digit
+        code is stored as an HMAC, for 10 minutes and five tries (07 §3.8); and the event
+        `chat_code.issued` (proposed) goes to `notifications.dispatch`, whose job emails the code
+        only when a guest conversation has the address. A browser's row that is gone by then is
+        401. Not ⚷: a repeat sends a new code (06 §7.7). T-SEC-047. Release R1, from the
+        single-seller launch (chat part C3).
+      x-release: R1 (R1-S chat part C3)
+      x-proposed: true
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RequestChatCodeRequest' }
+            examples:
+              request:
+                value: { email: sita@example.com }
+      responses:
+        '202':
+          description: Accepted, for every address alike; nothing says whether chats exist for it.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatCodeRequestedResponse' }
+              examples:
+                accepted:
+                  value: { data: { status: sent_if_known } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/conversations/code/verify:
+    post:
+      operationId: verifyChatCode
+      tags: [Chat]
+      summary: Open a guest's chats in this browser with the emailed code (proposed)
+      description: |
+        Proposed (06 §13.8 "Email codes"; chat part C3); waits for the product owner's approval.
+        Actor: a guest browser the database knows, by its `dn_chat` cookie (07 §3.2). The route is
+        outside the `auth` group. Checks, in this order: the call limit (`chat_guest` or
+        `chat_guest_ip`, 06 §9.1); 401 `UNAUTHENTICATED` with neither a signed-in user nor a known
+        browser, and that 401 sets no cookie; the chat switch (503, as `requestChatCode`); a
+        signed-in user, 422 `not_allowed` on `email`; the body (422); then the code. One same 422,
+        with `code_incorrect` on `code`, answers a wrong, expired, used or replaced code, one
+        whose five tries are gone, one another browser asked for, one asked for another email, and
+        any code in a browser that asked for none (07 §3.8).
+        Effects, in one transaction with the browser's row locked: the try is counted before the
+        code is compared, and stays counted when it is wrong; the right code is used up, and its
+        email becomes the browser's verified email in place of an earlier one, so every guest
+        conversation under it opens here (07 §4.6). The answer renews the cookie. A browser's row
+        that is gone by then is 401. Not ⚷: a repeat after a lost answer is 422 and leaves the
+        browser verified (06 §7.7). T-SEC-047. Release R1, from the single-seller launch (chat
+        part C3).
+      x-release: R1 (R1-S chat part C3)
+      x-proposed: true
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VerifyChatCodeRequest' }
+            examples:
+              verify:
+                value: { email: sita@example.com, code: '042817' }
+      responses:
+        '200':
+          description: The browser holds the email; its conversations open here.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatCodeVerifiedResponse' }
+              examples:
+                verified:
+                  value: { data: { verified: true } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '422': { $ref: '#/components/responses/UnprocessableContent' }
         '429': { $ref: '#/components/responses/RateLimited' }
@@ -8598,6 +8727,9 @@ paths:
         the conversation already holds answers 200 with that first message and writes and sends
         nothing, whatever the shop's status; for a new message, its shop `active`, else 403
         `SHOP_NOT_ACTIVE` without the `shop_status` and `suspension_mode` extensions.
+        For a guest with a verified email, a browser row that is gone by then is 401 too, and a
+        conversation it reaches only through that email becomes this browser's before the message
+        (07 §4.6).
         Effects, in one transaction under the conversation's row lock: the message is inserted
         with `ON CONFLICT (conversation_id, client_message_id) DO NOTHING`; a
         `client_message_id` the conversation already holds answers 200 with that first message
@@ -14280,8 +14412,8 @@ components:
           description: |
             A guest's contact (chat part C3); null, or left out, for anyone else. Needed when a
             guest has no conversation with the shop yet: without it, 422 `required` from a browser
-            that has chatted with another shop, and 401 `UNAUTHENTICATED` from one that has sent
-            no message yet, whose cookie names no browser (06 §13.8 "Guests"). Checked but ignored
+            the database knows, and 401 `UNAUTHENTICATED` from one it does not know yet (06 §13.8
+            "Guests"). Checked but ignored
             when a conversation is reused, and 422 `not_allowed` from a signed-in user.
           oneOf:
             - $ref: '#/components/schemas/GuestChatContact'
@@ -14314,6 +14446,56 @@ components:
         age_confirmed:
           const: true
           description: The guest confirms being 18 or older; `false` is 422 `accepted`.
+    RequestChatCodeRequest:
+      type: object
+      description: '`requestChatCode` (06 §13.8 "Email codes", proposed). Any other member is 422 `unknown_field`.'
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          type: string
+          description: By the rule of `GuestChatContact`'s `email`; trimmed and lower-cased.
+          format: email
+          minLength: 3
+          maxLength: 254
+    VerifyChatCodeRequest:
+      type: object
+      description: '`verifyChatCode` (06 §13.8 "Email codes", proposed). Any other member is 422 `unknown_field`.'
+      additionalProperties: false
+      required: [email, code]
+      properties:
+        email:
+          type: string
+          description: The email the code was asked for, as in `RequestChatCodeRequest`.
+          format: email
+          minLength: 3
+          maxLength: 254
+        code:
+          type: string
+          description: The six digits of the email, after trimming; 422 `regex` for another shape.
+          pattern: '^[0-9]{6}$'
+    ChatCodeRequestedResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [status]
+          properties:
+            status: { type: string, enum: [sent_if_known] }
+    ChatCodeVerifiedResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [verified]
+          properties:
+            verified: { const: true }
     SendMessageRequest:
       type: object
       description: |
@@ -14585,7 +14767,8 @@ components:
 #     tracking-correction variant of `recordFulfillmentEvent` (05 §6.3, 06 §13.8). The other
 #     proposed operations of 06 §13.8 are in `x-pending-operations` (twenty-one since the
 #     consistency review added eight, note 38; twenty-two since the cross-doc check added
-#     `revealUserContact`, note 41).
+#     `revealUserContact`, note 41). Those built since are in `paths` (the courier's, note 44,
+#     and chat's, notes 94 and 99, among them).
 # 10. Permission `platform.payments.review` (proposed, 07 §4.2 and §4.5); `resolveRefundReview`
 #     declares `platform.ledger.adjust` until the product owner approves the new slug.
 # 11. Limiters `mfa`, `payment_return`, `webhook_ip` and the 64 KB webhook body limit (proposed,
@@ -15366,3 +15549,12 @@ components:
 #     that has sent no message yet, and 422 from one that has chatted with another shop.
 # 98. Chat part C3's server side as built (2026-12-19; 06 note 118): `startConversation` also
 #     answers 401 to a known guest browser whose row is gone by the time the start runs.
+# 99. Chat part C3's email code and the move into an account (2026-12-20; 06 note 119):
+#     `requestChatCode` and `verifyChatCode` (proposed, `x-proposed`, tag Chat) are new in
+#     `paths`, with `RequestChatCodeRequest`, `VerifyChatCodeRequest`,
+#     `ChatCodeRequestedResponse` and `ChatCodeVerifiedResponse`. `startConversation` with
+#     `guest` from a browser without a well-formed cookie is 401 and sets a fresh one, where it
+#     worked and set one with its 201; no answer sets the cookie while chat is off. The
+#     descriptions of `startConversation` and `sendMessage` say when a guest's write takes a
+#     conversation over, and those of `logIn` and `confirmEmail` that a guest's chats move into
+#     the account.
