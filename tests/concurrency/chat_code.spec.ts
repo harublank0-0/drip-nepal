@@ -12,7 +12,16 @@ import { takeOverConversation } from '#modules/messaging/internal/customer_scope
 import { chatTokenHash, newChatToken } from '#modules/messaging/queries'
 import { clientNetwork } from '#modules/platform/rate_limits'
 import { forgetChatCodes } from '#tests/support/chat_guests'
-import { commitWhileWaiting, purgeOwnerShop, waitForLockWaiter } from '#tests/support/concurrency'
+import {
+  commitWhileWaiting,
+  deadlocks,
+  describe,
+  problemOf,
+  purgeOwnerShop,
+  settled,
+  waitForLockWaiter,
+  type Outcome,
+} from '#tests/support/concurrency'
 import { MIGRATOR_CONNECTION } from '#tests/support/database'
 import { forgetKeys, randomIPv4 } from '#tests/support/identity'
 import { queued, useJobBoss } from '#tests/support/jobs'
