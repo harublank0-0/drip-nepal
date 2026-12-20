@@ -56,8 +56,9 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  * `chat_guest_ip` when no known browser is named, first thing here (429 `RATE_LIMITED`). The order
  * of checks of 06 §13.8 on a write: the caller, its limit (429), then the 401, which a start
  * that sends `guest` moves behind the chat switch (below); the chat switch, read uncached (503
- * `PROVIDER_UNAVAILABLE`, "Chat is paused."); the query string and the body (422); then the action's own: the shop by its
- * slug, in any status, or the conversation in the caller's scope (404); a retry; then for
+ * `PROVIDER_UNAVAILABLE`, "Chat is paused."); the query string (400) and the body (422); then the
+ * action's own: the shop by its slug, in any status, or the conversation in the caller's scope
+ * (404); a retry; then for
  * `startConversation` the shop's status (404), the item (422, 404), for a guest with `guest` and
  * no conversation to reuse the two start limits (429), taken before the transaction, and, in it,
  * when it must create a conversation for a guest, `guest` (422 `required`), and for `sendMessage`

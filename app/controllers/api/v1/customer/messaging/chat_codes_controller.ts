@@ -36,15 +36,15 @@ import { assertKnownMembers } from '#validators/support/strict_keys'
  *   `PROVIDER_UNAVAILABLE`, "Chat is paused."), a signed-in user's 422 `not_allowed` on `email`
  *   whatever the rest holds, 401 for a caller with no well-formed `dn_chat` cookie with a fresh
  *   one set and nothing written (the client sends the request once more, 07 §3.2), the query
- *   string and the body (422), then the action: its three limits (429) and the transaction. A
+ *   string (400), the body (422), then the action: its three limits (429) and the transaction. A
  *   well-formed cookie that no row holds is enough, and gets its row there. The answer is 202
  *   `{ data: { status: 'sent_if_known' } }`, the same for every address, and it renews the cookie
  *   with the same token, whether or not chats exist for the address, so neither says anything
  *   about them. A refusal renews nothing.
  * - `verifyChatCode`: the call limit (429), 401 for a caller with no signed-in user and no known
  *   browser, which sets no cookie, the chat switch (503), a signed-in user's 422 `not_allowed`
- *   as above, the query string and the body (422: a malformed `code` is `regex`), then the action
- *   (422 `code_incorrect` for every code that does not work). The answer is 200
+ *   as above, the query string (400), the body (422: a malformed `code` is `regex`), then the
+ *   action (422 `code_incorrect` for every code that does not work). The answer is 200
  *   `{ data: { verified: true } }`, and it renews the cookie.
  */
 export default class ChatCodesController {

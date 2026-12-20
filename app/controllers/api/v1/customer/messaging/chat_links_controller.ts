@@ -31,8 +31,8 @@ import { assertKnownMembers } from '#validators/support/strict_keys'
  * chat switch, read uncached (503 `PROVIDER_UNAVAILABLE`, "Chat is paused."); 401 for a caller with
  * no signed-in user and no well-formed `dn_chat` cookie, with a fresh one set and nothing written
  * (the client sends the press once more, 07 §3.2), which is the usual first answer where an email is
- * read; the query string and the members (422); then the action: the link and whose the conversation
- * is (404, one answer for every reason). The answer is 200 `{ data: { conversation_id } }`. A
+ * read; the query string (400) and the members (422); then the action: the link and whose the
+ * conversation is (404, one answer for every reason). The answer is 200 `{ data: { conversation_id } }`. A
  * guest's sets or renews the cookie, with the same token; a signed-in user's sets none; a refusal
  * renews nothing.
  *
