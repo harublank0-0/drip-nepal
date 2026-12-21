@@ -6,9 +6,11 @@ import {
   chatCustomerOf,
   renewChatCookie,
 } from '#controllers/support/chat_customer'
+import { sendChatPhoto } from '#controllers/support/chat_photo_http'
 import { closedQuery } from '#controllers/support/cursor'
 import { completeChatPhoto } from '#modules/messaging/actions/complete_chat_photo'
 import { createChatPhoto } from '#modules/messaging/actions/create_chat_photo'
+import { viewChatPhoto } from '#modules/messaging/actions/view_chat_photo'
 import { chatPhotoState, chatTokenHash } from '#modules/messaging/queries'
 import { assertChatOpen } from '#modules/platform/settings'
 import {
@@ -51,6 +53,16 @@ import { assertKnownMembers } from '#validators/support/strict_keys'
  * Another conversation's photo, the other side's, one of a chat that the caller does not reach, a
  * product image's ID and an unknown one answer the same 404 on the finish and the state read
  * (T-SEC-006, T-SEC-046).
+ *
+ * - `viewChatPhoto` (T-SEC-049, T-API-014): the picture of a sent photo, `thumb` or `full`, as
+ *   `image/webp`, or 304 for a browser that holds it. Each request, whatever the browser has cached,
+ *   is checked in this order: the caller's limit, where a signed-in user's point of `chat_photo_view`
+ *   was taken by the API limits middleware and a guest's is taken here (`admitChatCaller`), in
+ *   place of `chat_guest` and `api_user`, and a browser that is not known takes `chat_guest_ip`
+ *   (429); the 401 for neither a user nor a known browser, with no cookie set; the query string
+ *   (400); then the action's, the photo and its conversation in one statement (404), `If-None-Match`
+ *   (304) and the read of the copy (404 when it is gone, 503 when the store does not answer). It
+ *   asks neither the chat switch nor the shop's status, writes nothing and renews no cookie.
  */
 export default class ChatPhotosController {
   // createChatPhoto
@@ -112,5 +124,20 @@ export default class ChatPhotosController {
     return ctx.response.status(state.status === 'processing' ? 202 : 200).send({
       data: chatPhotoStateJson(state),
     })
+  }
+
+  // viewChatPhoto
+  async viewChatPhoto(ctx: HttpContext) {
+    const customer = chatCustomerOf(await admitChatCaller(ctx, 'chat_photo_view'))
+    closedQuery(ctx, [])
+    const view = await viewChatPhoto({
+      scope: { customer },
+      conversationId: ctx.params.conversationId,
+      photoId: ctx.params.photoId,
+      size: ctx.params.size,
+      ifNoneMatch: ctx.request.header('if-none-match') ?? null,
+      requestId: ctx.request.id() ?? null,
+    })
+    sendChatPhoto(ctx, view)
   }
 }

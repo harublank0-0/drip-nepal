@@ -614,6 +614,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       // A right code (`verifyChatCode`): the guest conversations under the address, locked in `id` order, and their mark as proved.
       'app/modules/messaging/actions/verify_chat_code.ts: const LOCK_CHATS_UNDER_ADDRESS = `SELECT id FROM conversations',
       'app/modules/messaging/actions/verify_chat_code.ts: const PROVE_CHATS = `UPDATE conversations SET guest_email_proved_at = now() WHERE id = ANY(?::uuid[])`',
+      // The view of a sent chat photo (`viewChatPhoto`, `viewShopChatPhoto`, chat part C5): the photo, its message and its conversation in one statement, with `whereCustomer` or the shop's `shop_id`, on every request.
+      "app/modules/messaging/actions/view_chat_photo.ts: .join('conversations as c', 'c.id', 'p.conversation_id')",
       // The recipient of a reply email and the emails already claimed for an address: reads of one conversation by its ID and of one address's sum, for a job that has no caller.
       'app/modules/messaging/internal/chat_emails.ts: FROM conversations',
       'app/modules/messaging/internal/chat_emails.ts: FROM conversations WHERE id = ?`',

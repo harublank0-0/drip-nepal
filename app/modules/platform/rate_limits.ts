@@ -202,6 +202,13 @@ export const RATE_LIMITS = {
   // A guest browser's `createChatPhoto` over all its chats, per browser (the hex of its token
   // hash), taken right after `chat_photo` (06 §9.1 `chat_photo_guest` (proposed)) [Assumption A-74].
   chat_photo_guest: { prefix: 'chat:photo_guest', requests: 30, duration: '1 hour' },
+  // A photo's view (`viewChatPhoto`, `viewShopChatPhoto`), per reader, on every request, a 304 and a
+  // refused one included (06 §9.1 `chat_photo_view` (proposed), chat part C5) [Assumption A-74].
+  // Key: the signed-in user's ID, taken by the API limits middleware (`USER_LIMIT_OPERATIONS`), or
+  // for a guest the hex of its browser's token hash, taken in the controller first thing; a browser
+  // that is not known takes `chat_guest_ip` instead. It stands in for `api_user` and `chat_guest`,
+  // whose 300 one page of 30 messages could use up with its 150 photos.
+  chat_photo_view: { prefix: 'chat:photo_view', requests: 600, duration: '1 minute' },
   // Courier callbacks (docs/06 §9.1, M6): per client network before the token, then per account.
   webhook_ip: { prefix: 'webhook:ip', requests: 600, duration: '1 minute' },
   courier_callback: { prefix: 'courier_callback', requests: 120, duration: '1 minute' },
@@ -303,6 +310,8 @@ export const OWN_LIMIT_OPERATIONS: ReadonlySet<string> = new Set([
   'lookupOrder',
   'addCartItem',
   'createMediaUpload',
+  'viewChatPhoto',
+  'viewShopChatPhoto',
   'receiveCourierCallback',
   'receivePaymentWebhook',
 ])
@@ -355,9 +364,13 @@ export const IP_LIMIT_OPERATIONS: ReadonlyMap<string, RateLimitName> = new Map<
  * meets 429 (R1-S part 1b review). Each is also in `OWN_LIMIT_OPERATIONS`,
  * so `api_user` never charges it. `updateMe`'s `profile_update` joined
  * `shop_profile_update` here on 2026-12-07 (06 note 88), after being taken
- * inside its action, after the validator (06 note 64).
+ * inside its action, after the validator (06 note 64). The two chat photo views joined with chat
+ * part C5: a signed-in reader takes `chat_photo_view` here and no `api_user`; a guest, who has no
+ * user, takes it in the controller (`admitChatCaller`).
  */
 export const USER_LIMIT_OPERATIONS: ReadonlyMap<string, RateLimitName> = new Map([
   ['updateShopProfile', 'shop_profile_update'],
   ['updateMe', 'profile_update'],
+  ['viewChatPhoto', 'chat_photo_view'],
+  ['viewShopChatPhoto', 'chat_photo_view'],
 ])

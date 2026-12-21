@@ -75,7 +75,11 @@ const OrderLookupController = () =>
  * `/conversations/code/verify`, `/conversations/open`, `/conversations/emails` and
  * `/conversations/browser` match no conversation. CSRF applies, as to every unsafe route here.
  * The upload of a chat photo (`createChatPhoto`, `getChatPhoto`, `completeChatPhoto`; chat part C5,
- * proposed) is in the same group, and `:photoId` takes the same UUID matcher.
+ * proposed) is in the same group, and `:photoId` takes the same UUID matcher. So does its view,
+ * `viewChatPhoto`, whose `:size` matches `thumb` and `full` only (start/routes.ts), so any other
+ * word is the 404 of an unknown address. It is in `OWN_LIMIT_OPERATIONS` and
+ * `USER_LIMIT_OPERATIONS`: a signed-in user takes `chat_photo_view` in the API limits middleware
+ * and no `api_user`, and the controller takes a guest's point of it (06 §9.1).
  */
 router
   .group(() => {
@@ -175,5 +179,11 @@ router
         'completeChatPhoto',
       ])
       .as('completeChatPhoto')
+    router
+      .get('/conversations/:conversationId/photos/:photoId/:size', [
+        ChatPhotosController,
+        'viewChatPhoto',
+      ])
+      .as('viewChatPhoto')
   })
   .prefix('/api/v1')
