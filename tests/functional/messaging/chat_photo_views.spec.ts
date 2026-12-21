@@ -849,6 +849,32 @@ test.group('T-SEC-049 the caller, and the order of the checks', (group) => {
     assert.lengthOf(world.storage.reads, 1, 'only the view before the close read a copy')
   })
 
+  test('T-SEC-049 a signed-in reader takes its own point whatever chat cookie the browser holds, and no spent guest limit refuses it', async ({
+    assert,
+  }) => {
+    const reader = await accountReader()
+    const photo = await sentPhoto(world.storage, reader.chat, 'customer')
+    const stale = await chatVisitor()
+    const staleHex = stale.hash.toString('hex')
+    const network = clientNetwork(reader.client.ip)
+    await rateLimiter('chat_guest').set(rateLimitKey('chat_guest', staleHex), 300, '1 minute')
+    await rateLimiter('chat_guest_ip').set(rateLimitKey('chat_guest_ip', network), 60, '1 minute')
+
+    const path = reader.address(photo.id, 'thumb')
+    for (const token of [stale.token, newChatToken(), null]) {
+      const viewed = await openPicture(reader.client, path, { token })
+      assertPicture(assert, viewed, photo, 'thumb', `cookie ${token}`)
+    }
+    assert.equal(await pointsOf('chat_photo_view', reader.limitKey), 3)
+    assert.isNull(await pointsOf('api_user', reader.limitKey))
+    assert.equal(
+      await pointsOf('chat_guest', staleHex),
+      300,
+      'the browser’s own point was not taken'
+    )
+    assert.equal(await pointsOf('chat_guest_ip', network), 60, 'the network’s was not taken')
+  })
+
   test('T-SEC-049 an unknown browser at its chat_guest_ip limit is 429 before the 401, and a known browser at its chat_photo_view limit is 429 before the query', async ({
     assert,
   }) => {
