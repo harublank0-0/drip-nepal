@@ -147,8 +147,9 @@ export default class ConversationsController {
     let token: string | null = null
     if (caller.customer?.kind === 'user') {
       const input = await ctx.request.validateUsing(startConversationValidator)
-      assertNoGuest(body)
+      // The body's own errors come first (06 §13.8 "Order of checks on a start", step 2).
       const content = readMessageContent(input)
+      assertNoGuest(body)
       command = {
         customer: caller.customer,
         guest: null,

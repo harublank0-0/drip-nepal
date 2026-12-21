@@ -970,11 +970,20 @@ test.group('T-SHOP-017 listShopConversationMessages', (group) => {
       ['Can you deliver to Pokhara by Friday?', false],
     ])
 
-    // The customer's own answers on the same conversation have the six members and no mention of it.
+    // The customer's own answers on the same conversation have the eight members and no mention of it.
     const customerRead = await call(client, 'GET', `${CUSTOMER_LIST}/${moved.id}/messages`)
     assert.equal(customerRead.status, 200, customerRead.text)
     for (const item of customerRead.body.data) {
-      assert.deepEqual(Object.keys(item), ['id', 'side', 'kind', 'body', 'item', 'created_at'])
+      assert.deepEqual(Object.keys(item), [
+        'id',
+        'side',
+        'kind',
+        'body',
+        'item',
+        'photo_count',
+        'photos',
+        'created_at',
+      ])
     }
     assert.notInclude(customerRead.text, 'written_as_guest')
     const customerSend = await call(client, 'POST', `${CUSTOMER_LIST}/${moved.id}/messages`, {

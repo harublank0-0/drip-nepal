@@ -196,7 +196,7 @@ test.group('T-SHOP-021 the races of photos in messages', (group) => {
         const label = `${side} round ${round}`
         try {
           const photoId = await photoOf(made, chat, side)
-          const send = () =>
+          const send = (): Promise<unknown> =>
             side === 'customer' ? customerSends(chat, [photoId]) : shopSends(made, chat, [photoId])
           const signals: { channel: string; payload: unknown }[] = []
           const stop = transmit.on('broadcast', (message) => {
