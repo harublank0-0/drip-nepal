@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react'
 import { SendHorizontalIcon } from 'lucide-react'
+import type { SendGate } from '@shared/ui/chat_photos'
 import { MESSAGE_MAX, draftState, noteTakesFocus, sendsOnEnter } from '@shared/ui/chat_thread'
 import { t } from '~/lib/chat_text'
 import { cn } from '~/lib/utils'
@@ -7,6 +8,13 @@ import { Button } from '~/components/ui/button'
 import { Textarea } from '~/components/ui/textarea'
 import { useControlSize } from '~/components/forms/control_size'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
+
+// Why Send waits for the photos (docs/08 §3.1 "Send"); no line when it waits for nothing of theirs.
+const GATE_LINE: Partial<Record<SendGate, Parameters<typeof t>[0]>> = {
+  fix_failed: 'chat.photos.fix_failed',
+  wait_limit: 'chat.photos.wait_limit',
+  wait_upload: 'chat.photos.wait_upload',
+}
 
 /*
  * The field and the Send button under a conversation, in the chat window and in the seller's
@@ -30,6 +38,11 @@ import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
  *   focus where the page put it (docs/08 §9.1; `noteTakesFocus`). `noteExtra` is what sits under
  *   the note (a link, for an order that takes no question here); it is part of the note, so it is
  *   there with it and the note's focus covers both.
+ * - Photos (chat part C5; docs/08 §3.1 "Photos in chat"): where they may be added, `photos` puts
+ *   "Add photos" left of the field and the strip above it (`photoSlot`). `gate` is what the photos
+ *   leave of Send (`sendGate`): it may go with photos and no text, and only once every attached
+ *   photo is ready; until then it stays `aria-disabled`, and a line under the field, tied to it by
+ *   `aria-describedby`, says why.
  */
 export function Composer({
   value,
@@ -42,6 +55,8 @@ export function Composer({
   failed,
   retryIn = 0,
   inputRef,
+  photos = null,
+  gate,
 }: {
   value: string
   onChange: (value: string) => void
@@ -53,13 +68,19 @@ export function Composer({
   failed: boolean
   retryIn?: number
   inputRef?: RefObject<HTMLTextAreaElement | null>
+  photos?: { strip: ReactNode; attach: ReactNode } | null
+  gate?: SendGate
 }) {
   const id = useId()
   const size = useControlSize()
   const hintId = `${id}-hint`
+  const gateId = `${id}-gate`
   const noteRef = useRef<HTMLParagraphElement>(null)
   const draft = draftState(value)
-  const canSend = !pending && !draft.empty && draft.over === 0 && retryIn === 0
+  // Without a gate the text alone decides, as before photos; with one, photos may stand for the text.
+  const enough = gate === undefined ? !draft.empty : gate === 'ok'
+  const canSend = !pending && enough && draft.over === 0 && retryIn === 0
+  const gateLine = gate === undefined ? undefined : GATE_LINE[gate]
 
   // Whether the field has been on screen: a note that replaces it may take the focus it lost.
   const hadField = useRef(false)
@@ -99,7 +120,9 @@ export function Composer({
         submit()
       }}
     >
+      {photos?.strip}
       <div className="flex items-end gap-2">
+        {photos?.attach}
         <label htmlFor={id} className="sr-only">
           {label}
         </label>
@@ -126,6 +149,7 @@ export function Composer({
           type="submit"
           size="icon"
           aria-disabled={!canSend}
+          aria-describedby={gateLine === undefined ? undefined : gateId}
           className="size-11 shrink-0 rounded-full aria-disabled:opacity-50"
         >
           <SendHorizontalIcon aria-hidden="true" />
@@ -142,6 +166,11 @@ export function Composer({
             : t('chat.composer.counter', { count: draft.length, max: MESSAGE_MAX })}
         </p>
       ) : null}
+      {gateLine === undefined ? null : (
+        <p id={gateId} className="text-muted-foreground text-sm">
+          {t(gateLine)}
+        </p>
+      )}
       {failed ? (
         <p role="alert" className="text-destructive text-sm">
           {t('chat.composer.not_sent')}
