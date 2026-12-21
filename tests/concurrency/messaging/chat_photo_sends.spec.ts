@@ -5,6 +5,9 @@ import type { Assert } from '@japa/assert'
 import db from '@adonisjs/lucid/services/db'
 import transmit from '@adonisjs/transmit/services/main'
 import { DomainError } from '#exceptions/domain_error'
+import { chatPhotoKeys } from '#modules/media/domain/media_keys'
+import { CLEANUP_MARGIN_HOURS } from '#modules/media/domain/media_limits'
+import { cleanupAbandoned } from '#modules/media/jobs/cleanup_abandoned'
 import { sendMessage } from '#modules/messaging/actions/send_message'
 import { sendShopMessage } from '#modules/messaging/actions/send_shop_message'
 import { startConversation } from '#modules/messaging/actions/start_conversation'
@@ -13,6 +16,7 @@ import { forgetChecksOfShops } from '#tests/support/chat_emails'
 import { purgeOwnerShop, settled, type Outcome } from '#tests/support/concurrency'
 import { MIGRATOR_CONNECTION } from '#tests/support/database'
 import { queued, useJobBoss } from '#tests/support/jobs'
+import { fakeObjectStorage } from '#tests/support/object_storage'
 import { insertGuestConversation, insertVisitor } from '#tests/support/schema_rows'
 import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
 
@@ -35,6 +39,10 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  *   all go through at once.
  * - One side cannot send the other's photo, even while the other side sends it; and a start that
  *   reuses the chat races a send for one photo like two sends do.
+ * - Sends against the nightly clean-up, for photos whose `delete_after` is near the edge of the
+ *   send's rule (`keepChatPhotos`: still in the future) and of the clean-up's (`<=` the margin ago):
+ *   a message holds a photo only if its files are all still there, and a photo that no message holds
+ *   is refused for its send, whoever of the two came first.
  */
 
 const ROUNDS = 3
@@ -419,3 +427,117 @@ test.group('T-SHOP-021 the races of photos in messages', (group) => {
     }
   })
 })
+
+test.group(
+  'T-SHOP-021 T-MED-008 sends against the clean-up at the edge of delete_after',
+  (group) => {
+    let storage: ReturnType<typeof fakeObjectStorage>
+    group.setup(async () => {
+      await useJobBoss()
+    })
+    group.each.setup(() => {
+      storage = fakeObjectStorage()
+      return () => storage.restore()
+    })
+
+    /*
+     * One send for each photo of a chat, all at once with one run of the nightly clean-up. A send takes
+     * a photo only while its `delete_after` is in the future, and the clean-up takes it only once that
+     * time is `CLEANUP_MARGIN_HOURS` behind, so the two never want the same photo: a photo whose time
+     * has not passed can be sent and cannot be taken, one whose time has passed cannot be sent and may
+     * be taken. What this test holds is the result, whatever the order the two came in: a message holds
+     * a photo only with its asset `ready` and kept, and the uploaded file and both copies still in the
+     * store, and every other photo is refused for its send and in no message.
+     */
+    test('T-SHOP-021 T-MED-008 a message never holds a photo whose files the clean-up has deleted, and a late photo is photo_unavailable, whichever came first', async ({
+      assert,
+    }) => {
+      const margin = CLEANUP_MARGIN_HOURS * 3600
+      // [what it is, seconds from now to its `delete_after`, whether the clean-up is sure to take it]
+      const edges: [string, number, boolean][] = [
+        ['a second before its time', 2, false],
+        ['a second after its time', -1, false],
+        ['a second before the margin ends', -margin + 2, false],
+        ['a second after the margin ended', -margin - 1, true],
+      ]
+      for (let round = 1; round <= ROUNDS; round++) {
+        const made = await newRound(1)
+        const [chat] = made.chats
+        try {
+          const photos: string[] = []
+          for (const [, seconds] of edges) {
+            const id = await chatPhoto({ id: chat.id, shopId: made.shop.shopId }, 'customer', {
+              deleteAfterIn: seconds,
+            })
+            // The uploaded file and the two copies, as the worker leaves them.
+            for (const key of chatPhotoKeys(made.shop.shopId, id)) {
+              storage.fake.upload('private', key, 2048, 'image/webp')
+            }
+            photos.push(id)
+          }
+
+          const cleaning = settled(cleanupAbandoned(null))
+          const sending = Promise.all(photos.map((id) => settled(customerSends(chat, [id]))))
+          const [cleanup, sends] = await Promise.all([cleaning, sending])
+          assert.isTrue(
+            'value' in cleanup,
+            `round ${round}: the clean-up ${describeOutcome(cleanup)}`
+          )
+
+          let held = 0
+          for (const [index, [label, , taken]] of edges.entries()) {
+            const id = photos[index]
+            const where = `round ${round}, ${label}`
+            const asset = await db.from('media_assets').where('id', id).firstOrFail()
+            const row = await db
+              .from('conversation_photos')
+              .where('media_asset_id', id)
+              .firstOrFail()
+            const keys = chatPhotoKeys(made.shop.shopId, id)
+            const present = keys.map((key) => storage.fake.has('private', key))
+            if (row.message_id !== null) {
+              // The send won: the message is the one that was answered, and nothing of the photo is gone.
+              held += 1
+              assert.equal(row.message_id, messageOf(sends[index]), `${where}: its message`)
+              assert.equal(asset.status, 'ready', where)
+              assert.isNull(asset.delete_after, `${where}: kept`)
+              assert.deepEqual(present, [true, true, true], `${where}: its files are there`)
+            } else {
+              // The send was refused for its photo, which is in no message, and the text is not written.
+              assert.deepEqual(refusedAs(sends[index]), unavailable(0), `${where}: refused`)
+              assert.isNull(row.message_id, where)
+              // Whether the clean-up took it, its files are gone with its status and not otherwise.
+              const gone = asset.status === 'deleted'
+              assert.deepEqual(
+                present,
+                keys.map(() => !gone),
+                `${where}: files and status agree`
+              )
+              if (taken) assert.isTrue(gone, `${where}: taken by the clean-up`)
+              if (!taken && index !== 2) assert.isFalse(gone, `${where}: not due yet`)
+            }
+          }
+          // The photo that is long past its time can never be sent, and the one still ahead of it may be.
+          assert.isAtMost(held, 1, `round ${round}: only the photo ahead of its time can be held`)
+          const rows = await messagesOf(chat.id)
+          assert.lengthOf(rows, held, `round ${round}: a message for each photo that was held`)
+          for (const row of rows) assert.equal(row.photo_count, 1, `round ${round}: photo_count`)
+          // No store call deleted the files of a photo that a message holds.
+          const deletedKeys = new Set(storage.fake.deleted)
+          for (const [index, id] of photos.entries()) {
+            const heldOne = await db
+              .from('conversation_photos')
+              .where('media_asset_id', id)
+              .firstOrFail()
+            if (heldOne.message_id === null) continue
+            for (const key of chatPhotoKeys(made.shop.shopId, id)) {
+              assert.isFalse(deletedKeys.has(`private/${key}`), `round ${round}: photo ${index}`)
+            }
+          }
+        } finally {
+          await removeRound(made)
+        }
+      }
+    })
+  }
+)

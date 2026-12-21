@@ -8,7 +8,7 @@ import { DomainError } from '#exceptions/domain_error'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { startConversation } from '#modules/messaging/actions/start_conversation'
 import { attachPhotos } from '#modules/messaging/internal/message_photos'
-import { newChatToken } from '#modules/messaging/queries'
+import { conversationMessages, newChatToken } from '#modules/messaging/queries'
 import { clientNetwork } from '#modules/platform/rate_limits'
 import { withTx } from '#modules/platform/tx'
 import {
@@ -29,6 +29,7 @@ import {
   photoRow,
   photosOfMessage,
   provedAtOf,
+  recordQueries,
   SCENES,
   sendBody,
   senderPhotos,
@@ -238,6 +239,38 @@ const CAUSES: Cause[] = [
   },
 ]
 
+// The row of a conversation in one party's list.
+async function listedRow(assert: Assert, party: Party, conversationId: string) {
+  const list = await party.request('GET', party.conversations)
+  assert.equal(list.status, 200, list.text)
+  return list.body.data.find((item: { id: string }) => item.id === conversationId)
+}
+
+// `count` messages of the customer's side written straight into the tables, the newest last, each
+// with `photosOf(index)` photos that it holds, in their places. A page of them is what a thread reads.
+async function writeThread(scene: Scene, count: number, photosOf: (index: number) => number) {
+  const chat = chatOf(scene)
+  for (let index = 0; index < count; index++) {
+    const photos = photosOf(index)
+    const [row] = await db
+      .table('conversation_messages')
+      .insert({
+        conversation_id: chat.id,
+        shop_id: chat.shopId,
+        author_side: 'customer',
+        author_user_id: scene.sender.userId,
+        kind: 'message',
+        body: `Message ${index}`,
+        photo_count: photos,
+        client_message_id: randomUUID(),
+      })
+      .returning('id')
+    for (let place = 1; place <= photos; place++) {
+      await chatPhoto(chat, 'customer', { message: { id: row.id as string, position: place } })
+    }
+  }
+}
+
 test.group('T-SHOP-021 a message with photos', (group) => {
   const w = useWorld(group)
 
@@ -436,11 +469,12 @@ test.group('T-SHOP-021 a message with photos', (group) => {
       const { sender } = scene
       const [one, two] = await senderPhotos(scene, 2)
       const before = await snapshot([scene.shopId], w.storage)
-      // [what is sent, the [field, code] pairs it is refused with; a null code is any code: Vine's
-      // array rules have a dotted name that the problem items turn into `invalid`]
+      // [what is sent, the [field, code] pairs it is refused with; a null code is any]. Vine's
+      // array length rules are named `array.minLength` and `array.maxLength`, a dotted name that the
+      // problem items turn into `invalid` (app/exceptions/to_problem.ts), so 0 and 6 photos are that.
       const cases: [string, unknown, [string, string | null][]][] = [
-        ['an empty list', [], [['photo_ids', null]]],
-        ['six photos', Array.from({ length: 6 }, () => randomUUID()), [['photo_ids', null]]],
+        ['an empty list', [], [['photo_ids', 'invalid']]],
+        ['six photos', Array.from({ length: 6 }, () => randomUUID()), [['photo_ids', 'invalid']]],
         ['a photo twice', [one, two, one], [['photo_ids', 'distinct']]],
         ['a photo twice in two spellings', [one, one.toUpperCase()], [['photo_ids', 'distinct']]],
         ['a value that is not a UUID', [one, 'not-a-uuid'], [['photo_ids.1', 'uuid']]],
@@ -1093,6 +1127,101 @@ test.group('T-SHOP-021 the lists and the thread', (group) => {
     await both(null, 1, 'the shop’s photo alone')
   })
 
+  test('T-SHOP-021 a message of photos alone makes the other side unread and leaves the sender’s own mark as it was, on both lists, for each direction', async ({
+    assert,
+  }) => {
+    const scene = await accountScene()
+    const { sender, reader } = scene
+    const id = scene.conversationId
+    // Both have read everything there is: the shop up to the customer's first message, the customer up to nothing, since the shop has written nothing.
+    await db.rawQuery(
+      'UPDATE conversations SET shop_read_at = last_customer_message_at WHERE id = ?',
+      [id]
+    )
+    const before = [await listedRow(assert, sender, id), await listedRow(assert, reader, id)]
+    assert.deepEqual(
+      before.map((row) => row.unread),
+      [false, false]
+    )
+
+    // The customer sends photos alone: the shop has something unread, with the count, and the customer's own mark is as it was.
+    const [one, two] = await senderPhotos(scene, 2)
+    const fromCustomer = await sender.request(
+      'POST',
+      sender.messages,
+      sendBody({ body: undefined, photo_ids: [one, two] })
+    )
+    assert.equal(fromCustomer.status, 201, fromCustomer.text)
+    const shopRow = await listedRow(assert, reader, id)
+    const customerRow = await listedRow(assert, sender, id)
+    assert.isTrue(shopRow.unread)
+    assert.equal(shopRow.last_message_photo_count, 2)
+    assert.isNull(shopRow.last_message_preview)
+    assert.isFalse(customerRow.unread)
+    assert.equal(customerRow.last_message_photo_count, 2)
+
+    // The shop reads, and answers with one photo alone: now the customer has something unread, and the shop's own mark is as it was.
+    await db.rawQuery(
+      'UPDATE conversations SET shop_read_at = last_customer_message_at WHERE id = ?',
+      [id]
+    )
+    const shopPhoto = await chatPhoto(chatOf(scene), 'shop')
+    const fromShop = await reader.request(
+      'POST',
+      reader.messages,
+      sendBody({ body: undefined, photo_ids: [shopPhoto] })
+    )
+    assert.equal(fromShop.status, 201, fromShop.text)
+    const customerAfter = await listedRow(assert, sender, id)
+    const shopAfter = await listedRow(assert, reader, id)
+    assert.isTrue(customerAfter.unread)
+    assert.equal(customerAfter.last_message_photo_count, 1)
+    assert.isNull(customerAfter.last_message_preview)
+    assert.isFalse(shopAfter.unread)
+    assert.equal(shopAfter.last_message_photo_count, 1)
+  })
+
+  test('T-SHOP-021 a list row says what the newest message says, not the newest row: an item card after a message with photos changes neither the preview nor the count', async ({
+    assert,
+  }) => {
+    const scene = await accountScene()
+    const { sender, reader } = scene
+    const own = await listed(
+      { id: scene.shopId, slug: scene.shopSlug, name: scene.shopName },
+      { title: 'Linen shirt' }
+    )
+    const [one, two] = await senderPhotos(scene, 2)
+    const sent = await sender.request(
+      'POST',
+      sender.messages,
+      sendBody({ body: 'Two views.', photo_ids: [one, two] })
+    )
+    assert.equal(sent.status, 201, sent.text)
+    // A card of the customer's, newer than the message: the newest row of the chat, no message.
+    await db.table('conversation_messages').insert({
+      conversation_id: scene.conversationId,
+      shop_id: scene.shopId,
+      author_side: 'customer',
+      author_user_id: sender.userId,
+      kind: 'item',
+      product_id: own.productId,
+    })
+    for (const party of [sender, reader]) {
+      const row = await listedRow(assert, party, scene.conversationId)
+      assert.equal(row.latest_item.type, 'product', `${party.side}: the card is on the row`)
+      assert.equal(row.last_message_preview, 'Two views.', party.side)
+      assert.equal(row.last_message_photo_count, 2, party.side)
+    }
+    // And a text after it is the newest message, with no photo.
+    const text = await sender.request('POST', sender.messages, sendBody({ body: 'Thanks.' }))
+    assert.equal(text.status, 201, text.text)
+    for (const party of [sender, reader]) {
+      const row = await listedRow(assert, party, scene.conversationId)
+      assert.equal(row.last_message_preview, 'Thanks.', party.side)
+      assert.equal(row.last_message_photo_count, 0, party.side)
+    }
+  })
+
   test('T-SHOP-021 a thread shows photos in position order, a photo removed by hand is the difference of photo_count and photos, and a file that is no longer ready is not shown', async ({
     assert,
   }) => {
@@ -1141,6 +1270,54 @@ test.group('T-SHOP-021 the lists and the thread', (group) => {
         [two, 4],
       ]
     )
+  })
+})
+
+test.group('T-SHOP-021 the reads of a page of messages', (group) => {
+  useWorld(group)
+
+  // The statements of `sql` that read the photo tables.
+  const photoReads = (statements: string[]) =>
+    statements.filter((sql) => sql.includes('conversation_photos') || sql.includes('media_assets'))
+      .length
+
+  test('T-SHOP-021 a page of 30 messages with photos reads them in two statements at most, and one of text alone in none, for either side', async ({
+    assert,
+  }) => {
+    const withPhotos = await accountScene()
+    // The chat's first message and 30 more, each with one or two photos: the newest 30 fill the page.
+    await writeThread(withPhotos, 30, (index) => 1 + (index % 2))
+    const owner = { kind: 'user', userId: withPhotos.sender.userId as string } as const
+    for (const [label, scope] of [
+      ['the customer', { customer: owner }],
+      ['the shop', { shopId: withPhotos.shopId }],
+    ] as const) {
+      const { value: page, statements } = await recordQueries(() =>
+        conversationMessages(scope, withPhotos.conversationId, { limit: 30, seek: null })
+      )
+      assert.isNotNull(page, label)
+      assert.lengthOf(page!.items, 30, label)
+      // Every message of the page has the photos it was written with, in their places.
+      for (const item of page!.items) {
+        assert.lengthOf(item.photos, item.photoCount, label)
+        assert.isAbove(item.photoCount, 0, label)
+      }
+      assert.isAtLeast(photoReads(statements), 1, `${label}: the photos were read`)
+      assert.isAtMost(photoReads(statements), 2, `${label}: not one read for each message`)
+    }
+
+    const textOnly = await accountScene()
+    await writeThread(textOnly, 30, () => 0)
+    const { value: page, statements } = await recordQueries(() =>
+      conversationMessages(
+        { customer: { kind: 'user', userId: textOnly.sender.userId as string } },
+        textOnly.conversationId,
+        { limit: 30, seek: null }
+      )
+    )
+    assert.lengthOf(page!.items, 30)
+    for (const item of page!.items) assert.deepEqual(item.photos, [])
+    assert.equal(photoReads(statements), 0, 'a page of text alone asks for no photo')
   })
 })
 
@@ -1398,10 +1575,7 @@ test.group('T-SHOP-021 startConversation with photos', (group) => {
       withGuest({ shop_slug: 'no-such-shop-at-all', photo_ids: six })
     )
     assert.equal(form.status, 422, form.text)
-    assert.deepEqual(
-      fields(form.body).map((pair) => pair[0]),
-      ['photo_ids']
-    )
+    assert.deepEqual(fields(form.body), [['photo_ids', 'invalid']])
 
     // Then the shop: unknown, or not `active`, is 404 whatever the photos.
     const unknown = await known.request(
@@ -1462,6 +1636,56 @@ test.group('T-SHOP-021 startConversation with photos', (group) => {
     assert.deepEqual(fields(response.body), unavailable(0, 2))
     // No card and no message were written, and the good photo was not kept.
     assert.deepEqual(await snapshot([scene.shopId], w.storage), before)
+  })
+
+  test('T-SHOP-021 a guest whose start limit is used up is told photo_unavailable, not 429, by a creating start with photos, and its points stay as they were', async ({
+    assert,
+  }) => {
+    const client = await visitor()
+    const network = clientNetwork(client.ip)
+    const token = newChatToken()
+    const hex = limitKeyOf(token)
+    const shops = [await activeShop(), await activeShop(), await activeShop(), await activeShop()]
+    for (const shop of shops.slice(0, 3)) {
+      const made = await callWith(
+        client,
+        token,
+        'POST',
+        START,
+        startBody(shop, { guest: contact() })
+      )
+      assert.equal(made.status, 201, made.text)
+    }
+    assert.equal(await pointsOf('chat_start_guest', hex), 3)
+    assert.equal(await pointsOf('chat_start_guest_ip', network), 3)
+    const before = await written()
+
+    // The limit is used up: a fourth new conversation without photos is 429.
+    const limited = await callWith(
+      client,
+      token,
+      'POST',
+      START,
+      startBody(shops[3], { guest: contact() })
+    )
+    assert.equal(limited.status, 429, limited.text)
+    assert.equal(limited.body.code, 'RATE_LIMITED')
+
+    // With photos the photos are checked first: 422 on each index, no 429, and no point moves.
+    const refused = await callWith(
+      client,
+      token,
+      'POST',
+      START,
+      startBody(shops[3], { guest: contact(), photo_ids: [randomUUID(), randomUUID()] })
+    )
+    assert.equal(refused.status, 422, refused.text)
+    assert.equal(refused.body.code, 'VALIDATION_FAILED')
+    assert.deepEqual(fields(refused.body), unavailable(0, 1))
+    assert.isNull(refused.headers.get('retry-after'))
+    assert.deepEqual(await written(), before)
+    assert.equal(await pointsOf('chat_start_guest', hex), 3)
+    assert.equal(await pointsOf('chat_start_guest_ip', network), 3)
   })
 
   test('T-SHOP-021 the transaction of a start asks again under its lock: a chat that the plain read saw and the browser no longer reaches is a creation, which refuses every photo and takes no point', async ({

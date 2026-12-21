@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { setImmediate as nextTurn } from 'node:timers/promises'
+import emitter from '@adonisjs/core/services/emitter'
 import db from '@adonisjs/lucid/services/db'
 import transmit from '@adonisjs/transmit/services/main'
 import { chatUploadKey } from '#modules/media/domain/media_keys'
@@ -222,6 +224,10 @@ export type PhotoOptions = {
   // `open`: time left (24 hours, as an upload leaves it); `late`: its time is past; `held`: a
   // message kept it already, so it has no time at all (and still no message).
   time?: 'open' | 'late' | 'held'
+  // Seconds from now to `delete_after` instead of `time`, negative for one that has passed.
+  deleteAfterIn?: number
+  // The message that holds it, and its place in it: a photo that was sent (kept, so no time left).
+  message?: { id: string; position: number }
   width?: number
   height?: number
 }
@@ -247,6 +253,15 @@ const TIMES = {
   held: () => null,
 }
 
+// The `delete_after` that the options ask for: none for a sent photo, else the seconds or the named time.
+function timeOf(options: PhotoOptions) {
+  if (options.message) return null
+  if (options.deleteAfterIn !== undefined) {
+    return db.raw('clock_timestamp() + make_interval(secs => ?::float8)', [options.deleteAfterIn])
+  }
+  return TIMES[options.time ?? 'open']()
+}
+
 /*
  * One photo of `chat`, written straight into the tables: its `media_assets` row of kind
  * `chat_image` and the `conversation_photos` row that says whose it is, with no message yet.
@@ -259,16 +274,20 @@ export async function chatPhoto(chat: Chat, side: Side, options: PhotoOptions = 
     id,
     status,
     original_key: chatUploadKey(chat.shopId, id),
-    delete_after: TIMES[options.time ?? 'open'](),
+    delete_after: timeOf(options),
     ...statusColumns(
       status,
       options.width ?? PHOTO_SIZE.width,
       options.height ?? PHOTO_SIZE.height
     ),
   })
-  await db
-    .table('conversation_photos')
-    .insert(conversationPhotoValues(chat, id, { side: options.side ?? side }))
+  await db.table('conversation_photos').insert(
+    conversationPhotoValues(chat, id, {
+      side: options.side ?? side,
+      message_id: options.message?.id ?? null,
+      position: options.message?.position ?? null,
+    })
+  )
   return id
 }
 
@@ -403,4 +422,30 @@ export async function startedBy(conversationId: string) {
 export async function provedAtOf(conversationId: string) {
   const row = await conversationRow(conversationId)
   return row.guest_email_proved_at as Date | null
+}
+
+/*
+ * Runs `run` and answers what it returned with the SQL of every statement that the application sent
+ * meanwhile, so a test can count the reads of a page. Lucid reports a statement when its client has
+ * `debug` on and somebody listens to `db:query`; the client in use (the test's own transaction, in the
+ * functional suite) is switched on for the run and back after it. The event is emitted without being
+ * awaited, so the listener stays one turn longer.
+ */
+export async function recordQueries<T>(run: () => Promise<T>) {
+  const client = db.connection()
+  const before = client.debug
+  const statements: string[] = []
+  const listener = (event: { sql: string }) => {
+    statements.push(event.sql)
+  }
+  emitter.on('db:query', listener)
+  client.debug = true
+  try {
+    const value = await run()
+    await nextTurn()
+    return { value, statements }
+  } finally {
+    client.debug = before
+    emitter.off('db:query', listener)
+  }
 }
