@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { unavailableIndexes } from '@shared/ui/chat_photos'
 import {
   CATCH_UP_EVERY_MS,
   EMPTY_THREAD,
@@ -9,6 +10,7 @@ import {
   laterTime,
   messageToMark,
   readsByTimer,
+  sendBody,
   startBody,
   withNewest,
   withOlder,
@@ -44,10 +46,12 @@ import {
 } from '@shared/ui/guest_chat'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
+import { useChatPhotos } from '~/hooks/use_chat_photos'
 import { useGuestSteps, useStepFailure } from '~/hooks/use_guest_steps'
 import { useLiveChannel } from '~/hooks/use_live_channel'
 import type { ApiOutcome } from '~/lib/api'
 import { listConversations, listMessages, markRead, pageOf } from '~/lib/chat_calls'
+import { customerPhotoCalls } from '~/lib/chat_photo_calls'
 import { pressIo } from '~/lib/guest_press'
 
 /*
@@ -98,6 +102,14 @@ import { pressIo } from '~/lib/guest_press'
  * answer is for the chat that was open when it was asked for: one that comes after the chat was
  * dropped or another took its place changes nothing (`stillOpen`). The steps are `useGuestSteps`;
  * what a refused start or send shows is `guestShows`, which this hook applies.
+ *
+ * A message's photos (chat part C5; docs/09 §13.12 rules 13 and 15) are `useChatPhotos`, which this
+ * hook only wires: it gives it the customer's calls (a guest's upload and finish through
+ * `guestPress`), the open conversation once the first read has settled it, and the photos the
+ * launcher held; a send takes their IDs (`photo_ids`, also on a start that reuses the chat), a send
+ * that worked clears them, and a 422 `photo_unavailable` marks the photos it names and keeps the
+ * text. Every change of the open conversation, `dropChat` included, drops them, and the ready ones
+ * go to the launcher with the text (`onHold`).
  */
 const WRITE_TIMEOUT_MS = 30_000
 
@@ -111,7 +123,7 @@ export type StartAnswer =
   | { kind: 'fields'; messages: Partial<Record<FieldName, FieldMessage>> }
   | { kind: 'other' }
 
-type Prepared = { text: string; sentDraft: string; next: Attempt }
+type Prepared = { text: string; sentDraft: string; next: Attempt; photoIds: readonly string[] }
 
 // Reads in flight, per conversation: a read of a chat that is gone must not swallow the first of the next.
 const freshReading = () => ({
@@ -198,13 +210,6 @@ export function useChatConversation(
     heldIds.current = new Set(thread.messages.map((message) => message.id))
   }, [thread.messages])
 
-  // What is typed and not sent goes to the launcher, with the ID it was given, never to storage.
-  useEffect(() => {
-    onHold(
-      heldOf(draft, attempt.current, unansweredId !== null && unansweredId === attempt.current?.id)
-    )
-  }, [draft, unansweredId, onHold])
-
   /*
    * The chat is not this browser's any more (somebody signed in here, its chats were closed, or it
    * went to its email's owner or into an account): the messages go at once, the channel and the
@@ -233,6 +238,38 @@ export function useChatConversation(
     },
     [goStep]
   )
+
+  // The message's photos. A guest's upload and finish are presses, as the window's other writes.
+  const photoCalls = useCallback(
+    (id: string) =>
+      customerPhotoCalls(
+        id,
+        signedIn ? null : pressIo(shopSlug, () => session.current?.signal.aborted ?? true)
+      ),
+    [signedIn, shopSlug]
+  )
+  const photos = useChatPhotos({
+    calls: photoCalls,
+    // Unknown until the first read has said which chat this is: the held photos wait for that.
+    conversationId: phase === 'ready' || phase === 'signed_out' ? conversationId : undefined,
+    held: held?.photos,
+    onSignedOut: () => setPhase('signed_out'),
+    onShopInactive: () => setClosed('shop_inactive'),
+    onLost: () => dropChat(lostNotice),
+  })
+
+  // What is typed and not sent goes to the launcher, with the ID it was given and the photos that
+  // are ready, never to storage.
+  useEffect(() => {
+    onHold(
+      heldOf(
+        draft,
+        attempt.current,
+        unansweredId !== null && unansweredId === attempt.current?.id,
+        photos.toHold
+      )
+    )
+  }, [draft, unansweredId, onHold, photos.toHold])
 
   // What a window with no chat says: nothing for a new one, the row's own words for a row, and "no chat under this email" once a code was right.
   const emptyNotice = useCallback((): GuestNotice | null => {
@@ -531,15 +568,27 @@ export function useChatConversation(
     return { kind: 'other' }
   }
 
-  // The `client_message_id` and the text of this press; null when there is nothing to send.
+  // The `client_message_id`, the text and the photos of this press; null when there is nothing to send.
   function prepare(): Prepared | null {
     const text = draft.trim()
-    if (text === '') return null
+    const photoIds = photos.photoIds
+    if (text === '' && photoIds.length === 0) return null
     // The field stays editable during the call: what is typed meanwhile is kept (`draftAfterSend`).
-    const next = attemptFor(attempt.current, draft, () => crypto.randomUUID())
+    // Other photos, or the same in another order, are another message (`attemptFor`).
+    const next = attemptFor(attempt.current, draft, () => crypto.randomUUID(), photoIds)
     attempt.current = next
-    onHold(heldOf(draft, next, unansweredId === next.id))
-    return { text, sentDraft: draft, next }
+    onHold(heldOf(draft, next, unansweredId === next.id, photos.toHold))
+    return { text, sentDraft: draft, next, photoIds }
+  }
+
+  // A send refused for its photos (422 `photo_unavailable`) marks the photos it names and keeps the
+  // text; it says nothing else, since their lines and Send's line say it (docs/08 §3.1 "Send").
+  function photosRefused(outcome: Refused, prepared: Prepared): boolean {
+    if (prepared.photoIds.length === 0 || !('problem' in outcome)) return false
+    const indexes = unavailableIndexes(outcome.problem)
+    if (indexes.length === 0) return false
+    photos.markUnavailable(indexes)
+    return true
   }
 
   // What the guest's presses need from the browser: the read after a 403, and a wait.
@@ -549,7 +598,13 @@ export function useChatConversation(
 
   // The first send from an entry starts (or reuses) the conversation and adds the entry's card.
   async function runStart(prepared: Prepared, details: StartGuest | null): Promise<StartAnswer> {
-    const body = startBody(entry, prepared.next.id, prepared.text, details ?? undefined)
+    const body = startBody(
+      entry,
+      prepared.next.id,
+      prepared.text,
+      details ?? undefined,
+      prepared.photoIds
+    )
     if (body === null) return { kind: 'other' }
     const call: GuestWrite = details === null ? 'start' : 'start_guest'
     const request = () => client.request('startConversation', { body, timeout: WRITE_TIMEOUT_MS })
@@ -570,6 +625,7 @@ export function useChatConversation(
       return { kind: 'other' }
     }
     if (!outcome.ok) {
+      if (photosRefused(outcome, prepared)) return { kind: 'other' }
       if (signedIn) {
         writeFailed(outcome, 'start')
         return { kind: 'other' }
@@ -577,10 +633,12 @@ export function useChatConversation(
       return guestWriteFailed(outcome, call, pressed?.trail ?? null, prepared)
     }
     const { conversation_id: started, message } = outcome.data.data
-    // It is written, whatever the window is by now: the launcher drops the text of this ID, and
-    // the header learns that the customer has a chat (or a guest, one).
+    // It is written, whatever the window is by now: the launcher drops the text of this ID and the
+    // photos it held, which were this message's, since the strip cannot change during a send
+    // (`heldAfter`), and the header learns that the customer has a chat (or a guest, one).
     onChange({ kind: 'sent', attemptId: prepared.next.id, sentDraft: prepared.sentDraft })
     onChats()
+    photos.sent(prepared.photoIds)
     const previous = openId.current
     openId.current = started
     seenRows.current.add(started)
@@ -612,6 +670,8 @@ export function useChatConversation(
 
   // Whether the message was sent, so the caller can put the focus back in the field.
   async function send(): Promise<boolean> {
+    // Send waits while a photo is on its way, held, or not added (`sendGate`).
+    if (photos.gate(draft, mutation.pending) !== 'ok') return false
     const prepared = prepare()
     if (prepared === null) return false
     setSendFailed(false)
@@ -632,7 +692,7 @@ export function useChatConversation(
     const request = () =>
       client.request('sendMessage', {
         params: { conversationId: id },
-        body: { client_message_id: prepared.next.id, body: prepared.text },
+        body: sendBody(prepared.next.id, prepared.text, prepared.photoIds),
         timeout: WRITE_TIMEOUT_MS,
       })
     const pressed = signedIn ? null : guestPress({ call: 'send', send: request, io: pressTools() })
@@ -641,14 +701,16 @@ export function useChatConversation(
     if (!outcome.ok) {
       // A refusal for a chat that is gone says nothing about the one on the screen.
       if (!stillOpen(openId.current, id)) return false
+      if (photosRefused(outcome, prepared)) return false
       if (signedIn) writeFailed(outcome, 'send')
       else guestWriteFailed(outcome, 'send', pressed?.trail ?? null, prepared)
       return false
     }
     const message = outcome.data.data
-    // It is written: the text is not sent again, and the launcher drops it.
+    // It is written: the text and the photos are not sent again, and the launcher drops them.
     attempt.current = null
     setDraft((current) => draftAfterSend(current, prepared.sentDraft))
+    photos.sent(prepared.photoIds)
     onChange({ kind: 'sent', attemptId: prepared.next.id, sentDraft: prepared.sentDraft })
     onChats()
     // Into a chat that is gone by now it joins no thread: that one is the notice, or another chat.
@@ -754,6 +816,9 @@ export function useChatConversation(
     showEarlier,
     retryLoad,
     retryRefresh,
+    // The open conversation, where photos can be added (`canAttach`), and the photos (chat part C5).
+    conversationId,
+    photos,
     // A guest's window (chat part C3): its steps and what it needs to draw them.
     isGuest: !signedIn,
     guest,

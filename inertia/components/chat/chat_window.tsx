@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useRef, type RefObject } from 'react'
 import { usePage } from '@inertiajs/react'
 import { XIcon } from 'lucide-react'
 import type { Data } from '@generated/data'
+import { canAttach } from '@shared/ui/chat_photos'
 import { entryKey, plainClick, type ChatEntry } from '@shared/ui/chat_thread'
 import {
   announcesNotice,
@@ -26,6 +27,7 @@ import { GuestDetails } from '~/components/chat/guest_details'
 import { ContinueLink, SignInLink, TrackLink } from '~/components/chat/guest_links'
 import { ItemCard } from '~/components/chat/item_card'
 import { MessageList } from '~/components/chat/message_list'
+import { photoSlot } from '~/components/chat/photo_attachments'
 import { UnconfirmedEmail } from '~/components/chat/unconfirmed_email'
 
 /*
@@ -56,6 +58,11 @@ import { UnconfirmedEmail } from '~/components/chat/unconfirmed_email'
  * steps' (it goes one step back, or waits for a request on its way), registered by `Conversation`
  * for the dialog to ask first; anywhere else it closes the window. The unsent question and its
  * `client_message_id` go to the launcher (`held`, `onHold`) and come back with it.
+ *
+ * Photos (chat part C5; docs/08 §3.1 "Photos in chat"): "Add photos" and the strip of a message's
+ * photos are in the composer only while its chat exists (`canAttach`): not on a new chat, in a
+ * guest's steps, after a chat is dropped, nor under a text that takes the composer's place. The
+ * photos that were ready go to the launcher with the text and come back with it.
  */
 export type ChatWindowProps = {
   entry: ChatEntry
@@ -209,6 +216,7 @@ function Conversation({
 }) {
   const chat = useChatConversation(entry, { signedIn, held, onHold, onChange, onChats })
   const { guest } = chat
+  const photoIdBase = useId()
   const field = useRef<HTMLTextAreaElement>(null)
   const focused = useRef(false)
   // The composer, or the text in its place: where the focus goes when a step leaves one behind.
@@ -378,6 +386,12 @@ function Conversation({
   }
 
   const note = closedNote(chat.closed, entry.shopName)
+  // Photos only where the composer shows for a chat that exists (absent, not disabled).
+  const attachable = canAttach({
+    conversationId: chat.conversationId,
+    step: guest.step,
+    note: note !== null,
+  })
 
   return (
     <>
@@ -441,6 +455,12 @@ function Conversation({
             failed={chat.sendFailed}
             retryIn={chat.retryIn}
             inputRef={field}
+            photos={
+              attachable
+                ? photoSlot({ idBase: photoIdBase, photos: chat.photos, sending: chat.pending })
+                : null
+            }
+            gate={chat.photos.gate(chat.draft, chat.pending)}
           />
         </div>
       )}

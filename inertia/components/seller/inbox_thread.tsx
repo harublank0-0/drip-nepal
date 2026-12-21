@@ -2,6 +2,7 @@ import { useId, useRef } from 'react'
 import { router } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import { ArrowLeftIcon } from 'lucide-react'
+import { canAttach } from '@shared/ui/chat_photos'
 import type { ChatMessage } from '@shared/ui/chat_thread'
 import type { InboxFilter, ShopConversation } from '@shared/ui/inbox'
 import { useInboxThread } from '~/hooks/use_inbox_thread'
@@ -9,6 +10,7 @@ import { t } from '~/lib/chat_text'
 import { cn } from '~/lib/utils'
 import { Composer } from '~/components/chat/composer'
 import { MessageList } from '~/components/chat/message_list'
+import { photoSlot } from '~/components/chat/photo_attachments'
 import { GuestTag } from '~/components/seller/guest_tag'
 
 /*
@@ -34,6 +36,9 @@ import { GuestTag } from '~/components/seller/guest_tag'
  * after a 503, "This shop can't answer messages while it is suspended." for a suspended shop, and a
  * plain note for any other status (`composerNote`). It is there from the first render, so it never
  * takes the focus; one that replaces a field the member was in does.
+ *
+ * With chat part C5 the composer has "Add photos" and the strip of a message's photos whenever it
+ * shows (`canAttach`); under a note neither does (docs/08 §3.1 "Photos in chat").
  */
 const NOTE = {
   paused: 'chat.inbox.paused',
@@ -62,7 +67,9 @@ export function InboxThread({
   const chat = useInboxThread({ shopSlug, shopStatus, chatEnabled, conversation, messages })
   const field = useRef<HTMLTextAreaElement>(null)
   const heading = useId()
+  const photoIdBase = useId()
   const name = conversation.customer.display_name
+  const attachable = canAttach({ conversationId: conversation.id, note: chat.note !== null })
 
   async function send() {
     if (await chat.send()) field.current?.focus()
@@ -109,6 +116,12 @@ export function InboxThread({
         failed={chat.sendFailed}
         retryIn={chat.retryIn}
         inputRef={field}
+        photos={
+          attachable
+            ? photoSlot({ idBase: photoIdBase, photos: chat.photos, sending: chat.pending })
+            : null
+        }
+        gate={chat.photos.gate(chat.draft, chat.pending)}
       />
     </section>
   )
