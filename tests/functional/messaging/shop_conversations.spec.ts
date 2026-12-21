@@ -551,6 +551,7 @@ test.group('T-SHOP-017 listShopConversations', (group) => {
       'started_from',
       'last_message_at',
       'last_message_preview',
+      'last_message_photo_count',
       'unread',
       'customer_read_at',
       'latest_item',
@@ -561,6 +562,7 @@ test.group('T-SHOP-017 listShopConversations', (group) => {
       started_from: 'product',
       last_message_at: '2026-11-01T09:00:00.000Z',
       last_message_preview: 'Is M true to size?',
+      last_message_photo_count: 0,
       unread: true,
       customer_read_at: '2026-11-01T09:00:00.000Z',
       latest_item: null,
@@ -851,6 +853,8 @@ test.group('T-SHOP-017 listShopConversationMessages', (group) => {
       'kind',
       'body',
       'item',
+      'photo_count',
+      'photos',
       'created_at',
       'written_as_guest',
     ])
@@ -1021,6 +1025,8 @@ test.group('T-SHOP-017 sendShopMessage', (group) => {
         'kind',
         'body',
         'item',
+        'photo_count',
+        'photos',
         'created_at',
         'written_as_guest',
       ])

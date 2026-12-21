@@ -277,6 +277,8 @@ test.group('T-SHOP-019 a guest starts a conversation', (group) => {
           kind: 'message',
           body: 'Is M true to size?',
           item: null,
+          photo_count: 0,
+          photos: [],
           created_at: message.created_at.toISOString(),
         },
       })

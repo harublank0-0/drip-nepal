@@ -6,6 +6,7 @@ import {
   CONVERSATION_STARTED_FROM,
   type ConversationStartedFrom,
 } from '#modules/messaging/domain/vocabularies'
+import { CHAT_PHOTO_LIMITS } from '#shared/constants/limits'
 import { accountEmail } from '#validators/support/account_email'
 import { nfcText } from '#validators/support/nfc_text'
 import { ticked } from '#validators/support/ticked'
@@ -25,7 +26,13 @@ import { ticked } from '#validators/support/ticked'
  *   and turns a blank one into null before any validator runs
  *   (`config/bodyparser.ts`, `convertEmptyStringsToNull`), as for every operation.
  *   The `min_length` branch of the rule stays as a guard for a text that reaches
- *   it blank.
+ *   it blank. With at least one photo (chat part C5) `body` may be null or left out; without
+ *   one it is `required` (`readMessageContent`, which the controllers call right after the
+ *   validator).
+ * - `photo_ids` (chat part C5; 06 §13.8 "Photos"): null, left out, or 1 to 5 UUIDs, each
+ *   lower-cased and checked as a UUID here, so that a stray value is 422 on its index and never
+ *   reaches a `::uuid[]` cast, and no one twice (`readMessageContent`: 422 `distinct` on
+ *   `photo_ids`). Which photos may be sent is the action's check (`photo_unavailable`).
  * - `client_message_id`: a UUID the client draws for the message and sends again
  *   with each retry of it.
  * - `last_message_id` of a read mark: a UUID (`markReadValidator`), the only member.
@@ -55,11 +62,12 @@ export const START_CONVERSATION_MEMBERS = [
   'item',
   'client_message_id',
   'body',
+  'photo_ids',
   'guest',
 ] as const
 export const START_GUEST_MEMBERS = ['name', 'email', 'age_confirmed'] as const
 export const GUEST_NAME_MAX = 80
-export const SEND_MESSAGE_MEMBERS = ['client_message_id', 'body'] as const
+export const SEND_MESSAGE_MEMBERS = ['client_message_id', 'body', 'photo_ids'] as const
 export const MARK_READ_MEMBERS = ['last_message_id'] as const
 
 const ITEM_PRODUCT_MEMBERS = ['type', 'product_public_id'] as const
@@ -112,6 +120,18 @@ const messageText = vine.createRule((value, _options, field) => {
 
 const messageBody = () => vine.string().use(messageText())
 
+// The text of a message that may have photos instead (chat part C5): `readMessageContent` asks for one of the two.
+const optionalMessageBody = () => messageBody().nullable().optional()
+
+// The photos of a message: null, left out or 1 to 5 UUIDs in lower case (06 §13.8 "Photos").
+const photoIdsRule = () =>
+  vine
+    .array(vine.string().trim().toLowerCase().uuid())
+    .minLength(1)
+    .maxLength(CHAT_PHOTO_LIMITS.perMessage)
+    .nullable()
+    .optional()
+
 // A NUL is no character of a name, as PostgreSQL's text refuses it (`invalid_character`, as for a body).
 const noNul = vine.createRule((value, _options, field) => {
   if (typeof value === 'string' && value.includes('\u0000')) {
@@ -147,7 +167,8 @@ const startRules = () => ({
     })
     .nullable(),
   client_message_id: vine.string().uuid(),
-  body: messageBody(),
+  body: optionalMessageBody(),
+  photo_ids: photoIdsRule(),
 })
 
 const asUser = startRules()
@@ -186,8 +207,32 @@ export function assertNoGuest(body: unknown) {
 
 export const sendMessageValidator = vine.create({
   client_message_id: vine.string().uuid(),
-  body: messageBody(),
+  body: optionalMessageBody(),
+  photo_ids: photoIdsRule(),
 })
+
+/*
+ * What a message holds once the validator has passed (chat part C5): its text, or null, and its
+ * photos in the order given, none for a text alone. A message needs one of the two: no text and no
+ * photo is 422 `required` on `body`, as a missing text always was. A photo named twice is 422
+ * `distinct` on `photo_ids` (the IDs are lower case already, so two spellings of one are caught).
+ * The controllers of `startConversation`, `sendMessage` and `sendShopMessage` call it right after
+ * the validator and before anything else is read.
+ */
+export function readMessageContent(input: { body?: string | null; photo_ids?: string[] | null }): {
+  body: string | null
+  photoIds: string[]
+} {
+  const ids = input.photo_ids ?? []
+  if (new Set(ids).size !== ids.length) {
+    refuse('photo_ids', 'distinct', 'Each photo can be sent once.')
+  }
+  const body = input.body ?? null
+  if (body === null && ids.length === 0) {
+    refuse('body', 'required', 'This field is required.')
+  }
+  return { body, photoIds: ids }
+}
 
 /*
  * A read mark of either side (`markConversationRead`, `markShopConversationRead`; openapi

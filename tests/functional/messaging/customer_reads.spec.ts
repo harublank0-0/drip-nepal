@@ -272,6 +272,7 @@ test.group('T-SHOP-016 listMyConversations', (group) => {
       'started_from',
       'last_message_at',
       'last_message_preview',
+      'last_message_photo_count',
       'unread',
       'shop_read_at',
       'latest_item',
@@ -283,6 +284,7 @@ test.group('T-SHOP-016 listMyConversations', (group) => {
       started_from: 'cart',
       last_message_at: row.last_message_at.toISOString(),
       last_message_preview: 'Is M true to size?',
+      last_message_photo_count: 0,
       unread: false,
       shop_read_at: null,
       latest_item: null,
@@ -486,6 +488,8 @@ test.group('T-SHOP-016 listConversationMessages', (group) => {
       'kind',
       'body',
       'item',
+      'photo_count',
+      'photos',
       'created_at',
     ])
     assert.equal(first.body.data[0].created_at, '2026-11-01T12:00:35.000Z')

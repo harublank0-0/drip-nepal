@@ -2,6 +2,7 @@ import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import type { MessageAuthorSide } from '#modules/messaging/domain/vocabularies'
 import { WAITING_DELAY_SECONDS, waitingCheckKey } from '#modules/messaging/domain/waiting_email'
+import { attachPhotos } from '#modules/messaging/internal/message_photos'
 import { conversationChannel, shopInboxChannel } from '#modules/messaging/queries'
 import { sendJob } from '#modules/platform/jobs'
 import { broadcastAfterCommit } from '#modules/platform/live'
@@ -29,6 +30,13 @@ import { broadcastAfterCommit } from '#modules/platform/live'
  * that the microseconds survive (a JavaScript time keeps milliseconds), and
  * registers the `message` signal on both channels (docs/07 §4.5). The signal
  * holds IDs only, never the text.
+ *
+ * The photos of a message (chat part C5; 04a §14.5 "Photos"): `photo_count` is the number of them, and
+ * right after the insert, before the times move, they are attached in the order given
+ * (`attachPhotos`). The caller has claimed them already (`claimPhotos`, which keeps the files and
+ * locks their rows) and has answered a retry before that, so a message with photos never meets the
+ * conflict below: a retry that reached it with photos would leave them kept and unsent, and is a bug.
+ * A message of photos alone has no text: `body` is null.
  *
  * A new message also sends the check of a reply email for the other side, the side to tell
  * (`messaging.message_waiting`, docs/06 §13.8 "Reply emails"; chat part C4), to run after the wait
@@ -60,9 +68,30 @@ export type NewMessage = {
   // Null for a guest's message: a guest has no user (docs/04a §14.5, `conversation_messages_author_check`).
   authorUserId: string | null
   clientMessageId: string
-  body: string
+  // Null for a message of photos alone (chat part C5): the CHECK asks for a text or a photo.
+  body: string | null
+  // The photos, in the order they show, which the caller has claimed (`claimPhotos`); none by default.
+  photoIds?: readonly string[]
   // The request that wrote it, for the check's envelope (docs/09 §7.4).
   requestId?: string | null
+}
+
+/*
+ * The ID of the message of `conversationId` that holds `clientMessageId`, or null: the answer of a
+ * retry, which every send gives before it looks at a photo, the shop's status or anything else.
+ * The caller holds the conversation's row, so no other message can take the key meanwhile.
+ */
+export async function messageHolding(
+  trx: TransactionClientContract,
+  conversationId: string,
+  clientMessageId: string
+): Promise<string | null> {
+  const row: { id: string } | null = await trx
+    .from('conversation_messages')
+    .where({ conversation_id: conversationId, client_message_id: clientMessageId })
+    .select('id')
+    .first()
+  return row ? row.id : null
 }
 
 export async function appendMessage(
@@ -81,6 +110,7 @@ export async function appendMessage(
     throw new InvariantViolation('the conversation of a new message is not the one locked')
   }
 
+  const photoIds = message.photoIds ?? []
   const inserted = (await trx
     .knexQuery()
     .table('conversation_messages')
@@ -92,6 +122,7 @@ export async function appendMessage(
       kind: 'message',
       body: message.body,
       client_message_id: message.clientMessageId,
+      photo_count: photoIds.length,
     })
     .onConflict(['conversation_id', 'client_message_id'])
     .ignore()
@@ -99,16 +130,17 @@ export async function appendMessage(
   const row: { id: string } | undefined = inserted[0]
 
   if (!row) {
-    const first: { id: string } | null = await trx
-      .from('conversation_messages')
-      .where({ conversation_id: conversation.id, client_message_id: message.clientMessageId })
-      .select('id')
-      .first()
+    // A retry is answered before the photos are claimed, so photos here would stay kept and unsent.
+    if (photoIds.length > 0) {
+      throw new InvariantViolation('a message with photos met the key of a retry')
+    }
+    const first = await messageHolding(trx, conversation.id, message.clientMessageId)
     // The key conflicted, so a row holds it, and the lock keeps a purge from deleting it meanwhile.
     if (!first) throw new InvariantViolation('a message key conflicted, but no message holds it')
-    return { created: false, messageId: first.id }
+    return { created: false, messageId: first }
   }
 
+  await attachPhotos(trx, conversation, message.side, row.id, photoIds)
   await trx.rawQuery(MOVE_TIMES[message.side], [row.id, conversation.id])
   const toTell = message.side === 'customer' ? 'shop' : 'customer'
   await sendJob(
