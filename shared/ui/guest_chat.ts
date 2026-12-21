@@ -1,4 +1,5 @@
 import { isStaleToken } from '../api/problem.js'
+import type { ShrunkBlob } from './photo_shrink.js'
 import {
   draftAfterSend,
   samePhotoIds,
@@ -151,7 +152,7 @@ export function failureAfterStep<K extends string>(failure: K | null, step: Gues
 export type HeldPhoto = {
   conversationId: string
   photoId: string
-  blob: Blob
+  blob: ShrunkBlob
   width: number
   height: number
 }
@@ -223,6 +224,21 @@ export function heldAfter(held: Held | null, change: WindowChange): Held | null 
   const sent = change.photoIds === undefined ? null : new Set(change.photoIds)
   const photos = sent === null ? [] : held.photos.filter((photo) => !sent.has(photo.photoId))
   return heldOf(draftAfterSend(held.text, change.sentDraft), held.attempt, held.unanswered, photos)
+}
+
+/*
+ * What the launcher keeps once a chat has left the window (`dropChat`, and a guest's `closeGuestChats`;
+ * docs/08 §3.1 "When the window closes"): the typed text stays, and the photos held for that chat
+ * go, those of `conversationId`, or all of them when it is not given. Nothing is left to keep when
+ * there is no text either. An ID drawn for the text and those photos goes with them (`heldOf`).
+ */
+export function heldWithoutPhotos(held: Held | null, conversationId?: string): Held | null {
+  if (held === null) return null
+  const photos =
+    conversationId === undefined
+      ? []
+      : held.photos.filter((photo) => photo.conversationId !== conversationId)
+  return heldOf(held.text, held.attempt, held.unanswered, photos)
 }
 
 // ---- name, email and code --------------------------------------------------------------------

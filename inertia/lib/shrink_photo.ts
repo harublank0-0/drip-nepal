@@ -3,6 +3,7 @@ import {
   refusalBefore,
   shrinkPlan,
   type ShrinkFailure,
+  type ShrunkBlob,
 } from '@shared/ui/photo_shrink'
 
 /*
@@ -14,7 +15,7 @@ import {
  * browser check. It uses the page's canvas only, no Web Worker and no `OffscreenCanvas`, and no
  * image library. Browser globals are touched only inside its functions (docs/09 §13.1).
  */
-export type ShrunkPhoto = { ok: true; blob: Blob; width: number; height: number }
+export type ShrunkPhoto = { ok: true; blob: ShrunkBlob; width: number; height: number }
 
 export type ShrinkResult = ShrunkPhoto | { ok: false; reason: ShrinkFailure }
 
@@ -84,7 +85,8 @@ export async function shrinkPhoto(file: File): Promise<ShrinkResult> {
     if (blob === null) return { ok: false, reason: 'cannot_open' }
     const tooLarge = refusalAfter({ size: blob.size })
     if (tooLarge !== null) return { ok: false, reason: tooLarge }
-    return { ok: true, blob, width: plan.width, height: plan.height }
+    // The one place that makes a `ShrunkBlob`: the photo drawn again here, never the chosen file.
+    return { ok: true, blob: blob as ShrunkBlob, width: plan.width, height: plan.height }
   } catch {
     // Drawing can run out of memory on a small phone.
     return { ok: false, reason: 'cannot_open' }

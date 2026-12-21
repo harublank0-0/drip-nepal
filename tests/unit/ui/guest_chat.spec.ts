@@ -31,6 +31,7 @@ import {
   guestShows,
   heldAfter,
   heldOf,
+  heldWithoutPhotos,
   lineStands,
   listAfterCode,
   nameFits,
@@ -54,6 +55,7 @@ import {
   type WindowWrite,
 } from '#shared/ui/guest_chat'
 import { openShows, stopShows } from '#shared/ui/chat_link'
+import type { ShrunkBlob } from '#shared/ui/photo_shrink'
 
 /*
  * T-UI-075 (docs/08 §3.1 "The guest's steps in the chat window", §4.3 `GuestDetails`,
@@ -82,7 +84,7 @@ const stepOf = (events: StepEvent[], from?: Steps) => walk(events, from).step
 const heldPhoto = (photoId: string, conversationId = 'c-1'): HeldPhoto => ({
   conversationId,
   photoId,
-  blob: new Blob(['made smaller'], { type: 'image/jpeg' }),
+  blob: new Blob(['made smaller'], { type: 'image/jpeg' }) as ShrunkBlob,
   width: 1200,
   height: 900,
 })
@@ -479,6 +481,36 @@ test.group('T-UI-075 what each step keeps', () => {
         sentDraft: 'Is M true to size?',
       })
     )
+  })
+
+  test('T-UI-075 a chat that leaves the window takes the photos held for it and leaves the typed text', ({
+    assert,
+  }) => {
+    const photos = [heldPhoto('p1'), heldPhoto('p2', 'c-2')]
+    const attempt = attemptFor(null, 'Is M true to size?', () => 'id-1', ['p1', 'p2'])
+    const held = heldOf('Is M true to size?', attempt, false, photos)
+    // The photos of that chat go, those of another stay, and the ID that named both goes with them.
+    assert.deepEqual(heldWithoutPhotos(held, 'c-1'), {
+      text: 'Is M true to size?',
+      attempt: null,
+      unanswered: false,
+      photos: [photos[1]],
+    })
+    // With no chat named, as when the guest closes the chats on this device, every photo goes.
+    assert.deepEqual(heldWithoutPhotos(held), {
+      text: 'Is M true to size?',
+      attempt: null,
+      unanswered: false,
+      photos: [],
+    })
+    // A text with no photo held keeps its ID, and an unanswered start stays one.
+    const textOnly = attemptFor(null, 'Hi', () => 'id-2')
+    const kept = heldWithoutPhotos(heldOf('Hi', textOnly, true), 'c-1')
+    assert.strictEqual(kept?.attempt, textOnly)
+    assert.isTrue(kept?.unanswered)
+    // Photos alone, with their chat gone, are nothing to keep; nothing held is nothing.
+    assert.isNull(heldWithoutPhotos(heldOf('', null, false, [photos[0]]), 'c-1'))
+    assert.isNull(heldWithoutPhotos(null, 'c-1'))
   })
 
   test('T-UI-075 a start that was answered keeps the photos, and one that is not this attempt changes nothing', ({

@@ -15,6 +15,15 @@ export const MAX_INPUT_BYTES = PHOTO_SHRINK.maxInputBytes
 export type PhotoSize = { width: number; height: number }
 
 /*
+ * A photo that `shrinkPhoto` made smaller, as a type: a `Blob` that carries a mark no `File` has.
+ * The photo state holds this and `putPhoto` takes this, so what goes to storage is only ever what
+ * `shrinkPhoto` returned, on every path, the fallback decode and "Try again" included, and the
+ * chosen `File` does not compile as a body (docs/09 §13.12 rule 15; `T-UI-078`). Only `shrinkPhoto`
+ * makes one, and a test reads the sources for any other.
+ */
+export type ShrunkBlob = Blob & { readonly shrunk: true }
+
+/*
  * The size a photo is drawn at: the aspect kept, the long side at most `longSide` and never
  * enlarged, each side a whole number and at least 1 px. The long side is set to `longSide`
  * itself, not worked out, so a rounding error can never leave it a pixel short; the short side is

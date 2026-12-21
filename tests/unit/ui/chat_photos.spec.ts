@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from '@japa/runner'
-import { CHAT_PHOTO_LIMITS } from '#shared/constants/limits'
+import { CHAT_PHOTO_LAYOUT, CHAT_PHOTO_LIMITS, PHOTO_UPLOAD } from '#shared/constants/limits'
 import {
   NO_PHOTOS,
   POLL_EVERY_MS,
@@ -29,6 +29,7 @@ import {
 } from '#shared/ui/chat_photos'
 import { attemptFor, chatFailure, sendBody, startBody } from '#shared/ui/chat_thread'
 import type { HeldPhoto } from '#shared/ui/guest_chat'
+import type { ShrunkBlob } from '#shared/ui/photo_shrink'
 import { FALLBACK_RETRY_SECONDS } from '#shared/ui/retry_wait'
 
 /*
@@ -44,7 +45,8 @@ import { FALLBACK_RETRY_SECONDS } from '#shared/ui/retry_wait'
 
 const NOW = 1_700_000_000_000
 
-const jpeg = () => new Blob(['made smaller'], { type: 'image/jpeg' })
+// What `shrinkPhoto` returns: the only kind of Blob that the state holds and that is put.
+const jpeg = () => new Blob(['made smaller'], { type: 'image/jpeg' }) as ShrunkBlob
 
 const run = (state: PhotosState, ...events: PhotoEvent[]) => events.reduce(photosAfter, state)
 
@@ -221,6 +223,19 @@ test.group('T-UI-078 a photo from the choice to ready', () => {
       text: null,
     })
     assert.isTrue(canRetry(deleted.photos[0]))
+  })
+
+  test('T-UI-078 a rejection with no reason is a rejection with none of the server words, and no Try again', ({
+    assert,
+  }) => {
+    const state = run(opened(), chosen('a'), ...toChecking('a'), {
+      type: 'polled',
+      key: 'a',
+      status: 'rejected',
+      rejection_reason: null,
+    })
+    assert.deepEqual(at(state, 'a')?.status, { kind: 'failed', reason: 'rejected', text: null })
+    assert.isFalse(canRetry(state.photos[0]))
   })
 
   test('T-UI-078 a late answer for a photo that is gone, or is not there yet, changes nothing', ({
@@ -653,11 +668,17 @@ test.group('T-UI-078 what a refusal of a photo call means', () => {
       kind: 'failed',
       reason: 'upload_failed',
     })
+    // No file came: the line did not carry it, which says "Check your connection".
     const missing = problem('CONFLICT', 409, { errors: [{ field: null, code: 'upload_missing' }] })
     assert.deepEqual(photoRefusal({ call: 'complete', answer: missing, guest: false }), {
       kind: 'failed',
-      reason: 'upload_failed',
+      reason: 'no_connection',
     })
+    // Any other 409 is the default.
+    assert.deepEqual(
+      photoRefusal({ call: 'complete', answer: problem('CONFLICT', 409), guest: false }),
+      { kind: 'failed', reason: 'upload_failed' }
+    )
     const finishing = run(opened(), chosen('a'), ...toUploading('a'), {
       type: 'put_done',
       key: 'a',
@@ -666,27 +687,65 @@ test.group('T-UI-078 what a refusal of a photo call means', () => {
     assert.deepEqual(at(kept, 'a')?.status, { kind: 'checking' })
     assert.equal(at(kept, 'a')?.checkingSince, NOW)
     const gone = photosAfter(finishing, refuse('a', 'complete', missing))
-    assert.deepEqual(at(gone, 'a')?.status, { kind: 'failed', reason: 'upload_failed', text: null })
+    assert.deepEqual(at(gone, 'a')?.status, { kind: 'failed', reason: 'no_connection', text: null })
     assert.isTrue(canRetry(gone.photos[0]))
   })
 
-  test('T-UI-078 any refusal with no meaning of its own is a photo that did not upload, which can be tried again', ({
+  test('T-UI-078 any refusal that no other row names is the default, "It didn\'t upload. Try again.", which can be tried again', ({
+    assert,
+  }) => {
+    const rows: [string, PhotoAnswer][] = [
+      ['a 400', problem('INVALID_QUERY_PARAMETER', 400)],
+      ['a 403 FORBIDDEN', problem('FORBIDDEN', 403)],
+      ['a 403 ACCOUNT_SUSPENDED', problem('ACCOUNT_SUSPENDED', 403)],
+      [
+        'a 422 on another member than mime or bytes',
+        problem('VALIDATION_FAILED', 422, { errors: [{ field: 'name', code: 'unknown_field' }] }),
+      ],
+      ['a 500', problem('INTERNAL', 500)],
+      ['a 502', problem('INTERNAL', 502)],
+      ['an unknown code', problem('SOMETHING_NEW', 418)],
+    ]
+    for (const call of ['create', 'complete'] as const) {
+      for (const [label, answer] of rows) {
+        assert.deepEqual(
+          photoRefusal({ call, answer, guest: false }),
+          { kind: 'failed', reason: 'upload_failed' },
+          `${call}: ${label}`
+        )
+      }
+    }
+    // A 404 to a signed-in caller or the shop is the default too (a guest's is the chat gone).
+    for (const call of ['create', 'complete', 'get'] as const) {
+      assert.deepEqual(
+        photoRefusal({ call, answer: problem('NOT_FOUND', 404), guest: false }),
+        { kind: 'failed', reason: 'upload_failed' },
+        call
+      )
+    }
+  })
+
+  test('T-UI-078 no network or no answer in time says "Check your connection", for the upload and the finish', ({
     assert,
   }) => {
     for (const call of ['create', 'complete'] as const) {
-      for (const answer of [
-        problem('FORBIDDEN', 403),
-        problem('INTERNAL', 500),
-        problem('INTERNAL', 502),
-        problem('SOMETHING_NEW', 418),
-        'offline',
-      ] as PhotoAnswer[]) {
-        assert.deepEqual(photoRefusal({ call, answer, guest: false }), {
-          kind: 'failed',
-          reason: 'upload_failed',
-        })
-      }
+      assert.deepEqual(photoRefusal({ call, answer: 'offline', guest: false }), {
+        kind: 'failed',
+        reason: 'no_connection',
+      })
+      assert.deepEqual(photoRefusal({ call, answer: 'offline', guest: true }), {
+        kind: 'failed',
+        reason: 'no_connection',
+      })
     }
+    const state = run(opened(), chosen('a'), ...toWaiting('a'), { type: 'started', key: 'a' })
+    const refused = photosAfter(state, refuse('a', 'create', 'offline'))
+    assert.deepEqual(at(refused, 'a')?.status, {
+      kind: 'failed',
+      reason: 'no_connection',
+      text: null,
+    })
+    assert.isTrue(canRetry(refused.photos[0]))
   })
 
   test('T-UI-078 a check that gets no answer asks again, and a server error is counted', ({
@@ -811,6 +870,39 @@ test.group('T-UI-078 a 429 holds a photo and fails none', () => {
     assert.isNull(at(answered, 'a')?.holdUntil)
   })
 
+  test('T-UI-078 the wait of a 429 on a check does not count toward its 2 minutes', ({
+    assert,
+  }) => {
+    const state = run(opened(), chosen('a'), ...toChecking('a', NOW))
+    // Ten seconds into the check a 429 holds it for 30 seconds.
+    const held = photosAfter(state, refuse('a', 'get', limited(30), false, NOW + 10_000))
+    assert.equal(at(held, 'a')?.holdUntil, NOW + 40_000)
+    assert.equal(at(held, 'a')?.checkingSince, NOW + 30_000)
+    // The 2 minutes run out 30 seconds later than they would have: a moment before, still checked.
+    const before = photosAfter(held, { type: 'poll_tick', now: NOW + 30_000 + POLL_FOR_MS - 1 })
+    assert.equal(kindOf(before, 'a'), 'checking')
+    const after = photosAfter(held, { type: 'poll_tick', now: NOW + 30_000 + POLL_FOR_MS })
+    assert.deepEqual(at(after, 'a')?.status, { kind: 'failed', reason: 'too_slow', text: null })
+    // The same wait asked for again is not counted twice, and a longer one adds only what is longer.
+    const again = photosAfter(held, refuse('a', 'get', limited(30), false, NOW + 10_000))
+    assert.equal(at(again, 'a')?.checkingSince, NOW + 30_000)
+    const longer = photosAfter(held, refuse('a', 'get', limited(35), false, NOW + 10_000))
+    assert.equal(at(longer, 'a')?.holdUntil, NOW + 45_000)
+    assert.equal(at(longer, 'a')?.checkingSince, NOW + 35_000)
+    // A wait that came after the first one is over is a wait of its own.
+    const over = photosAfter(held, { type: 'poll_tick', now: NOW + 40_000 })
+    assert.isNull(at(over, 'a')?.holdUntil)
+    const second = photosAfter(over, refuse('a', 'get', limited(10), false, NOW + 41_000))
+    assert.equal(at(second, 'a')?.checkingSince, NOW + 40_000)
+    // No photo fails for it, however often it comes, and none of it is counted as a server error.
+    let hammered = state
+    for (let turn = 0; turn < 10; turn += 1) {
+      hammered = photosAfter(hammered, refuse('a', 'get', limited(1), false, NOW + turn * 1000))
+    }
+    assert.equal(kindOf(hammered, 'a'), 'checking')
+    assert.equal(at(hammered, 'a')?.pollErrors, 0)
+  })
+
   test('T-UI-078 without Retry-After a 429 waits the fallback, and ready photos are never sent without the held one', ({
     assert,
   }) => {
@@ -850,6 +942,7 @@ test.group('T-UI-078 the poll, the stall and the new address', () => {
     assert.equal(POLL_EVERY_MS, 2000)
     assert.equal(POLL_FOR_MS, 120_000)
     assert.equal(PUT_STALL_MS, 60_000)
+    assert.equal(PUT_STALL_MS, PHOTO_UPLOAD.putStallMs)
     // Five photos checked at once, each every 2 s, stay inside 300 calls a minute (docs/06 §9.1).
     const perMinute = (60_000 / POLL_EVERY_MS) * CHAT_PHOTO_LIMITS.perMessage
     assert.isBelow(perMinute, 300)
@@ -884,19 +977,28 @@ test.group('T-UI-078 the poll, the stall and the new address', () => {
       { type: 'created', key: 'a', photoId: 'server-a-2' }
     )
     assert.equal(at(state, 'a')?.photoId, 'server-a-2')
+    // A second address that expired is a line too slow to carry the photo.
     state = photosAfter(state, { type: 'put_failed', key: 'a', status: 403 })
     assert.deepEqual(at(state, 'a')?.status, {
       kind: 'failed',
-      reason: 'upload_failed',
+      reason: 'no_connection',
       text: null,
     })
   })
 
-  test('T-UI-078 any other failure of the PUT is a photo that did not upload, at once', ({
+  test('T-UI-078 a PUT with no answer or that stalled says "Check your connection", and any other failure is the default, at once', ({
     assert,
   }) => {
     // 0 is no answer: the network, an abort or a stall.
-    for (const status of [0, 400, 404, 413, 500, 503]) {
+    const reasons: [number, string][] = [
+      [0, 'no_connection'],
+      [400, 'upload_failed'],
+      [404, 'upload_failed'],
+      [413, 'upload_failed'],
+      [500, 'upload_failed'],
+      [503, 'upload_failed'],
+    ]
+    for (const [status, reason] of reasons) {
       const state = run(opened(), chosen('a'), ...toUploading('a'), {
         type: 'put_failed',
         key: 'a',
@@ -904,7 +1006,7 @@ test.group('T-UI-078 the poll, the stall and the new address', () => {
       })
       assert.deepEqual(
         at(state, 'a')?.status,
-        { kind: 'failed', reason: 'upload_failed', text: null },
+        { kind: 'failed', reason, text: null },
         String(status)
       )
       assert.isTrue(canRetry(state.photos[0]))
@@ -992,20 +1094,23 @@ test.group('T-UI-078 "Try again" and Remove', () => {
       assert.isFalse(canRetry(state.photos[0]))
     }
     // Each reason that allows it does, with the photo made smaller.
-    for (const reason of ['upload_failed', 'busy', 'too_slow', 'unavailable'] as const) {
-      const state = run(opened(), chosen('a'), ...toWaiting('a'), { type: 'started', key: 'a' })
-      const failed =
-        reason === 'upload_failed'
-          ? photosAfter(state, { type: 'put_failed', key: 'a', status: 500 })
-          : reason === 'busy'
-            ? photosAfter(state, refuse('a', 'create', problem('PROVIDER_UNAVAILABLE', 503)))
-            : reason === 'too_slow'
-              ? run(opened(), chosen('a'), ...toChecking('a'), {
-                  type: 'poll_tick',
-                  now: NOW + POLL_FOR_MS,
-                })
-              : run(opened(), chosen('a'), ...toReady('a'), { type: 'send_refused', indexes: [0] })
-      assert.equal(at(failed, 'a')?.status.kind, 'failed', reason)
+    const uploading = run(opened(), chosen('a'), ...toWaiting('a'), { type: 'started', key: 'a' })
+    const byReason: Record<string, PhotosState> = {
+      upload_failed: photosAfter(uploading, { type: 'put_failed', key: 'a', status: 500 }),
+      no_connection: photosAfter(uploading, { type: 'put_failed', key: 'a', status: 0 }),
+      busy: photosAfter(uploading, refuse('a', 'create', problem('PROVIDER_UNAVAILABLE', 503))),
+      too_slow: run(opened(), chosen('a'), ...toChecking('a'), {
+        type: 'poll_tick',
+        now: NOW + POLL_FOR_MS,
+      }),
+      unavailable: run(opened(), chosen('a'), ...toReady('a'), {
+        type: 'send_refused',
+        indexes: [0],
+      }),
+    }
+    for (const [reason, failed] of Object.entries(byReason)) {
+      const status = at(failed, 'a')?.status
+      assert.equal(status?.kind === 'failed' ? status.reason : null, reason)
       assert.isTrue(canRetry(failed.photos[0]), reason)
       assert.equal(kindOf(photosAfter(failed, { type: 'retry', key: 'a' }), 'a'), 'waiting', reason)
     }
@@ -1332,6 +1437,38 @@ test.group('T-UI-078 "Photos ready to send." is said once', () => {
 
 const withoutComments = (source: string) =>
   source.replaceAll(/(?<=^|[\s{(])\/\*[\s\S]*?\*\//gm, '').replaceAll(/^\s*\/\/.*$/gm, '')
+
+test.group('T-UI-078 what is put is only what the photo was made smaller as', () => {
+  test('T-UI-078 only shrinkPhoto makes a ShrunkBlob, so no chosen file is ever the body of a PUT', ({
+    assert,
+  }) => {
+    const root = process.cwd()
+    const made = join('inertia', 'lib', 'shrink_photo.ts')
+    const offenders: string[] = []
+    for (const folder of ['inertia', 'shared']) {
+      for (const entry of readdirSync(join(root, folder), { recursive: true, encoding: 'utf8' })) {
+        if (!/\.tsx?$/.test(entry) || join(folder, entry) === made) continue
+        const source = withoutComments(readFileSync(join(root, folder, entry), 'utf8'))
+        if (/\bas\s+ShrunkBlob\b|<\s*ShrunkBlob\s*>/.test(source))
+          offenders.push(join(folder, entry))
+      }
+    }
+    assert.deepEqual(offenders, [])
+    const shrink = withoutComments(readFileSync(join(root, made), 'utf8'))
+    assert.equal(shrink.split('as ShrunkBlob').length - 1, 1)
+  })
+
+  test("T-UI-078 the controls of the photos are 44 px with at least 36 px visible, and the 60 s stall is A-76's", ({
+    assert,
+  }) => {
+    assert.isAtLeast(CHAT_PHOTO_LAYOUT.removeVisiblePx, 36)
+    assert.isAtLeast(CHAT_PHOTO_LAYOUT.removeTargetPx, 44)
+    assert.isAtLeast(CHAT_PHOTO_LAYOUT.viewerStepTargetPx, 44)
+    assert.isAtLeast(CHAT_PHOTO_LAYOUT.removeTargetPx, CHAT_PHOTO_LAYOUT.removeVisiblePx)
+    assert.equal(CHAT_PHOTO_LAYOUT.stripTilePx, 64)
+    assert.equal(PHOTO_UPLOAD.putStallMs, 60_000)
+  })
+})
 
 test.group('T-UI-078 the rules read no page, no clock and no storage', () => {
   test('T-UI-078 the state machine takes its times and answers as arguments, and holds no address', ({

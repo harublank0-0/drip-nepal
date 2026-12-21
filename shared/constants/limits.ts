@@ -195,14 +195,24 @@ export const PHOTO_SHRINK = {
 } as const
 
 /*
- * The sizes of the photo screens (docs/08 §3.1 "Photos in chat", §6.4; chat part C5, proposed): the
- * strip's tiles and the targets on them in pixels, the thread's largest picture in rem, and the
- * viewer's step buttons [Assumption, owned by 08 §3.1]. The photo components and `thread_photos.ts`
- * read these, so the screens and their tests name one number.
+ * The third number of A-76: a PUT of a chat photo that makes no progress for this long has stopped,
+ * not slowed, and the photo is not added, with "Try again" (docs/08 §3.1 "Uploads, one at a time").
+ * `putPhoto` (`inertia/lib/chat_photo_calls.ts`) and `shared/ui/chat_photos.ts` read it.
+ */
+export const PHOTO_UPLOAD = {
+  putStallMs: 60_000,
+} as const
+
+/*
+ * The sizes of the photo screens (docs/08 §3.1 "Photos in chat" and "Sizes and contrast", §6.4; chat
+ * part C5, proposed): the strip's tiles and the targets on them in pixels, with at least 36 px
+ * visible, the thread's largest picture in rem, and the viewer's step buttons [Assumption, owned by
+ * 08 §3.1]. The photo components and `thread_photos.ts` read these, so the screens and their tests
+ * name one number.
  */
 export const CHAT_PHOTO_LAYOUT = {
   stripTilePx: 64,
-  removeVisiblePx: 28,
+  removeVisiblePx: 36,
   removeTargetPx: 44,
   threadMaxWidthRem: 15,
   threadMaxHeightRem: 20,

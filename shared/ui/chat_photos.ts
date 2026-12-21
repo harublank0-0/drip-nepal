@@ -1,7 +1,7 @@
-import { CHAT_PHOTO_LIMITS } from '../constants/limits.js'
+import { CHAT_PHOTO_LIMITS, PHOTO_UPLOAD } from '../constants/limits.js'
 import { messageLength } from './chat_thread.js'
 import type { GuestStep, HeldPhoto, Refusal } from './guest_chat.js'
-import type { ShrinkFailure } from './photo_shrink.js'
+import type { ShrinkFailure, ShrunkBlob } from './photo_shrink.js'
 import { retryWaitSeconds, secondsUntil } from './retry_wait.js'
 
 /*
@@ -24,8 +24,8 @@ import { retryWaitSeconds, secondsUntil } from './retry_wait.js'
 export const POLL_EVERY_MS = 2000
 export const POLL_FOR_MS = 120_000
 
-// A PUT that makes no progress for this long is stopped as failed.
-export const PUT_STALL_MS = 60_000
+// A PUT that makes no progress for this long is stopped as failed (A-76: `PHOTO_UPLOAD` of the limits).
+export const PUT_STALL_MS = PHOTO_UPLOAD.putStallMs
 
 // The third answer of a server error while one photo is checked fails it (as `ImageUploader`).
 export const POLL_SERVER_ERRORS = 3
@@ -33,14 +33,16 @@ export const POLL_SERVER_ERRORS = 3
 // ---- a photo and its states --------------------------------------------------------------------
 
 /*
- * Why a photo was not added. Of these `not_photo`, `cannot_open`, `too_large` and `rejected` offer
- * no "Try again", since the same photo fails again; the others do (`canRetry`):
- * - `upload_failed`: no network, a 5xx, a storage 503, an upload that stalled, a second expired
- *   address, an upload the server did not find, three server errors while it was checked, and any
- *   refusal that has no meaning of its own;
+ * Why a photo was not added, as the table of docs/08 §3.1 has it. Of these `not_photo`, `cannot_open`,
+ * `too_large` and `rejected` offer no "Try again", since the same photo fails again; the others do
+ * (`canRetry`):
+ * - `no_connection`: no network or no answer in time, a PUT that stalled, a second address that
+ *   expired, an upload the server did not find (409 `upload_missing`);
  * - `busy`: 503 on the upload or its finish (chat is paused, or the store cannot sign);
  * - `too_slow`: still being checked after `POLL_FOR_MS`;
  * - `unavailable`: a send named it in a 422 `photo_unavailable`, or its check says `deleted`;
+ * - `upload_failed`: the default, any refusal that no other row names, the PUT's and the third
+ *   server error of its checks included;
  * - `rejected`: the server's check refused it, with its own `rejection_reason` in `text`, or null.
  */
 export type PhotoReason =
@@ -48,16 +50,18 @@ export type PhotoReason =
   | 'cannot_open'
   | 'too_large'
   | 'rejected'
-  | 'upload_failed'
+  | 'no_connection'
   | 'busy'
   | 'too_slow'
   | 'unavailable'
+  | 'upload_failed'
 
 const RETRY_REASONS: ReadonlySet<PhotoReason> = new Set([
-  'upload_failed',
+  'no_connection',
   'busy',
   'too_slow',
   'unavailable',
+  'upload_failed',
 ])
 
 /*
@@ -81,7 +85,7 @@ export type Photo = {
   // The server's ID, from the call for its address; null before it, and again once it is tried again.
   photoId: string | null
   // The photo made smaller, kept so that "Try again" goes up again without asking for the file.
-  blob: Blob | null
+  blob: ShrunkBlob | null
   width: number
   height: number
   // When it began to be checked, and the server errors of its checks so far.
@@ -169,7 +173,7 @@ export type PhotoMeaning =
   | { kind: 'drop_chat' }
   | { kind: 'shop_inactive' }
   | { kind: 'wait'; seconds: number }
-  | { kind: 'failed'; reason: 'upload_failed' | 'busy' | 'too_large' }
+  | { kind: 'failed'; reason: 'upload_failed' | 'no_connection' | 'busy' | 'too_large' }
   | { kind: 'keep_checking' }
   | { kind: 'again'; counted: boolean }
 
@@ -180,8 +184,11 @@ const isServerError = (problem: PhotoProblem) =>
  * The meaning of a refusal to `call`, for a guest or for anybody else (a signed-in customer, the
  * seller). A 503 never turns the window to "Chat is paused": the API answers `PROVIDER_UNAVAILABLE`
  * both for a paused chat and for a store that cannot sign, and its `detail` is no contract, so it
- * fails that photo as `busy`, and a send says "Chat is paused" when it is. Any refusal not named here
- * fails the photo as `upload_failed`, which a person may try again.
+ * fails that photo as `busy`, and a send says "Chat is paused" when it is. No network, no answer in
+ * time, and an upload the server did not find (409 `upload_missing`) are `no_connection`. Any
+ * refusal not named here is the default, `upload_failed`: a 400, a 404 to a signed-in caller or the
+ * shop, a 422 on another member than `mime` or `bytes`, a 403 `ACCOUNT_SUSPENDED`, any other 5xx. A
+ * person may try all of these again.
  */
 export function photoRefusal(input: {
   call: PhotoCall
@@ -192,7 +199,7 @@ export function photoRefusal(input: {
   if (answer === 'offline') {
     return call === 'get'
       ? { kind: 'again', counted: false }
-      : { kind: 'failed', reason: 'upload_failed' }
+      : { kind: 'failed', reason: 'no_connection' }
   }
   if (answer.status === 413 || answer.code === 'PAYLOAD_TOO_LARGE') {
     return { kind: 'failed', reason: 'too_large' }
@@ -208,6 +215,12 @@ export function photoRefusal(input: {
       return { kind: 'wait', seconds: retryWaitSeconds(answer.retry_after_seconds) }
     case 'INVALID_STATE_TRANSITION':
       if (call === 'complete') return { kind: 'keep_checking' }
+      break
+    case 'CONFLICT':
+      // No file at the upload key yet: the PUT did not arrive, which is a line that did not carry it.
+      if (call === 'complete' && (answer.errors ?? []).some((i) => i.code === 'upload_missing')) {
+        return { kind: 'failed', reason: 'no_connection' }
+      }
       break
     case 'VALIDATION_FAILED': {
       const items = answer.errors ?? []
@@ -262,7 +275,7 @@ export type PhotoStatusName = 'pending_upload' | 'processing' | 'ready' | 'rejec
  */
 export type PhotoEvent =
   | { type: 'chosen'; keys: readonly string[] }
-  | { type: 'shrunk'; key: string; blob: Blob; width: number; height: number }
+  | { type: 'shrunk'; key: string; blob: ShrunkBlob; width: number; height: number }
   | { type: 'refused'; key: string; reason: ShrinkFailure }
   | { type: 'started'; key: string }
   | { type: 'created'; key: string; photoId: string }
@@ -370,11 +383,16 @@ function meant(photo: Photo, call: PhotoCall, meaning: PhotoMeaning, now: number
     case 'failed':
       return failed(photo, meaning.reason)
     case 'wait': {
-      const holdUntil = now + meaning.seconds * 1000
+      // A hold already standing is never shortened, and what it already holds is not counted twice.
+      const holdUntil = Math.max(photo.holdUntil ?? 0, now + meaning.seconds * 1000)
+      const added = Math.max(0, holdUntil - Math.max(now, photo.holdUntil ?? now))
       // A hold on the call for an address sends the photo back to its place in the queue.
-      if (call === 'create')
+      if (call === 'create') {
         return { ...photo, status: { kind: 'waiting' }, photoId: null, holdUntil }
-      return { ...photo, holdUntil }
+      }
+      // The wait does not count toward a check's 2 minutes: its clock starts that much later.
+      const since = photo.checkingSince === null ? null : photo.checkingSince + added
+      return { ...photo, holdUntil, checkingSince: since }
     }
     case 'keep_checking':
       return settled(photo, 'processing', null, now)
@@ -390,6 +408,10 @@ function meant(photo: Photo, call: PhotoCall, meaning: PhotoMeaning, now: number
       return photo
   }
 }
+
+// No answer (0: the network, an abort, a stall) and a second expired address (403) are the line; any other status is the default.
+const putFailure = (status: number): PhotoReason =>
+  status === 0 || status === 403 ? 'no_connection' : 'upload_failed'
 
 // The photos a send names, in the strip's order: those that are ready.
 function sendable(state: Pick<PhotosState, 'photos'>): Photo[] {
@@ -455,7 +477,7 @@ export function photosAfter(state: PhotosState, event: PhotoEvent): PhotosState 
         // Storage's 403 is an address whose 10 minutes ran out on a slow line: one new address, once.
         event.status === 403 && photo.renewals === 0
           ? { ...photo, status: { kind: 'waiting' }, photoId: null, renewals: 1 }
-          : failed(photo, 'upload_failed')
+          : failed(photo, putFailure(event.status))
       )
     case 'completed':
       return change(state, event.key, ['uploading'], (photo) =>
