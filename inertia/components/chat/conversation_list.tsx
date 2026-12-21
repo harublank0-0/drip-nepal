@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import { MessageCircleIcon } from 'lucide-react'
+import { ImageIcon, MessageCircleIcon } from 'lucide-react'
 import {
   clockTime,
   dateText,
@@ -8,6 +8,7 @@ import {
   todayKey,
   type CustomerConversation,
 } from '@shared/ui/chat_thread'
+import { previewOf } from '@shared/ui/thread_photos'
 import { useHydrated } from '~/hooks/use_hydrated'
 import { chatToOpen, forgetChatToOpen, subscribeToChatToOpen } from '~/lib/chat_to_open'
 import { t } from '~/lib/chat_text'
@@ -20,16 +21,19 @@ import { ItemCard } from '~/components/chat/item_card'
  * "Chat", §4.3 `ChatLauncher`, §9.1; 02 J-21 step 8; chat part C2). Each row is one
  * `ChatLauncher` of the row variant, so the whole row is the one press target: it opens the
  * conversation in the chat window over the page and gives focus back to the row when the window
- * closes. It holds the shop's name, the last message's first words, its time, an unread dot and the
- * latest item card's thumbnail (or a speech bubble when the conversation has no card), and nothing
- * in it is a link or a button, so nothing is nested in the press target.
+ * closes. It holds the shop's name, the last message's first words (or "Photo" or "{count} photos"
+ * after an image icon, for a message of photos alone: chat part C5, T-UI-079, `previewOf`), its time,
+ * an unread dot and the latest item card's thumbnail (or a speech bubble when the conversation has no
+ * card), and nothing in it is a link or a button, so nothing is nested in the press target. The
+ * photo line is the one word of photos this list draws: it imports no photo component.
  *
  * The row's accessible name is its content, with no `aria-label`, so the name always holds the
  * visible words (WCAG 2.5.3): the shop's name, ", unread" in visually hidden words when a shop message
  * is unread, the thumbnail's text when it shows one (an order's number as "Order {number}", a
- * title), the preview and the time, in that order whatever the order on screen (a grid places them),
- * so a screen reader hears what the eye sees and the dot is not the only sign (WCAG 1.4.1). The dot
- * is hidden from it. An unread row also has its preview in bold. The shop's page (`shop.url`) does
+ * title), the preview (or the photo line; its icon is hidden) and the time, in that order whatever
+ * the order on screen (a grid places them), so a screen reader hears what the eye sees and the dot
+ * is not the only sign (WCAG 1.4.1). The dot is hidden from it. An unread row also has its preview in
+ * bold. The shop's page (`shop.url`) does
  * not exist yet, so the shop's name is text and never a link.
  *
  * The time is the Kathmandu clock time of today's messages, "Yesterday", else the date, as the
@@ -68,6 +72,7 @@ function Row({
   openOnMount: boolean
 }) {
   const time = timeLabel(conversation.last_message_at, hydrated)
+  const preview = previewOf(conversation)
   return (
     <li>
       <ChatLauncher
@@ -97,7 +102,7 @@ function Row({
             </span>
           )}
         </span>
-        {conversation.last_message_preview ? (
+        {preview === null ? null : (
           <span
             className={cn(
               'col-start-2 row-start-2 mt-0.5 line-clamp-2 block text-sm break-words',
@@ -105,9 +110,16 @@ function Row({
               conversation.unread ? 'text-foreground font-semibold' : 'text-muted-foreground'
             )}
           >
-            {conversation.last_message_preview}
+            {preview.kind === 'photos' ? (
+              <>
+                <ImageIcon aria-hidden="true" className="mr-1 inline size-3.5 align-text-bottom" />
+                {t('chat.list.photos', { count: preview.count })}
+              </>
+            ) : (
+              preview.text
+            )}
           </span>
-        ) : null}
+        )}
         <time
           dateTime={conversation.last_message_at}
           className="text-muted-foreground col-start-3 row-start-1 shrink-0 self-baseline text-xs tabular-nums"

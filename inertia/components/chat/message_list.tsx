@@ -10,10 +10,12 @@ import {
   writerOf,
   type ChatMessage,
 } from '@shared/ui/chat_thread'
+import { hasText, writerLine } from '@shared/ui/thread_photos'
 import { t } from '~/lib/chat_text'
 import { cn } from '~/lib/utils'
 import { Button } from '~/components/ui/button'
 import { ItemCard } from '~/components/chat/item_card'
+import { MessagePhotos } from '~/components/chat/message_photos'
 
 /*
  * The messages of one conversation, in the chat window and in the seller's `InboxThread`
@@ -37,6 +39,11 @@ import { ItemCard } from '~/components/chat/item_card'
  * - Text is text: React escapes it and `whitespace-pre-wrap` keeps its line breaks. Only a URL of
  *   this site's own origin, or a path on it, becomes a link, underlined in the bubble's colour
  *   (`internalLink`, docs/07 TM-11); another site, `//host` and `javascript:` stay text.
+ * - Photos (chat part C5; docs/08 §3.1 "Photos in chat"; T-UI-079): a message's photos come first
+ *   (`MessagePhotos`), then its text bubble, on the writer's side, with the time under both; a
+ *   message of photos alone has no bubble, and its hidden writer line says that photos were sent
+ *   ("{name} sent a photo:", `writerLine`) where a text's says "{name} wrote:". Their boxes are
+ *   fixed before they load, so the scroll to the bottom below sees the final height.
  * - The region is a `role="log"` (read out politely, §7.4). It scrolls, so it takes the keyboard
  *   focus a scrolling region needs (§6.3).
  */
@@ -75,6 +82,8 @@ export function MessageList({
     height: number
     stuck: boolean
   }>({ oldest: undefined, newest: undefined, height: 0, stuck: true })
+  // The text bubbles by message, which a closed full view gives the focus to when no photo is left to take it.
+  const texts = useRef(new Map<string, HTMLElement>())
 
   // Keeps the reader's place: opening shows the newest, and a read that adds messages does not move the view.
   useLayoutEffect(() => {
@@ -152,6 +161,9 @@ export function MessageList({
                 ) : null
               }
               const mine = message.side === viewer
+              const writer = writerOf(message.side, viewer, names)
+              const line = writerLine(message)
+              const text = hasText(message)
               const segments = linkSegments(message.body ?? '', appOrigin)
               return (
                 <li
@@ -159,34 +171,53 @@ export function MessageList({
                   className={cn('flex flex-col gap-0.5', mine ? 'items-end' : 'items-start')}
                 >
                   <span className="sr-only">
-                    {t('chat.thread.writer', { name: writerOf(message.side, viewer, names) })}
+                    {line.kind === 'photos'
+                      ? t('chat.thread.writer_photos', { name: writer, count: line.count })
+                      : t('chat.thread.writer', { name: writer })}
                   </span>
-                  <div
-                    className={cn(
-                      'max-w-[85%] rounded-2xl px-3 py-2 text-sm leading-relaxed break-words',
-                      'whitespace-pre-wrap',
-                      mine
-                        ? 'bg-foreground text-background rounded-br-sm'
-                        : 'bg-muted text-foreground rounded-bl-sm'
-                    )}
-                  >
-                    {segments.map((segment, at) => {
-                      const key = `${segments.slice(0, at).reduce((n, s) => n + s.text.length, 0)}`
-                      const href = segment.href
-                      return href === null ? (
-                        <Fragment key={key}>{segment.text}</Fragment>
-                      ) : (
-                        <a
-                          key={key}
-                          href={href}
-                          onClick={(event) => follow(event, href)}
-                          className="underline underline-offset-2 hover:no-underline"
-                        >
-                          {segment.text}
-                        </a>
-                      )
-                    })}
-                  </div>
+                  {message.photo_count > 0 || message.photos.length > 0 ? (
+                    <MessagePhotos
+                      photos={message.photos}
+                      photoCount={message.photo_count}
+                      mine={mine}
+                      name={writer}
+                      alone={!text}
+                      focusText={() => texts.current.get(message.id) ?? null}
+                    />
+                  ) : null}
+                  {text ? (
+                    <div
+                      ref={(node) => {
+                        if (node === null) texts.current.delete(message.id)
+                        else texts.current.set(message.id, node)
+                      }}
+                      tabIndex={-1}
+                      className={cn(
+                        'max-w-[85%] rounded-2xl px-3 py-2 text-sm leading-relaxed break-words',
+                        'focus-visible:outline-ring whitespace-pre-wrap focus-visible:outline-2 focus-visible:outline-offset-2',
+                        mine
+                          ? 'bg-foreground text-background rounded-br-sm'
+                          : 'bg-muted text-foreground rounded-bl-sm'
+                      )}
+                    >
+                      {segments.map((segment, at) => {
+                        const key = `${segments.slice(0, at).reduce((n, s) => n + s.text.length, 0)}`
+                        const href = segment.href
+                        return href === null ? (
+                          <Fragment key={key}>{segment.text}</Fragment>
+                        ) : (
+                          <a
+                            key={key}
+                            href={href}
+                            onClick={(event) => follow(event, href)}
+                            className="underline underline-offset-2 hover:no-underline"
+                          >
+                            {segment.text}
+                          </a>
+                        )
+                      })}
+                    </div>
+                  ) : null}
                   <div className="text-muted-foreground flex gap-2 text-xs">
                     <time dateTime={message.created_at}>{clockTime(message.created_at)}</time>
                     {message.written_as_guest === true ? (
