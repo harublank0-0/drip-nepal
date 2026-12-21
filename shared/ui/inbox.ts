@@ -20,7 +20,8 @@ export type InboxFilter = 'all' | 'unread'
  * One row of the shop's list, as `ShopConversation` of the API gives it (docs/06 §13.8
  * `listShopConversations`): the customer's display name, whether a guest typed it, and nothing
  * else of them (07 §5.2 rule 5), where the conversation started, its newest message's time and
- * first words, whether a customer message is unread, the time the customer has read up to ("Seen")
+ * first words (null for a message of photos alone, and `last_message_photo_count` then says how many,
+ * chat part C5), whether a customer message is unread, the time the customer has read up to ("Seen")
  * and the newest card.
  */
 export type ShopConversation = {
@@ -29,6 +30,7 @@ export type ShopConversation = {
   started_from: 'product' | 'order' | 'cart' | 'checkout'
   last_message_at: string
   last_message_preview: string | null
+  last_message_photo_count: number
   unread: boolean
   customer_read_at: string | null
   latest_item: ChatItem | null

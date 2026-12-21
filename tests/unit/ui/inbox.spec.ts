@@ -49,6 +49,7 @@ const row = (
   started_from: 'product',
   last_message_at: at(minute),
   last_message_preview: `Message of ${id}`,
+  last_message_photo_count: 0,
   unread: false,
   customer_read_at: null,
   latest_item: null,
