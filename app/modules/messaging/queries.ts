@@ -218,22 +218,29 @@ type MessageColumns = {
 }
 
 /*
- * The photos of the messages `rows` that have any, in the order of their `position`, read for the
- * whole page at once (chat part C5): `conversation_photos` with the conversation's `shop_id` and
- * `conversation_id` in the statement itself, which the rows carry from the messages (a message holds
- * the shop of its conversation), and the sizes with the same `shop_id` (`chatPhotoSizes`, docs/09
- * §3.9, T-SEC-001). A photo whose file is not `ready` any more has no size and is not shown, as one
- * removed by hand has no row. A page of messages without photos asks nothing. The rows are one
- * conversation's, as every caller reads them.
+ * The messages `rows` of the conversation `conversationId`, each with the photos it still has, in the
+ * order of their `position`, the photos of all of them read at once (chat part C5):
+ * `conversation_photos` with the conversation's `shop_id` and `conversation_id` in the statement
+ * itself, the shop being the one the messages carry (a message holds the shop of its conversation),
+ * and the sizes with the same `shop_id` (`chatPhotoSizes`, docs/09 §3.9, T-SEC-001). A photo whose
+ * file is not `ready` any more has no size and is not shown, as one removed by hand has no row. A
+ * page of messages without photos asks nothing, and a page with them asks twice, whatever its size.
+ * The rows are one conversation's, as every caller reads them: a row of another one is a bug, and
+ * stops here, so that no photo of one chat can be read for a message of another.
  */
 async function messageRows(
   client: QueryClientContract,
+  conversationId: string,
   rows: readonly MessageColumns[]
 ): Promise<ConversationMessageRow[]> {
+  // PostgreSQL answers a UUID in lower case, whatever case the caller's ID was written in.
+  if (rows.some((row) => row.conversation_id !== conversationId.toLowerCase())) {
+    throw new InvariantViolation('the messages of a page are not all of one conversation')
+  }
   const held = rows.filter((row) => row.photo_count > 0)
   const photos = new Map<string, ChatPhotoRow[]>()
   if (held.length > 0) {
-    const { shop_id: shopId, conversation_id: conversationId } = held[0]
+    const shopId = held[0].shop_id
     const placed: { media_asset_id: string; message_id: string }[] = await client
       .from('conversation_photos')
       .where({ shop_id: shopId, conversation_id: conversationId })
@@ -298,7 +305,7 @@ export async function conversationMessage(
   else query.where('c.shop_id', scope.shopId)
   const row: MessageColumns | null = await query.select(...MESSAGE_COLUMNS).first()
   if (!row) return null
-  const [message] = await messageRows(client, [row])
+  const [message] = await messageRows(client, conversationId, [row])
   return message
 }
 
@@ -326,7 +333,7 @@ export async function repeatedStartMessage(
   whereCustomer(query, customer, 'c')
   const row: MessageColumns | null = await query.select(...MESSAGE_COLUMNS).first()
   if (!row) return null
-  const [message] = await messageRows(db.connection(), [row])
+  const [message] = await messageRows(db.connection(), row.conversation_id, [row])
   return { conversationId: row.conversation_id, message }
 }
 
@@ -543,7 +550,7 @@ export async function conversationMessages(
   const cardOf = await cardResolver(
     page.map((row) => ({ productId: row.product_id, shopOrderId: row.shop_order_id }))
   )
-  const messages = await messageRows(db.connection(), page)
+  const messages = await messageRows(db.connection(), conversationId, page)
   return {
     items: messages.map((message, index) => ({
       ...message,
