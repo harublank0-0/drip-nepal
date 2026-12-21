@@ -63,7 +63,7 @@ export default class ShopChatPhotosController {
     })
     ctx.response.header(
       'Location',
-      `/api/v1/seller/shops/${ctx.shop.slug}/conversations/${conversationId.toLowerCase()}/photos/${result.asset.id}`
+      `/api/v1/seller/shops/${ctx.shop.slug}/conversations/${conversationId}/photos/${result.asset.id}`
     )
     return ctx.response.status(201).send({ data: chatPhotoUploadJson(result) })
   }

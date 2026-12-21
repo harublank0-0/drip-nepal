@@ -48,6 +48,8 @@ export async function completeChatPhoto(
     { shopId: photo.shopId, mediaAssetId: photo.id },
     {
       requestId: command.requestId,
+      // Defence in depth, untested on purpose: the tables' own constraints let only a `chat_image`
+      // into `conversation_photos`, so no request reaches this refusal.
       authorize: (kind) => {
         if (kind !== 'chat_image') throw new DomainError('NOT_FOUND')
       },

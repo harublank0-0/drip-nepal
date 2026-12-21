@@ -80,7 +80,7 @@ export default class ChatPhotosController {
     await renewChatCookie(ctx, caller)
     ctx.response.header(
       'Location',
-      `/api/v1/conversations/${conversationId.toLowerCase()}/photos/${result.asset.id}`
+      `/api/v1/conversations/${conversationId}/photos/${result.asset.id}`
     )
     return ctx.response.status(201).send({ data: chatPhotoUploadJson(result) })
   }

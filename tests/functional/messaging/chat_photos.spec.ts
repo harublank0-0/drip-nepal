@@ -8,7 +8,7 @@ import sharp from 'sharp'
 import { ProviderUnavailableError } from '#exceptions/provider_errors'
 import { chatCopyKey, chatUploadKey } from '#modules/media/domain/media_keys'
 import { processUpload } from '#modules/media/jobs/process_upload'
-import { newChatToken } from '#modules/messaging/queries'
+import { chatTokenHash, newChatToken } from '#modules/messaging/queries'
 import { clientNetwork, rateLimiter, rateLimitKey } from '#modules/platform/rate_limits'
 import {
   callWith,
@@ -20,6 +20,7 @@ import {
   guestChat,
   pointsOf,
   verifiedVisitor,
+  withChatCookie,
 } from '#tests/support/chat_guests'
 import { call, customer, forgetMade, setSetting, visitor } from '#tests/support/checkout'
 import { send, signIn, statusOf } from '#tests/support/courier_http'
@@ -323,6 +324,25 @@ async function sideOfPhoto(id: string) {
   const row = await photoRow(id)
   return row.side as string
 }
+// A guest's `last_seen_at` as text, so that the microseconds count; null for a caller with no browser.
+async function lastSeenOf(token: string | null) {
+  const hash = chatTokenHash(token)
+  if (!hash) return null
+  const rows = await db
+    .from('chat_visitors')
+    .where('token_hash', hash)
+    .select(db.raw('last_seen_at::text AS seen'))
+  return rows[0].seen as string
+}
+// Makes the guest's `last_seen_at` two days old, as of the test's transaction.
+async function ageBrowser(token: string | null) {
+  const hash = chatTokenHash(token)
+  if (!hash) return
+  await db
+    .from('chat_visitors')
+    .where('token_hash', hash)
+    .update({ last_seen_at: db.raw(`now() - interval '2 days'`) })
+}
 async function activeShopId() {
   const shop = await activeShop()
   return shop.id
@@ -417,9 +437,20 @@ test.group('T-SHOP-021 chat photo upload: the whole way', (group) => {
       const audits = await auditCount()
       const startedAt = Date.now()
       const { seen, stop } = listen()
+      // Ages the guest's browser, makes the call, and says whether `last_seen_at` moved: it does, once a
+      // day, with a write that succeeds, and with no read and no refused write.
+      const movedBy = async (request: () => Promise<Reply>) => {
+        await ageBrowser(c.token)
+        const stale = await lastSeenOf(c.token)
+        const response = await request()
+        return { response, moved: (await lastSeenOf(c.token)) !== stale }
+      }
       try {
-        const created = await create(c, photoBody({ bytes: w.image.length }))
+        const { response: created, moved: createMoved } = await movedBy(() =>
+          create(c, photoBody({ bytes: w.image.length }))
+        )
         assert.equal(created.status, 201, created.text)
+        assert.equal(createMoved, guest, 'only a guest has a browser to mark as seen')
         assert.deepEqual(Object.keys(created.body), ['data'])
         assert.deepEqual(Object.keys(created.body.data).sort(), [
           'expires_at',
@@ -470,8 +501,9 @@ test.group('T-SHOP-021 chat photo upload: the whole way', (group) => {
         })
         assert.equal(await pointsOf('chat_photo', c.conversationId, c.side), 1)
 
-        const pending = await stateOf(c, photoId)
+        const { response: pending, moved: readMoved } = await movedBy(() => stateOf(c, photoId))
         assert.equal(pending.status, 200, pending.text)
+        assert.isFalse(readMoved, 'a read does not mark the browser as seen')
         assert.deepEqual(pending.body, {
           data: { id: photoId, status: 'pending_upload', rejection_reason: null },
         })
@@ -479,8 +511,9 @@ test.group('T-SHOP-021 chat photo upload: the whole way', (group) => {
         assert.lengthOf(chatCookies(pending), 0, 'a read renews nothing')
 
         // No file yet: 409, nothing changed, and a refused write renews nothing.
-        const early = await finish(c, photoId)
+        const { response: early, moved: refusedMoved } = await movedBy(() => finish(c, photoId))
         assert.equal(early.status, 409, early.text)
+        assert.isFalse(refusedMoved, 'a refused write does not either')
         assert.equal(early.body.code, 'CONFLICT')
         assert.deepEqual(fields(early.body), [[null, 'upload_missing']])
         assert.lengthOf(chatCookies(early), 0)
@@ -489,8 +522,9 @@ test.group('T-SHOP-021 chat photo upload: the whole way', (group) => {
 
         // The browser's PUT, then the finish.
         w.storage.upload('private', key, w.image, 'image/jpeg')
-        const finished = await finish(c, photoId)
+        const { response: finished, moved: finishMoved } = await movedBy(() => finish(c, photoId))
         assert.equal(finished.status, 202, finished.text)
+        assert.equal(finishMoved, guest, 'the finish marks a guest’s browser as seen')
         assert.deepEqual(finished.body, {
           data: { id: photoId, status: 'processing', rejection_reason: null },
         })
@@ -580,6 +614,7 @@ test.group('T-SHOP-021 chat photo upload: the whole way', (group) => {
         assert.deepEqual(read.body, { data: { id, status: 'rejected', rejection_reason: reason } })
         const again = await finish(c, id)
         assert.equal(again.status, 409, again.text)
+        assert.equal(again.body.code, 'INVALID_STATE_TRANSITION', reason)
       }
     })
 
@@ -850,7 +885,7 @@ test.group('T-SHOP-021 chat photo upload: the refusals in order', (group) => {
     })
 
   test(
-    'T-SHOP-021 {name}: a store that cannot sign is 503 with nothing written, and the point of chat_photo stays taken'
+    'T-SHOP-021 {name}: a store that cannot sign is 503 with nothing written, and the points of chat_photo and chat_photo_guest stay taken'
   )
     .with(CALLERS)
     .run(async ({ assert }, { make }) => {
@@ -863,6 +898,14 @@ test.group('T-SHOP-021 chat photo upload: the refusals in order', (group) => {
       assert.lengthOf(chatCookies(failed), 0)
       assert.deepEqual(await written(c.shopId, w.storage), before)
       assert.equal(await pointsOf('chat_photo', c.conversationId, c.side), 1)
+      const guestHash = chatTokenHash(c.token)
+      if (guestHash) {
+        assert.equal(
+          await pointsOf('chat_photo_guest', guestHash.toString('hex')),
+          1,
+          'and the guest browser’s'
+        )
+      }
 
       const retried = await create(c)
       assert.equal(retried.status, 201, retried.text)
@@ -998,6 +1041,8 @@ test.group('T-SHOP-021 chat photo upload: the limits', (group) => {
     )
     assert.equal(second.status, 429, second.text)
     assert.equal(second.body.code, 'RATE_LIMITED')
+    assert.isNotNull(second.headers.get('retry-after'))
+    assert.lengthOf(chatCookies(second), 0, 'a refused write renews nothing')
     assert.isNull(await pointsOf('chat_photo_guest', starter.hash.toString('hex')))
     assert.equal(await pointsOf('chat_photo_guest', reader.hash.toString('hex')), 1)
   })
@@ -1325,6 +1370,53 @@ test.group('T-SEC-046 chat photo operations: the caller comes first', (group) =>
     assert.equal(await pointsOf('api_user', user.id), 3)
     assert.equal(await pointsOf('chat_guest', stale.hash.toString('hex')), 300)
     assert.isNull(await pointsOf('chat_guest_ip', clientNetwork(client.ip)))
+  })
+
+  test('T-SEC-013 a guest’s createChatPhoto and completeChatPhoto without X-XSRF-TOKEN are 403 FORBIDDEN and write nothing, and take no point of a limit', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const g = await chatGuest()
+    const chat = await guestChat(shop.id, { started_visitor_id: g.id })
+    chatsMade.push(chat.id)
+    const hex = g.hash.toString('hex')
+    const photo = await storedPhoto(w.storage, { id: chat.id, shopId: shop.id }, 'customer')
+    const before = {
+      counts: await written(shop.id, w.storage),
+      asset: await assetRow(photo),
+      seen: await lastSeenOf(g.token),
+    }
+    const unsafe = (path: string, body: unknown) =>
+      call(g.client, 'POST', path, body, {
+        ...withChatCookie(g.client, g.token),
+        'X-XSRF-TOKEN': '',
+      })
+    const mine = customerPaths(chat.id)
+
+    for (const [label, response] of [
+      ['createChatPhoto', await unsafe(mine.create, photoBody())],
+      ['completeChatPhoto', await unsafe(mine.finish(photo), {})],
+    ] as const) {
+      assert.equal(response.status, 403, `${label}: ${response.text}`)
+      assert.equal(response.body.code, 'FORBIDDEN', label)
+      assert.include(response.body.detail, 'out of date', label)
+      assert.lengthOf(chatCookies(response), 0, label)
+    }
+    assert.deepEqual(await written(shop.id, w.storage), before.counts)
+    assert.deepEqual(await assetRow(photo), before.asset)
+    assert.lengthOf(await jobsFor(photo), 0)
+    assert.lengthOf(w.storage.contexts, 0, 'the store is not asked')
+    assert.equal(await lastSeenOf(g.token), before.seen)
+    for (const name of ['chat_guest', 'chat_photo_guest'] as const) {
+      assert.isNull(await pointsOf(name, hex), name)
+    }
+    assert.isNull(await pointsOf('chat_photo', chat.id, 'customer'))
+
+    // The same two calls with the token go through, so the refusal above is the token's.
+    const created = await callWith(g.client, g.token, 'POST', mine.create, photoBody())
+    assert.equal(created.status, 201, created.text)
+    const finished = await callWith(g.client, g.token, 'POST', mine.finish(photo), {})
+    assert.equal(finished.status, 202, finished.text)
   })
 
   test(
