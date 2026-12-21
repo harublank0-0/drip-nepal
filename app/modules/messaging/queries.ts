@@ -18,6 +18,7 @@ import {
 } from '#modules/messaging/internal/conversation_sql'
 import { OPENED_IDS_SQL } from '#modules/messaging/internal/chat_visitor'
 import { whereCustomer } from '#modules/messaging/internal/customer_scope'
+import { shopMediaAsset, type MediaStatus } from '#modules/media/queries'
 import { chatOrderCards, type ChatOrderCard } from '#modules/orders/queries'
 import { shopMay } from '#modules/shops/permissions'
 import { sellerContextById } from '#modules/shops/queries'
@@ -302,6 +303,73 @@ export async function conversationInScope(
   if (options.lock) query.forUpdate()
   const row: { id: string; shop_id: string } | null = await query.select('id', 'shop_id').first()
   return row ? { id: row.id, shopId: row.shop_id } : null
+}
+
+/*
+ * The side of the conversation that a scope writes for: the customer's (a signed-in user or a guest
+ * browser) or the shop's. A chat photo belongs to one side from the moment its upload begins
+ * (docs/04a §14.10 `side`), and only that side can finish it and read its state.
+ */
+export function chatSideOf(scope: ConversationScope): MessageAuthorSide {
+  return 'customer' in scope ? 'customer' : 'shop'
+}
+
+/*
+ * A photo of a conversation as the upload operations find it (docs/06 §13.8 "Photos"; 04a §14.10;
+ * chat part C5): by its ID, in this conversation, on the side of `scope`, and the conversation in
+ * `scope` (`whereCustomer`, or the shop's `shop_id`), in one statement. Another conversation's photo,
+ * the other side's, one of a chat the caller does not reach, a product image's ID, which no
+ * `conversation_photos` row holds, and an unknown ID are the same null (T-SEC-006, T-SEC-046,
+ * T-SEC-001), which the caller answers as an unknown ID. A photo that a message holds is found too:
+ * it answers its state and, a second time, the finish's 409. The table is `messaging`'s own; the
+ * file's state is `media`'s, read through `shopMediaAsset` by the IDs this statement gave.
+ */
+export async function chatPhotoInScope(
+  scope: ConversationScope,
+  conversationId: string,
+  photoId: string,
+  options: { client?: QueryClientContract } = {}
+): Promise<{ id: string; shopId: string } | null> {
+  const client: QueryClientContract = options.client ?? db.connection()
+  const query = client
+    .from('conversation_photos as p')
+    .join('conversations as c', 'c.id', 'p.conversation_id')
+    .where('p.media_asset_id', photoId)
+    .where('p.conversation_id', conversationId)
+    .where('p.side', chatSideOf(scope))
+  if ('customer' in scope) whereCustomer(query, scope.customer, 'c')
+  else query.where('c.shop_id', scope.shopId)
+  const row: { media_asset_id: string; shop_id: string } | null = await query
+    .select('p.media_asset_id', 'p.shop_id')
+    .first()
+  return row ? { id: row.media_asset_id, shopId: row.shop_id } : null
+}
+
+// How far a chat photo's upload is, as `getChatPhoto` and the finish answer it (docs/06 §13.8).
+export type ChatPhotoState = {
+  id: string
+  status: MediaStatus
+  rejectionReason: string | null
+}
+
+/*
+ * The state of one photo of the caller's own side in one of its conversations, for `getChatPhoto`
+ * and `getShopChatPhoto`; null when `chatPhotoInScope` finds none. The page asks it while the worker
+ * checks the file, so it reads and writes nothing else.
+ */
+export async function chatPhotoState(
+  scope: ConversationScope,
+  conversationId: string,
+  photoId: string,
+  options: { client?: QueryClientContract } = {}
+): Promise<ChatPhotoState | null> {
+  const client: QueryClientContract = options.client ?? db.connection()
+  const photo = await chatPhotoInScope(scope, conversationId, photoId, { client })
+  if (!photo) return null
+  const asset = await shopMediaAsset(client, photo.shopId, photo.id)
+  // The foreign key of `conversation_photos` makes the asset exist, so a miss is a bug, not a 404.
+  if (!asset) throw new InvariantViolation('a chat photo has no media asset')
+  return { id: asset.id, status: asset.status, rejectionReason: asset.rejectionReason }
 }
 
 /*

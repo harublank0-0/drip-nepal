@@ -8,6 +8,8 @@ const ChatCodesController = () =>
   import('#controllers/api/v1/customer/messaging/chat_codes_controller')
 const ChatLinksController = () =>
   import('#controllers/api/v1/customer/messaging/chat_links_controller')
+const ChatPhotosController = () =>
+  import('#controllers/api/v1/customer/messaging/chat_photos_controller')
 const CheckoutController = () => import('#controllers/api/v1/customer/checkout/checkout_controller')
 const ConversationsController = () =>
   import('#controllers/api/v1/customer/messaging/conversations_controller')
@@ -72,6 +74,8 @@ const OrderLookupController = () =>
  * anything else answers 404 like a missing conversation, and the paths `/conversations/code`,
  * `/conversations/code/verify`, `/conversations/open`, `/conversations/emails` and
  * `/conversations/browser` match no conversation. CSRF applies, as to every unsafe route here.
+ * The upload of a chat photo (`createChatPhoto`, `getChatPhoto`, `completeChatPhoto`; chat part C5,
+ * proposed) is in the same group, and `:photoId` takes the same UUID matcher.
  */
 router
   .group(() => {
@@ -159,5 +163,17 @@ router
         'markConversationRead',
       ])
       .as('markConversationRead')
+    router
+      .post('/conversations/:conversationId/photos', [ChatPhotosController, 'createChatPhoto'])
+      .as('createChatPhoto')
+    router
+      .get('/conversations/:conversationId/photos/:photoId', [ChatPhotosController, 'getChatPhoto'])
+      .as('getChatPhoto')
+    router
+      .post('/conversations/:conversationId/photos/:photoId/complete', [
+        ChatPhotosController,
+        'completeChatPhoto',
+      ])
+      .as('completeChatPhoto')
   })
   .prefix('/api/v1')

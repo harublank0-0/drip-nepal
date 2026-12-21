@@ -646,6 +646,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
       "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
       "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
+      // A chat photo of the upload operations (`chatPhotoInScope`, chat part C5): the photo and its conversation in one statement, with `whereCustomer` or the shop's `shop_id`, and the side.
+      "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'p.conversation_id')",
       // The email code's job: whether an address has a guest conversation, a fact that reaches none.
       'app/modules/messaging/queries.ts: EXISTS (SELECT 1 FROM conversations g',
       "app/modules/messaging/queries.ts: const query = client.from('conversations').where('id', conversationId)",
@@ -660,6 +662,7 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
   }) => {
     const files = [
       'app/controllers/api/v1/customer/messaging/chat_links_controller.ts',
+      'app/controllers/api/v1/customer/messaging/chat_photos_controller.ts',
       'app/controllers/api/v1/customer/messaging/conversations_controller.ts',
       'app/controllers/storefront/messaging/chat_links_controller.ts',
       'app/controllers/storefront/messaging/messages_controller.ts',

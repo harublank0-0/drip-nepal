@@ -14,6 +14,7 @@ import {
 } from '#tests/support/catalog'
 import { send, signIn } from '#tests/support/courier_http'
 import { useJobBoss } from '#tests/support/jobs'
+import { insertChatImage } from '#tests/support/schema_rows'
 import { addMember, setShopStatus } from '#tests/support/shops'
 
 /*
@@ -548,7 +549,7 @@ test.group('T-SEC-001 replaceProductMedia scope', (group) => {
     await useJobBoss()
   })
 
-  test('T-SEC-001 another shop asset, an unknown one, a KYC document, another shop product: 404', async ({
+  test('T-SEC-001 another shop asset, an unknown one, a KYC document, a chat photo of the shop, another shop product: 404', async ({
     assert,
   }) => {
     const w = await world()
@@ -556,9 +557,11 @@ test.group('T-SEC-001 replaceProductMedia scope', (group) => {
     const productId = await blackDraft(w)
     const foreign = await asset(other.shop.shopId, other.shop.ownerId)
     const kyc = await asset(w.shop.shopId, w.shop.ownerId, 'ready', 'kyc_document')
+    // A chat photo of the shop's own is no product image either (chat part C5): 404, not a gallery row.
+    const chatPhoto = await insertChatImage(w.shop.shopId)
     const own = await asset(w.shop.shopId, w.shop.ownerId)
     const responses = []
-    for (const id of [foreign, randomUUID(), kyc]) {
+    for (const id of [foreign, randomUUID(), kyc, chatPhoto]) {
       responses.push(
         await replace(
           w,

@@ -28,6 +28,8 @@ router.where('addressId', uuid)
 router.where('cartItemId', uuid)
 // The chat routes: the customer's (api_v1/customer.ts) and the shop's (api_v1/seller.ts).
 router.where('conversationId', uuid)
+// A chat photo's upload (chat part C5): the customer's and the shop's routes.
+router.where('photoId', uuid)
 
 // Order and shop-order numbers match in any case (06 §3); stored numbers are upper case.
 const upperCase = { cast: (value: string) => value.toUpperCase() }
