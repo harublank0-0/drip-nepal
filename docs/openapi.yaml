@@ -8921,7 +8921,7 @@ paths:
         neither). Checks, in this order: the chat
         switch, read uncached (while `chat_enabled` (proposed) is off, 503
         `PROVIDER_UNAVAILABLE` with `detail` "Chat is paused." and no `Retry-After`); the body
-        (422 on `body`, `client_message_id` or `photo_ids`); the conversation, the caller's own, else 404
+        (422 on `body`, `client_message_id` or `photo_ids`, its codes in `ChatPhotoIds`); the conversation, the caller's own, else 404
         `NOT_FOUND` with the body of an unknown ID (T-SEC-006, T-SEC-046); a retry: a `client_message_id`
         the conversation already holds answers 200 with that first message and writes and sends
         nothing, whatever the shop's status; for a new message, its shop `active`, else 403
@@ -9310,9 +9310,11 @@ paths:
         Its one 403 is `ACCOUNT_SUSPENDED`, for a signed-in account that may no longer sign in (06
         §4.2), as on every route.
         200 and 304 carry `Cache-Control: private, no-cache` and the `ETag`, the one exception to
-        `private, no-store` (03 §12.5, 06 §3.8); every other answer carries `private, no-store`. No
-        answer names an object key or a storage address. No side effects and no cookie; it answers
-        while `chat_enabled` (proposed) is off and while the shop is not `active`. T-SEC-049,
+        `private, no-store` (03 §12.5, 06 §3.8); every refusal is a problem and carries the plain
+        `no-store` of every problem (06 §5.1), which alone forbids every cache. No answer names an
+        object key or a storage address. No side effects: it sets, renews or clears no `dn_chat`
+        cookie (the session's own cookie rides every answer, as on any route). It answers while
+        `chat_enabled` (proposed) is off and while the shop is not `active`. T-SEC-049,
         T-API-014. Release R1, from the single-seller launch (chat part C5).
       x-release: R1 (R1-S chat part C5)
       x-proposed: true
@@ -9516,7 +9518,7 @@ paths:
         `shop.messages.reply` (proposed); the status gate `messages_reply`: the shop must be
         `active`, else 403 `SHOP_NOT_ACTIVE` (07 §4.4). Then the chat switch, read uncached
         (while `chat_enabled` (proposed) is off, 503 `PROVIDER_UNAVAILABLE` with `detail` "Chat
-        is paused." and no `Retry-After`); the body (422); the conversation, one of the shop's,
+        is paused." and no `Retry-After`); the body (422, `photo_ids` as `ChatPhotoIds` says); the conversation, one of the shop's,
         else 404 `NOT_FOUND` with the body of an unknown ID (T-SEC-001); last the photos, as
         `sendMessage` (422 `photo_unavailable`, chat part C5), here the shop's side's own.
         Effects as `sendMessage`, for the shop's side: the message, with the member as
@@ -9817,8 +9819,10 @@ paths:
         `shop.messages.reply` (proposed), so a `catalog_editor` or a `viewer` gets 403 `FORBIDDEN`;
         the gate `messages_view`, so a `suspended` shop still sees its photos. The member's point of
         `chat_photo_view` comes first (06 §9.1). A view never counts as the seller being active (07
-        §3.4). T-SEC-049, T-SEC-001, T-API-014. Release R1, from the single-seller launch (chat part
-        C5).
+        §3.4). As there, 200 and 304 carry `private, no-cache` and the `ETag`, every refusal the
+        plain `no-store` of every problem (06 §5.1), and no `dn_chat` cookie is set, renewed or
+        cleared. T-SEC-049, T-SEC-001, T-API-014. Release R1, from the single-seller launch (chat
+        part C5).
       x-release: R1 (R1-S chat part C5)
       x-proposed: true
       x-permission: shop.messages.reply
@@ -10139,7 +10143,7 @@ components:
       schema: { type: string }
       example: private, no-store
     ChatPhotoCacheControl:
-      description: The one exception of 06 §3.8 (proposed, chat part C5), on a 200 or 304 of `viewChatPhoto` and `viewShopChatPhoto` only. The browser may keep the picture and must ask before each use.
+      description: The one exception of 06 §3.8 (proposed, chat part C5), on a 200 or 304 of `viewChatPhoto` and `viewShopChatPhoto` only. The browser may keep the picture and must ask before each use. A refusal of the two is a problem and carries the plain `no-store` of every problem (06 §5.1), never this value.
       schema: { type: string, enum: ['private, no-cache'] }
       example: private, no-cache
     ChatPhotoETag:
@@ -15356,8 +15360,11 @@ components:
       type: [array, 'null']
       description: |
         The photos of a message (06 §13.8 "Photos", proposed, chat part C5), in the order they
-        are shown; null or left out for none. No photo, more than 5 or one twice is 422 on
-        `photo_ids`. Each must be of this conversation and the sender's side, not sent yet,
+        are shown; null or left out for none. Its form is checked first, each a 422
+        `VALIDATION_FAILED`: an empty list or more than 5 IDs is `invalid` on `photo_ids`, the
+        problem mapper's code for Vine's array length rules (06 §5.3); an entry that is not a UUID
+        is `uuid` on its `photo_ids.<index>`; an ID named twice, also in another case, is
+        `distinct` on `photo_ids`. Each must be of this conversation and the sender's side, not sent yet,
         `ready` and not past its time (00 A-74); each one that is not is 422 `photo_unavailable`
         on its `photo_ids.<index>`, every failing index in request order, whatever the cause, and
         nothing of the message is written. A start that would create a conversation refuses every
@@ -15503,8 +15510,10 @@ components:
         it; the shop reads `ShopConversationMessage`.
         A `message` has a null `item` and `body`, photos or both, with a null `body` for photos
         alone; an `item` has `item`, a null `body` and no photos. `photo_count` says how many
-        photos it was sent with and `photos` holds those still there, in order, so the difference
-        is how many DripNepal has removed by hand (proposed, chat part C5).
+        photos it was sent with and `photos` holds those still there, in order: a photo that
+        DripNepal has removed by hand, or one whose file is no longer `ready`, is left out of
+        `photos` while `photo_count` stays, so the difference counts both (proposed, chat part
+        C5).
         Nothing names the member who wrote: `author_user_id` is never sent.
       additionalProperties: false
       required: [id, side, kind, body, item, photo_count, photos, created_at]
@@ -16581,3 +16590,11 @@ components:
 #     `ACCOUNT_SUSPENDED`, which their descriptions now name. The shop's three other photo
 #     operations name the 403 `FORBIDDEN` of a `catalog_editor` or a `viewer`, and
 #     `getShopChatPhoto` the `SHOP_NOT_ACTIVE` of its gate.
+# 104. Chat part C5 as built (2026-12-21; 06 note 124): `ChatPhotoIds` names the codes of a
+#     wrong form, `invalid` on `photo_ids` for an empty list or more than 5 IDs, `uuid` on an
+#     index and `distinct` on `photo_ids`, and `sendMessage` and `sendShopMessage` point to it.
+#     `viewChatPhoto`, `viewShopChatPhoto` and `ChatPhotoCacheControl` say that a refusal
+#     carries the plain `no-store` of every problem, not `private, no-store`, and that a view
+#     sets, renews or clears no `dn_chat` cookie. `ConversationMessage` says that a sent photo
+#     that is no longer `ready` is left out of `photos`, as one removed by hand is, while
+#     `photo_count` stays.
