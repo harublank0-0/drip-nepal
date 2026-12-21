@@ -207,8 +207,10 @@ export const PHOTO_UPLOAD = {
  * The sizes of the photo screens (docs/08 §3.1 "Photos in chat" and "Sizes and contrast", §6.4; chat
  * part C5, proposed): the strip's tiles and the targets on them in pixels, with at least 36 px
  * visible, the thread's largest picture in rem, and the viewer's step buttons [Assumption, owned by
- * 08 §3.1]. The photo components and `thread_photos.ts` read these, so the screens and their tests
- * name one number.
+ * 08 §3.1]. The strip (`photo_attachments.tsx`) reads the tile and the Remove sizes from here. The
+ * thread's 15rem by 20rem and the viewer's 44 px are written as classes (`max-w-[15rem]`,
+ * `max-h-[20rem]`, `size-11`) in `message_photos.tsx` and `photo_viewer.tsx`, since the build reads a
+ * class name as text; the specs of the screens tie those classes to these numbers.
  */
 export const CHAT_PHOTO_LAYOUT = {
   stripTilePx: 64,

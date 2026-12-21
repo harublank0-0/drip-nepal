@@ -26,8 +26,8 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from '~/components/ui
  *   photo can't be shown." and is not asked for again.
  * - "Previous photo" and "Next photo" show only for two photos or more, and so do the Left and Right
  *   keys: they move within this message's photos and stop at its ends, where the button is
- *   `aria-disabled` and keeps the focus (`viewerStep`). Each button and "Close photo" is a 36 px
- *   control with a 44 px hit area, and no two hit areas touch (§6.4).
+ *   `aria-disabled` and keeps the focus (`viewerStep`). Each button and "Close photo" is 44 px, and
+ *   no two touch (§6.4).
  * - Back. It asks the back guard to hold Back while it is open. On the seller's page nothing else
  *   does, so Back closes the viewer only. In the chat window the window holds the one entry
  *   (rule 10), `hold` answers null, and Back closes the window with the viewer: a known limit, which
@@ -39,8 +39,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from '~/components/ui
  * No swipe, zoom or download. The addresses are those of the answer, used as they are, and none is
  * logged or kept.
  */
-const STEP =
-  'relative size-9 shrink-0 rounded-full after:absolute after:-inset-1 after:content-[""] aria-disabled:opacity-50'
+const STEP = 'size-11 shrink-0 rounded-full aria-disabled:opacity-50'
 
 export function PhotoViewer({
   open,
@@ -123,7 +122,7 @@ export function PhotoViewer({
             {t('chat.viewer.title', { n, total })}
           </DialogTitle>
           <DialogClose asChild>
-            <Button type="button" variant="outline" size="icon-lg" className={STEP}>
+            <Button type="button" variant="outline" size="icon" className={STEP}>
               <XIcon aria-hidden="true" />
               <span className="sr-only">{t('chat.viewer.close')}</span>
             </Button>
@@ -143,7 +142,7 @@ export function PhotoViewer({
             <Button
               type="button"
               variant="outline"
-              size="icon-lg"
+              size="icon"
               aria-disabled={previous === at}
               onClick={() => {
                 if (previous !== at) onIndex(previous)
@@ -156,7 +155,7 @@ export function PhotoViewer({
             <Button
               type="button"
               variant="outline"
-              size="icon-lg"
+              size="icon"
               aria-disabled={next === at}
               onClick={() => {
                 if (next !== at) onIndex(next)

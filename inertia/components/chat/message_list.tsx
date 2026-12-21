@@ -164,6 +164,7 @@ export function MessageList({
               const writer = writerOf(message.side, viewer, names)
               const line = writerLine(message)
               const text = hasText(message)
+              const hasPhotos = message.photo_count > 0 || message.photos.length > 0
               const segments = linkSegments(message.body ?? '', appOrigin)
               return (
                 <li
@@ -175,7 +176,7 @@ export function MessageList({
                       ? t('chat.thread.writer_photos', { name: writer, count: line.count })
                       : t('chat.thread.writer', { name: writer })}
                   </span>
-                  {message.photo_count > 0 || message.photos.length > 0 ? (
+                  {hasPhotos ? (
                     <MessagePhotos
                       photos={message.photos}
                       photoCount={message.photo_count}
@@ -191,7 +192,7 @@ export function MessageList({
                         if (node === null) texts.current.delete(message.id)
                         else texts.current.set(message.id, node)
                       }}
-                      tabIndex={-1}
+                      tabIndex={hasPhotos ? -1 : undefined}
                       className={cn(
                         'max-w-[85%] rounded-2xl px-3 py-2 text-sm leading-relaxed break-words',
                         'focus-visible:outline-ring whitespace-pre-wrap focus-visible:outline-2 focus-visible:outline-offset-2',

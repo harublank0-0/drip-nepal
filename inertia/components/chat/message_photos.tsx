@@ -31,7 +31,9 @@ import { PhotoViewer } from '~/components/chat/photo_viewer'
  *   state is kept by the photo's ID.
  * - A press opens the full view (`PhotoViewer`) at that photo. When it closes the focus goes back to
  *   the thumbnail that opened it, else the nearest one left (`thumbnailToFocus`), else the
- *   message's text, or, for photos alone, its first cell; each of these is `tabindex="-1"`.
+ *   message's text, or, for photos alone, its first cell (or, with none left, the line under the
+ *   grid). Only what can take the focus this way is `tabindex="-1"`: the first cell and that line of a
+ *   message of photos alone, and the text bubble of a message that has photos (`MessageList`).
  *
  * Every address is the one the answer gave, used as it is: no other is built, and none is logged or
  * kept anywhere.
@@ -99,13 +101,23 @@ export function MessagePhotos({
 
   function tile(photo: MessagePhoto, index: number): ReactNode {
     if (broken.has(photo.id)) {
-      return (
-        <span
-          className={cn(
-            'bg-surface-media text-muted-foreground flex items-center justify-center p-2 text-center text-xs',
-            layout === 'single' ? 'h-24 w-40' : 'size-full'
-          )}
-        >
+      // A grid cell is fixed by CSS already. The one photo keeps its box: an empty `svg` of the same
+      // width, height and caps is what holds it, and the words sit inside it.
+      return layout === 'single' ? (
+        <span className="bg-surface-media text-muted-foreground relative block overflow-hidden rounded-xl">
+          <svg
+            aria-hidden="true"
+            width={photo.width}
+            height={photo.height}
+            viewBox={`0 0 ${photo.width} ${photo.height}`}
+            className="block h-auto max-h-[20rem] min-h-11 max-w-[15rem] min-w-11"
+          />
+          <span className="absolute inset-0 flex items-center justify-center p-2 text-center text-xs">
+            {t('chat.thread.photo_missing')}
+          </span>
+        </span>
+      ) : (
+        <span className="bg-surface-media text-muted-foreground flex size-full items-center justify-center p-2 text-center text-xs">
           {t('chat.thread.photo_missing')}
         </span>
       )
@@ -160,7 +172,7 @@ export function MessagePhotos({
                 if (node === null) cells.current.delete(photo.id)
                 else cells.current.set(photo.id, node)
               }}
-              tabIndex={-1}
+              tabIndex={alone && index === 0 ? -1 : undefined}
               className={cn(
                 'rounded-lg',
                 RING,
@@ -173,7 +185,11 @@ export function MessagePhotos({
         </div>
       )}
       {removed === 0 ? null : (
-        <p ref={removedLine} tabIndex={-1} className={cn('text-muted-foreground text-xs', RING)}>
+        <p
+          ref={removedLine}
+          tabIndex={alone && layout === null ? -1 : undefined}
+          className={cn('text-muted-foreground text-xs', RING)}
+        >
           {t('chat.thread.photos_removed', { count: removed })}
         </p>
       )}
