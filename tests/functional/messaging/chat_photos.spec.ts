@@ -1326,7 +1326,52 @@ test.group('T-SEC-046 chat photo operations: the caller comes first', (group) =>
     assert.equal(await pointsOf('chat_guest', stale.hash.toString('hex')), 300)
     assert.isNull(await pointsOf('chat_guest_ip', clientNetwork(client.ip)))
   })
+
+  test(
+    'T-SEC-046 getChatPhoto of an account that is {status} by now is 403 ACCOUNT_SUSPENDED, ends the session and shows nothing of the photo'
+  )
+    .with([{ status: 'suspended' }, { status: 'deactivated' }])
+    .run(async ({ assert }, { status }) => {
+      const c = await accountCaller()
+      const userId = c.uploader as string
+      const photo = await storedPhoto(
+        w.storage,
+        { id: c.conversationId, shopId: c.shopId },
+        'customer'
+      )
+      const sessionsOf = () => db.from('sessions').where('user_id', userId)
+      assert.lengthOf(await sessionsOf(), 1, 'the account has a session before')
+      await db
+        .from('users')
+        .where('id', userId)
+        .update(
+          status === 'deactivated' ? { status, deletion_requested_at: db.raw('now()') } : { status }
+        )
+      const before = await assetRow(photo)
+
+      const refused = await stateOf(c, photo)
+      assert.equal(refused.status, 403, refused.text)
+      assert.equal(refused.body.code, 'ACCOUNT_SUSPENDED')
+      assert.notInclude(refused.text, photo)
+      assert.lengthOf(await sessionsOf(), 0, 'the session ended')
+      assert.deepEqual(await assetRow(photo), before)
+    })
 })
+
+type ShopOperation = 'createShopChatPhoto' | 'completeShopChatPhoto' | 'getShopChatPhoto'
+const SHOP_OPERATIONS: ShopOperation[] = [
+  'createShopChatPhoto',
+  'completeShopChatPhoto',
+  'getShopChatPhoto',
+]
+// The two roles without `shop.messages.reply` (07 §4.3), against each of the three operations.
+const WITHOUT_REPLY = ['catalog_editor', 'viewer'].flatMap((role) =>
+  SHOP_OPERATIONS.map((operation) => ({ role, operation }))
+)
+// The roles that hold `shop.messages.reply`, in each suspension mode.
+const SUSPENDED_MEMBERS = (['fulfill_existing', 'frozen'] as const).flatMap((mode) =>
+  ['owner', 'manager', 'order_fulfiller'].map((role) => ({ mode, role }))
+)
 
 test.group('T-SHOP-021 the shop’s three chat photo operations', (group) => {
   const w = useWorld(group)
@@ -1342,6 +1387,16 @@ test.group('T-SHOP-021 the shop’s three chat photo operations', (group) => {
       create: (body: unknown = photoBody()) => send(browser, 'POST', paths.create, body),
       state: (id = photo) => send(browser, 'GET', paths.state(id)),
       finish: (id = photo, body: unknown = {}) => send(browser, 'POST', paths.finish(id), body),
+      // One of the three operations on the scene's photo.
+      call: (operation: ShopOperation) => {
+        if (operation === 'createShopChatPhoto') {
+          return send(browser, 'POST', paths.create, photoBody())
+        }
+        if (operation === 'completeShopChatPhoto') {
+          return send(browser, 'POST', paths.finish(photo), {})
+        }
+        return send(browser, 'GET', paths.state(photo))
+      },
     })
     return { made, owner, chat, paths, photo, by }
   }
@@ -1533,6 +1588,103 @@ test.group('T-SHOP-021 the shop’s three chat photo operations', (group) => {
     assert.equal(await assetStatus(customerPhoto), 'pending_upload')
     assert.equal(await assetStatus(theirPhoto), 'pending_upload')
   })
+
+  test(
+    'T-SHOP-021 a {role} gets 403 FORBIDDEN on {operation}, in an active shop and in a suspended one, and nothing is written'
+  )
+    .with(WITHOUT_REPLY)
+    .run(async ({ assert }, { role, operation }) => {
+      const s = await shopScene()
+      const member = s.by(await signIn(await addMember(s.made.shopId, role)))
+      const before = {
+        counts: await written(s.made.shopId, w.storage),
+        asset: await assetRow(s.photo),
+        photo: await photoRow(s.photo),
+      }
+
+      // The permission comes before the gate: the status of the shop changes nothing for this member.
+      for (const status of ['active', 'suspended'] as const) {
+        if (status === 'suspended') await setShopStatus(s.made.shopId, 'suspended', 'frozen')
+        const response = await member.call(operation)
+        assert.equal(response.status, 403, `${status}: ${response.text}`)
+        assert.equal(response.body.code, 'FORBIDDEN', status)
+        assert.notProperty(response.body, 'shop_status', status)
+      }
+
+      // Neither a row, nor a job, nor a signature, nor a point of a limit, nor a call of the store.
+      assert.deepEqual(await written(s.made.shopId, w.storage), before.counts)
+      assert.deepEqual(await assetRow(s.photo), before.asset)
+      assert.deepEqual(await photoRow(s.photo), before.photo)
+      assert.lengthOf(await jobsFor(s.photo), 0)
+      assert.lengthOf(w.storage.contexts, 0, 'the store is not asked')
+      assert.isNull(await pointsOf('chat_photo', s.chat.id, 'shop'))
+    })
+
+  test(
+    'T-SHOP-021 a suspended shop in {mode} mode: the {role} gets 403 SHOP_NOT_ACTIVE with its status and mode on createShopChatPhoto and completeShopChatPhoto, before the body and the photo, and nothing is written'
+  )
+    .with(SUSPENDED_MEMBERS)
+    .run(async ({ assert }, { mode, role }) => {
+      const s = await shopScene()
+      const browser =
+        role === 'owner' ? s.owner : await signIn(await addMember(s.made.shopId, role))
+      const member = s.by(browser)
+      await setShopStatus(s.made.shopId, 'suspended', mode)
+      const before = {
+        counts: await written(s.made.shopId, w.storage),
+        asset: await assetRow(s.photo),
+        photo: await photoRow(s.photo),
+      }
+
+      const attempts: [string, Reply][] = [
+        ['createShopChatPhoto', await member.create()],
+        ['createShopChatPhoto with a bad body', await member.create({ mime: 'image/gif' })],
+        ['completeShopChatPhoto', await member.finish()],
+        ['completeShopChatPhoto of an unknown photo', await member.finish(randomUUID())],
+      ]
+      for (const [label, response] of attempts) {
+        assert.equal(response.status, 403, `${label}: ${response.text}`)
+        assert.equal(response.body.code, 'SHOP_NOT_ACTIVE', label)
+        assert.equal(response.body.shop_status, 'suspended', label)
+        assert.equal(response.body.suspension_mode, mode, label)
+      }
+
+      assert.deepEqual(await written(s.made.shopId, w.storage), before.counts)
+      assert.deepEqual(await assetRow(s.photo), before.asset)
+      assert.deepEqual(await photoRow(s.photo), before.photo)
+      assert.lengthOf(await jobsFor(s.photo), 0)
+      assert.lengthOf(w.storage.contexts, 0, 'the store is not asked')
+      assert.isNull(await pointsOf('chat_photo', s.chat.id, 'shop'))
+    })
+
+  test(
+    'T-SHOP-021 a suspended shop in {mode} mode still answers getShopChatPhoto to the {role}, also while chat is paused, and writes nothing'
+  )
+    .with(SUSPENDED_MEMBERS)
+    .run(async ({ assert }, { mode, role }) => {
+      const s = await shopScene()
+      const browser =
+        role === 'owner' ? s.owner : await signIn(await addMember(s.made.shopId, role))
+      const member = s.by(browser)
+      await setShopStatus(s.made.shopId, 'suspended', mode)
+      const before = await written(s.made.shopId, w.storage)
+
+      for (const chatEnabled of [true, false]) {
+        await setSetting('chat_enabled', chatEnabled)
+        const read = await member.state()
+        assert.equal(read.status, 200, `chat ${chatEnabled}: ${read.text}`)
+        assert.deepEqual(read.body, {
+          data: { id: s.photo, status: 'pending_upload', rejection_reason: null },
+        })
+        assert.equal(read.headers.get('cache-control'), 'private, no-store')
+      }
+      // The gate lets the read through; the photo is still looked up in the shop's own conversation.
+      const unknown = await member.state(randomUUID())
+      assert.equal(unknown.status, 404, unknown.text)
+      assert.equal(unknown.body.code, 'NOT_FOUND')
+      assert.deepEqual(await written(s.made.shopId, w.storage), before)
+      assert.lengthOf(await jobsFor(s.photo), 0)
+    })
 })
 
 // An upload that a caller started with `request` and whose file the browser has PUT.
