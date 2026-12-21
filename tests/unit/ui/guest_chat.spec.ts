@@ -2086,7 +2086,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
     // header still learns that the chats changed (chat part C3).
     assert.match(
       hook,
-      /setDraft\(\(current\) => draftAfterSend\(current, prepared\.sentDraft\)\)\s*onChange\(\{[^}]*\}\)\s*onChats\(\)\s*if \(!stillOpen\(openId\.current, id\)\) return false\s*setSent\(true\)/
+      /setDraft\(\(current\) => draftAfterSend\(current, prepared\.sentDraft\)\)\s*photos\.sent\(prepared\.photoIds\)\s*onChange\(\{[^}]*\}\)\s*onChats\(\)\s*if \(!stillOpen\(openId\.current, id\)\) return false\s*setSent\(true\)/
     )
     // And a chat that is dropped forgets what was open: the next one starts with no "earlier" state.
     assert.match(hook, /reading\.current = freshReading\(\)[\s\S]{0,200}setEarlier\('idle'\)/)
