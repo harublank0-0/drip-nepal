@@ -791,14 +791,125 @@ test.group('T-UI-078 what a refusal of a photo call means', () => {
     assert.isTrue(canRetry(state.photos[0]))
   })
 
-  test('T-UI-078 the meanings of the window and the page leave the photo as it is', ({
+  test('T-UI-078 a 403 SHOP_NOT_ACTIVE on the call for an address fails that photo, which can be tried again once the note is over', ({
     assert,
   }) => {
-    const state = run(opened(), chosen('a'), ...toChecking('a'))
-    for (const answer of [problem('UNAUTHENTICATED', 401), problem('SHOP_NOT_ACTIVE', 403)]) {
-      assert.deepEqual(photosAfter(state, refuse('a', 'get', answer, false)), state)
+    const state = run(opened(), chosen('a', 'b'), ...toWaiting('a'), ...toReady('b'), {
+      type: 'started',
+      key: 'a',
+    })
+    assert.equal(kindOf(state, 'a'), 'uploading')
+    const refused = photosAfter(state, refuse('a', 'create', problem('SHOP_NOT_ACTIVE', 403)))
+    assert.deepEqual(at(refused, 'a')?.status, {
+      kind: 'failed',
+      reason: 'upload_failed',
+      text: null,
+    })
+    assert.isTrue(canRetry(refused.photos[0]))
+    // Not a photo that Send waits for, and the ready one is not touched.
+    assert.equal(gate(refused, 'Hi'), 'fix_failed')
+    assert.equal(kindOf(refused, 'b'), 'ready')
+    // Once the shop answers again, "Try again" puts it back in the queue.
+    const again = photosAfter(refused, { type: 'retry', key: 'a' })
+    assert.equal(nextUp(again, NOW), 'a')
+    // Removed instead, the others can go.
+    assert.equal(gate(photosAfter(refused, { type: 'remove', key: 'a' })), 'ok')
+  })
+
+  test('T-UI-078 a 403 SHOP_NOT_ACTIVE on the finish fails that photo, whose upload is lost with the note', ({
+    assert,
+  }) => {
+    const finishing = run(opened(), chosen('a'), ...toUploading('a'), {
+      type: 'put_done',
+      key: 'a',
+    })
+    const refused = photosAfter(finishing, refuse('a', 'complete', problem('SHOP_NOT_ACTIVE', 403)))
+    assert.deepEqual(at(refused, 'a')?.status, {
+      kind: 'failed',
+      reason: 'upload_failed',
+      text: null,
+    })
+    assert.isTrue(canRetry(refused.photos[0]))
+    assert.equal(gate(refused), 'fix_failed')
+    // It goes up again as a new photo.
+    const again = photosAfter(refused, { type: 'retry', key: 'a' })
+    assert.deepEqual(at(again, 'a')?.status, { kind: 'waiting' })
+    assert.isNull(at(again, 'a')?.photoId)
+  })
+
+  test('T-UI-078 a 401 fails the photo too, to a signed-in caller, the seller and a guest, on every call', ({
+    assert,
+  }) => {
+    const places: [PhotoCall, PhotoEvent[]][] = [
+      ['create', [...toWaiting('a'), { type: 'started', key: 'a' }]],
+      ['complete', [...toUploading('a'), { type: 'put_done', key: 'a' }]],
+      ['get', toChecking('a')],
+    ]
+    for (const [call, events] of places) {
+      const state = run(opened(), chosen('a'), ...events)
+      for (const guest of [false, true]) {
+        const refused = photosAfter(
+          state,
+          refuse('a', call, problem('UNAUTHENTICATED', 401), guest)
+        )
+        assert.deepEqual(
+          at(refused, 'a')?.status,
+          { kind: 'failed', reason: 'upload_failed', text: null },
+          `${call} ${guest ? 'guest' : 'signed in'}`
+        )
+      }
     }
-    assert.deepEqual(photosAfter(state, refuse('a', 'get', problem('NOT_FOUND', 404), true)), state)
+    // A guest's 404 drops the chat, and the photo is not left waiting for it either.
+    const checking = run(opened(), chosen('a'), ...toChecking('a'))
+    const gone = photosAfter(checking, refuse('a', 'get', problem('NOT_FOUND', 404), true))
+    assert.equal(kindOf(gone, 'a'), 'failed')
+  })
+
+  test('T-UI-078 no refusal leaves a photo where no event can take it out', ({ assert }) => {
+    const answers: [string, PhotoAnswer][] = [
+      ['offline', 'offline'],
+      ['401', problem('UNAUTHENTICATED', 401)],
+      ['403 SHOP_NOT_ACTIVE', problem('SHOP_NOT_ACTIVE', 403)],
+      ['403 FORBIDDEN', problem('FORBIDDEN', 403)],
+      ['403 ACCOUNT_SUSPENDED', problem('ACCOUNT_SUSPENDED', 403)],
+      ['404', problem('NOT_FOUND', 404)],
+      ['409 INVALID_STATE_TRANSITION', problem('INVALID_STATE_TRANSITION', 409)],
+      ['409 CONFLICT', problem('CONFLICT', 409)],
+      ['413', problem('PAYLOAD_TOO_LARGE', 413)],
+      ['422', problem('VALIDATION_FAILED', 422)],
+      ['429', problem('RATE_LIMITED', 429, { retry_after_seconds: 45 })],
+      ['429 with no wait', problem('RATE_LIMITED', 429)],
+      ['500', problem('INTERNAL', 500)],
+      ['503', problem('PROVIDER_UNAVAILABLE', 503)],
+    ]
+    const places: [PhotoCall, PhotoEvent[]][] = [
+      ['create', [...toWaiting('a'), { type: 'started', key: 'a' }]],
+      ['complete', [...toUploading('a'), { type: 'put_done', key: 'a' }]],
+      ['get', toChecking('a')],
+    ]
+    for (const [call, events] of places) {
+      for (const [label, answer] of answers) {
+        for (const guest of [false, true]) {
+          const state = run(opened(), chosen('a'), ...events)
+          // The refusal, then the clock ten minutes on: the longest wait, and the check's 2 minutes, are over.
+          const later = run(state, refuse('a', call, answer, guest), {
+            type: 'poll_tick',
+            now: NOW + 10 * 60_000,
+          })
+          const photo = at(later, 'a')
+          const where = `${call} ${label}${guest ? ' guest' : ''}`
+          // Never held, and never checked for ever.
+          assert.isNull(photo?.holdUntil, where)
+          assert.notEqual(photo?.status.kind, 'checking', where)
+          // What is left is failed, or waiting for its turn, or at the finish that goes again: each has a call
+          // that leaves it, which has its own timeout, and Remove takes any of them out.
+          assert.include(['failed', 'waiting', 'uploading'], photo?.status.kind, where)
+          if (call === 'create') assert.notEqual(photo?.status.kind, 'uploading', where)
+          if (call === 'get') assert.equal(photo?.status.kind, 'failed', where)
+          assert.deepEqual(keysOf(photosAfter(later, { type: 'remove', key: 'a' })), [], where)
+        }
+      }
+    }
   })
 })
 

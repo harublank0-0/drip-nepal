@@ -167,6 +167,8 @@ export type PhotoAnswer = 'offline' | PhotoProblem
  *   lost, so the photo is checked as if it had been answered;
  * - `again`: the check got no answer, or a server error, which asks again at the next tick; the
  *   server errors are counted, `counted`, and the third fails the photo (`POLL_SERVER_ERRORS`).
+ * The window or the page acts on `signed_out`, `drop_chat` and `shop_inactive`; the photo itself fails
+ * as the default for them (`photosAfter`), so no photo waits for an answer that will not come.
  */
 export type PhotoMeaning =
   | { kind: 'signed_out' }
@@ -403,9 +405,13 @@ function meant(photo: Photo, call: PhotoCall, meaning: PhotoMeaning, now: number
         ? failed(photo, 'upload_failed')
         : { ...photo, pollErrors }
     }
-    default:
-      // The window or the page deals with these; the photo stays as it is.
-      return photo
+    case 'signed_out':
+    case 'drop_chat':
+    case 'shop_inactive':
+      // The window or the page deals with these (a note, the sign-in, the chat dropped), and the photo
+      // is not added: a status that no event can leave would hold Send until it was removed, so it
+      // fails as the default and can be tried again, or removed, once the note is over.
+      return failed(photo, 'upload_failed')
   }
 }
 
