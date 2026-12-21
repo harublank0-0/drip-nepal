@@ -1,7 +1,7 @@
 import app from '@adonisjs/core/services/app'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
-import { chatCopyKey, type ChatPhotoSize } from '#modules/media/domain/media_keys'
-import { CLEANUP_MARGIN_HOURS, MEDIA_MAX_BYTES } from '#modules/media/domain/media_limits'
+import { CHAT_PHOTO_SIZES, chatCopyKey, type ChatPhotoSize } from '#modules/media/domain/media_keys'
+import { CHAT_PHOTO_COPY_MAX_BYTES, CLEANUP_MARGIN_HOURS } from '#modules/media/domain/media_limits'
 import { PHOTOS_PAST_THEIR_TIME, cleanUp, newTally } from '#modules/media/internal/clean_up'
 import { ObjectStorage } from '#modules/platform/ports/object_storage'
 
@@ -102,11 +102,13 @@ export async function deleteReleasedPhotos(
 }
 
 /*
- * One copy of a photo, for the API to answer; null when the object is gone. The
- * caller has found the photo in its reader's own chat first (07 §4.6). No
- * `ifMatch`: only the worker writes this key, always the same picture. A copy
- * is far smaller than an upload may be, so one above that limit is not ours and
- * is not answered.
+ * One copy of a photo, for the API to answer; null when the object is gone, and
+ * for a `size` that is not one of `CHAT_PHOTO_SIZES`, which the type forbids but
+ * a route may let through: the key is then never built, so no other object of
+ * the bucket can be read through this. The caller has found the photo in its
+ * reader's own chat first (07 §4.6). No ETag condition (`ifMatch: null`): only
+ * the worker writes this key, always the same picture. A copy is small, so one
+ * above `CHAT_PHOTO_COPY_MAX_BYTES` is not ours and is not answered.
  */
 export async function readChatPhoto(
   shopId: string,
@@ -114,11 +116,12 @@ export async function readChatPhoto(
   size: ChatPhotoSize,
   ctx: { requestId: string | null }
 ): Promise<Buffer | null> {
+  if (!CHAT_PHOTO_SIZES.includes(size)) return null
   const storage = await app.container.make(ObjectStorage)
   const copy = await storage.read(
     'private',
     chatCopyKey(shopId, mediaAssetId, size),
-    { maxBytes: MEDIA_MAX_BYTES },
+    { ifMatch: null, maxBytes: CHAT_PHOTO_COPY_MAX_BYTES },
     { requestId: ctx.requestId, timeoutMs: 5000 }
   )
   return copy.outcome === 'read' ? copy.body : null

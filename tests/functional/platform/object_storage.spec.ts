@@ -345,7 +345,7 @@ test.group('T-SEC-018 the worker reads only the object it checked', () => {
       { statusCode: 404 },
       { statusCode: 200, headers: { etag: '"e9"' }, body: [Buffer.alloc(6), Buffer.alloc(6)] },
     ])
-    const read = () => storage.read('private', KEY, { maxBytes: 10 }, CTX)
+    const read = () => storage.read('private', KEY, { ifMatch: null, maxBytes: 10 }, CTX)
     assert.deepEqual(await read(), {
       outcome: 'read',
       body: Buffer.from('abcd'),

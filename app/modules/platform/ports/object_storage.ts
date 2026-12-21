@@ -15,7 +15,7 @@ import type { CallContext } from '#modules/platform/ports/call_context'
  * R1-S part 2d-i built the calls `createMediaUpload` and
  * `completeMediaUpload` need; part 2d-ii adds the worker's bounded,
  * conditional `read` and its `put` (`media.process_upload`, 03 §7.5). Chat
- * part C5 makes the condition optional, for an object that only we write.
+ * part C5 lets the condition be `null`, for an object that only we write.
  */
 export type StorageBucket = 'private' | 'public'
 
@@ -68,15 +68,17 @@ export abstract class ObjectStorage {
   abstract delete(bucket: StorageBucket, key: string, ctx: CallContext): Promise<void>
 
   /*
-   * Reads the object at `key` into memory, never more than `maxBytes`. With
-   * `ifMatch`, only if its ETag is still that (the worker's read, 03 §7.5):
-   * give it for every object a browser can write. Without it the object is
-   * read whatever its ETag, for a key that only we write (a chat photo's copy).
+   * Reads the object at `key` into memory, never more than `maxBytes`. With an
+   * `ifMatch` ETag, only if the object's ETag is still that (the worker's read,
+   * 03 §7.5): give it for every object a browser can write. `null` is "no
+   * condition", written out so that it is never left off by accident: the
+   * object is read whatever its ETag, for a key that only we write (a chat
+   * photo's copy).
    */
   abstract read(
     bucket: StorageBucket,
     key: string,
-    options: { ifMatch?: string; maxBytes: number },
+    options: { ifMatch: string | null; maxBytes: number },
     ctx: CallContext
   ): Promise<ReadObject>
 

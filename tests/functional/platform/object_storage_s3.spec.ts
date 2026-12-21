@@ -23,7 +23,7 @@ import { S3ObjectStorage, s3ClientFor } from '#modules/platform/providers/s3_obj
  * - `read` (R1-S part 2d-ii) returns the bytes only while the ETag matches,
  *   and refuses a missing object and one above the limit; `put` stores the
  *   type and cache policy the public bucket then serves;
- * - `read` without `ifMatch` (chat part C5) returns the object that is there,
+ * - `read` with `ifMatch: null` (chat part C5) returns the object that is there,
  *   also after it was written again, under the same limit.
  *
  * The server's values are the development ones of docker/seaweedfs/s3.json,
@@ -285,7 +285,7 @@ test.group('T-MED-005 the S3 adapter against a real S3 server', (group) => {
   }) => {
     const key = `chat/t-med-005/${randomUUID()}/full`
     written.push(['private', key])
-    const options = { maxBytes: BYTES.length }
+    const options = { ifMatch: null, maxBytes: BYTES.length }
     assert.deepEqual(await storage.read('private', key, options, CTX), { outcome: 'missing' })
     const etags: string[] = []
     for (const body of [BYTES, Buffer.alloc(BYTES.length, 9)]) {
@@ -297,9 +297,10 @@ test.group('T-MED-005 the S3 adapter against a real S3 server', (group) => {
       etags.push(read.etag)
     }
     assert.notEqual(etags[0], etags[1], 'written again, so another ETag')
-    assert.deepEqual(await storage.read('private', key, { maxBytes: BYTES.length - 1 }, CTX), {
-      outcome: 'too_large',
-    })
+    assert.deepEqual(
+      await storage.read('private', key, { ifMatch: null, maxBytes: BYTES.length - 1 }, CTX),
+      { outcome: 'too_large' }
+    )
   }).skip(SKIP, SKIP_REASON)
 
   test('T-MED-005 the final key under the upload key survives the upload key delete', async ({

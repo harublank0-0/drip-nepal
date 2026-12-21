@@ -82,20 +82,21 @@ export async function shopProductImages(
 }
 
 /*
- * The size of each chat photo of `ids` that is `ready`: the uploaded picture's,
- * as displayed, which has the shape of both copies (chat part C5). One that is
- * not, or is no chat photo, is absent. No shop to ask for: the caller has the
- * IDs from the `conversation_photos` rows of a chat it has found in its
- * reader's scope, and a size is all that is answered.
+ * The size of each chat photo of `ids` in `shopId` that is `ready`: the uploaded
+ * picture's, as displayed, which has the shape of both copies (chat part C5).
+ * One that is not, is no chat photo, or is another shop's is absent, as a
+ * missing one is (T-SEC-001). Every photo has the shop of its conversation, so
+ * the caller always knows it.
  */
 export async function chatPhotoSizes(
   client: QueryClientContract,
+  shopId: string,
   ids: readonly string[]
 ): Promise<Map<string, { width: number; height: number }>> {
   if (ids.length === 0) return new Map()
   const rows: { id: string; width: number; height: number }[] = await client
     .from('media_assets')
-    .where({ kind: 'chat_image', status: 'ready' })
+    .where({ shop_id: shopId, kind: 'chat_image', status: 'ready' })
     .whereIn('id', [...ids])
     .select('id', 'width', 'height')
   return new Map(rows.map((row) => [row.id, { width: row.width, height: row.height }]))

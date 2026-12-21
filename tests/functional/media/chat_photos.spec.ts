@@ -20,10 +20,16 @@ import {
   chatUploadKey,
   uploadKey,
 } from '#modules/media/domain/media_keys'
+import { CHAT_PHOTO_COPY_MAX_BYTES } from '#modules/media/domain/media_limits'
 import { sharpImageCodec, type ImageCodec } from '#modules/media/internal/image_codec'
 import { cleanupAbandoned } from '#modules/media/jobs/cleanup_abandoned'
 import { REJECTIONS, processUpload } from '#modules/media/jobs/process_upload'
-import { CHAT_PHOTO_SIZES, chatPhotoSizes, type MediaStatus } from '#modules/media/queries'
+import {
+  CHAT_PHOTO_SIZES,
+  chatPhotoSizes,
+  type ChatPhotoSize,
+  type MediaStatus,
+} from '#modules/media/queries'
 import { withTx } from '#modules/platform/tx'
 import { queued, useJobBoss } from '#tests/support/jobs'
 import { captureLogs } from '#tests/support/logs'
@@ -147,6 +153,24 @@ async function uploaded(f: Fixture, body: Buffer, mime = 'image/jpeg') {
   })
   f.storage.upload('private', key, body, mime, etag)
   return { id, key }
+}
+
+// A ready product image of the shop: no function for chat photos may change it.
+async function productImageOf(shopId: string) {
+  const id = randomUUID()
+  await db.table('media_assets').insert({
+    id,
+    shop_id: shopId,
+    kind: 'product_image',
+    status: 'ready',
+    mime: 'image/jpeg',
+    bytes: 2048,
+    uploaded_by: await insertUser(),
+    ...stateValues(shopId, id, 'ready'),
+    original_key: uploadKey(shopId, id),
+    derived_keys: JSON.stringify({ 320: 'p/x/y-320.webp' }),
+  })
+  return id
 }
 
 const job = (id: string) => ({ media_asset_id: id, request_id: 'req-worker', causation_id: null })
@@ -608,19 +632,7 @@ test.group('T-MED-008 what messaging does with a chat photo', (group) => {
   }) => {
     const otherShop = await insertShop()
     const good = [await photo(f, 'ready'), await photo(f, 'ready', 23)]
-    const productImage = randomUUID()
-    await db.table('media_assets').insert({
-      id: productImage,
-      shop_id: f.shopId,
-      kind: 'product_image',
-      status: 'ready',
-      mime: 'image/jpeg',
-      bytes: 2048,
-      uploaded_by: await insertUser(),
-      ...stateValues(f.shopId, productImage, 'ready'),
-      original_key: uploadKey(f.shopId, productImage),
-      derived_keys: JSON.stringify({ 320: 'p/x/y-320.webp' }),
-    })
+    const productImage = await productImageOf(f.shopId)
     const refused = [
       await photo(f, 'ready', 0, { delete_after: db.raw(`now() - interval '1 second'`) }),
       await photo(f, 'ready', 24.5), // past its time, though the clean-up has not come yet
@@ -652,9 +664,15 @@ test.group('T-MED-008 what messaging does with a chat photo', (group) => {
     const working = await photo(f, 'processing')
     const other = await photo(f, 'ready', 48, { delete_after: null })
     const foreign = await photo(f, 'ready', 48, { delete_after: null }, otherShop)
+    // Due for the nightly run, and older than every released photo, which the clean-up takes first
+    // when nothing limits it to the IDs it is given, but nobody released it.
+    const due = await photo(f, 'ready', 30)
+    const productImage = await productImageOf(f.shopId)
+    const productImageBefore = await assetRow(productImage)
 
-    await withTx((trx) => releaseChatPhotos(trx, f.shopId, [sent, working, foreign]))
+    await withTx((trx) => releaseChatPhotos(trx, f.shopId, [sent, working, foreign, productImage]))
     assert.isNull(await timeOf(foreign), 'another shop’s is not released')
+    assert.deepEqual(await assetRow(productImage), productImageBefore, 'a product image is not')
     const kept = await withTx((trx) => keepChatPhotos(trx, f.shopId, [sent]))
     assert.equal(kept.size, 0, 'a released photo is not sent again')
 
@@ -667,8 +685,11 @@ test.group('T-MED-008 what messaging does with a chat photo', (group) => {
     assert.equal(await statusOf(other), 'ready', 'one that was not released stays')
     assert.deepEqual(objectsOf(f, other), allOf(f, other))
     assert.deepEqual(objectsOf(f, foreign), allOf(f, foreign, otherShop))
+    assert.equal(await statusOf(due), 'ready', 'one that is due but not in the IDs stays')
+    assert.deepEqual(objectsOf(f, due), allOf(f, due))
     assert.deepEqual(await deleteReleasedPhotos(ids, null), { deleted: 0 })
     assert.deepEqual(await deleteReleasedPhotos([], null), { deleted: 0 })
+    assert.deepEqual(await assetRow(productImage), productImageBefore)
   })
 
   test('T-MED-008 a released photo that the store would not delete is left to the nightly run', async ({
@@ -701,14 +722,49 @@ test.group('T-MED-008 what messaging does with a chat photo', (group) => {
     assert.isNull(await readChatPhoto(await insertShop(), id, 'full', ctx))
   })
 
-  test('T-MED-008 chatPhotoSizes answers the sizes of ready chat photos only', async ({
+  test('T-MED-008 readChatPhoto answers no size but the two it keeps', async ({ assert }) => {
+    const id = randomUUID()
+    const ctx = { requestId: 'req-view' }
+    // Each of these is an object of the store that a key built from the size would reach.
+    const strays = ['original', '../thumb', 'full/', 'FULL', '', '__proto__']
+    for (const size of [...CHAT_PHOTO_SIZES, ...strays]) {
+      const key = `chat/${f.shopId}/${id}/${size}`
+      f.storage.upload('private', key, Buffer.from('a copy'), 'image/webp')
+    }
+    for (const size of strays) {
+      assert.isNull(await readChatPhoto(f.shopId, id, size as ChatPhotoSize, ctx), size)
+    }
+    assert.deepEqual(f.storage.reads, [], 'the store was not asked')
+    for (const size of CHAT_PHOTO_SIZES) {
+      const copy = await readChatPhoto(f.shopId, id, size, ctx)
+      assert.isTrue(copy?.equals(Buffer.from('a copy')), size)
+    }
+  })
+
+  test('T-MED-008 readChatPhoto reads no more than the size of a copy', async ({ assert }) => {
+    const id = randomUUID()
+    const key = chatCopyKey(f.shopId, id, 'full')
+    const ctx = { requestId: null }
+    f.storage.upload('private', key, Buffer.alloc(CHAT_PHOTO_COPY_MAX_BYTES), 'image/webp')
+    const atTheLimit = await readChatPhoto(f.shopId, id, 'full', ctx)
+    assert.equal(atTheLimit?.length, CHAT_PHOTO_COPY_MAX_BYTES)
+    f.storage.upload('private', key, Buffer.alloc(CHAT_PHOTO_COPY_MAX_BYTES + 1), 'image/webp')
+    assert.isNull(await readChatPhoto(f.shopId, id, 'full', ctx))
+  })
+
+  test('T-MED-008 chatPhotoSizes answers the sizes of ready chat photos of the shop only', async ({
     assert,
   }) => {
-    const ready = await photo(f, 'ready', 48, { delete_after: null, width: 3024, height: 4032 })
+    const otherShop = await insertShop()
+    const size = { delete_after: null, width: 3024, height: 4032 }
+    const ready = await photo(f, 'ready', 48, size)
+    const foreign = await photo(f, 'ready', 48, { ...size, width: 640, height: 480 }, otherShop)
     const others = [await photo(f, 'processing'), await photo(f, 'deleted'), randomUUID()]
-    const sizes = await chatPhotoSizes(db.connection(), [ready, ...others])
+    const sizes = await chatPhotoSizes(db.connection(), f.shopId, [ready, foreign, ...others])
     assert.deepEqual([...sizes], [[ready, { width: 3024, height: 4032 }]])
-    assert.deepEqual([...(await chatPhotoSizes(db.connection(), []))], [])
+    const theirs = await chatPhotoSizes(db.connection(), otherShop, [ready, foreign, ...others])
+    assert.deepEqual([...theirs], [[foreign, { width: 640, height: 480 }]])
+    assert.deepEqual([...(await chatPhotoSizes(db.connection(), f.shopId, []))], [])
   })
 
   test('T-ARCH-003 a chat photo is signed, read and deleted outside a transaction only', async ({

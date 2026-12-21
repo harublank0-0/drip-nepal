@@ -163,7 +163,8 @@ export const JOB_QUEUES = {
     retryDelay: 30,
     expireInSeconds: 300,
   },
-  // 03 §9: daily, 3 retries; a run deletes up to 1,000 objects one by one, so 15 minutes.
+  // 03 §9: daily, 3 retries; a run takes up to 1,000 assets one by one, up to 3,000 objects
+  // (three for a chat photo), so 15 minutes.
   'media.cleanup_abandoned': { ...QUEUE_DEFAULTS, retryLimit: 3, expireInSeconds: 900 },
   // 03 §9: daily, 3 retries; batches of 1,000 carts, each its own short transaction, so 15 minutes.
   'cart.expire_abandoned': { ...QUEUE_DEFAULTS, retryLimit: 3, expireInSeconds: 900 },

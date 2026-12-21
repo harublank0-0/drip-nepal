@@ -1,6 +1,8 @@
 import { test } from '@japa/runner'
+import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+import sharp from 'sharp'
 import { parse } from 'yaml'
 import { sniffImageType } from '#modules/media/domain/magic_bytes'
 import {
@@ -12,10 +14,12 @@ import {
   uploadKey,
 } from '#modules/media/domain/media_keys'
 import {
+  CHAT_PHOTO_COPY_MAX_BYTES,
   CHAT_PHOTO_SIDES,
   DERIVED_WIDTHS,
   derivedWidthsFor,
 } from '#modules/media/domain/media_limits'
+import { sharpImageCodec } from '#modules/media/internal/image_codec'
 
 /*
  * The worker's pure rules (docs/03 §7.5, ADR-0013 decision 3, 07 TM-15;
@@ -29,7 +33,9 @@ import {
  *   final key differs from the upload key, and the derived keys are
  *   content-addressed.
  * - T-MED-008: a chat photo's three keys follow from its IDs, its upload key in
- *   a folder where nothing is kept, and the sides of its two copies (chat part C5).
+ *   a folder where nothing is kept, and the sides of its two copies; and the
+ *   largest copy the codec can write, a picture of noise, is under what
+ *   `readChatPhoto` reads (chat part C5).
  */
 const bytes = (...values: number[]) => Uint8Array.from(values)
 const text = (value: string) => new TextEncoder().encode(value)
@@ -141,4 +147,20 @@ test.group('T-MED-008 the keys and sides of a chat photo', () => {
     ])
     assert.deepEqual(CHAT_PHOTO_SIDES, { thumb: 480, full: 1600 })
   })
+
+  // The worst case for WebP is a picture with no pattern at all, at the largest side.
+  test('T-MED-008 the largest copy the codec writes is under the most that is read of one', async ({
+    assert,
+  }) => {
+    const side = CHAT_PHOTO_SIDES.full
+    const noise = await sharp(randomBytes(side * side * 3), {
+      raw: { width: side, height: side, channels: 3 },
+    })
+      .png({ compressionLevel: 0 })
+      .toBuffer()
+    const [copy] = await sharpImageCodec.fit(noise, [side])
+    const written = await sharp(copy).metadata()
+    assert.deepInclude(written, { format: 'webp', width: side, height: side })
+    assert.isBelow(copy.length, CHAT_PHOTO_COPY_MAX_BYTES)
+  }).timeout(30_000)
 })
