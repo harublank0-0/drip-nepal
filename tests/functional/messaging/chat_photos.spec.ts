@@ -1361,7 +1361,7 @@ test.group('T-SHOP-021 the shop’s three chat photo operations', (group) => {
       const member = s.by(browser)
       const created = await member.create()
       assert.equal(created.status, 201, created.text)
-      const id = created.body.data.photo_id as string
+      const id = created.body.data.photo_id as ReturnType<typeof randomUUID>
       assert.equal(created.headers.get('location'), s.paths.state(id))
       assert.deepInclude(await assetRow(id), { uploaded_by: userId, kind: 'chat_image' })
       assert.deepInclude(await photoRow(id), { side: 'shop', conversation_id: s.chat.id })
