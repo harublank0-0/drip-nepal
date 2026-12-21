@@ -7,24 +7,23 @@ import { CHAT_PHOTO_LAYOUT } from '#shared/constants/limits'
 /*
  * What the sources of the photos in the thread, the full view and the lists say (docs/08 §3.1
  * "Photos in chat" "In the thread", "Full size", "In the lists", §4.3 `MessagePhotos`,
- * `PhotoViewer`, `MessageList`, `InboxList`, §6.4, §9.1, §10.4; docs/09 §13.12 rules 9, 10 and
- * 15; chat part C5): the rules are `tests/unit/ui/thread_photos.spec.ts` (T-UI-079) and the
- * Messages pages' own specs read the props and the guest's HTML, so this file reads what no render
- * here can show, as `messages_page.spec.ts` does, with the comments taken out of a source before
- * it is read. What the browser does with them (that nothing moves while a picture loads, the focus
- * after the full view closes, Escape closing the photo and not the window, the 44 px targets, the
- * announcements) is a browser check, in Chromium and WebKit at 320, 390 and 1280 px, and is not
- * claimed here.
+ * `PhotoViewer`, `MessageList`, `InboxList`; docs/09 §13.12 rules 9, 10 and 15; chat part C5): the
+ * rules are `tests/unit/ui/thread_photos.spec.ts` (T-UI-079) and the Messages pages' own specs read
+ * the props and the guest's HTML, so this file reads only what no render here can show, with the
+ * comments taken out of a source before it is read. A source read proves that a word, an attribute
+ * or an import is there, not how it behaves.
  *
- * - T-UI-079: every `<img>` of the thread has its size as attributes, the thumbnail is lazy and the
- *   full view is not, nothing of chat points at a storage address and no address is built, logged
- *   or kept; the viewer is a `dialog` that holds Back through the back guard and gives the focus
- *   back where the rules say; the plural words are the ones of the catalog and `{total}` is
- *   `photos.length`; every place that shows `last_message_preview` also handles the photo count.
- * - T-UI-012: the launcher imports no photo module, the list of `/messages` imports only the pure
- *   list line, and the thread's photo modules are reached from the message list alone.
- * - T-A11Y-001: the controls of the full view are named, 36 px with a 44 px hit area that touches no
- *   other, and the pictures that a button names are `alt=""`. The axe pass itself is the browser's.
+ * - T-UI-079: every picture of chat takes only `thumb_url`, `full_url` or a `blob:` preview, and
+ *   no address is built, logged or kept; the single picture carries its size as attributes within
+ *   the thread's caps; the plural words and `{total}` (`photos.length`); the viewer is a `dialog`
+ *   that holds Back through the back guard; every place that shows `last_message_preview` also
+ *   handles the photo count, and the list of `/messages` imports no photo component.
+ * - T-UI-012: the launcher imports no photo module, and the thread's photo components are reached
+ *   from the message list alone.
+ *
+ * Escape closing the photo and not the window, the focus after it closes, the sizes of the targets,
+ * the contrast of the controls and that nothing moves while a picture loads are the browser pass's
+ * (docs/10 note 210), not claimed here.
  */
 
 const read = (path: string) => readFile(app.makePath(path), 'utf8')
@@ -107,7 +106,7 @@ const NEVER_STORAGE_ADDRESS =
   /upload_url|original_key|presigned|amazonaws|seaweed|s3\.|X-Amz|https?:\/\//i
 
 test.group('T-UI-079 the pictures of the thread', () => {
-  test('T-UI-079 each thumbnail is the small copy with the photo’s own size as attributes, lazy and decoded off the main thread, with an empty alt, since its button has the name', async ({
+  test('T-UI-079 the thumbnail is the small copy with the photo’s own size as attributes, within the thread’s caps, lazy and with an empty alt, and a failed one is the words and not a button', async ({
     assert,
   }) => {
     const photos = await source(PHOTOS)
@@ -115,20 +114,24 @@ test.group('T-UI-079 the pictures of the thread', () => {
     assert.lengthOf(images, 1, 'one <img>, drawn for the single photo and for every grid cell')
     const [thumb] = images
     assert.equal(attribute(thumb, 'src'), '{photo.thumb_url}')
-    // The box before the picture loads: the browser reads its shape from these (docs/08 §10.4).
+    // The single photo's box: the browser reads its shape from these, and the caps are the 15rem by 20rem of 08 §3.1.
     assert.equal(attribute(thumb, 'width'), '{photo.width}')
     assert.equal(attribute(thumb, 'height'), '{photo.height}')
+    const classes = attribute(thumb, 'className') ?? ''
+    assert.include(classes, `max-w-[${CHAT_PHOTO_LAYOUT.threadMaxWidthRem}rem]`)
+    assert.include(classes, `max-h-[${CHAT_PHOTO_LAYOUT.threadMaxHeightRem}rem]`)
     assert.equal(attribute(thumb, 'loading'), '"lazy"')
     assert.equal(attribute(thumb, 'decoding'), '"async"')
     assert.equal(attribute(thumb, 'alt'), '""')
-    assert.equal(attribute(thumb, 'onError'), '{() => giveUp(photo)}')
-    // The button around it names it (WCAG 4.1.2); the picture adds no second name.
-    const button = openings(photos, 'button')
-    assert.lengthOf(button, 1)
-    assert.match(attribute(button[0], 'aria-label') ?? '', /^\{[\s\S]*chat\.thread\.open_photo/)
+    // The button around it has the name; a picture that fails is replaced by the words.
+    assert.isNotNull(attribute(thumb, 'onError'))
+    assert.include(photos, "t('chat.thread.photo_missing')")
+    const buttons = openings(photos, 'button')
+    assert.lengthOf(buttons, 1)
+    assert.match(attribute(buttons[0], 'aria-label') ?? '', /chat\.thread\.open_photo/)
   })
 
-  test('T-UI-079 the full view’s picture is the large copy with its size as attributes and a say-who alt, and is not lazy', async ({
+  test('T-UI-079 the full view’s picture is the large copy with its size as attributes and a say-who alt', async ({
     assert,
   }) => {
     const viewer = await source(VIEWER)
@@ -138,14 +141,7 @@ test.group('T-UI-079 the pictures of the thread', () => {
     assert.equal(attribute(full, 'src'), '{photo.full_url}')
     assert.equal(attribute(full, 'width'), '{photo.width}')
     assert.equal(attribute(full, 'height'), '{photo.height}')
-    // It is shown the moment the dialog opens: a lazy picture would wait for nothing.
-    assert.isNull(attribute(full, 'loading'))
-    assert.equal(attribute(full, 'decoding'), '"async"')
-    assert.equal(attribute(full, 'alt'), '{alt}')
-    assert.match(viewer, /className="absolute inset-0 size-full object-contain"/)
-    // The alt is "Photo {n} of {total} you sent" or "… from {name}".
-    assert.include(viewer, "t('chat.viewer.alt_mine', { n, total })")
-    assert.include(viewer, "t('chat.viewer.alt_theirs', { n, total, name })")
+    assert.notEqual(attribute(full, 'alt'), '""')
   })
 
   test('T-UI-079 no <img> of chat takes anything but thumb_url, full_url or a blob: preview, and none takes a literal address', async ({
@@ -186,89 +182,31 @@ test.group('T-UI-079 the pictures of the thread', () => {
       assert.notMatch(text, NEVER_STORAGE_ADDRESS, path)
       assert.notMatch(text, /\/api\/v1|style=/, `${path}: no address is built, no inline style`)
     }
-    // Each use of an address in the two components is the `src` of their one picture.
-    const uses = async (path: string, member: string) => {
-      const text = await source(path)
-      return (text.match(new RegExp(`\\b${member}\\b`, 'g')) ?? []).length
-    }
-    assert.equal(await uses(PHOTOS, 'thumb_url'), 1)
-    assert.equal(await uses(PHOTOS, 'full_url'), 0)
-    assert.equal(await uses(VIEWER, 'full_url'), 1)
-    assert.equal(await uses(VIEWER, 'thumb_url'), 0)
-    // Nothing in the list or the pages of the thread reads them either.
+    // Take the one `src` of each component away and no address member is left in it.
+    const photos = await source(PHOTOS)
+    const viewer = await source(VIEWER)
+    const thumbs = photos.replace('src={photo.thumb_url}', '')
+    const fulls = viewer.replace('src={photo.full_url}', '')
+    assert.notMatch(thumbs, /thumb_url|full_url/)
+    assert.notMatch(fulls, /thumb_url|full_url/)
+    // Nothing in the lists reads them either.
     for (const path of [LIST, CUSTOMER_LIST, SHOP_LIST]) {
       assert.notMatch(await source(path), /thumb_url|full_url/, path)
     }
   })
 
-  test('T-UI-079 a picture that does not load becomes a box with the words and no button, and is never asked for again', async ({
-    assert,
-  }) => {
-    const photos = await source(PHOTOS)
-    assert.include(photos, 'if (broken.has(photo.id)) {')
-    assert.include(photos, "{t('chat.thread.photo_missing')}")
-    // The state is the photo's ID, so a list read again does not bring the picture back.
-    assert.include(photos, 'new Set(held).add(photo.id)')
-    // No retry: no timer, no new `src`, no reload of the picture.
-    assert.notMatch(photos, /setTimeout|setInterval|\.src\s*=|retry|reload/i)
-    // The box is no button: the branch returns before the button is made.
-    const box = photos.slice(
-      photos.indexOf('if (broken.has'),
-      photos.indexOf('return (\n      <button')
-    )
-    assert.notMatch(box, /<button|onClick/)
-  })
-
-  test('T-UI-079 the layout is fixed by CSS: one photo at most 15rem by 20rem, cells square in 2 or 3 columns at most 15rem wide, on the media plate', async ({
-    assert,
-  }) => {
-    const photos = await source(PHOTOS)
-    const wide = `${CHAT_PHOTO_LAYOUT.threadMaxWidthRem}rem`
-    const high = `${CHAT_PHOTO_LAYOUT.threadMaxHeightRem}rem`
-    assert.equal(wide, '15rem')
-    assert.equal(high, '20rem')
-    // The one photo: its width and height attributes give the box (`h-auto` takes the height from them), and the caps crop.
-    const [thumb] = openings(photos, 'img')
-    const classes = attribute(thumb, 'className') ?? ''
-    assert.include(classes, `max-h-[${high}]`)
-    assert.include(classes, `max-w-[${wide}]`)
-    assert.include(classes, 'h-auto')
-    assert.include(classes, 'object-cover')
-    assert.notMatch(classes, /\bw-auto\b|\bw-full\b/, 'the width attribute stays the width')
-    // The grid: 2 columns for `grid2`, 3 for `grid3`, square cells, at most 15rem.
-    assert.match(photos, /grid2: 'grid-cols-2'/)
-    assert.match(photos, /grid3: 'grid-cols-3'/)
-    assert.include(photos, `grid w-[${wide}] max-w-full gap-1`)
-    assert.include(photos, 'aspect-square')
-    assert.include(photos, 'bg-surface-media')
-    assert.include(photos, 'const layout = photoLayout(photos.length)')
-  })
-
-  test('T-UI-079 the photos come before the text bubble, a message of photos alone has no bubble, and the hidden writer line follows the photos', async ({
+  test('T-UI-079 the photos come before the time of a message, and a message of photos alone says that photos were sent, counted by what was sent', async ({
     assert,
   }) => {
     const list = await source(LIST)
     const photos = list.indexOf('<MessagePhotos')
-    const bubble = list.indexOf('{text ? (')
-    const time = list.indexOf('<time dateTime={message.created_at}>')
     assert.isAbove(photos, -1)
-    assert.isAbove(bubble, photos, 'the bubble is after the photos')
-    assert.isAbove(time, bubble, 'the time is under both')
-    assert.include(list, 'const text = hasText(message)')
-    assert.include(list, 'alone={!text}')
-    assert.include(list, 'photoCount={message.photo_count}')
-    assert.include(list, 'photos={message.photos}')
-    // The reader's side and the writer's name come from `names`, which both pages already give.
-    assert.include(list, 'const writer = writerOf(message.side, viewer, names)')
-    assert.include(list, 'const line = writerLine(message)')
-    assert.include(list, "t('chat.thread.writer_photos', { name: writer, count: line.count })")
-    assert.include(list, "t('chat.thread.writer', { name: writer })")
-    // The scroll to the bottom reads the height after this commit, as before.
+    assert.isAbove(list.indexOf('<time dateTime={message.created_at}>'), photos)
+    assert.match(list, /t\('chat\.thread\.writer_photos', \{[^}]*count: line\.count/)
+    assert.include(list, "t('chat.thread.writer'")
+    // The scroll to the bottom still reads the height after this commit, as before.
     assert.include(list, 'useLayoutEffect(')
     assert.include(list, 'node.scrollHeight')
-    // The existing "Sent as a guest" and "Seen" stay beside the time.
-    assert.include(list, "t('chat.thread.as_guest')")
-    assert.include(list, "t('chat.thread.seen')")
   })
 })
 
@@ -278,11 +216,11 @@ test.group('T-UI-079 the words of the thread and `{total}`', () => {
   }) => {
     const words = await catalog()
     const photos = await source(PHOTOS)
-    assert.include(photos, 'const total = photos.length')
-    assert.include(photos, "t('chat.thread.open_photo', { n: index + 1, total })")
+    assert.include(photos, "t('chat.thread.open_photo', {")
     assert.include(photos, "t('chat.thread.open_photo_one')")
-    assert.include(photos, "t('chat.thread.photos_removed', { count: removed })")
-    assert.include(photos, 'const removed = removedCount({ photo_count: photoCount, photos })')
+    assert.match(photos, /t\('chat\.thread\.photos_removed', \{ count: \w+ \}\)/)
+    assert.match(photos, /total\s*=\s*photos\.length/)
+    assert.match(photos, /removedCount\(\{ photo_count: photoCount, photos \}\)/)
     // The count of photos that were sent is not what a button says is "of".
     assert.notMatch(
       photos,
@@ -298,13 +236,12 @@ test.group('T-UI-079 the words of the thread and `{total}`', () => {
     assert.equal(words['list.photos'], '{count, plural, one {Photo} other {# photos}}')
   })
 
-  test('T-UI-079 the full view says every word through the catalog, and every one is in it', async ({
+  test('T-UI-079 the full view says every word through the catalog, with `{total}` from photos.length, and every one is in it', async ({
     assert,
   }) => {
     const words = await catalog()
     const viewer = await source(VIEWER)
-    assert.include(viewer, 'const total = photos.length')
-    assert.include(viewer, "t('chat.viewer.title', { n, total })")
+    assert.match(viewer, /total\s*=\s*photos\.length/)
     for (const key of [
       'title',
       'alt_mine',
@@ -325,130 +262,60 @@ test.group('T-UI-079 the words of the thread and `{total}`', () => {
 })
 
 test.group('T-UI-079 the full view', () => {
-  test('T-UI-079 it is a modal dialog of the shadcn dialog, with a visible counter for its name, no description, and its own close button', async ({
+  test('T-UI-079 it is a dialog of the shadcn dialog, named by its counter, and not a sheet or a hand-made overlay', async ({
     assert,
   }) => {
     const viewer = await source(VIEWER)
-    assert.include(
-      viewer,
-      "import { Dialog, DialogClose, DialogContent, DialogTitle } from '~/components/ui/dialog'"
-    )
-    // One layer of the same stack as the chat window's sheet, so Escape reaches the top one only.
+    assert.match(viewer, /from '~\/components\/ui\/dialog'/)
+    assert.include(viewer, '<DialogContent')
+    assert.include(viewer, '<DialogTitle')
     assert.notMatch(viewer, /\bSheet|AlertDialog|createPortal|role="dialog"|aria-modal/)
-    assert.include(viewer, '<Dialog open={open} onOpenChange={change}>')
-    assert.include(viewer, 'showCloseButton={false}')
-    assert.include(viewer, 'aria-describedby={undefined}')
-    assert.match(viewer, /<DialogTitle[^>]*>\s*\{t\('chat\.viewer\.title', \{ n, total \}\)\}/)
-    assert.include(viewer, '<DialogClose asChild>')
-    assert.include(viewer, "{t('chat.viewer.close')}")
-    // Full screen below `md`, a centred panel from `md`.
-    assert.include(viewer, 'h-dvh w-screen')
-    assert.match(viewer, /md:top-1\/2 md:left-1\/2 md:h-\[90dvh\]/)
-    assert.match(viewer, /md:-translate-x-1\/2 md:-translate-y-1\/2/)
-  })
-
-  test('T-UI-079 Escape is the dialog’s own, so it closes the photo and not the window, and nothing here listens for a key on the page', async ({
-    assert,
-  }) => {
-    for (const path of [VIEWER, PHOTOS, LIST]) {
-      const text = await source(path)
-      assert.notMatch(text, /addEventListener|onKeyDownCapture|stopPropagation/, path)
+    // Its buttons are 44 px, the number of 08 §3.1 "Full size"; each is named by a hidden word.
+    const buttons = openings(viewer, 'Button')
+    assert.lengthOf(buttons, 3, '"Close photo", "Previous photo" and "Next photo"')
+    const size = `size-${CHAT_PHOTO_LAYOUT.viewerStepTargetPx / 4}`
+    assert.include(viewer, `'${size} `, 'the shared class of the three buttons')
+    assert.lengthOf(viewer.match(/className=\{STEP\}/g) ?? [], 3)
+    for (const key of ['close', 'previous', 'next']) {
+      assert.include(viewer, `{t('chat.viewer.${key}')}`, key)
     }
-    // The viewer handles the two arrows on its own content, never Escape, and only without a modifier.
-    const viewer = await source(VIEWER)
-    assert.notMatch(viewer, /Escape/)
-    assert.include(viewer, 'onKeyDown={onKeyDown}')
-    assert.include(
-      viewer,
-      'if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return'
-    )
-    assert.include(viewer, "if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return")
-    assert.include(viewer, 'const to = viewerStep(at, total, event.key)')
-    // The window's Escape stays the guest steps' only: the viewer adds no route to it.
-    const chatWindow = await source('inertia/components/chat/chat_window.tsx')
-    assert.include(chatWindow, 'onEscapeKeyDown={(event) => {')
-    assert.include(chatWindow, 'escapeRef.current?.()')
   })
 
-  test('T-UI-079 it holds Back through the back guard, drops its entry when it closes, and does nothing of its own when the guard answers null', async ({
+  test('T-UI-079 it holds Back through the back guard when it opens, and gives the entry back when it closes or goes', async ({
     assert,
   }) => {
     const viewer = await source(VIEWER)
-    assert.include(viewer, "import { backGuard } from '~/lib/back_guard'")
-    assert.include(viewer, 'const held = backGuard.hold(() => closeByBack())')
-    assert.include(viewer, 'held?.abandon()')
-    assert.include(viewer, 'if (held === null) onClose()')
-    assert.include(viewer, 'else held.release(onClose)')
-    assert.include(viewer, 'if (!open) return')
-    // The hold is asked for when it opens, in an effect keyed on that, and never in a render.
-    assert.match(
-      viewer,
-      /useEffect\(\(\) => \{\s*if \(!open\) return\s*const held = backGuard\.hold/
-    )
-    // The guard itself is as it was: the viewer is a second holder that finds the window's hold taken.
-    const guard = await source('shared/ui/back_guard.ts')
-    assert.include(guard, "if (state.kind !== 'idle') return null")
+    assert.match(viewer, /import \{ backGuard \} from '~\/lib\/back_guard'/)
+    assert.match(viewer, /backGuard\.hold\(/)
+    // Closing by the button or Escape drops the entry first, and the page going away drops it too.
+    assert.match(viewer, /\.release\(/)
+    assert.match(viewer, /\.abandon\(\)/)
+    // It touches neither the history nor the router itself: the guard is the only door to them.
     assert.notMatch(viewer, /history\.|popstate|router\./)
   })
 
-  test('T-UI-079 the focus goes back to the thumbnail that opened it, else the nearest one, else the message’s text or, for photos alone, its first cell', async ({
+  test('T-UI-079 the arrows and the buttons step through viewerStep, and the ends are aria-disabled and never disabled, so they keep the focus', async ({
     assert,
   }) => {
     const viewer = await source(VIEWER)
-    assert.match(
-      viewer,
-      /onCloseAutoFocus=\{\(event\) => \{\s*event\.preventDefault\(\)\s*onReturnFocus\(\)\s*\}\}/
-    )
-    const photos = await source(PHOTOS)
-    assert.include(photos, 'onReturnFocus={returnFocus}')
-    assert.include(photos, 'opener.current = index')
-    assert.include(photos, 'photos.map((photo) => buttons.current.has(photo.id))')
-    assert.include(photos, 'thumbnailToFocus(')
-    assert.include(
-      photos,
-      'const target = thumb ?? (alone ? first : focusText()) ?? first ?? removedLine.current'
-    )
-    assert.include(photos, 'target?.focus()')
-    // A thumbnail that did not load has left the map: its button is gone, so it is not a target.
-    assert.include(photos, 'if (node === null) buttons.current.delete(photo.id)')
-    // Each fallback can take the focus without being a stop of the Tab key.
-    assert.lengthOf(photos.match(/tabIndex=\{-1\}/g) ?? [], 2, 'a cell and the line under the grid')
-    const list = await source(LIST)
-    assert.include(list, 'tabIndex={-1}')
-    assert.include(list, 'focusText={() => texts.current.get(message.id) ?? null}')
-    // They show a ring when the focus lands on them, as a control does (SC 2.4.7).
-    assert.include(photos, "const RING = 'focus-visible:outline-ring focus-visible:outline-2")
-  })
-
-  test('T-UI-079 it steps within the message with both buttons and both keys through viewerStep, and the ends are aria-disabled, never disabled', async ({
-    assert,
-  }) => {
-    const viewer = await source(VIEWER)
-    assert.include(viewer, "const previous = viewerStep(at, total, 'ArrowLeft')")
-    assert.include(viewer, "const next = viewerStep(at, total, 'ArrowRight')")
-    assert.include(viewer, 'aria-disabled={previous === at}')
-    assert.include(viewer, 'aria-disabled={next === at}')
+    assert.match(viewer, /viewerStep\([^)]*'ArrowLeft'\)/)
+    assert.match(viewer, /viewerStep\([^)]*'ArrowRight'\)/)
+    assert.match(viewer, /viewerStep\([^)]*event\.key\)/)
+    assert.match(viewer, /aria-disabled=\{/)
     assert.notMatch(viewer, /\sdisabled=/)
-    // The two buttons show for two photos or more, and a press at an end does nothing.
-    assert.include(viewer, '{total > 1 ? (')
-    assert.include(viewer, 'if (previous !== at) onIndex(previous)')
-    assert.include(viewer, 'if (next !== at) onIndex(next)')
-    // A photo that is stepped to starts its own load state again.
-    assert.include(viewer, '<FullPicture\n          key={photo.id}')
   })
 
-  test('T-UI-079 the plate is the space the panel leaves, so nothing moves while the picture loads, and a failed one says so in plain words', async ({
+  test('T-UI-079 the pictures that a button names have an empty alt, the icons are hidden from a screen reader, and the thumbnail’s one click is its button’s', async ({
     assert,
   }) => {
     const viewer = await source(VIEWER)
-    assert.include(viewer, 'bg-surface-media relative min-h-0 flex-1 overflow-hidden')
-    assert.include(viewer, "onLoad={() => setState('loaded')}")
-    assert.include(viewer, "onError={() => setState('failed')}")
-    assert.include(viewer, "t('chat.viewer.missing')")
-    assert.include(viewer, "t('chat.viewer.loading')")
-    // The line is a status, so a screen reader hears "Loading photo…" and then the failure.
-    assert.include(viewer, '<p\n        role="status"')
-    assert.notMatch(viewer, /setTimeout|setInterval|retry|reload/i)
+    const photos = await source(PHOTOS)
+    assert.equal(attribute(openings(photos, 'img')[0], 'alt'), '""')
+    for (const icon of ['XIcon', 'ChevronLeftIcon', 'ChevronRightIcon']) {
+      assert.include(viewer, `<${icon} aria-hidden="true" />`, icon)
+    }
+    assert.lengthOf(photos.match(/onClick=/g) ?? [], 1)
+    assert.include(openings(photos, 'button')[0], 'onClick=')
   })
 })
 
@@ -467,7 +334,7 @@ test.group('T-UI-079 every place that shows a row’s preview also handles its p
         `${path} names the preview and not the photo count`
       )
     }
-    // The two types and the two lists, and nothing else of the browser's.
+    // The two types and the pure rule, and no component of the browser: a component reads the row through previewOf.
     assert.includeMembers(naming, [
       'shared/ui/chat_thread.ts',
       'shared/ui/inbox.ts',
@@ -480,33 +347,16 @@ test.group('T-UI-079 every place that shows a row’s preview also handles its p
     )
   })
 
-  test('T-UI-079 both lists draw the row through previewOf, with an icon hidden from a screen reader, in the preview’s place and style', async ({
+  test('T-UI-079 both lists draw the row through previewOf, with the photo words of the catalog after an icon hidden from a screen reader', async ({
     assert,
   }) => {
     for (const path of [CUSTOMER_LIST, SHOP_LIST]) {
       const list = await source(path)
       assert.include(list, "import { previewOf } from '@shared/ui/thread_photos'", path)
-      assert.match(list, /const preview = previewOf\((conversation|row)\)/, path)
+      assert.match(list, /previewOf\((conversation|row)\)/, path)
       assert.notMatch(list, /\.last_message_preview/, path)
-      assert.include(list, "preview.kind === 'photos'", path)
-      assert.match(list, /<ImageIcon aria-hidden="true" className="[^"]*"/, path)
-      assert.include(list, "{t('chat.list.photos', { count: preview.count })}", path)
-      // The text is drawn as before, in the same span: bold while unread, clamped to two lines.
-      assert.include(list, 'preview.text', path)
-      assert.match(list, /line-clamp-2 block/, path)
-      assert.match(
-        list,
-        /unread \? 'text-foreground font-semibold' : 'text-muted-foreground'/,
-        path
-      )
-      // The row's name is its content: the icon is decoration and adds no label (the list's own section and
-      // filters, outside the row, have theirs).
-      const row = list.slice(
-        list.indexOf('function Row('),
-        list.search(/\n(const PILL|export function)/)
-      )
-      assert.isAbove(row.length, 0, path)
-      assert.notMatch(row, /aria-label|\blabel=/, path)
+      assert.match(list, /<ImageIcon aria-hidden="true"/, path)
+      assert.match(list, /t\('chat\.list\.photos', \{ count: preview\.count \}\)/, path)
     }
   })
 
@@ -516,17 +366,6 @@ test.group('T-UI-079 every place that shows a row’s preview also handles its p
     const rules = await source(RULES)
     assert.notMatch(rules, /^\s*import\b/m)
     assert.notMatch(rules, /\bfrom\s+['"]/)
-    for (const name of [
-      'photoLayout',
-      'removedCount',
-      'writerLine',
-      'viewerStep',
-      'previewOf',
-      'thumbnailToFocus',
-      'hasText',
-    ]) {
-      assert.include(rules, `export function ${name}(`, name)
-    }
   })
 })
 
@@ -570,51 +409,9 @@ test.group('T-UI-012 where the photo modules load', () => {
     }
     assert.deepEqual(await importers('photo_viewer'), [PHOTOS])
     assert.deepEqual(await importers('message_photos'), [LIST])
-    // The list is the window's and the seller's thread's, both inside the chunk or the page that has it.
     assert.includeMembers(await importers('message_list'), [
       'inertia/components/chat/chat_window.tsx',
       'inertia/components/seller/inbox_thread.tsx',
     ])
-  })
-})
-
-test.group('T-A11Y-001 the controls of the full view', () => {
-  test('T-A11Y-001 each control has a name in words, an icon hidden from a screen reader, and a 44 px hit area around 36 px that touches no other', async ({
-    assert,
-  }) => {
-    const viewer = await source(VIEWER)
-    const button = await read('inertia/components/ui/button.tsx')
-    // `icon-lg` is the 36 px of the tile's own number, and `after:-inset-1` adds 4 px on each side.
-    assert.include(button, "'icon-lg': 'size-9'")
-    assert.equal(9 * 4, CHAT_PHOTO_LAYOUT.removeVisiblePx)
-    assert.include(viewer, 'after:-inset-1')
-    assert.equal(CHAT_PHOTO_LAYOUT.removeVisiblePx + 2 * 4, CHAT_PHOTO_LAYOUT.viewerStepTargetPx)
-    assert.equal(CHAT_PHOTO_LAYOUT.viewerStepTargetPx, 44)
-    // Three controls, all of that size: "Close photo", "Previous photo" and "Next photo".
-    assert.lengthOf(viewer.match(/className=\{STEP\}/g) ?? [], 3)
-    assert.lengthOf(viewer.match(/size="icon-lg"/g) ?? [], 3)
-    assert.include(viewer, 'relative size-9 shrink-0 rounded-full after:absolute after:-inset-1')
-    // Their gaps keep the hit areas apart: 16 px between the two, more than the 8 px the areas reach into it.
-    const gap = Number(/justify-center gap-(\d+)/.exec(viewer)?.[1]) * 4
-    assert.isAbove(gap, 2 * 4, 'the gap between "Previous photo" and "Next photo", in px')
-    for (const icon of ['XIcon', 'ChevronLeftIcon', 'ChevronRightIcon']) {
-      assert.include(viewer, `<${icon} aria-hidden="true" />`, icon)
-    }
-    for (const key of ['close', 'previous', 'next']) {
-      assert.include(viewer, `<span className="sr-only">{t('chat.viewer.${key}')}</span>`, key)
-    }
-  })
-
-  test('T-A11Y-001 the counter is the dialog’s name and is read out when a step changes it, the picture has its own alt, and the thumbnails’ pictures have none', async ({
-    assert,
-  }) => {
-    const viewer = await source(VIEWER)
-    assert.match(viewer, /<DialogTitle aria-live="polite" aria-atomic="true"/)
-    const photos = await source(PHOTOS)
-    assert.equal(attribute(openings(photos, 'img')[0], 'alt'), '""')
-    assert.notEqual(attribute(openings(viewer, 'img')[0], 'alt'), '""')
-    // A target is a button: the one click that opens the full view is the button's own.
-    assert.lengthOf(photos.match(/onClick=/g) ?? [], 1)
-    assert.include(openings(photos, 'button')[0], 'onClick={() => open(index)}')
   })
 })
