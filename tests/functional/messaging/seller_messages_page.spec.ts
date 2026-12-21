@@ -10,6 +10,7 @@ import { startSession, SESSION_KEYS } from '#controllers/support/session'
 import { resetChatEnabledCache } from '#modules/platform/settings'
 import { INBOX_COMPONENT, INBOX_PROPS, reloadProps } from '#shared/ui/inbox'
 import { testBrowser } from '#tests/support/browser'
+import { chatPhoto, PHOTO_SIZE } from '#tests/support/chat_photo_sends'
 import { insertAccountOrder, setSetting } from '#tests/support/checkout'
 import { verifiedVisitor } from '#tests/support/chat_guests'
 import { send, signIn } from '#tests/support/courier_http'
@@ -45,6 +46,11 @@ import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
  *   (`messages`), what `listShopConversationMessages` answers, so a conversation past the list's
  *   first page or out of the Unread filter opens whole; a parameter the list refuses is dropped by
  *   a redirect; a guest is sent to `/login` with the page as `return_to`.
+ * - T-SHOP-017, photos (chat part C5): the `messages` prop of an open conversation holds each message's
+ *   photos in order, each with the shop's own view addresses (`/api/v1/seller/shops/{slug}/conversations/
+ *   {id}/photos/{photoId}/thumb` and `/full`) and its size and nothing of storage, and a message's
+ *   `photo_count`; the list props, `conversations` and the open `conversation`, carry
+ *   `last_message_photo_count` beside a null `last_message_preview` for a message of photos alone.
  * - T-SHOP-017, who: the owner, a manager and an order fulfiller open it, a catalog
  *   editor and a viewer get the 403 page of the order pages, and the page follows the `messages_view`
  *   gate (`suspended` and the owner's `pending_review` and `rejected` open, `closed` is 403). While
@@ -334,6 +340,138 @@ test.group('T-SHOP-017 the seller Messages page', (group) => {
     // The first page of the conversation is also what an Inertia visit gets.
     const visited = await visit(owner, openPage(shop.slug, chat.id))
     assert.deepEqual(visited.page.props.conversation, list.body.data[0])
+  })
+
+  test('T-SHOP-017 the messages prop holds each photo with the shop’s own view addresses and no storage address, and the list props the photo count of the newest message [T-SHOP-021]', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const owner = await member(shop.ownerId)
+    const customer = await customerAccount()
+    const chat = await started(shop.shopId, customer.id, {
+      minutes: 60,
+      text: 'Is M true to size?',
+    })
+    const second = await customerAccount('Sita Shrestha')
+    const plain = await started(shop.shopId, second.id, {
+      minutes: 90,
+      text: 'Can it come on Saturday?',
+    })
+
+    // The customer sends two photos with a text, then the shop answers with one photo alone.
+    const sent = minutesBack(30)
+    const [asked] = await db
+      .table('conversation_messages')
+      .insert(messageValues(chat, { body: 'These two.', photo_count: 2, created_at: sent }))
+      .returning('id')
+    const customerPhotos = [
+      await chatPhoto(chat, 'customer', { message: { id: asked.id as string, position: 1 } }),
+      await chatPhoto(chat, 'customer', { message: { id: asked.id as string, position: 2 } }),
+    ]
+    const answered = minutesBack(10)
+    const [answer] = await db
+      .table('conversation_messages')
+      .insert(
+        messageValues(chat, {
+          author_side: 'shop',
+          author_user_id: shop.ownerId,
+          body: null,
+          photo_count: 1,
+          created_at: answered,
+        })
+      )
+      .returning('id')
+    const shopPhoto = await chatPhoto(chat, 'shop', {
+      message: { id: answer.id as string, position: 1 },
+    })
+    await db.from('conversations').where('id', chat.id).update({
+      last_message_at: answered,
+      last_customer_message_at: sent,
+      last_shop_message_at: answered,
+    })
+
+    const thread = await send(owner.browser, 'GET', messagesApi(shop.slug, chat.id))
+    assert.equal(thread.status, 200, thread.text)
+    const list = await send(owner.browser, 'GET', listApi(shop.slug))
+    assert.equal(list.status, 200, list.text)
+    const view = await html(owner, openPage(shop.slug, chat.id))
+    assert.equal(view.status, 200)
+    assert.equal(view.page?.component, 'seller/messages')
+    // The props are what the operations answer.
+    assert.deepEqual(view.page?.props.messages, {
+      items: thread.body.data,
+      next_cursor: thread.body.meta.next_cursor,
+    })
+
+    type Photo = { id: string; width: number; height: number; thumb_url: string; full_url: string }
+    type Item = {
+      id: string
+      kind: string
+      body: string | null
+      photo_count: number
+      photos: Photo[]
+    }
+    const items = (view.page?.props.messages as { items: Item[] }).items
+    const withText = items.find((item) => item.id === asked.id)
+    const alone = items.find((item) => item.id === answer.id)
+    const base = `${listApi(shop.slug)}/${chat.id}/photos`
+    // The customer's message: its text, both photos in the order they were attached, the shop's own addresses.
+    assert.equal(withText?.body, 'These two.')
+    assert.equal(withText?.photo_count, 2)
+    assert.deepEqual(
+      withText?.photos.map((photo) => photo.id),
+      customerPhotos
+    )
+    // The shop's own message of photos alone: no text, one photo.
+    assert.isNull(alone?.body)
+    assert.equal(alone?.photo_count, 1)
+    assert.deepEqual(alone?.photos, [
+      {
+        id: shopPhoto,
+        width: PHOTO_SIZE.width,
+        height: PHOTO_SIZE.height,
+        thumb_url: `${base}/${shopPhoto}/thumb`,
+        full_url: `${base}/${shopPhoto}/full`,
+      },
+    ])
+    for (const photo of withText?.photos ?? []) {
+      assert.deepEqual(Object.keys(photo).sort(), [
+        'full_url',
+        'height',
+        'id',
+        'thumb_url',
+        'width',
+      ])
+      assert.equal(photo.thumb_url, `${base}/${photo.id}/thumb`)
+      assert.equal(photo.full_url, `${base}/${photo.id}/full`)
+    }
+    // The text-only messages of the thread hold no photo and an empty list, as an item card does.
+    for (const item of items.filter((one) => ![asked.id, answer.id].includes(one.id))) {
+      assert.equal(item.photo_count, 0, item.id)
+      assert.deepEqual(item.photos, [], item.id)
+    }
+    // Nothing of storage reaches the page: no key, no upload address, no origin, only the view paths.
+    const shown = JSON.stringify(view.page?.props.messages)
+    assert.notMatch(shown, /https?:|amazonaws|X-Amz|upload_url|original_key|presigned|private\//i)
+    for (const photo of items.flatMap((item) => item.photos)) {
+      assert.match(photo.thumb_url, /^\/api\/v1\/seller\/shops\/[^/]+\/conversations\//)
+      assert.match(photo.full_url, /^\/api\/v1\/seller\/shops\/[^/]+\/conversations\//)
+    }
+
+    // The list rows: the photos alone have no preview and their count, the text has its words and none.
+    assert.deepEqual(view.page?.props.conversations, list.body.data)
+    const rows = view.page?.props.conversations as {
+      id: string
+      last_message_preview: string | null
+      last_message_photo_count: number
+    }[]
+    const row = rows.find((one) => one.id === chat.id)
+    const textRow = rows.find((one) => one.id === plain.id)
+    assert.isNull(row?.last_message_preview)
+    assert.equal(row?.last_message_photo_count, 1)
+    assert.equal(textRow?.last_message_preview, 'Can it come on Saturday?')
+    assert.equal(textRow?.last_message_photo_count, 0)
+    assert.deepEqual(view.page?.props.conversation, row)
   })
 
   test('T-SHOP-017 a conversation of more than 30 messages gives a cursor that listShopConversationMessages takes', async ({
