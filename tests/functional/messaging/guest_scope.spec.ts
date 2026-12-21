@@ -598,6 +598,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       // The move into an account: the locking read and the update of the same conversations, found by the address of the verified email.
       'app/modules/messaging/actions/adopt_guest_conversations.ts: const LOCK_GUEST_CHATS = `SELECT c.id FROM conversations c JOIN users u ON u.id = ?',
       'app/modules/messaging/actions/adopt_guest_conversations.ts: const MOVE_GUEST_CHATS = `UPDATE conversations c',
+      // The removal of one sent photo by an operator (`removeChatPhoto`, `chat:delete-photo`): the one conversation that the photo's own row names, by its ID, locked before the photo's row and the media row, as a send locks them. It is a host command's: there is no caller, and the scope is the photo the operator named and confirmed.
+      'app/modules/messaging/actions/delete_chat_photo.ts: const LOCK_CONVERSATION = `SELECT id FROM conversations WHERE id = ? FOR UPDATE`',
       // The ordered lock of one browser's conversations (`started_visitor_id` of the row about to be deleted).
       'app/modules/messaging/actions/forget_chat_visitor.ts: const LOCK_CONVERSATIONS = `SELECT id FROM conversations WHERE started_visitor_id = ? ORDER BY id FOR UPDATE`',
       // The two read marks (`MOVE_READ`): `markConversationRead` finds the row under its lock first.
