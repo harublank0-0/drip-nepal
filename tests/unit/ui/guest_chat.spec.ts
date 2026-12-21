@@ -358,7 +358,7 @@ test.group('T-UI-075 what each step keeps', () => {
     const more = heldOf('Is M true to size? And L?', attempt, true)
     assert.deepEqual(
       heldAfter(more, { kind: 'sent', attemptId: 'id-9', sentDraft: 'Is M true to size?' }),
-      { text: 'And L?', attempt: null, unanswered: false }
+      { text: 'And L?', attempt: null, unanswered: false, photos: [] }
     )
     // The text of the ID, edited since, is the sent one all the same.
     const edited = heldOf(' Is M true to size?  ', attempt)
