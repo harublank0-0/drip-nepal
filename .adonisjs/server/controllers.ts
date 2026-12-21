@@ -43,6 +43,7 @@ export const controllers = {
         messaging: {
           ChatCodes: () => import('#controllers/api/v1/customer/messaging/chat_codes_controller'),
           ChatLinks: () => import('#controllers/api/v1/customer/messaging/chat_links_controller'),
+          ChatPhotos: () => import('#controllers/api/v1/customer/messaging/chat_photos_controller'),
           Conversations: () => import('#controllers/api/v1/customer/messaging/conversations_controller'),
         },
         orders: {
@@ -70,6 +71,7 @@ export const controllers = {
           MediaUploads: () => import('#controllers/api/v1/seller/media/media_uploads_controller'),
         },
         messaging: {
+          ShopChatPhotos: () => import('#controllers/api/v1/seller/messaging/shop_chat_photos_controller'),
           ShopConversations: () => import('#controllers/api/v1/seller/messaging/shop_conversations_controller'),
         },
         orders: {

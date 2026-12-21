@@ -306,6 +306,30 @@ const routes = {
     tokens: [{"old":"/api/v1/conversations/:conversationId/read","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/:conversationId/read","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/:conversationId/read","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/:conversationId/read","type":1,"val":"conversationId","end":""},{"old":"/api/v1/conversations/:conversationId/read","type":0,"val":"read","end":""}],
     types: placeholder as Registry['markConversationRead']['types'],
   },
+  'createChatPhoto': {
+    methods: ["POST"],
+    pattern: '/api/v1/conversations/:conversationId/photos',
+    tokens: [{"old":"/api/v1/conversations/:conversationId/photos","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/:conversationId/photos","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/:conversationId/photos","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/:conversationId/photos","type":1,"val":"conversationId","end":""},{"old":"/api/v1/conversations/:conversationId/photos","type":0,"val":"photos","end":""}],
+    types: placeholder as Registry['createChatPhoto']['types'],
+  },
+  'getChatPhoto': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/conversations/:conversationId/photos/:photoId',
+    tokens: [{"old":"/api/v1/conversations/:conversationId/photos/:photoId","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/:conversationId/photos/:photoId","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/:conversationId/photos/:photoId","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/:conversationId/photos/:photoId","type":1,"val":"conversationId","end":""},{"old":"/api/v1/conversations/:conversationId/photos/:photoId","type":0,"val":"photos","end":""},{"old":"/api/v1/conversations/:conversationId/photos/:photoId","type":1,"val":"photoId","end":""}],
+    types: placeholder as Registry['getChatPhoto']['types'],
+  },
+  'completeChatPhoto': {
+    methods: ["POST"],
+    pattern: '/api/v1/conversations/:conversationId/photos/:photoId/complete',
+    tokens: [{"old":"/api/v1/conversations/:conversationId/photos/:photoId/complete","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/:conversationId/photos/:photoId/complete","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/:conversationId/photos/:photoId/complete","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/:conversationId/photos/:photoId/complete","type":1,"val":"conversationId","end":""},{"old":"/api/v1/conversations/:conversationId/photos/:photoId/complete","type":0,"val":"photos","end":""},{"old":"/api/v1/conversations/:conversationId/photos/:photoId/complete","type":1,"val":"photoId","end":""},{"old":"/api/v1/conversations/:conversationId/photos/:photoId/complete","type":0,"val":"complete","end":""}],
+    types: placeholder as Registry['completeChatPhoto']['types'],
+  },
+  'viewChatPhoto': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/conversations/:conversationId/photos/:photoId/:size',
+    tokens: [{"old":"/api/v1/conversations/:conversationId/photos/:photoId/:size","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/:conversationId/photos/:photoId/:size","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/:conversationId/photos/:photoId/:size","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/:conversationId/photos/:photoId/:size","type":1,"val":"conversationId","end":""},{"old":"/api/v1/conversations/:conversationId/photos/:photoId/:size","type":0,"val":"photos","end":""},{"old":"/api/v1/conversations/:conversationId/photos/:photoId/:size","type":1,"val":"photoId","end":""},{"old":"/api/v1/conversations/:conversationId/photos/:photoId/:size","type":1,"val":"size","end":""}],
+    types: placeholder as Registry['viewChatPhoto']['types'],
+  },
   'listMyShops': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/seller/shops',
@@ -497,6 +521,30 @@ const routes = {
     pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read',
     tokens: [{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":0,"val":"conversations","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":1,"val":"conversationId","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":0,"val":"read","end":""}],
     types: placeholder as Registry['markShopConversationRead']['types'],
+  },
+  'createShopChatPhoto': {
+    methods: ["POST"],
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos","type":0,"val":"conversations","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos","type":1,"val":"conversationId","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos","type":0,"val":"photos","end":""}],
+    types: placeholder as Registry['createShopChatPhoto']['types'],
+  },
+  'getShopChatPhoto': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId","type":0,"val":"conversations","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId","type":1,"val":"conversationId","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId","type":0,"val":"photos","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId","type":1,"val":"photoId","end":""}],
+    types: placeholder as Registry['getShopChatPhoto']['types'],
+  },
+  'completeShopChatPhoto': {
+    methods: ["POST"],
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/complete',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/complete","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/complete","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/complete","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/complete","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/complete","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/complete","type":0,"val":"conversations","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/complete","type":1,"val":"conversationId","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/complete","type":0,"val":"photos","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/complete","type":1,"val":"photoId","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/complete","type":0,"val":"complete","end":""}],
+    types: placeholder as Registry['completeShopChatPhoto']['types'],
+  },
+  'viewShopChatPhoto': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/:size',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/:size","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/:size","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/:size","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/:size","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/:size","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/:size","type":0,"val":"conversations","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/:size","type":1,"val":"conversationId","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/:size","type":0,"val":"photos","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/:size","type":1,"val":"photoId","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/:size","type":1,"val":"size","end":""}],
+    types: placeholder as Registry['viewShopChatPhoto']['types'],
   },
   'getLogisticsSettings': {
     methods: ["GET","HEAD"],

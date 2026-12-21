@@ -607,6 +607,54 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['markConversationRead']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'createChatPhoto': {
+    methods: ["POST"]
+    pattern: '/api/v1/conversations/:conversationId/photos'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/messaging/chat_photo_validators').createChatPhotoValidator)>>
+      paramsTuple: [ParamValue]
+      params: { conversationId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/messaging/chat_photo_validators').createChatPhotoValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/chat_photos_controller').default['createChatPhoto']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/chat_photos_controller').default['createChatPhoto']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'getChatPhoto': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/conversations/:conversationId/photos/:photoId'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { conversationId: ParamValue; photoId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/chat_photos_controller').default['getChatPhoto']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/chat_photos_controller').default['getChatPhoto']>>>
+    }
+  }
+  'completeChatPhoto': {
+    methods: ["POST"]
+    pattern: '/api/v1/conversations/:conversationId/photos/:photoId/complete'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { conversationId: ParamValue; photoId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/chat_photos_controller').default['completeChatPhoto']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/chat_photos_controller').default['completeChatPhoto']>>>
+    }
+  }
+  'viewChatPhoto': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/conversations/:conversationId/photos/:photoId/:size'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue, ParamValue]
+      params: { conversationId: ParamValue; photoId: ParamValue; size: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/chat_photos_controller').default['viewChatPhoto']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/chat_photos_controller').default['viewChatPhoto']>>>
+    }
+  }
   'listMyShops': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/seller/shops'
@@ -989,6 +1037,54 @@ export interface Registry {
       query: ExtractQuery<InferInput<(typeof import('#validators/messaging/conversation_validators').markReadValidator)>>
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_conversations_controller').default['markShopConversationRead']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_conversations_controller').default['markShopConversationRead']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'createShopChatPhoto': {
+    methods: ["POST"]
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/messaging/chat_photo_validators').createChatPhotoValidator)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; conversationId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/messaging/chat_photo_validators').createChatPhotoValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_chat_photos_controller').default['createShopChatPhoto']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_chat_photos_controller').default['createShopChatPhoto']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'getShopChatPhoto': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; conversationId: ParamValue; photoId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_chat_photos_controller').default['getShopChatPhoto']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_chat_photos_controller').default['getShopChatPhoto']>>>
+    }
+  }
+  'completeShopChatPhoto': {
+    methods: ["POST"]
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/complete'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; conversationId: ParamValue; photoId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_chat_photos_controller').default['completeShopChatPhoto']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_chat_photos_controller').default['completeShopChatPhoto']>>>
+    }
+  }
+  'viewShopChatPhoto': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/photos/:photoId/:size'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue, ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; conversationId: ParamValue; photoId: ParamValue; size: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_chat_photos_controller').default['viewShopChatPhoto']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_chat_photos_controller').default['viewShopChatPhoto']>>>
     }
   }
   'getLogisticsSettings': {
