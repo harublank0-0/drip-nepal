@@ -27,7 +27,7 @@ import { GuestDetails } from '~/components/chat/guest_details'
 import { ContinueLink, SignInLink, TrackLink } from '~/components/chat/guest_links'
 import { ItemCard } from '~/components/chat/item_card'
 import { MessageList } from '~/components/chat/message_list'
-import { photoSlot } from '~/components/chat/photo_attachments'
+import { composerPhotos } from '~/components/chat/photo_attachments'
 import { UnconfirmedEmail } from '~/components/chat/unconfirmed_email'
 
 /*
@@ -455,12 +455,13 @@ function Conversation({
             failed={chat.sendFailed}
             retryIn={chat.retryIn}
             inputRef={field}
-            photos={
-              attachable
-                ? photoSlot({ idBase: photoIdBase, photos: chat.photos, sending: chat.pending })
-                : null
-            }
-            gate={chat.photos.gate(chat.draft, chat.pending)}
+            {...composerPhotos({
+              attachable,
+              idBase: photoIdBase,
+              photos: chat.photos,
+              sending: chat.pending,
+              text: chat.draft,
+            })}
           />
         </div>
       )}

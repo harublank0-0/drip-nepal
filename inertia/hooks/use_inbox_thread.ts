@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { router, usePage } from '@inertiajs/react'
-import { unavailableIndexes } from '@shared/ui/chat_photos'
 import {
   EMPTY_THREAD,
   attemptFor,
@@ -279,10 +278,8 @@ export function useInboxThread(input: {
     )
     if (outcome === null) return false
     if (!outcome.ok) {
-      // 422 `photo_unavailable` marks the photos it names and keeps the text; it says nothing else.
-      const indexes = 'problem' in outcome ? unavailableIndexes(outcome.problem) : []
-      if (photoIds.length > 0 && indexes.length > 0) photos.markUnavailable(indexes)
-      else writeFailed(outcome)
+      // 422 `photo_unavailable` marks the photos it names and keeps the text (`refusedBy`).
+      if (!photos.refusedBy(photoIds, outcome)) writeFailed(outcome)
       return false
     }
     attempt.current = null

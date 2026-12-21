@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ImagePlusIcon, Loader2Icon, XIcon } from 'lucide-react'
 import { CHAT_PHOTO_LAYOUT, CHAT_PHOTO_LIMITS } from '@shared/constants/limits'
-import { canRetry, stateWord, type Photo, type PhotoReason } from '@shared/ui/chat_photos'
+import {
+  canRetry,
+  stateWord,
+  type Photo,
+  type PhotoReason,
+  type SendGate,
+} from '@shared/ui/chat_photos'
 import type { ChatPhotos, PhotoTile } from '~/hooks/use_chat_photos'
 import { t } from '~/lib/chat_text'
 import { Button } from '~/components/ui/button'
@@ -42,6 +48,22 @@ export type PhotoSlotProps = {
 
 export function photoSlot(props: PhotoSlotProps): { strip: ReactNode; attach: ReactNode } {
   return { strip: <PhotoStrip {...props} />, attach: <AddPhotos {...props} /> }
+}
+
+/*
+ * What the composer takes of the photos, for the window and the seller's thread alike: the slot
+ * where photos may be added (`attachable`, from `canAttach`), absent elsewhere, and Send's gate for
+ * the text in the field, always.
+ */
+export function composerPhotos(input: PhotoSlotProps & { attachable: boolean; text: string }): {
+  photos: { strip: ReactNode; attach: ReactNode } | null
+  gate: SendGate
+} {
+  const { attachable, text, ...slot } = input
+  return {
+    photos: attachable ? photoSlot(slot) : null,
+    gate: slot.photos.gate(text, slot.sending),
+  }
 }
 
 const addId = (idBase: string) => `${idBase}-add`
@@ -104,7 +126,7 @@ function reasonText(photo: Photo): string {
 }
 
 function PhotoStrip({ idBase, photos, sending }: PhotoSlotProps) {
-  const { tiles, roomRefused, retryIn } = photos
+  const { tiles, roomRefused, roomTurn, retryIn } = photos
   // Where the focus goes once the strip has drawn what a Remove or a Try again left of it.
   const [focusTo, setFocusTo] = useState<{ id: string; turn: number } | null>(null)
   useEffect(() => {
@@ -205,7 +227,8 @@ function PhotoStrip({ idBase, photos, sending }: PhotoSlotProps) {
         </div>
       ))}
       {roomRefused ? (
-        <p role="alert" className="text-destructive text-sm">
+        // A new element for each refused choice, so that the same words are said again.
+        <p key={roomTurn} role="alert" className="text-destructive text-sm">
           {t('chat.photos.room', { max: CHAT_PHOTO_LIMITS.perMessage })}
         </p>
       ) : null}

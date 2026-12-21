@@ -10,7 +10,7 @@ import { t } from '~/lib/chat_text'
 import { cn } from '~/lib/utils'
 import { Composer } from '~/components/chat/composer'
 import { MessageList } from '~/components/chat/message_list'
-import { photoSlot } from '~/components/chat/photo_attachments'
+import { composerPhotos } from '~/components/chat/photo_attachments'
 import { GuestTag } from '~/components/seller/guest_tag'
 
 /*
@@ -116,12 +116,13 @@ export function InboxThread({
         failed={chat.sendFailed}
         retryIn={chat.retryIn}
         inputRef={field}
-        photos={
-          attachable
-            ? photoSlot({ idBase: photoIdBase, photos: chat.photos, sending: chat.pending })
-            : null
-        }
-        gate={chat.photos.gate(chat.draft, chat.pending)}
+        {...composerPhotos({
+          attachable,
+          idBase: photoIdBase,
+          photos: chat.photos,
+          sending: chat.pending,
+          text: chat.draft,
+        })}
       />
     </section>
   )

@@ -6,21 +6,22 @@ import { MEDIA_UPLOAD_LIMITS } from '#shared/constants/limits'
 /*
  * The composer's photos as their sources say them (docs/08 §3.1 "Photos in chat", §4.3 `Composer`,
  * `PhotoAttachments`; docs/09 §13.12 rules 9, 13 and 15; chat part C5). What the photos do, state
- * by state and refusal by refusal, is the pure state machine's (`tests/unit/ui/chat_photos.spec.ts`,
- * T-UI-078); what the browser draws, focuses and announces is the pull request's browser pass. This
- * file reads the sources for the rest, which no unit test can see:
+ * by state and refusal by refusal, is the pure state machine's (`tests/unit/ui/chat_photos.spec.ts`),
+ * and what they do in time (one at a time, Remove, the clock, the 429 waits, what stops, the object
+ * URLs, the held photos) is the driver's (`tests/unit/ui/photo_driver.spec.ts`), both T-UI-078 and
+ * run without a browser; what the browser draws, focuses and announces is the pull request's browser
+ * pass. This file reads the sources only for what neither can see:
  *
  * - T-UI-078: the file input takes exactly the three image types, several at once, and never
  *   `capture`; the photo modules write nothing to the browser's storage or the address and log
- *   nothing; every object URL they make is revoked; the presigned address is never kept in state,
- *   announced or drawn; the chosen file reaches `shrinkPhoto` only and the PUT sends the photo made
- *   smaller from the state; a guest's upload and finish go through `guestPress` and the check does
- *   not; no photo call goes through the window's `useApiMutation`; the clock ticks at least every
- *   2 seconds; Send takes the photos' gate and ties its line to it; and "Add photos" shows only
+ *   nothing; the presigned address is read in one place and never reaches the hook, the driver or a
+ *   component; the chosen file reaches the shrink only, and the PUT takes the `ShrunkBlob` brand; a
+ *   guest's upload and finish go through `guestPress` and the check does not; no photo call goes
+ *   through the window's `useApiMutation`; Send's line is tied to it; and "Add photos" shows only
  *   where `canAttach` allows.
  * - T-UI-012: the launcher imports no photo module but types, and no page imports the composer's.
- * - T-UI-075: the window hands the launcher the ready photos with the text, takes back what it
- *   held, clears the photos a send took, and drops a guest's chat on a photo's 401 or 404.
+ * - T-UI-075: the window takes back what the launcher held, waits for its first read to know the
+ *   chat, and acts on a photo's refusal only for the chat that is still open.
  */
 
 const read = (path: string) => readFile(app.makePath(path), 'utf8')
@@ -33,6 +34,7 @@ const count = (source: string, pattern: RegExp) => source.match(pattern)?.length
 
 const CALLS = 'inertia/lib/chat_photo_calls.ts'
 const HOOK = 'inertia/hooks/use_chat_photos.ts'
+const DRIVER = 'shared/ui/photo_driver.ts'
 const STRIP = 'inertia/components/chat/photo_attachments.tsx'
 const SHRINK = 'inertia/lib/shrink_photo.ts'
 const COMPOSER = 'inertia/components/chat/composer.tsx'
@@ -43,7 +45,7 @@ const SELLER_THREAD = 'inertia/components/seller/inbox_thread.tsx'
 const LAUNCHER = 'inertia/components/chat/chat_launcher.tsx'
 
 // The modules of the composer's photos, which hold what is chosen and what goes up.
-const PHOTO_MODULES = [CALLS, HOOK, STRIP, SHRINK]
+const PHOTO_MODULES = [CALLS, HOOK, DRIVER, STRIP, SHRINK]
 
 test.group('T-UI-078 the composer’s photos, as their sources say them', () => {
   test('T-UI-078 the file input takes exactly the three image types, several at once, and never the camera alone', async ({
@@ -81,55 +83,35 @@ test.group('T-UI-078 the composer’s photos, as their sources say them', () => 
     }
   })
 
-  test('T-UI-078 every object URL that a photo module makes is revoked', async ({ assert }) => {
-    let made = 0
-    for (const path of PHOTO_MODULES) {
-      const source = code(await read(path))
-      const created = count(source, /URL\.createObjectURL\(/g)
-      made += created
-      if (created > 0) {
-        assert.isAtLeast(count(source, /URL\.revokeObjectURL\(/g), created, path)
-      }
-    }
-    // The tiles' previews and the fallback decode make theirs.
-    assert.isAtLeast(made, 2)
-    // The hook revokes a preview when its photo leaves and all of them when it unmounts.
-    const hook = code(await read(HOOK))
-    assert.isAtLeast(count(hook, /URL\.revokeObjectURL\(/g), 2)
-  })
-
-  test('T-UI-078 the presigned address serves its one PUT and is never kept, announced or drawn', async ({
+  test('T-UI-078 the presigned address is read in one place and reaches no hook, driver or component', async ({
     assert,
   }) => {
-    for (const path of [HOOK, STRIP, COMPOSER, WINDOW_HOOK, SELLER_HOOK]) {
+    for (const path of [HOOK, DRIVER, STRIP, COMPOSER, WINDOW, WINDOW_HOOK, SELLER_HOOK]) {
       assert.notInclude(code(await read(path)), 'upload_url', path)
     }
     const calls = code(await read(CALLS))
-    // Read from the answer once, and handed back to the caller of `create` only.
+    // Read from the answer once, and handed back to the driver for its PUT only.
     assert.equal(count(calls, /upload_url/g), 2)
     assert.notMatch(calls, /useState|useRef|announce/)
-    const hook = code(await read(HOOK))
-    // Taken from the answer and given to `putPhoto`, and to nothing else.
-    assert.equal(count(hook, /\bputUrl\b/g), 2)
-    assert.match(hook, /putPhoto\(\s*putUrl,\s*headers,\s*blob,/)
-    assert.notMatch(hook, /announce\([^)]*(putUrl|headers)/)
   })
 
-  test('T-UI-078 the chosen file goes to shrinkPhoto only, and the PUT sends the photo made smaller from the state', async ({
+  test('T-UI-078 the chosen file goes to the shrink only, and the PUT takes the photo made smaller', async ({
     assert,
   }) => {
+    const driver = code(await read(DRIVER))
+    // The file is taken from where `choose` keeps it once, for its shrink, and for nothing else.
+    assert.equal(count(driver, /files\.get\(/g), 1)
+    assert.equal(count(driver, /io\.shrink\(/g), 1)
+    assert.include(driver, 'result = await io.shrink(file)')
+    // The PUT's body is typed with the brand that only `shrinkPhoto` makes.
+    assert.match(driver, /export type PutPhoto = \([\s\S]*?blob: ShrunkBlob,/)
+    assert.include(driver, 'return { mime: SHRINK_TYPE, bytes: blob.size }')
     const hook = code(await read(HOOK))
-    assert.equal(count(hook, /shrinkPhoto\(/g), 1)
-    assert.include(hook, 'shrinkPhoto(file)')
-    // The file is taken from where `choose` keeps it once, for its shrink.
-    assert.equal(count(hook, /files\.current\.get\(/g), 1)
-    assert.equal(count(hook, /putPhoto\(/g), 1)
-    assert.include(hook, 'const blob = photo.blob')
+    assert.include(hook, 'shrink: shrinkPhoto,')
+    assert.include(hook, 'put: putPhoto,')
     const calls = code(await read(CALLS))
-    assert.match(calls, /export function putPhoto\([\s\S]*?blob: ShrunkBlob,/)
+    assert.include(calls, 'export const putPhoto: PutPhoto')
     assert.include(calls, 'request.send(blob)')
-    // The upload's body is the photo made smaller: a JPEG of its own size.
-    assert.include(calls, 'return { mime: SHRINK_TYPE, bytes: blob.size }')
   })
 
   test('T-UI-078 a guest’s upload and finish go through guestPress as a send, and the check does not', async ({
@@ -146,7 +128,7 @@ test.group('T-UI-078 the composer’s photos, as their sources say them', () => 
     assert.notMatch(customer, /pressed\(\s*\(\)\s*=>\s*client\.request\('getChatPhoto'/)
     const shop = calls.slice(
       calls.indexOf('export function shopPhotoCalls'),
-      calls.indexOf('export function putPhoto')
+      calls.indexOf('export const putPhoto')
     )
     assert.notMatch(shop, /pressed\(|guestPress/)
     // The window gives a guest's calls the window's own press tools.
@@ -155,7 +137,7 @@ test.group('T-UI-078 the composer’s photos, as their sources say them', () => 
   })
 
   test('T-UI-078 no photo call goes through the window’s useApiMutation', async ({ assert }) => {
-    for (const path of [CALLS, HOOK]) {
+    for (const path of [CALLS, HOOK, DRIVER]) {
       const source = code(await read(path))
       assert.notMatch(source, /useApiMutation|mutation\.run/, path)
     }
@@ -168,26 +150,13 @@ test.group('T-UI-078 the composer’s photos, as their sources say them', () => 
     }
   })
 
-  test('T-UI-078 the clock ticks at least every 2 seconds while a photo is on its way or held', async ({
-    assert,
-  }) => {
-    const hook = code(await read(HOOK))
-    assert.include(hook, 'const TICK_MS = Math.min(1000, POLL_EVERY_MS)')
-    assert.match(
-      hook,
-      /window\.setInterval\(\(\) => \{\s*apply\(\{ type: 'poll_tick', now: Date\.now\(\) \}\)/
-    )
-    assert.match(hook, /\}, TICK_MS\)/)
-  })
-
-  test('T-UI-078 Send takes the photos’ gate, and the line that says why is tied to it', async ({
+  test('T-UI-078 the line that says why Send waits for the photos is tied to Send', async ({
     assert,
   }) => {
     const composer = code(await read(COMPOSER))
     assert.include(composer, "fix_failed: 'chat.photos.fix_failed'")
     assert.include(composer, "wait_limit: 'chat.photos.wait_limit'")
     assert.include(composer, "wait_upload: 'chat.photos.wait_upload'")
-    assert.include(composer, "gate === undefined ? !draft.empty : gate === 'ok'")
     assert.include(composer, 'aria-describedby={gateLine === undefined ? undefined : gateId}')
     assert.include(composer, '<p id={gateId}')
     const chat = JSON.parse(await read('resources/lang/en/chat.json')) as Record<string, string>
@@ -200,13 +169,10 @@ test.group('T-UI-078 the composer’s photos, as their sources say them', () => 
       'Some photos are still waiting. Remove them to send the others.'
     )
     assert.equal(chat['photos.wait_upload'], 'Wait for the photos to finish uploading.')
-    // Both sides send through the gate, with the photos in the strip's order.
+    // Both sides send the photos in the strip's order; a start that reuses the chat carries them too.
     for (const path of [WINDOW_HOOK, SELLER_HOOK]) {
-      const source = code(await read(path))
-      assert.include(source, "photos.gate(draft, mutation.pending) !== 'ok'", path)
-      assert.match(source, /sendBody\([^)]*photoIds\)/, path)
+      assert.match(code(await read(path)), /sendBody\([^)]*photoIds\)/, path)
     }
-    // A start that reuses the chat carries the photos too.
     assert.match(code(await read(WINDOW_HOOK)), /startBody\([^)]*prepared\.photoIds\s*\)/)
   })
 
@@ -224,11 +190,10 @@ test.group('T-UI-078 the composer’s photos, as their sources say them', () => 
       /canAttach\(\{ conversationId: conversation\.id, note: chat\.note !== null \}\)/
     )
     for (const source of [chatWindow, seller]) {
-      assert.match(source, /photos=\{\s*attachable\s*\?\s*photoSlot\(/)
+      assert.match(source, /\{\.\.\.composerPhotos\(\{\s*attachable,/)
     }
     const strip = code(await read(STRIP))
-    // Remove and "Add photos" wait while a send runs, so what goes is what shows.
-    assert.equal(count(strip, /aria-disabled=\{sending \|\| undefined\}/g), 2)
+    assert.include(strip, 'photos: attachable ? photoSlot(slot) : null')
   })
 })
 
@@ -237,7 +202,7 @@ test.group('T-UI-012 the photo modules load with the window and the seller’s p
     assert,
   }) => {
     const photoModule =
-      /chat_photos|photo_shrink|shrink_photo|chat_photo_calls|use_chat_photos|photo_attachments|message_photos|photo_viewer|thread_photos/
+      /chat_photos|photo_shrink|shrink_photo|chat_photo_calls|use_chat_photos|photo_driver|photo_attachments|message_photos|photo_viewer|thread_photos/
     const launcher = code(await read(LAUNCHER))
     // Every import statement, one line or several: whether it takes types only, and from where.
     const imports = [...launcher.matchAll(/^import\s+(type\s+)?[^;]*?\bfrom\s+'([^']+)'/gm)]
@@ -253,30 +218,42 @@ test.group('T-UI-012 the photo modules load with the window and the seller’s p
       const source = code(await read(`inertia/pages/${page}`))
       assert.notMatch(
         source,
-        /photo_attachments|use_chat_photos|chat_photo_calls|shrink_photo/,
+        /photo_attachments|use_chat_photos|photo_driver|chat_photo_calls|shrink_photo/,
         page
       )
     }
   })
 })
 
-test.group('T-UI-075 what the launcher keeps of the photos', () => {
-  test('T-UI-075 the window hands the launcher the ready photos, takes back what it held, and drops a guest’s chat on a photo’s 401 or 404', async ({
+test.group('T-UI-075 the window and the photos the launcher held', () => {
+  test('T-UI-075 the window takes back what the launcher held, once its first read knows the chat, and acts on a photo’s refusal only for the chat still open', async ({
     assert,
   }) => {
     const windowHook = code(await read(WINDOW_HOOK))
     assert.include(windowHook, 'held: held?.photos')
-    assert.equal(count(windowHook, /heldOf\([\s\S]*?photos\.toHold\s*\)/g), 2)
-    // A start and a send that worked clear the photos they took from the strip.
-    assert.equal(count(windowHook, /photos\.sent\(prepared\.photoIds\)/g), 2)
-    assert.include(windowHook, 'onLost: () => dropChat(lostNotice)')
-    // The first read settles the chat before held photos come back or go.
     assert.include(
       windowHook,
       "conversationId: phase === 'ready' || phase === 'signed_out' ? conversationId : undefined"
     )
-    const hook = code(await read(HOOK))
-    assert.include(hook, 'const held = before.known ? [] : heldAtOpen')
-    assert.include(hook, 'box.known ? readyForHold(box.photos) : heldAtOpen')
+    // A late 401, 404 or 403 of a photo's call says nothing about another chat (rule 14).
+    assert.match(
+      windowHook,
+      /onSignedOut: \(id\) => \{\s*if \(stillOpen\(openId\.current, id\)\) setPhase\('signed_out'\)/
+    )
+    assert.match(
+      windowHook,
+      /onShopInactive: \(id\) => \{\s*if \(stillOpen\(openId\.current, id\)\) setClosed\('shop_inactive'\)/
+    )
+    assert.match(
+      windowHook,
+      /onLost: \(id\) => \{\s*if \(stillOpen\(openId\.current, id\)\) dropChat\(lostNotice\)/
+    )
+    // A start's 422 marks photos only of the chat that was open when it went.
+    assert.match(
+      windowHook,
+      /const asked = openId\.current[\s\S]*?if \(stillOpen\(openId\.current, asked\) && photos\.refusedBy\(prepared\.photoIds, outcome\)\)/
+    )
+    // The ready photos go to the launcher with the text.
+    assert.match(windowHook, /heldOf\([\s\S]*?photos\.toHold\s*\)/)
   })
 })

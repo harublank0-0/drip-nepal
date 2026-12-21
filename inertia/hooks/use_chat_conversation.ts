@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { unavailableIndexes } from '@shared/ui/chat_photos'
 import {
   CATCH_UP_EVERY_MS,
   EMPTY_THREAD,
@@ -108,8 +107,10 @@ import { pressIo } from '~/lib/guest_press'
  * `guestPress`), the open conversation once the first read has settled it, and the photos the
  * launcher held; a send takes their IDs (`photo_ids`, also on a start that reuses the chat), a send
  * that worked clears them, and a 422 `photo_unavailable` marks the photos it names and keeps the
- * text. Every change of the open conversation, `dropChat` included, drops them, and the ready ones
- * go to the launcher with the text (`onHold`).
+ * text. A photo call's 401, 404 or 403 `SHOP_NOT_ACTIVE` comes with the chat it was for, and does
+ * what a send's would only while that chat is still the open one (`stillOpen`). Every change of the
+ * open conversation, `dropChat` included, drops them, and the ready ones go to the launcher with the
+ * text (`onHold`).
  */
 const WRITE_TIMEOUT_MS = 30_000
 
@@ -253,9 +254,16 @@ export function useChatConversation(
     // Unknown until the first read has said which chat this is: the held photos wait for that.
     conversationId: phase === 'ready' || phase === 'signed_out' ? conversationId : undefined,
     held: held?.photos,
-    onSignedOut: () => setPhase('signed_out'),
-    onShopInactive: () => setClosed('shop_inactive'),
-    onLost: () => dropChat(lostNotice),
+    // A refusal for a chat that is no longer open says nothing about the one on the screen.
+    onSignedOut: (id) => {
+      if (stillOpen(openId.current, id)) setPhase('signed_out')
+    },
+    onShopInactive: (id) => {
+      if (stillOpen(openId.current, id)) setClosed('shop_inactive')
+    },
+    onLost: (id) => {
+      if (stillOpen(openId.current, id)) dropChat(lostNotice)
+    },
   })
 
   // What is typed and not sent goes to the launcher, with the ID it was given and the photos that
@@ -581,16 +589,6 @@ export function useChatConversation(
     return { text, sentDraft: draft, next, photoIds }
   }
 
-  // A send refused for its photos (422 `photo_unavailable`) marks the photos it names and keeps the
-  // text; it says nothing else, since their lines and Send's line say it (docs/08 §3.1 "Send").
-  function photosRefused(outcome: Refused, prepared: Prepared): boolean {
-    if (prepared.photoIds.length === 0 || !('problem' in outcome)) return false
-    const indexes = unavailableIndexes(outcome.problem)
-    if (indexes.length === 0) return false
-    photos.markUnavailable(indexes)
-    return true
-  }
-
   // What the guest's presses need from the browser: the read after a 403, and a wait.
   function pressTools() {
     return pressIo(shopSlug, () => session.current?.signal.aborted ?? true)
@@ -606,6 +604,8 @@ export function useChatConversation(
       prepared.photoIds
     )
     if (body === null) return { kind: 'other' }
+    // The chat whose photos the start carries, if any: a refusal of them is that chat's only.
+    const asked = openId.current
     const call: GuestWrite = details === null ? 'start' : 'start_guest'
     const request = () => client.request('startConversation', { body, timeout: WRITE_TIMEOUT_MS })
     const pressed = signedIn
@@ -625,7 +625,10 @@ export function useChatConversation(
       return { kind: 'other' }
     }
     if (!outcome.ok) {
-      if (photosRefused(outcome, prepared)) return { kind: 'other' }
+      // 422 `photo_unavailable` marks the photos it names and keeps the text (`refusedBy`).
+      if (stillOpen(openId.current, asked) && photos.refusedBy(prepared.photoIds, outcome)) {
+        return { kind: 'other' }
+      }
       if (signedIn) {
         writeFailed(outcome, 'start')
         return { kind: 'other' }
@@ -701,7 +704,8 @@ export function useChatConversation(
     if (!outcome.ok) {
       // A refusal for a chat that is gone says nothing about the one on the screen.
       if (!stillOpen(openId.current, id)) return false
-      if (photosRefused(outcome, prepared)) return false
+      // 422 `photo_unavailable` marks the photos it names and keeps the text (`refusedBy`).
+      if (photos.refusedBy(prepared.photoIds, outcome)) return false
       if (signedIn) writeFailed(outcome, 'send')
       else guestWriteFailed(outcome, 'send', pressed?.trail ?? null, prepared)
       return false
