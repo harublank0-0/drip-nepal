@@ -903,7 +903,10 @@ test.group('T-UI-078 what a refusal of a photo call means', () => {
           assert.notEqual(photo?.status.kind, 'checking', where)
           // What is left is failed, or waiting for its turn, or at the finish that goes again: each has a call
           // that leaves it, which has its own timeout, and Remove takes any of them out.
-          assert.include(['failed', 'waiting', 'uploading'], photo?.status.kind, where)
+          assert.isTrue(
+            ['failed', 'waiting', 'uploading'].includes(photo?.status.kind ?? ''),
+            where
+          )
           if (call === 'create') assert.notEqual(photo?.status.kind, 'uploading', where)
           if (call === 'get') assert.equal(photo?.status.kind, 'failed', where)
           assert.deepEqual(keysOf(photosAfter(later, { type: 'remove', key: 'a' })), [], where)
