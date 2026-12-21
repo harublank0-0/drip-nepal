@@ -245,15 +245,16 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
-Not an OD — Decided 2026-12-21 by the product owner's delegate, within the approved outline, open for the owner's answer: chat's photo screens, seven rulings
+Not an OD — Decided 2026-12-21 by the product owner's delegate, under the product owner's approval of the outline: chat's photo screens, seven rulings
 Ruling: (1) Every chat photo is drawn again in the browser and sent as a JPEG of quality 0.85,
         at most 1,600 pixels on its long side: a small photo and a PNG too.
         (2) The file input takes JPEG, PNG and WebP, without `capture`. A file above 50 MB is
         refused before the browser opens it.
         (3) "Add photos" is left out, not disabled, wherever the chat does not exist yet, and
         a new chat says "You can add photos after your first message."
-        (4) A 503 to a photo's call fails only that photo. The window does not turn to "Chat
-        is paused".
+        (4) A 503 to a photo's upload or its finish fails only that photo, with its own words
+        and Try again. The window does not turn to "Chat is paused"; removing the photo lets
+        the text go.
         (5) Send waits until every attached photo is ready, then sends the text and the
         photos as one message.
         (6) When the chat window closes, the photos that are ready stay with the launcher,
@@ -261,21 +262,23 @@ Ruling: (1) Every chat photo is drawn again in the browser and sent as a JPEG of
         (7) Back with a photo open in the chat window closes the window with it, for launch.
         On the seller's page Back closes the photo only.
 Evidence: These calls were made before the screens of chat part C5 were built, where the
-          approved outline was silent. Five of them, (1) and (2) together, (3), (5), (6) and
-          (7), are open questions for the product owner; until the answers come, the screens
-          are built as recommended.
+          approved outline was silent. The product owner is asked five questions about six of
+          them: (1) and (2) together, (3), (5), (6) and (7). (4) is decided and not asked.
+          Until the answers come, the screens are built as recommended.
           (1) and (2): drawing every photo again takes its location and the rest of its EXIF
           off before it leaves the phone, the reason for the decision of 2026-12-20; Safari's
           canvas makes no WebP (MDN's compatibility data), and the worker makes WebP copies
           anyway; `capture` would open only the camera on Android; and opening a very large
           file can close a phone's tab. The cost: tiny text in a PNG screenshot loses a
           little sharpness. Built as recommended; an answer that differs changes a branch
-          and two constants of `shared/ui/photo_shrink.ts` (00 A-76).
+          and two constants of `shared/constants/limits.ts` (00 A-76).
           (3): a disabled button cannot say why and takes no focus. Built as recommended; an
           answer that differs changes one sentence under a new chat.
           (4): the API answers 503 both for a paused chat and for a store that cannot sign,
-          and its `detail` is no contract. The cost: while chat is paused a photo says that
-          it did not upload until a send says that chat is paused.
+          and its `detail` is no contract. The cost: while chat is paused a photo says
+          "Photos can't be added right now. Try again in a moment, or remove the photo." and
+          not that chat is paused; removing it lets the text go, and that send says "Chat is
+          paused" when it is.
           (5): one message keeps its photos together, and a retry stays one message. Built as
           recommended; an answer that differs changes the send into a text that goes at once
           and the photos after it, and how long a customer on a slow line waits for Send.
@@ -2279,3 +2282,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 92. **Chat's photos (2026-12-20, chat part C5).** §2.3 logs the product owner's three decisions on chat part C5, not an OD: the first message of a chat is text only, only small copies of a photo are kept, and nobody takes back a sent photo, which DripNepal deletes by hand on request. It also logs eleven calls made on the product owner's instruction before the server side was built; none of them waits for an answer. VX-15's checks at hosting gain two: a lifecycle rule for one folder of the private bucket, and that Cloudflare keeps no copy of a chat photo ([11 §3.6 and §3.8](11-deployment-and-operations.md#36-object-storage-access)). The calls about the screens are logged with the screens ([06 note 122](06-api-design.md#consistency-notes-for-editor), [07 note 118](07-security-threat-model-and-permissions.md#consistency-notes-for-editor), [12 note 148](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
 93. **Chat's photos, who made the calls (2026-12-21, chat part C5).** §2.3's entry of the eleven rulings on chat's photos, and note 92, now say that the calls were made on the product owner's instruction, within the approved outline, in place of naming who drafted them. The rulings do not change. The older entries keep their wording.
 94. **Chat's photo screens (2026-12-21, chat part C5).** §2.3 logs seven calls on the screens of chat part C5, made by the product owner's delegate before their code: every photo becomes a JPEG and a file above 50 MB is refused before it is opened ([00 A-76](00-context-assumptions-and-questions.md#6-proposed-defaults-and-assumptions-register)); "Add photos" is left out until the chat exists, with a sentence that says so; a 503 fails only that photo; Send waits for every photo; a closed window keeps the ready photos; and Back with a photo open in the chat window closes the window. Five of them are open questions for the product owner, and each says what an answer that differs would change; the screens are built as recommended until then ([08 note 169](08-ui-ux-and-design-system.md#consistency-notes-for-editor), [12 note 149](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
+95. **Chat's photo screens, after a review of their documents (2026-12-21, chat part C5).** §2.3's entry of the seven calls on the screens takes the heading of the log's other entries for calls of the delegate, "under the product owner's approval of the outline", and its status keeps "open for the owner's answer". It says once which calls are open: five questions about six of them, (1) and (2) together, (3), (5), (6) and (7); the 503 of (4) is decided and not asked, and [08 §3.1](08-ui-ux-and-design-system.md#31-r1-mvp-m1m7) and [12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s) now say the same. Ruling (4) gains the photo's own words and Try again, and its cost line the way on: removing the photo lets the text go, whose send says "Chat is paused" when it is. The cost line of (1) and (2) names `shared/constants/limits.ts`, where the constants now live ([00 note 61](00-context-assumptions-and-questions.md#consistency-notes-for-editor), [08 note 170](08-ui-ux-and-design-system.md#consistency-notes-for-editor), [12 note 150](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
