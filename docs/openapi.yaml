@@ -8397,27 +8397,32 @@ paths:
         when the body has a `guest` that is not null and the cookie is well formed. The route is
         outside the `auth` group: with none of the three it answers 401 `UNAUTHENTICATED`, and so
         it does for a known browser whose row is gone by the time the start runs.
-        Checks, in this order: the caller; the chat switch, read uncached: while
+        Checks, in this order (06 §13.8 "Order of checks on a start"): (1) the caller; the chat
+        switch, read uncached: while
         `chat_enabled` (proposed) is off, 503 `PROVIDER_UNAVAILABLE` with `detail` "Chat is
         paused." and no `Retry-After`; for a guest whose `guest` comes without a well-formed
         cookie, 401 with a fresh `dn_chat` and nothing written, after which the client sends the
         same request once more (06 §13.8 "Guests"), where a signed-in user who sends `guest` is
-        asked for no cookie and gets the 422 below; the body (422 `VALIDATION_FAILED`: the text rule of
+        asked for no cookie and gets the 422 below; (2) the body (422 `VALIDATION_FAILED`: the text rule of
         `MessageBody`; `enum` on an unknown `entry_point`; `item_mismatch` on `item` for an
         item that does not agree with it, and `required` for a missing item or item ID; `guest` by
         `GuestChatContact`, and `not_allowed` on `guest` from a signed-in user; `photo_ids` by
-        `ChatPhotoIds`);
-        `shop_slug`, a shop's current slug in any status, else 404 `NOT_FOUND`; a retry: a
+        `ChatPhotoIds`, its form only);
+        (3) `shop_slug`, a shop's current slug in any status, else 404 `NOT_FOUND`; (4) a retry: a
         `client_message_id` that the caller's conversation with that shop already holds answers
-        200 with that first message and writes and sends nothing, whatever the shop's status or
-        the item is now; for a new message, the shop `active`, else the same 404 as for an
-        unknown shop; the item: a product listed in that shop (`product_listings`), else 422
+        200 with that first message and writes and sends nothing, whatever the shop's status, the
+        item or the photos are now; (5) for a new message, the shop `active`, else the same 404 as for an
+        unknown shop; (6) the item: a product listed in that shop (`product_listings`), else 422
         `not_listed` on `item.product_public_id`, or a shop order of the caller's own order in
         that shop that the shop can see (07 §5.2 rule 0), for a guest of a guest order that this
-        browser's session placed or tracked, else 404 with the body of an unknown number; and
-        last, when a guest has no conversation with the shop, `guest`, else 422 `required` on it,
-        and the limits `chat_start_guest` and `chat_start_guest_ip` (429; 06 §9.1), which count
-        conversations created.
+        browser's session placed or tracked, else 404 with the body of an unknown number; (7)
+        when a guest has no conversation with the shop, `guest`, else 422 `required` on it;
+        (8) the photos (chat part C5): a start that would create a conversation refuses every
+        photo, 422 `photo_unavailable` on every `photo_ids.<index>` in request order, and one
+        that reuses it checks them as `sendMessage` does, every failing index in request order;
+        either way with nothing written, no browser row made and no point of the start limits
+        taken; and (9) last, for that guest, the limits `chat_start_guest` and
+        `chat_start_guest_ip` (429; 06 §9.1), which count conversations created.
         Effects, in one transaction under an advisory lock on the pair (shop, customer), a guest
         being their browser's row: the customer's newest conversation with the shop is reused
         (200) and `guest` ignored, or one is created with `started_from` = `entry_point` (201),
@@ -8432,9 +8437,7 @@ paths:
         latest card is the same product or shop order, then the message, and `last_message_at`,
         `last_customer_message_at` and `customer_read_at` move to its `created_at`.
         `photo_ids` (chat part C5) works only when the conversation that holds the photos is
-        reused: a photo that cannot be sent, and any photo on a start that would create a
-        conversation, is 422 `photo_unavailable` on `photo_ids.<index>`, with nothing written and
-        no point of the start limits taken.
+        reused, as check (8) says.
         After the
         commit the signal `{ type: 'message', conversation_id, message_id }` goes to
         `chat/shops/{shopId}` and `chat/conversations/{conversationId}`. The transaction also sends
@@ -8924,8 +8927,8 @@ paths:
         nothing, whatever the shop's status; for a new message, its shop `active`, else 403
         `SHOP_NOT_ACTIVE` without the `shop_status` and `suspension_mode` extensions; last the
         photos (chat part C5): one that is not this conversation's and this side's, unsent,
-        `ready` and in time is 422 `photo_unavailable` on `photo_ids.<index>`, and the text is
-        not written either.
+        `ready` and in time is 422 `photo_unavailable` on its `photo_ids.<index>`, every failing
+        index in request order, and the text is not written either.
         For a guest with a verified email, or with a conversation that a link in an email has
         opened (chat part C4), a browser row that is gone by then is 401 too, and a conversation
         that this send takes over becomes this browser's before the message (07 §4.6).
@@ -9181,7 +9184,9 @@ paths:
         upload is: the page asks while the worker checks the photo. Actor and scope as
         `completeChatPhoto`: the photo of this conversation and of the customer's side, the
         conversation the caller's own, else 404 `NOT_FOUND` with the body of an unknown ID. Any query
-        parameter is 400 `INVALID_QUERY_PARAMETER`. No side effects and no cookie; it answers while
+        parameter is 400 `INVALID_QUERY_PARAMETER`. Its one 403 is `ACCOUNT_SUSPENDED`, for a
+        signed-in account that may no longer sign in (06 §4.2), as on every route. No side effects
+        and no cookie; it answers while
         `chat_enabled` (proposed) is off and while the shop is not `active`. A signed-in user's call
         is charged to `api_user`, a guest's to `chat_guest` (06 §9.1). T-SHOP-021, T-SEC-006,
         T-SEC-046. Release R1, from the single-seller launch (chat part C5).
@@ -9292,13 +9297,18 @@ paths:
         picture of a sent photo, as a message's `thumb_url` and `full_url` name it. On every request,
         whatever the browser has in its cache, in this order: the caller with a point of
         `chat_photo_view` (429; 06 §9.1), a browser that is not known with one of `chat_guest_ip`;
-        401 `UNAUTHENTICATED` with neither a signed-in user nor a known guest browser; the photo, held
+        401 `UNAUTHENTICATED` with neither a signed-in user nor a known guest browser; the query: any
+        query parameter is 400 `INVALID_QUERY_PARAMETER`; the photo, held
         by a message, in this conversation, and the conversation the caller's own (07 §4.6), all in
         one statement, else 404 `NOT_FOUND` with the body of an unknown ID; then `If-None-Match`: the
-        picture's own `ETag` is 304, with no storage call. Otherwise the private copy is read and
-        answered: 404 when it is gone, 503 `PROVIDER_UNAVAILABLE` when storage does not answer. A
-        refused request is never a 304. A photo that is not sent opens for nobody, its sender
-        included.
+        picture's own `ETag` is 304, with no storage call. The comparison is weak, so a `W/` tag
+        matches too, and a comma-separated list matches when one of its tags does; `*` matches
+        nothing, and the picture is answered with 200. Otherwise the private copy is read and
+        answered: 404 when it is gone, 503 `PROVIDER_UNAVAILABLE` when storage does not answer; a
+        request with the `ETag` gets its 304 all the same, since that asks no storage. A refused
+        request is never a 304. A photo that is not sent opens for nobody, its sender included.
+        Its one 403 is `ACCOUNT_SUSPENDED`, for a signed-in account that may no longer sign in (06
+        §4.2), as on every route.
         200 and 304 carry `Cache-Control: private, no-cache` and the `ETag`, the one exception to
         `private, no-store` (03 §12.5, 06 §3.8); every other answer carries `private, no-store`. No
         answer names an object key or a storage address. No side effects and no cookie; it answers
@@ -9332,6 +9342,7 @@ paths:
             X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
             Cache-Control: { $ref: '#/components/headers/ChatPhotoCacheControl' }
             ETag: { $ref: '#/components/headers/ChatPhotoETag' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -9630,7 +9641,8 @@ paths:
       summary: Start the upload of a photo, for the shop (proposed)
       description: |
         Proposed (06 §13.8 "Photos"; chat part C5); waits for the product owner's approval. As
-        `createChatPhoto`, for the shop's side. Actor: `shop.messages.reply` (proposed); the status
+        `createChatPhoto`, for the shop's side. Actor: `shop.messages.reply` (proposed), so a
+        `catalog_editor` or a `viewer` gets 403 `FORBIDDEN`; the status
         gate `messages_reply`: the shop must be `active`, else 403 `SHOP_NOT_ACTIVE` (07 §4.4). Then
         the chat switch (503 "Chat is paused."), the query (400), the body (422), the conversation,
         one of the shop's, else 404 `NOT_FOUND` with the body of an unknown ID (T-SEC-001), and
@@ -9694,8 +9706,11 @@ paths:
         Proposed (06 §13.8 "Photos"; chat part C5); waits for the product owner's approval. As
         `getChatPhoto`, for a photo of the shop's side in one of the shop's conversations, else 404
         `NOT_FOUND` with the body of an unknown ID (T-SEC-001). Actor: `shop.messages.reply`
-        (proposed); the gate `messages_view`, so it answers while the shop is `suspended`, and while
-        `chat_enabled` (proposed) is off. No side effects. Charged to `api_user` (06 §9.1).
+        (proposed), so a `catalog_editor` or a `viewer` gets 403 `FORBIDDEN`; the gate
+        `messages_view`, so it answers while the shop is `suspended`, and while `chat_enabled`
+        (proposed) is off, and is 403 `SHOP_NOT_ACTIVE` for a `closed` shop, or for a member other
+        than the owner while it is `pending_review` or `rejected` (07 §4.4). No side effects.
+        Charged to `api_user` (06 §9.1).
         T-SHOP-021, T-SEC-001. Release R1, from the single-seller launch (chat part C5).
       x-release: R1 (R1-S chat part C5)
       x-proposed: true
@@ -9741,7 +9756,8 @@ paths:
         Proposed (06 §13.8 "Photos"; chat part C5); waits for the product owner's approval. As
         `completeChatPhoto`, for a photo of the shop's side in one of the shop's conversations, else
         404 `NOT_FOUND` with the body of an unknown ID (T-SEC-001). Actor: `shop.messages.reply`
-        (proposed); the gate `messages_reply`, else 403 `SHOP_NOT_ACTIVE` (07 §4.4). Not ⚷ (06 §7.7).
+        (proposed), so a `catalog_editor` or a `viewer` gets 403 `FORBIDDEN`; the gate
+        `messages_reply`, else 403 `SHOP_NOT_ACTIVE` (07 §4.4). Not ⚷ (06 §7.7).
         Charged to `api_user` (06 §9.1). T-SHOP-021, T-MED-008, T-SEC-001, T-SEC-003. Release R1, from
         the single-seller launch (chat part C5).
       x-release: R1 (R1-S chat part C5)
@@ -9833,6 +9849,7 @@ paths:
             X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
             Cache-Control: { $ref: '#/components/headers/ChatPhotoCacheControl' }
             ETag: { $ref: '#/components/headers/ChatPhotoETag' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -10077,7 +10094,9 @@ components:
       required: false
       description: |
         The `ETag` of the picture that the browser still has (06 §13.8 "Photos", proposed). It
-        is looked at only after the caller may see the photo.
+        is looked at only after the caller may see the photo. It is compared weakly, so
+        `W/"<photo ID>-<size>"` matches too; a comma-separated list matches when one of its tags
+        does; `*` matches nothing, so the picture is answered with 200.
       schema: { type: string, maxLength: 200 }
     ShopId:
       name: shopId
@@ -15339,8 +15358,10 @@ components:
         The photos of a message (06 §13.8 "Photos", proposed, chat part C5), in the order they
         are shown; null or left out for none. No photo, more than 5 or one twice is 422 on
         `photo_ids`. Each must be of this conversation and the sender's side, not sent yet,
-        `ready` and not past its time (00 A-74); one that is not is 422 `photo_unavailable` on
-        `photo_ids.<index>`, whatever the cause, and nothing of the message is written.
+        `ready` and not past its time (00 A-74); each one that is not is 422 `photo_unavailable`
+        on its `photo_ids.<index>`, every failing index in request order, whatever the cause, and
+        nothing of the message is written. A start that would create a conversation refuses every
+        index (06 §13.8 "Order of checks on a start").
       minItems: 1
       maxItems: 5
       uniqueItems: true
@@ -16549,3 +16570,14 @@ components:
 #     and `body` may be null beside a photo; `photo_unavailable` is a new 422 item code and no
 #     problem code. Both message schemas gain `photo_count` and `photos`, and both conversation
 #     schemas `last_message_photo_count`.
+# 103. Chat part C5, photos, after the review of its documents (2026-12-21; 06 note 123):
+#     `startConversation` numbers its checks as 06 §13.8 "Order of checks on a start" does, the
+#     photos after the item and the 422 `required` on `guest` and before the two start limits;
+#     a start that would create a conversation refuses every index, and `sendMessage` and
+#     `ChatPhotoIds` name every failing index in request order. Both views answer 400 for a
+#     query string, before the statement that finds the photo, and `IfNoneMatch` says how a tag
+#     is compared (weakly, a list, `*` matching nothing); a copy gone from storage is 404 only
+#     without the `ETag`. The 403 of `getChatPhoto` and `viewChatPhoto` is kept: it is
+#     `ACCOUNT_SUSPENDED`, which their descriptions now name. The shop's three other photo
+#     operations name the 403 `FORBIDDEN` of a `catalog_editor` or a `viewer`, and
+#     `getShopChatPhoto` the `SHOP_NOT_ACTIVE` of its gate.
