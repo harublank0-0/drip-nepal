@@ -6,7 +6,7 @@ import { keepChatPhotos, releaseChatPhotos } from '#modules/media/actions/privat
 import { chatCopyKey } from '#modules/media/domain/media_keys'
 import { withTx } from '#modules/platform/tx'
 import { purgeOwnerShop, waitForLockWaiter } from '#tests/support/concurrency'
-import { insertChatImage } from '#tests/support/schema_rows'
+import { chatImageValues } from '#tests/support/schema_rows'
 import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
 
 /*
@@ -34,19 +34,22 @@ async function photos(count: number) {
   made = shop
   // PostgreSQL orders UUIDs by their bytes, which is the order of their lower-case text.
   const ids = Array.from({ length: count }, () => randomUUID()).sort()
-  for (const id of [...ids].reverse()) {
-    await insertChatImage(shop.shopId, {
-      id,
-      status: 'ready',
-      original_key: chatCopyKey(shop.shopId, id, 'full'),
-      upload_etag: '"e"',
-      upload_bytes: 2048,
-      sha256: Buffer.alloc(32),
-      processed_at: db.raw('now()'),
-      width: 1200,
-      height: 900,
-    })
-  }
+  // One statement, so one backend writes them one after the other, in the order of the list.
+  await db.table('media_assets').multiInsert(
+    [...ids].reverse().map((id) =>
+      chatImageValues(shop.shopId, {
+        id,
+        status: 'ready',
+        original_key: chatCopyKey(shop.shopId, id, 'full'),
+        upload_etag: '"e"',
+        upload_bytes: 2048,
+        sha256: Buffer.alloc(32),
+        processed_at: db.raw('now()'),
+        width: 1200,
+        height: 900,
+      })
+    )
+  )
   return { shopId: shop.shopId, ids }
 }
 

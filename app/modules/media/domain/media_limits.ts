@@ -43,13 +43,16 @@ export const CHAT_PHOTO_SIDES: Record<ChatPhotoSize, number> = {
 }
 
 /*
- * The most that `readChatPhoto` reads of one stored copy: 4 MiB, far below the
- * 10 MB an upload may be. A copy is a WebP of at most 1,600 × 1,600 pixels at
- * quality 82. The unit test of T-MED-008 writes the worst case, a picture of
- * pure noise, through the codec and keeps it under this, so the limit never
- * cuts a copy that the worker wrote.
+ * The most that `readChatPhoto` reads of one stored copy: 8 MiB, below the 10 MB
+ * an upload may be. A copy is a WebP of at most 1,600 × 1,600 pixels at quality
+ * 82, and the codec keeps an alpha channel, which WebP stores without loss. The
+ * largest copy measured for an upload of at most 10 MB, a picture of noise with
+ * four channels, is about 4.4 MB (a three-channel one is about 1.8 MB), so this
+ * leaves clear headroom above it. The unit test of T-MED-008 writes that worst
+ * case through the codec and keeps it under this, so the limit never cuts a copy
+ * that the worker wrote.
  */
-export const CHAT_PHOTO_COPY_MAX_BYTES = 4 * 1024 * 1024
+export const CHAT_PHOTO_COPY_MAX_BYTES = 8 * 1024 * 1024
 
 /*
  * How long a chat photo that no message holds stays [Assumption A-74]

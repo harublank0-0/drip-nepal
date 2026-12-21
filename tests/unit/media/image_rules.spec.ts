@@ -148,19 +148,24 @@ test.group('T-MED-008 the keys and sides of a chat photo', () => {
     assert.deepEqual(CHAT_PHOTO_SIDES, { thumb: 480, full: 1600 })
   })
 
-  // The worst case for WebP is a picture with no pattern at all, at the largest side.
+  /*
+   * The worst case for a copy is a picture with no pattern at all and an alpha channel: the codec
+   * keeps alpha and WebP stores it without loss, so noise in four channels is the largest copy of
+   * an upload of at most 10 MB (about 4.4 MB; in three channels about 1.8 MB).
+   */
   test('T-MED-008 the largest copy the codec writes is under the most that is read of one', async ({
     assert,
   }) => {
     const side = CHAT_PHOTO_SIDES.full
-    const noise = await sharp(randomBytes(side * side * 3), {
-      raw: { width: side, height: side, channels: 3 },
+    const noise = await sharp(randomBytes(side * side * 4), {
+      raw: { width: side, height: side, channels: 4 },
     })
       .png({ compressionLevel: 0 })
       .toBuffer()
     const [copy] = await sharpImageCodec.fit(noise, [side])
     const written = await sharp(copy).metadata()
-    assert.deepInclude(written, { format: 'webp', width: side, height: side })
+    assert.deepInclude(written, { format: 'webp', width: side, height: side, hasAlpha: true })
+    assert.isAbove(copy.length, 2 * 1024 * 1024, 'it is noise, not a picture that compresses')
     assert.isBelow(copy.length, CHAT_PHOTO_COPY_MAX_BYTES)
   }).timeout(30_000)
 })
