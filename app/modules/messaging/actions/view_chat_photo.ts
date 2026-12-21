@@ -47,6 +47,8 @@ export type ChatPhotoView =
   | { kind: 'not_modified'; etag: string }
   | { kind: 'picture'; etag: string; bytes: Buffer }
 
+// The route's `{size}` matcher lets only these two words through, so this check cannot be reached by
+// a request; it is defence in depth, and the guard of `readChatPhoto` is the other one.
 const isChatPhotoSize = (size: string): size is ChatPhotoSize =>
   (CHAT_PHOTO_SIZES as readonly string[]).includes(size)
 

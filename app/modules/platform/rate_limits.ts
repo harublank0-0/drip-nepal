@@ -358,14 +358,15 @@ export const IP_LIMIT_OPERATIONS: ReadonlyMap<string, RateLimitName> = new Map<
 ])
 
 /*
- * The writes whose own per-user row of docs/06 §9.1 is charged by the API
+ * The operations whose own per-user row of docs/06 §9.1 is charged by the API
  * limits middleware, before the route's middleware, the controller and the validator, so a
  * refused call (403, 404, 422, 428) takes a point too and a loop of them
  * meets 429 (R1-S part 1b review). Each is also in `OWN_LIMIT_OPERATIONS`,
- * so `api_user` never charges it. `updateMe`'s `profile_update` joined
- * `shop_profile_update` here on 2026-12-07 (06 note 88), after being taken
- * inside its action, after the validator (06 note 64). The two chat photo views joined with chat
- * part C5: a signed-in reader takes `chat_photo_view` here and no `api_user`; a guest, who has no
+ * so `api_user` never charges it. Two writes were here first: `updateShopProfile`'s
+ * `shop_profile_update`, and `updateMe`'s `profile_update`, which joined
+ * on 2026-12-07 (06 note 88) after being taken inside its action, after the
+ * validator (06 note 64). The two chat photo views joined with chat part C5, and they are reads:
+ * a signed-in reader takes `chat_photo_view` here and no `api_user`, and a guest, who has no
  * user, takes it in the controller (`admitChatCaller`).
  */
 export const USER_LIMIT_OPERATIONS: ReadonlyMap<string, RateLimitName> = new Map([

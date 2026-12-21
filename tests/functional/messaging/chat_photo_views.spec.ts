@@ -10,6 +10,7 @@ import db from '@adonisjs/lucid/services/db'
 import User from '#models/user'
 import { ProviderUnavailableError } from '#exceptions/provider_errors'
 import { SESSION_KEYS, startSession } from '#controllers/support/session'
+import { adoptGuestConversations } from '#modules/messaging/actions/adopt_guest_conversations'
 import { chatTokenHash, newChatToken } from '#modules/messaging/queries'
 import { CHAT_PHOTO_SIZES, type ChatPhotoSize } from '#modules/media/queries'
 import { clientNetwork, rateLimiter, rateLimitKey } from '#modules/platform/rate_limits'
@@ -45,6 +46,7 @@ import { call, customer, forgetMade, setSetting, visitor } from '#tests/support/
 import { signIn, statusOf } from '#tests/support/courier_http'
 import { randomIPv4, type Guest } from '#tests/support/identity'
 import { captureLogs, writtenAs } from '#tests/support/logs'
+import { useJobBoss } from '#tests/support/jobs'
 import { fakeObjectStorage, type MemoryObjectStorage } from '#tests/support/object_storage'
 import { accountChat, insertUser } from '#tests/support/schema_rows'
 import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
@@ -63,33 +65,42 @@ import { readyAsset } from '#tests/support/storefront_products'
  *   `shop.messages.reply` (the owner, a manager, an order fulfiller), a photo of either side; the
  *   shop `suspended` in both modes and chat off included. The bytes are the private copy's,
  *   `image/webp`; a 304 asks no storage; a view writes nothing, leaves the guest's `last_seen_at`
- *   and the seller's `seller_seen_at` alone and sets no chat cookie.
- * - T-SEC-049, who does not (404 with the body of an unknown ID, nothing read): another account,
+ *   and the seller's `seller_seen_at` alone and sets, renews or clears no `dn_chat` cookie (the
+ *   session's own cookie rides every answer, as it does on any route).
+ * - T-SEC-049, who does not (404 with the body of an unknown ID, nothing read, nothing written):
+ *   another account,
  *   another guest browser, another shop's owner under their own slug and under the chat's, the
  *   browser that started the chat after another one took it over, every guest browser once the
  *   chat moved into an account, a browser whose link has run out, the photo under another
  *   conversation (the reader's own too), a photo not sent yet (for its side too), one removed by
- *   hand, a product image's ID and an unknown one.
- * - T-SEC-049, the caller and the order of the checks: 401 for no cookie, a made-up one, a
- *   malformed one and one after `closeGuestChats`, with no cookie set; the limit before the 401;
- *   the 401 before the query (400), the query before the lookup (400 for a photo the caller may
- *   see and for one they may not); 403 for a `catalog_editor` and a `viewer` before any lookup, for
- *   a `closed` shop and for a suspended account; a `{size}` that is not `thumb` or `full` is 404.
+ *   hand, a product image's ID and an unknown one. The take-over is made by a real `sendMessage` of
+ *   the browser that has verified the email, and the move into an account by the real
+ *   `adoptGuestConversations`, not by an `UPDATE`.
+ * - T-SEC-049, the caller and the order of the checks: 401 for no `dn_chat` cookie, a made-up one, a
+ *   malformed one and one after `closeGuestChats`, with no `dn_chat` cookie set, renewed or cleared;
+ *   the limit before the 401; the 401 before the query (400), the query before the lookup (400 for a
+ *   photo the caller may see and for one they may not); 403 for a `catalog_editor` and a `viewer`
+ *   before any lookup, for a `closed` shop and for a suspended account; a `{size}` that is not
+ *   `thumb` or `full` is 404.
  * - T-SEC-049, the tag: a weak tag and a list that holds it get 304, `*` and another tag get 200;
  *   a copy that is gone is 404 without the tag and 304 with it; a store that does not answer is
  *   503, and a 304 asks it nothing.
  * - T-SEC-049, the limit: a signed-in reader, a known guest browser and a member take a point of
  *   `chat_photo_view` a view (a 304 and a refusal too) and none of `api_user`, `chat_guest` or
  *   `chat_guest_ip`; a browser that is not known takes `chat_guest_ip`; the 601st view in a minute is
- *   429, ahead of every other check.
+ *   429, ahead of every other check. Every refusal, in each of these groups, is asked between two
+ *   snapshots of the tables a view could write (`snapshot()`), which must be equal.
  * - T-SEC-049, no key: no answer, header or log line holds an object key or a storage address.
- * - T-API-014: 200 and 304 carry `private, no-cache` and the `ETag`; a refusal and every other
- *   answer stay `no-store`; nothing under `app/controllers` but `chat_photo_http.ts` names
- *   `Cache-Control`.
+ * - T-API-014: 200 and 304 carry `private, no-cache` and the `ETag`; a refusal of the two views is
+ *   exactly the problem handler's `no-store` (06 §5.1) and every other answer of the API
+ *   `private, no-store`; the files of `app/` and `start/` that set `Cache-Control` are exactly the
+ *   ones listed in the last test, so a new setter fails it.
  *
  * The limiter store commits on its own connection, so each test deletes the keys it made
  * (`forgetMade`, `forgetChatGuests`, `forgetViews`; docs/10 §3.3).
  */
+
+const CHATS = '/api/v1/conversations'
 
 type OpenOptions = {
   // Sent as `If-None-Match`.
@@ -307,6 +318,10 @@ type World = { storage: MemoryObjectStorage }
 // The fake object store, chat on, and the limiter keys deleted after each test.
 function useWorld(group: Group): World {
   const world = {} as World
+  // A send queues the check of a reply email.
+  group.setup(async () => {
+    await useJobBoss()
+  })
   group.each.setup(async () => {
     await setSetting('chat_enabled', true)
     resetChatEnabledCache()
@@ -386,16 +401,32 @@ function assertNotModified(
   assert.lengthOf(chatCookies({ headers: viewed.headers }), 0, `${label}: no chat cookie`)
 }
 
-// A refusal is a problem that is never cached, never a 304, with no tag and no chat cookie.
+/*
+ * A refusal is a problem that is never cached, never a 304, with no tag and no `dn_chat` cookie set,
+ * renewed or cleared. Its `Cache-Control` is exactly the problem handler's `no-store` (06 §5.1), the
+ * one every API refusal has, and never a word of the picture's own.
+ */
 function assertRefusal(assert: Assert, viewed: Viewed, status: number, code: string, label = '') {
   assert.equal(viewed.status, status, `${label}: ${viewed.body.toString('utf8').slice(0, 200)}`)
   assert.equal(viewed.headers.get('content-type'), 'application/problem+json; charset=utf-8', label)
   const cache = viewed.headers.get('cache-control') ?? ''
-  assert.include(cache, 'no-store', label)
+  assert.equal(cache, 'no-store', label)
   for (const word of ['no-cache', 'max-age', 'public']) assert.notInclude(cache, word, label)
   assert.isNull(viewed.headers.get('etag'), label)
   assert.lengthOf(chatCookies({ headers: viewed.headers }), 0, `${label}: no chat cookie`)
   assert.equal((JSON.parse(viewed.body.toString('utf8')) as { code: string }).code, code, label)
+}
+
+/*
+ * Runs `run`, which asks for refusals, between two snapshots of the tables a view could write, and
+ * fails when they differ: a refused view, like an opened one, writes nothing. The fixtures of the
+ * test are made before, and anything the test itself changes goes outside.
+ */
+async function writingNothing<T>(assert: Assert, label: string, run: () => Promise<T>): Promise<T> {
+  const before = await snapshot()
+  const result = await run()
+  assert.deepEqual(await snapshot(), before, `${label}: nothing was written`)
+  return result
 }
 
 // The body of an unknown ID, which every refusal of a photo the caller may not open must equal.
@@ -407,7 +438,7 @@ async function unknownBody(assert: Assert, reader: Reader) {
 
 /*
  * The photo is closed to `reader`: both sizes, with the exact address and with the tag, are 404 with
- * the body of an unknown ID, never a 304, with nothing read from the store.
+ * the body of an unknown ID, never a 304, with nothing read from the store and nothing written.
  */
 async function assertClosed(
   assert: Assert,
@@ -417,16 +448,18 @@ async function assertClosed(
   label: string,
   options: Omit<OpenOptions, 'etag'> = {}
 ) {
-  const baseline = await unknownBody(assert, reader)
   const reads = world.storage.reads.length
-  for (const size of CHAT_PHOTO_SIZES) {
-    for (const etag of [undefined, etagOf(photoId, size)]) {
-      const text = `${label}, ${size}, ${etag ? 'with the tag' : 'exact'}`
-      const viewed = await reader.open(photoId, size, { ...options, etag })
-      assertRefusal(assert, viewed, 404, 'NOT_FOUND', text)
-      assert.deepEqual(problemOf(viewed), baseline, `${text}: the body of an unknown ID`)
+  await writingNothing(assert, label, async () => {
+    const baseline = await unknownBody(assert, reader)
+    for (const size of CHAT_PHOTO_SIZES) {
+      for (const etag of [undefined, etagOf(photoId, size)]) {
+        const text = `${label}, ${size}, ${etag ? 'with the tag' : 'exact'}`
+        const viewed = await reader.open(photoId, size, { ...options, etag })
+        assertRefusal(assert, viewed, 404, 'NOT_FOUND', text)
+        assert.deepEqual(problemOf(viewed), baseline, `${text}: the body of an unknown ID`)
+      }
     }
-  }
+  })
   assert.lengthOf(world.storage.reads, reads, `${label}: nothing was read from the store`)
 }
 
@@ -623,8 +656,21 @@ test.group('T-SEC-049 who opens a photo', (group) => {
       'thumb',
       'before: the email'
     )
-    // The take-over of docs/07 §4.6: the browser that proved the email becomes the starter.
-    await db.from('conversations').where('id', chat.id).update({ started_visitor_id: second.id })
+    // The take-over of docs/07 §4.6, made by the real send: the browser that has proved the email
+    // writes in the chat, and the chat becomes its own in the same step.
+    const sent = await callWith(
+      second.client,
+      second.token,
+      'POST',
+      `${CHATS}/${chat.id}/messages`,
+      {
+        client_message_id: randomUUID(),
+        body: 'Yes, this is my chat.',
+      }
+    )
+    assert.equal(sent.status, 201, sent.text)
+    const taken = await db.from('conversations').where('id', chat.id).firstOrFail()
+    assert.equal(taken.started_visitor_id, second.id, 'the send took the chat over')
 
     await assertClosed(assert, asFirst, photo.id, world, 'the browser that started it')
     assertPicture(assert, await asSecond.open(photo.id, 'full'), photo, 'full', 'after: the taker')
@@ -634,11 +680,12 @@ test.group('T-SEC-049 who opens a photo', (group) => {
     assert,
   }) => {
     const shop = await createOwnerShop()
-    const email = `moved-${randomUUID()}@example.com`
+    // The account's verified address is the chats' address, which is what the move looks for.
+    const { user, client } = await customer()
+    const email = user.email
     const starter = await chatGuest()
     const verified = await chatGuest({ verified_email: email, verified_at: db.raw('now()') })
     const linked = await chatGuest()
-    const { user, client } = await customer()
     const chat = await guestChat(shop.shopId, {
       started_visitor_id: starter.id,
       guest_email: email,
@@ -680,15 +727,12 @@ test.group('T-SEC-049 who opens a photo', (group) => {
       )
     }
 
-    // As chat part C3 moves it: the account in, every guest column and the browser out.
-    await db.from('conversations').where('id', chat.id).update({
-      customer_user_id: user.id,
-      guest_name: null,
-      guest_email: null,
-      started_visitor_id: null,
-      guest_age_confirmed_at: null,
-      guest_notice_version: null,
-    })
+    // The move of chat part C3, made by the real action that a sign-in and a confirmation call.
+    assert.deepEqual(await adoptGuestConversations(user.id), { moved: 1 })
+    const moved = await db.from('conversations').where('id', chat.id).firstOrFail()
+    assert.equal(moved.customer_user_id, user.id)
+    assert.isNull(moved.started_visitor_id)
+    assert.isNull(moved.guest_email)
 
     for (const guest of guests) {
       await assertClosed(assert, guest, photo.id, world, `${guest.name} after the move`)
@@ -796,7 +840,7 @@ test.group('T-SEC-049 who opens a photo', (group) => {
 test.group('T-SEC-049 the caller, and the order of the checks', (group) => {
   const world = useWorld(group)
 
-  test('T-SEC-049 no cookie, a made-up one and a malformed one are 401 with no cookie set, each taking a point of chat_guest_ip and none of chat_photo_view', async ({
+  test('T-SEC-049 no cookie, a made-up one and a malformed one are 401 with no dn_chat cookie set, renewed or cleared, each taking a point of chat_guest_ip and none of chat_photo_view, and writing nothing', async ({
     assert,
   }) => {
     const owner = await guestReader()
@@ -809,20 +853,22 @@ test.group('T-SEC-049 the caller, and the order of the checks', (group) => {
     const path = owner.address(photo.id, 'thumb')
 
     let points = 0
-    for (const token of [null, madeUp, 'not-a-token', '']) {
-      for (const etag of [undefined, etagOf(photo.id, 'thumb')]) {
-        const viewed = await openPicture(nobody, path, { token, etag })
-        assertRefusal(assert, viewed, 401, 'UNAUTHENTICATED', `${token}: ${etag ?? 'exact'}`)
-        points += 1
-        assert.equal(await pointsOf('chat_guest_ip', network), points)
+    await writingNothing(assert, 'the 401', async () => {
+      for (const token of [null, madeUp, 'not-a-token', '']) {
+        for (const etag of [undefined, etagOf(photo.id, 'thumb')]) {
+          const viewed = await openPicture(nobody, path, { token, etag })
+          assertRefusal(assert, viewed, 401, 'UNAUTHENTICATED', `${token}: ${etag ?? 'exact'}`)
+          points += 1
+          assert.equal(await pointsOf('chat_guest_ip', network), points)
+        }
       }
-    }
+    })
     assert.isNull(await pointsOf('chat_photo_view', madeUpHex))
     assert.isNull(await pointsOf('chat_guest', madeUpHex))
     assert.lengthOf(world.storage.reads, 0)
   })
 
-  test('T-SEC-049 after closeGuestChats the old cookie is 401 on every address of the photo, exact and with its tag, and takes a point of chat_guest_ip', async ({
+  test('T-SEC-049 after closeGuestChats the old dn_chat cookie is 401 on every address of the photo, exact and with its tag, and takes a point of chat_guest_ip', async ({
     assert,
   }) => {
     const reader = await guestReader()
@@ -839,12 +885,15 @@ test.group('T-SEC-049 the caller, and the order of the checks', (group) => {
     const network = clientNetwork(reader.client.ip)
     assert.isNull(await pointsOf('chat_guest_ip', network), 'the close took a point of chat_guest')
 
-    for (const size of CHAT_PHOTO_SIZES) {
-      for (const etag of [undefined, etagOf(photo.id, size)]) {
-        const viewed = await reader.open(photo.id, size, { etag })
-        assertRefusal(assert, viewed, 401, 'UNAUTHENTICATED', `${size}: ${etag ?? 'exact'}`)
+    // The close itself deleted the browser's row; what the views do after it is nothing.
+    await writingNothing(assert, 'the 401 after the close', async () => {
+      for (const size of CHAT_PHOTO_SIZES) {
+        for (const etag of [undefined, etagOf(photo.id, size)]) {
+          const viewed = await reader.open(photo.id, size, { etag })
+          assertRefusal(assert, viewed, 401, 'UNAUTHENTICATED', `${size}: ${etag ?? 'exact'}`)
+        }
       }
-    }
+    })
     assert.equal(await pointsOf('chat_guest_ip', network), 4)
     assert.lengthOf(world.storage.reads, 1, 'only the view before the close read a copy')
   })
@@ -884,25 +933,27 @@ test.group('T-SEC-049 the caller, and the order of the checks', (group) => {
     const ipKey = rateLimitKey('chat_guest_ip', clientNetwork(nobody.ip))
     await rateLimiter('chat_guest_ip').set(ipKey, 59, '1 minute')
     const path = owner.address(photo.id, 'thumb')
-    assertRefusal(
-      assert,
-      await openPicture(nobody, path, { token: null }),
-      401,
-      'UNAUTHENTICATED',
-      'the 60th'
-    )
-    for (const token of [null, newChatToken()]) {
-      const refused = await openPicture(nobody, `${path}?x=1`, { token })
-      assertRefusal(assert, refused, 429, 'RATE_LIMITED', 'past the limit')
-      assert.isNotNull(refused.headers.get('retry-after'))
-    }
+    await writingNothing(assert, 'the 401 and the 429', async () => {
+      assertRefusal(
+        assert,
+        await openPicture(nobody, path, { token: null }),
+        401,
+        'UNAUTHENTICATED',
+        'the 60th'
+      )
+      for (const token of [null, newChatToken()]) {
+        const refused = await openPicture(nobody, `${path}?x=1`, { token })
+        assertRefusal(assert, refused, 429, 'RATE_LIMITED', 'past the limit')
+        assert.isNotNull(refused.headers.get('retry-after'))
+      }
 
-    const key = rateLimitKey('chat_photo_view', owner.limitKey)
-    await rateLimiter('chat_photo_view').set(key, 599, '1 minute')
-    assertPicture(assert, await owner.open(photo.id, 'thumb'), photo, 'thumb', 'the 600th')
-    const refused = await owner.open(photo.id, 'thumb', { query: '?x=1' })
-    assertRefusal(assert, refused, 429, 'RATE_LIMITED', 'the 601st, with a query')
-    assert.isNotNull(refused.headers.get('retry-after'))
+      const key = rateLimitKey('chat_photo_view', owner.limitKey)
+      await rateLimiter('chat_photo_view').set(key, 599, '1 minute')
+      assertPicture(assert, await owner.open(photo.id, 'thumb'), photo, 'thumb', 'the 600th')
+      const refused = await owner.open(photo.id, 'thumb', { query: '?x=1' })
+      assertRefusal(assert, refused, 429, 'RATE_LIMITED', 'the 601st, with a query')
+      assert.isNotNull(refused.headers.get('retry-after'))
+    })
   })
 
   for (const { name, make } of READERS) {
@@ -913,27 +964,29 @@ test.group('T-SEC-049 the caller, and the order of the checks', (group) => {
       const photo = await sentPhoto(world.storage, reader.chat, 'customer')
       const network = clientNetwork(reader.client.ip)
 
-      assert.equal(await statusOf(reader.open(photo.id, 'thumb')), 200)
-      assert.equal(
-        await statusOf(reader.open(photo.id, 'thumb', { etag: etagOf(photo.id, 'thumb') })),
-        304
-      )
-      assert.equal(await statusOf(reader.open(randomUUID(), 'thumb')), 404)
-      assert.equal(await pointsOf('chat_photo_view', reader.limitKey), 3)
-      assert.isNull(await pointsOf('api_user', reader.limitKey))
-      assert.isNull(await pointsOf('chat_guest', reader.limitKey))
-      assert.isNull(await pointsOf('chat_guest_ip', network))
+      await writingNothing(assert, reader.name, async () => {
+        assert.equal(await statusOf(reader.open(photo.id, 'thumb')), 200)
+        assert.equal(
+          await statusOf(reader.open(photo.id, 'thumb', { etag: etagOf(photo.id, 'thumb') })),
+          304
+        )
+        assert.equal(await statusOf(reader.open(randomUUID(), 'thumb')), 404)
+        assert.equal(await pointsOf('chat_photo_view', reader.limitKey), 3)
+        assert.isNull(await pointsOf('api_user', reader.limitKey))
+        assert.isNull(await pointsOf('chat_guest', reader.limitKey))
+        assert.isNull(await pointsOf('chat_guest_ip', network))
 
-      // 599 taken: the 600th passes, as a 304 does, and the 601st is refused, whatever it asks.
-      const key = rateLimitKey('chat_photo_view', reader.limitKey)
-      await rateLimiter('chat_photo_view').set(key, 599, '1 minute')
-      const last = await reader.open(photo.id, 'full', { etag: etagOf(photo.id, 'full') })
-      assertNotModified(assert, last, photo, 'full', 'the 600th')
-      for (const options of [{}, { etag: etagOf(photo.id, 'full') }, { query: '?x=1' }]) {
-        const refused = await reader.open(photo.id, 'full', options)
-        assertRefusal(assert, refused, 429, 'RATE_LIMITED', 'the 601st')
-        assert.isNotNull(refused.headers.get('retry-after'))
-      }
+        // 599 taken: the 600th passes, as a 304 does, and the 601st is refused, whatever it asks.
+        const key = rateLimitKey('chat_photo_view', reader.limitKey)
+        await rateLimiter('chat_photo_view').set(key, 599, '1 minute')
+        const last = await reader.open(photo.id, 'full', { etag: etagOf(photo.id, 'full') })
+        assertNotModified(assert, last, photo, 'full', 'the 600th')
+        for (const options of [{}, { etag: etagOf(photo.id, 'full') }, { query: '?x=1' }]) {
+          const refused = await reader.open(photo.id, 'full', options)
+          assertRefusal(assert, refused, 429, 'RATE_LIMITED', 'the 601st')
+          assert.isNotNull(refused.headers.get('retry-after'))
+        }
+      })
       assert.lengthOf(world.storage.reads, 1, 'only the first view read a copy')
     })
   }
@@ -945,17 +998,19 @@ test.group('T-SEC-049 the caller, and the order of the checks', (group) => {
       const reader = await make()
       const photo = await sentPhoto(world.storage, reader.chat, 'customer')
       const foreign = await someoneElsesPhoto(world)
-      for (const query of ['?v=1', '?size=full', '?a=1&a=2', '?cursor=']) {
-        const seen = await reader.open(photo.id, 'thumb', {
-          query,
-          etag: etagOf(photo.id, 'thumb'),
-        })
-        const unseen = await reader.open(foreign.id, 'thumb', { query })
-        const unknown = await reader.open(randomUUID(), 'full', { query })
-        for (const viewed of [seen, unseen, unknown]) {
-          assertRefusal(assert, viewed, 400, 'INVALID_QUERY_PARAMETER', `${name}: ${query}`)
+      await writingNothing(assert, `${name}: the 400`, async () => {
+        for (const query of ['?v=1', '?size=full', '?a=1&a=2', '?cursor=']) {
+          const seen = await reader.open(photo.id, 'thumb', {
+            query,
+            etag: etagOf(photo.id, 'thumb'),
+          })
+          const unseen = await reader.open(foreign.id, 'thumb', { query })
+          const unknown = await reader.open(randomUUID(), 'full', { query })
+          for (const viewed of [seen, unseen, unknown]) {
+            assertRefusal(assert, viewed, 400, 'INVALID_QUERY_PARAMETER', `${name}: ${query}`)
+          }
         }
-      }
+      })
     }
     assert.lengthOf(world.storage.reads, 0, 'a query reads nothing')
 
@@ -963,10 +1018,12 @@ test.group('T-SEC-049 the caller, and the order of the checks', (group) => {
     const nobody = await visitor()
     const owner = await guestReader()
     const photo = await sentPhoto(world.storage, owner.chat, 'customer')
-    const refused = await openPicture(nobody, `${owner.address(photo.id, 'thumb')}?v=1`, {
-      token: null,
+    await writingNothing(assert, 'nobody, with a query', async () => {
+      const refused = await openPicture(nobody, `${owner.address(photo.id, 'thumb')}?v=1`, {
+        token: null,
+      })
+      assertRefusal(assert, refused, 401, 'UNAUTHENTICATED', 'nobody, with a query')
     })
-    assertRefusal(assert, refused, 401, 'UNAUTHENTICATED', 'nobody, with a query')
   })
 
   test('T-SEC-049 a catalog_editor and a viewer are 403 before any lookup, for a photo, an unknown ID and another shop’s, and take their point', async ({
@@ -976,32 +1033,34 @@ test.group('T-SEC-049 the caller, and the order of the checks', (group) => {
       const reader = await memberReader(role)
       const photo = await sentPhoto(world.storage, reader.chat, 'customer')
       const foreign = await someoneElsesPhoto(world)
-      for (const [label, id, conversationId] of [
-        ['its own photo', photo.id, undefined],
-        ['another shop’s photo', foreign.id, foreign.conversationId],
-        ['an unknown ID', randomUUID(), randomUUID()],
-      ] as const) {
-        for (const etag of [undefined, etagOf(id, 'thumb')]) {
-          const viewed = await reader.open(id, 'thumb', { conversationId, etag })
-          assertRefusal(assert, viewed, 403, 'FORBIDDEN', `${role}: ${label}`)
-          assert.notInclude(viewed.body.toString('utf8'), id, `${role}: names no ID`)
+      await writingNothing(assert, `${role}: the 403 and the 429`, async () => {
+        for (const [label, id, conversationId] of [
+          ['its own photo', photo.id, undefined],
+          ['another shop’s photo', foreign.id, foreign.conversationId],
+          ['an unknown ID', randomUUID(), randomUUID()],
+        ] as const) {
+          for (const etag of [undefined, etagOf(id, 'thumb')]) {
+            const viewed = await reader.open(id, 'thumb', { conversationId, etag })
+            assertRefusal(assert, viewed, 403, 'FORBIDDEN', `${role}: ${label}`)
+            assert.notInclude(viewed.body.toString('utf8'), id, `${role}: names no ID`)
+          }
         }
-      }
-      assert.equal(await pointsOf('chat_photo_view', reader.limitKey), 6)
+        assert.equal(await pointsOf('chat_photo_view', reader.limitKey), 6)
 
-      // At the limit the 429 comes before the 403.
-      await rateLimiter('chat_photo_view').set(
-        rateLimitKey('chat_photo_view', reader.limitKey),
-        600,
-        '1 minute'
-      )
-      assertRefusal(
-        assert,
-        await reader.open(photo.id, 'thumb'),
-        429,
-        'RATE_LIMITED',
-        `${role} at its limit`
-      )
+        // At the limit the 429 comes before the 403.
+        await rateLimiter('chat_photo_view').set(
+          rateLimitKey('chat_photo_view', reader.limitKey),
+          600,
+          '1 minute'
+        )
+        assertRefusal(
+          assert,
+          await reader.open(photo.id, 'thumb'),
+          429,
+          'RATE_LIMITED',
+          `${role} at its limit`
+        )
+      })
     }
     assert.lengthOf(world.storage.reads, 0)
   })
@@ -1013,21 +1072,25 @@ test.group('T-SEC-049 the caller, and the order of the checks', (group) => {
     const photo = await sentPhoto(world.storage, member.chat, 'customer')
     const path = member.address(photo.id, 'thumb')
 
-    const nobody = await openPicture({ browser: testBrowser(), ip: randomIPv4() }, path)
-    assertRefusal(assert, nobody, 401, 'UNAUTHENTICATED', 'no session')
-
     const stranger = await memberReader('owner')
-    const viaStranger = await openPicture(stranger.client, path)
-    assertRefusal(assert, viaStranger, 404, 'NOT_FOUND', 'a user who is no member')
-
-    // A customer's session is no member's.
     const account = await accountReader()
-    const viaCustomer = await openPicture(account.client, path)
-    assertRefusal(assert, viaCustomer, 404, 'NOT_FOUND', 'a customer')
+    await writingNothing(assert, 'the shop’s refusals', async () => {
+      const nobody = await openPicture({ browser: testBrowser(), ip: randomIPv4() }, path)
+      assertRefusal(assert, nobody, 401, 'UNAUTHENTICATED', 'no session')
+
+      const viaStranger = await openPicture(stranger.client, path)
+      assertRefusal(assert, viaStranger, 404, 'NOT_FOUND', 'a user who is no member')
+
+      // A customer's session is no member's.
+      const viaCustomer = await openPicture(account.client, path)
+      assertRefusal(assert, viaCustomer, 404, 'NOT_FOUND', 'a customer')
+    })
 
     await setShopStatus(member.shopId, 'closed')
-    const closed = await member.open(photo.id, 'thumb')
-    assertRefusal(assert, closed, 403, 'SHOP_NOT_ACTIVE', 'a closed shop')
+    await writingNothing(assert, 'a closed shop', async () => {
+      const closed = await member.open(photo.id, 'thumb')
+      assertRefusal(assert, closed, 403, 'SHOP_NOT_ACTIVE', 'a closed shop')
+    })
     assert.lengthOf(world.storage.reads, 0)
   })
 
@@ -1038,7 +1101,9 @@ test.group('T-SEC-049 the caller, and the order of the checks', (group) => {
     const photo = await sentPhoto(world.storage, reader.chat, 'customer')
     await db.from('users').where('id', reader.limitKey).update({ status: 'suspended' })
 
-    const refused = await reader.open(photo.id, 'thumb')
+    const refused = await writingNothing(assert, 'a suspended account', () =>
+      reader.open(photo.id, 'thumb')
+    )
     assertRefusal(assert, refused, 403, 'ACCOUNT_SUSPENDED', 'a suspended account')
     assert.notInclude(refused.body.toString('utf8'), photo.id)
     assert.isNull(await pointsOf('chat_photo_view', reader.limitKey))
@@ -1051,19 +1116,21 @@ test.group('T-SEC-049 the caller, and the order of the checks', (group) => {
     for (const { make } of READERS) {
       const reader = await make()
       const photo = await sentPhoto(world.storage, reader.chat, 'customer')
-      for (const size of [
-        'original',
-        'medium',
-        'THUMB',
-        'Full',
-        'thumb.webp',
-        'thumb%2F',
-        '1',
-        'full/x',
-      ]) {
-        const viewed = await reader.open(photo.id, size, { etag: etagOf(photo.id, 'thumb') })
-        assertRefusal(assert, viewed, 404, 'NOT_FOUND', `${reader.name}: ${size}`)
-      }
+      await writingNothing(assert, `${reader.name}: the wrong sizes`, async () => {
+        for (const size of [
+          'original',
+          'medium',
+          'THUMB',
+          'Full',
+          'thumb.webp',
+          'thumb%2F',
+          '1',
+          'full/x',
+        ]) {
+          const viewed = await reader.open(photo.id, size, { etag: etagOf(photo.id, 'thumb') })
+          assertRefusal(assert, viewed, 404, 'NOT_FOUND', `${reader.name}: ${size}`)
+        }
+      })
       // The two sizes still open, so the refusals were the matcher's.
       assertPicture(assert, await reader.open(photo.id, 'thumb'), photo, 'thumb', reader.name)
     }
@@ -1279,33 +1346,40 @@ test.group('T-API-014 the one exception', (group) => {
         assert.equal(same.headers.get('cache-control'), 'private, no-cache', `${reader.name} 304`)
         assert.equal(same.headers.get('etag'), etagOf(photo.id, size))
       }
-      for (const [label, viewed, status] of [
-        ['a 404', await reader.open(randomUUID(), 'thumb'), 404],
-        ['a 400', await reader.open(photo.id, 'thumb', { query: '?v=1' }), 400],
-        ['a bad size', await reader.open(photo.id, 'original'), 404],
-      ] as const) {
+      const refused = await writingNothing(
+        assert,
+        `${reader.name}: the refusals`,
+        async () =>
+          [
+            ['a 404', await reader.open(randomUUID(), 'thumb'), 404],
+            ['a 400', await reader.open(photo.id, 'thumb', { query: '?v=1' }), 400],
+            ['a bad size', await reader.open(photo.id, 'original'), 404],
+          ] as const
+      )
+      for (const [label, viewed, status] of refused) {
         assert.equal(viewed.status, status, label)
-        assert.include(viewed.headers.get('cache-control') ?? '', 'no-store', label)
-        assert.notInclude(viewed.headers.get('cache-control') ?? '', 'no-cache', label)
+        // The problem handler's own value, 06 §5.1: nothing of the picture's.
+        assert.equal(viewed.headers.get('cache-control'), 'no-store', label)
       }
     }
 
     // The 401 and the 429 of the customer's view.
-    const nobody = await visitor()
-    const unauthenticated = await openPicture(nobody, account.address(randomUUID(), 'thumb'), {
-      token: null,
+    await writingNothing(assert, 'the 401 and the 429', async () => {
+      const nobody = await visitor()
+      const unauthenticated = await openPicture(nobody, account.address(randomUUID(), 'thumb'), {
+        token: null,
+      })
+      assert.equal(unauthenticated.status, 401)
+      assert.equal(unauthenticated.headers.get('cache-control'), 'no-store')
+      await rateLimiter('chat_photo_view').set(
+        rateLimitKey('chat_photo_view', account.limitKey),
+        600,
+        '1 minute'
+      )
+      const limited = await account.open(randomUUID(), 'thumb')
+      assert.equal(limited.status, 429)
+      assert.equal(limited.headers.get('cache-control'), 'no-store')
     })
-    assert.equal(unauthenticated.status, 401)
-    assert.include(unauthenticated.headers.get('cache-control') ?? '', 'no-store')
-    await rateLimiter('chat_photo_view').set(
-      rateLimitKey('chat_photo_view', account.limitKey),
-      600,
-      '1 minute'
-    )
-    const limited = await account.open(randomUUID(), 'thumb')
-    assert.equal(limited.status, 429)
-    assert.include(limited.headers.get('cache-control') ?? '', 'no-store')
-    assert.notInclude(limited.headers.get('cache-control') ?? '', 'no-cache')
   })
 
   test('T-API-014 every other chat answer, a success included, stays private, no-store: the state read of a photo and the two lists', async ({
@@ -1335,9 +1409,46 @@ test.group('T-API-014 the one exception', (group) => {
     assert.equal(shopList.headers.get('cache-control'), 'private, no-store')
   })
 
-  test('T-API-014 nothing under app/controllers names Cache-Control but the one helper of the two views and the pages', async ({
+  test('T-API-014 the files of app/ and start/ that set Cache-Control are exactly these, so a new setter fails here and none is a JSON operation', async ({
     assert,
   }) => {
+    // What answers under /api/v1: the security headers middleware gives every answer `private,
+    // no-store`, the exception handler every problem `no-store`, and `sendChatPhoto` replaces the
+    // first for the 200 and the 304 of the two photo views.
+    const API = [
+      'app/controllers/support/chat_photo_http.ts',
+      'app/exceptions/handler.ts',
+      'app/middleware/security_headers_middleware.ts',
+    ]
+    // Pages, Inertia and HTML, outside /api/v1: `private, no-store` or `no-store` for what holds
+    // personal data, `public, max-age` for a catalog page, and the crawler files of the SEO routes.
+    const PAGES = [
+      'app/controllers/account/identity/account_controller.ts',
+      'app/controllers/account/orders/orders_controller.ts',
+      'app/controllers/auth/identity/mfa_controller.ts',
+      'app/controllers/auth/identity/password_reset_controller.ts',
+      'app/controllers/auth/identity/registration_controller.ts',
+      'app/controllers/seller/catalog/products_controller.ts',
+      'app/controllers/seller/inventory/inventory_controller.ts',
+      'app/controllers/seller/messaging/messages_controller.ts',
+      'app/controllers/seller/orders/orders_controller.ts',
+      'app/controllers/seller/shops/shop_controller.ts',
+      'app/controllers/storefront/cart/cart_controller.ts',
+      'app/controllers/storefront/catalog/listing_controller.ts',
+      'app/controllers/storefront/catalog/product_controller.ts',
+      'app/controllers/storefront/checkout/checkout_complete_controller.ts',
+      'app/controllers/storefront/checkout/checkout_page_controller.ts',
+      'app/controllers/storefront/messaging/chat_links_controller.ts',
+      'app/controllers/storefront/messaging/messages_controller.ts',
+      'app/controllers/storefront/orders/track_controller.ts',
+      'app/controllers/storefront/platform/seo_controller.ts',
+    ]
+    // The object storage's own cache policy for the public objects it writes: no answer of ours.
+    const STORE = [
+      'app/modules/media/jobs/process_upload.ts',
+      'app/modules/platform/ports/object_storage.ts',
+      'app/modules/platform/providers/s3_object_storage.ts',
+    ]
     const root = process.cwd()
     const withoutComments = (source: string) =>
       source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
@@ -1352,20 +1463,23 @@ test.group('T-API-014 the one exception', (group) => {
       )
       return nested.flat()
     }
-    const naming: string[] = []
-    for (const file of await files(join(root, 'app/controllers/api'))) {
-      if (/cache-control/i.test(withoutComments(await readFile(file, 'utf8')))) {
-        naming.push(relative(root, file))
+    const setting: string[] = []
+    for (const directory of ['app', 'start']) {
+      for (const file of await files(join(root, directory))) {
+        if (/cache-?control/i.test(withoutComments(await readFile(file, 'utf8')))) {
+          setting.push(relative(root, file))
+        }
       }
     }
-    assert.deepEqual(naming, [], 'no JSON operation sets Cache-Control')
-    const support = await files(join(root, 'app/controllers/support'))
-    const settingIt: string[] = []
-    for (const file of support) {
-      if (/cache-control/i.test(withoutComments(await readFile(file, 'utf8')))) {
-        settingIt.push(relative(root, file))
-      }
-    }
-    assert.deepEqual(settingIt, ['app/controllers/support/chat_photo_http.ts'])
+    assert.deepEqual(
+      setting.sort(),
+      [...API, ...PAGES, ...STORE].sort(),
+      'a file that sets Cache-Control joins one of these lists, with its reason, or it does not set it'
+    )
+    assert.lengthOf(
+      setting.filter((file) => file.startsWith('app/controllers/api/')),
+      0,
+      'no JSON operation sets Cache-Control'
+    )
   })
 })

@@ -59,10 +59,11 @@ import { assertKnownMembers } from '#validators/support/strict_keys'
  *   is checked in this order: the caller's limit, where a signed-in user's point of `chat_photo_view`
  *   was taken by the API limits middleware and a guest's is taken here (`admitChatCaller`), in
  *   place of `chat_guest` and `api_user`, and a browser that is not known takes `chat_guest_ip`
- *   (429); the 401 for neither a user nor a known browser, with no cookie set; the query string
- *   (400); then the action's, the photo and its conversation in one statement (404), `If-None-Match`
- *   (304) and the read of the copy (404 when it is gone, 503 when the store does not answer). It
- *   asks neither the chat switch nor the shop's status, writes nothing and renews no cookie.
+ *   (429); the 401 for neither a user nor a known browser, with no `dn_chat` cookie set; the query
+ *   string (400); then the action's, the photo and its conversation in one statement (404),
+ *   `If-None-Match` (304) and the read of the copy (404 when it is gone, 503 when the store does not
+ *   answer). It asks neither the chat switch nor the shop's status, writes nothing, and sets, renews
+ *   or clears no `dn_chat` cookie.
  */
 export default class ChatPhotosController {
   // createChatPhoto
