@@ -28,7 +28,9 @@ import {
  * (content-addressed by the original's SHA-256, so their keys cannot be
  * guessed, and without metadata), and an object PUT to the upload key of a
  * `ready` asset after the worker deleted it (03 §7.5, 07 TM-15 Residual). For
- * a chat photo a storage rule on `chat-uploads/` takes that one (docs/11 §3.6).
+ * a chat photo a storage rule on `chat-uploads/` takes that one (docs/11 §3.6). The
+ * two interleavings of chat photos that leave copies under a `deleted` row are
+ * the known residual of 03 §7.5 "Chat photos".
  */
 export const CLEANUP_LIMIT = 1000
 
