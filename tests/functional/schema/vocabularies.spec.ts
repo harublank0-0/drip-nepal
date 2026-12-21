@@ -97,8 +97,8 @@ import { SUSPENSION_MODES } from '#modules/shops/domain/suspension_mode'
  *   and every other list of the column (the subsets that state-dependent
  *   CHECKs name) uses only the arrays' values;
  * - `within(...)`: the column copies values of another column's vocabulary
- *   (`product_media.media_kind` for its composite key to `media_assets`,
- *   `shipment_events.status` the shipment status an event leads to), so each
+ *   (`product_media.media_kind` and `conversation_photos.media_kind` for their composite keys to
+ *   `media_assets`, `shipment_events.status` the shipment status an event leads to), so each
  *   of its lists uses only the array's values.
  *
  * A list without a mapping, or a mapping without a list, fails, and so does a
@@ -120,6 +120,8 @@ const VOCABULARIES: Record<string, Vocabulary> = {
   'category_attributes.usage': exact(CATEGORY_ATTRIBUTE_USAGES),
   'conversation_messages.author_side': exact(MESSAGE_AUTHOR_SIDES),
   'conversation_messages.kind': exact(MESSAGE_KINDS),
+  'conversation_photos.media_kind': within(MEDIA_KINDS),
+  'conversation_photos.side': exact(MESSAGE_AUTHOR_SIDES),
   'conversations.started_from': exact(CONVERSATION_STARTED_FROM),
   'courier_events.hold_reason': exact(COURIER_EVENT_HOLD_REASONS),
   'courier_events.mapped_status': within(SHIPMENT_STATUSES),
@@ -217,6 +219,8 @@ const CASCADES = [
   'chat_visitor_openings → chat_visitors',
   'chat_visitor_openings → conversations',
   'conversation_messages → conversations',
+  'conversation_photos → conversation_messages',
+  'conversation_photos → conversations',
   'product_listings → products',
   'variant_option_values → product_variants',
 ]

@@ -129,9 +129,11 @@ const MULTIPART = [
 ].join('\r\n')
 
 // A value each parameter's matcher accepts: a UUID, a public ID (04a §7.6) for `:publicId`, an
-// order number (04a §11.1) for `:orderNumber` and a shop order number for `:shopOrderNumber`.
+// order number (04a §11.1) for `:orderNumber`, a shop order number for `:shopOrderNumber` and a
+// size of a chat photo's picture for `:size` (chat part C5).
 const PARAMETER_VALUES: Record<string, string> = {
   publicId: 'ZZZZZZZZ',
+  size: 'thumb',
   file: 'urls-1.xml',
   orderNumber: 'DN-ZZZZZZZ',
   shopOrderNumber: 'DN-ZZZZZZZ-1',

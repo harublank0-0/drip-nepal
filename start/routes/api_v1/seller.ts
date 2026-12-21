@@ -14,6 +14,8 @@ const ShopOrdersController = () =>
   import('#controllers/api/v1/seller/orders/shop_orders_controller')
 const ShopConversationsController = () =>
   import('#controllers/api/v1/seller/messaging/shop_conversations_controller')
+const ShopChatPhotosController = () =>
+  import('#controllers/api/v1/seller/messaging/shop_chat_photos_controller')
 
 /*
  * Seller JSON operations (docs/06 §13.5, §13.8): the shop reads of R1-S part
@@ -23,7 +25,10 @@ const ShopConversationsController = () =>
  * 2e, the upload state read of part 2g-i, the order list and detail of part 6a,
  * accepting and rejecting an order of part 6b-i, the M6 courier work and the shop's chat of
  * chat part C2 (`listShopConversations`, `listShopConversationMessages`, `sendShopMessage`,
- * `markShopConversationRead`; proposed, 06 §13.8).
+ * `markShopConversationRead`; proposed, 06 §13.8) and the upload of the shop's chat photos of chat
+ * part C5 (`createShopChatPhoto`, `getShopChatPhoto`, `completeShopChatPhoto`; proposed) and their
+ * view (`viewShopChatPhoto`), whose `:size` matches `thumb` and `full` only (start/routes.ts) and
+ * which takes a point of `chat_photo_view` in the API limits middleware in place of `api_user`.
  * `listMyShops` is the one seller route outside `{shopSlug}`: `auth` only,
  * the `session` requirement of docs/07 §4.5.
  * `:shopOrderNumber` has the global matcher of start/routes.ts, which
@@ -148,6 +153,30 @@ router
         'markShopConversationRead',
       ])
       .as('markShopConversationRead')
+    router
+      .post('/conversations/:conversationId/photos', [
+        ShopChatPhotosController,
+        'createShopChatPhoto',
+      ])
+      .as('createShopChatPhoto')
+    router
+      .get('/conversations/:conversationId/photos/:photoId', [
+        ShopChatPhotosController,
+        'getShopChatPhoto',
+      ])
+      .as('getShopChatPhoto')
+    router
+      .post('/conversations/:conversationId/photos/:photoId/complete', [
+        ShopChatPhotosController,
+        'completeShopChatPhoto',
+      ])
+      .as('completeShopChatPhoto')
+    router
+      .get('/conversations/:conversationId/photos/:photoId/:size', [
+        ShopChatPhotosController,
+        'viewShopChatPhoto',
+      ])
+      .as('viewShopChatPhoto')
     router.get('/logistics', [LogisticsController, 'show']).as('getLogisticsSettings')
     router.put('/logistics', [LogisticsController, 'replace']).as('replaceLogisticsSettings')
     router

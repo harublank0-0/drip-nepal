@@ -196,6 +196,8 @@ test.group('T-SHOP-015 startConversation', (group) => {
           kind: 'message',
           body: 'Is M true to size?',
           item: null,
+          photo_count: 0,
+          photos: [],
           created_at: message.created_at.toISOString(),
         },
       })
@@ -772,6 +774,8 @@ test.group('T-SHOP-016 sendMessage', (group) => {
           kind: 'message',
           body: 'Do you have it in black?',
           item: null,
+          photo_count: 0,
+          photos: [],
           created_at: message.created_at.toISOString(),
         },
       })

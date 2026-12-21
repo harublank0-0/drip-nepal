@@ -1,5 +1,6 @@
 import { DomainError } from '#exceptions/domain_error'
-import { appendMessage } from '#modules/messaging/internal/messages'
+import { appendMessage, messageHolding } from '#modules/messaging/internal/messages'
+import { claimPhotos } from '#modules/messaging/internal/message_photos'
 import { withTx } from '#modules/platform/tx'
 
 /*
@@ -10,15 +11,19 @@ import { withTx } from '#modules/platform/tx'
  * the body, and holds the shop from the seller context, never from input; in one transaction this
  * action checks and writes, in this order:
  *
- * 1. The conversation is the shop's own, found by its ID and `shop_id` in the query itself, else
- *    404 `NOT_FOUND` with the body of an unknown ID (T-SEC-001). `shop_id` never changes, so a
- *    plain read before the lock is enough. Another shop's conversation is the same miss as an
- *    unknown one, and nothing is written for either.
- * 2. `appendMessage` writes under the conversation's row lock, as the shop's side with the
- *    member as author: a `client_message_id` the conversation already holds answers the first
- *    message (`created` false) and writes and sends nothing else; a new message moves
- *    `last_message_at`, `last_shop_message_at` and `shop_read_at` to its `created_at`, which turns
- *    the customer's `unread` true, and registers the signals on both channels after the commit.
+ * 1. The conversation is the shop's own, found by its ID and `shop_id` in the query itself and
+ *    locked (`SELECT … FOR UPDATE`), else 404 `NOT_FOUND` with the body of an unknown ID
+ *    (T-SEC-001). Another shop's conversation is the same miss as an unknown one, and nothing is
+ *    written for either. The photos of a send need the lock before they are looked at.
+ * 2. A retry: a message of the conversation with this `client_message_id` is the answer
+ *    (`created` false), and nothing else is written or sent, before any photo is looked at.
+ * 3. The photos the message names (chat part C5; `claimPhotos`): each must be of this conversation
+ *    and the shop's side, not sent yet, `ready` and in time, else 422 `photo_unavailable` on its
+ *    `photo_ids.<index>`, every failing index in request order, with nothing written.
+ * 4. `appendMessage` writes under the conversation's row lock, as the shop's side with the
+ *    member as author: a new message moves `last_message_at`, `last_shop_message_at` and
+ *    `shop_read_at` to its `created_at`, which turns the customer's `unread` true, attaches its
+ *    photos in the order given, and registers the signals on both channels after the commit.
  *
  * The author is stored (`author_user_id`, which `conversation_messages_author_check` requires on
  * the shop's side; a guest's message has none) but never answered or signalled (07 §5.2). No shop
@@ -32,7 +37,10 @@ export type SendShopMessageCommand = {
   authorUserId: string
   conversationId: string
   clientMessageId: string
-  body: string
+  // Null for photos alone (chat part C5).
+  body: string | null
+  // At most 5 different IDs, in the order the photos show; none (or empty) for a message of text alone.
+  photoIds?: readonly string[]
   // The request that made the call, for the check of a reply email (docs/09 §7.4).
   requestId?: string | null
 }
@@ -44,20 +52,24 @@ export async function sendShopMessage(
     const conversation: { id: string; shop_id: string } | null = await trx
       .from('conversations')
       .where({ id: command.conversationId, shop_id: command.shopId })
+      .forUpdate()
       .select('id', 'shop_id')
       .first()
     if (!conversation) throw new DomainError('NOT_FOUND')
 
-    return appendMessage(
-      trx,
-      { id: conversation.id, shopId: conversation.shop_id },
-      {
-        side: 'shop',
-        authorUserId: command.authorUserId,
-        clientMessageId: command.clientMessageId,
-        body: command.body,
-        requestId: command.requestId,
-      }
-    )
+    const repeated = await messageHolding(trx, conversation.id, command.clientMessageId)
+    if (repeated) return { created: false, messageId: repeated }
+
+    const target = { id: conversation.id, shopId: conversation.shop_id }
+    const photoIds = command.photoIds ?? []
+    await claimPhotos(trx, target, 'shop', photoIds)
+    return appendMessage(trx, target, {
+      side: 'shop',
+      authorUserId: command.authorUserId,
+      clientMessageId: command.clientMessageId,
+      body: command.body,
+      photoIds,
+      requestId: command.requestId,
+    })
   })
 }

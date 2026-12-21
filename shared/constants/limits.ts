@@ -167,3 +167,17 @@ export const MEDIA_UPLOAD_LIMITS = {
   maxBytes: 10_485_760,
   imageTypes: ['image/jpeg', 'image/png', 'image/webp'],
 } as const
+
+/*
+ * The photos of one chat message (01 AC-FR-SHOP-015-3; chat part C5, proposed):
+ * at most 5, each kept as two copies, one inside 1,600 × 1,600 pixels and one
+ * inside 480 × 480 [Assumption A-74]. The chat's validators and the image worker
+ * read these, and the composer, which shrinks a photo to the larger size before it
+ * uploads. `conversation_photos_sent_check` is the database's half of the number.
+ * Type and size of the file are `MEDIA_UPLOAD_LIMITS`, as for every image.
+ */
+export const CHAT_PHOTO_LIMITS = {
+  perMessage: 5,
+  longSide: 1600,
+  thumbSide: 480,
+} as const

@@ -1,4 +1,4 @@
-import type { Sharp, SharpOptions } from 'sharp'
+import type { ResizeOptions, Sharp, SharpOptions } from 'sharp'
 import { MAX_IMAGE_PIXELS } from '#modules/media/domain/media_limits'
 
 /*
@@ -25,6 +25,9 @@ import { MAX_IMAGE_PIXELS } from '#modules/media/domain/media_limits'
  * - `derive` decodes, applies the orientation, converts to sRGB and writes
  *   WebP at each width, never enlarging. sharp writes no metadata unless
  *   asked, so the derivatives carry no EXIF, GPS, XMP or ICC data.
+ * - `fit` does the same for the copies of a chat photo (chat part C5): each
+ *   fits inside a square of the side given, whichever way the photo stands,
+ *   in the order of `sides`.
  *
  * The worker takes an `ImageCodec`, so a test can count the calls and show
  * that a file refused by its signature never reaches sharp.
@@ -48,6 +51,7 @@ export interface ImageCodec {
   load(): Promise<void>
   inspect(bytes: Buffer): Promise<ImageInspection>
   derive(bytes: Buffer, widths: readonly number[]): Promise<Derivative[]>
+  fit(bytes: Buffer, sides: readonly number[]): Promise<Buffer[]>
 }
 
 type SharpFactory = (input: Buffer, options: SharpOptions) => Sharp
@@ -73,6 +77,15 @@ export function loadSharp(): Promise<SharpFactory> {
 
 const OPEN: SharpOptions = { limitInputPixels: MAX_IMAGE_PIXELS, failOn: 'warning' }
 
+// One picture of `bytes` as WebP: upright, in sRGB, never enlarged and without metadata.
+const webp = (sharp: SharpFactory, bytes: Buffer, size: ResizeOptions) =>
+  sharp(bytes, OPEN)
+    .autoOrient()
+    .toColourspace('srgb')
+    .resize({ ...size, withoutEnlargement: true })
+    .webp({ quality: 82 })
+    .toBuffer()
+
 export const sharpImageCodec: ImageCodec = {
   async load() {
     await loadSharp()
@@ -94,14 +107,18 @@ export const sharpImageCodec: ImageCodec = {
     const derivatives: Derivative[] = []
     // One image at a time, one width at a time: the worker's memory holds one decode (11 §13.2).
     for (const width of widths) {
-      const body = await sharp(bytes, OPEN)
-        .autoOrient()
-        .toColourspace('srgb')
-        .resize({ width, withoutEnlargement: true })
-        .webp({ quality: 82 })
-        .toBuffer()
-      derivatives.push({ width, body })
+      derivatives.push({ width, body: await webp(sharp, bytes, { width }) })
     }
     return derivatives
+  },
+
+  async fit(bytes, sides) {
+    const sharp = await loadSharp()
+    const copies: Buffer[] = []
+    // One at a time, as `derive` does.
+    for (const side of sides) {
+      copies.push(await webp(sharp, bytes, { width: side, height: side, fit: 'inside' }))
+    }
+    return copies
   },
 }

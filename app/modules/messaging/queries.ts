@@ -18,6 +18,7 @@ import {
 } from '#modules/messaging/internal/conversation_sql'
 import { OPENED_IDS_SQL } from '#modules/messaging/internal/chat_visitor'
 import { whereCustomer } from '#modules/messaging/internal/customer_scope'
+import { chatPhotoSizes, shopMediaAsset, type MediaStatus } from '#modules/media/queries'
 import { chatOrderCards, type ChatOrderCard } from '#modules/orders/queries'
 import { shopMay } from '#modules/shops/permissions'
 import { sellerContextById } from '#modules/shops/queries'
@@ -88,18 +89,31 @@ export function conversationChannel(conversationId: string) {
 }
 
 /*
+ * A photo of a message as the answers show it (docs/06 §13.8 "Photos"; 04a §14.10; chat part C5):
+ * its ID and the size it is displayed at, from the uploaded picture with its turn applied
+ * (`chatPhotoSizes`). No key, bucket or address of the store: the transformer makes the reader's own
+ * addresses from the ID.
+ */
+export type ChatPhotoRow = { id: string; width: number; height: number }
+
+/*
  * One row of `conversation_messages` as the answers show it (docs/04a §14.5):
  * the author's side but never the author's user, and the references of a card,
- * which `conversationMessages` resolves with live values. `createdAt` is a
+ * which `conversationMessages` resolves with live values. `photoCount` is how many
+ * photos the message was sent with and `photos` the ones still there, by `position`: the
+ * difference is how many were removed by hand (chat part C5). `createdAt` is a
  * JavaScript time, so it keeps milliseconds: the stored time has microseconds.
  */
 export type ConversationMessageRow = {
   id: string
+  conversationId: string
   side: MessageAuthorSide
   kind: MessageKind
   body: string | null
   productId: string | null
   shopOrderId: string | null
+  photoCount: number
+  photos: ChatPhotoRow[]
   createdAt: Date
 }
 
@@ -179,32 +193,89 @@ export async function chatCodeEmail(
 // A row of `conversation_messages`, as `ConversationMessageRow` holds it.
 const MESSAGE_COLUMNS = [
   'm.id',
+  'm.conversation_id',
+  'm.shop_id',
   'm.author_side',
   'm.kind',
   'm.body',
   'm.product_id',
   'm.shop_order_id',
+  'm.photo_count',
   'm.created_at',
 ] as const
 
-function messageRow(row: {
+type MessageColumns = {
   id: string
+  conversation_id: string
+  shop_id: string
   author_side: MessageAuthorSide
   kind: MessageKind
   body: string | null
   product_id: string | null
   shop_order_id: string | null
+  photo_count: number
   created_at: Date
-}): ConversationMessageRow {
-  return {
+}
+
+/*
+ * The messages `rows` of the conversation `conversationId`, each with the photos it still has, in the
+ * order of their `position`, the photos of all of them read at once (chat part C5):
+ * `conversation_photos` with the conversation's `shop_id` and `conversation_id` in the statement
+ * itself, the shop being the one the messages carry (a message holds the shop of its conversation),
+ * and the sizes with the same `shop_id` (`chatPhotoSizes`, docs/09 §3.9, T-SEC-001). A photo whose
+ * file is not `ready` any more has no size and is not shown, as one removed by hand has no row. A
+ * page of messages without photos asks nothing, and a page with them asks twice, whatever its size.
+ * The rows are one conversation's, as every caller reads them: a row of another one is a bug, and
+ * stops here, so that no photo of one chat can be read for a message of another.
+ */
+async function messageRows(
+  client: QueryClientContract,
+  conversationId: string,
+  rows: readonly MessageColumns[]
+): Promise<ConversationMessageRow[]> {
+  // PostgreSQL answers a UUID in lower case, whatever case the caller's ID was written in.
+  if (rows.some((row) => row.conversation_id !== conversationId.toLowerCase())) {
+    throw new InvariantViolation('the messages of a page are not all of one conversation')
+  }
+  const held = rows.filter((row) => row.photo_count > 0)
+  const photos = new Map<string, ChatPhotoRow[]>()
+  if (held.length > 0) {
+    const shopId = held[0].shop_id
+    const placed: { media_asset_id: string; message_id: string }[] = await client
+      .from('conversation_photos')
+      .where({ shop_id: shopId, conversation_id: conversationId })
+      .whereIn(
+        'message_id',
+        held.map((row) => row.id)
+      )
+      .orderBy('message_id')
+      .orderBy('position')
+      .select('media_asset_id', 'message_id')
+    const sizes = await chatPhotoSizes(
+      client,
+      shopId,
+      placed.map((photo) => photo.media_asset_id)
+    )
+    for (const photo of placed) {
+      const size = sizes.get(photo.media_asset_id)
+      if (!size) continue
+      const list = photos.get(photo.message_id) ?? []
+      list.push({ id: photo.media_asset_id, ...size })
+      photos.set(photo.message_id, list)
+    }
+  }
+  return rows.map((row) => ({
     id: row.id,
+    conversationId: row.conversation_id,
     side: row.author_side,
     kind: row.kind,
     body: row.body,
     productId: row.product_id,
     shopOrderId: row.shop_order_id,
+    photoCount: row.photo_count,
+    photos: photos.get(row.id) ?? [],
     createdAt: row.created_at,
-  }
+  }))
 }
 
 // The sort key of a cursor: a stored time as RFC 3339 UTC with microseconds (docs/06 §6.2).
@@ -232,8 +303,10 @@ export async function conversationMessage(
     .where('m.conversation_id', conversationId)
   if ('customer' in scope) whereCustomer(query, scope.customer, 'c')
   else query.where('c.shop_id', scope.shopId)
-  const row = await query.select(...MESSAGE_COLUMNS).first()
-  return row ? messageRow(row) : null
+  const row: MessageColumns | null = await query.select(...MESSAGE_COLUMNS).first()
+  if (!row) return null
+  const [message] = await messageRows(client, conversationId, [row])
+  return message
 }
 
 /*
@@ -258,8 +331,10 @@ export async function repeatedStartMessage(
     .where('c.shop_id', shopId)
     .where('m.client_message_id', clientMessageId)
   whereCustomer(query, customer, 'c')
-  const row = await query.select(...MESSAGE_COLUMNS, 'm.conversation_id').first()
-  return row ? { conversationId: row.conversation_id as string, message: messageRow(row) } : null
+  const row: MessageColumns | null = await query.select(...MESSAGE_COLUMNS).first()
+  if (!row) return null
+  const [message] = await messageRows(db.connection(), row.conversation_id, [row])
+  return { conversationId: row.conversation_id, message }
 }
 
 /*
@@ -302,6 +377,73 @@ export async function conversationInScope(
   if (options.lock) query.forUpdate()
   const row: { id: string; shop_id: string } | null = await query.select('id', 'shop_id').first()
   return row ? { id: row.id, shopId: row.shop_id } : null
+}
+
+/*
+ * The side of the conversation that a scope writes for: the customer's (a signed-in user or a guest
+ * browser) or the shop's. A chat photo belongs to one side from the moment its upload begins
+ * (docs/04a §14.10 `side`), and only that side can finish it and read its state.
+ */
+export function chatSideOf(scope: ConversationScope): MessageAuthorSide {
+  return 'customer' in scope ? 'customer' : 'shop'
+}
+
+/*
+ * A photo of a conversation as the upload operations find it (docs/06 §13.8 "Photos"; 04a §14.10;
+ * chat part C5): by its ID, in this conversation, on the side of `scope`, and the conversation in
+ * `scope` (`whereCustomer`, or the shop's `shop_id`), in one statement. Another conversation's photo,
+ * the other side's, one of a chat the caller does not reach, a product image's ID, which no
+ * `conversation_photos` row holds, and an unknown ID are the same null (T-SEC-006, T-SEC-046,
+ * T-SEC-001), which the caller answers as an unknown ID. A photo that a message holds is found too:
+ * it answers its state and, a second time, the finish's 409. The table is `messaging`'s own; the
+ * file's state is `media`'s, read through `shopMediaAsset` by the IDs this statement gave.
+ */
+export async function chatPhotoInScope(
+  scope: ConversationScope,
+  conversationId: string,
+  photoId: string,
+  options: { client?: QueryClientContract } = {}
+): Promise<{ id: string; shopId: string } | null> {
+  const client: QueryClientContract = options.client ?? db.connection()
+  const query = client
+    .from('conversation_photos as p')
+    .join('conversations as c', 'c.id', 'p.conversation_id')
+    .where('p.media_asset_id', photoId)
+    .where('p.conversation_id', conversationId)
+    .where('p.side', chatSideOf(scope))
+  if ('customer' in scope) whereCustomer(query, scope.customer, 'c')
+  else query.where('c.shop_id', scope.shopId)
+  const row: { media_asset_id: string; shop_id: string } | null = await query
+    .select('p.media_asset_id', 'p.shop_id')
+    .first()
+  return row ? { id: row.media_asset_id, shopId: row.shop_id } : null
+}
+
+// How far a chat photo's upload is, as `getChatPhoto` and the finish answer it (docs/06 §13.8).
+export type ChatPhotoState = {
+  id: string
+  status: MediaStatus
+  rejectionReason: string | null
+}
+
+/*
+ * The state of one photo of the caller's own side in one of its conversations, for `getChatPhoto`
+ * and `getShopChatPhoto`; null when `chatPhotoInScope` finds none. The page asks it while the worker
+ * checks the file, so it reads and writes nothing else.
+ */
+export async function chatPhotoState(
+  scope: ConversationScope,
+  conversationId: string,
+  photoId: string,
+  options: { client?: QueryClientContract } = {}
+): Promise<ChatPhotoState | null> {
+  const client: QueryClientContract = options.client ?? db.connection()
+  const photo = await chatPhotoInScope(scope, conversationId, photoId, { client })
+  if (!photo) return null
+  const asset = await shopMediaAsset(client, photo.shopId, photo.id)
+  // The foreign key of `conversation_photos` makes the asset exist, so a miss is a bug, not a 404.
+  if (!asset) throw new InvariantViolation('a chat photo has no media asset')
+  return { id: asset.id, status: asset.status, rejectionReason: asset.rejectionReason }
 }
 
 /*
@@ -398,7 +540,7 @@ export async function conversationMessages(
       filters.seek.id,
     ])
   }
-  const rows: (Parameters<typeof messageRow>[0] & {
+  const rows: (MessageColumns & {
     sort_key: string
     written_as_guest: boolean
   })[] = await query
@@ -408,28 +550,36 @@ export async function conversationMessages(
   const cardOf = await cardResolver(
     page.map((row) => ({ productId: row.product_id, shopOrderId: row.shop_order_id }))
   )
+  const messages = await messageRows(db.connection(), conversationId, page)
   return {
-    items: page.map((row) => ({
-      ...messageRow(row),
-      item: cardOf({ productId: row.product_id, shopOrderId: row.shop_order_id }),
-      writtenAsGuest: row.written_as_guest,
+    items: messages.map((message, index) => ({
+      ...message,
+      item: cardOf({ productId: page[index].product_id, shopOrderId: page[index].shop_order_id }),
+      writtenAsGuest: page[index].written_as_guest,
     })),
     last: last ? { key: last.sort_key, id: last.id } : null,
   }
 }
 
 /*
- * The preview, a list row's newest text message's first 120 characters, cut in SQL so that it counts
- * code points as the body's length does. No side differs: the shop sees what the customer sees of
- * the thread. It stays here with the other reads of a message's text, and not in
- * `internal/conversation_sql.ts`, whose pieces the reply emails use and which therefore names no
- * `body`. The newest card (`LATEST_CARD_JOIN`) and the two unread rules are there.
+ * The newest message of the conversation (a row of kind `message`, never a card), for a list row:
+ * its first 120 characters, `preview`, cut in SQL so that it counts code points as the body's length
+ * does (null for photos without text, chat part C5), and how many photos it was sent with. A lateral
+ * join, one probe of `conversation_messages_conversation_idx` per listed conversation, as the card's
+ * is. No side differs: the shop sees what the customer sees of the thread. It stays here with the
+ * other reads of a message's text, and not in `internal/conversation_sql.ts`, whose pieces the reply
+ * emails use and which therefore names no `body`. The newest card (`LATEST_CARD_JOIN`) and the two
+ * unread rules are there.
  */
-const PREVIEW_SQL = `(SELECT left(m.body, 120)
-            FROM conversation_messages m
-           WHERE m.conversation_id = c.id AND m.kind = 'message'
-           ORDER BY m.created_at DESC, m.id DESC
-           LIMIT 1) AS preview`
+const LATEST_MESSAGE_JOIN = `LEFT JOIN LATERAL (
+         SELECT left(m.body, 120) AS preview, m.photo_count
+           FROM conversation_messages m
+          WHERE m.conversation_id = c.id AND m.kind = 'message'
+          ORDER BY m.created_at DESC, m.id DESC
+          LIMIT 1) newest ON true`
+
+// What the join gives a list row: the preview, and the photo count, 0 for a row without a message.
+const LATEST_MESSAGE_COLUMNS = ['newest.preview', 'newest.photo_count'] as const
 
 // `CUSTOMER_UNREAD_SQL` (`internal/conversation_sql.ts`): `unread` here and the count of the shared `chat` prop.
 const CUSTOMER_UNREAD_COLUMN = `${CUSTOMER_UNREAD_SQL} AS unread`
@@ -447,6 +597,7 @@ export type CustomerConversationRow = {
   startedFrom: ConversationStartedFrom
   lastMessageAt: Date
   lastMessagePreview: string | null
+  lastMessagePhotoCount: number
   unread: boolean
   shopReadAt: Date | null
   latestItem: ItemCardSource | null
@@ -478,6 +629,7 @@ export async function myConversations(filters: {
     .from('conversations as c')
     .join('shops as s', 's.id', 'c.shop_id')
     .joinRaw(LATEST_CARD_JOIN)
+    .joinRaw(LATEST_MESSAGE_JOIN)
     .select(
       'c.id',
       'c.started_from',
@@ -486,9 +638,9 @@ export async function myConversations(filters: {
       's.name as shop_name',
       's.slug as shop_slug',
       'card.product_id',
-      'card.shop_order_id'
+      'card.shop_order_id',
+      ...LATEST_MESSAGE_COLUMNS
     )
-    .select(db.raw(PREVIEW_SQL))
     .select(db.raw(CUSTOMER_UNREAD_COLUMN))
     .select(sortKey('c.last_message_at'))
     .orderBy('c.last_message_at', 'desc')
@@ -512,6 +664,7 @@ export async function myConversations(filters: {
     product_id: string | null
     shop_order_id: string | null
     preview: string | null
+    photo_count: number | null
     unread: boolean
     sort_key: string
   }[] = await query
@@ -527,6 +680,7 @@ export async function myConversations(filters: {
       startedFrom: row.started_from,
       lastMessageAt: row.last_message_at,
       lastMessagePreview: row.preview,
+      lastMessagePhotoCount: row.photo_count ?? 0,
       unread: row.unread,
       shopReadAt: row.shop_read_at,
       latestItem: cardOf({ productId: row.product_id, shopOrderId: row.shop_order_id }),
@@ -572,6 +726,7 @@ export type ShopConversationRow = {
   startedFrom: ConversationStartedFrom
   lastMessageAt: Date
   lastMessagePreview: string | null
+  lastMessagePhotoCount: number
   unread: boolean
   customerReadAt: Date | null
   latestItem: ItemCardSource | null
@@ -588,7 +743,7 @@ const SHOP_UNREAD_COLUMN = `${SHOP_UNREAD_SQL} AS unread`
  * index scan filters. `seek` and `last` are as for the messages. `unread` is the comparison of
  * the two stored times, so the microseconds count; every conversation holds the customer's first
  * message (`last_customer_message_at` is NOT NULL), so a shop that never read is unread. The
- * preview and the card are the customer's (`PREVIEW_SQL`, `LATEST_CARD_JOIN`). The customer is
+ * preview and the card are the customer's (`LATEST_MESSAGE_JOIN`, `LATEST_CARD_JOIN`). The customer is
  * an account (a left join, since a guest's conversation has none) or a guest: an account's name is
  * `customerDisplayName` of `users.full_name`, and a customer without a name, such as an anonymised
  * account, is "Customer"; a guest's is `guest_name` as typed, never shortened, and `is_guest` is
@@ -610,6 +765,7 @@ export async function shopConversations(filters: {
     .from('conversations as c')
     .leftJoin('users as u', 'u.id', 'c.customer_user_id')
     .joinRaw(LATEST_CARD_JOIN)
+    .joinRaw(LATEST_MESSAGE_JOIN)
     .where('c.shop_id', filters.shopId)
     .select(
       'c.id',
@@ -619,9 +775,9 @@ export async function shopConversations(filters: {
       'c.guest_name',
       'u.full_name',
       'card.product_id',
-      'card.shop_order_id'
+      'card.shop_order_id',
+      ...LATEST_MESSAGE_COLUMNS
     )
-    .select(db.raw(PREVIEW_SQL))
     .select(db.raw(SHOP_UNREAD_COLUMN))
     .select(sortKey('c.last_message_at'))
     .orderBy('c.last_message_at', 'desc')
@@ -645,6 +801,7 @@ export async function shopConversations(filters: {
     product_id: string | null
     shop_order_id: string | null
     preview: string | null
+    photo_count: number | null
     unread: boolean
     sort_key: string
   }[] = await query
@@ -662,6 +819,7 @@ export async function shopConversations(filters: {
       startedFrom: row.started_from,
       lastMessageAt: row.last_message_at,
       lastMessagePreview: row.preview,
+      lastMessagePhotoCount: row.photo_count ?? 0,
       unread: row.unread,
       customerReadAt: row.customer_read_at,
       latestItem: cardOf({ productId: row.product_id, shopOrderId: row.shop_order_id }),

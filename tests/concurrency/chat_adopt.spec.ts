@@ -418,7 +418,7 @@ test.group('T-SHOP-020 a guest’s send against the move', (group) => {
   const sendTo = (browserId: string, conversationId: string, body: string) =>
     settled(
       sendMessage({
-        customer: { kind: 'guest', visitorId: browserId, verifiedEmail: null },
+        customer: { kind: 'guest', visitorId: browserId, verifiedEmail: null, openedIds: [] },
         conversationId,
         clientMessageId: randomUUID(),
         body,
@@ -492,7 +492,7 @@ test.group('T-SHOP-020 a guest’s send against the move', (group) => {
       let moving: Promise<Outcome<{ moved: number }>> | undefined
       try {
         const conversation = await conversationInScope(
-          { customer: { kind: 'guest', visitorId: x.id, verifiedEmail: null } },
+          { customer: { kind: 'guest', visitorId: x.id, verifiedEmail: null, openedIds: [] } },
           low,
           { client: holder, lock: true }
         )
@@ -554,7 +554,7 @@ test.group(
       overrides: Partial<StartConversationCommand> = {}
     ): StartConversationCommand {
       return {
-        customer: { kind: 'guest', visitorId: browser.id, verifiedEmail: null },
+        customer: { kind: 'guest', visitorId: browser.id, verifiedEmail: null, openedIds: [] },
         guest: { name: 'Sita Shrestha', email: 'sita@example.com' },
         guestOrderNumbers: [],
         origin: { tokenHash: browser.hash, network: networkOf(made) },

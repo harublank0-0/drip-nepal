@@ -3,17 +3,27 @@ import app from '@adonisjs/core/services/app'
 import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
 import { sniffImageType } from '#modules/media/domain/magic_bytes'
-import { derivedKey, finalKey, uploadKey } from '#modules/media/domain/media_keys'
 import {
+  CHAT_PHOTO_SIZES,
+  chatCopyKey,
+  chatPhotoKeys,
+  chatUploadKey,
+  derivedKey,
+  finalKey,
+  uploadKey,
+} from '#modules/media/domain/media_keys'
+import type { MediaKind } from '#modules/media/domain/media_kind'
+import {
+  CHAT_PHOTO_SIDES,
   DERIVED_CACHE_CONTROL,
   MAX_IMAGE_PIXELS,
   MAX_INTERLACED_PIXELS,
   MEDIA_MAX_BYTES,
   derivedWidthsFor,
 } from '#modules/media/domain/media_limits'
+import type { MediaStatus } from '#modules/media/domain/media_status'
 import {
   sharpImageCodec,
-  type Derivative,
   type ImageCodec,
   type ImageInspection,
 } from '#modules/media/internal/image_codec'
@@ -61,6 +71,13 @@ import { jobTx } from '#modules/platform/tx'
  * throws and the job is retried rather than rejecting a valid image. Logs
  * carry the asset ID and a reason code, never a key or the file's contents
  * (09 §7.2).
+ *
+ * A chat photo (`chat_image`, 07 TM-15 and TM-16; chat part C5, proposed)
+ * takes steps 1 to 3 as every image does, then a path of its own
+ * (`keepPrivateCopies`): two small WebP copies to the private bucket, and
+ * nothing of it to the public one, no copy of the original, and no
+ * `catalog.refresh_listing`. What it must not keep is deleted by
+ * `deletePhotoLeftovers`, which unlike the deletes above is not best effort.
  */
 type Payload = JobPayloads['media.process_upload'] & JobEnvelope
 
@@ -79,7 +96,8 @@ export type RejectionCode = keyof typeof REJECTIONS
 type Asset = {
   id: string
   shopId: string
-  status: string
+  kind: MediaKind
+  status: MediaStatus
   mime: string
   originalKey: string
   uploadEtag: string | null
@@ -95,12 +113,13 @@ async function loadAsset(id: string): Promise<Asset | null> {
   const row = await db
     .from('media_assets')
     .where('id', id)
-    .select('id', 'shop_id', 'status', 'mime', 'original_key', 'upload_etag')
+    .select('id', 'shop_id', 'kind', 'status', 'mime', 'original_key', 'upload_etag')
     .first()
   if (!row) return null
   return {
     id: row.id,
     shopId: row.shop_id,
+    kind: row.kind,
     status: row.status,
     mime: row.mime,
     originalKey: row.original_key,
@@ -117,15 +136,42 @@ async function deleteQuietly(storage: ObjectStorage, key: string, asset: Asset, 
   })
 }
 
-// Steps 3 and 4: the checks before and with sharp, then the derivatives.
-async function validate(
+/*
+ * What a finished chat photo must not have in the store: a `ready` one the
+ * uploaded file, which may hold the place the photo was taken in, and a
+ * refused or deleted one any object at all. Every key is tried, and a delete
+ * that failed throws at the end: pg-boss runs the job again, which finds the
+ * photo finished and comes back here. So a store that fails for a moment, or a
+ * worker that stops before its deletes, leaves no original behind a photo that
+ * is kept for years.
+ */
+async function deletePhotoLeftovers(
+  photo: { id: string; shopId: string; status: MediaStatus },
+  storage: ObjectStorage,
+  ctx: CallContext
+) {
+  const keys =
+    photo.status === 'ready'
+      ? [chatUploadKey(photo.shopId, photo.id)]
+      : chatPhotoKeys(photo.shopId, photo.id)
+  let failure: unknown = null
+  for (const key of keys) {
+    try {
+      await storage.delete('private', key, ctx)
+    } catch (error) {
+      failure = error
+    }
+  }
+  if (failure) throw failure
+}
+
+// Steps 3 and 4: the checks before and with sharp, then the images that `decode` makes.
+async function validate<T>(
   bytes: Buffer,
   mime: string,
-  codec: ImageCodec
-): Promise<
-  | { rejection: RejectionCode }
-  | { inspection: ImageInspection; derivatives: Derivative[]; widths: number[] }
-> {
+  codec: ImageCodec,
+  decode: (inspection: ImageInspection) => Promise<T[]>
+): Promise<{ rejection: RejectionCode } | { inspection: ImageInspection; images: T[] }> {
   const sniffed = sniffImageType(bytes)
   if (!sniffed) return { rejection: 'not_image' }
   if (sniffed !== mime) return { rejection: 'wrong_type' }
@@ -140,9 +186,8 @@ async function validate(
   const pixels = inspection.width * inspection.height
   if (pixels > MAX_IMAGE_PIXELS) return { rejection: 'too_many_pixels' }
   if (inspection.interlaced && pixels > MAX_INTERLACED_PIXELS) return { rejection: 'interlaced' }
-  const widths = derivedWidthsFor(inspection.width)
   try {
-    return { inspection, widths, derivatives: await codec.derive(bytes, widths) }
+    return { inspection, images: await decode(inspection) }
   } catch {
     return { rejection: 'unreadable' }
   }
@@ -162,45 +207,32 @@ async function reject(asset: Asset, code: RejectionCode, storage: ObjectStorage,
   )
   if (rejected.length === 0) return
   logger.info({ media_asset_id: asset.id, reason: code }, 'media.rejected')
+  if (asset.kind === 'chat_image') {
+    return deletePhotoLeftovers({ ...asset, status: 'rejected' }, storage, ctx)
+  }
   await deleteQuietly(storage, asset.originalKey, asset, ctx)
   await deleteQuietly(storage, finalKey(asset.shopId, asset.id), asset, ctx)
 }
 
-export async function processUpload(
-  payload: Payload,
-  options: { codec?: ImageCodec } = {}
-): Promise<void> {
-  const codec = options.codec ?? sharpImageCodec
-  const asset = await loadAsset(payload.media_asset_id)
-  if (!asset || asset.status === 'pending_upload' || asset.status === 'rejected') return
-  const storage = await app.container.make(ObjectStorage)
-  const ctx: CallContext = { requestId: payload.request_id, timeoutMs: 30_000 }
-  // Step 1: a `ready` asset was processed; its upload key may have outlived a crash.
-  if (asset.status !== 'processing') {
-    if (asset.status === 'ready') {
-      await deleteQuietly(storage, uploadKey(asset.shopId, asset.id), asset, ctx)
-    }
-    return
-  }
+// An upload that step 2 has read, and what the rest of its path needs.
+type Upload = {
+  asset: Asset
+  body: Buffer
+  codec: ImageCodec
+  storage: ObjectStorage
+  ctx: CallContext
+}
 
-  // A sharp that cannot load is an outage of the worker, not a bad file: it throws for a retry.
-  await codec.load()
-
-  // A `processing` row always has its ETag (`media_assets_upload_check`).
-  const read = await storage.read(
-    'private',
-    asset.originalKey,
-    { ifMatch: asset.uploadEtag ?? '', maxBytes: MEDIA_MAX_BYTES },
-    ctx
+// Steps 3 to 7 of every kind but a chat photo: public derivatives, and the original kept.
+async function publishDerivatives({ asset, body, codec, storage, ctx }: Upload): Promise<void> {
+  const checked = await validate(body, asset.mime, codec, (inspection) =>
+    codec.derive(body, derivedWidthsFor(inspection.width))
   )
-  if (read.outcome !== 'read') return reject(asset, read.outcome, storage, ctx)
-
-  const checked = await validate(read.body, asset.mime, codec)
   if ('rejection' in checked) return reject(asset, checked.rejection, storage, ctx)
 
-  const sha256 = createHash('sha256').update(read.body).digest()
+  const sha256 = createHash('sha256').update(body).digest()
   const derivedKeys: Record<string, string> = {}
-  for (const derivative of checked.derivatives) {
+  for (const derivative of checked.images) {
     const key = derivedKey(asset.id, sha256.toString('hex'), derivative.width)
     await storage.put(
       'public',
@@ -212,7 +244,7 @@ export async function processUpload(
     derivedKeys[String(derivative.width)] = key
   }
   const final = finalKey(asset.shopId, asset.id)
-  await storage.put('private', final, read.body, { contentType: asset.mime }, ctx)
+  await storage.put('private', final, body, { contentType: asset.mime }, ctx)
 
   const ready = await jobTx(async (trx) => {
     const updated = await trx
@@ -237,13 +269,94 @@ export async function processUpload(
     for (const product of products) {
       await sendJob(trx, 'catalog.refresh_listing', {
         product_id: product.product_id as string,
-        request_id: payload.request_id,
+        request_id: ctx.requestId,
         causation_id: null,
       })
     }
     return true
   })
   if (!ready) return
-  logger.info({ media_asset_id: asset.id, widths: checked.widths.length }, 'media.ready')
+  logger.info({ media_asset_id: asset.id, widths: checked.images.length }, 'media.ready')
   await deleteQuietly(storage, asset.originalKey, asset, ctx)
+}
+
+/*
+ * Steps 3 to 7 of a chat photo (03 §7.5 "Chat photos"). Both copies are always
+ * written, to keys that follow from the IDs, so a retry repeats them
+ * harmlessly. `original_key` becomes the larger copy's key, since no original
+ * is kept; `width` and `height` are the uploaded picture's as displayed, as for
+ * every image, and `sha256` is the uploaded file's.
+ *
+ * The compare-and-set misses when the photo was finished while this run
+ * worked. What its row says then decides what stays: the clean-up marked it
+ * `deleted`, or another run of the same job refused it, and the copies just
+ * written must go; or that other run made it `ready`, and the copies, which
+ * are the same, are the ones its readers see.
+ */
+async function keepPrivateCopies({ asset, body, codec, storage, ctx }: Upload): Promise<void> {
+  const sides = CHAT_PHOTO_SIZES.map((size) => CHAT_PHOTO_SIDES[size])
+  const checked = await validate(body, asset.mime, codec, () => codec.fit(body, sides))
+  if ('rejection' in checked) return reject(asset, checked.rejection, storage, ctx)
+
+  for (const [index, size] of CHAT_PHOTO_SIZES.entries()) {
+    const key = chatCopyKey(asset.shopId, asset.id, size)
+    await storage.put('private', key, checked.images[index], { contentType: 'image/webp' }, ctx)
+  }
+
+  const sha256 = createHash('sha256').update(body).digest()
+  const ready = await jobTx((trx) =>
+    trx
+      .from('media_assets')
+      .where({ id: asset.id, status: 'processing' })
+      .update({
+        status: 'ready',
+        original_key: chatCopyKey(asset.shopId, asset.id, 'full'),
+        width: checked.inspection.width,
+        height: checked.inspection.height,
+        sha256,
+        processed_at: trx.knexRawQuery('now()'),
+      })
+      .returning('id')
+  )
+  if (ready.length > 0) {
+    logger.info({ media_asset_id: asset.id }, 'media.ready')
+    return deletePhotoLeftovers({ ...asset, status: 'ready' }, storage, ctx)
+  }
+  const finished = await loadAsset(asset.id)
+  await deletePhotoLeftovers(finished ?? { ...asset, status: 'deleted' }, storage, ctx)
+}
+
+export async function processUpload(
+  payload: Payload,
+  options: { codec?: ImageCodec } = {}
+): Promise<void> {
+  const codec = options.codec ?? sharpImageCodec
+  const asset = await loadAsset(payload.media_asset_id)
+  if (!asset || asset.status === 'pending_upload') return
+  const storage = await app.container.make(ObjectStorage)
+  const ctx: CallContext = { requestId: payload.request_id, timeoutMs: 30_000 }
+  // Step 1: an earlier run finished the asset; what that run should have deleted may have outlived
+  // a crash: the upload key of a `ready` one, and whatever a chat photo must not keep.
+  if (asset.status !== 'processing') {
+    if (asset.kind === 'chat_image') return deletePhotoLeftovers(asset, storage, ctx)
+    if (asset.status === 'ready') {
+      await deleteQuietly(storage, uploadKey(asset.shopId, asset.id), asset, ctx)
+    }
+    return
+  }
+
+  // A sharp that cannot load is an outage of the worker, not a bad file: it throws for a retry.
+  await codec.load()
+
+  // A `processing` row always has its ETag (`media_assets_upload_check`).
+  const read = await storage.read(
+    'private',
+    asset.originalKey,
+    { ifMatch: asset.uploadEtag ?? '', maxBytes: MEDIA_MAX_BYTES },
+    ctx
+  )
+  if (read.outcome !== 'read') return reject(asset, read.outcome, storage, ctx)
+
+  const upload = { asset, body: read.body, codec, storage, ctx }
+  return asset.kind === 'chat_image' ? keepPrivateCopies(upload) : publishDerivatives(upload)
 }

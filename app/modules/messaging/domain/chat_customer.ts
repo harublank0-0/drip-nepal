@@ -9,8 +9,9 @@
  * `visitorId` is the `chat_visitors` row's ID, which no answer, signal or log line carries.
  * `verifiedEmail` is that row's `verified_email`, lower-cased, or null until the browser has
  * proved an address. `openedIds` are the conversations of its `chat_visitor_openings` rows that
- * have not expired (docs/04a §14.8), read with the browser's row in one statement; left out means
- * none. They are never taken from a request: an ID in this list opens its conversation.
+ * have not expired (docs/04a §14.8), read with the browser's row in one statement; an empty list
+ * means none, and every caller that builds a guest says so. They are never taken from a request: an
+ * ID in this list opens its conversation.
  */
 export type ChatCustomer =
   | { kind: 'user'; userId: string }
@@ -18,5 +19,5 @@ export type ChatCustomer =
       kind: 'guest'
       visitorId: string
       verifiedEmail: string | null
-      openedIds?: readonly string[]
+      openedIds: readonly string[]
     }

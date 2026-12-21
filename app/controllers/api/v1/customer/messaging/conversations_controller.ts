@@ -35,6 +35,7 @@ import {
   assertNoGuest,
   guestSent,
   markReadValidator,
+  readMessageContent,
   sendMessageValidator,
   startConversationGuestValidator,
   startConversationValidator,
@@ -59,10 +60,14 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  * `PROVIDER_UNAVAILABLE`, "Chat is paused."); the query string (400) and the body (422); then the
  * action's own: the shop by its slug, in any status, or the conversation in the caller's scope
  * (404); a retry; then for
- * `startConversation` the shop's status (404), the item (422, 404), for a guest with `guest` and
- * no conversation to reuse the two start limits (429), taken before the transaction, and, in it,
- * when it must create a conversation for a guest, `guest` (422 `required`), and for `sendMessage`
- * the conversation's shop (403 `SHOP_NOT_ACTIVE`). A refused call writes nothing
+ * `startConversation` the shop's status (404), the item (422, 404), for a start that would create a
+ * conversation its guest's contact (422 `required` on `guest`) and then the photos (chat part C5:
+ * every photo is refused, 422 `photo_unavailable`, since the first message is text only), for a
+ * guest with `guest` and no conversation to reuse the two start limits (429), taken before the
+ * transaction, and, in it, the photos of a start that reuses the conversation, as `sendMessage`'s
+ * are checked; and for `sendMessage` the conversation's shop (403 `SHOP_NOT_ACTIVE`) and then the
+ * photos (422 `photo_unavailable` on each failing `photo_ids.<index>`, with the text not written
+ * and no chat taken over). A refused call writes nothing
  * and sends no signal. A guest's write that succeeds renews the `dn_chat` cookie and moves the
  * browser's `last_seen_at`, at most once a day (`renewChatCookie`, 07 §3.2); a refused one and a
  * read renew nothing.
@@ -84,7 +89,10 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  *   renewed once the start has answered, and never for a refusal. The order cards of a guest's
  *   start and read are checked and linked against the order numbers of its session
  *   (`sessionOrderNumbers`).
- * - `sendMessage`: 201 `{ data: message }`, or 200 with the first message for a repeat.
+ * - `sendMessage`: `{ client_message_id, body?, photo_ids? }`, a text, 1 to 5 photos or both
+ *   (chat part C5, `readMessageContent`); 201 `{ data: message }`, or 200 with the first message for a
+ *   repeat, which answers with its photos before any photo is looked at. A message answers its
+ *   photos with the addresses of the reader's own view operation (`messageJson`).
  * - `closeGuestChats`: 204, for a guest who closes their chats on this device (docs/06 §13.8
  *   "Closing chats on a device"; 07 §3.2 "Cleared by the guest"). It needs no caller and no chat
  *   switch, unlike the operations above: it takes the call limit (429) and nothing else, deletes the
@@ -139,6 +147,8 @@ export default class ConversationsController {
     let token: string | null = null
     if (caller.customer?.kind === 'user') {
       const input = await ctx.request.validateUsing(startConversationValidator)
+      // The body's own errors come first (06 §13.8 "Order of checks on a start", step 2).
+      const content = readMessageContent(input)
       assertNoGuest(body)
       command = {
         customer: caller.customer,
@@ -149,12 +159,14 @@ export default class ConversationsController {
         entryPoint: input.entry_point,
         item: startItem(input.entry_point, input.item),
         clientMessageId: input.client_message_id,
-        body: input.body,
+        body: content.body,
+        photoIds: content.photoIds,
         requestId: ctx.request.id() ?? null,
       }
     } else {
       assertKnownObjectMembers(body, 'guest', START_GUEST_MEMBERS)
       const input = await ctx.request.validateUsing(startConversationGuestValidator)
+      const content = readMessageContent(input)
       token = caller.token
       const tokenHash = chatTokenHash(token)
       if (!tokenHash) throw new InvariantViolation('the chat token of a guest start is malformed')
@@ -167,7 +179,8 @@ export default class ConversationsController {
         entryPoint: input.entry_point,
         item: startItem(input.entry_point, input.item),
         clientMessageId: input.client_message_id,
-        body: input.body,
+        body: content.body,
+        photoIds: content.photoIds,
         requestId: ctx.request.id() ?? null,
       }
     }
@@ -180,8 +193,14 @@ export default class ConversationsController {
       else if (token !== null) setChatCookie(ctx, token)
     }
     if (result.created) ctx.response.status(201)
+    // A start that makes a conversation carries no photo, and one that reuses it answers the
+    // reader's own addresses, a guest's as the customer's.
+    const reader = { side: signedIn ? 'customer' : 'guest' } as const
     return {
-      data: { conversation_id: result.conversationId, message: messageJson(result.message) },
+      data: {
+        conversation_id: result.conversationId,
+        message: messageJson(result.message, null, reader),
+      },
     }
   }
 
@@ -192,18 +211,21 @@ export default class ConversationsController {
     closedQuery(ctx, [])
     assertKnownMembers(ctx.request.body(), SEND_MESSAGE_MEMBERS)
     const input = await ctx.request.validateUsing(sendMessageValidator)
+    const content = readMessageContent(input)
 
     const conversationId: string = ctx.params.conversationId
     const result = await sendMessage({
       customer,
       conversationId,
       clientMessageId: input.client_message_id,
-      body: input.body,
+      body: content.body,
+      photoIds: content.photoIds,
       requestId: ctx.request.id() ?? null,
     })
     await renewChatCookie(ctx, caller)
     if (result.created) ctx.response.status(201)
-    return { data: messageJson(result.message) }
+    const reader = { side: customer.kind === 'user' ? 'customer' : 'guest' } as const
+    return { data: messageJson(result.message, null, reader) }
   }
 
   async listMyConversations(ctx: HttpContext) {
@@ -259,7 +281,7 @@ export default class ConversationsController {
     const reader = chatCardReader(ctx, customer)
     return {
       data: page.items.map((row) =>
-        messageJson(row, row.item ? itemCardJson(row.item, reader, mediaPublicUrl) : null)
+        messageJson(row, row.item ? itemCardJson(row.item, reader, mediaPublicUrl) : null, reader)
       ),
       meta: list.meta(page.last),
     }

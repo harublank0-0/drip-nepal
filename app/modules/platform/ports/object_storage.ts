@@ -3,8 +3,9 @@ import type { CallContext } from '#modules/platform/ports/call_context'
 /*
  * The `ObjectStorage` port (docs/03 §11.1, §11.5; ADR-0013), used by the
  * media module and the catalog's sitemap. Two buckets (03 §3.5): `private`
- * holds originals, reached only through presigned URLs and the worker, and
- * the sitemap files, which the web process reads; `public` holds the
+ * holds originals, reached only through presigned URLs and the worker, the
+ * copies of chat photos (chat part C5) and the sitemap files, which the web
+ * process reads; `public` holds the
  * derived WebP images served from the media domain. The adapter is bound in
  * the container (providers/ports_provider.ts), so tests swap in the
  * in-memory fake of tests/support/object_storage.ts without a code branch.
@@ -13,7 +14,8 @@ import type { CallContext } from '#modules/platform/ports/call_context'
  *
  * R1-S part 2d-i built the calls `createMediaUpload` and
  * `completeMediaUpload` need; part 2d-ii adds the worker's bounded,
- * conditional `read` and its `put` (`media.process_upload`, 03 §7.5).
+ * conditional `read` and its `put` (`media.process_upload`, 03 §7.5). Chat
+ * part C5 lets the condition be `null`, for an object that only we write.
  */
 export type StorageBucket = 'private' | 'public'
 
@@ -34,11 +36,11 @@ export type StoredObject = {
 }
 
 /*
- * What a bounded, conditional read found (07 TM-15): the bytes of exactly
- * the object whose ETag was given; or that there is no object, that it has
- * another ETag (412: it changed after it was checked), or that it is larger
- * than the limit, by its `Content-Length` or by the bytes actually sent, in
- * which case the read stopped at the limit plus one byte.
+ * What a bounded read found (07 TM-15): the bytes, of exactly the object
+ * whose ETag was given when one was; or that there is no object, that it has
+ * another ETag than the one given (412: it changed after it was checked), or
+ * that it is larger than the limit, by its `Content-Length` or by the bytes
+ * actually sent, in which case the read stopped at the limit plus one byte.
  */
 export type ReadObject =
   | { outcome: 'read'; body: Buffer; contentType: string | null; etag: string }
@@ -66,13 +68,17 @@ export abstract class ObjectStorage {
   abstract delete(bucket: StorageBucket, key: string, ctx: CallContext): Promise<void>
 
   /*
-   * Reads the object at `key` into memory only if its ETag is still
-   * `ifMatch`, and never more than `maxBytes` (the worker's read, 03 §7.5).
+   * Reads the object at `key` into memory, never more than `maxBytes`. With an
+   * `ifMatch` ETag, only if the object's ETag is still that (the worker's read,
+   * 03 §7.5): give it for every object a browser can write. `null` is "no
+   * condition", written out so that it is never left off by accident: the
+   * object is read whatever its ETag, for a key that only we write (a chat
+   * photo's copy).
    */
   abstract read(
     bucket: StorageBucket,
     key: string,
-    options: { ifMatch: string; maxBytes: number },
+    options: { ifMatch: string | null; maxBytes: number },
     ctx: CallContext
   ): Promise<ReadObject>
 

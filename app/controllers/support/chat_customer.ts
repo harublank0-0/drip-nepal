@@ -111,11 +111,19 @@ const charge = (name: RateLimitName, key: string) =>
  * The point is taken before the call is refused for anything else, the 401 for a caller without
  * a customer included, and past the limit the call is 429. The 401 is the controller's, by
  * `chatCustomerOf`.
+ *
+ * `knownBrowser` is the limit of a guest whose cookie names a known browser. A photo's view
+ * (`viewChatPhoto`, chat part C5) passes `chat_photo_view`, which takes the place of `chat_guest`
+ * and of `api_user` for that call (06 §9.1): the key is the same, the hex of the token's hash. A
+ * browser that is not known takes `chat_guest_ip` for it too.
  */
-export async function admitChatCaller(ctx: HttpContext): Promise<ChatCaller> {
+export async function admitChatCaller(
+  ctx: HttpContext,
+  knownBrowser: 'chat_guest' | 'chat_photo_view' = 'chat_guest'
+): Promise<ChatCaller> {
   const { customer, held } = await resolve(ctx)
   if (customer?.kind !== 'user') {
-    if (customer && held) await charge('chat_guest', held.hash.toString('hex'))
+    if (customer && held) await charge(knownBrowser, held.hash.toString('hex'))
     else await charge('chat_guest_ip', clientNetwork(ctx.request.ip()))
   }
   return { customer, token: held?.token ?? null }

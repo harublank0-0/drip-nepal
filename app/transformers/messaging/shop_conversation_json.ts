@@ -3,13 +3,14 @@ import { itemCardJson, type ChatItemCardJson } from '#transformers/messaging/ite
 
 /*
  * One conversation as its shop lists it (docs/06 §13.8 `listShopConversations`, openapi
- * `ShopConversation`; 04a §14.4; 07 §5.2 rule 5; chat parts C2 and C3). Eight members go out, and
+ * `ShopConversation`; 04a §14.4; 07 §5.2 rule 5; chat parts C2, C3 and C5). Nine members go out, and
  * none names the customer beyond a display name and whether they are a guest, or a member of the
  * shop: `customer` (`display_name`, "Ram T." for an account, made by `customerDisplayName` in the
  * read, or the name a guest typed, as typed; and `is_guest`, true for the second, since nothing
  * checks a typed name), `started_from` (which the page draws as a tag where `latest_item` is
  * null, for a conversation started from the cart or the checkout), `last_message_at`,
- * `last_message_preview` (the newest text message's first 120 characters, or null), `unread` (a
+ * `last_message_preview` (the newest message's first 120 characters, or null for photos without
+ * text), `last_message_photo_count` (how many photos that message was sent with), `unread` (a
  * customer message is newer than the shop's read mark), `customer_read_at` (the time the customer
  * has read up to, which the page shows as "Seen" under the shop's last message once it reaches
  * that message's `created_at`; null until the customer reads) and `latest_item` (the newest card
@@ -25,6 +26,7 @@ export type ShopConversationJson = {
   started_from: 'product' | 'order' | 'cart' | 'checkout'
   last_message_at: string
   last_message_preview: string | null
+  last_message_photo_count: number
   unread: boolean
   customer_read_at: string | null
   latest_item: ChatItemCardJson | null
@@ -41,6 +43,7 @@ export function shopConversationJson(
     started_from: row.startedFrom,
     last_message_at: row.lastMessageAt.toISOString(),
     last_message_preview: row.lastMessagePreview,
+    last_message_photo_count: row.lastMessagePhotoCount,
     unread: row.unread,
     customer_read_at: row.customerReadAt ? row.customerReadAt.toISOString() : null,
     latest_item: row.latestItem

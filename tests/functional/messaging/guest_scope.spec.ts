@@ -428,12 +428,17 @@ test.group('T-SEC-046 whose chat it is', (group) => {
     assert.match(user.sql, /where "customer_user_id" = \?$/)
     assert.deepEqual(user.bindings, [userId])
 
-    const plain = sqlOf({ kind: 'guest', visitorId, verifiedEmail: null })
+    const plain = sqlOf({ kind: 'guest', visitorId, verifiedEmail: null, openedIds: [] })
     assert.match(plain.sql, /where "customer_user_id" is null and \("started_visitor_id" = \?\)$/)
     assert.deepEqual(plain.bindings, [visitorId])
     assert.notInclude(plain.sql, 'guest_email')
 
-    const verified = sqlOf({ kind: 'guest', visitorId, verifiedEmail: 'sita@example.com' })
+    const verified = sqlOf({
+      kind: 'guest',
+      visitorId,
+      verifiedEmail: 'sita@example.com',
+      openedIds: [],
+    })
     assert.match(
       verified.sql,
       /where "customer_user_id" is null and \("started_visitor_id" = \? or "guest_email" = \?\)$/
@@ -441,7 +446,10 @@ test.group('T-SEC-046 whose chat it is', (group) => {
     assert.deepEqual(verified.bindings, [visitorId, 'sita@example.com'])
     assert.notInclude(verified.sql, '::', 'the email is compared as it is, never cast')
 
-    const aliased = sqlOf({ kind: 'guest', visitorId, verifiedEmail: 'sita@example.com' }, 'c')
+    const aliased = sqlOf(
+      { kind: 'guest', visitorId, verifiedEmail: 'sita@example.com', openedIds: [] },
+      'c'
+    )
     assert.match(
       aliased.sql,
       /"c"\."customer_user_id" is null and \("c"\."started_visitor_id" = \? or "c"\."guest_email" = \?\)$/
@@ -590,6 +598,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       // The move into an account: the locking read and the update of the same conversations, found by the address of the verified email.
       'app/modules/messaging/actions/adopt_guest_conversations.ts: const LOCK_GUEST_CHATS = `SELECT c.id FROM conversations c JOIN users u ON u.id = ?',
       'app/modules/messaging/actions/adopt_guest_conversations.ts: const MOVE_GUEST_CHATS = `UPDATE conversations c',
+      // The removal of one sent photo by an operator (`removeChatPhoto`, `chat:delete-photo`): the one conversation that the photo's own row names, by its ID, locked before the photo's row and the media row, as a send locks them. It is a host command's: there is no caller, and the scope is the photo the operator named and confirmed.
+      'app/modules/messaging/actions/delete_chat_photo.ts: const LOCK_CONVERSATION = `SELECT id FROM conversations WHERE id = ? FOR UPDATE`',
       // The ordered lock of one browser's conversations (`started_visitor_id` of the row about to be deleted).
       'app/modules/messaging/actions/forget_chat_visitor.ts: const LOCK_CONVERSATIONS = `SELECT id FROM conversations WHERE started_visitor_id = ? ORDER BY id FOR UPDATE`',
       // The two read marks (`MOVE_READ`): `markConversationRead` finds the row under its lock first.
@@ -606,6 +616,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       // A right code (`verifyChatCode`): the guest conversations under the address, locked in `id` order, and their mark as proved.
       'app/modules/messaging/actions/verify_chat_code.ts: const LOCK_CHATS_UNDER_ADDRESS = `SELECT id FROM conversations',
       'app/modules/messaging/actions/verify_chat_code.ts: const PROVE_CHATS = `UPDATE conversations SET guest_email_proved_at = now() WHERE id = ANY(?::uuid[])`',
+      // The view of a sent chat photo (`viewChatPhoto`, `viewShopChatPhoto`, chat part C5): the photo, its message and its conversation in one statement, with `whereCustomer` or the shop's `shop_id`, on every request.
+      "app/modules/messaging/actions/view_chat_photo.ts: .join('conversations as c', 'c.id', 'p.conversation_id')",
       // The recipient of a reply email and the emails already claimed for an address: reads of one conversation by its ID and of one address's sum, for a job that has no caller.
       'app/modules/messaging/internal/chat_emails.ts: FROM conversations',
       'app/modules/messaging/internal/chat_emails.ts: FROM conversations WHERE id = ?`',
@@ -638,6 +650,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
       "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
       "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'm.conversation_id')",
+      // A chat photo of the upload operations (`chatPhotoInScope`, chat part C5): the photo and its conversation in one statement, with `whereCustomer` or the shop's `shop_id`, and the side.
+      "app/modules/messaging/queries.ts: .join('conversations as c', 'c.id', 'p.conversation_id')",
       // The email code's job: whether an address has a guest conversation, a fact that reaches none.
       'app/modules/messaging/queries.ts: EXISTS (SELECT 1 FROM conversations g',
       "app/modules/messaging/queries.ts: const query = client.from('conversations').where('id', conversationId)",
@@ -652,6 +666,7 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
   }) => {
     const files = [
       'app/controllers/api/v1/customer/messaging/chat_links_controller.ts',
+      'app/controllers/api/v1/customer/messaging/chat_photos_controller.ts',
       'app/controllers/api/v1/customer/messaging/conversations_controller.ts',
       'app/controllers/storefront/messaging/chat_links_controller.ts',
       'app/controllers/storefront/messaging/messages_controller.ts',
@@ -1165,7 +1180,12 @@ test.group('T-SHOP-019 a guest write renews the cookie', (group) => {
           logged.push({ fields, message }),
       },
     } as unknown as HttpContext
-    const guest = { kind: 'guest', visitorId: randomUUID(), verifiedEmail: null } as const
+    const guest = {
+      kind: 'guest',
+      visitorId: randomUUID(),
+      verifiedEmail: null,
+      openedIds: [],
+    } as const
 
     const failing = failReads()
     try {

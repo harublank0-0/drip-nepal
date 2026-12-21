@@ -73,7 +73,7 @@ export default class MediaUploadsController {
     assertKnownMembers(ctx.request.body(), [])
     const asset = await completeMediaUpload(
       { shopId: ctx.shop.id, mediaAssetId: ctx.params.mediaAssetId },
-      { actor: sellerActor(ctx), authorize: (kind) => authorizeKind(ctx, kind) }
+      { requestId: ctx.request.id() ?? null, authorize: (kind) => authorizeKind(ctx, kind) }
     )
     const status = asset.status === 'processing' ? 202 : 200
     return ctx.response.status(status).send({ data: mediaAssetJson(asset) })

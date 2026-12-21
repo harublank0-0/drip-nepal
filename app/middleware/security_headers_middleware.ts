@@ -95,7 +95,11 @@ export default class SecurityHeadersMiddleware {
     response.header('X-Frame-Options', browserHeaders.frameOptions)
     response.header('X-Content-Type-Options', 'nosniff')
     response.header('Strict-Transport-Security', browserHeaders.strictTransportSecurity)
-    // Every API answer is private and never stored (docs/03 §12.5); a handler may not loosen it.
+    // Every API answer is private and never stored (docs/03 §12.5); a handler may not loosen it,
+    // but for the 200 and 304 of the two chat photo views, which `sendChatPhoto` of
+    // controllers/support/chat_photo_http.ts gives `private, no-cache` after the route has
+    // passed its checks (docs/06 §3.8, T-API-014). A refusal of theirs is never `no-cache`: the
+    // exception handler answers it, as it answers every API refusal.
     if (ctx.request.url().startsWith('/api/v1/'))
       response.header('Cache-Control', 'private, no-store')
     // The private and non-content pages are never indexed, redirects included (ADR-0017 decision 8).

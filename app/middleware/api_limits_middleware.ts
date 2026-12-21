@@ -33,7 +33,9 @@ import {
  * on `shop_profile_update`; `updateMe` on `profile_update` since 2026-12-07)
  * take a point of their own row instead, keyed on the signed-in user, here
  * and so before the route's middleware, the controller and the validator, so a refused call is
- * charged like an accepted one.
+ * charged like an accepted one. The two chat photo views (`viewChatPhoto`, `viewShopChatPhoto`;
+ * chat part C5) are there too, on `chat_photo_view`: a page of 30 messages may show 150 photos,
+ * more than `api_user` allows. A guest has no user, so the controller charges it.
  */
 export default class ApiLimitsMiddleware {
   async handle(ctx: HttpContext, next: NextFn) {

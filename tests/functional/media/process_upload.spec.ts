@@ -120,6 +120,7 @@ function countingCodec() {
       calls.derive += 1
       return sharpImageCodec.derive(bytes, widths)
     },
+    fit: (bytes, sides) => sharpImageCodec.fit(bytes, sides),
   }
   return { calls, codec }
 }
@@ -308,6 +309,7 @@ test.group('T-MED-001 media.process_upload validates and derives', (group) => {
       load: () => Promise.reject(new Error('Could not load the "sharp" module')),
       inspect: sharpImageCodec.inspect,
       derive: sharpImageCodec.derive,
+      fit: sharpImageCodec.fit,
     }
     await assert.rejects(() => processUpload(job(asset.id), { codec: broken }), /sharp/)
     const row = await assetRow(asset.id)

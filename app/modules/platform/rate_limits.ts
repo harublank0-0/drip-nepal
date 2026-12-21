@@ -194,6 +194,21 @@ export const RATE_LIMITS = {
   // The same, per address and 24 hours, taken last (06 §9.1 `chat_code_email_day` (proposed))
   // [Assumption A-72]: with five tries a code it leaves at most 50 guesses a day at one address.
   chat_code_email_day: { prefix: 'chat:code_email_day', requests: 10, duration: '24 hours' },
+  // The uploads that one side of one conversation starts with `createChatPhoto` or
+  // `createShopChatPhoto`, whoever of that side uploads (06 §9.1 `chat_photo` (proposed), chat
+  // part C5) [Assumption A-74]. Key: the conversation's ID and the side. Taken in the action after
+  // the conversation is found in the caller's scope, before the URL is signed, and never given back.
+  chat_photo: { prefix: 'chat:photo', requests: 30, duration: '1 hour' },
+  // A guest browser's `createChatPhoto` over all its chats, per browser (the hex of its token
+  // hash), taken right after `chat_photo` (06 §9.1 `chat_photo_guest` (proposed)) [Assumption A-74].
+  chat_photo_guest: { prefix: 'chat:photo_guest', requests: 30, duration: '1 hour' },
+  // A photo's view (`viewChatPhoto`, `viewShopChatPhoto`), per reader, on every request, a 304 and a
+  // refused one included (06 §9.1 `chat_photo_view` (proposed), chat part C5) [Assumption A-74].
+  // Key: the signed-in user's ID, taken by the API limits middleware (`USER_LIMIT_OPERATIONS`), or
+  // for a guest the hex of its browser's token hash, taken in the controller first thing; a browser
+  // that is not known takes `chat_guest_ip` instead. It stands in for `api_user` and `chat_guest`,
+  // whose 300 one page of 30 messages could use up with its 150 photos.
+  chat_photo_view: { prefix: 'chat:photo_view', requests: 600, duration: '1 minute' },
   // Courier callbacks (docs/06 §9.1, M6): per client network before the token, then per account.
   webhook_ip: { prefix: 'webhook:ip', requests: 600, duration: '1 minute' },
   courier_callback: { prefix: 'courier_callback', requests: 120, duration: '1 minute' },
@@ -295,6 +310,8 @@ export const OWN_LIMIT_OPERATIONS: ReadonlySet<string> = new Set([
   'lookupOrder',
   'addCartItem',
   'createMediaUpload',
+  'viewChatPhoto',
+  'viewShopChatPhoto',
   'receiveCourierCallback',
   'receivePaymentWebhook',
 ])
@@ -341,15 +358,20 @@ export const IP_LIMIT_OPERATIONS: ReadonlyMap<string, RateLimitName> = new Map<
 ])
 
 /*
- * The writes whose own per-user row of docs/06 §9.1 is charged by the API
+ * The operations whose own per-user row of docs/06 §9.1 is charged by the API
  * limits middleware, before the route's middleware, the controller and the validator, so a
  * refused call (403, 404, 422, 428) takes a point too and a loop of them
  * meets 429 (R1-S part 1b review). Each is also in `OWN_LIMIT_OPERATIONS`,
- * so `api_user` never charges it. `updateMe`'s `profile_update` joined
- * `shop_profile_update` here on 2026-12-07 (06 note 88), after being taken
- * inside its action, after the validator (06 note 64).
+ * so `api_user` never charges it. Two writes were here first: `updateShopProfile`'s
+ * `shop_profile_update`, and `updateMe`'s `profile_update`, which joined
+ * on 2026-12-07 (06 note 88) after being taken inside its action, after the
+ * validator (06 note 64). The two chat photo views joined with chat part C5, and they are reads:
+ * a signed-in reader takes `chat_photo_view` here and no `api_user`, and a guest, who has no
+ * user, takes it in the controller (`admitChatCaller`).
  */
 export const USER_LIMIT_OPERATIONS: ReadonlyMap<string, RateLimitName> = new Map([
   ['updateShopProfile', 'shop_profile_update'],
   ['updateMe', 'profile_update'],
+  ['viewChatPhoto', 'chat_photo_view'],
+  ['viewShopChatPhoto', 'chat_photo_view'],
 ])

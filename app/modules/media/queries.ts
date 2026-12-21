@@ -7,7 +7,14 @@ import type { MediaStatus } from '#modules/media/domain/media_status'
  * The media module's reads (docs/09 §2.2). A media asset is shop-scoped:
  * another shop's asset is null, so the caller answers the 404 of a
  * missing one (T-SEC-001).
+ *
+ * `messaging` needs four names of this module's private `domain/` for the
+ * photos of a chat (chat part C5), so they are exported again from here.
  */
+export { CHAT_PHOTO_SIZES, type ChatPhotoSize } from '#modules/media/domain/media_keys'
+export type { ImageMimeType } from '#modules/media/domain/media_limits'
+export type { MediaStatus }
+
 export type MediaAssetRow = {
   id: string
   shopId: string
@@ -72,4 +79,25 @@ export async function shopProductImages(
     .whereIn('id', ids)
     .select('id', 'status')
   return new Map(rows.map((row) => [row.id, row.status]))
+}
+
+/*
+ * The size of each chat photo of `ids` in `shopId` that is `ready`: the uploaded
+ * picture's, as displayed, which has the shape of both copies (chat part C5).
+ * One that is not, is no chat photo, or is another shop's is absent, as a
+ * missing one is (T-SEC-001). Every photo has the shop of its conversation, so
+ * the caller always knows it.
+ */
+export async function chatPhotoSizes(
+  client: QueryClientContract,
+  shopId: string,
+  ids: readonly string[]
+): Promise<Map<string, { width: number; height: number }>> {
+  if (ids.length === 0) return new Map()
+  const rows: { id: string; width: number; height: number }[] = await client
+    .from('media_assets')
+    .where({ shop_id: shopId, kind: 'chat_image', status: 'ready' })
+    .whereIn('id', [...ids])
+    .select('id', 'width', 'height')
+  return new Map(rows.map((row) => [row.id, { width: row.width, height: row.height }]))
 }

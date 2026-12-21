@@ -31,7 +31,11 @@ import { withTx } from '#modules/platform/tx'
  *   client's second attempt; a call still running after `timeoutMs`, or
  *   whose `signal` aborts, is aborted and is `ProviderTimeout`; each call
  *   logs one `provider.call` line without a key or URL; with S3_* unset
- *   every call fails with `ProviderUnavailable` and logs `not_configured`.
+ *   every call fails with `ProviderUnavailable` and logs `not_configured`;
+ * - T-SEC-018, its adapter part: the worker's `read` sends `If-Match` and stops
+ *   at the limit;
+ * - T-MED-008, its adapter part: a `read` without an ETag sends no condition,
+ *   under the same limit (chat part C5).
  */
 
 const CTX = { requestId: 'req-1', timeoutMs: 2000 }
@@ -331,6 +335,26 @@ test.group('T-SEC-018 the worker reads only the object it checked', () => {
       ]
     )
     for (const line of lines) assert.notInclude(JSON.stringify(line.fields), KEY)
+  })
+
+  test('T-MED-008 read without an ETag sends no condition and keeps the limit', async ({
+    assert,
+  }) => {
+    const { storage, seen } = storageWith([
+      { statusCode: 200, headers: { etag: '"e9"' }, body: [Buffer.from('abcd')] },
+      { statusCode: 404 },
+      { statusCode: 200, headers: { etag: '"e9"' }, body: [Buffer.alloc(6), Buffer.alloc(6)] },
+    ])
+    const read = () => storage.read('private', KEY, { ifMatch: null, maxBytes: 10 }, CTX)
+    assert.deepEqual(await read(), {
+      outcome: 'read',
+      body: Buffer.from('abcd'),
+      contentType: null,
+      etag: '"e9"',
+    })
+    assert.notProperty(seen[0].headers, 'if-match')
+    assert.deepEqual(await read(), { outcome: 'missing' })
+    assert.deepEqual(await read(), { outcome: 'too_large' })
   })
 
   test('T-SEC-018 put sends the type, the cache policy and the length', async ({ assert }) => {

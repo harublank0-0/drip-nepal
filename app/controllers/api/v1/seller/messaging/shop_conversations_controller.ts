@@ -18,6 +18,7 @@ import {
   MARK_READ_MEMBERS,
   SEND_MESSAGE_MEMBERS,
   markReadValidator,
+  readMessageContent,
   sendMessageValidator,
 } from '#validators/messaging/conversation_validators'
 import { assertKnownMembers } from '#validators/support/strict_keys'
@@ -61,10 +62,13 @@ const CONVERSATION_FILTERS = ['all', 'unread'] as const
  *   and a cursor another list or other filters made are 400 `INVALID_QUERY_PARAMETER`.
  * - `listShopConversationMessages`: one conversation's messages and cards, newest first, 30 a
  *   page, a cursor leading to older ones. Each is a `ShopConversationMessage`.
- * - `sendShopMessage`: `{ client_message_id, body }`; 201 `{ data: message }`, a
- *   `ShopConversationMessage` whose `written_as_guest` is false, or 200 with the first message for a
- *   `client_message_id` the conversation already holds, which writes and sends nothing else. Not ⚷
- *   (06 §7.7).
+ * - `sendShopMessage`: `{ client_message_id, body?, photo_ids? }`, a text, 1 to 5 photos of the
+ *   shop's side or both (chat part C5, `readMessageContent`); 201 `{ data: message }`, a
+ *   `ShopConversationMessage` whose `written_as_guest` is false, with its photos at the shop's own
+ *   addresses, or 200 with the first message for a `client_message_id` the conversation already
+ *   holds, which writes and sends nothing else and looks at no photo. A photo that cannot be sent
+ *   is 422 `photo_unavailable` on its `photo_ids.<index>`, every failing index in request order,
+ *   with nothing written. Not ⚷ (06 §7.7).
  * - `markShopConversationRead`: `{ last_message_id }`; 204. Any member's mark is the shop's, and
  *   it only moves forward. A message of another conversation is 422 on `last_message_id`.
  */
@@ -125,6 +129,7 @@ export default class ShopConversationsController {
     closedQuery(ctx, [])
     assertKnownMembers(ctx.request.body(), SEND_MESSAGE_MEMBERS)
     const input = await ctx.request.validateUsing(sendMessageValidator)
+    const content = readMessageContent(input)
 
     const conversationId: string = ctx.params.conversationId
     const result = await sendShopMessage({
@@ -132,7 +137,8 @@ export default class ShopConversationsController {
       authorUserId: ctx.auth.getUserOrFail().id,
       conversationId,
       clientMessageId: input.client_message_id,
-      body: input.body,
+      body: content.body,
+      photoIds: content.photoIds,
       requestId: ctx.request.id() ?? null,
     })
     const message = await conversationMessage(
@@ -143,7 +149,7 @@ export default class ShopConversationsController {
     if (!message) throw new InvariantViolation('the message just written was not found')
     if (result.created) ctx.response.status(201)
     // The shop's own message, which nobody wrote as a guest.
-    return { data: shopMessageJson(message, null, false) }
+    return { data: shopMessageJson(message, null, false, ctx.shop.slug) }
   }
 
   // markShopConversationRead

@@ -39,6 +39,10 @@ Work is tracked in Linear, in the drip-nepal team (issue keys `DRIP-NN`): one Li
 
 The documents describe the target. If the code differs, the code is wrong unless the document is. If the document is wrong or incomplete, fix the owning document in the same pull request, then the documents that restate it, and record the change in its Consistency notes ([docs/README.md §4](docs/README.md#4-changing-a-document)). An Accepted ADR is changed only by a dated "Edited YYYY-MM-DD" note before the first production release, and by a superseding ADR after it. A new open decision goes to the [risks register](docs/risks-and-open-decisions.md), a new assumption to [00 §6](docs/00-context-assumptions-and-questions.md#6-proposed-defaults-and-assumptions-register).
 
+## Which model does what
+
+When work is split across subagents: planning and design on Opus; coding on Sonnet, and on Opus only when the task needs it (a round that Sonnet could not finish, or security work where a missed case costs more than the model does); every review on Fable (`claude-fable-5-2`), task reviews and the one before a pull request alike. Name the model in every dispatch, since an omitted one inherits the session's.
+
 ## Skills
 
 Skills live in `.agents/skills/` and are tracked; each has a symlink in `.claude/skills/`, where Claude Code loads project skills ([09 §1.5](docs/09-code-structure-and-engineering-standards.md#15-current-code--target-structure)).

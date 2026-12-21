@@ -109,7 +109,7 @@ export async function ageChat(conversationId: string, minutes: number) {
 // The writes of a customer and of the shop, through the actions, so that the check is sent.
 export const guestWrites = (visitorId: string, conversationId: string, requestId?: string) =>
   sendMessage({
-    customer: { kind: 'guest', visitorId, verifiedEmail: null },
+    customer: { kind: 'guest', visitorId, verifiedEmail: null, openedIds: [] },
     conversationId,
     clientMessageId: randomUUID(),
     body: 'Is it still in stock?',

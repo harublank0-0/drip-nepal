@@ -113,20 +113,29 @@ test.group('T-SHOP-016 itemCardJson', () => {
 })
 
 test.group('T-SHOP-016 messageJson', () => {
-  test('T-SHOP-016 a message has six members, and none names its author', ({ assert }) => {
-    const json = messageJson({
-      id: '01939b10-5c31-7b02-8c4e-3a7f9b2d5e81',
-      side: 'customer',
-      kind: 'message',
-      body: 'Is M true to size?',
-      createdAt: new Date('2026-12-16T09:40:12.104Z'),
-    })
+  test('T-SHOP-016 a message has eight members, and none names its author', ({ assert }) => {
+    const json = messageJson(
+      {
+        id: '01939b10-5c31-7b02-8c4e-3a7f9b2d5e81',
+        conversationId: '01939b10-5c00-7000-8000-000000000000',
+        side: 'customer',
+        kind: 'message',
+        body: 'Is M true to size?',
+        photoCount: 0,
+        photos: [],
+        createdAt: new Date('2026-12-16T09:40:12.104Z'),
+      },
+      null,
+      { side: 'customer' }
+    )
     assert.deepEqual(json, {
       id: '01939b10-5c31-7b02-8c4e-3a7f9b2d5e81',
       side: 'customer',
       kind: 'message',
       body: 'Is M true to size?',
       item: null,
+      photo_count: 0,
+      photos: [],
       created_at: '2026-12-16T09:40:12.104Z',
     })
   })
@@ -145,12 +154,16 @@ test.group('T-SHOP-016 messageJson', () => {
     const json = messageJson(
       {
         id: '01939b10-5c2f-7000-8000-000000000000',
+        conversationId: '01939b10-5c00-7000-8000-000000000000',
         side: 'customer',
         kind: 'item',
         body: null,
+        photoCount: 0,
+        photos: [],
         createdAt: new Date('2026-12-16T09:40:12.100Z'),
       },
-      card
+      card,
+      { side: 'customer' }
     )
     assert.isNull(json.body)
     assert.deepEqual(json.item, card)

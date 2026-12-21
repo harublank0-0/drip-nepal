@@ -9,6 +9,7 @@
 
 import router from '@adonisjs/core/services/router'
 import app from '@adonisjs/core/services/app'
+import { CHAT_PHOTO_SIZES } from '#modules/media/queries'
 
 /*
  * Route parameters that are database ids must look like a UUID, or the
@@ -28,6 +29,12 @@ router.where('addressId', uuid)
 router.where('cartItemId', uuid)
 // The chat routes: the customer's (api_v1/customer.ts) and the shop's (api_v1/seller.ts).
 router.where('conversationId', uuid)
+// A chat photo's upload (chat part C5): the customer's and the shop's routes.
+router.where('photoId', uuid)
+// Which copy of a chat photo `viewChatPhoto` and `viewShopChatPhoto` open: any other word matches
+// no route, so it is the 404 of an unknown address (06 §13.8 "Opening one"). The list is the one
+// the media module reads its keys by.
+router.where('size', { match: new RegExp(`^(?:${CHAT_PHOTO_SIZES.join('|')})$`) })
 
 // Order and shop-order numbers match in any case (06 §3); stored numbers are upper case.
 const upperCase = { cast: (value: string) => value.toUpperCase() }

@@ -96,7 +96,7 @@ const giveToAccount = (round: Round) => async (trx: TransactionClientContract) =
 }
 
 const guestOf = (round: Round) =>
-  ({ kind: 'guest', visitorId: round.visitorId, verifiedEmail: null }) as const
+  ({ kind: 'guest', visitorId: round.visitorId, verifiedEmail: null, openedIds: [] }) as const
 
 // What a call answered, or what it threw: the race must end in one or the other.
 type Outcome<T> = { value: T } | { error: unknown }

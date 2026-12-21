@@ -3,7 +3,8 @@ import { InvariantViolation } from '#exceptions/programming_errors'
 import type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
 import { lockKnownVisitor } from '#modules/messaging/internal/chat_visitor'
 import { mayTakeOver, takeOverConversation } from '#modules/messaging/internal/customer_scope'
-import { appendMessage } from '#modules/messaging/internal/messages'
+import { appendMessage, messageHolding } from '#modules/messaging/internal/messages'
+import { claimPhotos } from '#modules/messaging/internal/message_photos'
 import {
   conversationInScope,
   conversationMessage,
@@ -38,11 +39,17 @@ import { shopIsActive } from '#modules/shops/queries'
  * 3. Its shop is `active`, else 403 `SHOP_NOT_ACTIVE` with no `shop_status` or
  *    `suspension_mode`, which a customer may not learn. The shop row is read, not locked
  *    (04a §14.4 "Locks": no chat action locks a `shops` row).
- * 4. A conversation that the guest reaches only through its verified email or a link in an email
+ * 4. The photos the message names (chat part C5; `claimPhotos`): each must be of this conversation
+ *    and the customer's side, not sent yet, `ready` and in time, else 422 `photo_unavailable` on
+ *    its `photo_ids.<index>`, every failing index in request order, and the transaction ends there:
+ *    the text is not written, no chat is taken over, no file is kept. They are claimed under the
+ *    conversation's lock, `conversation_photos` rows first and then the files, in that order.
+ * 5. A conversation that the guest reaches only through its verified email or a link in an email
  *    becomes the guest's own (`takeOverConversation`, 07 §4.6), here and not before: a retry and a
  *    refused send take nothing over. Then `appendMessage` writes under the same row lock: a new message moves
- *    `last_message_at`, `last_customer_message_at` and `customer_read_at` to its `created_at` and
- *    registers the signals. A guest's message has no author user.
+ *    `last_message_at`, `last_customer_message_at` and `customer_read_at` to its `created_at`,
+ *    attaches its photos in the order given and registers the signals. A guest's message has no
+ *    author user.
  *
  * The action answers the message, read in the same transaction and so under the lock, which the
  * controller shapes: a conversation that leaves the caller after the commit does not turn the
@@ -52,7 +59,10 @@ export type SendMessageCommand = {
   customer: ChatCustomer
   conversationId: string
   clientMessageId: string
-  body: string
+  // Null for photos alone (chat part C5).
+  body: string | null
+  // At most 5 different IDs, in the order the photos show; none (or empty) for a message of text alone.
+  photoIds?: readonly string[]
   // The request that made the call, for the check of a reply email (docs/09 §7.4).
   requestId?: string | null
 }
@@ -86,20 +96,19 @@ export async function sendMessage(
       return { created, message }
     }
 
-    const repeated: { id: string } | null = await trx
-      .from('conversation_messages')
-      .where({ conversation_id: conversation.id, client_message_id: command.clientMessageId })
-      .select('id')
-      .first()
-    if (repeated) return answer(repeated.id, false)
+    const repeated = await messageHolding(trx, conversation.id, command.clientMessageId)
+    if (repeated) return answer(repeated, false)
     if (!(await shopIsActive(conversation.shopId, trx))) throw new DomainError('SHOP_NOT_ACTIVE')
 
+    const photoIds = command.photoIds ?? []
+    await claimPhotos(trx, conversation, 'customer', photoIds)
     await takeOverConversation(trx, conversation.id, customer)
     const written = await appendMessage(trx, conversation, {
       side: 'customer',
       authorUserId: customer.kind === 'user' ? customer.userId : null,
       clientMessageId: command.clientMessageId,
       body: command.body,
+      photoIds,
       requestId: command.requestId,
     })
     return answer(written.messageId, written.created)

@@ -22,7 +22,9 @@ import { S3ObjectStorage, s3ClientFor } from '#modules/platform/providers/s3_obj
  *   not, as `MEDIA_PUBLIC_URL` and 03 §3.5 expect;
  * - `read` (R1-S part 2d-ii) returns the bytes only while the ETag matches,
  *   and refuses a missing object and one above the limit; `put` stores the
- *   type and cache policy the public bucket then serves.
+ *   type and cache policy the public bucket then serves;
+ * - `read` with `ifMatch: null` (chat part C5) returns the object that is there,
+ *   also after it was written again, under the same limit.
  *
  * The server's values are the development ones of docker/seaweedfs/s3.json,
  * on the test buckets. Without a server on S3_CONTRACT_ENDPOINT (default
@@ -276,6 +278,29 @@ test.group('T-MED-005 the S3 adapter against a real S3 server', (group) => {
     assert.equal(served.headers.get('content-type'), 'image/webp')
     assert.equal(served.headers.get('cache-control'), 'public, max-age=31536000, immutable')
     assert.isTrue(Buffer.from(await served.arrayBuffer()).equals(BYTES))
+  }).skip(SKIP, SKIP_REASON)
+
+  test('T-MED-005 read without ifMatch returns the object whatever its ETag, under the same limit', async ({
+    assert,
+  }) => {
+    const key = `chat/t-med-005/${randomUUID()}/full`
+    written.push(['private', key])
+    const options = { ifMatch: null, maxBytes: BYTES.length }
+    assert.deepEqual(await storage.read('private', key, options, CTX), { outcome: 'missing' })
+    const etags: string[] = []
+    for (const body of [BYTES, Buffer.alloc(BYTES.length, 9)]) {
+      await storage.put('private', key, body, { contentType: 'image/webp' }, CTX)
+      const read = await storage.read('private', key, options, CTX)
+      if (read.outcome !== 'read') throw new Error(`the read ended as ${read.outcome}`)
+      assert.isTrue(read.body.equals(body))
+      assert.equal(read.contentType, 'image/webp')
+      etags.push(read.etag)
+    }
+    assert.notEqual(etags[0], etags[1], 'written again, so another ETag')
+    assert.deepEqual(
+      await storage.read('private', key, { ifMatch: null, maxBytes: BYTES.length - 1 }, CTX),
+      { outcome: 'too_large' }
+    )
   }).skip(SKIP, SKIP_REASON)
 
   test('T-MED-005 the final key under the upload key survives the upload key delete', async ({
