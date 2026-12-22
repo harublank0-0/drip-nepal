@@ -23,10 +23,15 @@ import type {
  *   lived, and a signed-in session that lost its tag to the revocation race
  *   of docs/07 §3.3 idles out after 2 h whether it is written or touched.
  * - `touch()` leaves an expiry that is less than 5 minutes behind as it is
- *   (`TOUCH_SLACK_MS`), and brings back one that is too far ahead.
+ *   (`TOUCH_SLACK_MS`), and shortens one that is too far ahead.
  * - `write()` is one upsert that reads the tag in the same statement; the
  *   package's own `write()` cannot, since it merges only `data` and
  *   `expires_at`. It collects garbage as the package does.
+ * - `write()` of exactly what this request read is a `touch()`. The package
+ *   calls it whenever a value was set, also when it was taken out again, as
+ *   the Inertia adapter does on every page a guest opens (docs/07 §3.11). A
+ *   request that changed nothing so neither undoes what another request
+ *   wrote meanwhile nor brings back a session that was ended meanwhile.
  * - read, destroy, tag, untag and tagged are the package's.
  *
  * Verified against the installed package source (build/database-*.js and
@@ -44,8 +49,8 @@ const GC_PROBABILITY = 2
 /*
  * How far a session's expiry may lag behind before a request moves it (docs/07 §3.1). Every page
  * view touches its session, and an update makes the page wait until PostgreSQL has saved it to the
- * disk, so without this a pause of the disk held up every page (T-PERF-001). A session can end this
- * much sooner than its idle limit, never later.
+ * disk; with this, most page views write nothing (T-PERF-001). A session can end this much sooner
+ * than its idle limit, never later.
  */
 const TOUCH_SLACK_MS = 5 * 60 * 1000
 
@@ -62,6 +67,8 @@ export class TaggedExpiryStore implements SessionStoreWithTaggingContract {
   #tableName: string
   #ageSeconds: number
   #anonymousAgeSeconds: number
+  // What this request read, for `write()` to compare.
+  #read: { sessionId: string; data: string } | null = null
 
   constructor(options: {
     store: SessionStoreWithTaggingContract
@@ -86,11 +93,17 @@ export class TaggedExpiryStore implements SessionStoreWithTaggingContract {
     ]
   }
 
-  read(sessionId: string) {
-    return this.#store.read(sessionId)
+  async read(sessionId: string) {
+    const values = await this.#store.read(sessionId)
+    // As text, because the session changes the object it is given.
+    this.#read = values ? { sessionId, data: JSON.stringify(values) } : null
+    return values
   }
 
   async write(sessionId: string, values: SessionData) {
+    if (this.#read?.sessionId === sessionId && this.#read.data === JSON.stringify(values)) {
+      return this.touch(sessionId)
+    }
     const data = new MessageBuilder().build(values, undefined, sessionId)
     const [anonymous, signedIn] = this.#expiries()
     await this.#client.rawQuery(
