@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { test } from '@japa/runner'
 import type { Assert } from '@japa/assert'
 import db from '@adonisjs/lucid/services/db'
-import type { PostgreConfig } from '@adonisjs/lucid/types/database'
+import type { PostgreConfig, TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { UserFactory } from '#database/factories/user_factory'
 import { sendMessage } from '#modules/messaging/actions/send_message'
 import { startConversation } from '#modules/messaging/actions/start_conversation'
+import type { ChatCustomer } from '#modules/messaging/queries'
 import { forgetChecksOfShops } from '#tests/support/chat_emails'
 import { chatVisitor, forgetChatGuests, guestChat, pointsOf } from '#tests/support/chat_guests'
 import { purgeOwnerShop, waitForLockWaiter } from '#tests/support/concurrency'
@@ -22,16 +23,25 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  * - two starts at once that make one conversation leave one point: both are held at the start's
  *   advisory lock, so both have read no conversation and taken one, and the one that makes none
  *   gives it back;
- * - more starts of accounts, and then more sends of guests, at once than the pool has connections
- *   are all answered: no limiter call, which takes a connection of its own, runs inside a start's
- *   or a send's transaction.
+ * - more starts of accounts, then more sends of guests, and then more starts of guests that reuse a
+ *   chat, at once than the pool has connections are all answered: no limiter call, which takes a
+ *   connection of its own, runs inside a start's or a send's transaction.
  */
 
 const ROUNDS = 5
 
-const start = (shop: OwnerShop, userId: string) =>
+const account = (userId: string): ChatCustomer => ({ kind: 'user', userId })
+
+const browser = (visitorId: string): ChatCustomer => ({
+  kind: 'guest',
+  visitorId,
+  verifiedEmail: null,
+  openedIds: [],
+})
+
+const start = (shop: OwnerShop, customer: ChatCustomer) =>
   startConversation({
-    customer: { kind: 'user', userId },
+    customer,
     guest: null,
     guestOrderNumbers: [],
     origin: null,
@@ -42,19 +52,57 @@ const start = (shop: OwnerShop, userId: string) =>
     body: 'Can you deliver to Pokhara by Friday?',
   })
 
-// Runs the calls at once: all answer within 20 s.
-async function allAnswered(assert: Assert, calls: (() => Promise<unknown>)[]) {
+// The lock of an account's starts with the shop (docs/04a §14.4 "Locks").
+const lockPair = (trx: TransactionClientContract, shop: OwnerShop, userId: string) =>
+  trx.rawQuery('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [
+    `chat:start:${shop.shopId}:${userId}`,
+  ])
+
+/*
+ * Runs more calls at once than the pool has connections, and all answer within 20 s. `lock` takes,
+ * on the migrator's connection, what each call's transaction waits for first, and lets go only once
+ * every connection of the pool is inside such a transaction. A call that then asked for a second
+ * connection would wait for one that nobody gives back.
+ */
+async function allAnswered(
+  assert: Assert,
+  poolMax: number,
+  lock: (holder: TransactionClientContract) => Promise<unknown>,
+  calls: (() => Promise<unknown>)[]
+) {
   let timer: NodeJS.Timeout | undefined
-  const waited = new Promise<'late'>((resolve) => {
-    timer = setTimeout(() => resolve('late'), 20_000)
-  })
-  const results = await Promise.race([Promise.allSettled(calls.map((run) => run())), waited])
-  clearTimeout(timer)
-  assert.notEqual(results, 'late', 'the calls did not answer within 20 s')
-  assert.deepEqual(
-    (results as PromiseSettledResult<unknown>[]).map((result) => result.status),
-    calls.map(() => 'fulfilled')
-  )
+  const holder = await db.connection(MIGRATOR_CONNECTION).transaction()
+  try {
+    await lock(holder)
+    const settled = Promise.allSettled(calls.map((run) => run()))
+    await poolWaits(holder, poolMax)
+    await holder.commit()
+
+    const waited = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), 20_000)
+    })
+    const results = await Promise.race([settled, waited])
+    assert.notEqual(results, 'late', 'the calls did not answer within 20 s')
+    assert.deepEqual(
+      (results as PromiseSettledResult<unknown>[]).map((result) => result.status),
+      calls.map(() => 'fulfilled')
+    )
+  } finally {
+    clearTimeout(timer)
+    if (!holder.isCompleted) await holder.rollback()
+  }
+}
+
+// Until `count` connections wait for a lock (at most 10 s). `pg_locks` shows every role's.
+async function poolWaits(holder: TransactionClientContract, count: number) {
+  for (let tries = 0; tries < 100; tries++) {
+    const result = await holder.rawQuery(
+      'SELECT count(DISTINCT pid)::int AS waiting FROM pg_locks WHERE NOT granted'
+    )
+    if (result.rows[0].waiting >= count) return
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  throw new Error(`${count} connections never waited for a lock at once`)
 }
 
 // Deletes what was committed, as the migrator, then the shop and the limiter keys.
@@ -88,10 +136,8 @@ test.group('T-SEC-051 an account’s starts at once', (group) => {
       const user = await UserFactory.create()
       const holder = await db.transaction()
       try {
-        await holder.rawQuery('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [
-          `chat:start:${shop.shopId}:${user.id}`,
-        ])
-        const both = Promise.all([start(shop, user.id), start(shop, user.id)])
+        await lockPair(holder, shop, user.id)
+        const both = Promise.all([start(shop, account(user.id)), start(shop, account(user.id))])
         await waitForLockWaiter('pg_advisory_xact_lock', 2)
         assert.equal(await pointsOf('chat_start_user', user.id), 2, `round ${round}: both took one`)
         await holder.commit()
@@ -110,7 +156,7 @@ test.group('T-SEC-051 an account’s starts at once', (group) => {
     }
   })
 
-  test('T-SEC-051 more starts of accounts, and more sends of guests, at once than the pool has connections are all answered', async ({
+  test('T-SEC-051 more starts of accounts, and more sends and reusing starts of guests, at once than the pool has connections are all answered', async ({
     assert,
   }) => {
     const config = db.manager.get(db.primaryConnectionName)?.config as PostgreConfig
@@ -123,26 +169,56 @@ test.group('T-SEC-051 an account’s starts at once', (group) => {
       for (let index = 0; index < count; index++) {
         const user = await UserFactory.create()
         userIds.push(user.id)
-        const browser = await chatVisitor()
-        const chat = await guestChat(shop.shopId, { started_visitor_id: browser.id })
-        guests.push({ visitorId: browser.id, conversationId: chat.id })
+        const visitor = await chatVisitor()
+        const chat = await guestChat(shop.shopId, { started_visitor_id: visitor.id })
+        guests.push({ visitorId: visitor.id, conversationId: chat.id })
       }
 
       await allAnswered(
         assert,
-        userIds.map((userId) => () => start(shop, userId))
+        poolMax,
+        async (holder) => {
+          for (const userId of userIds) await lockPair(holder, shop, userId)
+        },
+        userIds.map((userId) => () => start(shop, account(userId)))
       )
       await allAnswered(
         assert,
+        poolMax,
+        (holder) =>
+          holder
+            .from('conversations')
+            .whereIn(
+              'id',
+              guests.map((made) => made.conversationId)
+            )
+            .forUpdate(),
         guests.map(
           ({ visitorId, conversationId }) =>
             () =>
               sendMessage({
-                customer: { kind: 'guest', visitorId, verifiedEmail: null, openedIds: [] },
+                customer: browser(visitorId),
                 conversationId,
                 clientMessageId: randomUUID(),
                 body: 'Is M in stock?',
               })
+        )
+      )
+      await allAnswered(
+        assert,
+        poolMax,
+        (holder) =>
+          holder
+            .from('chat_visitors')
+            .whereIn(
+              'id',
+              guests.map((made) => made.visitorId)
+            )
+            .forUpdate(),
+        guests.map(
+          ({ visitorId }) =>
+            () =>
+              start(shop, browser(visitorId))
         )
       )
     } finally {

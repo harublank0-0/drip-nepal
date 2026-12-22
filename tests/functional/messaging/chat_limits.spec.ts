@@ -566,7 +566,9 @@ test.group('T-SEC-051 the limit on the messages of one guest chat', (group) => {
     assert.isNull(await chatPoints(started.body.data.conversation_id))
   })
 
-  test('T-SEC-051 two browsers that reach one chat share its count', async ({ assert }) => {
+  test('T-SEC-051 two browsers that reach one chat share its count, and a retry takes a point of it too', async ({
+    assert,
+  }) => {
     const { starter, chat } = await startedChat()
     const linked = await openedByLink(chat.id)
 
@@ -576,6 +578,16 @@ test.group('T-SEC-051 the limit on the messages of one guest chat', (group) => {
     }
 
     assert.equal(await chatPoints(chat.id), 2)
+
+    // The link's browser holds the chat since it wrote there.
+    const body = sendBody()
+    const again = () =>
+      callWith(linked.client, linked.token, 'POST', `${START}/${chat.id}/messages`, body)
+    const first = await again()
+    assert.equal(first.status, 201, first.text)
+    const retried = await again()
+    assert.equal(retried.status, 200, retried.text)
+    assert.equal(await chatPoints(chat.id), 4)
   })
 
   test('T-SEC-051 a guest’s start takes the point of the newest of its chats with the shop, the one it goes into', async ({
