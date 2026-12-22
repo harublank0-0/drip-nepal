@@ -30,7 +30,8 @@ const ShopChatPhotosController = () =>
  * chat photos of chat part C5 (`createShopChatPhoto`, `getShopChatPhoto`, `completeShopChatPhoto`;
  * proposed) and their view (`viewShopChatPhoto`), whose `:size` matches `thumb` and `full` only
  * (start/routes.ts) and which takes a point of `chat_photo_view` in the API limits middleware in
- * place of `api_user`. `listMyShops` is the one seller route outside `{shopSlug}`: `auth` only, the
+ * place of `api_user`. `sendShopMessage` takes the member's limits on messages in its controller,
+ * on top of `api_user` (chat part C6). `listMyShops` is the one seller route outside `{shopSlug}`: `auth` only, the
  * `session` requirement of docs/07 §4.5. `:shopOrderNumber` has the global matcher of
  * start/routes.ts, which upper-cases it (06 §3.1: any case matches); a number that names no shop
  * order of the shop's is the controller's 404. `:conversationId` has the UUID matcher of

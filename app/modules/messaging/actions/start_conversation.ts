@@ -10,6 +10,7 @@ import { takeOverConversation, whereCustomer } from '#modules/messaging/internal
 import { appendMessage, messageHolding } from '#modules/messaging/internal/messages'
 import { claimPhotos, everyPhotoUnavailable } from '#modules/messaging/internal/message_photos'
 import {
+  takeAccountStartPoints,
   takeGuestStartPoints,
   type StartOrigin,
   type StartPoints,
@@ -62,18 +63,19 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    no conversation, no message, no browser row. The first message of a conversation is text
  *    only (06 §13.8 "Photos"). A start that reuses the conversation checks its photos in the
  *    transaction (step 7), as `sendMessage` does.
- * 6. The start limits, for a guest only and outside the transaction (06 §9.1, ruling R12: the
- *    limiter's store takes a connection of its own, which a call inside the transaction would
- *    wait for while holding one). A plain read in the caller's scope (`hasConversationWith`):
- *    when the guest reaches a conversation with the shop, or step 2 found its message, no point
- *    is taken. Otherwise, when `guest` is present, the point of `chat_start_guest` and then the
- *    one of `chat_start_guest_ip` are taken (429, nothing written), and given back when the
- *    network refuses, when the transaction ends without creating a conversation (a reuse or a
- *    repeat that the plain read could not see yet) and when it fails. A start that took no point
- *    because that read saw a conversation, and whose transaction then makes one since the
- *    conversation left the caller while it waited (step 7), takes none either (06 §9.1). A
- *    duplicate sent while the first start still runs can be refused at the browser's last point
- *    or at the network's; its next retry finds the first message.
+ * 6. The start limits, outside the transaction (06 §9.1, ruling R12: the limiter's store takes a
+ *    connection of its own, which a call inside the transaction would wait for while holding one).
+ *    A plain read in the caller's scope (`hasConversationWith`): when the customer reaches a
+ *    conversation with the shop, or step 2 found its message, no point is taken. Otherwise a
+ *    signed-in user takes the point of `chat_start_user` (chat part C6), and a guest, when `guest`
+ *    is present, the one of `chat_start_guest` and then the one of `chat_start_guest_ip` (429,
+ *    nothing written). The points are given back when a limit refuses, when the transaction ends
+ *    without creating a conversation (a reuse or a repeat that the plain read could not see yet)
+ *    and when it fails. A start that took no point because that read saw a conversation, and whose
+ *    transaction then makes one since the conversation left the caller while it waited (step 7),
+ *    takes none either (06 §9.1). A duplicate sent while the first start still runs can be refused
+ *    at a limit's last point; its next retry finds the first message. The limits on messages are
+ *    not these: the controller takes them before this action runs, for every start.
  * 7. One transaction. A guest's browser row first: a `new_guest` inserts it by the token's hash
  *    (`INSERT … ON CONFLICT (token_hash) DO NOTHING`) and reads it back, a known guest's row is
  *    read, and each is locked `FOR KEY SHARE` so that a sign-in cannot delete it before the
@@ -310,7 +312,10 @@ export async function startConversation(
 
   // The start limits, before the transaction (ruling R12).
   let points: StartPoints | null = null
-  if (command.customer.kind !== 'user' && command.guest) {
+  if (command.customer.kind === 'user') {
+    const reuses = await hasConversationWith(command.customer, shopId)
+    if (!reuses) points = await takeAccountStartPoints(command.customer.userId)
+  } else if (command.guest) {
     if (!command.origin) throw new InvariantViolation('a guest start has no origin for its limits')
     const reuses =
       command.customer.kind === 'guest' && (await hasConversationWith(command.customer, shopId))

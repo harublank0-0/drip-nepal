@@ -2,6 +2,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { mediaPublicUrl } from '#config/storefront'
+import { takeShopMessagePoint } from '#controllers/support/chat_limits'
 import { closedQuery, listRequest, oneOf } from '#controllers/support/cursor'
 import { sellerActor } from '#controllers/support/http'
 import { markConversationRead } from '#modules/messaging/actions/mark_read'
@@ -44,7 +45,8 @@ const CONVERSATION_FILTERS = ['all', 'unread'] as const
  * clears the unread dots (a mark changes only the shop's own read state, ruling R10) and blocks,
  * and `messages_reply` on `sendShopMessage`, `active` only (403 `SHOP_NOT_ACTIVE`). On a write the
  * chat switch comes next, read uncached (503 `PROVIDER_UNAVAILABLE`, "Chat is paused."), then the
- * query string and the body (400, 422), then the conversation in the shop's scope (404); a refused
+ * query string and the body (400, 422), on `sendShopMessage` the member's limits on messages (429,
+ * chat part C6, `takeShopMessagePoint`), then the conversation in the shop's scope (404); a refused
  * call writes nothing and sends no signal. The reads check no switch, so the shop reads what was
  * written while chat is paused.
  *
@@ -148,11 +150,13 @@ export default class ShopConversationsController {
     assertKnownMembers(ctx.request.body(), SEND_MESSAGE_MEMBERS)
     const input = await ctx.request.validateUsing(sendMessageValidator)
     const content = readMessageContent(input)
+    const authorUserId = ctx.auth.getUserOrFail().id
+    await takeShopMessagePoint(authorUserId)
 
     const conversationId: string = ctx.params.conversationId
     const result = await sendShopMessage({
       shopId: ctx.shop.id,
-      authorUserId: ctx.auth.getUserOrFail().id,
+      authorUserId,
       conversationId,
       clientMessageId: input.client_message_id,
       body: content.body,

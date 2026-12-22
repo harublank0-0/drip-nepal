@@ -13,6 +13,7 @@ import {
   sessionOrderNumbers,
   setChatCookie,
 } from '#controllers/support/chat_customer'
+import { takeCustomerMessagePoint } from '#controllers/support/chat_limits'
 import { closedQuery, invalidParameter, listRequest, textFilter } from '#controllers/support/cursor'
 import { forgetChatVisitor } from '#modules/messaging/actions/forget_chat_visitor'
 import { markConversationRead } from '#modules/messaging/actions/mark_read'
@@ -61,12 +62,15 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  * when no known browser is named, first thing here (429 `RATE_LIMITED`). The order of checks of 06
  * §13.8 on a write: the caller, its limit (429), then the 401, which a start that sends `guest`
  * moves behind the chat switch (below); the chat switch, read uncached (503 `PROVIDER_UNAVAILABLE`,
- * "Chat is paused."); the query string (400) and the body (422); then the action's own: the shop by
+ * "Chat is paused."); the query string (400) and the body (422); on the two message writes the
+ * limits on messages (429, chat part C6, `takeCustomerMessagePoint`), before anything the request
+ * names is looked up; then the action's own: the shop by
  * its slug, in any status, or the conversation in the caller's scope (404); a retry; then for
  * `startConversation` the shop's status (404), the item (422, 404), for a start that would create a
  * conversation its guest's contact (422 `required` on `guest`) and then the photos (chat part C5:
  * every photo is refused, 422 `photo_unavailable`, since the first message is text only), for a
- * guest with `guest` and no conversation to reuse the two start limits (429), taken before the
+ * guest with `guest` and no conversation to reuse the two start limits, or for a signed-in user
+ * with none the one of an account (429), taken before the
  * transaction, and, in it, a block and then the photos of a start that reuses the conversation, as
  * `sendMessage`'s are checked; and for `sendMessage` the conversation's shop (403
  * `SHOP_NOT_ACTIVE`), a block (403 `CHAT_BLOCKED` with `blocked_by`, chat part C6) and then the
@@ -197,6 +201,7 @@ export default class ConversationsController {
       }
     }
 
+    await takeCustomerMessagePoint(command.customer, command.origin?.tokenHash ?? null)
     const result = await startConversation(command)
     // A guest's answer carries the cookie: renewed for a known browser, and set again, with the same
     // token, for one whose row this start made.
@@ -224,6 +229,10 @@ export default class ConversationsController {
     assertKnownMembers(ctx.request.body(), SEND_MESSAGE_MEMBERS)
     const input = await ctx.request.validateUsing(sendMessageValidator)
     const content = readMessageContent(input)
+    await takeCustomerMessagePoint(
+      customer,
+      caller.token === null ? null : chatTokenHash(caller.token)
+    )
 
     const conversationId: string = ctx.params.conversationId
     const result = await sendMessage({

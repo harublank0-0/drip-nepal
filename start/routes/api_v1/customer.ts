@@ -69,7 +69,8 @@ const OrderLookupController = () =>
  * named, except for the start with `guest`, the request for a code and the press on a link, for
  * which a well-formed cookie is enough, and `closeGuestChats` and `setChatEmails`, which need
  * neither. After that a signed-in user takes `api_user` in the API limits middleware, as every
- * route here does, and a guest takes its call limit in the controller. `:conversationId` must look
+ * route here does, and a guest takes its call limit in the controller. `startConversation` and
+ * `sendMessage` take the limits on messages there too (chat part C6). `:conversationId` must look
  * like a UUID (the matcher of start/routes.ts), so anything else answers 404 like a missing
  * conversation, and the paths `/conversations/code`, `/conversations/code/verify`,
  * `/conversations/open`, `/conversations/emails` and `/conversations/browser` match no

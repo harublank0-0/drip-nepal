@@ -9,6 +9,7 @@ import {
 import { lockKnownVisitor, makeVisitorRow } from '#modules/messaging/internal/chat_visitor'
 import { sendJob } from '#modules/platform/jobs'
 import { clientNetwork, rateLimitKey, rateLimiter } from '#modules/platform/rate_limits'
+import { chatCodesPerNetworkHour } from '#modules/platform/settings'
 import { withTx } from '#modules/platform/tx'
 
 /*
@@ -22,7 +23,8 @@ import { withTx } from '#modules/platform/tx'
  * 1. The three limits, taken in this order on every valid request, before anything is read and
  *    outside the transaction (06 §9.1; the limiter's store takes a connection of its own, which a
  *    call inside the transaction would wait for while holding one, ruling R12): `chat_code_ip`
- *    (10 an hour per client network), `chat_code_email` (3 an hour per address) and
+ *    (per client network, the setting `chat_codes_per_network_hour` an hour, 10 by default; chat
+ *    part C6), `chat_code_email` (3 an hour per address) and
  *    `chat_code_email_day` (10 in 24 hours per address). A request that an earlier limit refuses
  *    takes no point of the later ones, and no point is ever given back, so a 429 says nothing
  *    about chats either (the password reset's pattern).
@@ -56,7 +58,10 @@ export type RequestChatCodeCommand = {
 }
 
 export async function requestChatCode(command: RequestChatCodeCommand): Promise<void> {
-  await rateLimiter('chat_code_ip').consume(rateLimitKey('chat_code_ip', clientNetwork(command.ip)))
+  const networkRequests = await chatCodesPerNetworkHour()
+  await rateLimiter('chat_code_ip', { requests: networkRequests }).consume(
+    rateLimitKey('chat_code_ip', clientNetwork(command.ip))
+  )
   await rateLimiter('chat_code_email').consume(rateLimitKey('chat_code_email', command.email))
   await rateLimiter('chat_code_email_day').consume(
     rateLimitKey('chat_code_email_day', command.email)

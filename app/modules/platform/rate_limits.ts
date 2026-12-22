@@ -183,9 +183,10 @@ export const RATE_LIMITS = {
   // `chat_start_guest_ip` (proposed)) [Assumption A-70].
   chat_start_guest_ip: { prefix: 'chat:start_guest_ip', requests: 5, duration: '1 hour' },
   // requestChatCode, per client network, on every valid request before anything is looked up, and
-  // never given back (06 §9.1 `chat_code_ip` (proposed), chat part C3) [Assumption A-72]: the
-  // figure of `pwreset_ip`. It comes before the two limits of the address, so one network cannot
-  // ask for codes for many addresses.
+  // never given back (06 §9.1 `chat_code_ip` (proposed), chat part C3) [Assumption A-72]. It comes
+  // before the two limits of the address, so one network cannot ask for codes for many addresses.
+  // `requests` is the default of the setting `chat_codes_per_network_hour` (chat part C6), which
+  // the caller passes to `rateLimiter` as it reads it: the figure of `pwreset_ip`.
   chat_code_ip: { prefix: 'chat:code_ip', requests: 10, duration: '1 hour' },
   // The same request, per email address, whichever browser asks, taken after `chat_code_ip`
   // whether or not chats exist for the address, so a 429 says nothing about them (06 §9.1
@@ -194,6 +195,23 @@ export const RATE_LIMITS = {
   // The same, per address and 24 hours, taken last (06 §9.1 `chat_code_email_day` (proposed))
   // [Assumption A-72]: with five tries a code it leaves at most 50 guesses a day at one address.
   chat_code_email_day: { prefix: 'chat:code_email_day', requests: 10, duration: '24 hours' },
+  // The limits on messages (06 §9.1, §13.8 "Limits on messages"; chat part C6, proposed)
+  // [Assumption A-77]. They count attempts and nothing is given back: the chat controllers take them
+  // once the body is valid and before anything the request names is looked up, the minute first, so
+  // a message that the minute refuses takes no point of the day. A customer's two, taken by
+  // `sendMessage` and `startConversation`: the key is the account's user ID, or for a guest the hex
+  // of its cookie token's hash, which exists before the browser's row does. The two never share a
+  // bucket: a user ID is a hyphenated UUID and the hex of a SHA-256 is 64 characters with no hyphen.
+  chat_message: { prefix: 'chat:message', requests: 20, duration: '1 minute' },
+  chat_message_day: { prefix: 'chat:message_day', requests: 300, duration: '24 hours' },
+  // The same for `sendShopMessage`, per member over all the chats and shops the member answers,
+  // and counted apart from what the same person writes as a customer.
+  chat_message_shop: { prefix: 'chat:message_shop', requests: 20, duration: '1 minute' },
+  chat_message_shop_day: { prefix: 'chat:message_shop_day', requests: 2000, duration: '24 hours' },
+  // The conversations one account creates with `startConversation`, taken and given back as a
+  // guest's `chat_start_guest` is (06 §9.1 `chat_start_user` (proposed), chat part C6)
+  // [Assumption A-77].
+  chat_start_user: { prefix: 'chat:start_user', requests: 10, duration: '1 hour' },
   // The uploads that one side of one conversation starts with `createChatPhoto` or
   // `createShopChatPhoto`, whoever of that side uploads (06 §9.1 `chat_photo` (proposed), chat
   // part C5) [Assumption A-74]. Key: the conversation's ID and the side. Taken in the action after
@@ -289,7 +307,9 @@ export function rateLimiter(name: RateLimitName, options: { requests?: number } 
  * `verifyMfaChallenge` and `confirmTotpEnrollment` (06 note 88, built
  * 2026-12-07). `changePassword` and `startTotpEnrollment` stay in:
  * `password_change` and `totp_start` bound every call that passes the
- * re-entry. The API limits middleware reads it by route name, which is the
+ * re-entry. The message writes of chat are not in it: the limits on messages
+ * (`chat_message` and the rows beside it) come on top of `api_user` (06 §9.1),
+ * as `chat_start_user` does. The API limits middleware reads it by route name, which is the
  * operationId (docs/09 §4.3). The per-network public reads are in
  * `IP_LIMIT_OPERATIONS` below, which the middleware checks first.
  */

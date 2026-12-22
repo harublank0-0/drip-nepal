@@ -53,6 +53,7 @@ import {
   pointsOf,
 } from '#tests/support/chat_guests'
 import { call, customer, forgetMade, setSetting, visitor } from '#tests/support/checkout'
+import { forgetKeys } from '#tests/support/identity'
 import { queued, useJobBoss } from '#tests/support/jobs'
 import { activeShop, listed, type Listed } from '#tests/support/listings'
 import { fakeObjectStorage, type MemoryObjectStorage } from '#tests/support/object_storage'
@@ -554,8 +555,11 @@ test.group('T-SHOP-021 a message with photos', (group) => {
     .run(async ({ assert }, { make }) => {
       const scene = await make()
       const { sender } = scene
+      const messageLimit = sender.side === 'shop' ? 'chat_message_shop' : 'chat_message'
       for (const cause of CAUSES) {
         const label = `${sender.side}: ${cause.name}`
+        // Two sends a cause, more together than one minute allows (T-SEC-051).
+        await forgetKeys(messageLimit, sender.userId as string)
         const [good] = await senderPhotos(scene, 1)
         const bad = await cause.photo(scene, assert)
         const before = await snapshot([scene.shopId], w.storage)
