@@ -39,7 +39,7 @@ export const PROBLEM_CODES = {
   INTERNAL: { status: 500, title: 'Something went wrong' },
   PROVIDER_UNAVAILABLE: { status: 503, title: 'Provider unavailable' },
   CHECKOUT_DISABLED: { status: 503, title: 'Checkout is paused', proposed: true },
-  SERVICE_BUSY: { status: 503, title: 'Service busy', proposed: true },
+  SERVICE_BUSY: { status: 503, title: 'Service busy' },
 } as const satisfies Record<string, { status: number; title: string; proposed?: true }>
 
 export type ProblemCode = keyof typeof PROBLEM_CODES
