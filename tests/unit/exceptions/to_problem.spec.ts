@@ -111,8 +111,10 @@ test.group('T-API-012 toProblem: domain errors', () => {
   })
 
   test('a proposed code cannot be thrown', ({ assert }) => {
-    assert.throws(() => new DomainError('SERVICE_BUSY'), 'SERVICE_BUSY is a proposed problem code')
-    assert.throws(() => new DomainError('CHECKOUT_DISABLED'), /proposed/)
+    assert.throws(
+      () => new DomainError('CHECKOUT_DISABLED'),
+      'CHECKOUT_DISABLED is a proposed problem code'
+    )
     assert.throws(() => new DomainError('MALFORMED_REQUEST'), /proposed/)
   })
 

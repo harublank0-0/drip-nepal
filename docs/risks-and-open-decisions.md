@@ -245,6 +245,33 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-22 by the product owner's delegate, under the product owner's approval of the outline: a sudden rush of visitors, five rulings
+Ruling: (1) The catalog-read cap of 07 TM-24 is adopted and built: at most 4 catalog pages are
+        worked on at once, and a visitor who has waited 1 second gets a short page that says the
+        shop is very busy. Carts, checkout, orders, chat, accounts and the dashboards never wait
+        in that line. `SERVICE_BUSY` (503) is adopted with it.
+        (2) The cap holds the whole page and not only its database reads, and covers the home and
+        product pages too.
+        (3) The 2 s read limit of TM-24 stays proposed.
+        (4) The jobs of orders, products and chat's emails are taken two at a time, at most four
+        of a queue side by side.
+        (5) The load test runs on GitHub's runners, free of charge. A run on a paid copy of
+        production before the launch stays the product owner's decision.
+Evidence: The product owner asked that the site take sudden high traffic, and approved a load test
+          after chat part C6 and the repair of what it finds. The numbers are in 11 §13.7.
+          (1): in a rush orders waited behind every page view that had come before them, 1.5 s on
+          a slower machine against a target of 0.8 s, and 19 to 25 s at twice that rush. With the
+          cap 0.4 to 0.6 s, and 0.2 to 0.4 s. The cost: past what one server can do, some
+          visitors are turned away who before would have waited 10 seconds for their page.
+          (2): the CPU that renders the pages runs out, not the database.
+          (3): the slowest catalog read takes a few milliseconds on 5,000 products, and the 10 s
+          limit of every statement stands.
+          (4): one job in two seconds made the last email of a rush leave 2 minutes late.
+ADR: 0018 (2026-12-22 note)
+Docs updated: 01 §5.5; 03 §8.2 and §9; 04a §5.3 and §7.12; 06 §2.4, §5.2, §5.3 and §5.4;
+              openapi.yaml; 07 §3.1, §3.11 and TM-24; 08 §8.3; 09 §3.4, §5.2, §5.4 and §7.3;
+              10 §3 and §6; 11 §5.2, §8.5, §9.3, §12.3, §13.2, §13.5 and §13.7; 12 §9  |  Status: Decided
+
 Not an OD — Decided 2026-12-22 by the product owner's delegate, under the product owner's approval of the outline: the deletion of old chats, six rulings
 Ruling: (1) How long a chat is kept after its last message is a setting,
         `chat_retention_months` (proposed), from 6 to 60 months, seeded 12. Without a number
@@ -2403,3 +2430,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 95. **Chat's photo screens, after a review of their documents (2026-12-21, chat part C5).** §2.3's entry of the seven calls on the screens takes the heading of the log's other entries for calls of the delegate, "under the product owner's approval of the outline", and its status keeps "open for the owner's answer". It says once which calls are open: five questions about six of them, (1) and (2) together, (3), (5), (6) and (7); the 503 of (4) is decided and not asked, and [08 §3.1](08-ui-ux-and-design-system.md#31-r1-mvp-m1m7) and [12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s) now say the same. Ruling (4) gains the photo's own words and Try again, and its cost line the way on: removing the photo lets the text go, whose send says "Chat is paused" when it is. The cost line of (1) and (2) names `shared/constants/limits.ts`, where the constants now live ([00 note 61](00-context-assumptions-and-questions.md#consistency-notes-for-editor), [08 note 170](08-ui-ux-and-design-system.md#consistency-notes-for-editor), [12 note 150](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
 96. **Chat part C6: blocking and the limits on messages (2026-12-22).** §2.3 logs the product owner's two decisions, whom a shop's block stops and how many messages each side sends, and the twelve calls made under the approved outline, before the code ([07 note 121](07-security-threat-model-and-permissions.md#consistency-notes-for-editor), [06 note 125](06-api-design.md#consistency-notes-for-editor), [00 note 62](00-context-assumptions-and-questions.md#consistency-notes-for-editor), [12 note 152](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
 97. **The deletion of old chats (2026-12-22, chat part C6).** §2.3 logs the six calls made under the approved outline before the code: the age as a setting, what counts as activity, the bounds of a run, idle browsers, the hold, and that the job does not wait for VX-08. The VX-08 row says that its answer about chats is needed before the first chat is 12 months old, and what the operator does without one ([00 note 63](00-context-assumptions-and-questions.md#consistency-notes-for-editor), [04 note 96](04-domain-model-and-data-dictionary.md#consistency-notes-for-editor), [11 note 155](11-deployment-and-operations.md#consistency-notes-for-editor), [12 note 153](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
+98. **A sudden rush of visitors (2026-12-22, the load test).** §2.3 logs the five calls made under the approved outline: the catalog-read cap and its busy page, what the cap holds, the read limit that waits, the queues that take jobs together, and where the load test runs ([07 note 124](07-security-threat-model-and-permissions.md#consistency-notes-for-editor), [11 note 156](11-deployment-and-operations.md#consistency-notes-for-editor)).

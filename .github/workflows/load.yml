@@ -1,10 +1,11 @@
-# T-PERF-001 (docs/10 §5.1, docs/11 §13): the load test. The production image, with the limits, the
+# T-PERF-001 (docs/11 §13.7): the load test. The production image, with the limits, the
 # pools and the database connections of production, takes ten times the launch load, a sudden rush on
 # the shop's pages, orders for more units than there are, and a busy chat. The job fails when the app
 # breaks or misses a target; its summary has the numbers.
 #
-# It is not a required check (docs/10 §5.4): a runner's CPUs are shared with strangers, and a run
-# takes about half an hour. It runs by hand, and on a pull request that changes the test itself.
+# It is not a required check: a runner's CPUs are shared with strangers, and one run is slower than
+# the next by up to a half. A run takes about a quarter of an hour, by hand or on a pull request that
+# changes the test itself. docs/11 §13.7 has the results, and says what a runner cannot show.
 name: load
 
 on:
@@ -18,9 +19,6 @@ on:
         description: How many minutes the steady load runs before it (2 to 15)
         default: '3'
         type: string
-  # Only while the test is being written; it goes before the pull request.
-  push:
-    branches: [harublank/load-test]
   pull_request:
     paths:
       - 'tests/load/**'

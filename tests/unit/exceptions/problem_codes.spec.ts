@@ -102,7 +102,7 @@ test.group('T-API-011 problem-code registry', () => {
 
   test('no application code throws a proposed code', async ({ assert }) => {
     const proposed = registry.filter((code) => 'proposed' in PROBLEM_CODES[code as ProblemCode])
-    assert.deepEqual(proposed, ['CHECKOUT_DISABLED', 'MALFORMED_REQUEST', 'SERVICE_BUSY'])
+    assert.deepEqual(proposed, ['CHECKOUT_DISABLED', 'MALFORMED_REQUEST'])
     const pattern = new RegExp(`['"\`](${proposed.join('|')})['"\`]`)
     const offenders: string[] = []
     for (const file of await sourceFiles(join(root, 'app'))) {

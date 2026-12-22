@@ -260,12 +260,11 @@ paths:
         ranked by `ts_rank`; when that finds nothing, `q` is matched against the closest run of
         words in the title (`q <% title`) at 00 A-64's threshold [Assumption], under the same
         filters and sort (ADR-0014 decision 3). T-CAT-014, T-CAT-003. Side effects: none. Rate limit
-        `catalog_ip` 120/min per IP [Assumption]. The read is cancelled after 2 s and at most 4 of
-        the web process's 8 connections run it at once; a read that waits more than 1 s for a slot,
-        or that the 2 s limit cancels, gets 503 `SERVICE_BUSY` with `Retry-After`, never 500
-        `INTERNAL` (all proposed, 07 TM-24; 06 §5.2, §5.3, §9.1) [Assumption]; the timeout, the slot
-        limit and the 503 are not built yet. `Cache-Control: private, no-store` in R1 (06 §3.8).
-        Release R1·M4.
+        `catalog_ip` 120/min per IP [Assumption]. The operation shares 4 places with the
+        storefront's catalog pages; a call that waits more than 1 s for a place gets 503
+        `SERVICE_BUSY` with `Retry-After` (07 TM-24; 06 §5.2, §5.3, §9.1) [Assumption]. Proposed
+        and not built: the read is cancelled after 2 s, with the same 503 and never 500 `INTERNAL`.
+        `Cache-Control: private, no-store` in R1 (06 §3.8). Release R1·M4.
       x-release: R1·M4
       security: []
       parameters:
@@ -402,12 +401,11 @@ paths:
         '500': { $ref: '#/components/responses/Internal' }
         '503':
           description: |
-            503 `SERVICE_BUSY` (proposed together with the catalog-read cap and the 2 s read limit
-            of 07 TM-24; 06 §5.2, §5.3). Two causes: the read waited more than 1 s for a slot under
-            the cap, or the 2 s limit cancelled it (knex `KnexTimeoutError` or SQLSTATE 57014,
-            caught inside this query only). Never 500 `INTERNAL`; a query cancelled on any other
-            path stays 500. `Retry-After` is sent. This 503 is not sent until the cap and the
-            limit are adopted.
+            503 `SERVICE_BUSY`: the call waited more than 1 s for a place under the catalog-read
+            cap (07 TM-24; 06 §5.2, §5.3). `Retry-After` is sent. Proposed with the 2 s read limit,
+            which is not built: a read that the limit cancels (knex `KnexTimeoutError` or SQLSTATE
+            57014, caught inside this query only) gives the same answer, never 500 `INTERNAL`; a
+            query cancelled on any other path stays 500.
           headers:
             X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
             Cache-Control: { $ref: '#/components/headers/Cache-Control' }
@@ -10573,9 +10571,8 @@ components:
       description: |
         Seconds before retrying: 429 `RATE_LIMITED`, 409 `IDEMPOTENCY_IN_PROGRESS` (2), transient
         409 `CONFLICT` (2), 503 `PROVIDER_UNAVAILABLE` for a provider outage (30), 503
-        `SERVICE_BUSY` (proposed; a catalog read that waited more than 1 s for a slot or that the
-        2 s read limit cancelled). The checkout kill switch and chat's switch send no `Retry-After`
-        (06 §5.2).
+        `SERVICE_BUSY` (5; a catalog page or read that waited more than 1 s for a place). The
+        checkout kill switch and chat's switch send no `Retry-After` (06 §5.2).
       schema: { type: integer, minimum: 0 }
     Location:
       description: |
@@ -10777,10 +10774,8 @@ components:
         503 `PROVIDER_UNAVAILABLE`: gateway breaker open or provider down (`Retry-After: 30`), and
         today also the checkout kill switch (`checkout_enabled = false`; `detail` is the
         `maintenance_banner` text, no `Retry-After`). `CHECKOUT_DISABLED` (proposed) would
-        replace it for the kill switch only. 503 `SERVICE_BUSY` (proposed, with the catalog-read
-        cap and the 2 s read limit of 07 TM-24): the storefront listing or search read of
-        `listProducts` waited more than 1 s for a slot, or the 2 s limit cancelled it (never 500
-        `INTERNAL`; a query cancelled on any other path stays 500); `Retry-After` is sent (06
+        replace it for the kill switch only. 503 `SERVICE_BUSY`: `listProducts` waited more
+        than 1 s for a place under the catalog-read cap of 07 TM-24; `Retry-After` is sent (06
         §5.2, §5.3). `listProducts` declares its own 503. Since chat part C2, also every chat
         write while `chat_enabled` (proposed) is off: `detail` "Chat is paused.", no
         `Retry-After` (06 §5.2, §13.8). Since chat part C5, also a chat photo while storage does
@@ -10905,12 +10900,11 @@ components:
         412 `VERSION_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`;
         422 `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REUSED`, `DELIVERY_NOT_AVAILABLE`, `COD_LIMIT_EXCEEDED`, `REFUND_EXCEEDS_REFUNDABLE`;
         428 `PRECONDITION_REQUIRED`; 429 `RATE_LIMITED`; 500 `INTERNAL`;
-        503 `PROVIDER_UNAVAILABLE`, `CHECKOUT_DISABLED` (proposed), `SERVICE_BUSY` (proposed).
-        Until adopted, the three proposed codes are never sent: malformed bodies give 422
-        `VALIDATION_FAILED`, the kill switch and chat's switch give 503 `PROVIDER_UNAVAILABLE`, and
-        `SERVICE_BUSY` exists only with the proposed catalog-read cap and 2 s read limit (07
-        TM-24), for a storefront listing or search read that waited more than 1 s for a slot or
-        that the limit cancelled. Clients fall back by status class for unknown codes (06 §5.4,
+        503 `PROVIDER_UNAVAILABLE`, `CHECKOUT_DISABLED` (proposed), `SERVICE_BUSY`.
+        Until adopted, the two proposed codes are never sent: malformed bodies give 422
+        `VALIDATION_FAILED`, and the kill switch and chat's switch give 503
+        `PROVIDER_UNAVAILABLE`. `SERVICE_BUSY` answers a call that waited more than 1 s for a place
+        under the catalog-read cap (07 TM-24). Clients fall back by status class for unknown codes (06 §5.4,
         §10).
       enum:
         - INVALID_QUERY_PARAMETER
@@ -17070,3 +17064,7 @@ components:
 #     `startConversation` keeps the numbers of its checks: the limits on messages belong to (2),
 #     the block to (8) and an account's start limit to (9), as 06 §13.8 "Order of checks on a
 #     start" has them.
+# 106. `SERVICE_BUSY` (2026-12-22; 06 note 128): adopted for its first cause, a wait of more than
+#     1 s for a place under the catalog-read cap of 07 TM-24, which is built. `ProblemCode`,
+#     `ServiceUnavailable`, `Retry-After` and `listProducts` say so. The 2 s read limit, the second
+#     cause of note 33, stays proposed and is not built.
