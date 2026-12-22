@@ -850,6 +850,67 @@ test.group('T-UI-078 the photo driver: the clock', () => {
       assert.deepEqual(h.reasons(), ['no_connection', null])
     }
   })
+
+  test('T-UI-078 what is stamped after a sleep counts from the clock of the photos: a 429’s wait, a check’s 2 minutes and a PUT’s stall', async ({
+    assert,
+  }) => {
+    // A 429 after the sleep waits its own 5 seconds, not the 10 minutes asleep and not none.
+    const h = harness()
+    h.driver.choose([file('a'), file('b')])
+    await h.flush()
+    await h.sleepThrough(10 * 60_000)
+    await h.advance(0)
+    h.creates[0].answer(refused(LIMITED(5)))
+    await h.flush()
+    assert.deepEqual(h.kinds(), ['waiting', 'waiting'])
+    assert.equal(h.driver.snapshot().retryIn, 5)
+    await h.advance(4000)
+    assert.lengthOf(h.creates, 1)
+    await h.advance(1000)
+    assert.lengthOf(h.creates, 2)
+
+    // A check that begins after the sleep still has its 2 minutes.
+    const c = harness()
+    c.driver.choose([file('b')])
+    await c.flush()
+    c.created('p-b')
+    await c.flush()
+    await c.sleepThrough(10 * 60_000)
+    await c.advance(0)
+    c.puts[0].answer(200)
+    await c.flush()
+    c.completes[0].answer(state('processing'))
+    await c.flush()
+    assert.deepEqual(c.kinds(), ['checking'])
+    const start = c.now()
+    let failedAt: number | null = null
+    for (let step = 0; step < 200 && failedAt === null; step += 1) {
+      for (const get of c.gets) if (!get.done) get.answer(state('processing'))
+      await c.advance(1000)
+      if (c.kinds()[0] === 'failed') failedAt = c.now()
+    }
+    assert.equal(failedAt === null ? null : failedAt - start, POLL_FOR_MS)
+
+    // A PUT that begins after the sleep stalls 60 seconds after its start, or after its last progress.
+    for (const moved of [false, true]) {
+      const p = harness()
+      p.driver.choose([file('c')])
+      await p.flush()
+      await p.sleepThrough(5 * 60_000)
+      await p.advance(0)
+      p.created('p-c')
+      await p.flush()
+      const put = p.puts[0]
+      if (moved) {
+        await p.advance(30_000)
+        put.progress(0.5)
+      }
+      await p.advance(PUT_STALL_MS - STALL_CHECK_MS)
+      assert.isFalse(put.signal.aborted, `progress ${moved}: 55 seconds without progress`)
+      await p.advance(STALL_CHECK_MS)
+      assert.isTrue(put.signal.aborted, `progress ${moved}: 60 seconds without progress`)
+    }
+  })
 })
 
 test.group('T-UI-078 the photo driver: what it keeps and lets go', () => {
