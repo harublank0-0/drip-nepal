@@ -69,6 +69,15 @@ async function stoppedAt(id: string) {
   return result.rows[0].at as string | null
 }
 
+// Where the conversation's row lies: any write moves it, also one that stores the same values, which
+// a time cannot show, since `now()` stands still in a test's transaction.
+async function placeOf(id: string) {
+  const result = await db.rawQuery('SELECT ctid::text AS place FROM conversations WHERE id = ?', [
+    id,
+  ])
+  return result.rows[0].place as string
+}
+
 async function shopRow(shopId: string) {
   const result = await db.rawQuery(
     'SELECT ctid::text AS place, stopped_at::text AS stopped FROM shop_chat_emails WHERE shop_id = ?',
@@ -91,13 +100,13 @@ const eventCount = async () => {
   return events.length
 }
 
-// The press on the stop link of an email, which needs no caller: `party` only carries it.
 // What the page of an emailed stop link says of the emails.
 async function stoppedOf(target: Parameters<typeof signStopLink>[1]) {
   const state = await chatEmailsState(target)
   return state?.stopped
 }
 
+// The press on the stop link of an email, which needs no caller: `party` only carries it.
 const pressLink = (party: Party, target: Parameters<typeof signStopLink>[1], stopped: boolean) =>
   party.request('POST', LINK, {
     token: signStopLink(hmacKeys.chatLink.release(), target),
@@ -147,9 +156,11 @@ test.group('T-NOT-009 the customer’s switch', (group) => {
         assert.isNull(await stoppedAt(other.id), 'no other chat')
         assert.include(await itemOf(customer, id), { emails_stopped: true })
 
+        const place = await placeOf(id)
         const again = await setOne(customer, id, true)
         assert.equal(again.status, 200, again.text)
         assert.equal(await stoppedAt(id), first)
+        assert.equal(await placeOf(id), place, 'a repeat writes nothing')
 
         assert.deepEqual(await itemOf(shop, id), shopSees)
         const back = await setOne(customer, id, false)
