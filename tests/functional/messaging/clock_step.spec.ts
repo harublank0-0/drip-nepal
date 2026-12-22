@@ -29,11 +29,12 @@ import { createOwnerShop } from '#tests/support/shops'
 
 const START = '/api/v1/conversations'
 
-// The newest message an hour ahead, with every time of the conversation that its send would have set.
-async function stampAhead(conversationId: string) {
+// The newest message this far from the clock, with every time of the conversation that its send
+// would have set.
+async function stampNewest(conversationId: string, from: '1 hour' | '-1 minute') {
   await db.rawQuery(
     `WITH ahead AS (
-       UPDATE conversation_messages SET created_at = clock_timestamp() + interval '1 hour'
+       UPDATE conversation_messages SET created_at = clock_timestamp() + ?::interval
         WHERE id = (SELECT id FROM conversation_messages WHERE conversation_id = ?
                      ORDER BY created_at DESC, id DESC LIMIT 1)
        RETURNING author_side, created_at)
@@ -48,7 +49,7 @@ async function stampAhead(conversationId: string) {
             shop_read_at = CASE WHEN a.author_side = 'shop' THEN a.created_at ELSE c.shop_read_at END
        FROM ahead a
       WHERE c.id = ?`,
-    [conversationId, conversationId]
+    [from, conversationId, conversationId]
   )
 }
 
@@ -168,7 +169,7 @@ test.group('T-SHOP-121 a clock that steps back', (group) => {
   }) => {
     const { sender, reader, conversationId: id } = await accountScene()
     const [first] = await stored(id)
-    await stampAhead(id)
+    await stampNewest(id, '1 hour')
 
     const answered = messageOf(
       await reader.request('POST', reader.messages, sendBody({ body: 'first' })),
@@ -212,7 +213,7 @@ test.group('T-SHOP-121 a clock that steps back', (group) => {
     const chat = await accountChat(shop.shopId, user.id)
     const staff = shopParty(manager.request, shop.slug, chat.id, manager.userId)
     const reply = messageOf(await staff.request('POST', staff.messages, sendBody()), 201)
-    await stampAhead(chat.id)
+    await stampNewest(chat.id, '1 hour')
 
     // The customer has a chat with the shop already, so the start goes into it and answers 200.
     const started = messageOf(
@@ -291,6 +292,8 @@ test.group('T-SHOP-121 a clock that steps back', (group) => {
       return result.rows[0].now as string
     }
 
+    // Old enough that a time counted on from it cannot pass for the clock's.
+    await stampNewest(id, '-1 minute')
     const before = await now()
     const sent = messageOf(await sender.request('POST', sender.messages, sendBody()), 201)
     const after = await now()
@@ -307,7 +310,7 @@ test.group('T-SHOP-121 a clock that steps back', (group) => {
     assert,
   }) => {
     const { sender, conversationId: id } = await accountScene()
-    await stampAhead(id)
+    await stampNewest(id, '1 hour')
     const body = sendBody()
     const first = messageOf(await sender.request('POST', sender.messages, body), 201)
     const before = await times(id)
