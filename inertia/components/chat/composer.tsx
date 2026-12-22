@@ -6,6 +6,7 @@ import { t } from '~/lib/chat_text'
 import { cn } from '~/lib/utils'
 import { Button } from '~/components/ui/button'
 import { Textarea } from '~/components/ui/textarea'
+import { EmojiPicker } from '~/components/chat/emoji_picker'
 import { useControlSize } from '~/components/forms/control_size'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 
@@ -43,6 +44,8 @@ const GATE_LINE: Partial<Record<SendGate, Parameters<typeof t>[0]>> = {
  *   leave of Send (`sendGate`): it may go with photos and no text, and only once every attached
  *   photo is ready; until then it stays `aria-disabled`, and a line under the field, tied to it by
  *   `aria-describedby`, says why.
+ * - "Add an emoji" stands left of the field, after "Add photos", where the pointer is fine
+ *   (`EmojiPicker`); what it adds goes through `onChange`, so it counts as typing does.
  */
 export function Composer({
   value,
@@ -81,6 +84,11 @@ export function Composer({
   const enough = gate === undefined ? !draft.empty : gate === 'ok'
   const canSend = !pending && enough && draft.over === 0 && retryIn === 0
   const gateLine = gate === undefined ? undefined : GATE_LINE[gate]
+
+  // The parent's ref of the field where it has one, so that one ref serves it and the emoji.
+  const ownRef = useRef<HTMLTextAreaElement>(null)
+  const field = inputRef ?? ownRef
+  const caretField = useRef<HTMLTextAreaElement>(null)
 
   // Whether the field has been on screen: a note that replaces it may take the focus it lost.
   const hadField = useRef(false)
@@ -123,15 +131,19 @@ export function Composer({
       {photos?.strip}
       <div className="flex items-end gap-2">
         {photos?.attach}
+        <EmojiPicker value={value} onChange={onChange} field={field} caretField={caretField} />
         <label htmlFor={id} className="sr-only">
           {label}
         </label>
         <Textarea
           id={id}
-          ref={inputRef}
+          ref={field}
           rows={1}
           value={value}
           onChange={(event) => onChange(event.target.value)}
+          onFocus={(event) => {
+            caretField.current = event.currentTarget
+          }}
           onKeyDown={(event) => {
             if (event.key !== 'Enter') return
             const pointerFine = window.matchMedia('(pointer: fine)').matches
