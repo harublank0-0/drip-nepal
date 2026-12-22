@@ -2232,7 +2232,7 @@ Every night at 02:15 the job `messaging.purge_expired` (proposed, chat part C6) 
 
 **What it deletes.** Each chat whose last message is older than the setting `chat_retention_months` (proposed, 12 by default, 6 to 60, [04a §15.1](04a-data-dictionary-tables.md#151-platform_settings)) and that is not held: its messages, its photos with their files, its block, and what links have opened. After the chats it deletes guests' email codes, expired openings and the rows of browsers that no chat names. It leaves the shop's switch for its chat emails, the audit log and the log of sent emails. It writes no audit row. **It cannot be undone, except from a backup.**
 
-**Before the first chat is 12 months old: settle VX-08.** Counsel has not said yet whether a chat about an order is a transaction record that must be kept 5 years ([Verify-external VX-08], [risks §3.1](risks-and-open-decisions.md#31-register)). Nothing can be deleted before the first chat is 12 months old, so the launch does not wait for the answer, but that day does.
+**Before the first chat is 12 months old: settle VX-08.** Counsel has not said yet whether a chat about an order is a transaction record that must be kept 5 years ([Verify-external VX-08], [risks §3.1](risks-and-open-decisions.md#31-register)). Nothing can be deleted before the first chat is 12 months old, as long as the number is not lowered below 12, which nobody does before the question is settled. So the launch does not wait for the answer, but that day does.
 
 1. On the day `chat_enabled` (proposed) is first turned on in production, the tech lead writes the date 12 months later in the note of the monthly review (§13.6) as the last day for VX-08. Each monthly review asks for it until it is settled.
 2. If counsel answers in time, the product owner sets the number of months that follows from the answer.
@@ -2251,7 +2251,9 @@ VALUES ('system', 'platform_setting.update', 'platform_setting', 'chat_retention
 COMMIT;
 ```
 
-The next night's run uses the new number. A higher one brings nothing back. **A lower one deletes, from the next night on, every chat between the two ages,** so the product owner decides it in writing first. Never delete the row: a missing or damaged value counts as 12, also when the number was 60.
+The next night's run uses the new number. A higher one brings nothing back. **A lower one deletes, from the next night on, every chat between the two ages,** so the product owner decides it in writing first. Never delete the row: without a number from 6 to 60 the job deletes no chat, and warns `platform.setting_malformed` every night until the row is back.
+
+**The privacy notice says how long chats are kept** ([01 §5.5](01-product-requirements.md#55-single-seller-launch-r1-s), G4). Change it in the same step as the number, and before the new number when that is higher.
 
 **Holding a chat.** A held chat is not deleted by age. Nobody can hold one from a screen yet; the reports of M7 will.
 
@@ -2301,13 +2303,14 @@ SELECT id, shop_id, held_at, last_message_at FROM conversations
 **Seeing what it did.** Each run that ends writes one line, `messaging.purge_expired`, with the counts `conversations`, `photos`, `codes`, `openings`, `browsers`, and `more`, which is true when the run stopped at its limit (5,000 chats or 10 minutes [Assumption A-78]) with work left. It names no chat and no person, and nothing else says which chats went. `more` for one night is no fault; for several nights it means that more chats grow old than a run takes.
 
 - A warning `chat.photo_objects_not_deleted` means that storage did not answer. The chats are gone and the photos open for nobody; `media.cleanup_abandoned` deletes the files at 02:45, at most 1,000 a night. Read its line the next day, where `failed` and `left` must come down to 0.
+- A warning `platform.setting_malformed` with the key `chat_retention_months` means that the number is gone or damaged. No chat is deleted until it is set again.
 - No line for a night means that the run failed or never started: look at `dlq.messaging.purge_expired` (§8.2). Discard its letters once the cause is fixed; the next night does the work.
 - What is due now, as `dripnepal_readonly`; after a night without `more` it is 0, or a few that were in use at that moment:
 
   ```sql
   SELECT count(*) AS due, min(last_message_at) AS oldest FROM conversations
    WHERE held_at IS NULL AND last_message_at < now() - make_interval(months =>
-         (SELECT (value #>> '{}')::int FROM platform_settings WHERE key = 'chat_retention_months'));
+         (SELECT (value #>> '{}')::int FROM platform_settings WHERE key = 'chat_retention_months'));  -- 0 also when the row is gone
   ```
 
 **Getting a chat back.** Only from a backup, and only while one still has it (§11.1): restore the database to a time before that night into a new cluster and read the chat there (§11.5 path A, step 4), and take its photos from the media copy's `deleted/<date>/` folder (§11.4). When the backups have expired it is gone. So a request to keep a chat is answered with a hold at once, and not after the investigation.

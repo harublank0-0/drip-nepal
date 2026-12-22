@@ -247,8 +247,8 @@ Newest first. The entry format is in §1.5. A ruling that is not an OD but chang
 ```text
 Not an OD — Decided 2026-12-22 by the product owner's delegate, under the product owner's approval of the outline: the deletion of old chats, six rulings
 Ruling: (1) How long a chat is kept after its last message is a setting,
-        `chat_retention_months` (proposed), from 6 to 60 months, 12 by default. A missing or
-        damaged value counts as 12.
+        `chat_retention_months` (proposed), from 6 to 60 months, seeded 12. Without a number
+        from 6 to 60 no chat is deleted, and the job warns.
         (2) Only a message counts as activity. Reading, "mark as unread" and a block do not, and
         a block ends with its chat.
         (3) A run deletes at most 5,000 chats and lasts at most 10 minutes; the rest waits for
@@ -263,7 +263,8 @@ Evidence: These calls were made where the approved outline was silent, before th
           (1): counsel may say 5 years (VX-08), and 60 months keeps a chat that long without a
           release. Under 6 months a chat could go while a return or a complaint about its order
           is open. The cost: a chat between two ages goes the night after the number is
-          lowered, and nothing brings it back.
+          lowered, and nothing brings it back. A lost number must not do that by itself, so
+          it stops the deletion of chats and does not fall back to 12.
           (2): otherwise a chat that somebody opens once a year would never end. The cost: a
           chat that both sides still read, but in which nobody writes, goes.
           (3): the run has to end before its queue takes it for lost, and before the photo
