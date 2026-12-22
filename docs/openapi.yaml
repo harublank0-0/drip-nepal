@@ -32,8 +32,9 @@ info:
 
     **Envelope (06 §3.4).** One resource: `{ "data": {...} }`. Lists: `{ "data": [...], "meta": {...} }`
     where `meta` is `PageMeta` (public catalog only) or `CursorMeta` (every other list).
-    `204 No Content` only for `DELETE` endpoints, `logOut` and the two chat read marks
-    (proposed, 06 §13.8). Two reads answer a picture and no envelope: `viewChatPhoto` and
+    `204 No Content` only for `DELETE` endpoints, `logOut`, the two chat read marks, and the two
+    blocks and the mark as unread of chat part C6 (all proposed, 06 §13.8). Two reads answer a
+    picture and no envelope: `viewChatPhoto` and
     `viewShopChatPhoto` (proposed, chat part C5). Errors are RFC 9457
     `application/problem+json` (`Problem`, 06 §5; ADR-0018).
 
@@ -107,8 +108,9 @@ tags:
     description: |
       The customer's side of customer–shop chat under `/api/v1/conversations` (06 §13.8,
       proposed; chat part C2), for a signed-in customer or a guest browser, named by its
-      `dn_chat` cookie (chat part C3; 07 §3.2, which gives its name in production). Photos come
-      with chat part C5. The shop's side is under Seller.
+      `dn_chat` cookie (chat part C3; 07 §3.2, which gives its name in production). Photos came
+      with chat part C5, and blocking and the emails' switch inside chat with C6. The shop's side
+      is under Seller.
 security:
   - cookieAuth: []
     xsrfHeader: []
@@ -8308,7 +8310,9 @@ paths:
         (06 §13.8 "Guests"). While `chat_enabled` (proposed) is off it sets none. Scope, part of the query (07 §4.6):
         `conversations.customer_user_id = auth.user.id`, whatever cookie the browser holds; for a
         guest, the conversations without an account that this browser started, whose
-        `guest_email` it has verified, or that a link in an email has opened in it (chat part C4).
+        `guest_email` it has verified, or that a link in an email has opened in it (chat part C4),
+        the last two but for one with a shop's block that does not follow the customer (chat part
+        C6).
         So nobody else's conversation appears (T-SEC-006,
         T-SEC-046). Newest message first by `(last_message_at, id)`, the sort
         `last_message_desc` (06 §6.2, §6.3), 20 a page when no `limit` is sent. `shop_slug`
@@ -8320,7 +8324,8 @@ paths:
         characters, null for photos without text), `last_message_photo_count` (chat part C5),
         `unread` (a shop message newer than `customer_read_at`), `shop_read_at` (the
         page shows "Seen" under the customer's last message once it reaches that message's
-        `created_at`) and `latest_item`, the newest item card with live values, or null. No item
+        `created_at`), `latest_item`, the newest item card with live values, or null, and since chat
+        part C6 `blocked_by_customer`, `blocked_by_shop` and `emails_stopped`. No item
         names a shop member. No side effects but that cookie; it answers while `chat_enabled` (proposed) is off.
         A signed-in user's call is charged to `api_user`, a guest's to `chat_guest`, or to
         `chat_guest_ip` when no browser is known (06 §9.1), as on the customer's other chat
@@ -8378,6 +8383,9 @@ paths:
                             alt: Black organic cotton crew tee, front
                           price: { amount_minor: 129900, currency: NPR }
                           availability: live
+                        blocked_by_customer: false
+                        blocked_by_shop: false
+                        emails_stopped: false
                     meta: { limit: 20, next_cursor: null }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
@@ -8407,7 +8415,8 @@ paths:
         `MessageBody`; `enum` on an unknown `entry_point`; `item_mismatch` on `item` for an
         item that does not agree with it, and `required` for a missing item or item ID; `guest` by
         `GuestChatContact`, and `not_allowed` on `guest` from a signed-in user; `photo_ids` by
-        `ChatPhotoIds`, its form only);
+        `ChatPhotoIds`, its form only), then the limits on messages, `chat_message` and
+        `chat_message_day`, a guest's first start included (429; 06 §9.1, chat part C6);
         (3) `shop_slug`, a shop's current slug in any status, else 404 `NOT_FOUND`; (4) a retry: a
         `client_message_id` that the caller's conversation with that shop already holds answers
         200 with that first message and writes and sends nothing, whatever the shop's status, the
@@ -8417,12 +8426,17 @@ paths:
         that shop that the shop can see (07 §5.2 rule 0), for a guest of a guest order that this
         browser's session placed or tracked, else 404 with the body of an unknown number; (7)
         when a guest has no conversation with the shop, `guest`, else 422 `required` on it;
-        (8) the photos (chat part C5): a start that would create a conversation refuses every
+        (8) for a start that reuses a conversation, a block (403 `CHAT_BLOCKED` with `blocked_by`;
+        06 §13.8 "Blocking", chat part C6): the shop has blocked one of the caller's conversations
+        with it, or the caller has blocked the shop; no card and no photo is written and no
+        conversation is taken over. Then the photos (chat part C5): a start that would create a
+        conversation refuses every
         photo, 422 `photo_unavailable` on every `photo_ids.<index>` in request order, and one
         that reuses it checks them as `sendMessage` does, every failing index in request order;
         either way with nothing written, no browser row made and no point of the start limits
-        taken; and (9) last, for that guest, the limits `chat_start_guest` and
-        `chat_start_guest_ip` (429; 06 §9.1), which count conversations created.
+        taken; and (9) last, for a start that would create a conversation, a guest's limits
+        `chat_start_guest` and `chat_start_guest_ip`, or an account's `chat_start_user` (chat part
+        C6) (429; 06 §9.1), which count conversations created.
         Effects, in one transaction under an advisory lock on the pair (shop, customer), a guest
         being their browser's row: the customer's newest conversation with the shop is reused
         (200) and `guest` ignored, or one is created with `started_from` = `entry_point` (201),
@@ -8445,7 +8459,7 @@ paths:
         shop member; the window reads the rest with `listConversationMessages`. Not ⚷: the
         `client_message_id` makes a retry safe (06 §7.7). A signed-in user's call is
         charged to `api_user` (06 §9.1). T-SHOP-015, T-SHOP-016, T-SHOP-019, T-SHOP-021,
-        T-SEC-006, T-SEC-046, T-SEC-003. Release R1, from the single-seller launch (chat part C2;
+        T-SHOP-022, T-SEC-006, T-SEC-046, T-SEC-050, T-SEC-051, T-SEC-003. Release R1, from the single-seller launch (chat part C2;
         guests
         C3).
       x-release: R1 (R1-S chat part C2)
@@ -8523,7 +8537,27 @@ paths:
                         created_at: '2026-12-16T09:40:12.104Z'
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+        '403':
+          description: |
+            403 `CHAT_BLOCKED` for a new message in a conversation that either side has blocked
+            (chat part C6); also `FORBIDDEN` (CSRF) and `ACCOUNT_SUSPENDED`.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem403' }
+              examples:
+                chatBlocked:
+                  summary: A side has blocked the chat; `blocked_by` says which (chat part C6)
+                  value:
+                    type: https://dripnepal.com/problems/chat-blocked
+                    title: Chat blocked
+                    status: 403
+                    detail: Messages can't be sent in this chat.
+                    code: CHAT_BLOCKED
+                    request_id: 01939b11-0000-7000-8000-000000000404
+                    blocked_by: shop
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '422': { $ref: '#/components/responses/UnprocessableContent' }
@@ -8586,7 +8620,8 @@ paths:
         user, 422 `not_allowed` on `email`, whatever the rest holds and with no cookie asked
         for or set; without a well-formed cookie, 401 `UNAUTHENTICATED` with a fresh `dn_chat` and
         nothing written, after which the client sends the same request once more; the body (422);
-        then `chat_code_ip` (10 per hour per client network), `chat_code_email` (3 per hour per
+        then `chat_code_ip` (`chat_codes_per_network_hour`, default 10, per hour per client network),
+        `chat_code_email` (3 per hour per
         address) and `chat_code_email_day` (10 per 24 hours per address), each taken whether or
         not chats exist for the address (429).
         Answer: the same 202, body and headers whether or not chats exist, and it renews the
@@ -8594,7 +8629,7 @@ paths:
         is none: the browser's earlier live code is ended, never another browser's; a new 6-digit
         code is stored as an HMAC, for 10 minutes and five tries (07 §3.8); and the event
         `chat_code.issued` (proposed) goes to `notifications.dispatch`, whose job emails the code
-        only when a guest conversation has the address. A browser's row that is gone by then is
+        only when the address opens a guest conversation (07 §4.6). A browser's row that is gone by then is
         401. Not ⚷: a repeat sends a new code (06 §7.7). T-SEC-047. Release R1, from the
         single-seller launch (chat part C3).
       x-release: R1 (R1-S chat part C3)
@@ -8708,7 +8743,8 @@ paths:
         written, after which the client sends the same press once more; the query (400) and the
         body (422); then the link. One same 404 `NOT_FOUND`, with the body of an unknown ID and
         nothing written, answers a token that does not verify or has expired (07 §3.8), a
-        conversation that is gone, and one that is not this caller's.
+        conversation that is gone, one that is not this caller's, and for every caller one with a
+        shop's block that does not follow the customer (07 §4.6, chat part C6).
         Effects for a guest, in one transaction: the browser's row is made when there is none, and
         locked (one that is gone by then is 401); the conversation, while it has no account, opens
         in this browser and no other does, until the token's own expiry and never longer than the
@@ -8786,7 +8822,9 @@ paths:
         finds the emails stopped, and an email already queued fails as `superseded`. Starting
         them again sends nothing by itself: the next message does. A press that finds the state it
         asks for writes nothing, but for a shop's first press, which makes its row (04a §14.9).
-        No count of the emails to an unproved address and no proof of an address changes. No signal, no email, no audit row. The same token never expires (07 §3.8
+        No count of the emails to an unproved address and no proof of an address changes. No signal, no email, no audit row. Inside
+        chat `setConversationEmails` and `setShopChatEmails` (chat part C6) set the same two
+        states. The same token never expires (07 §3.8
         "Residuals" says what its holder can do). Not ⚷: a repeat is one state (06 §7.7).
         T-NOT-008. Release R1, from the single-seller launch (chat part C4).
       x-release: R1 (R1-S chat part C4)
@@ -8921,11 +8959,15 @@ paths:
         neither). Checks, in this order: the chat
         switch, read uncached (while `chat_enabled` (proposed) is off, 503
         `PROVIDER_UNAVAILABLE` with `detail` "Chat is paused." and no `Retry-After`); the body
-        (422 on `body`, `client_message_id` or `photo_ids`, its codes in `ChatPhotoIds`); the conversation, the caller's own, else 404
+        (422 on `body`, `client_message_id` or `photo_ids`, its codes in `ChatPhotoIds`); the limits on
+        messages, `chat_message` and `chat_message_day`, which count attempts (429; 06 §9.1, chat
+        part C6); the conversation, the caller's own, else 404
         `NOT_FOUND` with the body of an unknown ID (T-SEC-006, T-SEC-046); a retry: a `client_message_id`
         the conversation already holds answers 200 with that first message and writes and sends
         nothing, whatever the shop's status; for a new message, its shop `active`, else 403
-        `SHOP_NOT_ACTIVE` without the `shop_status` and `suspension_mode` extensions; last the
+        `SHOP_NOT_ACTIVE` without the `shop_status` and `suspension_mode` extensions; then a
+        block, 403 `CHAT_BLOCKED` with `blocked_by` (06 §13.8 "Blocking", chat part C6), when either
+        side has blocked this conversation or the shop another of this caller's; last the
         photos (chat part C5): one that is not this conversation's and this side's, unsent,
         `ready` and in time is 422 `photo_unavailable` on its `photo_ids.<index>`, every failing
         index in request order, and the text is not written either.
@@ -8936,14 +8978,16 @@ paths:
         with `ON CONFLICT (conversation_id, client_message_id) DO NOTHING`; a
         `client_message_id` the conversation already holds answers 200 with that first message
         and writes and sends nothing else. A new message takes `clock_timestamp()` as
-        `created_at`, and `last_message_at`, `last_customer_message_at` and `customer_read_at`
+        `created_at`, or a time just after the conversation's newest row when that clock has stepped
+        back (04a §14.5), and `last_message_at`, `last_customer_message_at` and `customer_read_at`
         move to it; after the commit the signal `{ type: 'message', conversation_id,
         message_id }` goes to `chat/shops/{shopId}` and `chat/conversations/{conversationId}`. The
         transaction also sends the check of a reply email to the shop (chat part C4; 06 §13.8
         "Reply emails").
         Not ⚷: the `client_message_id` makes a retry safe (06 §7.7). A guest's call renews the
         `dn_chat` cookie (07 §3.2). A signed-in user's call is charged to `api_user` (06 §9.1).
-        T-SHOP-016, T-SHOP-021, T-SHOP-121, T-SEC-006, T-SEC-046, T-SEC-003. Release R1, from the
+        T-SHOP-016, T-SHOP-021, T-SHOP-022, T-SHOP-121, T-SEC-006, T-SEC-046, T-SEC-050, T-SEC-051,
+        T-SEC-003. Release R1, from the
         single-seller launch (chat part C2; guests C3).
       x-release: R1 (R1-S chat part C2)
       x-proposed: true
@@ -9019,8 +9063,9 @@ paths:
         '403':
           description: |
             403 `SHOP_NOT_ACTIVE` for a new message when the conversation's shop is not `active`,
-            without `shop_status` or `suspension_mode`, which a customer may not learn; also
-            `FORBIDDEN` (CSRF) and `ACCOUNT_SUSPENDED`.
+            without `shop_status` or `suspension_mode`, which a customer may not learn;
+            `CHAT_BLOCKED` when either side has blocked the chat (chat part C6); also `FORBIDDEN`
+            (CSRF) and `ACCOUNT_SUSPENDED`.
           headers:
             X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
             Cache-Control: { $ref: '#/components/headers/Cache-Control' }
@@ -9037,6 +9082,16 @@ paths:
                     detail: Shop not active.
                     code: SHOP_NOT_ACTIVE
                     request_id: 01939b11-0000-7000-8000-000000000403
+                chatBlocked:
+                  summary: A side has blocked the chat; `blocked_by` says which (chat part C6)
+                  value:
+                    type: https://dripnepal.com/problems/chat-blocked
+                    title: Chat blocked
+                    status: 403
+                    detail: Messages can't be sent in this chat.
+                    code: CHAT_BLOCKED
+                    request_id: 01939b11-0000-7000-8000-000000000404
+                    blocked_by: shop
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '422': { $ref: '#/components/responses/UnprocessableContent' }
@@ -9114,7 +9169,8 @@ paths:
         and no `Retry-After`); the query (400) and the body (422); the conversation, the caller's
         own, else 404 `NOT_FOUND` with the body of an unknown ID (T-SEC-006, T-SEC-046); its shop
         `active`, else 403 `SHOP_NOT_ACTIVE` without the `shop_status` and `suspension_mode`
-        extensions; then `chat_photo`, for this side of the conversation, and for a guest
+        extensions; a block, 403 `CHAT_BLOCKED` with `blocked_by`, as on `sendMessage` (chat part
+        C6); then `chat_photo`, for this side of the conversation, and for a guest
         `chat_photo_guest`, over all the browser's chats (429; 06 §9.1) [Assumption A-74]. Only then
         the URL is signed, 503 when the store cannot, with nothing written.
         Effects, in one transaction: a `media_assets` row of kind `chat_image`, `pending_upload`, with
@@ -9233,8 +9289,8 @@ paths:
         (429); the chat switch (503 "Chat is paused."); the query (400); the body, which must be empty
         or `{}` (422 `unknown_field`); the photo, by its ID, this conversation in the caller's scope
         and the customer's side, else 404 `NOT_FOUND` with the body of an unknown ID, the same for
-        another side's photo, another conversation's and any other upload. The shop's status is not
-        asked, since sending the photo asks it. Then as `completeMediaUpload`: no file yet is 409
+        another side's photo, another conversation's and any other upload. Neither the shop's status nor a
+        block is asked for, since sending the photo asks for both. Then as `completeMediaUpload`: no file yet is 409
         `CONFLICT` with `upload_missing`; a photo no longer `pending_upload` is 409
         `INVALID_STATE_TRANSITION`, after which `getChatPhoto` says where it is; a file that is empty,
         above 10 MB or of another type is `rejected` at once (200, with the reason); otherwise 202
@@ -9352,6 +9408,142 @@ paths:
         '500': { $ref: '#/components/responses/Internal' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
+  /api/v1/conversations/{conversationId}/block:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      operationId: blockConversation
+      tags: [Chat]
+      summary: Block the shop of one's own conversation (proposed)
+      description: |
+        Proposed (06 §13.8 "Blocking"; chat part C6); waits for the product owner's approval. Actor:
+        a signed-in customer or a guest browser (401 `UNAUTHENTICATED` with neither). Checks, in this
+        order: the caller and the call limit (429); the chat switch, read uncached (503
+        `PROVIDER_UNAVAILABLE`, "Chat is paused.", while `chat_enabled` (proposed) is off); the query
+        (400); the body, which must be empty or `{}` (422 `unknown_field`); the conversation, the
+        caller's own, else 404 `NOT_FOUND` with the body of an unknown ID (T-SEC-006, T-SEC-046). The
+        shop's status is not asked.
+        The customer's block is of the shop. Effects, in one transaction: every conversation with
+        that shop that the caller reaches (07 §4.6) is locked in `id` order, and `customer_blocked_at`
+        is set where it is null. From then on neither side writes in them: `sendMessage`,
+        `startConversation`, `sendShopMessage` and both photo uploads answer 403 `CHAT_BLOCKED`, and
+        no reply email goes. Both sides still read. After the commit the signal `{ type: 'blocked',
+        conversation_id }` goes to `chat/shops/{shopId}` and `chat/conversations/{conversationId}`,
+        once for each conversation that changed. Not ⚷: a repeat changes nothing and sends no signal
+        (06 §7.7). Answers 204 (06 §3.7). A guest's call renews the `dn_chat` cookie (07 §3.2). A
+        signed-in user's call is charged to `api_user` (06 §9.1). T-SHOP-022, T-SEC-050, T-SEC-006,
+        T-SEC-046. Release R1, from the single-seller launch (chat part C6).
+      x-release: R1 (R1-S chat part C6)
+      x-proposed: true
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: The shop is blocked, now or already.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    delete:
+      operationId: unblockConversation
+      tags: [Chat]
+      summary: Lift one's own block of the shop (proposed)
+      description: |
+        Proposed (06 §13.8 "Blocking"; chat part C6); waits for the product owner's approval. Actor
+        and checks as `blockConversation`. Effects, in one transaction with the same locks:
+        `customer_blocked_at` is cleared on every conversation with that shop that the caller
+        reaches, whichever of them the path names. A block of the shop's stays. The signal `blocked`
+        goes as there, once for each conversation that changed. No email goes for what waited
+        meanwhile. Not ⚷ (06 §7.7). Answers 204 (06 §3.7). T-SHOP-022, T-SEC-050, T-SEC-006,
+        T-SEC-046. Release R1, from the single-seller launch (chat part C6).
+      x-release: R1 (R1-S chat part C6)
+      x-proposed: true
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: The customer's block is lifted, or there was none.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/conversations/{conversationId}/emails:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      operationId: setConversationEmails
+      tags: [Chat]
+      summary: Stop the emails about one's own conversation, or start them again (proposed)
+      description: |
+        Proposed (06 §13.8 "Stopping the emails"; chat part C6); waits for the product owner's
+        approval. Actor: a signed-in customer or a guest browser, also one that reaches the
+        conversation by a link in an email (401 `UNAUTHENTICATED` with neither). Checks, in this
+        order: the caller and the call limit (429); the chat switch (503 "Chat is paused."); the query
+        (400); the body (422 on `stopped`); the conversation, the caller's own, else 404 `NOT_FOUND`
+        with the body of an unknown ID (T-SEC-006, T-SEC-046).
+        Effect, in one statement: `customer_emails_stopped_at` of this one conversation is set or
+        cleared, the state that the link in an email sets too (`setChatEmails`), so either undoes the
+        other. `listMyConversations` answers it as `emails_stopped`; the shop is never told. No
+        signal and no email. Not ⚷: a repeat changes nothing (06 §7.7). A guest's call renews the
+        `dn_chat` cookie (07 §3.2). A signed-in user's call is charged to `api_user` (06 §9.1).
+        T-NOT-009, T-SEC-006, T-SEC-046. Release R1, from the single-seller launch (chat part C6).
+      x-release: R1 (R1-S chat part C6)
+      x-proposed: true
+      security:
+        - xsrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetEmailsStoppedRequest' }
+            examples:
+              stop:
+                value: { stopped: true }
+      responses:
+        '200':
+          description: The emails are stopped, or going, as the request said.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SetChatEmailsResponse' }
+              examples:
+                stopped:
+                  value: { data: { stopped: true } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
   /api/v1/seller/shops/{shopSlug}/conversations:
     parameters:
       - $ref: '#/components/parameters/ShopSlug'
@@ -9368,7 +9560,8 @@ paths:
         `{shopSlug}` (T-SEC-001). Newest message first by `(last_message_at, id)` on
         `conversations_shop_idx`, the sort `last_message_desc`, 20 a page when no `limit` is
         sent (06 §6.2). `filter`: `all` (the default) or `unread`, the conversations with a
-        customer message newer than `shop_read_at`. Any other parameter or value, a `limit`
+        customer message newer than `shop_read_at` or that a member has marked as unread (chat part
+        C6). Any other parameter or value, a `limit`
         outside 1 to 100 or a cursor this list did not make is 400 `INVALID_QUERY_PARAMETER`.
         Each item: `customer.display_name`, the first word of the customer's name, a space, the
         first letter (grapheme) of its last word and a full stop ("Ram T."; 07 §5.2 rule 5), or
@@ -9378,8 +9571,9 @@ paths:
         page shows as a tag where a conversation has no card; `last_message_preview`;
         `last_message_photo_count` (chat part C5); `unread`;
         `customer_read_at` (the page shows "Seen" under the shop's last message once it reaches
-        that message's `created_at`); and `latest_item`, whose order card links
-        `/seller/{shopSlug}/orders/{shopOrderNumber}`. No side effects; it answers while
+        that message's `created_at`); `latest_item`, whose order card links
+        `/seller/{shopSlug}/orders/{shopOrderNumber}`; and since chat part C6 `blocked_by_customer`
+        and `blocked_by_shop`. No side effects; it answers while
         `chat_enabled` (proposed) is off. Charged to `api_user` (06 §9.1). T-SHOP-017,
         T-SEC-001. Release R1, from the single-seller launch (chat part C2).
       x-release: R1 (R1-S chat part C2)
@@ -9391,7 +9585,9 @@ paths:
         - name: filter
           in: query
           required: false
-          description: '`all` (default) or `unread`: a customer message newer than `shop_read_at`.'
+          description: |
+            `all` (default) or `unread`: a customer message newer than `shop_read_at`, or marked as
+            unread (chat part C6).
           schema: { type: string, enum: [all, unread], default: all }
         - $ref: '#/components/parameters/Cursor'
         - name: limit
@@ -9423,6 +9619,8 @@ paths:
                         unread: true
                         customer_read_at: '2026-12-16T10:05:44.031Z'
                         latest_item: null
+                        blocked_by_customer: false
+                        blocked_by_shop: false
                     meta: { limit: 20, next_cursor: null }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
@@ -9518,18 +9716,22 @@ paths:
         `shop.messages.reply` (proposed); the status gate `messages_reply`: the shop must be
         `active`, else 403 `SHOP_NOT_ACTIVE` (07 §4.4). Then the chat switch, read uncached
         (while `chat_enabled` (proposed) is off, 503 `PROVIDER_UNAVAILABLE` with `detail` "Chat
-        is paused." and no `Retry-After`); the body (422, `photo_ids` as `ChatPhotoIds` says); the conversation, one of the shop's,
-        else 404 `NOT_FOUND` with the body of an unknown ID (T-SEC-001); last the photos, as
+        is paused." and no `Retry-After`); the body (422, `photo_ids` as `ChatPhotoIds` says); the member's
+        own limits on messages, `chat_message_shop` and `chat_message_shop_day` (429; 06 §9.1, chat
+        part C6); the conversation, one of the shop's, else 404 `NOT_FOUND` with the body of an
+        unknown ID (T-SEC-001); a retry, as `sendMessage`; a block of either side on this
+        conversation, 403 `CHAT_BLOCKED` with `blocked_by` (chat part C6); last the photos, as
         `sendMessage` (422 `photo_unavailable`, chat part C5), here the shop's side's own.
         Effects as `sendMessage`, for the shop's side: the message, with the member as
         `author_user_id`, which is never sent; `last_message_at`, `last_shop_message_at` and
-        `shop_read_at` move to its `created_at`, so the customer's `unread` turns true; after the
+        `shop_read_at` move to its `created_at`, so the customer's `unread` turns true, and a
+        mark as unread is cleared (chat part C6); after the
         commit the signal `message` goes to both channels. The transaction also sends the check of a
         reply email to the customer (chat part C4; 06 §13.8 "Reply emails"). A `client_message_id` the
         conversation already holds answers 200 with that first message and writes and sends
         nothing else. The answer is a `ShopConversationMessage` whose `written_as_guest` is
         false. Not ⚷ (06 §7.7). Charged to `api_user` (06 §9.1). T-SHOP-017, T-SHOP-018,
-        T-SHOP-021, T-SEC-001, T-SEC-003. Release R1, from the single-seller launch (chat part C2).
+        T-SHOP-021, T-SHOP-022, T-SEC-001, T-SEC-003, T-SEC-051. Release R1, from the single-seller launch (chat part C2).
       x-release: R1 (R1-S chat part C2)
       x-proposed: true
       x-permission: shop.messages.reply
@@ -9577,7 +9779,28 @@ paths:
                       written_as_guest: false
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+        '403':
+          description: |
+            403 `FORBIDDEN` (the permission, or CSRF), `SHOP_NOT_ACTIVE` (the gate `messages_reply`),
+            `CHAT_BLOCKED` when either side has blocked the chat (chat part C6), or
+            `ACCOUNT_SUSPENDED`.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem403' }
+              examples:
+                chatBlocked:
+                  summary: A side has blocked the chat; `blocked_by` says which (chat part C6)
+                  value:
+                    type: https://dripnepal.com/problems/chat-blocked
+                    title: Chat blocked
+                    status: 403
+                    detail: Messages can't be sent in this chat.
+                    code: CHAT_BLOCKED
+                    request_id: 01939b11-0000-7000-8000-000000000404
+                    blocked_by: customer
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '422': { $ref: '#/components/responses/UnprocessableContent' }
@@ -9602,10 +9825,13 @@ paths:
         card's ID is accepted as well; one that is neither a message nor a card of this
         conversation is 422 `invalid` on `last_message_id`. Effect as
         `markConversationRead`, on `shop_read_at`: any member's mark is the shop's, and it only
-        moves forward; the signal `read` goes to both channels only when it moved. A mark the
+        moves forward; the signal `read` goes to both channels only when it moved. It also
+        clears a mark as unread (chat part C6), whether or not the read time moves; when only that
+        changed, `read` goes to the shop's inbox channel alone. A mark the
         page sends by itself, for a message that arrived in an open conversation, carries
         `X-Poll: 1`, so it never refreshes `seller_seen_at` (07 §3.4). Not ⚷ (06 §7.7). Answers
-        204 (06 §3.7). Charged to `api_user` (06 §9.1). T-SHOP-017, T-SHOP-018, T-SEC-001.
+        204 (06 §3.7). Charged to `api_user` (06 §9.1). T-SHOP-017, T-SHOP-018, T-SHOP-023,
+        T-SEC-001.
         Release R1, from the single-seller launch (chat part C2).
       x-release: R1 (R1-S chat part C2)
       x-proposed: true
@@ -9647,7 +9873,8 @@ paths:
         `catalog_editor` or a `viewer` gets 403 `FORBIDDEN`; the status
         gate `messages_reply`: the shop must be `active`, else 403 `SHOP_NOT_ACTIVE` (07 §4.4). Then
         the chat switch (503 "Chat is paused."), the query (400), the body (422), the conversation,
-        one of the shop's, else 404 `NOT_FOUND` with the body of an unknown ID (T-SEC-001), and
+        one of the shop's, else 404 `NOT_FOUND` with the body of an unknown ID (T-SEC-001), a block of
+        either side on it, 403 `CHAT_BLOCKED` with `blocked_by` (chat part C6), and
         `chat_photo` for the shop's side of it (429; 06 §9.1) [Assumption A-74]; it does not count
         toward the shop's `media_upload`. The member is stored as the uploader and never answered.
         Not ⚷ (06 §7.7). Charged to `api_user` too (06 §9.1). T-SHOP-021, T-SEC-001, T-SEC-003.
@@ -9857,6 +10084,183 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/seller/shops/{shopSlug}/conversations/{conversationId}/block:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      operationId: blockShopConversation
+      tags: [Seller]
+      summary: Block the customer of a conversation, for the shop (proposed)
+      description: |
+        Proposed (06 §13.8 "Blocking"; chat part C6); waits for the product owner's approval.
+        Actor: `shop.messages.reply` (proposed), so a `catalog_editor` or a `viewer` gets 403 `FORBIDDEN`; the
+        gate `messages_view`, so a `suspended` shop's members block too (07 §4.4).
+        Then the chat switch (503 "Chat is paused."), the query (400), the body, which must be empty or
+        `{}` (422 `unknown_field`), and the conversation, one of the shop's, else 404 `NOT_FOUND` with
+        the body of an unknown ID (T-SEC-001).
+        Effects, in one transaction under the conversation's row lock: `shop_blocked_at` is set, and
+        `shop_block_follows_customer`, true when the conversation is an account's or its guest's
+        address is proved. It says whom the block follows (07 §4.6): the account or the proved
+        address everywhere, otherwise only the browser that started the chat, never an address that
+        somebody only typed. From then on neither side writes in this conversation (403
+        `CHAT_BLOCKED`), the customer writes in no other conversation with this shop either, which the
+        shop is not told, and no reply email goes about this one. Both sides still read. After the
+        commit the signal `{ type: 'blocked', conversation_id }` goes to `chat/shops/{shopId}` and
+        `chat/conversations/{conversationId}`. Not ⚷: a repeat keeps the first block as it is and
+        sends no signal (06 §7.7). Answers 204 (06 §3.7). Charged to `api_user` (06 §9.1). T-SHOP-022,
+        T-SEC-050, T-SEC-001. Release R1, from the single-seller launch (chat part C6).
+      x-release: R1 (R1-S chat part C6)
+      x-proposed: true
+      x-permission: shop.messages.reply
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: The customer is blocked, now or already.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    delete:
+      operationId: unblockShopConversation
+      tags: [Seller]
+      summary: Lift the shop's block (proposed)
+      description: |
+        Proposed (06 §13.8 "Blocking"; chat part C6); waits for the product owner's approval. Actor,
+        gate and checks as `blockShopConversation`. Any member lifts what another set.
+        `shop_blocked_at` is cleared and `shop_block_follows_customer` is false again, under the
+        conversation's row lock; a block of the customer's stays. The signal `blocked` goes as there,
+        only when a block was lifted. Not ⚷ (06 §7.7). Answers 204 (06 §3.7). Charged to `api_user`
+        (06 §9.1). T-SHOP-022, T-SEC-050, T-SEC-001. Release R1, from the single-seller launch (chat
+        part C6).
+      x-release: R1 (R1-S chat part C6)
+      x-proposed: true
+      x-permission: shop.messages.reply
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: The shop's block is lifted, or there was none.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/seller/shops/{shopSlug}/conversations/{conversationId}/unread:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      operationId: markShopConversationUnread
+      tags: [Seller]
+      summary: Mark a conversation as unread, for the shop (proposed)
+      description: |
+        Proposed (06 §13.8 "Mark as unread"; chat part C6); waits for the product owner's approval.
+        Actor: `shop.messages.reply` (proposed), so a `catalog_editor` or a `viewer` gets 403 `FORBIDDEN`; the
+        gate `messages_view`, so a `suspended` shop's members mark too (07 §4.4).
+        Then the chat switch (503 "Chat is paused."), the query (400), the body, which must be empty or
+        `{}` (422 `unknown_field`), and the conversation, one of the shop's, else 404 `NOT_FOUND` with
+        the body of an unknown ID (T-SEC-001).
+        Effect, in one statement: `shop_marked_unread_at` is set, for every member. The conversation's
+        `unread` turns true in the list, the filter and the sidebar's count, until the shop's next
+        read mark or message there. `shop_read_at` stays, so the customer keeps "Seen", and nothing
+        tells them: the signal `{ type: 'unread', conversation_id }` goes after the commit to
+        `chat/shops/{shopId}` alone. No job and no email. Not ⚷: a repeat changes nothing and sends no
+        signal (06 §7.7). Answers 204 (06 §3.7). Charged to `api_user` (06 §9.1). T-SHOP-023,
+        T-SEC-001. Release R1, from the single-seller launch (chat part C6).
+      x-release: R1 (R1-S chat part C6)
+      x-proposed: true
+      x-permission: shop.messages.reply
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: Marked as unread, now or already.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/seller/shops/{shopSlug}/conversations/emails:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+    post:
+      operationId: setShopChatEmails
+      tags: [Seller]
+      summary: Stop all chat emails of the shop, or start them again (proposed)
+      description: |
+        Proposed (06 §13.8 "Stopping the emails"; chat part C6); waits for the product owner's
+        approval. Actor: `shop.messages.reply` (proposed), so a `catalog_editor` or a `viewer` gets 403
+        `FORBIDDEN`; the gate `messages_view`, so a `suspended` shop's members may too (07 §4.4).
+        Then the chat switch (503 "Chat is paused."), the query (400) and the body (422 on `stopped`).
+        Scope: the shop of `{shopSlug}`, whose own row alone changes (T-SEC-001).
+        Effects, in one transaction: `stopped_at` of the shop's `shop_chat_emails` row is set or
+        cleared (04a §14.9), the state that the link in the shop's email sets too (`setChatEmails`),
+        for the owner's and the contact address together; and, when it changed, one audit row
+        `shop.chat_emails_set` (proposed, 04a §15.3) names the member. No signal and no email; the
+        customers' emails are not touched. Not ⚷: a repeat changes nothing and writes no audit row (06
+        §7.7). Charged to `api_user` (06 §9.1). T-NOT-009, T-SEC-001. Release R1, from the
+        single-seller launch (chat part C6).
+      x-release: R1 (R1-S chat part C6)
+      x-proposed: true
+      x-permission: shop.messages.reply
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetEmailsStoppedRequest' }
+            examples:
+              stop:
+                value: { stopped: true }
+      responses:
+        '200':
+          description: The emails are stopped, or going, as the request said.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SetChatEmailsResponse' }
+              examples:
+                stopped:
+                  value: { data: { stopped: true } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
@@ -10210,7 +10614,8 @@ components:
     Forbidden:
       description: |
         403: `FORBIDDEN` (permission, or CSRF on a route a guest may call or with a signed-in
-        session, 06 §4.1), `ACCOUNT_SUSPENDED`, `SHOP_NOT_ACTIVE` or `EMAIL_NOT_VERIFIED`.
+        session, 06 §4.1), `ACCOUNT_SUSPENDED`, `SHOP_NOT_ACTIVE`, `EMAIL_NOT_VERIFIED` or
+        `CHAT_BLOCKED` (chat part C6).
       headers:
         X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
         Cache-Control: { $ref: '#/components/headers/Cache-Control' }
@@ -10480,7 +10885,7 @@ components:
         Stable machine key (06 §5.2). Status per code:
         400 `INVALID_QUERY_PARAMETER`, `IDEMPOTENCY_KEY_REQUIRED`, `MALFORMED_REQUEST` (proposed);
         401 `UNAUTHENTICATED`, `MFA_REQUIRED`;
-        403 `FORBIDDEN`, `ACCOUNT_SUSPENDED`, `SHOP_NOT_ACTIVE`, `EMAIL_NOT_VERIFIED`;
+        403 `FORBIDDEN`, `ACCOUNT_SUSPENDED`, `SHOP_NOT_ACTIVE`, `CHAT_BLOCKED`, `EMAIL_NOT_VERIFIED`;
         404 `NOT_FOUND`;
         409 `CONFLICT`, `IDEMPOTENCY_IN_PROGRESS`, `OUT_OF_STOCK`, `PRICE_CHANGED`, `CART_CHANGED`, `INVALID_STATE_TRANSITION`;
         412 `VERSION_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`;
@@ -10502,6 +10907,7 @@ components:
         - FORBIDDEN
         - ACCOUNT_SUSPENDED
         - SHOP_NOT_ACTIVE
+        - CHAT_BLOCKED
         - EMAIL_NOT_VERIFIED
         - NOT_FOUND
         - CONFLICT
@@ -10628,6 +11034,12 @@ components:
           oneOf:
             - $ref: '#/components/schemas/SuspensionMode'
             - type: 'null'
+        blocked_by:
+          type: string
+          enum: [customer, shop]
+          description: |
+            `CHAT_BLOCKED` only (chat part C6): the side whose block refuses the call, and the
+            caller's own when both sides have blocked.
         mfa:
           type: string
           enum: [enrollment_required, verification_required]
@@ -10670,7 +11082,9 @@ components:
         - type: object
           properties:
             status: { const: 403 }
-            code: { enum: [FORBIDDEN, ACCOUNT_SUSPENDED, SHOP_NOT_ACTIVE, EMAIL_NOT_VERIFIED] }
+            code:
+              enum:
+                [FORBIDDEN, ACCOUNT_SUSPENDED, SHOP_NOT_ACTIVE, CHAT_BLOCKED, EMAIL_NOT_VERIFIED]
     Problem404:
       allOf:
         - $ref: '#/components/schemas/Problem'
@@ -15327,6 +15741,19 @@ components:
         stopped:
           type: boolean
           description: True stops the emails the token names; false starts them again.
+    SetEmailsStoppedRequest:
+      type: object
+      description: |
+        `setConversationEmails` and `setShopChatEmails` (06 §13.8 "Stopping the emails", proposed,
+        chat part C6). Any other member is 422 `unknown_field`.
+      additionalProperties: false
+      required: [stopped]
+      properties:
+        stopped:
+          type: boolean
+          description: |
+            True stops the emails, about this one conversation or all chat emails of the shop;
+            false starts them again.
     SetChatEmailsResponse:
       type: object
       additionalProperties: false
@@ -15615,7 +16042,11 @@ components:
         `last_message_preview` is the last message's text, its first 120 characters, null for
         photos without text, and `last_message_photo_count` how many photos that message was sent
         with (proposed, chat part C5); `latest_item` is the newest item card, or null. Nothing names a
-        shop member.
+        shop member. Since chat part C6 (proposed) `blocked_by_customer` and `blocked_by_shop` say
+        whether that side's block stands on this conversation, and `emails_stopped` whether the
+        customer has stopped the emails about it. A shop's block on another of the customer's
+        conversations with it refuses a message here too, while `blocked_by_shop` is false (06
+        §13.8 "Blocking").
       additionalProperties: false
       required:
         [
@@ -15628,6 +16059,9 @@ components:
           unread,
           shop_read_at,
           latest_item,
+          blocked_by_customer,
+          blocked_by_shop,
+          emails_stopped,
         ]
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
@@ -15658,6 +16092,9 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ChatItemCard'
             - type: 'null'
+        blocked_by_customer: { type: boolean }
+        blocked_by_shop: { type: boolean }
+        emails_stopped: { type: boolean }
     CustomerConversationList:
       type: object
       additionalProperties: false
@@ -15677,12 +16114,15 @@ components:
         when there is no name; for a guest (chat part C3), the name they typed, with `is_guest`
         true. Never the email, user ID, phone, address or other orders, nor a guest's browser or
         whether their email is verified.
-        `unread`: a customer message is newer than `shop_read_at`. `customer_read_at` lets the
+        `unread`: a customer message is newer than `shop_read_at`, or a member has marked the
+        conversation as unread (chat part C6). `customer_read_at` lets the
         page show "Seen" under the shop's last message. `last_message_preview` is null for photos
         without text, and `last_message_photo_count` says how many (proposed, chat part C5).
         `latest_item` is the newest item card,
         or null for a conversation started from the cart or the checkout, where the page shows
-        `started_from` instead.
+        `started_from` instead. Since chat part C6 (proposed) `blocked_by_customer` and
+        `blocked_by_shop` say whether that side's block stands on this conversation. Nothing says
+        that the customer has stopped the emails, or that two conversations are one person's.
       additionalProperties: false
       required:
         [
@@ -15695,6 +16135,8 @@ components:
           unread,
           customer_read_at,
           latest_item,
+          blocked_by_customer,
+          blocked_by_shop,
         ]
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
@@ -15718,6 +16160,8 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ChatItemCard'
             - type: 'null'
+        blocked_by_customer: { type: boolean }
+        blocked_by_shop: { type: boolean }
     ShopConversationList:
       type: object
       additionalProperties: false
@@ -16598,3 +17042,15 @@ components:
 #     sets, renews or clears no `dn_chat` cookie. `ConversationMessage` says that a sent photo
 #     that is no longer `ready` is left out of `photos`, as one removed by hand is, while
 #     `photo_count` stays.
+# 105. Chat part C6, blocking, limits and switches (2026-12-22; 06 note 125), written before the
+#     code: seven operations (proposed, `x-proposed`) are new in `paths`: `blockConversation`,
+#     `unblockConversation` and `setConversationEmails` (tag Chat), and `blockShopConversation`,
+#     `unblockShopConversation`, `markShopConversationUnread` and `setShopChatEmails` (Seller,
+#     `shop.messages.reply`). Five answer 204, which the preamble's rule now names. The schema
+#     `SetEmailsStoppedRequest` is new, and both email switches answer `SetChatEmailsResponse`.
+#     `CHAT_BLOCKED` (403) joins `ProblemCode` and `Problem403`, adopted at once, with the
+#     extension `blocked_by`. `CustomerConversation` gains `blocked_by_customer`,
+#     `blocked_by_shop` and `emails_stopped`, and `ShopConversation` the first two.
+#     `startConversation` keeps the numbers of its checks: the limits on messages belong to (2),
+#     the block to (8) and an account's start limit to (9), as 06 §13.8 "Order of checks on a
+#     start" has them.
