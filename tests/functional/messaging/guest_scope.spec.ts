@@ -645,9 +645,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       // The ordered lock of one browser's conversations before its row is deleted (`forgetChatVisitor`).
       'app/modules/messaging/actions/forget_chat_visitor.ts: const LOCK_CONVERSATIONS = `SELECT id FROM conversations WHERE started_visitor_id = ? ORDER BY id FOR UPDATE`',
       // A shop's block settles whom it follows (`setConversationBlock`, chat part C6): whether the account of its one conversation has written there, or the browser that holds it has verified the chat's email or opened its link. The scope is the shop's, whose conversation the action has locked by its ID and `shop_id`; the answer is a fact stored with the block, and reaches nothing.
-      'app/modules/messaging/actions/set_conversation_block.ts: AND (v.verified_email = c.guest_email',
       'app/modules/messaging/actions/set_conversation_block.ts: AND m.author_user_id = c.customer_user_id)',
-      'app/modules/messaging/actions/set_conversation_block.ts: WHERE v.id = c.started_visitor_id',
+      "app/modules/messaging/actions/set_conversation_block.ts: ELSE ${shownAddressSql('c.started_visitor_id')}",
       'app/modules/messaging/actions/set_conversation_block.ts: shop_block_follows_customer = CASE WHEN c.customer_user_id IS NOT NULL',
       // The insert of a new conversation, an account's or a guest's: values, never a condition.
       'app/modules/messaging/actions/start_conversation.ts: columns = { customer_user_id: customer.userId }',
@@ -700,6 +699,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/modules/messaging/actions/set_conversation_block.ts: const SET_CUSTOMER_BLOCK = `UPDATE conversations SET customer_blocked_at = clock_timestamp()',
       'app/modules/messaging/actions/set_conversation_block.ts: const SET_SHOP_BLOCK = `UPDATE conversations c',
       "app/modules/messaging/actions/set_conversation_block.ts: const theirs = trx.from('conversations').where('shop_id', named.shopId)",
+      // Whether a guest's browser may start the emails about its chat again (`setConversationEmails`, chat part C6): a yes or no about the conversation that `conversationInScope` has locked in the caller's scope, by its ID.
+      'app/modules/messaging/actions/set_conversation_emails.ts: FROM conversations c WHERE c.id = ?`',
       // `startConversation`: the insert of a new conversation, and the newest one through `whereCustomer`.
       "app/modules/messaging/actions/start_conversation.ts: .table('conversations')",
       "app/modules/messaging/actions/start_conversation.ts: const own = trx.from('conversations').where('shop_id', shopId)",

@@ -116,6 +116,32 @@ const pressLink = (party: Party, target: Parameters<typeof signStopLink>[1], sto
 const withoutRequestId = (body: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(body).filter(([member]) => member !== 'request_id'))
 
+// The browser of a scene enters a right code for `email`, as its row then says.
+const verifies = (scene: Scene, email: string) =>
+  db
+    .from('chat_visitors')
+    .where('id', scene.visitorId!)
+    .update({ verified_email: email, verified_at: db.raw('now()') })
+
+const addressOf = async (scene: Scene): Promise<string> => {
+  const chat = await db.from('conversations').where('id', scene.conversationId).firstOrFail()
+  return chat.guest_email
+}
+
+// A guest browser that started a chat and has verified the address it typed there.
+async function shownScene(): Promise<Scene> {
+  const scene = await guestScene()
+  await verifies(scene, await addressOf(scene))
+  return scene
+}
+
+const opens = (scene: Scene, conversationId: string, ends: string) =>
+  db.table('chat_visitor_openings').insert({
+    visitor_id: scene.visitorId,
+    conversation_id: conversationId,
+    expires_at: db.raw(ends),
+  })
+
 test.group('T-NOT-009 the customer’s switch', (group) => {
   const w = useWorld(group)
 
@@ -124,7 +150,7 @@ test.group('T-NOT-009 the customer’s switch', (group) => {
   )
     .with([
       { name: 'an account', make: accountScene },
-      { name: 'a guest', make: guestScene },
+      { name: 'a guest whose browser has verified the address', make: shownScene },
       { name: 'a guest through an emailed link', make: linkScene },
       { name: 'a guest with a verified email', make: verifiedScene },
     ])
@@ -180,7 +206,7 @@ test.group('T-NOT-009 the customer’s switch', (group) => {
   test('T-NOT-009 the link in an email and the switch set one state: what one stops the other starts', async ({
     assert,
   }) => {
-    const scene = await guestScene()
+    const scene = await shownScene()
     const { customer } = partiesOf(scene)
     const id = scene.conversationId
     const target = { side: 'customer' as const, conversationId: id }
@@ -195,6 +221,67 @@ test.group('T-NOT-009 the customer’s switch', (group) => {
     assert.equal(await stoppedOf(target), true)
     await pressLink(customer, target, false)
     assert.include(await itemOf(customer, id), { emails_stopped: false })
+  })
+
+  test('T-NOT-009 a browser that only typed the address stops the emails and cannot start them again, whoever stopped them; what shows the address of this chat lets it', async ({
+    assert,
+  }) => {
+    const scene = await guestScene()
+    const { customer } = partiesOf(scene)
+    const id = scene.conversationId
+    const target = { side: 'customer' as const, conversationId: id }
+
+    // Emails that go already: nothing to start, so nothing is asked and nothing is written.
+    const place = await placeOf(id)
+    const going = await setOne(customer, id, false)
+    assert.equal(going.status, 200, going.text)
+    assert.equal(await placeOf(id), place)
+
+    const refused = async (why: string) => {
+      const before = [await stoppedAt(id), await placeOf(id)]
+      const answer = await setOne(customer, id, false)
+      assert.equal(answer.status, 403, `${why}: ${answer.text}`)
+      assert.include(answer.body, { code: 'EMAIL_NOT_VERIFIED' })
+      assert.lengthOf(chatCookies(answer), 0, why)
+      assert.deepEqual([await stoppedAt(id), await placeOf(id)], before, why)
+      assert.isNotNull(before[0], why)
+    }
+
+    // The address's owner presses the link in the email; then the browser itself stops them.
+    await pressLink(customer, target, true)
+    await refused('the owner stopped them')
+    await pressLink(customer, target, false)
+    const own = await setOne(customer, id, true)
+    assert.equal(own.status, 200, own.text)
+    await refused('its own stop')
+    const repeated = await setOne(customer, id, true)
+    assert.equal(repeated.status, 200, `a stop asks for nothing: ${repeated.text}`)
+
+    // The owner's proof is not this browser's, and neither is another address or another chat's link.
+    await db
+      .from('conversations')
+      .where('id', id)
+      .update({ guest_email_proved_at: db.raw('now()') })
+    await refused('the address is proved by somebody else')
+    await verifies(scene, `other-${randomUUID()}@example.com`)
+    await refused('another address')
+    const other = await guestScene()
+    await opens(scene, other.conversationId, `now() + interval '1 day'`)
+    await refused('the link of another chat')
+
+    // A link that opened this chat here, though its time has passed, and then a right code.
+    await opens(scene, id, `now() - interval '1 minute'`)
+    const opened = await setOne(customer, id, false)
+    assert.equal(opened.status, 200, opened.text)
+    assert.isNull(await stoppedAt(id))
+
+    await db.from('chat_visitor_openings').where('visitor_id', scene.visitorId!).delete()
+    await setOne(customer, id, true)
+    await refused('without the opening')
+    await verifies(scene, await addressOf(scene))
+    const verified = await setOne(customer, id, false)
+    assert.equal(verified.status, 200, verified.text)
+    assert.isNull(await stoppedAt(id))
   })
 
   test('T-NOT-009 another customer’s chat and another guest’s are 404 with the body of an unknown ID, and nothing changes [T-SEC-006] [T-SEC-046]', async ({
@@ -222,7 +309,7 @@ test.group('T-NOT-009 the customer’s switch', (group) => {
   test('T-NOT-009 a blocked chat’s emails are stopped as any other’s; a bad body is 422 and chat off 503, where the link still works', async ({
     assert,
   }) => {
-    const scene = await guestScene()
+    const scene = await shownScene()
     const { customer, shop } = partiesOf(scene)
     const id = scene.conversationId
     await setsBlock(shop, id)

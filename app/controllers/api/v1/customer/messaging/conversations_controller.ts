@@ -141,7 +141,9 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  *   cookie, as any write of theirs.
  * - `setConversationEmails` (chat part C6, proposed): `{ stopped }`; 200 `{ data: { stopped } }`.
  *   The writes' order of checks. It stops or starts the emails about this one conversation, the
- *   state that the link in an email sets too, and takes nothing over. A guest's renews the cookie.
+ *   state that the link in an email sets too, and takes nothing over. A guest starts them again only
+ *   from a browser that has shown it holds the address, else 403 `EMAIL_NOT_VERIFIED`. A guest's
+ *   renews the cookie.
  */
 export default class ConversationsController {
   async startConversation(ctx: HttpContext) {

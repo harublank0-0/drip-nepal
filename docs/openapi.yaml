@@ -9508,8 +9508,10 @@ paths:
         conversation by a link in an email (401 `UNAUTHENTICATED` with neither). Checks, in this
         order: the caller and the call limit (429); the chat switch (503 "Chat is paused."); the query
         (400); the body (422 on `stopped`); the conversation, the caller's own, else 404 `NOT_FOUND`
-        with the body of an unknown ID (T-SEC-006, T-SEC-046).
-        Effect, in one statement: `customer_emails_stopped_at` of this one conversation is set or
+        with the body of an unknown ID (T-SEC-006, T-SEC-046); for a guest who starts stopped emails
+        again, that this browser has shown it holds the address, by a right code or by a link in an
+        email, else 403 `EMAIL_NOT_VERIFIED` with nothing written.
+        Effect: `customer_emails_stopped_at` of this one conversation is set or
         cleared, the state that the link in an email sets too (`setChatEmails`), so either undoes the
         other. `listMyConversations` answers it as `emails_stopped`; the shop is never told. No
         signal and no email. Not ⚷: a repeat changes nothing (06 §7.7). A guest's call renews the

@@ -1,7 +1,7 @@
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { DomainError } from '#exceptions/domain_error'
 import type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
-import { whereCustomer } from '#modules/messaging/internal/customer_scope'
+import { shownAddressSql, whereCustomer } from '#modules/messaging/internal/customer_scope'
 import {
   conversationChannel,
   conversationInScope,
@@ -74,11 +74,7 @@ const SET_SHOP_BLOCK = `UPDATE conversations c
            THEN EXISTS (SELECT 1 FROM conversation_messages m
                          WHERE m.conversation_id = c.id AND m.author_side = 'customer'
                            AND m.author_user_id = c.customer_user_id)
-           ELSE EXISTS (SELECT 1 FROM chat_visitors v
-                         WHERE v.id = c.started_visitor_id
-                           AND (v.verified_email = c.guest_email
-                             OR EXISTS (SELECT 1 FROM chat_visitor_openings o
-                                         WHERE o.visitor_id = v.id AND o.conversation_id = c.id)))
+           ELSE ${shownAddressSql('c.started_visitor_id')}
          END
    WHERE c.id = ? AND c.shop_blocked_at IS NULL
   RETURNING c.id`

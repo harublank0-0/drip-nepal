@@ -82,6 +82,21 @@ export function openToOwner(alias?: string): string {
 }
 
 /*
+ * Whether a guest's browser has shown that it holds the address of the conversation `c`: it has
+ * verified the email that was typed there, or has opened this chat by a link in an email, whatever
+ * the link's end. Typing an address shows nothing. `visitor` is where the browser's ID stands in the
+ * caller's statement: the one that holds the chat (whom a shop's block follows, docs/07 §4.6), or a
+ * binding for the caller's own (who may start the emails again, docs/06 §13.8 "From inside chat").
+ */
+export function shownAddressSql(visitor: 'c.started_visitor_id' | '?'): string {
+  return `EXISTS (SELECT 1 FROM chat_visitors v
+                   WHERE v.id = ${visitor}
+                     AND (v.verified_email = c.guest_email
+                       OR EXISTS (SELECT 1 FROM chat_visitor_openings o
+                                   WHERE o.visitor_id = v.id AND o.conversation_id = c.id)))`
+}
+
+/*
  * Whether a guest browser may reach a conversation that another browser started: it has a verified
  * email, or a link in an email has opened one in it. Only such a browser can take a conversation
  * over, so only its send locks the browser's row first (docs/04a §14.4 "Locks").
