@@ -412,6 +412,7 @@ export class ConversationSchema extends BaseModel {
     'guestEmailProvedAt',
     'guestName',
     'guestNoticeVersion',
+    'heldAt',
     'id',
     'lastCustomerMessageAt',
     'lastMessageAt',
@@ -450,6 +451,8 @@ export class ConversationSchema extends BaseModel {
   declare guestName: string | null
   @column()
   declare guestNoticeVersion: string | null
+  @column.dateTime()
+  declare heldAt: DateTime | null
   @column({ isPrimary: true })
   declare id: string
   @column.dateTime()

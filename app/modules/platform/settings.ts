@@ -136,6 +136,33 @@ export async function chatCodesPerNetworkHour(
 }
 
 /*
+ * `chat_retention_months` (docs/04a §15.1; 00 A-78; chat part C6): the months after its last
+ * message for which a chat is kept, 6 to 60 (the setting's CHECK), read uncached. It decides what
+ * is deleted for good, so a number outside the range is not trusted either: it reads as the
+ * default, as a missing or malformed value does, and the line says so at `warn`.
+ */
+export const CHAT_RETENTION_MONTHS_DEFAULT = 12
+const CHAT_RETENTION_MONTHS_MIN = 6
+const CHAT_RETENTION_MONTHS_MAX = 60
+
+export async function chatRetentionMonths(
+  client: QueryClientContract = db.connection()
+): Promise<number> {
+  const key = 'chat_retention_months'
+  const months = wholeNumberSetting(
+    key,
+    await settingIn<unknown>(client, key, CHAT_RETENTION_MONTHS_DEFAULT),
+    CHAT_RETENTION_MONTHS_DEFAULT
+  )
+  if (months >= CHAT_RETENTION_MONTHS_MIN && months <= CHAT_RETENTION_MONTHS_MAX) return months
+  logger.warn(
+    { event: 'platform.setting_malformed', key, problem: 'out_of_range' },
+    'a setting holds a value outside its range, its default applies'
+  )
+  return CHAT_RETENTION_MONTHS_DEFAULT
+}
+
+/*
  * The cache of a setting that pages show (docs/04a §15.1 lets a read that moves no money and no
  * deadline be cached for at most 60 seconds, AC-FR-CHK-007-3). `settingCache` keeps the value
  * `read` returns for `SETTING_CACHE_TTL_MS` (30 seconds), so a change shows on every page within

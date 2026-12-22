@@ -30,7 +30,7 @@ const SEEDED: Record<string, number> = {
   attribute_values: 85, // §21.2
   category_attributes: 36, // §21.3, one row per category named
   brands: 0, // §20.3: the launch vendors' list, not supplied yet
-  platform_settings: 19, // docs/04a §15.1, with `platform_account_cod_enabled` (OD-58), `guest_orders_per_network_hour` (A-60), `chat_enabled`, `guest_chats_per_network_hour` and `chat_codes_per_network_hour`
+  platform_settings: 20, // docs/04a §15.1, with `platform_account_cod_enabled` (OD-58), `guest_orders_per_network_hour` (A-60), `chat_enabled`, `guest_chats_per_network_hour`, `chat_codes_per_network_hour` and `chat_retention_months`
   logistics_providers: 1, // §21.6
 }
 

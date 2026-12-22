@@ -13,7 +13,8 @@ import { BaseSeeder } from '@adonisjs/lucid/seeders'
  * `platform_account_cod_enabled` (OD-58), `guest_orders_per_network_hour`
  * [Assumption A-60], `chat_enabled`, which stays off until the chat parts
  * ship (FR-SHOP-015), and `guest_chats_per_network_hour` (chat part C3) and
- * `chat_codes_per_network_hour` (chat part C6). The legal
+ * `chat_codes_per_network_hour` (chat part C6), and `chat_retention_months`
+ * [Assumption A-78]. The legal
  * disclosures start empty and are filled by the platform admin before
  * launch (docs/09 §9.3 step 8).
  */
@@ -44,6 +45,8 @@ export const PLATFORM_SETTING_DEFAULTS: Record<string, unknown> = {
   // A-72 (chat part C6): email codes that guests of one client network may ask for in an hour, a
   // setting for the same reason.
   chat_codes_per_network_hour: 10,
+  // A-78 (chat part C6): the months after its last message for which a chat is kept, 6 to 60.
+  chat_retention_months: 12,
   platform_legal_disclosures: {
     platform_name: '',
     business_name: '',
