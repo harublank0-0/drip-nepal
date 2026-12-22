@@ -18,7 +18,8 @@ import { jobTx } from '#modules/platform/tx'
  * For each asset, oldest first, the objects are deleted outside any
  * transaction, then a compare-and-set marks it `deleted`, the row kept as a
  * tombstone: it must still have the status it was read with, and the rule must
- * still take it, so an asset that moved on meanwhile is left alone. Deleting
+ * still take it, so an asset that moved on meanwhile is left alone. The mark also
+ * clears what the rule `forgets`. Deleting
  * twice is harmless. An asset whose delete fails is skipped and the others go
  * on, so one bad object cannot stop the rest; the caller throws
  * `tally.lastError` at the end.
@@ -32,6 +33,8 @@ export type CleanupRule = {
   oldestBy: 'created_at' | 'delete_after'
   // Every object of the private bucket that the asset may have.
   keys: (row: CleanupRow) => string[]
+  // The columns that the tombstone does not keep.
+  forgets: readonly ('uploaded_by' | 'upload_etag' | 'sha256')[]
 }
 
 /*
@@ -53,6 +56,7 @@ export const ABANDONED_UPLOADS: CleanupRule = {
     row.status === 'rejected'
       ? [row.original_key, finalKey(row.shop_id, row.id)]
       : [row.original_key],
+  forgets: [],
 }
 
 /*
@@ -64,6 +68,9 @@ export const ABANDONED_UPLOADS: CleanupRule = {
  * even one that the worker finishes meanwhile: its status is then another, the
  * compare-and-set misses, and the next run takes it. When the mark comes first,
  * the worker deletes what it wrote (`jobs/process_upload.ts`).
+ *
+ * The tombstone of a chat photo names nobody: who uploaded it goes, and so do the
+ * hash and the ETag, by which a picture that somebody has could be matched to it.
  *
  * `now()` is the start of this query's own transaction, so it is never later
  * than the clock, and unlike `clock_timestamp()` it can use the index
@@ -77,6 +84,7 @@ export const PHOTOS_PAST_THEIR_TIME: CleanupRule = {
       .whereRaw('delete_after <= now() - make_interval(hours => ?::int)', [CLEANUP_MARGIN_HOURS]),
   oldestBy: 'delete_after',
   keys: (row) => chatPhotoKeys(row.shop_id, row.id),
+  forgets: ['uploaded_by', 'upload_etag', 'sha256'],
 }
 
 const CLEANUP_BATCH = 100
@@ -92,6 +100,7 @@ export async function cleanUp(
 ): Promise<void> {
   const storage = await app.container.make(ObjectStorage)
   const ctx: CallContext = { requestId: options.requestId, timeoutMs: 10_000 }
+  const marks = Object.fromEntries(rule.forgets.map((column) => [column, null]))
   const seen = new Set<string>()
   while (tally.deleted < options.limit) {
     const query = db.from('media_assets')
@@ -119,7 +128,7 @@ export async function cleanUp(
       const marked = await jobTx((trx) => {
         const asset = trx.from('media_assets').where({ id: row.id, status: row.status })
         rule.due(asset)
-        return asset.update({ status: 'deleted' }).returning('id')
+        return asset.update({ status: 'deleted', ...marks }).returning('id')
       })
       tally.deleted += marked.length
     }

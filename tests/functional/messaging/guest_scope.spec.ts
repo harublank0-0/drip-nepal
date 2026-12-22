@@ -585,15 +585,18 @@ test.group('T-SEC-046 whose chat it is', (group) => {
  * a caller (`chatRecipient`, `countUnprovedEmails`), the shop's list of waiting chats, which reads
  * an account's name by the same left join (`messagesWaitingEmail`), and what the page of an emailed
  * link says of its conversation to a reader (`chatLinkTarget`), which is a fact too. Chat part C6
- * adds whom a shop's block follows, worked out once when the shop sets it (`setConversationBlock`).
- * A new line that names a column fails here, to be reviewed.
+ * adds whom a shop's block follows, worked out once when the shop sets it (`setConversationBlock`),
+ * and the nightly deletion's two questions whether a conversation names a guest's browser
+ * (`messaging.purge_expired`), which has no caller either. A new line that names a column fails
+ * here, to be reviewed.
  *
  * A second pin lists every line of `messaging` that opens the `conversations` table, since a
  * query on it that skips `whereCustomer` or the shop's `shop_id` is the leak this test is for. A
  * new line there fails too, and whoever adds it says which scope it carries, here. The press on a
  * stop link (`setChatEmails`) and the page of it (`chatEmailsState`) carry the scope of a signed
  * token and no caller's, and name no customer column. The switch inside chat uses the press's
- * statement on a conversation that it has locked in the caller's scope.
+ * statement on a conversation that it has locked in the caller's scope. The nightly deletion of old
+ * chats has no caller: the age of the last message and the hold decide, for every shop alike.
  */
 test.group('T-SEC-046 the customer columns are named in one place', () => {
   const ROOT = process.cwd()
@@ -633,7 +636,7 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
   const withoutRule = (files: string[]) =>
     files.filter((file) => relative(module, file) !== join('internal', 'customer_scope.ts'))
 
-  test('T-SEC-046 only the rule, the shop’s join, the insert of a new conversation, the two steps of a sign-in, a right code, a shop’s block, the reply emails’ reads and the page of their link name the customer columns', async ({
+  test('T-SEC-046 only the rule, the shop’s join, the insert of a new conversation, the two steps of a sign-in, a right code, a shop’s block, the reply emails’ reads, the page of their link and the nightly deletion name the customer columns', async ({
     assert,
   }) => {
     assert.deepEqual(await linesMatching(withoutRule(await messagingFiles()), CUSTOMER_COLUMNS), [
@@ -667,6 +670,9 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/modules/messaging/internal/chat_emails.ts: OR customer_user_id = ?::uuid`',
       'app/modules/messaging/internal/chat_emails.ts: WHERE (customer_user_id IS NULL AND guest_email = ? AND guest_email_proved_at IS NULL)',
       'app/modules/messaging/internal/chat_emails.ts: const READ_RECIPIENT = `SELECT customer_user_id AS account_id, guest_email AS address, guest_email_proved_at IS NOT NULL AS proved',
+      // The nightly deletion (`messaging.purge_expired`, chat part C6) asks whether a conversation names a guest's browser: such a browser stays (`internal/idle_visitors.ts`), and so does the ended opening of the browser that holds the opened chat. A job has no caller, and nothing of a conversation is read.
+      'app/modules/messaging/internal/idle_visitors.ts: const IDLE = `NOT EXISTS (SELECT 1 FROM conversations c WHERE c.started_visitor_id = v.id)',
+      'app/modules/messaging/jobs/purge_expired.ts: WHERE c.id = o.conversation_id AND c.started_visitor_id = o.visitor_id)',
       // The shop's list shows the account's name, by a left join: a guest's conversation has none.
       "app/modules/messaging/queries.ts: .leftJoin('users as u', 'u.id', 'c.customer_user_id')",
       // The job of an email code asks whether a conversation without an account has its address (`chatCodeEmail`).
@@ -683,6 +689,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       // The move into an account: the locking read and the update of the same conversations, found by the address of the verified email.
       'app/modules/messaging/actions/adopt_guest_conversations.ts: const LOCK_GUEST_CHATS = `SELECT c.id FROM conversations c JOIN users u ON u.id = ?',
       'app/modules/messaging/actions/adopt_guest_conversations.ts: const MOVE_GUEST_CHATS = `UPDATE conversations c',
+      // An upload's transaction (`createChatPhoto`, both sides) holds the one conversation that `conversationInScope` has found for the caller, by its ID and shop, so that the nightly deletion cannot take it before the photo's row is in.
+      'app/modules/messaging/actions/create_chat_photo.ts: const HOLD_CONVERSATION = `SELECT id FROM conversations WHERE id = ? AND shop_id = ? FOR KEY SHARE`',
       // The removal of one sent photo by an operator (`removeChatPhoto`, `chat:delete-photo`): the one conversation that the photo's own row names, by its ID, locked before the photo's row and the media row, as a send locks them. It is a host command's: there is no caller, and the scope is the photo the operator named and confirmed.
       'app/modules/messaging/actions/delete_chat_photo.ts: const LOCK_CONVERSATION = `SELECT id FROM conversations WHERE id = ? FOR UPDATE`',
       // The ordered lock of one browser's conversations (`started_visitor_id` of the row about to be deleted).
@@ -727,9 +735,13 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/modules/messaging/internal/customer_scope.ts: const PROVE_CONVERSATION = `UPDATE conversations',
       // The take-over (`takeOverConversation`): one `UPDATE` of the row the caller has locked, in the same `whereCustomer` scope.
       "app/modules/messaging/internal/customer_scope.ts: const query = trx.from('conversations').where('id', conversationId)",
-      // The stop of one conversation's emails (`setCustomerEmailsStopped`), by its ID, for the one column of the stop. The press on a stop link (`setChatEmails`) takes the ID from a signed token, which is its whole scope; the switch inside chat (`setConversationEmails`) has locked the conversation through `whereCustomer`.
-      'app/modules/messaging/internal/email_stops.ts: SELECT EXISTS (SELECT 1 FROM conversations WHERE id = ?) AS found`',
-      'app/modules/messaging/internal/email_stops.ts: UPDATE conversations',
+      // The deletion of conversations that the caller of the step has locked (`deleteLockedConversations`, chat part C6), by their IDs: today those of the nightly job below.
+      'app/modules/messaging/internal/delete_conversations.ts: const DELETE_CHATS = `DELETE FROM conversations WHERE id = ANY(?::uuid[])`',
+      // The stop of one conversation's emails (`setCustomerEmailsStopped`), locked and changed by its ID, for the one column of the stop. The press on a stop link (`setChatEmails`) takes the ID from a signed token, which is its whole scope; the switch inside chat (`setConversationEmails`) has locked the conversation through `whereCustomer`.
+      'app/modules/messaging/internal/email_stops.ts: FROM conversations',
+      'app/modules/messaging/internal/email_stops.ts: UPDATE conversations c',
+      // Whether any conversation names a guest's browser, before the nightly job deletes that browser's row: a yes or no, for a job that has no caller.
+      'app/modules/messaging/internal/idle_visitors.ts: const IDLE = `NOT EXISTS (SELECT 1 FROM conversations c WHERE c.started_visitor_id = v.id)',
       // `appendMessage` locks the row the caller found in its own scope, and moves its times.
       "app/modules/messaging/internal/messages.ts: .from('conversations')",
       'app/modules/messaging/internal/messages.ts: customer: `UPDATE conversations c',
@@ -739,6 +751,9 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/modules/messaging/jobs/message_waiting.ts: FROM conversations c',
       'app/modules/messaging/jobs/message_waiting.ts: FROM conversations c',
       'app/modules/messaging/jobs/message_waiting.ts: const CLAIM_CUSTOMER = `UPDATE conversations',
+      // The nightly deletion (`messaging.purge_expired`, chat part C6): whether the browser of an ended opening holds the opened chat, and the lock of the chats that go, by the age of their last message and the hold alone. The job has no caller, so it carries no scope of a customer or a shop, and it reads no more than their IDs and shops.
+      'app/modules/messaging/jobs/purge_expired.ts: AND NOT EXISTS (SELECT 1 FROM conversations c',
+      'app/modules/messaging/jobs/purge_expired.ts: const LOCK_OLD_CHATS = `SELECT id, shop_id FROM conversations',
       // The reads: each takes `whereCustomer` or the shop's `shop_id`, a start's retry lookup and its limits' read among them, and `conversationInScope`, which finds and locks the conversation of a send, a mark and a block of either side.
       "app/modules/messaging/queries.ts: .from('conversations as c')",
       "app/modules/messaging/queries.ts: .from('conversations as c')",

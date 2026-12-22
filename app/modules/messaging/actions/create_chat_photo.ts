@@ -42,10 +42,14 @@ import { shopIsActive } from '#modules/shops/queries'
  * 5. `signUpload`: the photo's ID and a presigned PUT for its one key, `chat-uploads/<shop_id>/<id>`,
  *    valid 10 minutes, the type bound into the signature (07 TM-16); 503 when the store cannot
  *    sign, with nothing written. Outside any transaction (T-ARCH-003).
- * 6. One short transaction with the two rows: the `media_assets` row of kind `chat_image`,
- *    `pending_upload`, with its `delete_after` (`insertUpload`), and the `conversation_photos`
- *    row of the caller's side, with the conversation's shop, copied from its row and never from
- *    input. `uploaded_by` is the signed-in user or the member; a guest has none.
+ * 6. One short transaction. It locks the conversation's row `FOR KEY SHARE` first, the lock its
+ *    foreign key takes anyway, which only a delete of the chat and the few writers that lock it
+ *    `FOR UPDATE` wait for: a chat that the nightly clean-up deleted since step 1 is 404
+ *    `NOT_FOUND` (04a §14.4), and its insert below would fail on that key. Then the two rows: the
+ *    `media_assets` row of kind `chat_image`, `pending_upload`, with its `delete_after`
+ *    (`insertUpload`), and the `conversation_photos` row of the caller's side, with the
+ *    conversation's shop, copied from its row and never from input. `uploaded_by` is the signed-in
+ *    user or the member; a guest has none.
  *
  * It sends no signal and writes no audit row. The photo is no part of any message until a send
  * names it (`photo_ids`); `started_visitor_id` and every taking-over rule are left alone, since the
@@ -63,6 +67,8 @@ export type CreateChatPhotoCommand = {
   guestTokenHash: Buffer | null
   requestId: string | null
 }
+
+const HOLD_CONVERSATION = `SELECT id FROM conversations WHERE id = ? AND shop_id = ? FOR KEY SHARE`
 
 export async function createChatPhoto(command: CreateChatPhotoCommand): Promise<MediaUpload> {
   const side = chatSideOf(command.scope)
@@ -87,6 +93,11 @@ export async function createChatPhoto(command: CreateChatPhotoCommand): Promise<
     { requestId: command.requestId }
   )
   const asset = await withTx(async (trx) => {
+    const held: { rows: { id: string }[] } = await trx.rawQuery(HOLD_CONVERSATION, [
+      conversation.id,
+      conversation.shopId,
+    ])
+    if (held.rows.length === 0) throw new DomainError('NOT_FOUND')
     const row = await insertUpload(trx, {
       id,
       key,

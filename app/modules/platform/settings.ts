@@ -136,6 +136,39 @@ export async function chatCodesPerNetworkHour(
 }
 
 /*
+ * `chat_retention_months` (docs/04a §15.1; 00 A-78; chat part C6): the months after its last
+ * message for which a chat is kept, 6 to 60 (the setting's CHECK), read uncached. It decides what
+ * is deleted for good, so it has no default, as the other settings have: without its row, or with
+ * a value that is no whole number from 6 to 60, the answer is null, which means that no chat is
+ * old enough to go, and the line says why at `warn`, without the value. A lost row must not
+ * delete the chats that an operator chose to keep longer.
+ */
+const CHAT_RETENTION_MONTHS_MIN = 6
+const CHAT_RETENTION_MONTHS_MAX = 60
+
+function retentionProblem(value: unknown) {
+  if (value === null) return 'missing'
+  if (typeof value !== 'number') return 'not_a_number'
+  if (!Number.isSafeInteger(value)) return 'not_a_whole_number'
+  if (value < CHAT_RETENTION_MONTHS_MIN || value > CHAT_RETENTION_MONTHS_MAX) return 'out_of_range'
+  return null
+}
+
+export async function chatRetentionMonths(
+  client: QueryClientContract = db.connection()
+): Promise<number | null> {
+  const key = 'chat_retention_months'
+  const value = await settingIn<unknown>(client, key, null)
+  const problem = retentionProblem(value)
+  if (problem === null) return value as number
+  logger.warn(
+    { event: 'platform.setting_malformed', key, problem },
+    'the setting that says how long chats are kept has no value to trust, so no chat is deleted'
+  )
+  return null
+}
+
+/*
  * The cache of a setting that pages show (docs/04a §15.1 lets a read that moves no money and no
  * deadline be cached for at most 60 seconds, AC-FR-CHK-007-3). `settingCache` keeps the value
  * `read` returns for `SETTING_CACHE_TTL_MS` (30 seconds), so a change shows on every page within

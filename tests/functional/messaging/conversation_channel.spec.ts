@@ -98,6 +98,13 @@ async function startChat(client: Guest, shop: OwnerShop) {
   return response.body.data.conversation_id as string
 }
 
+/*
+ * Every message in the text of a stream but the server's own ping, which goes to each stream each 30
+ * seconds (config/transmit.ts), so one can fall into a test: what is left is a signal, of any channel.
+ */
+const signalsIn = (text: string) =>
+  messagesIn(text).filter((message) => message.channel !== '$$transmit/ping')
+
 // The messages on `channel` in the text of a stream, in order.
 const heard = (text: string, channel: string) =>
   messagesIn(text).filter((message) => message.channel === channel)
@@ -387,8 +394,8 @@ test.group('T-SHOP-018 following the chat channels over HTTP', (group) => {
             sequence.map((payload) => ({ channel: inbox, payload }))
           )
           // Each stream heard its own channel and no other, and no text of any message.
-          assert.lengthOf(messagesIn(customerText), sequence.length)
-          assert.lengthOf(messagesIn(ownerText), sequence.length)
+          assert.lengthOf(signalsIn(customerText), sequence.length)
+          assert.lengthOf(signalsIn(ownerText), sequence.length)
           for (const text of [customerText, ownerText]) {
             assert.notInclude(text, 'in stock')
             assert.notInclude(text, 'keep one')
@@ -426,7 +433,7 @@ test.group('T-SHOP-018 following the chat channels over HTTP', (group) => {
           payload: { type: 'message', conversation_id: annsChat, message_id: last },
         },
       ])
-      assert.lengthOf(messagesIn(text), 1)
+      assert.lengthOf(signalsIn(text), 1)
       assert.notInclude(text, bobsChat)
       assert.notInclude(text, bobSays.body.data.id as string)
     })
@@ -525,7 +532,7 @@ test.group('T-SHOP-018 following a conversation as a guest browser', (group) => 
             sequence.map((payload) => ({ channel, payload }))
           )
           // The stream heard its own channel and no other, and no text of any message.
-          assert.lengthOf(messagesIn(text), sequence.length)
+          assert.lengthOf(signalsIn(text), sequence.length)
           assert.notInclude(text, 'in stock')
           assert.notInclude(text, 'keep one')
         },
@@ -573,7 +580,7 @@ test.group('T-SHOP-018 following a conversation as a guest browser', (group) => 
         assert.deepEqual(heard(text, channel), [
           { channel, payload: messageSignal(annsChat.id, last) },
         ])
-        assert.lengthOf(messagesIn(text), 1)
+        assert.lengthOf(signalsIn(text), 1)
         assert.notInclude(text, bobsChat.id)
         assert.notInclude(text, bobSays.body.data.id as string)
       },
