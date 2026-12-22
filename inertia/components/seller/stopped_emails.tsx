@@ -63,10 +63,9 @@ export function StoppedEmails({
     )
     if (outcome === null || !mounted.current) return
     if (outcome.ok) {
+      // Safari gives a clicked button no focus, but what is around it: that counts as the button too.
       const active = document.activeElement
-      if (active === null || active === document.body || active === button.current) {
-        heading.current?.focus()
-      }
+      if (active === null || active.contains(button.current)) heading.current?.focus()
       showStarted(true)
       announce(t('chat.inbox.emails_on'))
       return
