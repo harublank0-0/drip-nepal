@@ -306,6 +306,18 @@ const routes = {
     tokens: [{"old":"/api/v1/conversations/:conversationId/read","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/:conversationId/read","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/:conversationId/read","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/:conversationId/read","type":1,"val":"conversationId","end":""},{"old":"/api/v1/conversations/:conversationId/read","type":0,"val":"read","end":""}],
     types: placeholder as Registry['markConversationRead']['types'],
   },
+  'blockConversation': {
+    methods: ["POST"],
+    pattern: '/api/v1/conversations/:conversationId/block',
+    tokens: [{"old":"/api/v1/conversations/:conversationId/block","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/:conversationId/block","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/:conversationId/block","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/:conversationId/block","type":1,"val":"conversationId","end":""},{"old":"/api/v1/conversations/:conversationId/block","type":0,"val":"block","end":""}],
+    types: placeholder as Registry['blockConversation']['types'],
+  },
+  'unblockConversation': {
+    methods: ["DELETE"],
+    pattern: '/api/v1/conversations/:conversationId/block',
+    tokens: [{"old":"/api/v1/conversations/:conversationId/block","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/:conversationId/block","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/:conversationId/block","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/:conversationId/block","type":1,"val":"conversationId","end":""},{"old":"/api/v1/conversations/:conversationId/block","type":0,"val":"block","end":""}],
+    types: placeholder as Registry['unblockConversation']['types'],
+  },
   'createChatPhoto': {
     methods: ["POST"],
     pattern: '/api/v1/conversations/:conversationId/photos',
@@ -521,6 +533,18 @@ const routes = {
     pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read',
     tokens: [{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":0,"val":"conversations","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":1,"val":"conversationId","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/read","type":0,"val":"read","end":""}],
     types: placeholder as Registry['markShopConversationRead']['types'],
+  },
+  'blockShopConversation': {
+    methods: ["POST"],
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":0,"val":"conversations","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":1,"val":"conversationId","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":0,"val":"block","end":""}],
+    types: placeholder as Registry['blockShopConversation']['types'],
+  },
+  'unblockShopConversation': {
+    methods: ["DELETE"],
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":0,"val":"conversations","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":1,"val":"conversationId","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":0,"val":"block","end":""}],
+    types: placeholder as Registry['unblockShopConversation']['types'],
   },
   'createShopChatPhoto': {
     methods: ["POST"],

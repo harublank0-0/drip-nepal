@@ -17,7 +17,7 @@ import {
   SHOP_UNREAD_SQL,
 } from '#modules/messaging/internal/conversation_sql'
 import { OPENED_IDS_SQL } from '#modules/messaging/internal/chat_visitor'
-import { whereCustomer } from '#modules/messaging/internal/customer_scope'
+import { openToOwner, whereCustomer } from '#modules/messaging/internal/customer_scope'
 import { chatPhotoSizes, shopMediaAsset, type MediaStatus } from '#modules/media/queries'
 import { chatOrderCards, type ChatOrderCard } from '#modules/orders/queries'
 import { shopMay } from '#modules/shops/permissions'
@@ -153,7 +153,9 @@ export async function visitorByTokenHash(
  * `verifyChatCode` would find it; a code is gone with its browser's row, and then the answer is
  * null. The code is never read, only its address: the job holds it encrypted. The question about
  * the conversations asks a fact about an address, on `conversations_guest_email_idx`, and reaches
- * no conversation, so it takes no caller's scope. `client` reads inside the caller's transaction
+ * no conversation, so it takes no caller's scope. A conversation that the code would not open does
+ * not count: one that the shop has blocked and whose block does not follow the customer
+ * (`openToOwner`; docs/07 §4.6, chat part C6). `client` reads inside the caller's transaction
  * (docs/09 §3.9).
  */
 export type ChatCodeEmail = {
@@ -164,21 +166,21 @@ export type ChatCodeEmail = {
   hasGuestChat: boolean
 }
 
+const READ_CHAT_CODE = `SELECT c.id, c.email,
+       extract(epoch FROM c.expires_at - c.created_at)::int AS lifetime_seconds,
+       (c.consumed_at IS NULL AND c.expires_at > now() AND c.attempts < ?) AS live,
+       EXISTS (SELECT 1 FROM conversations g
+                WHERE g.customer_user_id IS NULL AND g.guest_email = c.email
+                  AND ${openToOwner('g')}) AS has_guest_chat
+  FROM chat_email_codes c
+ WHERE c.id = ?`
+
 export async function chatCodeEmail(
   codeId: string,
   options: { client?: QueryClientContract } = {}
 ): Promise<ChatCodeEmail | null> {
   const client: QueryClientContract = options.client ?? db.connection()
-  const result = await client.rawQuery(
-    `SELECT c.id, c.email,
-            extract(epoch FROM c.expires_at - c.created_at)::int AS lifetime_seconds,
-            (c.consumed_at IS NULL AND c.expires_at > now() AND c.attempts < ?) AS live,
-            EXISTS (SELECT 1 FROM conversations g
-                     WHERE g.customer_user_id IS NULL AND g.guest_email = c.email) AS has_guest_chat
-       FROM chat_email_codes c
-      WHERE c.id = ?`,
-    [CHAT_CODE_MAX_TRIES, codeId]
-  )
+  const result = await client.rawQuery(READ_CHAT_CODE, [CHAT_CODE_MAX_TRIES, codeId])
   const row = result.rows[0]
   if (!row) return null
   return {
@@ -363,20 +365,39 @@ export async function hasConversationWith(
  * (`client`), `SELECT … FOR UPDATE`, and does everything else under that lock: a caller that lost
  * the conversation meanwhile waits for the row, then finds nothing (the row is checked against the
  * scope again once the lock is granted, `READ COMMITTED`). Without `lock` it is a plain read, for
- * a caller that only reads.
+ * a caller that only reads. `shopBlocked` and `customerBlocked` say which side's block stands (chat
+ * part C6), as of the same lock, for the writes that a block refuses (`assertNotBlocked`).
  */
+export type ScopedConversation = {
+  id: string
+  shopId: string
+  shopBlocked: boolean
+  customerBlocked: boolean
+}
+
 export async function conversationInScope(
   scope: ConversationScope,
   conversationId: string,
   options: { client?: QueryClientContract; lock?: boolean } = {}
-): Promise<{ id: string; shopId: string } | null> {
+): Promise<ScopedConversation | null> {
   const client: QueryClientContract = options.client ?? db.connection()
   const query = client.from('conversations').where('id', conversationId)
   if ('customer' in scope) whereCustomer(query, scope.customer)
   else query.where('shop_id', scope.shopId)
   if (options.lock) query.forUpdate()
-  const row: { id: string; shop_id: string } | null = await query.select('id', 'shop_id').first()
-  return row ? { id: row.id, shopId: row.shop_id } : null
+  const row: {
+    id: string
+    shop_id: string
+    shop_blocked_at: Date | null
+    customer_blocked_at: Date | null
+  } | null = await query.select('id', 'shop_id', 'shop_blocked_at', 'customer_blocked_at').first()
+  if (!row) return null
+  return {
+    id: row.id,
+    shopId: row.shop_id,
+    shopBlocked: row.shop_blocked_at !== null,
+    customerBlocked: row.customer_blocked_at !== null,
+  }
 }
 
 /*
@@ -585,11 +606,16 @@ const LATEST_MESSAGE_COLUMNS = ['newest.preview', 'newest.photo_count'] as const
 const CUSTOMER_UNREAD_COLUMN = `${CUSTOMER_UNREAD_SQL} AS unread`
 const CUSTOMER_UNREAD_COUNT = `(count(*) FILTER (WHERE ${CUSTOMER_UNREAD_SQL}))::int AS unread`
 
+// Which side has blocked the conversation, in both lists (chat part C6); never since when.
+const BLOCK_COLUMNS = `c.customer_blocked_at IS NOT NULL AS blocked_by_customer,
+         c.shop_blocked_at IS NOT NULL AS blocked_by_shop`
+
 /*
  * One conversation as its customer lists it (`listMyConversations`; 04a §14.4): the shop's name and
  * slug (any shop status), where it started, the time of its newest message, a preview, whether a
- * shop message is newer than the customer's read mark, the time the shop has read up to ("Seen")
- * and the newest card with its live values. No member of the shop is read.
+ * shop message is newer than the customer's read mark, the time the shop has read up to ("Seen"),
+ * the newest card with its live values and which side has blocked this one conversation. No member
+ * of the shop is read.
  */
 export type CustomerConversationRow = {
   id: string
@@ -601,6 +627,8 @@ export type CustomerConversationRow = {
   unread: boolean
   shopReadAt: Date | null
   latestItem: ItemCardSource | null
+  blockedByCustomer: boolean
+  blockedByShop: boolean
 }
 
 /*
@@ -642,6 +670,7 @@ export async function myConversations(filters: {
       ...LATEST_MESSAGE_COLUMNS
     )
     .select(db.raw(CUSTOMER_UNREAD_COLUMN))
+    .select(db.raw(BLOCK_COLUMNS))
     .select(sortKey('c.last_message_at'))
     .orderBy('c.last_message_at', 'desc')
     .orderBy('c.id', 'desc')
@@ -666,6 +695,8 @@ export async function myConversations(filters: {
     preview: string | null
     photo_count: number | null
     unread: boolean
+    blocked_by_customer: boolean
+    blocked_by_shop: boolean
     sort_key: string
   }[] = await query
   const page = rows.slice(0, filters.limit)
@@ -684,6 +715,8 @@ export async function myConversations(filters: {
       unread: row.unread,
       shopReadAt: row.shop_read_at,
       latestItem: cardOf({ productId: row.product_id, shopOrderId: row.shop_order_id }),
+      blockedByCustomer: row.blocked_by_customer,
+      blockedByShop: row.blocked_by_shop,
     })),
     last: last ? { key: last.sort_key, id: last.id } : null,
   }
@@ -713,8 +746,10 @@ export async function customerChatSummary(
  * One conversation as its shop lists it (`listShopConversations`; 04a §14.4; 07 §5.2 rule 5): the
  * customer as a display name and whether they are a guest, and nothing else of them; where it
  * started, the time of its newest message, a preview, whether a customer message is newer than the
- * shop's read mark, the time the customer has read up to ("Seen") and the newest card with its live
- * values. The row holds no user ID, email, phone or address, and none of a guest's browser or
+ * shop's read mark, the time the customer has read up to ("Seen"), the newest card with its live
+ * values and which side has blocked this one conversation: a customer whom the shop has blocked in
+ * another chat is not marked here, since the shop is not told that two chats are one person's (chat
+ * part C6). The row holds no user ID, email, phone or address, and none of a guest's browser or
  * email: the name is made in `shopConversations` from `users.full_name` for an account, or is the
  * `guest_name` the guest typed, exactly as typed, and these are the only customer columns it reads.
  */
@@ -730,6 +765,8 @@ export type ShopConversationRow = {
   unread: boolean
   customerReadAt: Date | null
   latestItem: ItemCardSource | null
+  blockedByCustomer: boolean
+  blockedByShop: boolean
 }
 
 // `SHOP_UNREAD_SQL` (`internal/conversation_sql.ts`): `unread`, and the `unread` filter.
@@ -779,6 +816,7 @@ export async function shopConversations(filters: {
       ...LATEST_MESSAGE_COLUMNS
     )
     .select(db.raw(SHOP_UNREAD_COLUMN))
+    .select(db.raw(BLOCK_COLUMNS))
     .select(sortKey('c.last_message_at'))
     .orderBy('c.last_message_at', 'desc')
     .orderBy('c.id', 'desc')
@@ -803,6 +841,8 @@ export async function shopConversations(filters: {
     preview: string | null
     photo_count: number | null
     unread: boolean
+    blocked_by_customer: boolean
+    blocked_by_shop: boolean
     sort_key: string
   }[] = await query
   const page = rows.slice(0, filters.limit)
@@ -823,6 +863,8 @@ export async function shopConversations(filters: {
       unread: row.unread,
       customerReadAt: row.customer_read_at,
       latestItem: cardOf({ productId: row.product_id, shopOrderId: row.shop_order_id }),
+      blockedByCustomer: row.blocked_by_customer,
+      blockedByShop: row.blocked_by_shop,
     })),
     last: last ? { key: last.sort_key, id: last.id } : null,
   }

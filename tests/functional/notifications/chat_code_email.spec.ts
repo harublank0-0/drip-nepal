@@ -41,6 +41,8 @@ import { insertConversation, insertUser } from '#tests/support/schema_rows'
  *   job, with a warning of IDs only; an event dispatched again, also after its code was used or
  *   went with its browser's row, adds nothing and logs nothing, and a job run twice sends once
  *   (T-NOT-101).
+ * - T-SEC-050 (chat part C6): an address whose only guest chat the shop has blocked, with a block that
+ *   does not follow the customer, counts as one without: the code would open nothing (07 §3.8).
  * - T-SEC-047, the second look of `sendEmail` (07 §3.8 "Retries"): a row whose code stopped working
  *   after dispatch fails with `token_not_usable` and sends nothing, a `token_enc` that does not
  *   decrypt for its purpose with `token_undecryptable`, an address that is no longer the one
@@ -105,10 +107,11 @@ async function dispatched(event: DispatchPayload) {
 }
 
 // An address some guest has chatted under, with the shop, the name and the first message.
-async function chattedUnder(email: string) {
+async function chattedUnder(email: string, values: Record<string, unknown> = {}) {
   const shop = await activeShop()
   const browser = await chatVisitor()
   const chat = await guestChat(shop.id, {
+    ...values,
     started_visitor_id: browser.id,
     guest_email: email,
     guest_name: 'Quentin Quirk',
@@ -238,6 +241,43 @@ test.group('T-SEC-047 the email of a chat code', (group) => {
       const output = writtenAs(lines)
       for (const secret of [code, email]) assert.notInclude(output, secret)
     }
+  })
+
+  test('T-SEC-050 an address whose only guest chat is blocked by the shop, with a block that does not follow the customer, gets no row, no job and no email, as one without a chat; with a block that follows, or an open chat beside it, the code goes', async ({
+    assert,
+  }) => {
+    const shopBlocked = { shop_blocked_at: db.raw('clock_timestamp()') }
+    const email = freshEmail()
+    await chattedUnder(email, shopBlocked)
+    const { codeId, event } = await asked(email)
+    const code = await codeInJob(codeId)
+    const outcomes: string[] = []
+    const lines = await captureLogs(async () => {
+      const outcome = await dispatchNotification(event)
+      outcomes.push(outcome.kind === 'dropped' ? outcome.reason : outcome.kind)
+    })
+    assert.deepEqual(outcomes, ['no_guest_chat'])
+    assert.lengthOf(await deliveriesOf(codeId), 0)
+    const sendJobs = await queued<SendPayload>('notifications.send_email')
+    assert.lengthOf(
+      sendJobs.filter((job) => job.data.chat_email_code_id === codeId),
+      0
+    )
+    assert.lengthOf(emails.fake.sent, 0)
+    const warnings = lines.filter((line) => line.fields.event === 'notifications.email_not_sent')
+    assert.lengthOf(warnings, 1)
+    assert.include(warnings[0].fields, { chat_email_code_id: codeId, reason: 'no_guest_chat' })
+    const output = writtenAs(lines)
+    for (const secret of [code, email]) assert.notInclude(output, secret)
+
+    // The controls: a block that follows, and an open chat under the same address.
+    const followed = freshEmail()
+    await chattedUnder(followed, { ...shopBlocked, shop_block_follows_customer: true })
+    const toFollowed = await asked(followed)
+    await dispatched(toFollowed.event)
+    await chattedUnder(email)
+    const second = await asked(email)
+    await dispatched(second.event)
   })
 
   test('T-SEC-047 a code used, replaced, expired, out of tries or gone with its browser’s row since gets no row and no email', async ({

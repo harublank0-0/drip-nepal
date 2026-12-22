@@ -4,6 +4,7 @@ import { InvariantViolation } from '#exceptions/programming_errors'
 import { chatProductOfShop } from '#modules/catalog/queries'
 import type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
 import type { ConversationStartedFrom } from '#modules/messaging/domain/vocabularies'
+import { assertCustomerMayWrite } from '#modules/messaging/internal/blocks'
 import { lockKnownVisitor, makeVisitorRow } from '#modules/messaging/internal/chat_visitor'
 import { takeOverConversation, whereCustomer } from '#modules/messaging/internal/customer_scope'
 import { appendMessage, messageHolding } from '#modules/messaging/internal/messages'
@@ -83,7 +84,8 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    can give a pair two, and locked `FOR UPDATE`: reused (`created` false, `started_from`
  *    untouched), or a new one is made with `started_from` the entry point (`created` true). The
  *    statement is `ORDER BY … LIMIT 1 FOR UPDATE`, so when its row left the caller's scope while
- *    the start waited for the lock (a sign-in moved it into an account), the scope is checked
+ *    the start waited for the lock (a sign-in moved it into an account, or the shop blocked it and
+ *    the block does not follow this customer, 07 §4.6), the scope is checked
  *    against the row again once the lock is granted and the statement goes on to the next
  *    conversation the caller still reaches: an older one is reused, and a new one is made only
  *    when there is none (04a §14.4 "Locks"). That start is a fourth kind of transaction that can
@@ -95,7 +97,11 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    is cancelled, and its second attempt finds neither row. In a reused conversation a
  *    `client_message_id` it already holds returns that first message and writes nothing, not even
  *    a card: the read of step 2 cannot see a first call that has not committed, so two identical
- *    starts at once meet here. Else the photos are claimed under the row's lock (`claimPhotos`:
+ *    starts at once meet here. Else no block may stand (chat part C6; `assertCustomerMayWrite`): of
+ *    either side on this conversation, or of the shop on another of the customer's with it, 403
+ *    `CHAT_BLOCKED`, with no photo claimed, no card written and no chat taken over. A start that
+ *    makes a conversation needs no such check: the customer reaches none with the shop, so none of
+ *    theirs is blocked. Then the photos are claimed under the row's lock (`claimPhotos`:
  *    of this conversation and the customer's side, unsent, `ready` and in time, else 422 on every
  *    failing index), and for a browser that reaches the conversation only through the email it has
  *    verified or a link in an email, the conversation becomes this browser's
@@ -363,13 +369,18 @@ async function startInTransaction(
     // have opened, `conversations_pkey`.
     const own = trx.from('conversations').where('shop_id', shopId)
     whereCustomer(own, customer)
-    const newest: { id: string; shop_id: string } | null = await own
+    const newest: {
+      id: string
+      shop_id: string
+      shop_blocked_at: Date | null
+      customer_blocked_at: Date | null
+    } | null = await own
       .orderBy([
         { column: 'last_message_at', order: 'desc' },
         { column: 'id', order: 'desc' },
       ])
       .forUpdate()
-      .select('id', 'shop_id')
+      .select('id', 'shop_id', 'shop_blocked_at', 'customer_blocked_at')
       .first()
 
     const answer = async (conversationId: string, messageId: string, created: boolean) => {
@@ -384,6 +395,11 @@ async function startInTransaction(
       const conversation = { id: newest.id, shopId: newest.shop_id }
       const repeated = await messageHolding(trx, newest.id, command.clientMessageId)
       if (repeated) return answer(newest.id, repeated, false)
+      await assertCustomerMayWrite(trx, customer, {
+        shopId: newest.shop_id,
+        shopBlocked: newest.shop_blocked_at !== null,
+        customerBlocked: newest.customer_blocked_at !== null,
+      })
       // The photos are claimed under the row's lock and before anything is written or taken over.
       await claimPhotos(trx, conversation, 'customer', photoIds)
       // Reached only through its verified email or a link, the conversation becomes this browser's

@@ -102,15 +102,14 @@ const charge = (name: RateLimitName, key: string) =>
   rateLimiter(name).consume(rateLimitKey(name, key))
 
 /*
- * The caller of one of the customer's ten chat operations and what the call costs, first thing
- * in each controller method (docs/06 §9.1, §13.8 "Guests"). A signed-in user takes `api_user`
- * from the API limits middleware and no guest point, whatever cookie the browser holds. A guest
- * whose cookie names a known browser takes a point of `chat_guest` on the hex of the token's hash;
- * everyone else without a user, a made-up or malformed or absent cookie, takes one of
- * `chat_guest_ip` on the client network, so a token the client chooses is never a new bucket.
- * The point is taken before the call is refused for anything else, the 401 for a caller without
- * a customer included, and past the limit the call is 429. The 401 is the controller's, by
- * `chatCustomerOf`.
+ * The caller of one of the customer's chat operations and what the call costs, first thing in each
+ * controller method (docs/06 §9.1, §13.8 "Guests"). A signed-in user takes `api_user` from the API
+ * limits middleware and no guest point, whatever cookie the browser holds. A guest whose cookie
+ * names a known browser takes a point of `chat_guest` on the hex of the token's hash; everyone else
+ * without a user, a made-up or malformed or absent cookie, takes one of `chat_guest_ip` on the
+ * client network, so a token the client chooses is never a new bucket. The point is taken before
+ * the call is refused for anything else, the 401 for a caller without a customer included, and past
+ * the limit the call is 429. The 401 is the controller's, by `chatCustomerOf`.
  *
  * `knownBrowser` is the limit of a guest whose cookie names a known browser. A photo's view
  * (`viewChatPhoto`, chat part C5) passes `chat_photo_view`, which takes the place of `chat_guest`
@@ -173,11 +172,11 @@ export function clearChatCookie(ctx: HttpContext) {
 
 /*
  * After a guest's chat write succeeded (`startConversation`, `sendMessage`, `markConversationRead`,
- * `requestChatCode`, `verifyChatCode` and `openChatLink`; docs/07 §3.2): the cookie is renewed with
- * the same token for 12 months, and the browser's `last_seen_at` moves, at most once a day
- * (docs/04a §14.6). A refused write and a read renew nothing, and a signed-in user has no chat
- * cookie. A failure to move `last_seen_at` never fails the write: the error's class and SQLSTATE
- * are logged, never a value.
+ * `blockConversation`, `unblockConversation`, `requestChatCode`, `verifyChatCode` and
+ * `openChatLink`; docs/07 §3.2): the cookie is renewed with the same token for 12 months, and the
+ * browser's `last_seen_at` moves, at most once a day (docs/04a §14.6). A refused write and a read
+ * renew nothing, and a signed-in user has no chat cookie. A failure to move `last_seen_at` never
+ * fails the write: the error's class and SQLSTATE are logged, never a value.
  */
 export async function renewChatCookie(ctx: HttpContext, caller: ChatCaller) {
   const { customer, token } = caller

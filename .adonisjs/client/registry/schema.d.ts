@@ -607,6 +607,30 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['markConversationRead']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'blockConversation': {
+    methods: ["POST"]
+    pattern: '/api/v1/conversations/:conversationId/block'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { conversationId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['blockConversation']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['blockConversation']>>>
+    }
+  }
+  'unblockConversation': {
+    methods: ["DELETE"]
+    pattern: '/api/v1/conversations/:conversationId/block'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { conversationId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['unblockConversation']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/customer/messaging/conversations_controller').default['unblockConversation']>>>
+    }
+  }
   'createChatPhoto': {
     methods: ["POST"]
     pattern: '/api/v1/conversations/:conversationId/photos'
@@ -1037,6 +1061,30 @@ export interface Registry {
       query: ExtractQuery<InferInput<(typeof import('#validators/messaging/conversation_validators').markReadValidator)>>
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_conversations_controller').default['markShopConversationRead']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_conversations_controller').default['markShopConversationRead']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'blockShopConversation': {
+    methods: ["POST"]
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; conversationId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_conversations_controller').default['blockShopConversation']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_conversations_controller').default['blockShopConversation']>>>
+    }
+  }
+  'unblockShopConversation': {
+    methods: ["DELETE"]
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; conversationId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_conversations_controller').default['unblockShopConversation']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/messaging/shop_conversations_controller').default['unblockShopConversation']>>>
     }
   }
   'createShopChatPhoto': {

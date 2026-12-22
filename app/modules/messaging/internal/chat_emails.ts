@@ -9,8 +9,10 @@ import { SHOP_EMAIL_CHATS_MAX } from '#modules/messaging/domain/waiting_email'
 import {
   CUSTOMER_UNREAD_SQL,
   LATEST_CARD_JOIN,
+  NOT_BLOCKED_SQL,
   SHOP_UNREAD_SQL,
 } from '#modules/messaging/internal/conversation_sql'
+import { openToOwner } from '#modules/messaging/internal/customer_scope'
 import { chatOrderCards } from '#modules/orders/queries'
 import { readChatEnabled } from '#modules/platform/settings'
 import { shopIsActive } from '#modules/shops/queries'
@@ -109,7 +111,8 @@ export async function countUnprovedEmails(
  * messages newer than the later of the read time and `emailed_at`, since it decides whether to
  * claim; but the claim has just moved `emailed_at` past the messages it announces, so asking the
  * same here would drop every email. A chat that is read meanwhile, stopped, switched off, or whose
- * shop is not `active` is not waiting, and neither is one whose claim a newer one has replaced.
+ * shop is not `active` is not waiting, and neither is one whose claim a newer one has replaced or
+ * that either side has blocked (chat part C6).
  *
  * `claimedAt` is the event's text, with its microseconds, and is compared as a time in the
  * database, never through a JavaScript `Date`. Nothing reads a message's text or an order's
@@ -157,11 +160,12 @@ async function chatIsOpen(client: QueryClientContract, shopId: string) {
 
 /*
  * One conversation: its shop, its latest card and whether a shop message newer than the customer's
- * read time waits (`CUSTOMER_UNREAD_SQL`), the customer has not stopped the emails and the claim is
- * still the stored one. A null `customer_emailed_at` makes the comparison null, which is not waiting.
+ * read time waits (`CUSTOMER_UNREAD_SQL`), neither side has blocked the chat (`NOT_BLOCKED_SQL`),
+ * the customer has not stopped the emails and the claim is still the stored one. A null
+ * `customer_emailed_at` makes the comparison null, which is not waiting.
  */
 const READ_REPLY = `SELECT c.shop_id, card.product_id, card.shop_order_id,
-       COALESCE(${CUSTOMER_UNREAD_SQL}
+       COALESCE(${CUSTOMER_UNREAD_SQL} AND ${NOT_BLOCKED_SQL}
          AND c.customer_emails_stopped_at IS NULL
          AND c.customer_emailed_at = ?::timestamptz, false) AS waiting
   FROM conversations c
@@ -204,15 +208,17 @@ const READ_SHOP_STATE = `SELECT (stopped_at IS NULL AND emailed_at = ?::timestam
 /*
  * The shop's chats that wait, newest message first: the name its Messages page shows (an account's
  * `customerDisplayName`, or the guest's typed name exactly as typed), whether it is a guest's, and
- * the latest card, with the number of all that wait counted before the limit (`SHOP_UNREAD_SQL`,
- * the number of the seller's sidebar). The account is a left join, since a guest's chat has none.
+ * the latest card, with the number of all that wait counted before the limit (`SHOP_UNREAD_SQL`). A
+ * chat that either side has blocked is neither counted nor listed (`NOT_BLOCKED_SQL`), though the
+ * seller's sidebar still counts one that is unread (06 §13.8; chat part C6). The account is a left
+ * join, since a guest's chat has none.
  */
 const READ_SHOP_CHATS = `SELECT c.guest_name, u.full_name, card.product_id, card.shop_order_id,
        (count(*) OVER ())::int AS unread
   FROM conversations c
   LEFT JOIN users u ON u.id = c.customer_user_id
   ${LATEST_CARD_JOIN}
- WHERE c.shop_id = ? AND ${SHOP_UNREAD_SQL}
+ WHERE c.shop_id = ? AND ${SHOP_UNREAD_SQL} AND ${NOT_BLOCKED_SQL}
  ORDER BY c.last_message_at DESC, c.id DESC
  LIMIT ?`
 
@@ -222,7 +228,7 @@ export type WaitingChat = { name: string; isGuest: boolean; item: ChatEmailItem 
 export type MessagesWaitingEmail = {
   shopId: string
   waiting: boolean
-  // How many chats wait: the sidebar's number, whatever `chats` lists.
+  // How many chats wait, whatever `chats` lists: the sidebar's number without the blocked ones.
   count: number
   // At most `SHOP_EMAIL_CHATS_MAX`, the newest first.
   chats: WaitingChat[]
@@ -268,9 +274,12 @@ export async function messagesWaitingEmail(
  *   link.
  * - `sign_in`: an account's chat, and no session. `other_account`: the rest.
  *
- * Null when the conversation is gone. It is a fact about one conversation and gives no access:
- * `openChatLink` asks it again for a signed-in user, and every read and write then goes through
- * `whereCustomer`.
+ * Null when the conversation is gone, and when the shop has blocked it: for a visitor always, since
+ * a link opens no blocked chat, and for a signed-in user when the block does not follow the
+ * customer (`openToOwner`; 07 §4.6 "Whom a shop's block follows"; chat part C6). The page says of
+ * such a chat what it says of one that is gone. It is a fact about one conversation and gives no
+ * access: `openChatLink` asks it again for a signed-in user, and every read and write then goes
+ * through `whereCustomer`.
  */
 export type ChatLinkTarget = {
   shopName: string
@@ -282,7 +291,7 @@ const LINK_FOR_VISITOR = `SELECT s.name AS shop_name,
        CASE WHEN c.customer_user_id IS NULL THEN 'ready' ELSE 'sign_in' END AS state
   FROM conversations c
   JOIN shops s ON s.id = c.shop_id
- WHERE c.id = ?`
+ WHERE c.id = ? AND c.shop_blocked_at IS NULL`
 
 const LINK_FOR_USER = `SELECT s.name AS shop_name,
        CASE WHEN c.customer_user_id = u.id
@@ -291,7 +300,7 @@ const LINK_FOR_USER = `SELECT s.name AS shop_name,
   FROM conversations c
   JOIN shops s ON s.id = c.shop_id
   JOIN users u ON u.id = ?
- WHERE c.id = ?`
+ WHERE c.id = ? AND ${openToOwner('c')}`
 
 export async function chatLinkTarget(
   conversationId: string,

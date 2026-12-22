@@ -18,6 +18,7 @@ export const PROBLEM_CODES = {
   FORBIDDEN: { status: 403, title: 'Forbidden' },
   ACCOUNT_SUSPENDED: { status: 403, title: 'Account suspended' },
   SHOP_NOT_ACTIVE: { status: 403, title: 'Shop not active' },
+  CHAT_BLOCKED: { status: 403, title: 'Chat blocked' },
   EMAIL_NOT_VERIFIED: { status: 403, title: 'Email not verified' },
   NOT_FOUND: { status: 404, title: 'Not found' },
   CONFLICT: { status: 409, title: 'Conflict' },

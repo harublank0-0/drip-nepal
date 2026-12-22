@@ -555,6 +555,8 @@ test.group('T-SHOP-017 listShopConversations', (group) => {
       'unread',
       'customer_read_at',
       'latest_item',
+      'blocked_by_customer',
+      'blocked_by_shop',
     ])
     assert.deepEqual(third, {
       id: old.id,
@@ -566,6 +568,8 @@ test.group('T-SHOP-017 listShopConversations', (group) => {
       unread: true,
       customer_read_at: '2026-11-01T09:00:00.000Z',
       latest_item: null,
+      blocked_by_customer: false,
+      blocked_by_shop: false,
     })
     assert.deepEqual(second.customer, { display_name: 'Cher', is_guest: false })
     assert.equal(second.started_from, 'checkout')

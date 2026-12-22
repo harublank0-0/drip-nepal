@@ -17,6 +17,7 @@ import { closedQuery, invalidParameter, listRequest, textFilter } from '#control
 import { forgetChatVisitor } from '#modules/messaging/actions/forget_chat_visitor'
 import { markConversationRead } from '#modules/messaging/actions/mark_read'
 import { sendMessage } from '#modules/messaging/actions/send_message'
+import { setConversationBlock } from '#modules/messaging/actions/set_conversation_block'
 import {
   startConversation,
   type StartConversationCommand,
@@ -51,26 +52,25 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  * The customer's side of chat (docs/06 §13.8; 01 FR-SHOP-015, 02 J-21; chat part C2), in a route
  * group without `auth` (start/routes/api_v1/customer.ts), so guests use the same paths (chat part
  * C3). The caller is a `ChatCustomer`: the signed-in user, whatever cookie the browser holds, or
- * with no user the guest browser that the `dn_chat` cookie names (`admitChatCaller`); with
- * neither, each call answers 401 `UNAUTHENTICATED` from here. A signed-in user takes a point of
- * `api_user` from the API limits middleware (06 §9.1), and a guest one of `chat_guest`, or of
- * `chat_guest_ip` when no known browser is named, first thing here (429 `RATE_LIMITED`). The order
- * of checks of 06 §13.8 on a write: the caller, its limit (429), then the 401, which a start
- * that sends `guest` moves behind the chat switch (below); the chat switch, read uncached (503
- * `PROVIDER_UNAVAILABLE`, "Chat is paused."); the query string (400) and the body (422); then the
- * action's own: the shop by its slug, in any status, or the conversation in the caller's scope
- * (404); a retry; then for
+ * with no user the guest browser that the `dn_chat` cookie names (`admitChatCaller`); with neither,
+ * each call answers 401 `UNAUTHENTICATED` from here. A signed-in user takes a point of `api_user`
+ * from the API limits middleware (06 §9.1), and a guest one of `chat_guest`, or of `chat_guest_ip`
+ * when no known browser is named, first thing here (429 `RATE_LIMITED`). The order of checks of 06
+ * §13.8 on a write: the caller, its limit (429), then the 401, which a start that sends `guest`
+ * moves behind the chat switch (below); the chat switch, read uncached (503 `PROVIDER_UNAVAILABLE`,
+ * "Chat is paused."); the query string (400) and the body (422); then the action's own: the shop by
+ * its slug, in any status, or the conversation in the caller's scope (404); a retry; then for
  * `startConversation` the shop's status (404), the item (422, 404), for a start that would create a
  * conversation its guest's contact (422 `required` on `guest`) and then the photos (chat part C5:
  * every photo is refused, 422 `photo_unavailable`, since the first message is text only), for a
  * guest with `guest` and no conversation to reuse the two start limits (429), taken before the
- * transaction, and, in it, the photos of a start that reuses the conversation, as `sendMessage`'s
- * are checked; and for `sendMessage` the conversation's shop (403 `SHOP_NOT_ACTIVE`) and then the
+ * transaction, and, in it, a block and then the photos of a start that reuses the conversation, as
+ * `sendMessage`'s are checked; and for `sendMessage` the conversation's shop (403
+ * `SHOP_NOT_ACTIVE`), a block (403 `CHAT_BLOCKED` with `blocked_by`, chat part C6) and then the
  * photos (422 `photo_unavailable` on each failing `photo_ids.<index>`, with the text not written
- * and no chat taken over). A refused call writes nothing
- * and sends no signal. A guest's write that succeeds renews the `dn_chat` cookie and moves the
- * browser's `last_seen_at`, at most once a day (`renewChatCookie`, 07 §3.2); a refused one and a
- * read renew nothing.
+ * and no chat taken over). A refused call writes nothing and sends no signal. A guest's write that
+ * succeeds renews the `dn_chat` cookie and moves the browser's `last_seen_at`, at most once a day
+ * (`renewChatCookie`, 07 §3.2); a refused one and a read renew nothing.
  *
  * Neither write is ⚷ (06 §7.7): a `client_message_id` that the conversation already holds answers
  * 200 with the first message and writes and sends nothing else, before the shop's status or the
@@ -125,6 +125,12 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  *   the body (422), then the action's own: the conversation in the customer's scope (404) and the
  *   message, which must belong to it (422). It is never refused because of the shop's status
  *   (ruling R10).
+ * - `blockConversation`, `unblockConversation` (chat part C6, proposed): no body, or `{}`; 204. The
+ *   order of checks is the writes' too: the caller's limit (429) and the customer (401), the chat
+ *   switch (503), the query (400) and the body (422), then the conversation in the customer's scope
+ *   (404). The block is of the shop: it is set, or lifted, in every conversation with that shop that
+ *   the caller reaches. No shop status is asked, and a repeat is the same 204. A guest's renews the
+ *   cookie, as any write of theirs.
  */
 export default class ConversationsController {
   async startConversation(ctx: HttpContext) {
@@ -299,6 +305,31 @@ export default class ConversationsController {
       scope: { customer },
       conversationId: ctx.params.conversationId,
       lastMessageId: input.last_message_id,
+    })
+    await renewChatCookie(ctx, caller)
+    return ctx.response.noContent()
+  }
+
+  async blockConversation(ctx: HttpContext) {
+    return this.setBlock(ctx, true)
+  }
+
+  async unblockConversation(ctx: HttpContext) {
+    return this.setBlock(ctx, false)
+  }
+
+  // The two are one call but for the last word: the same checks, in the same order.
+  private async setBlock(ctx: HttpContext, blocked: boolean) {
+    const caller = await admitChatCaller(ctx)
+    const customer = chatCustomerOf(caller)
+    await assertChatOpen()
+    closedQuery(ctx, [])
+    assertKnownMembers(ctx.request.body(), [])
+
+    await setConversationBlock({
+      scope: { customer },
+      conversationId: ctx.params.conversationId,
+      blocked,
     })
     await renewChatCookie(ctx, caller)
     return ctx.response.noContent()

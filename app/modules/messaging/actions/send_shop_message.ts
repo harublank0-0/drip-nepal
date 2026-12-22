@@ -1,6 +1,8 @@
 import { DomainError } from '#exceptions/domain_error'
+import { assertNotBlocked } from '#modules/messaging/internal/blocks'
 import { appendMessage, messageHolding } from '#modules/messaging/internal/messages'
 import { claimPhotos } from '#modules/messaging/internal/message_photos'
+import { conversationInScope } from '#modules/messaging/queries'
 import { withTx } from '#modules/platform/tx'
 
 /*
@@ -17,10 +19,14 @@ import { withTx } from '#modules/platform/tx'
  *    written for either. The photos of a send need the lock before they are looked at.
  * 2. A retry: a message of the conversation with this `client_message_id` is the answer
  *    (`created` false), and nothing else is written or sent, before any photo is looked at.
- * 3. The photos the message names (chat part C5; `claimPhotos`): each must be of this conversation
+ * 3. No block of either side stands on this conversation (chat part C6; `assertNotBlocked`), else
+ *    403 `CHAT_BLOCKED`, whose `blocked_by` is the shop's own block when both stand. It was read
+ *    with the row's lock, as the customer's send reads it. A block on another chat of the same
+ *    customer is not asked for: the shop may still write in this one, and is not told of the other.
+ * 4. The photos the message names (chat part C5; `claimPhotos`): each must be of this conversation
  *    and the shop's side, not sent yet, `ready` and in time, else 422 `photo_unavailable` on its
  *    `photo_ids.<index>`, every failing index in request order, with nothing written.
- * 4. `appendMessage` writes under the conversation's row lock, as the shop's side with the
+ * 5. `appendMessage` writes under the conversation's row lock, as the shop's side with the
  *    member as author: a new message moves `last_message_at`, `last_shop_message_at` and
  *    `shop_read_at` to its `created_at`, which turns the customer's `unread` true, attaches its
  *    photos in the order given, and registers the signals on both channels after the commit.
@@ -49,21 +55,21 @@ export async function sendShopMessage(
   command: SendShopMessageCommand
 ): Promise<{ created: boolean; messageId: string }> {
   return withTx(async (trx) => {
-    const conversation: { id: string; shop_id: string } | null = await trx
-      .from('conversations')
-      .where({ id: command.conversationId, shop_id: command.shopId })
-      .forUpdate()
-      .select('id', 'shop_id')
-      .first()
+    const conversation = await conversationInScope(
+      { shopId: command.shopId },
+      command.conversationId,
+      { client: trx, lock: true }
+    )
     if (!conversation) throw new DomainError('NOT_FOUND')
 
     const repeated = await messageHolding(trx, conversation.id, command.clientMessageId)
     if (repeated) return { created: false, messageId: repeated }
 
-    const target = { id: conversation.id, shopId: conversation.shop_id }
+    assertNotBlocked(conversation, 'shop')
+
     const photoIds = command.photoIds ?? []
-    await claimPhotos(trx, target, 'shop', photoIds)
-    return appendMessage(trx, target, {
+    await claimPhotos(trx, conversation, 'shop', photoIds)
+    return appendMessage(trx, conversation, {
       side: 'shop',
       authorUserId: command.authorUserId,
       clientMessageId: command.clientMessageId,

@@ -60,22 +60,23 @@ const OrderLookupController = () =>
  * CSRF applies, as to every unsafe route here.
  *
  * The customer's chat operations (`startConversation`, `sendMessage`, `listMyConversations`,
- * `listConversationMessages`, `markConversationRead`; chat part C2, proposed), chat's email
- * code (`requestChatCode`, `verifyChatCode`; chat part C3, proposed), the press on the link in an
- * email about an answer (`openChatLink`; chat part C4, proposed), the press on the stop page of a
- * reply email (`setChatEmails`; chat part C4, proposed) and `closeGuestChats` (chat
- * part C3, proposed) are in a group of their own, without `auth`, since guests use the same
- * paths: the controller answers 401 `UNAUTHENTICATED` itself when no user is signed in and no
- * known guest browser is named, except for the start with `guest`, the request for a code and the
- * press on a link, for which a well-formed cookie is enough, and `closeGuestChats` and
- * `setChatEmails`, which need neither. After that a signed-in user takes `api_user` in the API
- * limits middleware, as every route here does, and a guest takes its call limit in the
- * controller. `:conversationId` must look like a UUID (the matcher of start/routes.ts), so
- * anything else answers 404 like a missing conversation, and the paths `/conversations/code`,
- * `/conversations/code/verify`, `/conversations/open`, `/conversations/emails` and
- * `/conversations/browser` match no conversation. CSRF applies, as to every unsafe route here.
- * The upload of a chat photo (`createChatPhoto`, `getChatPhoto`, `completeChatPhoto`; chat part C5,
- * proposed) is in the same group, and `:photoId` takes the same UUID matcher. So does its view,
+ * `listConversationMessages`, `markConversationRead`; chat part C2, proposed), chat's email code
+ * (`requestChatCode`, `verifyChatCode`; chat part C3, proposed), the press on the link in an email
+ * about an answer (`openChatLink`; chat part C4, proposed), the press on the stop page of a reply
+ * email (`setChatEmails`; chat part C4, proposed) and `closeGuestChats` (chat part C3, proposed)
+ * are in a group of their own, without `auth`, since guests use the same paths: the controller
+ * answers 401 `UNAUTHENTICATED` itself when no user is signed in and no known guest browser is
+ * named, except for the start with `guest`, the request for a code and the press on a link, for
+ * which a well-formed cookie is enough, and `closeGuestChats` and `setChatEmails`, which need
+ * neither. After that a signed-in user takes `api_user` in the API limits middleware, as every
+ * route here does, and a guest takes its call limit in the controller. `:conversationId` must look
+ * like a UUID (the matcher of start/routes.ts), so anything else answers 404 like a missing
+ * conversation, and the paths `/conversations/code`, `/conversations/code/verify`,
+ * `/conversations/open`, `/conversations/emails` and `/conversations/browser` match no
+ * conversation. CSRF applies, as to every unsafe route here. The customer's block of a shop and its
+ * lifting (`blockConversation`, `unblockConversation`; chat part C6, proposed) are in the same
+ * group. The upload of a chat photo (`createChatPhoto`, `getChatPhoto`, `completeChatPhoto`; chat
+ * part C5, proposed) is too, and `:photoId` takes the same UUID matcher. So does its view,
  * `viewChatPhoto`, whose `:size` matches `thumb` and `full` only (start/routes.ts), so any other
  * word is the 404 of an unknown address. It is in `OWN_LIMIT_OPERATIONS` and
  * `USER_LIMIT_OPERATIONS`: a signed-in user takes `chat_photo_view` in the API limits middleware
@@ -167,6 +168,15 @@ router
         'markConversationRead',
       ])
       .as('markConversationRead')
+    router
+      .post('/conversations/:conversationId/block', [ConversationsController, 'blockConversation'])
+      .as('blockConversation')
+    router
+      .delete('/conversations/:conversationId/block', [
+        ConversationsController,
+        'unblockConversation',
+      ])
+      .as('unblockConversation')
     router
       .post('/conversations/:conversationId/photos', [ChatPhotosController, 'createChatPhoto'])
       .as('createChatPhoto')

@@ -27,5 +27,8 @@ export const LATEST_CARD_JOIN = `LEFT JOIN LATERAL (
 export const CUSTOMER_UNREAD_SQL = `(c.last_shop_message_at IS NOT NULL
           AND (c.customer_read_at IS NULL OR c.last_shop_message_at > c.customer_read_at))`
 
+// Neither side's block stands (chat part C6): a blocked chat is in no reply email, of either side.
+export const NOT_BLOCKED_SQL = `(c.shop_blocked_at IS NULL AND c.customer_blocked_at IS NULL)`
+
 // A customer message newer than the shop's read mark, or a shop that has not read at all: `unread`, and the `unread` filter.
 export const SHOP_UNREAD_SQL = `(c.shop_read_at IS NULL OR c.last_customer_message_at > c.shop_read_at)`

@@ -19,6 +19,14 @@ import { CHAT_LINK_DAYS } from '#modules/messaging/domain/chat_link'
  *   compares `guest_email`, and the third, by the conversation's ID, only for a browser in which a
  *   link has opened one. The conversation of an account that moved a guest's chats has no guest
  *   column and an account, so no guest reaches it, whatever a link has opened before.
+ * - A conversation that the shop has blocked (docs/07 §4.6 "Whom a shop's block follows"; chat part
+ *   C6) is reached by the browser that holds it, whose term carries no condition, so that it reads
+ *   the chat and is refused its writes. The account and a verified email reach it only when the
+ *   block follows the customer (`openToOwner`), which `setConversationBlock` settles when it is
+ *   set. For them a chat that a stranger wrote under their address is no chat of theirs while it is
+ *   blocked: were it, the block would keep the address's owner out of the shop. A link reaches no
+ *   blocked conversation at all, whomever the block follows: whoever was only given one would
+ *   otherwise be refused in their own chats with the shop (`blockedByShop`).
  *
  * Only values the server read from its own rows go in, as bindings: the user's ID, the visitor's
  * ID, the verified email (`citext`, so the comparison ignores case, and no cast is needed) and the
@@ -42,17 +50,35 @@ import { CHAT_LINK_DAYS } from '#modules/messaging/domain/chat_link'
 export function whereCustomer(query: ChainableContract, customer: ChatCustomer, alias?: string) {
   const column = (name: string) => (alias ? `${alias}.${name}` : name)
   if (customer.kind === 'user') {
-    query.where(column('customer_user_id'), customer.userId)
+    query.where(column('customer_user_id'), customer.userId).whereRaw(openToOwner(alias))
     return
   }
-  const { openedIds } = customer
-  query.whereNull(column('customer_user_id')).where((started) => {
-    started.where(column('started_visitor_id'), customer.visitorId)
-    if (customer.verifiedEmail !== null) {
-      started.orWhere(column('guest_email'), customer.verifiedEmail)
+  const { openedIds, verifiedEmail } = customer
+  query.whereNull(column('customer_user_id')).where((reached) => {
+    reached.where(column('started_visitor_id'), customer.visitorId)
+    if (verifiedEmail !== null) {
+      reached.orWhere((proved) => {
+        proved.where(column('guest_email'), verifiedEmail).whereRaw(openToOwner(alias))
+      })
     }
-    if (openedIds.length > 0) started.orWhereIn(column('id'), [...openedIds])
+    if (openedIds.length > 0) {
+      reached.orWhere((opened) => {
+        opened.whereIn(column('id'), [...openedIds]).whereNull(column('shop_blocked_at'))
+      })
+    }
   })
+}
+
+/*
+ * The condition on a shop's block for everybody whose claim is an account or an address: no block
+ * stands, or it follows the customer. Fixed SQL with the caller's own alias, the one text of the
+ * condition: the statements that find a guest's chats by a verified address take it too, the move
+ * into an account (`adoptGuestConversations`), the page of an emailed link (`chatLinkTarget`) and
+ * the job of an email code (`chatCodeEmail`).
+ */
+export function openToOwner(alias?: string): string {
+  const prefix = alias ? `${alias}.` : ''
+  return `(${prefix}shop_blocked_at IS NULL OR ${prefix}shop_block_follows_customer)`
 }
 
 /*
@@ -90,9 +116,11 @@ export async function takeOverConversation(
  * The press on a link in an email (`openChatLink`; docs/07 §4.6 "A link in an email opens one chat",
  * 04a §14.8): the one conversation opens in the browser `visitorId`, and no other. The caller holds
  * the browser's row (`lockVisitor`, `key_share`) and has verified the link, whose own expiry is
- * `expiresAt`. False, with nothing written, when the conversation is gone or has an account by then:
- * it is locked `FOR UPDATE` while it has none, so a press that waited for a move into an account
- * finds nothing (`READ COMMITTED`), and an account's conversation never opens by a link alone.
+ * `expiresAt`. False, with nothing written, when the conversation is gone, has an account or is
+ * blocked by the shop by then: it is locked `FOR UPDATE` while it has neither, so a press that
+ * waited for a move into an account or for a block finds nothing (`READ COMMITTED`). An account's
+ * conversation never opens by a link alone, and a blocked one opens by none, whomever the block
+ * follows (docs/07 §4.6 "Whom a shop's block follows"; chat part C6).
  *
  * The opening lasts to the link's expiry and never longer than `CHAT_LINK_DAYS` from now, whatever
  * the link says, so a forged one does not outlive a new key by more than that. `GREATEST` keeps the
@@ -127,6 +155,7 @@ export async function openConversationTo(
     .from('conversations')
     .where('id', input.conversationId)
     .whereNull('customer_user_id')
+    .whereNull('shop_blocked_at')
     .forUpdate()
     .select('id')
     .first()

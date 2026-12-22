@@ -9,6 +9,7 @@ import { InvariantViolation } from '#exceptions/programming_errors'
 import { adoptGuestConversations } from '#modules/messaging/actions/adopt_guest_conversations'
 import {
   CHAT_LINK_DAYS,
+  shopUnreadConversations,
   signChatLink,
   signStopLink,
   verifyChatLink,
@@ -70,10 +71,12 @@ import { setShopStatus } from '#tests/support/shops'
  *   space after their dots, markup escaped in the HTML part, a shop's name and a title cleaned of
  *   line breaks and direction marks, and the words of the catalog only;
  * - what is not sent: an event read, stopped, switched off, for a suspended shop or replaced by a
- *   newer claim, at dispatch (no row, no warning) and at the send, also between two attempts (`failed`
- *   with `superseded`), and one whose open link has expired meanwhile (`superseded`); a conversation
- *   or a shop that is gone, and an account that may not sign in, at dispatch (no row, a warning of
- *   IDs) and at the send (`recipient_unreachable`); a row of another shop (`InvariantViolation`);
+ *   newer claim, or whose chat either side has blocked since (T-NOT-009, chat part C6; the shop's
+ *   email leaves such a chat out), at dispatch (no row, no warning) and at the send, also between
+ *   two attempts (`failed` with `superseded`), and one whose open link has expired meanwhile
+ *   (`superseded`); a conversation or a shop that is gone, and an account that may not sign in, at
+ *   dispatch (no row, a warning of IDs) and at the send (`recipient_unreachable`); a row of another
+ *   shop (`InvariantViolation`);
  * - a chat that moves into an account between the check and the dispatch, and between the dispatch
  *   and the send, gives one email to the same address; an account whose email changed gives
  *   `address_changed`; a replayed event and a job run twice send once (T-NOT-101);
@@ -838,6 +841,36 @@ test.group('T-NOT-007 the shop’s email', (group) => {
     }
   })
 
+  test('T-NOT-009 a chat that either side has blocked is neither counted nor listed, and the email goes for the others', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const scenes = await askAll(shop, ['Asha Rai', 'Bina Rai', 'Chandra Rai', 'Dev Rai'])
+    assert.equal(await runCheck(scenes[3].chatId, 'shop'), 'emailed')
+    const { sends } = await dispatched(await shopEvent(shop.id))
+    // The chat of the check itself among them: one that waits in any other chat is enough.
+    for (const [scene, column] of [
+      [scenes[1], 'customer_blocked_at'],
+      [scenes[3], 'shop_blocked_at'],
+    ] as const) {
+      await db
+        .from('conversations')
+        .where('id', scene.chatId)
+        .update({ [column]: db.raw('clock_timestamp()') })
+    }
+
+    assert.equal(await sendKind(sends[0]), 'sent')
+    const [message] = emails.fake.sent
+    assert.equal(message.subject, '2 unread chats in your shop')
+    assert.deepEqual(chatLinesOf(message.text), ['- Chandra Rai (guest)', '- Asha Rai (guest)'])
+    for (const left of ['Bina Rai', 'Dev Rai']) {
+      assert.notInclude(message.text, left)
+      assert.notInclude(message.html, left)
+    }
+    // The seller's sidebar still counts all four: a block reads nothing.
+    assert.equal(await shopUnreadConversations(shop.id), 4)
+  })
+
   test('T-NOT-007 one unread chat says "1 unread chat" and no "more"; an account is listed by the name its page shows, with no "(guest)"', async ({
     assert,
   }) => {
@@ -1028,6 +1061,19 @@ test.group('T-NOT-007 the shop’s email', (group) => {
 // What stops an email that is waiting, for the customer's side and the shop's, and how a test does it.
 type Stop = { label: string; stop: (scene: Scene) => Promise<unknown> }
 
+// A block of either side stops the emails of both (chat part C6).
+const BLOCKS: Stop[] = [
+  { by: 'the shop', column: 'shop_blocked_at' },
+  { by: 'the customer', column: 'customer_blocked_at' },
+].map(({ by, column }) => ({
+  label: `${by} blocks the chat [T-NOT-009]`,
+  stop: (scene: Scene) =>
+    db
+      .from('conversations')
+      .where('id', scene.chatId)
+      .update({ [column]: db.raw('clock_timestamp()') }),
+}))
+
 const CUSTOMER_STOPS: Stop[] = [
   {
     label: 'the customer reads the answer',
@@ -1045,6 +1091,7 @@ const CUSTOMER_STOPS: Stop[] = [
         .where('id', scene.chatId)
         .update({ customer_emails_stopped_at: db.raw('now()') }),
   },
+  ...BLOCKS,
   { label: 'chat is switched off', stop: () => setSetting('chat_enabled', false) },
   { label: 'the shop is suspended', stop: (scene) => setShopStatus(scene.shop.id, 'suspended') },
   {
@@ -1074,6 +1121,7 @@ const SHOP_STOPS: Stop[] = [
         .where('shop_id', scene.shop.id)
         .update({ stopped_at: db.raw('now()') }),
   },
+  ...BLOCKS,
   { label: 'chat is switched off', stop: () => setSetting('chat_enabled', false) },
   { label: 'the shop is suspended', stop: (scene) => setShopStatus(scene.shop.id, 'suspended') },
   {

@@ -5,6 +5,7 @@ import { mediaPublicUrl } from '#config/storefront'
 import { closedQuery, listRequest, oneOf } from '#controllers/support/cursor'
 import { markConversationRead } from '#modules/messaging/actions/mark_read'
 import { sendShopMessage } from '#modules/messaging/actions/send_shop_message'
+import { setConversationBlock } from '#modules/messaging/actions/set_conversation_block'
 import {
   conversationMessage,
   conversationMessages,
@@ -32,14 +33,14 @@ const CONVERSATION_FILTERS = ['all', 'unread'] as const
  * `seller_context`, which answers another shop's slug, or a caller who is not the shop's owner or
  * an active member, with the 404 of an unknown one (T-SEC-001). Each takes a point of `api_user`
  * (06 §9.1). Every one checks `shop.messages.reply` first (403 `FORBIDDEN` for a `catalog_editor`
- * and a `viewer`), then its status gate (07 §4.4): `messages_view` on the two reads and on the
- * read mark, the `member` column's rule, so a `suspended` shop still reads its chats and clears
- * the unread dots (a mark changes only the shop's own read state, ruling R10), and
- * `messages_reply` on `sendShopMessage`, `active` only (403 `SHOP_NOT_ACTIVE`). On a write the
+ * and a `viewer`), then its status gate (07 §4.4): `messages_view` on the two reads, on the read
+ * mark and on the block, the `member` column's rule, so a `suspended` shop still reads its chats,
+ * clears the unread dots (a mark changes only the shop's own read state, ruling R10) and blocks,
+ * and `messages_reply` on `sendShopMessage`, `active` only (403 `SHOP_NOT_ACTIVE`). On a write the
  * chat switch comes next, read uncached (503 `PROVIDER_UNAVAILABLE`, "Chat is paused."), then the
- * query string and the body (400, 422), then the conversation in the shop's scope (404); a
- * refused call writes nothing and sends no signal. The reads check no switch, so the shop reads
- * what was written while chat is paused.
+ * query string and the body (400, 422), then the conversation in the shop's scope (404); a refused
+ * call writes nothing and sends no signal. The reads check no switch, so the shop reads what was
+ * written while chat is paused.
  *
  * What the shop sees (07 §5.2 rules 3 and 5): the customer as `customer.display_name` ("Ram T.",
  * or the name a guest typed, as typed) with `customer.is_guest`, and never their email, user ID,
@@ -51,10 +52,10 @@ const CONVERSATION_FILTERS = ['all', 'unread'] as const
  * slug.
  *
  * Every conversation ID is first found with `shop_id` in the query itself, from the seller
- * context and never from input: `conversationMessages`, `sendShopMessage` and
- * `markConversationRead` each do it in their own read, so a message of another shop's
- * conversation never reaches a write. Another shop's conversation answers 404 with the body of an
- * unknown ID on all four.
+ * context and never from input: `conversationMessages`, `sendShopMessage`,
+ * `markConversationRead` and `setConversationBlock` each do it in their own read, so a message of
+ * another shop's conversation never reaches a write. Another shop's conversation answers 404 with
+ * the body of an unknown ID on every operation that names one.
  *
  * - `listShopConversations`: the shop's conversations, newest message first, 20 a page, with
  *   `filter` `all` (the default) or `unread`. Each is a `ShopConversation`, with the item card read
@@ -68,9 +69,14 @@ const CONVERSATION_FILTERS = ['all', 'unread'] as const
  *   addresses, or 200 with the first message for a `client_message_id` the conversation already
  *   holds, which writes and sends nothing else and looks at no photo. A photo that cannot be sent
  *   is 422 `photo_unavailable` on its `photo_ids.<index>`, every failing index in request order,
- *   with nothing written. Not ⚷ (06 §7.7).
+ *   with nothing written. A chat that either side has blocked is 403 `CHAT_BLOCKED` with
+ *   `blocked_by`, after a repeat and before the photos (chat part C6). Not ⚷ (06 §7.7).
  * - `markShopConversationRead`: `{ last_message_id }`; 204. Any member's mark is the shop's, and
  *   it only moves forward. A message of another conversation is 422 on `last_message_id`.
+ * - `blockShopConversation`, `unblockShopConversation` (chat part C6, proposed): no body, or `{}`;
+ *   204, a repeat too. The block is of this one conversation and any member's is the shop's. The
+ *   answer does not say whom it follows, and nothing here names the customer's other chats, where a
+ *   write of theirs is refused as well.
  */
 export default class ShopConversationsController {
   // listShopConversations
@@ -165,6 +171,32 @@ export default class ShopConversationsController {
       scope: { shopId: ctx.shop.id },
       conversationId: ctx.params.conversationId,
       lastMessageId: input.last_message_id,
+    })
+    return ctx.response.noContent()
+  }
+
+  // blockShopConversation
+  async blockShopConversation(ctx: HttpContext) {
+    return this.setBlock(ctx, true)
+  }
+
+  // unblockShopConversation
+  async unblockShopConversation(ctx: HttpContext) {
+    return this.setBlock(ctx, false)
+  }
+
+  // The two are one call but for the last word: the same checks, in the same order.
+  private async setBlock(ctx: HttpContext, blocked: boolean) {
+    assertShopPermission(ctx.shop, 'shop.messages.reply')
+    assertShopGate(ctx.shop, 'messages_view')
+    await assertChatOpen()
+    closedQuery(ctx, [])
+    assertKnownMembers(ctx.request.body(), [])
+
+    await setConversationBlock({
+      scope: { shopId: ctx.shop.id },
+      conversationId: ctx.params.conversationId,
+      blocked,
     })
     return ctx.response.noContent()
   }

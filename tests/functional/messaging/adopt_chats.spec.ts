@@ -83,6 +83,11 @@ import { createOwnerShop } from '#tests/support/shops'
  *   moves nothing twice; `forgetChatVisitor` deletes one browser; a step that throws is logged
  *   with the error's class and SQLSTATE alone, at `error` for anything but a lost lock race.
  *
+ * - T-SEC-050, a chat that the shop has blocked (chat part C6; 07 §4.6 "Whom a shop's block follows"):
+ *   one whose block does not follow the customer stays where it is, at `logIn`, at `confirmEmail` and
+ *   in the action, and moves at the first of them after the block is lifted; one whose block follows
+ *   moves with its block, which then refuses the account.
+ *
  * The limiter store commits on its own connection, so each test deletes the keys it made
  * (`forgetMade`, `forgetChatGuests`, the sign-ins' `login_*` keys; docs/10 §3.3).
  */
@@ -726,6 +731,69 @@ test.group('T-SHOP-020 the move at sign-in', (group) => {
     )
   })
 
+  test('T-SEC-050 a chat whose block does not follow the customer stays a guest’s at a sign-in and in the action, unchanged, and moves at the next one once the block is lifted', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const user = await account()
+    const stranger = await chatVisitor()
+    const phone = await visitor()
+    const blocked = await guestChat(shop.id, {
+      started_visitor_id: stranger.id,
+      guest_email: user.email,
+      shop_blocked_at: db.raw('clock_timestamp()'),
+    })
+    const open = await guestChat(shop.id, {
+      started_visitor_id: stranger.id,
+      guest_email: user.email,
+    })
+    const before = await conversationsOf([blocked.id])
+
+    await signedInAs(assert, phone, user, null)
+    assert.deepEqual(await conversationsOf([blocked.id]), before, 'unchanged')
+    const [moved] = await conversationsOf([open.id])
+    assert.equal(moved.customer_user_id, user.id, 'the control: the open one beside it moved')
+    assert.deepEqual(await adoptGuestConversations(user.id), { moved: 0 })
+    assert.deepEqual(await conversationsOf([blocked.id]), before)
+    const list = await call(phone, 'GET', LIST)
+    assert.deepEqual(idsOf(list.body), [open.id])
+
+    await db.from('conversations').where('id', blocked.id).update({ shop_blocked_at: null })
+    const elsewhere = await visitor()
+    await signedInAs(assert, elsewhere, user, null)
+    const [later] = await conversationsOf([blocked.id])
+    assert.equal(later.customer_user_id, user.id)
+  })
+
+  test('T-SEC-050 a chat whose block follows the customer moves at a sign-in with its block, and the account is refused in it and in its own chat with the shop', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const user = await account()
+    const phone = await visitor()
+    const blocked = await guestChat(shop.id, {
+      started_visitor_id: null,
+      guest_email: user.email,
+      shop_blocked_at: db.raw('clock_timestamp()'),
+      shop_block_follows_customer: true,
+    })
+    const own = await insertConversation(shop.id, { customer_user_id: user.id })
+    await db.table('conversation_messages').insert(messageValues(own))
+    const [before] = await conversationsOf([blocked.id])
+
+    await signedInAs(assert, phone, user, null)
+    const after = await conversationsOf([blocked.id])
+    assert.deepEqual(withoutUpdatedAt(after), withoutUpdatedAt([movedInto(before, user.id)]))
+    for (const chat of [blocked, own]) {
+      const sent = await call(phone, 'POST', messagesPath(chat.id), {
+        client_message_id: randomUUID(),
+        body: 'Is it still in stock?',
+      })
+      assert.equal(sent.status, 403, sent.text)
+      assert.include(sent.body, { code: 'CHAT_BLOCKED', blocked_by: 'shop' })
+    }
+  })
+
   test('T-SHOP-020 forgetChatVisitor deletes the one browser and its codes, nulls its conversations’ link to it and answers whether a row was there', async ({
     assert,
   }) => {
@@ -830,6 +898,37 @@ test.group('T-SHOP-020 the move at confirmEmail and resetPassword', (group) => {
     assert.deepEqual(again.body, { data: { status: 'active' } })
     const [laterRow] = await conversationsOf([later.id])
     assert.equal(laterRow.customer_user_id, user.id)
+  })
+
+  test('T-SEC-050 the confirmation of an address leaves a chat whose block does not follow the customer where it is, moves the one whose block does, and the same link moves the first once the block is lifted', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const user = await account({ pending: true })
+    const under = { started_visitor_id: null, guest_email: user.email }
+    const shopBlockedAt = { shop_blocked_at: db.raw('clock_timestamp()') }
+    const stays = await guestChat(shop.id, { ...under, ...shopBlockedAt })
+    const goes = await guestChat(shop.id, {
+      ...under,
+      ...shopBlockedAt,
+      shop_block_follows_customer: true,
+    })
+    const before = await conversationsOf([stays.id])
+    const client = await visitor()
+    const raw = await link(user.id, 'email_verification')
+
+    const confirmed = await postJson(client, CONFIRM_PATH, { token: raw })
+    assert.equal(confirmed.status, 200, confirmed.text)
+    assert.deepEqual(await conversationsOf([stays.id]), before, 'unchanged')
+    const [moved] = await conversationsOf([goes.id])
+    assert.equal(moved.customer_user_id, user.id)
+    assert.isTrue(moved.shop_block_follows_customer)
+
+    await db.from('conversations').where('id', stays.id).update({ shop_blocked_at: null })
+    const again = await postJson(client, CONFIRM_PATH, { token: raw })
+    assert.equal(again.status, 200, again.text)
+    const [later] = await conversationsOf([stays.id])
+    assert.equal(later.customer_user_id, user.id)
   })
 
   test('T-SHOP-020 confirmEmail returns the account’s ID in both branches, the first use and the same link again', async ({

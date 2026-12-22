@@ -1,6 +1,7 @@
 import { DomainError } from '#exceptions/domain_error'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
+import { assertCustomerMayWrite } from '#modules/messaging/internal/blocks'
 import { lockKnownVisitor } from '#modules/messaging/internal/chat_visitor'
 import { mayTakeOver, takeOverConversation } from '#modules/messaging/internal/customer_scope'
 import { appendMessage, messageHolding } from '#modules/messaging/internal/messages'
@@ -22,7 +23,7 @@ import { shopIsActive } from '#modules/shops/queries'
  * 0. For a guest whose browser has a verified email, or a conversation that a link in an email has
  *    opened (chat part C4), the browser's row is read first, `FOR KEY SHARE`, and the email and the
  *    opened conversations are the ones that read gives, else 401 `UNAUTHENTICATED` when the row is
- *    gone (a sign-in deleted it). Only such a send can take a conversation over (step 4), and
+ *    gone (a sign-in deleted it). Only such a send can take a conversation over (step 6), and
  *    setting `started_visitor_id` locks the browser's row through the foreign key, so the row is
  *    taken before the conversation's, in the order a start takes them and a sign-in's delete
  *    needs (04a §14.4 "Locks", docs/06 §13.8 "Guests"). A guest with neither takes no such lock,
@@ -39,12 +40,17 @@ import { shopIsActive } from '#modules/shops/queries'
  * 3. Its shop is `active`, else 403 `SHOP_NOT_ACTIVE` with no `shop_status` or
  *    `suspension_mode`, which a customer may not learn. The shop row is read, not locked
  *    (04a §14.4 "Locks": no chat action locks a `shops` row).
- * 4. The photos the message names (chat part C5; `claimPhotos`): each must be of this conversation
+ * 4. No block (chat part C6; `assertCustomerMayWrite`): neither side has blocked this conversation,
+ *    and the shop has blocked no other of the customer's with it, else 403 `CHAT_BLOCKED`, whose
+ *    `blocked_by` is the customer's own block when both stand. This conversation's blocks were read
+ *    with the row's lock, so a block that commits first refuses the send and one that comes later
+ *    waits for it. Nothing is written, no photo is claimed and no chat is taken over.
+ * 5. The photos the message names (chat part C5; `claimPhotos`): each must be of this conversation
  *    and the customer's side, not sent yet, `ready` and in time, else 422 `photo_unavailable` on
  *    its `photo_ids.<index>`, every failing index in request order, and the transaction ends there:
  *    the text is not written, no chat is taken over, no file is kept. They are claimed under the
  *    conversation's lock, `conversation_photos` rows first and then the files, in that order.
- * 5. A conversation that the guest reaches only through its verified email or a link in an email
+ * 6. A conversation that the guest reaches only through its verified email or a link in an email
  *    becomes the guest's own (`takeOverConversation`, 07 §4.6), here and not before: a retry and a
  *    refused send take nothing over. Then `appendMessage` writes under the same row lock: a new message moves
  *    `last_message_at`, `last_customer_message_at` and `customer_read_at` to its `created_at`,
@@ -99,6 +105,7 @@ export async function sendMessage(
     const repeated = await messageHolding(trx, conversation.id, command.clientMessageId)
     if (repeated) return answer(repeated, false)
     if (!(await shopIsActive(conversation.shopId, trx))) throw new DomainError('SHOP_NOT_ACTIVE')
+    await assertCustomerMayWrite(trx, customer, conversation)
 
     const photoIds = command.photoIds ?? []
     await claimPhotos(trx, conversation, 'customer', photoIds)

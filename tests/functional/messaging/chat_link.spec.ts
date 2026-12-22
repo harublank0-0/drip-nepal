@@ -87,6 +87,10 @@ import { setShopStatus } from '#tests/support/shops'
  *   application's still takes it.
  * - T-SEC-048, a signed-in press: the account's own chat, or a guest's under its verified email,
  *   which moves in first; for anything else nothing moves.
+ * - T-SEC-048, a chat that the shop has blocked (chat part C6): a guest's press is the same 404 with
+ *   nothing written, whomever the block follows and also in a browser that pressed before, and the
+ *   link works again once the block is lifted; a signed-in user's opens it only when the block
+ *   follows them, and the page says `not_open` where the press is refused.
  * - T-SEC-048, the order of the checks, the limits and the members (T-SEC-003); that a press proves
  *   the address for that one chat (T-NOT-006); and that no log line holds a token, the cookie or an
  *   address.
@@ -188,6 +192,13 @@ const runOut = (...visitorIds: string[]) =>
     .from('chat_visitor_openings')
     .whereIn('visitor_id', visitorIds)
     .update({ expires_at: db.raw(`now() - interval '1 second'`) })
+
+// The shop's block as `blockShopConversation` stores it, with whom it follows as the case says.
+const shopBlocks = (conversationId: string, follows: boolean) =>
+  db
+    .from('conversations')
+    .where('id', conversationId)
+    .update({ shop_blocked_at: db.raw('clock_timestamp()'), shop_block_follows_customer: follows })
 
 async function countOf(table: string) {
   const rows = await db.from(table).count('* as n')
@@ -377,6 +388,83 @@ const PAGE_CASES: PageCase[] = [
     name: 'anyone, for a chat that is gone',
     state: 'not_open',
     make: async () => ({ client: await visitor(), token: linkTo(randomUUID()), shopName: null }),
+  },
+  // A chat that the shop has blocked (chat part C6): a link opens it for no visitor, and for a
+  // signed-in user only when the block follows them (07 §4.6 "Whom a shop's block follows").
+  {
+    name: 'a visitor, for a guest’s chat that the shop has blocked, though the block follows the customer',
+    state: 'not_open',
+    make: async () => {
+      const s = await scene()
+      await shopBlocks(s.chat.id, true)
+      return { client: await visitor(), token: linkTo(s.chat.id), shopName: null }
+    },
+  },
+  {
+    name: 'a visitor, for an account’s chat that the shop has blocked',
+    state: 'not_open',
+    make: async () => {
+      const shop = await activeShop()
+      const chat = await accountChat(shop.id, await insertUser())
+      await shopBlocks(chat.id, true)
+      return { client: await visitor(), token: linkTo(chat.id), shopName: null }
+    },
+  },
+  {
+    name: 'a customer, for a chat of their account whose block does not follow them',
+    state: 'not_open',
+    make: async () => {
+      const shop = await activeShop()
+      const { user, client } = await customer()
+      const chat = await accountChat(shop.id, user.id)
+      await shopBlocks(chat.id, false)
+      return { client, token: linkTo(chat.id), shopName: null }
+    },
+  },
+  {
+    name: 'a customer, for a guest’s chat under their verified email whose block does not follow them',
+    state: 'not_open',
+    make: async () => {
+      const shop = await activeShop()
+      const { user, client } = await customer()
+      const chat = await guestChat(shop.id, { guest_email: user.email })
+      await shopBlocks(chat.id, false)
+      return { client, token: linkTo(chat.id), shopName: null }
+    },
+  },
+  {
+    name: 'a customer, for a blocked chat of their account whose block follows them',
+    state: 'ready',
+    make: async () => {
+      const shop = await activeShop()
+      const { user, client } = await customer()
+      const chat = await accountChat(shop.id, user.id)
+      await shopBlocks(chat.id, true)
+      return { client, token: linkTo(chat.id), shopName: shop.name }
+    },
+  },
+  {
+    name: 'a customer, for a blocked guest’s chat under their verified email whose block follows them',
+    state: 'ready',
+    make: async () => {
+      const shop = await activeShop()
+      const { user, client } = await customer()
+      const chat = await guestChat(shop.id, { guest_email: user.email })
+      await shopBlocks(chat.id, true)
+      return { client, token: linkTo(chat.id), shopName: shop.name }
+    },
+  },
+  {
+    name: 'a visitor, for a guest’s chat whose customer has blocked the shop',
+    state: 'ready',
+    make: async () => {
+      const s = await scene()
+      await db
+        .from('conversations')
+        .where('id', s.chat.id)
+        .update({ customer_blocked_at: db.raw('clock_timestamp()') })
+      return { client: await visitor(), token: linkTo(s.chat.id), shopName: s.shop.name }
+    },
   },
   {
     name: 'anyone, with a link that has expired',
@@ -1129,6 +1217,46 @@ test.group('T-SEC-048 a guest presses the link', (group) => {
     assert.equal(ownProps(view.page).state, 'sign_in')
   })
 
+  test('T-SEC-048 a chat that the shop has blocked opens by no link, whomever the block follows: the one 404 with nothing written, for a new browser, a known one, the one that started it and one that pressed before; lifted, the link works again [T-SEC-050]', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    const known = await chatGuest()
+    const pressed = await chatGuest()
+    const first = await pressAs(pressed, linkTo(s.chat.id))
+    assert.equal(first.status, 200, first.text)
+    const unknown = await callWith(known.client, known.token, 'GET', messagesPath(randomUUID()))
+
+    for (const follows of [true, false]) {
+      await shopBlocks(s.chat.id, follows)
+      const before = await rowsNow()
+      const fresh = await visitor()
+      const token = newChatToken()
+      limitKeyOf(token)
+      for (const [label, answer] of [
+        ['a new browser', await press(fresh, token, linkTo(s.chat.id))],
+        ['a known browser', await pressAs(known, linkTo(s.chat.id))],
+        ['the browser that started it', await pressAs(s.starter, linkTo(s.chat.id))],
+        ['the browser that pressed before', await pressAs(pressed, linkTo(s.chat.id, inDays(7)))],
+      ] as const) {
+        assert.equal(answer.status, 404, `${label}: ${answer.text}`)
+        assert.deepEqual(withoutRequestId(answer.body), withoutRequestId(unknown.body), label)
+        assert.lengthOf(chatCookies(answer), 0, label)
+      }
+      // The access that the press before had given is over too.
+      await assertNotReached(assert, pressed, s.chat, 'the browser that pressed before')
+      assert.deepEqual(await rowsNow(), before, 'nothing was written')
+    }
+
+    await db
+      .from('conversations')
+      .where('id', s.chat.id)
+      .update({ shop_blocked_at: null, shop_block_follows_customer: false })
+    assert.include(await listIds(pressed.client, pressed.token), s.chat.id)
+    const again = await pressAs(known, linkTo(s.chat.id))
+    assert.equal(again.status, 200, again.text)
+  })
+
   test('T-SEC-048 a press by a known browser renews the cookie and moves last_seen_at, and takes one point of chat_guest', async ({
     assert,
   }) => {
@@ -1463,6 +1591,35 @@ test.group('T-SEC-048 a signed-in customer presses the link', (group) => {
     assert.equal(await countOf('chat_visitor_openings'), 0)
     // The browser that started it has lost it.
     await assertNotReached(assert, phone, asked, 'the guest browser')
+  })
+
+  test('T-SEC-048 a blocked chat opens for them when the block follows them, one under their verified email moving in with it, and is the one 404 with nothing moved when it does not [T-SEC-050]', async ({
+    assert,
+  }) => {
+    const s = await scene()
+    const { user, client } = await customer()
+    const own = await accountChat(s.shop.id, user.id)
+    const asked = await guestChat(s.shop.id, { guest_email: user.email })
+    const unknown = await callWith(client, null, 'GET', messagesPath(randomUUID()))
+
+    for (const chat of [own, asked]) await shopBlocks(chat.id, false)
+    const before = await rowsNow()
+    for (const chat of [own, asked]) {
+      const answer = await press(client, null, linkTo(chat.id))
+      assert.equal(answer.status, 404, answer.text)
+      assert.deepEqual(withoutRequestId(answer.body), withoutRequestId(unknown.body))
+    }
+    assert.deepEqual(await rowsNow(), before, 'nothing moved')
+
+    for (const chat of [own, asked]) await shopBlocks(chat.id, true)
+    for (const chat of [own, asked]) {
+      const answer = await press(client, null, linkTo(chat.id))
+      assert.equal(answer.status, 200, answer.text)
+      assert.deepEqual(answer.body, { data: { conversation_id: chat.id } })
+    }
+    const moved = await chatRow(asked.id)
+    assert.equal(moved.customer_user_id, user.id)
+    assert.isNotNull(moved.shop_blocked_at, 'the block went with it')
   })
 
   test('T-SEC-048 another account’s press, and one of an account whose email is not verified, answer 404 and move nothing, not even the chats that wait under their own address', async ({

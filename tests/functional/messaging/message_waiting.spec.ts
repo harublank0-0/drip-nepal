@@ -69,6 +69,9 @@ import { setShopStatus } from '#tests/support/shops'
  *   sent; none since the email, nothing; the shop's three chats, one event.
  * - the refusals: emails stopped, chat off, a shop that is not `active`, an account that may not
  *   sign in, a conversation that is gone; none of them claims anything.
+ * - T-NOT-009 (chat part C6): a chat that either side has blocked is `blocked`, for both sides' emails
+ *   and before anything else is asked; it claims nothing, makes no row of the shop and sends no
+ *   check again; lifted, the next check sends the email.
  * - the limit and what proves an address, over the actions and over HTTP.
  * - no job, log line or source of the check holds an address, a name or a text.
  */
@@ -741,6 +744,42 @@ test.group('T-NOT-006 what stops the check, which then claims nothing', (group) 
     await claimedNothing(assert, scene)
     assert.isNull(await shopRowOf(scene.shop.id).then((row) => row ?? null))
   })
+
+  test(
+    'T-NOT-009 a chat that {by} has blocked gives no email in either direction: the outcome is blocked, nothing is claimed or sent again, and no row of the shop is made; lifted, the next check sends it'
+  )
+    .with([
+      { by: 'the shop', column: 'shop_blocked_at' },
+      { by: 'the customer', column: 'customer_blocked_at' },
+    ])
+    .run(async ({ assert }, { column }) => {
+      const scene = await answeredGuest()
+      await guestWrites(scene.visitorId as string, scene.chatId)
+      await ageChat(scene.chatId, 11)
+      const chat = () => db.from('conversations').where('id', scene.chatId)
+      await chat().update({ [column]: db.raw('clock_timestamp()') })
+
+      for (const side of ['customer', 'shop'] as const) {
+        const lines = await captureLogs(async () => {
+          assert.equal(await runCheck(scene.chatId, side), 'blocked', side)
+        })
+        const said = lines.filter((line) => line.fields.outcome === 'blocked')
+        assert.lengthOf(said, 1)
+        assert.include(said[0].fields, { conversation_id: scene.chatId, side })
+        assert.lengthOf(await waitingChecks(scene.chatId, side), 0, 'the check sends no other')
+      }
+      await claimedNothing(assert, scene)
+      assert.isNull(await shopRowOf(scene.shop.id).then((row) => row ?? null))
+      // The block is said before a stop of the emails and before the switch.
+      await chat().update({ customer_emails_stopped_at: db.raw('now()') })
+      await setSetting('chat_enabled', false)
+      assert.equal(await checkMessageWaiting(scene.chatId, 'customer', null), 'blocked')
+      await setSetting('chat_enabled', true)
+
+      // The control: the same chat without the block has an email due for the shop.
+      await chat().update({ [column]: null })
+      assert.equal(await checkMessageWaiting(scene.chatId, 'shop', null), 'emailed')
+    })
 
   for (const status of ['suspended', 'closed'] as const) {
     test(`T-NOT-006 a ${status} shop gives no email in either direction`, async ({ assert }) => {
