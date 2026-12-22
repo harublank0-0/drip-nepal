@@ -25,8 +25,8 @@ import { shrinkPhoto } from '~/lib/shrink_photo'
  * T-UI-078). The photo driver (`shared/ui/photo_driver.ts`) chooses, shrinks, uploads, checks and
  * drops them; this hook only binds it to React and the browser: `shrinkPhoto`, `putPhoto`, the clock,
  * `setTimeout`, object URLs and `announce`, a clock that ticks while the driver asks for it, the
- * driver's start and stop with the component, and the conversation. `useChatConversation` and
- * `useInboxThread` wire it: they give it the side's calls, the open conversation and what the
+ * driver's start and stop with the component, and the conversation. `useChatConversation` (with
+ * `useChatSend` for its sends) and `useInboxThread` wire it: they give it the side's calls, the open conversation and what the
  * launcher held, take its photo IDs into a send, and tell it of a send that worked and of a 422 on
  * `photo_ids` (`refusedBy`).
  *

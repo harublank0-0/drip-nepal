@@ -389,6 +389,7 @@ test.group('T-UI-012 where the photo modules load', () => {
     for (const path of [
       'inertia/pages/account/messages.tsx',
       'inertia/pages/storefront/messages.tsx',
+      'inertia/hooks/use_guest_messages.ts',
     ]) {
       const page = await source(path)
       assert.notMatch(page, PHOTO_MODULES, path)

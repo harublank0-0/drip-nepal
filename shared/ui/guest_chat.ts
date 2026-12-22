@@ -15,8 +15,9 @@ import {
  * window", §4.3 `GuestDetails`, `ContinueChat`; docs/09 §13.12 rule 14; chat part C3; T-UI-075):
  * the steps and where Back leads, what each keeps, what each answer means in a guest's window,
  * how often one press may send, and the checks of a name, an email and a code. The components
- * and hooks (`inertia/components/chat/`, `use_guest_steps.ts`, `use_chat_conversation.ts`) only
- * draw and send what these say. Nothing here reads the page, the network or the clock.
+ * and hooks (`inertia/components/chat/`, `use_guest_steps.ts`, `use_chat_conversation.ts`,
+ * `use_chat_send.ts`, `use_guest_messages.ts`) only draw and send what these say. Nothing here
+ * reads the page, the network or the clock.
  */
 
 // ---- the steps -----------------------------------------------------------------------------

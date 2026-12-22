@@ -3,50 +3,34 @@ import {
   CATCH_UP_EVERY_MS,
   EMPTY_THREAD,
   askingAbout,
-  attemptFor,
   chatFailure,
-  draftAfterSend,
   laterTime,
   messageToMark,
   readsByTimer,
-  sendBody,
-  startBody,
   withNewest,
   withOlder,
   withSent,
-  type Attempt,
   type ChatEntry,
-  type StartGuest,
+  type ChatMessage,
   type Thread,
 } from '@shared/ui/chat_thread'
 import {
   conversationToOpen,
-  fieldMessages,
-  gotNoAnswer,
   guestMeaning,
-  guestPress,
-  guestShows,
-  heldOf,
   newChatThere,
   readsOnShow,
-  requiresGuest,
   startedThread,
   stillOpen,
   type ChatClosed,
-  type FieldMessage,
-  type FieldName,
   type GuestNotice,
-  type GuestWrite,
   type Held,
-  type PressTrail,
-  type Showing,
   type StartFailure,
   type WindowChange,
 } from '@shared/ui/guest_chat'
-import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useChatPhotos } from '~/hooks/use_chat_photos'
-import { useGuestSteps, useStepFailure } from '~/hooks/use_guest_steps'
+import { useChatSend, type StartAnswer } from '~/hooks/use_chat_send'
+import { useGuestSteps } from '~/hooks/use_guest_steps'
 import { useLiveChannel } from '~/hooks/use_live_channel'
 import type { ApiOutcome } from '~/lib/api'
 import { listConversations, listMessages, markRead, pageOf } from '~/lib/chat_calls'
@@ -55,9 +39,11 @@ import { pressIo } from '~/lib/guest_press'
 
 /*
  * The customer's side of one conversation in the chat window (docs/08 §4.3 `ChatWindow`; docs/09
- * §13.12 rules 5, 7 and 8; chat part C2): what it reads, what it writes, and what it follows.
- * The window is keyed by its entry, so everything here starts again for another entry, and its
- * unmounting aborts every read in flight and drops what they bring.
+ * §13.12 rules 5, 7, 8 and 13; chat part C2): what it reads and marks read, what it follows, and
+ * the thread. What it writes, the message in the field, is `useChatSend`, which only this hook
+ * calls: the window has one hook. The window is keyed by its entry, so everything here starts
+ * again for another entry, and its unmounting aborts every read in flight and drops what they
+ * bring.
  *
  * - On open it reads the customer's conversation with the shop (`listMyConversations` with
  *   `shop_slug`, for its `id` and `shop_read_at`, "Seen"), then its newest messages
@@ -76,55 +62,34 @@ import { pressIo } from '~/lib/guest_press'
  *   so an older answer never replaces a newer one, a refetch of the newest page never drops the
  *   older pages or a message just sent, and at most one read of each kind is in flight (another
  *   signal meanwhile asks for one more after it).
- * - The first send from an entry calls `startConversation` (which reuses the newest conversation
- *   with the shop and adds the entry's card); every later one calls `sendMessage`. Each message
- *   has a `client_message_id` kept for its retries while its text is unchanged (`attemptFor`).
- *   A failed send keeps the text; a successful one clears only what was sent, since the field
- *   stays editable during the call (`draftAfterSend`).
  * - A shop message newer than the customer's mark, in a visible tab, is marked read with
  *   `X-Poll: 1` (the window did it by itself). A message is asked for once: a refused mark is
  *   not asked again, and a 503 while chat is paused turns the window to "Chat is paused".
  *
  * A page without a signed-in user has a guest's window (docs/09 §13.12 rule 14; chat part C3;
  * T-UI-075). It opens with the same first list, which a guest answers 401 when its browser has no
- * chats, and the composer shows once that has answered, so nothing is sent before it. With no
- * conversation, "Send" opens step 2 and makes no call; the start with `guest` goes from there
- * (`startWithGuest`), every write of a guest through a press that sends it again once after the
- * refusals of rule 14 (`guestPress`), and a chat that the server no longer gives this browser
- * (401 or 404) is dropped with its messages, its channel and its timer, the typed text kept
- * (`dropChat`). While it holds a conversation, a guest's window reads it again each time its tab
- * is shown. What is typed and not sent goes to the launcher (`onHold`) with its
- * `client_message_id`, and comes back from it (`held`); a message that was sent, and a start that
- * was answered, are told to it by `onChange` also when the window has closed, since a request
- * outlives the window. So is every change of the chats, which the launcher reads the header's
- * `chat` prop again for (`onChats`: a message sent, a shop message marked read, a right code). An
- * answer is for the chat that was open when it was asked for: one that comes after the chat was
- * dropped or another took its place changes nothing (`stillOpen`). The steps are `useGuestSteps`;
- * what a refused start or send shows is `guestShows`, which this hook applies.
+ * chats, and the composer shows once that has answered, so nothing is sent before it. A chat that
+ * the server no longer gives this browser (401 or 404) is dropped with its messages, its channel
+ * and its timer, the typed text kept (`dropChat`). While it holds a conversation, a guest's window
+ * reads it again each time its tab is shown. An answer is for the chat that was open when it was
+ * asked for: one that comes after the chat was dropped or another took its place changes nothing
+ * (`stillOpen`). The steps are `useGuestSteps`.
+ *
+ * Every change of the chats is told to the launcher, which reads the header's `chat` prop again
+ * for it (`onChats`: a message sent, a shop message marked read, a right code), also when the
+ * window has closed.
  *
  * A message's photos (chat part C5; docs/09 §13.12 rules 13 and 15) are `useChatPhotos`, which this
  * hook only wires: it gives it the customer's calls (a guest's upload and finish through
  * `guestPress`), the open conversation once the first read has settled it, and the photos the
- * launcher held; a send takes their IDs (`photo_ids`, also on a start that reuses the chat), a send
- * that worked clears them, and a 422 `photo_unavailable` marks the photos it names and keeps the
- * text. A photo call's 401, 404 or 403 `SHOP_NOT_ACTIVE` comes with the chat it was for, and does
- * what a send's would only while that chat is still the open one (`stillOpen`). Every change of the
- * open conversation, `dropChat` included, drops them, and the ready ones go to the launcher with the
- * text (`onHold`).
+ * launcher held. A photo call's 401, 404 or 403 `SHOP_NOT_ACTIVE` comes with the chat it was for,
+ * and does what a send's would only while that chat is still the open one (`stillOpen`). Every
+ * change of the open conversation, `dropChat` included, drops them.
  */
-const WRITE_TIMEOUT_MS = 30_000
-
 type Refused = Extract<ApiOutcome<unknown>, { ok: false }>
 
-export type { ChatClosed, GuestNotice, StartFailure }
+export type { ChatClosed, GuestNotice, StartAnswer, StartFailure }
 export type ChatPhase = 'loading' | 'ready' | 'failed' | 'signed_out'
-// What a start with `guest` answers its form: sent, a 422 on its fields, or anything else.
-export type StartAnswer =
-  | { kind: 'sent' }
-  | { kind: 'fields'; messages: Partial<Record<FieldName, FieldMessage>> }
-  | { kind: 'other' }
-
-type Prepared = { text: string; sentDraft: string; next: Attempt; photoIds: readonly string[] }
 
 // Reads in flight, per conversation: a read of a chat that is gone must not swallow the first of the next.
 const freshReading = () => ({
@@ -158,7 +123,6 @@ export function useChatConversation(
   const { signedIn, held, onHold, onChange, onChats } = options
   const shopSlug = entry.shopSlug
   const knownId = 'conversationId' in entry ? entry.conversationId : null
-  const orderEntry = 'entryPoint' in entry && entry.entryPoint === 'order'
   // Where a chat that is gone leaves the window: the question's words, or the row's own.
   const lostNotice: GuestNotice = knownId === null ? 'lost' : 'lost_row'
 
@@ -173,22 +137,13 @@ export function useChatConversation(
     shopReadAt: string | null
   } | null>(null)
   const [thread, setThread] = useState<Thread>(EMPTY_THREAD)
-  const [draft, setDraft] = useState(held?.text ?? '')
   const [closed, setClosed] = useState<ChatClosed | null>(null)
-  const [sendFailed, setSendFailed] = useState(false)
-  // Step 2's notice: a step change clears it, and a new request replaces it.
-  const [startFailure, setStartFailure] = useStepFailure<StartFailure>(guest.step)
   const [notice, setNotice] = useState<GuestNotice | null>(null)
   // Whether a conversation was on the screen when the notice came: its list then reads the notice out.
   const [noticeListShown, setNoticeListShown] = useState(false)
   const [refreshFailed, setRefreshFailed] = useState(false)
   const [earlier, setEarlier] = useState<'idle' | 'loading' | 'failed'>('idle')
   const [sent, setSent] = useState(false)
-  // The `client_message_id` of a start with `guest` that was sent and has no answer (yet): sent
-  // again, a 429 may be its own (`guestPress`). The launcher keeps it with the text.
-  const [unansweredId, setUnansweredId] = useState<string | null>(
-    held?.unanswered === true ? (held.attempt?.id ?? null) : null
-  )
   const visible = useSyncExternalStore(subscribeVisibility, isVisible, serverVisible)
 
   const session = useRef<AbortController | null>(null)
@@ -196,7 +151,6 @@ export function useChatConversation(
   const openId = useRef<string | null>(null)
   const heldIds = useRef<ReadonlySet<string>>(new Set())
   const marked = useRef<string | null>(null)
-  const attempt = useRef<Attempt | null>(held?.attempt ?? null)
   const caughtUp = useRef<string | null>(null)
   const reading = useRef(freshReading())
   const wasVisible = useRef(visible)
@@ -265,19 +219,6 @@ export function useChatConversation(
       if (stillOpen(openId.current, id)) dropChat(lostNotice)
     },
   })
-
-  // What is typed and not sent goes to the launcher, with the ID it was given and the photos that
-  // are ready, never to storage.
-  useEffect(() => {
-    onHold(
-      heldOf(
-        draft,
-        attempt.current,
-        unansweredId !== null && unansweredId === attempt.current?.id,
-        photos.toHold
-      )
-    )
-  }, [draft, unansweredId, onHold, photos.toHold])
 
   // What a window with no chat says: nothing for a new one, the row's own words for a row, and "no chat under this email" once a code was right.
   const emptyNotice = useCallback((): GuestNotice | null => {
@@ -410,6 +351,60 @@ export function useChatConversation(
     [emptyNotice, knownId, readFailed, shopSlug]
   )
 
+  // A start was answered: the window shows and follows the conversation its message is in.
+  function landed(started: string, message: ChatMessage) {
+    const previous = openId.current
+    openId.current = started
+    seenRows.current.add(started)
+    setNotice(null)
+    setConversation((current) =>
+      current && current.id === started ? current : { id: started, shopReadAt: null }
+    )
+    if (previous !== null && previous !== started) {
+      marked.current = null
+      caughtUp.current = null
+      reading.current = freshReading()
+      setEarlier('idle')
+    }
+    // A guest's start can land in another conversation than the one on the screen (somebody else
+    // signed in here meanwhile): the thread is then the new one's alone, never both.
+    setThread((current) =>
+      signedIn ? withSent(current, message) : startedThread(current, previous, started, message)
+    )
+    goStep({ type: 'to_question' })
+    // Its card, and any earlier messages of a conversation that was reused.
+    void refreshNewest()
+  }
+
+  // A message was sent into the open conversation: it joins the thread.
+  function joined(message: ChatMessage) {
+    setThread((current) => withSent(current, message))
+  }
+
+  // Called here, so that its one effect runs after the photos' and before the first read's.
+  const { draft, setDraft, sendFailed, startFailure, send, startWithGuest } = useChatSend({
+    entry,
+    knownId,
+    signedIn,
+    held,
+    onHold,
+    onChange,
+    onChats,
+    mutation,
+    guest,
+    photos,
+    session,
+    openId,
+    sent,
+    setSent,
+    setPhase,
+    setClosed,
+    lostNotice,
+    dropChat,
+    landed,
+    joined,
+  })
+
   // A guest's window starts with the same first list as a customer's, whose answer it needs before
   // it can send: the answer may set the chat cookie, which a first message must be written under.
   useEffect(() => {
@@ -520,228 +515,6 @@ export function useChatConversation(
     lostNotice,
     onChats,
   ])
-
-  // A signed-in customer's refused write.
-  function writeFailed(outcome: Refused, call: 'start' | 'send') {
-    if ('offline' in outcome) {
-      setSendFailed(true)
-      return
-    }
-    // The session ended and the browser is a known guest's by now: a start gets `required` on `guest`.
-    if (call === 'start' && requiresGuest(outcome.problem)) {
-      setPhase('signed_out')
-      return
-    }
-    const failure = chatFailure(outcome.problem, call)
-    if (failure === 'signed_out') setPhase('signed_out')
-    else if (failure === 'paused') setClosed('paused')
-    else if (failure === 'shop_inactive') setClosed('shop_inactive')
-    // `RATE_LIMITED` says how long to wait by itself (`retryIn`).
-    else if (outcome.problem.code !== 'RATE_LIMITED') setSendFailed(true)
-  }
-
-  // What a guest's refused start or send decided to show (`guestShows`), applied.
-  function show(showing: Showing) {
-    if (showing.closed !== null) setClosed(showing.closed)
-    if (showing.drop !== null) dropChat(showing.drop.notice)
-    if (showing.step !== null)
-      goStep({ type: showing.step === 'question' ? 'to_question' : 'to_details' })
-    if (showing.failure !== null) setStartFailure(showing.failure)
-    if (showing.sendFailed) setSendFailed(true)
-  }
-
-  // A guest's refused send or start: in the composer, or, for a start with `guest`, in step 2.
-  function guestWriteFailed(
-    outcome: Refused,
-    call: 'start_guest' | 'start' | 'send',
-    trail: PressTrail | null,
-    prepared: Prepared
-  ): StartAnswer {
-    const problem = 'problem' in outcome ? outcome.problem : null
-    const noAnswer = gotNoAnswer(problem ?? 'offline')
-    if (call === 'start_guest' && !noAnswer) {
-      // An answer: the start is not still running, and the launcher is told, also if the window is gone.
-      setUnansweredId(null)
-      onChange({ kind: 'answered', attemptId: prepared.next.id })
-    }
-    let answer: 'no_answer' | 'cookies' | ReturnType<typeof guestMeaning>
-    if (problem === null || noAnswer) answer = 'no_answer'
-    else if (trail?.cookies === true) answer = 'cookies'
-    else answer = guestMeaning(call, problem, { order: orderEntry })
-    const showing = guestShows({ call, answer, lostNotice })
-    show(showing)
-    if (showing.fields && problem !== null) {
-      return { kind: 'fields', messages: fieldMessages(problem) }
-    }
-    return { kind: 'other' }
-  }
-
-  // The `client_message_id`, the text and the photos of this press; null when there is nothing to send.
-  function prepare(): Prepared | null {
-    const text = draft.trim()
-    const photoIds = photos.photoIds
-    if (text === '' && photoIds.length === 0) return null
-    // The field stays editable during the call: what is typed meanwhile is kept (`draftAfterSend`).
-    // Other photos, or the same in another order, are another message (`attemptFor`).
-    const next = attemptFor(attempt.current, draft, () => crypto.randomUUID(), photoIds)
-    attempt.current = next
-    onHold(heldOf(draft, next, unansweredId === next.id, photos.toHold))
-    return { text, sentDraft: draft, next, photoIds }
-  }
-
-  // What the guest's presses need from the browser: the read after a 403, and a wait.
-  function pressTools() {
-    return pressIo(shopSlug, () => session.current?.signal.aborted ?? true)
-  }
-
-  // The first send from an entry starts (or reuses) the conversation and adds the entry's card.
-  async function runStart(prepared: Prepared, details: StartGuest | null): Promise<StartAnswer> {
-    const body = startBody(
-      entry,
-      prepared.next.id,
-      prepared.text,
-      details ?? undefined,
-      prepared.photoIds
-    )
-    if (body === null) return { kind: 'other' }
-    // The chat whose photos the start carries, if any: a refusal of them is that chat's only.
-    const asked = openId.current
-    const call: GuestWrite = details === null ? 'start' : 'start_guest'
-    const request = () => client.request('startConversation', { body, timeout: WRITE_TIMEOUT_MS })
-    const pressed = signedIn
-      ? null
-      : guestPress({
-          call,
-          send: request,
-          io: pressTools(),
-          unanswered: details !== null && unansweredId === prepared.next.id,
-        })
-    // A start with `guest` is "sent, not answered" from here on: the launcher keeps that with the text.
-    const before = unansweredId
-    if (details !== null) setUnansweredId(prepared.next.id)
-    const outcome = await mutation.run(pressed ? pressed.run : request)
-    if (outcome === null) {
-      if (details !== null) setUnansweredId(before)
-      return { kind: 'other' }
-    }
-    if (!outcome.ok) {
-      // 422 `photo_unavailable` marks the photos it names and keeps the text (`refusedBy`).
-      if (stillOpen(openId.current, asked) && photos.refusedBy(prepared.photoIds, outcome)) {
-        return { kind: 'other' }
-      }
-      if (signedIn) {
-        writeFailed(outcome, 'start')
-        return { kind: 'other' }
-      }
-      return guestWriteFailed(outcome, call, pressed?.trail ?? null, prepared)
-    }
-    const { conversation_id: started, message } = outcome.data.data
-    // It is written, whatever the window is by now: the launcher drops the text of this ID and the
-    // photos this message carried (`photoIds`: one added since the send began stays, `heldAfter`),
-    // and the header learns that the customer has a chat (or a guest, one).
-    onChange({
-      kind: 'sent',
-      attemptId: prepared.next.id,
-      sentDraft: prepared.sentDraft,
-      photoIds: prepared.photoIds,
-    })
-    onChats()
-    photos.sent(prepared.photoIds)
-    const previous = openId.current
-    openId.current = started
-    seenRows.current.add(started)
-    attempt.current = null
-    setUnansweredId(null)
-    setDraft((current) => draftAfterSend(current, prepared.sentDraft))
-    setSent(true)
-    setStartFailure(null)
-    setNotice(null)
-    setConversation((current) =>
-      current && current.id === started ? current : { id: started, shopReadAt: null }
-    )
-    if (previous !== null && previous !== started) {
-      marked.current = null
-      caughtUp.current = null
-      reading.current = freshReading()
-      setEarlier('idle')
-    }
-    // A guest's start can land in another conversation than the one on the screen (somebody else
-    // signed in here meanwhile): the thread is then the new one's alone, never both.
-    setThread((current) =>
-      signedIn ? withSent(current, message) : startedThread(current, previous, started, message)
-    )
-    goStep({ type: 'to_question' })
-    // Its card, and any earlier messages of a conversation that was reused.
-    void refreshNewest()
-    return { kind: 'sent' }
-  }
-
-  // Whether the message was sent, so the caller can put the focus back in the field.
-  async function send(): Promise<boolean> {
-    // Send waits while a photo is on its way, held, or not added (`sendGate`).
-    if (photos.gate(draft, mutation.pending) !== 'ok') return false
-    const prepared = prepare()
-    if (prepared === null) return false
-    setSendFailed(false)
-    const id = openId.current
-
-    // A guest with no conversation is asked where the reply goes first, and nothing is sent.
-    if (!signedIn && id === null && knownId === null) {
-      goStep({ type: 'send' })
-      return false
-    }
-
-    if (!sent && knownId === null) {
-      const answer = await runStart(prepared, null)
-      return answer.kind === 'sent'
-    }
-
-    if (id === null) return false
-    const request = () =>
-      client.request('sendMessage', {
-        params: { conversationId: id },
-        body: sendBody(prepared.next.id, prepared.text, prepared.photoIds),
-        timeout: WRITE_TIMEOUT_MS,
-      })
-    const pressed = signedIn ? null : guestPress({ call: 'send', send: request, io: pressTools() })
-    const outcome = await mutation.run(pressed ? pressed.run : request)
-    if (outcome === null) return false
-    if (!outcome.ok) {
-      // A refusal for a chat that is gone says nothing about the one on the screen.
-      if (!stillOpen(openId.current, id)) return false
-      // 422 `photo_unavailable` marks the photos it names and keeps the text (`refusedBy`).
-      if (photos.refusedBy(prepared.photoIds, outcome)) return false
-      if (signedIn) writeFailed(outcome, 'send')
-      else guestWriteFailed(outcome, 'send', pressed?.trail ?? null, prepared)
-      return false
-    }
-    const message = outcome.data.data
-    // It is written: the text and the photos are not sent again, and the launcher drops them.
-    attempt.current = null
-    setDraft((current) => draftAfterSend(current, prepared.sentDraft))
-    photos.sent(prepared.photoIds)
-    onChange({
-      kind: 'sent',
-      attemptId: prepared.next.id,
-      sentDraft: prepared.sentDraft,
-      photoIds: prepared.photoIds,
-    })
-    onChats()
-    // Into a chat that is gone by now it joins no thread: that one is the notice, or another chat.
-    if (!stillOpen(openId.current, id)) return false
-    setSent(true)
-    setThread((current) => withSent(current, message))
-    return true
-  }
-
-  // Step 2: the question goes with the guest's name, email and confirmation.
-  async function startWithGuest(details: StartGuest): Promise<StartAnswer> {
-    const prepared = prepare()
-    if (prepared === null) return { kind: 'other' }
-    setSendFailed(false)
-    setStartFailure(null)
-    return runStart(prepared, details)
-  }
 
   // The right code: the guest's conversation with this shop is read again and opens, or the question
   // comes back and says that the email has no chat with this shop (`load`).

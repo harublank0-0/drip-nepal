@@ -40,6 +40,8 @@ const SHRINK = 'inertia/lib/shrink_photo.ts'
 const COMPOSER = 'inertia/components/chat/composer.tsx'
 const WINDOW = 'inertia/components/chat/chat_window.tsx'
 const WINDOW_HOOK = 'inertia/hooks/use_chat_conversation.ts'
+// The writing half of the window's hook: the start and the send.
+const WINDOW_SEND = 'inertia/hooks/use_chat_send.ts'
 const SELLER_HOOK = 'inertia/hooks/use_inbox_thread.ts'
 const SELLER_THREAD = 'inertia/components/seller/inbox_thread.tsx'
 const LAUNCHER = 'inertia/components/chat/chat_launcher.tsx'
@@ -86,7 +88,16 @@ test.group('T-UI-078 the composer’s photos, as their sources say them', () => 
   test('T-UI-078 the presigned address is read in one place and reaches no hook, driver or component', async ({
     assert,
   }) => {
-    for (const path of [HOOK, DRIVER, STRIP, COMPOSER, WINDOW, WINDOW_HOOK, SELLER_HOOK]) {
+    for (const path of [
+      HOOK,
+      DRIVER,
+      STRIP,
+      COMPOSER,
+      WINDOW,
+      WINDOW_HOOK,
+      WINDOW_SEND,
+      SELLER_HOOK,
+    ]) {
       assert.notInclude(code(await read(path)), 'upload_url', path)
     }
     const calls = code(await read(CALLS))
@@ -145,7 +156,7 @@ test.group('T-UI-078 the composer’s photos, as their sources say them', () => 
     // Each of the six goes through `apiCall` with its own `AbortSignal`.
     assert.equal(count(calls, /apiCall\(/g), 6)
     assert.equal(count(calls, /client\.request\('\w*ChatPhoto',\s*\{[^}]*\}[^}]*signal,/g), 6)
-    for (const path of [WINDOW_HOOK, SELLER_HOOK]) {
+    for (const path of [WINDOW_HOOK, WINDOW_SEND, SELLER_HOOK]) {
       assert.notMatch(code(await read(path)), /client\.request\('\w*ChatPhoto'/, path)
     }
   })
@@ -170,10 +181,10 @@ test.group('T-UI-078 the composer’s photos, as their sources say them', () => 
     )
     assert.equal(chat['photos.wait_upload'], 'Wait for the photos to finish uploading.')
     // Both sides send the photos in the strip's order; a start that reuses the chat carries them too.
-    for (const path of [WINDOW_HOOK, SELLER_HOOK]) {
+    for (const path of [WINDOW_SEND, SELLER_HOOK]) {
       assert.match(code(await read(path)), /sendBody\([^)]*photoIds\)/, path)
     }
-    assert.match(code(await read(WINDOW_HOOK)), /startBody\([^)]*prepared\.photoIds\s*\)/)
+    assert.match(code(await read(WINDOW_SEND)), /startBody\([^)]*prepared\.photoIds\s*\)/)
   })
 
   test('T-UI-078 "Add photos" and the strip are there only where canAttach allows', async ({
@@ -249,11 +260,12 @@ test.group('T-UI-075 the window and the photos the launcher held', () => {
       /onLost: \(id\) => \{\s*if \(stillOpen\(openId\.current, id\)\) dropChat\(lostNotice\)/
     )
     // A start's 422 marks photos only of the chat that was open when it went.
+    const windowSend = code(await read(WINDOW_SEND))
     assert.match(
-      windowHook,
+      windowSend,
       /const asked = openId\.current[\s\S]*?if \(stillOpen\(openId\.current, asked\) && photos\.refusedBy\(prepared\.photoIds, outcome\)\)/
     )
     // The ready photos go to the launcher with the text.
-    assert.match(windowHook, /heldOf\([\s\S]*?photos\.toHold\s*\)/)
+    assert.match(windowSend, /heldOf\([\s\S]*?photos\.toHold\s*\)/)
   })
 })
