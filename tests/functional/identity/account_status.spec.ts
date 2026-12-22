@@ -327,6 +327,41 @@ test.group('T-SEC-009 session store and cookie (E7 part)', () => {
     assert.closeTo(new Date(untagged.expires_at).getTime(), Date.now() + 2 * 60 * 60 * 1000, 60_000)
   })
 
+  test('touch leaves an expiry less than 5 minutes behind, and moves one further behind or too far ahead', async ({
+    assert,
+  }) => {
+    const { browser, sessionId } = await signIn()
+    const MINUTE_MS = 60_000
+    const HOUR_MS = 60 * MINUTE_MS
+    const expiryAfterTouch = async (userId: string | null, expiresIn: number) => {
+      const set = new Date(Date.now() + expiresIn)
+      await db.from('sessions').where('id', sessionId).update({ expires_at: set, user_id: userId })
+      const response = await browser.request('/api/v1/__test__/session/me')
+      assert.equal(response.status, 200)
+      const now = new Date((await sessionRow(sessionId)).expires_at).getTime()
+      return { now, moved: now !== set.getTime() }
+    }
+    const { user_id: tag } = await sessionRow(sessionId)
+    assert.isString(tag)
+
+    for (const [userId, limit] of [
+      [tag, 7 * DAY_MS],
+      [null, 2 * HOUR_MS],
+    ] as const) {
+      const label = userId ? 'tagged' : 'untagged'
+      const near = await expiryAfterTouch(userId, limit - 4 * MINUTE_MS)
+      assert.isFalse(near.moved, `${label}, 4 minutes behind`)
+      const behind = await expiryAfterTouch(userId, limit - 6 * MINUTE_MS)
+      assert.isTrue(behind.moved, `${label}, 6 minutes behind`)
+      assert.closeTo(behind.now, Date.now() + limit, 30_000)
+    }
+
+    // The tag went while the row still had its 7 days: 2 h from now on.
+    const ahead = await expiryAfterTouch(null, 7 * DAY_MS)
+    assert.isTrue(ahead.moved)
+    assert.closeTo(ahead.now, Date.now() + 2 * HOUR_MS, 30_000)
+  })
+
   test('write extends a tagged row by 7 days and an untagged one by 2 h', async ({ assert }) => {
     const { browser, sessionId } = await signIn()
     const soon = new Date(Date.now() + 60_000)
