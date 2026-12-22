@@ -557,7 +557,7 @@ export function guestMeaning(
       if (call === 'start' || call === 'start_guest') {
         return about.order === true ? 'order_lost' : 'shop_inactive'
       }
-      if (call === 'read' || call === 'send' || call === 'mark' || call === 'menu') return 'lost'
+      if (call === 'read' || call === 'send' || call === 'mark') return 'lost'
       return 'retry'
     case 'VALIDATION_FAILED':
       return unprocessable(call, problem)

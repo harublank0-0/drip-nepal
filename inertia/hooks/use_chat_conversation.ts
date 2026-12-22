@@ -561,9 +561,12 @@ export function useChatConversation(
     }
   }, [visible, signedIn, refreshNewest])
 
-  // A shop message the customer is looking at is marked read; each message is asked for once.
+  // A shop message the customer is looking at is marked read; each message is asked for once. In a
+  // guest's steps ("Get a code") the messages are not on the screen, so none is marked there.
+  const step = guest.step
   useEffect(() => {
     if (conversationId === null || phase !== 'ready' || closed === 'paused') return
+    if (step !== 'question') return
     const target = messageToMark(thread.messages, marked.current, visible)
     if (target === null) return
     marked.current = target
@@ -595,6 +598,7 @@ export function useChatConversation(
   }, [
     conversationId,
     phase,
+    step,
     closed,
     thread.messages,
     visible,

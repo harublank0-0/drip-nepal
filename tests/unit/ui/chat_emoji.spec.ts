@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from '@japa/runner'
 import { CHAT_EMOJI, emojiStep, insertEmoji } from '#shared/ui/chat_emoji'
-import { draftState } from '#shared/ui/chat_thread'
+import { MESSAGE_MAX, draftState } from '#shared/ui/chat_thread'
 
 /*
  * T-UI-081 (docs/08 §3.1 "The ⋮ menu, blocks and emails in chat", §9.2): the composer's emoji,
@@ -114,6 +114,17 @@ const source = (path: string) =>
     .replaceAll(/\{\/\*[\s\S]*?\*\/\}/g, '')
     .replaceAll(/(?<=^|[\s{(])\/\*[\s\S]*?\*\//gm, '')
     .replaceAll(/^\s*\/\/.*$/gm, '')
+
+test.group('T-UI-081 a text that gets too long', () => {
+  test('T-UI-081 it is kept whole, with the counter in error', ({ assert }) => {
+    const full = 'a'.repeat(MESSAGE_MAX)
+    const after = insertEmoji(full, full.length, full.length, '❤️')
+    assert.equal(after.text, `${full}❤️`)
+    const state = draftState(after.text)
+    assert.equal(state.over, 2)
+    assert.isTrue(state.counter)
+  })
+})
 
 test.group('T-UI-081 the emoji button’s source', () => {
   test('T-UI-081 the button shows by CSS, where the pointer is fine', ({ assert }) => {

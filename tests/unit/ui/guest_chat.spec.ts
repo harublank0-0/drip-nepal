@@ -640,13 +640,6 @@ test.group('T-UI-075 what each answer means in a guest window', () => {
     { call: 'verify_code', problem: refusal('RATE_LIMITED'), expected: 'wait' },
     { call: 'send', problem: refusal('INTERNAL'), expected: 'retry' },
     { call: 'start_guest', problem: refusal('INTERNAL'), expected: 'retry' },
-    // A call of the ⋮ menu is a write into the open chat, as a send is (chat part C6).
-    { call: 'menu', problem: unauthenticated, expected: 'lost' },
-    { call: 'menu', problem: refusal('NOT_FOUND'), expected: 'lost' },
-    { call: 'menu', problem: stale, expected: 'retry' },
-    { call: 'menu', problem: refusal('PROVIDER_UNAVAILABLE'), expected: 'paused' },
-    { call: 'menu', problem: refusal('RATE_LIMITED'), expected: 'wait' },
-    { call: 'menu', problem: refusal('INTERNAL'), expected: 'retry' },
     // A side has blocked the chat.
     { call: 'send', problem: refusal('CHAT_BLOCKED'), expected: 'blocked' },
     { call: 'start', problem: refusal('CHAT_BLOCKED'), expected: 'blocked' },

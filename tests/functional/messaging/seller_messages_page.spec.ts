@@ -1412,6 +1412,9 @@ test.group('T-SHOP-017 the sources of the seller Messages page', () => {
     for (const path of PAGE_FILES) assert.notInclude(code(await read(path)), 'router.reload', path)
     const answer = code(await read('inertia/hooks/use_inbox_answer.ts'))
     assert.include(answer, 'fresh: !held.reading && props !== held.under')
+    // `show` asks for that reload, and only one that has worked ends the answer by itself.
+    assert.match(answer, /setHeld\(mine\)\s*void readInbox\(\)\.then\(\(read\) =>/)
+    assert.include(answer, 'return read ? null : { ...mine, reading: false, under }')
   })
 
   test('T-UI-082 the line about the emails shows only while they are stopped and chat is on, and the page has no way to stop them', async ({
@@ -1421,6 +1424,8 @@ test.group('T-SHOP-017 the sources of the seller Messages page', () => {
     assert.match(page, /\{emailsStopped && chat\.enabled \? \(\s*<StoppedEmails/)
     assert.isBelow(page.indexOf('</h1>'), page.indexOf('<StoppedEmails'))
     assert.isBelow(page.indexOf('<StoppedEmails'), page.indexOf('<InboxList'))
+    // Below `lg` it goes with the heading while a thread shows.
+    assert.match(page, /<StoppedEmails[^>]*className=\{cn\(open && 'max-lg:hidden'\)\}/)
     assert.include(
       code(await read('inertia/components/seller/stopped_emails.tsx')),
       'body: { stopped: false }'

@@ -320,6 +320,18 @@ const SENDS = 'inertia/hooks/use_chat_send.ts'
 const WINDOW = 'inertia/components/chat/chat_window.tsx'
 
 test.group('T-UI-080 the sources of the window’s menu', () => {
+  test('T-UI-080 nothing is marked read while a guest’s steps hide the messages, and the mark goes once the chat is back', ({
+    assert,
+  }) => {
+    const reads = source(READS)
+    const from = reads.indexOf("if (step !== 'question') return")
+    const mark = reads.indexOf('messageToMark(')
+    assert.isAbove(from, -1)
+    assert.isAbove(mark, from)
+    // The effect runs again with the step, so the mark that was owed is sent then.
+    assert.match(reads.slice(mark), /^[\s\S]*?\}, \[\s*conversationId,\s*phase,\s*step,/)
+  })
+
   test('T-UI-080 the menu’s calls have one mutation of their own, and a guest’s are the press `menu`', ({
     assert,
   }) => {
