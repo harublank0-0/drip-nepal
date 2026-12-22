@@ -9,8 +9,9 @@ import { retryWaitSeconds, secondsUntil } from './retry_wait.js'
  * chat", §4.3 `Composer`, `PhotoAttachments`, §9.1; docs/09 §13.12 rules 11 and 15; docs/06 §13.8
  * "Photos"; chat part C5; T-UI-078): each photo's states and moves from the choice to the send,
  * where the attach button shows, when Send may go, what each refusal of a photo's call means, the
- * poll's times and the one announcement. `useChatPhotos` (`inertia/hooks/use_chat_photos.ts`) only
- * performs what these say: it shrinks, calls, puts and polls, and tells the machine what came back.
+ * poll's times and the one announcement. The photo driver (`shared/ui/photo_driver.ts`) performs what
+ * these say: it shrinks, calls, puts and polls, and tells the machine what came back; `useChatPhotos`
+ * (`inertia/hooks/use_chat_photos.ts`) only binds the driver to React and the browser.
  *
  * Nothing here reads the page, the network or the clock: the times come in as arguments, and the
  * address a photo goes up to is never in the state (it serves its one PUT and is dropped, docs/09

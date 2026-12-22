@@ -738,6 +738,7 @@ export function useChatConversation(
   async function openedByCode() {
     const signal = session.current?.signal
     if (signal === undefined) return
+    // `openId` is still the old chat during `load`: safe while entry points show only without a conversation; a new one must clear it.
     codeVerified.current = true
     // Nothing on the screen from before the code, so that a notice that comes now is a new one.
     setNotice(null)

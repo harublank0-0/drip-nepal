@@ -197,7 +197,8 @@ export const PHOTO_SHRINK = {
 /*
  * The third number of A-76: a PUT of a chat photo that makes no progress for this long has stopped,
  * not slowed, and the photo is not added, with "Try again" (docs/08 §3.1 "Uploads, one at a time").
- * `putPhoto` (`inertia/lib/chat_photo_calls.ts`) and `shared/ui/chat_photos.ts` read it.
+ * The photo driver (`shared/ui/photo_driver.ts`), which stops the PUT, and `shared/ui/chat_photos.ts`
+ * read it.
  */
 export const PHOTO_UPLOAD = {
   putStallMs: 60_000,
