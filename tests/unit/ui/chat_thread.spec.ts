@@ -529,6 +529,9 @@ test.group('T-UI-071 what a refused call means', () => {
     { call: 'read', code: 'NOT_FOUND', expected: 'retry' },
     { call: 'send', code: 'VALIDATION_FAILED', expected: 'retry' },
     { call: 'start', code: 'INTERNAL', expected: 'retry' },
+    // A side has blocked the chat (chat part C6): a note of its own, not a repeat.
+    { call: 'start', code: 'CHAT_BLOCKED', expected: 'blocked' },
+    { call: 'send', code: 'CHAT_BLOCKED', expected: 'blocked' },
   ]
 
   test('T-UI-071 a {call} answered {code} means {expected}')
@@ -819,6 +822,19 @@ test.group('T-UI-071 which message a read mark names', () => {
     // The shop's own message was marked by the send itself.
     assert.isNull(messageToMark([customer, shop], null, true, 'customer'))
     assert.isNull(messageToMark([], null, true, 'customer'))
+  })
+
+  test('T-UI-071 the mark that opening an unread chat owes on the seller page names the newest row of either side, a card too', ({
+    assert,
+  }) => {
+    const card = msg('card', 'customer', at(3), { kind: 'item', body: null })
+    assert.equal(messageToMark([customer, shop], null, true, 'either'), 'theirs')
+    assert.equal(messageToMark([shop, customer], null, true, 'either'), 'mine')
+    assert.equal(messageToMark([customer, shop, card], null, true, 'either'), 'card')
+    // Once, in a visible tab, and nothing for a chat with no row.
+    assert.isNull(messageToMark([customer, shop], 'theirs', true, 'either'))
+    assert.isNull(messageToMark([customer, shop], null, false, 'either'))
+    assert.isNull(messageToMark([], null, true, 'either'))
   })
 })
 

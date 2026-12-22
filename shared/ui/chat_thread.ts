@@ -500,9 +500,10 @@ export function draftAfterSend(current: string, sent: string): string {
 /*
  * What a refused call means for the window: `signed_out` (401), `paused` (503 `PROVIDER_UNAVAILABLE`:
  * chat is paused), `shop_inactive` (`SHOP_NOT_ACTIVE`, or a start that finds no `active` shop, 404),
- * and `retry` for anything else, which a person may try again.
+ * `blocked` (403 `CHAT_BLOCKED`; whose block it is says `blockedBy` of `chat_block.ts`), and `retry`
+ * for anything else, which a person may try again.
  */
-export type ChatFailure = 'signed_out' | 'paused' | 'shop_inactive' | 'retry'
+export type ChatFailure = 'signed_out' | 'paused' | 'shop_inactive' | 'blocked' | 'retry'
 
 export function chatFailure(
   problem: { code: string },
@@ -511,6 +512,7 @@ export function chatFailure(
   if (problem.code === 'UNAUTHENTICATED') return 'signed_out'
   if (problem.code === 'PROVIDER_UNAVAILABLE') return 'paused'
   if (problem.code === 'SHOP_NOT_ACTIVE') return 'shop_inactive'
+  if (problem.code === 'CHAT_BLOCKED') return 'blocked'
   if (problem.code === 'NOT_FOUND' && call === 'start') return 'shop_inactive'
   return 'retry'
 }
@@ -677,16 +679,18 @@ export function withOlder(thread: Thread, used: string, page: Page): Thread {
  * page), the tab is visible, and it has not been marked already (`marked` is the last one asked
  * for), so a refused mark is never asked again for the same message and nothing loops (docs/09
  * §13.12 rule 7). Sending marks the sender's own side by itself, so a reader's own newest message
- * never needs one.
+ * needs none, with one exception: a shop's chat that a member has marked as unread is unread though
+ * its last word may be the shop's own, so the mark that opening it owes names the newest row of
+ * `either` side (chat part C6).
  */
 export function messageToMark(
   messages: readonly Pick<ChatMessage, 'id' | 'side'>[],
   marked: string | null,
   visible: boolean,
-  from: 'customer' | 'shop' = 'shop'
+  from: 'customer' | 'shop' | 'either' = 'shop'
 ): string | null {
   if (!visible) return null
   const newest = messages[messages.length - 1]
-  if (newest === undefined || newest.side !== from || newest.id === marked) return null
-  return newest.id
+  if (newest === undefined || newest.id === marked) return null
+  return from === 'either' || newest.side === from ? newest.id : null
 }

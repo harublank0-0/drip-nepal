@@ -22,15 +22,20 @@ export function secondsUntil(until: number, now: number): number {
 }
 
 /*
- * How a wait reads: seconds under a minute, else whole minutes rounded up,
- * so "Try again in 40 seconds" and "Try again in 47 minutes", never a time
+ * How a wait reads: seconds under a minute, then whole minutes, and whole
+ * hours from 120 minutes on, each rounded up, so "Try again in 40 seconds",
+ * "Try again in 47 minutes" and "Try again in 14 hours", never a time
  * shorter than the real wait. The catalog message picks the unit (`select`)
  * and the plural.
  */
-export type WaitText = { unit: 'seconds' | 'minutes'; count: number }
+export type WaitText = { unit: 'seconds' | 'minutes' | 'hours'; count: number }
+
+const HOURS_FROM_MINUTES = 120
 
 export function waitText(seconds: number): WaitText {
   const whole = Math.max(0, Math.ceil(seconds))
   if (whole < 60) return { unit: 'seconds', count: whole }
-  return { unit: 'minutes', count: Math.ceil(whole / 60) }
+  const minutes = Math.ceil(whole / 60)
+  if (minutes < HOURS_FROM_MINUTES) return { unit: 'minutes', count: minutes }
+  return { unit: 'hours', count: Math.ceil(whole / 3600) }
 }

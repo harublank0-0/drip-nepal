@@ -13,6 +13,26 @@ const isVisible = () => document.visibilityState === 'visible'
 const serverVisible = () => true
 
 /*
+ * The way to the layout's reloads for a component of the Messages page (`readInbox`), there while the
+ * layout is mounted. Written in an effect only.
+ */
+const reloads: { read: ((told: (read: boolean) => void) => void) | null } = { read: null }
+
+/*
+ * Asks the layout for its reload after an answer that changed what the page's props say (a block, the
+ * shop's emails on again; docs/09 §13.12 rule 16; chat part C6), and says when it has ended: true once
+ * a reload that started after this call has brought the page's props, false when it failed. It is one
+ * reload with the signal's: they go through the same queue, one after another, so an answer that is
+ * older than the call has always landed before.
+ */
+export function readInbox(): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (reloads.read === null) resolve(false)
+    else reloads.read(resolve)
+  })
+}
+
+/*
  * The seller layout's one live connection (docs/08 §2.5 "Messages in the seller area"; docs/09
  * §13.12 rules 1, 7 and 8; docs/07 §3.4; chat part C2): it follows the shop's inbox channel on every
  * seller page while the shared prop `chat.shop_channel` names one, and on a signal or a reconnect
@@ -37,6 +57,9 @@ const serverVisible = () => true
  * While the channel is not live (`failed` or `retrying`: a refused subscribe, a stream that is down
  * or cannot open) and the tab is visible, a signal is lost, so the queue is asked every 30 seconds
  * (`readsByTimer`, `CATCH_UP_EVERY_MS`), the same reload with the same `X-Poll: 1`.
+ *
+ * Chat part C6: the open thread and the line about the emails ask for the same reload after an answer
+ * of their own (`readInbox`).
  */
 export function useShopInbox(channel: string | null) {
   // The page whose props the reload asks for, as it is when the reload starts.
@@ -49,8 +72,13 @@ export function useShopInbox(channel: string | null) {
   // Made in an effect, so nothing reads a ref while the layout renders, and stopped with the layout.
   const queue = useRef<ReloadQueue | null>(null)
   useEffect(() => {
+    // Who waits for a reload that has not started yet (`readInbox`).
+    const waiting: ((read: boolean) => void)[] = []
     const made = createReloadQueue({
       reload: (done) => {
+        const told = waiting.splice(0)
+        let read = false
+        let cancelled = false
         let cancel = () => {}
         router.reload({
           only: reloadProps(current.current),
@@ -61,12 +89,27 @@ export function useShopInbox(channel: string | null) {
           },
           onHttpException: () => false,
           onNetworkError: () => false,
-          onFinish: () => done(),
+          onSuccess: () => {
+            read = true
+          },
+          onCancel: () => {
+            cancelled = true
+          },
+          onFinish: () => {
+            // One that a visit of the member's own cancelled is made again after it, for the same callers.
+            if (cancelled) waiting.unshift(...told)
+            else for (const tell of told) tell(read)
+            done()
+          },
         })
         return () => cancel()
       },
     })
     queue.current = made
+    reloads.read = (told) => {
+      waiting.push(told)
+      made.ask()
+    }
     // A visit the member started: nothing is read until it has ended.
     const offStart = router.on('start', (event) => {
       if (!event.detail.visit.async) made.hold()
@@ -79,6 +122,8 @@ export function useShopInbox(channel: string | null) {
       offFinish()
       made.stop()
       queue.current = null
+      reloads.read = null
+      for (const tell of waiting.splice(0)) tell(false)
     }
   }, [])
 

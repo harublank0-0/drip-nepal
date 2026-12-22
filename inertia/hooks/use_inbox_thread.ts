@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { router, usePage } from '@inertiajs/react'
+import { blockedBy, type BlockedBy } from '@shared/ui/chat_block'
 import {
   EMPTY_THREAD,
   attemptFor,
@@ -7,7 +8,6 @@ import {
   draftAfterSend,
   laterTime,
   mergeMessages,
-  messageToMark,
   sendBody,
   withChatMoved,
   withNewest,
@@ -18,10 +18,21 @@ import {
   type Page,
   type Thread,
 } from '@shared/ui/chat_thread'
-import { composerNote, refusalEnds, type Refusal, type ShopConversation } from '@shared/ui/inbox'
+import {
+  blocksOf,
+  blocksRefused,
+  composerNote,
+  createReadMarks,
+  refusalEnds,
+  type MarkAnswer,
+  type Refusal,
+  type ShopBlocks,
+  type ShopConversation,
+} from '@shared/ui/inbox'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useChatPhotos } from '~/hooks/use_chat_photos'
+import { useInboxAnswer } from '~/hooks/use_inbox_answer'
 import { apiCall, type ApiOutcome } from '~/lib/api'
 import { shopPhotoCalls } from '~/lib/chat_photo_calls'
 
@@ -49,12 +60,18 @@ import { shopPhotoCalls } from '~/lib/chat_photo_calls'
  *   and nothing loops. The first mark, the one that opening the conversation owes, is the member's
  *   own act, and counts as their activity; every later one is the page's own and carries
  *   `X-Poll: 1`, so an open page never keeps a seller session awake (docs/07 §3.4). A conversation
- *   that was read to its end when it opened owes none. While chat is off nothing is marked.
+ *   that was read to its end when it opened owes none. While chat is off nothing is marked. Which
+ *   marks go is `createReadMarks`: the opening's names the newest row of either side, since a member
+ *   can have marked the chat as unread, and "Mark as unread" holds them all back (`marks`).
  * - A 503 `PROVIDER_UNAVAILABLE` turns the composer into "Chat is paused.", and a 403
  *   `SHOP_NOT_ACTIVE` into "can't answer right now". Both end from the page's props, not from an
  *   event: the next props that Inertia applied after the refusal (a reload or a visit; the thread
  *   stays mounted across them) end the first when `chat.enabled` is true and the second when the
  *   shop's `status` can answer (`refusalEnds`; the reload brings `current_shop` for it).
+ * - Which side has blocked the chat is the row's (chat part C6; `blocksOf`). What an answer says of it
+ *   shows at once: a 204 of the ⋮ menu (`changeBlocks`) and a 403 `CHAT_BLOCKED` to a send or an
+ *   upload, until the page's props have been read again (`useInboxAnswer`). The text and the photos
+ *   stay, for when the chat is unblocked.
  * - A message's photos (chat part C5; docs/09 §13.12 rules 13 and 15) are `useChatPhotos`, wired
  *   here with the shop's calls: a send takes their IDs (`photo_ids`), one that worked clears them,
  *   and a 422 `photo_unavailable` marks the photos it names and keeps the text. A 401 to a photo's
@@ -136,10 +153,14 @@ export function useInboxThread(input: {
   const session = useRef<AbortController | null>(null)
   const latestProps = useRef<unknown>(props)
   const attempt = useRef<Attempt | null>(null)
-  // The newest message asked for (undefined until the first look, null when none is owed), and
-  // whether the mark that opening owes is still to come.
-  const marked = useRef<string | null | undefined>(undefined)
-  const opening = useRef(false)
+  // The read marks; `marksTurn` grows when "Mark as unread" has failed, so that they are looked at again.
+  const [readMarks] = useState(createReadMarks)
+  const [marksTurn, setMarksTurn] = useState(0)
+
+  // Who has blocked the chat: the page's row, or what an answer has said since.
+  const [answered, showBlocks] = useInboxAnswer<ShopBlocks>()
+  const blocks = answered ?? blocksOf(conversation)
+  const latestBlocks = useRef(blocks)
 
   useEffect(() => {
     const abort = new AbortController()
@@ -149,10 +170,22 @@ export function useInboxThread(input: {
 
   useEffect(() => {
     latestProps.current = props
+    latestBlocks.current = blocks
   })
   const refuse = useCallback((kind: Refusal) => {
     setRefusal({ kind, under: latestProps.current })
   }, [])
+  const changeBlocks = useCallback(
+    (change: (held: ShopBlocks) => ShopBlocks) => {
+      latestBlocks.current = change(latestBlocks.current)
+      showBlocks(latestBlocks.current)
+    },
+    [showBlocks]
+  )
+  const refusedBy = useCallback(
+    (by: BlockedBy) => changeBlocks((held) => blocksRefused(held, by)),
+    [changeBlocks]
+  )
 
   // The message's photos, with the shop's calls.
   const photoCalls = useCallback((id: string) => shopPhotoCalls(shopSlug, id), [shopSlug])
@@ -168,6 +201,7 @@ export function useInboxThread(input: {
       router.visit(`/login?return_to=${here}`)
     },
     onShopInactive: () => refuse('shop_inactive'),
+    onBlocked: (_id, by) => refusedBy(by),
   })
 
   // The customer signed in and the chat moved into their account while it is open: what the thread
@@ -206,39 +240,45 @@ export function useInboxThread(input: {
   }
   const closed = refusal === null ? null : refusal.kind
 
-  // A customer message the member is looking at is marked read; each message is asked for once.
+  const sendMark = useCallback(
+    async (messageId: string, poll: boolean): Promise<MarkAnswer> => {
+      const outcome = await markRead(shopSlug, conversationId, messageId, poll)
+      if (outcome.ok) return 'marked'
+      if ('offline' in outcome) return 'offline'
+      if (chatFailure(outcome.problem, 'mark') === 'paused') refuse('paused')
+      return 'refused'
+    },
+    [conversationId, refuse, shopSlug]
+  )
+
+  // A message the member is looking at is marked read; each message is asked for once.
   useEffect(() => {
     if (!chatEnabled || closed === 'paused') return
-    if (marked.current === undefined) {
-      // As the conversation opened: read to its end owes nothing, else the opening's mark is owed.
-      const newest = thread.messages[thread.messages.length - 1]
-      marked.current = conversation.unread || newest === undefined ? null : newest.id
-      opening.current = conversation.unread
-    }
-    const target = messageToMark(thread.messages, marked.current, visible, 'customer')
-    if (target === null) return
-    marked.current = target
-    const poll = !opening.current
-    opening.current = false
-    void markRead(shopSlug, conversationId, target, poll).then((outcome) => {
-      if (outcome.ok) return
-      if ('offline' in outcome) {
-        // The network failed: ask again at the next chance, a new message or the tab shown again.
-        if (marked.current === target) marked.current = null
-        return
-      }
-      if (chatFailure(outcome.problem, 'mark') === 'paused') refuse('paused')
+    readMarks.look({
+      messages: thread.messages,
+      unread: conversation.unread,
+      visible,
+      send: sendMark,
     })
   }, [
     chatEnabled,
     closed,
     conversation.unread,
-    conversationId,
-    refuse,
-    shopSlug,
+    marksTurn,
+    readMarks,
+    sendMark,
     thread.messages,
     visible,
   ])
+
+  // For "Mark as unread": no mark from its press on, and again after it has failed.
+  const marks = {
+    hold: readMarks.hold,
+    release: () => {
+      readMarks.release()
+      setMarksTurn((turn) => turn + 1)
+    },
+  }
 
   const writeFailed = useCallback(
     (outcome: Refused) => {
@@ -249,12 +289,13 @@ export function useInboxThread(input: {
       const failure = chatFailure(outcome.problem, 'send')
       if (failure === 'paused') refuse('paused')
       else if (failure === 'shop_inactive') refuse('shop_inactive')
+      else if (failure === 'blocked') refusedBy(blockedBy(outcome.problem) ?? 'customer')
       // `RATE_LIMITED` says how long to wait by itself (`retryIn`); a 401 visits the sign-in page.
       else if (failure !== 'signed_out' && outcome.problem.code !== 'RATE_LIMITED') {
         setSendFailed(true)
       }
     },
-    [refuse]
+    [refuse, refusedBy]
   )
 
   // Whether the message was sent, so the caller can put the focus back in the field.
@@ -313,7 +354,12 @@ export function useInboxThread(input: {
     earlier,
     draft,
     setDraft,
-    note: composerNote({ chatEnabled, closed, status: shopStatus }),
+    note: composerNote({ chatEnabled, closed, status: shopStatus, blocks }),
+    // For the ⋮ menu: whether the shop's own block stands, and what its calls change.
+    ownBlock: blocks.own,
+    changeBlocks,
+    pause: () => refuse('paused'),
+    marks,
     sendFailed,
     pending: mutation.pending,
     retryIn: mutation.retryIn,

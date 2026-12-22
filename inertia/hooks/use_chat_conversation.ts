@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
+  NOT_BLOCKED,
+  blockAfter,
+  customerMenu,
+  readIsOld,
+  windowBlocks,
+  windowNote,
+  type BlockEvent,
+  type BlockedBy,
+} from '@shared/ui/chat_block'
+import {
   CATCH_UP_EVERY_MS,
   EMPTY_THREAD,
   askingAbout,
@@ -28,6 +38,7 @@ import {
   type WindowChange,
 } from '@shared/ui/guest_chat'
 import { useApiMutation } from '~/hooks/use_api_mutation'
+import { useChatMenu } from '~/hooks/use_chat_menu'
 import { useChatPhotos } from '~/hooks/use_chat_photos'
 import { useChatSend, type StartAnswer } from '~/hooks/use_chat_send'
 import { useGuestSteps } from '~/hooks/use_guest_steps'
@@ -40,18 +51,18 @@ import { pressIo } from '~/lib/guest_press'
 /*
  * The customer's side of one conversation in the chat window (docs/08 §4.3 `ChatWindow`; docs/09
  * §13.12 rules 5, 7, 8 and 13; chat part C2): what it reads and marks read, what it follows, and
- * the thread. What it writes, the message in the field, is `useChatSend`, which only this hook
- * calls: the window has one hook. The window is keyed by its entry, so everything here starts
- * again for another entry, and its unmounting aborts every read in flight and drops what they
- * bring.
+ * the thread. What it writes, the message in the field, is `useChatSend`, and the calls of the ⋮
+ * menu are `useChatMenu`; only this hook calls them: the window has one hook. The window is keyed
+ * by its entry, so everything here starts again for another entry, and its unmounting aborts every
+ * read in flight and drops what they bring.
  *
  * - On open it reads the customer's conversation with the shop (`listMyConversations` with
  *   `shop_slug`, for its `id` and `shop_read_at`, "Seen"), then its newest messages
  *   (`listConversationMessages`). With no conversation yet the thread is empty and the entry's
  *   item is shown as "Asking about". The reads are JSON reads of the page, never user-initiated.
  * - It follows `chat/conversations/{id}` and reads the newest page on a `message` signal (unless
- *   it already holds that message), the conversation again on a `read` signal, and both after a
- *   reconnect, which the hook (`useLiveChannel`) reports. Once the channel first goes live it
+ *   it already holds that message), the conversation again on a `read` or a `blocked` signal, and
+ *   both after a reconnect, which the hook (`useLiveChannel`) reports. Once the channel first goes live it
  *   reads both once more, so an answer sent between the first read and the subscribe is not
  *   missed; that covers a conversation made by the first send too, which starts being followed
  *   the moment it exists.
@@ -85,10 +96,14 @@ import { pressIo } from '~/lib/guest_press'
  * launcher held. A photo call's 401, 404 or 403 `SHOP_NOT_ACTIVE` comes with the chat it was for,
  * and does what a send's would only while that chat is still the open one (`stillOpen`). Every
  * change of the open conversation, `dropChat` included, drops them.
+ *
+ * Blocks and the emails about the chat (chat part C6; docs/09 §13.12 rule 16; T-UI-080) are three
+ * members of the conversation's row, kept as `ChatBlocks`: a read sets them unless it began before
+ * the last answer to the menu or the last refusal, and is then made once more (`blockAfter`).
  */
 type Refused = Extract<ApiOutcome<unknown>, { ok: false }>
 
-export type { ChatClosed, GuestNotice, StartAnswer, StartFailure }
+export type { GuestNotice, StartAnswer, StartFailure }
 export type ChatPhase = 'loading' | 'ready' | 'failed' | 'signed_out'
 
 // Reads in flight, per conversation: a read of a chat that is gone must not swallow the first of the next.
@@ -129,7 +144,9 @@ export function useChatConversation(
   const mutation = useApiMutation({ signInOnUnauthenticated: false })
   // A request of the email-code steps runs (`ContinueChat` says so): Back and Escape wait for it.
   const [codeBusy, setCodeBusy] = useState(false)
-  const guest = useGuestSteps(mutation.pending || codeBusy)
+  // A start was refused by a block in a chat that this window has not open: its chats are read again.
+  const [opening, setOpening] = useState(false)
+  const guest = useGuestSteps(mutation.pending || codeBusy || opening)
   const { go: goStep } = guest
   const [phase, setPhase] = useState<ChatPhase>('loading')
   const [conversation, setConversation] = useState<{
@@ -144,6 +161,8 @@ export function useChatConversation(
   const [refreshFailed, setRefreshFailed] = useState(false)
   const [earlier, setEarlier] = useState<'idle' | 'loading' | 'failed'>('idle')
   const [sent, setSent] = useState(false)
+  // Who has blocked the chat, and whether its emails are stopped.
+  const [blocks, setBlocks] = useState(NOT_BLOCKED)
   const visible = useSyncExternalStore(subscribeVisibility, isVisible, serverVisible)
 
   const session = useRef<AbortController | null>(null)
@@ -158,12 +177,35 @@ export function useChatConversation(
   const seenRows = useRef<Set<string>>(new Set())
   // A right code was entered: a row's window then opens the shop's newest chat if its own is gone.
   const codeVerified = useRef(false)
+  // The chat that was open when that code was entered: it opens again when the list holds it.
+  const openBeforeCode = useRef<string | null>(null)
+  // `blocks` as the callbacks need it between renders: a read notes its `turn` as it begins.
+  const latestBlocks = useRef(NOT_BLOCKED)
 
   const conversationId = conversation === null ? null : conversation.id
 
   useEffect(() => {
     heldIds.current = new Set(thread.messages.map((message) => message.id))
   }, [thread.messages])
+
+  const learnBlocks = useCallback((event: BlockEvent) => {
+    latestBlocks.current = blockAfter(latestBlocks.current, event)
+    setBlocks(latestBlocks.current)
+  }, [])
+
+  // Nothing of the chat on the screen is left, and the reads on their way are forgotten.
+  const letGo = useCallback(() => {
+    openId.current = null
+    marked.current = null
+    caughtUp.current = null
+    heldIds.current = new Set()
+    reading.current = freshReading()
+    setConversation(null)
+    setThread(EMPTY_THREAD)
+    setRefreshFailed(false)
+    setEarlier('idle')
+    learnBlocks({ type: 'gone' })
+  }, [learnBlocks])
 
   /*
    * The chat is not this browser's any more (somebody signed in here, its chats were closed, or it
@@ -176,49 +218,15 @@ export function useChatConversation(
       // A conversation on the screen means its list was there with its messages before the notice.
       const shown = openId.current !== null
       if (openId.current !== null) seenRows.current.delete(openId.current)
-      openId.current = null
-      marked.current = null
-      caughtUp.current = null
-      heldIds.current = new Set()
-      reading.current = freshReading()
-      setConversation(null)
-      setThread(EMPTY_THREAD)
+      letGo()
       setSent(false)
       setNotice(next)
       setNoticeListShown(shown)
-      setRefreshFailed(false)
-      setEarlier('idle')
       setPhase('ready')
       goStep({ type: 'to_question' })
     },
-    [goStep]
+    [goStep, letGo]
   )
-
-  // The message's photos. A guest's upload and finish are presses, as the window's other writes.
-  const photoCalls = useCallback(
-    (id: string) =>
-      customerPhotoCalls(
-        id,
-        signedIn ? null : pressIo(shopSlug, () => session.current?.signal.aborted ?? true)
-      ),
-    [signedIn, shopSlug]
-  )
-  const photos = useChatPhotos({
-    calls: photoCalls,
-    // Unknown until the first read has said which chat this is: the held photos wait for that.
-    conversationId: phase === 'ready' || phase === 'signed_out' ? conversationId : undefined,
-    held: held?.photos,
-    // A refusal for a chat that is no longer open says nothing about the one on the screen.
-    onSignedOut: (id) => {
-      if (stillOpen(openId.current, id)) setPhase('signed_out')
-    },
-    onShopInactive: (id) => {
-      if (stillOpen(openId.current, id)) setClosed('shop_inactive')
-    },
-    onLost: (id) => {
-      if (stillOpen(openId.current, id)) dropChat(lostNotice)
-    },
-  })
 
   // What a window with no chat says: nothing for a new one, the row's own words for a row, and "no chat under this email" once a code was right.
   const emptyNotice = useCallback((): GuestNotice | null => {
@@ -280,7 +288,8 @@ export function useChatConversation(
     }
   }, [readFailed])
 
-  // The conversation's own row, again, for `shop_read_at`: "Seen" only moves forward.
+  // The conversation's own row, again, for `shop_read_at` ("Seen" only moves forward), the blocks and
+  // the switch of the emails.
   const refreshListing = useCallback(async () => {
     const id = openId.current
     const signal = session.current?.signal
@@ -294,6 +303,7 @@ export function useChatConversation(
     try {
       do {
         mine.listingAgain = false
+        const { turn } = latestBlocks.current
         const outcome = await listConversations(shopSlug, signal)
         if (signal.aborted || !stillOpen(openId.current, id)) return
         if (outcome.ok) {
@@ -305,6 +315,12 @@ export function useChatConversation(
                 ? { id: current.id, shopReadAt: laterTime(current.shopReadAt, row.shop_read_at) }
                 : current
             )
+            learnBlocks({ type: 'read', row, turn })
+            // It began before the last answer of the menu, so it says nothing of the blocks: once more.
+            if (readIsOld(latestBlocks.current, turn)) mine.listingAgain = true
+          } else {
+            // A shop's block took the chat out of reach, or it is gone: what its messages answer says it.
+            void refreshNewest()
           }
         } else {
           readFailed(outcome, 'refresh')
@@ -313,21 +329,23 @@ export function useChatConversation(
     } finally {
       mine.listing = false
     }
-  }, [readFailed, shopSlug])
+  }, [learnBlocks, readFailed, refreshNewest, shopSlug])
 
   const load = useCallback(
     async (signal: AbortSignal): Promise<'opened' | 'none' | 'failed' | 'stopped'> => {
+      const { turn } = latestBlocks.current
       const listed = await listConversations(shopSlug, signal)
       if (signal.aborted) return 'stopped'
       if (!listed.ok) return readFailed(listed, 'load', true)
       const rows = listed.data.data
       seenRows.current = new Set(rows.map((item) => item.id))
       const id = conversationToOpen({
-        knownId,
+        knownId: openBeforeCode.current ?? knownId,
         afterCode: codeVerified.current,
         rows: rows.map((item) => item.id),
       })
       if (id === null) {
+        learnBlocks({ type: 'gone' })
         setNotice(emptyNotice())
         setNoticeListShown(false)
         setPhase('ready')
@@ -343,13 +361,66 @@ export function useChatConversation(
       marked.current =
         row?.unread === false ? (page.messages[page.messages.length - 1]?.id ?? null) : null
       setConversation({ id, shopReadAt: row?.shop_read_at ?? null })
+      if (row) learnBlocks({ type: 'read', row, turn })
       setThread((current) => withNewest(current, page))
       setNotice(null)
       setPhase('ready')
       return 'opened'
     },
-    [emptyNotice, knownId, readFailed, shopSlug]
+    [emptyNotice, knownId, learnBlocks, readFailed, shopSlug]
   )
+
+  /*
+   * A write to the chat `asked` was refused by a block (403 `CHAT_BLOCKED`). Its note shows at once
+   * and the row is read again. A start that knew of no chat (another tab made it) reads the shop's
+   * chats as at the opening, and the one that opens has the note. False when no chat can show it:
+   * the list holds none, or the chat it was for is gone by now.
+   */
+  async function refusedByBlock(by: BlockedBy, asked: string | null): Promise<boolean> {
+    const signal = session.current?.signal
+    if (signal === undefined || signal.aborted) return true
+    if (asked !== null || openId.current !== null) {
+      if (!stillOpen(openId.current, asked)) return false
+      learnBlocks({ type: 'refused', by })
+      void refreshListing()
+      return true
+    }
+    learnBlocks({ type: 'refused', by })
+    setOpening(true)
+    const result = await load(signal)
+    setOpening(false)
+    if (result === 'stopped') return true
+    goStep({ type: 'to_question' })
+    return result !== 'none'
+  }
+
+  // The message's photos. A guest's upload and finish are presses, as the window's other writes.
+  const photoCalls = useCallback(
+    (id: string) =>
+      customerPhotoCalls(
+        id,
+        signedIn ? null : pressIo(shopSlug, () => session.current?.signal.aborted ?? true)
+      ),
+    [signedIn, shopSlug]
+  )
+  const photos = useChatPhotos({
+    calls: photoCalls,
+    // Unknown until the first read has said which chat this is: the held photos wait for that.
+    conversationId: phase === 'ready' || phase === 'signed_out' ? conversationId : undefined,
+    held: held?.photos,
+    // A refusal for a chat that is no longer open says nothing about the one on the screen.
+    onSignedOut: (id) => {
+      if (stillOpen(openId.current, id)) setPhase('signed_out')
+    },
+    onShopInactive: (id) => {
+      if (stillOpen(openId.current, id)) setClosed('shop_inactive')
+    },
+    // The same question is `refusedByBlock`'s own.
+    onBlocked: (id, by) => void refusedByBlock(by, id),
+    onLost: (id) => {
+      if (stillOpen(openId.current, id)) dropChat(lostNotice)
+    },
+  })
 
   // A start was answered: the window shows and follows the conversation its message is in.
   function landed(started: string, message: ChatMessage) {
@@ -360,6 +431,8 @@ export function useChatConversation(
     setConversation((current) =>
       current && current.id === started ? current : { id: started, shopReadAt: null }
     )
+    // "Not blocked, emails on" until the row of a chat that is new here is read.
+    if (previous !== started) learnBlocks({ type: 'gone' })
     if (previous !== null && previous !== started) {
       marked.current = null
       caughtUp.current = null
@@ -401,8 +474,21 @@ export function useChatConversation(
     setClosed,
     lostNotice,
     dropChat,
+    refusedByBlock,
     landed,
     joined,
+  })
+
+  const menu = useChatMenu({
+    shopSlug,
+    signedIn,
+    conversationId,
+    session,
+    openId,
+    answered: (change) => learnBlocks({ type: 'answered', change }),
+    signedOut: () => setPhase('signed_out'),
+    setClosed,
+    lost: () => dropChat(lostNotice),
   })
 
   // A guest's window starts with the same first list as a customer's, whose answer it needs before
@@ -412,7 +498,8 @@ export function useChatConversation(
     session.current = abort
     // From a callback, so that nothing is set while the effect itself runs: the first read waits for the network.
     void Promise.resolve().then(() => load(abort.signal))
-    return () => abort.abort()
+    // The session of a window that a code gave a new one (`freshSession`), else this one.
+    return () => session.current?.abort()
   }, [load])
 
   // No channel once the customer is signed out: `events` would answer 400 for ever. Nor before a
@@ -426,7 +513,7 @@ export function useChatConversation(
         if (signal.conversation_id !== openId.current) return
         if (signal.type === 'message') {
           if (!heldIds.current.has(signal.message_id)) void refreshNewest()
-        } else if (signal.type === 'read') {
+        } else if (signal.type === 'read' || signal.type === 'blocked') {
           void refreshListing()
         }
       },
@@ -480,6 +567,7 @@ export function useChatConversation(
     const target = messageToMark(thread.messages, marked.current, visible)
     if (target === null) return
     marked.current = target
+    const asked = session.current
     void markRead(conversationId, target).then((outcome) => {
       if (outcome.ok) {
         // The unread count of the header changed, whatever the window is by now.
@@ -487,7 +575,7 @@ export function useChatConversation(
         return
       }
       // A mark for a chat that is gone says nothing about the one on the screen.
-      if (!stillOpen(openId.current, conversationId)) return
+      if (asked?.signal.aborted === true || !stillOpen(openId.current, conversationId)) return
       if ('offline' in outcome) {
         // The network failed: ask again at the next chance, which is a new message or the tab shown again.
         if (marked.current === target) marked.current = null
@@ -516,12 +604,26 @@ export function useChatConversation(
     onChats,
   ])
 
+  // A new session for a window that is still open: what was asked before it is aborted, and its
+  // answers change nothing, also when the same chat opens again.
+  function freshSession(): AbortSignal | undefined {
+    const old = session.current
+    if (old === null || old.signal.aborted) return old?.signal
+    old.abort()
+    const next = new AbortController()
+    session.current = next
+    return next.signal
+  }
+
   // The right code: the guest's conversation with this shop is read again and opens, or the question
-  // comes back and says that the email has no chat with this shop (`load`).
+  // comes back and says that the email has no chat with this shop (`load`). A chat that is open is
+  // let go of first ("Get a code", chat part C6); it opens again when the list holds it, else the newest.
   async function openedByCode() {
-    const signal = session.current?.signal
+    const before = openId.current
+    const signal = freshSession()
     if (signal === undefined) return
-    // `openId` is still the old chat during `load`: safe while entry points show only without a conversation; a new one must clear it.
+    openBeforeCode.current = before
+    if (before !== null) letGo()
     codeVerified.current = true
     // Nothing on the screen from before the code, so that a notice that comes now is a new one.
     setNotice(null)
@@ -530,6 +632,8 @@ export function useChatConversation(
     onChats()
     const result = await load(signal)
     if (result === 'stopped') return
+    // The next message is a start again, unless this window has written into this very chat.
+    if (openId.current !== before) setSent(false)
     goStep({ type: 'to_question' })
   }
 
@@ -585,6 +689,8 @@ export function useChatConversation(
     void refreshListing()
   }
 
+  const note = windowNote(closed, windowBlocks(blocks))
+
   return {
     phase,
     messages: thread.messages,
@@ -595,10 +701,11 @@ export function useChatConversation(
     asking: askingAbout(entry, thread.messages, sent),
     draft,
     setDraft,
-    closed,
+    // What takes the composer's place, if anything does.
+    note,
     sendFailed,
     refreshFailed,
-    pending: mutation.pending,
+    pending: mutation.pending || opening,
     retryIn: mutation.retryIn,
     send,
     showEarlier,
@@ -607,6 +714,16 @@ export function useChatConversation(
     // The open conversation, where photos can be added (`canAttach`), and the photos (chat part C5).
     conversationId,
     photos,
+    // The items of the ⋮ menu, none for a window without a chat on the screen, and its calls (chat part C6).
+    menuItems: customerMenu({
+      ready: phase === 'ready',
+      conversationId,
+      step: guest.step,
+      paused: closed === 'paused',
+      ownBlock: blocks.row.blocked_by_customer,
+      emailsStopped: blocks.row.emails_stopped,
+    }),
+    menu,
     // A guest's window (chat part C3): its steps and what it needs to draw them.
     isGuest: !signedIn,
     guest,

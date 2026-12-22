@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { blockedBy, type BlockedBy } from '@shared/ui/chat_block'
 import {
   attemptFor,
   chatFailure,
@@ -63,6 +64,9 @@ import { pressIo } from '~/lib/guest_press'
  * A send takes the IDs of the message's photos (rule 15; chat part C5; `photo_ids`, also on a start
  * that reuses the chat), a send that worked clears them, and a 422 `photo_unavailable` marks the
  * photos it names and keeps the text.
+ *
+ * A start or a send that a block refuses (403 `CHAT_BLOCKED`; rule 16; chat part C6) keeps the text
+ * and the photos; `refusedByBlock` of the reads shows the note, or opens the chat it is about.
  */
 const WRITE_TIMEOUT_MS = 30_000
 
@@ -101,12 +105,15 @@ export function useChatSend(input: {
   setClosed: (closed: ChatClosed) => void
   lostNotice: GuestNotice
   dropChat: (notice: GuestNotice | null) => void
+  // Shows the note of a block that refused a write to the chat `asked`, null for a start without one;
+  // false when there is no chat to show it in.
+  refusedByBlock: (by: BlockedBy, asked: string | null) => Promise<boolean>
   landed: (started: string, message: ChatMessage) => void
   joined: (message: ChatMessage) => void
 }) {
   const { entry, knownId, signedIn, held, onHold, onChange, onChats } = input
   const { mutation, guest, photos, session, openId, sent, setSent } = input
-  const { setPhase, setClosed, lostNotice, dropChat, landed, joined } = input
+  const { setPhase, setClosed, lostNotice, dropChat, refusedByBlock, landed, joined } = input
   const orderEntry = 'entryPoint' in entry && entry.entryPoint === 'order'
   const { go: goStep } = guest
 
@@ -149,8 +156,14 @@ export function useChatSend(input: {
     if (failure === 'signed_out') setPhase('signed_out')
     else if (failure === 'paused') setClosed('paused')
     else if (failure === 'shop_inactive') setClosed('shop_inactive')
-    // `RATE_LIMITED` says how long to wait by itself (`retryIn`).
-    else if (outcome.problem.code !== 'RATE_LIMITED') setSendFailed(true)
+    // `RATE_LIMITED` says how long to wait by itself (`retryIn`), and a block has its note (`blockRefused`).
+    else if (failure !== 'blocked' && outcome.problem.code !== 'RATE_LIMITED') setSendFailed(true)
+  }
+
+  // After any refused write: a block shows its note, or "Not sent. Try again" when no chat is there for it.
+  async function blockRefused(outcome: Refused, asked: string | null) {
+    const by = 'problem' in outcome ? blockedBy(outcome.problem) : null
+    if (by !== null && !(await refusedByBlock(by, asked))) setSendFailed(true)
   }
 
   // What a guest's refused start or send decided to show (`guestShows`), applied.
@@ -242,11 +255,11 @@ export function useChatSend(input: {
       if (stillOpen(openId.current, asked) && photos.refusedBy(prepared.photoIds, outcome)) {
         return { kind: 'other' }
       }
-      if (signedIn) {
-        writeFailed(outcome, 'start')
-        return { kind: 'other' }
-      }
-      return guestWriteFailed(outcome, call, pressed?.trail ?? null, prepared)
+      let answer: StartAnswer = { kind: 'other' }
+      if (signedIn) writeFailed(outcome, 'start')
+      else answer = guestWriteFailed(outcome, call, pressed?.trail ?? null, prepared)
+      await blockRefused(outcome, asked)
+      return answer
     }
     const { conversation_id: started, message } = outcome.data.data
     // It is written, whatever the window is by now: the launcher drops the text of this ID and the
@@ -306,6 +319,7 @@ export function useChatSend(input: {
       if (photos.refusedBy(prepared.photoIds, outcome)) return false
       if (signedIn) writeFailed(outcome, 'send')
       else guestWriteFailed(outcome, 'send', pressed?.trail ?? null, prepared)
+      await blockRefused(outcome, id)
       return false
     }
     const message = outcome.data.data

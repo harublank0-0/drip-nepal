@@ -15,6 +15,7 @@ import {
   type PhotosState,
   type PhotoStatusName,
 } from './chat_photos.js'
+import type { BlockedBy } from './chat_block.js'
 import type { HeldPhoto } from './guest_chat.js'
 import { SHRINK_TYPE, type ShrinkFailure, type ShrunkBlob } from './photo_shrink.js'
 
@@ -41,8 +42,8 @@ import { SHRINK_TYPE, type ShrinkFailure, type ShrunkBlob } from './photo_shrink
  *   check that took 2 minutes, and starts what may start. The clock of the photos does not count
  *   the time that the page slept (`clock`): a phone's tab that was away for minutes fails no check
  *   and no upload on its return before an answer that is already waiting can come.
- * - A refusal that the window or the page takes over (signed out, a shop that is not active, a chat
- *   that left the browser) goes to its handler with the conversation its call was for, and stops the
+ * - A refusal that the window or the page takes over (signed out, a shop that is not active, a side
+ *   that has blocked the chat, a chat that left the browser) goes to its handler with the conversation its call was for, and stops the
  *   queue: no further photo is sent to the same refusal until the person tries one again, removes
  *   one or chooses more. The photo itself fails (`photosAfter`), and the others wait.
  * - Remove aborts that photo's PUT and checks; the next photo starts once the aborted step is over.
@@ -115,6 +116,7 @@ export type PhotoHandlers = {
   // Each with the conversation that the refused call was for, which may be gone by now.
   onSignedOut: (conversationId: string) => void
   onShopInactive: (conversationId: string) => void
+  onBlocked: (conversationId: string, by: BlockedBy) => void
   onLost: (conversationId: string) => void
 }
 
@@ -171,7 +173,10 @@ function sameState(a: PhotosState, b: PhotosState): boolean {
 
 // The window or the page takes these over, and the same call would be refused again.
 const stopsCalls = (meaning: PhotoMeaning) =>
-  meaning.kind === 'signed_out' || meaning.kind === 'shop_inactive' || meaning.kind === 'drop_chat'
+  meaning.kind === 'signed_out' ||
+  meaning.kind === 'shop_inactive' ||
+  meaning.kind === 'blocked' ||
+  meaning.kind === 'drop_chat'
 
 const NO_HANDLERS: PhotoHandlers = {
   calls: () => {
@@ -179,6 +184,7 @@ const NO_HANDLERS: PhotoHandlers = {
   },
   onSignedOut: () => {},
   onShopInactive: () => {},
+  onBlocked: () => {},
   onLost: () => {},
 }
 
@@ -330,6 +336,7 @@ export function createPhotoDriver<F>(
     apply({ type: 'refused_call', key, call, answer, guest: calls.guest, now: clock() })
     if (meaning.kind === 'signed_out') handlers.onSignedOut(conversationId)
     else if (meaning.kind === 'shop_inactive') handlers.onShopInactive(conversationId)
+    else if (meaning.kind === 'blocked') handlers.onBlocked(conversationId, meaning.by)
     else if (meaning.kind === 'drop_chat') handlers.onLost(conversationId)
     return meaning
   }

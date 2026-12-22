@@ -255,6 +255,8 @@ test.group('T-UI-075 the window and the photos the launcher held', () => {
       windowHook,
       /onShopInactive: \(id\) => \{\s*if \(stillOpen\(openId\.current, id\)\) setClosed\('shop_inactive'\)/
     )
+    // A block asks the same of itself (`refusedByBlock`; T-UI-080).
+    assert.include(windowHook, 'onBlocked: (id, by) => void refusedByBlock(by, id)')
     assert.match(
       windowHook,
       /onLost: \(id\) => \{\s*if \(stillOpen\(openId\.current, id\)\) dropChat\(lostNotice\)/

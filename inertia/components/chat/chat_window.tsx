@@ -1,7 +1,17 @@
-import { useCallback, useEffect, useId, useRef, type RefObject } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react'
+import { createPortal } from 'react-dom'
 import { usePage } from '@inertiajs/react'
 import { XIcon } from 'lucide-react'
 import type { Data } from '@generated/data'
+import type { CustomerMenuItem, WindowNote } from '@shared/ui/chat_block'
 import { canAttach } from '@shared/ui/chat_photos'
 import { entryKey, plainClick, type ChatEntry } from '@shared/ui/chat_thread'
 import {
@@ -11,24 +21,24 @@ import {
   type Held,
   type WindowChange,
 } from '@shared/ui/guest_chat'
-import {
-  useChatConversation,
-  type ChatClosed,
-  type GuestNotice,
-} from '~/hooks/use_chat_conversation'
+import { useChatConversation, type GuestNotice } from '~/hooks/use_chat_conversation'
 import { announce } from '~/lib/announce'
 import { t } from '~/lib/chat_text'
 import { Button } from '~/components/ui/button'
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle } from '~/components/ui/sheet'
 import { Skeleton } from '~/components/ui/skeleton'
+import { UnblockButton } from '~/components/chat/block_note'
+import { ChatMenu } from '~/components/chat/chat_menu'
 import { Composer } from '~/components/chat/composer'
 import { ContinueChat } from '~/components/chat/continue_chat'
+import { FailureAlert } from '~/components/chat/failure_alert'
 import { GuestDetails } from '~/components/chat/guest_details'
 import { ContinueLink, SignInLink, TrackLink } from '~/components/chat/guest_links'
 import { ItemCard } from '~/components/chat/item_card'
 import { MessageList } from '~/components/chat/message_list'
 import { composerPhotos } from '~/components/chat/photo_attachments'
 import { UnconfirmedEmail } from '~/components/chat/unconfirmed_email'
+import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 
 /*
  * One conversation with one shop, over the page (docs/08 §3.1 "Chat", §4.3 `ChatWindow`, §9.1;
@@ -63,6 +73,12 @@ import { UnconfirmedEmail } from '~/components/chat/unconfirmed_email'
  * photos are in the composer only while its chat exists (`canAttach`): not on a new chat, in a
  * guest's steps, after a chat is dropped, nor under a text that takes the composer's place. The
  * photos that were ready go to the launcher with the text and come back with it.
+ *
+ * The ⋮ menu (chat part C6; docs/08 §3.1 "The ⋮ menu, blocks and emails in chat"; T-UI-080) stands
+ * in the header, left of the close button, only while a chat is on the screen: `Conversation` draws
+ * it into the header's place for it (`menuSlot`), so it is there with the messages and gone with
+ * them. A block takes the composer's place as chat paused does. What a call of the menu left (a
+ * failure, a wait, "Get a code") stands above the composer or the note.
  */
 export type ChatWindowProps = {
   entry: ChatEntry
@@ -106,6 +122,8 @@ export default function ChatWindow({
     [onAmend]
   )
   const heading = useRef<HTMLHeadingElement>(null)
+  // The place of the ⋮ menu in the header, once it is there.
+  const [menuSlot, setMenuSlot] = useState<HTMLDivElement | null>(null)
   // A guest's step takes Escape before the dialog does; the conversation below registers how.
   const escapeRef = useRef<(() => boolean) | null>(null)
   return (
@@ -137,12 +155,15 @@ export default function ChatWindow({
           <SheetTitle ref={heading} tabIndex={-1} className="truncate text-base font-semibold">
             {t('chat.window.title', { shop: entry.shopName })}
           </SheetTitle>
-          <SheetClose asChild>
-            <Button type="button" variant="ghost" size="icon" className="size-11">
-              <XIcon aria-hidden="true" />
-              <span className="sr-only">{t('chat.window.close')}</span>
-            </Button>
-          </SheetClose>
+          <div className="flex shrink-0 items-center">
+            <div ref={setMenuSlot} className="contents" />
+            <SheetClose asChild>
+              <Button type="button" variant="ghost" size="icon" className="size-11">
+                <XIcon aria-hidden="true" />
+                <span className="sr-only">{t('chat.window.close')}</span>
+              </Button>
+            </SheetClose>
+          </div>
         </SheetHeader>
         <Conversation
           key={entryKey(entry)}
@@ -157,6 +178,7 @@ export default function ChatWindow({
           returnTo={returnTo}
           onFollow={onFollow}
           heading={heading}
+          menuSlot={menuSlot}
           escapeRef={escapeRef}
         />
       </SheetContent>
@@ -167,16 +189,26 @@ export default function ChatWindow({
 const NOTE = {
   paused: 'chat.composer.paused',
   shop_inactive: 'chat.composer.shop_inactive',
+  own: 'chat.block.own_shop',
+  other: 'chat.block.by_shop',
 } as const
 
-// What takes the composer's place, as the composer's note: all four are drawn by `Composer`, so it
-// moves the focus to them as it does for chat paused (an order's also has a link under it).
-function closedNote(closed: ChatClosed | null, shop: string): string | null {
-  if (closed === null) return null
-  if (closed === 'order_lost') return t('chat.guest.order_lost')
-  if (closed === 'not_for_sale') return t('chat.guest.not_for_sale', { shop })
-  return t(NOTE[closed])
+// What takes the composer's place, as the composer's note: all are drawn by `Composer`, so it moves
+// the focus to them as it does for chat paused (an order's also has a link under it, and a block of
+// the customer's own "Unblock").
+function noteText(note: WindowNote | null, shop: string): string | null {
+  if (note === null) return null
+  if (note === 'order_lost') return t('chat.guest.order_lost')
+  if (note === 'not_for_sale') return t('chat.guest.not_for_sale', { shop })
+  return t(NOTE[note])
 }
+
+const MENU_TEXT = {
+  stop_emails: 'chat.emails.stop_customer',
+  start_emails: 'chat.emails.start',
+  block: 'chat.menu.block_shop',
+  unblock: 'chat.menu.unblock_shop',
+} as const satisfies Record<CustomerMenuItem, string>
 
 // What the empty chat says: a new chat, or why a guest's chat is not here.
 function emptyText(notice: GuestNotice | null, shop: string): string {
@@ -199,6 +231,7 @@ function Conversation({
   returnTo,
   onFollow,
   heading,
+  menuSlot,
   escapeRef,
 }: {
   entry: ChatEntry
@@ -212,10 +245,11 @@ function Conversation({
   returnTo: string
   onFollow: (href: string) => void
   heading: RefObject<HTMLHeadingElement | null>
+  menuSlot: HTMLElement | null
   escapeRef: RefObject<(() => boolean) | null>
 }) {
   const chat = useChatConversation(entry, { signedIn, held, onHold, onChange, onChats })
-  const { guest } = chat
+  const { guest, menu } = chat
   const photoIdBase = useId()
   const field = useRef<HTMLTextAreaElement>(null)
   const focused = useRef(false)
@@ -225,7 +259,7 @@ function Conversation({
   const wantsField = useRef(false)
 
   // Once the chat can take a message, focus moves from the heading to the field, if it is still there.
-  const canWrite = chat.phase === 'ready' && chat.closed === null
+  const canWrite = chat.phase === 'ready' && chat.note === null
   useEffect(() => {
     if (!canWrite || focused.current) return
     focused.current = true
@@ -253,7 +287,7 @@ function Conversation({
     const back = focusAfterStep({
       from,
       to: guest.step,
-      note: chat.closed !== null,
+      note: chat.note !== null,
       composer: !rowGone,
     })
     if (back === 'note') footer.current?.querySelector<HTMLElement>('[tabindex="-1"]')?.focus()
@@ -263,7 +297,30 @@ function Conversation({
       wantsField.current = false
       field.current?.focus()
     }
-  }, [guest.step, chat.closed, canWrite, rowGone, heading])
+  }, [guest.step, chat.note, canWrite, rowGone, heading])
+
+  // What had the focus last, also once it is not on the page any more.
+  const lastFocused = useRef<EventTarget | null>(null)
+  useEffect(() => {
+    const remember = (event: FocusEvent) => {
+      lastFocused.current = event.target
+    }
+    document.addEventListener('focusin', remember)
+    return () => document.removeEventListener('focusin', remember)
+  }, [])
+
+  // "Unblock" goes with its note, and ⋮ with a chat that is paused or gone: when the one that went
+  // had the focus, the text or the field that stands there now takes it (docs/08 §3.1). Before the
+  // paint, so that the dialog has not taken it meanwhile; a focus that is still somewhere is left.
+  const hasMenu = chat.menuItems.length > 0
+  const atQuestion = chat.phase === 'ready' && guest.step === 'question'
+  useLayoutEffect(() => {
+    const last = lastFocused.current
+    if (!atQuestion || !(last instanceof HTMLElement) || last.isConnected) return
+    if (rowGone) heading.current?.focus()
+    else if (chat.note === null) field.current?.focus()
+    else footer.current?.querySelector<HTMLElement>('[tabindex="-1"]')?.focus()
+  }, [atQuestion, chat.note, hasMenu, rowGone, heading])
 
   // A notice that comes with its list is not read out by the list: the text is announced, politely.
   // A chat lost while it is on the screen is the one that the list's `role="log"` reads (`announcesNotice`).
@@ -385,7 +442,13 @@ function Conversation({
     )
   }
 
-  const note = closedNote(chat.closed, entry.shopName)
+  const note = noteText(chat.note, entry.shopName)
+  const choose: Record<CustomerMenuItem, () => void> = {
+    stop_emails: () => menu.setEmails(true),
+    start_emails: () => menu.setEmails(false),
+    block: menu.block,
+    unblock: menu.unblock,
+  }
   // Photos only where the composer shows for a chat that exists (absent, not disabled).
   const attachable = canAttach({
     conversationId: chat.conversationId,
@@ -395,6 +458,19 @@ function Conversation({
 
   return (
     <>
+      {menuSlot === null
+        ? null
+        : createPortal(
+            <ChatMenu
+              items={chat.menuItems.map((item) => ({
+                key: item,
+                label: t(MENU_TEXT[item]),
+                onSelect: choose[item],
+              }))}
+              disabled={menu.waits}
+            />,
+            menuSlot
+          )}
       <MessageList
         messages={chat.messages}
         viewer="customer"
@@ -442,6 +518,32 @@ function Conversation({
           </Button>
         </div>
       ) : null}
+      {hasMenu && (menu.notice !== null || menu.retryIn > 0) ? (
+        <div className="flex flex-col items-start gap-2 border-t px-4 py-3">
+          {menu.notice === 'failed' ? <FailureAlert message={t('chat.code.failed')} /> : null}
+          {menu.notice === 'show_address' ? (
+            <>
+              <p role="alert" className="text-sm">
+                {t('chat.menu.show_address')}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                aria-disabled={guest.busy || undefined}
+                onClick={() => {
+                  if (guest.busy) return
+                  menu.clearNotice()
+                  guest.continueChat()
+                }}
+                className="min-h-11 px-4 aria-disabled:cursor-progress aria-disabled:opacity-50"
+              >
+                {t('chat.menu.get_code')}
+              </Button>
+            </>
+          ) : null}
+          <RateLimitNotice seconds={menu.retryIn} />
+        </div>
+      ) : null}
       {rowGone ? null : (
         <div ref={footer} className="contents">
           <Composer
@@ -450,7 +552,17 @@ function Conversation({
             onSend={() => void send()}
             label={t('chat.composer.label', { shop: entry.shopName })}
             note={note}
-            noteExtra={chat.closed === 'order_lost' ? <TrackLink onFollow={onFollow} /> : undefined}
+            noteExtra={
+              chat.note === 'order_lost' ? (
+                <TrackLink onFollow={onFollow} />
+              ) : chat.note === 'own' ? (
+                <UnblockButton
+                  pending={menu.unblocking}
+                  disabled={menu.waits}
+                  onPress={menu.unblock}
+                />
+              ) : undefined
+            }
             pending={chat.pending}
             failed={chat.sendFailed}
             retryIn={chat.retryIn}

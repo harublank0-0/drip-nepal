@@ -926,6 +926,22 @@ export async function shopUnreadConversations(shopId: string): Promise<number> {
 }
 
 /*
+ * Whether the shop's chat emails are stopped, for the Messages page's `emails_stopped` (docs/08
+ * §2.5, chat part C6): `stopped_at` of its row of `shop_chat_emails` (04a §14.9), which the switch
+ * inside chat and the link in the shop's email both set; no row is "not stopped". `shop_id` comes
+ * from the seller context, never from input (T-SEC-001), and is the table's key, so it is one read
+ * of one row.
+ */
+export async function shopChatEmailsStopped(shopId: string): Promise<boolean> {
+  const row: { stopped: boolean } | null = await db
+    .from('shop_chat_emails')
+    .where('shop_id', shopId)
+    .select(db.raw('stopped_at IS NOT NULL AS stopped'))
+    .first()
+  return row?.stopped ?? false
+}
+
+/*
  * Whether `userId` may follow the inbox channel of shop `shopId` (docs/07
  * §4.5; T-SHOP-011): the caller is the shop's owner or an `active` member,
  * holds `shop.messages.reply`, and the shop's status leaves the `shop.member`
