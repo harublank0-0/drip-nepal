@@ -46,6 +46,7 @@ import {
   type GuestNotice,
   type GuestStep,
   type GuestWrite,
+  type HeldPhoto,
   type PressIo,
   type Refusal,
   type StepEvent,
@@ -53,6 +54,7 @@ import {
   type WindowWrite,
 } from '#shared/ui/guest_chat'
 import { openShows, stopShows } from '#shared/ui/chat_link'
+import type { ShrunkBlob } from '#shared/ui/photo_shrink'
 
 /*
  * T-UI-075 (docs/08 §3.1 "The guest's steps in the chat window", §4.3 `GuestDetails`,
@@ -76,6 +78,15 @@ const walk = (events: StepEvent[], from: Steps = FIRST_STEPS) =>
   events.reduce((state, event) => stepsAfter(state, event), from)
 
 const stepOf = (events: StepEvent[], from?: Steps) => walk(events, from).step
+
+// A photo that was ready when the window closed (chat part C5): the launcher keeps data only.
+const heldPhoto = (photoId: string, conversationId = 'c-1'): HeldPhoto => ({
+  conversationId,
+  photoId,
+  blob: new Blob(['made smaller'], { type: 'image/jpeg' }) as ShrunkBlob,
+  width: 1200,
+  height: 900,
+})
 
 test.group('T-UI-075 the steps and where Back leads', () => {
   test('T-UI-075 "Send" without a conversation opens step 2, and from nowhere else', ({
@@ -288,7 +299,7 @@ test.group('T-UI-075 what each step keeps', () => {
     assert.equal(again.emailFrom, 'question')
   })
 
-  test('T-UI-075 after the window closes the launcher keeps the question with its ID, and nothing else', ({
+  test('T-UI-075 after the window closes the launcher keeps the question with its ID and the photos that were ready, and nothing else', ({
     assert,
   }) => {
     let drawn = 0
@@ -298,22 +309,30 @@ test.group('T-UI-075 what each step keeps', () => {
       text: ' Is M true to size? ',
       attempt,
       unanswered: false,
+      photos: [],
     })
     assert.sameMembers(Object.keys(heldOf('Is M true to size?', attempt) ?? {}), [
       'text',
       'attempt',
       'unanswered',
+      'photos',
     ])
     // The ID belongs to its text: once the text changed, it is drawn again at the next "Send".
     assert.deepEqual(heldOf('Is L true to size?', attempt), {
       text: 'Is L true to size?',
       attempt: null,
       unanswered: false,
+      photos: [],
     })
-    // Nothing typed, nothing kept; a question not yet sent has no ID.
+    // Nothing typed and no photo, nothing kept; a question not yet sent has no ID.
     assert.isNull(heldOf('', attempt))
     assert.isNull(heldOf('  \n ', null))
-    assert.deepEqual(heldOf('Hi', null), { text: 'Hi', attempt: null, unanswered: false })
+    assert.deepEqual(heldOf('Hi', null), {
+      text: 'Hi',
+      attempt: null,
+      unanswered: false,
+      photos: [],
+    })
   })
 
   test('T-UI-075 a start that was sent and not answered is kept with its text, and only with it', ({
@@ -338,7 +357,7 @@ test.group('T-UI-075 what each step keeps', () => {
     const more = heldOf('Is M true to size? And L?', attempt, true)
     assert.deepEqual(
       heldAfter(more, { kind: 'sent', attemptId: 'id-9', sentDraft: 'Is M true to size?' }),
-      { text: 'And L?', attempt: null, unanswered: false }
+      { text: 'And L?', attempt: null, unanswered: false, photos: [] }
     )
     // The text of the ID, edited since, is the sent one all the same.
     const edited = heldOf(' Is M true to size?  ', attempt)
@@ -356,6 +375,123 @@ test.group('T-UI-075 what each step keeps', () => {
     // Another ID's answer changes nothing.
     assert.equal(heldAfter(held, { kind: 'answered', attemptId: 'id-2' }), held)
     assert.isNull(heldAfter(null, { kind: 'answered', attemptId: 'id-1' }))
+  })
+
+  test('T-UI-075 the launcher keeps the photos that were ready, with their conversation, and photos alone are kept', ({
+    assert,
+  }) => {
+    const photos = [heldPhoto('p1'), heldPhoto('p2')]
+    const kept = heldOf('Is M true to size?', null, false, photos)
+    assert.deepEqual(kept?.photos, photos)
+    assert.deepEqual(
+      kept?.photos.map((photo) => [photo.conversationId, photo.photoId]),
+      [
+        ['c-1', 'p1'],
+        ['c-1', 'p2'],
+      ]
+    )
+    assert.instanceOf(kept?.photos[0].blob, Blob)
+    // Photos with no text are a message: they are kept, with the field empty.
+    const alone = heldOf('', null, false, photos)
+    assert.equal(alone?.text, '')
+    assert.equal(alone?.photos.length, 2)
+    assert.isNull(heldOf('  ', null, false, []))
+    // The list is the launcher's own: the strip changing later does not change what was kept.
+    const strip = [heldPhoto('p1')]
+    const copy = heldOf('Hi', null, false, strip)
+    strip.push(heldPhoto('p2'))
+    assert.equal(copy?.photos.length, 1)
+  })
+
+  test('T-UI-075 a held attempt with photos is the held one only while the text and the photo IDs match', ({
+    assert,
+  }) => {
+    const photos = [heldPhoto('p1'), heldPhoto('p2')]
+    const attempt = attemptFor(null, 'Is M true to size?', () => 'id-1', ['p1', 'p2'])
+    const same = heldOf('Is M true to size?', attempt, true, photos)
+    assert.strictEqual(same?.attempt, attempt)
+    assert.isTrue(same?.unanswered)
+    // Another order, fewer photos, other photos, or none: another message, so the ID goes with what it said.
+    for (const other of [[photos[1], photos[0]], [photos[0]], [photos[0], heldPhoto('p9')], []]) {
+      const held = heldOf('Is M true to size?', attempt, true, other)
+      assert.isNull(held?.attempt, other.map((photo) => photo.photoId).join(','))
+      assert.isFalse(held?.unanswered)
+    }
+    // Another text with the same photos is another message too.
+    assert.isNull(heldOf('Is L true to size?', attempt, true, photos)?.attempt)
+    // An ID drawn for a text only does not hold once photos are added.
+    const textOnly = attemptFor(null, 'Is M true to size?', () => 'id-2')
+    assert.isNull(heldOf('Is M true to size?', textOnly, false, photos)?.attempt)
+    // Photos alone have an ID of their own.
+    const aloneAttempt = attemptFor(null, '', () => 'id-3', ['p1', 'p2'])
+    assert.strictEqual(heldOf('', aloneAttempt, false, photos)?.attempt, aloneAttempt)
+  })
+
+  test('T-UI-075 a message that was sent after the window closed drops its photos as it drops its text, and not the text typed after it', ({
+    assert,
+  }) => {
+    const photos = [heldPhoto('p1'), heldPhoto('p2')]
+    const attempt = attemptFor(null, 'Is M true to size?', () => 'id-1', ['p1', 'p2'])
+    const held = heldOf('Is M true to size?', attempt, true, photos)
+    assert.isNull(
+      heldAfter(held, { kind: 'sent', attemptId: 'id-1', sentDraft: 'Is M true to size?' })
+    )
+    // Photos alone, sent: nothing is left.
+    const aloneAttempt = attemptFor(null, '', () => 'id-2', ['p1', 'p2'])
+    assert.isNull(
+      heldAfter(heldOf('', aloneAttempt, false, photos), {
+        kind: 'sent',
+        attemptId: 'id-2',
+        sentDraft: '',
+      })
+    )
+    // Text typed after the sent text stays, with no ID, and the photos that were sent are gone.
+    const more = heldOf('Is M true to size? And L?', attempt, true, photos)
+    assert.deepEqual(
+      heldAfter(more, { kind: 'sent', attemptId: 'id-1', sentDraft: 'Is M true to size?' }),
+      { text: 'And L?', attempt: null, unanswered: false, photos: [] }
+    )
+    // The photos are the sent message's, and nothing else of the held ones goes with them: a change that
+    // names its photos drops those, and a photo it does not name stays.
+    const named = heldAfter(more, {
+      kind: 'sent',
+      attemptId: 'id-1',
+      sentDraft: 'Is M true to size?',
+      photoIds: ['p1'],
+    })
+    assert.deepEqual(named, {
+      text: 'And L?',
+      attempt: null,
+      unanswered: false,
+      photos: [photos[1]],
+    })
+    const unrelated = heldAfter(more, {
+      kind: 'sent',
+      attemptId: 'id-1',
+      sentDraft: 'Is M true to size?',
+      photoIds: ['p9'],
+    })
+    assert.deepEqual(unrelated?.photos, photos)
+    // Photos with no text left, once the sent ones are gone, are nothing to keep.
+    assert.isNull(
+      heldAfter(heldOf('Is M true to size?', null, false, photos), {
+        kind: 'sent',
+        attemptId: 'id-9',
+        sentDraft: 'Is M true to size?',
+      })
+    )
+  })
+
+  test('T-UI-075 a start that was answered keeps the photos, and one that is not this attempt changes nothing', ({
+    assert,
+  }) => {
+    const photos = [heldPhoto('p1')]
+    const attempt = attemptFor(null, 'Is M true to size?', () => 'id-1', ['p1'])
+    const held = heldOf('Is M true to size?', attempt, true, photos)
+    const answered = heldAfter(held, { kind: 'answered', attemptId: 'id-1' })
+    assert.isFalse(answered?.unanswered)
+    assert.deepEqual(answered?.photos, photos)
+    assert.equal(heldAfter(held, { kind: 'answered', attemptId: 'id-2' }), held)
   })
 
   test('T-UI-075 one client_message_id from the first "Send" to the answer', ({ assert }) => {
@@ -1175,6 +1311,8 @@ test.group('T-UI-075 the thread of a guest window', () => {
     kind: 'message',
     body: id,
     item: null,
+    photo_count: 0,
+    photos: [],
     created_at: '2026-12-20T05:00:00.000Z',
   })
   const open = { messages: [message('old-1'), message('old-2')], older: null }
@@ -1537,8 +1675,12 @@ test.group('T-UI-075 the words of the steps', () => {
     )
     // Two kinds of chat email reach one inbox, so a code is "the newest code", never "the newest email".
     for (const [key, text] of Object.entries(chat)) assert.notMatch(text, /newest email/i, key)
-    // The chat says "the answer shows up here", never "by email".
-    assert.equal(chat['thread.empty'], 'Ask {shop} a question. The answer shows up here.')
+    // The chat says "the answer shows up here", never "by email", and a new chat says that photos come after
+    // the first message (chat part C5).
+    assert.equal(
+      chat['thread.empty'],
+      'Ask {shop} a question. The answer shows up here. You can add photos after your first message.'
+    )
   })
 
   test('T-UI-075 the lost chat names the account first, with the link "Sign in"', ({ assert }) => {
@@ -1913,7 +2055,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
     // header still learns that the chats changed (chat part C3).
     assert.match(
       hook,
-      /setDraft\(\(current\) => draftAfterSend\(current, prepared\.sentDraft\)\)\s*onChange\(\{[^}]*\}\)\s*onChats\(\)\s*if \(!stillOpen\(openId\.current, id\)\) return false\s*setSent\(true\)/
+      /setDraft\(\(current\) => draftAfterSend\(current, prepared\.sentDraft\)\)\s*photos\.sent\(prepared\.photoIds\)\s*onChange\(\{[^}]*\}\)\s*onChats\(\)\s*if \(!stillOpen\(openId\.current, id\)\) return false\s*setSent\(true\)/
     )
     // And a chat that is dropped forgets what was open: the next one starts with no "earlier" state.
     assert.match(hook, /reading\.current = freshReading\(\)[\s\S]{0,200}setEarlier\('idle'\)/)

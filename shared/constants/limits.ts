@@ -181,3 +181,43 @@ export const CHAT_PHOTO_LIMITS = {
   longSide: 1600,
   thumbSide: 480,
 } as const
+
+/*
+ * How a photo is made smaller on the device before it goes up (docs/08 §3.1 "Photos in chat";
+ * chat part C5, proposed): a JPEG of this quality, and a file above `maxInputBytes` is refused
+ * before it is opened, since opening one can close a phone's tab [Assumption A-76]. The size it is
+ * drawn at is `CHAT_PHOTO_LIMITS.longSide`; the largest result is `MEDIA_UPLOAD_LIMITS.maxBytes`.
+ * `shared/ui/photo_shrink.ts` and `inertia/lib/shrink_photo.ts` read these.
+ */
+export const PHOTO_SHRINK = {
+  jpegQuality: 0.85,
+  maxInputBytes: 50 * 1_048_576,
+} as const
+
+/*
+ * The third number of A-76: a PUT of a chat photo that makes no progress for this long has stopped,
+ * not slowed, and the photo is not added, with "Try again" (docs/08 §3.1 "Uploads, one at a time").
+ * The photo driver (`shared/ui/photo_driver.ts`), which stops the PUT, and `shared/ui/chat_photos.ts`
+ * read it.
+ */
+export const PHOTO_UPLOAD = {
+  putStallMs: 60_000,
+} as const
+
+/*
+ * The sizes of the photo screens (docs/08 §3.1 "Photos in chat" and "Sizes and contrast", §6.4; chat
+ * part C5, proposed): the strip's tiles and the targets on them in pixels, with at least 36 px
+ * visible, the thread's largest picture in rem, and the viewer's step buttons [Assumption, owned by
+ * 08 §3.1]. The strip (`photo_attachments.tsx`) reads the tile and the Remove sizes from here. The
+ * thread's 15rem by 20rem and the viewer's 44 px are written as classes (`max-w-[15rem]`,
+ * `max-h-[20rem]`, `size-11`) in `message_photos.tsx` and `photo_viewer.tsx`, since the build reads a
+ * class name as text; the specs of the screens tie those classes to these numbers.
+ */
+export const CHAT_PHOTO_LAYOUT = {
+  stripTilePx: 64,
+  removeVisiblePx: 36,
+  removeTargetPx: 44,
+  threadMaxWidthRem: 15,
+  threadMaxHeightRem: 20,
+  viewerStepTargetPx: 44,
+} as const

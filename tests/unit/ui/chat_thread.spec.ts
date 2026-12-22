@@ -23,7 +23,9 @@ import {
   noteTakesFocus,
   plainClick,
   readsByTimer,
+  samePhotoIds,
   seenUnder,
+  sendBody,
   sendsOnEnter,
   startBody,
   withChatMoved,
@@ -33,6 +35,7 @@ import {
   writerOf,
   type ChatEntry,
   type ChatMessage,
+  type MessagePhoto,
   type Thread,
 } from '#shared/ui/chat_thread'
 
@@ -54,7 +57,26 @@ const msg = (
   side: ChatMessage['side'],
   at: string,
   extra: Partial<ChatMessage> = {}
-): ChatMessage => ({ id, side, kind: 'message', body: id, item: null, created_at: at, ...extra })
+): ChatMessage => ({
+  id,
+  side,
+  kind: 'message',
+  body: id,
+  item: null,
+  photo_count: 0,
+  photos: [],
+  created_at: at,
+  ...extra,
+})
+
+// A photo as the API gives it (chat part C5): its size as displayed and the reader's own two addresses.
+const photo = (id: string): MessagePhoto => ({
+  id,
+  width: 1200,
+  height: 900,
+  thumb_url: `/api/v1/conversations/c-1/photos/${id}/thumb`,
+  full_url: `/api/v1/conversations/c-1/photos/${id}/full`,
+})
 
 // A minute of Kathmandu morning on 16 Dec 2026 (05:00 UTC is 10:45 there).
 const at = (minute: number) => `2026-12-16T05:${String(minute).padStart(2, '0')}:00.000Z`
@@ -383,6 +405,55 @@ test.group('T-UI-071 a send and its retries', () => {
     assert.equal(edited.id, 'id-2')
     assert.notEqual(edited.id, first.id)
   })
+
+  test('T-UI-071 a retry with the same photos keeps its client_message_id, and other photos make another message', ({
+    assert,
+  }) => {
+    let drawn = 0
+    const draw = () => {
+      drawn += 1
+      return `id-${drawn}`
+    }
+    const first = attemptFor(null, 'Is M true to size?', draw, ['p1', 'p2'])
+    assert.equal(first.id, 'id-1')
+    assert.deepEqual(first.photoIds, ['p1', 'p2'])
+    // The same text and the same photos: the same message, also with the spaces around the text.
+    assert.equal(attemptFor(first, '  Is M true to size?  ', draw, ['p1', 'p2']).id, 'id-1')
+    // The server answers a known ID with its first message before it looks at any photo, so a
+    // message with other photos needs another ID (docs/06 §13.8 "With a retry").
+    assert.equal(attemptFor(first, 'Is M true to size?', draw, ['p1']).id, 'id-2')
+    assert.equal(attemptFor(first, 'Is M true to size?', draw, ['p1', 'p2', 'p3']).id, 'id-3')
+    assert.equal(attemptFor(first, 'Is M true to size?', draw, ['p1', 'p9']).id, 'id-4')
+    assert.equal(attemptFor(first, 'Is M true to size?', draw).id, 'id-5')
+    assert.equal(drawn, 5)
+  })
+
+  test('T-UI-071 the same two photos in another order are another message', ({ assert }) => {
+    let drawn = 0
+    const draw = () => {
+      drawn += 1
+      return `id-${drawn}`
+    }
+    const first = attemptFor(null, 'Hi', draw, ['p1', 'p2'])
+    const swapped = attemptFor(first, 'Hi', draw, ['p2', 'p1'])
+    assert.equal(swapped.id, 'id-2')
+    assert.deepEqual(swapped.photoIds, ['p2', 'p1'])
+    // Photos alone are a message too: no text, and the IDs say which one.
+    const alone = attemptFor(null, '', draw, ['p1'])
+    assert.equal(attemptFor(alone, '   ', draw, ['p1']).id, alone.id)
+    assert.notEqual(attemptFor(alone, '', draw, ['p2']).id, alone.id)
+    assert.isTrue(samePhotoIds(['p1', 'p2'], ['p1', 'p2']))
+    assert.isFalse(samePhotoIds(['p1', 'p2'], ['p2', 'p1']))
+    assert.isFalse(samePhotoIds(['p1'], []))
+    assert.isTrue(samePhotoIds([], []))
+  })
+
+  test('T-UI-071 the attempt keeps its own copy of the photo IDs', ({ assert }) => {
+    const strip = ['p1', 'p2']
+    const attempt = attemptFor(null, 'Hi', () => 'id-1', strip)
+    strip.push('p3')
+    assert.deepEqual(attempt.photoIds, ['p1', 'p2'])
+  })
 })
 
 test.group('T-UI-071 what is typed while a send is in flight', () => {
@@ -493,6 +564,35 @@ test.group('T-UI-071 reads that arrive in any order make one list', () => {
     const text = msg('aaa', 'customer', at(1))
     assert.deepEqual(ids(mergeMessages([text], [card])), ['zzz', 'aaa'])
     assert.deepEqual(ids(mergeMessages([card], [text])), ['zzz', 'aaa'])
+  })
+
+  test('T-UI-071 a message with photos merges and sorts as any other, and a newer copy of it wins with its photos', ({
+    assert,
+  }) => {
+    // A message of photos alone has no text; one that lost a photo since keeps `photo_count`.
+    const photos = msg('p', 'customer', at(2), {
+      body: null,
+      photo_count: 2,
+      photos: [photo('x1'), photo('x2')],
+    })
+    const removed = { ...photos, photos: [photo('x1')] }
+    assert.deepEqual(ids(mergeMessages([c, photos], [a])), ['a', 'p', 'c'])
+    const merged = mergeMessages([photos], [removed])
+    assert.equal(merged.length, 1)
+    assert.deepEqual(
+      merged[0].photos.map((item) => item.id),
+      ['x1']
+    )
+    assert.equal(merged[0].photo_count, 2)
+    // An item card has no photos, and sorts before the message that came with it.
+    const card = msg('zzz', 'customer', at(2), { kind: 'item', body: null })
+    assert.deepEqual(ids(mergeMessages([photos], [card])), ['zzz', 'p'])
+    assert.deepEqual(card.photos, [])
+    assert.equal(card.photo_count, 0)
+    // A message just sent, with photos, stays in the list through an older read.
+    const sent = withSent(held([a, b], null), photos)
+    // `b` and `p` share a millisecond, so the ID breaks the tie.
+    assert.deepEqual(ids(withNewest(sent, page([a, b])).messages), ['a', 'b', 'p'])
   })
 
   test('T-UI-071 the first read gives the list and its cursor', ({ assert }) => {
@@ -839,6 +939,61 @@ test.group('T-UI-071 what the window is asking about', () => {
     }
     // A conversation is written into, with or without a guest.
     assert.isNull(startBody(conversation, 'cm-6', 'Hi', guest))
+  })
+
+  test('T-UI-071 the body of a start carries photo_ids in the strip order, and leaves out an empty body', ({
+    assert,
+  }) => {
+    const photoIds = ['p2', 'p1']
+    assert.deepEqual(startBody(product, 'cm-1', 'Hi', undefined, photoIds), {
+      shop_slug: 'drip',
+      entry_point: 'product',
+      item: { type: 'product', product_public_id: 'ab12cd34' },
+      client_message_id: 'cm-1',
+      body: 'Hi',
+      photo_ids: ['p2', 'p1'],
+    })
+    // Photos alone: `body` is not there, and not an empty string.
+    const alone = startBody(order, 'cm-2', '', undefined, photoIds)
+    assert.isNotNull(alone)
+    assert.notProperty(alone, 'body')
+    assert.deepEqual(alone?.photo_ids, ['p2', 'p1'])
+    // With a guest's details, as before, and with the photos after the details.
+    const guest = { name: 'Sita', email: 'sita@example.com', age_confirmed: true } as const
+    assert.deepEqual(startBody(cart, 'cm-3', 'Hi', guest, photoIds)?.guest, guest)
+    assert.deepEqual(startBody(cart, 'cm-3', 'Hi', guest, photoIds)?.photo_ids, ['p2', 'p1'])
+    // The member is a copy: the strip can change after the body was made.
+    const made = startBody(cart, 'cm-3', 'Hi', undefined, photoIds)
+    photoIds.push('p3')
+    assert.deepEqual(made?.photo_ids, ['p2', 'p1'])
+  })
+
+  test('T-UI-071 no photos leave photo_ids out, whether none or an empty list is given', ({
+    assert,
+  }) => {
+    for (const photoIds of [undefined, []]) {
+      for (const entry of [product, order, cart, checkout]) {
+        const body = startBody(entry, 'cm-4', 'Hi', undefined, photoIds)
+        assert.isNotNull(body)
+        assert.notProperty(body, 'photo_ids')
+      }
+    }
+    assert.isNull(startBody(conversation, 'cm-5', 'Hi', undefined, ['p1']))
+  })
+
+  test('T-UI-071 the body of a send is the ID, the text and the photos, each left out when there is none', ({
+    assert,
+  }) => {
+    assert.deepEqual(sendBody('cm-1', 'Hi', ['p1', 'p2']), {
+      client_message_id: 'cm-1',
+      body: 'Hi',
+      photo_ids: ['p1', 'p2'],
+    })
+    assert.deepEqual(sendBody('cm-1', '', ['p1']), { client_message_id: 'cm-1', photo_ids: ['p1'] })
+    assert.deepEqual(sendBody('cm-1', 'Hi'), { client_message_id: 'cm-1', body: 'Hi' })
+    assert.deepEqual(sendBody('cm-1', 'Hi', []), { client_message_id: 'cm-1', body: 'Hi' })
+    assert.notProperty(sendBody('cm-1', 'Hi', []), 'photo_ids')
+    assert.notProperty(sendBody('cm-1', '', ['p1']), 'body')
   })
 
   test('T-UI-071 each entry has its own key', ({ assert }) => {

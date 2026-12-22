@@ -1,6 +1,8 @@
 import { isStaleToken } from '../api/problem.js'
+import type { ShrunkBlob } from './photo_shrink.js'
 import {
   draftAfterSend,
+  samePhotoIds,
   withSent,
   type Attempt,
   type ChatMessage,
@@ -141,22 +143,60 @@ export function failureAfterStep<K extends string>(failure: K | null, step: Gues
 // ---- what the launcher keeps -----------------------------------------------------------------
 
 /*
- * The text typed and not sent, with its `client_message_id`, which the launcher keeps for as long
- * as the page stays open and hands to the window when it opens again (docs/09 §13.12 rule 9). A
- * signed-in customer's text is kept the same way. Nothing else of the window is: the name, the
- * email, the box and the code go with the window, and none of it is ever written to storage.
- * `unanswered` says that a start with this ID was sent and has not been answered, so that a window
- * opened again sends it as one that may be still running (a 429 to it is waited out, rule 14).
+ * A photo that was ready when the window closed, kept by the launcher with the typed text (docs/08
+ * §3.1 "Photos in chat", "When the window closes"; chat part C5): data only, so that the launcher
+ * stays free of code. `blob` is the photo made smaller, for the tile's preview and for "Try again";
+ * `photoId` is the server's ID, which the next send names. A window that opens the same
+ * conversation shows these again, and one that opens another, or none, drops them.
  */
-export type Held = { text: string; attempt: Attempt | null; unanswered: boolean }
+export type HeldPhoto = {
+  conversationId: string
+  photoId: string
+  blob: ShrunkBlob
+  width: number
+  height: number
+}
+
+/*
+ * The text typed and not sent, with its `client_message_id`, and the photos that were ready, which
+ * the launcher keeps for as long as the page stays open and hands to the window when it opens
+ * again (docs/09 §13.12 rule 9). A signed-in customer's text is kept the same way. Nothing else of
+ * the window is: the name, the email, the box and the code go with the window, and none of it is
+ * ever written to storage. `unanswered` says that a start with this ID was sent and has not been
+ * answered, so that a window opened again sends it as one that may be still running (a 429 to it
+ * is waited out, rule 14).
+ */
+export type Held = {
+  text: string
+  attempt: Attempt | null
+  unanswered: boolean
+  photos: readonly HeldPhoto[]
+}
 
 const normalised = (raw: string) => raw.trim().normalize('NFC')
 
-// Null when nothing is typed; the ID, and what it says, only while it still belongs to the text (`attemptFor`).
-export function heldOf(draft: string, attempt: Attempt | null, unanswered = false): Held | null {
-  if (draft.trim() === '') return null
-  const own = attempt !== null && attempt.text === normalised(draft) ? attempt : null
-  return { text: draft, attempt: own, unanswered: own !== null && unanswered }
+/*
+ * Null when nothing is typed and no photo is ready; the ID, and what it says, only while it still
+ * belongs to the text and to the photos, in their order (`attemptFor`): a text with other photos
+ * is another message, so another ID is drawn at the next "Send".
+ */
+export function heldOf(
+  draft: string,
+  attempt: Attempt | null,
+  unanswered = false,
+  photos: readonly HeldPhoto[] = []
+): Held | null {
+  if (draft.trim() === '' && photos.length === 0) return null
+  const own =
+    attempt !== null &&
+    attempt.text === normalised(draft) &&
+    samePhotoIds(
+      attempt.photoIds,
+      photos.map((photo) => photo.photoId)
+    )
+      ? attempt
+      : null
+  return { text: draft, attempt: own, unanswered: own !== null && unanswered, photos: [...photos] }
 }
 
 /*
@@ -166,20 +206,24 @@ export function heldOf(draft: string, attempt: Attempt | null, unanswered = fals
  * own, `onChats`, whose rules are `createChatReads` (`shared/ui/chat_reads.ts`).
  */
 export type WindowChange =
-  | { kind: 'sent'; attemptId: string; sentDraft: string }
+  | { kind: 'sent'; attemptId: string; sentDraft: string; photoIds?: readonly string[] }
   | { kind: 'answered'; attemptId: string }
 
 /*
  * What the launcher keeps after such a change. A message that was sent leaves nothing of its text
- * (what was typed after it stays, as `draftAfterSend` has it); a start that was answered is no
- * longer a start that may be running. A text that is not this attempt's is left as it is.
+ * (what was typed after it stays, as `draftAfterSend` has it) and nothing of the photos it carried:
+ * those named by `photoIds` (a photo added since the send began stays), or all of them when the
+ * change does not say. A start that was answered is no longer a start that may be running. A text
+ * that is not this attempt's is left as it is.
  */
 export function heldAfter(held: Held | null, change: WindowChange): Held | null {
   if (held === null) return null
   const own = held.attempt !== null && held.attempt.id === change.attemptId
   if (change.kind === 'answered') return own ? { ...held, unanswered: false } : held
   if (own) return null
-  return heldOf(draftAfterSend(held.text, change.sentDraft), held.attempt, held.unanswered)
+  const sent = change.photoIds === undefined ? null : new Set(change.photoIds)
+  const photos = sent === null ? [] : held.photos.filter((photo) => !sent.has(photo.photoId))
+  return heldOf(draftAfterSend(held.text, change.sentDraft), held.attempt, held.unanswered, photos)
 }
 
 // ---- name, email and code --------------------------------------------------------------------

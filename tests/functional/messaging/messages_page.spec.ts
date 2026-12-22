@@ -4,10 +4,12 @@ import { test } from '@japa/runner'
 import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import { dateText, dayKey } from '#shared/ui/chat_thread'
+import { previewOf } from '#shared/ui/thread_photos'
 import { safeReturnPath } from '#modules/identity/domain/return_path'
 import { newChatToken } from '#modules/messaging/queries'
 import { resetChatEnabledCache } from '#modules/platform/settings'
 import { testBrowser } from '#tests/support/browser'
+import { chatPhoto } from '#tests/support/chat_photo_sends'
 import {
   callWith,
   chatCookieNow,
@@ -26,6 +28,7 @@ import {
   insertConversation,
   insertGuestConversation,
   messageValues,
+  type ConversationRef,
 } from '#tests/support/schema_rows'
 
 /*
@@ -49,6 +52,10 @@ import {
  *   or a conversation) and `seo`; no cookie, a malformed one and a made-up one give an empty list
  *   and `can_close` false, and the page sets no cookie and writes no row; its markup holds the
  *   words of the page and a date, never "Today" or a clock, in each row.
+ * - T-SHOP-016, photos (chat part C5): a conversation whose last message is photos alone has a null
+ *   `last_message_preview` and its `last_message_photo_count` in the account's props, and one whose
+ *   last message has text has the text and a count of 0; the guest's server HTML draws the first as
+ *   "Photo" or "{count} photos" after an icon hidden from a screen reader, and the second as its text.
  * - T-SEC-006, T-SEC-046: the props hold only the caller's conversations: another customer's, its
  *   shop, its text and its user never reach them, nor does that customer's cursor.
  * - T-SHOP-016, the entries: the storefront header's "Messages" link shows to a signed-in customer
@@ -180,6 +187,54 @@ async function guestConversation(
   return row
 }
 
+/*
+ * A message of photos alone in `row`'s conversation at `at`, with `count` ready photos in order,
+ * written straight into the tables as a send leaves them (docs/06 §13.8 "Photos"; the photo rows
+ * are the helpers of the photo sends' specs): a null `body` and the `photo_count`. `author` is the
+ * message's author columns, which differ between an account's chat and a guest's.
+ */
+async function photosAlone(
+  row: { id: string; shopId: string },
+  count: number,
+  at: Date,
+  author: Record<string, unknown>
+) {
+  const [message] = await db
+    .table('conversation_messages')
+    .insert({
+      ...guestMessageValues(row, { body: null, photo_count: count, created_at: at }),
+      ...author,
+    })
+    .returning('id')
+  const ids: string[] = []
+  for (let position = 1; position <= count; position += 1) {
+    ids.push(await chatPhoto(row, 'customer', { message: { id: message.id as string, position } }))
+  }
+  return ids
+}
+
+// An account's conversation whose only message is `count` photos, at `at`.
+async function photoConversation(owner: Customer, shop: Shop, count: number, at: Date) {
+  const row: ConversationRef = await insertConversation(shop.id, {
+    customer_user_id: owner.user.id,
+    last_message_at: at,
+    last_customer_message_at: at,
+  })
+  await photosAlone(row, count, at, { author_user_id: owner.user.id })
+  return row
+}
+
+// A guest browser's conversation whose only message is `count` photos, at `at`.
+async function guestPhotoConversation(shop: Shop, visitorId: string, count: number, at: Date) {
+  const row = await insertGuestConversation(shop.id, {
+    started_visitor_id: visitorId,
+    last_message_at: at,
+    last_customer_message_at: at,
+  })
+  await photosAlone(row, count, at, {})
+  return row
+}
+
 test.group('T-SHOP-016 the Messages page', (group) => {
   group.each.setup(chatSwitchedOn)
   group.each.teardown(forgetMade)
@@ -298,6 +353,49 @@ test.group('T-SHOP-016 the Messages page', (group) => {
       [ids[0]]
     )
     assert.isNull(second.page.props.next_cursor)
+  })
+
+  test('T-SHOP-016 a conversation whose last message is photos alone has no preview and the photo count in the account’s props, and one whose last message has text has the text and no count [T-SHOP-021]', async ({
+    assert,
+  }) => {
+    const owner = await customer()
+    const kurta = await activeShop()
+    const other = await activeShop()
+    const photos = await photoConversation(owner, kurta, 2, ago(5))
+    const one = await photoConversation(owner, other, 1, ago(15))
+    const text = await conversation(owner, await activeShop(), 'Do you deliver to Pokhara?', {
+      customer: ago(30),
+    })
+
+    const api = await call(owner.client, 'GET', LIST)
+    assert.equal(api.status, 200, api.text)
+    assert.deepEqual(
+      api.body.data.map((item: { id: string }) => item.id),
+      [photos.id, one.id, text.id]
+    )
+    const view = await html(owner.client, PAGE)
+    assert.equal(view.status, 200)
+    assert.equal(view.page?.component, 'account/messages')
+    // The props are what the operation answers, so the row has what the browser draws its line from.
+    assert.deepEqual(view.page?.props.conversations, api.body.data)
+    const rows = view.page?.props.conversations as {
+      last_message_preview: string | null
+      last_message_photo_count: number
+    }[]
+    assert.deepEqual(
+      rows.map((row) => [row.last_message_preview, row.last_message_photo_count]),
+      [
+        [null, 2],
+        [null, 1],
+        ['Do you deliver to Pokhara?', 0],
+      ]
+    )
+    // The rule that makes the line: "2 photos", "Photo" and the text, as the list draws them.
+    assert.deepEqual(rows.map(previewOf), [
+      { kind: 'photos', count: 2 },
+      { kind: 'photos', count: 1 },
+      { kind: 'text', text: 'Do you deliver to Pokhara?' },
+    ])
   })
 
   test('T-SHOP-016 a parameter /messages refuses is dropped by a redirect to the page without it', async ({
@@ -767,6 +865,43 @@ test.group('T-SHOP-016 the guest’s Messages page', (group) => {
     const on = await html(guest.client, PAGE)
     assert.equal(on.status, 200)
     assert.equal(on.page?.component, 'storefront/messages')
+  })
+
+  test('T-SHOP-016 the server’s markup draws a row whose last message is photos alone as “2 photos” or “Photo” after an icon hidden from a screen reader, and one with text as its text [T-SHOP-021]', async ({
+    assert,
+  }) => {
+    const guest = await guestWithCookie()
+    const shop = await activeShop()
+    const other = await activeShop()
+    const third = await activeShop()
+    await guestPhotoConversation(shop, guest.id, 2, ago(5))
+    await guestPhotoConversation(other, guest.id, 1, ago(15))
+    await guestConversation(third, guest.id, 'Is M true to size?', { customer: ago(30) })
+
+    const api = await callWith(guest.client, guest.token, 'GET', LIST)
+    assert.equal(api.status, 200, api.text)
+    assert.deepEqual(
+      api.body.data.map(
+        (item: { last_message_preview: string | null }) => item.last_message_preview
+      ),
+      [null, null, 'Is M true to size?']
+    )
+    const view = await html(guest.client, PAGE)
+    assert.equal(view.page?.component, 'storefront/messages')
+    assert.deepEqual(view.page?.props.conversations, api.body.data)
+    // The text of the first row is "2 photos", after an `svg` that no screen reader reads.
+    assert.match(
+      view.markup,
+      /line-clamp-2[^>]*><svg\b[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>\s*2 photos</
+    )
+    assert.match(
+      view.markup,
+      /line-clamp-2[^>]*><svg\b[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>\s*Photo</
+    )
+    assert.include(view.markup, 'Is M true to size?')
+    // No row shows a missing preview as a word, and "1 photos" is never said.
+    assert.notMatch(view.markup, />\s*(null|undefined)\s*</)
+    assert.notInclude(view.markup, '1 photos')
   })
 
   test('T-SHOP-016 the server’s markup of a row holds its date, never the clock or “Today”: they depend on the moment, which the browser knows (docs/09 §13.8 rule 2)', async ({

@@ -25,6 +25,20 @@ type Money = { amount_minor: number; currency: string }
 export type ChatPhoto = { src: string; alt: string }
 
 /*
+ * A photo of a message, as `ChatPhoto` of the API gives it (docs/06 §13.8 "Photos", openapi
+ * `ChatPhoto`; chat part C5): its size as displayed, so the page keeps its place before it loads,
+ * and the two addresses of the reader's own view operation, never a storage address. It is not
+ * called `ChatPhoto` here because that name is the item card's photo above.
+ */
+export type MessagePhoto = {
+  id: string
+  width: number
+  height: number
+  thumb_url: string
+  full_url: string
+}
+
+/*
  * What a question is about, as `ChatItemCard` of the API gives it (docs/06 §13.8 "Item cards").
  * Its optional members are what the window's own "Asking about" lacks before the first send,
  * when it knows only the title and a photo (08 §4.3 `ItemCard`).
@@ -43,7 +57,10 @@ export type ChatItem =
 /*
  * A message or an item card of a conversation, as `ConversationMessage` of the API gives it. The
  * shop's answers (`ShopConversationMessage`) add `written_as_guest`, which the seller's thread says in
- * words; the customer's never have it.
+ * words; the customer's never have it. `photo_count` is how many photos it was sent with and `photos`
+ * those still there, in order, so the two differ by the photos removed by hand and those no longer
+ * ready (chat part C5); an item card has 0 and an empty list, and a message of photos alone has
+ * a null `body`.
  */
 export type ChatMessage = {
   id: string
@@ -51,6 +68,8 @@ export type ChatMessage = {
   kind: 'message' | 'item'
   body: string | null
   item: ChatItem | null
+  photo_count: number
+  photos: MessagePhoto[]
   created_at: string
   written_as_guest?: boolean
 }
@@ -65,7 +84,9 @@ export type CustomerConversation = {
   shop: { name: string; slug: string; url: string }
   started_from: 'product' | 'order' | 'cart' | 'checkout'
   last_message_at: string
+  // Null for a message of photos alone; `last_message_photo_count` then says how many (chat part C5).
   last_message_preview: string | null
+  last_message_photo_count: number
   unread: boolean
   shop_read_at: string | null
   latest_item: ChatItem | null
@@ -137,7 +158,12 @@ export function askingAbout(
 // What a guest's first message carries as `guest` (docs/06 §13.8 "Guests"; chat part C3): the checked name and email, and the 18+ confirmation, which is always `true`.
 export type StartGuest = { name: string; email: string; age_confirmed: true }
 
-// The body of `startConversation` (docs/06 §13.8): the entry point and its item agree, or the API answers 422.
+/*
+ * The body of `startConversation` (docs/06 §13.8): the entry point and its item agree, or the API
+ * answers 422. `body` is left out beside photos and no text, and `photo_ids` when there are none
+ * (chat part C5): a start that reuses a conversation carries the photos, one that would make it
+ * refuses them.
+ */
 export type StartBody = {
   shop_slug: string
   entry_point: 'product' | 'order' | 'cart' | 'checkout'
@@ -146,9 +172,35 @@ export type StartBody = {
     | { type: 'order'; shop_order_number: string }
     | null
   client_message_id: string
-  body: string
+  body?: string
+  photo_ids?: string[]
   // Only a guest's start that must make the conversation has it; a start that reuses one leaves it out.
   guest?: StartGuest
+}
+
+/*
+ * The text and the photos of a send, as the writes take them (docs/06 §13.8 "Photos"): `body` is the
+ * trimmed text and is left out when it is empty, `photo_ids` are in the strip's order and are left
+ * out when there are none. Both are never left out together, since Send needs one of them.
+ */
+export type MessageContent = { body?: string; photo_ids?: string[] }
+
+function contentOf(body: string, photoIds: readonly string[] | undefined): MessageContent {
+  return {
+    ...(body === '' ? {} : { body }),
+    ...(photoIds === undefined || photoIds.length === 0 ? {} : { photo_ids: [...photoIds] }),
+  }
+}
+
+// The body of `sendMessage` and `sendShopMessage`: the ID of the attempt, the text and the photos.
+export type SendBody = MessageContent & { client_message_id: string }
+
+export function sendBody(
+  clientMessageId: string,
+  body: string,
+  photoIds?: readonly string[]
+): SendBody {
+  return { client_message_id: clientMessageId, ...contentOf(body, photoIds) }
 }
 
 // Null for an entry that is a conversation already: it never starts one, it writes into it.
@@ -156,13 +208,14 @@ export function startBody(
   entry: ChatEntry,
   clientMessageId: string,
   body: string,
-  guest?: StartGuest
+  guest?: StartGuest,
+  photoIds?: readonly string[]
 ): StartBody | null {
   if ('conversationId' in entry) return null
   const base = {
     shop_slug: entry.shopSlug,
     client_message_id: clientMessageId,
-    body,
+    ...contentOf(body, photoIds),
     ...(guest === undefined ? {} : { guest }),
   }
   if (entry.entryPoint === 'product') {
@@ -404,15 +457,29 @@ export function draftState(raw: string): DraftState {
 /*
  * The `client_message_id` of a send: drawn when the text is first sent and kept for its retries,
  * so a retry after a lost answer never posts twice (docs/06 §13.8, §7.7). Another text is another
- * message, and gets a new one: the same ID with a changed text would answer the first message.
+ * message, and gets a new one: the same ID with a changed text would answer the first message. So
+ * do other photos, and the same photos in another order: a conversation that holds the ID answers
+ * its first message before it looks at any photo (docs/06 §13.8 "With a retry", chat part C5).
  */
-export type Attempt = { id: string; text: string }
+export type Attempt = { id: string; text: string; photoIds: readonly string[] }
 
 const normalised = (raw: string) => raw.trim().normalize('NFC')
 
-export function attemptFor(previous: Attempt | null, raw: string, draw: () => string): Attempt {
+// Whether two lists of photo IDs are the same photos in the same order.
+export function samePhotoIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index])
+}
+
+export function attemptFor(
+  previous: Attempt | null,
+  raw: string,
+  draw: () => string,
+  photoIds: readonly string[] = []
+): Attempt {
   const text = normalised(raw)
-  return previous !== null && previous.text === text ? previous : { id: draw(), text }
+  return previous !== null && previous.text === text && samePhotoIds(previous.photoIds, photoIds)
+    ? previous
+    : { id: draw(), text, photoIds: [...photoIds] }
 }
 
 /*

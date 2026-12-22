@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { usePage } from '@inertiajs/react'
+import { router, usePage } from '@inertiajs/react'
 import {
   EMPTY_THREAD,
   attemptFor,
@@ -8,6 +8,7 @@ import {
   laterTime,
   mergeMessages,
   messageToMark,
+  sendBody,
   withChatMoved,
   withNewest,
   withOlder,
@@ -20,7 +21,9 @@ import {
 import { composerNote, refusalEnds, type Refusal, type ShopConversation } from '@shared/ui/inbox'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
+import { useChatPhotos } from '~/hooks/use_chat_photos'
 import { apiCall, type ApiOutcome } from '~/lib/api'
+import { shopPhotoCalls } from '~/lib/chat_photo_calls'
 
 /*
  * The seller's side of one conversation on the Messages page (docs/08 §4.3 `InboxThread`; docs/09
@@ -52,6 +55,12 @@ import { apiCall, type ApiOutcome } from '~/lib/api'
  *   event: the next props that Inertia applied after the refusal (a reload or a visit; the thread
  *   stays mounted across them) end the first when `chat.enabled` is true and the second when the
  *   shop's `status` can answer (`refusalEnds`; the reload brings `current_shop` for it).
+ * - A message's photos (chat part C5; docs/09 §13.12 rules 13 and 15) are `useChatPhotos`, wired
+ *   here with the shop's calls: a send takes their IDs (`photo_ids`), one that worked clears them,
+ *   and a 422 `photo_unavailable` marks the photos it names and keeps the text. A 401 to a photo's
+ *   call visits the sign-in page as `useApiMutation` does, and 403 `SHOP_NOT_ACTIVE` is the note of
+ *   a send. They are kept with the draft: across a reload of the props, never into another
+ *   conversation, since the thread is keyed by it.
  */
 const READ_TIMEOUT_MS = 15_000
 const WRITE_TIMEOUT_MS = 30_000
@@ -145,6 +154,22 @@ export function useInboxThread(input: {
     setRefusal({ kind, under: latestProps.current })
   }, [])
 
+  // The message's photos, with the shop's calls.
+  const photoCalls = useCallback((id: string) => shopPhotoCalls(shopSlug, id), [shopSlug])
+  const signingIn = useRef(false)
+  const photos = useChatPhotos({
+    calls: photoCalls,
+    conversationId,
+    // As `useApiMutation` does for a 401: to the sign-in page, and back here afterwards, once.
+    onSignedOut: () => {
+      if (signingIn.current) return
+      signingIn.current = true
+      const here = encodeURIComponent(`${window.location.pathname}${window.location.search}`)
+      router.visit(`/login?return_to=${here}`)
+    },
+    onShopInactive: () => refuse('shop_inactive'),
+  })
+
   // The customer signed in and the chat moved into their account while it is open: what the thread
   // holds was a guest's, whatever page it came with, so it is marked before the next page joins it
   // (`withChatMoved`). Done as the props arrive, as the page below is, and first.
@@ -235,26 +260,31 @@ export function useInboxThread(input: {
   // Whether the message was sent, so the caller can put the focus back in the field.
   async function send(): Promise<boolean> {
     const text = draft.trim()
-    if (text === '') return false
+    const photoIds = photos.photoIds
+    // Send waits while a photo is on its way, held, or not added, and needs a text or a photo.
+    if (photos.gate(draft, mutation.pending) !== 'ok') return false
     // The field stays editable during the call: what is typed meanwhile is kept (`draftAfterSend`).
     const sentDraft = draft
-    const next = attemptFor(attempt.current, draft, () => crypto.randomUUID())
+    // Other photos, or the same in another order, are another message (`attemptFor`).
+    const next = attemptFor(attempt.current, draft, () => crypto.randomUUID(), photoIds)
     attempt.current = next
     setSendFailed(false)
     const outcome = await mutation.run(() =>
       client.request('sendShopMessage', {
         params: { shopSlug, conversationId },
-        body: { client_message_id: next.id, body: text },
+        body: sendBody(next.id, text, photoIds),
         timeout: WRITE_TIMEOUT_MS,
       })
     )
     if (outcome === null) return false
     if (!outcome.ok) {
-      writeFailed(outcome)
+      // 422 `photo_unavailable` marks the photos it names and keeps the text (`refusedBy`).
+      if (!photos.refusedBy(photoIds, outcome)) writeFailed(outcome)
       return false
     }
     attempt.current = null
     setDraft((current) => draftAfterSend(current, sentDraft))
+    photos.sent(photoIds)
     setThread((current) => withSent(current, outcome.data.data))
     return true
   }
@@ -289,5 +319,6 @@ export function useInboxThread(input: {
     retryIn: mutation.retryIn,
     send,
     showEarlier,
+    photos,
   }
 }
