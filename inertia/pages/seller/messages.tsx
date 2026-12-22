@@ -1,3 +1,4 @@
+import { useMemo, useRef, useState } from 'react'
 import { Head } from '@inertiajs/react'
 import type { ChatMessage } from '@shared/ui/chat_thread'
 import type { InboxFilter, ShopConversation } from '@shared/ui/inbox'
@@ -6,6 +7,7 @@ import { t } from '~/lib/i18n'
 import { cn } from '~/lib/utils'
 import { InboxList } from '~/components/seller/inbox_list'
 import { InboxThread, ThreadPlaceholder } from '~/components/seller/inbox_thread'
+import { StoppedEmails } from '~/components/seller/stopped_emails'
 
 /*
  * `/seller/{shopSlug}/messages` and `/seller/{shopSlug}/messages/{conversationId}` (docs/08 §2.5
@@ -29,6 +31,11 @@ import { InboxThread, ThreadPlaceholder } from '~/components/seller/inbox_thread
  * - A conversation is its own thread, keyed by its ID, and a filter its own list, keyed by the
  *   filter, so another conversation or another filter starts again; a visit between them keeps the
  *   page's state (`preserveState`), so the loaded pages and the list's scroll stay.
+ * - While the shop's chat emails are stopped (`emails_stopped`; chat part C6) a line under the
+ *   heading says so, with the button that turns them back on (`StoppedEmails`); below `lg` it hides
+ *   while a thread shows, as the heading does.
+ * - After "Mark as unread" the conversation's row in the list is unread at once, also one on a page
+ *   that "Load more" brought, which the visit to the list does not read again.
  */
 type Props = InertiaProps<{
   filter: InboxFilter
@@ -36,6 +43,7 @@ type Props = InertiaProps<{
   next_cursor: string | null
   conversation: ShopConversation | null
   messages: { items: ChatMessage[]; next_cursor: string | null } | null
+  emails_stopped: boolean
 }>
 
 export default function SellerMessages({
@@ -44,9 +52,20 @@ export default function SellerMessages({
   next_cursor: next,
   conversation,
   messages,
+  emails_stopped: emailsStopped,
   current_shop: current,
   chat,
 }: Props) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  // The row that "Mark as unread" was answered for; the next one the props bring speaks for itself.
+  const [markedUnread, setMarkedUnread] = useState<ShopConversation | null>(null)
+  const openRow = useMemo(
+    () =>
+      conversation !== null && conversation === markedUnread
+        ? { ...conversation, unread: true }
+        : conversation,
+    [conversation, markedUnread]
+  )
   if (!current) return null
   // The server gives both or neither: a conversation and its newest messages.
   const thread = conversation !== null && messages !== null ? { conversation, messages } : null
@@ -56,6 +75,7 @@ export default function SellerMessages({
       <Head title={t('seller.messages.page_title', { name: current.name })} />
       <div className="flex h-full min-h-80 flex-col gap-3">
         <h1
+          ref={heading}
           tabIndex={-1}
           className={cn(
             'font-heading shrink-0 text-2xl font-semibold tracking-tight outline-none md:text-3xl',
@@ -64,6 +84,13 @@ export default function SellerMessages({
         >
           {t('seller.messages.heading')}
         </h1>
+        {emailsStopped && chat.enabled ? (
+          <StoppedEmails
+            shopSlug={current.slug}
+            heading={heading}
+            className={cn(open && 'max-lg:hidden')}
+          />
+        ) : null}
         <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-lg border lg:grid-cols-[20rem_minmax(0,1fr)]">
           <InboxList
             key={filter}
@@ -71,7 +98,7 @@ export default function SellerMessages({
             filter={filter}
             conversations={conversations}
             next={next}
-            openRow={thread === null ? null : thread.conversation}
+            openRow={openRow}
             unread={chat.shop_unread ?? 0}
             className={cn('lg:border-r', open && 'max-lg:hidden')}
           />
@@ -84,6 +111,7 @@ export default function SellerMessages({
               filter={filter}
               conversation={thread.conversation}
               messages={thread.messages}
+              onMarkedUnread={() => setMarkedUnread(thread.conversation)}
             />
           ) : (
             <ThreadPlaceholder className="max-lg:hidden" />

@@ -146,6 +146,18 @@ test.group('T-UI-075 the steps and where Back leads', () => {
     }
   })
 
+  test('T-UI-075 "Get a code" with a chat open is step 3 from the question: Back and Escape lead back to the chat', ({
+    assert,
+  }) => {
+    // The same event as "Continue that chat" (chat part C6): one step back is the chat again.
+    assert.equal(stepOf([{ type: 'continue' }]), 'email')
+    assert.equal(stepOf([{ type: 'continue' }, { type: 'back' }]), 'question')
+    assert.equal(
+      stepOf([{ type: 'continue' }, { type: 'asked' }, { type: 'back' }, { type: 'back' }]),
+      'question'
+    )
+  })
+
   test('T-UI-075 "Continue that chat" waits for the answer of a request, as Back does', ({
     assert,
   }) => {
@@ -628,6 +640,10 @@ test.group('T-UI-075 what each answer means in a guest window', () => {
     { call: 'verify_code', problem: refusal('RATE_LIMITED'), expected: 'wait' },
     { call: 'send', problem: refusal('INTERNAL'), expected: 'retry' },
     { call: 'start_guest', problem: refusal('INTERNAL'), expected: 'retry' },
+    // A side has blocked the chat.
+    { call: 'send', problem: refusal('CHAT_BLOCKED'), expected: 'blocked' },
+    { call: 'start', problem: refusal('CHAT_BLOCKED'), expected: 'blocked' },
+    { call: 'start_guest', problem: refusal('CHAT_BLOCKED'), expected: 'blocked' },
   ]
 
   test('T-UI-075 a {call} answered {label} means {expected}')
@@ -767,6 +783,14 @@ test.group('T-UI-075 what a refused start or send shows, and when the window say
     assert.deepEqual(shows('start_guest', 'fields'), { ...nothing, fields: true })
     assert.deepEqual(shows('start_guest', 'wait'), nothing)
     assert.deepEqual(shows('send', 'wait'), nothing)
+  })
+
+  test('T-UI-075 a block shows nothing by itself: its note comes with the chat that is open', ({
+    assert,
+  }) => {
+    for (const call of ['start_guest', 'start', 'send'] as const) {
+      assert.deepEqual(shows(call, 'blocked'), nothing, call)
+    }
   })
 
   test('T-UI-075 paused, a shop that stopped, an order and a product off sale take the composer place at the question', ({
@@ -963,6 +987,7 @@ test.group('T-UI-075 one press of a button', () => {
       'start_guest',
       'start',
       'send',
+      'menu',
       'request_code',
       'verify_code',
     ] as GuestWrite[]) {
@@ -993,10 +1018,10 @@ test.group('T-UI-075 one press of a button', () => {
     assert.isFalse(other.trail.cookies)
   })
 
-  test('T-UI-075 on a send, a start without `guest` and a try of a code a 401 keeps its own meaning, also after a 403', async ({
+  test('T-UI-075 on a send, a call of the ⋮ menu, a start without `guest` and a try of a code a 401 keeps its own meaning, also after a 403', async ({
     assert,
   }) => {
-    for (const call of ['send', 'start', 'verify_code'] as WindowWrite[]) {
+    for (const call of ['send', 'menu', 'start', 'verify_code'] as WindowWrite[]) {
       // At once: not sent again.
       const at = await press(call, [unauthenticated, 'ok'])
       assert.equal(at.log.sends, 1, call)
@@ -1052,7 +1077,14 @@ test.group('T-UI-075 one press of a button', () => {
       'offline',
       'ok',
     ]
-    const calls: GuestWrite[] = ['start_guest', 'start', 'send', 'request_code', 'verify_code']
+    const calls: GuestWrite[] = [
+      'start_guest',
+      'start',
+      'send',
+      'menu',
+      'request_code',
+      'verify_code',
+    ]
     let presses = 0
     for (const call of calls) {
       for (const first of answers) {
@@ -1569,6 +1601,9 @@ const withoutComments = (source: string) =>
 
 const read = (path: string) => withoutComments(readFileSync(root + path, 'utf8'))
 const readShared = (path: string) => withoutComments(readFileSync(shared + path, 'utf8'))
+// The window's one hook in its two files: what it reads, and what it writes (`useChatSend`).
+const windowHook = () =>
+  `${read('hooks/use_chat_conversation.ts')}\n${read('hooks/use_chat_send.ts')}`
 const chatCatalog = () =>
   JSON.parse(readFileSync(`${lang}chat.json`, 'utf8')) as Record<string, string>
 
@@ -1777,10 +1812,19 @@ test.group('T-UI-075 the wiring of the steps', () => {
     assert.include(chatWindow, 'composer: !rowGone')
   })
 
+  test('T-UI-075 only the reads set which chat is open: the writing half looks at it and never sets it', ({
+    assert,
+  }) => {
+    const sets = /\b(openId|session|seenRows|marked|caughtUp|reading|heldIds)\.current\s*=(?!=)/
+    assert.match(read('hooks/use_chat_conversation.ts'), sets)
+    assert.notMatch(read('hooks/use_chat_send.ts'), sets)
+    assert.notMatch(read('hooks/use_chat_menu.ts'), sets)
+  })
+
   test('T-UI-075 the hook follows no channel before a conversation exists, nor once it is gone', ({
     assert,
   }) => {
-    const hook = read('hooks/use_chat_conversation.ts')
+    const hook = windowHook()
     assert.match(hook, /conversationId === null \|\| phase === 'signed_out'\s*\? null/)
     assert.include(hook, "following: phase !== 'signed_out' && conversationId !== null")
     // A chat that is gone drops its conversation, so the channel and the timer let go.
@@ -1796,7 +1840,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
   test('T-UI-075 a notice says whether its list was on the screen: a dropped chat had one, a read that finds none had not', ({
     assert,
   }) => {
-    const hook = read('hooks/use_chat_conversation.ts')
+    const hook = windowHook()
     // `dropChat` asks before it lets go of the conversation, and tells it with the notice.
     assert.match(
       hook,
@@ -1810,7 +1854,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
   test('T-UI-075 a guest window with a conversation reads it when its tab is shown, whatever its channel', ({
     assert,
   }) => {
-    const hook = read('hooks/use_chat_conversation.ts')
+    const hook = windowHook()
     // A listener of its own: `useLiveChannel` reads on `visibilitychange` in the state `failed` only.
     assert.include(hook, 'wasVisible')
     assert.match(
@@ -1832,10 +1876,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
     const steps = read('hooks/use_guest_steps.ts')
     assert.include(steps, 'escapeTakenByStep(')
     assert.match(steps, /go\(\{ type: 'back', busy \}\)/)
-    assert.include(
-      read('hooks/use_chat_conversation.ts'),
-      'useGuestSteps(mutation.pending || codeBusy)'
-    )
+    assert.include(windowHook(), 'useGuestSteps(mutation.pending || codeBusy || opening)')
     // "Back" and "Continue that chat" are `aria-disabled` while a request runs, as the buttons with a wait are.
     const links = read('components/chat/guest_links.tsx')
     assert.equal(links.match(/aria-disabled=\{busy \|\| undefined\}/g)?.length, 2)
@@ -1858,10 +1899,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
     assert.equal(cont.match(/useApiMutation\(\{ signInOnUnauthenticated: false \}\)/g)?.length, 2)
     assert.include(cont, 'ask.run(pressed.run)')
     assert.include(cont, 'open.run(pressed.run)')
-    assert.include(
-      read('hooks/use_chat_conversation.ts'),
-      'useApiMutation({ signInOnUnauthenticated: false })'
-    )
+    assert.include(windowHook(), 'useApiMutation({ signInOnUnauthenticated: false })')
     // "I already have a code" sends nothing, so it waits for no 429, and stays usable during one.
     assert.match(
       cont,
@@ -1873,7 +1911,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
   test('T-UI-075 the press that repeats a request is inside the send the mutation is given', ({
     assert,
   }) => {
-    const hook = read('hooks/use_chat_conversation.ts')
+    const hook = windowHook()
     assert.equal(hook.match(/mutation\.run\(pressed \? pressed\.run : request\)/g)?.length, 2)
     assert.include(hook, "guestPress({ call: 'send'")
     assert.match(hook, /const call: GuestWrite = details === null \? 'start' : 'start_guest'/)
@@ -1906,7 +1944,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
     assert.include(chatWindow, "import { announce } from '~/lib/announce'")
     // So that the same notice twice in a row is a new one: a code starts from no notice.
     assert.match(
-      read('hooks/use_chat_conversation.ts'),
+      windowHook(),
       /codeVerified\.current = true\s*setNotice\(null\)\s*setPhase\('loading'\)/
     )
   })
@@ -1935,14 +1973,14 @@ test.group('T-UI-075 the wiring of the steps', () => {
   }) => {
     const chatWindow = read('components/chat/chat_window.tsx')
     assert.include(chatWindow, "t('chat.guest.not_for_sale', { shop })")
-    assert.include(chatWindow, "if (closed === 'order_lost') return t('chat.guest.order_lost')")
+    assert.include(chatWindow, "if (note === 'order_lost') return t('chat.guest.order_lost')")
     // The link is the note's child, and no block of the window's own stands in for the composer:
     // the composer is what moves the focus to its note when it replaced the field (`noteTakesFocus`).
-    assert.include(
+    assert.match(
       chatWindow,
-      "noteExtra={chat.closed === 'order_lost' ? <TrackLink onFollow={onFollow} /> : undefined}"
+      /noteExtra=\{\s*chat\.note === 'order_lost' \? \(\s*<TrackLink onFollow=\{onFollow\} \/>\s*\) :/
     )
-    assert.notMatch(chatWindow, /chat\.closed === 'order_lost' \? \(/)
+    assert.lengthOf(chatWindow.match(/=== 'order_lost'/g) ?? [], 2)
     assert.equal(chatWindow.match(/<Composer\b/g)?.length, 1)
     assert.match(read('components/chat/composer.tsx'), /<\/p>\s*\{noteExtra\}/)
   })
@@ -1950,7 +1988,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
   test('T-UI-075 in a signed-in customer window, `required` on `guest` reads as signed out', ({
     assert,
   }) => {
-    const hook = read('hooks/use_chat_conversation.ts')
+    const hook = windowHook()
     assert.match(
       hook,
       /call === 'start' && requiresGuest\(outcome\.problem\)\) \{\s*setPhase\('signed_out'\)/
@@ -1962,7 +2000,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
   test('T-UI-075 the first list answers before anything can be sent, for a guest too', ({
     assert,
   }) => {
-    const hook = read('hooks/use_chat_conversation.ts')
+    const hook = windowHook()
     // The window starts loading whoever the customer is; the composer shows once it has answered.
     assert.include(hook, "useState<ChatPhase>('loading')")
     assert.notInclude(hook, "signedIn ? 'loading' : 'signed_out'")
@@ -1988,7 +2026,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
     assert.include(launcher, 'onAmend={amend}')
     assert.notInclude(launcher, 'heldAfter')
     assert.include(read('components/chat/chat_window.tsx'), 'heldAfter(current, change)')
-    const hook = read('hooks/use_chat_conversation.ts')
+    const hook = windowHook()
     // A message that is written tells it, whatever the window is by then; a start that is answered too.
     assert.equal(hook.match(/onChange\(\{\s*kind: 'sent'/g)?.length, 2)
     assert.equal(hook.match(/onChange\(\{\s*kind: 'answered'/g)?.length, 1)
@@ -2015,7 +2053,8 @@ test.group('T-UI-075 the wiring of the steps', () => {
       read('components/chat/chat_launcher.tsx'),
       read('components/chat/close_chats_dialog.tsx'),
       read('pages/storefront/messages.tsx'),
-      read('hooks/use_chat_conversation.ts'),
+      read('hooks/use_guest_messages.ts'),
+      windowHook(),
       read('hooks/use_guest_steps.ts'),
       read('lib/guest_press.ts'),
       read('lib/chat_calls.ts'),
@@ -2044,7 +2083,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
   test('T-UI-075 a late answer is for the chat it was asked for: reads, a send, a mark, earlier messages', ({
     assert,
   }) => {
-    const hook = read('hooks/use_chat_conversation.ts')
+    const hook = windowHook()
     // The four reads and the two writes check that the chat is still the one open.
     assert.isAtLeast(hook.match(/stillOpen\(openId\.current, /g)?.length ?? 0, 6)
     // Reads on their way belong to their chat: a new chat has fresh flags, so its first read is made.
@@ -2064,8 +2103,12 @@ test.group('T-UI-075 the wiring of the steps', () => {
   test('T-UI-075 from a row, a right code opens the shop newest chat, and counts only a chat that was not there before', ({
     assert,
   }) => {
-    const hook = read('hooks/use_chat_conversation.ts')
-    assert.match(hook, /conversationToOpen\(\{\s*knownId,\s*afterCode: codeVerified\.current,/)
+    const hook = windowHook()
+    // A chat that was open when the code was entered is asked for first (chat part C6).
+    assert.match(
+      hook,
+      /conversationToOpen\(\{\s*knownId: openBeforeCode\.current \?\? knownId,\s*afterCode: codeVerified\.current,/
+    )
     assert.include(hook, 'newChatThere({')
     assert.include(hook, 'before: [...seenRows.current]')
     // What the code found is told even when it found nothing, and a retried read tells it as well.
@@ -2085,10 +2128,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
     assert.equal(cont.match(/setFailure\(null\)/g)?.length, 2)
     // "Send a new code" empties the status line before it asks, so a new answer is read again.
     assert.match(cont, /setSentAgain\(false\)\s*const answer = await requestCode\(email\)/)
-    assert.include(
-      read('hooks/use_chat_conversation.ts'),
-      'useStepFailure<StartFailure>(guest.step)'
-    )
+    assert.include(windowHook(), 'useStepFailure<StartFailure>(guest.step)')
     // The state is adjusted while rendering, not in an effect.
     assert.match(read('hooks/use_guest_steps.ts'), /if \(seen !== step\) \{\s*setSeen\(step\)/)
   })
@@ -2096,7 +2136,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
   test('T-UI-075 no answer is read the same for a start with `guest` and for a try of a code', ({
     assert,
   }) => {
-    assert.include(read('hooks/use_chat_conversation.ts'), "gotNoAnswer(problem ?? 'offline')")
+    assert.include(windowHook(), "gotNoAnswer(problem ?? 'offline')")
     assert.include(
       read('components/chat/continue_chat.tsx'),
       "'offline' in outcome || gotNoAnswer(outcome.problem)"
@@ -2106,7 +2146,7 @@ test.group('T-UI-075 the wiring of the steps', () => {
   test('T-UI-075 what a refused start shows is decided by `guestShows`, and the calls are in `chat_calls.ts`', ({
     assert,
   }) => {
-    const hook = read('hooks/use_chat_conversation.ts')
+    const hook = windowHook()
     assert.include(hook, 'guestShows({ call, answer, lostNotice })')
     assert.notMatch(hook, /meaning === '(order_lost|not_for_sale|shop_inactive|details)'/)
     assert.include(hook, "from '~/lib/chat_calls'")
@@ -2151,7 +2191,7 @@ test.group('T-UI-075 the wiring of the guest’s close', () => {
     // No `cookies` message in the dialog: it has none of the window's words for it.
     assert.notInclude(read('components/chat/close_chats_dialog.tsx'), 'chat.guest.cookies')
     // The page and the window share `stepsAfter`, so Back leads the same way.
-    assert.include(read('pages/storefront/messages.tsx'), 'useReducer(stepsAfter, FIRST_STEPS)')
+    assert.include(read('hooks/use_guest_messages.ts'), 'useReducer(stepsAfter, FIRST_STEPS)')
     assert.include(read('hooks/use_guest_steps.ts'), 'useReducer(stepsAfter, FIRST_STEPS)')
   })
 })

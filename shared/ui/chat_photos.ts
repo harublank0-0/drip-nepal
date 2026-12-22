@@ -1,4 +1,5 @@
 import { CHAT_PHOTO_LIMITS, PHOTO_UPLOAD } from '../constants/limits.js'
+import { blockedBy, type BlockedBy } from './chat_block.js'
 import { messageLength } from './chat_thread.js'
 import type { GuestStep, HeldPhoto, Refusal } from './guest_chat.js'
 import type { ShrinkFailure, ShrunkBlob } from './photo_shrink.js'
@@ -161,6 +162,7 @@ export type PhotoAnswer = 'offline' | PhotoProblem
  *   send's 401 does;
  * - `drop_chat`: a 401 or a 404 to a guest: the chat is not open in this browser any more;
  * - `shop_inactive`: 403 `SHOP_NOT_ACTIVE`, as a send's;
+ * - `blocked`: 403 `CHAT_BLOCKED`, as a send's, with the side that it names;
  * - `wait`: a 429 (`chat_photo`, `chat_photo_guest`, or the general limit): this photo's next call
  *   waits `seconds` and the photo is not failed, and it is still attached and not ready;
  * - `failed`: only this photo is not added, for `reason`;
@@ -168,13 +170,15 @@ export type PhotoAnswer = 'offline' | PhotoProblem
  *   lost, so the photo is checked as if it had been answered;
  * - `again`: the check got no answer, or a server error, which asks again at the next tick; the
  *   server errors are counted, `counted`, and the third fails the photo (`POLL_SERVER_ERRORS`).
- * The window or the page acts on `signed_out`, `drop_chat` and `shop_inactive`; the photo itself fails
- * as the default for them (`photosAfter`), so no photo waits for an answer that will not come.
+ * The window or the page acts on `signed_out`, `drop_chat`, `shop_inactive` and `blocked`; the photo
+ * itself fails as the default for them (`photosAfter`), so no photo waits for an answer that will not
+ * come.
  */
 export type PhotoMeaning =
   | { kind: 'signed_out' }
   | { kind: 'drop_chat' }
   | { kind: 'shop_inactive' }
+  | { kind: 'blocked'; by: BlockedBy }
   | { kind: 'wait'; seconds: number }
   | { kind: 'failed'; reason: 'upload_failed' | 'no_connection' | 'busy' | 'too_large' }
   | { kind: 'keep_checking' }
@@ -207,6 +211,8 @@ export function photoRefusal(input: {
   if (answer.status === 413 || answer.code === 'PAYLOAD_TOO_LARGE') {
     return { kind: 'failed', reason: 'too_large' }
   }
+  const by = blockedBy(answer)
+  if (by !== null) return { kind: 'blocked', by }
   switch (answer.code) {
     case 'UNAUTHENTICATED':
       return guest ? { kind: 'drop_chat' } : { kind: 'signed_out' }
@@ -409,6 +415,7 @@ function meant(photo: Photo, call: PhotoCall, meaning: PhotoMeaning, now: number
     case 'signed_out':
     case 'drop_chat':
     case 'shop_inactive':
+    case 'blocked':
       // The window or the page deals with these (a note, the sign-in, the chat dropped), and the photo
       // is not added: a status that no event can leave would hold Send until it was removed, so it
       // fails as the default and can be tried again, or removed, once the note is over.

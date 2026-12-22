@@ -93,6 +93,7 @@ function harness(options: { guest?: boolean; held?: readonly HeldPhoto[]; open?:
   const asked: string[] = []
   const signedOut: string[] = []
   const inactive: string[] = []
+  const blocked: [string, string][] = []
   const lost: string[] = []
 
   const sleep = (ms: number, signal: AbortSignal) =>
@@ -176,6 +177,9 @@ function harness(options: { guest?: boolean; held?: readonly HeldPhoto[]; open?:
     },
     onShopInactive: (id) => {
       inactive.push(id)
+    },
+    onBlocked: (id, by) => {
+      blocked.push([id, by])
     },
     onLost: (id) => {
       lost.push(id)
@@ -269,6 +273,7 @@ function harness(options: { guest?: boolean; held?: readonly HeldPhoto[]; open?:
     asked,
     signedOut,
     inactive,
+    blocked,
     lost,
     now: () => clock,
     flush,
@@ -553,6 +558,26 @@ test.group('T-UI-078 the photo driver: one at a time, and what stops', () => {
     s.driver.remove(s.keyOf(0))
     await s.flush()
     assert.lengthOf(s.creates, 2)
+  })
+
+  test('T-UI-078 a block that refuses a photo’s call is told with its chat and its side, and stops the queue', async ({
+    assert,
+  }) => {
+    for (const by of ['customer', 'shop']) {
+      const h = harness({ guest: by === 'shop' })
+      h.driver.choose([file('a'), file('b')])
+      await h.flush()
+      h.creates[0].answer(refused({ code: 'CHAT_BLOCKED', status: 403, blocked_by: by }))
+      await h.advance(10_000)
+      assert.deepEqual(h.blocked, [[CONVERSATION, by]])
+      assert.deepEqual(h.kinds(), ['failed', 'waiting'])
+      assert.deepEqual(h.reasons(), ['upload_failed', null])
+      assert.lengthOf(h.creates, 1, 'no create goes to the block again')
+      // Once the block is lifted, "Try again" moves the queue on.
+      h.driver.retry(h.keyOf(0))
+      await h.flush()
+      assert.lengthOf(h.creates, 2)
+    }
   })
 
   test('T-UI-078 a guest’s 401 or 404 on a photo’s call drops the chat it was made for, named by its ID', async ({

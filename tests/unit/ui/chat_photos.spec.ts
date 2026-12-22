@@ -569,6 +569,24 @@ test.group('T-UI-078 what a refusal of a photo call means', () => {
     }
   })
 
+  test('T-UI-078 a block is the note of a send, with the side that the refusal names', ({
+    assert,
+  }) => {
+    for (const call of CALLS) {
+      for (const guest of [false, true]) {
+        const blocked = (by?: string) =>
+          photoRefusal({
+            call,
+            answer: problem('CHAT_BLOCKED', 403, { blocked_by: by }),
+            guest,
+          })
+        assert.deepEqual(blocked('customer'), { kind: 'blocked', by: 'customer' })
+        assert.deepEqual(blocked('shop'), { kind: 'blocked', by: 'shop' })
+        assert.deepEqual(blocked(), { kind: 'blocked', by: 'shop' })
+      }
+    }
+  })
+
   test('T-UI-078 a 429 waits as long as Retry-After says, and fails nothing', ({ assert }) => {
     for (const call of CALLS) {
       const wait = (extra: Partial<PhotoProblem>) =>
@@ -837,6 +855,24 @@ test.group('T-UI-078 what a refusal of a photo call means', () => {
     assert.isNull(at(again, 'a')?.photoId)
   })
 
+  test('T-UI-078 a 403 CHAT_BLOCKED on the call for an address fails that photo alone, and the ready ones are kept for after the block', ({
+    assert,
+  }) => {
+    const state = run(opened(), chosen('a', 'b'), ...toWaiting('a'), ...toReady('b'), {
+      type: 'started',
+      key: 'a',
+    })
+    const answer = problem('CHAT_BLOCKED', 403, { blocked_by: 'shop' })
+    const refused = photosAfter(state, refuse('a', 'create', answer))
+    assert.deepEqual(at(refused, 'a')?.status, {
+      kind: 'failed',
+      reason: 'upload_failed',
+      text: null,
+    })
+    assert.isTrue(canRetry(refused.photos[0]))
+    assert.equal(kindOf(refused, 'b'), 'ready')
+  })
+
   test('T-UI-078 a 401 fails the photo too, to a signed-in caller, the seller and a guest, on every call', ({
     assert,
   }) => {
@@ -870,6 +906,7 @@ test.group('T-UI-078 what a refusal of a photo call means', () => {
       ['offline', 'offline'],
       ['401', problem('UNAUTHENTICATED', 401)],
       ['403 SHOP_NOT_ACTIVE', problem('SHOP_NOT_ACTIVE', 403)],
+      ['403 CHAT_BLOCKED', problem('CHAT_BLOCKED', 403, { blocked_by: 'customer' })],
       ['403 FORBIDDEN', problem('FORBIDDEN', 403)],
       ['403 ACCOUNT_SUSPENDED', problem('ACCOUNT_SUSPENDED', 403)],
       ['404', problem('NOT_FOUND', 404)],

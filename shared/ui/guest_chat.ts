@@ -15,8 +15,9 @@ import {
  * window", §4.3 `GuestDetails`, `ContinueChat`; docs/09 §13.12 rule 14; chat part C3; T-UI-075):
  * the steps and where Back leads, what each keeps, what each answer means in a guest's window,
  * how often one press may send, and the checks of a name, an email and a code. The components
- * and hooks (`inertia/components/chat/`, `use_guest_steps.ts`, `use_chat_conversation.ts`) only
- * draw and send what these say. Nothing here reads the page, the network or the clock.
+ * and hooks (`inertia/components/chat/`, `use_guest_steps.ts`, `use_chat_conversation.ts`,
+ * `use_chat_send.ts`, `use_chat_menu.ts`, `use_guest_messages.ts`) only draw and send what these
+ * say. Nothing here reads the page, the network or the clock.
  */
 
 // ---- the steps -----------------------------------------------------------------------------
@@ -399,6 +400,9 @@ export function guestShows(input: {
     case 'wait':
       // Says how long by itself (`retryIn`).
       return NOTHING
+    case 'blocked':
+      // The note depends on whose block it is and on the chat that is open: the window's reads show it.
+      return NOTHING
     default:
       return failed
   }
@@ -454,6 +458,7 @@ export type GuestCall = 'first_list' | 'read' | 'mark' | WindowWrite
  * - `email_step`: a 401 to a try of a code, back to step 3;
  * - `wait`: 429, which the button's own wait shows;
  * - `paused`, `shop_inactive`, `order_lost`: the states that replace the composer;
+ * - `blocked`: 403 `CHAT_BLOCKED`, a side has blocked the chat;
  * - `retry`: anything else, which a person may try again.
  */
 export type GuestMeaning =
@@ -469,6 +474,7 @@ export type GuestMeaning =
   | 'paused'
   | 'shop_inactive'
   | 'order_lost'
+  | 'blocked'
   | 'retry'
 
 // A problem as far as these rules read it; `Problem` of `shared/api/problem.ts` fits.
@@ -476,6 +482,8 @@ export type Refusal = {
   code: string
   status?: number
   errors?: readonly { field: string | null; code: string }[]
+  // The side that a 403 `CHAT_BLOCKED` names (`blockedBy` of `chat_block.ts`).
+  blocked_by?: unknown
 }
 
 /*
@@ -538,6 +546,8 @@ export function guestMeaning(
       return 'paused'
     case 'SHOP_NOT_ACTIVE':
       return 'shop_inactive'
+    case 'CHAT_BLOCKED':
+      return 'blocked'
     case 'UNAUTHENTICATED':
       if (call === 'first_list') return 'no_chats'
       if (call === 'verify_code') return 'email_step'
@@ -603,9 +613,9 @@ export function readsBeforeNo(input: {
 
 /*
  * The writes of a guest's window that go through a press. `start_guest` is a start with `guest`;
- * `start` one without it.
+ * `start` one without it; `menu` is a call of the ⋮ menu, a write into the open chat as `send` is.
  */
-export type WindowWrite = 'start_guest' | 'start' | 'send' | 'request_code' | 'verify_code'
+export type WindowWrite = 'start_guest' | 'start' | 'send' | 'menu' | 'request_code' | 'verify_code'
 
 /*
  * What a press can send: the writes of the window, and `open_link`, the press on the page of a
@@ -647,8 +657,9 @@ export type PressTrail = { sends: number; cookies: boolean }
  *   brings a fresh token, and the same request goes again. When that read fails, the 403 is
  *   given back, and it means "Not sent. Try again";
  * - the repeat refused again: the error is given back, and `trail.cookies` is set only for the
- *   calls above, when both refusals were a 401 or a 403 `FORBIDDEN`. On a send, a read mark, a
- *   start without `guest` and a try of a code a 401 keeps its own meaning, after a 403 too.
+ *   calls above, when both refusals were a 401 or a 403 `FORBIDDEN`. On a send, a call of the ⋮
+ *   menu, a read mark, a start without `guest` and a try of a code a 401 keeps its own meaning,
+ *   after a 403 too.
  * - a 429 to a start with `guest` that was sent before and got no answer (`unanswered`): the first
  *   one may have made the chat and used the point, so it goes again after 5 seconds, three times
  *   at most, and then the 429 is given back for its wait to show.

@@ -1144,6 +1144,12 @@ const read = (path: string) => readFile(app.makePath(path), 'utf8')
 const code = (source: string) =>
   source.replaceAll(/\/\*[\s\S]*?\*\//g, '').replaceAll(/^\s*\/\/.*$/gm, '')
 
+// The guest's page in its two files: what it draws, and what its hook holds and does.
+const guestPage = async () => {
+  const drawn = code(await read('inertia/pages/storefront/messages.tsx'))
+  return `${drawn}\n${code(await read('inertia/hooks/use_guest_messages.ts'))}`
+}
+
 test.group('T-SHOP-016 what the Messages page’s sources say', () => {
   test('T-SHOP-016 the page follows no live channel, and no storefront file but the chat window imports the live client (docs/09 §13.12 rule 1)', async ({
     assert,
@@ -1151,6 +1157,7 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
     for (const path of [
       'inertia/pages/account/messages.tsx',
       'inertia/pages/storefront/messages.tsx',
+      'inertia/hooks/use_guest_messages.ts',
       'inertia/components/chat/conversation_list.tsx',
       'inertia/components/chat/close_chats_dialog.tsx',
       'inertia/hooks/use_list_refresh.ts',
@@ -1190,6 +1197,7 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
     for (const path of [
       'inertia/pages/account/messages.tsx',
       'inertia/pages/storefront/messages.tsx',
+      'inertia/hooks/use_guest_messages.ts',
       'inertia/components/chat/conversation_list.tsx',
     ]) {
       assert.notMatch(code(await read(path)), /shop\.url/, path)
@@ -1241,7 +1249,7 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
   test('T-UI-012 the guest’s page loads the steps and the confirmation on a press, before it renders them, and imports no dialog, no form library and none of the steps statically', async ({
     assert,
   }) => {
-    const page = code(await read('inertia/pages/storefront/messages.tsx'))
+    const page = await guestPage()
     // Imports of the page that are not types: none of them is a step, a dialog or the form library.
     assert.notMatch(
       page,
@@ -1287,7 +1295,7 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
   test('T-SHOP-016 the guest’s page reads through the refresher after a code and after a close, and compares a try that got no answer with the chats it listed when the steps opened', async ({
     assert,
   }) => {
-    const page = code(await read('inertia/pages/storefront/messages.tsx'))
+    const page = await guestPage()
     // The steps are the window's rules over one reducer; `question` is closed here.
     assert.include(page, 'useReducer(stepsAfter, FIRST_STEPS)')
     assert.include(page, "place={{ where: 'messages' }}")
@@ -1370,7 +1378,7 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
   test('T-SHOP-016 a page that closed the chats shows none until a read that started after the close has succeeded, and the line above the list goes with a list it does not describe', async ({
     assert,
   }) => {
-    const page = code(await read('inertia/pages/storefront/messages.tsx'))
+    const page = await guestPage()
     // Nothing of the chats is drawn while forgotten: no rows, no intro, no close button, no next page.
     assert.include(page, 'const forgot = forgotten !== null')
     assert.include(page, 'const listed = forgot ? [] : conversations')

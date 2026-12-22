@@ -5,8 +5,10 @@ import app from '@adonisjs/core/services/app'
 import { MessageBuilder } from '@adonisjs/core/helpers'
 import router from '@adonisjs/core/services/router'
 import db from '@adonisjs/lucid/services/db'
+import { hmacKeys } from '#config/crypto'
 import User from '#models/user'
 import { startSession, SESSION_KEYS } from '#controllers/support/session'
+import { signStopLink } from '#modules/messaging/queries'
 import { resetChatEnabledCache } from '#modules/platform/settings'
 import { INBOX_COMPONENT, INBOX_PROPS, reloadProps } from '#shared/ui/inbox'
 import { testBrowser } from '#tests/support/browser'
@@ -51,6 +53,11 @@ import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
  *   {id}/photos/{photoId}/thumb` and `/full`) and its size and nothing of storage, and a message's
  *   `photo_count`; the list props, `conversations` and the open `conversation`, carry
  *   `last_message_photo_count` beside a null `last_message_preview` for a message of photos alone.
+ * - T-SHOP-017, `emails_stopped` (chat part C6): whether this shop's chat emails are stopped, by the
+ *   switch inside chat or the link in an email, false for a shop that never stopped them and while chat
+ *   is off, never another shop's, the same with and without a conversation ID, brought again by the
+ *   page's reload, and a prop of no other page; and the list's rows and the open conversation's say
+ *   which side has blocked the chat.
  * - T-SHOP-017, who: the owner, a manager and an order fulfiller open it, a catalog
  *   editor and a viewer get the 403 page of the order pages, and the page follows the `messages_view`
  *   gate (`suspended` and the owner's `pending_review` and `rejected` open, `closed` is 403). While
@@ -296,6 +303,7 @@ test.group('T-SHOP-017 the seller Messages page', (group) => {
       next_cursor: api.body.meta.next_cursor,
       conversation: null,
       messages: null,
+      emails_stopped: false,
     })
     // The shared prop gives the sidebar its count, and the layout the channel to follow.
     assert.deepEqual(view.page?.props.chat, {
@@ -655,6 +663,7 @@ test.group('T-SHOP-017 who may open the seller Messages page', (group) => {
           assert.equal(view.page?.component, baseline.page?.component, path)
           assert.notProperty(view.page!.props, 'conversations', path)
           assert.notProperty(view.page!.props, 'messages', path)
+          assert.notProperty(view.page!.props, 'emails_stopped', path)
         }
       }
       // The shared prop shows the Messages entry exactly where the page opens.
@@ -728,6 +737,147 @@ test.group('T-SHOP-017 who may open the seller Messages page', (group) => {
     )
   })
 })
+
+test.group(
+  'T-SHOP-017 whether the shop’s chat emails are stopped, and who has blocked',
+  (group) => {
+    group.each.setup(chatSwitchedOn)
+
+    const emailsApi = (slug: string) => `${listApi(slug)}/emails`
+    const stoppedOn = async (client: Guest, path: string) => {
+      const view = await html(client, path)
+      if (view.status !== 200) throw new Error(`${path} answered ${view.status}`)
+      return view.page?.props.emails_stopped
+    }
+
+    test('T-SHOP-017 emails_stopped follows the switch, with and without a conversation, and is false before anybody has touched it', async ({
+      assert,
+    }) => {
+      const shop = await createOwnerShop()
+      const owner = await member(shop.ownerId)
+      const chat = await started(shop.shopId, await newCustomerId())
+      const paths = [pageOf(shop.slug), openPage(shop.slug, chat.id)]
+
+      // No row at all, then a row that a check of the emails has made: neither is a stop.
+      assert.isNull(await db.from('shop_chat_emails').where('shop_id', shop.shopId).first())
+      for (const path of paths) assert.strictEqual(await stoppedOn(owner, path), false, path)
+      await db.table('shop_chat_emails').insert({ shop_id: shop.shopId })
+      for (const path of paths) assert.strictEqual(await stoppedOn(owner, path), false, path)
+
+      const stop = await send(owner.browser, 'POST', emailsApi(shop.slug), { stopped: true })
+      assert.equal(stop.status, 200, stop.text)
+      for (const path of paths) assert.strictEqual(await stoppedOn(owner, path), true, path)
+      // Every member who may open the page is told, whoever stopped them.
+      const fulfiller = await member(await addMember(shop.shopId, 'order_fulfiller'))
+      assert.strictEqual(await stoppedOn(fulfiller, pageOf(shop.slug)), true)
+
+      const start = await send(owner.browser, 'POST', emailsApi(shop.slug), { stopped: false })
+      assert.equal(start.status, 200, start.text)
+      for (const path of paths) assert.strictEqual(await stoppedOn(owner, path), false, path)
+    })
+
+    test('T-SHOP-017 the link in the shop’s email sets the same state', async ({ assert }) => {
+      const shop = await createOwnerShop()
+      const owner = await member(shop.ownerId)
+      const token = signStopLink(hmacKeys.chatLink.release(), { side: 'shop', shopId: shop.shopId })
+      const pressed = await send(owner.browser, 'POST', '/api/v1/conversations/emails', {
+        token,
+        stopped: true,
+      })
+      assert.equal(pressed.status, 200, pressed.text)
+      assert.strictEqual(await stoppedOn(owner, pageOf(shop.slug)), true)
+    })
+
+    test('T-SEC-001 another shop’s stop is never this shop’s, in either direction', async ({
+      assert,
+    }) => {
+      const shop = await createOwnerShop()
+      const elsewhere = await createOwnerShop()
+      const owner = await member(shop.ownerId)
+      const other = await member(elsewhere.ownerId)
+      await db
+        .table('shop_chat_emails')
+        .insert({ shop_id: elsewhere.shopId, stopped_at: minutesBack(5) })
+
+      // No row of its own, then a row that says that its emails go.
+      assert.strictEqual(await stoppedOn(owner, pageOf(shop.slug)), false)
+      await db.table('shop_chat_emails').insert({ shop_id: shop.shopId })
+      assert.strictEqual(await stoppedOn(owner, pageOf(shop.slug)), false)
+      assert.strictEqual(await stoppedOn(other, pageOf(elsewhere.slug)), true)
+    })
+
+    test('T-SHOP-017 while chat is off the page does not say that the emails are stopped', async ({
+      assert,
+    }) => {
+      const shop = await createOwnerShop()
+      const owner = await member(shop.ownerId)
+      const chat = await started(shop.shopId, await newCustomerId())
+      await db
+        .table('shop_chat_emails')
+        .insert({ shop_id: shop.shopId, stopped_at: minutesBack(5) })
+      await chatSwitch(false)
+      for (const path of [pageOf(shop.slug), openPage(shop.slug, chat.id)]) {
+        assert.strictEqual(await stoppedOn(owner, path), false, path)
+      }
+    })
+
+    test('T-SHOP-017 the reload of the page’s props brings emails_stopped again, and no other page has it', async ({
+      assert,
+    }) => {
+      const shop = await createOwnerShop()
+      const owner = await member(shop.ownerId)
+      const chat = await started(shop.shopId, await newCustomerId())
+      const path = openPage(shop.slug, chat.id)
+      assert.strictEqual(await stoppedOn(owner, path), false)
+      await db
+        .table('shop_chat_emails')
+        .insert({ shop_id: shop.shopId, stopped_at: minutesBack(1) })
+      const reload = await partialReload(owner.browser, path, { poll: true })
+      assert.equal(reload.status, 200)
+      assert.strictEqual(reload.page.props.emails_stopped, true)
+
+      for (const elsewhere of [
+        `/seller/${shop.slug}`,
+        `/seller/${shop.slug}/orders`,
+        '/messages',
+      ]) {
+        const view = await html(owner, elsewhere)
+        assert.equal(view.status, 200, elsewhere)
+        assert.notProperty(view.page!.props, 'emails_stopped', elsewhere)
+      }
+    })
+
+    test('T-SHOP-017 the list’s row and the open conversation’s say which side has blocked the chat', async ({
+      assert,
+    }) => {
+      const shop = await createOwnerShop()
+      const owner = await member(shop.ownerId)
+      const chat = await started(shop.shopId, await newCustomerId())
+      const blocks = async () => {
+        const view = await html(owner, openPage(shop.slug, chat.id))
+        type Row = { blocked_by_customer: boolean; blocked_by_shop: boolean }
+        const open = view.page?.props.conversation as Row
+        const [listed] = view.page?.props.conversations as Row[]
+        assert.deepEqual(open, listed)
+        return { own: open.blocked_by_shop, other: open.blocked_by_customer }
+      }
+      assert.deepEqual(await blocks(), { own: false, other: false })
+
+      const blockApi = `${listApi(shop.slug)}/${chat.id}/block`
+      const block = await send(owner.browser, 'POST', blockApi)
+      assert.equal(block.status, 204, block.text)
+      assert.deepEqual(await blocks(), { own: true, other: false })
+      await db
+        .from('conversations')
+        .where('id', chat.id)
+        .update({ customer_blocked_at: new Date() })
+      assert.deepEqual(await blocks(), { own: true, other: true })
+      const lifted = await send(owner.browser, 'DELETE', blockApi)
+      assert.equal(lifted.status, 204, lifted.text)
+      assert.deepEqual(await blocks(), { own: false, other: true })
+    })
+  }
+)
 
 test.group('T-SEC-001 the seller Messages page is scoped to its shop', (group) => {
   group.each.setup(chatSwitchedOn)
@@ -857,9 +1007,11 @@ test.group('T-SHOP-017 what the seller Messages page tells and never tells', (gr
       }
       // The name is the first word and the last word's initial.
       assert.include(text, '"Ram T."')
-      for (const key of keysOf(own)) {
+      for (const key of keysOf(own).filter((name) => name !== 'emails_stopped')) {
         assert.notMatch(key, /email|phone|user_id|address|password|author/i, `${path}: ${key}`)
       }
+      // The one name that speaks of emails holds a yes or a no.
+      assert.isBoolean(own.emails_stopped, path)
     }
 
     // The card names its shop order and links the shop's own order page, never a link to a shop page.
@@ -915,7 +1067,7 @@ test.group('T-SHOP-017 what the seller Messages page tells of a guest', (group) 
         assert.notInclude(text, secret, `${path}: ${secret}`)
       }
       assert.notInclude(text, browser.hash.toString('hex'), path)
-      for (const key of keysOf(ownProps(view.page))) {
+      for (const key of keysOf(ownProps(view.page)).filter((name) => name !== 'emails_stopped')) {
         assert.notMatch(
           key,
           /email|phone|user_id|address|author|visitor|verified/i,
@@ -1084,7 +1236,10 @@ test.group('T-SHOP-017 the sources of the seller Messages page', () => {
     'inertia/pages/seller/messages.tsx',
     'inertia/components/seller/inbox_list.tsx',
     'inertia/components/seller/inbox_thread.tsx',
+    'inertia/components/seller/stopped_emails.tsx',
     'inertia/hooks/use_inbox_thread.ts',
+    'inertia/hooks/use_inbox_menu.ts',
+    'inertia/hooks/use_inbox_answer.ts',
   ]
 
   test('T-SHOP-017 the page and its thread follow no live channel: the layout holds the one connection', async ({
@@ -1119,7 +1274,7 @@ test.group('T-SHOP-017 the sources of the seller Messages page', () => {
     assert.include(hook, 'only: reloadProps(current.current)')
     assert.include(hook, "headers: { 'X-Poll': '1' }")
     assert.include(hook, 'async: true')
-    assert.include(hook, 'onFinish: () => done()')
+    assert.match(hook, /onFinish: \(\) => \{[^}]*done\(\)\s*\}/)
     // A visit of the member's own holds the queue, and its end releases it; the layout going stops it.
     assert.match(
       hook,
@@ -1139,11 +1294,12 @@ test.group('T-SHOP-017 the sources of the seller Messages page', () => {
   }) => {
     const hook = code(await read('inertia/hooks/use_inbox_thread.ts'))
     assert.include(hook, "headers: { 'X-Poll': '1' }")
-    assert.include(hook, 'const poll = !opening.current')
-    assert.include(hook, "messageToMark(thread.messages, marked.current, visible, 'customer')")
-    assert.include(hook, 'if (!chatEnabled')
-    // A refused mark is never asked for again: only a network failure resets the message asked for.
-    assert.include(hook, "if ('offline' in outcome)")
+    // Which marks go, and which of them is a poll, is `createReadMarks` (T-UI-082).
+    assert.include(hook, 'useState(createReadMarks)')
+    assert.include(hook, 'markRead(shopSlug, conversationId, messageId, poll)')
+    assert.match(hook, /if \(!chatEnabled \|\| closed === 'paused'\) return\s*readMarks\.look\(/)
+    // A refused mark is never asked for again: only a network failure is `offline`, which is.
+    assert.include(hook, "if ('offline' in outcome) return 'offline'")
   })
 
   test('T-SHOP-017 the layout reads once when its channel first goes live, not again on every visit', async ({
@@ -1189,7 +1345,94 @@ test.group('T-SHOP-017 the sources of the seller Messages page', () => {
     assert.include(row, 'rowTag(row)')
     assert.match(row, /<span\s+aria-hidden="true"\s+className="bg-primary/)
     const page = code(await read('inertia/pages/seller/messages.tsx'))
-    assert.include(page, 'openRow={thread === null ? null : thread.conversation}')
+    assert.include(page, 'openRow={openRow}')
+    // The page's own row, unread from the answer to "Mark as unread" until the props bring another.
+    assert.match(
+      page,
+      /conversation !== null && conversation === markedUnread\s*\? \{ \.\.\.conversation, unread: true \}\s*: conversation/
+    )
+  })
+
+  test('T-UI-082 "Mark as unread" waits for the marks on their way before its call, and visits the list with the filter only after the answer', async ({
+    assert,
+  }) => {
+    const menu = code(await read('inertia/hooks/use_inbox_menu.ts'))
+    assert.match(
+      menu,
+      /await marks\.hold\(\)\s*return client\.request\('markShopConversationUnread', request\)/
+    )
+    // A call that failed lets the marks go on; one that worked does not, whatever the visit does.
+    assert.match(menu, /if \(end === 'failed'\) marks\.release\(\)\s*if \(end !== 'done'\) return/)
+    assert.lengthOf(menu.match(/marks\.release\(\)/g) ?? [], 1)
+    assert.isBelow(menu.indexOf("if (end !== 'done') return"), menu.indexOf('router.get('))
+    assert.lengthOf(menu.match(/router\.(get|visit|reload)\(/g) ?? [], 1)
+    assert.include(menu, "urlFor('seller.messages', { shopSlug })")
+    assert.include(menu, "latest.current.filter === 'unread' ? { filter: 'unread' } : {}")
+  })
+
+  test('T-UI-082 the three calls of the menu share one mutation, apart from the send’s, and an answer for a thread that is gone changes nothing', async ({
+    assert,
+  }) => {
+    const menu = code(await read('inertia/hooks/use_inbox_menu.ts'))
+    assert.lengthOf(menu.match(/useApiMutation\(\)/g) ?? [], 1)
+    for (const operation of [
+      'blockShopConversation',
+      'unblockShopConversation',
+      'markShopConversationUnread',
+    ]) {
+      assert.lengthOf(menu.match(new RegExp(`'${operation}'`, 'g')) ?? [], 1, operation)
+    }
+    assert.include(menu, "if (outcome === null || !mounted.current) return 'skipped'")
+    const page = code(await read('inertia/pages/seller/messages.tsx'))
+    assert.include(page, 'key={thread.conversation.id}')
+  })
+
+  test('T-UI-082 a 403 CHAT_BLOCKED to a send or an upload shows whose block it is, and only "Block" asks first', async ({
+    assert,
+  }) => {
+    const hook = code(await read('inertia/hooks/use_inbox_thread.ts'))
+    assert.match(hook, /failure === 'blocked'\) refusedBy\(blockedBy\(outcome\.problem\)/)
+    assert.include(hook, 'onBlocked: (_id, by) => refusedBy(by)')
+    assert.include(hook, 'answered ?? blocksOf(conversation)')
+    const thread = code(await read('inertia/components/seller/inbox_thread.tsx'))
+    assert.include(thread, 'block: () => ask(true)')
+    assert.include(thread, 'unblock: () => void unblock()')
+    assert.lengthOf(thread.match(/<ConfirmDialog/g) ?? [], 1)
+    assert.include(thread, 'destructive={false}')
+  })
+
+  test('T-UI-082 what an answer said stands until a reload that started after it has ended', async ({
+    assert,
+  }) => {
+    const inbox = code(await read('inertia/hooks/use_shop_inbox.ts'))
+    // Those who wait are taken as a reload starts, so one already on its way never answers them.
+    assert.match(inbox, /reload: \(done\) => \{\s*const told = waiting\.splice\(0\)/)
+    assert.include(inbox, 'if (cancelled) waiting.unshift(...told)')
+    // The page asks for no reload of its own: it goes through the layout's queue.
+    for (const path of PAGE_FILES) assert.notInclude(code(await read(path)), 'router.reload', path)
+    const answer = code(await read('inertia/hooks/use_inbox_answer.ts'))
+    assert.include(answer, 'fresh: !held.reading && props !== held.under')
+    // `show` asks for that reload, and only one that has worked ends the answer by itself.
+    assert.match(answer, /setHeld\(mine\)\s*void readInbox\(\)\.then\(\(read\) =>/)
+    assert.include(answer, 'return read ? null : { ...mine, reading: false, under }')
+  })
+
+  test('T-UI-082 the line about the emails shows only while they are stopped and chat is on, and the page has no way to stop them', async ({
+    assert,
+  }) => {
+    const page = code(await read('inertia/pages/seller/messages.tsx'))
+    assert.match(page, /\{emailsStopped && chat\.enabled \? \(\s*<StoppedEmails/)
+    assert.isBelow(page.indexOf('</h1>'), page.indexOf('<StoppedEmails'))
+    assert.isBelow(page.indexOf('<StoppedEmails'), page.indexOf('<InboxList'))
+    // Below `lg` it goes with the heading while a thread shows.
+    assert.match(page, /<StoppedEmails[^>]*className=\{cn\(open && 'max-lg:hidden'\)\}/)
+    assert.include(
+      code(await read('inertia/components/seller/stopped_emails.tsx')),
+      'body: { stopped: false }'
+    )
+    for (const path of PAGE_FILES) {
+      assert.notInclude(code(await read(path)), 'stopped: true', path)
+    }
   })
 
   test('T-SHOP-017 the row and the thread say "Guest" in words only for is_guest, inside the row’s name, and the thread says "Sent as a guest", no more, only beside a message with written_as_guest', async ({
@@ -1252,8 +1495,12 @@ test.group('T-SHOP-017 the sources of the seller Messages page', () => {
     const controller = code(await read('app/controllers/seller/messaging/messages_controller.ts'))
     assert.include(controller, "assertShopPermission(ctx.shop, 'shop.messages.reply')")
     assert.include(controller, "assertShopGate(ctx.shop, 'messages_view')")
-    // The page reads no chat switch: it opens while chat is off.
-    assert.notInclude(controller, 'chatEnabled')
+    // No chat switch closes the page: it is asked only for the line about the emails.
+    assert.lengthOf(controller.match(/chatEnabled\(\)/g) ?? [], 1)
+    assert.include(
+      controller,
+      'emails_stopped: (await chatEnabled()) && (await shopChatEmailsStopped(ctx.shop.id))'
+    )
     assert.notInclude(controller, 'assertChatOpen')
     // `shop_id` is in the query of every read of the page.
     assert.include(controller, 'shopConversation(ctx.shop.id, conversationId)')
@@ -1274,5 +1521,24 @@ test.group('T-SHOP-017 the sources of the seller Messages page', () => {
     assert.equal(chat['inbox.empty_heading'], 'No messages yet')
     assert.equal(chat['inbox.tag_cart'], 'From the cart')
     assert.equal(chat['inbox.tag_checkout'], 'From checkout')
+    assert.equal(chat['inbox.mark_unread'], 'Mark as unread')
+    assert.equal(chat['inbox.marked_unread'], 'Marked as unread.')
+    assert.equal(chat['inbox.own_block'], 'You blocked {name}. Neither of you can write here.')
+    assert.equal(
+      chat['inbox.other_block'],
+      "{name} has blocked this shop, so you can't write to them."
+    )
+    assert.equal(chat['inbox.unblocked'], 'You unblocked {name}.')
+    assert.equal(chat['inbox.block_title'], 'Block {name}?')
+    assert.equal(
+      chat['inbox.block_body'],
+      "Blocked people can't send this shop messages. You can unblock them later."
+    )
+    assert.equal(
+      chat['inbox.emails_stopped'],
+      'Chat emails are stopped, so nobody gets an email about new messages.'
+    )
+    assert.equal(chat['inbox.emails_on'], 'Chat emails are on again.')
+    assert.equal(chat['emails.start'], 'Turn emails back on')
   })
 })

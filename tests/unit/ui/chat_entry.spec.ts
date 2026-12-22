@@ -309,7 +309,8 @@ test.group('T-UI-072 the wiring of the chat window, its launcher and the live ho
       chatWindow,
       'useChatConversation(entry, { signedIn, held, onHold, onChange, onChats })'
     )
-    const hook = read('hooks/use_chat_conversation.ts')
+    // Its hook is two files: what it reads, and what it writes.
+    const hook = `${read('hooks/use_chat_conversation.ts')}\n${read('hooks/use_chat_send.ts')}`
     assert.lengthOf(hook.match(/onChats\(\)/g) ?? [], 4)
     const sent =
       /onChange\(\{\s*kind: 'sent',\s*attemptId: prepared\.next\.id,\s*sentDraft: prepared\.sentDraft,\s*photoIds: prepared\.photoIds,?\s*\}\)\s*onChats\(\)/g

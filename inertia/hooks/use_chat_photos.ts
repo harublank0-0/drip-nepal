@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import type { BlockedBy } from '@shared/ui/chat_block'
 import {
   POLL_EVERY_MS,
   sendGate,
@@ -25,14 +26,14 @@ import { shrinkPhoto } from '~/lib/shrink_photo'
  * T-UI-078). The photo driver (`shared/ui/photo_driver.ts`) chooses, shrinks, uploads, checks and
  * drops them; this hook only binds it to React and the browser: `shrinkPhoto`, `putPhoto`, the clock,
  * `setTimeout`, object URLs and `announce`, a clock that ticks while the driver asks for it, the
- * driver's start and stop with the component, and the conversation. `useChatConversation` and
- * `useInboxThread` wire it: they give it the side's calls, the open conversation and what the
+ * driver's start and stop with the component, and the conversation. `useChatConversation` (with
+ * `useChatSend` for its sends) and `useInboxThread` wire it: they give it the side's calls, the open conversation and what the
  * launcher held, take its photo IDs into a send, and tell it of a send that worked and of a 422 on
  * `photo_ids` (`refusedBy`).
  *
- * The refusals that the window or the page takes over reach `onSignedOut`, `onShopInactive` and
- * `onLost` with the conversation the refused call was for, so the window can ignore one for a chat
- * that is no longer open (`stillOpen`).
+ * The refusals that the window or the page takes over reach `onSignedOut`, `onShopInactive`,
+ * `onBlocked` and `onLost` with the conversation the refused call was for, so the window can ignore
+ * one for a chat that is no longer open (`stillOpen`).
  *
  * `conversationId` is the conversation the photos belong to, null for none, and undefined while the
  * window does not know it yet (its first read): then nothing changes, and the photos that the
@@ -97,10 +98,12 @@ export function useChatPhotos(input: {
   held?: readonly HeldPhoto[]
   onSignedOut: (conversationId: string) => void
   onShopInactive: (conversationId: string) => void
+  // A side has blocked the chat (403 `CHAT_BLOCKED`), with the side that the refusal names.
+  onBlocked: (conversationId: string, by: BlockedBy) => void
   // A guest's chat is not open in this browser any more (the window's only).
   onLost?: (conversationId: string) => void
 }) {
-  const { calls, conversationId, onSignedOut, onShopInactive, onLost } = input
+  const { calls, conversationId, onSignedOut, onShopInactive, onBlocked, onLost } = input
   const [driver] = useState(() => makeDriver(input.held ?? []))
   const snapshot = useSyncExternalStore(driver.subscribe, driver.snapshot, driver.snapshot)
 
@@ -110,6 +113,7 @@ export function useChatPhotos(input: {
       calls,
       onSignedOut,
       onShopInactive,
+      onBlocked,
       onLost: (id) => onLost?.(id),
     })
   })

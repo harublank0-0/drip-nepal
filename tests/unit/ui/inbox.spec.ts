@@ -1,15 +1,21 @@
 import { test } from '@japa/runner'
+import type { ChatMessage } from '#shared/ui/chat_thread'
 import {
   INBOX_COMPONENT,
   INBOX_PROPS,
+  blocksOf,
+  blocksRefused,
   composerNote,
+  createReadMarks,
   refusalEnds,
   reloadProps,
   rowTag,
+  shopCallShows,
   withFirstPage,
   withMore,
   withOpenRow,
   type ConversationList,
+  type MarkAnswer,
   type ShopConversation,
 } from '#shared/ui/inbox'
 
@@ -34,6 +40,14 @@ import {
  * - `reloadProps`: the props a reload asks for, the shared `chat` on every seller page and, on the
  *   Messages page, the shop's `current_shop` and the page's own.
  * - `composerNote`: what replaces the composer.
+ *
+ * T-UI-082 (docs/08 §3.1 "The ⋮ menu, blocks and emails in chat"; docs/09 §13.12 rules 7 and 16;
+ * chat part C6), with no browser too:
+ *
+ * - `blocksOf`, `blocksRefused` and `composerNote`: which side has blocked the chat, by its row or by
+ *   the 403 of a write, and the note that says so, after the notes that come before it.
+ * - `createReadMarks`: which read marks the open thread sends, and none from "Mark as unread" on.
+ * - `shopCallShows`: what a refused call of the menu, the note or the line about the emails shows.
  */
 
 // A minute of Kathmandu morning on 16 Dec 2026 (05:00 UTC is 10:45 there).
@@ -53,6 +67,8 @@ const row = (
   unread: false,
   customer_read_at: null,
   latest_item: null,
+  blocked_by_customer: false,
+  blocked_by_shop: false,
   ...extra,
 })
 
@@ -63,6 +79,14 @@ const list = (
 ): ConversationList => ({ filter, items, next })
 
 const ids = (held: ConversationList) => held.items.map((item) => item.id)
+
+// A shop that can answer, in a chat that nobody has blocked.
+const FREE = {
+  chatEnabled: true,
+  closed: null,
+  status: 'active',
+  blocks: { own: false, other: false },
+} as const
 
 test.group('T-UI-071 the first page of the list, read again', () => {
   test('T-UI-071 the pages the member loaded stay below a first page that is newer', ({
@@ -399,13 +423,23 @@ test.group('T-UI-071 when a refusal ends', () => {
     // The chat switch is not the shop's note's to end: with chat off and an active shop the note ends,
     // and the composer then says "Chat is paused." by itself.
     assert.isTrue(refusalEnds({ ...base, refusal: 'shop_inactive', chatEnabled: false }))
-    assert.equal(composerNote({ chatEnabled: false, closed: null, status: 'active' }), 'paused')
+    assert.equal(
+      composerNote({ ...FREE, chatEnabled: false, closed: null, status: 'active' }),
+      'paused'
+    )
   })
 
   test('T-UI-071 the props the refusal came under end nothing, whatever they say', ({ assert }) => {
     for (const refusal of ['paused', 'shop_inactive'] as const) {
       assert.isFalse(refusalEnds({ ...base, refusal, fresh: false }), refusal)
     }
+    assert.isFalse(refusalEnds({ refusal: 'answered', fresh: false }))
+  })
+
+  test('T-UI-071 what an answer said of a block ends on any props read after it: they say it themselves', ({
+    assert,
+  }) => {
+    assert.isTrue(refusalEnds({ refusal: 'answered', fresh: true }))
   })
 })
 
@@ -423,6 +457,7 @@ test.group('T-UI-071 what a reload asks for', () => {
       'next_cursor',
       'conversation',
       'messages',
+      'emails_stopped',
     ])
   })
 })
@@ -430,38 +465,288 @@ test.group('T-UI-071 what a reload asks for', () => {
 test.group('T-UI-071 what replaces the composer', () => {
   test('T-UI-071 chat paused wins, whatever the shop’s status', ({ assert }) => {
     for (const status of ['active', 'suspended', 'pending_review']) {
-      assert.equal(composerNote({ chatEnabled: false, closed: null, status }), 'paused', status)
+      assert.equal(
+        composerNote({ ...FREE, chatEnabled: false, closed: null, status }),
+        'paused',
+        status
+      )
     }
-    assert.equal(composerNote({ chatEnabled: true, closed: 'paused', status: 'active' }), 'paused')
-    assert.equal(
-      composerNote({ chatEnabled: true, closed: 'paused', status: 'suspended' }),
-      'paused'
-    )
+    assert.equal(composerNote({ ...FREE, closed: 'paused', status: 'active' }), 'paused')
+    assert.equal(composerNote({ ...FREE, closed: 'paused', status: 'suspended' }), 'paused')
   })
 
   test('T-UI-071 a suspended shop has its own words, any other status that cannot answer a plain note', ({
     assert,
   }) => {
+    assert.equal(composerNote({ ...FREE, status: 'suspended' }), 'suspended')
     assert.equal(
-      composerNote({ chatEnabled: true, closed: null, status: 'suspended' }),
-      'suspended'
-    )
-    assert.equal(
-      composerNote({ chatEnabled: true, closed: 'shop_inactive', status: 'suspended' }),
+      composerNote({ ...FREE, closed: 'shop_inactive', status: 'suspended' }),
       'suspended'
     )
     for (const status of ['pending_review', 'rejected', 'closed']) {
-      assert.equal(composerNote({ chatEnabled: true, closed: null, status }), 'not_active', status)
+      assert.equal(composerNote({ ...FREE, status }), 'not_active', status)
     }
   })
 
   test('T-UI-071 an active shop with chat on has a composer, until a refusal says otherwise', ({
     assert,
   }) => {
-    assert.isNull(composerNote({ chatEnabled: true, closed: null, status: 'active' }))
-    assert.equal(
-      composerNote({ chatEnabled: true, closed: 'shop_inactive', status: 'active' }),
-      'not_active'
+    assert.isNull(composerNote(FREE))
+    assert.equal(composerNote({ ...FREE, closed: 'shop_inactive' }), 'not_active')
+  })
+})
+
+test.group('T-UI-082 which side has blocked the chat', () => {
+  const OWN = { own: true, other: false }
+  const OTHER = { own: false, other: true }
+  const BOTH = { own: true, other: true }
+
+  test('T-UI-082 the shop’s own block is `blocked_by_shop`, the other side’s `blocked_by_customer`', ({
+    assert,
+  }) => {
+    assert.deepEqual(blocksOf(row('a', 1)), { own: false, other: false })
+    assert.deepEqual(blocksOf(row('a', 1, { blocked_by_shop: true })), OWN)
+    assert.deepEqual(blocksOf(row('a', 1, { blocked_by_customer: true })), OTHER)
+    assert.deepEqual(
+      blocksOf(row('a', 1, { blocked_by_shop: true, blocked_by_customer: true })),
+      BOTH
     )
+  })
+
+  test('T-UI-082 of two blocks the note names the shop’s own first, the one it can lift', ({
+    assert,
+  }) => {
+    assert.equal(composerNote({ ...FREE, blocks: OWN }), 'own_block')
+    assert.equal(composerNote({ ...FREE, blocks: OTHER }), 'other_block')
+    assert.equal(composerNote({ ...FREE, blocks: BOTH }), 'own_block')
+    assert.isNull(composerNote(FREE))
+  })
+
+  test('T-UI-082 the notes that come before a block: chat paused, a suspended shop, a shop that cannot answer', ({
+    assert,
+  }) => {
+    for (const blocks of [OWN, OTHER, BOTH]) {
+      assert.equal(composerNote({ ...FREE, blocks, chatEnabled: false }), 'paused')
+      assert.equal(composerNote({ ...FREE, blocks, closed: 'paused' }), 'paused')
+      assert.equal(composerNote({ ...FREE, blocks, status: 'suspended' }), 'suspended')
+      assert.equal(composerNote({ ...FREE, blocks, status: 'pending_review' }), 'not_active')
+      assert.equal(composerNote({ ...FREE, blocks, closed: 'shop_inactive' }), 'not_active')
+    }
+  })
+
+  test('T-UI-082 a 403 CHAT_BLOCKED says whose block it is: the shop’s own is named when both stand', ({
+    assert,
+  }) => {
+    const none = { own: false, other: false }
+    // The shop's: whether the customer has blocked too is not said, so it stays as it was.
+    assert.deepEqual(blocksRefused(none, 'shop'), OWN)
+    assert.deepEqual(blocksRefused(OTHER, 'shop'), BOTH)
+    // The customer's: then the shop's own does not stand, whatever the page still said.
+    assert.deepEqual(blocksRefused(none, 'customer'), OTHER)
+    assert.deepEqual(blocksRefused(OWN, 'customer'), OTHER)
+  })
+})
+
+test.group('T-UI-082 the read marks of the open thread', () => {
+  const message = (
+    id: string,
+    side: ChatMessage['side'],
+    kind: ChatMessage['kind'] = 'message'
+  ) => ({
+    id,
+    side,
+    kind,
+  })
+  const customer = message('from-customer', 'customer')
+  const shop = message('from-shop', 'shop')
+
+  // The marks of one thread, with what it sent and the answers still to give.
+  function thread() {
+    const marks = createReadMarks()
+    const sent: { id: string; poll: boolean }[] = []
+    const answers: ((answer: MarkAnswer) => void)[] = []
+    const send = (id: string, poll: boolean) => {
+      sent.push({ id, poll })
+      return new Promise<MarkAnswer>((resolve) => answers.push(resolve))
+    }
+    const look = (
+      messages: { id: string; side: ChatMessage['side'] }[],
+      options: { unread?: boolean; visible?: boolean } = {}
+    ) =>
+      marks.look({
+        messages,
+        unread: options.unread ?? false,
+        visible: options.visible ?? true,
+        send,
+      })
+    return { marks, sent, answers, look }
+  }
+  // Lets the promises that an answer settles run.
+  const settle = () => new Promise((resolve) => setImmediate(resolve))
+
+  test('T-UI-082 an unread chat owes one mark, the member’s own act; every later one is a poll and names the customer’s newest message', ({
+    assert,
+  }) => {
+    const { sent, look } = thread()
+    look([shop, customer], { unread: true })
+    assert.deepEqual(sent, [{ id: 'from-customer', poll: false }])
+    // The same thread again, and the shop's own answer after it: nothing more.
+    look([shop, customer], { unread: true })
+    look([shop, customer, message('answer', 'shop')])
+    assert.lengthOf(sent, 1)
+    look([shop, customer, message('answer', 'shop'), message('next', 'customer')], { unread: true })
+    assert.deepEqual(sent[1], { id: 'next', poll: true })
+  })
+
+  test('T-UI-082 opening a chat marked as unread whose last word is the shop’s own sends one mark, which names that message', ({
+    assert,
+  }) => {
+    const { sent, look } = thread()
+    look([customer, shop], { unread: true })
+    look([customer, shop], { unread: true })
+    look([customer, shop], { unread: false })
+    assert.deepEqual(sent, [{ id: 'from-shop', poll: false }])
+  })
+
+  test('T-UI-082 a card can be the newest row that the opening names', ({ assert }) => {
+    const { sent, look } = thread()
+    look([shop, message('card', 'customer', 'item')], { unread: true })
+    assert.deepEqual(sent, [{ id: 'card', poll: false }])
+  })
+
+  test('T-UI-082 a chat that was read when it opened owes nothing, and nothing when somebody marks it as unread elsewhere', ({
+    assert,
+  }) => {
+    for (const newest of [customer, shop]) {
+      const { sent, look } = thread()
+      look([message('older', 'customer'), newest])
+      // The reload that the `unread` signal brings: the same messages, unread now.
+      look([message('older', 'customer'), newest], { unread: true })
+      assert.isEmpty(sent, newest.id)
+      // The customer's next message is marked as always.
+      look([message('older', 'customer'), newest, message('next', 'customer')], { unread: true })
+      assert.deepEqual(sent, [{ id: 'next', poll: true }], newest.id)
+    }
+  })
+
+  test('T-UI-082 a hidden tab marks nothing, and owes the opening’s mark until it is shown', ({
+    assert,
+  }) => {
+    const { sent, look } = thread()
+    look([customer, shop], { unread: true, visible: false })
+    assert.isEmpty(sent)
+    look([customer, shop], { unread: true })
+    assert.deepEqual(sent, [{ id: 'from-shop', poll: false }])
+  })
+
+  test('T-UI-082 a refused mark is not asked again; one that the network lost is, as what it was', async ({
+    assert,
+  }) => {
+    const refused = thread()
+    refused.look([customer], { unread: true })
+    refused.answers[0]('refused')
+    await settle()
+    refused.look([customer], { unread: true })
+    assert.lengthOf(refused.sent, 1)
+
+    const lost = thread()
+    lost.look([customer, shop], { unread: true })
+    lost.answers[0]('offline')
+    await settle()
+    lost.look([customer, shop], { unread: true })
+    // Still the opening's: the member's own act, and the shop's own message may be named.
+    assert.deepEqual(lost.sent, [
+      { id: 'from-shop', poll: false },
+      { id: 'from-shop', poll: false },
+    ])
+  })
+
+  test('T-UI-082 an older mark that the network lost does not bring back what a newer one has named', async ({
+    assert,
+  }) => {
+    const { sent, answers, look } = thread()
+    look([customer], { unread: true })
+    const newer = [customer, message('next', 'customer')]
+    look(newer)
+    answers[0]('offline')
+    await settle()
+    look(newer)
+    assert.deepEqual(
+      sent.map((mark) => mark.id),
+      ['from-customer', 'next']
+    )
+  })
+
+  test('T-UI-082 from "Mark as unread" on the thread sends no mark, whatever arrives', async ({
+    assert,
+  }) => {
+    const { marks, sent, look } = thread()
+    look([customer])
+    await marks.hold()
+    // The reload that the signal of the mark brings, a new message, the tab shown again.
+    look([customer], { unread: true })
+    look([customer, message('next', 'customer')], { unread: true })
+    look([customer, message('next', 'customer')], { unread: true, visible: false })
+    look([customer, message('next', 'customer')], { unread: true })
+    assert.isEmpty(sent)
+  })
+
+  test('T-UI-082 a call that failed lets the marks go on, with what came meanwhile', async ({
+    assert,
+  }) => {
+    const { marks, sent, look } = thread()
+    look([customer])
+    await marks.hold()
+    look([customer, message('next', 'customer')], { unread: true })
+    marks.release()
+    look([customer, message('next', 'customer')], { unread: true })
+    assert.deepEqual(sent, [{ id: 'next', poll: true }])
+  })
+
+  test('T-UI-082 "Mark as unread" waits for every mark on its way, whatever its end, and for nothing else', async ({
+    assert,
+  }) => {
+    const { marks, answers, look } = thread()
+    look([customer], { unread: true })
+    look([customer, message('next', 'customer')], { unread: true })
+    assert.lengthOf(answers, 2)
+    let free = false
+    const held = marks.hold().then(() => {
+      free = true
+    })
+    await settle()
+    assert.isFalse(free, 'two marks on their way')
+    answers[1]('refused')
+    await settle()
+    assert.isFalse(free, 'one mark on its way')
+    answers[0]('offline')
+    await held
+    assert.isTrue(free)
+
+    // Nothing on its way: it goes at once.
+    const quiet = thread()
+    quiet.look([customer])
+    await quiet.marks.hold()
+    assert.isEmpty(quiet.sent)
+  })
+})
+
+test.group('T-UI-082 what a refused call of the menu, the note or the line shows', () => {
+  test('T-UI-082 {code}: {shows}')
+    .with([
+      { code: 'UNAUTHENTICATED', shows: 'sign_in' as const },
+      { code: 'PROVIDER_UNAVAILABLE', shows: 'paused' as const },
+      { code: 'RATE_LIMITED', shows: 'wait' as const },
+      { code: 'FORBIDDEN', shows: 'failed' as const },
+      { code: 'SHOP_NOT_ACTIVE', shows: 'failed' as const },
+      { code: 'NOT_FOUND', shows: 'failed' as const },
+      { code: 'INTERNAL', shows: 'failed' as const },
+    ])
+    .run(({ assert }, { code, shows }) => {
+      assert.equal(shopCallShows({ code }), shows)
+    })
+
+  test('T-UI-082 no answer is a failure too', ({ assert }) => {
+    assert.equal(shopCallShows('offline'), 'failed')
   })
 })

@@ -10,9 +10,11 @@ import {
 } from '#controllers/support/cursor'
 import {
   conversationMessages,
+  shopChatEmailsStopped,
   shopConversation,
   shopConversations,
 } from '#modules/messaging/queries'
+import { chatEnabled } from '#modules/platform/settings'
 import { assertShopGate, assertShopPermission } from '#modules/shops/permissions'
 import { shopMessageWithItemJson } from '#transformers/messaging/message_json'
 import { shopConversationJson } from '#transformers/messaging/shop_conversation_json'
@@ -30,8 +32,8 @@ const CONVERSATION_FILTERS = ['all', 'unread'] as const
  *
  * `index` is gated as the operations that serve it (docs/07 §4.5): `shop.messages.reply`, so a
  * `catalog_editor` and a `viewer` get the 403 of the order pages, and the `messages_view` gate, so a
- * `suspended` shop still reads and a `closed` one is the same 403. It checks no chat switch, as the
- * reads do not: with `chat_enabled` off the page still opens by its URL and reads, and the page
+ * `suspended` shop still reads and a `closed` one is the same 403. No chat switch closes it, as none
+ * closes the reads: with `chat_enabled` off the page still opens by its URL and reads, and the page
  * itself says "Chat is paused." in place of its composer.
  *
  * The props are what the operations answer, with the same queries and transformers (06 §2.1;
@@ -48,6 +50,10 @@ const CONVERSATION_FILTERS = ['all', 'unread'] as const
  *   the 404 page of a missing one with no data in its props (T-SEC-001); a segment that is not a
  *   UUID never reaches this controller (the route's matcher), so it is the router's 404 page.
  *   Without an ID both are null.
+ * - `emails_stopped` (chat part C6): whether the shop's chat emails are stopped, with or without an
+ *   ID, read by the resolved shop's ID. While chat is off (`chatEnabled`, the cache that the shared
+ *   `chat` prop reads too) it is false and nothing is read, since the page's line about the emails
+ *   shows only while chat is on.
  * No prop holds the customer's email, user ID, phone, address or other orders, nor a guest's
  * browser or verified email, nor a member's user ID (07 §5.2 rules 3 and 5): `shopConversationJson`
  * and `shopMessageJson` carry none of them, and a guest is the name they typed with `is_guest` true.
@@ -94,6 +100,7 @@ export default class MessagesController {
       next_cursor: list.meta(page.last).next_cursor,
       conversation: open?.conversation ?? null,
       messages: open?.messages ?? null,
+      emails_stopped: (await chatEnabled()) && (await shopChatEmailsStopped(ctx.shop.id)),
     })
   }
 }
