@@ -8312,7 +8312,8 @@ paths:
         guest, the conversations without an account that this browser started, whose
         `guest_email` it has verified, or that a link in an email has opened in it (chat part C4).
         One with a shop's block that does not follow the customer is listed only in the browser
-        that holds it, and not for the account it was moved into (07 §4.6, chat part C6).
+        that holds it, and not for the account it was moved into; and none that the shop has blocked is
+        listed through a link (07 §4.6, chat part C6).
         So nobody else's conversation appears (T-SEC-006,
         T-SEC-046). Newest message first by `(last_message_at, id)`, the sort
         `last_message_desc` (06 §6.2, §6.3), 20 a page when no `limit` is sent. `shop_slug`
@@ -8744,8 +8745,10 @@ paths:
         written, after which the client sends the same press once more; the query (400) and the
         body (422); then the link. One same 404 `NOT_FOUND`, with the body of an unknown ID and
         nothing written, answers a token that does not verify or has expired (07 §3.8), a
-        conversation that is gone, one that is not this caller's, and for every caller one with a
-        shop's block that does not follow the customer (07 §4.6, chat part C6).
+        conversation that is gone, one that is not this caller's, and one that the shop has blocked:
+        for a guest whomever the block follows, and for a signed-in user when it does not follow the
+        customer (07 §4.6, chat part C6). The link works again, until its end, once the block is
+        lifted.
         Effects for a guest, in one transaction: the browser's row is made when there is none, and
         locked (one that is gone by then is 401); the conversation, while it has no account, opens
         in this browser and no other does, until the token's own expiry and never longer than the
@@ -10111,7 +10114,8 @@ paths:
         that holds it has verified its email or opened it by an emailed link. Such a block goes with
         the customer. Any other stays with the browser that holds the chat, so that nobody is
         blocked for an address that somebody only typed, and nobody else reaches the conversation
-        while it stands, the account it was moved into included. From then on neither side writes in
+        while it stands, the account it was moved into included. Whomever it follows, an emailed
+        link opens the conversation for no guest while it stands. From then on neither side writes in
         this conversation (403 `CHAT_BLOCKED`), the customer writes in no other conversation with
         this shop either, which the shop is not told, and no reply email goes about this one. Whoever
         still reaches it reads it. After the

@@ -274,7 +274,8 @@ Ruling: (1) A block refuses the writing of both sides, not only of the side that
         has confirmed the address or opened the chat by an emailed link. It is worked out
         once, when the block is set, and a proof after that changes nothing. Any other block
         stops only the browser that holds the chat. Nobody else reaches that chat until the
-        block is lifted, not even an account that a sign-in had moved it into.
+        block is lifted, not even an account that a sign-in had moved it into. And an emailed
+        link opens no chat that the shop has blocked for a guest, whomever the block follows.
         (5) A message that was stored before the block is still answered when it is sent
         again: the retry comes before the block.
         (6) The refusal is a code of its own, 403 `CHAT_BLOCKED`, which says whose block it
@@ -303,8 +304,11 @@ Evidence: These calls were made where the approved outline was silent, before th
           can come back by confirming the address elsewhere; somebody whose guest chat a
           sign-in moved in, and who has not written there since, is not followed and loses
           sight of the chat; and somebody who closed their chats on the device before the
-          block is not followed. An emailed link that its owner forwarded makes the block meet
-          the owner as well, when the other person wrote through it (07 §4.6, known limits).
+          block is not followed. An emailed link can be passed on: somebody who only opened
+          one would be refused in their own chats with the shop, so it opens no blocked chat.
+          The cost: a blocked guest reads the chat on another device with an email code and
+          not with an old link. When the other person wrote through the link before the block,
+          the block meets the owner as well (07 §4.6, known limits).
           (5): the sender would otherwise be told that a stored message was refused. (7): a
           limit that gives points back lets a script try for nothing.
           (8): "Seen" is what the shop has read, and a mark that took it back would say
@@ -319,7 +323,7 @@ Evidence: These calls were made where the approved outline was silent, before th
 ADR: 0018 (2026-12-22 note)
 Docs updated: 00 §1.3, A-72 and A-77; 01 FR-SHOP-015; 02 J-21 and J-22; 03 §4.4 and §8.3; 04
               §1.4, §4.5 and §17.2; 04a §14.4, §14.5, §14.8, §14.9, §15.1, §15.3; 06 §2 to §7,
-              §9.1 and §13.8; 07 §3.2, §3.8, §4.3 to §4.9 and §5; 09 §1.2, §3.4, §3.5 and
+              §9.1 and §13.8; 07 §3.2, §3.8, §4.3 to §4.9 and §5; 08 §3.1; 09 §1.2, §3.4, §3.5 and
               §13.12; 10 §6; 12 §9; openapi.yaml  |  Status: Decided
 
 Not an OD — Decided 2026-12-21 by the product owner's delegate, under the product owner's approval of the outline: chat's photo screens, seven rulings
