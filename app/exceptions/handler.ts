@@ -113,14 +113,20 @@ export default class HttpExceptionHandler extends ExceptionHandler {
       renderPage(ctx, error, (inertia) => inertia.render('errors/not_found', {})),
     '500..599': (error, ctx) =>
       renderPage(ctx, error, (inertia) =>
-        inertia.render('errors/server_error', { request_id: ctx.request.id() ?? null })
+        // A visitor turned away by the catalog's line (docs/07 TM-24): nothing failed.
+        error.code === 'SERVICE_BUSY'
+          ? inertia.render('errors/busy', {})
+          : inertia.render('errors/server_error', { request_id: ctx.request.id() ?? null })
       ),
   }
 
+  #retryAfter(problem: Problem, ctx: HttpContext) {
+    if (problem.retry_after_seconds === undefined) return
+    ctx.response.header('Retry-After', String(problem.retry_after_seconds))
+  }
+
   #sendProblem(problem: Problem, ctx: HttpContext) {
-    if (problem.retry_after_seconds !== undefined) {
-      ctx.response.header('Retry-After', String(problem.retry_after_seconds))
-    }
+    this.#retryAfter(problem, ctx)
     return ctx.response
       .status(problem.status)
       .header('Content-Type', 'application/problem+json; charset=utf-8')
@@ -184,8 +190,15 @@ export default class HttpExceptionHandler extends ExceptionHandler {
     const hasStatusPage =
       problem.status === 404 || permissionDenied || (problem.status >= 500 && problem.status < 600)
     if (this.renderStatusPages && hasStatusPage) {
-      // The base renderer picks the page by `status`; it gets the problem's, and only the title.
-      const shim = Object.assign(new Error(problem.title), { status: problem.status })
+      // The base renderer picks the page by `status`; it gets the problem's, with its code and
+      // only the title. A crawler reads `Retry-After` on a page too.
+      const shim = Object.assign(new Error(problem.title), {
+        status: problem.status,
+        code: problem.code,
+      })
+      this.#retryAfter(problem, ctx)
+      // No cache may keep a failure as the page of its URL.
+      if (problem.status >= 500) ctx.response.header('Cache-Control', 'no-store')
       return super.renderErrorAsHTML(shim as HttpError, ctx)
     }
     ctx.response.status(problem.status).send(titlePage(problem))
@@ -195,9 +208,10 @@ export default class HttpExceptionHandler extends ExceptionHandler {
    * Replaces the base report(), which logs 4xx at `warn`, skips 400, 401 and
    * 422 and decides by `error.status`. One `http.error` line per failure:
    * - 5xx at `error` with the error, and one tracker event;
-   * - 503 `PROVIDER_UNAVAILABLE` (a provider outage or the kill switch) at
-   *   `warn` and not tracked: degraded but handled, and an outage would send
-   *   one event per checkout (docs/09 §5.1, §5.6);
+   * - 503 `PROVIDER_UNAVAILABLE` (a provider outage or the kill switch) and
+   *   503 `SERVICE_BUSY` (the catalog's line, docs/07 TM-24) at `warn` and not
+   *   tracked: degraded but handled, and an outage or a rush would send one
+   *   event per checkout or visitor (docs/09 §5.1, §5.6);
    * - `warn` for the client-bug codes, a lock timeout (55P03) and a value too
    *   long (22001: a validator no longer mirrors a length CHECK; the line
    *   carries the statement, since PostgreSQL names no column) (docs/09 §7.3,
@@ -210,7 +224,7 @@ export default class HttpExceptionHandler extends ExceptionHandler {
   async report(error: unknown, ctx: HttpContext) {
     const problem = problemFor(error, ctx)
     const database = databaseError(error)
-    const handled = problem.code === 'PROVIDER_UNAVAILABLE'
+    const handled = problem.code === 'PROVIDER_UNAVAILABLE' || problem.code === 'SERVICE_BUSY'
     const warned =
       handled ||
       CLIENT_BUG_CODES.has(problem.code) ||

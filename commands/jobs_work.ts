@@ -6,8 +6,10 @@ import {
   JOB_CONCURRENCY,
   JOB_HANDLERS,
   JOB_SCHEDULES,
+  JOBS_TOGETHER,
   type JobAttempt,
 } from '#start/jobs'
+import { workQueue } from '#modules/platform/job_worker'
 import { createJobBoss, jobDatabaseOf, setJobBoss, type QueueName } from '#modules/platform/jobs'
 
 /*
@@ -15,9 +17,9 @@ import { createJobBoss, jobDatabaseOf, setJobBoss, type QueueName } from '#modul
  * starts the worker's pg-boss instance (it supervises and runs the
  * schedules), registers every handler of `JOB_HANDLERS` and the schedules of
  * `JOB_SCHEDULES`, and runs until it is stopped. Each queue runs
- * `JOB_CONCURRENCY` jobs at once (2 unless listed; images one at a time). A handler that throws is
- * retried by pg-boss up to the queue's `retryLimit`, then moved to the
- * queue's dead-letter queue.
+ * `JOB_CONCURRENCY` workers (2 unless listed; images one at a time), and a worker of a queue in
+ * `JOBS_TOGETHER` takes several jobs together. A job whose handler throws is retried by pg-boss, by
+ * itself, up to the queue's `retryLimit`, then moved to the queue's dead-letter queue.
  */
 export default class JobsWork extends BaseCommand {
   static commandName = 'jobs:work'
@@ -42,16 +44,17 @@ export default class JobsWork extends BaseCommand {
       QueueName,
       (p: never, a: JobAttempt) => Promise<unknown>,
     ][]) {
-      const localConcurrency = JOB_CONCURRENCY[queue] ?? DEFAULT_JOB_CONCURRENCY
-      await boss.work(queue, { includeMetadata: true, localConcurrency }, async (jobs) => {
-        for (const job of jobs) {
-          const data = job.data as { request_id?: string | null }
-          await handler(job.data as never, {
-            retryCount: job.retryCount,
-            retryLimit: job.retryLimit,
-            requestId: data.request_id ?? null,
-          })
-        }
+      const atOnce = {
+        workers: JOB_CONCURRENCY[queue] ?? DEFAULT_JOB_CONCURRENCY,
+        together: JOBS_TOGETHER[queue] ?? 1,
+      }
+      await workQueue(boss, queue, atOnce, (job) => {
+        const data = job.data as { request_id?: string | null }
+        return handler(job.data as never, {
+          retryCount: job.retryCount,
+          retryLimit: job.retryLimit,
+          requestId: data.request_id ?? null,
+        })
       })
     }
     for (const schedule of JOB_SCHEDULES) {

@@ -89,6 +89,8 @@ Edited 2026-11-11 (E5 built, [09 note 89](../09-code-structure-and-engineering-s
 
    Edited 2026-12-22 (chat part C6): the 403 row gains `CHAT_BLOCKED`, a write in a chat that either side has blocked, with the extension member `blocked_by` ([06 §5.1](../06-api-design.md#51-shape), [§5.2](../06-api-design.md#52-codes)). The rest of the decision is unchanged.
 
+   Edited 2026-12-22 (the load test): `SERVICE_BUSY` in the 503 row is adopted for a storefront catalog page or `listProducts` that waits more than 1 s for a place under the catalog-read cap ([06 note 128](../06-api-design.md#consistency-notes-for-editor)). Its second cause, the 2 s read limit, stays proposed. The rest of the decision is unchanged.
+
 3. **404, not 403, across tenants.** Another shop's resources or another customer's orders return `NOT_FOUND` with the same `title` and `detail` as a missing ID, produced by the same scoped query. `FORBIDDEN` is only for in-scope actors lacking a permission (ADR-0006). No code may act as an existence oracle; for example, signup with a registered email gets the same response as a new one (RF-38, [07](../07-security-threat-model-and-permissions.md)).
 4. **One translation point.** Domain code throws `DomainError(code, { detail?, extensions? })`; status and title come from the code registry. The exception handler maps validator errors to `VALIDATION_FAILED` with `errors[]`, the auth guard to `UNAUTHENTICATED`, the limiter to `RATE_LIMITED`, the body limit to `PAYLOAD_TOO_LARGE`, SQLSTATE 23505/23514 on allow-listed constraints to field errors ([04 §2.8](../04-domain-model-and-data-dictionary.md#28-text-normalisation-and-lengths)), SQLSTATE 22001 to `VALIDATION_FAILED` (note below), and anything else to `INTERNAL` with "Something went wrong. Quote the request ID to support." Production never echoes `error.message`, SQL, constraint names or stacks.
 
@@ -127,7 +129,7 @@ Edited 2026-11-11 (E5 built, [09 note 89](../09-code-structure-and-engineering-s
 
 ## When to revisit
 
-- 06 decides the proposed codes (`MALFORMED_REQUEST`, `CHECKOUT_DISABLED`, `SERVICE_BUSY`) before `openapi.yaml` freezes. A CSRF-specific code is not needed: [07 §3.3](../07-security-threat-model-and-permissions.md#33-the-per-request-account-check-and-the-suspension-decision) maps `E_BAD_CSRF_TOKEN` to 401 or 403.
+- 06 decides the proposed codes (`MALFORMED_REQUEST`, `CHECKOUT_DISABLED`; `SERVICE_BUSY` was adopted on 2026-12-22) before `openapi.yaml` freezes. A CSRF-specific code is not needed: [07 §3.3](../07-security-threat-model-and-permissions.md#33-the-per-request-account-check-and-the-suspension-decision) maps `E_BAD_CSRF_TOKEN` to 401 or 403.
 - External consumers need localised `title` and `detail` via `Accept-Language`, or `/api/v2` changes error semantics.
 - The code count passes about 40 [Assumption]: group by `type` hierarchy.
 
@@ -138,7 +140,7 @@ Edited 2026-11-11 (E5 built, [09 note 89](../09-code-structure-and-engineering-s
 - **Error-source mapping test** (T-API-012, proposed; [09 §5.4](../09-code-structure-and-engineering-standards.md#54-the-exception-handler)): `toProblem()` maps one instance of every error source to its exact body, including a SQLSTATE 22001 error to 422 `VALIDATION_FAILED` with a `null` field.
 - **RF-36 test** (T-SEC-027, proposed): with `NODE_ENV=production`, a constraint violation yields `INTERNAL` with the generic detail and no SQL, constraint name or stack; the log line holds the full error with the same `request_id`.
 - **T-SEC-001, T-SEC-002**: out-of-scope reads and writes return 404 bodies identical, apart from `request_id`, to a nonexistent ID. **T-SEC-010**: a suspended user's next API request gets 403 `ACCOUNT_SUSPENDED` while the session exists, and 401 `UNAUTHENTICATED` once `identity.revoke_sessions` has destroyed it, never a 2xx; a stamp-only mismatch is 401 ([07 §3.3](../07-security-threat-model-and-permissions.md#33-the-per-request-account-check-and-the-suspension-decision)).
-- **Header checks** (T-API-005, proposed): `RATE_LIMITED`, `IDEMPOTENCY_IN_PROGRESS`, `SERVICE_BUSY` (proposed) and a provider-outage `PROVIDER_UNAVAILABLE` carry `Retry-After`; the kill-switch 503 does not; body `request_id` equals `X-Request-Id`.
+- **Header checks** (T-API-005, proposed): `RATE_LIMITED`, `IDEMPOTENCY_IN_PROGRESS`, `SERVICE_BUSY` and a provider-outage `PROVIDER_UNAVAILABLE` carry `Retry-After`; the kill-switch 503 does not; body `request_id` equals `X-Request-Id`.
 - **Frontend component tests** (T-UI-005, proposed): two errors on one field both render; an unknown code shows the fallback with the request ID.
 
 ## Related

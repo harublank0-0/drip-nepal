@@ -1,4 +1,5 @@
 import { test } from '@japa/runner'
+import app from '@adonisjs/core/services/app'
 import router from '@adonisjs/core/services/router'
 import db from '@adonisjs/lucid/services/db'
 import { MessageBuilder } from '@adonisjs/core/helpers'
@@ -7,6 +8,7 @@ import { middleware } from '#start/kernel'
 import { startSession } from '#controllers/support/session'
 import { UserFactory } from '#database/factories/user_factory'
 import { revokeSessions } from '#modules/identity/jobs/revoke_sessions'
+import { taggedExpiryStore } from '#modules/platform/session_store'
 import { testBrowser, type Browser } from '#tests/support/browser'
 
 /*
@@ -82,6 +84,13 @@ const sessionRow = (id: string) => db.from('sessions').where('id', id).first()
 // The row's values, as the store wrote them.
 function sessionData(row: { id: string; data: string }) {
   return new MessageBuilder().verify<Record<string, unknown>>(row.data, row.id)
+}
+
+// The store of one request, as `config/session.ts` makes it.
+async function newStore() {
+  const factory = await taggedExpiryStore({ anonymousAge: '2h' }).resolver(app)
+  // It uses neither the request nor any setting but the age.
+  return factory(...([{}, { age: '7d' }] as unknown as Parameters<typeof factory>))
 }
 
 // The status changes of docs/07 §3.12, as the actions of M1 will write them.
@@ -325,6 +334,98 @@ test.group('T-SEC-009 session store and cookie (E7 part)', () => {
     assert.equal(response.status, 200)
     const untagged = await sessionRow(sessionId)
     assert.closeTo(new Date(untagged.expires_at).getTime(), Date.now() + 2 * 60 * 60 * 1000, 60_000)
+  })
+
+  test('touch leaves an expiry less than 5 minutes behind, and moves one further behind or too far ahead', async ({
+    assert,
+  }) => {
+    const { browser, sessionId } = await signIn()
+    const MINUTE_MS = 60_000
+    const HOUR_MS = 60 * MINUTE_MS
+    const expiryAfterTouch = async (userId: string | null, expiresIn: number) => {
+      const set = new Date(Date.now() + expiresIn)
+      await db.from('sessions').where('id', sessionId).update({ expires_at: set, user_id: userId })
+      const response = await browser.request('/api/v1/__test__/session/me')
+      assert.equal(response.status, 200)
+      const row = await sessionRow(sessionId)
+      const now = new Date(row.expires_at).getTime()
+      return { now, moved: now !== set.getTime() }
+    }
+    const { user_id: tag } = await sessionRow(sessionId)
+    assert.isString(tag)
+
+    for (const [userId, limit] of [
+      [tag, 7 * DAY_MS],
+      [null, 2 * HOUR_MS],
+    ] as const) {
+      const label = userId ? 'tagged' : 'untagged'
+      const near = await expiryAfterTouch(userId, limit - 4 * MINUTE_MS)
+      assert.isFalse(near.moved, `${label}, 4 minutes behind`)
+      const behind = await expiryAfterTouch(userId, limit - 6 * MINUTE_MS)
+      assert.isTrue(behind.moved, `${label}, 6 minutes behind`)
+      assert.closeTo(behind.now, Date.now() + limit, 30_000)
+    }
+
+    // The tag went while the row still had its 7 days: 2 h from now on.
+    const ahead = await expiryAfterTouch(null, 7 * DAY_MS)
+    assert.isTrue(ahead.moved)
+    assert.closeTo(ahead.now, Date.now() + 2 * HOUR_MS, 30_000)
+  })
+
+  test('a page view that changes nothing in the session leaves its row alone', async ({
+    assert,
+  }) => {
+    const browser = testBrowser()
+    await browser.request('/')
+    const { rows } = await db.rawQuery(
+      'SELECT id, user_id FROM sessions ORDER BY expires_at DESC LIMIT 1'
+    )
+    const [first] = rows
+    assert.isNull(first.user_id)
+    // The version of the row: every statement that writes it, with the same data or not, changes it.
+    const version = async () => {
+      const found = await db.rawQuery('SELECT ctid::text AS v FROM sessions WHERE id = ?', [
+        first.id,
+      ])
+      return found.rows[0].v as string
+    }
+    const before = await version()
+    for (const path of ['/', '/cart', '/login']) {
+      const response = await browser.request(path)
+      assert.equal(response.status, 200, path)
+      assert.include(await response.text(), 'clearHistory', path)
+      assert.equal(await version(), before, path)
+    }
+    // A session that does change is written, and keeps what it held.
+    await browser.request('/__test__/session/write')
+    const changed = sessionData(await sessionRow(first.id))!
+    assert.notEqual(await version(), before)
+    assert.deepEqual(changed.__flash__, { notice: 'saved' })
+    assert.isString(changed['csrf-secret'])
+  })
+
+  test('a request that changed nothing does not undo what another did to the row meanwhile', async ({
+    assert,
+  }) => {
+    const { sessionId } = await signIn()
+    const store = await newStore()
+    const other = await newStore()
+    const read = (await store.read(sessionId))!
+
+    // The other request wrote the row after this one read it.
+    const newer = { ...read, seller_seen_at: '2026-12-22T00:00:00.000Z' }
+    await other.write(sessionId, newer)
+    await store.write(sessionId, read)
+    assert.deepEqual(sessionData(await sessionRow(sessionId)), newer)
+
+    // The other request ended the session.
+    await other.destroy(sessionId)
+    await store.write(sessionId, read)
+    assert.isNull(await sessionRow(sessionId))
+
+    // Data under another ID, as after a sign-in, is always written.
+    await store.write(`${sessionId}-new`, read)
+    assert.deepEqual(sessionData(await sessionRow(`${sessionId}-new`)), read)
   })
 
   test('write extends a tagged row by 7 days and an untagged one by 2 h', async ({ assert }) => {

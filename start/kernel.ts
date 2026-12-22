@@ -41,6 +41,8 @@ server.use([
  * requests with a registered route.
  */
 router.use([
+  // First: a catalog page waits its turn before it takes a connection (docs/07 TM-24).
+  () => import('#middleware/catalog_line_middleware'),
   () => import('@adonisjs/core/bodyparser_middleware'),
   // Before the session: a refused body creates no session row (docs/06 §9.2).
   () => import('#middleware/request_body_middleware'),
