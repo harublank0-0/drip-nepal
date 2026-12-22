@@ -1329,6 +1329,20 @@ const CASES: Case[] = [
       guestConversationValues(await insertShop(), { started_visitor_id: await insertVisitor() }),
     missing: ['guest_name', 'guest_email', 'guest_age_confirmed_at', 'guest_notice_version'],
   },
+  // docs/04a §14.4 conversations: a block that follows the customer is a block of the shop's (chat
+  // part C6)
+  {
+    constraint: 'conversations_shop_block_check',
+    table: 'conversations',
+    state: 'a chat whose block follows the customer',
+    row: async () =>
+      guestConversationValues(await insertShop(), {
+        started_visitor_id: await insertVisitor(),
+        shop_blocked_at: NOW,
+        shop_block_follows_customer: true,
+      }),
+    missing: ['shop_blocked_at'],
+  },
   // docs/04a §14.5 conversation_messages
   {
     constraint: 'conversation_messages_message_check',
