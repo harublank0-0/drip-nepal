@@ -254,8 +254,9 @@ Evidence: Decided with the outline of chat part C6.
           (1): nobody checks the address a guest types, so a block that followed it would let
           a stranger write abuse under somebody's address and lock the owner of the address
           out of the shop. Chat's first design had the block follow the typed email; this
-          replaces it. The cost: somebody whose address was not confirmed can come back with
-          a new browser, held only by the limits on new chats (00 A-70, A-77).
+          replaces it. The cost: the block meets a returning person only once they sign in or
+          confirm the address again. Until then they are a new guest, held only by the limits
+          on new chats (00 A-70, A-77).
           (2): 20 a minute is faster than anybody types; a member answers many customers, so
           their day is larger (00 A-77).
 ADR: none
@@ -268,9 +269,12 @@ Ruling: (1) A block refuses the writing of both sides, not only of the side that
         lifting it opens them all.
         (3) The shop's block stands on one chat and also refuses that customer in their other
         chats with the shop. The shop is not told that those are one person's.
-        (4) Whether the shop's block follows the customer is worked out once, when it is set.
-        A proof of the address after that changes nothing, and a chat whose block does not
-        follow the customer stays out of an account.
+        (4) The shop's block follows whoever writes in the chat, when they have shown who
+        they are by then: an account that has written there itself, or a guest whose browser
+        has confirmed the address or opened the chat by an emailed link. It is worked out
+        once, when the block is set, and a proof after that changes nothing. Any other block
+        stops only the browser that holds the chat. Nobody else reaches that chat until the
+        block is lifted, not even an account that a sign-in had moved it into.
         (5) A message that was stored before the block is still answered when it is sent
         again: the retry comes before the block.
         (6) The refusal is a code of its own, 403 `CHAT_BLOCKED`, which says whose block it
@@ -293,9 +297,14 @@ Evidence: These calls were made where the approved outline was silent, before th
           (3): telling the shop would reveal more than 07 §5.2 allows. The cost: a customer
           reads "blocked" in a chat that the shop's list shows as open.
           (4): otherwise a stranger who writes under somebody's address would have the block
-          reach its owner as soon as they prove it. What is left: when the owner proved the
-          address before the shop blocked the stranger's chat, the block follows the owner
-          too, until the shop lifts it (07 §4.6, known limits).
+          reach its owner, who proves the address with a code or signs in. That an address is
+          marked as proved is not enough, since a right code marks every guest chat under it,
+          the stranger's too. What it costs: a guest who had shown nothing in the blocked chat
+          can come back by confirming the address elsewhere; somebody whose guest chat a
+          sign-in moved in, and who has not written there since, is not followed and loses
+          sight of the chat; and somebody who closed their chats on the device before the
+          block is not followed. An emailed link that its owner forwarded makes the block meet
+          the owner as well, when the other person wrote through it (07 §4.6, known limits).
           (5): the sender would otherwise be told that a stored message was refused. (7): a
           limit that gives points back lets a script try for nothing.
           (8): "Seen" is what the shop has read, and a mark that took it back would say
@@ -309,7 +318,7 @@ Evidence: These calls were made where the approved outline was silent, before th
           The product owner may overrule any of them.
 ADR: 0018 (2026-12-22 note)
 Docs updated: 00 §1.3, A-72 and A-77; 01 FR-SHOP-015; 02 J-21 and J-22; 03 §4.4 and §8.3; 04
-              §1.4, §4.5 and §17.2; 04a §14.4, §14.5, §14.9, §15.1 and §15.3; 06 §2 to §7,
+              §1.4, §4.5 and §17.2; 04a §14.4, §14.5, §14.8, §14.9, §15.1, §15.3; 06 §2 to §7,
               §9.1 and §13.8; 07 §3.2, §3.8, §4.3 to §4.9 and §5; 09 §1.2, §3.4, §3.5 and
               §13.12; 10 §6; 12 §9; openapi.yaml  |  Status: Decided
 

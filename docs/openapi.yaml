@@ -8310,9 +8310,9 @@ paths:
         (06 §13.8 "Guests"). While `chat_enabled` (proposed) is off it sets none. Scope, part of the query (07 §4.6):
         `conversations.customer_user_id = auth.user.id`, whatever cookie the browser holds; for a
         guest, the conversations without an account that this browser started, whose
-        `guest_email` it has verified, or that a link in an email has opened in it (chat part C4),
-        the last two but for one with a shop's block that does not follow the customer (chat part
-        C6).
+        `guest_email` it has verified, or that a link in an email has opened in it (chat part C4).
+        One with a shop's block that does not follow the customer is listed only in the browser
+        that holds it, and not for the account it was moved into (07 §4.6, chat part C6).
         So nobody else's conversation appears (T-SEC-006,
         T-SEC-046). Newest message first by `(last_message_at, id)`, the sort
         `last_message_desc` (06 §6.2, §6.3), 20 a page when no `limit` is sent. `shop_slug`
@@ -8427,8 +8427,8 @@ paths:
         browser's session placed or tracked, else 404 with the body of an unknown number; (7)
         when a guest has no conversation with the shop, `guest`, else 422 `required` on it;
         (8) for a start that reuses a conversation, a block (403 `CHAT_BLOCKED` with `blocked_by`;
-        06 §13.8 "Blocking", chat part C6): the shop has blocked one of the caller's conversations
-        with it, or the caller has blocked the shop; no card and no photo is written and no
+        06 §13.8 "Blocking", chat part C6): the shop has blocked this conversation or another of the
+        caller's (07 §4.6 says which count), or the caller has blocked the shop; no card and no photo is written and no
         conversation is taken over. Then the photos (chat part C5): a start that would create a
         conversation refuses every
         photo, 422 `photo_unavailable` on every `photo_ids.<index>` in request order, and one
@@ -8685,7 +8685,8 @@ paths:
         Effects, in one transaction with the browser's row locked: the try is counted before the
         code is compared, and stays counted when it is wrong; the right code is used up, and its
         email becomes the browser's verified email in place of an earlier one, so every guest
-        conversation under it opens here (07 §4.6), and with chat part C4 each of them is marked
+        conversation under it opens here, but for one with a shop's block that does not follow the
+        customer (07 §4.6, chat part C6), and with chat part C4 each of them, that one too, is marked
         as proved, so its reply emails have no limit of their own any more. The answer renews the cookie. A browser's row
         that is gone by then is 401. Not ⚷: a repeat after a lost answer is 422 and leaves the
         browser verified (06 §7.7). T-SEC-047. Release R1, from the single-seller launch (chat
@@ -8967,7 +8968,8 @@ paths:
         nothing, whatever the shop's status; for a new message, its shop `active`, else 403
         `SHOP_NOT_ACTIVE` without the `shop_status` and `suspension_mode` extensions; then a
         block, 403 `CHAT_BLOCKED` with `blocked_by` (06 §13.8 "Blocking", chat part C6), when either
-        side has blocked this conversation or the shop another of this caller's; last the
+        side has blocked this conversation or the shop another of this caller's (07 §4.6 says which
+        count); last the
         photos (chat part C5): one that is not this conversation's and this side's, unsent,
         `ready` and in time is 422 `photo_unavailable` on its `photo_ids.<index>`, every failing
         index in request order, and the text is not written either.
@@ -10104,12 +10106,15 @@ paths:
         `{}` (422 `unknown_field`), and the conversation, one of the shop's, else 404 `NOT_FOUND` with
         the body of an unknown ID (T-SEC-001).
         Effects, in one transaction under the conversation's row lock: `shop_blocked_at` is set, and
-        `shop_block_follows_customer`, true when the conversation is an account's or its guest's
-        address is proved. It says whom the block follows (07 §4.6): the account or the proved
-        address everywhere, otherwise only the browser that started the chat, never an address that
-        somebody only typed. From then on neither side writes in this conversation (403
-        `CHAT_BLOCKED`), the customer writes in no other conversation with this shop either, which the
-        shop is not told, and no reply email goes about this one. Both sides still read. After the
+        `shop_block_follows_customer`, true when whoever writes there on the customer's side has
+        shown who they are (07 §4.6): the account has written in it itself, or the guest's browser
+        that holds it has verified its email or opened it by an emailed link. Such a block goes with
+        the customer. Any other stays with the browser that holds the chat, so that nobody is
+        blocked for an address that somebody only typed, and nobody else reaches the conversation
+        while it stands, the account it was moved into included. From then on neither side writes in
+        this conversation (403 `CHAT_BLOCKED`), the customer writes in no other conversation with
+        this shop either, which the shop is not told, and no reply email goes about this one. Whoever
+        still reaches it reads it. After the
         commit the signal `{ type: 'blocked', conversation_id }` goes to `chat/shops/{shopId}` and
         `chat/conversations/{conversationId}`. Not ⚷: a repeat keeps the first block as it is and
         sends no signal (06 §7.7). Answers 204 (06 §3.7). Charged to `api_user` (06 §9.1). T-SHOP-022,
@@ -16122,7 +16127,9 @@ components:
         or null for a conversation started from the cart or the checkout, where the page shows
         `started_from` instead. Since chat part C6 (proposed) `blocked_by_customer` and
         `blocked_by_shop` say whether that side's block stands on this conversation. Nothing says
-        that the customer has stopped the emails, or that two conversations are one person's.
+        that the customer has stopped the emails, nor that two conversations are one person's, but
+        for one accepted exception: the customer's block shows in all their conversations with the
+        shop at once, from which it can guess that they belong together (07 §4.6).
       additionalProperties: false
       required:
         [
