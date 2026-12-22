@@ -1,0 +1,118 @@
+# T-PERF-001 (docs/10 §5.1, docs/11 §13): the load test. The production image, with the limits, the
+# pools and the database connections of production, takes ten times the launch load, a sudden rush on
+# the shop's pages, orders for more units than there are, and a busy chat. The job fails when the app
+# breaks or misses a target; its summary has the numbers.
+#
+# It is not a required check (docs/10 §5.4): a runner's CPUs are shared with strangers, and a run
+# takes about half an hour. It runs by hand, and on a pull request that changes the test itself.
+name: load
+
+on:
+  workflow_dispatch:
+    inputs:
+      rush:
+        description: How many times the steady page views the rush brings (1 to 20)
+        default: '5'
+        type: string
+      minutes:
+        description: How many minutes the steady load runs before it (2 to 15)
+        default: '3'
+        type: string
+  # Only while the test is being written; it goes before the pull request.
+  push:
+    branches: [harublank/load-test]
+  pull_request:
+    paths:
+      - 'tests/load/**'
+      - 'scripts/load/**'
+      - '.github/workflows/load.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: load-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  load:
+    name: Load test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      TZ: UTC
+      APP_RELEASE: ${{ github.event.pull_request.head.sha || github.sha }}
+      RUSH: ${{ inputs.rush || '5' }}
+      MINUTES: ${{ inputs.minutes || '3' }}
+      # The database of start_postgres.sh for the scripts that measure, as its superuser, who does
+      # not take one of the app's connections. The password is the test placeholder of ci.yml.
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: secret
+      PGDATABASE: dripnepal_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Folders of the run
+        run: |
+          echo "LOAD_DIR=$RUNNER_TEMP/load" >> "$GITHUB_ENV"
+          echo "K6=$RUNNER_TEMP/k6/k6" >> "$GITHUB_ENV"
+      - name: k6
+        run: scripts/load/install_k6.sh "$RUNNER_TEMP/k6"
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - name: Keys of this run
+        run: scripts/load/make_env.sh
+      - name: Production image
+        run: docker build --build-arg APP_RELEASE="$APP_RELEASE" --tag dripnepal:load .
+      - name: PostgreSQL
+        run: scripts/load/start_postgres.sh
+      # The app itself makes the first products and orders, as the tests do, so this step has the
+      # environment of the test job of ci.yml, and the keys the containers get.
+      - name: Data
+        env:
+          PORT: '3333'
+          HOST: localhost
+          LOG_LEVEL: warn
+          APP_URL: http://localhost:3333
+          SESSION_DRIVER: database
+          LIMITER_STORE: database
+          DRIVE_DISK: fs
+          DB_HOST: localhost
+          DB_PORT: '5432'
+          DB_USER: dripnepal_app
+          DB_PASSWORD: secret
+          DB_DATABASE: dripnepal_test
+          DB_MIGRATOR_USER: dripnepal_migrator
+          DB_MIGRATOR_PASSWORD: secret
+          DB_POOL_MAX: '6'
+        run: |
+          node --env-file="$LOAD_DIR/keys.env" --env-file="$LOAD_DIR/accounts.env" \
+            --import=@poppinss/ts-exec scripts/load/seed.ts
+      - name: Web and worker
+        run: scripts/load/start_app.sh dripnepal:load
+      - name: T-PERF-001 load
+        id: load
+        run: scripts/load/run_load.sh
+      - name: T-PERF-001 checks
+        if: ${{ !cancelled() && steps.load.outcome != 'skipped' }}
+        run: node scripts/load/check_run.mjs
+      - name: Summary
+        if: ${{ !cancelled() && steps.load.outcome != 'skipped' }}
+        run: node scripts/load/summary.mjs >> "$GITHUB_STEP_SUMMARY"
+      # `out` holds numbers, IDs and the logs of the containers; the keys and the cookies are not in it.
+      - name: Results
+        if: ${{ !cancelled() && steps.load.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: load-results
+          path: ${{ runner.temp }}/load/out
+          retention-days: 14
+          if-no-files-found: ignore
