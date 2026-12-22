@@ -23,6 +23,7 @@ import { jobTx } from '#modules/platform/tx'
  *    conversation: a shop's block reads it to find the customer behind that browser.
  * 4. The browsers that nothing needs any more (`internal/idle_visitors.ts`), last, so that one
  *    whose last chat went in this run can go too.
+ * 5. The files of the photos that step 1 released, last of all.
  *
  * Batches, each its own `jobTx`, so no transaction is long and a failure keeps the batches that
  * are committed. Every batch is taken `FOR UPDATE SKIP LOCKED`: the job waits for no writer, two
@@ -31,17 +32,18 @@ import { jobTx } from '#modules/platform/tx'
  * locked, so a message or a hold that commits first keeps the chat. A writer that waits for a
  * chat being deleted finds none and answers 404.
  *
- * The files of the photos are deleted after the commit of their batch, outside any transaction
- * (T-ARCH-003), in groups of `PHOTO_FILES_GROUP`. The chat is gone whether or not the store
- * answers. After the first group that fails the run asks for no more files, since a store that
- * hangs costs seconds for each photo, and `media.cleanup_abandoned` takes them at 02:45.
+ * The files are deleted outside any transaction (T-ARCH-003), in groups of `PHOTO_FILES_GROUP`,
+ * after everything else: each photo costs calls to the store, so a chat with thousands of them
+ * would otherwise use up the run every night and keep the codes and the browsers from ever going.
+ * The chats are gone whether or not the store answers. After the first group that fails the run
+ * asks for no more files, since a store that hangs costs seconds for each photo.
+ * `media.cleanup_abandoned` takes what is left at 02:45.
  *
- * A run ends after `conversationsPerRun` conversations, or `runMs` after its start, whichever comes
- * first. The time holds for the leftovers and the files too, and is asked before each batch and
- * each group. `more` says that a bound stopped the run: it does not look whether anything was
- * left, so it is also true when the last chat was the last one allowed. The next night takes
- * the rest. A repeat finds only what is left. A failed run is retried three times and then
- * discarded (11 §8).
+ * A run takes at most `conversationsPerRun` conversations, and ends `runMs` after its start. The
+ * time is asked before each batch and each group of files. `more` says that a bound stopped one of
+ * the steps 1 to 4: it does not look whether anything was left, so it is also true when the last
+ * chat was the last one allowed, and it says nothing of files. The next night takes the rest. A
+ * repeat finds only what is left. A failed run is retried three times and then discarded (11 §8).
  *
  * It writes no audit row, and its one line holds counts and no ID: a line that names a deleted
  * chat would outlive it.
@@ -161,22 +163,22 @@ async function deleteIdleBrowsers(size: number): Promise<Batch> {
   })
 }
 
-// Deletes the files of released photos, for one run: after its first failure it does nothing more.
-function photoFiles(requestId: string | null, timeIsUp: () => boolean) {
-  let failed = false
-  return async (photoIds: readonly string[]): Promise<void> => {
-    for (let at = 0; at < photoIds.length; at += PHOTO_FILES_GROUP) {
-      if (failed || timeIsUp()) return
-      try {
-        await deleteReleasedPhotos(photoIds.slice(at, at + PHOTO_FILES_GROUP), requestId)
-      } catch (error) {
-        failed = true
-        // The class and the SQLSTATE only: an adapter's message may quote an address or a key.
-        logger.warn(
-          { event: 'chat.photo_objects_not_deleted', ...errorLogFields(error) },
-          'the objects of deleted chats were not all deleted now; the nightly clean-up takes them'
-        )
-      }
+// Deletes the files of released photos until the time is up or a group fails.
+async function deletePhotoFiles(
+  photoIds: readonly string[],
+  requestId: string | null,
+  timeIsUp: () => boolean
+): Promise<void> {
+  for (let at = 0; at < photoIds.length && !timeIsUp(); at += PHOTO_FILES_GROUP) {
+    try {
+      await deleteReleasedPhotos(photoIds.slice(at, at + PHOTO_FILES_GROUP), requestId)
+    } catch (error) {
+      // The class and the SQLSTATE only: an adapter's message may quote an address or a key.
+      logger.warn(
+        { event: 'chat.photo_objects_not_deleted', ...errorLogFields(error) },
+        'the objects of deleted chats were not all deleted now; the nightly clean-up takes them'
+      )
+      return
     }
   }
 }
@@ -204,8 +206,7 @@ export async function purgeExpiredChats(
   const timeIsUp = () => clock() - startedAt >= runMs
 
   const months = await chatRetentionMonths()
-  const deleteFiles = photoFiles(requestId, timeIsUp)
-  let photos = 0
+  const photoIds: string[] = []
   const chats =
     months === null
       ? { deleted: 0, more: false }
@@ -214,8 +215,7 @@ export async function purgeExpiredChats(
           timeIsUp,
           async (size) => {
             const batch = await deleteOldChats(months, size)
-            photos += batch.photoIds.length
-            await deleteFiles(batch.photoIds)
+            for (const id of batch.photoIds) photoIds.push(id)
             return { found: batch.found, deleted: batch.found }
           },
           conversationsPerRun
@@ -227,10 +227,11 @@ export async function purgeExpiredChats(
     deleteRows(DELETE_ENDED_OPENINGS, size)
   )
   const browsers = await inBatches(rowsPerBatch, timeIsUp, deleteIdleBrowsers)
+  await deletePhotoFiles(photoIds, requestId, timeIsUp)
 
   const result: PurgeResult = {
     conversations: chats.deleted,
-    photos,
+    photos: photoIds.length,
     codes: codes.deleted,
     openings: openings.deleted,
     browsers: browsers.deleted,

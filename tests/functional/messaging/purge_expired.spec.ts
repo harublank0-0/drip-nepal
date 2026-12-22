@@ -597,24 +597,26 @@ test.group('T-OPS-031 the bounds of a run', (group) => {
     assert.deepEqual(await left(), [false, false, false, false, false])
   })
 
-  test('T-OPS-031 the time of a run stops it between batches, the guests’ leftovers included, and the next run takes the rest', async ({
+  test('T-OPS-031 the time of a run stops it between batches, the guests’ leftovers and the files included, and the next run takes the rest', async ({
     assert,
   }) => {
     const { storage } = world
     const shop = await activeShop()
     const first = await guestsChat(shop.id, '14 months')
     const second = await guestsChat(shop.id, '13 months')
-    await filedPhoto(storage, first)
+    const photo = await filedPhoto(storage, first)
     const browser = await chatVisitor({ last_seen_at: ago('13 months') })
     await db
       .table('chat_email_codes')
       .insert(emailCodeValues(browser.id, { expires_at: ago('2 days') }))
 
-    // The clock jumps once the first batch has deleted its file.
-    const clockTo = (ms: number) => () => (storage.deleted.length > 0 ? 1_000 + ms : 1_000)
+    // The clock is read at the start and before the first batch, and jumps at the third look.
+    let looks = 0
+    const clock = () => (++looks > 2 ? 1_000 + PURGE_LIMITS.runMs : 1_000)
     const limits = { conversationsPerBatch: 1 }
-    const stopped = await purgeExpiredChats(null, limits, clockTo(PURGE_LIMITS.runMs))
+    const stopped = await purgeExpiredChats(null, limits, clock)
     assert.deepEqual(stopped, { ...NOTHING, conversations: 1, photos: 1, more: true })
+    assert.lengthOf(storage.contexts, 0, 'no file is asked for')
     assert.isFalse(await exists(first))
     assert.isTrue(await exists(second))
     assert.equal(await countOf('chat_email_codes', { visitor_id: browser.id }), 1)
@@ -626,38 +628,56 @@ test.group('T-OPS-031 the bounds of a run', (group) => {
       codes: 1,
       browsers: 1,
     })
+    assert.equal(filesOf(storage, first, photo), 3, 'the files are the nightly clean-up’s now')
+    assert.deepEqual(await cleanupAbandoned(null), { deleted: 1 })
   })
 
   test('T-OPS-031 a millisecond before its time a run goes on', async ({ assert }) => {
     const { storage } = world
     const shop = await activeShop()
-    await filedPhoto(storage, await guestsChat(shop.id, '14 months'))
+    const first = await guestsChat(shop.id, '14 months')
+    const photo = await filedPhoto(storage, first)
     await guestsChat(shop.id, '13 months')
-    const clock = () => (storage.deleted.length > 0 ? PURGE_LIMITS.runMs - 1 : 0)
+    let looks = 0
+    const clock = () => (++looks > 1 ? PURGE_LIMITS.runMs - 1 : 0)
     assert.deepEqual(await purgeExpiredChats(null, { conversationsPerBatch: 1 }, clock), {
       ...NOTHING,
       conversations: 2,
       photos: 1,
     })
+    assert.equal(filesOf(storage, first, photo), 0)
   })
 
-  test('T-OPS-031 the time is asked before each group of files too, and what is left is the nightly clean-up’s', async ({
+  test('T-OPS-031 files that use up the time keep no chat, code, opening or browser: they go last, and what is left is the nightly clean-up’s', async ({
     assert,
   }) => {
     const { storage } = world
     const shop = await activeShop()
-    const chat = await guestsChat(shop.id, PAST)
+    const chat = await guestsChat(shop.id, '14 months')
+    const younger = await guestsChat(shop.id, '13 months')
+    const stays = await guestsChat(shop.id, '1 day')
+    const asked = await chatVisitor()
+    await db
+      .table('chat_email_codes')
+      .insert(emailCodeValues(asked.id, { expires_at: ago('2 days') }))
+    const read = await chatVisitor()
+    await openingOf(read.id, stays, ago('1 minute'))
+    await chatVisitor({ last_seen_at: ago('13 months') })
     const photos: string[] = []
     for (let made = 0; made < PHOTO_FILES_GROUP + 1; made++) {
       photos.push(await filedPhoto(storage, chat))
     }
+    // The time is up as soon as the store has deleted something.
     const clock = () => (storage.deleted.length > 0 ? PURGE_LIMITS.runMs : 0)
-    assert.deepEqual(await purgeExpiredChats(null, {}, clock), {
-      ...NOTHING,
-      conversations: 1,
+    assert.deepEqual(await purgeExpiredChats(null, { conversationsPerBatch: 1 }, clock), {
+      conversations: 2,
       photos: photos.length,
-      more: true,
+      codes: 1,
+      openings: 1,
+      browsers: 1,
+      more: false,
     })
+    assert.isFalse(await exists(younger))
     assert.lengthOf(
       photos.filter((id) => filesOf(storage, chat, id) > 0),
       1

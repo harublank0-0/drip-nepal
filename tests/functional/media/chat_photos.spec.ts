@@ -98,6 +98,9 @@ async function jpegClaiming(width: number, height: number) {
   return bytes
 }
 
+// What the row of a deleted photo no longer says (docs/04a §7.13).
+const NAMES_NOBODY = { uploaded_by: null, upload_etag: null, sha256: null }
+
 // The columns that a status needs (docs/04a §7.13).
 function stateValues(shopId: string, id: string, status: MediaStatus) {
   const upload = { upload_etag: '"e"', upload_bytes: 2048 }
@@ -551,6 +554,7 @@ test.group('T-MED-008 the clean-up of chat photos', (group) => {
     for (const id of gone) {
       assert.equal(await statusOf(id), 'deleted')
       assert.deepEqual(objectsOf(f, id), [])
+      assert.deepInclude(await assetRow(id), NAMES_NOBODY)
     }
     for (const [id, status] of kept) {
       assert.equal(await statusOf(id), status)
@@ -660,9 +664,10 @@ test.group('T-MED-008 what messaging does with a chat photo', (group) => {
 
   test('T-MED-008 released photos are deleted at once, and only they', async ({ assert }) => {
     const otherShop = await insertShop()
-    const sent = await photo(f, 'ready', 48, { delete_after: null })
-    const working = await photo(f, 'processing')
-    const other = await photo(f, 'ready', 48, { delete_after: null })
+    const uploader = { uploaded_by: await insertUser() }
+    const sent = await photo(f, 'ready', 48, { delete_after: null, ...uploader })
+    const working = await photo(f, 'processing', 0, uploader)
+    const other = await photo(f, 'ready', 48, { delete_after: null, ...uploader })
     const foreign = await photo(f, 'ready', 48, { delete_after: null }, otherShop)
     // Due for the nightly run, and older than every released photo, which the clean-up takes first
     // when nothing limits it to the IDs it is given, but nobody released it.
@@ -687,8 +692,10 @@ test.group('T-MED-008 what messaging does with a chat photo', (group) => {
     for (const id of [sent, working]) {
       assert.equal(await statusOf(id), 'deleted')
       assert.deepEqual(objectsOf(f, id), [])
+      assert.deepInclude(await assetRow(id), NAMES_NOBODY)
     }
     assert.equal(await statusOf(other), 'ready', 'one that was not released stays')
+    assert.deepInclude(await assetRow(other), { ...uploader, upload_etag: '"e"' })
     assert.deepEqual(objectsOf(f, other), allOf(f, other))
     assert.deepEqual(objectsOf(f, foreign), allOf(f, foreign, otherShop))
     assert.equal(await statusOf(due), 'ready', 'one that is due but not in the IDs stays')

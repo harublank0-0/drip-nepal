@@ -2247,7 +2247,7 @@ UPDATE platform_settings SET value = '60'::jsonb, updated_at = now()
  WHERE key = 'chat_retention_months';                                                -- UPDATE 1, else ROLLBACK
 INSERT INTO audit_logs (actor_type, action, subject_type, subject_id, changes, reason)
 VALUES ('system', 'platform_setting.update', 'platform_setting', 'chat_retention_months',
-        '{"before": 12, "after": 60}'::jsonb, '<why>, decided by <who>, run by <operator>');
+        '{"before": <the old value>, "after": 60}'::jsonb, '<why>, decided by <who>, run by <operator>');
 COMMIT;
 ```
 
@@ -2270,11 +2270,17 @@ The next night's run uses the new number. A higher one brings nothing back. **A 
 3. **Set the hold** through `psql-migrator`:
 
    ```sql
+   BEGIN;
    UPDATE conversations SET held_at = now()
-    WHERE id = '<conversation ID>' AND held_at IS NULL;   -- UPDATE 1
+    WHERE id = '<conversation ID>' AND held_at IS NULL;   -- UPDATE 1, else ROLLBACK
+   INSERT INTO audit_logs (actor_type, action, subject_type, subject_id, shop_id, reason)
+   SELECT 'system', 'chat.hold', 'conversation', id::text, shop_id,
+          'asked by <authority, counsel, customer or shop>, decided by <who>, run by <operator>'
+     FROM conversations WHERE id = '<conversation ID>';   -- INSERT 0 1
+   COMMIT;
    ```
 
-   `UPDATE 0` means that the chat is held already, or that it is gone: read the row.
+   `UPDATE 0` means that the chat is held already, or that it is gone: read the row. The reason names no customer: the audit row outlives the chat.
 
 4. **Write it down.** The row says only since when the chat is held. Add to the incident log (§10.1) the chat's ID, the date, who asked, why, who decided, and when to look at it again. If somebody else asks for the same chat later, add them too: there is one hold for all of them.
 
@@ -2283,9 +2289,17 @@ What a hold does not do: neither side is told or sees it; both go on writing; a 
 **Lifting a hold.** Only when nobody in the incident log needs it any more, and the product owner agrees. **A chat that is older than the setting then goes the next night.**
 
 ```sql
+BEGIN;
 UPDATE conversations SET held_at = NULL
- WHERE id = '<conversation ID>' AND held_at IS NOT NULL;  -- UPDATE 1
+ WHERE id = '<conversation ID>' AND held_at IS NOT NULL;  -- UPDATE 1, else ROLLBACK
+INSERT INTO audit_logs (actor_type, action, subject_type, subject_id, shop_id, reason)
+SELECT 'system', 'chat.hold_lift', 'conversation', id::text, shop_id,
+       'decided by <who>, run by <operator>'
+  FROM conversations WHERE id = '<conversation ID>';      -- INSERT 0 1
+COMMIT;
 ```
+
+Compare the ID with the incident log before the `COMMIT`: a hold lifted from the wrong chat can cost that chat the same night.
 
 Note the date in the incident log. This lists every hold; the monthly review goes through it:
 
@@ -2300,7 +2314,7 @@ SELECT id, shop_id, held_at, last_message_at FROM conversations
 - **In the middle of a run,** which has read the setting already: `docker compose stop worker`. A batch either finishes or is rolled back whole. Raise the setting, then start the worker again, since every other job waits meanwhile, emails among them.
 - Only a release takes the job off its schedule, which the worker registers at each start (§8.4). After a rollback below the release that brought it no chat is deleted; the jobs of those nights wait in their queue and run harmlessly once the release is back.
 
-**Seeing what it did.** Each run that ends writes one line, `messaging.purge_expired`, with the counts `conversations`, `photos`, `codes`, `openings`, `browsers`, and `more`, which is true when the run stopped at its limit (5,000 chats or 10 minutes [Assumption A-78]) with work left. It names no chat and no person, and nothing else says which chats went. `more` for one night is no fault; for several nights it means that more chats grow old than a run takes.
+**Seeing what it did.** Each run that ends writes one line, `messaging.purge_expired`, with the counts `conversations`, `photos`, `codes`, `openings`, `browsers`, and `more`, which is true when the run stopped at its limit (5,000 chats or 10 minutes [Assumption A-78]) with work left. It names no chat and no person, and nothing else says which chats went. `more` for one night is no fault; for several nights it means that more chats grow old than a run takes, and that chats are kept longer than the privacy notice says. Read the count that is due below: if it grows from night to night, raise `PURGE_LIMITS.conversationsPerRun` in a release (100 chats take about 12 ms), and look at where so many chats came from.
 
 - A warning `chat.photo_objects_not_deleted` means that storage did not answer. The chats are gone and the photos open for nobody; `media.cleanup_abandoned` deletes the files at 02:45, at most 1,000 a night. Read its line the next day, where `failed` and `left` must come down to 0.
 - A warning `platform.setting_malformed` with the key `chat_retention_months` means that the number is gone or damaged. No chat is deleted until it is set again.
@@ -2712,4 +2726,4 @@ Still to do from §4.2:
 152. **Chat part C5, photos (2026-12-20).** Written before the code. §10.18 is the runbook for removing a photo from a chat by hand (`chat:delete-photo`, proposed), with how to find the photo's ID, what stays, and what to do before a whole chat is erased; §10.1's index has its row. §3.6 asks for a lifecycle rule on the folder `chat-uploads/` and says why it may be cleared, and §3.8 for a check that Cloudflare keeps no chat photo, both at hosting [Verify-external VX-15]. §5.8 says that the release needs nothing new on the host, and the one condition of a rollback: the older worker would write a waiting chat photo to the public bucket. §10.11 and §11.4 follow ([03 note 70](03-system-architecture.md#consistency-notes-for-editor), [07 note 118](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
 153. **Chat part C5, after the review of its documents (2026-12-21).** §3.8's check that Cloudflare keeps no copy of a chat photo names its test, `T-OPS-030` ([10 note 207](10-testing-and-quality-gates.md#consistency-notes-for-editor)). §10.18's rule that the product owner decides first while a complaint or a return about a photo is open is [Assumption A-75] ([00 note 59](00-context-assumptions-and-questions.md#consistency-notes-for-editor)). Its "After a restore" says why the removal is done again as part of the restore: until then a browser that still holds the picture gets 304 and shows it.
 154. **The removals of chat photos in the restore steps (2026-12-21, chat part C5).** §10.18 "After a restore" made running `chat:delete-photo` again part of a restore, but §11.5's list did not name it. Step A.7 now runs it, after the anonymised-ID replay and before a switch starts `worker` and `web`, for each removal that the incident log lists since the restored time; path B runs it through B.7. Step A.4 runs the step 7 commands against the restored cluster, and the paragraph after path B makes the removals as compulsory as the replay. §10.18 names the step.
-155. **The deletion of old chats (2026-12-22, chat part C6).** Written with the column, the index and the setting, and before the code of the job. §10.19 is the runbook of `messaging.purge_expired` (proposed): what it deletes, the last day for VX-08's answer about chats and what to do without one, how to change the number of months, to hold a chat and lift the hold, to stop the job, to see what it did and to get a chat back. §10.1's index and its rule on writing by hand name it, §11.5 step A.7 sets holds again after a restore, and §13.6 looks at them each month. §8.2 and §8.4 have the queue and its schedule. §8's first line counted 31 queues where 03 §9 had 40; with the new one they are 41. §8.7 said that only `data:retention` deletes from a Record table; chats are the exception ([03 note 76](03-system-architecture.md#consistency-notes-for-editor), [04 note 96](04-domain-model-and-data-dictionary.md#consistency-notes-for-editor), [risks note 97](risks-and-open-decisions.md#consistency-notes-for-editor)).
+155. **The deletion of old chats (2026-12-22, chat part C6).** Written before the code of the job and brought in line with it when it was built, the same day. §10.19 is the runbook of `messaging.purge_expired` (proposed): what it deletes, the last day for VX-08's answer about chats and what to do without one, how to change the number of months, to hold a chat and lift the hold, to stop the job, to see what it did and to get a chat back. §10.1's index and its rule on writing by hand name it, §11.5 step A.7 sets holds again after a restore, and §13.6 looks at them each month. §8.2 and §8.4 have the queue and its schedule. §8's first line counted 31 queues where 03 §9 had 40; with the new one they are 41. §8.7 said that only `data:retention` deletes from a Record table; chats are the exception ([03 note 76](03-system-architecture.md#consistency-notes-for-editor), [04 note 96](04-domain-model-and-data-dictionary.md#consistency-notes-for-editor), [risks note 97](risks-and-open-decisions.md#consistency-notes-for-editor)).
