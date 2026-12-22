@@ -226,21 +226,6 @@ export function heldAfter(held: Held | null, change: WindowChange): Held | null 
   return heldOf(draftAfterSend(held.text, change.sentDraft), held.attempt, held.unanswered, photos)
 }
 
-/*
- * What the launcher keeps once a chat has left the window (`dropChat`, and a guest's `closeGuestChats`;
- * docs/08 §3.1 "When the window closes"): the typed text stays, and the photos held for that chat
- * go, those of `conversationId`, or all of them when it is not given. Nothing is left to keep when
- * there is no text either. An ID drawn for the text and those photos goes with them (`heldOf`).
- */
-export function heldWithoutPhotos(held: Held | null, conversationId?: string): Held | null {
-  if (held === null) return null
-  const photos =
-    conversationId === undefined
-      ? []
-      : held.photos.filter((photo) => photo.conversationId !== conversationId)
-  return heldOf(held.text, held.attempt, held.unanswered, photos)
-}
-
 // ---- name, email and code --------------------------------------------------------------------
 
 // A guest's name is 1 to 80 characters in code points (`GUEST_NAME_MAX` of the validator).

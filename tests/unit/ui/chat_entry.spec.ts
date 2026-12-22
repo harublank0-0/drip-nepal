@@ -312,7 +312,7 @@ test.group('T-UI-072 the wiring of the chat window, its launcher and the live ho
     const hook = read('hooks/use_chat_conversation.ts')
     assert.lengthOf(hook.match(/onChats\(\)/g) ?? [], 4)
     const sent =
-      /onChange\(\{ kind: 'sent', attemptId: prepared\.next\.id, sentDraft: prepared\.sentDraft \}\)\s*onChats\(\)/g
+      /onChange\(\{\s*kind: 'sent',\s*attemptId: prepared\.next\.id,\s*sentDraft: prepared\.sentDraft,\s*photoIds: prepared\.photoIds,?\s*\}\)\s*onChats\(\)/g
     assert.lengthOf(hook.match(sent) ?? [], 2, 'a start and a send')
     assert.match(
       hook,

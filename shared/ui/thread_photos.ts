@@ -57,8 +57,6 @@ export function writerLine(message: { body: string | null; photo_count: number }
   return { kind: 'text' }
 }
 
-export type StepKey = 'ArrowLeft' | 'ArrowRight'
-
 /*
  * The photo the full view shows after `key`, within the message's photos only: the Left and Right
  * keys move one place and stop at the ends, so nothing wraps. Any other key, or a view with

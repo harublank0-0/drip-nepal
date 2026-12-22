@@ -639,7 +639,12 @@ export function useChatConversation(
     // It is written, whatever the window is by now: the launcher drops the text of this ID and the
     // photos it held, which were this message's, since the strip cannot change during a send
     // (`heldAfter`), and the header learns that the customer has a chat (or a guest, one).
-    onChange({ kind: 'sent', attemptId: prepared.next.id, sentDraft: prepared.sentDraft })
+    onChange({
+      kind: 'sent',
+      attemptId: prepared.next.id,
+      sentDraft: prepared.sentDraft,
+      photoIds: prepared.photoIds,
+    })
     onChats()
     photos.sent(prepared.photoIds)
     const previous = openId.current
@@ -715,7 +720,12 @@ export function useChatConversation(
     attempt.current = null
     setDraft((current) => draftAfterSend(current, prepared.sentDraft))
     photos.sent(prepared.photoIds)
-    onChange({ kind: 'sent', attemptId: prepared.next.id, sentDraft: prepared.sentDraft })
+    onChange({
+      kind: 'sent',
+      attemptId: prepared.next.id,
+      sentDraft: prepared.sentDraft,
+      photoIds: prepared.photoIds,
+    })
     onChats()
     // Into a chat that is gone by now it joins no thread: that one is the notice, or another chat.
     if (!stillOpen(openId.current, id)) return false
