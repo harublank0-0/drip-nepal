@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import { RATE_LIMITS } from '#modules/platform/rate_limits'
 import { CHAT_CODES_DEFAULT, chatCodesPerNetworkHour } from '#modules/platform/settings'
 import { MIGRATOR_CONNECTION } from '#tests/support/database'
 import {
@@ -193,6 +194,8 @@ test.group(`T-SHOP-125 ${KEY}`, () => {
     const row = await db.from('platform_settings').where('key', KEY).firstOrFail()
     assert.strictEqual(row.value, 10)
     assert.strictEqual(CHAT_CODES_DEFAULT, 10)
+    // The limiter's own figure, which the setting replaces on every call, says the same.
+    assert.strictEqual(RATE_LIMITS.chat_code_ip.requests, CHAT_CODES_DEFAULT)
   })
 
   test('T-SHOP-125 platform_settings_value_check accepts 1 and 100 and refuses 0, 101, a string and a fraction', async ({

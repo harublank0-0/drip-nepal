@@ -10195,7 +10195,8 @@ paths:
         Then the chat switch (503 "Chat is paused."), the query (400), the body, which must be empty or
         `{}` (422 `unknown_field`), and the conversation, one of the shop's, else 404 `NOT_FOUND` with
         the body of an unknown ID (T-SEC-001).
-        Effect, in one statement: `shop_marked_unread_at` is set, for every member. The conversation's
+        Effect, in one transaction, the conversation locked and then a conditional `UPDATE`:
+        `shop_marked_unread_at` is set, for every member. The conversation's
         `unread` turns true in the list, the filter and the sidebar's count, until the shop's next
         read mark or message there. `shop_read_at` stays, so the customer keeps "Seen", and nothing
         tells them: the signal `{ type: 'unread', conversation_id }` goes after the commit to

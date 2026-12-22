@@ -12,7 +12,7 @@ import { whereCustomer } from '#modules/messaging/internal/customer_scope'
  * message is stored before the block or refused, and never after it. The block itself is
  * `setConversationBlock`.
  */
-export type ChatBlock = 'customer' | 'shop'
+type ChatBlock = 'customer' | 'shop'
 
 // The refusal names the side whose block it is, and nothing else: not since when, nor by which member.
 const chatBlocked = (by: ChatBlock) =>
@@ -43,7 +43,7 @@ export function assertNotBlocked(
  * conversation, so a send never holds one and waits for another, and a message under way in
  * another chat at the very moment of the block may still be stored (docs/06 §13.8).
  */
-export async function blockedByShop(
+async function blockedByShop(
   client: QueryClientContract,
   customer: ChatCustomer,
   shopId: string

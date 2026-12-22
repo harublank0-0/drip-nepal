@@ -375,7 +375,7 @@ export async function newestConversationIdWith(
  * a caller that only reads. `shopBlocked` and `customerBlocked` say which side's block stands (chat
  * part C6), as of the same lock, for the writes that a block refuses (`assertNotBlocked`).
  */
-export type ScopedConversation = {
+type ScopedConversation = {
   id: string
   shopId: string
   shopBlocked: boolean

@@ -43,10 +43,10 @@ export type StartPoints = { giveBack(): Promise<void> }
 export type StartOrigin = { tokenHash: Buffer; network: string }
 
 // One limit to take a point of: its row, its hashed key, and the figure where a setting gives it.
-export type StartLimit = { name: RateLimitName; key: string; requests?: number }
+type StartLimit = { name: RateLimitName; key: string; requests?: number }
 
 // A point of each of `limits`, in order; when one refuses, what was taken goes back.
-export async function takeStartPoints(limits: readonly StartLimit[]): Promise<StartPoints> {
+async function takeStartPoints(limits: readonly StartLimit[]): Promise<StartPoints> {
   const taken: Taken[] = []
 
   const giveBack = async () => {
