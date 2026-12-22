@@ -123,12 +123,17 @@ export async function jobChecks(client, waits) {
   ]
 }
 
-// The statements of the app with the most time in all: their normalised text, never a value.
+/*
+ * The statements of the app with the most time in all: their normalised text, never a value. The
+ * end of a long one says which rows it asks for, so the middle is what is left out.
+ */
 export async function statements(client) {
   const { rows } = await client.query(
     `SELECT s.calls::int AS calls, s.total_exec_time AS total_ms, s.mean_exec_time AS mean_ms,
-            left(regexp_replace(s.query, '\\s+', ' ', 'g'), 240) AS text
+            CASE WHEN length(t.text) <= 330 THEN t.text
+                 ELSE left(t.text, 120) || ' … ' || right(t.text, 200) END AS text
        FROM load_stats.pg_stat_statements s
+       CROSS JOIN LATERAL (SELECT regexp_replace(s.query, '\\s+', ' ', 'g') AS text) AS t
        JOIN pg_roles r ON r.oid = s.userid
       WHERE r.rolname = 'dripnepal_app'
       ORDER BY s.total_exec_time DESC LIMIT 15`

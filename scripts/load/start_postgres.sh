@@ -26,7 +26,8 @@ docker run -d --name load-postgres --network load \
   -c max_connections=25 \
   -c shared_buffers=256MB \
   -c shared_preload_libraries=pg_stat_statements \
-  -c track_io_timing=on >/dev/null
+  -c track_io_timing=on \
+  -c track_wal_io_timing=on >/dev/null
 
 # Over TCP: while the image sets itself up, its server listens on the socket only.
 ready=""

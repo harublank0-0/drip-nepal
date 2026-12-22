@@ -7,6 +7,7 @@ import { CONTAINERS, outFile, readJson, readJsonLines } from './common.mjs'
 const k6 = readJson(outFile('k6_summary.json'))
 const results = readJson(outFile('results.json'))
 const samples = readJsonLines(outFile('samples.jsonl'))
+const waits = readJsonLines(outFile('waits.jsonl'))
 
 const print = (...lines) => console.log(lines.join('\n'))
 const cell = (value) => String(value).replaceAll('|', '\\|').replaceAll('\n', ' ')
@@ -134,6 +135,43 @@ print(
     `of 5 seconds, ${ms(most(late.map((entry) => entry.max_ms)) ?? NaN)} ms at most.`,
   '',
   `Jobs due and not yet done: at most ${most(samples.map((sample) => sample.jobs_due).filter(Number.isFinite)) ?? '-'}.`,
+  ''
+)
+
+// The share of the working connections' time, and the most at one moment, for each thing.
+const waited = new Map()
+for (const { waits: found } of waits) {
+  for (const [what, connections] of Object.entries(found)) {
+    const seen = waited.get(what) ?? { all: 0, most: 0 }
+    waited.set(what, {
+      all: seen.all + connections,
+      most: Math.max(seen.most, connections),
+    })
+  }
+}
+const working = [...waited.values()].reduce((sum, { all }) => sum + all, 0)
+print("### What the app's working connections were waiting for", '')
+table(
+  ['', 'Share of their time', 'Connections at once, at most'],
+  [...waited]
+    .toSorted((a, b) => b[1].all - a[1].all)
+    .slice(0, 10)
+    .map(([what, { all, most: peak }]) => [what, `${Math.round((all / working) * 100)} %`, peak])
+)
+// Between two samples, so the slowest five seconds of the disk show.
+const syncs = samples.map((sample) => sample.log_syncs).filter(Boolean)
+const slowest = most(
+  syncs
+    .slice(1)
+    .map((sync, at) => (sync.ms - syncs[at].ms) / (sync.count - syncs[at].count))
+    .filter(Number.isFinite)
+)
+const last = syncs.at(-1)
+print(
+  last
+    ? `PostgreSQL made its log safe on the disk ${last.count} times, ${(last.ms / last.count).toFixed(2)} ms each; ` +
+        `in the slowest 5 seconds ${(slowest ?? NaN).toFixed(2)} ms each.`
+    : 'Nothing is known of the disk.',
   ''
 )
 
