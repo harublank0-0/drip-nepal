@@ -133,7 +133,7 @@ test.group('T-SEC-024 the catalog line over HTTP', (group) => {
         left.abort()
         assert.isNull(await visitor)
         // The server learns of a closed connection a moment later.
-        await new Promise((resolve) => setTimeout(resolve, 100))
+        await new Promise((resolve) => setTimeout(resolve, 300))
       } finally {
         for (const leave of places) leave?.()
       }
