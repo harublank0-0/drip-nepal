@@ -105,3 +105,17 @@ export const DEFAULT_JOB_CONCURRENCY = 2
 export const JOB_CONCURRENCY: { [Q in QueueName]?: number } = {
   'media.process_upload': 1,
 }
+
+/*
+ * How many jobs one worker of a queue takes together; 1 unless listed. pg-boss waits out its
+ * two-second poll after each job it took alone, so a queue would get through about one job a
+ * second. These are the queues that orders, products and messages fill many at a time: a full take
+ * is followed by the next one at once (app/modules/platform/job_worker.ts). With 2 workers that is
+ * at most 4 jobs of a queue at the same moment, the worker's pool (docs/03 §3.4, §9).
+ */
+export const JOBS_TOGETHER: { [Q in QueueName]?: number } = {
+  'notifications.dispatch': 2,
+  'notifications.send_email': 2,
+  'catalog.refresh_listing': 2,
+  'messaging.message_waiting': 2,
+}
