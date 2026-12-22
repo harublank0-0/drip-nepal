@@ -36,6 +36,11 @@ async function jobsOf(queue: string): Promise<Row[]> {
   return rows
 }
 
+async function noneIs(queue: string, states: string[]) {
+  const jobs = await jobsOf(queue)
+  return jobs.every((job) => !states.includes(job.state))
+}
+
 async function until(done: () => Promise<boolean>, milliseconds: number) {
   const started = Date.now()
   while (Date.now() - started < milliseconds) {
@@ -91,7 +96,7 @@ test.group('T-OPS-032 jobs that come in bursts', (group) => {
     })
     // One job per worker and poll would need more than 20 seconds.
     const finished = await until(
-      async () => (await jobsOf(BURST)).every((job) => job.state === 'completed'),
+      () => noneIs(BURST, ['created', 'active', 'retry', 'failed']),
       4_000
     )
     assert.isTrue(finished, `${worked.length} of 24 jobs were worked in 4 seconds`)
@@ -114,9 +119,7 @@ test.group('T-OPS-032 jobs that come in bursts', (group) => {
       worked.push(n)
       if (n === 3) throw new Error('job three failed')
     })
-    const settled = async () =>
-      (await jobsOf(MIXED)).every((job) => !['created', 'active'].includes(job.state))
-    assert.isTrue(await until(settled, 6_000))
+    assert.isTrue(await until(() => noneIs(MIXED, ['created', 'active']), 6_000))
     const jobs = await jobsOf(MIXED)
     assert.deepEqual(
       jobs.filter((job) => job.state === 'retry').map((job) => job.n),

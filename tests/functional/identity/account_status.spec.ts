@@ -347,7 +347,8 @@ test.group('T-SEC-009 session store and cookie (E7 part)', () => {
       await db.from('sessions').where('id', sessionId).update({ expires_at: set, user_id: userId })
       const response = await browser.request('/api/v1/__test__/session/me')
       assert.equal(response.status, 200)
-      const now = new Date((await sessionRow(sessionId)).expires_at).getTime()
+      const row = await sessionRow(sessionId)
+      const now = new Date(row.expires_at).getTime()
       return { now, moved: now !== set.getTime() }
     }
     const { user_id: tag } = await sessionRow(sessionId)
@@ -377,13 +378,17 @@ test.group('T-SEC-009 session store and cookie (E7 part)', () => {
     const browser = testBrowser()
     await browser.request('/')
     const { rows } = await db.rawQuery(
-      'SELECT id, data, expires_at FROM sessions ORDER BY expires_at DESC LIMIT 1'
+      'SELECT id, user_id FROM sessions ORDER BY expires_at DESC LIMIT 1'
     )
     const [first] = rows
-    assert.isNull((await sessionRow(first.id)).user_id)
+    assert.isNull(first.user_id)
     // The version of the row: every statement that writes it, with the same data or not, changes it.
-    const version = async () =>
-      (await db.rawQuery('SELECT ctid::text AS v FROM sessions WHERE id = ?', [first.id])).rows[0].v
+    const version = async () => {
+      const found = await db.rawQuery('SELECT ctid::text AS v FROM sessions WHERE id = ?', [
+        first.id,
+      ])
+      return found.rows[0].v as string
+    }
     const before = await version()
     for (const path of ['/', '/cart', '/login']) {
       const response = await browser.request(path)
@@ -404,16 +409,17 @@ test.group('T-SEC-009 session store and cookie (E7 part)', () => {
   }) => {
     const { sessionId } = await signIn()
     const store = await newStore()
+    const other = await newStore()
     const read = (await store.read(sessionId))!
 
     // The other request wrote the row after this one read it.
     const newer = { ...read, seller_seen_at: '2026-12-22T00:00:00.000Z' }
-    await (await newStore()).write(sessionId, newer)
+    await other.write(sessionId, newer)
     await store.write(sessionId, read)
     assert.deepEqual(sessionData(await sessionRow(sessionId)), newer)
 
     // The other request ended the session.
-    await (await newStore()).destroy(sessionId)
+    await other.destroy(sessionId)
     await store.write(sessionId, read)
     assert.isNull(await sessionRow(sessionId))
 

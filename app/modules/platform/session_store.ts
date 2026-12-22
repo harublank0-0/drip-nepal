@@ -124,10 +124,12 @@ export class TaggedExpiryStore implements SessionStoreWithTaggingContract {
   async touch(sessionId: string) {
     const [anonymous, signedIn] = this.#expiries()
     const early = (expiry: Date) => new Date(expiry.getTime() - TOUCH_SLACK_MS)
-    const byTag = 'CASE WHEN user_id IS NULL THEN ?::timestamptz ELSE ?::timestamptz END'
     await this.#client.rawQuery(
-      `UPDATE ?? SET expires_at = ${byTag}
-        WHERE id = ? AND expires_at NOT BETWEEN ${byTag} AND ${byTag}`,
+      `UPDATE ?? SET expires_at = CASE WHEN user_id IS NULL THEN ?::timestamptz ELSE ?::timestamptz END
+        WHERE id = ?
+          AND expires_at NOT BETWEEN
+                CASE WHEN user_id IS NULL THEN ?::timestamptz ELSE ?::timestamptz END
+            AND CASE WHEN user_id IS NULL THEN ?::timestamptz ELSE ?::timestamptz END`,
       [
         this.#tableName,
         ...[anonymous, signedIn, sessionId],
