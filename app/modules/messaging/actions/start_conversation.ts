@@ -5,6 +5,7 @@ import { chatProductOfShop } from '#modules/catalog/queries'
 import type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
 import type { ConversationStartedFrom } from '#modules/messaging/domain/vocabularies'
 import { assertCustomerMayWrite } from '#modules/messaging/internal/blocks'
+import { takeChatMessagePoint } from '#modules/messaging/internal/chat_message_limit'
 import { lockKnownVisitor, makeVisitorRow } from '#modules/messaging/internal/chat_visitor'
 import { takeOverConversation, whereCustomer } from '#modules/messaging/internal/customer_scope'
 import {
@@ -21,7 +22,7 @@ import {
 } from '#modules/messaging/internal/start_limits'
 import {
   conversationMessage,
-  hasConversationWith,
+  newestConversationIdWith,
   repeatedStartMessage,
   type ConversationMessageRow,
 } from '#modules/messaging/queries'
@@ -60,7 +61,7 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    and the composite keys of `conversation_messages` refuse a product or shop order of another
  *    shop whatever happens in between.
  * 5. The photos (chat part C5), for a start that would create a conversation: the customer reaches
- *    none with the shop (a plain read, `hasConversationWith`; a browser that no row names has
+ *    none with the shop (a plain read, `newestConversationIdWith`; a browser that no row names has
  *    none), so every photo is refused, 422 `photo_unavailable` on every `photo_ids.<index>` in
  *    request order, after the guest's contact is checked (a guest without one is refused for it
  *    first, as the transaction would) and before any limit point is taken, with nothing written:
@@ -69,17 +70,23 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    transaction (step 7), as `sendMessage` does.
  * 6. The start limits, outside the transaction (06 §9.1, ruling R12: the limiter's store takes a
  *    connection of its own, which a call inside the transaction would wait for while holding one).
- *    A plain read in the caller's scope (`hasConversationWith`): when the customer reaches a
- *    conversation with the shop, or step 2 found its message, no point is taken. Otherwise a
+ *    A plain read in the caller's scope (`newestConversationIdWith`): when the customer reaches a
+ *    conversation with the shop, or step 2 found its message, no point of the start limits is
+ *    taken. A guest that reaches one takes instead a point of that conversation's messages
+ *    (`chat_message_chat`, chat part C6; 429, nothing written), which never goes back; the
+ *    transaction reads the newest conversation again, and should it be another than the one this
+ *    read saw, the point stays where it was taken, which is accepted. A retry that step 2
+ *    answered has taken none, and a start that creates a conversation takes none. Otherwise a
  *    signed-in user takes the point of `chat_start_user` (chat part C6), and a guest, when `guest`
  *    is present, the one of `chat_start_guest` and then the one of `chat_start_guest_ip` (429,
  *    nothing written). The points are given back when a limit refuses, when the transaction ends
  *    without creating a conversation (a reuse or a repeat that the plain read could not see yet)
- *    and when it fails. A start that took no point because that read saw a conversation, and whose
- *    transaction then makes one since the conversation left the caller while it waited (step 7),
- *    takes none either (06 §9.1). A duplicate sent while the first start still runs can be refused
- *    at a limit's last point; its next retry finds the first message. The limits on messages are
- *    not these: the controller takes them before this action runs, for every start.
+ *    and when it fails. A start that took no point of the start limits because that read saw a
+ *    conversation, and whose transaction then makes one since the conversation left the caller
+ *    while it waited (step 7), takes none either (06 §9.1). A duplicate sent while the first start
+ *    still runs can be refused at a limit's last point; its next retry finds the first message.
+ *    The caller's limits on messages are not these: the controller takes them before this action
+ *    runs, for every start.
  * 7. One transaction. A guest's browser row first: a `new_guest` inserts it by the token's hash
  *    (`INSERT … ON CONFLICT (token_hash) DO NOTHING`) and reads it back, a known guest's row is
  *    read, and each is locked `FOR KEY SHARE` so that a sign-in cannot delete it before the
@@ -318,16 +325,23 @@ export async function startConversation(
   const photoIds = command.photoIds ?? []
   await refuseBeforeCreating(command, shopId, photoIds)
 
-  // The start limits, before the transaction (ruling R12).
+  // The start limits, or a guest's limit on the chat it reuses, before the transaction (ruling R12).
   let points: StartPoints | null = null
   if (command.customer.kind === 'user') {
-    const reuses = await hasConversationWith(command.customer, shopId)
+    const reuses = await newestConversationIdWith(command.customer, shopId)
     if (!reuses) points = await takeAccountStartPoints(command.customer.userId)
-  } else if (command.guest) {
-    if (!command.origin) throw new InvariantViolation('a guest start has no origin for its limits')
-    const reuses =
-      command.customer.kind === 'guest' && (await hasConversationWith(command.customer, shopId))
-    if (!reuses) points = await takeGuestStartPoints(command.origin)
+  } else {
+    const reused =
+      command.customer.kind === 'guest'
+        ? await newestConversationIdWith(command.customer, shopId)
+        : null
+    if (reused) {
+      await takeChatMessagePoint(reused)
+    } else if (command.guest) {
+      if (!command.origin)
+        throw new InvariantViolation('a guest start has no origin for its limits')
+      points = await takeGuestStartPoints(command.origin)
+    }
   }
 
   let started: StartedConversation
@@ -358,7 +372,8 @@ async function refuseBeforeCreating(
 ) {
   if (photoIds.length === 0) return
   const { customer } = command
-  const reaches = customer.kind !== 'new_guest' && (await hasConversationWith(customer, shopId))
+  const reaches =
+    customer.kind === 'new_guest' ? null : await newestConversationIdWith(customer, shopId)
   if (reaches) return
   if (customer.kind !== 'user') contactOf(command, customer.kind === 'new_guest')
   throw everyPhotoUnavailable(photoIds)

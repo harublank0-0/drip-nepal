@@ -2,6 +2,7 @@ import { DomainError } from '#exceptions/domain_error'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
 import { assertCustomerMayWrite } from '#modules/messaging/internal/blocks'
+import { takeChatMessagePoint } from '#modules/messaging/internal/chat_message_limit'
 import { lockKnownVisitor } from '#modules/messaging/internal/chat_visitor'
 import { mayTakeOver, takeOverConversation } from '#modules/messaging/internal/customer_scope'
 import { appendMessage, messageHolding } from '#modules/messaging/internal/messages'
@@ -18,7 +19,15 @@ import { shopIsActive } from '#modules/shops/queries'
  * `sendMessage` (docs/06 §13.8; 04a §14.5; 01 FR-SHOP-015, 02 J-21; chat part C2): a customer, a
  * signed-in user or a guest browser (chat part C3), writes in their own conversation. Not ⚷
  * (06 §7.7): the `client_message_id` makes a retry safe. The controller has checked the customer,
- * the chat switch and the body; in one transaction this action checks, in this order:
+ * the chat switch and the body, and has taken the caller's limits on messages.
+ *
+ * For a guest, first and outside the transaction, the limit on the chat's messages
+ * (`chat_message_chat`, chat part C6): a plain read finds the conversation in the caller's scope,
+ * with no lock, else the same 404 as below and no point; found, one point is taken (429, nothing
+ * written), a retry's too, and none goes back. The transaction finds and locks the row again. An
+ * account makes no such read.
+ *
+ * Then in one transaction the action checks, in this order:
  *
  * 0. For a guest whose browser has a verified email, or a conversation that a link in an email has
  *    opened (chat part C4), the browser's row is read first, `FOR KEY SHARE`, and the email and the
@@ -76,6 +85,14 @@ export type SendMessageCommand = {
 export async function sendMessage(
   command: SendMessageCommand
 ): Promise<{ created: boolean; message: ConversationMessageRow }> {
+  if (command.customer.kind === 'guest') {
+    const reached = await conversationInScope(
+      { customer: command.customer },
+      command.conversationId
+    )
+    if (!reached) throw new DomainError('NOT_FOUND')
+    await takeChatMessagePoint(reached.id)
+  }
   return withTx(async (trx) => {
     let customer = command.customer
     if (customer.kind === 'guest' && mayTakeOver(customer)) {

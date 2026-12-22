@@ -86,6 +86,12 @@ test.group('T-SEC-051 the rows of chat’s limits on messages and new chats', ()
         duration: '1 minute',
       },
       {
+        name: 'chat_message_chat' as const,
+        prefix: 'chat:message_chat',
+        requests: 300,
+        duration: '24 hours',
+      },
+      {
         name: 'chat_message_shop_day' as const,
         prefix: 'chat:message_shop_day',
         requests: 2000,

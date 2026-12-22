@@ -23,7 +23,9 @@ import {
  * `guestMessageValues` make them.
  *
  * The limiter store commits on its own connection, so a test deletes the `chat_guest`,
- * `chat_start_guest` and `chat_photo_guest` keys its browsers made (`forgetChatGuests`, docs/10 §3.3); the
+ * `chat_start_guest`, `chat_photo_guest`, `chat_message` and `chat_message_day` keys its browsers
+ * made, and the `chat_message_chat` keys of the conversations of `guestChat` (`forgetChatGuests`,
+ * docs/10 §3.3); the
  * `chat_guest_ip` and `chat_start_guest_ip` keys of the networks of `visitor()` and `customer()`
  * go with `forgetMade` of tests/support/checkout.ts.
  */
@@ -35,6 +37,9 @@ export const chatCookieNow = () => chatCookieName(runtime.secureCookies)
 
 // The hex of the token hashes of the visitors made since the last `forgetChatGuests`, the keys of `chat_guest`.
 const hexes: string[] = []
+
+// The conversations of `guestChat` since the last `forgetChatGuests`, the keys of `chat_message_chat`.
+const chats: string[] = []
 
 // The hex of a token's hash, the key of its `chat_guest` limit; it is remembered for `forgetChatGuests`.
 export function limitKeyOf(token: string) {
@@ -76,7 +81,10 @@ export async function forgetChatGuests() {
     await forgetKeys('chat_guest', hex)
     await forgetKeys('chat_start_guest', hex)
     await forgetKeys('chat_photo_guest', hex)
+    await forgetKeys('chat_message', hex)
+    await forgetKeys('chat_message_day', hex)
   }
+  for (const id of chats.splice(0)) await forgetKeys('chat_message_chat', id)
 }
 
 // How many points a limiter key has taken, or null when it has none.
@@ -126,6 +134,7 @@ export async function guestChat(
   const guestEmail =
     (values.guest_email as string | undefined) ?? `guest-${randomUUID()}@example.com`
   const conversation = await insertGuestConversation(shopId, { guest_email: guestEmail, ...values })
+  chats.push(conversation.id)
   const [message] = await db
     .table('conversation_messages')
     .insert(guestMessageValues(conversation))

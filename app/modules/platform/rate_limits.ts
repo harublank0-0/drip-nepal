@@ -204,6 +204,11 @@ export const RATE_LIMITS = {
   // bucket: a user ID is a hyphenated UUID and the hex of a SHA-256 is 64 characters with no hyphen.
   chat_message: { prefix: 'chat:message', requests: 20, duration: '1 minute' },
   chat_message_day: { prefix: 'chat:message_day', requests: 300, duration: '24 hours' },
+  // A guest's messages in one conversation, on top of the two above, per conversation ID and
+  // shared by every guest browser that writes in it, since a new cookie is a new count above (06
+  // §9.1 `chat_message_chat` (proposed)) [Assumption A-77]. Taken in the action, by `sendMessage`
+  // and by a `startConversation` that reuses the conversation, never for an account.
+  chat_message_chat: { prefix: 'chat:message_chat', requests: 300, duration: '24 hours' },
   // The same for `sendShopMessage`, per member over all the chats and shops the member answers,
   // and counted apart from what the same person writes as a customer.
   chat_message_shop: { prefix: 'chat:message_shop', requests: 20, duration: '1 minute' },

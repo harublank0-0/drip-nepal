@@ -64,7 +64,8 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  * moves behind the chat switch (below); the chat switch, read uncached (503 `PROVIDER_UNAVAILABLE`,
  * "Chat is paused."); the query string (400) and the body (422); on the two message writes the
  * limits on messages (429, chat part C6, `takeCustomerMessagePoint`), before anything the request
- * names is looked up; then the action's own: the shop by
+ * names is looked up; then the action's own, which for a guest's write into a conversation it
+ * reaches begins with that conversation's own limit (429, `chat_message_chat`): the shop by
  * its slug, in any status, or the conversation in the caller's scope (404); a retry; then for
  * `startConversation` the shop's status (404), the item (422, 404), for a start that would create a
  * conversation its guest's contact (422 `required` on `guest`) and then the photos (chat part C5:

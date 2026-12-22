@@ -340,19 +340,26 @@ export async function repeatedStartMessage(
 }
 
 /*
- * Whether `customer` reaches a conversation with the shop (any one: the newest is what a start
- * reuses). A plain read, in the customer's scope (`whereCustomer`, 07 §4.6, T-SEC-046), for the
- * start's limits: a guest that already has a conversation to reuse takes no point (06 §9.1,
- * ruling R12). It proves nothing for a write, which finds its conversation under the row's lock.
+ * The conversation with the shop that a start of `customer` would reuse, the newest one it
+ * reaches, or null. A plain read, in the customer's scope (`whereCustomer`, 07 §4.6, T-SEC-046),
+ * for the limits before a start's transaction: a customer that has one takes no point of the start
+ * limits, and a guest takes a point of that chat's messages (06 §9.1, ruling R12). It proves
+ * nothing for a write, which finds its conversation under the row's lock.
  */
-export async function hasConversationWith(
+export async function newestConversationIdWith(
   customer: ChatCustomer,
   shopId: string
-): Promise<boolean> {
+): Promise<string | null> {
   const query = db.from('conversations as c').where('c.shop_id', shopId)
   whereCustomer(query, customer, 'c')
-  const row = await query.select('c.id').first()
-  return row !== null
+  const row: { id: string } | null = await query
+    .orderBy([
+      { column: 'c.last_message_at', order: 'desc' },
+      { column: 'c.id', order: 'desc' },
+    ])
+    .select('c.id')
+    .first()
+  return row?.id ?? null
 }
 
 /*

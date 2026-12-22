@@ -10,6 +10,10 @@ import { rateLimitKey, rateLimiter, type RateLimitName } from '#modules/platform
  * caller's and a refusal in the chat take a point too, and nothing is given back. The minute is
  * taken first: past it `consume` throws the limiter's `E_TOO_MANY_REQUESTS` (429 `RATE_LIMITED`
  * with `Retry-After`) and the day is not touched.
+ *
+ * These are the limits that follow the caller. A guest's messages in one conversation have one
+ * more, `chat_message_chat`, which the action takes once it has found the conversation
+ * (messaging/internal/chat_message_limit.ts).
  */
 const take = (name: RateLimitName, id: string) => rateLimiter(name).consume(rateLimitKey(name, id))
 

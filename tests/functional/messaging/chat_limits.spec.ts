@@ -4,6 +4,8 @@ import { test } from '@japa/runner'
 import type { Assert } from '@japa/assert'
 import type { Group } from '@japa/runner/core'
 import db from '@adonisjs/lucid/services/db'
+import { hmacKeys } from '#config/crypto'
+import { signChatLink } from '#modules/messaging/domain/chat_link'
 import { startConversation } from '#modules/messaging/actions/start_conversation'
 import { chatTokenHash, newChatToken } from '#modules/messaging/queries'
 import {
@@ -19,12 +21,14 @@ import {
   chatGuest,
   forgetChatCodes,
   forgetChatGuests,
+  guestChat,
   limitKeyOf,
   pointsOf,
 } from '#tests/support/chat_guests'
 import {
   accountScene,
   chatOf,
+  messagesOf,
   chatPhoto,
   guestScene,
   listen,
@@ -39,10 +43,11 @@ import {
 import { call, customer, forgetMade, setSetting, visitor } from '#tests/support/checkout'
 import { forgetKeys } from '#tests/support/identity'
 import { useJobBoss } from '#tests/support/jobs'
-import { activeShop, type Shop } from '#tests/support/listings'
+import { activeShop, listed, type Shop } from '#tests/support/listings'
 import { chatSwitchedOn } from '#tests/support/live'
 import { fakeObjectStorage, type MemoryObjectStorage } from '#tests/support/object_storage'
 import { accountChat } from '#tests/support/schema_rows'
+import { createOwnerShop } from '#tests/support/shops'
 
 /*
  * T-SEC-051, the limits on chat's messages and on the new conversations of an account (docs/06
@@ -61,6 +66,8 @@ import { accountChat } from '#tests/support/schema_rows'
  *   counts before its browser has a row, and a new cookie is a new bucket;
  * - an account's 11th new conversation in an hour is 429 with nothing written, a reuse or a retry
  *   takes no point of that limit, and a start that fails gives its point back;
+ * - a guest's messages in one conversation have a limit of their own, which every browser that
+ *   reaches it shares and no account takes;
  * - `requestChatCode` follows `chat_codes_per_network_hour`.
  *
  * The limiter store commits on its own connection, so each test deletes the keys it made.
@@ -261,6 +268,20 @@ test.group('T-SEC-051 the limits on messages', (group) => {
       assert.deepEqual(await taken(limits), [null, null])
     })
 
+  test('T-SEC-051 {name}: at the minute’s limit a chat that does not exist is 429, not 404')
+    .with(SENDERS)
+    .run(async ({ assert }, { make }) => {
+      const scene = await make()
+      const { sender } = scene
+      const limits = await senderBucket(scene)
+      await atPoint(limits.minute, limits.id, 20, '1 minute')
+
+      assertLimited(
+        assert,
+        await sender.request('POST', sender.messagesIn(randomUUID()), sendBody())
+      )
+    })
+
   test('T-SEC-051 two members of one shop have a bucket each', async ({ assert }) => {
     const scene = await memberScene()
     const { sender } = scene
@@ -439,6 +460,171 @@ test.group('T-SEC-051 the limits and a start', (group) => {
   })
 })
 
+const inSixDays = () => new Date(Date.now() + 6 * 24 * 60 * 60 * 1000)
+
+// A browser nobody has seen, which has pressed the link in an email about the chat.
+async function openedByLink(conversationId: string) {
+  const client = await visitor()
+  const token = newChatToken()
+  const limits = bucket('customer', limitKeyOf(token))
+  const link = signChatLink(hmacKeys.chatLink.release(), conversationId, inSixDays())
+  const opened = await callWith(client, token, 'POST', `${START}/open`, { token: link })
+  if (opened.status !== 200) throw new Error(`openChatLink answered ${opened.status}`)
+  const row = await visitorsOf(token).firstOrFail()
+  return { client, token, limits, visitorId: row.id as string }
+}
+
+// A shop, a browser that started a chat with it, and the calls of that browser.
+async function startedChat() {
+  const shop = await activeShop()
+  const starter = await chatGuest()
+  const email = `guest-${randomUUID()}@example.com`
+  const chat = await guestChat(shop.id, { started_visitor_id: starter.id, guest_email: email })
+  const limits = bucket('customer', limitKeyOf(starter.token))
+  return { shop, starter, email, chat, limits }
+}
+
+type Browser = Pick<Awaited<ReturnType<typeof openedByLink>>, 'client' | 'token'>
+
+const sendIn = ({ client, token }: Browser, conversationId: string) =>
+  callWith(client, token, 'POST', `${START}/${conversationId}/messages`, sendBody())
+
+const chatPoints = (conversationId: string) => pointsOf('chat_message_chat', conversationId)
+
+test.group('T-SEC-051 the limit on the messages of one guest chat', (group) => {
+  const w = useWorld(group)
+
+  test('T-SEC-051 past 300 in a chat, a new browser through the emailed link and one with the verified email are 429 with nothing written, while the shop answers and the browser writes elsewhere', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const manager = await memberOf(shop)
+    const starter = await chatGuest()
+    const email = `guest-${randomUUID()}@example.com`
+    const chat = await guestChat(shop.shopId, {
+      started_visitor_id: starter.id,
+      guest_email: email,
+    })
+    bucket('customer', limitKeyOf(starter.token))
+    bucket('shop', manager.userId)
+    await atPoint('chat_message_chat', chat.id, 299, '24 hours')
+    const last = await sendIn(starter, chat.id)
+    assert.equal(last.status, 201, last.text)
+
+    const linked = await openedByLink(chat.id)
+    const verified = await chatGuest({ verified_email: email, verified_at: db.raw('now()') })
+    bucket('customer', limitKeyOf(verified.token))
+    for (const browser of [linked, verified]) {
+      const retryAfter = await refusedByLimit(assert, [shop.shopId], w.storage, () =>
+        sendIn(browser, chat.id)
+      )
+      assert.isAbove(retryAfter, 60)
+    }
+
+    const member = shopParty(manager.request, shop.slug, chat.id, manager.userId)
+    const answered = await member.request('POST', member.messages, sendBody())
+    assert.equal(answered.status, 201, answered.text)
+    const elsewhere = await activeShop()
+    const own = await guestChat(elsewhere.id, { started_visitor_id: linked.visitorId })
+    const written = await sendIn(linked, own.id)
+    assert.equal(written.status, 201, written.text)
+  })
+
+  test('T-SEC-051 past 300 in a chat, a start that would reuse it is 429 with no card, message or claimed photo, while a guest without a chat with the shop still starts one', async ({
+    assert,
+  }) => {
+    const { shop, starter, chat } = await startedChat()
+    const product = await listed(shop, { title: 'Dhaka topi' })
+    const photo = await chatPhoto({ id: chat.id, shopId: shop.id }, 'customer')
+    const reuse = (guest: ReturnType<typeof contact> | null) =>
+      callWith(
+        starter.client,
+        starter.token,
+        'POST',
+        START,
+        startBody(shop.slug, {
+          guest,
+          entry_point: 'product',
+          item: { type: 'product', product_public_id: product.publicId },
+          photo_ids: [photo],
+        })
+      )
+    await atPoint('chat_message_chat', chat.id, 300, '24 hours')
+    const before = await messagesOf(chat.id)
+
+    // With and without `guest`, which a reused chat needs not.
+    for (const guest of [contact(`guest-${randomUUID()}@example.com`), null]) {
+      await refusedByLimit(assert, [shop.id], w.storage, () => reuse(guest))
+    }
+    assert.lengthOf(await messagesOf(chat.id), before.length)
+
+    const client = await visitor()
+    const token = newChatToken()
+    bucket('customer', limitKeyOf(token))
+    const started = await callWith(client, token, 'POST', START, guestStart(shop))
+    assert.equal(started.status, 201, started.text)
+    assert.isNull(await chatPoints(started.body.data.conversation_id))
+  })
+
+  test('T-SEC-051 two browsers that reach one chat share its count', async ({ assert }) => {
+    const { starter, chat } = await startedChat()
+    const linked = await openedByLink(chat.id)
+
+    for (const browser of [starter, linked]) {
+      const sent = await sendIn(browser, chat.id)
+      assert.equal(sent.status, 201, sent.text)
+    }
+
+    assert.equal(await chatPoints(chat.id), 2)
+  })
+
+  test('T-SEC-051 a guest’s send to a chat that is not its own is 404 and leaves that chat’s count alone', async ({
+    assert,
+  }) => {
+    const { chat } = await startedChat()
+    const stranger = await chatGuest()
+    bucket('customer', limitKeyOf(stranger.token))
+
+    const answer = await sendIn(stranger, chat.id)
+
+    assert.equal(answer.status, 404, answer.text)
+    assert.isNull(await chatPoints(chat.id))
+  })
+
+  test('T-SEC-051 an account’s send, and its start that reuses the chat, leave no count for the chat', async ({
+    assert,
+  }) => {
+    const scene = await accountScene()
+    const { sender } = scene
+    bucket('customer', sender.userId as string)
+
+    const sent = await sender.request('POST', sender.messages, sendBody())
+    assert.equal(sent.status, 201, sent.text)
+    const reused = await sender.request('POST', START, startBody(scene.shopSlug))
+    assert.equal(reused.status, 200, reused.text)
+
+    assert.isNull(await chatPoints(scene.conversationId))
+  })
+
+  test('T-SEC-051 a guest’s start that reuses a chat takes a message point and one of the chat, and its retry takes a message point only', async ({
+    assert,
+  }) => {
+    const { shop, starter, chat, limits } = await startedChat()
+    const body = guestStart(shop)
+    const send = () => callWith(starter.client, starter.token, 'POST', START, body)
+
+    const reused = await send()
+    assert.equal(reused.status, 200, reused.text)
+    assert.deepEqual(await taken(limits), [1, 1])
+    assert.equal(await chatPoints(chat.id), 1)
+
+    const retried = await send()
+    assert.equal(retried.status, 200, retried.text)
+    assert.deepEqual(await taken(limits), [2, 2])
+    assert.equal(await chatPoints(chat.id), 1)
+  })
+})
+
 test.group('T-SEC-051 the figure of requestChatCode', (group) => {
   const emails: string[] = []
   group.setup(async () => {
@@ -452,6 +638,23 @@ test.group('T-SEC-051 the figure of requestChatCode', (group) => {
     await forgetChatCodes(...emails.splice(0))
     await forgetMade()
     await forgetChatGuests()
+  })
+
+  test('T-SEC-051 chat_codes_per_network_hour lowered in the middle of a window refuses at once', async ({
+    assert,
+  }) => {
+    const guest = await chatGuest()
+    const ask = () => {
+      const email = `guest-${randomUUID()}@example.com`
+      emails.push(email)
+      return callWith(guest.client, guest.token, 'POST', `${START}/code`, { email })
+    }
+    await setSetting('chat_codes_per_network_hour', 5)
+    for (const answer of [await ask(), await ask()]) assert.equal(answer.status, 202, answer.text)
+
+    await setSetting('chat_codes_per_network_hour', 1)
+
+    assertLimited(assert, await ask())
   })
 
   test('T-SEC-051 requestChatCode follows chat_codes_per_network_hour when it changes', async ({
