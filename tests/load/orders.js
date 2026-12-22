@@ -69,15 +69,22 @@ function settle(order, response) {
   else markWrong('placeOrder', response)
 }
 
-// The product page, which starts the session that the cart needs. Answers the buyers who got it.
+const askForPage = (buyers) =>
+  together(visitorsOf(buyers), (visitor) =>
+    visitor.request('GET', popular().path, 'order_page', { expect: [200, 503] })
+  )
+
+/*
+ * The product page, which starts the session that the cart needs. Answers the buyers who got it.
+ * They come all at once; those who are turned away then ask one after the other, as people do: ten
+ * who asked again in the same millisecond would compete for the same free place every time.
+ */
 function openPage(buyers) {
-  let outside = buyers
-  for (let time = 1; outside.length > 0 && time <= BUSY_TRIES; time += 1) {
-    if (time > 1) sleep(BUSY_WAIT_S)
-    const pages = together(visitorsOf(outside), (visitor) =>
-      visitor.request('GET', popular().path, 'order_page', { expect: [200, 503] })
-    )
-    outside = outside.filter((_, at) => pages[at].status === 503)
+  const pages = askForPage(buyers)
+  let outside = buyers.filter((_, at) => pages[at].status === 503)
+  for (let time = 2; outside.length > 0 && time <= BUSY_TRIES; time += 1) {
+    sleep(BUSY_WAIT_S)
+    outside = outside.filter((buyer) => askForPage([buyer])[0].status === 503)
   }
   turnedAway.add(outside.length)
   return buyers.filter((buyer) => !outside.includes(buyer))
