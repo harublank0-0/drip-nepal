@@ -20,16 +20,16 @@ export async function workQueue(
   work: (job: JobWithMetadata<object>) => Promise<unknown>
 ): Promise<void> {
   if (together === 1) {
-    await boss.work<object>(
+    await boss.work(
       queue,
       { includeMetadata: true, localConcurrency: workers },
-      async (jobs) => {
+      async (jobs: JobWithMetadata<object>[]) => {
         for (const job of jobs) await work(job)
       }
     )
     return
   }
-  await boss.work<object>(
+  await boss.work(
     queue,
     {
       includeMetadata: true,
@@ -38,7 +38,7 @@ export async function workQueue(
       burstWhenBatchFull: true,
       perJobResults: true,
     },
-    (jobs) =>
+    (jobs: JobWithMetadata<object>[]) =>
       Promise.all(
         jobs.map(async (job) => {
           try {
