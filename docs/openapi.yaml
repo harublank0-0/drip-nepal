@@ -8417,7 +8417,8 @@ paths:
         item that does not agree with it, and `required` for a missing item or item ID; `guest` by
         `GuestChatContact`, and `not_allowed` on `guest` from a signed-in user; `photo_ids` by
         `ChatPhotoIds`, its form only), then the limits on messages, `chat_message` and
-        `chat_message_day`, a guest's first start included (429; 06 §9.1, chat part C6);
+        `chat_message_day`, a guest's first start included (429; 06 §9.1, chat part C6; a guest's
+        start that reuses a conversation takes `chat_message_chat` as well, before the block);
         (3) `shop_slug`, a shop's current slug in any status, else 404 `NOT_FOUND`; (4) a retry: a
         `client_message_id` that the caller's conversation with that shop already holds answers
         200 with that first message and writes and sends nothing, whatever the shop's status, the
@@ -8966,7 +8967,8 @@ paths:
         (422 on `body`, `client_message_id` or `photo_ids`, its codes in `ChatPhotoIds`); the limits on
         messages, `chat_message` and `chat_message_day`, which count attempts (429; 06 §9.1, chat
         part C6); the conversation, the caller's own, else 404
-        `NOT_FOUND` with the body of an unknown ID (T-SEC-006, T-SEC-046); a retry: a `client_message_id`
+        `NOT_FOUND` with the body of an unknown ID (T-SEC-006, T-SEC-046); for a guest the limit on
+        that chat's messages, `chat_message_chat` (429; 06 §9.1); a retry: a `client_message_id`
         the conversation already holds answers 200 with that first message and writes and sends
         nothing, whatever the shop's status; for a new message, its shop `active`, else 403
         `SHOP_NOT_ACTIVE` without the `shop_status` and `suspension_mode` extensions; then a
