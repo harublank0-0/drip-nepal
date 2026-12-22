@@ -95,7 +95,8 @@ const dropped = Object.entries(k6?.metrics ?? {})
   .map(([name, metric]) => `${/scenario:(\w+)/.exec(name)?.[1]} ${metric.values.count}`)
 const { signals } = results ?? {}
 print(
-  `Orders: ${count('orders_placed')} placed, ${count('orders_refused')} refused as sold out.`,
+  `Orders: ${count('orders_placed')} placed, ${count('orders_refused')} refused as sold out, ` +
+    `${count('orders_turned_away')} buyers never got past the busy page.`,
   '',
   `Answers: ${count('server_errors')} 5xx, ${count('busy_answers')} \`SERVICE_BUSY\`, ` +
     `${count('unanswered')} requests with no answer within 30 s ` +

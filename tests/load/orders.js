@@ -9,9 +9,13 @@ import { other, popular } from './shop.js'
 import { buyerAddress, codeOf, jsonOf, together, uuid, Visitor } from './visitor.js'
 
 const GUESTS = 10
+// A buyer whose first page is the busy page (docs/07 TM-24) asks again when it says, this often.
+const BUSY_TRIES = 6
+const BUSY_WAIT_S = 5
 const placed = new Counter('orders_placed')
 const refused = new Counter('orders_refused')
 const wrong = new Counter('orders_wrong')
+const turnedAway = new Counter('orders_turned_away')
 
 const ADDRESS = {
   province_code: '3',
@@ -31,6 +35,8 @@ const newGuest = () => {
     .padStart(8, '0')
   return { name: 'Load buyer', phone: `98${digits}`, email: null }
 }
+
+const visitorsOf = (buyers) => buyers.map((buyer) => buyer.visitor)
 
 const add = (visitor, variantId, quantity) =>
   visitor.request('POST', '/api/v1/cart/items', 'add_to_cart', {
@@ -63,14 +69,29 @@ function settle(order, response) {
   else markWrong('placeOrder', response)
 }
 
+// The product page, which starts the session that the cart needs. Answers the buyers who got it.
+function openPage(buyers) {
+  let outside = buyers
+  for (let time = 1; outside.length > 0 && time <= BUSY_TRIES; time += 1) {
+    if (time > 1) sleep(BUSY_WAIT_S)
+    const pages = together(visitorsOf(outside), (visitor) =>
+      visitor.request('GET', popular().path, 'order_page', { expect: [200, 503] })
+    )
+    outside = outside.filter((_, at) => pages[at].status === 503)
+  }
+  turnedAway.add(outside.length)
+  return buyers.filter((buyer) => !outside.includes(buyer))
+}
+
 export function orders() {
-  const buyers = Array.from({ length: GUESTS }, () => ({
-    visitor: new Visitor(buyerAddress()),
-    guest: newGuest(),
-    key: uuid(),
-  }))
-  const visitorsOf = (list) => list.map((buyer) => buyer.visitor)
-  together(visitorsOf(buyers), (visitor) => visitor.request('GET', popular().path, 'order_page'))
+  const buyers = openPage(
+    Array.from({ length: GUESTS }, () => ({
+      visitor: new Visitor(buyerAddress()),
+      guest: newGuest(),
+      key: uuid(),
+    }))
+  )
+  if (buyers.length === 0) return
 
   const added = together(visitorsOf(buyers), (visitor, at) =>
     add(visitor, popular().variant_id, at % 3 === 0 ? 2 : 1)
