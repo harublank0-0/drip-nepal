@@ -37,6 +37,9 @@ export const CATALOG_ROUTES: ReadonlySet<string> = new Set([
   'listProducts',
 ])
 
+// Nobody receives it; it tells such a request from a served page in the access line (09 §7.3).
+const CLIENT_GONE = 499
+
 export const catalogLine = new WaitingLine({ places: CATALOG_PLACES, waitMs: CATALOG_WAIT_MS })
 
 export default class CatalogLineMiddleware {
@@ -47,6 +50,12 @@ export default class CatalogLineMiddleware {
       throw new DomainError('SERVICE_BUSY', { retryAfterSeconds: CATALOG_RETRY_AFTER_SECONDS })
     }
     try {
+      // Gone while waiting (a reload, a closed tab): nobody would read the page. The socket says it;
+      // the request itself also counts as destroyed once its body has been read.
+      if (ctx.request.request.socket.destroyed) {
+        ctx.response.status(CLIENT_GONE)
+        return
+      }
       return await next()
     } finally {
       leave()

@@ -9,9 +9,10 @@ import type { JobWithMetadata, PgBoss } from 'pg-boss'
  * worked off as fast as its jobs run and an empty queue is still asked only every two seconds.
  *
  * Each job ends by itself (`perJobResults`): one that throws is failed with its own error and
- * retried alone. Only a take that outlasts the queue's `expireInSeconds` fails as a whole, and then
- * the retry of a job that had already finished finds nothing left to do, as every handler is
- * idempotent (ADR-0010).
+ * retried alone. The results of a take are written when its last job has returned, so a take that
+ * outlasts the queue's `expireInSeconds`, or whose worker stops or dies before that, fails as a
+ * whole, and then the retry of a job that had already finished finds nothing left to do, as every
+ * handler is idempotent (ADR-0010).
  */
 export async function workQueue(
   boss: PgBoss,

@@ -129,7 +129,7 @@ Edited 2026-11-11 (E5 built, [09 note 89](../09-code-structure-and-engineering-s
 
 ## When to revisit
 
-- 06 decides the proposed codes (`MALFORMED_REQUEST`, `CHECKOUT_DISABLED`, `SERVICE_BUSY`) before `openapi.yaml` freezes. A CSRF-specific code is not needed: [07 §3.3](../07-security-threat-model-and-permissions.md#33-the-per-request-account-check-and-the-suspension-decision) maps `E_BAD_CSRF_TOKEN` to 401 or 403.
+- 06 decides the proposed codes (`MALFORMED_REQUEST`, `CHECKOUT_DISABLED`; `SERVICE_BUSY` was adopted on 2026-12-22) before `openapi.yaml` freezes. A CSRF-specific code is not needed: [07 §3.3](../07-security-threat-model-and-permissions.md#33-the-per-request-account-check-and-the-suspension-decision) maps `E_BAD_CSRF_TOKEN` to 401 or 403.
 - External consumers need localised `title` and `detail` via `Accept-Language`, or `/api/v2` changes error semantics.
 - The code count passes about 40 [Assumption]: group by `type` hierarchy.
 
@@ -140,7 +140,7 @@ Edited 2026-11-11 (E5 built, [09 note 89](../09-code-structure-and-engineering-s
 - **Error-source mapping test** (T-API-012, proposed; [09 §5.4](../09-code-structure-and-engineering-standards.md#54-the-exception-handler)): `toProblem()` maps one instance of every error source to its exact body, including a SQLSTATE 22001 error to 422 `VALIDATION_FAILED` with a `null` field.
 - **RF-36 test** (T-SEC-027, proposed): with `NODE_ENV=production`, a constraint violation yields `INTERNAL` with the generic detail and no SQL, constraint name or stack; the log line holds the full error with the same `request_id`.
 - **T-SEC-001, T-SEC-002**: out-of-scope reads and writes return 404 bodies identical, apart from `request_id`, to a nonexistent ID. **T-SEC-010**: a suspended user's next API request gets 403 `ACCOUNT_SUSPENDED` while the session exists, and 401 `UNAUTHENTICATED` once `identity.revoke_sessions` has destroyed it, never a 2xx; a stamp-only mismatch is 401 ([07 §3.3](../07-security-threat-model-and-permissions.md#33-the-per-request-account-check-and-the-suspension-decision)).
-- **Header checks** (T-API-005, proposed): `RATE_LIMITED`, `IDEMPOTENCY_IN_PROGRESS`, `SERVICE_BUSY` (proposed) and a provider-outage `PROVIDER_UNAVAILABLE` carry `Retry-After`; the kill-switch 503 does not; body `request_id` equals `X-Request-Id`.
+- **Header checks** (T-API-005, proposed): `RATE_LIMITED`, `IDEMPOTENCY_IN_PROGRESS`, `SERVICE_BUSY` and a provider-outage `PROVIDER_UNAVAILABLE` carry `Retry-After`; the kill-switch 503 does not; body `request_id` equals `X-Request-Id`.
 - **Frontend component tests** (T-UI-005, proposed): two errors on one field both render; an unknown code shows the fallback with the request ID.
 
 ## Related

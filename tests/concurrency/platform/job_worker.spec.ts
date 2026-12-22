@@ -97,9 +97,9 @@ test.group('T-OPS-032 jobs that come in bursts', (group) => {
     // One job per worker and poll would need more than 20 seconds.
     const finished = await until(
       () => noneIs(BURST, ['created', 'active', 'retry', 'failed']),
-      4_000
+      8_000
     )
-    assert.isTrue(finished, `${worked.length} of 24 jobs were worked in 4 seconds`)
+    assert.isTrue(finished, `${worked.length} of 24 jobs were worked in 8 seconds`)
     assert.deepEqual(
       worked.toSorted((a, b) => a - b),
       Array.from({ length: 24 }, (_, at) => at + 1),

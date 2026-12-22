@@ -13,6 +13,7 @@ import { forgetMade, placedGuestOrder } from '#tests/support/checkout'
 import { guest, randomIPv4 } from '#tests/support/identity'
 import { visit } from '#tests/support/inertia_pages'
 import { useJobBoss } from '#tests/support/jobs'
+import { until } from '#tests/support/live'
 import { captureLogs } from '#tests/support/logs'
 
 /*
@@ -82,6 +83,7 @@ test.group('T-SEC-024 the catalog line over HTTP', (group) => {
           assert.equal(response.status, 503)
           assert.equal(response.headers.get('retry-after'), String(CATALOG_RETRY_AFTER_SECONDS))
           assert.isNull(response.headers.get('set-cookie'))
+          assert.include(response.headers.get('cache-control') ?? '', 'no-store')
         }
         const html = await page.text()
         assert.include(html, 'We are very busy right now')
@@ -113,6 +115,36 @@ test.group('T-SEC-024 the catalog line over HTTP', (group) => {
       assert.equal(cart.status, 200)
       assert.equal(catalogLine.waiting, 0)
     })
+  })
+
+  test('a visitor who left while waiting gets no page made, and the place goes on', async ({
+    assert,
+  }) => {
+    const lines = await captureLogs(async (written) => {
+      const places = await Promise.all(
+        Array.from({ length: CATALOG_PLACES }, () => catalogLine.enter())
+      )
+      try {
+        const left = new AbortController()
+        const visitor = testBrowser()
+          .request('/', { headers: { Accept: 'text/html' }, signal: left.signal })
+          .catch(() => null)
+        assert.isTrue(await until(() => catalogLine.waiting === 1, 900))
+        left.abort()
+        assert.isNull(await visitor)
+        // The server learns of a closed connection a moment later.
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      } finally {
+        for (const leave of places) leave?.()
+      }
+      const logged = () => written.some((line) => line.message === 'http.request')
+      assert.isTrue(await until(logged, 5_000))
+    })
+    const access = lines.filter((line) => line.message === 'http.request')
+    assert.deepEqual(
+      access.map((line) => [line.fields.route_name, line.fields.status]),
+      [['home', 499]]
+    )
   })
 
   test('a page that is not found gives its place back', async ({ assert }) => {

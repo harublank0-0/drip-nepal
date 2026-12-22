@@ -197,6 +197,8 @@ export default class HttpExceptionHandler extends ExceptionHandler {
         code: problem.code,
       })
       this.#retryAfter(problem, ctx)
+      // No cache may keep a failure as the page of its URL.
+      if (problem.status >= 500) ctx.response.header('Cache-Control', 'no-store')
       return super.renderErrorAsHTML(shim as HttpError, ctx)
     }
     ctx.response.status(problem.status).send(titlePage(problem))
