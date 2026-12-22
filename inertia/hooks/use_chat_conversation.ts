@@ -637,8 +637,8 @@ export function useChatConversation(
     }
     const { conversation_id: started, message } = outcome.data.data
     // It is written, whatever the window is by now: the launcher drops the text of this ID and the
-    // photos it held, which were this message's, since the strip cannot change during a send
-    // (`heldAfter`), and the header learns that the customer has a chat (or a guest, one).
+    // photos this message carried (`photoIds`: one added since the send began stays, `heldAfter`),
+    // and the header learns that the customer has a chat (or a guest, one).
     onChange({
       kind: 'sent',
       attemptId: prepared.next.id,

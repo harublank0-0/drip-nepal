@@ -211,10 +211,10 @@ export type WindowChange =
 
 /*
  * What the launcher keeps after such a change. A message that was sent leaves nothing of its text
- * (what was typed after it stays, as `draftAfterSend` has it) and nothing of its photos: those named
- * by `photoIds`, or all of them when the change does not say, since the strip is sent whole and
- * cannot change during a send. A start that was answered is no longer a start that may be running. A
- * text that is not this attempt's is left as it is.
+ * (what was typed after it stays, as `draftAfterSend` has it) and nothing of the photos it carried:
+ * those named by `photoIds` (a photo added since the send began stays), or all of them when the
+ * change does not say. A start that was answered is no longer a start that may be running. A text
+ * that is not this attempt's is left as it is.
  */
 export function heldAfter(held: Held | null, change: WindowChange): Held | null {
   if (held === null) return null
