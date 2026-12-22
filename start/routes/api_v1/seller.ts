@@ -26,20 +26,20 @@ const ShopChatPhotosController = () =>
  * (`listShopConversations`, `listShopConversationMessages`, `sendShopMessage`,
  * `markShopConversationRead`; proposed, 06 §13.8), its block of a customer in one chat of chat part
  * C6 (`blockShopConversation`, `unblockShopConversation`; proposed), its mark as unread and email
- * switch (`markShopConversationUnread`, `setShopChatEmails`; chat part C6, proposed) and the upload of the shop's
- * chat photos of chat part C5 (`createShopChatPhoto`, `getShopChatPhoto`, `completeShopChatPhoto`;
- * proposed) and their view (`viewShopChatPhoto`), whose `:size` matches `thumb` and `full` only
- * (start/routes.ts) and which takes a point of `chat_photo_view` in the API limits middleware in
- * place of `api_user`. `sendShopMessage` takes the member's limits on messages in its controller,
- * on top of `api_user` (chat part C6). `listMyShops` is the one seller route outside `{shopSlug}`: `auth` only, the
- * `session` requirement of docs/07 §4.5. `:shopOrderNumber` has the global matcher of
- * start/routes.ts, which upper-cases it (06 §3.1: any case matches); a number that names no shop
- * order of the shop's is the controller's 404. `:conversationId` has the UUID matcher of
- * start/routes.ts (the customer's chat routes share it), so anything else answers 404 like a
- * missing conversation; another shop's conversation is the controller's 404 with the same body.
- * Every other route runs `auth`, then `sellerContext` on the exact `:shopSlug` segment (T-SEC-005,
- * T-SEC-037); the controllers check the permission and the status gate. Route names are the
- * operationIds (docs/09 §3.3).
+ * switch (`markShopConversationUnread`, `setShopChatEmails`; chat part C6, proposed) and the upload
+ * of the shop's chat photos of chat part C5 (`createShopChatPhoto`, `getShopChatPhoto`,
+ * `completeShopChatPhoto`; proposed) and their view (`viewShopChatPhoto`), whose `:size` matches
+ * `thumb` and `full` only (start/routes.ts) and which takes a point of `chat_photo_view` in the API
+ * limits middleware in place of `api_user`. `sendShopMessage` takes the member's limits on messages
+ * in its controller, on top of `api_user` (chat part C6). `listMyShops` is the one seller route
+ * outside `{shopSlug}`: `auth` only, the `session` requirement of docs/07 §4.5. `:shopOrderNumber`
+ * has the global matcher of start/routes.ts, which upper-cases it (06 §3.1: any case matches); a
+ * number that names no shop order of the shop's is the controller's 404. `:conversationId` has the
+ * UUID matcher of start/routes.ts (the customer's chat routes share it), so anything else answers
+ * 404 like a missing conversation; another shop's conversation is the controller's 404 with the
+ * same body. Every other route runs `auth`, then `sellerContext` on the exact `:shopSlug` segment
+ * (T-SEC-005, T-SEC-037); the controllers check the permission and the status gate. Route names are
+ * the operationIds (docs/09 §3.3).
  */
 router
   .get('/api/v1/seller/shops', [ShopsController, 'listMyShops'])

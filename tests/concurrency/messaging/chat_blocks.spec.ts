@@ -11,9 +11,11 @@ import { adoptGuestConversations } from '#modules/messaging/actions/adopt_guest_
 import { sendMessage } from '#modules/messaging/actions/send_message'
 import { sendShopMessage } from '#modules/messaging/actions/send_shop_message'
 import { setConversationBlock } from '#modules/messaging/actions/set_conversation_block'
+import { setShopChatEmails } from '#modules/messaging/actions/set_shop_chat_emails'
 import { startConversation } from '#modules/messaging/actions/start_conversation'
 import { verifyChatCode } from '#modules/messaging/actions/verify_chat_code'
 import { chatCodeHash } from '#modules/messaging/domain/chat_code'
+import { appendMessage } from '#modules/messaging/internal/messages'
 import type { ChatCustomer } from '#modules/messaging/queries'
 import { blockedSignals, blocksOf, inOrder, OPEN_CHAT } from '#tests/support/chat_blocks'
 import { forgetChecksOfShops } from '#tests/support/chat_emails'
@@ -23,7 +25,7 @@ import {
   guestChat,
   type ChatVisitor,
 } from '#tests/support/chat_guests'
-import { listen } from '#tests/support/chat_photo_sends'
+import { chatPhoto, listen } from '#tests/support/chat_photo_sends'
 import {
   commitWhileWaiting,
   deadlocks,
@@ -52,6 +54,8 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  *   holds every message it will ever hold: a call that answered wrote its message before that, and
  *   every other is 403 `CHAT_BLOCKED` with nothing stored; and so is one that begins afterwards.
  *   Held still, a send that waits for the block's transaction is refused.
+ *   So is a block that waits for a send that has not committed, which stands after its message, and
+ *   the shop's block against a guest's start into the same chat, held still in each order.
  * - T-SHOP-022, the signals of a block go after its commit, and a customer's block takes the rows of
  *   its conversations in `id` order.
  * - T-SEC-050, a shop's block against a right email code in the browser that holds the chat: the
@@ -61,6 +65,8 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  *   not follow it: the start makes a conversation of its own.
  * - T-SHOP-022, a customer's block over two chats against a right code and a move into an account
  *   that take the same two: nothing deadlocks, and the two chats end alike.
+ * - T-NOT-009, the shop's email switch pressed twice at once, on a shop without its row of
+ *   `shop_chat_emails`: one audit row.
  */
 
 const ROUNDS = 20
@@ -108,6 +114,7 @@ async function removeRound(round: Round) {
   const trx = await db.connection(MIGRATOR_CONNECTION).transaction()
   try {
     await trx.from('conversations').where('shop_id', round.shop.shopId).delete()
+    await trx.from('shop_chat_emails').where('shop_id', round.shop.shopId).delete()
     await trx.from('chat_visitors').whereIn('id', visitorIds).delete()
     if (round.userIds.length > 0) {
       await trx.from('sessions').whereIn('user_id', round.userIds).delete()
@@ -162,7 +169,7 @@ const shopSends = (round: Round) =>
     body: 'Yes, M is in stock.',
   })
 
-const starts = (round: Round, customer: ChatCustomer) =>
+const starts = (round: Round, customer: ChatCustomer, photoIds: string[] = []) =>
   startConversation({
     customer,
     guest: null,
@@ -173,6 +180,7 @@ const starts = (round: Round, customer: ChatCustomer) =>
     item: null,
     clientMessageId: randomUUID(),
     body: 'Can you deliver to Pokhara by Friday?',
+    photoIds,
   })
 
 // Every message of the round's shop, whichever chat holds it.
@@ -311,6 +319,87 @@ test.group('T-SHOP-022 a block and a write at once', (group) => {
       })
       assertBlocked(assert, outcome, 'shop', 'the send')
       assert.equal(await messagesOf(round), before)
+    })
+  })
+
+  test('T-SHOP-022 a block that waits for a send that has not committed: the message is stored, the block stands after it, and the next send is refused', async ({
+    assert,
+  }) => {
+    await inRound(1, async (round) => {
+      const [chat] = round.chats
+      const before = await messagesOf(round)
+      const trx = await db.transaction()
+      // What a send does, in a transaction that the test can hold open.
+      const outcome = await commitWhileWaiting(trx, {
+        write: (writer) =>
+          appendMessage(writer, chat, {
+            side: 'customer',
+            authorUserId: null,
+            clientMessageId: randomUUID(),
+            body: 'Is M in stock?',
+          }),
+        request: () => settled(shopBlocks(round)),
+        relation: 'conversations',
+      })
+      assert.isNull(failureOf(outcome))
+      assert.equal(await messagesOf(round), before + 1)
+      assert.isNotNull(await blocksOf(chat.id).then((blocks) => blocks.shop))
+      assertBlocked(assert, await settled(guestSends(round)), 'shop', 'the next send')
+      assert.equal(await messagesOf(round), before + 1)
+    })
+  })
+
+  test('T-SHOP-022 a guest’s start into a chat that waits for the shop’s block is refused once it commits, and stores nothing', async ({
+    assert,
+  }) => {
+    await inRound(1, async (round) => {
+      const before = await messagesOf(round)
+      const trx = await db.transaction()
+      const outcome = await commitWhileWaiting(trx, {
+        write: holdShopBlock(round.chats[0], false),
+        request: () => settled(starts(round, guest(round.holder))),
+        relation: 'conversations',
+      })
+      assertBlocked(assert, outcome, 'shop', 'the start')
+      assert.equal(await messagesOf(round), before)
+      assert.equal(await chatsOf(round), 1, 'no other chat was made')
+    })
+  })
+
+  test('T-SHOP-022 the shop’s block that waits for a guest’s start into the chat: the start’s message is stored, the block stands after it, and the next start is refused', async ({
+    assert,
+  }) => {
+    await inRound(1, async (round) => {
+      const [chat] = round.chats
+      // The start is held after it has locked the chat, at the row of the photo it sends.
+      const photoId = await chatPhoto(chat, 'customer')
+      const before = await messagesOf(round)
+      const held = await db.transaction()
+      let started: Promise<Outcome<unknown>> | null = null
+      let blocked: Promise<Outcome<void>> | null = null
+      try {
+        await held.rawQuery(
+          'SELECT media_asset_id FROM conversation_photos WHERE media_asset_id = ? FOR UPDATE',
+          [photoId]
+        )
+        started = settled(starts(round, guest(round.holder), [photoId]))
+        await waitForLockWaiter('conversation_photos')
+        blocked = settled(shopBlocks(round))
+        await waitForLockWaiter('conversations')
+        await held.commit()
+        assert.isNull(failureOf(await started))
+        assert.isNull(failureOf(await blocked))
+      } finally {
+        if (!held.isCompleted) await held.rollback()
+        await started
+        await blocked
+      }
+      assert.equal(await messagesOf(round), before + 1)
+      assert.isNotNull(await blocksOf(chat.id).then((blocks) => blocks.shop))
+      const next = await settled(starts(round, guest(round.holder)))
+      assertBlocked(assert, next, 'shop', 'the next start')
+      assert.equal(await messagesOf(round), before + 1)
+      assert.equal(await chatsOf(round), 1, 'no other chat was made')
     })
   })
 
@@ -517,5 +606,53 @@ test.group('T-SHOP-022 a customer’s block over several chats', (group) => {
         for (const chat of round.chats) assert.deepEqual(await blocksOf(chat.id), OPEN_CHAT)
       })
     }
+  })
+})
+
+test.group('T-NOT-009 the shop’s email switch pressed twice at once', (group) => {
+  group.setup(async () => {
+    await useJobBoss()
+  })
+
+  test('T-NOT-009 two stops at once on a shop without a row of its own both answer, and write exactly one audit row', async ({
+    assert,
+  }) => {
+    await inRound(1, async (round) => {
+      const { shopId, ownerId } = round.shop
+      const stops = () =>
+        settled(
+          setShopChatEmails(
+            { shopId, stopped: true },
+            {
+              actor: {
+                type: 'shop_member',
+                userId: ownerId,
+                role: `shop:${shopId}:owner`,
+                requestId: null,
+                ipHash: Buffer.alloc(32),
+              },
+            }
+          )
+        )
+      // Holding the shop's row keeps the first call's new row uncommitted, at its foreign key, and
+      // the second call then waits for that row.
+      const held = await db.transaction()
+      let pending: Promise<Outcome<unknown>[]> | null = null
+      try {
+        await held.rawQuery('SELECT id FROM shops WHERE id = ? FOR UPDATE', [shopId])
+        pending = Promise.all([stops(), stops()])
+        await waitForLockWaiter('shop_chat_emails', 2)
+        await held.commit()
+        const outcomes = await pending
+        assert.deepEqual(outcomes.map(failureOf), [null, null])
+      } finally {
+        if (!held.isCompleted) await held.rollback()
+        await pending
+      }
+      const audits = await db
+        .from('audit_logs')
+        .where({ shop_id: shopId, action: 'shop.chat_emails_set' })
+      assert.lengthOf(audits, 1)
+    })
   })
 })

@@ -101,7 +101,8 @@ export async function cartCountProp(ctx: HttpContext): Promise<number> {
  *   the caller's own). The prop never says that the customer is a guest;
  * - `shop_unread`, on seller pages for a member holding `shop.messages.reply` whose shop's status
  *   opens `messages_view`: how many of the shop's conversations hold a customer message newer
- *   than the shop's read mark (`shopUnreadConversations`, in the shop `seller_context` resolved);
+ *   than the shop's read mark or are marked as unread by a member (`shopUnreadConversations`, in
+ *   the shop `seller_context` resolved);
  * - `shop_channel`, exactly where `shop_unread` is a number: the name of the shop's inbox channel
  *   (`shopInboxChannel`, `chat/shops/{shopId}`), which the seller layout follows. No seller prop
  *   holds the shop's ID, and the browser never builds the name.

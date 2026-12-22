@@ -15,11 +15,11 @@ import { broadcastAfterCommit } from '#modules/platform/live'
  *
  * Under the conversation's row lock (`SELECT … FOR UPDATE`) the message is
  * inserted through the query builder, with the shop of the row just locked and
- * never one from input. `created_at` is left to its default, `clock_timestamp()`:
- * the time of the insert, taken after the lock, so within a conversation
- * `created_at` order is commit order, and a read mark never passes a message
- * that committed after its page drew. A Lucid insert would send the application
- * clock instead (docs/04 §2.15).
+ * never one from input. The statement works `created_at` out itself (`NEXT_CREATED_AT`): the time
+ * of the insert, taken after the lock, or a millisecond after the newest row when the database's
+ * clock has stepped back, so within a conversation `created_at` order is commit order, and a read
+ * mark never passes a message that committed after its page drew. A Lucid insert would send the
+ * application clock instead (docs/04 §2.15).
  *
  * `INSERT … ON CONFLICT (conversation_id, client_message_id) DO NOTHING` meets
  * the key of a retry. When it inserts nothing, the conversation already holds
@@ -46,6 +46,19 @@ import { broadcastAfterCommit } from '#modules/platform/live'
  * wait (docs/03 §9 "Queue policies"). The job holds IDs only. A retry and an item card, which
  * does not come through here, send none.
  */
+
+/*
+ * The `created_at` of a new message or card of the conversation bound to it (docs/04a §14.5 "A
+ * backward clock step"). The clock alone could put it before the newest row, and the times that
+ * then move to it would break `conversations_last_message_check`. `GREATEST` ignores the null of a
+ * conversation without a row. The maximum is one probe of
+ * `conversation_messages_conversation_idx`. The step is a millisecond, the unit in which a time
+ * leaves the API, so the screens order the rows and place "Seen" as the database does. It holds
+ * only under the conversation's row lock.
+ */
+export const NEXT_CREATED_AT = `GREATEST(clock_timestamp(),
+  (SELECT max(created_at) + interval '1 millisecond'
+     FROM conversation_messages WHERE conversation_id = ?))`
 
 // The statements are fixed text, one per side: no column name is ever built from a value.
 const MOVE_TIMES: Record<MessageAuthorSide, string> = {
@@ -124,6 +137,7 @@ export async function appendMessage(
       body: message.body,
       client_message_id: message.clientMessageId,
       photo_count: photoIds.length,
+      created_at: trx.knexRawQuery(NEXT_CREATED_AT, [conversation.id]),
     })
     .onConflict(['conversation_id', 'client_message_id'])
     .ignore()

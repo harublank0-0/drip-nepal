@@ -7,7 +7,11 @@ import type { ConversationStartedFrom } from '#modules/messaging/domain/vocabula
 import { assertCustomerMayWrite } from '#modules/messaging/internal/blocks'
 import { lockKnownVisitor, makeVisitorRow } from '#modules/messaging/internal/chat_visitor'
 import { takeOverConversation, whereCustomer } from '#modules/messaging/internal/customer_scope'
-import { appendMessage, messageHolding } from '#modules/messaging/internal/messages'
+import {
+  appendMessage,
+  messageHolding,
+  NEXT_CREATED_AT,
+} from '#modules/messaging/internal/messages'
 import { claimPhotos, everyPhotoUnavailable } from '#modules/messaging/internal/message_photos'
 import {
   takeAccountStartPoints,
@@ -90,30 +94,31 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    the block does not follow this customer, 07 §4.6), the scope is checked
  *    against the row again once the lock is granted and the statement goes on to the next
  *    conversation the caller still reaches: an older one is reused, and a new one is made only
- *    when there is none (04a §14.4 "Locks"). That start is a fourth kind of transaction that can
- *    lock more than one conversation, besides the delete of a browser's row, the move and a right
- *    email code (`verifyChatCode`), which take them in `id` order: PostgreSQL keeps the lock on
- *    the row that failed the check, and the start takes the next one newest first. Two starts of
- *    two browsers that share a verified email, or in which links in emails have opened the same
- *    conversations, while a move commits, could in theory deadlock; `withTx` retries the one that
- *    is cancelled, and its second attempt finds neither row. In a reused conversation a
- *    `client_message_id` it already holds returns that first message and writes nothing, not even
- *    a card: the read of step 2 cannot see a first call that has not committed, so two identical
- *    starts at once meet here. Else no block may stand (chat part C6; `assertCustomerMayWrite`): of
- *    either side on this conversation, or of the shop on another of the customer's with it, 403
- *    `CHAT_BLOCKED`, with no photo claimed, no card written and no chat taken over. A start that
- *    makes a conversation needs no such check: the customer reaches none with the shop, so none of
- *    theirs is blocked. Then the photos are claimed under the row's lock (`claimPhotos`:
- *    of this conversation and the customer's side, unsent, `ready` and in time, else 422 on every
- *    failing index), and for a browser that reaches the conversation only through the email it has
- *    verified or a link in an email, the conversation becomes this browser's
- *    (`takeOverConversation`, 07 §4.6), before anything is written in it; then the item card goes
- *    in before the message, unless the conversation's latest card is the same product or shop
- *    order, and then the message (`appendMessage`: its photos, the times, the read mark and the
- *    signals). Where no conversation is left to reuse, the transaction creates one, and then a
- *    photo is refused for every index as in step 5, since the conversation moved away from the
- *    customer after the plain read.
- *    Nothing in it takes a second connection: every read uses `trx`.
+ *    when there is none (04a §14.4 "Locks"). Such a start is one of five kinds of transaction that
+ *    can lock more than one conversation. The delete of a browser's row, the move, a right email
+ *    code (`verifyChatCode`) and the customer's block (`setConversationBlock`) take them in `id`
+ *    order: PostgreSQL keeps the start's lock on the row that failed the check, and the start takes
+ *    the next one newest first. So it could in theory deadlock: two starts of two browsers that
+ *    share a verified email, or in which links in emails have opened the same conversations, while
+ *    a move commits; or a start whose newest chat the shop blocks while the customer's own block
+ *    holds an older one. `withTx` retries the one that is cancelled, and that run no longer locks a
+ *    chat that has left its caller. In a reused conversation a `client_message_id` it already holds
+ *    returns that first message and writes nothing, not even a card: the read of step 2 cannot see
+ *    a first call that has not committed, so two identical starts at once meet here. Else no block
+ *    may stand (chat part C6; `assertCustomerMayWrite`): of either side on this conversation, or of
+ *    the shop on another of the customer's with it, 403 `CHAT_BLOCKED`, with no photo claimed, no
+ *    card written and no chat taken over. A start that makes a conversation needs no such check:
+ *    the customer reaches none with the shop, so none of theirs is blocked. Then the photos are
+ *    claimed under the row's lock (`claimPhotos`: of this conversation and the customer's side,
+ *    unsent, `ready` and in time, else 422 on every failing index), and for a browser that reaches
+ *    the conversation only through the email it has verified or a link in an email, the
+ *    conversation becomes this browser's (`takeOverConversation`, 07 §4.6), before anything is
+ *    written in it; then the item card goes in before the message, unless the conversation's latest
+ *    card is the same product or shop order, and then the message (`appendMessage`: its photos, the
+ *    times, the read mark and the signals). Where no conversation is left to reuse, the transaction
+ *    creates one, and then a photo is refused for every index as in step 5, since the conversation
+ *    moved away from the customer after the plain read. Nothing in it takes a second connection:
+ *    every read uses `trx`.
  * 8. Only a start that creates a conversation for a guest needs `guest` (06 §13.8 "Guests").
  *    Without it a known browser is 422 `required` on `guest`, and a browser whose row this very
  *    call made is 401 (it took no point: step 6 needs `guest`). The conversation records the
@@ -226,7 +231,9 @@ async function latestCardIs(trx: TransactionClientContract, conversationId: stri
  * An item card, just before its message and in the same transaction (04a §14.5): it holds one
  * reference and nothing else, moves no time and sends no signal. The shop is the locked
  * conversation's, and the composite keys refuse a product or shop order of another shop. A
- * guest's card has no author user, as a guest's message has none.
+ * guest's card has no author user, as a guest's message has none. Its `created_at` is worked out
+ * as a message's is, under the row's lock, so its message comes after it also when the clock has
+ * stepped back.
  */
 async function addCard(
   trx: TransactionClientContract,
@@ -245,6 +252,7 @@ async function addCard(
       kind: 'item',
       product_id: item.kind === 'product' ? item.productId : null,
       shop_order_id: item.kind === 'order' ? item.shopOrderId : null,
+      created_at: trx.knexRawQuery(NEXT_CREATED_AT, [conversation.id]),
     })
 }
 

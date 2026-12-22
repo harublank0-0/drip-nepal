@@ -249,6 +249,7 @@ test.group('T-SHOP-023 the mark', (group) => {
     assert.lengthOf(both.chats, 1)
     assert.equal(await shopUnreadConversations(shopId), 2)
 
+    // The job asks its own comparison and not the sidebar's: this guards a later change to it.
     assert.equal(await checkMessageWaiting(id, 'shop', null), 'nothing_waiting')
   })
 

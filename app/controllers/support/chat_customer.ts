@@ -85,7 +85,8 @@ export function heldChatTokenHash(ctx: HttpContext): Buffer | null {
   return heldToken(ctx)?.hash ?? null
 }
 
-// The customer of the call, or null when it has none: no user and no known browser. It charges no limit.
+// The customer of the call, or null when it has none: no user and no known browser. It charges no
+// limit.
 export async function chatCustomer(ctx: HttpContext): Promise<ChatCustomer | null> {
   const { customer } = await resolve(ctx)
   return customer
@@ -131,7 +132,8 @@ export async function admitChatCaller(
 const unauthenticated = () =>
   new DomainError('UNAUTHENTICATED', { detail: 'Please log in to continue.' })
 
-// The customer of an admitted call, else 401 `UNAUTHENTICATED`: neither a signed-in user nor a known guest browser.
+// The customer of an admitted call, else 401 `UNAUTHENTICATED`: neither a signed-in user nor a
+// known guest browser.
 export function chatCustomerOf(caller: ChatCaller): ChatCustomer {
   if (!caller.customer) throw unauthenticated()
   return caller.customer
@@ -173,10 +175,10 @@ export function clearChatCookie(ctx: HttpContext) {
 /*
  * After a guest's chat write succeeded (`startConversation`, `sendMessage`, `markConversationRead`,
  * `blockConversation`, `unblockConversation`, `setConversationEmails`, `requestChatCode`,
- * `verifyChatCode` and `openChatLink`; docs/07 §3.2): the cookie is renewed with the same token for 12 months, and the
- * browser's `last_seen_at` moves, at most once a day (docs/04a §14.6). A refused write and a read
- * renew nothing, and a signed-in user has no chat cookie. A failure to move `last_seen_at` never
- * fails the write: the error's class and SQLSTATE are logged, never a value.
+ * `verifyChatCode` and `openChatLink`; docs/07 §3.2): the cookie is renewed with the same token for
+ * 12 months, and the browser's `last_seen_at` moves, at most once a day (docs/04a §14.6). A refused
+ * write and a read renew nothing, and a signed-in user has no chat cookie. A failure to move
+ * `last_seen_at` never fails the write: the error's class and SQLSTATE are logged, never a value.
  */
 export async function renewChatCookie(ctx: HttpContext, caller: ChatCaller) {
   const { customer, token } = caller
@@ -202,7 +204,8 @@ export function sessionOrderNumbers(ctx: HttpContext): string[] {
   return [...guestOrderNumbers(ctx), ...trackedOrderNumbers(ctx)]
 }
 
-// Who reads the order cards of a customer's answer: the reader's own orders and pages decide their `url`.
+// Who reads the order cards of a customer's answer: the reader's own orders and pages decide their
+// `url`.
 export function chatCardReader(ctx: HttpContext, customer: ChatCustomer): CardReader {
   return customer.kind === 'user'
     ? { side: 'customer', userId: customer.userId }

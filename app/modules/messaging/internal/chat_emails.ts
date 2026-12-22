@@ -39,7 +39,8 @@ export type ChatRecipient = {
   proved: boolean
 }
 
-// The columns are aliased, so that the code below names no customer column (T-SEC-046's source check).
+// The columns are aliased, so that the code below names no customer column (T-SEC-046's source
+// check).
 const READ_RECIPIENT = `SELECT customer_user_id AS account_id, guest_email AS address, guest_email_proved_at IS NOT NULL AS proved
      FROM conversations WHERE id = ?`
 
@@ -85,7 +86,8 @@ const SUM_UNPROVED = `SELECT COALESCE(sum(customer_unproved_emails), 0)::int AS 
     WHERE (customer_user_id IS NULL AND guest_email = ? AND guest_email_proved_at IS NULL)
        OR customer_user_id = ?::uuid`
 
-// The nil UUID, which no account has: a binding cannot be null, and `customer_user_id = nil` matches no chat.
+// The nil UUID, which no account has: a binding cannot be null, and `customer_user_id = nil`
+// matches no chat.
 const NO_ACCOUNT = '00000000-0000-0000-0000-000000000000'
 
 export async function countUnprovedEmails(
@@ -208,10 +210,10 @@ const READ_SHOP_STATE = `SELECT (stopped_at IS NULL AND emailed_at = ?::timestam
 /*
  * The shop's chats that wait, newest message first: the name its Messages page shows (an account's
  * `customerDisplayName`, or the guest's typed name exactly as typed), whether it is a guest's, and
- * the latest card, with the number of all that wait counted before the limit (`SHOP_WAITING_SQL`). A
- * chat that either side has blocked is neither counted nor listed (`NOT_BLOCKED_SQL`), and neither is
- * one that is only marked as unread, though the seller's sidebar counts both while they are unread
- * (06 §13.8; chat part C6). The account is a left join, since a guest's chat has none.
+ * the latest card, with the number of all that wait counted before the limit (`SHOP_WAITING_SQL`).
+ * A chat that either side has blocked is neither counted nor listed (`NOT_BLOCKED_SQL`), and
+ * neither is one that is only marked as unread, though the seller's sidebar counts both while they
+ * are unread (06 §13.8; chat part C6). The account is a left join, since a guest's chat has none.
  */
 const READ_SHOP_CHATS = `SELECT c.guest_name, u.full_name, card.product_id, card.shop_order_id,
        (count(*) OVER ())::int AS unread
@@ -228,7 +230,8 @@ export type WaitingChat = { name: string; isGuest: boolean; item: ChatEmailItem 
 export type MessagesWaitingEmail = {
   shopId: string
   waiting: boolean
-  // How many chats wait, whatever `chats` lists: the sidebar's number without the blocked and the only marked ones.
+  // How many chats wait, whatever `chats` lists: the sidebar's number without the blocked and the
+  // only marked ones.
   count: number
   // At most `SHOP_EMAIL_CHATS_MAX`, the newest first.
   chats: WaitingChat[]
@@ -317,11 +320,11 @@ export async function chatLinkTarget(
 /*
  * What the page of a stop link says (docs/08 §3.1 "The pages of chat's emails"; 06 §13.8 "Stopping
  * the emails"; 07 §3.8 "Chat's emailed links"; chat part C4): the name of the shop the emails are
- * about, and whether they are stopped now. The caller has verified the token first. For a customer's
- * token it is that one conversation's shop and its own stop; for a shop's token, the shop itself
- * and its row of `shop_chat_emails`, whose absence is "not stopped". Null when the conversation or
- * the shop is gone. It is a fact about the one row the token names and gives no access to a chat;
- * the shop's side reads no conversation and no customer.
+ * about, and whether they are stopped now. The caller has verified the token first. For a
+ * customer's token it is that one conversation's shop and its own stop; for a shop's token, the
+ * shop itself and its row of `shop_chat_emails`, whose absence is "not stopped". Null when the
+ * conversation or the shop is gone. It is a fact about the one row the token names and gives no
+ * access to a chat; the shop's side reads no conversation and no customer.
  */
 export type ChatEmailsState = { shopName: string; stopped: boolean }
 

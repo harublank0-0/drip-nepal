@@ -683,6 +683,25 @@ test.group('T-SEC-050 the chats a block keeps from people, and gives back', (gro
     }
   })
 
+  test('T-SEC-050 (g) a customer’s block reaches a stranger’s chat under their address: the stranger’s browser is told of it, is refused and can lift it there, and the owner’s own chat stays blocked [07 §4.6, known limits]', async ({
+    assert,
+  }) => {
+    const { shop, email, stranger, chat, sita } = await strangersChat()
+    const own = await guestsChat(shop, { started_visitor_id: sita.id, guest_email: email }, 3)
+    await entersCode(sita, email)
+    await setsBlock(asGuest(sita), own.id)
+
+    const item = await itemOf(asGuest(stranger), chat)
+    assert.isTrue(item?.blocked_by_customer)
+    assertRefused(assert, await sends(asGuest(stranger), chat), 'customer', 'the stranger')
+
+    await liftsBlock(asGuest(stranger), chat.id)
+    const wrote = await sends(asGuest(stranger), chat)
+    assert.equal(wrote.status, 201, wrote.text)
+    assert.isNotNull(await blockedAt(own.id, 'customer'), 'the owner’s own chat')
+    assertRefused(assert, await sends(asGuest(sita), own), 'customer', 'the owner')
+  })
+
   test('T-SEC-050 (g) a guest’s block stands in every chat with the shop that the browser reaches, started, under its verified email or through a link, and in none that it does not reach', async ({
     assert,
   }) => {
