@@ -10,7 +10,7 @@ import {
   CUSTOMER_UNREAD_SQL,
   LATEST_CARD_JOIN,
   NOT_BLOCKED_SQL,
-  SHOP_UNREAD_SQL,
+  SHOP_WAITING_SQL,
 } from '#modules/messaging/internal/conversation_sql'
 import { openToOwner } from '#modules/messaging/internal/customer_scope'
 import { chatOrderCards } from '#modules/orders/queries'
@@ -208,17 +208,17 @@ const READ_SHOP_STATE = `SELECT (stopped_at IS NULL AND emailed_at = ?::timestam
 /*
  * The shop's chats that wait, newest message first: the name its Messages page shows (an account's
  * `customerDisplayName`, or the guest's typed name exactly as typed), whether it is a guest's, and
- * the latest card, with the number of all that wait counted before the limit (`SHOP_UNREAD_SQL`). A
- * chat that either side has blocked is neither counted nor listed (`NOT_BLOCKED_SQL`), though the
- * seller's sidebar still counts one that is unread (06 §13.8; chat part C6). The account is a left
- * join, since a guest's chat has none.
+ * the latest card, with the number of all that wait counted before the limit (`SHOP_WAITING_SQL`). A
+ * chat that either side has blocked is neither counted nor listed (`NOT_BLOCKED_SQL`), and neither is
+ * one that is only marked as unread, though the seller's sidebar counts both while they are unread
+ * (06 §13.8; chat part C6). The account is a left join, since a guest's chat has none.
  */
 const READ_SHOP_CHATS = `SELECT c.guest_name, u.full_name, card.product_id, card.shop_order_id,
        (count(*) OVER ())::int AS unread
   FROM conversations c
   LEFT JOIN users u ON u.id = c.customer_user_id
   ${LATEST_CARD_JOIN}
- WHERE c.shop_id = ? AND ${SHOP_UNREAD_SQL} AND ${NOT_BLOCKED_SQL}
+ WHERE c.shop_id = ? AND ${SHOP_WAITING_SQL} AND ${NOT_BLOCKED_SQL}
  ORDER BY c.last_message_at DESC, c.id DESC
  LIMIT ?`
 
@@ -228,7 +228,7 @@ export type WaitingChat = { name: string; isGuest: boolean; item: ChatEmailItem 
 export type MessagesWaitingEmail = {
   shopId: string
   waiting: boolean
-  // How many chats wait, whatever `chats` lists: the sidebar's number without the blocked ones.
+  // How many chats wait, whatever `chats` lists: the sidebar's number without the blocked and the only marked ones.
   count: number
   // At most `SHOP_EMAIL_CHATS_MAX`, the newest first.
   chats: WaitingChat[]

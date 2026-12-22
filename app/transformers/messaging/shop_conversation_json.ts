@@ -11,7 +11,8 @@ import { itemCardJson, type ChatItemCardJson } from '#transformers/messaging/ite
  * is null, for a conversation started from the cart or the checkout), `last_message_at`,
  * `last_message_preview` (the newest message's first 120 characters, or null for photos without
  * text), `last_message_photo_count` (how many photos that message was sent with), `unread` (a
- * customer message is newer than the shop's read mark), `customer_read_at` (the time the customer
+ * customer message is newer than the shop's read mark, or a member has marked the chat as unread,
+ * and the answer does not say which), `customer_read_at` (the time the customer
  * has read up to, which the page shows as "Seen" under the shop's last message once it reaches that
  * message's `created_at`; null until the customer reads) and `latest_item` (the newest card with
  * its live values, made by `itemCardJson` for the shop, so an order card links

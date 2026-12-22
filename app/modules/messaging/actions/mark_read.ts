@@ -37,8 +37,12 @@ import { withTx } from '#modules/platform/tx'
  *    later than the mark now: never backwards, and never to "now", so a message that arrived after
  *    the page drew stays unread. The row is locked since step 1, and one conversation has one
  *    read state per side, so any member's mark is the shop's.
- * 4. Only when the mark moved, `{ type: 'read', conversation_id }` goes after the commit to both
- *    channels. A mark that did not move, and a refused one, send nothing.
+ * 4. The shop's mark also clears a mark as unread (`shop_marked_unread_at`; docs/06 §13.8 "Mark
+ *    as unread"; chat part C6), whether or not the read time moved. The customer's never touches it.
+ * 5. When the read mark moved, `{ type: 'read', conversation_id }` goes after the commit to both
+ *    channels. When only the shop's mark as unread was cleared, it goes to the shop's inbox channel
+ *    alone, since the customer is not told of that mark. A mark that changed nothing, and a refused
+ *    one, send nothing.
  */
 
 // The statements are fixed text, one per side: no column name is ever built from a value.
@@ -56,6 +60,10 @@ const MOVE_READ: Record<MessageAuthorSide, string> = {
      AND (c.shop_read_at IS NULL OR c.shop_read_at < m.created_at)
   RETURNING c.shop_id`,
 }
+
+const CLEAR_SHOP_MARK = `UPDATE conversations SET shop_marked_unread_at = NULL
+   WHERE id = ? AND shop_marked_unread_at IS NOT NULL
+  RETURNING id`
 
 export type MarkConversationReadCommand = {
   scope: ConversationScope
@@ -95,11 +103,16 @@ export async function markConversationRead(command: MarkConversationReadCommand)
       command.lastMessageId,
       command.conversationId,
     ])
-    const moved: { shop_id: string } | undefined = result.rows[0]
-    if (!moved) return
+    const moved = result.rows.length > 0
+    let cleared = false
+    if (side === 'shop') {
+      const mark = await trx.rawQuery(CLEAR_SHOP_MARK, [command.conversationId])
+      cleared = mark.rows.length > 0
+    }
+    if (!moved && !cleared) return
 
     const signal = { type: 'read', conversation_id: command.conversationId }
-    broadcastAfterCommit(trx, shopInboxChannel(moved.shop_id), signal)
-    broadcastAfterCommit(trx, conversationChannel(command.conversationId), signal)
+    broadcastAfterCommit(trx, shopInboxChannel(conversation.shopId), signal)
+    if (moved) broadcastAfterCommit(trx, conversationChannel(command.conversationId), signal)
   })
 }

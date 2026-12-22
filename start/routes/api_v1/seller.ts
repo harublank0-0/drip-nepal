@@ -25,7 +25,8 @@ const ShopChatPhotosController = () =>
  * rejecting an order of part 6b-i, the M6 courier work and the shop's chat of chat part C2
  * (`listShopConversations`, `listShopConversationMessages`, `sendShopMessage`,
  * `markShopConversationRead`; proposed, 06 §13.8), its block of a customer in one chat of chat part
- * C6 (`blockShopConversation`, `unblockShopConversation`; proposed) and the upload of the shop's
+ * C6 (`blockShopConversation`, `unblockShopConversation`; proposed), its mark as unread and email
+ * switch (`markShopConversationUnread`, `setShopChatEmails`; chat part C6, proposed) and the upload of the shop's
  * chat photos of chat part C5 (`createShopChatPhoto`, `getShopChatPhoto`, `completeShopChatPhoto`;
  * proposed) and their view (`viewShopChatPhoto`), whose `:size` matches `thumb` and `full` only
  * (start/routes.ts) and which takes a point of `chat_photo_view` in the API limits middleware in
@@ -163,6 +164,15 @@ router
         'unblockShopConversation',
       ])
       .as('unblockShopConversation')
+    router
+      .post('/conversations/:conversationId/unread', [
+        ShopConversationsController,
+        'markShopConversationUnread',
+      ])
+      .as('markShopConversationUnread')
+    router
+      .post('/conversations/emails', [ShopConversationsController, 'setShopChatEmails'])
+      .as('setShopChatEmails')
     router
       .post('/conversations/:conversationId/photos', [
         ShopChatPhotosController,

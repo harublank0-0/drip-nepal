@@ -318,6 +318,12 @@ const routes = {
     tokens: [{"old":"/api/v1/conversations/:conversationId/block","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/:conversationId/block","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/:conversationId/block","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/:conversationId/block","type":1,"val":"conversationId","end":""},{"old":"/api/v1/conversations/:conversationId/block","type":0,"val":"block","end":""}],
     types: placeholder as Registry['unblockConversation']['types'],
   },
+  'setConversationEmails': {
+    methods: ["POST"],
+    pattern: '/api/v1/conversations/:conversationId/emails',
+    tokens: [{"old":"/api/v1/conversations/:conversationId/emails","type":0,"val":"api","end":""},{"old":"/api/v1/conversations/:conversationId/emails","type":0,"val":"v1","end":""},{"old":"/api/v1/conversations/:conversationId/emails","type":0,"val":"conversations","end":""},{"old":"/api/v1/conversations/:conversationId/emails","type":1,"val":"conversationId","end":""},{"old":"/api/v1/conversations/:conversationId/emails","type":0,"val":"emails","end":""}],
+    types: placeholder as Registry['setConversationEmails']['types'],
+  },
   'createChatPhoto': {
     methods: ["POST"],
     pattern: '/api/v1/conversations/:conversationId/photos',
@@ -545,6 +551,18 @@ const routes = {
     pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block',
     tokens: [{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":0,"val":"conversations","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":1,"val":"conversationId","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/block","type":0,"val":"block","end":""}],
     types: placeholder as Registry['unblockShopConversation']['types'],
+  },
+  'markShopConversationUnread': {
+    methods: ["POST"],
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/:conversationId/unread',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/unread","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/unread","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/unread","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/unread","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/unread","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/unread","type":0,"val":"conversations","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/unread","type":1,"val":"conversationId","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/:conversationId/unread","type":0,"val":"unread","end":""}],
+    types: placeholder as Registry['markShopConversationUnread']['types'],
+  },
+  'setShopChatEmails': {
+    methods: ["POST"],
+    pattern: '/api/v1/seller/shops/:shopSlug/conversations/emails',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/conversations/emails","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/emails","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/emails","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/emails","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/emails","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/emails","type":0,"val":"conversations","end":""},{"old":"/api/v1/seller/shops/:shopSlug/conversations/emails","type":0,"val":"emails","end":""}],
+    types: placeholder as Registry['setShopChatEmails']['types'],
   },
   'createShopChatPhoto': {
     methods: ["POST"],

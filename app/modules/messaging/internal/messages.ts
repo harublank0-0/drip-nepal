@@ -26,9 +26,9 @@ import { broadcastAfterCommit } from '#modules/platform/live'
  * that `client_message_id`: the first message is the answer, and nothing else
  * is written or sent. For a new message the same transaction moves the
  * conversation's `last_message_at`, the sender's side's last message time and
- * its read time to the message's own `created_at`, read back from the row so
- * that the microseconds survive (a JavaScript time keeps milliseconds), and
- * registers the `message` signal on both channels (docs/07 §4.5). The signal
+ * its read time to the message's own `created_at` (the shop's also clears its mark as unread, chat
+ * part C6), read back from the row so that the microseconds survive (a JavaScript time keeps
+ * milliseconds), and registers the `message` signal on both channels (docs/07 §4.5). The signal
  * holds IDs only, never the text.
  *
  * The photos of a message (chat part C5; 04a §14.5 "Photos"): `photo_count` is the number of them, and
@@ -58,7 +58,8 @@ const MOVE_TIMES: Record<MessageAuthorSide, string> = {
   shop: `UPDATE conversations c
      SET last_message_at = m.created_at,
          last_shop_message_at = m.created_at,
-         shop_read_at = m.created_at
+         shop_read_at = m.created_at,
+         shop_marked_unread_at = NULL
     FROM conversation_messages m
    WHERE m.id = ? AND m.conversation_id = c.id AND c.id = ?`,
 }

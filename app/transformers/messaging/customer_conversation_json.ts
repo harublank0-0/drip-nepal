@@ -7,7 +7,7 @@ import {
 
 /*
  * One conversation as its customer lists it (docs/06 §13.8 `listMyConversations`, openapi
- * `CustomerConversation`; 04a §14.4; chat parts C2, C5 and C6). Eleven members go out and none
+ * `CustomerConversation`; 04a §14.4; chat parts C2, C5 and C6). Twelve members go out and none
  * names a shop member: `shop` (its name, its slug and its page `/shops/{slug}`), `started_from`,
  * `last_message_at`, `last_message_preview` (the newest message's first 120 characters, or null for
  * photos without text), `last_message_photo_count` (how many photos that message was sent with, 0
@@ -18,7 +18,8 @@ import {
  * browser, whose order cards link what that reader may open, or null), and `blocked_by_customer`
  * and `blocked_by_shop` (which side has blocked this conversation: the reader's own block, which
  * they can lift, and the shop's, never since when or by which member; a shop's block in another of
- * their chats with it is not said here, though a send is refused). Times are the stored times at
+ * their chats with it is not said here, though a send is refused), and `emails_stopped` (whether
+ * the customer has stopped the emails about this conversation). Times are the stored times at
  * the milliseconds a JavaScript time keeps, as the messages' are, so "Seen" compares like with
  * like.
  */
@@ -34,6 +35,7 @@ export type CustomerConversationJson = {
   latest_item: ChatItemCardJson | null
   blocked_by_customer: boolean
   blocked_by_shop: boolean
+  emails_stopped: boolean
 }
 
 export function customerConversationJson(
@@ -53,5 +55,6 @@ export function customerConversationJson(
     latest_item: row.latestItem ? itemCardJson(row.latestItem, reader, mediaBase) : null,
     blocked_by_customer: row.blockedByCustomer,
     blocked_by_shop: row.blockedByShop,
+    emails_stopped: row.emailsStopped,
   }
 }

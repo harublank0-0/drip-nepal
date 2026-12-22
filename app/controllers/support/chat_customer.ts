@@ -172,8 +172,8 @@ export function clearChatCookie(ctx: HttpContext) {
 
 /*
  * After a guest's chat write succeeded (`startConversation`, `sendMessage`, `markConversationRead`,
- * `blockConversation`, `unblockConversation`, `requestChatCode`, `verifyChatCode` and
- * `openChatLink`; docs/07 §3.2): the cookie is renewed with the same token for 12 months, and the
+ * `blockConversation`, `unblockConversation`, `setConversationEmails`, `requestChatCode`,
+ * `verifyChatCode` and `openChatLink`; docs/07 §3.2): the cookie is renewed with the same token for 12 months, and the
  * browser's `last_seen_at` moves, at most once a day (docs/04a §14.6). A refused write and a read
  * renew nothing, and a signed-in user has no chat cookie. A failure to move `last_seen_at` never
  * fails the write: the error's class and SQLSTATE are logged, never a value.

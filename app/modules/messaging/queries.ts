@@ -614,8 +614,8 @@ const BLOCK_COLUMNS = `c.customer_blocked_at IS NOT NULL AS blocked_by_customer,
  * One conversation as its customer lists it (`listMyConversations`; 04a §14.4): the shop's name and
  * slug (any shop status), where it started, the time of its newest message, a preview, whether a
  * shop message is newer than the customer's read mark, the time the shop has read up to ("Seen"),
- * the newest card with its live values and which side has blocked this one conversation. No member
- * of the shop is read.
+ * the newest card with its live values, which side has blocked this one conversation and whether the
+ * customer has stopped the emails about it. No member of the shop is read.
  */
 export type CustomerConversationRow = {
   id: string
@@ -629,6 +629,8 @@ export type CustomerConversationRow = {
   latestItem: ItemCardSource | null
   blockedByCustomer: boolean
   blockedByShop: boolean
+  // The customer's own choice, which the shop's row never holds (docs/06 §13.8 "What each side sees").
+  emailsStopped: boolean
 }
 
 /*
@@ -671,6 +673,7 @@ export async function myConversations(filters: {
     )
     .select(db.raw(CUSTOMER_UNREAD_COLUMN))
     .select(db.raw(BLOCK_COLUMNS))
+    .select(db.raw('c.customer_emails_stopped_at IS NOT NULL AS emails_stopped'))
     .select(sortKey('c.last_message_at'))
     .orderBy('c.last_message_at', 'desc')
     .orderBy('c.id', 'desc')
@@ -697,6 +700,7 @@ export async function myConversations(filters: {
     unread: boolean
     blocked_by_customer: boolean
     blocked_by_shop: boolean
+    emails_stopped: boolean
     sort_key: string
   }[] = await query
   const page = rows.slice(0, filters.limit)
@@ -717,6 +721,7 @@ export async function myConversations(filters: {
       latestItem: cardOf({ productId: row.product_id, shopOrderId: row.shop_order_id }),
       blockedByCustomer: row.blocked_by_customer,
       blockedByShop: row.blocked_by_shop,
+      emailsStopped: row.emails_stopped,
     })),
     last: last ? { key: last.sort_key, id: last.id } : null,
   }
@@ -746,7 +751,7 @@ export async function customerChatSummary(
  * One conversation as its shop lists it (`listShopConversations`; 04a §14.4; 07 §5.2 rule 5): the
  * customer as a display name and whether they are a guest, and nothing else of them; where it
  * started, the time of its newest message, a preview, whether a customer message is newer than the
- * shop's read mark, the time the customer has read up to ("Seen"), the newest card with its live
+ * shop's read mark or a member has marked the chat as unread, the time the customer has read up to ("Seen"), the newest card with its live
  * values and which side has blocked this one conversation: a customer whom the shop has blocked in
  * another chat is not marked here, since the shop is not told that two chats are one person's (chat
  * part C6). The row holds no user ID, email, phone or address, and none of a guest's browser or
@@ -776,8 +781,8 @@ const SHOP_UNREAD_COLUMN = `${SHOP_UNREAD_SQL} AS unread`
  * The shop's conversations, newest message first by `(last_message_at, id)` on
  * `conversations_shop_idx` (`listShopConversations`; docs/06 §6.2, §13.8). `shop_id` is in the
  * query itself, from the seller context and never from input (07 §4.9, T-SEC-001). `unreadOnly`
- * keeps the conversations with a customer message newer than `shop_read_at`, which the same
- * index scan filters. `seek` and `last` are as for the messages. `unread` is the comparison of
+ * keeps the conversations with a customer message newer than `shop_read_at` or marked as unread,
+ * which the same index scan filters. `seek` and `last` are as for the messages. `unread` is the comparison of
  * the two stored times, so the microseconds count; every conversation holds the customer's first
  * message (`last_customer_message_at` is NOT NULL), so a shop that never read is unread. The
  * preview and the card are the customer's (`LATEST_MESSAGE_JOIN`, `LATEST_CARD_JOIN`). The customer is

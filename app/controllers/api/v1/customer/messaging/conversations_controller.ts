@@ -18,6 +18,7 @@ import { forgetChatVisitor } from '#modules/messaging/actions/forget_chat_visito
 import { markConversationRead } from '#modules/messaging/actions/mark_read'
 import { sendMessage } from '#modules/messaging/actions/send_message'
 import { setConversationBlock } from '#modules/messaging/actions/set_conversation_block'
+import { setConversationEmails } from '#modules/messaging/actions/set_conversation_emails'
 import {
   startConversation,
   type StartConversationCommand,
@@ -31,6 +32,7 @@ import { messageJson } from '#transformers/messaging/message_json'
 import {
   MARK_READ_MEMBERS,
   SEND_MESSAGE_MEMBERS,
+  SET_EMAILS_STOPPED_MEMBERS,
   START_CONVERSATION_MEMBERS,
   START_GUEST_MEMBERS,
   assertNoGuest,
@@ -38,6 +40,7 @@ import {
   markReadValidator,
   readMessageContent,
   sendMessageValidator,
+  setEmailsStoppedValidator,
   startConversationGuestValidator,
   startConversationValidator,
   startItem,
@@ -131,6 +134,9 @@ const SHOP_SLUG_FILTER = /^[A-Za-z0-9-]{3,40}$/
  *   (404). The block is of the shop: it is set, or lifted, in every conversation with that shop that
  *   the caller reaches. No shop status is asked, and a repeat is the same 204. A guest's renews the
  *   cookie, as any write of theirs.
+ * - `setConversationEmails` (chat part C6, proposed): `{ stopped }`; 200 `{ data: { stopped } }`.
+ *   The writes' order of checks. It stops or starts the emails about this one conversation, the
+ *   state that the link in an email sets too, and takes nothing over. A guest's renews the cookie.
  */
 export default class ConversationsController {
   async startConversation(ctx: HttpContext) {
@@ -333,6 +339,23 @@ export default class ConversationsController {
     })
     await renewChatCookie(ctx, caller)
     return ctx.response.noContent()
+  }
+
+  async setConversationEmails(ctx: HttpContext) {
+    const caller = await admitChatCaller(ctx)
+    const customer = chatCustomerOf(caller)
+    await assertChatOpen()
+    closedQuery(ctx, [])
+    assertKnownMembers(ctx.request.body(), SET_EMAILS_STOPPED_MEMBERS)
+    const input = await ctx.request.validateUsing(setEmailsStoppedValidator)
+
+    const state = await setConversationEmails({
+      customer,
+      conversationId: ctx.params.conversationId,
+      stopped: input.stopped,
+    })
+    await renewChatCookie(ctx, caller)
+    return { data: state }
   }
 
   async closeGuestChats(ctx: HttpContext) {

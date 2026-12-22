@@ -258,7 +258,7 @@ test.group('T-SHOP-016 listMyConversations', (group) => {
     assert.deepEqual(messageIds(theirs.body), [others.id])
   })
 
-  test('T-SHOP-016 the shape of an item: eleven members, the shop with its page, and no member of the shop named', async ({
+  test('T-SHOP-016 the shape of an item: twelve members, the shop with its page, and no member of the shop named', async ({
     assert,
   }) => {
     const { shop, user, client } = await scene()
@@ -278,6 +278,7 @@ test.group('T-SHOP-016 listMyConversations', (group) => {
       'latest_item',
       'blocked_by_customer',
       'blocked_by_shop',
+      'emails_stopped',
     ])
     const [row] = await db.from('conversations').where('id', conversationId)
     assert.deepEqual(item, {
@@ -292,6 +293,7 @@ test.group('T-SHOP-016 listMyConversations', (group) => {
       latest_item: null,
       blocked_by_customer: false,
       blocked_by_shop: false,
+      emails_stopped: false,
     })
     assert.notInclude(response.text, user.id)
   })

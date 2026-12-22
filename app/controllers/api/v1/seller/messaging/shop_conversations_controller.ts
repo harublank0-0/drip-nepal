@@ -3,9 +3,12 @@ import { DomainError } from '#exceptions/domain_error'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { mediaPublicUrl } from '#config/storefront'
 import { closedQuery, listRequest, oneOf } from '#controllers/support/cursor'
+import { sellerActor } from '#controllers/support/http'
 import { markConversationRead } from '#modules/messaging/actions/mark_read'
+import { markShopConversationUnread } from '#modules/messaging/actions/mark_shop_unread'
 import { sendShopMessage } from '#modules/messaging/actions/send_shop_message'
 import { setConversationBlock } from '#modules/messaging/actions/set_conversation_block'
+import { setShopChatEmails } from '#modules/messaging/actions/set_shop_chat_emails'
 import {
   conversationMessage,
   conversationMessages,
@@ -18,13 +21,15 @@ import { shopConversationJson } from '#transformers/messaging/shop_conversation_
 import {
   MARK_READ_MEMBERS,
   SEND_MESSAGE_MEMBERS,
+  SET_EMAILS_STOPPED_MEMBERS,
   markReadValidator,
   readMessageContent,
   sendMessageValidator,
+  setEmailsStoppedValidator,
 } from '#validators/messaging/conversation_validators'
 import { assertKnownMembers } from '#validators/support/strict_keys'
 
-// `filter` of the list: every conversation, or those with a customer message newer than `shop_read_at`.
+// `filter` of the list: every conversation, or the unread: a customer message newer than `shop_read_at`, or a mark.
 const CONVERSATION_FILTERS = ['all', 'unread'] as const
 
 /*
@@ -34,7 +39,8 @@ const CONVERSATION_FILTERS = ['all', 'unread'] as const
  * an active member, with the 404 of an unknown one (T-SEC-001). Each takes a point of `api_user`
  * (06 §9.1). Every one checks `shop.messages.reply` first (403 `FORBIDDEN` for a `catalog_editor`
  * and a `viewer`), then its status gate (07 §4.4): `messages_view` on the two reads, on the read
- * mark and on the block, the `member` column's rule, so a `suspended` shop still reads its chats,
+ * mark, on the block, on the mark as unread and on the email switch, the
+ * `member` column's rule, so a `suspended` shop still reads its chats,
  * clears the unread dots (a mark changes only the shop's own read state, ruling R10) and blocks,
  * and `messages_reply` on `sendShopMessage`, `active` only (403 `SHOP_NOT_ACTIVE`). On a write the
  * chat switch comes next, read uncached (503 `PROVIDER_UNAVAILABLE`, "Chat is paused."), then the
@@ -77,6 +83,12 @@ const CONVERSATION_FILTERS = ['all', 'unread'] as const
  *   204, a repeat too. The block is of this one conversation and any member's is the shop's. The
  *   answer does not say whom it follows, and nothing here names the customer's other chats, where a
  *   write of theirs is refused as well.
+ * - `markShopConversationUnread` (chat part C6, proposed): no body, or `{}`; 204, a repeat too. The
+ *   chat is unread for every member until the next read mark or message of the shop, and the
+ *   customer is not told.
+ * - `setShopChatEmails` (chat part C6, proposed): `{ stopped }`; 200 `{ data: { stopped } }`. It
+ *   names no conversation: every chat email of this shop stops or starts, and a change is audited
+ *   with the member.
  */
 export default class ShopConversationsController {
   // listShopConversations
@@ -173,6 +185,38 @@ export default class ShopConversationsController {
       lastMessageId: input.last_message_id,
     })
     return ctx.response.noContent()
+  }
+
+  // markShopConversationUnread
+  async markShopConversationUnread(ctx: HttpContext) {
+    assertShopPermission(ctx.shop, 'shop.messages.reply')
+    assertShopGate(ctx.shop, 'messages_view')
+    await assertChatOpen()
+    closedQuery(ctx, [])
+    assertKnownMembers(ctx.request.body(), [])
+
+    await markShopConversationUnread({
+      shopId: ctx.shop.id,
+      conversationId: ctx.params.conversationId,
+    })
+    return ctx.response.noContent()
+  }
+
+  // setShopChatEmails
+  async setShopChatEmails(ctx: HttpContext) {
+    assertShopPermission(ctx.shop, 'shop.messages.reply')
+    assertShopGate(ctx.shop, 'messages_view')
+    await assertChatOpen()
+    closedQuery(ctx, [])
+    assertKnownMembers(ctx.request.body(), SET_EMAILS_STOPPED_MEMBERS)
+    const input = await ctx.request.validateUsing(setEmailsStoppedValidator)
+
+    return {
+      data: await setShopChatEmails(
+        { shopId: ctx.shop.id, stopped: input.stopped },
+        { actor: sellerActor(ctx) }
+      ),
+    }
   }
 
   // blockShopConversation

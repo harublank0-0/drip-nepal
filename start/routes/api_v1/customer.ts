@@ -75,7 +75,8 @@ const OrderLookupController = () =>
  * `/conversations/open`, `/conversations/emails` and `/conversations/browser` match no
  * conversation. CSRF applies, as to every unsafe route here. The customer's block of a shop and its
  * lifting (`blockConversation`, `unblockConversation`; chat part C6, proposed) are in the same
- * group. The upload of a chat photo (`createChatPhoto`, `getChatPhoto`, `completeChatPhoto`; chat
+ * group, and so is their email switch inside chat (`setConversationEmails`; chat part C6,
+ * proposed). The upload of a chat photo (`createChatPhoto`, `getChatPhoto`, `completeChatPhoto`; chat
  * part C5, proposed) is too, and `:photoId` takes the same UUID matcher. So does its view,
  * `viewChatPhoto`, whose `:size` matches `thumb` and `full` only (start/routes.ts), so any other
  * word is the 404 of an unknown address. It is in `OWN_LIMIT_OPERATIONS` and
@@ -177,6 +178,12 @@ router
         'unblockConversation',
       ])
       .as('unblockConversation')
+    router
+      .post('/conversations/:conversationId/emails', [
+        ConversationsController,
+        'setConversationEmails',
+      ])
+      .as('setConversationEmails')
     router
       .post('/conversations/:conversationId/photos', [ChatPhotosController, 'createChatPhoto'])
       .as('createChatPhoto')

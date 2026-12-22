@@ -592,7 +592,8 @@ test.group('T-SEC-046 whose chat it is', (group) => {
  * query on it that skips `whereCustomer` or the shop's `shop_id` is the leak this test is for. A
  * new line there fails too, and whoever adds it says which scope it carries, here. The press on a
  * stop link (`setChatEmails`) and the page of it (`chatEmailsState`) carry the scope of a signed
- * token and no caller's, and name no customer column.
+ * token and no caller's, and name no customer column. The switch inside chat uses the press's
+ * statement on a conversation that it has locked in the caller's scope.
  */
 test.group('T-SEC-046 the customer columns are named in one place', () => {
   const ROOT = process.cwd()
@@ -687,12 +688,12 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/modules/messaging/actions/delete_chat_photo.ts: const LOCK_CONVERSATION = `SELECT id FROM conversations WHERE id = ? FOR UPDATE`',
       // The ordered lock of one browser's conversations (`started_visitor_id` of the row about to be deleted).
       'app/modules/messaging/actions/forget_chat_visitor.ts: const LOCK_CONVERSATIONS = `SELECT id FROM conversations WHERE started_visitor_id = ? ORDER BY id FOR UPDATE`',
-      // The two read marks (`MOVE_READ`): `markConversationRead` finds the row under its lock first.
+      // The two read marks (`MOVE_READ`): `markConversationRead` finds the row under its lock first. The shop's also clears its mark as unread (`CLEAR_SHOP_MARK`, chat part C6), on that same locked row, by its ID.
+      'app/modules/messaging/actions/mark_read.ts: const CLEAR_SHOP_MARK = `UPDATE conversations SET shop_marked_unread_at = NULL',
       'app/modules/messaging/actions/mark_read.ts: customer: `UPDATE conversations c',
       'app/modules/messaging/actions/mark_read.ts: shop: `UPDATE conversations c',
-      // The press on a stop link (`setChatEmails`): the one conversation that a signed token names, by its ID, for the one column of the stop. The scope is the signed token, not a caller: the press has no session, no browser and no chat switch, and a stop token opens no chat.
-      'app/modules/messaging/actions/set_chat_emails.ts: SELECT EXISTS (SELECT 1 FROM conversations WHERE id = ?) AS found`',
-      'app/modules/messaging/actions/set_chat_emails.ts: UPDATE conversations',
+      // A mark as unread (`markShopConversationUnread`, chat part C6): the shop's conversation that `conversationInScope` has locked by its ID and `shop_id`.
+      'app/modules/messaging/actions/mark_shop_unread.ts: const MARK_UNREAD = `UPDATE conversations SET shop_marked_unread_at = clock_timestamp()',
       // A block (`setConversationBlock`, chat part C6). The customer's: every conversation with one shop through `whereCustomer`, locked in `id` order, and then those rows by their IDs. The shop's: the one conversation that `conversationInScope` has locked by its ID and `shop_id`.
       'app/modules/messaging/actions/set_conversation_block.ts: const LIFT_CUSTOMER_BLOCK = `UPDATE conversations SET customer_blocked_at = NULL',
       'app/modules/messaging/actions/set_conversation_block.ts: const LIFT_SHOP_BLOCK = `UPDATE conversations',
@@ -725,6 +726,9 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/modules/messaging/internal/customer_scope.ts: const PROVE_CONVERSATION = `UPDATE conversations',
       // The take-over (`takeOverConversation`): one `UPDATE` of the row the caller has locked, in the same `whereCustomer` scope.
       "app/modules/messaging/internal/customer_scope.ts: const query = trx.from('conversations').where('id', conversationId)",
+      // The stop of one conversation's emails (`setCustomerEmailsStopped`), by its ID, for the one column of the stop. The press on a stop link (`setChatEmails`) takes the ID from a signed token, which is its whole scope; the switch inside chat (`setConversationEmails`) has locked the conversation through `whereCustomer`.
+      'app/modules/messaging/internal/email_stops.ts: SELECT EXISTS (SELECT 1 FROM conversations WHERE id = ?) AS found`',
+      'app/modules/messaging/internal/email_stops.ts: UPDATE conversations',
       // `appendMessage` locks the row the caller found in its own scope, and moves its times.
       "app/modules/messaging/internal/messages.ts: .from('conversations')",
       'app/modules/messaging/internal/messages.ts: customer: `UPDATE conversations c',
