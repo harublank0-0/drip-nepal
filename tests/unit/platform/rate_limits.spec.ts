@@ -6,6 +6,7 @@ import {
   IP_LIMIT_OPERATIONS,
   LIVE_ROUTE_NAMES,
   OWN_LIMIT_OPERATIONS,
+  RATE_LIMITS,
   rateLimitKey,
   USER_LIMIT_OPERATIONS,
 } from '#modules/platform/rate_limits'
@@ -66,6 +67,46 @@ test.group('T-SEC-101 limiter keys have a fixed length', () => {
       rateLimitKey('login_acct_ip', 'a', 'b|c')
     )
   })
+})
+
+test.group('T-SEC-051 the rows of chat’s limits on messages and new chats', () => {
+  test('{name}: {requests} in {duration} under {prefix}')
+    .with([
+      { name: 'chat_message' as const, prefix: 'chat:message', requests: 20, duration: '1 minute' },
+      {
+        name: 'chat_message_day' as const,
+        prefix: 'chat:message_day',
+        requests: 300,
+        duration: '24 hours',
+      },
+      {
+        name: 'chat_message_shop' as const,
+        prefix: 'chat:message_shop',
+        requests: 20,
+        duration: '1 minute',
+      },
+      {
+        name: 'chat_message_chat' as const,
+        prefix: 'chat:message_chat',
+        requests: 300,
+        duration: '24 hours',
+      },
+      {
+        name: 'chat_message_shop_day' as const,
+        prefix: 'chat:message_shop_day',
+        requests: 2000,
+        duration: '24 hours',
+      },
+      {
+        name: 'chat_start_user' as const,
+        prefix: 'chat:start_user',
+        requests: 10,
+        duration: '1 hour',
+      },
+    ])
+    .run(({ assert }, { name, ...row }) => {
+      assert.deepEqual(RATE_LIMITS[name], row)
+    })
 })
 
 const HTTP_METHODS = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'])

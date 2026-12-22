@@ -23,6 +23,8 @@ import { shopIsActive } from '#modules/shops/queries'
  * 1. The conversation's row, `FOR UPDATE`, else `missing`. The lock is what makes a message that
  *    is written while the check runs safe: the writer waits for it, so the check sees all of a
  *    message or none of it, and the message's own send of a check comes after the commit.
+ *    Then the blocks, read with that lock: a chat that either side has blocked is `blocked`, for
+ *    both sides (chat part C6), and nothing else is read, locked or claimed.
  * 2. The chat switch, read uncached (`chat_off`), and the shop, `active` (`shop_not_active`: a
  *    suspended shop cannot answer, and nobody is sent to it).
  * 3. For the shop's side, its `shop_chat_emails` row, made when it is missing and locked, always
@@ -56,6 +58,7 @@ export type WaitingOutcome =
   | 'no_recipient'
   | 'address_limit'
   | 'missing'
+  | 'blocked'
 
 type Side = 'customer' | 'shop'
 
@@ -119,13 +122,19 @@ async function decide(
   side: Side,
   requestId: string | null
 ): Promise<WaitingOutcome> {
-  const locked: { shop_id: string; customer_emails_stopped_at: Date | null } | null = await trx
+  const locked: {
+    shop_id: string
+    customer_emails_stopped_at: Date | null
+    shop_blocked_at: Date | null
+    customer_blocked_at: Date | null
+  } | null = await trx
     .from('conversations')
     .where('id', conversationId)
     .forUpdate()
-    .select('shop_id', 'customer_emails_stopped_at')
+    .select('shop_id', 'customer_emails_stopped_at', 'shop_blocked_at', 'customer_blocked_at')
     .first()
   if (!locked) return 'missing'
+  if (locked.shop_blocked_at !== null || locked.customer_blocked_at !== null) return 'blocked'
 
   if (!(await readChatEnabled(trx))) return 'chat_off'
   if (!(await shopIsActive(locked.shop_id, trx))) return 'shop_not_active'

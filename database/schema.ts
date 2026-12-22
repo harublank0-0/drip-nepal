@@ -401,6 +401,7 @@ export class ConversationPhotoSchema extends BaseModel {
 export class ConversationSchema extends BaseModel {
   static $columns = [
     'createdAt',
+    'customerBlockedAt',
     'customerEmailedAt',
     'customerEmailsStoppedAt',
     'customerReadAt',
@@ -415,7 +416,10 @@ export class ConversationSchema extends BaseModel {
     'lastCustomerMessageAt',
     'lastMessageAt',
     'lastShopMessageAt',
+    'shopBlockFollowsCustomer',
+    'shopBlockedAt',
     'shopId',
+    'shopMarkedUnreadAt',
     'shopReadAt',
     'startedFrom',
     'startedVisitorId',
@@ -424,6 +428,8 @@ export class ConversationSchema extends BaseModel {
   $columns = ConversationSchema.$columns
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
+  @column.dateTime()
+  declare customerBlockedAt: DateTime | null
   @column.dateTime()
   declare customerEmailedAt: DateTime | null
   @column.dateTime()
@@ -453,7 +459,13 @@ export class ConversationSchema extends BaseModel {
   @column.dateTime()
   declare lastShopMessageAt: DateTime | null
   @column()
+  declare shopBlockFollowsCustomer: boolean
+  @column.dateTime()
+  declare shopBlockedAt: DateTime | null
+  @column()
   declare shopId: string
+  @column.dateTime()
+  declare shopMarkedUnreadAt: DateTime | null
   @column.dateTime()
   declare shopReadAt: DateTime | null
   @column()

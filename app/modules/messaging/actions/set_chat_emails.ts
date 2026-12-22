@@ -2,6 +2,10 @@ import db from '@adonisjs/lucid/services/db'
 import { hmacKeys } from '#config/crypto'
 import { DomainError } from '#exceptions/domain_error'
 import { verifyStopLink } from '#modules/messaging/domain/chat_link'
+import {
+  setCustomerEmailsStopped,
+  setShopEmailsStopped,
+} from '#modules/messaging/internal/email_stops'
 
 /*
  * `setChatEmails` (docs/06 §13.8 "Stopping the emails"; 07 §3.8 "Chat's emailed links" and its
@@ -20,6 +24,7 @@ import { verifyStopLink } from '#modules/messaging/domain/chat_link'
  * - Whatever the token does not name is untouched, and a stop token opens no chat: it gives no
  *   access, and an open token verifies as no stop token, so it stops nothing.
  *
+ * The statements are those of `internal/email_stops.ts`, which the switches inside chat share.
  * One statement, atomic by itself, so no transaction. It takes one row: the conversation's, or the
  * shop's `shop_chat_emails` row; making the shop's row takes a key-share lock on the `shops` row
  * through its foreign key too, which no chat transaction ever locks any stronger (04a §14.4). The
@@ -37,22 +42,6 @@ import { verifyStopLink } from '#modules/messaging/domain/chat_link'
  * link says which chat or shop, not who pressed it.
  */
 
-// The statements are fixed text, one per side: the state asked for is a binding, never a column name.
-const SET_CUSTOMER = `WITH moved AS (
-  UPDATE conversations
-     SET customer_emails_stopped_at = CASE WHEN ?::boolean THEN now() END
-   WHERE id = ? AND (customer_emails_stopped_at IS NOT NULL) <> ?::boolean
-  RETURNING id)
-SELECT EXISTS (SELECT 1 FROM conversations WHERE id = ?) AS found`
-
-const SET_SHOP = `WITH moved AS (
-  INSERT INTO shop_chat_emails (shop_id, stopped_at)
-  SELECT id, CASE WHEN ?::boolean THEN now() END FROM shops WHERE id = ?
-  ON CONFLICT (shop_id) DO UPDATE SET stopped_at = EXCLUDED.stopped_at
-   WHERE (shop_chat_emails.stopped_at IS NOT NULL) <> ?::boolean
-  RETURNING shop_id)
-SELECT EXISTS (SELECT 1 FROM shops WHERE id = ?) AS found`
-
 export type SetChatEmailsCommand = { token: string; stopped: boolean }
 
 export async function setChatEmails(command: SetChatEmailsCommand): Promise<{ stopped: boolean }> {
@@ -60,15 +49,14 @@ export async function setChatEmails(command: SetChatEmailsCommand): Promise<{ st
   const target = verifyStopLink(hmacKeys.chatLink.release(), token)
   if (!target) throw new DomainError('NOT_FOUND')
 
-  const result =
-    target.side === 'customer'
-      ? await db.rawQuery(SET_CUSTOMER, [
-          stopped,
-          target.conversationId,
-          stopped,
-          target.conversationId,
-        ])
-      : await db.rawQuery(SET_SHOP, [stopped, target.shopId, stopped, target.shopId])
-  if (result.rows[0]?.found !== true) throw new DomainError('NOT_FOUND')
+  const client = db.connection()
+  let found: boolean
+  if (target.side === 'customer') {
+    found = await setCustomerEmailsStopped(client, target.conversationId, stopped)
+  } else {
+    const shop = await setShopEmailsStopped(client, target.shopId, stopped)
+    found = shop.found
+  }
+  if (!found) throw new DomainError('NOT_FOUND')
   return { stopped }
 }

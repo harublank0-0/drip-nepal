@@ -1,3 +1,4 @@
+import db from '@adonisjs/lucid/services/db'
 import { DomainError } from '#exceptions/domain_error'
 import {
   insertUpload,
@@ -5,6 +6,7 @@ import {
   type MediaUpload,
 } from '#modules/media/actions/create_media_upload'
 import type { ImageMimeType } from '#modules/media/queries'
+import { assertCustomerMayWrite, assertNotBlocked } from '#modules/messaging/internal/blocks'
 import { chatSideOf, conversationInScope, type ConversationScope } from '#modules/messaging/queries'
 import { rateLimiter, rateLimitKey } from '#modules/platform/rate_limits'
 import { withTx } from '#modules/platform/tx'
@@ -26,16 +28,21 @@ import { shopIsActive } from '#modules/shops/queries'
  *    after its time.
  * 2. On the customer's side, its shop is `active`, else 403 `SHOP_NOT_ACTIVE` without the status
  *    and the mode, which a customer may not learn. The shop's own side asked the gate already.
- * 3. `chat_photo`, for this side of this conversation, whoever of the side uploads, and for a guest
+ * 3. No block (chat part C6), else 403 `CHAT_BLOCKED` with `blocked_by`: of either side on this
+ *    conversation, and on the customer's side none of the shop's on another of theirs with it
+ *    (`assertCustomerMayWrite`). It comes before the limits, so a refused upload takes no point. No
+ *    row lock is held here, unlike a send's: a block that lands between this read and the rows
+ *    below only leaves an unsent photo, which the send refuses and the clean-up deletes.
+ * 4. `chat_photo`, for this side of this conversation, whoever of the side uploads, and for a guest
  *    `chat_photo_guest`, over all the browser's chats (429, 06 §9.1, [Assumption A-74]). They come
  *    after the scope, so nobody uses up the uploads of a chat they do not reach, and before the
  *    URL is signed and anything is written. No point goes back, whatever happens next: they count
  *    uploads started. The limiter's store takes a connection of its own, so they are taken outside
  *    the transaction (as the guest start's are).
- * 4. `signUpload`: the photo's ID and a presigned PUT for its one key, `chat-uploads/<shop_id>/<id>`,
+ * 5. `signUpload`: the photo's ID and a presigned PUT for its one key, `chat-uploads/<shop_id>/<id>`,
  *    valid 10 minutes, the type bound into the signature (07 TM-16); 503 when the store cannot
  *    sign, with nothing written. Outside any transaction (T-ARCH-003).
- * 5. One short transaction with the two rows: the `media_assets` row of kind `chat_image`,
+ * 6. One short transaction with the two rows: the `media_assets` row of kind `chat_image`,
  *    `pending_upload`, with its `delete_after` (`insertUpload`), and the `conversation_photos`
  *    row of the caller's side, with the conversation's shop, copied from its row and never from
  *    input. `uploaded_by` is the signed-in user or the member; a guest has none.
@@ -61,8 +68,11 @@ export async function createChatPhoto(command: CreateChatPhotoCommand): Promise<
   const side = chatSideOf(command.scope)
   const conversation = await conversationInScope(command.scope, command.conversationId)
   if (!conversation) throw new DomainError('NOT_FOUND')
-  if (side === 'customer' && !(await shopIsActive(conversation.shopId))) {
-    throw new DomainError('SHOP_NOT_ACTIVE')
+  if ('customer' in command.scope) {
+    if (!(await shopIsActive(conversation.shopId))) throw new DomainError('SHOP_NOT_ACTIVE')
+    await assertCustomerMayWrite(db.connection(), command.scope.customer, conversation)
+  } else {
+    assertNotBlocked(conversation, 'shop')
   }
 
   await rateLimiter('chat_photo').consume(rateLimitKey('chat_photo', conversation.id, side))

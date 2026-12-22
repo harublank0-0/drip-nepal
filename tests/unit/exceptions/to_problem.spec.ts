@@ -91,6 +91,17 @@ test.group('T-API-012 toProblem: domain errors', () => {
     })
   })
 
+  test('a chat that is blocked says which side blocked it', ({ assert }) => {
+    const error = new DomainError('CHAT_BLOCKED', {
+      detail: "Messages can't be sent in this chat.",
+      extensions: { blocked_by: 'shop' },
+    })
+    assert.deepEqual(toProblem(error, ID), {
+      ...base('CHAT_BLOCKED', 403, 'Chat blocked', "Messages can't be sent in this chat."),
+      blocked_by: 'shop',
+    })
+  })
+
   test('retryAfterSeconds becomes retry_after_seconds', ({ assert }) => {
     const error = new DomainError('IDEMPOTENCY_IN_PROGRESS', { retryAfterSeconds: 2 })
     assert.deepEqual(toProblem(error, ID), {

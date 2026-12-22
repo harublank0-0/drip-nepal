@@ -69,6 +69,7 @@ export const START_GUEST_MEMBERS = ['name', 'email', 'age_confirmed'] as const
 export const GUEST_NAME_MAX = 80
 export const SEND_MESSAGE_MEMBERS = ['client_message_id', 'body', 'photo_ids'] as const
 export const MARK_READ_MEMBERS = ['last_message_id'] as const
+export const SET_EMAILS_STOPPED_MEMBERS = ['stopped'] as const
 
 const ITEM_PRODUCT_MEMBERS = ['type', 'product_public_id'] as const
 const ITEM_ORDER_MEMBERS = ['type', 'shop_order_number'] as const
@@ -241,6 +242,15 @@ export function readMessageContent(input: { body?: string | null; photo_ids?: st
  */
 export const markReadValidator = vine.create({
   last_message_id: vine.string().uuid(),
+})
+
+/*
+ * The email switch of either side inside chat (`setConversationEmails`, `setShopChatEmails`;
+ * openapi `SetEmailsStoppedRequest`; chat part C6): `stopped`, a real boolean, never text or a
+ * number. Which chat or shop is the path's.
+ */
+export const setEmailsStoppedValidator = vine.create({
+  stopped: vine.boolean({ strict: true }),
 })
 
 type StartItem = {

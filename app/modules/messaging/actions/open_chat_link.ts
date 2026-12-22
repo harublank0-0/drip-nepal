@@ -16,13 +16,15 @@ import { withTx } from '#modules/platform/tx'
  *
  * The link is checked before anything is read. One that does not verify or has expired, one whose
  * conversation is gone and one whose conversation is not this caller's all answer 404 `NOT_FOUND`,
- * the body of an unknown ID, with nothing written.
+ * the body of an unknown ID, with nothing written. So does a conversation that the shop has blocked
+ * (07 §4.6 "Whom a shop's block follows"; chat part C6): for a guest always, and for a signed-in
+ * user when the block does not follow the customer.
  *
  * - A guest, in one transaction and in lock order (04a §14.4): the browser's row, made when the
  *   cookie's token has none (a `new_guest`) and locked `FOR KEY SHARE`, else 401 when it is gone;
- *   then the conversation, opened in that browser by `openConversationTo` while it has no account
- *   and the link has not ended by the database's clock either. The refusal is thrown inside the
- *   transaction, so a row made for it is rolled back.
+ *   then the conversation, opened in that browser by `openConversationTo` while it has no account,
+ *   the shop has not blocked it and the link has not ended by the database's clock either. The
+ *   refusal is thrown inside the transaction, so a row made for it is rolled back.
  * - A signed-in user: the conversation of their account is theirs already, and nothing is written.
  *   A guest's conversation under their verified email moves into the account first, with every chat
  *   under it, exactly as at their next sign-in (`adoptGuestConversations`, a transaction of its

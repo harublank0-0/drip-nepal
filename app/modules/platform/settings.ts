@@ -117,6 +117,25 @@ export async function guestChatsPerNetworkHour(
 }
 
 /*
+ * `chat_codes_per_network_hour` (docs/04a §15.1; 06 §9.1 `chat_code_ip`; 00 A-72; chat part C6):
+ * the email codes that guests of one client network may ask for in an hour, 1 to 100 (the
+ * setting's CHECK), read where it is used as `guestChatsPerNetworkHour` is, and a setting for the
+ * same reason. The default is the seeded value and applies when the key is not seeded.
+ */
+export const CHAT_CODES_DEFAULT = 10
+
+export async function chatCodesPerNetworkHour(
+  client: QueryClientContract = db.connection()
+): Promise<number> {
+  const key = 'chat_codes_per_network_hour'
+  return wholeNumberSetting(
+    key,
+    await settingIn<unknown>(client, key, CHAT_CODES_DEFAULT),
+    CHAT_CODES_DEFAULT
+  )
+}
+
+/*
  * The cache of a setting that pages show (docs/04a §15.1 lets a read that moves no money and no
  * deadline be cached for at most 60 seconds, AC-FR-CHK-007-3). `settingCache` keeps the value
  * `read` returns for `SETTING_CACHE_TTL_MS` (30 seconds), so a change shows on every page within

@@ -97,10 +97,12 @@ export function assertShopOwner(shop: SellerContext, detail: string) {
  *   mode; refused while `pending_review`, `rejected` or `closed`
  *   (`ordersViewable`, which the seller navigation shares; R1-S part 6a);
  * - `messages_view`, the shop's chat reads and read marks (`listShopConversations`,
- *   `listShopConversationMessages`, `markShopConversationRead`; chat part C2): the `member`
- *   column's rule, so a `suspended` shop still reads its chats and clears the unread dots (a mark
- *   changes only the shop's own read state), the owner only while `pending_review` or `rejected`,
- *   and nobody once `closed`;
+ *   `listShopConversationMessages`, `markShopConversationRead`; chat part C2) and its blocks
+ *   (`blockShopConversation`, `unblockShopConversation`), its mark as unread and its email switch
+ *   (`markShopConversationUnread`, `setShopChatEmails`; chat part C6): the `member` column's rule,
+ *   so a `suspended` shop still reads its chats, clears the unread dots (a mark changes only the
+ *   shop's own read state), blocks, marks and stops or starts its emails, the owner only while
+ *   `pending_review` or `rejected`, and nobody once `closed`;
  * - `messages_reply`, the answer to a customer (`sendShopMessage`): `active` only
  *   (`messagesReplyable`, which the seller's Messages page shares).
  */

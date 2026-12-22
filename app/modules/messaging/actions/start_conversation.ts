@@ -4,18 +4,25 @@ import { InvariantViolation } from '#exceptions/programming_errors'
 import { chatProductOfShop } from '#modules/catalog/queries'
 import type { ChatCustomer } from '#modules/messaging/domain/chat_customer'
 import type { ConversationStartedFrom } from '#modules/messaging/domain/vocabularies'
+import { assertCustomerMayWrite } from '#modules/messaging/internal/blocks'
+import { takeChatMessagePoint } from '#modules/messaging/internal/chat_message_limit'
 import { lockKnownVisitor, makeVisitorRow } from '#modules/messaging/internal/chat_visitor'
 import { takeOverConversation, whereCustomer } from '#modules/messaging/internal/customer_scope'
-import { appendMessage, messageHolding } from '#modules/messaging/internal/messages'
+import {
+  appendMessage,
+  messageHolding,
+  NEXT_CREATED_AT,
+} from '#modules/messaging/internal/messages'
 import { claimPhotos, everyPhotoUnavailable } from '#modules/messaging/internal/message_photos'
 import {
+  takeAccountStartPoints,
   takeGuestStartPoints,
   type StartOrigin,
   type StartPoints,
 } from '#modules/messaging/internal/start_limits'
 import {
   conversationMessage,
-  hasConversationWith,
+  newestConversationIdWith,
   repeatedStartMessage,
   type ConversationMessageRow,
 } from '#modules/messaging/queries'
@@ -54,25 +61,32 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    and the composite keys of `conversation_messages` refuse a product or shop order of another
  *    shop whatever happens in between.
  * 5. The photos (chat part C5), for a start that would create a conversation: the customer reaches
- *    none with the shop (a plain read, `hasConversationWith`; a browser that no row names has
+ *    none with the shop (a plain read, `newestConversationIdWith`; a browser that no row names has
  *    none), so every photo is refused, 422 `photo_unavailable` on every `photo_ids.<index>` in
  *    request order, after the guest's contact is checked (a guest without one is refused for it
  *    first, as the transaction would) and before any limit point is taken, with nothing written:
  *    no conversation, no message, no browser row. The first message of a conversation is text
  *    only (06 §13.8 "Photos"). A start that reuses the conversation checks its photos in the
  *    transaction (step 7), as `sendMessage` does.
- * 6. The start limits, for a guest only and outside the transaction (06 §9.1, ruling R12: the
- *    limiter's store takes a connection of its own, which a call inside the transaction would
- *    wait for while holding one). A plain read in the caller's scope (`hasConversationWith`):
- *    when the guest reaches a conversation with the shop, or step 2 found its message, no point
- *    is taken. Otherwise, when `guest` is present, the point of `chat_start_guest` and then the
- *    one of `chat_start_guest_ip` are taken (429, nothing written), and given back when the
- *    network refuses, when the transaction ends without creating a conversation (a reuse or a
- *    repeat that the plain read could not see yet) and when it fails. A start that took no point
- *    because that read saw a conversation, and whose transaction then makes one since the
- *    conversation left the caller while it waited (step 7), takes none either (06 §9.1). A
- *    duplicate sent while the first start still runs can be refused at the browser's last point
- *    or at the network's; its next retry finds the first message.
+ * 6. The start limits, outside the transaction (06 §9.1, ruling R12: the limiter's store takes a
+ *    connection of its own, which a call inside the transaction would wait for while holding one).
+ *    A plain read in the caller's scope (`newestConversationIdWith`): when the customer reaches a
+ *    conversation with the shop, or step 2 found its message, no point of the start limits is
+ *    taken. A guest that reaches one takes instead a point of that conversation's messages
+ *    (`chat_message_chat`, chat part C6; 429, nothing written), which never goes back; the
+ *    transaction reads the newest conversation again, and should it be another than the one this
+ *    read saw, the point stays where it was taken, which is accepted. A retry that step 2
+ *    answered has taken none, and a start that creates a conversation takes none. Otherwise a
+ *    signed-in user takes the point of `chat_start_user` (chat part C6), and a guest, when `guest`
+ *    is present, the one of `chat_start_guest` and then the one of `chat_start_guest_ip` (429,
+ *    nothing written). The points are given back when a limit refuses, when the transaction ends
+ *    without creating a conversation (a reuse or a repeat that the plain read could not see yet)
+ *    and when it fails. A start that took no point of the start limits because that read saw a
+ *    conversation, and whose transaction then makes one since the conversation left the caller
+ *    while it waited (step 7), takes none either (06 §9.1). A duplicate sent while the first start
+ *    still runs can be refused at a limit's last point; its next retry finds the first message.
+ *    The caller's limits on messages are not these: the controller takes them before this action
+ *    runs, for every start.
  * 7. One transaction. A guest's browser row first: a `new_guest` inserts it by the token's hash
  *    (`INSERT … ON CONFLICT (token_hash) DO NOTHING`) and reads it back, a known guest's row is
  *    read, and each is locked `FOR KEY SHARE` so that a sign-in cannot delete it before the
@@ -83,29 +97,35 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    can give a pair two, and locked `FOR UPDATE`: reused (`created` false, `started_from`
  *    untouched), or a new one is made with `started_from` the entry point (`created` true). The
  *    statement is `ORDER BY … LIMIT 1 FOR UPDATE`, so when its row left the caller's scope while
- *    the start waited for the lock (a sign-in moved it into an account), the scope is checked
+ *    the start waited for the lock (a sign-in moved it into an account, or the shop blocked it and
+ *    the block does not follow this customer, 07 §4.6), the scope is checked
  *    against the row again once the lock is granted and the statement goes on to the next
  *    conversation the caller still reaches: an older one is reused, and a new one is made only
- *    when there is none (04a §14.4 "Locks"). That start is a fourth kind of transaction that can
- *    lock more than one conversation, besides the delete of a browser's row, the move and a right
- *    email code (`verifyChatCode`), which take them in `id` order: PostgreSQL keeps the lock on
- *    the row that failed the check, and the start takes the next one newest first. Two starts of
- *    two browsers that share a verified email, or in which links in emails have opened the same
- *    conversations, while a move commits, could in theory deadlock; `withTx` retries the one that
- *    is cancelled, and its second attempt finds neither row. In a reused conversation a
- *    `client_message_id` it already holds returns that first message and writes nothing, not even
- *    a card: the read of step 2 cannot see a first call that has not committed, so two identical
- *    starts at once meet here. Else the photos are claimed under the row's lock (`claimPhotos`:
- *    of this conversation and the customer's side, unsent, `ready` and in time, else 422 on every
- *    failing index), and for a browser that reaches the conversation only through the email it has
- *    verified or a link in an email, the conversation becomes this browser's
- *    (`takeOverConversation`, 07 §4.6), before anything is written in it; then the item card goes
- *    in before the message, unless the conversation's latest card is the same product or shop
- *    order, and then the message (`appendMessage`: its photos, the times, the read mark and the
- *    signals). Where no conversation is left to reuse, the transaction creates one, and then a
- *    photo is refused for every index as in step 5, since the conversation moved away from the
- *    customer after the plain read.
- *    Nothing in it takes a second connection: every read uses `trx`.
+ *    when there is none (04a §14.4 "Locks"). Such a start is one of five kinds of transaction that
+ *    can lock more than one conversation. The delete of a browser's row, the move, a right email
+ *    code (`verifyChatCode`) and the customer's block (`setConversationBlock`) take them in `id`
+ *    order: PostgreSQL keeps the start's lock on the row that failed the check, and the start takes
+ *    the next one newest first. So it could in theory deadlock: two starts of two browsers that
+ *    share a verified email, or in which links in emails have opened the same conversations, while
+ *    a move commits; or a start whose newest chat the shop blocks while the customer's own block
+ *    holds an older one. `withTx` retries the one that is cancelled, and that run no longer locks a
+ *    chat that has left its caller. In a reused conversation a `client_message_id` it already holds
+ *    returns that first message and writes nothing, not even a card: the read of step 2 cannot see
+ *    a first call that has not committed, so two identical starts at once meet here. Else no block
+ *    may stand (chat part C6; `assertCustomerMayWrite`): of either side on this conversation, or of
+ *    the shop on another of the customer's with it, 403 `CHAT_BLOCKED`, with no photo claimed, no
+ *    card written and no chat taken over. A start that makes a conversation needs no such check:
+ *    the customer reaches none with the shop, so none of theirs is blocked. Then the photos are
+ *    claimed under the row's lock (`claimPhotos`: of this conversation and the customer's side,
+ *    unsent, `ready` and in time, else 422 on every failing index), and for a browser that reaches
+ *    the conversation only through the email it has verified or a link in an email, the
+ *    conversation becomes this browser's (`takeOverConversation`, 07 §4.6), before anything is
+ *    written in it; then the item card goes in before the message, unless the conversation's latest
+ *    card is the same product or shop order, and then the message (`appendMessage`: its photos, the
+ *    times, the read mark and the signals). Where no conversation is left to reuse, the transaction
+ *    creates one, and then a photo is refused for every index as in step 5, since the conversation
+ *    moved away from the customer after the plain read. Nothing in it takes a second connection:
+ *    every read uses `trx`.
  * 8. Only a start that creates a conversation for a guest needs `guest` (06 §13.8 "Guests").
  *    Without it a known browser is 422 `required` on `guest`, and a browser whose row this very
  *    call made is 401 (it took no point: step 6 needs `guest`). The conversation records the
@@ -218,7 +238,9 @@ async function latestCardIs(trx: TransactionClientContract, conversationId: stri
  * An item card, just before its message and in the same transaction (04a §14.5): it holds one
  * reference and nothing else, moves no time and sends no signal. The shop is the locked
  * conversation's, and the composite keys refuse a product or shop order of another shop. A
- * guest's card has no author user, as a guest's message has none.
+ * guest's card has no author user, as a guest's message has none. Its `created_at` is worked out
+ * as a message's is, under the row's lock, so its message comes after it also when the clock has
+ * stepped back.
  */
 async function addCard(
   trx: TransactionClientContract,
@@ -237,6 +259,7 @@ async function addCard(
       kind: 'item',
       product_id: item.kind === 'product' ? item.productId : null,
       shop_order_id: item.kind === 'order' ? item.shopOrderId : null,
+      created_at: trx.knexRawQuery(NEXT_CREATED_AT, [conversation.id]),
     })
 }
 
@@ -302,13 +325,23 @@ export async function startConversation(
   const photoIds = command.photoIds ?? []
   await refuseBeforeCreating(command, shopId, photoIds)
 
-  // The start limits, before the transaction (ruling R12).
+  // The start limits, or a guest's limit on the chat it reuses, before the transaction (ruling R12).
   let points: StartPoints | null = null
-  if (command.customer.kind !== 'user' && command.guest) {
-    if (!command.origin) throw new InvariantViolation('a guest start has no origin for its limits')
-    const reuses =
-      command.customer.kind === 'guest' && (await hasConversationWith(command.customer, shopId))
-    if (!reuses) points = await takeGuestStartPoints(command.origin)
+  if (command.customer.kind === 'user') {
+    const reuses = await newestConversationIdWith(command.customer, shopId)
+    if (!reuses) points = await takeAccountStartPoints(command.customer.userId)
+  } else {
+    const reused =
+      command.customer.kind === 'guest'
+        ? await newestConversationIdWith(command.customer, shopId)
+        : null
+    if (reused) {
+      await takeChatMessagePoint(reused)
+    } else if (command.guest) {
+      if (!command.origin)
+        throw new InvariantViolation('a guest start has no origin for its limits')
+      points = await takeGuestStartPoints(command.origin)
+    }
   }
 
   let started: StartedConversation
@@ -339,7 +372,8 @@ async function refuseBeforeCreating(
 ) {
   if (photoIds.length === 0) return
   const { customer } = command
-  const reaches = customer.kind !== 'new_guest' && (await hasConversationWith(customer, shopId))
+  const reaches =
+    customer.kind === 'new_guest' ? null : await newestConversationIdWith(customer, shopId)
   if (reaches) return
   if (customer.kind !== 'user') contactOf(command, customer.kind === 'new_guest')
   throw everyPhotoUnavailable(photoIds)
@@ -363,13 +397,18 @@ async function startInTransaction(
     // have opened, `conversations_pkey`.
     const own = trx.from('conversations').where('shop_id', shopId)
     whereCustomer(own, customer)
-    const newest: { id: string; shop_id: string } | null = await own
+    const newest: {
+      id: string
+      shop_id: string
+      shop_blocked_at: Date | null
+      customer_blocked_at: Date | null
+    } | null = await own
       .orderBy([
         { column: 'last_message_at', order: 'desc' },
         { column: 'id', order: 'desc' },
       ])
       .forUpdate()
-      .select('id', 'shop_id')
+      .select('id', 'shop_id', 'shop_blocked_at', 'customer_blocked_at')
       .first()
 
     const answer = async (conversationId: string, messageId: string, created: boolean) => {
@@ -384,6 +423,11 @@ async function startInTransaction(
       const conversation = { id: newest.id, shopId: newest.shop_id }
       const repeated = await messageHolding(trx, newest.id, command.clientMessageId)
       if (repeated) return answer(newest.id, repeated, false)
+      await assertCustomerMayWrite(trx, customer, {
+        shopId: newest.shop_id,
+        shopBlocked: newest.shop_blocked_at !== null,
+        customerBlocked: newest.customer_blocked_at !== null,
+      })
       // The photos are claimed under the row's lock and before anything is written or taken over.
       await claimPhotos(trx, conversation, 'customer', photoIds)
       // Reached only through its verified email or a link, the conversation becomes this browser's

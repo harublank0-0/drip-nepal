@@ -54,6 +54,9 @@ export type ScannedRoutes = {
     'listMyConversations': { paramsTuple?: []; params?: {} }
     'listConversationMessages': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
     'markConversationRead': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
+    'blockConversation': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
+    'unblockConversation': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
+    'setConversationEmails': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
     'createChatPhoto': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
     'getChatPhoto': { paramsTuple: [ParamValue,ParamValue]; params: {'conversationId': ParamValue,'photoId': ParamValue} }
     'completeChatPhoto': { paramsTuple: [ParamValue,ParamValue]; params: {'conversationId': ParamValue,'photoId': ParamValue} }
@@ -90,6 +93,10 @@ export type ScannedRoutes = {
     'listShopConversationMessages': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
     'sendShopMessage': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
     'markShopConversationRead': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
+    'blockShopConversation': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
+    'unblockShopConversation': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
+    'markShopConversationUnread': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
+    'setShopChatEmails': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'createShopChatPhoto': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
     'getShopChatPhoto': { paramsTuple: [ParamValue,ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue,'photoId': ParamValue} }
     'completeShopChatPhoto': { paramsTuple: [ParamValue,ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue,'photoId': ParamValue} }
@@ -446,6 +453,8 @@ export type ScannedRoutes = {
     'setChatEmails': { paramsTuple?: []; params?: {} }
     'sendMessage': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
     'markConversationRead': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
+    'blockConversation': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
+    'setConversationEmails': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
     'createChatPhoto': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
     'completeChatPhoto': { paramsTuple: [ParamValue,ParamValue]; params: {'conversationId': ParamValue,'photoId': ParamValue} }
     'createProduct': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
@@ -464,6 +473,9 @@ export type ScannedRoutes = {
     'recordCodCollection': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'sendShopMessage': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
     'markShopConversationRead': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
+    'blockShopConversation': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
+    'markShopConversationUnread': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
+    'setShopChatEmails': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'createShopChatPhoto': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
     'completeShopChatPhoto': { paramsTuple: [ParamValue,ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue,'photoId': ParamValue} }
     'createShopCourierAccount': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
@@ -492,6 +504,8 @@ export type ScannedRoutes = {
     'deleteAddress': { paramsTuple: [ParamValue]; params: {'addressId': ParamValue} }
     'removeCartItem': { paramsTuple: [ParamValue]; params: {'cartItemId': ParamValue} }
     'closeGuestChats': { paramsTuple?: []; params?: {} }
+    'unblockConversation': { paramsTuple: [ParamValue]; params: {'conversationId': ParamValue} }
+    'unblockShopConversation': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
     'archivePickupAddress': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'addressId': ParamValue} }
     'adminRemoveShopFromLogisticsAccount': { paramsTuple: [ParamValue,ParamValue]; params: {'accountId': ParamValue,'shopId': ParamValue} }
   }

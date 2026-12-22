@@ -245,6 +245,89 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-22 by product owner: chat's blocking and message limits, two decisions
+Ruling: (1) A shop's block stops the account, the guest browser that started the chat, and an
+        email that was confirmed. It never follows an email that somebody only typed.
+        (2) Everybody sends at most 20 messages a minute; a customer, with an account or as a
+        guest, at most 300 a day; each shop member at most 2,000 a day.
+Evidence: Decided with the outline of chat part C6.
+          (1): nobody checks the address a guest types, so a block that followed it would let
+          a stranger write abuse under somebody's address and lock the owner of the address
+          out of the shop. Chat's first design had the block follow the typed email; this
+          replaces it. The cost: the block meets a returning person only once they sign in or
+          confirm the address again. Until then they are a new guest, held only by the limits
+          on new chats (00 A-70, A-77).
+          (2): 20 a minute is faster than anybody types; a member answers many customers, so
+          their day is larger (00 A-77).
+ADR: none
+Docs updated: as the entry below  |  Status: Decided
+
+Not an OD — Decided 2026-12-22 by the product owner's delegate, under the product owner's approval of the outline: chat's blocking, limits and switches, twelve rulings
+Ruling: (1) A block refuses the writing of both sides, not only of the side that was blocked:
+        messages, photo uploads and reply emails. Both still read.
+        (2) The customer's block covers the shop, so every chat the customer has with it;
+        lifting it opens them all.
+        (3) The shop's block stands on one chat and also refuses that customer in their other
+        chats with the shop. The shop is not told that those are one person's.
+        (4) The shop's block follows whoever writes in the chat, when they have shown who
+        they are by then: an account that has written there itself, or a guest whose browser
+        has confirmed the address or opened the chat by an emailed link. It is worked out
+        once, when the block is set, and a proof after that changes nothing. Any other block
+        stops only the browser that holds the chat. Nobody else reaches that chat until the
+        block is lifted, not even an account that a sign-in had moved it into. And an emailed
+        link opens no chat that the shop has blocked for a guest, whomever the block follows.
+        (5) A message that was stored before the block is still answered when it is sent
+        again: the retry comes before the block.
+        (6) The refusal is a code of its own, 403 `CHAT_BLOCKED`, which says whose block it
+        is, the caller's own first.
+        (7) The limits on messages count attempts, a retry among them, and no point is given
+        back.
+        (8) "Mark as unread" has a marker of its own. It leaves the customer's "Seen" as it
+        is, tells the customer nothing and sends no email.
+        (9) A member can stop and start the shop's chat emails without the link in one, and
+        each change is audited. A press on the link still is not, since it names nobody.
+        (10) A message is stamped after the newest one of its chat, also when the database's
+        clock has stepped back, so that no send fails for it.
+        (11) An account starts at most 10 new chats an hour.
+        (12) How many codes the guests of one client network may ask for in an hour becomes a
+        setting, `chat_codes_per_network_hour` (proposed), 10 as before.
+Evidence: These calls were made where the approved outline was silent, before the code.
+          (1): a side that has blocked and still writes would talk to somebody who cannot
+          answer. (2): otherwise the shop goes on in the second chat. The cost: the shop sees
+          the block in each of these chats at once and can guess that they belong together.
+          (3): telling the shop would reveal more than 07 §5.2 allows. The cost: a customer
+          reads "blocked" in a chat that the shop's list shows as open.
+          (4): otherwise a stranger who writes under somebody's address would have the block
+          reach its owner, who proves the address with a code or signs in. That an address is
+          marked as proved is not enough, since a right code marks every guest chat under it,
+          the stranger's too. What it costs: a guest who had shown nothing in the blocked chat
+          can come back by confirming the address elsewhere; somebody whose guest chat a
+          sign-in moved in, and who has not written there since, is not followed and loses
+          sight of the chat; and somebody who closed their chats on the device before the
+          block is not followed. An emailed link can be passed on: somebody who only opened
+          one would be refused in their own chats with the shop, so it opens no blocked chat.
+          The cost: a blocked guest reads the chat on another device with an email code and
+          not with an old link. When the other person wrote through the link before the block,
+          the block meets the owner as well. And an owner who has written in the stranger's
+          chat themselves, if only by a question from a product page that went there, is
+          followed by a later block until the shop lifts it (07 §4.6, known limits).
+          (5): the sender would otherwise be told that a stored message was refused. (7): a
+          limit that gives points back lets a script try for nothing.
+          (8): "Seen" is what the shop has read, and a mark that took it back would say
+          something untrue to the customer. (9): the link in the shop's email reaches
+          everybody who reads its contact address, and until now only an old email could undo
+          it. (10): a failed send that nobody can explain is worse than a time that is a
+          moment ahead.
+          (11): 10 was an assumption without a number in 12 §9. (12): mobile carriers put many
+          phones behind one address, the reason for `guest_chats_per_network_hour` (proposed)
+          as well.
+          The product owner may overrule any of them.
+ADR: 0018 (2026-12-22 note)
+Docs updated: 00 §1.3, A-72 and A-77; 01 FR-SHOP-015; 02 J-21 and J-22; 03 §4.4 and §8.3; 04
+              §1.4, §4.5 and §17.2; 04a §14.4, §14.5, §14.8, §14.9, §15.1, §15.3; 06 §2 to §7,
+              §9.1 and §13.8; 07 §3.2, §3.8, §4.3 to §4.9 and §5; 08 §3.1; 09 §1.2, §3.4, §3.5 and
+              §13.12; 10 §6; 12 §9; openapi.yaml  |  Status: Decided
+
 Not an OD — Decided 2026-12-21 by the product owner's delegate, under the product owner's approval of the outline: chat's photo screens, seven rulings
 Ruling: (1) Every chat photo is drawn again in the browser and sent as a JPEG of quality 0.85,
         at most 1,600 pixels on its long side: a small photo and a PNG too.
@@ -2283,3 +2366,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 93. **Chat's photos, who made the calls (2026-12-21, chat part C5).** §2.3's entry of the eleven rulings on chat's photos, and note 92, now say that the calls were made on the product owner's instruction, within the approved outline, in place of naming who drafted them. The rulings do not change. The older entries keep their wording.
 94. **Chat's photo screens (2026-12-21, chat part C5).** §2.3 logs seven calls on the screens of chat part C5, made by the product owner's delegate before their code: every photo becomes a JPEG and a file above 50 MB is refused before it is opened ([00 A-76](00-context-assumptions-and-questions.md#6-proposed-defaults-and-assumptions-register)); "Add photos" is left out until the chat exists, with a sentence that says so; a 503 fails only that photo; Send waits for every photo; a closed window keeps the ready photos; and Back with a photo open in the chat window closes the window. Five of them are open questions for the product owner, and each says what an answer that differs would change; the screens are built as recommended until then ([08 note 169](08-ui-ux-and-design-system.md#consistency-notes-for-editor), [12 note 149](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
 95. **Chat's photo screens, after a review of their documents (2026-12-21, chat part C5).** §2.3's entry of the seven calls on the screens takes the heading of the log's other entries for calls of the delegate, "under the product owner's approval of the outline", and its status keeps "open for the owner's answer". It says once which calls are open: five questions about six of them, (1) and (2) together, (3), (5), (6) and (7); the 503 of (4) is decided and not asked, and [08 §3.1](08-ui-ux-and-design-system.md#31-r1-mvp-m1m7) and [12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s) now say the same. Ruling (4) gains the photo's own words and Try again, and its cost line the way on: removing the photo lets the text go, whose send says "Chat is paused" when it is. The cost line of (1) and (2) names `shared/constants/limits.ts`, where the constants now live ([00 note 61](00-context-assumptions-and-questions.md#consistency-notes-for-editor), [08 note 170](08-ui-ux-and-design-system.md#consistency-notes-for-editor), [12 note 150](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
+96. **Chat part C6: blocking and the limits on messages (2026-12-22).** §2.3 logs the product owner's two decisions, whom a shop's block stops and how many messages each side sends, and the twelve calls made under the approved outline, before the code ([07 note 121](07-security-threat-model-and-permissions.md#consistency-notes-for-editor), [06 note 125](06-api-design.md#consistency-notes-for-editor), [00 note 62](00-context-assumptions-and-questions.md#consistency-notes-for-editor), [12 note 152](12-roadmap-and-backlog.md#consistency-notes-for-editor)).

@@ -18,28 +18,28 @@ const ShopChatPhotosController = () =>
   import('#controllers/api/v1/seller/messaging/shop_chat_photos_controller')
 
 /*
- * Seller JSON operations (docs/06 §13.5, §13.8): the shop reads of R1-S part
- * 1a, the profile edit of part 1b, the shipping of part 1c, the product
- * drafts of part 2a, the variants of part 2b, the stock of part 2c, the
- * uploads and the product gallery of part 2d, the publish lifecycle of part
- * 2e, the upload state read of part 2g-i, the order list and detail of part 6a,
- * accepting and rejecting an order of part 6b-i, the M6 courier work and the shop's chat of
- * chat part C2 (`listShopConversations`, `listShopConversationMessages`, `sendShopMessage`,
- * `markShopConversationRead`; proposed, 06 §13.8) and the upload of the shop's chat photos of chat
- * part C5 (`createShopChatPhoto`, `getShopChatPhoto`, `completeShopChatPhoto`; proposed) and their
- * view (`viewShopChatPhoto`), whose `:size` matches `thumb` and `full` only (start/routes.ts) and
- * which takes a point of `chat_photo_view` in the API limits middleware in place of `api_user`.
- * `listMyShops` is the one seller route outside `{shopSlug}`: `auth` only,
- * the `session` requirement of docs/07 §4.5.
- * `:shopOrderNumber` has the global matcher of start/routes.ts, which
- * upper-cases it (06 §3.1: any case matches); a number that names no shop
- * order of the shop's is the controller's 404. `:conversationId` has the UUID matcher of
- * start/routes.ts (the customer's chat routes share it), so anything else answers 404 like a
- * missing conversation; another shop's conversation is the controller's 404 with the same body.
- * Every other route runs `auth`, then `sellerContext` on the exact
- * `:shopSlug` segment (T-SEC-005, T-SEC-037); the controllers check the
- * permission and the status gate. Route names are the operationIds
- * (docs/09 §3.3).
+ * Seller JSON operations (docs/06 §13.5, §13.8): the shop reads of R1-S part 1a, the profile edit
+ * of part 1b, the shipping of part 1c, the product drafts of part 2a, the variants of part 2b, the
+ * stock of part 2c, the uploads and the product gallery of part 2d, the publish lifecycle of part
+ * 2e, the upload state read of part 2g-i, the order list and detail of part 6a, accepting and
+ * rejecting an order of part 6b-i, the M6 courier work and the shop's chat of chat part C2
+ * (`listShopConversations`, `listShopConversationMessages`, `sendShopMessage`,
+ * `markShopConversationRead`; proposed, 06 §13.8), its block of a customer in one chat of chat part
+ * C6 (`blockShopConversation`, `unblockShopConversation`; proposed), its mark as unread and email
+ * switch (`markShopConversationUnread`, `setShopChatEmails`; chat part C6, proposed) and the upload
+ * of the shop's chat photos of chat part C5 (`createShopChatPhoto`, `getShopChatPhoto`,
+ * `completeShopChatPhoto`; proposed) and their view (`viewShopChatPhoto`), whose `:size` matches
+ * `thumb` and `full` only (start/routes.ts) and which takes a point of `chat_photo_view` in the API
+ * limits middleware in place of `api_user`. `sendShopMessage` takes the member's limits on messages
+ * in its controller, on top of `api_user` (chat part C6). `listMyShops` is the one seller route
+ * outside `{shopSlug}`: `auth` only, the `session` requirement of docs/07 §4.5. `:shopOrderNumber`
+ * has the global matcher of start/routes.ts, which upper-cases it (06 §3.1: any case matches); a
+ * number that names no shop order of the shop's is the controller's 404. `:conversationId` has the
+ * UUID matcher of start/routes.ts (the customer's chat routes share it), so anything else answers
+ * 404 like a missing conversation; another shop's conversation is the controller's 404 with the
+ * same body. Every other route runs `auth`, then `sellerContext` on the exact `:shopSlug` segment
+ * (T-SEC-005, T-SEC-037); the controllers check the permission and the status gate. Route names are
+ * the operationIds (docs/09 §3.3).
  */
 router
   .get('/api/v1/seller/shops', [ShopsController, 'listMyShops'])
@@ -153,6 +153,27 @@ router
         'markShopConversationRead',
       ])
       .as('markShopConversationRead')
+    router
+      .post('/conversations/:conversationId/block', [
+        ShopConversationsController,
+        'blockShopConversation',
+      ])
+      .as('blockShopConversation')
+    router
+      .delete('/conversations/:conversationId/block', [
+        ShopConversationsController,
+        'unblockShopConversation',
+      ])
+      .as('unblockShopConversation')
+    router
+      .post('/conversations/:conversationId/unread', [
+        ShopConversationsController,
+        'markShopConversationUnread',
+      ])
+      .as('markShopConversationUnread')
+    router
+      .post('/conversations/emails', [ShopConversationsController, 'setShopChatEmails'])
+      .as('setShopChatEmails')
     router
       .post('/conversations/:conversationId/photos', [
         ShopChatPhotosController,

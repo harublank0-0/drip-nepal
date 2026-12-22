@@ -709,6 +709,34 @@ test.group('T-SEC-047 verifyChatCode', (group) => {
     assert.isNull(await provedAt(account.id))
   })
 
+  test('T-SEC-047 the right code opens every chat under the address but one that the shop has blocked and whose block does not follow the customer: that one is 404, though it is marked as proved like the others (chat part C6) [T-SEC-050]', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const email = freshEmail()
+    const sita = await chatGuest()
+    const starter = await chatGuest()
+    const under = { started_visitor_id: starter.id, guest_email: email }
+    const blocked = { ...under, shop_blocked_at: db.raw('clock_timestamp()') }
+    const open = await guestChat(shop.id, under)
+    const follows = await guestChat(shop.id, { ...blocked, shop_block_follows_customer: true })
+    const kept = await guestChat(shop.id, blocked)
+
+    await proves(sita, email)
+    assert.sameMembers(await listIds(sita), [open.id, follows.id])
+    const gone = await callWith(sita.client, sita.token, 'GET', messagesPath(kept.id))
+    assert.equal(gone.status, 404, gone.text)
+    const rows = await db
+      .from('conversations')
+      .whereIn('id', [open.id, follows.id, kept.id])
+      .select('id', 'guest_email_proved_at', 'shop_block_follows_customer')
+    assert.lengthOf(rows, 3)
+    for (const row of rows) {
+      assert.isNotNull(row.guest_email_proved_at)
+      assert.equal(row.shop_block_follows_customer, row.id === follows.id, 'as the block set it')
+    }
+  })
+
   test('T-SEC-047 an address verified later replaces the first, and the chats under the first that other browsers started then answer 404', async ({
     assert,
   }) => {

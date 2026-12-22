@@ -9,7 +9,14 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { runtime } from '#config/runtime'
 import { chatCustomer, renewChatCookie } from '#controllers/support/chat_customer'
 import { whereCustomer } from '#modules/messaging/internal/customer_scope'
-import { chatTokenHash, newChatToken, type ChatCustomer } from '#modules/messaging/queries'
+import {
+  chatTokenHash,
+  conversationFollowable,
+  conversationInScope,
+  customerChatSummary,
+  newChatToken,
+  type ChatCustomer,
+} from '#modules/messaging/queries'
 import { clientNetwork, rateLimiter, rateLimitKey } from '#modules/platform/rate_limits'
 import { resetChatEnabledCache } from '#modules/platform/settings'
 import {
@@ -33,8 +40,9 @@ import { countReads, failReads } from '#tests/support/settings'
 /*
  * Whose chat it is (docs/07 §3.2 "The chat cookie", §4.6 "Guests in chat"; docs/06 §9.1, §13.8
  * "Guests"; 04a §14.4, §14.6; chat part C3): one rule, `whereCustomer`
- * (app/modules/messaging/internal/customer_scope.ts), for the five of the customer's chat
- * operations that read or write a conversation; the two of the email code and `closeGuestChats`
+ * (app/modules/messaging/internal/customer_scope.ts), for the seven of the customer's chat
+ * operations that read or write a conversation and are asked here (those of the photos are in
+ * chat_photos.spec.ts and chat_photo_views.spec.ts); the two of the email code and `closeGuestChats`
  * name only the browser (tests/functional/messaging/chat_code.spec.ts and close_guest_chats.spec.ts),
  * and the press on an emailed link gives a browser one conversation more (chat_link.spec.ts).
  *
@@ -44,9 +52,12 @@ import { countReads, failReads } from '#tests/support/settings'
  *   nothing and sending no signal (T-SEC-006); a browser with a verified email reaches every guest
  *   conversation under it and no account's; a signed-in user whose browser holds A's cookie reaches
  *   the account's only, and the cookie is neither read, renewed nor charged; a conversation moved
- *   into an account is no guest's any more; the SQL of the rule with its three terms, and a source
- *   check that no other file of `messaging` names the customer columns of a conversation.
- * - T-SEC-046, the caller: a made-up or a malformed cookie answers 401 on all five, the made-up one
+ *   into an account is no guest's any more; a conversation that the shop has blocked is reached by
+ *   the browser that holds it, by an account and a verified email only when the block follows them,
+ *   and by no link (chat part C6; whom a block follows, over HTTP, is chat_block_scope.spec.ts);
+ *   the SQL of the rule with its three terms, and a source check that no other file of `messaging`
+ *   names the customer columns of a conversation.
+ * - T-SEC-046, the caller: a made-up or a malformed cookie answers 401 on all seven, the made-up one
  *   is kept, and only a first `listMyConversations` sets a cookie, with no row; `chat_guest` and
  *   `chat_guest_ip` answer 429, before the 401, and a signed-in caller takes no point of either;
  *   `chatCustomer` reads nothing for a user and nothing for a malformed cookie.
@@ -64,6 +75,7 @@ import { countReads, failReads } from '#tests/support/settings'
 const LIST = '/api/v1/conversations'
 const messagesPath = (conversationId: string) => `${LIST}/${conversationId}/messages`
 const readPath = (conversationId: string) => `${LIST}/${conversationId}/read`
+const blockPath = (conversationId: string) => `${LIST}/${conversationId}/block`
 
 async function forgetAll() {
   await forgetMade()
@@ -413,6 +425,57 @@ test.group('T-SEC-046 whose chat it is', (group) => {
     assert.equal(reached.status, 200, reached.text)
   })
 
+  test('T-SEC-046 a conversation that the shop has blocked is reached by the browser that holds it, by a verified email and an account only when the block follows them, and by no link [07 §4.6]', async ({
+    assert,
+  }) => {
+    const shop = await activeShop()
+    const email = `sita-${randomUUID()}@example.com`
+    const { user } = await customer()
+    const holder = await chatVisitor()
+    const chat = await guestChat(shop.id, { started_visitor_id: holder.id, guest_email: email })
+    const mine = await insertConversation(shop.id, { customer_user_id: user.id })
+    await db.table('conversation_messages').insert(messageValues(mine))
+    const browser = (visitorId: string, values: Partial<ChatCustomer> = {}) =>
+      ({ kind: 'guest', visitorId, verifiedEmail: null, openedIds: [], ...values }) as ChatCustomer
+    const callers = [
+      { name: 'the browser that holds it', who: browser(holder.id), id: chat.id },
+      {
+        name: 'a verified email',
+        who: browser(randomUUID(), { verifiedEmail: email }),
+        id: chat.id,
+      },
+      { name: 'a link', who: browser(randomUUID(), { openedIds: [chat.id] }), id: chat.id },
+      { name: 'the account', who: { kind: 'user', userId: user.id } as const, id: mine.id },
+    ]
+    for (const { state, columns, reached } of [
+      {
+        state: 'open',
+        columns: { shop_blocked_at: null, shop_block_follows_customer: false },
+        reached: [true, true, true, true],
+      },
+      {
+        state: 'blocked, and followed',
+        columns: { shop_blocked_at: db.raw('now()'), shop_block_follows_customer: true },
+        reached: [true, true, false, true],
+      },
+      {
+        state: 'blocked, and not followed',
+        columns: { shop_blocked_at: db.raw('now()'), shop_block_follows_customer: false },
+        reached: [true, false, false, false],
+      },
+    ]) {
+      await db.from('conversations').whereIn('id', [chat.id, mine.id]).update(columns)
+      for (const [index, { name, who, id }] of callers.entries()) {
+        const label = `${name}, ${state}`
+        const found = await conversationInScope({ customer: who }, id)
+        assert.equal(found?.id, reached[index] ? id : undefined, label)
+        assert.equal(await conversationFollowable(who, id), reached[index], `${label}: the channel`)
+        const summary = await customerChatSummary(who)
+        assert.equal(summary.total, reached[index] ? 1 : 0, `${label}: the count`)
+      }
+    }
+  })
+
   test('T-SEC-046 whereCustomer writes the one rule with bindings, leaves the email term out without a verified email, and the third, by the conversation’s ID, without one that a link has opened', ({
     assert,
   }) => {
@@ -424,12 +487,18 @@ test.group('T-SEC-046 whose chat it is', (group) => {
       return query.toSQL()
     }
 
+    // The condition on a shop's block, for an account and an address (chat part C6).
+    const open = (prefix = '') =>
+      `(${prefix}shop_blocked_at IS NULL OR ${prefix}shop_block_follows_customer)`
+    const rule = (text: string) => new RegExp(`${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
+
     const user = sqlOf({ kind: 'user', userId })
-    assert.match(user.sql, /where "customer_user_id" = \?$/)
+    assert.match(user.sql, rule(`where "customer_user_id" = ? and ${open()}`))
     assert.deepEqual(user.bindings, [userId])
 
     const plain = sqlOf({ kind: 'guest', visitorId, verifiedEmail: null, openedIds: [] })
-    assert.match(plain.sql, /where "customer_user_id" is null and \("started_visitor_id" = \?\)$/)
+    // The browser that holds the conversation reaches it whatever the block: no condition on it.
+    assert.match(plain.sql, rule('where "customer_user_id" is null and ("started_visitor_id" = ?)'))
     assert.deepEqual(plain.bindings, [visitorId])
     assert.notInclude(plain.sql, 'guest_email')
 
@@ -441,7 +510,9 @@ test.group('T-SEC-046 whose chat it is', (group) => {
     })
     assert.match(
       verified.sql,
-      /where "customer_user_id" is null and \("started_visitor_id" = \? or "guest_email" = \?\)$/
+      rule(
+        `where "customer_user_id" is null and ("started_visitor_id" = ? or ("guest_email" = ? and ${open()}))`
+      )
     )
     assert.deepEqual(verified.bindings, [visitorId, 'sita@example.com'])
     assert.notInclude(verified.sql, '::', 'the email is compared as it is, never cast')
@@ -452,16 +523,22 @@ test.group('T-SEC-046 whose chat it is', (group) => {
     )
     assert.match(
       aliased.sql,
-      /"c"\."customer_user_id" is null and \("c"\."started_visitor_id" = \? or "c"\."guest_email" = \?\)$/
+      rule(
+        `"c"."customer_user_id" is null and ("c"."started_visitor_id" = ? or ("c"."guest_email" = ? and ${open('c.')}))`
+      )
     )
+    const aliasedUser = sqlOf({ kind: 'user', userId }, 'c')
+    assert.match(aliasedUser.sql, rule(`where "c"."customer_user_id" = ? and ${open('c.')}`))
 
-    // What links in emails have opened: the third term, each ID a binding, and always inside the
-    // condition that the conversation has no account.
+    // What links in emails have opened: the third term, each ID a binding, always inside the
+    // condition that the conversation has no account, and never one that the shop has blocked.
     const opened = [randomUUID(), randomUUID()]
     const linked = sqlOf({ kind: 'guest', visitorId, verifiedEmail: null, openedIds: opened })
     assert.match(
       linked.sql,
-      /where "customer_user_id" is null and \("started_visitor_id" = \? or "id" in \(\?, \?\)\)$/
+      rule(
+        'where "customer_user_id" is null and ("started_visitor_id" = ? or ("id" in (?, ?) and "shop_blocked_at" is null))'
+      )
     )
     assert.deepEqual(linked.bindings, [visitorId, ...opened])
     assert.notInclude(linked.sql, 'guest_email', 'a link proves no address to the rule')
@@ -476,7 +553,9 @@ test.group('T-SEC-046 whose chat it is', (group) => {
     )
     assert.match(
       all.sql,
-      /"c"\."customer_user_id" is null and \("c"\."started_visitor_id" = \? or "c"\."guest_email" = \? or "c"\."id" in \(\?\)\)$/
+      rule(
+        `"c"."customer_user_id" is null and ("c"."started_visitor_id" = ? or ("c"."guest_email" = ? and ${open('c.')}) or ("c"."id" in (?) and "c"."shop_blocked_at" is null))`
+      )
     )
     assert.deepEqual(all.bindings, [visitorId, 'sita@example.com', opened[0]])
     // An empty list is none: the rule of a browser in which no link was pressed has no third term.
@@ -491,28 +570,30 @@ test.group('T-SEC-046 whose chat it is', (group) => {
  * `guest_email` and `started_visitor_id` (or their camelCase), are named in no query of
  * `app/modules/messaging/` outside `internal/customer_scope.ts` (the rule and its two writes, the
  * take-over, `takeOverConversation`, and the press on a link in an email, `openConversationTo`,
- * chat part C4) and the shop's reads, and in no customer-facing
- * controller, middleware or channel rule. The lines that remain are pinned below, and none of
- * them is a condition on a caller's reach: the shop's list joins the account's name (a left join,
- * since a guest's conversation has no account), a new conversation is inserted with its
- * customer's columns, the job that emails a chat code asks whether any conversation without an
- * account has an address, a fact about the address that reaches no conversation, the shop's
- * `written_as_guest` reads whether the conversation has an account, a fact about a message that
- * reaches nothing, and the two steps of a sign-in act on the conversations of one browser and of
- * one verified address: the move into the account (`adoptGuestConversations`) and the ordered lock
- * before the browser's row is deleted (`forgetChatVisitor`). Chat part C4 adds the proof by a right
- * code (`verifyChatCode`: the ordered lock of the chats under the address and their mark), the new
- * guest chat that starts proved, and the reply email's reads, which are facts about one conversation
- * or one address and reach none for a caller (`chatRecipient`, `countUnprovedEmails`), the shop's
- * list of waiting chats, which reads an account's name by the same left join (`messagesWaitingEmail`),
- * and what the page of an emailed link says of its conversation to a reader (`chatLinkTarget`),
- * which is a fact too. A new line that names a column fails here, to be reviewed.
+ * chat part C4) and the shop's reads, and in no customer-facing controller, middleware or channel
+ * rule. The lines that remain are pinned below, and none of them is a condition on a caller's
+ * reach: the shop's list joins the account's name (a left join, since a guest's conversation has no
+ * account), a new conversation is inserted with its customer's columns, the job that emails a chat
+ * code asks whether any conversation without an account has an address, a fact about the address
+ * that reaches no conversation, the shop's `written_as_guest` reads whether the conversation has an
+ * account, a fact about a message that reaches nothing, and the two steps of a sign-in act on the
+ * conversations of one browser and of one verified address: the move into the account
+ * (`adoptGuestConversations`) and the ordered lock before the browser's row is deleted
+ * (`forgetChatVisitor`). Chat part C4 adds the proof by a right code (`verifyChatCode`: the ordered
+ * lock of the chats under the address and their mark), the new guest chat that starts proved, and
+ * the reply email's reads, which are facts about one conversation or one address and reach none for
+ * a caller (`chatRecipient`, `countUnprovedEmails`), the shop's list of waiting chats, which reads
+ * an account's name by the same left join (`messagesWaitingEmail`), and what the page of an emailed
+ * link says of its conversation to a reader (`chatLinkTarget`), which is a fact too. Chat part C6
+ * adds whom a shop's block follows, worked out once when the shop sets it (`setConversationBlock`).
+ * A new line that names a column fails here, to be reviewed.
  *
  * A second pin lists every line of `messaging` that opens the `conversations` table, since a
  * query on it that skips `whereCustomer` or the shop's `shop_id` is the leak this test is for. A
  * new line there fails too, and whoever adds it says which scope it carries, here. The press on a
  * stop link (`setChatEmails`) and the page of it (`chatEmailsState`) carry the scope of a signed
- * token and no caller's, and name no customer column.
+ * token and no caller's, and name no customer column. The switch inside chat uses the press's
+ * statement on a conversation that it has locked in the caller's scope.
  */
 test.group('T-SEC-046 the customer columns are named in one place', () => {
   const ROOT = process.cwd()
@@ -552,7 +633,7 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
   const withoutRule = (files: string[]) =>
     files.filter((file) => relative(module, file) !== join('internal', 'customer_scope.ts'))
 
-  test('T-SEC-046 only the rule, the shop’s join, the insert of a new conversation, the two steps of a sign-in, a right code, the reply emails’ reads and the page of their link name the customer columns', async ({
+  test('T-SEC-046 only the rule, the shop’s join, the insert of a new conversation, the two steps of a sign-in, a right code, a shop’s block, the reply emails’ reads and the page of their link name the customer columns', async ({
     assert,
   }) => {
     assert.deepEqual(await linesMatching(withoutRule(await messagingFiles()), CUSTOMER_COLUMNS), [
@@ -563,6 +644,10 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/modules/messaging/actions/adopt_guest_conversations.ts: SET customer_user_id = u.id, guest_name = NULL, guest_email = NULL, started_visitor_id = NULL,',
       // The ordered lock of one browser's conversations before its row is deleted (`forgetChatVisitor`).
       'app/modules/messaging/actions/forget_chat_visitor.ts: const LOCK_CONVERSATIONS = `SELECT id FROM conversations WHERE started_visitor_id = ? ORDER BY id FOR UPDATE`',
+      // A shop's block settles whom it follows (`setConversationBlock`, chat part C6): whether the account of its one conversation has written there, or the browser that holds it has verified the chat's email or opened its link. The scope is the shop's, whose conversation the action has locked by its ID and `shop_id`; the answer is a fact stored with the block, and reaches nothing.
+      'app/modules/messaging/actions/set_conversation_block.ts: AND m.author_user_id = c.customer_user_id)',
+      "app/modules/messaging/actions/set_conversation_block.ts: ELSE ${shownAddressSql('c.started_visitor_id')}",
+      'app/modules/messaging/actions/set_conversation_block.ts: shop_block_follows_customer = CASE WHEN c.customer_user_id IS NOT NULL',
       // The insert of a new conversation, an account's or a guest's: values, never a condition.
       'app/modules/messaging/actions/start_conversation.ts: columns = { customer_user_id: customer.userId }',
       'app/modules/messaging/actions/start_conversation.ts: guest_email: contact.email,',
@@ -585,7 +670,7 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       // The shop's list shows the account's name, by a left join: a guest's conversation has none.
       "app/modules/messaging/queries.ts: .leftJoin('users as u', 'u.id', 'c.customer_user_id')",
       // The job of an email code asks whether a conversation without an account has its address (`chatCodeEmail`).
-      'app/modules/messaging/queries.ts: WHERE g.customer_user_id IS NULL AND g.guest_email = c.email) AS has_guest_chat',
+      'app/modules/messaging/queries.ts: WHERE g.customer_user_id IS NULL AND g.guest_email = c.email',
       // The shop's `written_as_guest`: a customer's message with no author in a conversation that has an account.
       "app/modules/messaging/queries.ts: `(m.author_side = 'customer' AND m.author_user_id IS NULL AND c.customer_user_id IS NOT NULL) AS written_as_guest`",
     ])
@@ -602,14 +687,20 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/modules/messaging/actions/delete_chat_photo.ts: const LOCK_CONVERSATION = `SELECT id FROM conversations WHERE id = ? FOR UPDATE`',
       // The ordered lock of one browser's conversations (`started_visitor_id` of the row about to be deleted).
       'app/modules/messaging/actions/forget_chat_visitor.ts: const LOCK_CONVERSATIONS = `SELECT id FROM conversations WHERE started_visitor_id = ? ORDER BY id FOR UPDATE`',
-      // The two read marks (`MOVE_READ`): `markConversationRead` finds the row under its lock first.
+      // The two read marks (`MOVE_READ`): `markConversationRead` finds the row under its lock first. The shop's also clears its mark as unread (`CLEAR_SHOP_MARK`, chat part C6), on that same locked row, by its ID.
+      'app/modules/messaging/actions/mark_read.ts: const CLEAR_SHOP_MARK = `UPDATE conversations SET shop_marked_unread_at = NULL',
       'app/modules/messaging/actions/mark_read.ts: customer: `UPDATE conversations c',
       'app/modules/messaging/actions/mark_read.ts: shop: `UPDATE conversations c',
-      // The shop's send: `shop_id` of the seller context.
-      "app/modules/messaging/actions/send_shop_message.ts: .from('conversations')",
-      // The press on a stop link (`setChatEmails`): the one conversation that a signed token names, by its ID, for the one column of the stop. The scope is the signed token, not a caller: the press has no session, no browser and no chat switch, and a stop token opens no chat.
-      'app/modules/messaging/actions/set_chat_emails.ts: SELECT EXISTS (SELECT 1 FROM conversations WHERE id = ?) AS found`',
-      'app/modules/messaging/actions/set_chat_emails.ts: UPDATE conversations',
+      // A mark as unread (`markShopConversationUnread`, chat part C6): the shop's conversation that `conversationInScope` has locked by its ID and `shop_id`.
+      'app/modules/messaging/actions/mark_shop_unread.ts: const MARK_UNREAD = `UPDATE conversations SET shop_marked_unread_at = clock_timestamp()',
+      // A block (`setConversationBlock`, chat part C6). The customer's: every conversation with one shop through `whereCustomer`, locked in `id` order, and then those rows by their IDs. The shop's: the one conversation that `conversationInScope` has locked by its ID and `shop_id`.
+      'app/modules/messaging/actions/set_conversation_block.ts: const LIFT_CUSTOMER_BLOCK = `UPDATE conversations SET customer_blocked_at = NULL',
+      'app/modules/messaging/actions/set_conversation_block.ts: const LIFT_SHOP_BLOCK = `UPDATE conversations',
+      'app/modules/messaging/actions/set_conversation_block.ts: const SET_CUSTOMER_BLOCK = `UPDATE conversations SET customer_blocked_at = clock_timestamp()',
+      'app/modules/messaging/actions/set_conversation_block.ts: const SET_SHOP_BLOCK = `UPDATE conversations c',
+      "app/modules/messaging/actions/set_conversation_block.ts: const theirs = trx.from('conversations').where('shop_id', named.shopId)",
+      // Whether a guest's browser may start the emails about its chat again (`setConversationEmails`, chat part C6): a yes or no about the conversation that `conversationInScope` has locked in the caller's scope, by its ID.
+      'app/modules/messaging/actions/set_conversation_emails.ts: FROM conversations c WHERE c.id = ?`',
       // `startConversation`: the insert of a new conversation, and the newest one through `whereCustomer`.
       "app/modules/messaging/actions/start_conversation.ts: .table('conversations')",
       "app/modules/messaging/actions/start_conversation.ts: const own = trx.from('conversations').where('shop_id', shopId)",
@@ -618,6 +709,8 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/modules/messaging/actions/verify_chat_code.ts: const PROVE_CHATS = `UPDATE conversations SET guest_email_proved_at = now() WHERE id = ANY(?::uuid[])`',
       // The view of a sent chat photo (`viewChatPhoto`, `viewShopChatPhoto`, chat part C5): the photo, its message and its conversation in one statement, with `whereCustomer` or the shop's `shop_id`, on every request.
       "app/modules/messaging/actions/view_chat_photo.ts: .join('conversations as c', 'c.id', 'p.conversation_id')",
+      // Whether the shop has blocked any conversation of the caller's with it (`blockedByShop`, chat part C6): `whereCustomer` for one shop.
+      "app/modules/messaging/internal/blocks.ts: .from('conversations')",
       // The recipient of a reply email and the emails already claimed for an address: reads of one conversation by its ID and of one address's sum, for a job that has no caller.
       'app/modules/messaging/internal/chat_emails.ts: FROM conversations',
       'app/modules/messaging/internal/chat_emails.ts: FROM conversations WHERE id = ?`',
@@ -634,6 +727,9 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/modules/messaging/internal/customer_scope.ts: const PROVE_CONVERSATION = `UPDATE conversations',
       // The take-over (`takeOverConversation`): one `UPDATE` of the row the caller has locked, in the same `whereCustomer` scope.
       "app/modules/messaging/internal/customer_scope.ts: const query = trx.from('conversations').where('id', conversationId)",
+      // The stop of one conversation's emails (`setCustomerEmailsStopped`), by its ID, for the one column of the stop. The press on a stop link (`setChatEmails`) takes the ID from a signed token, which is its whole scope; the switch inside chat (`setConversationEmails`) has locked the conversation through `whereCustomer`.
+      'app/modules/messaging/internal/email_stops.ts: SELECT EXISTS (SELECT 1 FROM conversations WHERE id = ?) AS found`',
+      'app/modules/messaging/internal/email_stops.ts: UPDATE conversations',
       // `appendMessage` locks the row the caller found in its own scope, and moves its times.
       "app/modules/messaging/internal/messages.ts: .from('conversations')",
       'app/modules/messaging/internal/messages.ts: customer: `UPDATE conversations c',
@@ -643,7 +739,7 @@ test.group('T-SEC-046 the customer columns are named in one place', () => {
       'app/modules/messaging/jobs/message_waiting.ts: FROM conversations c',
       'app/modules/messaging/jobs/message_waiting.ts: FROM conversations c',
       'app/modules/messaging/jobs/message_waiting.ts: const CLAIM_CUSTOMER = `UPDATE conversations',
-      // The reads: each takes `whereCustomer` or the shop's `shop_id`, a start's retry lookup and its limits' read among them.
+      // The reads: each takes `whereCustomer` or the shop's `shop_id`, a start's retry lookup and its limits' read among them, and `conversationInScope`, which finds and locks the conversation of a send, a mark and a block of either side.
       "app/modules/messaging/queries.ts: .from('conversations as c')",
       "app/modules/messaging/queries.ts: .from('conversations as c')",
       "app/modules/messaging/queries.ts: .from('conversations as c')",
@@ -687,7 +783,7 @@ test.group('T-SEC-046 who the caller is', (group) => {
   group.each.setup(chatSwitchedOn)
   group.each.teardown(forgetAll)
 
-  // The five operations of the customer's side. A conversation, a message or a shop none of them knows.
+  // The seven operations of the customer's side that name no photo. A conversation, a message or a shop none of them knows.
   const OPERATIONS = [
     { name: 'listMyConversations', method: 'GET', path: () => LIST, body: undefined },
     {
@@ -709,6 +805,18 @@ test.group('T-SEC-046 who the caller is', (group) => {
       body: { last_message_id: randomUUID() },
     },
     {
+      name: 'blockConversation',
+      method: 'POST',
+      path: () => blockPath(randomUUID()),
+      body: undefined,
+    },
+    {
+      name: 'unblockConversation',
+      method: 'DELETE',
+      path: () => blockPath(randomUUID()),
+      body: undefined,
+    },
+    {
       name: 'startConversation',
       method: 'POST',
       path: () => LIST,
@@ -722,7 +830,7 @@ test.group('T-SEC-046 who the caller is', (group) => {
     },
   ] as const
 
-  test('T-SEC-046 a made-up token answers 401 on all five, is kept, and takes a point of chat_guest_ip each', async ({
+  test('T-SEC-046 a made-up token answers 401 on all seven, is kept, and takes a point of chat_guest_ip each', async ({
     assert,
   }) => {
     const guest = await visitor()
@@ -740,7 +848,7 @@ test.group('T-SEC-046 who the caller is', (group) => {
       assert.equal(answer.body.code, 'UNAUTHENTICATED')
       assert.lengthOf(chatCookies(answer), 0, `${operation.name} sets or clears no cookie`)
     }
-    assert.equal(await pointsOf('chat_guest_ip', clientNetwork(guest.ip)), 5)
+    assert.equal(await pointsOf('chat_guest_ip', clientNetwork(guest.ip)), 7)
     assert.isNull(await pointsOf('chat_guest', hex))
   })
 
@@ -807,7 +915,7 @@ test.group('T-SEC-046 who the caller is', (group) => {
     assert.equal(await pointsOf('chat_guest_ip', clientNetwork(guest.ip)), 2)
   })
 
-  test('T-SEC-046 no other call sets the cookie: the other four answer 401 and set none', async ({
+  test('T-SEC-046 no other call sets the cookie: the other six answer 401 and set none', async ({
     assert,
   }) => {
     const guest = await visitor()
@@ -899,7 +1007,7 @@ test.group('T-SEC-046 who the caller is', (group) => {
     }
   })
 
-  test('T-SEC-046 chat_guest answers 429 on all five at its limit, and only for that browser', async ({
+  test('T-SEC-046 chat_guest answers 429 on all seven at its limit, and only for that browser', async ({
     assert,
   }) => {
     const shop = await activeShop()
@@ -932,7 +1040,7 @@ test.group('T-SEC-046 who the caller is', (group) => {
     assert.isNull(await pointsOf('chat_guest_ip', clientNetwork(guest.ip)))
   })
 
-  test('T-SEC-046 each of the five takes one point of chat_guest from a known browser, however it is answered', async ({
+  test('T-SEC-046 each of the seven takes one point of chat_guest from a known browser, however it is answered', async ({
     assert,
   }) => {
     const a = await chatVisitor()
@@ -940,7 +1048,7 @@ test.group('T-SEC-046 who the caller is', (group) => {
     for (const operation of OPERATIONS) {
       await callWith(guest, a.token, operation.method, operation.path(), operation.body)
     }
-    assert.equal(await pointsOf('chat_guest', a.hash.toString('hex')), 5)
+    assert.equal(await pointsOf('chat_guest', a.hash.toString('hex')), 7)
     assert.isNull(await pointsOf('chat_guest_ip', clientNetwork(guest.ip)))
   })
 
