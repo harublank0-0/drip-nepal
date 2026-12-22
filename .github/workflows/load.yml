@@ -96,6 +96,8 @@ jobs:
         run: |
           node --env-file="$LOAD_DIR/keys.env" --env-file="$LOAD_DIR/accounts.env" \
             --import=@poppinss/ts-exec scripts/load/seed.ts
+      - name: Mail server
+        run: scripts/load/start_mail.sh
       - name: Web and worker
         run: scripts/load/start_app.sh dripnepal:load
       - name: T-PERF-001 load

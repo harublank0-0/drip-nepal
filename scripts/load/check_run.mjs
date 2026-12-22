@@ -4,6 +4,7 @@
 // Usage: LOAD_DIR=<dir> PG*=<superuser> node scripts/load/check_run.mjs
 import { readFileSync, writeFileSync } from 'node:fs'
 import {
+  emailChecks,
   jobChecks,
   pickups,
   popularChecks,
@@ -57,11 +58,12 @@ if (client) {
   await note('tables', () => tables(client))
   await judge('the rules of stock, orders and chats', () => ruleChecks(client))
   await judge('the popular variant', () => popularChecks(client))
+  const since = new Date(Number(readFileSync(loadFile('started_ms'), 'utf8')))
   await judge('the jobs', async () => {
-    const since = new Date(Number(readFileSync(loadFile('started_ms'), 'utf8')))
     results.pickups = await pickups(client, since)
     return jobChecks(client, results.pickups)
   })
+  await judge('the emails', () => emailChecks(client, since))
   await client.end()
 }
 

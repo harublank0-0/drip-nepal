@@ -32,7 +32,7 @@ print(
     : 'k6 wrote no summary.',
   '',
   'Not in these numbers: the network path to Nepal, TLS, Cloudflare and Caddy, a managed database ' +
-    'with its own disk and network, and email. The CPUs belong to a shared machine, so compare runs, ' +
+    'with its own disk and network, and a real mail provider. The CPUs belong to a shared machine, so compare runs, ' +
     'not single milliseconds.',
   ''
 )

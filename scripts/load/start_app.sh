@@ -9,9 +9,9 @@
 # gateway as its proxy (docs/11 §3.4), so each visitor of the load sends an
 # address of their own in X-Forwarded-For.
 #
-# There is no SMTP server: staging asks for TLS (config/mail.ts), so emails end
-# at the `not_configured` answer of the mail provider. S3_* and MEDIA_PUBLIC_URL
-# name hosts that do not exist; pages only print the photo addresses.
+# The worker sends its emails to the server of start_mail.sh; the web process
+# sends none (docs/11 §4.5). S3_* and MEDIA_PUBLIC_URL name hosts that do not
+# exist; pages only print the photo addresses.
 # Usage: LOAD_DIR=<dir> scripts/load/start_app.sh <image>
 set -eu
 
@@ -46,7 +46,11 @@ start load-web 8 \
   -v "$HERE/event_loop.mjs:/load/event_loop.mjs:ro" \
   -e NODE_OPTIONS=--import=/load/event_loop.mjs \
   "$IMAGE"
-start load-worker 4 "$IMAGE" node ace.js jobs:work
+start load-worker 4 \
+  -v "$LOAD_DIR/mail/authority.pem:/load/authority.pem:ro" \
+  -e NODE_EXTRA_CA_CERTS=/load/authority.pem \
+  -e SMTP_HOST=load-mail -e SMTP_PORT=1025 -e MAIL_FROM_ADDRESS=no-reply@staging.dripnepal.test \
+  "$IMAGE" node ace.js jobs:work
 
 ready=""
 for _ in $(seq 1 60); do
