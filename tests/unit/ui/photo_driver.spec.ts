@@ -85,6 +85,8 @@ function harness(options: { guest?: boolean; held?: readonly HeldPhoto[]; open?:
   const blobs = new Map<string, ShrunkBlob>()
   const names = new Map<ShrunkBlob, string>()
   const putThrows = new Set<string>()
+  // The next call of each name throws instead of answering, once.
+  const throwNext = new Set<'create' | 'complete' | 'get'>()
   const made: string[] = []
   const dropped: string[] = []
   const said: PhotoSay[] = []
@@ -116,9 +118,18 @@ function harness(options: { guest?: boolean; held?: readonly HeldPhoto[]; open?:
     asked.push(conversationId)
     return {
       guest: options.guest ?? false,
-      create: (body, signal) => pending(creates, body, signal),
-      complete: (photoId, signal) => pending(completes, photoId, signal),
-      get: (photoId, signal) => pending(gets, photoId, signal),
+      create: (body, signal) => {
+        if (throwNext.delete('create')) throw new Error('the call blew up')
+        return pending(creates, body, signal)
+      },
+      complete: (photoId, signal) => {
+        if (throwNext.delete('complete')) throw new Error('the call blew up')
+        return pending(completes, photoId, signal)
+      },
+      get: (photoId, signal) => {
+        if (throwNext.delete('get')) throw new Error('the call blew up')
+        return pending(gets, photoId, signal)
+      },
     }
   }
 
@@ -185,7 +196,8 @@ function harness(options: { guest?: boolean; held?: readonly HeldPhoto[]; open?:
     for (;;) {
       const at = Math.min(nextTick, ...timers.map((timer) => timer.at))
       if (at > end) break
-      clock = at
+      // A timer that was due while the tab slept wakes now, not in the past.
+      clock = Math.max(clock, at)
       if (at === nextTick) {
         nextTick += 1000
         if (driver.snapshot().ticking) driver.tick()
@@ -198,6 +210,14 @@ function harness(options: { guest?: boolean; held?: readonly HeldPhoto[]; open?:
     }
     clock = end
     await flush()
+  }
+
+  // The tab sleeps: the clock jumps by `ms` and nothing runs meanwhile, no tick and no timer. The
+  // timers that were due wake overdue at the next `advance`, which also ticks once at once.
+  async function sleepThrough(ms: number) {
+    await flush()
+    clock += ms
+    nextTick = clock
   }
 
   const photos = () => driver.snapshot().photos.photos
@@ -242,6 +262,7 @@ function harness(options: { guest?: boolean; held?: readonly HeldPhoto[]; open?:
     puts,
     blobs,
     putThrows,
+    throwNext,
     made,
     dropped,
     said,
@@ -252,6 +273,7 @@ function harness(options: { guest?: boolean; held?: readonly HeldPhoto[]; open?:
     now: () => clock,
     flush,
     advance,
+    sleepThrough,
     photos,
     kinds,
     reasons,
@@ -364,6 +386,43 @@ test.group('T-UI-078 the photo driver: one at a time, and what stops', () => {
     assert.deepEqual(h.kinds(), ['ready'])
   })
 
+  test('T-UI-078 Try again stops the old check at once, so the new upload is asked about on its own turn, not when the old read returns', async ({
+    assert,
+  }) => {
+    const h = harness()
+    h.driver.choose([file('a')])
+    await h.flush()
+    await h.upTo('p1')
+    await h.advance(POLL_EVERY_MS)
+    const old = h.getsFor('p1')[0]
+    // The check takes so long that the clock gives up on it, with its read still out.
+    await h.advance(POLL_FOR_MS)
+    assert.deepEqual(h.reasons(), ['too_slow'])
+    assert.isFalse(old.signal.aborted)
+    h.driver.retry(h.keyOf(0))
+    assert.isTrue(old.signal.aborted, 'Try again stops the old check')
+    await h.flush()
+    await h.upTo('p2')
+    assert.deepEqual(h.kinds(), ['checking'])
+    // The old read never answers, and the new upload is asked about after its 2 seconds all the same.
+    await h.advance(POLL_EVERY_MS)
+    assert.lengthOf(h.getsFor('p2'), 1)
+    h.getsFor('p2')[0].answer(state('ready'))
+    await h.flush()
+    assert.deepEqual(h.kinds(), ['ready'])
+
+    // Try again on a photo that is not failed stops no check.
+    const k = harness()
+    k.driver.choose([file('b')])
+    await k.flush()
+    await k.upTo('p3')
+    await k.advance(POLL_EVERY_MS)
+    const read = k.getsFor('p3')[0]
+    k.driver.retry(k.keyOf(0))
+    assert.isFalse(read.signal.aborted, 'a photo being checked is not tried again')
+    assert.deepEqual(k.kinds(), ['checking'])
+  })
+
   test('T-UI-078 a 429 on an upload holds the queue until Retry-After, and fails nothing', async ({
     assert,
   }) => {
@@ -383,7 +442,9 @@ test.group('T-UI-078 the photo driver: one at a time, and what stops', () => {
     assert.equal(h.driver.snapshot().retryIn, 0)
   })
 
-  test('T-UI-078 a 429 on a check or a finish holds that photo’s step only', async ({ assert }) => {
+  test('T-UI-078 a 429 on a check or a finish makes that photo’s own call wait, and the other photos’ checks are asked as before', async ({
+    assert,
+  }) => {
     const h = harness()
     h.driver.choose([file('a'), file('b')])
     await h.flush()
@@ -418,6 +479,42 @@ test.group('T-UI-078 the photo driver: one at a time, and what stops', () => {
     assert.lengthOf(f.completes, 1)
     await f.advance(1)
     assert.lengthOf(f.completes, 2)
+  })
+
+  test('T-UI-078 a 429 on a check holds that photo without failing it, the other checks go on, and no upload starts until the hold ends', async ({
+    assert,
+  }) => {
+    const h = harness()
+    h.driver.choose([file('a'), file('b'), file('c')])
+    await h.flush()
+    // a is being checked and b goes up, with c waiting for its turn.
+    await h.upTo('p-a')
+    assert.deepEqual(h.kinds(), ['checking', 'uploading', 'waiting'])
+    await h.advance(POLL_EVERY_MS)
+    assert.lengthOf(h.getsFor('p-a'), 1)
+    // At 2 seconds a 429 holds a until 12 seconds.
+    h.getsFor('p-a')[0].answer(refused(LIMITED(10)))
+    await h.flush()
+    assert.deepEqual(h.kinds(), ['checking', 'uploading', 'waiting'], 'held, not failed')
+    assert.equal(h.driver.snapshot().retryIn, 10)
+    // b is finished and is checked, and c, whose turn it is now, still waits: the limit is the caller's.
+    await h.upTo('p-b')
+    assert.deepEqual(h.kinds(), ['checking', 'checking', 'waiting'])
+    assert.lengthOf(h.creates, 2, 'no upload starts while a photo is held')
+    await h.advance(POLL_EVERY_MS)
+    assert.lengthOf(h.getsFor('p-b'), 1, 'b is asked while a is held')
+    h.getsFor('p-b')[0].answer(state('processing'))
+    await h.advance(POLL_EVERY_MS)
+    assert.lengthOf(h.getsFor('p-b'), 2, 'b is asked again')
+    assert.lengthOf(h.getsFor('p-a'), 1, 'a is not asked while it is held')
+    assert.lengthOf(h.creates, 2)
+    await h.advance(5000)
+    assert.equal(h.driver.snapshot().retryIn, 1)
+    assert.lengthOf(h.creates, 2, 'a second before the hold ends')
+    await h.advance(1000)
+    assert.lengthOf(h.creates, 3, 'c goes up when the hold ends')
+    assert.deepEqual(h.kinds(), ['checking', 'checking', 'uploading'])
+    assert.lengthOf(h.getsFor('p-a'), 2, 'and a is asked again')
   })
 
   test('T-UI-078 a refusal that the window takes over sends nothing more until the person acts, and leaves nothing going up', async ({
@@ -480,6 +577,153 @@ test.group('T-UI-078 the photo driver: one at a time, and what stops', () => {
     assert.deepEqual(c.lost, [CONVERSATION])
     assert.lengthOf(c.gets, 1, 'its checks stop')
   })
+
+  test('T-UI-078 a choice ends the stop that a refusal made, and so does another conversation', async ({
+    assert,
+  }) => {
+    const h = harness()
+    h.driver.choose([file('a'), file('b')])
+    await h.flush()
+    h.creates[0].answer(refused({ code: 'UNAUTHENTICATED', status: 401 }))
+    await h.flush()
+    assert.deepEqual(h.signedOut, [CONVERSATION])
+    await h.advance(10_000)
+    assert.lengthOf(h.creates, 1, 'the queue is stopped')
+    assert.deepEqual(h.kinds(), ['failed', 'waiting'])
+    // A choice: the queue moves on, b goes up and c, made smaller, waits behind it.
+    h.driver.choose([file('c')])
+    await h.flush()
+    assert.lengthOf(h.creates, 2)
+    assert.deepEqual(h.kinds(), ['failed', 'uploading', 'waiting'])
+
+    // Stopped again; the chat that is open changes, and the first photo of the new one goes up.
+    h.creates[1].answer(refused({ code: 'UNAUTHENTICATED', status: 401 }))
+    await h.flush()
+    assert.deepEqual(h.kinds(), ['failed', 'failed', 'waiting'])
+    await h.advance(10_000)
+    assert.lengthOf(h.creates, 2, 'stopped again')
+    h.driver.setConversation('c2')
+    h.driver.choose([file('d')])
+    await h.flush()
+    assert.lengthOf(h.creates, 3)
+    assert.deepEqual(h.kinds(), ['uploading'])
+    assert.equal(h.asked[h.asked.length - 1], 'c2')
+  })
+
+  test('T-UI-078 stop aborts the call, the PUT and the check in flight, and an answer after it changes nothing', async ({
+    assert,
+  }) => {
+    // One photo, held at each of its steps in turn.
+    async function inFlightAt(step: 'create' | 'put' | 'complete' | 'get') {
+      const h = harness()
+      h.driver.choose([file('a')])
+      await h.flush()
+      if (step === 'create') {
+        return { h, signal: h.creates[0].signal, late: () => h.created('p-late') }
+      }
+      h.created('p-a')
+      await h.flush()
+      if (step === 'put') {
+        return { h, signal: h.puts[0].signal, late: () => h.puts[0].answer(200) }
+      }
+      h.puts[0].answer(200)
+      await h.flush()
+      if (step === 'complete') {
+        return {
+          h,
+          signal: h.completes[0].signal,
+          late: () => h.completes[0].answer(state('ready')),
+        }
+      }
+      h.completes[0].answer(state('processing'))
+      await h.flush()
+      await h.advance(POLL_EVERY_MS)
+      return { h, signal: h.gets[0].signal, late: () => h.gets[0].answer(state('ready')) }
+    }
+
+    for (const step of ['create', 'put', 'complete', 'get'] as const) {
+      const { h, signal, late } = await inFlightAt(step)
+      assert.isFalse(signal.aborted, `${step} is in flight`)
+      h.driver.stop()
+      assert.isTrue(signal.aborted, `stop aborts the ${step}`)
+      const counts = () => [h.creates.length, h.puts.length, h.completes.length, h.gets.length]
+      const before = counts()
+      late()
+      await h.advance(10_000)
+      assert.deepEqual(counts(), before, `a late answer to the ${step} asks for nothing more`)
+      assert.deepEqual(h.kinds(), [], step)
+      assert.deepEqual(h.said, [], step)
+      assert.deepEqual(h.driver.snapshot().toHold, [], step)
+    }
+  })
+
+  test('T-UI-078 a refusal that answers a finish or a check that was aborted is not acted on', async ({
+    assert,
+  }) => {
+    // A finish is out when its photo is removed: the late 401 neither signs out nor stops the queue.
+    const h = harness()
+    h.driver.choose([file('a'), file('b')])
+    await h.flush()
+    h.created('p-a')
+    await h.flush()
+    h.puts[0].answer(200)
+    await h.flush()
+    const finish = h.completes[0]
+    h.driver.remove(h.keyOf(0))
+    assert.isTrue(finish.signal.aborted)
+    finish.answer(refused({ code: 'UNAUTHENTICATED', status: 401 }))
+    await h.flush()
+    assert.deepEqual(h.signedOut, [])
+    assert.lengthOf(h.creates, 2, 'the queue goes on: b goes up')
+    assert.deepEqual(h.kinds(), ['uploading'])
+
+    // A guest's check is out when its photo is removed: the late 404 does not drop the chat.
+    const c = harness({ guest: true })
+    c.driver.choose([file('c')])
+    await c.flush()
+    await c.upTo('p-c')
+    await c.advance(POLL_EVERY_MS)
+    const read = c.gets[0]
+    c.driver.remove(c.keyOf(0))
+    assert.isTrue(read.signal.aborted)
+    read.answer(refused({ code: 'NOT_FOUND', status: 404 }))
+    await c.advance(POLL_EVERY_MS * 3)
+    assert.deepEqual(c.lost, [])
+    assert.lengthOf(c.gets, 1)
+  })
+
+  test('T-UI-078 a call that throws instead of answering fails that photo, a check is asked again, and the later photos still go up', async ({
+    assert,
+  }) => {
+    const h = harness()
+    h.throwNext.add('create')
+    h.driver.choose([file('a'), file('b'), file('c')])
+    await h.flush()
+    // a: its call for an address threw, and b goes up.
+    assert.deepEqual(h.reasons(), ['no_connection', null, null])
+    assert.lengthOf(h.creates, 1)
+    h.created('p-b')
+    await h.flush()
+    // b: its finish threw, and c goes up.
+    h.throwNext.add('complete')
+    h.puts[0].answer(200)
+    await h.flush()
+    assert.deepEqual(h.reasons(), ['no_connection', 'no_connection', null])
+    assert.lengthOf(h.completes, 0)
+    assert.lengthOf(h.creates, 2)
+    await h.upTo('p-c')
+    assert.deepEqual(h.kinds(), ['failed', 'failed', 'checking'])
+    // c: a check that threw is no answer: it is asked again at the next turn and does not fail.
+    h.throwNext.add('get')
+    await h.advance(POLL_EVERY_MS)
+    assert.deepEqual(h.kinds(), ['failed', 'failed', 'checking'])
+    assert.lengthOf(h.gets, 0)
+    await h.advance(POLL_EVERY_MS)
+    assert.lengthOf(h.getsFor('p-c'), 1)
+    h.getsFor('p-c')[0].answer(state('ready'))
+    await h.flush()
+    assert.deepEqual(h.kinds(), ['failed', 'failed', 'ready'])
+  })
 })
 
 test.group('T-UI-078 the photo driver: the clock', () => {
@@ -537,6 +781,74 @@ test.group('T-UI-078 the photo driver: the clock', () => {
     assert.deepEqual(h.reasons(), ['no_connection', null])
     // The queue goes on with the next photo.
     assert.lengthOf(h.creates, 2)
+  })
+
+  test('T-UI-078 a tab that slept does not fail a check that is answered on its return', async ({
+    assert,
+  }) => {
+    const h = harness()
+    h.driver.choose([file('a')])
+    await h.flush()
+    await h.upTo('p-a')
+    await h.advance(POLL_EVERY_MS)
+    assert.lengthOf(h.gets, 1)
+    // The tab sleeps for 3 minutes with the check asked at 2 seconds; on its return one tick comes.
+    await h.sleepThrough(3 * 60_000)
+    await h.advance(0)
+    assert.deepEqual(h.kinds(), ['checking'], 'not failed as too slow')
+    h.gets[0].answer(state('ready'))
+    await h.flush()
+    assert.deepEqual(h.kinds(), ['ready'])
+  })
+
+  test('T-UI-078 the time a tab slept is not counted at all: a check fails 2 minutes after it began, less the sleep', async ({
+    assert,
+  }) => {
+    const h = harness()
+    h.driver.choose([file('a')])
+    await h.flush()
+    await h.upTo('p-a')
+    await h.advance(POLL_EVERY_MS)
+    await h.sleepThrough(10 * 60_000)
+    await h.advance(0)
+    const woke = h.now()
+    assert.deepEqual(h.kinds(), ['checking'])
+    // Its 2 seconds before the sleep count, and so does every second after it.
+    let failedAt: number | null = null
+    for (let step = 0; step < 200 && failedAt === null; step += 1) {
+      for (const get of h.gets) if (!get.done) get.answer(state('processing'))
+      await h.advance(1000)
+      if (h.kinds()[0] === 'failed') failedAt = h.now()
+    }
+    assert.equal(failedAt === null ? null : failedAt - woke, POLL_FOR_MS - POLL_EVERY_MS)
+    assert.deepEqual(h.reasons(), ['too_slow'])
+  })
+
+  test('T-UI-078 a tab that slept does not stop a PUT as stalled, and a stall after it still does', async ({
+    assert,
+  }) => {
+    // The overdue timer of the PUT's watch and the overdue tick may come in either order.
+    for (const order of ['timers first', 'tick first'] as const) {
+      const h = harness()
+      h.driver.choose([file('a'), file('b')])
+      await h.flush()
+      h.created('p-a')
+      await h.flush()
+      const put = h.puts[0]
+      put.progress(0.5)
+      await h.sleepThrough(5 * 60_000)
+      if (order === 'tick first') h.driver.tick()
+      await h.advance(0)
+      assert.isFalse(put.signal.aborted, `${order}: 5 minutes asleep are not 5 minutes stalled`)
+      assert.deepEqual(h.photos()[0].status, { kind: 'uploading', progress: 50 })
+      // Awake again, the 60 seconds without progress count as they did.
+      await h.advance(PUT_STALL_MS - STALL_CHECK_MS)
+      assert.isFalse(put.signal.aborted, `${order}: 55 seconds after its return, it goes on`)
+      await h.advance(STALL_CHECK_MS)
+      assert.isTrue(put.signal.aborted, `${order}: 60 seconds without progress stop it`)
+      await h.flush()
+      assert.deepEqual(h.reasons(), ['no_connection', null])
+    }
   })
 })
 
@@ -609,6 +921,82 @@ test.group('T-UI-078 the photo driver: what it keeps and lets go', () => {
     assert.deepEqual(h.said, [{ kind: 'all_ready' }])
     await h.advance(5000)
     assert.deepEqual(h.said, [{ kind: 'all_ready' }])
+  })
+
+  test('T-UI-078 "photo n ready" after a retry names the photo that was tried again, and only that one', async ({
+    assert,
+  }) => {
+    const h = harness()
+    h.driver.choose([file('a'), file('b'), file('c')])
+    await h.flush()
+    await h.upTo('p-a', 'ready')
+    // Storage answers b's PUT with a server error, and c goes up in its place.
+    h.created('p-b')
+    await h.flush()
+    h.puts[1].answer(500)
+    await h.flush()
+    assert.deepEqual(h.kinds(), ['ready', 'failed', 'uploading'])
+    h.driver.retry(h.keyOf(1))
+    assert.deepEqual(h.kinds(), ['ready', 'waiting', 'uploading'])
+    await h.upTo('p-c')
+    assert.deepEqual(h.kinds(), ['ready', 'uploading', 'checking'])
+    assert.deepEqual(h.said, [])
+    // b is ready while c is still being checked: the line is for the second photo.
+    await h.upTo('p-b2', 'ready')
+    assert.deepEqual(h.kinds(), ['ready', 'ready', 'checking'])
+    assert.deepEqual(h.said, [{ kind: 'ready', n: 2 }])
+    // c was not tried again, so it is the end of them all, said once for all.
+    await h.advance(POLL_EVERY_MS)
+    h.getsFor('p-c')[0].answer(state('ready'))
+    await h.flush()
+    assert.deepEqual(h.said, [{ kind: 'ready', n: 2 }, { kind: 'all_ready' }])
+  })
+
+  test('T-UI-078 Remove of a photo being checked ends its check and drops its URL once', async ({
+    assert,
+  }) => {
+    const h = harness()
+    h.driver.choose([file('a')])
+    await h.flush()
+    await h.upTo('p-a')
+    await h.advance(POLL_EVERY_MS)
+    const read = h.gets[0]
+    assert.isFalse(read.signal.aborted)
+    h.driver.remove(h.keyOf(0))
+    assert.isTrue(read.signal.aborted, 'its check is aborted')
+    assert.deepEqual(h.dropped, [h.made[0]])
+    assert.deepEqual(h.said, [{ kind: 'removed' }])
+    read.answer(state('ready'))
+    await h.advance(10_000)
+    assert.lengthOf(h.gets, 1, 'no more checks')
+    assert.deepEqual(h.kinds(), [])
+    assert.deepEqual(h.said, [{ kind: 'removed' }], 'a late "ready" says nothing')
+    h.driver.stop()
+    assert.deepEqual(h.dropped, [h.made[0]], 'dropped once, not again at stop')
+  })
+
+  test('T-UI-078 the photos that a send took leave the strip, and their URLs are dropped once', async ({
+    assert,
+  }) => {
+    const h = harness()
+    h.driver.choose([file('a'), file('b'), file('c')])
+    await h.flush()
+    await h.upTo('p-a', 'ready')
+    await h.upTo('p-b', 'ready')
+    await h.upTo('p-c', 'ready')
+    assert.deepEqual(h.kinds(), ['ready', 'ready', 'ready'])
+    assert.lengthOf(h.made, 3)
+    h.driver.sent(['p-a', 'p-c', 'p-unknown'])
+    assert.deepEqual(h.kinds(), ['ready'])
+    assert.sameMembers(h.dropped, [h.made[0], h.made[2]])
+    assert.lengthOf(h.dropped, 2)
+    assert.deepEqual(
+      h.driver.snapshot().toHold.map((photo) => photo.photoId),
+      ['p-b']
+    )
+    h.driver.stop()
+    assert.sameMembers(h.dropped, h.made)
+    assert.lengthOf(h.dropped, 3, 'each once')
   })
 })
 

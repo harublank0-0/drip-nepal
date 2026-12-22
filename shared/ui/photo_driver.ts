@@ -33,9 +33,14 @@ import { SHRINK_TYPE, type ShrinkFailure, type ShrunkBlob } from './photo_shrink
  *   `PUT_STALL_MS` is stopped, and a PUT that throws did not go up.
  * - A photo being checked is asked about every `POLL_EVERY_MS` while the next one goes up; an answer
  *   about an earlier upload of a photo that was tried again since says nothing of the new one.
- * - A 429 holds the step that got it: the queue on an upload, that photo's finish or check otherwise.
- *   `tick` is the clock the binder calls while `ticking`: it ends the holds that have passed, fails a
- *   check that took 2 minutes, and starts what may start.
+ * - A 429 to any call holds the whole queue until its `Retry-After`, since the limit is the caller's:
+ *   no upload starts while any photo is held (`nextUp`), and the refused photo's own next step waits
+ *   too, an upload back in its place, a finish or a check asked again after the wait. Nothing fails
+ *   for it, and the other photos' checks go on, each with a hold of its own.
+ * - `tick` is the clock the binder calls while `ticking`: it ends the holds that have passed, fails a
+ *   check that took 2 minutes, and starts what may start. The clock of the photos does not count
+ *   the time that the page slept (`clock`): a phone's tab that was away for minutes fails no check
+ *   and no upload on its return before an answer that is already waiting can come.
  * - A refusal that the window or the page takes over (signed out, a shop that is not active, a chat
  *   that left the browser) goes to its handler with the conversation its call was for, and stops the
  *   queue: no further photo is sent to the same refusal until the person tries one again, removes
@@ -147,6 +152,10 @@ export type PhotoDriver<F> = {
 // How often a PUT is looked at for a stall; the stall itself is `PUT_STALL_MS` (A-76).
 export const STALL_CHECK_MS = 5000
 
+// How long the clock may go unlooked at before the page is taken to have slept (a locked screen,
+// another app): more than three intervals of a check, while a tick comes every second.
+export const ASLEEP_AFTER_MS = 3 * POLL_EVERY_MS
+
 // ---- helpers ----------------------------------------------------------------------------------
 
 // Whether a change left every photo as it was: a tick that ended nothing draws nothing again.
@@ -196,6 +205,24 @@ export function createPhotoDriver<F>(
   // The photos tried again whose outcome is still to be announced.
   const retried = new Set<string>()
   const listeners = new Set<() => void>()
+  // The time the page slept, which no photo's clock counts, and when the clock was last looked at.
+  let asleep = 0
+  let looked = io.now()
+
+  /*
+   * The clock of the photos: `io.now()` less the time the page slept. A phone's tab that was away
+   * for minutes wakes with every timer overdue, so the plain clock would fail a photo being checked
+   * (2 minutes) or stop a PUT (60 seconds without progress) before an answer can arrive. Whoever looks
+   * at the clock (a tick, the PUT's watch, a call) sees how long it was since the last look; more
+   * than `ASLEEP_AFTER_MS` is sleep, taken off for good. Every time that the state holds
+   * (`checkingSince`, `holdUntil`) and every time it is compared with is of this clock.
+   */
+  function clock(): number {
+    const now = io.now()
+    if (now - looked > ASLEEP_AFTER_MS) asleep += now - looked
+    looked = now
+    return now - asleep
+  }
 
   const photoOf = (key: string) => photos.photos.find((photo) => photo.key === key)
 
@@ -216,7 +243,7 @@ export function createPhotoDriver<F>(
     previews,
     known,
     toHold: known ? readyForHold(photos) : heldNow,
-    retryIn: holdLeft(photos, io.now()),
+    retryIn: holdLeft(photos, clock()),
     roomTurn,
     ticking: isTicking(),
   })
@@ -300,7 +327,7 @@ export function createPhotoDriver<F>(
   ): PhotoMeaning {
     const meaning = photoRefusal({ call, answer, guest: calls.guest })
     if (stopsCalls(meaning)) halted = true
-    apply({ type: 'refused_call', key, call, answer, guest: calls.guest, now: io.now() })
+    apply({ type: 'refused_call', key, call, answer, guest: calls.guest, now: clock() })
     if (meaning.kind === 'signed_out') handlers.onSignedOut(conversationId)
     else if (meaning.kind === 'shop_inactive') handlers.onShopInactive(conversationId)
     else if (meaning.kind === 'drop_chat') handlers.onLost(conversationId)
@@ -311,7 +338,7 @@ export function createPhotoDriver<F>(
   async function untilFree(key: string, signal: AbortSignal) {
     for (;;) {
       const until = photoOf(key)?.holdUntil ?? null
-      const left = until === null ? 0 : until - io.now()
+      const left = until === null ? 0 : until - clock()
       if (left <= 0 || signal.aborted) return
       await io.sleep(left, signal)
     }
@@ -334,12 +361,12 @@ export function createPhotoDriver<F>(
     const stop = new AbortController()
     const quit = () => stop.abort()
     signal.addEventListener('abort', quit, { once: true })
-    let last = io.now()
+    let last = clock()
     let over = false
     const watch = async () => {
       while (!over && !stop.signal.aborted) {
         await io.sleep(STALL_CHECK_MS, stop.signal)
-        if (!over && io.now() - last >= PUT_STALL_MS) stop.abort()
+        if (!over && clock() - last >= PUT_STALL_MS) stop.abort()
       }
     }
     void watch()
@@ -349,7 +376,7 @@ export function createPhotoDriver<F>(
         target.headers,
         blob,
         (fraction) => {
-          last = io.now()
+          last = clock()
           if (Number.isFinite(fraction)) progress(key, fraction)
         },
         stop.signal
@@ -401,7 +428,7 @@ export function createPhotoDriver<F>(
         if (signal.aborted) return
         if (done.ok) {
           const { status: state, rejection_reason: reason } = done.data
-          apply({ type: 'completed', key, status: state, rejection_reason: reason, now: io.now() })
+          apply({ type: 'completed', key, status: state, rejection_reason: reason, now: clock() })
           return
         }
         // A 429 holds the finish until `Retry-After`; anything else ends this photo's turn.
@@ -452,7 +479,7 @@ export function createPhotoDriver<F>(
     const id = photos.conversationId
     if (id === null) return
     if (uploading === null && !halted) {
-      const key = nextUp(photos, io.now())
+      const key = nextUp(photos, clock())
       if (key !== null) {
         const controller = new AbortController()
         uploading = { key, controller }
@@ -591,6 +618,11 @@ export function createPhotoDriver<F>(
       apply({ type: 'retry', key })
       if (photos !== before) {
         retried.add(key)
+        // The old check of this photo, whose read may still be out (it failed as too slow), stops
+        // here, so that its entry does not keep the new upload from being asked about until that
+        // read returns.
+        checks.get(key)?.abort()
+        checks.delete(key)
         // The person acts: the queue runs again, and the clock with it.
         halted = false
         publish()
@@ -604,7 +636,7 @@ export function createPhotoDriver<F>(
       apply({ type: 'sent', photoIds })
     },
     tick() {
-      apply({ type: 'poll_tick', now: io.now() })
+      apply({ type: 'poll_tick', now: clock() })
       pump()
     },
   }
