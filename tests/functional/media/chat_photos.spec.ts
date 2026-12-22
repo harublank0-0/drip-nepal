@@ -670,7 +670,13 @@ test.group('T-MED-008 what messaging does with a chat photo', (group) => {
     const productImage = await productImageOf(f.shopId)
     const productImageBefore = await assetRow(productImage)
 
-    await withTx((trx) => releaseChatPhotos(trx, f.shopId, [sent, working, foreign, productImage]))
+    const gone = await photo(f, 'deleted')
+
+    const released = await withTx((trx) =>
+      releaseChatPhotos(trx, f.shopId, [sent, working, gone, foreign, productImage])
+    )
+    assert.sameMembers(released, [sent, working], 'the IDs it released')
+    assert.deepEqual(await withTx((trx) => releaseChatPhotos(trx, f.shopId, [])), [])
     assert.isNull(await timeOf(foreign), 'another shop’s is not released')
     assert.deepEqual(await assetRow(productImage), productImageBefore, 'a product image is not')
     const kept = await withTx((trx) => keepChatPhotos(trx, f.shopId, [sent]))

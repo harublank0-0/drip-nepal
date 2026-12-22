@@ -65,6 +65,9 @@ export async function keepChatPhotos(
  * photo the worker still has is deleted too, and the worker then keeps nothing
  * of it. `now()` here, the start of the transaction: the clean-up's own `now()`
  * comes later, so it always finds the time reached.
+ *
+ * It answers the IDs it released, in no order: one that is `deleted` already, of
+ * another shop or of another kind is not among them (04a §7.13).
  */
 const RELEASE = `WITH released AS MATERIALIZED (
     SELECT id FROM media_assets
@@ -74,15 +77,17 @@ const RELEASE = `WITH released AS MATERIALIZED (
   )
   UPDATE media_assets m SET delete_after = now() - make_interval(hours => ?::int)
     FROM released
-   WHERE m.id = released.id`
+   WHERE m.id = released.id
+  RETURNING m.id`
 
 export async function releaseChatPhotos(
   trx: TransactionClientContract,
   shopId: string,
   ids: readonly string[]
-): Promise<void> {
-  if (ids.length === 0) return
-  await trx.rawQuery(RELEASE, [shopId, [...ids], CLEANUP_MARGIN_HOURS])
+): Promise<string[]> {
+  if (ids.length === 0) return []
+  const result = await trx.rawQuery(RELEASE, [shopId, [...ids], CLEANUP_MARGIN_HOURS])
+  return (result.rows as { id: string }[]).map((row) => row.id)
 }
 
 /*

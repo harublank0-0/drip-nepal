@@ -187,6 +187,8 @@ export const JOB_QUEUES = {
   'orders.cod_outcome_reminder': { ...QUEUE_DEFAULTS, retryLimit: 3, policy: 'stately' },
   // Chat part C4: 03 §9's 3 retries; `stately`, keyed by the conversation and the side to tell.
   'messaging.message_waiting': { ...QUEUE_DEFAULTS, retryLimit: 3, policy: 'stately' },
+  // Chat part C6: 03 §9's daily run, 3 retries. A run stops by itself after 10 minutes, so 15.
+  'messaging.purge_expired': { ...QUEUE_DEFAULTS, retryLimit: 3, expireInSeconds: 900 },
 } satisfies Record<ApplicationQueueName, QueueSettings>
 
 export const deadLetterQueue = (queue: string) => `dlq.${queue}`
@@ -225,6 +227,7 @@ export const DEAD_LETTER_RULES = {
   'orders.auto_complete': 'discard',
   'orders.cod_outcome_reminder': 'redrive',
   'messaging.message_waiting': 'redrive',
+  'messaging.purge_expired': 'discard',
 } as const satisfies Record<ApplicationQueueName, DeadLetterRule>
 
 /*

@@ -1,7 +1,7 @@
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
-import { CHAT_RETENTION_MONTHS_DEFAULT, chatRetentionMonths } from '#modules/platform/settings'
+import { chatRetentionMonths } from '#modules/platform/settings'
 import { MIGRATOR_CONNECTION } from '#tests/support/database'
 import { captureLogs } from '#tests/support/logs'
 import {
@@ -105,7 +105,6 @@ test.group(`T-SHOP-125 ${KEY}`, () => {
   test('T-SHOP-125 the key is seeded with 12, the default', async ({ assert }) => {
     const row = await db.from('platform_settings').where('key', KEY).firstOrFail()
     assert.strictEqual(row.value, 12)
-    assert.strictEqual(CHAT_RETENTION_MONTHS_DEFAULT, 12)
   })
 
   test('T-SHOP-125 platform_settings_value_check accepts 6 and 60 and refuses 5, 61, a fraction, a string and null', async ({
@@ -124,20 +123,13 @@ test.group(`T-SHOP-125 ${KEY}`, () => {
     }
   })
 
-  test('T-SHOP-125 chatRetentionMonths answers the stored value, and 12 without a row', async ({
-    assert,
-  }) => {
+  test('T-SHOP-125 chatRetentionMonths answers the stored value', async ({ assert }) => {
     for (const value of [6, 42, 60]) {
       assert.strictEqual(await afterWrite(setMonths(value), chatRetentionMonths), value)
     }
-    const withoutRow = await afterWrite(
-      (trx) => trx.from('platform_settings').where('key', KEY).delete(),
-      chatRetentionMonths
-    )
-    assert.strictEqual(withoutRow, 12)
   })
 
-  test('T-SHOP-125 chatRetentionMonths answers 12 for a number outside 6 to 60 or a value of another kind, and warns without the value', async ({
+  test('T-SHOP-125 chatRetentionMonths answers no number without a row, for one outside 6 to 60 and for a value of another kind, and warns without the value', async ({
     assert,
   }) => {
     // Only without the CHECK can the table hold such a value, so it is dropped here, as the
@@ -154,14 +146,18 @@ test.group(`T-SHOP-125 ${KEY}`, () => {
         [987654, 'out_of_range'],
         [12.5, 'not_a_whole_number'],
         ['24', 'not_a_number'],
+        [undefined, 'missing'],
       ]
       for (const [stored, problem] of cases) {
-        await setMonths(stored)(migrator)
-        let months = 0
+        // The last case: the row itself is gone.
+        if (stored === undefined)
+          await migrator.from('platform_settings').where('key', KEY).delete()
+        else await setMonths(stored)(migrator)
+        let months: number | null = 0
         const lines = await captureLogs(async () => {
           months = await chatRetentionMonths(migrator)
         })
-        assert.strictEqual(months, 12, `the value ${JSON.stringify(stored)}`)
+        assert.isNull(months, `the value ${JSON.stringify(stored)}`)
         const warned = lines.filter((line) => line.level === 'warn')
         assert.lengthOf(warned, 1)
         // The whole of the line's fields, so the stored value is in none of them.

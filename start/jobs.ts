@@ -8,6 +8,7 @@ import { syncBranches } from '#modules/logistics/jobs/sync_branches'
 import { cleanupAbandoned } from '#modules/media/jobs/cleanup_abandoned'
 import { processUpload } from '#modules/media/jobs/process_upload'
 import { checkMessageWaiting } from '#modules/messaging/jobs/message_waiting'
+import { purgeExpiredChats } from '#modules/messaging/jobs/purge_expired'
 import { dispatchNotification } from '#modules/notifications/jobs/dispatch'
 import { sendEmail } from '#modules/notifications/jobs/send_email'
 import { bookCourierShipmentJob } from '#modules/orders/jobs/book_courier_shipment'
@@ -72,6 +73,8 @@ export const JOB_HANDLERS: { [Q in QueueName]?: Handler<Q> } = {
   // Chat part C4: the check, 10 minutes after a message, that decides whether an email goes.
   'messaging.message_waiting': (payload, attempt) =>
     checkMessageWaiting(payload.conversation_id, payload.side, attempt.requestId),
+  // Chat part C6: the nightly deletion of old chats (docs/03 §9, docs/04a §14.4).
+  'messaging.purge_expired': (_payload, attempt) => purgeExpiredChats(attempt.requestId),
 }
 
 export const JOB_SCHEDULES: { queue: QueueName; cron: string; data: object }[] = [
@@ -82,6 +85,8 @@ export const JOB_SCHEDULES: { queue: QueueName; cron: string; data: object }[] =
   { queue: 'orders.auto_complete', cron: '15 * * * *', data: {} },
   // Daily at 02:00 (docs/03 §9, docs/04a §10.1).
   { queue: 'cart.expire_abandoned', cron: '0 2 * * *', data: {} },
+  // Daily at 02:15 (docs/03 §9, docs/04a §14.4), before the photo clean-up of 02:45.
+  { queue: 'messaging.purge_expired', cron: '15 2 * * *', data: {} },
   // Daily at 02:30 (docs/04a §9.12).
   { queue: 'logistics.sync_branches', cron: '30 2 * * *', data: { provider_code: 'ncm' } },
   // Daily at 02:45 (docs/03 §9, ADR-0013 decision 6).

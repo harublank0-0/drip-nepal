@@ -12,13 +12,26 @@ import type { QueryClientContract } from '@adonisjs/lucid/types/database'
  * of a stop stays. A shop without a row gets one, also when the emails go already (04a §14.9).
  */
 
-// The statements are fixed text, one per side: the state asked for is a binding, never a column name.
-const SET_CUSTOMER = `WITH moved AS (
-  UPDATE conversations
+/*
+ * The statements are fixed text, one per side: the state asked for is a binding, never a column name.
+ *
+ * Whether the conversation exists, and its state, are read by the lock and not by a second look at
+ * the table. The press on a stop link holds no lock before this, so it may wait here for the
+ * clean-up that deletes the chat (04a §14.4), and a plain read in the same statement would still
+ * see the row that is gone.
+ */
+const SET_CUSTOMER = `WITH chat AS MATERIALIZED (
+  SELECT id, customer_emails_stopped_at IS NOT NULL AS stopped
+    FROM conversations
+   WHERE id = ?
+     FOR NO KEY UPDATE),
+moved AS (
+  UPDATE conversations c
      SET customer_emails_stopped_at = CASE WHEN ?::boolean THEN now() END
-   WHERE id = ? AND (customer_emails_stopped_at IS NOT NULL) <> ?::boolean
-  RETURNING id)
-SELECT EXISTS (SELECT 1 FROM conversations WHERE id = ?) AS found`
+    FROM chat
+   WHERE c.id = chat.id AND chat.stopped <> ?::boolean
+  RETURNING c.id)
+SELECT EXISTS (SELECT 1 FROM chat) AS found`
 
 /*
  * `changed` compares the row before and after (`old` of a first insert is all null, which is "not
@@ -40,12 +53,7 @@ export async function setCustomerEmailsStopped(
   conversationId: string,
   stopped: boolean
 ): Promise<boolean> {
-  const result = await client.rawQuery(SET_CUSTOMER, [
-    stopped,
-    conversationId,
-    stopped,
-    conversationId,
-  ])
+  const result = await client.rawQuery(SET_CUSTOMER, [conversationId, stopped, stopped])
   return result.rows[0]?.found === true
 }
 
