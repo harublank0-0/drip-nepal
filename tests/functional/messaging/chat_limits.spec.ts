@@ -578,6 +578,25 @@ test.group('T-SEC-051 the limit on the messages of one guest chat', (group) => {
     assert.equal(await chatPoints(chat.id), 2)
   })
 
+  test('T-SEC-051 a guest’s start takes the point of the newest of its chats with the shop, the one it goes into', async ({
+    assert,
+  }) => {
+    const { shop, starter, chat } = await startedChat()
+    // Made after the other, so that its ID is the later one and only the time tells them apart.
+    const anHourAgo = new Date(Date.now() - 60 * 60 * 1000)
+    const older = await guestChat(shop.id, {
+      started_visitor_id: starter.id,
+      last_message_at: anHourAgo,
+      last_customer_message_at: anHourAgo,
+    })
+
+    const answer = await callWith(starter.client, starter.token, 'POST', START, guestStart(shop))
+    assert.equal(answer.status, 200, answer.text)
+    assert.equal(answer.body.data.conversation_id, chat.id)
+    assert.equal(await chatPoints(chat.id), 1)
+    assert.isNull(await chatPoints(older.id))
+  })
+
   test('T-SEC-051 a guest’s send to a chat that is not its own is 404 and leaves that chat’s count alone', async ({
     assert,
   }) => {
