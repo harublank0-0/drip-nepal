@@ -834,6 +834,7 @@ test.group(
         assert.include(page, '<ConversationList', path)
         assert.notMatch(page, /openOnMount|chatToOpen|openNext/, path)
       }
+      assert.notMatch(read('hooks/use_guest_messages.ts'), /openOnMount|chatToOpen|openNext/)
       // A value in memory and nothing else.
       assert.notMatch(read('lib/chat_to_open.ts'), LEAKS)
     })

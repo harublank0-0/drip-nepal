@@ -1780,6 +1780,14 @@ test.group('T-UI-075 the wiring of the steps', () => {
     assert.include(chatWindow, 'composer: !rowGone')
   })
 
+  test('T-UI-075 only the reads set which chat is open: the writing half looks at it and never sets it', ({
+    assert,
+  }) => {
+    const sets = /\b(openId|session|seenRows|marked|caughtUp|reading|heldIds)\.current\s*=(?!=)/
+    assert.match(read('hooks/use_chat_conversation.ts'), sets)
+    assert.notMatch(read('hooks/use_chat_send.ts'), sets)
+  })
+
   test('T-UI-075 the hook follows no channel before a conversation exists, nor once it is gone', ({
     assert,
   }) => {
