@@ -308,7 +308,9 @@ Evidence: These calls were made where the approved outline was silent, before th
           one would be refused in their own chats with the shop, so it opens no blocked chat.
           The cost: a blocked guest reads the chat on another device with an email code and
           not with an old link. When the other person wrote through the link before the block,
-          the block meets the owner as well (07 §4.6, known limits).
+          the block meets the owner as well. And an owner who has written in the stranger's
+          chat themselves, if only by a question from a product page that went there, is
+          followed by a later block until the shop lifts it (07 §4.6, known limits).
           (5): the sender would otherwise be told that a stored message was refused. (7): a
           limit that gives points back lets a script try for nothing.
           (8): "Seen" is what the shop has read, and a mark that took it back would say
