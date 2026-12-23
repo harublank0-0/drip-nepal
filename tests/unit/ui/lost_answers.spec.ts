@@ -56,6 +56,10 @@ test.group('What a page does when an answer is lost', () => {
     const variants = read('components/seller/product_variants_form.tsx')
     assert.include(variants, 'variantValuesAfterSave(record, attributes, sent, now)')
     assert.include(variants, 'restartFrom(formApi, outcome.data.data, value)')
+    const photos = read('components/seller/product_photos_form.tsx')
+    assert.include(photos, 'setItems((current) => afterSave(next, current, sent))')
+    // "Discard mine" waits for a "Keep my changes" on its way, as in the other forms.
+    assert.include(photos, 'if (!conflict || mutation.pending) return')
   })
 
   test('T-UI-087 the page client takes its retries from `API_RETRY`', ({ assert }) => {

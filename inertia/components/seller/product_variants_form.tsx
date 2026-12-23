@@ -17,6 +17,7 @@ import {
   axisOptionsFor,
   buildRows,
   compareAtProblem,
+  hasUnreadableText,
   offeredAxisValues,
   optionKey,
   orderedAxes,
@@ -35,7 +36,7 @@ import {
   type VariantValues,
   variantValuesAfterSave,
 } from '@shared/ui/product_variants'
-import { sectionStep } from '@shared/ui/section_step'
+import { sectionStep, versionToSend } from '@shared/ui/section_step'
 import { typedSince } from '@shared/ui/typed_since'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
@@ -208,8 +209,8 @@ export function ProductVariantsForm({
   const newest = latest && latest.version > product.version ? latest : product
   // The product the form's values came from, whose version a save sends (`sectionStep`).
   const [base, setBase] = useState(product)
-  // The newer product a form without changes starts again from.
-  const [restart, setRestart] = useState<SellerProduct | null>(null)
+  // The newer product's values, which a form without changes starts again from.
+  const [restart, setRestart] = useState<VariantValues | null>(null)
   const live = LIVE_PRODUCT_STATUSES.includes(newest.status)
   const category = categories.find((candidate) => candidate.id === newest.category.id)
   const options = axisOptionsFor(category, attributes, base)
@@ -283,7 +284,12 @@ export function ProductVariantsForm({
         return
       }
       // After a 412, "Keep my changes" sends the same set on the version now saved.
-      const version = conflict?.version ?? base.version
+      const version = versionToSend({
+        from: base,
+        conflict,
+        newest,
+        differs: (a, b) => variantConflictFields(a, b).length > 0,
+      })
       const outcome = await mutation.run(() =>
         client.request('replaceProductVariants', {
           params: { shopSlug, productId: base.id },
@@ -356,7 +362,9 @@ export function ProductVariantsForm({
   const axes = useStore(form.store, (state) => state.values.axes)
   const chosenValues = useStore(form.store, (state) => state.values.values)
   const rows = useStore(form.store, (state) => state.values.rows)
-  const dirty = !sameAsSaved(variantsBody({ axes, values: chosenValues, rows }), base)
+  const dirty =
+    hasUnreadableText(rows) ||
+    !sameAsSaved(variantsBody({ axes, values: chosenValues, rows }), base)
   useEffect(() => {
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
@@ -367,10 +375,10 @@ export function ProductVariantsForm({
     differs: () => variantConflictFields(base, newest).length > 0,
   })
   if (step !== 'stay') setBase(newest)
-  if (step === 'restart') setRestart(newest)
+  if (step === 'restart') setRestart(variantValuesFrom(newest, attributes))
   useEffect(() => {
-    if (restart) form.reset(variantValuesFrom(restart, attributes))
-  }, [restart, form, attributes])
+    if (restart) form.reset(restart)
+  }, [restart, form])
   const summaryFields = [
     { name: 'axes', id: AXES_ID },
     ...axes.map((axis) => ({ name: `values.${axis}`, id: valuesId(axis) })),

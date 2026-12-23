@@ -30,3 +30,27 @@ export function sectionStep({
   if (!edited) return 'restart'
   return differs() ? 'stay' : 'advance'
 }
+
+/*
+ * The version a save sends: that of the product the form's values came from or, once a 412 has
+ * shown another (`conflict`) and the user keeps their own changes, that one. A later save of
+ * another part here moves the product on again; while the form's own part is still as the 412
+ * showed it, its save goes out on `newest`, so nobody is asked twice about one change.
+ */
+export function versionToSend<Product extends { version: number }>({
+  from,
+  conflict,
+  newest,
+  differs,
+}: {
+  from: Product
+  conflict: Product | null
+  newest: Product
+  // The form's own part of the record is not the same in the two.
+  differs: (a: Product, b: Product) => boolean
+}): number {
+  if (!conflict) return from.version
+  return newest.version > conflict.version && !differs(conflict, newest)
+    ? newest.version
+    : conflict.version
+}

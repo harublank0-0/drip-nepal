@@ -25,7 +25,7 @@ import {
   type Origin,
   type SellerProduct,
 } from '@shared/ui/product_details'
-import { sectionStep } from '@shared/ui/section_step'
+import { sectionStep, versionToSend } from '@shared/ui/section_step'
 import { restartAfterSave } from '@shared/ui/typed_since'
 import { client, urlFor } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
@@ -197,8 +197,8 @@ export function ProductDetailsForm({
   const newest = product && latest && latest.version > product.version ? latest : product
   // The product the form's values came from, whose version a save sends (`sectionStep`).
   const [base, setBase] = useState(product)
-  // The newer product a form without changes starts again from.
-  const [restart, setRestart] = useState<SellerProduct | null>(null)
+  // The newer product's values, which a form without changes starts again from.
+  const [restart, setRestart] = useState<DetailsValues | null>(null)
   const live = newest !== null && LIVE_PRODUCT_STATUSES.includes(newest.status)
 
   // A 412 swaps the save button for the conflict panel and back; focus follows (08 §7.1, §9).
@@ -288,7 +288,12 @@ export function ProductDetailsForm({
         return
       }
       // After a 412, "Keep my changes" sends the same members on the version now saved.
-      const version = conflict?.version ?? base.version
+      const version = versionToSend({
+        from: base,
+        conflict,
+        newest: newest ?? base,
+        differs: (a, b) => changedFields(a, b).length > 0,
+      })
       const outcome = await mutation.run(() =>
         client.request('updateProduct', {
           params: { shopSlug, productId: base.id },
@@ -377,9 +382,9 @@ export function ProductDetailsForm({
         })
       : 'stay'
   if (step !== 'stay') setBase(newest)
-  if (step === 'restart') setRestart(newest)
+  if (step === 'restart' && newest) setRestart(detailsFrom(newest))
   useEffect(() => {
-    if (restart) form.reset(detailsFrom(restart))
+    if (restart) form.reset(restart)
   }, [restart, form])
   const summaryFields = [
     { name: 'title', id: FIELD_IDS.title },

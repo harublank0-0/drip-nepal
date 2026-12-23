@@ -380,6 +380,20 @@ export function weightProblem(typed: string): RowProblem | null {
     : null
 }
 
+/*
+ * Whether a row holds a price, an earlier price or a weight that cannot be read, such as "1299/-".
+ * `variantsBody` has no value for it, so the body can look like the saved set although something
+ * was typed (T-UI-092).
+ */
+export function hasUnreadableText(rows: readonly VariantRow[]) {
+  return rows.some(
+    (row) =>
+      priceProblem(row.price, false) === 'price_invalid' ||
+      compareAtProblem(row.compareAt, row.price) === 'compare_at_invalid' ||
+      weightProblem(row.weight) === 'weight_invalid'
+  )
+}
+
 // The set problem, as a code: too many rows, or a live product without a required option.
 export type SetProblem = 'too_many' | 'no_rows' | 'required_axis' | 'no_values'
 

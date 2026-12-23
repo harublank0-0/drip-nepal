@@ -21,7 +21,7 @@ import {
   type GalleryItem,
   type ItemErrors,
 } from '@shared/ui/product_media'
-import { sectionStep } from '@shared/ui/section_step'
+import { sectionStep, versionToSend } from '@shared/ui/section_step'
 import { PRODUCT_MEDIA_LIMITS } from '@shared/constants/limits'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
@@ -270,7 +270,12 @@ export function ProductPhotosForm({
     if (!check()) return
     const sent = items
     const hadConflict = conflict !== null
-    const version = conflict?.version ?? itemsFrom.version
+    const version = versionToSend({
+      from: itemsFrom,
+      conflict,
+      newest: base,
+      differs: (a, b) => !sameGallery(galleryFrom(a), b),
+    })
     const outcome = await mutation.run(() =>
       client.request('replaceProductMedia', {
         params: { shopSlug, productId: base.id },
@@ -286,7 +291,7 @@ export function ProductPhotosForm({
       setConflict(null)
       setLatest(next)
       setItemsFrom(next)
-      setItems((current) => afterSave(next, current, sentIds))
+      setItems((current) => afterSave(next, current, sent))
       // The processed images show now; the previews of the images saved go.
       dropPreviews((assetId) => sentIds.has(assetId))
       setDone(true)
@@ -330,7 +335,7 @@ export function ProductPhotosForm({
   }
 
   function discard() {
-    if (!conflict) return
+    if (!conflict || mutation.pending) return
     const keep = new Set(conflict.media.map((item) => item.media_asset_id))
     dropPreviews((assetId) => !keep.has(assetId))
     setLatest(conflict)
@@ -555,7 +560,14 @@ export function ProductPhotosForm({
               >
                 {t('seller.photos.keep_mine')}
               </Button>
-              <Button type="button" variant="outline" onClick={discard}>
+              <Button
+                type="button"
+                variant="outline"
+                aria-disabled={blocked || undefined}
+                aria-describedby={describedBy}
+                className={PENDING_BUTTON}
+                onClick={discard}
+              >
                 {t('seller.photos.discard_mine')}
               </Button>
             </div>

@@ -17,6 +17,7 @@ import {
   moveItem,
   roomLeft,
   sameGallery,
+  type GalleryItem,
 } from '#shared/ui/product_media'
 
 /*
@@ -179,7 +180,7 @@ test.group('T-UI-049 editor gallery rules', () => {
       { assetId: 'c', keys: null, alt: 'New', colorValueId: null },
     ]
     assert.deepEqual(
-      afterSave(saved, current, new Set(['a', 'b'])).map((item) => [item.assetId, item.alt]),
+      afterSave(saved, current, current.slice(0, 2)).map((item) => [item.assetId, item.alt]),
       [
         ['b', ''],
         ['a', 'Front'],
@@ -188,12 +189,35 @@ test.group('T-UI-049 editor gallery rules', () => {
     )
     // An image sent but not kept by the server is not brought back.
     assert.deepEqual(
-      afterSave({ media: [media('a', 1)] }, current.slice(0, 2), new Set(['a', 'b'])).map(
+      afterSave({ media: [media('a', 1)] }, current.slice(0, 2), current.slice(0, 2)).map(
         (item) => item.assetId
       ),
       ['a']
     )
   })
+
+  test('T-UI-086 what is changed in the gallery during a save stays, to be saved: {change}')
+    .with([
+      { change: 'a text', edit: (list: GalleryItem[]) => [list[0], { ...list[1], alt: 'Back' }] },
+      {
+        change: 'a colour',
+        edit: (list: GalleryItem[]) => [{ ...list[0], colorValueId: 'red' }, list[1]],
+      },
+      { change: 'the order', edit: (list: GalleryItem[]) => [list[1], list[0]] },
+      { change: 'a removal', edit: (list: GalleryItem[]) => [list[0]] },
+    ])
+    .run(({ assert }, { edit }) => {
+      const sent: GalleryItem[] = [
+        { assetId: 'a', keys: null, alt: 'Front', colorValueId: null },
+        { assetId: 'b', keys: null, alt: '', colorValueId: null },
+      ]
+      const ready = { assetId: 'c', keys: null, alt: '', colorValueId: null }
+      const now = [...edit(sent), ready]
+      const saved = { media: [media('a', 1, { alt_text: 'Front' }), media('b', 2)] }
+      const after = afterSave(saved, now, sent)
+      assert.deepEqual(after, now)
+      assert.isFalse(sameGallery(after, saved), 'it counts as unsaved')
+    })
 
   test('T-UI-049 the gallery takes at most 12 images, uploads included', ({ assert }) => {
     assert.equal(MAX_GALLERY, 12)
