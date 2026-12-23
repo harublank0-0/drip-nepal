@@ -60,6 +60,9 @@ A running record of the audit of the whole code base that began on 2026-12-23: w
 | EA-39 | P4       | tests                 | One check of another shop's IDs could not fail                                          | Fixed    |
 | EA-40 | P4       | admin (pages)         | The admin's courier accounts page did not forbid storing it                             | Fixed    |
 | EA-41 | P4       | catalog (pages)       | A redirect that also sets the session cookie said that shared caches may keep it        | Fixed    |
+| EA-42 | P2       | orders                | A delivery whose return check failed could never be recorded                            | Fixed    |
+| EA-43 | P2       | orders (pages)        | The steps of a courier's parcel were on no timeline                                     | Fixed    |
+| EA-44 | P3       | checkout (pages)      | The order-complete page asked for the cash after the delivery                           | Fixed    |
 
 No P0 has been found. The one P1 is EA-25.
 
@@ -300,6 +303,31 @@ No P0 has been found. The one P1 is EA-25.
 - **Resolution:** `private`, as the sitemap already had for this reason. The browser still keeps the redirect for a day.
 - **Tests:** `T-CAT-005`, on both pages; it failed before.
 
+### EA-42 A delivery that waits, not one that is lost
+
+- **Files:** `app/modules/orders/jobs/process_courier_event.ts`.
+- **Root cause:** Nepal Can Move ends a returned parcel as `Delivered` too, so the job reads the parcel's detail first. When that failed on every retry, the reading was `held`. A held reading stops the replay, staff can only close it as `applied` or `ignored`, which moves no parcel, and the sweeper leaves it out. An outage of a few minutes at the wrong time left the parcel on its way for good: no return window, no cash reminder, no completed order.
+- **Reproduction:** script a `Delivered` whose detail cannot be read, and run the job's last try.
+- **Resolution:** the reading is `failed` with one alert, and the 15-minute sweeper sends the job until the detail can be read. Those runs ask once each and do not alert again. [05 §6.3](../05-order-payment-and-inventory-lifecycles.md#63-shipment-fulfillment).
+- **Tests:** `T-FUL-108` in `tests/functional/orders/courier_flow.spec.ts`; its old case expected the hold.
+- **Remaining risk:** if the courier's flag stays unreadable for good, the parcel waits and staff have no way to record the delivery until `adminRecordFulfillmentEvent` (M7) or a reviewed statement in [11 §10.15](../11-deployment-and-operations.md). See §3.
+
+### EA-43 The courier's steps on the timeline
+
+- **Files:** `app/modules/orders/actions/record_courier_step.ts` (new), `process_courier_event.ts` and `book_courier_shipment.ts` in `app/modules/orders/jobs/`, `app/modules/orders/actions/courier_bookings.ts`, `shared/ui/order_tracking.ts`, `inertia/components/seller/shop_order_view.tsx`.
+- **Root cause:** the courier path wrote `shipment_events` only, and the timelines read `order_events`. The customer and the shop saw no line for the pickup, the delivery or a failed attempt of a booked parcel.
+- **Resolution:** one `customer` row for each step applied and for the booking, in the same transaction. The row's foreign keys lock the order, so the booking job now takes the order before the shipment, as every other action does.
+- **Tests:** `T-FUL-006`, `T-FUL-108` and `T-FUL-111` in `courier_flow.spec.ts`; `T-FUL-111` in `tests/concurrency/orders/courier_races.spec.ts` holds the order while the courier answers, and fails when the shipment is locked first; `T-ORD-013` for the labels.
+- **Remaining risk:** the time of a line is when the application learned of the step, up to half an hour after the courier's own when a callback was lost.
+
+### EA-44 The order-complete page after the delivery
+
+- **Files:** `app/modules/orders/queries.ts`, `app/transformers/checkout/order_confirmation_transformer.ts`, `inertia/components/checkout/order_confirmation.tsx`.
+- **Root cause:** [EA-26](#ea-26-a-delivered-package-asked-for-its-cash) was fixed on two pages of three. This page can be opened again for as long as the order exists.
+- **Resolution:** the same two rules, `cashStillDue` and `stillArriving`.
+- **Tests:** `T-CHK-017` in `tests/functional/checkout/checkout_complete_page.spec.ts`.
+- **Remaining risk:** none known.
+
 ## 3. Work list
 
 No finding of §2 is open. What has not been read or decided yet:
@@ -308,6 +336,7 @@ No finding of §2 is open. What has not been read or decided yet:
 - **Small, left as they are:** `pickupAddressReferenced` reads `shipments` without an index (5 ms on 174,000 rows, only when a pickup address is edited); nothing in CI runs `caddy validate` on `docker/Caddyfile` (`T-OPS-033` reads its text, and it was tried by hand); the key of a lost stock adjustment is kept while the page shows the old number, also when a sale took exactly what the adjustment added.
 - **Answered:** CI runs `object_storage_s3.spec.ts`. `SENTRY_DSN` stays optional until its adapter is built ([09 §6.2](../09-code-structure-and-engineering-standards.md)).
 - **Before launch:** book one parcel on NCM's demo host through the application (EA-25), which staging can now do (EA-36), and look at the first sync of the live branch list (EA-38); the `trusted_proxies` block for Cloudflare of [11 §4.5](../11-deployment-and-operations.md) is not in `docker/Caddyfile` yet (`T-OPS-006`); a database made before the audit needs `node ace jobs:install` once.
+- **For the product owner:** how staff record a delivery that the courier's data can never confirm (EA-42), before `adminRecordFulfillmentEvent` of M7: a reviewed SQL block beside those of [11 §10.15](../11-deployment-and-operations.md), or that operation earlier.
 - **For the product owner:** [OD-62](../risks-and-open-decisions.md) (a password set by a stranger before the owner of the email confirms it) should be decided before other vendors join.
 
 ## 4. Checks after each cycle
