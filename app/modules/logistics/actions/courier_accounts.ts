@@ -483,12 +483,15 @@ async function accountShopIn(
   }
 }
 
-// The booking job's `auth_failed` (the courier's 401 or 403 only) moves an active account to `invalid`.
+// The booking job's `auth_failed` (the courier's 401 or 403 only) moves an active account to
+// `invalid`. True when it did: an account that was not active stays as it was.
 export async function markAccountInvalid(trx: TransactionClientContract, accountId: string) {
-  await trx
+  const [changed] = await trx
     .from('logistics_accounts')
     .where({ id: accountId, status: 'active' })
     .update({ status: 'invalid', version: trx.raw('version + 1'), updated_at: trx.raw('now()') })
+    .returning('id')
+  return changed !== undefined
 }
 
 async function viewIn(trx: TransactionClientContract, accountId: string): Promise<AccountView> {

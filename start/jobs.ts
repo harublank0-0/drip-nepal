@@ -65,7 +65,7 @@ export const JOB_HANDLERS: { [Q in QueueName]?: Handler<Q> } = {
   'orders.request_courier_cancellation': (payload, attempt) =>
     requestCourierCancellationJob(payload, attempt),
   'orders.process_courier_event': (payload, attempt) => processCourierEventJob(payload, attempt),
-  'orders.poll_courier_statuses': (_payload, attempt) => pollCourierStatuses(attempt.requestId),
+  'orders.poll_courier_statuses': (_payload, attempt) => pollCourierStatuses(attempt),
   'orders.sweep_courier_bookings': (_payload, attempt) => sweepCourierBookings(attempt.requestId),
   'orders.sweep_courier_events': (_payload, attempt) => sweepCourierEvents(attempt.requestId),
   // R1-S part 6e-i: the completion after the return window (05 §6.1).

@@ -6,6 +6,7 @@ import {
   markStaleClaimsUnknown,
   staleClaimShipments,
 } from '#modules/logistics/actions/booking_attempts'
+import { markAccountInvalid } from '#modules/logistics/actions/courier_accounts'
 import {
   eventKeys,
   recordCourierEvents,
@@ -22,7 +23,12 @@ import { MOVING_COURIER_STATUSES } from '#modules/orders/domain/shipment_machine
  *   of every parcel still moving, at most 100 per call (NCM's advice). Each
  *   answer is a trigger row keyed by parcel and label, so the same label
  *   polled again is the same row; a new label sends the status job, which
- *   finds what a lost callback missed.
+ *   finds what a lost callback missed. A poll that learns nothing never ends
+ *   in silence, since with lost callbacks the parcels would stand still
+ *   unseen (docs/05 §6.3): a 401 makes the account `invalid`, any other
+ *   failure is tried again by the queue, and both raise
+ *   `courier.poll_failed`; an ID the courier leaves out raises
+ *   `courier.poll_unanswered`. One account's failure stops no other's poll.
  * - `orders.sweep_courier_bookings`, every 5 minutes: a booking claim older
  *   than the call's timeout plus a margin belongs to a worker that died, so
  *   its outcome is unknown and its shipment goes to `needs_reconciliation`;
@@ -38,7 +44,10 @@ export const STALE_CLAIM_SECONDS = 300
 export const LOST_BOOKING_JOB_SECONDS = 900
 export const STALE_EVENT_SECONDS = 600
 
-export async function pollCourierStatuses(requestId: string | null) {
+type JobInfo = { retryCount: number; retryLimit: number; requestId: string | null }
+
+export async function pollCourierStatuses(job: JobInfo) {
+  const { requestId } = job
   const moving = await db
     .from('shipments')
     .whereNotNull('logistics_account_id')
@@ -53,17 +62,36 @@ export async function pollCourierStatuses(requestId: string | null) {
     ])
   }
   let triggered = 0
+  const failed: { accountId: string; code: string }[] = []
   for (const [accountId, rows] of byAccount) {
+    const unanswered: typeof moving = []
     for (let start = 0; start < rows.length; start += POLL_BATCH) {
       const batch = rows.slice(start, start + POLL_BATCH)
       const answer = await readParcelStatuses(
         accountId,
         batch.map((row) => row.external_shipment_id)
       )
-      if (!answer.ok) continue
+      if (!answer.ok) {
+        // Only a 401 says the token is bad; another try would be refused as well.
+        if (answer.error.httpStatus === 401) {
+          await jobTx(async (trx) => {
+            if (!(await markAccountInvalid(trx, accountId))) return
+            raiseAlert(
+              'courier.poll_failed',
+              { account_id: accountId, code: answer.error.code },
+              trx
+            )
+          })
+        } else {
+          failed.push({ accountId, code: answer.error.code })
+        }
+        break
+      }
+      const { statuses } = answer.value
+      unanswered.push(...batch.filter((row) => !statuses.get(row.external_shipment_id)))
       await jobTx(async (trx) => {
         for (const row of batch) {
-          const label = answer.value.statuses.get(row.external_shipment_id)
+          const label = statuses.get(row.external_shipment_id)
           if (!label) continue
           const inserted = await recordCourierEvents(trx, [
             {
@@ -93,6 +121,19 @@ export async function pollCourierStatuses(requestId: string | null) {
         }
       })
     }
+    if (unanswered.length > 0) {
+      raiseAlert('courier.poll_unanswered', {
+        account_id: accountId,
+        shipment_id: unanswered[0].id,
+        parcels: unanswered.length,
+      })
+    }
+  }
+  if (failed.length > 0 && job.retryCount < job.retryLimit) {
+    throw new Error(`courier statuses unavailable: ${failed.map(({ code }) => code).join(',')}`)
+  }
+  for (const { accountId, code } of failed) {
+    raiseAlert('courier.poll_failed', { account_id: accountId, code })
   }
   return { moving: moving.length, triggered }
 }

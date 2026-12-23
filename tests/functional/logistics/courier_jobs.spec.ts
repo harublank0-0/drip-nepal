@@ -30,7 +30,8 @@ import {
   type CourierWorld,
   type FakeCourier,
 } from '#tests/support/courier'
-import { FIRST_TRY, queued, useJobBoss } from '#tests/support/jobs'
+import { FIRST_TRY, LAST_TRY, queued, useJobBoss } from '#tests/support/jobs'
+import { captureLogs } from '#tests/support/logs'
 import { insertLocation, insertUser } from '#tests/support/schema_rows'
 
 /*
@@ -596,7 +597,7 @@ test.group('T-FUL-113 the courier sweepers and the status poll', (group) => {
       .where('id', world.shipmentId)
       .first()
     courier.script.statuses.set(externalId, 'Pickup Order Created')
-    await pollCourierStatuses(null)
+    await pollCourierStatuses(FIRST_TRY)
     courier.script.history.set(externalId, [])
     await processCourierEventJob(
       { shipment_id: world.shipmentId, shop_id: world.shopId, courier_event_id: null },
@@ -710,12 +711,12 @@ test.group('T-FUL-113 the courier sweepers and the status poll', (group) => {
       .where('id', world.shipmentId)
       .first()
     courier.script.statuses.set(externalId, 'Pickup Order Created')
-    const first = await pollCourierStatuses(null)
+    const first = await pollCourierStatuses(FIRST_TRY)
     assert.equal(first.triggered, 1)
-    const again = await pollCourierStatuses(null)
+    const again = await pollCourierStatuses(FIRST_TRY)
     assert.equal(again.triggered, 0, 'the same label again')
     courier.script.statuses.set(externalId, 'Pickup Complete')
-    const moved = await pollCourierStatuses(null)
+    const moved = await pollCourierStatuses(FIRST_TRY)
     assert.equal(moved.triggered, 1)
     const polls = await db
       .from('courier_events')
@@ -726,5 +727,119 @@ test.group('T-FUL-113 the courier sweepers and the status poll', (group) => {
       jobs.filter((job) => job.data.shipment_id === world.shipmentId),
       2
     )
+  })
+
+  // A booked parcel of a shop of its own, and so of an account of its own.
+  async function booked() {
+    const world = await requested()
+    await bookCourierShipmentJob(
+      { shipment_id: world.shipmentId, shop_id: world.shopId },
+      FIRST_TRY
+    )
+    const shipment = await db.from('shipments').where('id', world.shipmentId).first()
+    return { ...world, externalId: String(shipment.external_shipment_id) }
+  }
+
+  // The alerts a poll raised, whether it ended or threw to be tried again.
+  async function pollAlerts(job: typeof FIRST_TRY) {
+    let failure: unknown = null
+    const lines = await captureLogs(async () => {
+      try {
+        await pollCourierStatuses(job)
+      } catch (error) {
+        failure = error
+      }
+    })
+    const alerts = lines
+      .filter((line) => line.fields.event === 'alert')
+      .map(({ fields }) => ({ ...fields }))
+    return { alerts, failure }
+  }
+
+  test('T-FUL-113 a key the courier refuses makes the account invalid with one alert, and the other accounts are still read', async ({
+    assert,
+  }) => {
+    const refused = await booked()
+    const healthy = await booked()
+    courier.script.statuses.set(refused.externalId, 'Pickup Complete')
+    courier.script.statuses.set(healthy.externalId, 'Pickup Complete')
+    courier.script.statusErrors.set(refused.accountId, {
+      code: 'auth_failed',
+      httpStatus: 401,
+      fields: [],
+      retryable: false,
+    })
+    const first = await pollAlerts(FIRST_TRY)
+    assert.isNull(first.failure, 'a second try would be refused too')
+    assert.deepEqual(first.alerts, [
+      {
+        event: 'alert',
+        alert: 'courier.poll_failed',
+        account_id: refused.accountId,
+        code: 'auth_failed',
+      },
+    ])
+    assert.equal(await pick(accountRow(refused.accountId), 'status'), 'invalid')
+    assert.equal(await pick(accountRow(healthy.accountId), 'status'), 'active')
+    const read = await db.from('courier_events').where({ source: 'poll' }).select('shipment_id')
+    assert.deepEqual(
+      read.map((row) => row.shipment_id),
+      [healthy.shipmentId]
+    )
+
+    // The account says `invalid` now, so the next poll says nothing more.
+    const second = await pollAlerts(LAST_TRY)
+    assert.deepEqual(second, { alerts: [], failure: null })
+  })
+
+  test('T-FUL-113 a courier that does not answer is asked again, and raises an alert after the last try', async ({
+    assert,
+  }) => {
+    const silent = await booked()
+    const healthy = await booked()
+    courier.script.statuses.set(healthy.externalId, 'Pickup Complete')
+    courier.script.statusErrors.set(silent.accountId, {
+      code: 'timeout',
+      httpStatus: null,
+      fields: [],
+      retryable: false,
+    })
+    const first = await pollAlerts(FIRST_TRY)
+    assert.instanceOf(first.failure, Error)
+    assert.deepEqual(first.alerts, [])
+    // What the others answered is kept before the job is tried again.
+    assert.lengthOf(
+      await db.from('courier_events').where({ shipment_id: healthy.shipmentId, source: 'poll' }),
+      1
+    )
+
+    const last = await pollAlerts(LAST_TRY)
+    assert.isNull(last.failure)
+    assert.deepEqual(last.alerts, [
+      {
+        event: 'alert',
+        alert: 'courier.poll_failed',
+        account_id: silent.accountId,
+        code: 'timeout',
+      },
+    ])
+    assert.equal(await pick(accountRow(silent.accountId), 'status'), 'active')
+  })
+
+  test('T-FUL-113 a parcel the courier gives no status for raises an alert, not silence', async ({
+    assert,
+  }) => {
+    const world = await booked()
+    const { alerts, failure } = await pollAlerts(FIRST_TRY)
+    assert.isNull(failure)
+    assert.deepEqual(alerts, [
+      {
+        event: 'alert',
+        alert: 'courier.poll_unanswered',
+        account_id: world.accountId,
+        shipment_id: world.shipmentId,
+        parcels: 1,
+      },
+    ])
   })
 })
