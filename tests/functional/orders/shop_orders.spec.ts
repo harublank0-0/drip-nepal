@@ -744,6 +744,7 @@ test.group('T-ORD-016 getShopOrder', (group) => {
       ['a shop order awaiting payment', unseen.shopOrder.number],
       ['a shop order cancelled before acceptance', expired.shopOrder.number],
       ['a number of the wrong shape', 'NOT-AN-ORDER'],
+      ['a NUL, which PostgreSQL refuses', '%00'],
     ]
     for (const [label, number] of misses) {
       const response = await send(owner, 'GET', orderPath(shop.slug, number))

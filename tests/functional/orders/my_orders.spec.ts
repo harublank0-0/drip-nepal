@@ -352,6 +352,8 @@ test.group('T-ORD-015 the account orders API', (group) => {
       ['a guest order', guestOrder.number],
       ['an unknown number', 'DN-ZZZZZZZ'],
       ['a number of the wrong shape', 'NOT-AN-ORDER'],
+      ['a NUL, which PostgreSQL refuses', '%00'],
+      ['a number and a NUL', `${placed.number}%00`],
     ]
     for (const [label, number] of misses) {
       const response = await call(other.client, 'GET', pathOf(number))
