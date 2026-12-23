@@ -489,6 +489,7 @@ test.group('T-SEC-040 courier credentials never leave the adapter', (group) => {
     const audits = await db.from('audit_logs').where('shop_id', shopId)
     const answers = await db.from('idempotency_keys').where('actor_scope', ownerId)
     const jobs = await queued('logistics.verify_account')
+    for (const rows of [audits, answers, jobs]) assert.isNotEmpty(rows)
     for (const text of [
       created.text,
       settings.text,
