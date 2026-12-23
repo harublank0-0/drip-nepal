@@ -51,13 +51,13 @@ docker run --rm -w /app --entrypoint node "$IMAGE" -e "
 # A token's value, not the setting's name, which pnpm's own code holds.
 TOKEN='_authToken=[A-Za-z0-9_-]{16}|gh[pousr]_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9]{20}'
 
-# As root, who can read /root, where the build had the secret mounted. grep
-# answers 1 when it finds nothing; any other answer is a failure.
+# Every file of the image, as root. grep answers 1 when it finds nothing; any
+# other answer is a failure.
 status=0
-docker run --rm --user 0 --entrypoint grep "$IMAGE" \
-  -rlsE "$TOKEN" /root /app/.npmrc /app/package.json /app/pnpm-workspace.yaml ||
-  status=$?
-[ "$status" = "1" ] || fail "the image holds a package token, or the search for one failed ($status)"
+found=$(docker run --rm --user 0 --entrypoint sh "$IMAGE" -c '
+  grep -rlsE "$1" $(find / -mindepth 1 -maxdepth 1 -type d ! -name proc ! -name sys ! -name dev)
+' sh "$TOKEN") || status=$?
+[ "$status" = "1" ] || fail "a package token is in the image, or the search for one failed ($status): $found"
 if { docker history --no-trunc "$IMAGE"; docker inspect --format '{{json .Config}}' "$IMAGE"; } |
   grep -qE "$TOKEN"; then
   fail "the image's history or configuration holds a package token"

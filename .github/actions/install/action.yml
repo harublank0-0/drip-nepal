@@ -1,8 +1,7 @@
 # Installs the dependencies from the frozen lockfile. One of them, our own SMS client, is a private
 # package on GitHub Packages (docs/09 §10.2), so the install signs in with the run's own token. The
 # job needs `packages: read`, and the package's settings name this repository under "Manage Actions
-# access". The token is in a file of its own for this step only; pnpm ignores one in the project's
-# .npmrc.
+# access". The token is in a file of its own, for this step only: the project's .npmrc is public.
 name: Install (frozen lockfile)
 description: pnpm install --frozen-lockfile, signed in to GitHub Packages
 runs:

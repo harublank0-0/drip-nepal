@@ -9,7 +9,7 @@
 //    other than our own private package on GitHub Packages (OWN_PACKAGES below), which
 //    must have an integrity hash; on a .npmrc that holds anything but the line that
 //    names that registry, such as a token, or lacks it while the lockfile has the
-//    package; and on any git (`type: git`, `repo:`, `commit:`) or local folder
+//    package; on a registry set in pnpm-workspace.yaml, which would win over it; and on any git (`type: git`, `repo:`, `commit:`) or local folder
 //    (`type: directory`, `directory:`) resolution;
 // 2. on a components.json registry other than `@shadcnuikit` at
 //    https://shadcnuikit.com/r/{name}.json, which is allowed only once VX-13
@@ -93,6 +93,18 @@ if (npmrcLines.some((line) => line !== NPMRC_LINE)) {
 }
 if (hasOwnPackage && !npmrcLines.includes(NPMRC_LINE)) {
   problems.push(`.npmrc: the line ${NPMRC_LINE} is missing (docs/09 §10.2)`)
+}
+
+// pnpm 11 also takes registries from pnpm-workspace.yaml, before the .npmrc's. A package from one
+// can look like any other in the lockfile.
+const workspaceFile = join(root, 'pnpm-workspace.yaml')
+const workspace = existsSync(workspaceFile)
+  ? (parse(readFileSync(workspaceFile, 'utf8')) ?? {})
+  : {}
+for (const key of Object.keys(workspace).filter((name) => /registr/i.test(name))) {
+  problems.push(
+    `pnpm-workspace.yaml: ${key} is not allowed; .npmrc names the only other registry (docs/09 §10.2)`
+  )
 }
 
 // 2. components.json registries.

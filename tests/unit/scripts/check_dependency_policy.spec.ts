@@ -187,6 +187,18 @@ test.group('T-SEC-026 lockfile sources and components.json registries', () => {
         expected: 'only the line',
       },
       {
+        case: 'another registry for every package in pnpm-workspace.yaml',
+        files: { 'pnpm-workspace.yaml': 'registries:\n  default: https://evil.example/\n' },
+        expected: 'pnpm-workspace.yaml: registries is not allowed',
+      },
+      {
+        case: 'another registry for one scope in pnpm-workspace.yaml',
+        files: {
+          'pnpm-workspace.yaml': "'@harublank0-0:registry': https://evil.example/\n",
+        },
+        expected: 'pnpm-workspace.yaml: @harublank0-0:registry is not allowed',
+      },
+      {
         case: 'the @commercn registry',
         files: {
           'components.json': JSON.stringify({

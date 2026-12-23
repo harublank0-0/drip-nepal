@@ -79,8 +79,8 @@ networks:
       config:
         - subnet: 172.30.0.0/24
 
-# The sign-in for our private SMS client, for the build only (docs/09 §10.2): export NPMRC with the
-# line //npm.pkg.github.com/:_authToken=<a token that may only read packages>.
+# The sign-in for our private SMS client (docs/09 §10.2). Only a build needs it: export NPMRC with the
+# line //npm.pkg.github.com/:_authToken=<a token that may only read packages> before `--build`.
 secrets:
   npmrc:
     environment: NPMRC

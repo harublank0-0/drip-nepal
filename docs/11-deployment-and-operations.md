@@ -568,7 +568,7 @@ The build needs the secret `npmrc`, one line that signs in to GitHub Packages wi
 NPMRC="//npm.pkg.github.com/:_authToken=$PACKAGES_TOKEN" docker build --secret id=npmrc,env=NPMRC --build-arg APP_RELEASE="$(git rev-parse HEAD)" .
 ```
 
-`docker-compose.prod.yml` takes the same variable, `NPMRC`. A server that only pulls the finished image needs no such token.
+`docker-compose.prod.yml` takes the same variable, `NPMRC`, and only a build needs it. A server that only pulls the finished image needs no such token.
 
 Image checks run in CI on every image, pull requests included (`T-OPS-010`, [10 §5.1](10-testing-and-quality-gates.md#51-every-pull-request-ciyml)): the container runs as a non-root user (`docker run --rm <image> id -u` is not `0`); no file matching `.env*` exists under `/app`; the SSR bundle's manifest `public/assets/server/.vite/manifest.json` exists (`build/ssr/ssr.js` before 2026-11-20, note 115); our private SMS client loads, and no package token is in the image's files, history or configuration (since 2026-12-23); the image boots against the CI database and serves `/` with server-rendered markup (T-ARCH-002, proposed in 03).
 
