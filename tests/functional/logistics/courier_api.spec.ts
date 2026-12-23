@@ -333,6 +333,61 @@ test.group('T-SHOP-006 and T-SEC-001 on the courier operations', (group) => {
     )
   })
 
+  test('T-SHOP-115 a name is counted and stored as the database does (04 §2.8)', async ({
+    assert,
+  }) => {
+    const world = await courierWorld()
+    const browser = await signIn(world.ownerId)
+    const base = `/api/v1/seller/shops/${world.slug}`
+    const address = {
+      contact_name: 'Sita Fixture Rai',
+      contact_phone: '9812345678',
+      province_code: '3',
+      district_code: '306',
+      local_level_code: '30608',
+      ward_no: 4,
+      area_tole: 'Fixture Tole',
+    }
+    const codesOf = (response: Awaited<ReturnType<typeof send>>) =>
+      (response.body.errors as { field: string; code: string }[]).map(({ field, code }) => [
+        field,
+        code,
+      ])
+
+    // One emoji is one character to the column's CHECK and two UTF-16 units to JavaScript.
+    for (const [method, path] of [
+      ['POST', `${base}/pickup-addresses`],
+      ['PATCH', `${base}/pickup-addresses/${world.addressId}`],
+    ] as const) {
+      const refused = await send(browser, method, path, { ...address, contact_name: '😀' })
+      assert.equal(refused.status, 422, refused.text)
+      assert.deepEqual(codesOf(refused), [['contact_name', 'min_length']])
+    }
+    const account = await send(
+      browser,
+      'POST',
+      `${base}/courier-accounts`,
+      {
+        provider_code: 'ncm',
+        name: '😀',
+        environment: 'sandbox',
+        credentials: { token: NCM_TOKEN },
+        password: OWNER_PASSWORD,
+      },
+      { 'Idempotency-Key': key() }
+    )
+    assert.equal(account.status, 422, account.text)
+    assert.deepEqual(codesOf(account), [['name', 'min_length']])
+
+    // `U+0958` is stored as its two code points, as every other name is.
+    const saved = await send(browser, 'POST', `${base}/pickup-addresses`, {
+      ...address,
+      contact_name: '\u0958\u092E\u0932',
+    })
+    assert.equal(saved.status, 201, saved.text)
+    assert.equal(saved.body.data.contact_name, '\u0915\u093C\u092E\u0932')
+  })
+
   test("T-SEC-001 another shop's account, address or shop order answers 404", async ({
     assert,
   }) => {

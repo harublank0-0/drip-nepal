@@ -1,5 +1,6 @@
 import vine from '@vinejs/vine'
 import { courierCredentials } from '#validators/support/courier_credentials'
+import { nfcText } from '#validators/support/nfc_text'
 import { COURIER_LIMITS } from '#shared/constants/limits'
 import { TOTP_CODE_PATTERN } from '#shared/constants/auth'
 
@@ -24,11 +25,7 @@ export const CREATE_ACCOUNT_MEMBERS = [
 ] as const
 export const createLogisticsAccountValidator = vine.create({
   provider_code: vine.string().regex(/^[a-z][a-z0-9_]{1,31}$/),
-  name: vine
-    .string()
-    .trim()
-    .minLength(COURIER_LIMITS.accountName.min)
-    .maxLength(COURIER_LIMITS.accountName.max),
+  name: nfcText(COURIER_LIMITS.accountName),
   environment: vine.enum(['sandbox', 'production'] as const),
   external_account_ref: vine
     .string()
