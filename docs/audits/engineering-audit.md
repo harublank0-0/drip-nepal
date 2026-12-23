@@ -90,6 +90,8 @@ A running record of the audit of the whole code base that began on 2026-12-23: w
 | EA-69 | P4       | logistics              | A pickup contact or courier account named with one emoji answered 500, and these names were not normalised                       | Fixed         |
 | EA-70 | P4       | docs                   | The first-deploy check expected 14 settings where the seeder writes 22                                                           | Fixed         |
 | EA-71 | P3       | checkout               | An account order whose cash was recorded as not collected counts against the customer's three open COD orders for good           | Decision      |
+| EA-72 | P2       | seller products        | With a product open on two devices, saving one part could put back an old price, text or photo set, or remove a size             | Fixed         |
+| EA-73 | P4       | docs                   | The first deploy asked for steps in an order that could not work, and three places counted on a settings page that is not built  | Fixed         |
 
 No P0 has been found. The one P1 is EA-25.
 
@@ -522,6 +524,22 @@ No P0 has been found. The one P1 is EA-25.
 - **Why it waits:** 01 AC-FR-CHK-007-2 and 00 A-60 say so on purpose, and `T-CHK-007` and `T-CHK-013` test it. The correction `not_collected` to `collected` (05 §6.5) is a staff operation of a later part.
 - **Recommended:** count an account's orders as the phone's are counted, or keep the rule for uncollected cash alone, as a brake on customers who don't pay.
 
+### EA-72 A product open on two devices
+
+- **Files:** `product_variants_form.tsx`, `product_details_form.tsx` and `product_photos_form.tsx` in `inertia/components/seller/`; `shared/ui/section_step.ts` (new).
+- **Root cause:** details, variants and photos are three forms on one product version. Each sent the newest version the page knew with values taken from an older product. The first save that met another device's change answered 412 and asked; the page then held the new version, so the next part went out without a question. A form whose fields were only visited did not take the newer values either, since the form library keeps a touched form as it is.
+- **Reproduction:** in Chromium on the build: a weight typed here, a price changed on the other device, the title saved here with "Keep my changes", then "Save variants": the old price was back, with no question (08 §7.1: "Nothing is overwritten silently."). The same with a description, after saving the variants first.
+- **Resolution:** a form keeps the product its values came from and sends that version. It moves to a newer one only while its own part is the same in both, and starts again from it while nothing in it was changed. The same rule replaces the merge after the reload that follows a save.
+- **Tests:** `T-UI-092`; ten planted faults, all caught; the browser steps pass after the fix, and saving one part after the other still raises no question.
+- **Remaining risk:** "Keep my changes" sends the whole set of variants or photos, as 08 §7.1 says; the panel names what the other device changed. The shop's settings and shipping forms keep the older merge: each is the only form of its record on its page, so it matters only for a value typed in the moment between a save and the reload after it.
+
+### EA-73 The first deploy in order
+
+- **Files:** 09 §9.3; 11 §2.5, §5.6, §5.9, §10.1 and §14.7; 07 §6.3.
+- **Root cause:** the checkout switch came after steps that need the public hostname, and before that hostname in the other document; EA-68 had corrected the runbook of the switch, but not the on-call rules and the incident checklist that lean on it.
+- **Resolution:** documents only: deploy, switch off, DNS, checks, first administrator. The rule on statements by hand names the settings that the first deploy fills.
+- **Remaining risk:** `psql-migrator` is a sketch in 11 §10.1 and has to be on the host before the first deploy. Until the settings page exists (EA-68), only a developer with host access can turn checkout off.
+
 ## 3. Work list
 
 Open in §2: EA-48, EA-55, EA-63 and EA-71, which wait for a decision, and EA-68, the settings page, which go-live builds. What has not been read or decided yet:
@@ -554,6 +572,7 @@ Open in §2: EA-48, EA-55, EA-63 and EA-71, which wait for a decision, and EA-68
 | 7     | 2026-12-24 | 6,713 tests, 0 failed; everything else passes, the largest storefront page is 215 KB of 250 KB; nine storefront pages of the build start without an error in Chromium     |
 | 8     | 2026-12-24 | 6,737 tests, 0 failed; everything else passes, the largest storefront page is 215 KB of 250 KB; nine storefront pages start without an error                              |
 | 9     | 2026-12-24 | 6,740 tests, 0 failed; everything else passes, the largest storefront page is 215 KB of 250 KB                                                                            |
+| 10    | 2026-12-24 | 6,741 tests, 0 failed; everything else passes, the largest storefront page is 215 KB of 250 KB; nine storefront pages start without an error                              |
 
 ## 5. How to resume
 
