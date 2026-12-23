@@ -31,7 +31,7 @@ export const encryptsHistory = (path: string) =>
 /*
  * The pages that show the signed-in account's email: the dashboards' "Signed in as …", and the
  * two auth pages that name it. Only they carry it in the shared `user` prop (docs/09 §4.2); a
- * storefront page is not `no-store`, so it holds no personal data (docs/07 §5.2).
+ * storefront page is not `no-store`, so it holds no personal data (docs/07 §3.11).
  */
 export const ACCOUNT_EMAIL_SURFACES = ['/seller', '/admin', '/mfa', '/verify-email'] as const
 

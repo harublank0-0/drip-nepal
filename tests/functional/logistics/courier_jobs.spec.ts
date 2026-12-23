@@ -760,7 +760,12 @@ test.group('T-FUL-113 the courier sweepers and the status poll', (group) => {
     assert,
   }) => {
     const world = await booked()
-    const at = (hour: number) => new Date(Date.UTC(2026, 10, 20, hour))
+    const reading = (rawStatus: string, hour: number) => ({
+      externalShipmentId: world.externalId,
+      rawEvent: null,
+      rawStatus,
+      occurredAt: new Date(Date.UTC(2026, 10, 20, hour)),
+    })
     const poll = async (rereadSeconds?: number) => {
       const { triggered } = await pollCourierStatuses(FIRST_TRY, rereadSeconds)
       return triggered
@@ -783,22 +788,22 @@ test.group('T-FUL-113 the courier sweepers and the status poll', (group) => {
     assert.equal(await status(), 'booked')
     assert.equal(await poll(), 0, 'read a moment ago')
     assert.equal(await poll(OLD), 1)
-    const pickup = { rawStatus: 'Pickup Complete', occurredAt: at(4) }
+    const pickup = reading('Pickup Complete', 4)
     courier.script.history.set(world.externalId, [pickup])
     await read()
     assert.equal(await status(), 'shipped')
     assert.equal(await poll(OLD), 0, 'the latest reading says the same')
 
     // The parcel goes back to the branch and out again: the label came back.
-    const first = { rawStatus: 'Sent for Delivery', occurredAt: at(5) }
-    const back = { rawStatus: 'Arrived at KATHMANDU', occurredAt: at(6) }
+    const first = reading('Sent for Delivery', 5)
+    const back = reading('Arrived at KATHMANDU', 6)
     courier.script.statuses.set(world.externalId, 'Sent for Delivery')
     courier.script.history.set(world.externalId, [pickup, first, back])
     assert.equal(await poll(OLD), 1)
     await read()
     assert.equal(await status(), 'out_for_delivery')
     assert.equal(await poll(OLD), 1)
-    const second = { rawStatus: 'Sent for Delivery', occurredAt: at(8) }
+    const second = reading('Sent for Delivery', 8)
     courier.script.history.set(world.externalId, [pickup, first, back, second])
     await read()
     assert.equal(await poll(OLD), 0)
