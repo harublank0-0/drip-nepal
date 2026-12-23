@@ -1,4 +1,6 @@
+import { readFile } from 'node:fs/promises'
 import { test } from '@japa/runner'
+import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import { encryptField } from '#modules/platform/crypto/field_encrypter'
 import { bookCourierShipment } from '#modules/orders/actions/book_courier_shipment'
@@ -1006,6 +1008,54 @@ test.group('T-FUL-108 replay, the return check and holds', (group) => {
       'shipped',
       'the replay continued'
     )
+  })
+
+  test('T-FUL-108 a held reading staff put back is read again, and the parcel moves (11 §10.21)', async ({
+    assert,
+  }) => {
+    const { world, externalId } = await bookedWorld(courier)
+    const pickup = reading(externalId, 'Pickup Complete', 20)
+    courier.script.history.set(externalId, [pickup])
+    await deliverCallback(world, externalId, 'pickup_completed')
+    await processLatest(world)
+    await db
+      .from('payments')
+      .where('id', world.paymentId)
+      .update({ status: 'collected', captured_minor: 110000, captured_at: db.raw('now()') })
+    courier.script.history.set(externalId, [pickup, reading(externalId, 'Order Marked Return', 10)])
+    await deliverCallback(world, externalId, 'order_marked_rtv')
+    assert.equal(await processLatest(world), 'held')
+
+    // The cause first: the cash was recorded by mistake (11 §10.15 B1).
+    await db
+      .from('payments')
+      .where('id', world.paymentId)
+      .update({ status: 'awaiting_collection', captured_minor: 0, captured_at: null })
+    // Then the statement of 11 §10.21, as the runbook has it.
+    const runbook = await readFile(app.makePath('docs/11-deployment-and-operations.md'), 'utf8')
+    const statement = /^UPDATE courier_events SET processing_status = 'pending'[^;]+;/m.exec(
+      runbook
+    )
+    assert.isNotNull(statement)
+    const held = await db
+      .from('courier_events')
+      .where({ shipment_id: world.shipmentId, processing_status: 'held' })
+      .firstOrFail()
+    const put = await db.rawQuery(statement![0].replace('<courier_event_id>', held.id))
+    assert.equal(put.rowCount, 1)
+
+    // The sweeper sends the shipment's job for it, and the parcel is on its way back.
+    const sentFor = async () => {
+      const jobs = await queued<{ shipment_id: string }>('orders.process_courier_event')
+      return jobs.filter((job) => job.data.shipment_id === world.shipmentId).length
+    }
+    const before = await sentFor()
+    await sweepCourierEvents(null, -1)
+    assert.equal(await sentFor(), before + 1)
+    await processLatest(world)
+    const row = await db.from('courier_events').where('id', held.id).firstOrFail()
+    assert.deepEqual([row.processing_status, row.hold_reason], ['applied', null])
+    assert.equal(await pick(shipment(world.shipmentId), 'status'), 'returning')
   })
 
   test('T-FUL-006 an update for a terminal shop order goes to the inbox', async ({ assert }) => {

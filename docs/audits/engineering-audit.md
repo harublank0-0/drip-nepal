@@ -17,57 +17,63 @@ A running record of the audit of the whole code base that began on 2026-12-23: w
 
 ## 2. Findings
 
-| ID    | Priority | Module                | Finding                                                                                 | Status   |
-| ----- | -------- | --------------------- | --------------------------------------------------------------------------------------- | -------- |
-| EA-01 | P2       | platform, identity    | A request still running at sign-out brought the session back                            | Fixed    |
-| EA-02 | P2       | orders, logistics     | The courier status poll failed in silence                                               | Fixed    |
-| EA-03 | P2       | frontend              | A form, map or dialog that did not load left the whole page blank                       | Fixed    |
-| EA-04 | P2       | platform (requests)   | Text that PostgreSQL cannot store, or a body nested too deep, was a 500                 | Fixed    |
-| EA-05 | P3       | orders (routes)       | A NUL in an order number in the path was a 500                                          | Fixed    |
-| EA-06 | P3       | messaging             | A chat link that looks like the shop's own site could open another site                 | Fixed    |
-| EA-07 | P3       | configuration         | Production could start without the proxies it trusts                                    | Fixed    |
-| EA-08 | P3       | dependencies          | Two open advisories in development tools                                                | Fixed    |
-| EA-09 | P3       | orders, logistics     | A courier label that repeats on a later day starts no new read                          | Fixed    |
-| EA-10 | P4       | logistics             | A late 401 can mark an account invalid just after its key was replaced                  | Accepted |
-| EA-11 | P4       | HTTP surface          | Storefront pages of a signed-in user carry the name and email, unencrypted              | Fixed    |
-| EA-12 | P4       | operations            | The proxy's error log may hold the courier callback URL with its secret                 | Fixed    |
-| EA-13 | P4       | orders                | The COD amount mismatch message gives the amount in paisa                               | Fixed    |
-| EA-14 | P4       | identity              | A lint suppression whose reason no longer holds                                         | Fixed    |
-| EA-15 | P4       | frontend              | At 320 px the seller header's "Sign out" is cut off at the right edge                   | Fixed    |
-| EA-16 | P2       | platform              | The hourly purge of idempotency keys was specified and never built                      | Fixed    |
-| EA-17 | P2       | frontend              | After a deploy an open page saved changes and went on showing the old values            | Fixed    |
-| EA-18 | P2       | frontend (checkout)   | "Placing order…" stayed for good when the page after a placed order did not open        | Fixed    |
-| EA-19 | P2       | frontend (seller)     | What was typed during a save was wiped when the answer came                             | Fixed    |
-| EA-20 | P2       | frontend (API client) | The HTTP library repeated a failed PUT or DELETE by itself                              | Fixed    |
-| EA-21 | P3       | frontend (stock)      | A stock adjustment could be made twice after a lost answer                              | Fixed    |
-| EA-22 | P3       | frontend (cart)       | A guest's first press in the cart failed after 2 idle hours                             | Fixed    |
-| EA-23 | P3       | frontend              | Three failures were not said, or not where the person looks                             | Fixed    |
-| EA-24 | P4       | frontend              | Focus lost in three places, an address kept after account deletion, a wrong cash label  | Fixed    |
-| EA-25 | P1       | logistics             | Nepal Can Move was sent the customer's phone in a form its document does not have       | Fixed    |
-| EA-26 | P2       | orders (pages)        | A delivered package still asked the customer for its cash                               | Fixed    |
-| EA-27 | P2       | operations (docs)     | A deploy by the documented env files would have stopped before the migrations           | Fixed    |
-| EA-28 | P2       | frontend (seller)     | A save could keep half of a choice, or be refused for a size deleted by the save before | Fixed    |
-| EA-29 | P2       | frontend (stock)      | A second stock adjustment of the same size could be taken for the first one             | Fixed    |
-| EA-30 | P3       | identity              | EA-01 left one way for an ended session to be written back                              | Fixed    |
-| EA-31 | P3       | orders                | A failed pickup was recorded on another line of the courier's history                   | Fixed    |
-| EA-32 | P3       | orders                | The poll said nothing of a suspended account's refused key, and repeated a lost parcel  | Fixed    |
-| EA-33 | P4       | frontend              | The new-version notice flashed on leaving, and the cart's dialog showed an old message  | Fixed    |
-| EA-34 | P2       | tests                 | Rules registered in docs/10 had no test: permissions, tenancy, contract, order records  | Fixed    |
-| EA-35 | P2       | operations (docs)     | The list of production variables left out ones that boot or the courier needs           | Fixed    |
-| EA-36 | P2       | logistics             | Staging refused Nepal Can Move's demo accounts, so no parcel could be rehearsed there   | Fixed    |
-| EA-37 | P3       | orders                | EA-02's alert would fire for ordinary parcels that wait for their pickup                | Fixed    |
-| EA-38 | P3       | logistics             | One odd or repeated value in the courier's branch list stopped the whole sync           | Fixed    |
-| EA-39 | P4       | tests                 | One check of another shop's IDs could not fail                                          | Fixed    |
-| EA-40 | P4       | admin (pages)         | The admin's courier accounts page did not forbid storing it                             | Fixed    |
-| EA-41 | P4       | catalog (pages)       | A redirect that also sets the session cookie said that shared caches may keep it        | Fixed    |
-| EA-42 | P2       | orders                | A delivery whose return check failed could never be recorded                            | Fixed    |
-| EA-43 | P2       | orders (pages)        | The steps of a courier's parcel were on no timeline                                     | Fixed    |
-| EA-44 | P3       | checkout (pages)      | The order-complete page asked for the cash after the delivery                           | Fixed    |
-| EA-45 | P2       | catalog (seller)      | A stocked product without options could not be sold again after "Archive" and "Restore" | Fixed    |
-| EA-46 | P2       | catalog (pages)       | The product page listed delivery to zones the shop does not deliver to                  | Fixed    |
-| EA-47 | P2       | catalog (pages)       | The product page gave the fallback fee as the delivery fee                              | Fixed    |
-| EA-48 | P4       | notifications         | A "New order" email held back by an outage is sent after the cancellation               | Decision |
-| EA-49 | P4       | orders                | One pickup without stock raised its alert 96 times a day                                | Fixed    |
+| ID    | Priority | Module                | Finding                                                                                              | Status   |
+| ----- | -------- | --------------------- | ---------------------------------------------------------------------------------------------------- | -------- |
+| EA-01 | P2       | platform, identity    | A request still running at sign-out brought the session back                                         | Fixed    |
+| EA-02 | P2       | orders, logistics     | The courier status poll failed in silence                                                            | Fixed    |
+| EA-03 | P2       | frontend              | A form, map or dialog that did not load left the whole page blank                                    | Fixed    |
+| EA-04 | P2       | platform (requests)   | Text that PostgreSQL cannot store, or a body nested too deep, was a 500                              | Fixed    |
+| EA-05 | P3       | orders (routes)       | A NUL in an order number in the path was a 500                                                       | Fixed    |
+| EA-06 | P3       | messaging             | A chat link that looks like the shop's own site could open another site                              | Fixed    |
+| EA-07 | P3       | configuration         | Production could start without the proxies it trusts                                                 | Fixed    |
+| EA-08 | P3       | dependencies          | Two open advisories in development tools                                                             | Fixed    |
+| EA-09 | P3       | orders, logistics     | A courier label that repeats on a later day starts no new read                                       | Fixed    |
+| EA-10 | P4       | logistics             | A late 401 can mark an account invalid just after its key was replaced                               | Accepted |
+| EA-11 | P4       | HTTP surface          | Storefront pages of a signed-in user carry the name and email, unencrypted                           | Fixed    |
+| EA-12 | P4       | operations            | The proxy's error log may hold the courier callback URL with its secret                              | Fixed    |
+| EA-13 | P4       | orders                | The COD amount mismatch message gives the amount in paisa                                            | Fixed    |
+| EA-14 | P4       | identity              | A lint suppression whose reason no longer holds                                                      | Fixed    |
+| EA-15 | P4       | frontend              | At 320 px the seller header's "Sign out" is cut off at the right edge                                | Fixed    |
+| EA-16 | P2       | platform              | The hourly purge of idempotency keys was specified and never built                                   | Fixed    |
+| EA-17 | P2       | frontend              | After a deploy an open page saved changes and went on showing the old values                         | Fixed    |
+| EA-18 | P2       | frontend (checkout)   | "Placing order…" stayed for good when the page after a placed order did not open                     | Fixed    |
+| EA-19 | P2       | frontend (seller)     | What was typed during a save was wiped when the answer came                                          | Fixed    |
+| EA-20 | P2       | frontend (API client) | The HTTP library repeated a failed PUT or DELETE by itself                                           | Fixed    |
+| EA-21 | P3       | frontend (stock)      | A stock adjustment could be made twice after a lost answer                                           | Fixed    |
+| EA-22 | P3       | frontend (cart)       | A guest's first press in the cart failed after 2 idle hours                                          | Fixed    |
+| EA-23 | P3       | frontend              | Three failures were not said, or not where the person looks                                          | Fixed    |
+| EA-24 | P4       | frontend              | Focus lost in three places, an address kept after account deletion, a wrong cash label               | Fixed    |
+| EA-25 | P1       | logistics             | Nepal Can Move was sent the customer's phone in a form its document does not have                    | Fixed    |
+| EA-26 | P2       | orders (pages)        | A delivered package still asked the customer for its cash                                            | Fixed    |
+| EA-27 | P2       | operations (docs)     | A deploy by the documented env files would have stopped before the migrations                        | Fixed    |
+| EA-28 | P2       | frontend (seller)     | A save could keep half of a choice, or be refused for a size deleted by the save before              | Fixed    |
+| EA-29 | P2       | frontend (stock)      | A second stock adjustment of the same size could be taken for the first one                          | Fixed    |
+| EA-30 | P3       | identity              | EA-01 left one way for an ended session to be written back                                           | Fixed    |
+| EA-31 | P3       | orders                | A failed pickup was recorded on another line of the courier's history                                | Fixed    |
+| EA-32 | P3       | orders                | The poll said nothing of a suspended account's refused key, and repeated a lost parcel               | Fixed    |
+| EA-33 | P4       | frontend              | The new-version notice flashed on leaving, and the cart's dialog showed an old message               | Fixed    |
+| EA-34 | P2       | tests                 | Rules registered in docs/10 had no test: permissions, tenancy, contract, order records               | Fixed    |
+| EA-35 | P2       | operations (docs)     | The list of production variables left out ones that boot or the courier needs                        | Fixed    |
+| EA-36 | P2       | logistics             | Staging refused Nepal Can Move's demo accounts, so no parcel could be rehearsed there                | Fixed    |
+| EA-37 | P3       | orders                | EA-02's alert would fire for ordinary parcels that wait for their pickup                             | Fixed    |
+| EA-38 | P3       | logistics             | One odd or repeated value in the courier's branch list stopped the whole sync                        | Fixed    |
+| EA-39 | P4       | tests                 | One check of another shop's IDs could not fail                                                       | Fixed    |
+| EA-40 | P4       | admin (pages)         | The admin's courier accounts page did not forbid storing it                                          | Fixed    |
+| EA-41 | P4       | catalog (pages)       | A redirect that also sets the session cookie said that shared caches may keep it                     | Fixed    |
+| EA-42 | P2       | orders                | A delivery whose return check failed could never be recorded                                         | Fixed    |
+| EA-43 | P2       | orders (pages)        | The steps of a courier's parcel were on no timeline                                                  | Fixed    |
+| EA-44 | P3       | checkout (pages)      | The order-complete page asked for the cash after the delivery                                        | Fixed    |
+| EA-45 | P2       | catalog (seller)      | A stocked product without options could not be sold again after "Archive" and "Restore"              | Fixed    |
+| EA-46 | P2       | catalog (pages)       | The product page listed delivery to zones the shop does not deliver to                               | Fixed    |
+| EA-47 | P2       | catalog (pages)       | The product page gave the fallback fee as the delivery fee                                           | Fixed    |
+| EA-48 | P4       | notifications         | A "New order" email held back by an outage is sent after the cancellation                            | Decision |
+| EA-49 | P4       | orders                | One pickup without stock raised its alert 96 times a day                                             | Fixed    |
+| EA-50 | P2       | checkout (pages)      | A saved address deleted meanwhile locked checkout in that tab for up to 72 hours                     | Fixed    |
+| EA-51 | P2       | orders (operations)   | A held courier update could only be closed, so its parcel could never go on                          | Fixed    |
+| EA-52 | P3       | frontend              | After 2 idle hours a guest's forms were refused, and a cancel with the right number was called wrong | Fixed    |
+| EA-53 | P3       | frontend (accounts)   | A sign-up or new password whose next page did not open looked as if nothing had happened             | Fixed    |
+| EA-54 | P4       | frontend (accounts)   | A phone number typed while the profile was saved was wiped                                           | Fixed    |
+| EA-55 | P2       | catalog (seller)      | A draft that was stocked before its sizes were chosen can be neither published nor archived          | Decision |
 
 No P0 has been found. The one P1 is EA-25.
 
@@ -366,16 +372,59 @@ No P0 has been found. The one P1 is EA-25.
 - **Tests:** `T-FUL-006` in `courier_flow.spec.ts`.
 - **Remaining risk:** none known.
 
+### EA-50 A saved address that is gone
+
+- **Files:** `shared/ui/checkout_review.ts`, `inertia/components/checkout/checkout_screen.tsx`.
+- **Root cause:** `placeOrder` answers 404 when the saved address was deleted, for instance in another tab. The page had no case for it, took it for an unknown outcome and kept the order's key as sent. Each "Try again" was the same 404, and a reload showed the same panel, until the 72 hours of the key were over.
+- **Reproduction:** `placeOutcomeOf` for 404 `NOT_FOUND` on a signed-in page gives `unknown`, and `intentActionFor` keeps the intent.
+- **Resolution:** the answer comes after the look-up of the key's stored answer, in a transaction that rolls back, so it proves that no order was placed. The key is dropped, the addresses are read again and the customer chooses one. [08 §11.4](../08-ui-ux-and-design-system.md#114-checkout-recovery-without-duplicate-orders).
+- **Tests:** `T-UI-017` in `tests/unit/checkout/checkout_review.spec.ts`; `T-CHK-005` already proves that a retry of a placed order answers the stored 201 after its address was deleted.
+- **Remaining risk:** none known.
+
+### EA-51 A held courier update
+
+- **Files:** `docs/11-deployment-and-operations.md` §10.21; no code.
+- **Root cause:** closing a held reading moves no parcel, the operation that would is scheduled for M7, and no runbook said what to do until then. EA-42 was one case of this; a pickup under a label we don't know, or a return after cash recorded by mistake, were others. The labels of Nepal Can Move are not confirmed (VX-16), so the first is likely.
+- **Reproduction:** hold a reading, put its cause right and close it: the parcel stays where it was.
+- **Resolution:** a runbook with the cause to put right for each reason, and a reviewed statement that puts the reading back, so that the job applies it.
+- **Tests:** `T-FUL-108` in `courier_flow.spec.ts` takes the statement from the runbook and runs it.
+- **Remaining risk:** a step that the courier's history leaves out altogether (`not_allowed`) still has no way on before M7.
+
+### EA-52 A guest's page left open
+
+- **Files:** `inertia/lib/guest_session.ts`, the forms for sign in, sign up, a reset link and an order's lookup, `inertia/components/track/cancel_dialog.tsx`.
+- **Root cause:** EA-22 gave the fresh token of [07 §3.3](../07-security-threat-model-and-permissions.md) to the cart only. A signed-out form left open for 2 hours said "Reload the page", which loses what was typed. "Cancel order" was worse: the second press had a token, but its new session lists no order, so the page said that the right number was wrong.
+- **Resolution:** the forms send once more with a fresh token; the cancel looks the order up again with the number typed, then goes out once more with the same key.
+- **Tests:** `T-ORD-114` in `customer_cancel.spec.ts` (the session deleted between the two), `T-UI-089`.
+- **Remaining risk:** the pages themselves are tested by their source, since there is no browser suite.
+
+### EA-53 and EA-54 The account's forms
+
+- **Files:** `sign_up_form.tsx`, `reset_password_panel.tsx`, `profile_form.tsx`.
+- **Root cause:** the page after a sign-up or a new password is loaded in the browser, and when its file does not come nothing is said: a second press called the reset link expired, although the password was changed (EA-53). The profile emptied its phone field after every save, whatever it held by then (EA-54).
+- **Resolution:** the form says that it is done and is not sent again; the phone is emptied only when it is the one that was saved. [08 §8.4](../08-ui-ux-and-design-system.md#84-offline-and-slow-network), [§7.1](../08-ui-ux-and-design-system.md#71-forms).
+- **Tests:** `T-UI-085` and `T-UI-086` in `lost_answers.spec.ts`.
+- **Remaining risk:** none known.
+
+### EA-55 Not changed: a draft that was stocked too early
+
+- **Files:** `app/modules/catalog/actions/product_variants.ts`, `product_status.ts`.
+- **What happens:** a new product is a draft with one variant, which the stock page lists. If the seller counts its stock before choosing its sizes, the sizes can never be added, and a category that needs a size refuses to publish it. A draft cannot be archived either, so it stays in the list for good. The seller has to make the product again; no stock, order or money is wrong.
+- **Why it stays:** both halves are written rules: options are fixed by the first stock movement ([04a §7.8](../04a-data-dictionary-tables.md#78-product_option_axes)), and only a product that was live can be archived ([01 AC-FR-CAT-007-2](../01-product-requirements.md), [05 §6.10](../05-order-payment-and-inventory-lifecycles.md#610-product-and-shop-lifecycles-summary)). Only the message was put right: it told the seller to archive the draft.
+- **Decision for the product owner:** let a draft be archived too (recommended: one more move, no data at risk). Letting a product without options gain some after it was stocked would also save the typing, but changes a rule that protects stock and orders.
+
 ## 3. Work list
 
-No finding of §2 is open but EA-48, which waits for a decision. What has not been read or decided yet:
+No finding of §2 is open but EA-48 and EA-55, which wait for a decision. What has not been read or decided yet:
 
 - **Query plans (2026-12-24):** measured on a throwaway database with 200,000 orders, 174,000 parcels, 120,000 variants, 600,000 stock movements and 32,000 listed products, with `auto_explain` over the real pages and jobs. Every seller page answered in under 50 ms and every storefront page in under 100 ms; the slowest statement took 49 ms (a search in 30,000 products of one shop). No index is missing.
 - **Small, left as they are:** `pickupAddressReferenced` reads `shipments` without an index (5 ms on 174,000 rows, only when a pickup address is edited); nothing in CI runs `caddy validate` on `docker/Caddyfile` (`T-OPS-033` reads its text, and it was tried by hand); the key of a lost stock adjustment is kept while the page shows the old number, also when a sale took exactly what the adjustment added.
 - **Small, found in cycle 6 and left:** a parcel step's email that is sent late is dropped after a cancellation but not after a later step, unlike the texts; with the variant editor open in two tabs, a size deleted in one makes "Keep my changes" in the other answer 404, and only "Discard" gets out of it.
 - **Answered:** CI runs `object_storage_s3.spec.ts`. `SENTRY_DSN` stays optional until its adapter is built ([09 §6.2](../09-code-structure-and-engineering-standards.md)).
 - **Before launch:** book one parcel on NCM's demo host through the application (EA-25), which staging can now do (EA-36), and look at the first sync of the live branch list (EA-38); the `trusted_proxies` block for Cloudflare of [11 §4.5](../11-deployment-and-operations.md) is not in `docker/Caddyfile` yet (`T-OPS-006`); a database made before the audit needs `node ace jobs:install` once.
+- **Before launch, operations:** a booking whose outcome is unknown, and a held courier update that is only to be closed, are settled by staff operations whose admin pages are paused until after launch ([12 §5.6](../12-roadmap-and-backlog.md)), and [11 §10](../11-deployment-and-operations.md) does not say how the owner calls them. Until one is settled, the shop's reject and the customer's cancel are refused.
 - **For the product owner:** how staff record a delivery that the courier's data can never confirm (EA-42), before `adminRecordFulfillmentEvent` of M7: a reviewed SQL block beside those of [11 §10.15](../11-deployment-and-operations.md), or that operation earlier.
+- **For the product owner:** whether a draft can be archived (EA-55).
 - **For the product owner:** whether an order's first emails are dropped once the order has ended (EA-48).
 - **For the product owner:** [OD-62](../risks-and-open-decisions.md) (a password set by a stranger before the owner of the email confirms it) should be decided before other vendors join.
 
