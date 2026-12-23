@@ -93,11 +93,14 @@ async function allAnswered(
   }
 }
 
-// Until `count` connections wait for a lock (at most 10 s). `pg_locks` shows every role's.
+// Until `count` connections to this database wait for a lock (at most 10 s). `pg_locks` shows every
+// role's, and every database's of the server, where another test run may be waiting too.
 async function poolWaits(holder: TransactionClientContract, count: number) {
   for (let tries = 0; tries < 100; tries++) {
     const result = await holder.rawQuery(
-      'SELECT count(DISTINCT pid)::int AS waiting FROM pg_locks WHERE NOT granted'
+      `SELECT count(DISTINCT pid)::int AS waiting
+         FROM pg_locks JOIN pg_stat_activity USING (pid)
+        WHERE NOT granted AND datname = current_database()`
     )
     if (result.rows[0].waiting >= count) return
     await new Promise((resolve) => setTimeout(resolve, 100))
