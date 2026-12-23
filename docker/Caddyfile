@@ -1,5 +1,19 @@
 # Caddy gets and renews the TLS certificate for $DOMAIN automatically.
 # Point the domain's A record at the server before the first start.
+{
+	# An upstream that does not answer, as during a deploy, is logged with the whole request: its
+	# URL may hold the token of an emailed link or the secret of a courier's callback, and its
+	# address is a visitor's. The app's own access log has the route and none of these (docs/09 §7).
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request delete
+			}
+		}
+	}
+}
+
 {$DOMAIN} {
 	encode zstd gzip
 	header {
