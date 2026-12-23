@@ -44,9 +44,14 @@ export {
   type ContactWindowCheck,
 } from '#modules/orders/domain/contact_window'
 
-// What the "order placed" text needs, the recipient's number among it: the reader that
-// may decrypt it lives in internal/ (07 §5.5).
-export { orderText, type OrderText } from '#modules/orders/internal/order_text'
+// What the order texts need, the recipient's number among it: the reader that may
+// decrypt it lives in internal/ (07 §5.5).
+export {
+  orderText,
+  parcelText,
+  type OrderText,
+  type ParcelText,
+} from '#modules/orders/internal/order_text'
 
 // The values of `shop_orders.status`, the `status` filter of `listShopOrders` (06 §6.3).
 export { SHOP_ORDER_STATUSES } from '#modules/orders/domain/shop_order_status'

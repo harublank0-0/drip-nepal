@@ -8,6 +8,7 @@ import {
   orderRecipient,
   shipmentEventEmail,
   orderText,
+  parcelText,
   shopOrderCustomer,
   shopOrderRecipient,
 } from '#modules/orders/queries'
@@ -22,7 +23,9 @@ import {
 } from '#modules/notifications/domain/email_templates'
 import {
   ORDER_PLACED_TEXT_TEMPLATE,
-  orderTooOldToText,
+  SHIPPED_TEXT_TEMPLATE,
+  shipmentTextOf,
+  tooOldToText,
 } from '#modules/notifications/domain/order_text_rules'
 import type {
   AccountNotice,
@@ -41,6 +44,7 @@ import type {
   ShopOrderCancellationDeclined,
   ShopOrderPlaced,
   ShopOrderRejected,
+  TextEvent,
   UserTokenIssued,
 } from '#modules/notifications/events'
 
@@ -151,6 +155,14 @@ import type {
  *   `shipment_events` row (`shipmentTemplateOf`), the event ID is that row's ID, the
  *   recipient the order's customer as above. A row of a step with no email gives no row
  *   (`no_template`).
+ * - The text of `shipment.updated` (01 FR-NOT-004), after the email and in a
+ *   transaction of its own, as for `order.placed` and whatever became of the
+ *   email, only while `order_sms_enabled` is on. The template follows from the
+ *   row (`shipmentTextOf`): `shipment.shipped.sms`, keyed by the shipment, so
+ *   one parcel is said to be on its way once, and `shipment.delivery_failed.sms`,
+ *   keyed by the row, so each failed attempt has its own. No row for a phone
+ *   that is gone (`no_address`) or a step recorded more than 2 hours ago
+ *   (`too_late`).
  * An order or shop order that does not exist gets no row, with a warning, as a
  * missing token does. Log lines carry IDs only, never the address or its hash
  * (docs/09 §7.2).
@@ -499,6 +511,42 @@ async function queueSend(
 }
 
 /*
+ * One text's row and its `notifications.send_sms` job; null when a row of the
+ * same key was made meanwhile. `causationId` is the event's ID (docs/03 §10.8).
+ */
+async function queueText(
+  trx: TransactionClientContract,
+  text: { dedupeKey: string; template: string; userId: string | null; phoneE164: string },
+  event: TextEvent,
+  causationId: string,
+  requestId: string | null
+): Promise<string | null> {
+  const inserted = (await trx
+    .table('notification_deliveries')
+    .insert({
+      dedupe_key: text.dedupeKey,
+      channel: 'sms',
+      template: text.template,
+      recipient_user_id: text.userId,
+      to_address_hash: keyedHash(hmacKeys.notifyAddress.release(), text.phoneE164),
+    })
+    .onConflict('dedupe_key')
+    .ignore()
+    .returning('id')) as { id: string }[]
+  if (!inserted[0]) return null
+
+  const jobId = await sendJob(trx, 'notifications.send_sms', {
+    ...event,
+    delivery_id: inserted[0].id,
+    request_id: requestId,
+    causation_id: causationId,
+  })
+  // A standard queue never refuses a send; a null ID would lose the text.
+  if (!jobId) throw new InvariantViolation('notifications.send_sms refused the delivery job')
+  return inserted[0].id
+}
+
+/*
  * The text's row and send job of a placed order, or null when there is none to
  * add: the switch off, a row made before, no phone or an order too old.
  */
@@ -511,39 +559,60 @@ async function dispatchOrderText(
   if (!order) return null
   const dedupeKey = `${order.id}:${ORDER_PLACED_TEXT_TEMPLATE}:${order.customerUserId ?? 'guest'}`
   if (await alreadyDispatched(trx, dedupeKey)) return null
-  if (order.phoneE164 === null || orderTooOldToText(order.placedAt)) {
+  if (order.phoneE164 === null || tooOldToText(order.placedAt)) {
     const reason = order.phoneE164 === null ? 'no_address' : 'too_late'
     textNotDispatched({ order_id: order.id }, reason, payload.request_id)
     return null
   }
 
-  const inserted = (await trx
-    .table('notification_deliveries')
-    .insert({
-      dedupe_key: dedupeKey,
-      channel: 'sms',
+  return queueText(
+    trx,
+    {
+      dedupeKey,
       template: ORDER_PLACED_TEXT_TEMPLATE,
-      recipient_user_id: order.customerUserId,
-      to_address_hash: keyedHash(hmacKeys.notifyAddress.release(), order.phoneE164),
-    })
-    .onConflict('dedupe_key')
-    .ignore()
-    .returning('id')) as { id: string }[]
-  if (!inserted[0]) return null
-
-  const jobId = await sendJob(trx, 'notifications.send_sms', {
-    delivery_id: inserted[0].id,
-    event: payload.event,
-    order_id: order.id,
-    request_id: payload.request_id,
-    causation_id: order.id,
-  })
-  // A standard queue never refuses a send; a null ID would lose the text.
-  if (!jobId) throw new InvariantViolation('notifications.send_sms refused the delivery job')
-  return inserted[0].id
+      userId: order.customerUserId,
+      phoneE164: order.phoneE164,
+    },
+    { event: payload.event, order_id: order.id },
+    order.id,
+    payload.request_id
+  )
 }
 
-// The warning of an order that gets no text; IDs only (docs/09 §7.2).
+/*
+ * The text's row and send job of a parcel's step, or null when there is none to
+ * add: the switch off, a step with no text, a row made before, no phone or a step
+ * recorded too long ago.
+ */
+async function dispatchShipmentText(
+  trx: TransactionClientContract,
+  payload: ShipmentUpdated & JobEnvelope
+): Promise<string | null> {
+  if (!(await orderSmsEnabled(trx))) return null
+  const parcel = await parcelText(payload.shipment_event_id, { client: trx })
+  if (!parcel || parcel.shopOrderId !== payload.shop_order_id) return null
+  const template = shipmentTextOf(parcel.event, parcel.trackingCorrected)
+  if (template === null) return null
+  // A courier can report a pickup again: the parcel leaves once. Each failed attempt is news.
+  const about = template === SHIPPED_TEXT_TEMPLATE ? parcel.shipmentId : parcel.shipmentEventId
+  const dedupeKey = `${about}:${template}:${parcel.customerUserId ?? 'guest'}`
+  if (await alreadyDispatched(trx, dedupeKey)) return null
+  if (parcel.phoneE164 === null || tooOldToText(parcel.recordedAt)) {
+    const reason = parcel.phoneE164 === null ? 'no_address' : 'too_late'
+    const ids = { shop_order_id: parcel.shopOrderId, shipment_event_id: parcel.shipmentEventId }
+    textNotDispatched(ids, reason, payload.request_id)
+    return null
+  }
+  return queueText(
+    trx,
+    { dedupeKey, template, userId: parcel.customerUserId, phoneE164: parcel.phoneE164 },
+    { event: payload.event, shipment_event_id: parcel.shipmentEventId },
+    parcel.shipmentEventId,
+    payload.request_id
+  )
+}
+
+// The warning of an order or a step that gets no text; IDs only (docs/09 §7.2).
 function textNotDispatched(ids: Record<string, string>, reason: string, requestId: string | null) {
   logger.warn(
     {
@@ -565,6 +634,11 @@ function textNotDispatched(ids: Record<string, string>, reason: string, requestI
 async function dispatchOrderPlaced(payload: OrderPlaced & JobEnvelope): Promise<DispatchOutcome> {
   const email = await jobTx((trx) => dispatchOrderEmail(trx, payload))
   const textId = await jobTx((trx) => dispatchOrderText(trx, payload))
+  return withText(email, textId)
+}
+
+// What was queued for an event whose text comes beside its email.
+function withText(email: DispatchOutcome, textId: string | null): DispatchOutcome {
   if (textId === null) return email
   const deliveryIds = email.kind === 'queued' ? [...email.deliveryIds, textId] : [textId]
   return { kind: 'queued', deliveryId: deliveryIds[0], deliveryIds }
@@ -781,33 +855,42 @@ function dispatchShopOrderCustomerNotice(
  * correction each has its own email, and a replay of one has none. As for the shop order's
  * other notices, the address is the order's own, and a guest without one gets nothing.
  */
-function dispatchShipmentNotice(payload: ShipmentUpdated & JobEnvelope): Promise<DispatchOutcome> {
+async function dispatchShipmentNotice(
+  payload: ShipmentUpdated & JobEnvelope
+): Promise<DispatchOutcome> {
+  const email = await jobTx((trx) => dispatchShipmentEmail(trx, payload))
+  const textId = await jobTx((trx) => dispatchShipmentText(trx, payload))
+  return withText(email, textId)
+}
+
+async function dispatchShipmentEmail(
+  trx: TransactionClientContract,
+  payload: ShipmentUpdated & JobEnvelope
+): Promise<DispatchOutcome> {
   const ids = { shop_order_id: payload.shop_order_id, shipment_event_id: payload.shipment_event_id }
-  return jobTx(async (trx) => {
-    const step = await shipmentEventEmail(payload.shipment_event_id, { client: trx })
-    const customer = await shopOrderCustomer(payload.shop_order_id, { client: trx })
-    if (!step || !customer || step.shopOrderId !== customer.shopOrderId) {
-      notDispatched(ids, 'order_missing', payload.request_id)
-      return { kind: 'dropped', reason: 'order_missing' } as const
-    }
-    const template = shipmentTemplateOf(step.event, step.trackingCorrected)
-    if (template === null) return { kind: 'dropped', reason: 'no_template' } as const
-    const dedupeKey = `${payload.shipment_event_id}:${template}:${customer.customerUserId ?? 'guest'}`
+  const step = await shipmentEventEmail(payload.shipment_event_id, { client: trx })
+  const customer = await shopOrderCustomer(payload.shop_order_id, { client: trx })
+  if (!step || !customer || step.shopOrderId !== customer.shopOrderId) {
+    notDispatched(ids, 'order_missing', payload.request_id)
+    return { kind: 'dropped', reason: 'order_missing' }
+  }
+  const template = shipmentTemplateOf(step.event, step.trackingCorrected)
+  if (template === null) return { kind: 'dropped', reason: 'no_template' }
+  const dedupeKey = `${payload.shipment_event_id}:${template}:${customer.customerUserId ?? 'guest'}`
 
-    if (await alreadyDispatched(trx, dedupeKey)) return { kind: 'duplicate' } as const
-    if (customer.email === null) {
-      notDispatched(ids, 'no_address', payload.request_id)
-      return { kind: 'dropped', reason: 'no_address' } as const
-    }
+  if (await alreadyDispatched(trx, dedupeKey)) return { kind: 'duplicate' }
+  if (customer.email === null) {
+    notDispatched(ids, 'no_address', payload.request_id)
+    return { kind: 'dropped', reason: 'no_address' }
+  }
 
-    const row = await insertDelivery(trx, {
-      dedupeKey,
-      template,
-      userId: customer.customerUserId,
-      email: customer.email,
-    })
-    if (!row) return { kind: 'duplicate' } as const
-    await queueSend(trx, payload, row.id, payload.shipment_event_id)
-    return { kind: 'queued', deliveryId: row.id, deliveryIds: [row.id] } as const
+  const row = await insertDelivery(trx, {
+    dedupeKey,
+    template,
+    userId: customer.customerUserId,
+    email: customer.email,
   })
+  if (!row) return { kind: 'duplicate' }
+  await queueSend(trx, payload, row.id, payload.shipment_event_id)
+  return { kind: 'queued', deliveryId: row.id, deliveryIds: [row.id] }
 }

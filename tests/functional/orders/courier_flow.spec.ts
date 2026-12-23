@@ -16,13 +16,16 @@ import {
   RetryableBookingRefusal,
 } from '#modules/orders/jobs/book_courier_shipment'
 import { processCourierEventJob } from '#modules/orders/jobs/process_courier_event'
+import { dispatchNotification } from '#modules/notifications/jobs/dispatch'
+import { sendSms } from '#modules/notifications/jobs/send_sms'
 import { sendCodOutcomeReminder } from '#modules/orders/jobs/cod_outcome_reminder'
 import { recordCodCollection } from '#modules/orders/actions/record_cod_collection'
 import { sweepCourierBookings } from '#modules/orders/jobs/courier_schedules'
 import { requestCourierCancellationJob } from '#modules/orders/jobs/request_courier_cancellation'
 import type { CourierCancellationOutcome } from '#modules/logistics/providers/courier_provider'
 import type { Actor } from '#modules/platform/actor'
-import { JOB_SCHEMA } from '#modules/platform/jobs'
+import { JOB_SCHEMA, type JobEnvelope, type JobPayloads } from '#modules/platform/jobs'
+import { setSetting } from '#tests/support/checkout'
 import {
   courierWorld,
   fakeCourier,
@@ -37,6 +40,7 @@ import {
 import { FIRST_TRY, LAST_TRY, queued, useJobBoss } from '#tests/support/jobs'
 import { captureLogs } from '#tests/support/logs'
 import { refused } from '#tests/support/schema_rows'
+import { captureTexts } from '#tests/support/sms'
 
 /*
  * The courier path end to end on the job level (docs/05 §6.3, docs/04a
@@ -45,7 +49,8 @@ import { refused } from '#tests/support/schema_rows'
  * T-FUL-006 (the courier path state table), T-ORD-011 (the dispatch rule),
  * T-FUL-111 (an unknown outcome is never resent; a late success), T-FUL-108
  * (replay, the return check, the two-step return) and T-FUL-110 (a repeated
- * callback adds nothing). The concurrency halves of T-FUL-110 and T-FUL-111
+ * callback adds nothing), and the customer's texts of the courier's steps
+ * (T-NOT-010, T-NOT-012). The concurrency halves of T-FUL-110 and T-FUL-111
  * are in tests/concurrency/orders/courier_races.spec.ts.
  */
 
@@ -1313,5 +1318,111 @@ test.group('T-FUL-114 a cancellation request is written on the courier parcel', 
     )
     assert.equal(await requestCourierCancellationJob(payload, FIRST_TRY), 'not_waiting')
     assert.lengthOf(asked(), 0)
+  })
+})
+
+// Runs `notifications.dispatch` for every step of this parcel's shop order queued so far.
+async function dispatchSteps(world: CourierWorld) {
+  const jobs = await queued<JobPayloads['notifications.dispatch'] & JobEnvelope>(
+    'notifications.dispatch'
+  )
+  for (const { data } of jobs) {
+    if (data.event === 'shipment.updated' && data.shop_order_id === world.shopOrder.id) {
+      await dispatchNotification(data)
+    }
+  }
+}
+
+const parcelTextRows = () =>
+  db.from('notification_deliveries').where('channel', 'sms').select('id', 'template', 'status')
+
+async function parcelTextJob(deliveryId: string) {
+  const jobs = await queued<JobPayloads['notifications.send_sms'] & JobEnvelope>(
+    'notifications.send_sms'
+  )
+  return jobs.find((job) => job.data.delivery_id === deliveryId)!.data
+}
+
+test.group("T-NOT-010 the texts of a courier's steps", (group) => {
+  let courier: FakeCourier
+  let texts: ReturnType<typeof captureTexts>
+  group.setup(async () => {
+    await useJobBoss()
+  })
+  group.each.setup(() => {
+    courier = fakeCourier()
+    texts = captureTexts()
+    return () => {
+      texts.restore()
+      courier.restore()
+    }
+  })
+
+  test("T-NOT-010 a courier's pickup gives one shipped text; out for delivery and delivered give none", async ({
+    assert,
+  }) => {
+    await setSetting('order_sms_enabled', true)
+    const { world, externalId } = await bookedWorld(courier)
+    // One reading each: the courier's history repeats a step with the same time.
+    const pickup = reading(externalId, 'Pickup Complete', 30)
+    const outForDelivery = reading(externalId, 'Sent for Delivery', 20)
+    courier.script.history.set(externalId, [pickup])
+    await deliverCallback(world, externalId, 'pickup_completed')
+    await processLatest(world)
+    await dispatchSteps(world)
+    const [row] = await parcelTextRows()
+    assert.equal(row.template, 'shipment.shipped.sms')
+
+    // Out for delivery before the text is sent: the parcel is still on its way.
+    courier.script.history.set(externalId, [pickup, outForDelivery])
+    await deliverCallback(world, externalId, 'sent_for_delivery')
+    await processLatest(world)
+    assert.equal(await pick(shipment(world.shipmentId), 'status'), 'out_for_delivery')
+    await dispatchSteps(world)
+    const outcome = await sendSms(await parcelTextJob(row.id))
+    assert.equal(outcome.kind, 'sent')
+    assert.include(texts.fake.sent[0].text, `(order ${world.orderNumber}). Keep Rs 1,100 ready`)
+
+    courier.script.history.set(externalId, [
+      pickup,
+      outForDelivery,
+      reading(externalId, 'Delivered', 10),
+    ])
+    courier.script.detail.set(externalId, { externalShipmentId: externalId, ...NO_RETURN })
+    await deliverCallback(world, externalId, 'delivery_completed')
+    await processLatest(world)
+    assert.equal(await pick(shipment(world.shipmentId), 'status'), 'delivered')
+    await dispatchSteps(world)
+    assert.lengthOf(await parcelTextRows(), 1)
+  })
+
+  test("T-NOT-010 a courier's return to origin gives no text about another try, and drops the pickup's text still waiting [T-NOT-012]", async ({
+    assert,
+  }) => {
+    await setSetting('order_sms_enabled', true)
+    const { world, externalId } = await bookedWorld(courier)
+    const pickup = reading(externalId, 'Pickup Complete', 30)
+    courier.script.history.set(externalId, [pickup])
+    await deliverCallback(world, externalId, 'pickup_completed')
+    await processLatest(world)
+    await dispatchSteps(world)
+
+    courier.script.history.set(externalId, [pickup, reading(externalId, 'Order Marked Return', 10)])
+    await deliverCallback(world, externalId, 'order_marked_rtv')
+    await processLatest(world)
+    assert.equal(await pick(shipment(world.shipmentId), 'status'), 'returning')
+    await dispatchSteps(world)
+
+    const rows = await parcelTextRows()
+    assert.deepEqual(
+      rows.map((row) => row.template),
+      ['shipment.shipped.sms']
+    )
+    // The pickup's text, still waiting, is no longer true either.
+    assert.deepEqual(await sendSms(await parcelTextJob(rows[0].id)), {
+      kind: 'failed',
+      reason: 'superseded',
+    })
+    assert.equal(texts.fake.calls, 0)
   })
 })
