@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { test } from '@japa/runner'
 import type { Assert } from '@japa/assert'
+import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import { appUrl } from '#config/app'
 import { hmacKeys } from '#config/crypto'
@@ -11,6 +12,7 @@ import { sendSms } from '#modules/notifications/jobs/send_sms'
 import { encryptField } from '#modules/platform/crypto/field_encrypter'
 import { keyedHash } from '#modules/platform/crypto/keyed_hash'
 import type { JobEnvelope, JobPayloads } from '#modules/platform/jobs'
+import { SmsSender } from '#modules/platform/ports/sms_sender'
 import { resetCheckoutStatusCache } from '#modules/platform/settings'
 import { formatNPR } from '#shared/format/money'
 import { world } from '#tests/support/catalog'
@@ -426,6 +428,29 @@ test.group('T-NOT-011 a text is never sent twice', (group) => {
     assert.equal(outcome.kind, 'sent')
     assert.include(await rowOf(rowId), { status: 'sent', attempts: 2 })
     assert.lengthOf(fakes.texts.fake.sent, 1)
+  })
+
+  test('T-NOT-011 a failure of our own before the provider is called is not in doubt, and the retry sends the text once', async ({
+    assert,
+  }) => {
+    const { rowId, job } = await queuedText()
+    const { fake } = fakes.texts
+    app.container.swap(SmsSender, () => {
+      throw new Error('no sender')
+    })
+    try {
+      await assert.rejects(() => sendSms(job), 'no sender')
+    } finally {
+      app.container.swap(SmsSender, () => fake)
+    }
+    assert.include(await rowOf(rowId), {
+      status: 'queued',
+      attempts: 1,
+      last_error: 'not_prepared',
+    })
+    const outcome = await sendSms(job)
+    assert.equal(outcome.kind, 'sent')
+    assert.lengthOf(fake.sent, 1)
   })
 
   test('T-NOT-011 a job whose row does not exist completes with a warning', async ({ assert }) => {

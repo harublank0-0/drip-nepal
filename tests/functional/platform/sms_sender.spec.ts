@@ -1,18 +1,25 @@
 import { test } from '@japa/runner'
-import app from '@adonisjs/core/services/app'
+import { Container } from '@adonisjs/core/container'
+import { Secret } from '@adonisjs/core/helpers'
 import type { Logger } from '@adonisjs/core/logger'
+import app from '@adonisjs/core/services/app'
+import type { ApplicationService, ContainerBindings } from '@adonisjs/core/types'
 import { NestSMS } from '@harublank0-0/nest-sms-sdk'
+import { runtime } from '#config/runtime'
+import { sms } from '#config/sms'
 import { ProviderCallInsideTransaction } from '#exceptions/programming_errors'
 import { SmsNotSent, SmsSender, type SmsMessage } from '#modules/platform/ports/sms_sender'
 import { NestSmsSender } from '#modules/platform/providers/nest_sms_sender'
 import { withTx } from '#modules/platform/tx'
+import PortsProvider from '#providers/ports_provider'
 
 /*
  * The `SmsSender` port and its Nest SMS adapter (docs/03 §11.5). The adapter
  * runs the real SDK with its `fetch` replaced, so no test reaches the network.
  * - T-ARCH-003, its text case: the adapter throws inside a transaction;
  * - T-NOT-012, the adapter part: a number that is not on the test list, or that
- *   Nest cannot text, is never handed to the SDK;
+ *   Nest cannot text, is never handed to the SDK; and the sender that a process
+ *   is given at start lets every number through in production alone;
  * - T-NOT-011, the adapter part: what an answer, a refused connection and a
  *   silence become, and the log line holds no number, text or key.
  * The whole table of answers is tests/unit/platform/sms_failure.spec.ts.
@@ -233,5 +240,75 @@ test.group('T-NOT-011 the text adapter', () => {
     const failure = await failureOf(sender.send(MESSAGE, CTX))
     assert.include(failure, { kind: 'refused', reason: 'validation_error' })
     for (const secret of SECRETS) assert.notInclude(JSON.stringify([lines, failure]), secret)
+  })
+})
+
+/*
+ * The sender that `providers/ports_provider.ts` binds at start in the environment `appEnv`, with
+ * the network replaced. `nest` null is a process without a key.
+ */
+async function boundSender(
+  appEnv: typeof runtime.appEnv,
+  options: { nest: boolean; testNumbers?: ReadonlySet<string> },
+  send: (sender: SmsSender, requests: string[]) => Promise<void>
+) {
+  const before = { appEnv: runtime.appEnv, ...sms, fetch: globalThis.fetch }
+  const requests: string[] = []
+  try {
+    runtime.appEnv = appEnv
+    sms.nest = options.nest
+      ? { apiKey: new Secret(KEY), baseUrl: 'https://sms.example.test' }
+      : null
+    sms.testNumbers = options.testNumbers ?? new Set()
+    globalThis.fetch = async (url) => {
+      requests.push(String(url))
+      return accepted()
+    }
+    const container = new Container<ContainerBindings>()
+    const quiet = { info: () => {}, warn: () => {} } as unknown as ContainerBindings['logger']
+    container.bindValue('logger', quiet)
+    new PortsProvider({ container } as unknown as ApplicationService).register()
+    await send(await container.make(SmsSender), requests)
+  } finally {
+    runtime.appEnv = before.appEnv
+    sms.nest = before.nest
+    sms.testNumbers = before.testNumbers
+    globalThis.fetch = before.fetch
+  }
+}
+
+test.group('T-NOT-012 the sender a process is given at start', () => {
+  test('T-NOT-012 in {$self} a number that is not on the test list is refused with no call')
+    .with(['development', 'test', 'staging'] as const)
+    .run(async ({ assert }, appEnv) => {
+      const testNumbers = new Set(['+9779800000000'])
+      await boundSender(appEnv, { nest: true, testNumbers }, async (sender, requests) => {
+        assert.include(await failureOf(sender.send(MESSAGE, CTX)), {
+          kind: 'refused',
+          reason: 'not_on_test_list',
+        })
+        assert.lengthOf(requests, 0)
+        await sender.send({ ...MESSAGE, toE164: '+9779800000000' }, CTX)
+        assert.lengthOf(requests, 1)
+      })
+    })
+
+  test('T-NOT-012 in production every number that Nest can text is texted', async ({ assert }) => {
+    await boundSender('production', { nest: true }, async (sender, requests) => {
+      assert.deepEqual(await sender.send(MESSAGE, CTX), { providerMessageId: 'msg-1' })
+      assert.lengthOf(requests, 1)
+    })
+  })
+
+  test('T-NOT-011 without a key every send is retryable, not_configured, with no call', async ({
+    assert,
+  }) => {
+    await boundSender('production', { nest: false }, async (sender, requests) => {
+      assert.include(await failureOf(sender.send(MESSAGE, CTX)), {
+        kind: 'retryable',
+        reason: 'not_configured',
+      })
+      assert.lengthOf(requests, 0)
+    })
   })
 })

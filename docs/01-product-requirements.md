@@ -1380,7 +1380,7 @@ R1-S before its public launch (AC 1 to 4), R2 (AC 5) · **Should** · J-05, J-07
   > DripNepal: we got your order DN-4K7Q2M9. Pay Rs 3,600 in cash on delivery. Track it: https://\<domain\>/track/DN-4K7Q2M9
 
 - AC-FR-NOT-004-3: A text is never sent twice. One that may have gone out is not sent again, and one that could not be sent within 2 hours of the order is dropped [Assumption A-80]. No order, page or email waits for a text or fails with it ([05 §8.14](05-order-payment-and-inventory-lifecycles.md#814-email-outage)).
-- AC-FR-NOT-004-4: One phone number gets at most 3 texts in 24 hours [Assumption A-79], and all numbers together at most `order_sms_per_day` (proposed), 300 by default [Assumption A-81].
+- AC-FR-NOT-004-4: One phone number gets at most 3 texts in 24 hours [Assumption A-79], and all numbers together at most `order_sms_per_day` (proposed), 300 by default [Assumption A-81]. The 24 hours run from the time a text is made, which is at most 2 hours before it goes out.
 - AC-FR-NOT-004-5: (R2) A second provider takes over when the first fails, and delivery reports are stored. Marketing SMS needs consent (FR-IAM-013); until it is built, only texts about the customer's own order are sent.
 
 Edited 2026-12-01 ([risks §2.3](risks-and-open-decisions.md#23-decision-log), OD-69): order SMS moves ahead of R2, to before the R1-S public launch, because a guest may give no email while every order has a mobile number.

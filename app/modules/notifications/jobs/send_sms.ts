@@ -33,6 +33,8 @@ import { orderPlacedText } from '#modules/notifications/internal/order_sms_text'
  *    `sent`; `refused` and `in_doubt` (and any other error) are `failed`;
  *    `retryable` alone goes back to `queued`, and the error is rethrown so
  *    pg-boss retries. If this step fails, the retry ends the row as `in_doubt`.
+ *    A failure of our own in step 2, before the port is called, sent nothing:
+ *    it goes back to `queued` too, as `not_prepared`.
  *
  * The checks of step 1, each ending the row as `failed` with no send:
  * `sms_off`, `order_missing`, `recipient_unreachable` (no phone),
@@ -226,6 +228,18 @@ function requeue(id: string, reason: string) {
   })
 }
 
+// The row waits for the job's next try: the error goes on to pg-boss, unless the row has moved on.
+async function tryAgain(
+  id: string,
+  reason: string,
+  error: unknown,
+  requestId: string | null
+): Promise<SmsOutcome> {
+  if (await requeue(id, reason)) throw error
+  notRecorded(id, 'retryable', requestId)
+  return { kind: 'not_queued' }
+}
+
 // The final reason of a send that threw, when it is not one to try again.
 function finalReason(error: unknown) {
   if (error instanceof SmsNotSent && error.kind === 'refused') {
@@ -249,24 +263,24 @@ export async function sendSms(payload: Payload): Promise<SmsOutcome> {
     return claimed
   }
 
+  let sender: SmsSender
+  let text: string
+  try {
+    sender = await app.container.make(SmsSender)
+    text = orderPlacedText(claimed.order)
+  } catch (error) {
+    return tryAgain(id, 'not_prepared', error, payload.request_id)
+  }
+
   let sent: SmsSent
   try {
-    const sender = await app.container.make(SmsSender)
     sent = await sender.send(
-      {
-        toE164: claimed.phoneE164,
-        text: orderPlacedText(claimed.order),
-        template: ORDER_PLACED_TEXT_TEMPLATE,
-      },
+      { toE164: claimed.phoneE164, text, template: ORDER_PLACED_TEXT_TEMPLATE },
       { requestId: payload.request_id, timeoutMs: SEND_TIMEOUT_MS }
     )
   } catch (error) {
     if (error instanceof SmsNotSent && error.kind === 'retryable') {
-      if (!(await requeue(id, error.reason.slice(0, REASON_MAX)))) {
-        notRecorded(id, 'retryable', payload.request_id)
-        return { kind: 'not_queued' }
-      }
-      throw error
+      return tryAgain(id, error.reason.slice(0, REASON_MAX), error, payload.request_id)
     }
     const reason = finalReason(error)
     if (!(await jobTx((trx) => fail(trx, id, 'sending', reason)))) {

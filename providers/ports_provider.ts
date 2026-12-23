@@ -1,5 +1,4 @@
 import type { ApplicationService } from '@adonisjs/core/types'
-import { NestSMS } from '@harublank0-0/nest-sms-sdk'
 import { objectStorage } from '#config/object_storage'
 import { runtime } from '#config/runtime'
 import { sms } from '#config/sms'
@@ -16,6 +15,7 @@ import {
   NestSmsSender,
   UnconfiguredSmsSender,
   allowedNumbers,
+  nestClientFor,
 } from '#modules/platform/providers/nest_sms_sender'
 
 /*
@@ -35,11 +35,7 @@ export default class PortsProvider {
     })
     // One Nest SMS client per process (config/sms.ts), or a sender that refuses every send.
     const nest = sms.nest
-      ? NestSMS.createClient({
-          apiKey: sms.nest.apiKey.release(),
-          baseUrl: sms.nest.baseUrl,
-          timeoutMs: 15_000,
-        })
+      ? nestClientFor({ apiKey: sms.nest.apiKey.release(), baseUrl: sms.nest.baseUrl })
       : null
     const allowed = allowedNumbers(runtime.appEnv, sms.testNumbers)
     this.app.container.bind(SmsSender, async (resolver) => {

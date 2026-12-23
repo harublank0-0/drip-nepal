@@ -170,6 +170,18 @@ const brokenRules: Case[] = [
     violation: 'NEST_SMS_BASE_URL must use https:// in staging and production',
   },
   {
+    rule: 'a Nest SMS URL with a path',
+    base: validStaging,
+    values: { NEST_SMS_BASE_URL: 'https://sms.example.com/api/v2' },
+    violation: 'NEST_SMS_BASE_URL must be an origin only, such as https://sms.example.com',
+  },
+  {
+    rule: 'a Nest SMS URL with a sign-in in it',
+    base: validStaging,
+    values: { NEST_SMS_BASE_URL: 'https://someone@sms.example.com' },
+    violation: 'NEST_SMS_BASE_URL must be an origin only, such as https://sms.example.com',
+  },
+  {
     rule: 'a test number that is no Nepali mobile',
     base: validTest,
     values: { SMS_TEST_NUMBERS: '9841234567, 014123456' },

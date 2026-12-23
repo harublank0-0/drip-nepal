@@ -1,5 +1,5 @@
 import type { Logger } from '@adonisjs/core/logger'
-import { NestSmsError, normalizeNepalMobile, type NestSMS } from '@harublank0-0/nest-sms-sdk'
+import { NestSMS, NestSmsError, normalizeNepalMobile } from '@harublank0-0/nest-sms-sdk'
 import { PortAdapter } from '#modules/platform/ports/port_adapter'
 import type { CallContext } from '#modules/platform/ports/call_context'
 import {
@@ -25,6 +25,10 @@ import {
  *   `in_doubt` (`smsFailureOf`). The SDK does not retry by itself.
  */
 export type NestSmsClient = Pick<NestSMS, 'sms'>
+
+// The one place that makes a client (docs/09 §2.4): the SDK's own limit is below the caller's.
+export const nestClientFor = (settings: { apiKey: string; baseUrl: string }): NestSmsClient =>
+  NestSMS.createClient({ ...settings, timeoutMs: 15_000 })
 
 // Who may be texted: everyone in production alone (null), the test numbers anywhere else.
 export const allowedNumbers = (appEnv: string, testNumbers: ReadonlySet<string>) =>

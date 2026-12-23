@@ -47,6 +47,12 @@ export type EnvPolicyValues = {
   KEYS: Record<string, string | undefined>
 }
 
+// Whether a URL has a scheme and a host alone: no sign-in, path, query or fragment.
+function isOrigin(value: string) {
+  const url = URL.parse(value)
+  return url !== null && url.href === `${url.origin}/`
+}
+
 /*
  * SHA-256 of every key value committed in .env.example and .env.test,
  * including the fixed test APP_KEY. They are public, so staging and
@@ -158,6 +164,10 @@ export function environmentPolicyViolations(values: EnvPolicyValues): string[] {
   }
   if (deployed && values.NEST_SMS_BASE_URL && !values.NEST_SMS_BASE_URL.startsWith('https://')) {
     violations.push('NEST_SMS_BASE_URL must use https:// in staging and production')
+  }
+  // The SDK refuses anything more at start, where it would stop every job and not only the texts.
+  if (values.NEST_SMS_BASE_URL && !isOrigin(values.NEST_SMS_BASE_URL)) {
+    violations.push('NEST_SMS_BASE_URL must be an origin only, such as https://sms.example.com')
   }
   const testNumbers = (values.SMS_TEST_NUMBERS ?? '')
     .split(',')
