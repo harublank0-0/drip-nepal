@@ -1,5 +1,6 @@
-import { useId, useRef, useState, type RefObject } from 'react'
-import { router } from '@inertiajs/react'
+import type { Data } from '@generated/data'
+import { useEffect, useId, useRef, useState, type RefObject } from 'react'
+import { router, usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import { CheckIcon, CircleAlertIcon } from 'lucide-react'
 import { CART_LIMITS } from '@shared/constants/limits'
@@ -23,6 +24,7 @@ import { cn } from '~/lib/utils'
 import { Button } from '~/components/ui/button'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import { LOOK_DISABLED } from '~/lib/forms'
+import { retryForGuest } from '~/lib/guest_session'
 
 /*
  * The product page's quantity and "Add to cart" (docs/08 §11.2; 01
@@ -104,6 +106,7 @@ export function useAddToCart({
   const [wanted, setWanted] = useState(1)
   const [shown, setShown] = useState<{ result: AddResult; signature: string } | null>(null)
   const mutation = useApiMutation()
+  const guest = usePage<Data.SharedProps>().props.user === null
   const state = addToCartState(axes, variants, selection)
   const signature = JSON.stringify(selection)
   const result = shown && shown.signature === signature ? shown.result : null
@@ -119,11 +122,13 @@ export function useAddToCart({
     if (state.kind !== 'ready') return
     const quantity = heldQuantity(wanted, state.quantities)
     setShown(null)
-    const outcome = await mutation.run(() =>
-      client.request('addCartItem', {
-        body: { variant_id: state.variant.id, quantity },
-        timeout: 30_000,
-      })
+    const outcome = await mutation.run(
+      retryForGuest(guest, () =>
+        client.request('addCartItem', {
+          body: { variant_id: state.variant.id, quantity },
+          timeout: 30_000,
+        })
+      )
     )
     if (!outcome) return
     const answer = addResult(outcome)
@@ -173,9 +178,19 @@ export function AddToCart({
   soldOutRef: RefObject<HTMLDivElement | null>
 }) {
   const { state, quantityId, quantities, failure, result } = buy
+  // This button's own press found the item sold out, so the line below takes its place and focus
+  // fell to the page: focus follows the answer (the phone's bar does the same for its button).
+  const pressed = useRef(false)
+  const refused = state.kind === 'sold_out' && failure !== null
+  useEffect(() => {
+    const active = document.activeElement
+    if (refused && pressed.current && (!active || active === document.body)) {
+      soldOutRef.current?.focus()
+    }
+  }, [refused, soldOutRef])
   if (state.kind === 'sold_out') {
     return (
-      <div ref={soldOutRef} className="flex flex-col gap-2">
+      <div ref={soldOutRef} tabIndex={-1} className="flex flex-col gap-2 outline-none">
         <p className="text-sm font-medium">{t('storefront.product.sold_out')}</p>
         {failure ? <Failure text={failure} /> : null}
       </div>
@@ -210,7 +225,10 @@ export function AddToCart({
         aria-disabled={buy.blocked || undefined}
         aria-describedby={buy.retryIn > 0 ? rateLimitId : undefined}
         className={cn(LOOK_DISABLED, 'h-12 w-full text-base')}
-        onClick={() => void buy.press()}
+        onClick={() => {
+          pressed.current = true
+          void buy.press()
+        }}
       >
         {buy.pending ? t('cart.add.adding') : t('cart.add.button')}
       </Button>
