@@ -436,8 +436,9 @@ paths:
         (08 §11.2), every active variant with its `id` (which `addCartItem` takes), prices,
         `weight_grams`, `in_stock` and `available_capped` (the available quantity capped at 10
         [Assumption]), the ready gallery by position with alt text or the 04a §7.14 fallback and
-        its colour, and `delivery`, the shop's zone rates and estimates (the fallback fee of
-        A-61; the live rate comes with R1-S part 4). `media`, `variants` and `delivery` may be
+        its colour, and `delivery`, the shop's own rate and estimate for each zone it delivers to
+        (the fallback fee of A-61, so approximate: checkout charges the courier's live rate for
+        the address, 05 §3.3). `media`, `variants` and `delivery` may be
         empty, and a variant without a stock row is sold out (06 note 76). Query: none; a parameter is 400
         `INVALID_QUERY_PARAMETER`. Order: the API limits middleware charges `catalog_ip` (06
         §9.1) on every call that matches the route, instead of `api_user`; past it, 429. Side effects: none. Built R1-S
@@ -17077,3 +17078,5 @@ components:
 # 108. A missing answer (2026-12-23; 06 note 131): `adminCreateLogisticsAccount` gains the 404 of a
 #     caller without a `platform_staff` row, as every other admin operation has. The functional
 #     suite compares every response with this file from now on (`T-API-001`).
+# 109. What `getProduct` says of the delivery (2026-12-24; 06 note 132): `delivery` holds only the
+#     zones the shop delivers to, and its fee is approximate. No shape changes.

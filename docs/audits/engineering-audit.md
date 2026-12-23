@@ -63,6 +63,11 @@ A running record of the audit of the whole code base that began on 2026-12-23: w
 | EA-42 | P2       | orders                | A delivery whose return check failed could never be recorded                            | Fixed    |
 | EA-43 | P2       | orders (pages)        | The steps of a courier's parcel were on no timeline                                     | Fixed    |
 | EA-44 | P3       | checkout (pages)      | The order-complete page asked for the cash after the delivery                           | Fixed    |
+| EA-45 | P2       | catalog (seller)      | A stocked product without options could not be sold again after "Archive" and "Restore" | Fixed    |
+| EA-46 | P2       | catalog (pages)       | The product page listed delivery to zones the shop does not deliver to                  | Fixed    |
+| EA-47 | P2       | catalog (pages)       | The product page gave the fallback fee as the delivery fee                              | Fixed    |
+| EA-48 | P4       | notifications         | A "New order" email held back by an outage was sent after the cancellation              | Fixed    |
+| EA-49 | P4       | orders                | One pickup without stock raised its alert 96 times a day                                | Fixed    |
 
 No P0 has been found. The one P1 is EA-25.
 
@@ -328,12 +333,39 @@ No P0 has been found. The one P1 is EA-25.
 - **Tests:** `T-CHK-017` in `tests/functional/checkout/checkout_complete_page.spec.ts`.
 - **Remaining risk:** none known.
 
+### EA-45 A restored product
+
+- **Files:** `shared/ui/product_variants.ts`.
+- **Root cause:** archiving a product archives its variants, and restoring it leaves them so until the seller saves them again. The editor starts from the active variants only. A product with sizes or colours shows its options, and choosing them brings the variants back; a bag or a watch without options has nothing to choose, and once it was stocked its options are fixed too. So the grid was empty, the save refused it, and the product could never be published again. The archive dialog promises the opposite.
+- **Reproduction:** `variantValuesFrom` for a product with no option and one archived variant gives no row.
+- **Resolution:** such a product starts from its archived variant, which the grid marks "Archived: saving sells it again". [08 §2.5](../08-ui-ux-and-design-system.md#25-seller-dashboard-sellershopslug).
+- **Tests:** `T-UI-043` in `tests/unit/ui/product_variants.spec.ts`.
+- **Remaining risk:** the page counts as changed as soon as it opens, so leaving it asks first. Saving is what the seller came for.
+
+### EA-46 and EA-47 The delivery lines of the product page
+
+- **Files:** `app/modules/catalog/queries.ts`, `inertia/components/catalog/service_summary.tsx`, `resources/lang/en/storefront.json`.
+- **Root cause:** a shop may keep the rate of a zone it stopped covering, and the page listed every rate, so a shopper filled a cart and was refused at checkout (EA-46). The rate itself is the fallback of A-61: since checkout charges Nepal Can Move's live rate, the page's fee was wrong for most orders, and it was not said to be approximate (EA-47).
+- **Reproduction:** take a zone's last district out of the shop's coverage and read the product.
+- **Resolution:** only zones with a covered district that is still offered; the fee is said as "about", with a line that checkout shows the exact one. The public API's shape is the same. [06 §13.2](../06-api-design.md#132-public).
+- **Tests:** `T-CAT-016`, with another shop that does deliver there, and `T-UI-048`.
+- **Remaining risk:** the wording is a small decision that the product owner may want to change; docs/01 REG-06 asks for the extra delivery charges on the listing, so the fee stays on the page.
+
+### EA-48 and EA-49 Notices too late and too often
+
+- **Files:** `app/modules/notifications/jobs/send_email.ts`, `app/modules/orders/queries.ts`, `app/modules/orders/jobs/process_courier_event.ts`.
+- **Root cause:** the order-placed emails did not look at the order's status before a late send, as the others do; and the alert of a pickup without stock was raised at each of the sweeper's tries.
+- **Resolution:** an ended order's email is `superseded`; the customer's is still sent while one package goes on. The alert is raised once for the pickup. [05 §8.14](../05-order-payment-and-inventory-lifecycles.md#814-email-outage).
+- **Tests:** `T-NOT-002` in `order_emails.spec.ts` and `T-FUL-006` in `courier_flow.spec.ts`.
+- **Remaining risk:** a "couldn't deliver" email held back by an outage is still sent after the delivery (§3).
+
 ## 3. Work list
 
 No finding of §2 is open. What has not been read or decided yet:
 
 - **Query plans (2026-12-24):** measured on a throwaway database with 200,000 orders, 174,000 parcels, 120,000 variants, 600,000 stock movements and 32,000 listed products, with `auto_explain` over the real pages and jobs. Every seller page answered in under 50 ms and every storefront page in under 100 ms; the slowest statement took 49 ms (a search in 30,000 products of one shop). No index is missing.
 - **Small, left as they are:** `pickupAddressReferenced` reads `shipments` without an index (5 ms on 174,000 rows, only when a pickup address is edited); nothing in CI runs `caddy validate` on `docker/Caddyfile` (`T-OPS-033` reads its text, and it was tried by hand); the key of a lost stock adjustment is kept while the page shows the old number, also when a sale took exactly what the adjustment added.
+- **Small, found in cycle 6 and left:** a parcel step's email that is sent late is dropped after a cancellation but not after a later step, unlike the texts; with the variant editor open in two tabs, a size deleted in one makes "Keep my changes" in the other answer 404, and only "Discard" gets out of it.
 - **Answered:** CI runs `object_storage_s3.spec.ts`. `SENTRY_DSN` stays optional until its adapter is built ([09 §6.2](../09-code-structure-and-engineering-standards.md)).
 - **Before launch:** book one parcel on NCM's demo host through the application (EA-25), which staging can now do (EA-36), and look at the first sync of the live branch list (EA-38); the `trusted_proxies` block for Cloudflare of [11 §4.5](../11-deployment-and-operations.md) is not in `docker/Caddyfile` yet (`T-OPS-006`); a database made before the audit needs `node ace jobs:install` once.
 - **For the product owner:** how staff record a delivery that the courier's data can never confirm (EA-42), before `adminRecordFulfillmentEvent` of M7: a reviewed SQL block beside those of [11 §10.15](../11-deployment-and-operations.md), or that operation earlier.
