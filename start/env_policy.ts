@@ -13,6 +13,7 @@
 */
 
 import { createHash } from 'node:crypto'
+import { toNepalMobileE164 } from '#shared/format/phone'
 
 export type EnvPolicyValues = {
   NODE_ENV: 'development' | 'production' | 'test'
@@ -36,6 +37,10 @@ export type EnvPolicyValues = {
   SMTP_USERNAME?: string
   SMTP_PASSWORD?: boolean
   MAIL_FROM_ADDRESS?: string
+  // Text messages (docs/09 §6.1): whether the key is set, the URL and the test numbers as written.
+  NEST_SMS_API_KEY?: boolean
+  NEST_SMS_BASE_URL?: string
+  SMS_TEST_NUMBERS?: string
   // Object storage (docs/09 §6.1): the names and URLs, and whether the secret is set.
   STORAGE?: Record<string, string | boolean | undefined>
   // Base64 of every key that must differ from the others in staging and prod.
@@ -145,6 +150,25 @@ export function environmentPolicyViolations(values: EnvPolicyValues): string[] {
   // A process that sends email needs a sender address (docs/09 §6.1).
   if (values.SMTP_HOST && !values.MAIL_FROM_ADDRESS) {
     violations.push('MAIL_FROM_ADDRESS is required when SMTP_HOST is set (docs/09 §6.1)')
+  }
+
+  // Nest SMS (docs/09 §6.1): the key and the URL are useless apart, and the key goes over https.
+  if (Boolean(values.NEST_SMS_API_KEY) !== Boolean(values.NEST_SMS_BASE_URL)) {
+    violations.push('NEST_SMS_API_KEY and NEST_SMS_BASE_URL are set together or not at all')
+  }
+  if (deployed && values.NEST_SMS_BASE_URL && !values.NEST_SMS_BASE_URL.startsWith('https://')) {
+    violations.push('NEST_SMS_BASE_URL must use https:// in staging and production')
+  }
+  const testNumbers = (values.SMS_TEST_NUMBERS ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+  // The message names no entry: it may be somebody's number.
+  if (testNumbers.some((entry) => toNepalMobileE164(entry) === null)) {
+    violations.push('SMS_TEST_NUMBERS must hold Nepali mobile numbers only, comma-separated')
+  }
+  if (values.APP_ENV === 'production' && testNumbers.length > 0) {
+    violations.push('SMS_TEST_NUMBERS must be unset in production, where it would be ignored')
   }
 
   if (deployed) {

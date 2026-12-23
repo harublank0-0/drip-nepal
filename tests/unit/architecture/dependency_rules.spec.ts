@@ -376,4 +376,24 @@ test.group('T-ARCH-001 module dependency rules (dependency-cruiser)', (group) =>
       await tree.cleanup()
     }
   })
+
+  test("T-SEC-034 the order's text reader may import the field decrypter; another orders file may not", async ({
+    assert,
+  }) => {
+    const decrypter = {
+      'app/modules/platform/crypto/field_decrypter.ts': 'export const decryptField = 1\n',
+      'app/modules/orders/internal/order_text.ts':
+        "import { decryptField } from '../../platform/crypto/field_decrypter.js'\nexport const text = decryptField\n",
+      'app/modules/orders/internal/order_peek.ts':
+        "import { decryptField } from '../../platform/crypto/field_decrypter.js'\nexport const peek = decryptField\n",
+    }
+    const tree = await fixtureTree({ ...BASE, ...decrypter })
+    try {
+      assert.deepEqual(await cruise(tree.root), [
+        'field-decrypter-allowlist: app/modules/orders/internal/order_peek.ts → app/modules/platform/crypto/field_decrypter.ts',
+      ])
+    } finally {
+      await tree.cleanup()
+    }
+  })
 })

@@ -117,8 +117,9 @@ export function hasJobBoss() {
  * §2.3). A queue is added here with its first sender. Names and settings
  * are docs/03 §9's: the defaults [Assumption there], each row's retry
  * count and first delay, a dead-letter queue per queue, and on the queues
- * that carry `token_enc` (both `notifications.*` queues) completed jobs
- * deleted after one day and queued ones after 7 days, the longest token
+ * that carry `token_enc` (`notifications.dispatch` and
+ * `notifications.send_email`) completed jobs deleted after one day and
+ * queued ones after 7 days, the longest token
  * lifetime (docs/07 §3.8 rule 2). Dead-letter queues have no worker. Every
  * setting is one `updateQueue` accepts, so the next `jobs:install` applies
  * a changed value to an existing queue.
@@ -149,6 +150,8 @@ export const JOB_QUEUES = {
     retryDelay: 60,
     ...TOKEN_RETENTION,
   },
+  // Order texts: 5 retries, a minute apart and doubling, about half an hour; IDs only.
+  'notifications.send_sms': { ...QUEUE_DEFAULTS, retryLimit: 5, retryDelay: 60 },
   // 5 retries with backoff; carries the user ID only (M1 part 4).
   'identity.revoke_sessions': { ...QUEUE_DEFAULTS, retryLimit: 5 },
   // 5 retries with backoff (docs/03 §9; R1-S part 2a).
@@ -209,6 +212,7 @@ export type DeadLetterRule = 'redrive' | 'discard'
 export const DEAD_LETTER_RULES = {
   'notifications.dispatch': 'redrive',
   'notifications.send_email': 'redrive',
+  'notifications.send_sms': 'redrive',
   'identity.revoke_sessions': 'redrive',
   'catalog.refresh_listing': 'redrive',
   'catalog.rebuild_listings': 'discard',

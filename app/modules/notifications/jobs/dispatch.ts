@@ -7,17 +7,23 @@ import { chatCodeEmail, messagesWaitingEmail, replyWaitingEmail } from '#modules
 import {
   orderRecipient,
   shipmentEventEmail,
+  orderText,
   shopOrderCustomer,
   shopOrderRecipient,
 } from '#modules/orders/queries'
 import { keyedHash } from '#modules/platform/crypto/keyed_hash'
 import { sendJob, type JobEnvelope, type JobPayloads } from '#modules/platform/jobs'
+import { orderSmsEnabled } from '#modules/platform/settings'
 import { jobTx } from '#modules/platform/tx'
 import { shopContact, type ShopContact } from '#modules/shops/queries'
 import {
   shipmentTemplateOf,
   type EmailTemplate,
 } from '#modules/notifications/domain/email_templates'
+import {
+  ORDER_PLACED_TEXT_TEMPLATE,
+  orderTooOldToText,
+} from '#modules/notifications/domain/order_text_rules'
 import type {
   AccountNotice,
   ChatCodeIssued,
@@ -106,6 +112,15 @@ import type {
  *   order whose snapshot is gone, get no row, with a warning: the order is
  *   still placed. The key's recipient part is the customer's ID, or the word
  *   `guest`.
+ * - The text of `order.placed` (01 FR-NOT-004), template `order.placed.sms`,
+ *   beside the email and in a transaction of its own after it, so nothing about
+ *   the text can cost the customer the email, only while `order_sms_enabled` is
+ *   on: a row with `channel` `sms`, the keyed hash of
+ *   the recipient's number in E.164 and a `notifications.send_sms` job with IDs
+ *   only. The key is as the email's, with the text's template. No row for an
+ *   order whose phone is gone (`no_address`) or that is more than 2 hours old
+ *   (`too_late`), so turning the switch on never texts old orders from a replay.
+ *   With the switch off nothing differs from the email alone.
  * - `shop_order.placed`, template `shop_order.placed.shop`: the event ID is the
  *   shop order's ID, and the recipients are the shop's owner (their account's
  *   address) and the shop's contact address (`shops.contact_email`, the row's
@@ -483,34 +498,107 @@ async function queueSend(
   if (!jobId) throw new InvariantViolation('notifications.send_email refused the delivery job')
 }
 
-function dispatchOrderPlaced(payload: OrderPlaced & JobEnvelope): Promise<DispatchOutcome> {
+/*
+ * The text's row and send job of a placed order, or null when there is none to
+ * add: the switch off, a row made before, no phone or an order too old.
+ */
+async function dispatchOrderText(
+  trx: TransactionClientContract,
+  payload: OrderPlaced & JobEnvelope
+): Promise<string | null> {
+  if (!(await orderSmsEnabled(trx))) return null
+  const order = await orderText(payload.order_id, { client: trx })
+  if (!order) return null
+  const dedupeKey = `${order.id}:${ORDER_PLACED_TEXT_TEMPLATE}:${order.customerUserId ?? 'guest'}`
+  if (await alreadyDispatched(trx, dedupeKey)) return null
+  if (order.phoneE164 === null || orderTooOldToText(order.placedAt)) {
+    const reason = order.phoneE164 === null ? 'no_address' : 'too_late'
+    textNotDispatched({ order_id: order.id }, reason, payload.request_id)
+    return null
+  }
+
+  const inserted = (await trx
+    .table('notification_deliveries')
+    .insert({
+      dedupe_key: dedupeKey,
+      channel: 'sms',
+      template: ORDER_PLACED_TEXT_TEMPLATE,
+      recipient_user_id: order.customerUserId,
+      to_address_hash: keyedHash(hmacKeys.notifyAddress.release(), order.phoneE164),
+    })
+    .onConflict('dedupe_key')
+    .ignore()
+    .returning('id')) as { id: string }[]
+  if (!inserted[0]) return null
+
+  const jobId = await sendJob(trx, 'notifications.send_sms', {
+    delivery_id: inserted[0].id,
+    event: payload.event,
+    order_id: order.id,
+    request_id: payload.request_id,
+    causation_id: order.id,
+  })
+  // A standard queue never refuses a send; a null ID would lose the text.
+  if (!jobId) throw new InvariantViolation('notifications.send_sms refused the delivery job')
+  return inserted[0].id
+}
+
+// The warning of an order that gets no text; IDs only (docs/09 §7.2).
+function textNotDispatched(ids: Record<string, string>, reason: string, requestId: string | null) {
+  logger.warn(
+    {
+      event: 'notifications.text_not_dispatched',
+      queue: 'notifications.dispatch',
+      ...ids,
+      reason,
+      request_id: requestId,
+    },
+    'text not dispatched'
+  )
+}
+
+/*
+ * The order's email, then its text, each in its own transaction: a text that cannot be made, such
+ * as a number that does not decrypt, fails the job after the email is safe. The retry finds the
+ * email's row and tries the text alone.
+ */
+async function dispatchOrderPlaced(payload: OrderPlaced & JobEnvelope): Promise<DispatchOutcome> {
+  const email = await jobTx((trx) => dispatchOrderEmail(trx, payload))
+  const textId = await jobTx((trx) => dispatchOrderText(trx, payload))
+  if (textId === null) return email
+  const deliveryIds = email.kind === 'queued' ? [...email.deliveryIds, textId] : [textId]
+  return { kind: 'queued', deliveryId: deliveryIds[0], deliveryIds }
+}
+
+async function dispatchOrderEmail(
+  trx: TransactionClientContract,
+  payload: OrderPlaced & JobEnvelope
+): Promise<DispatchOutcome> {
   const ids = { order_id: payload.order_id }
   const template: EmailTemplate = 'order.placed.customer'
-  return jobTx(async (trx) => {
-    const order = await orderRecipient(payload.order_id, { client: trx })
-    if (!order) {
-      notDispatched(ids, 'order_missing', payload.request_id)
-      return { kind: 'dropped', reason: 'order_missing' } as const
-    }
-    const dedupeKey = `${order.id}:${template}:${order.customerUserId ?? 'guest'}`
+  const order = await orderRecipient(payload.order_id, { client: trx })
+  if (!order) {
+    notDispatched(ids, 'order_missing', payload.request_id)
+    return { kind: 'dropped', reason: 'order_missing' }
+  }
+  const dedupeKey = `${order.id}:${template}:${order.customerUserId ?? 'guest'}`
 
-    if (await alreadyDispatched(trx, dedupeKey)) return { kind: 'duplicate' } as const
-    // A guest may give no email; the order is placed all the same, and nothing is left to send.
-    if (order.email === null) {
-      notDispatched(ids, 'no_address', payload.request_id)
-      return { kind: 'dropped', reason: 'no_address' } as const
-    }
+  if (await alreadyDispatched(trx, dedupeKey)) return { kind: 'duplicate' }
+  // A guest may give no email; the order is placed all the same, and nothing is left to send.
+  if (order.email === null) {
+    notDispatched(ids, 'no_address', payload.request_id)
+    return { kind: 'dropped', reason: 'no_address' }
+  }
 
-    const row = await insertDelivery(trx, {
-      dedupeKey,
-      template,
-      userId: order.customerUserId,
-      email: order.email,
-    })
-    if (!row) return { kind: 'duplicate' } as const
-    await queueSend(trx, payload, row.id, order.id)
-    return { kind: 'queued', deliveryId: row.id, deliveryIds: [row.id] } as const
+  const row = await insertDelivery(trx, {
+    dedupeKey,
+    template,
+    userId: order.customerUserId,
+    email: order.email,
   })
+  if (!row) return { kind: 'duplicate' }
+  await queueSend(trx, payload, row.id, order.id)
+  return { kind: 'queued', deliveryId: row.id, deliveryIds: [row.id] }
 }
 
 function dispatchShopOrderPlaced(payload: ShopOrderPlaced & JobEnvelope): Promise<DispatchOutcome> {

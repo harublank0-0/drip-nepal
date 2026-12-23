@@ -40,6 +40,9 @@ const violations = environmentPolicyViolations({
   SMTP_USERNAME: env.get('SMTP_USERNAME'),
   SMTP_PASSWORD: Boolean(env.get('SMTP_PASSWORD')),
   MAIL_FROM_ADDRESS: env.get('MAIL_FROM_ADDRESS'),
+  NEST_SMS_API_KEY: Boolean(env.get('NEST_SMS_API_KEY')),
+  NEST_SMS_BASE_URL: env.get('NEST_SMS_BASE_URL'),
+  SMS_TEST_NUMBERS: env.get('SMS_TEST_NUMBERS'),
   STORAGE: {
     S3_ENDPOINT: env.get('S3_ENDPOINT'),
     S3_REGION: env.get('S3_REGION'),

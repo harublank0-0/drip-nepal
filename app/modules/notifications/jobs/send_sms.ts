@@ -1,0 +1,282 @@
+import app from '@adonisjs/core/services/app'
+import logger from '@adonisjs/core/services/logger'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import { hmacKeys } from '#config/crypto'
+import { InvariantViolation } from '#exceptions/programming_errors'
+import { orderText, type OrderText } from '#modules/orders/queries'
+import { raiseAlert } from '#modules/platform/alerts'
+import { keyedHash } from '#modules/platform/crypto/keyed_hash'
+import type { JobEnvelope, JobPayloads } from '#modules/platform/jobs'
+import { SmsNotSent, SmsSender, type SmsSent } from '#modules/platform/ports/sms_sender'
+import { orderSmsEnabled, orderSmsPerDay } from '#modules/platform/settings'
+import { jobTx } from '#modules/platform/tx'
+import {
+  ORDER_PLACED_TEXT_TEMPLATE,
+  ORDER_TEXTS_PER_NUMBER,
+  orderTooOldToText,
+} from '#modules/notifications/domain/order_text_rules'
+import { orderPlacedText } from '#modules/notifications/internal/order_sms_text'
+
+/*
+ * `notifications.send_sms` (docs/03 §9; docs/04a §14.3; docs/05 §8.14): sends
+ * the text of one `notification_deliveries` row. A text is never sent twice,
+ * rather none, which is where it differs from an email.
+ *
+ * 1. One `jobTx` claims the row. It first takes the advisory lock of all text
+ *    claims, so the limits are exact with several workers. A `queued` row is
+ *    checked and becomes `sending` before the provider hears of it. A row found
+ *    in `sending` was handed over by a run that never said how it ended: it is
+ *    `failed` as `in_doubt` and not sent. A row `sent` or `failed` is done.
+ * 2. Outside any transaction, the words are made from the order and handed to
+ *    the `SmsSender` port.
+ * 3. One `jobTx` records the result, only while the row is `sending`:
+ *    `sent`; `refused` and `in_doubt` (and any other error) are `failed`;
+ *    `retryable` alone goes back to `queued`, and the error is rethrown so
+ *    pg-boss retries. If this step fails, the retry ends the row as `in_doubt`.
+ *
+ * The checks of step 1, each ending the row as `failed` with no send:
+ * `sms_off`, `order_missing`, `recipient_unreachable` (no phone),
+ * `address_changed`, `superseded` (nothing of the order is coming),
+ * `too_late`, `number_limit` and `daily_limit` (which also raises an alert).
+ *
+ * `last_error` ends in `in_doubt` exactly when the text may have gone out,
+ * which the limits count. Log lines and reasons hold IDs and codes only, never
+ * the number or the words (docs/09 §7.2).
+ */
+
+// The time the provider has to answer, well within the queue's `expireInSeconds` [Assumption].
+const SEND_TIMEOUT_MS = 20_000
+const LAST_ERROR_MAX = 1000
+const REASON_MAX = 200
+const IN_DOUBT = 'in_doubt'
+// The advisory lock that all claims of a text take.
+const CLAIM_LOCK = 'notifications.sms_claim'
+
+type Payload = JobPayloads['notifications.send_sms'] & JobEnvelope
+
+export type SmsOutcome =
+  | { kind: 'sent'; providerMessageId: string | null }
+  | { kind: 'not_queued' }
+  | { kind: 'missing' }
+  | { kind: 'failed'; reason: string }
+
+type Row = { id: string; status: string; channel: string; to_address_hash: Buffer | null }
+
+type Claim =
+  | { kind: 'done' }
+  | { kind: 'missing' }
+  | { kind: 'failed'; reason: string }
+  | { kind: 'claimed'; order: OrderText; phoneE164: string }
+
+function notSent(deliveryId: string, reason: string, requestId: string | null) {
+  logger.warn(
+    {
+      event: 'notifications.text_not_sent',
+      queue: 'notifications.send_sms',
+      delivery_id: deliveryId,
+      reason,
+      request_id: requestId,
+    },
+    'text not sent'
+  )
+}
+
+/*
+ * `failed` from `from`, with its reason after any earlier one, which is cut to
+ * stay within 1,000 characters. Whether a row matched.
+ */
+async function fail(
+  trx: TransactionClientContract,
+  id: string,
+  from: 'queued' | 'sending',
+  reason: string
+) {
+  const result = await trx.rawQuery(
+    `UPDATE notification_deliveries
+        SET status = 'failed',
+            last_error = CASE
+              WHEN last_error IS NULL OR last_error = '' THEN ?::text
+              ELSE left(last_error, ?::int) || '; ' || ?::text
+            END
+      WHERE id = ? AND status = ?
+      RETURNING id`,
+    [reason, LAST_ERROR_MAX - 2 - reason.length, reason, id, from]
+  )
+  return result.rows.length > 0
+}
+
+/*
+ * The texts of the last 24 hours that went out or may have: the other rows
+ * `sending` or `sent`, or `failed` in doubt. A refused text cost nothing.
+ */
+async function textsInTheLastDay(trx: TransactionClientContract, id: string, hash: Buffer) {
+  const result = await trx.rawQuery(
+    `SELECT count(*)::int AS total,
+            (count(*) FILTER (WHERE to_address_hash = ?))::int AS to_number
+       FROM notification_deliveries
+      WHERE channel = 'sms' AND id <> ? AND created_at > now() - interval '24 hours'
+        AND (status IN ('sending', 'sent')
+             OR (status = 'failed' AND right(last_error, 8) = 'in_doubt'))`,
+    [hash, id]
+  )
+  return result.rows[0] as { total: number; to_number: number }
+}
+
+// The order and its number when the text may go, or why it may not. The order of the checks is fixed.
+async function checked(
+  trx: TransactionClientContract,
+  row: Row,
+  orderId: string
+): Promise<{ order: OrderText; phoneE164: string } | { reason: string }> {
+  if (!(await orderSmsEnabled(trx))) return { reason: 'sms_off' }
+  const order = await orderText(orderId, { client: trx })
+  if (!order) return { reason: 'order_missing' }
+  const { phoneE164 } = order
+  if (phoneE164 === null) return { reason: 'recipient_unreachable' }
+  const hash = keyedHash(hmacKeys.notifyAddress.release(), phoneE164)
+  if (!row.to_address_hash || !hash.equals(row.to_address_hash)) {
+    return { reason: 'address_changed' }
+  }
+  if (!order.live) return { reason: 'superseded' }
+  if (orderTooOldToText(order.placedAt)) return { reason: 'too_late' }
+
+  const texts = await textsInTheLastDay(trx, row.id, hash)
+  if (texts.to_number >= ORDER_TEXTS_PER_NUMBER) return { reason: 'number_limit' }
+  const perDay = await orderSmsPerDay(trx)
+  if (texts.total >= perDay) {
+    raiseAlert('notifications.sms_daily_limit', { delivery_id: row.id, limit: perDay }, trx)
+    return { reason: 'daily_limit' }
+  }
+  return { order, phoneE164 }
+}
+
+function claim(payload: Payload): Promise<Claim> {
+  return jobTx(async (trx) => {
+    await trx.rawQuery('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [CLAIM_LOCK])
+    const row: Row | null = await trx
+      .from('notification_deliveries')
+      .where('id', payload.delivery_id)
+      .select('id', 'status', 'channel', 'to_address_hash')
+      .forUpdate()
+      .first()
+    if (!row) return { kind: 'missing' }
+    if (row.channel !== 'sms') {
+      throw new InvariantViolation(`notification_deliveries ${row.id} is not a text`)
+    }
+    if (row.status === 'sent' || row.status === 'failed') return { kind: 'done' }
+    if (row.status === 'sending') {
+      await fail(trx, row.id, 'sending', IN_DOUBT)
+      return { kind: 'failed', reason: IN_DOUBT }
+    }
+
+    const found = await checked(trx, row, payload.order_id)
+    if ('reason' in found) {
+      await fail(trx, row.id, 'queued', found.reason)
+      return { kind: 'failed', reason: found.reason }
+    }
+    await trx.rawQuery(
+      `UPDATE notification_deliveries SET status = 'sending', attempts = attempts + 1
+        WHERE id = ? AND status = 'queued'`,
+      [row.id]
+    )
+    return { kind: 'claimed', ...found }
+  })
+}
+
+// A result that no `sending` row takes: said once, and nothing is sent again.
+function notRecorded(deliveryId: string, outcome: string, requestId: string | null) {
+  logger.warn(
+    {
+      event: 'notifications.text_not_recorded',
+      queue: 'notifications.send_sms',
+      delivery_id: deliveryId,
+      outcome,
+      request_id: requestId,
+    },
+    'the text row was no longer sending'
+  )
+}
+
+function markSent(id: string, providerMessageId: string | null) {
+  return jobTx(async (trx) => {
+    const rows = (await trx
+      .from('notification_deliveries')
+      .where('id', id)
+      .where('status', 'sending')
+      .update({
+        status: 'sent',
+        sent_at: trx.raw('now()'),
+        provider_message_id: providerMessageId,
+      })
+      .returning('id')) as unknown[]
+    return rows.length > 0
+  })
+}
+
+// Back to `queued` for the retry: only for a text that surely did not go out.
+function requeue(id: string, reason: string) {
+  return jobTx(async (trx) => {
+    const result = await trx.rawQuery(
+      `UPDATE notification_deliveries SET status = 'queued', last_error = ?
+        WHERE id = ? AND status = 'sending'
+        RETURNING id`,
+      [reason, id]
+    )
+    return result.rows.length > 0
+  })
+}
+
+// The final reason of a send that threw, when it is not one to try again.
+function finalReason(error: unknown) {
+  if (error instanceof SmsNotSent && error.kind === 'refused') {
+    return error.reason.slice(0, REASON_MAX)
+  }
+  const reason =
+    error instanceof SmsNotSent ? error.reason : error instanceof Error ? error.name : 'error'
+  return reason === IN_DOUBT ? IN_DOUBT : `${reason.slice(0, REASON_MAX)}; ${IN_DOUBT}`
+}
+
+export async function sendSms(payload: Payload): Promise<SmsOutcome> {
+  const claimed = await claim(payload)
+  const id = payload.delivery_id
+  if (claimed.kind === 'done') return { kind: 'not_queued' }
+  if (claimed.kind === 'missing') {
+    notSent(id, 'delivery_missing', payload.request_id)
+    return { kind: 'missing' }
+  }
+  if (claimed.kind === 'failed') {
+    notSent(id, claimed.reason, payload.request_id)
+    return claimed
+  }
+
+  let sent: SmsSent
+  try {
+    const sender = await app.container.make(SmsSender)
+    sent = await sender.send(
+      {
+        toE164: claimed.phoneE164,
+        text: orderPlacedText(claimed.order),
+        template: ORDER_PLACED_TEXT_TEMPLATE,
+      },
+      { requestId: payload.request_id, timeoutMs: SEND_TIMEOUT_MS }
+    )
+  } catch (error) {
+    if (error instanceof SmsNotSent && error.kind === 'retryable') {
+      if (!(await requeue(id, error.reason.slice(0, REASON_MAX)))) {
+        notRecorded(id, 'retryable', payload.request_id)
+        return { kind: 'not_queued' }
+      }
+      throw error
+    }
+    const reason = finalReason(error)
+    if (!(await jobTx((trx) => fail(trx, id, 'sending', reason)))) {
+      notRecorded(id, 'failed', payload.request_id)
+    }
+    notSent(id, reason, payload.request_id)
+    return { kind: 'failed', reason }
+  }
+  if (!(await markSent(id, sent.providerMessageId))) {
+    notRecorded(id, 'sent', payload.request_id)
+  }
+  return { kind: 'sent', providerMessageId: sent.providerMessageId }
+}

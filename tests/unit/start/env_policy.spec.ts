@@ -61,6 +61,8 @@ const validProduction: EnvPolicyValues = {
   COURIER_CALLBACK_ACTIVE_KEY_ID: 'c1',
   COURIER_URLS: { COURIER_NCM_PRODUCTION_URL: 'https://portal.nepalcanmove.com' },
   STORAGE: storage,
+  NEST_SMS_API_KEY: true,
+  NEST_SMS_BASE_URL: 'https://sms.example.com',
   KEYS: { ...keys('prod'), 'COURIER_CALLBACK_KEYS[c1]': 'prod-callback' },
 }
 
@@ -148,6 +150,36 @@ const brokenRules: Case[] = [
     base: validStaging,
     values: { STORAGE: { ...storage, S3_ENDPOINT: 'http://storage.internal:9000' } },
     violation: 'S3_ENDPOINT must use https:// in staging and production',
+  },
+  {
+    rule: 'a Nest SMS key without its URL',
+    base: validTest,
+    values: { NEST_SMS_API_KEY: true },
+    violation: 'NEST_SMS_API_KEY and NEST_SMS_BASE_URL are set together or not at all',
+  },
+  {
+    rule: 'a Nest SMS URL without its key',
+    base: validTest,
+    values: { NEST_SMS_BASE_URL: 'https://sms.example.com' },
+    violation: 'NEST_SMS_API_KEY and NEST_SMS_BASE_URL are set together or not at all',
+  },
+  {
+    rule: 'staging with Nest SMS over http',
+    base: validStaging,
+    values: { NEST_SMS_BASE_URL: 'http://sms.example.com' },
+    violation: 'NEST_SMS_BASE_URL must use https:// in staging and production',
+  },
+  {
+    rule: 'a test number that is no Nepali mobile',
+    base: validTest,
+    values: { SMS_TEST_NUMBERS: '9841234567, 014123456' },
+    violation: 'SMS_TEST_NUMBERS must hold Nepali mobile numbers only, comma-separated',
+  },
+  {
+    rule: 'production with test numbers',
+    base: validProduction,
+    values: { SMS_TEST_NUMBERS: '9841234567' },
+    violation: 'SMS_TEST_NUMBERS must be unset in production, where it would be ignored',
   },
   {
     rule: 'production with the memory session store',
@@ -243,6 +275,10 @@ test.group('T-ARCH-024 env cross-field policy', () => {
     .with([
       { name: 'test', values: validTest },
       { name: 'staging', values: validStaging },
+      {
+        name: 'staging with test numbers',
+        values: { ...validStaging, SMS_TEST_NUMBERS: '9841234567,+9779812345678' },
+      },
       { name: 'production', values: validProduction },
       {
         name: 'development',
@@ -265,6 +301,14 @@ test.group('T-ARCH-024 env cross-field policy', () => {
     .run(({ assert }, { base, values, violation }) => {
       assert.deepEqual(environmentPolicyViolations({ ...base, ...values }), [violation])
     })
+
+  test('T-ARCH-024 the test numbers rule does not repeat an entry', ({ assert }) => {
+    const [violation] = environmentPolicyViolations({
+      ...validTest,
+      SMS_TEST_NUMBERS: '98412345',
+    })
+    assert.notInclude(violation, '98412345')
+  })
 
   test('T-ARCH-024 development keys may repeat; staging keys may not', ({ assert }) => {
     const shared = { ...keys('x'), HMAC_KEY_LIMITER: 'x-blind' }

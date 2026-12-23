@@ -292,9 +292,17 @@ export type NotificationEvent =
  */
 export type SendEmail = NotificationEvent & { delivery_id: string }
 
+/*
+ * One text to send (docs/04a §14.3): its `notification_deliveries` row and the
+ * event it was dispatched for. IDs only: the number and the words are read from
+ * the order when `notifications.send_sms` runs.
+ */
+export type SendSms = { delivery_id: string; event: 'order.placed'; order_id: string }
+
 declare module '#modules/platform/jobs' {
   interface JobPayloads {
     'notifications.dispatch': NotificationEvent
     'notifications.send_email': SendEmail
+    'notifications.send_sms': SendSms
   }
 }
