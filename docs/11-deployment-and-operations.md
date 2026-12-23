@@ -2395,7 +2395,7 @@ SELECT status, last_error, count(*), max(created_at) AS latest FROM notification
 2. Top up, or put a new key in `worker.env` (§14.4) and restart the worker. If that takes long, turn texts off, so that no more jobs fail.
 3. Redrive `dlq.notifications.send_sms` (§8.3). **Only the texts of orders at most 2 hours old still go.** The others end `failed`, `too_late`, and are never sent. That is accepted: the emails of those orders went, and every customer can use the tracking page.
 
-The reason `not_configured` means that texts were turned on while the worker had no key: turn them off or set the key, then step 3.
+The reason `not_configured` means that texts were turned on while the worker had no key: turn them off or set the key, then step 3. The reason `not_prepared` is a fault of our own code, before the provider was called: turn texts off, fix it and deploy, then step 3.
 
 **A text in doubt.** `last_error` ends in `in_doubt`: the call ended without an answer that says whether the text went out, or the worker stopped in the middle of it. The system never sends it again, and an operator does not either: do not set such a row back to `queued`. For a customer who asks, look the text up in the provider's dashboard, or point them to `/track`, which takes the order number and their phone number. Many in doubt in an hour mean that the provider is slow or down: turn texts off until it answers again.
 
