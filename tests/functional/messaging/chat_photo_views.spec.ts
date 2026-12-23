@@ -1421,10 +1421,12 @@ test.group('T-API-014 the one exception', (group) => {
       'app/middleware/security_headers_middleware.ts',
     ]
     // Pages, Inertia and HTML, outside /api/v1: `private, no-store` or `no-store` for what holds
-    // personal data, `public, max-age` for a catalog page, and the crawler files of the SEO routes.
+    // personal data, `private, max-age` for a catalog page's redirect, and the crawler files of the
+    // SEO routes.
     const PAGES = [
       'app/controllers/account/identity/account_controller.ts',
       'app/controllers/account/orders/orders_controller.ts',
+      'app/controllers/admin/logistics/accounts_controller.ts',
       'app/controllers/auth/identity/mfa_controller.ts',
       'app/controllers/auth/identity/password_reset_controller.ts',
       'app/controllers/auth/identity/registration_controller.ts',

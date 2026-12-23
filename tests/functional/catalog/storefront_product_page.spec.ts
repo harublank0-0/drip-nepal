@@ -35,7 +35,7 @@ import { act, publishedPlain, publishedTee } from '#tests/support/storefront_pro
  *   unknown or overlong one, an unpublished product, or one of a shop not
  *   active is the 404 page.
  * - T-CAT-005 (the product part): the 301 keeps only `variant` and carries
- *   `Cache-Control: public, max-age=86400`.
+ *   `Cache-Control: private, max-age=86400`.
  * - T-CAT-006 (the product part): the HTML names the canonical URL, without
  *   `variant`, and is not `noindex`; its `og:url`, the address a shared link is
  *   previewed from, is that canonical URL too, whatever query the page was opened
@@ -465,10 +465,10 @@ test.group('T-CAT-005 the product redirect keeps only its parameter', (group) =>
     const response = await request(`/p/x-${made.publicId}?variant=abc&utm_source=feed`)
     assert.equal(response.status, 301)
     assert.equal(response.headers.get('location'), `${canonical}?variant=abc`)
-    assert.equal(response.headers.get('cache-control'), 'public, max-age=86400')
+    assert.equal(response.headers.get('cache-control'), 'private, max-age=86400')
     const plain = await request(`/p/${made.publicId}`)
     assert.equal(plain.headers.get('location'), canonical)
-    assert.equal(plain.headers.get('cache-control'), 'public, max-age=86400')
+    assert.equal(plain.headers.get('cache-control'), 'private, max-age=86400')
     // The canonical path itself is served whatever else its query holds.
     const served = await request(`${canonical}?utm_source=feed`)
     assert.equal(served.status, 200)

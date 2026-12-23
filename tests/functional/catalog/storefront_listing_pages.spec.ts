@@ -17,7 +17,7 @@ import { activeShop, listed, valueId } from '#tests/support/listings'
  *   is the 404 page.
  * - T-CAT-005: a parameter the page does not take, or finds invalid, is
  *   dropped with a 301 to the rest in canonical order, `Cache-Control:
- *   public, max-age=86400`; a valid URL in another order is served as it is.
+ *   private, max-age=86400`; a valid URL in another order is served as it is.
  * - T-CAT-006 (the props part): the canonical link names the unrefined
  *   listing's first page, and a later page of an unrefined listing itself;
  *   `/search`, a page past the last and a refined view with no matches are
@@ -212,7 +212,7 @@ test.group('T-CAT-005 the canonical redirect of a listing page', () => {
       const response = await status(from)
       assert.equal(response.status, 301, from)
       assert.equal(response.headers.get('location'), to, from)
-      assert.equal(response.headers.get('cache-control'), 'public, max-age=86400', from)
+      assert.equal(response.headers.get('cache-control'), 'private, max-age=86400', from)
     }
   })
 

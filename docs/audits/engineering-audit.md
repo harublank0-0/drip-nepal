@@ -59,6 +59,7 @@ A running record of the audit of the whole code base that began on 2026-12-23: w
 | EA-38 | P3       | logistics             | One odd or repeated value in the courier's branch list stopped the whole sync           | Fixed    |
 | EA-39 | P4       | tests                 | One check of another shop's IDs could not fail                                          | Fixed    |
 | EA-40 | P4       | admin (pages)         | The admin's courier accounts page did not forbid storing it                             | Fixed    |
+| EA-41 | P4       | catalog (pages)       | A redirect that also sets the session cookie said that shared caches may keep it        | Fixed    |
 
 No P0 has been found. The one P1 is EA-25.
 
@@ -291,6 +292,13 @@ No P0 has been found. The one P1 is EA-25.
 - **What:** [03 §12.5](../03-system-architecture.md#125-caching) wants `private, no-store` on every signed-in page. Every account, seller and Messages page sets it; `/admin/logistics` did not. Cloudflare does not keep HTML by itself, so only the staff member's own browser could have kept it.
 - **Tests:** the platform admin's case of `T-SEC-030`; it failed before.
 - **Also checked:** the site has no service worker and no web app manifest, so nothing is kept for offline use.
+
+### EA-41 A redirect with a cookie
+
+- **Files:** `app/controllers/storefront/catalog/product_controller.ts`, `listing_controller.ts`, [ADR-0017](../adr/0017-product-urls-public-id.md) decision 6.
+- **What:** the 301 of an old or untidy product or listing URL was `public, max-age=86400` and carried the session and `XSRF-TOKEN` cookies, as every routed answer does. A shared cache that kept it would hand one visitor's session to the next. None does today: Cloudflare bypasses all but `/assets/*` ([11 §3.2](../11-deployment-and-operations.md#32-edge-cloudflare-configuration)), so it took a later rule to make it a leak.
+- **Resolution:** `private`, as the sitemap already had for this reason. The browser still keeps the redirect for a day.
+- **Tests:** `T-CAT-005`, on both pages; it failed before.
 
 ## 3. Work list
 

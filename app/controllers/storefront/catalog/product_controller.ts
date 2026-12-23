@@ -20,7 +20,7 @@ import {
  *   not show (not published, or its shop not active) is the 404 page.
  * - The canonical path is the current slug and the lowercase ID. Any other
  *   form (an old or wrong slug, no slug, another case) answers 301 to it
- *   with `Cache-Control: public, max-age=86400`, keeping only `variant`,
+ *   with `Cache-Control: private, max-age=86400`, keeping only `variant`,
  *   the page's one parameter (08 §11.2).
  * - The page names its canonical URL and carries the JSON-LD `Product`.
  * - `?variant={id}` preselects that variant when it is one of the product's
@@ -45,7 +45,7 @@ export default class ProductController {
         if (typeof asked[name] === 'string') query.set(name, asked[name])
       }
       const search = query.toString()
-      ctx.response.header('Cache-Control', 'public, max-age=86400')
+      ctx.response.header('Cache-Control', 'private, max-age=86400')
       return ctx.response
         .redirect()
         .status(301)
