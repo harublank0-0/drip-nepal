@@ -32,11 +32,14 @@ import type {
  *   the Inertia adapter does on every page a guest opens (docs/07 §3.11). A
  *   request that changed nothing so does not undo what another request
  *   wrote meanwhile.
- * - `write()` under the ID this request read only updates the row, so a
- *   request that was running while its session ended does not bring it back
- *   (docs/07 §3.11). Any other ID, a visitor's first or a regenerated one,
- *   gets its row by the upsert.
- * - read, destroy, tag, untag and tagged are the package's.
+ * - `write()` under the ID this request read only updates the row, and only
+ *   while the row has the tag it was read with, so a request that was running
+ *   while its session ended does not bring it back (docs/07 §3.11): the row is
+ *   gone, or is the guest's row that a later request with the old cookie got
+ *   under the same ID. Any other ID, a visitor's first or a regenerated one,
+ *   gets its row by the upsert; a session is tagged only under a new ID.
+ * - `read()` is the package's, and keeps the tag as well.
+ * - destroy, tag, untag and tagged are the package's.
  *
  * Verified against the installed package source (build/database-*.js and
  * session-*.js): the store contract is read, write, destroy and touch, plus
@@ -58,6 +61,15 @@ const GC_PROBABILITY = 2
  */
 const TOUCH_SLACK_MS = 5 * 60 * 1000
 
+// A row's data, or null when it was not signed for this session ID.
+function verified(data: string, sessionId: string): SessionData | null {
+  try {
+    return new MessageBuilder().verify<SessionData>(data, sessionId)
+  } catch {
+    return null
+  }
+}
+
 export type TaggedExpiryStoreConfig = {
   // The expiry of a session without a signed-in user (docs/07 §3.1) [Assumption].
   anonymousAge: string
@@ -72,7 +84,7 @@ export class TaggedExpiryStore implements SessionStoreWithTaggingContract {
   #ageSeconds: number
   #anonymousAgeSeconds: number
   // What this request read, for `write()` to compare.
-  #read: { sessionId: string; data: string } | null = null
+  #read: { sessionId: string; data: string; userId: string | null } | null = null
 
   constructor(options: {
     store: SessionStoreWithTaggingContract
@@ -98,9 +110,21 @@ export class TaggedExpiryStore implements SessionStoreWithTaggingContract {
   }
 
   async read(sessionId: string) {
-    const values = await this.#store.read(sessionId)
+    this.#read = null
+    const row: { data: string; expires_at: Date; user_id: string | null } | null =
+      await this.#client
+        .from(this.#tableName)
+        .where('id', sessionId)
+        .select('data', 'expires_at', 'user_id')
+        .first()
+    if (!row) return null
+    if (Date.now() > new Date(row.expires_at).getTime()) {
+      await this.destroy(sessionId)
+      return null
+    }
+    const values = verified(row.data, sessionId)
     // As text, because the session changes the object it is given.
-    this.#read = values ? { sessionId, data: JSON.stringify(values) } : null
+    if (values) this.#read = { sessionId, data: JSON.stringify(values), userId: row.user_id }
     return values
   }
 
@@ -111,12 +135,11 @@ export class TaggedExpiryStore implements SessionStoreWithTaggingContract {
     const data = new MessageBuilder().build(values, undefined, sessionId)
     const [anonymous, signedIn] = this.#expiries()
     if (this.#read?.sessionId === sessionId) {
-      await this.#client.rawQuery(
-        `UPDATE ?? SET data = ?,
-           expires_at = CASE WHEN user_id IS NULL THEN ?::timestamptz ELSE ?::timestamptz END
-          WHERE id = ?`,
-        [this.#tableName, data, anonymous, signedIn, sessionId]
-      )
+      const { userId } = this.#read
+      const row = this.#client.from(this.#tableName).where('id', sessionId)
+      await (userId === null
+        ? row.whereNull('user_id').update({ data, expires_at: anonymous })
+        : row.where('user_id', userId).update({ data, expires_at: signedIn }))
       return this.#collectGarbage()
     }
     await this.#client.rawQuery(
@@ -193,21 +216,13 @@ export async function taggedSessions(
     .where('user_id', userId)
     .where('expires_at', '>', new Date())
     .select('id', 'data')
-  return rows.map((row) => {
-    let data: SessionData | null = null
-    try {
-      data = new MessageBuilder().verify<SessionData>(row.data, row.id)
-    } catch {
-      data = null
-    }
-    return { id: row.id, raw: row.data, data }
-  })
+  return rows.map((row) => ({ id: row.id, raw: row.data, data: verified(row.data, row.id) }))
 }
 
 /*
  * The store for `config/session.ts`. The package's database store is not
  * exported, so its factory is resolved from `stores.database()` and called
- * once per request; `write()` and `touch()` are this class's own.
+ * once per request; `read()`, `write()` and `touch()` are this class's own.
  */
 export function taggedExpiryStore(
   config: TaggedExpiryStoreConfig

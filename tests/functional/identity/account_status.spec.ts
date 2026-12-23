@@ -446,6 +446,14 @@ test.group('T-SEC-009 session store and cookie (E7 part)', () => {
     await store.write(sessionId, { ...read, seller_seen_at: '2026-12-23T00:01:00.000Z' })
     assert.isNull(await sessionRow(sessionId))
 
+    // Also when a later request with the old cookie, now a guest's, got a row under the same ID.
+    const guest = { csrf_secret: 'guest' }
+    const late = await newStore()
+    assert.isNull(await late.read(sessionId))
+    await late.write(sessionId, guest)
+    await store.write(sessionId, { ...read, seller_seen_at: '2026-12-23T00:02:00.000Z' })
+    assert.deepEqual(sessionData(await sessionRow(sessionId)), guest)
+
     // An ID this request did not read, as a new visitor's, gets its row.
     const fresh = await newStore()
     await fresh.write(sessionId, read)
