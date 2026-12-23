@@ -30,7 +30,7 @@ import {
   type FakeCourier,
 } from '#tests/support/courier'
 import { captureLogs } from '#tests/support/logs'
-import { inProductionMode } from '#tests/support/production'
+import { inProductionMode, onStaging } from '#tests/support/production'
 import { next } from '#tests/support/schema_rows'
 
 /*
@@ -613,6 +613,13 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
   }) => {
     const shop = await world({ accountEnvironment: 'production' })
     const fee = await inProductionMode(() => deliveryFee(shop.shopId, to(DESTINATION)))
+    assert.deepEqual(fee, courierFee)
+    assert.lengthOf(quotes(), 1)
+  })
+
+  test('T-CHK-012 a sandbox account is quoted on staging', async ({ assert }) => {
+    const shop = await world()
+    const fee = await onStaging(() => deliveryFee(shop.shopId, to(DESTINATION)))
     assert.deepEqual(fee, courierFee)
     assert.lengthOf(quotes(), 1)
   })

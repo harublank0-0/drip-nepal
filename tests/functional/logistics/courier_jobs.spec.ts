@@ -32,6 +32,7 @@ import {
 } from '#tests/support/courier'
 import { FIRST_TRY, LAST_TRY, queued, useJobBoss } from '#tests/support/jobs'
 import { captureLogs } from '#tests/support/logs'
+import { inProductionMode, onStaging } from '#tests/support/production'
 import { insertLocation, insertUser } from '#tests/support/schema_rows'
 
 /*
@@ -221,6 +222,67 @@ test.group('T-SHOP-114 logistics_branches sync', (group) => {
     await syncBranches({ provider_code: 'ncm' })
     const kept = await db.from('logistics_branches').where('id', filled.id).first()
     assert.equal(kept.district_code, '399')
+  })
+
+  test('T-SHOP-114 in production the list is read with a production account only, on staging with a sandbox one', async ({
+    assert,
+  }) => {
+    const { shopId } = await activeShop()
+    await insertNcmAccount(shopId)
+    courier.script.branches = [branch('TINKUNE')]
+    const sync = () => syncBranches({ provider_code: 'ncm' })
+    assert.deepEqual(await inProductionMode(sync), { kind: 'refused', reason: 'no_active_account' })
+    const staging = await onStaging(sync)
+    assert.equal(staging.kind, 'synced')
+    await insertNcmAccount(shopId, { environment: 'production' })
+    const production = await inProductionMode(sync)
+    assert.equal(production.kind, 'synced')
+  })
+
+  test('T-SHOP-114 a code moves with the courier’s list, also from a branch that closed, and a repeated code or ID stops nothing', async ({
+    assert,
+  }) => {
+    const { shopId } = await activeShop()
+    await insertNcmAccount(shopId)
+    const sync = () => syncBranches({ provider_code: 'ncm' })
+    const codes = async () => {
+      const rows = await branchRows()
+      return rows.map((row) => [row.name, row.external_branch_id, row.code, row.is_active])
+    }
+    const a = branch('BRANCH A', { externalBranchId: '1', code: 'AAA' })
+    const b = branch('BRANCH B', { externalBranchId: '2', code: 'BBB' })
+    const c = branch('BRANCH C', { externalBranchId: '3', code: 'CCC' })
+    courier.script.branches = [a, b, c]
+    await sync()
+    // A and B swap their codes, C closes, and a new branch takes the code C had.
+    courier.script.branches = [
+      { ...a, code: 'BBB' },
+      { ...b, code: 'AAA' },
+      branch('BRANCH D', { externalBranchId: '4', code: 'CCC' }),
+    ]
+    const moved = await sync()
+    assert.equal(moved.kind, 'synced')
+    assert.deepEqual(await codes(), [
+      ['BRANCH A', '1', 'BBB', true],
+      ['BRANCH B', '2', 'AAA', true],
+      ['BRANCH C', '3', null, false],
+      ['BRANCH D', '4', 'CCC', true],
+    ])
+    // A list that gives one code, or one ID, twice: the first keeps it.
+    courier.script.branches = [
+      { ...a, code: 'BBB' },
+      { ...b, code: 'BBB' },
+      branch('BRANCH D', { externalBranchId: '4', code: 'CCC' }),
+      branch('BRANCH E', { externalBranchId: '4' }),
+    ]
+    const repeated = await sync()
+    assert.equal(repeated.kind, 'synced')
+    assert.deepEqual(await codes(), [
+      ['BRANCH A', '1', 'BBB', true],
+      ['BRANCH B', '2', null, true],
+      ['BRANCH C', '3', null, false],
+      ['BRANCH D', '4', 'CCC', true],
+    ])
   })
 
   test("T-SHOP-114 a shipment cannot name another courier's branch", async ({ assert }) => {
@@ -740,6 +802,39 @@ test.group('T-FUL-113 the courier sweepers and the status poll', (group) => {
     return { ...world, externalId: String(shipment.external_shipment_id) }
   }
 
+  // A parcel the courier has picked up.
+  async function onItsWay() {
+    const world = await booked()
+    courier.script.history.set(world.externalId, [
+      {
+        externalShipmentId: world.externalId,
+        rawEvent: null,
+        rawStatus: 'Pickup Complete',
+        occurredAt: new Date(),
+      },
+    ])
+    courier.script.statuses.set(world.externalId, 'Pickup Complete')
+    await pollCourierStatuses(FIRST_TRY)
+    const jobs = await queued<Parameters<typeof processCourierEventJob>[0]>(
+      'orders.process_courier_event'
+    )
+    for (const job of jobs.filter(({ data }) => data.shipment_id === world.shipmentId)) {
+      await processCourierEventJob(job.data, FIRST_TRY)
+    }
+    courier.script.statuses.delete(world.externalId)
+    const shipment = await db.from('shipments').where('id', world.shipmentId).firstOrFail()
+    if (shipment.status !== 'shipped') throw new Error(`not picked up: ${shipment.status}`)
+    return world
+  }
+
+  const unanswered = (world: { accountId: string; shipmentId: string }) => ({
+    event: 'alert',
+    alert: 'courier.poll_unanswered',
+    account_id: world.accountId,
+    shipment_id: world.shipmentId,
+    parcels: 1,
+  })
+
   // The alerts a poll raised, whether it ended or threw to be tried again.
   async function pollAlerts(job: typeof FIRST_TRY) {
     let failure: unknown = null
@@ -875,7 +970,7 @@ test.group('T-FUL-113 the courier sweepers and the status poll', (group) => {
   test('T-FUL-113 a parcel without a status is said once for a poll that is tried again', async ({
     assert,
   }) => {
-    const lost = await booked()
+    const lost = await onItsWay()
     const broken = await booked()
     courier.script.statusErrors.set(broken.accountId, {
       code: 'timeout',
@@ -895,13 +990,7 @@ test.group('T-FUL-113 the courier sweepers and the status poll', (group) => {
         account_id: broken.accountId,
         code: 'timeout',
       },
-      {
-        event: 'alert',
-        alert: 'courier.poll_unanswered',
-        account_id: lost.accountId,
-        shipment_id: lost.shipmentId,
-        parcels: 1,
-      },
+      unanswered(lost),
     ])
   })
 
@@ -939,20 +1028,29 @@ test.group('T-FUL-113 the courier sweepers and the status poll', (group) => {
     assert.equal(await pick(accountRow(silent.accountId), 'status'), 'active')
   })
 
-  test('T-FUL-113 a parcel the courier gives no status for raises an alert, not silence', async ({
+  test('T-FUL-113 a parcel the courier gives no status for raises an alert once it is on its way', async ({
+    assert,
+  }) => {
+    const world = await onItsWay()
+    const { alerts, failure } = await pollAlerts(FIRST_TRY)
+    assert.isNull(failure)
+    assert.deepEqual(alerts, [unanswered(world)])
+  })
+
+  // Nepal Can Move is reported to leave parcels that wait for their pickup out of this answer.
+  test('T-FUL-113 a parcel that waits for its pickup raises none until it has waited 3 days', async ({
     assert,
   }) => {
     const world = await booked()
-    const { alerts, failure } = await pollAlerts(FIRST_TRY)
-    assert.isNull(failure)
-    assert.deepEqual(alerts, [
-      {
-        event: 'alert',
-        alert: 'courier.poll_unanswered',
-        account_id: world.accountId,
-        shipment_id: world.shipmentId,
-        parcels: 1,
-      },
-    ])
+    const bookedAgo = (interval: string) =>
+      db
+        .from('shipments')
+        .where('id', world.shipmentId)
+        .update({ booked_at: db.raw('now() - ?::interval', [interval]) })
+    assert.deepEqual(await pollAlerts(FIRST_TRY), { alerts: [], failure: null })
+    await bookedAgo('71 hours')
+    assert.deepEqual(await pollAlerts(FIRST_TRY), { alerts: [], failure: null })
+    await bookedAgo('73 hours')
+    assert.deepEqual(await pollAlerts(FIRST_TRY), { alerts: [unanswered(world)], failure: null })
   })
 })

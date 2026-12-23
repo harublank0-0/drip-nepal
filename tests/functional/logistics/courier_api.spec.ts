@@ -29,7 +29,7 @@ import {
   statusOf,
 } from '#tests/support/courier_http'
 import { captureLogs } from '#tests/support/logs'
-import { inProductionMode } from '#tests/support/production'
+import { inProductionMode, onStaging } from '#tests/support/production'
 import { verifyAccount } from '#modules/logistics/jobs/verify_account'
 
 /*
@@ -243,7 +243,9 @@ test.group('T-SHOP-115 logistics settings and courier accounts', (group) => {
     assert.equal(await statusOf(send(browser, 'DELETE', `${base}/pickup-addresses/${second}`)), 409)
   })
 
-  test('T-SHOP-115 a sandbox account cannot be added in production', async ({ assert }) => {
+  test('T-SHOP-115 a sandbox account cannot be added in production, and can on staging', async ({
+    assert,
+  }) => {
     const { ownerId, slug, shopId } = await activeShop()
     const browser = await signIn(ownerId)
     const add = (environment: string) =>
@@ -269,6 +271,8 @@ test.group('T-SHOP-115 logistics settings and courier accounts', (group) => {
     assert.lengthOf(await db.from('logistics_accounts').where('shop_id', shopId), 0)
     const live = await inProductionMode(() => add('production'))
     assert.equal(live.status, 201, live.text)
+    const demo = await onStaging(() => add('sandbox'))
+    assert.equal(demo.status, 201, demo.text)
   })
 })
 

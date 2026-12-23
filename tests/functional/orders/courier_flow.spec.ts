@@ -40,7 +40,7 @@ import {
 } from '#tests/support/courier'
 import { FIRST_TRY, LAST_TRY, queued, useJobBoss } from '#tests/support/jobs'
 import { captureLogs } from '#tests/support/logs'
-import { inProductionMode } from '#tests/support/production'
+import { inProductionMode, onStaging } from '#tests/support/production'
 import { refused } from '#tests/support/schema_rows'
 import { captureTexts } from '#tests/support/sms'
 
@@ -485,6 +485,14 @@ test.group('T-FUL-006 an account or a shop that cannot book', (group) => {
     })
     const live = await insertNcmAccount(world.shopId, { environment: 'production' })
     const booked = await inProductionMode(() => book(world, { accountId: live }))
+    assert.equal(booked.body.status, 'booking_requested')
+  })
+
+  test('T-FUL-006 staging books on a sandbox account, which is the courier’s demo host', async ({
+    assert,
+  }) => {
+    const world = await courierWorld()
+    const booked = await onStaging(() => book(world))
     assert.equal(booked.body.status, 'booking_requested')
   })
 

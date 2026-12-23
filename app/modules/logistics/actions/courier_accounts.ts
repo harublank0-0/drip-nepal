@@ -1,5 +1,5 @@
-import app from '@adonisjs/core/services/app'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import { runtime } from '#config/runtime'
 import { DomainError, InvalidStateTransition, VersionConflict } from '#exceptions/domain_error'
 import { recordAudit } from '#modules/audit/actions/record_audit'
 import type { Actor } from '#modules/platform/actor'
@@ -8,6 +8,7 @@ import { encryptField } from '#modules/platform/crypto/field_encrypter'
 import { idempotentTx, type IdempotencyScope } from '#modules/platform/idempotency'
 import { sendJob } from '#modules/platform/jobs'
 import { withTx } from '#modules/platform/tx'
+import { environmentServes } from '#modules/logistics/domain/logistics_environment'
 import { CREDENTIALS_AAD } from '#modules/logistics/providers/courier_accounts'
 import { courierProvider } from '#modules/logistics/providers/registry'
 import type { AccountView } from '#modules/logistics/queries'
@@ -139,7 +140,7 @@ async function createAccount<T>(
   if (!provider?.is_active || !courierProvider(command.providerCode)) {
     throw validation('provider_code', 'provider_inactive', 'This courier is not available.')
   }
-  if (app.inProduction && command.environment === 'sandbox') {
+  if (!environmentServes(command.environment, runtime.appEnv)) {
     throw validation(
       'environment',
       'sandbox_in_production',

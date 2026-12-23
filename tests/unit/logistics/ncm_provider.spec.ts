@@ -701,6 +701,50 @@ test.group('T-FUL-109 NCM adapter: reads', () => {
     })
   })
 
+  // One odd row must not cost the whole list: the sync writes all of it or none.
+  test('a branch’s text is cut to what logistics_branches holds, and one without a usable name is left out', async ({
+    assert,
+  }) => {
+    const empty = {
+      externalBranchId: null,
+      code: null,
+      courierDistrict: null,
+      coveredAreas: null,
+      phone: null,
+      latitude: null,
+      longitude: null,
+    }
+    const { ncm } = fakeNcm([
+      json(200, [
+        { name: 'EMPTY TEXTS', pk: '', code: ' ', district_name: '', areas_covered: '', phone: '' },
+        {
+          name: 'TOO LONG',
+          pk: '9'.repeat(41),
+          code: 'C'.repeat(21),
+          district_name: 'D'.repeat(81),
+          areas_covered: `${'a'.repeat(1999)}𑐎${'b'.repeat(50)}`,
+          phone: '0'.repeat(41),
+        },
+        { name: 'SHORT PHONE', phone: '-' },
+        { name: 'NUL', code: 'A\u0000B', areas_covered: 'Tole\u0000' },
+        { name: ' PADDED ', code: ' PAD1 ', phone: ' 014000000 ' },
+        { name: 'N'.repeat(81) },
+        { name: 'X' },
+        { name: ' ' },
+      ]),
+    ])
+    assert.deepEqual(await ncm.listBranches(account), {
+      ok: true,
+      value: [
+        { ...empty, name: 'EMPTY TEXTS' },
+        { ...empty, name: 'TOO LONG', coveredAreas: `${'a'.repeat(1999)}𑐎` },
+        { ...empty, name: 'SHORT PHONE' },
+        { ...empty, name: 'NUL' },
+        { ...empty, name: 'PADDED', code: 'PAD1', phone: '014000000' },
+      ],
+    })
+  })
+
   // The row shape NCM's production and demo hosts returned (2026-11-16 and
   // 2026-11-19, VX-16): `district_name` and `areas_covered`, not the names
   // one integration's code reads.

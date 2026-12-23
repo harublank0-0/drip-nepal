@@ -31,7 +31,9 @@ import { MOVING_COURIER_STATUSES } from '#modules/orders/domain/shipment_machine
  *   unseen (docs/05 §6.3): a 401 makes the account `invalid`, any other
  *   failure is tried again by the queue, and both raise
  *   `courier.poll_failed`; an ID the courier leaves out raises
- *   `courier.poll_unanswered`. One account's failure stops no other's poll.
+ *   `courier.poll_unanswered`, for a parcel that waits for its pickup only
+ *   after `PICKUP_WAIT_SECONDS`, since NCM is reported to leave those out
+ *   (VX-16). One account's failure stops no other's poll.
  * - `orders.sweep_courier_bookings`, every 5 minutes: a booking claim older
  *   than the call's timeout plus a margin belongs to a worker that died, so
  *   its outcome is unknown and its shipment goes to `needs_reconciliation`;
@@ -49,6 +51,9 @@ export const STALE_EVENT_SECONDS = 600
 // At most four history reads a day for a parcel whose label the history never gives.
 export const REREAD_SECONDS = 6 * 3600
 
+// How long a parcel may wait for its pickup before the courier's silence about it is told.
+export const PICKUP_WAIT_SECONDS = 3 * 86_400
+
 type JobInfo = { retryCount: number; retryLimit: number; requestId: string | null }
 
 // The age is a parameter for tests, whose transaction holds now() still; the job uses the default.
@@ -60,6 +65,11 @@ export async function pollCourierStatuses(job: JobInfo, rereadSeconds = REREAD_S
     .whereNotNull('external_shipment_id')
     .whereIn('status', [...MOVING_COURIER_STATUSES])
     .select('id', 'shop_id', 'logistics_account_id', 'external_shipment_id')
+    .select(
+      db.raw(`status = 'booked' AND booked_at > now() - make_interval(secs => ?) AS waits`, [
+        PICKUP_WAIT_SECONDS,
+      ])
+    )
   const byAccount = new Map<string, typeof moving>()
   for (const row of moving) {
     byAccount.set(row.logistics_account_id, [
@@ -99,7 +109,9 @@ export async function pollCourierStatuses(job: JobInfo, rereadSeconds = REREAD_S
         break
       }
       const { statuses } = answer.value
-      unanswered.push(...batch.filter((row) => !statuses.get(row.external_shipment_id)))
+      unanswered.push(
+        ...batch.filter((row) => !row.waits && !statuses.get(row.external_shipment_id))
+      )
       await jobTx(async (trx) => {
         for (const row of batch) {
           const label = statuses.get(row.external_shipment_id)

@@ -69,6 +69,8 @@ const DEFAULT_TIMEOUT_MS = 10_000
 export const NCM_RATE_TIMEOUT_MS = 3_000
 // `courier_events_raw_check` (docs/04a §9.14).
 const RAW_LIMIT = 100
+// `logistics_branches_covered_areas_check`, in characters (docs/04a §9.12).
+const AREAS_LIMIT = 2000
 
 // The fields of NCM's create call; a field error names one of these (api-contract.md).
 const CREATE_FIELDS: ReadonlyMap<string, CourierErrorCode> = new Map([
@@ -229,10 +231,21 @@ function parseMoney(value: unknown): number | null {
 // A label or event from NCM, within the inbox's limit; anything longer, or that PostgreSQL could
 // not store, is not trusted.
 function boundedLabel(value: unknown): string | null {
-  const raw = text(value)
-  if (raw === null) return null
-  const trimmed = raw.trim()
-  return trimmed !== '' && trimmed.length <= RAW_LIMIT && isStorable(trimmed) ? trimmed : null
+  return boundedText(value, 1, RAW_LIMIT)
+}
+
+// A text of `least` to `most` characters, trimmed; anything else is none.
+function boundedText(value: unknown, least: number, most: number): string | null {
+  const trimmed = text(value)?.trim() ?? ''
+  const fits = trimmed.length >= least && trimmed.length <= most
+  return fits && isStorable(trimmed) ? trimmed : null
+}
+
+// The areas of a branch: a text that is too long keeps its start, which still finds its places.
+function coveredAreas(value: unknown): string | null {
+  const areas = text(value)?.trim() ?? ''
+  if (areas === '' || !isStorable(areas)) return null
+  return areas.length <= AREAS_LIMIT ? areas : Array.from(areas).slice(0, AREAS_LIMIT).join('')
 }
 
 /*
@@ -590,7 +603,9 @@ export class NcmCourierProvider extends PortAdapter implements CourierProvider {
    * `code`, `name`, `district_name` and `areas_covered` (2026-11-16 and
    * 2026-11-19, VX-16); the names one integration's code reads (`district`,
    * `covered_areas`, `areas`) stay as fallbacks. Only entries with a name
-   * are read, from an array or a paginated `results`.
+   * are read, from an array or a paginated `results`. Each text is held to
+   * the CHECKs of `logistics_branches` (docs/04a §9.12), since the sync
+   * writes the whole list or nothing: one odd value must not cost it.
    */
   listBranches(account: CourierAccount) {
     return this.#read(account, 'GET', '/api/v2/branches', (body) => {
@@ -603,15 +618,19 @@ export class NcmCourierProvider extends PortAdapter implements CourierProvider {
       const branches: CourierBranch[] = []
       for (const row of rows) {
         if (!isRecord(row)) continue
-        const name = boundedLabel(row.name) ?? boundedLabel(row.branch_name)
+        const name = boundedText(row.name, 2, 80) ?? boundedText(row.branch_name, 2, 80)
         if (name === null) continue
         branches.push({
           name,
-          externalBranchId: text(row.pk) ?? text(row.id),
-          code: text(row.code),
-          courierDistrict: text(row.district_name) ?? text(row.district),
-          coveredAreas: text(row.areas_covered) ?? text(row.covered_areas) ?? text(row.areas),
-          phone: text(row.phone),
+          externalBranchId: boundedText(row.pk, 1, 40) ?? boundedText(row.id, 1, 40),
+          code: boundedText(row.code, 1, 20),
+          courierDistrict:
+            boundedText(row.district_name, 1, 80) ?? boundedText(row.district, 1, 80),
+          coveredAreas:
+            coveredAreas(row.areas_covered) ??
+            coveredAreas(row.covered_areas) ??
+            coveredAreas(row.areas),
+          phone: boundedText(row.phone, 3, 40),
           ...coordinates(row.geocode),
         })
       }
