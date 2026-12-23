@@ -58,6 +58,7 @@ A running record of the audit of the whole code base that began on 2026-12-23: w
 | EA-37 | P3       | orders                | EA-02's alert would fire for ordinary parcels that wait for their pickup                | Fixed    |
 | EA-38 | P3       | logistics             | One odd or repeated value in the courier's branch list stopped the whole sync           | Fixed    |
 | EA-39 | P4       | tests                 | One check of another shop's IDs could not fail                                          | Fixed    |
+| EA-40 | P4       | admin (pages)         | The admin's courier accounts page did not forbid storing it                             | Fixed    |
 
 No P0 has been found. The one P1 is EA-25.
 
@@ -283,6 +284,13 @@ No P0 has been found. The one P1 is EA-25.
 ### EA-39 A check that could not fail
 
 - **What:** `T-SEC-001` sends another shop's IDs to every seller route and expects 404. A new control sends the shop's own IDs and expects anything else. It found one row, the view of a chat photo, whose photo had never been sent and so was 404 for its own shop too. The row now names a sent photo and passes. `T-SEC-049` had covered the same rule for photos.
+
+### EA-40 The one signed-in page that could be stored
+
+- **Files:** `app/controllers/admin/logistics/accounts_controller.ts`.
+- **What:** [03 §12.5](../03-system-architecture.md#125-caching) wants `private, no-store` on every signed-in page. Every account, seller and Messages page sets it; `/admin/logistics` did not. Cloudflare does not keep HTML by itself, so only the staff member's own browser could have kept it.
+- **Tests:** the platform admin's case of `T-SEC-030`; it failed before.
+- **Also checked:** the site has no service worker and no web app manifest, so nothing is kept for offline use.
 
 ## 3. Work list
 

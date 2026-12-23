@@ -143,8 +143,15 @@ test.group('T-SEC-030 /admin/logistics access', () => {
     assert.equal(await statusOf(htmlStatus(browser, PAGE)), 200)
   })
 
-  test('T-SEC-030 a platform admin opens it', async ({ assert }) => {
-    assert.equal(await statusOf(htmlStatus(await adminBrowser(), PAGE)), 200)
+  test('T-SEC-030 a platform admin opens it, and no browser or proxy keeps it', async ({
+    assert,
+  }) => {
+    const browser = await adminBrowser()
+    const response = await browser.request(PAGE, { headers: { Accept: 'text/html' } })
+    await response.arrayBuffer()
+    assert.equal(response.status, 200)
+    // docs/03 §12.5: a signed-in page is never stored.
+    assert.equal(response.headers.get('cache-control'), 'private, no-store')
   })
 })
 

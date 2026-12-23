@@ -13,11 +13,12 @@ import { adminAccountJson } from '#transformers/courier_transformer'
  * status change on a shop-owned account needs a `totp_code` from this staff
  * member (OD-44's exception, R1-S part 1c-ii). An unknown or
  * malformed query parameter (a stale cursor, a tracking tag) redirects to
- * the page without its query instead of an error page (docs/08 §7.2). GET
- * only.
+ * the page without its query instead of an error page (docs/08 §7.2). Never
+ * stored, as every signed-in page (`private, no-store`, docs/03 §12.5). GET only.
  */
 export default class AccountsController {
   async index(ctx: HttpContext) {
+    ctx.response.header('Cache-Control', 'private, no-store')
     let list: ListRequest
     try {
       list = listRequest(ctx, {
