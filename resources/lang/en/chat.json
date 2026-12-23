@@ -71,6 +71,8 @@
   "list.empty_heading": "No messages yet",
   "list.empty_body": "When you chat with a shop, the conversation shows up here.",
   "list.empty_action": "Continue shopping",
+  "list.later_heading": "Nothing left on this page",
+  "list.later_body": "The conversations that were here have moved to another page or left the list.",
   "list.unread": ", unread",
   "list.photos": "{count, plural, one {Photo} other {# photos}}",
   "list.pages": "Pages of conversations",

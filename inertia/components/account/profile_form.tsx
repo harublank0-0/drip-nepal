@@ -36,7 +36,7 @@ import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
  * unticked box withdraws that consent at once (07 §5.3).
  *
  * Save sends only the members that differ from what the page was given
- * (`account`), and nothing when none does, so a tab opened before a consent
+ * (`account`) or a save here answered since, and nothing when none does, so a tab opened before a consent
  * was withdrawn elsewhere does not grant it again when the user edits only
  * the name (`updateMe` takes no `If-Match`: `users` has no version). One
  * `RATE_LIMITED` wait (`profile_update`, 20 an hour) disables the button.
@@ -116,6 +116,10 @@ export function ProfileForm({ account }: { account: Account }) {
   const [problem, setProblem] = useState<Problem | null>(null)
   const [offline, setOffline] = useState(false)
   const [done, setDone] = useState<'saved' | 'unchanged' | null>(null)
+  // The account a save answered with, until the page has read its own again: a consent withdrawn
+  // right after a save differs from what was saved, not from what the page opened with.
+  const [answered, setAnswered] = useState<{ account: Account; page: Account } | null>(null)
+  const saved = answered?.page === account ? answered.account : account
 
   function resetMessages() {
     setProblem(null)
@@ -140,7 +144,7 @@ export function ProfileForm({ account }: { account: Account }) {
       if (mutation.pending) return
       resetMessages()
       report.clear()
-      const body = changedMembers(value, account)
+      const body = changedMembers(value, saved)
       if (Object.keys(body).length === 0) {
         setDone('unchanged')
         return
@@ -152,6 +156,7 @@ export function ProfileForm({ account }: { account: Account }) {
       if (outcome.ok) {
         // A number typed since the save was sent stays, and is not saved yet (T-UI-086).
         if (formApi.getFieldValue('phone') === value.phone) formApi.setFieldValue('phone', '')
+        setAnswered({ account: outcome.data.data, page: account })
         setDone('saved')
         router.reload()
         return

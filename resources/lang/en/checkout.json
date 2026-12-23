@@ -47,6 +47,8 @@
   "page.delivery.add": "Add a new address",
   "page.delivery.continue": "Continue to review",
   "page.delivery.continuing": "Checking delivery…",
+  "page.delivery.saved_unread": "Your address is saved, but we couldn't show it here. Check your connection and try again.",
+  "page.delivery.edited": "You changed the delivery details while we were checking them. Continue again to use the new ones.",
   "page.address_line": "{area}, {local_level}, ward {ward}, {district}, {province}",
   "page.address_line_landmark": "{area} ({landmark}), {local_level}, ward {ward}, {district}, {province}",
   "page.address_pinned": " (map pin added)",

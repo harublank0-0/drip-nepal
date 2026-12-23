@@ -165,6 +165,11 @@ export function guestQuoteBody(values: GuestValues): QuoteBody {
   }
 }
 
+// Whether two step-1 bodies ask for the same quote. Both come from the same builder, member by member.
+export function sameQuoteBody(a: QuoteBody, b: QuoteBody): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
 // Code points after NFC, as the server counts the note (docs/04 §2.8).
 const codePoints = (value: string) => [...value.trim().normalize('NFC')].length
 
@@ -722,16 +727,22 @@ export function cartHasNoLines(cart: unknown): boolean {
  * What an order is looked for as:
  * - `sent`: the lost answer of an intent, which `matchesIntent` recognises;
  * - `opened`: a 409 `CART_CHANGED`, for an order placed since the page opened
- *   at `since` (client time, less the clock tolerance).
+ *   at `since` (client time, less the clock tolerance);
+ * - `converted`: a quote's 409 `CART_CHANGED`, as in a tab still on step 1 when
+ *   another one placed the order. The answer is the one a reload of the page
+ *   gives, the order of the last 72 hours that took the cart (AC-J05-12),
+ *   whenever it was placed.
  */
 export type LookupBasis =
   | { kind: 'sent'; intent: IntentFacts | null }
   | { kind: 'opened'; since: number | null }
+  | { kind: 'converted' }
 
 /*
  * What a read of the customer's latest order shows (08 §11.4 "Checking your
  * order…", 02 AC-J05-18): `found` for the order the intent asked for, `already`
- * for an order placed since the page opened, otherwise `none`. In both cases the
+ * for an order placed since the page opened, `found` for the one that took the
+ * cart a quote could not be made of, otherwise `none`. In every case the
  * cart read with it must have no line (`cartEmpty`): an order that matches by time
  * and total, or was placed a minute ago, did not necessarily convert this cart.
  * An earlier order for the same total, with the same item added again since, or a
@@ -745,6 +756,7 @@ export function lookupOf(
   basis: LookupBasis
 ): Lookup {
   if (order === null || !cartEmpty) return { kind: 'none' }
+  if (basis.kind === 'converted') return { kind: 'found', order }
   if (basis.kind === 'sent') {
     return basis.intent !== null && matchesIntent(order, basis.intent)
       ? { kind: 'found', order }

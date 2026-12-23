@@ -379,6 +379,21 @@ function CodeStep({
 }
 
 function Challenge({ returnTo }: { returnTo: string | null }) {
+  // Where to go once the code was right, when that page did not open: the code is used up, so a
+  // second press could only be refused (T-UI-085).
+  const [passedTo, setPassedTo] = useState<string | null>(null)
+  if (passedTo !== null) {
+    return (
+      <Alert role="status">
+        <AlertDescription>
+          <p>{t('auth.mfa.challenge.passed')}</p>
+          <a className="text-link underline underline-offset-4" href={passedTo}>
+            {t('auth.mfa.challenge.open')}
+          </a>
+        </AlertDescription>
+      </Alert>
+    )
+  }
   return (
     <CodeForm
       idPrefix="mfa-challenge"
@@ -392,7 +407,15 @@ function Challenge({ returnTo }: { returnTo: string | null }) {
       }
       onDone={(data) => {
         const redirectTo = (data as { data?: { redirect_to?: string } }).data?.redirect_to ?? '/'
-        router.visit(redirectTo, { replace: true })
+        const sayPassed = () => {
+          setPassedTo(redirectTo)
+          return false
+        }
+        router.visit(redirectTo, {
+          replace: true,
+          onNetworkError: sayPassed,
+          onHttpException: sayPassed,
+        })
       }}
     />
   )

@@ -958,6 +958,21 @@ test.group(
       assert.deepEqual(lookupOf(placed, true, opened(null)), { kind: 'none' })
     })
 
+    test('T-UI-017 a quote refused for an empty cart finds the order that took the cart, whenever it was placed, as a reload of the page does [AC-J05-12]', ({
+      assert,
+    }) => {
+      // A tab opened long after the order, or left open for an hour before it is used again.
+      const hourAgo = order(-60 * 60 * 1000)
+      assert.equal(lookupOf(hourAgo, true, { kind: 'opened', since: SENT }).kind, 'none')
+      assert.deepEqual(lookupOf(hourAgo, true, { kind: 'converted' }), {
+        kind: 'found',
+        order: hourAgo,
+      })
+      // Lines in the cart, or no order: the refusal is what it says.
+      assert.deepEqual(lookupOf(hourAgo, false, { kind: 'converted' }), { kind: 'none' })
+      assert.deepEqual(lookupOf(null, true, { kind: 'converted' }), { kind: 'none' })
+    })
+
     test('T-UI-017 only a reloaded cart with item_count 0 has no line; anything unreadable has', ({
       assert,
     }) => {

@@ -162,7 +162,11 @@ export function AddressBook({
             LIST_HEADING_ID
           )
         }}
-        onCancel={() => backToList(null, saved ? `address-edit-${saved.id}` : ADD_BUTTON_ID)}
+        onCancel={() => {
+          // Removed in another tab, or an answer was lost: the list may be behind what is saved.
+          router.reload({ only: ['addresses'] })
+          backToList(null, saved ? `address-edit-${saved.id}` : ADD_BUTTON_ID)
+        }}
       />
     )
   }

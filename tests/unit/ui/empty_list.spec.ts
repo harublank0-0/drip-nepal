@@ -5,7 +5,8 @@ import { emptyList } from '#shared/ui/empty_list'
 
 /*
  * T-UI-093 (docs/08 §8.2): a seller's empty list says why. "Add your first product" is for a shop
- * without products, never for one whose products are archived, or whose page 2 has just emptied.
+ * without products, never for one whose products are archived, or whose page 2 has just emptied;
+ * and "No messages yet" is for someone without a conversation.
  */
 test.group('T-UI-093 why a list is empty', () => {
   test('T-UI-093 {why}')
@@ -43,5 +44,27 @@ test.group('T-UI-093 why a list is empty', () => {
       assert.include(source, "qs={{ status: 'archived' }}", name)
     }
     assert.include(page('orders'), 'emptyList({ laterPage: onLaterPage, filtered })')
+  })
+
+  test('T-UI-093 a later page of Messages that has emptied never says "No messages yet"', ({
+    assert,
+  }) => {
+    const page = (name: string) =>
+      readFileSync(
+        join(import.meta.dirname, `../../../inertia/pages/${name}/messages.tsx`),
+        'utf8'
+      ).replace(/\s+/g, ' ')
+    assert.include(page('account'), 'emptyList({ laterPage: onLaterPage, filtered: false })')
+    // A guest who closed their chats here has none on any page.
+    assert.include(
+      page('storefront'),
+      'emptyList({ laterPage: onLaterPage && !forgot, filtered: false })'
+    )
+    for (const name of ['account', 'storefront']) {
+      const source = page(name)
+      const later = source.indexOf("=== 'later_page' ? (")
+      assert.isAbove(later, 0, name)
+      assert.isAbove(source.indexOf("t('chat.list.empty_heading')"), later, name)
+    }
   })
 })

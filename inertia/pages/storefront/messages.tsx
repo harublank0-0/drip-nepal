@@ -2,6 +2,7 @@ import { lazy, Suspense, useRef } from 'react'
 import { Head } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import type { CustomerConversation } from '@shared/ui/chat_thread'
+import { emptyList } from '@shared/ui/empty_list'
 import type { InertiaProps } from '~/types'
 import { announce } from '~/lib/announce'
 import { t } from '~/lib/chat_text'
@@ -82,6 +83,8 @@ export default function GuestMessages({
     closed,
   } = useGuestMessages({ conversations, canClose, loadSteps, loadClose })
   const closeButton = useRef<HTMLButtonElement>(null)
+  // Chats closed here are gone from every page, whichever one this is.
+  const empty = emptyList({ laterPage: onLaterPage && !forgot, filtered: false })
 
   return (
     <>
@@ -110,7 +113,14 @@ export default function GuestMessages({
             ) : null}
           </p>
         )}
-        {listed.length === 0 ? (
+        {listed.length === 0 && empty === 'later_page' ? (
+          // The way back is under it (`ListPages`).
+          <EmptyState
+            display
+            heading={t('chat.list.later_heading')}
+            body={t('chat.list.later_body')}
+          />
+        ) : listed.length === 0 ? (
           <EmptyState
             display
             heading={t('chat.list.empty_heading')}

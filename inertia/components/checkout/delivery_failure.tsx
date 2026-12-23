@@ -13,12 +13,21 @@ import type { DeliveryFailure } from '~/components/checkout/checkout_types'
  *   back to it.
  * - 422 with `errors[]` for a signed-in customer (the saved address was
  *   refused): each message, worded by the catalog for its code when it has one.
+ * - `edited`: the details were changed while they were being checked, so nothing was taken from
+ *   them (T-UI-086); the customer presses Continue again.
  * - anything else: `ProblemAlert` (a network failure says the customer seems to
  *   be offline; a 5xx, the generic message with its reference).
  */
 export function DeliveryFailureAlert({ failure }: { failure: DeliveryFailure | null }) {
   if (!failure) return null
   const { problem } = failure
+  if (failure.edited) {
+    return (
+      <Alert role="alert">
+        <AlertDescription>{t('checkout.page.delivery.edited')}</AlertDescription>
+      </Alert>
+    )
+  }
   if (problem?.code === 'CART_CHANGED') {
     return (
       <Alert role="alert" variant="destructive">

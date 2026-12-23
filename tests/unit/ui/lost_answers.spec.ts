@@ -62,6 +62,110 @@ test.group('What a page does when an answer is lost', () => {
     assert.include(photos, 'if (!conflict || mutation.pending) return')
   })
 
+  test('T-UI-086 delivery details corrected while they are checked are never left behind', ({
+    assert,
+  }) => {
+    const checkout = read('components/checkout/checkout_screen.tsx')
+    // The answer is for the details as they were: nothing of it is taken when they have changed.
+    assert.include(
+      checkout,
+      'if (outcome.ok) { if (!sameQuoteBody(current(), body)) { setDeliveryFailure({ problem: null, offline: false, edited: true })'
+    )
+    assert.include(checkout, '() => guestQuoteBody(details.current())')
+    assert.include(checkout, "() => ({ address_id: chosenNow.current, payment_method: 'cod' })")
+    assert.include(
+      read('components/checkout/guest_details_form.tsx'),
+      'current: () => formApi.state.values'
+    )
+    assert.include(
+      read('components/checkout/delivery_failure.tsx'),
+      'if (failure.edited) { return ( <Alert role="alert"> <AlertDescription>{t(\'checkout.page.delivery.edited\')}</AlertDescription>'
+    )
+  })
+
+  test('T-UI-017 a quote refused for an empty cart looks for the order before it says so', ({
+    assert,
+  }) => {
+    const checkout = read('components/checkout/checkout_screen.tsx')
+    assert.include(
+      checkout,
+      "if (problem.code === 'CART_CHANGED' && mode !== 'requote') { if (await showPlacedOrder({ kind: 'converted' })) return { kind: 'stopped' } } fail("
+    )
+    // A refused order asks only for one placed since the page opened (AC-J05-18).
+    assert.include(
+      checkout,
+      "if (await showPlacedOrder({ kind: 'opened', since: openedAt.current })) { release() return }"
+    )
+  })
+
+  test('T-UI-085 an address saved in the checkout is said when the list does not come', ({
+    assert,
+  }) => {
+    const checkout = read('components/checkout/checkout_screen.tsx')
+    assert.include(checkout, 'setUnread(!read)')
+    assert.include(checkout, 'unread={unread} onReadAgain={readAddresses}')
+    // Before the form, which would save it a second time.
+    assert.match(
+      read('components/checkout/delivery_step.tsx'),
+      /else if \(props\.unread\) \{.+saved_unread.+else if \(addresses\.length === 0 \|\| props\.adding\)/
+    )
+  })
+
+  test('T-UI-085 a right code whose next page does not open is said, with the way there', ({
+    assert,
+  }) => {
+    const panel = read('components/auth/mfa_panel.tsx')
+    assert.include(panel, 'onNetworkError: sayPassed, onHttpException: sayPassed')
+    assert.include(panel, 'if (passedTo !== null) { return (')
+  })
+
+  test('T-UI-086 a courier choice made while another is saved stays, and only a settled one is "saved"', ({
+    assert,
+  }) => {
+    const form = read('components/seller/courier_settings_form.tsx')
+    assert.include(form, 'if (sent) restartAfterSave(formApi, sent, saved, TOGETHER)')
+    assert.include(form, "const TOGETHER = [['fulfillment_mode', 'default_account_id']] as const")
+    assert.include(form, 'if (settled) onSaved()')
+    assert.include(form, 'if (mutation.pending || reloading || mutation.retryIn > 0) return')
+    // Mounted per version, the form lost what was chosen during a save.
+    assert.notInclude(read('pages/seller/shipping.tsx'), 'key={logistics')
+  })
+
+  test('T-UI-086 a set of the delivery settings changed before a 412 came is not put back', ({
+    assert,
+  }) => {
+    const form = read('components/seller/shop_shipping_form.tsx')
+    assert.include(form, 'const since = typedSince(value, formApi.state.values, TOGETHER)')
+    assert.include(form, "if (!body.coverage && !since.includes('districts'))")
+    assert.include(form, "if (!body.rates && !since.includes('rates'))")
+  })
+
+  test('T-UI-086 the profile compares with what was last saved, not with what the page opened with', ({
+    assert,
+  }) => {
+    const form = read('components/account/profile_form.tsx')
+    assert.include(form, 'changedMembers(value, saved)')
+    assert.include(form, 'setAnswered({ account: outcome.data.data, page: account })')
+    assert.include(form, 'answered?.page === account ? answered.account : account')
+  })
+
+  test('T-UI-094 a list of addresses is read again when its form is left without a save', ({
+    assert,
+  }) => {
+    assert.match(
+      read('components/seller/pickup_addresses.tsx'),
+      /onCancel=\{\(\) => \{ reload\(\) backToList\(null,/
+    )
+    assert.match(
+      read('components/account/address_book.tsx'),
+      /onCancel=\{\(\) => \{ router\.reload\(\{ only: \['addresses'\] \}\) backToList\(null,/
+    )
+    assert.match(
+      read('components/checkout/checkout_screen.tsx'),
+      /onAddCancel=\{\(\) => \{ router\.reload\(\{ only: \['addresses'\] \}\) setAdding\(false\)/
+    )
+  })
+
   test('T-UI-087 the page client takes its retries from `API_RETRY`', ({ assert }) => {
     assert.include(read('client.ts'), 'retry: API_RETRY')
   })

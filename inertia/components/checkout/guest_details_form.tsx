@@ -58,7 +58,9 @@ import type {
  * summary. "Continue" does not call the API itself: `onContinue` asks
  * `quoteCheckout` and answers `fields` for a 422, which lands on the fields of
  * its paths (`guest.name`, `address.ward_no`, …); any other failure is
- * `failure`, shown above the button. A `serverProblem` the page sends back (a
+ * `failure`, shown above the button. The fields stay open meanwhile, so the page
+ * asks for the form's values again when the answer is in (`current`): a number
+ * corrected after the press is never left behind (T-UI-086). A `serverProblem` the page sends back (a
  * 422 of `placeOrder` for these fields) lands on the fields once, when the
  * form is shown again. Every value is kept when the customer goes to the
  * review and comes back: the page holds them (`initial`).
@@ -169,6 +171,7 @@ export function GuestDetailsForm({
           district: nameOf(d, value.address.district_code),
           local_level: nameOf(l, value.address.local_level_code),
         },
+        current: () => formApi.state.values,
       })
       if (answer.kind === 'fields') {
         report.failed(formApi, applyServerErrors(formApi, answer.problem, KNOWN))
