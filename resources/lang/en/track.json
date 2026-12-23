@@ -24,6 +24,7 @@
   "progress.done": "(done)",
   "progress.not_yet": "(not yet)",
   "cancel.open": "Cancel order",
+  "cancel.load_failed": "That did not open. Check your connection and try again.",
   "cancel.title": "Cancel package {number}?",
   "cancel.consequence": "The shop will not send it and you will not pay for it. You can't undo this.",
   "cancel.consequence_courier": "The courier is already booked, so we'll ask them to stop the parcel and email you. If it reaches you anyway, you can refuse it and pay nothing.",

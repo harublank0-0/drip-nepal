@@ -1,6 +1,7 @@
 import { lazy, Suspense, type ComponentProps } from 'react'
 import { useHydrated } from '~/hooks/use_hydrated'
 import { t } from '~/lib/i18n'
+import { LoadBoundary } from '~/components/common/load_boundary'
 import type { AddressForm } from '~/components/account/address_form'
 
 /*
@@ -35,8 +36,10 @@ export function LazyAddressForm(props: ComponentProps<typeof AddressForm>) {
   const hydrated = useHydrated()
   if (!hydrated) return <Loading />
   return (
-    <Suspense fallback={<Loading />}>
-      <AddressFormChunk {...props} />
-    </Suspense>
+    <LoadBoundary>
+      <Suspense fallback={<Loading />}>
+        <AddressFormChunk {...props} />
+      </Suspense>
+    </LoadBoundary>
   )
 }

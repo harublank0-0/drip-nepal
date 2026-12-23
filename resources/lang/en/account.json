@@ -155,6 +155,7 @@
   "addresses.form.location_differs": "It looks like another place. Not there now? Remove it.",
   "addresses.form.location_use_address": "Use the address from your location",
   "addresses.form.location_map": "Map of your location",
+  "addresses.form.location_map_failed": "The map did not load. Your location is still added.",
   "addresses.form.location_denied": "Location is turned off for this site. Allow it in your browser, or carry on: the written address is enough.",
   "addresses.form.location_unavailable": "We couldn't find your location. Try again, or carry on: the written address is enough.",
   "addresses.form.location_outside": "That reading is outside Nepal, so it wasn't added.",
