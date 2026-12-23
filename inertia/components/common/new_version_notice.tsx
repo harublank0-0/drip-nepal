@@ -11,8 +11,8 @@ import { Button } from '~/components/ui/button'
  * number and might save it again. The page is not reloaded for the person, because another form on
  * it, or a message, may hold typed text.
  *
- * Inertia tells `location` of a visit that loads the page too. That one leaves at once, so the
- * notice waits a second and never shows for it.
+ * Inertia tells `location` of a visit that loads the page too, just before it starts to leave. The
+ * notice waits for that (`beforeunload`) and never shows for it, however long the next page takes.
  *
  * In the root layout, fixed at the bottom above a page's own bar (`--bottom-bar-h`), on the layer
  * of the sticky bars (docs/08 §5.9). It renders nothing on the server and on the first render.
@@ -24,17 +24,24 @@ export function NewVersionNotice() {
 
   useEffect(() => {
     let timer: number | undefined
+    const settle = () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('beforeunload', settle)
+    }
     const stop = router.on('location', (event) => {
       if (!event.detail.versionChange) return
-      window.clearTimeout(timer)
+      settle()
+      // Listened to for this second only: a page that listens is kept out of some browsers' cache.
+      window.addEventListener('beforeunload', settle)
       timer = window.setTimeout(() => {
+        settle()
         setShown(true)
         announce(t('common.version.changed'))
       }, LEAVING_MS)
     })
     return () => {
       stop()
-      window.clearTimeout(timer)
+      settle()
     }
   }, [])
 

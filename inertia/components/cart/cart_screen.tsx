@@ -562,7 +562,11 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
                     size="lg"
                     className="mt-4 h-11 w-full text-base"
                     data-primary-action
-                    onClick={() => setDialogOpen(true)}
+                    onClick={() => {
+                      // The dialog shows this message too, and an earlier one is not about it.
+                      setProblem(null)
+                      setDialogOpen(true)
+                    }}
                   >
                     {t('cart.checkout')}
                   </Button>
