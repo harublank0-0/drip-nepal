@@ -27,6 +27,7 @@ on:
 
 permissions:
   contents: read
+  packages: read # our private SMS client, .github/actions/install
 
 concurrency:
   group: load-${{ github.ref }}
@@ -65,11 +66,13 @@ jobs:
       - name: k6
         run: scripts/load/install_k6.sh "$RUNNER_TEMP/k6"
       - name: Install (frozen lockfile)
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/install
       - name: Keys of this run
         run: scripts/load/make_env.sh
       - name: Production image
-        run: docker build --build-arg APP_RELEASE="$APP_RELEASE" --tag dripnepal:load .
+        env:
+          NPMRC: //npm.pkg.github.com/:_authToken=${{ github.token }}
+        run: docker build --secret id=npmrc,env=NPMRC --build-arg APP_RELEASE="$APP_RELEASE" --tag dripnepal:load .
       - name: PostgreSQL
         run: scripts/load/start_postgres.sh
       # The app itself makes the first products and orders, as the tests do, so this step has the

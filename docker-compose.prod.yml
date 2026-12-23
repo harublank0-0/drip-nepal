@@ -11,6 +11,8 @@ services:
       # The commit being deployed; staging and production refuse to boot without it.
       args:
         APP_RELEASE: ${APP_RELEASE:?set APP_RELEASE to the commit being deployed}
+      secrets:
+        - npmrc
     restart: unless-stopped
     env_file: .env.production
     environment:
@@ -76,6 +78,12 @@ networks:
     ipam:
       config:
         - subnet: 172.30.0.0/24
+
+# The sign-in for our private SMS client (docs/09 §10.2). Only a build needs it: export NPMRC with the
+# line //npm.pkg.github.com/:_authToken=<a token that may only read packages> before `--build`.
+secrets:
+  npmrc:
+    environment: NPMRC
 
 volumes:
   pgdata:

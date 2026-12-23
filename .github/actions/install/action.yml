@@ -1,0 +1,18 @@
+# Installs the dependencies from the frozen lockfile. One of them, our own SMS client, is a private
+# package on GitHub Packages (docs/09 §10.2), so the install signs in with the run's own token. The
+# job needs `packages: read`, and the package's settings name this repository under "Manage Actions
+# access". The token is in a file of its own, for this step only: the project's .npmrc is public.
+name: Install (frozen lockfile)
+description: pnpm install --frozen-lockfile, signed in to GitHub Packages
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GITHUB_PACKAGES_TOKEN: ${{ github.token }}
+      run: |
+        export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/github-packages.npmrc"
+        trap 'rm -f "$NPM_CONFIG_USERCONFIG"' EXIT
+        (umask 077 && printf '//npm.pkg.github.com/:_authToken=%s\n' "$GITHUB_PACKAGES_TOKEN" > "$NPM_CONFIG_USERCONFIG")
+        unset GITHUB_PACKAGES_TOKEN
+        pnpm install --frozen-lockfile

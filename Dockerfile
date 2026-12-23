@@ -14,9 +14,12 @@ WORKDIR /app
 
 # All dependencies, for building.
 FROM base AS deps
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+# The npmrc secret signs in to GitHub Packages for our private SMS client (docs/09 §10.2). A secret
+# mount is there for its own command only and stays in no layer.
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
-    pnpm install --frozen-lockfile
+    --mount=type=secret,id=npmrc,required=true \
+    NPM_CONFIG_USERCONFIG=/run/secrets/npmrc pnpm install --frozen-lockfile
 
 # Compile TypeScript, build the client and SSR bundles into ./build.
 FROM deps AS build
@@ -31,10 +34,11 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3333
 COPY --from=build /app/build ./
-COPY --from=build /app/pnpm-workspace.yaml ./
+COPY --from=build /app/pnpm-workspace.yaml /app/.npmrc ./
 # Production dependencies only; --ignore-scripts skips husky's prepare (docs/11 §4.2).
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
-    pnpm install --prod --frozen-lockfile --ignore-scripts
+    --mount=type=secret,id=npmrc,required=true \
+    NPM_CONFIG_USERCONFIG=/run/secrets/npmrc pnpm install --prod --frozen-lockfile --ignore-scripts
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh \
     && mkdir -p /app/storage /app/tmp \

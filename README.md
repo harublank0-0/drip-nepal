@@ -63,6 +63,12 @@ The steps below run what exists today. M0 brings them to the target setup of [do
 
 Prerequisites: Node.js 24 or later, pnpm 11 (enforced by `packageManager`), Docker.
 
+One package, our own SMS client, is private on GitHub Packages. Before the first install on a computer, make a [classic token](https://github.com/settings/tokens/new?scopes=read:packages) with only the scope `read:packages`, from an account that may read the package, and add this line to the `.npmrc` in your home folder, never to the one in the project ([docs/09 §10.2](docs/09-code-structure-and-engineering-standards.md#102-lockfile-version-ranges-and-install-behaviour)):
+
+```ini
+//npm.pkg.github.com/:_authToken=YOUR_TOKEN
+```
+
 ```bash
 git clone https://github.com/harublank0-0/drip-nepal.git
 cd drip-nepal

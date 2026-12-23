@@ -6,7 +6,10 @@
 #   4. sharp loads and encodes an image: its Linux binary (@img/sharp-*)
 #      came with the production install, which runs no scripts (docs/09
 #      §10.2, §10.6);
-#   5. it boots: /health/live answers 200 with the image's release, and
+#   5. our private SMS client loads, and nothing of the sign-in that installed
+#      it is left: no token in a file, in the build's history or in the
+#      environment (docs/09 §10.2);
+#   6. it boots: /health/live answers 200 with the image's release, and
 #      /health/ready answers 503 because no database is reachable.
 # Any further arguments are a command run while the container listens on
 # http://127.0.0.1:3399; its failure fails the script. CI passes the
@@ -40,6 +43,25 @@ docker run --rm -w /app --entrypoint node "$IMAGE" -e "
     sharp({ create: { width: 2, height: 2, channels: 3, background: '#000' } }).webp().toBuffer()
   ).then((webp) => { if (webp.length === 0) process.exit(1) })
 " || fail "sharp does not load or encode in the image"
+
+docker run --rm -w /app --entrypoint node "$IMAGE" -e "
+  import('@harublank0-0/nest-sms-sdk').then(({ NestSMS }) => { if (!NestSMS) process.exit(1) })
+" || fail "the SMS client does not load in the image"
+
+# A token's value, not the setting's name, which pnpm's own code holds.
+TOKEN='_authToken=[A-Za-z0-9_-]{16}|gh[pousr]_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9]{20}'
+
+# Every file of the image, as root. grep answers 1 when it finds nothing; any
+# other answer is a failure.
+status=0
+found=$(docker run --rm --user 0 --entrypoint sh "$IMAGE" -c '
+  grep -rlsE "$1" $(find / -mindepth 1 -maxdepth 1 -type d ! -name proc ! -name sys ! -name dev)
+' sh "$TOKEN") || status=$?
+[ "$status" = "1" ] || fail "a package token is in the image, or the search for one failed ($status): $found"
+if { docker history --no-trunc "$IMAGE"; docker inspect --format '{{json .Config}}' "$IMAGE"; } |
+  grep -qE "$TOKEN"; then
+  fail "the image's history or configuration holds a package token"
+fi
 
 # A staging-shaped environment with throwaway keys; nothing listens on DB_HOST.
 key() { openssl rand -base64 32; }

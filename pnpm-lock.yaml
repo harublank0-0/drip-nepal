@@ -73,6 +73,9 @@ importers:
       '@fontsource-variable/noto-sans':
         specifier: ^5.2.10
         version: 5.2.10
+      '@harublank0-0/nest-sms-sdk':
+        specifier: ^0.1.0
+        version: 0.1.0
       '@inertiajs/react':
         specifier: ^3.11.0
         version: 3.11.0(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(axios@1.21.1)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -1767,6 +1770,14 @@ packages:
       {
         integrity: sha512-XOMO2Hupl0wdd172Y06h6kLpBz6Dv+J4okPLl4LPtzbr8f66WbIoy4ev98EBuZ6ZK4h5ydTN6XneT4QVpD7cdA==,
       }
+
+  '@harublank0-0/nest-sms-sdk@0.1.0':
+    resolution:
+      {
+        integrity: sha512-6/igtShF1/PZXHghF6+uwddnwP55alW+g2vfMJG34TmQkY94Ho+kNRG/RJQ1pupNJoAmbmdl+Du8Tmt9FANJAg==,
+        tarball: https://npm.pkg.github.com/download/@harublank0-0/nest-sms-sdk/0.1.0/af7b7b8651067ae5d18a726fd55cd683e40e3db2,
+      }
+    engines: { node: '>=22.1' }
 
   '@hono/node-server@2.1.6':
     resolution:
@@ -10141,6 +10152,7 @@ packages:
       {
         integrity: sha512-7bziOlRqH0hJx80h/3mbicLW7o8qLsH5+RaLR2t+OHM3D0JlWGODQKQ4cxbK7WlvmUxpcj6Kgu6EKqjrGFe3QQ==,
       }
+    deprecated: Versions prior to 1.5.0 are no longer maintained. Please update to version 1.5.0+
 
   type-check@0.4.0:
     resolution:
@@ -11739,6 +11751,8 @@ snapshots:
   '@formatjs/intl-localematcher@0.6.2':
     dependencies:
       tslib: 2.8.1
+
+  '@harublank0-0/nest-sms-sdk@0.1.0': {}
 
   '@hono/node-server@2.1.6(hono@4.13.16)':
     dependencies:

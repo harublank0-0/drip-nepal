@@ -20,6 +20,7 @@ on:
 
 permissions:
   contents: read
+  packages: read # our private SMS client, which the image build installs
 
 # One release build at a time. With cancel-in-progress false, a run that
 # arrives while one is running waits; a later one replaces the waiting run,
@@ -51,7 +52,9 @@ jobs:
       # Build once (docs/11 §5.2): this is the image staging and production
       # will deploy by digest. APP_RELEASE is the commit SHA (docs/11 §5.3).
       - name: Build the production image
-        run: docker build --build-arg APP_RELEASE="$COMMIT" --tag "dripnepal:sha-$COMMIT" .
+        env:
+          NPMRC: //npm.pkg.github.com/:_authToken=${{ github.token }}
+        run: docker build --secret id=npmrc,env=NPMRC --build-arg APP_RELEASE="$COMMIT" --tag "dripnepal:sha-$COMMIT" .
       # T-OPS-010 (docs/11 §4.2) on the image that would be pushed.
       - name: T-OPS-010 image checks
         run: scripts/check_image.sh "dripnepal:sha-$COMMIT"

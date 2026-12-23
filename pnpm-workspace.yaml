@@ -4,6 +4,8 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - framer-motion@12.41.0
   - motion-dom@12.41.0
+  # Our own package, on its first day (docs/09 §10.2). Remove with the next weekly update.
+  - '@harublank0-0/nest-sms-sdk@0.1.0'
 overrides:
   # 14.1.0 validates app commands with a schema that has no $id, which
   # Node 24's URL parser rejects ("Invalid URL"): every `node ace` command

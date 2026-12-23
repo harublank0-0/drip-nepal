@@ -7,8 +7,8 @@
 # (workflow_dispatch): retargeting a stacked pull request onto that branch
 # starts no run, so a run can be started by hand for the branch.
 # Actions are pinned by commit SHA; the release tag is in the comment. No
-# secrets are used: the Supply chain job reads the pull request's labels with
-# the run's own token.
+# secrets are used: the installs read our private package on GitHub Packages,
+# and the Supply chain job the pull request's labels, with the run's own token.
 name: ci
 
 on:
@@ -20,6 +20,7 @@ on:
 
 permissions:
   contents: read
+  packages: read # our private SMS client, .github/actions/install
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -63,7 +64,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - name: Install (frozen lockfile)
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/install
       - name: Prettier
         run: pnpm format:check
       - name: ESLint, zero warnings
@@ -106,7 +107,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - name: Install (frozen lockfile)
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/install
       # docs/09 §2.4: dependency-cruiser over app/, start/ and database/
       # (T-SEC-016 is its rule 8), then the raw-SQL owner-writes scan.
       - name: T-ARCH-001 module rules
@@ -127,6 +128,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      packages: read
       pull-requests: read # the labels, for the lockfile rule of T-SEC-026
     steps:
       # The whole history: the secret scan reads every blob, and the
@@ -141,7 +143,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - name: Install (frozen lockfile)
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/install
       - name: T-SEC-025 secret scan over the full history
         run: node scripts/scan_secrets.mjs
       # No --ignore-registry-errors: a registry outage shows as a failure
@@ -183,7 +185,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - name: Install (frozen lockfile)
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/install
       - name: App key for the run
         run: echo "APP_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
       - name: T-API-009 OpenAPI lint
@@ -239,7 +241,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - name: Install (frozen lockfile)
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/install
       # A throwaway key for this run only; it signs nothing that outlives it.
       - name: App key for the test run
         run: echo "APP_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
@@ -318,14 +320,15 @@ jobs:
       - name: Build the production image (not pushed)
         env:
           APP_RELEASE: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: docker build --build-arg APP_RELEASE="$APP_RELEASE" --tag dripnepal:ci .
+          NPMRC: //npm.pkg.github.com/:_authToken=${{ github.token }}
+        run: docker build --secret id=npmrc,env=NPMRC --build-arg APP_RELEASE="$APP_RELEASE" --tag dripnepal:ci .
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: pnpm
       - name: Install (frozen lockfile)
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/install
       - name: Chromium for the hydration check
         run: pnpm exec playwright install --with-deps chromium
       # T-OPS-010 (docs/11 §4.2): non-root, no .env*, SSR bundle present, and
@@ -374,7 +377,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - name: Install (frozen lockfile)
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/install
       - name: App key for the run
         run: echo "APP_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
       - name: Database roles
