@@ -13,6 +13,8 @@ test.group('T-SEC-017 return path after login', () => {
   test('T-SEC-017 {$self} is kept as {expected}')
     .with([
       { $self: '/track-order', expected: '/track-order' },
+      // The tracking page's sign-in link comes back to the order's address.
+      { $self: '/track/DN-4K7Q2M9', expected: '/track/DN-4K7Q2M9' },
       { $self: '/checkout?step=2', expected: '/checkout?step=2' },
       { $self: '/products/linen-kurta#reviews', expected: '/products/linen-kurta' },
       { $self: '/%5Cevil.example', expected: '/%5Cevil.example' },

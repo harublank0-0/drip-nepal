@@ -28,11 +28,14 @@ import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
  * values and focuses the only invalid field or the error summary, and the body
  * is the normalised number and the phone in E.164 (`toNepalMobileE164`). The
  * number's field asks the phone keyboard for capitals, and has no autofill and
- * no spelling marks.
+ * no spelling marks. `initialNumber` is what the number's field starts with,
+ * from the address `/track/{number}`; the customer can change it, and nothing
+ * moves focus.
  *
  * The answers of `lookupOrder`:
  * - 200: the page goes to the `url` the server gives, `/track/{number}`, with a
- *   visit, so focus moves to its heading (`useHeadingFocus`, 08 §9.1). The
+ *   visit, so focus moves to its heading (`useHeadingFocus`, 08 §9.1), also when
+ *   the form is already at that address, since the page component changes. The
  *   button stays blocked, as while the lookup is sent, until that visit
  *   finishes, so a second press cannot spend another lookup point.
  * - 404 `NOT_FOUND`: one message for an unknown number, a wrong phone and an
@@ -66,7 +69,7 @@ function phoneError(value: string) {
     : t('track.form.phone_rule')
 }
 
-export function TrackOrderForm() {
+export function TrackOrderForm({ initialNumber }: { initialNumber: string }) {
   const mutation = useApiMutation({ signInOnUnauthenticated: false })
   const report = useErrorReport(FIELDS)
   const [problem, setProblem] = useState<Problem | null>(null)
@@ -83,7 +86,7 @@ export function TrackOrderForm() {
   }, [miss])
 
   const form = useForm({
-    defaultValues: { order_number: '', phone: '' },
+    defaultValues: { order_number: initialNumber, phone: '' },
     // Submit re-runs every validator on the current values (docs/09 §13.5).
     canSubmitWhenInvalid: true,
     onSubmitInvalid: ({ formApi }) => {

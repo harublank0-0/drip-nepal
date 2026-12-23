@@ -40,14 +40,19 @@ import { setShopStatus } from '#tests/support/shops'
  *   an Inertia visit, with `X-Robots-Tag: noindex` and the robots tag, never stored
  *   (`no-store`), its canonical URL in `seo`, and its labelled fields in the markup,
  *   the order number's with `autocapitalize="characters"`, `autocomplete="off"` and
- *   `spellcheck="false"`.
+ *   `spellcheck="false"`. There `order_number` is null and there is no sign-in line.
  * - T-ORD-013, who reads `/track/{number}` (T-SEC-002, the guest tracking case): the
  *   guest browser that placed the order, another guest browser after a successful
  *   lookup with the number and `PHONE`, and the order's account read it, never
- *   stored and `noindex`; a browser that neither placed nor looked it up, a guest
- *   browser on an account's order, another signed-in customer, a signed-in customer
- *   on a guest order, an unknown well-formed number and malformed ones all get the
- *   same 404 page, with no `order` in its props.
+ *   stored and `noindex`; another signed-in customer, a signed-in customer on a guest
+ *   order or an unknown number, and a malformed number get the same 404 page; a guest
+ *   browser that neither placed nor looked the number up gets the lookup form. None
+ *   of these has `order` in its props.
+ * - T-ORD-013, a guest browser that may not read the number (T-SEC-002): a guest's
+ *   order, an account's order and an unknown number give the same status, component,
+ *   headers, props and markup but for the number asked for, with nothing of an order.
+ *   The number fills the form's field in the server HTML, and the sign-in line links
+ *   `/login` with that page as `return_to`.
  * - T-ORD-013 and T-UI-072, chat (chat part C3): beside `order` the page says by slug whether each
  *   package's shop takes chats (`shops_active`), and each package its `shop_slug`, to the order's
  *   account and to a guest alike, never the shop's status; the markup has one Chat button for
@@ -77,6 +82,7 @@ import { setShopStatus } from '#tests/support/shops'
 const LOOKUP = '/api/v1/orders/lookup'
 const FORM = '/track'
 const pathOf = (number: string) => `/track/${number}`
+const signInPathOf = (number: string) => `/login?return_to=${encodeURIComponent(pathOf(number))}`
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 // A well-formed number that no order has (32^7 of them; a placed order's number is drawn the same way).
@@ -156,6 +162,21 @@ async function pageStatus(client: Guest, path: string) {
   return page.status
 }
 
+// The headers that differ from one request to the next, whatever it asked for.
+const VOLATILE_HEADERS = new Set(['date', 'set-cookie', 'x-request-id', 'content-length', 'etag'])
+
+// The headers two answers must agree on, with the CSP nonce of the request taken out.
+const steadyHeaders = (response: { headers: Headers }) =>
+  [...response.headers]
+    .filter(([name]) => !VOLATILE_HEADERS.has(name))
+    .map(([name, value]) => [name, value.replaceAll(/'nonce-[^']*'/g, "'nonce'")])
+
+// A page's props but for the number the visitor asked for and the request's own ID.
+function propsBesideNumber(page: Page | null) {
+  const varying = new Set(['order_number', 'request_id'])
+  return Object.fromEntries(Object.entries(page!.props).filter(([name]) => !varying.has(name)))
+}
+
 // The order's one shop order, as the database has it.
 async function shopOrderOf(orderNumber: string) {
   const order = await db.from('orders').where('number', orderNumber).firstOrFail()
@@ -214,6 +235,9 @@ test.group('T-ORD-013 the tracking page', (group) => {
       assert.equal(view.headers.get('x-robots-tag'), 'noindex', label)
       assert.include(view.markup, 'name="robots" content="noindex"', label)
       assert.include(view.markup, `<link rel="canonical" href="${appUrl}${FORM}"`, label)
+      assert.isNull(view.page?.props.order_number, label)
+      assert.notInclude(view.markup, 'Ordered with an account?', label)
+      assert.notInclude(view.markup, '/login?return_to=%2Ftrack', label)
       // The form, rendered on the server: its heading, its two labelled fields and its button.
       assert.include(view.markup, 'Track your order', label)
       assert.match(view.markup, /<label[^>]*for="track-number"[^>]*>Order number<\/label>/, label)
@@ -230,17 +254,19 @@ test.group('T-ORD-013 the tracking page', (group) => {
       ]) {
         assert.match(numberInput, attribute, label)
       }
+      assert.match(numberInput, /\bvalue=""/, label)
 
       const visited = await visit(client, FORM)
       assert.equal(visited.status, 200, label)
       assert.equal(visited.page.component, 'storefront/track', label)
       assert.deepEqual(visited.page.props.seo, { canonical: `${appUrl}${FORM}` }, label)
+      assert.isNull(visited.page.props.order_number, label)
       assert.include(cacheControl(visited), 'no-store', label)
       assert.equal(visited.headers.get('x-robots-tag'), 'noindex', label)
     }
   })
 
-  test('T-ORD-013 /track/{number} is read by the guest browser that placed the order, by a browser that looked it up and by the order account; everyone else gets the same 404 page [T-SEC-002]', async ({
+  test('T-ORD-013 /track/{number} is read by the guest browser that placed the order, by a browser that looked it up and by the order account; another signed-in user gets the 404 page and another guest browser the lookup form [T-SEC-002]', async ({
     assert,
   }) => {
     const guestOrder = await placedGuestOrder()
@@ -263,7 +289,10 @@ test.group('T-ORD-013 the tracking page', (group) => {
     assert.include(placedView.markup, `Order ${guestOrder.number}`)
 
     // Another guest browser: nothing before the lookup, the page after it, as a first visit and as a client-side one.
-    assert.equal(await pageStatus(finder, guestPath), 404)
+    const beforeLookup = await html(finder, guestPath)
+    assert.equal(beforeLookup.status, 200)
+    assert.equal(beforeLookup.page?.component, 'storefront/track')
+    assert.notProperty(beforeLookup.page!.props, 'order')
     const found = await lookup(finder, guestOrder.number)
     assert.equal(found.status, 200, found.text)
     const foundView = await html(finder, guestPath)
@@ -288,16 +317,13 @@ test.group('T-ORD-013 the tracking page', (group) => {
     assert.equal(accountVisit.status, 200)
     assert.equal(accountVisit.page.component, 'storefront/track_order')
 
-    // The 404 page, as an unknown number gets it.
-    const unknown = await html(stranger, pathOf(unknownNumber()))
+    // The 404 page, as a signed-in customer gets it for an unknown number.
+    const unknown = await html(other.client, pathOf(unknownNumber()))
     assert.equal(unknown.status, 404)
     assert.equal(unknown.page?.component, 'errors/not_found')
     assert.notProperty(unknown.page!.props, 'order')
 
-    const misses: [string, Guest, string][] = [
-      ['a browser that neither placed nor looked up the guest order', stranger, guestPath],
-      ['a guest browser on an account order', stranger, accountPath],
-      ['a guest browser that looked up another order', finder, accountPath],
+    const signedInMisses: [string, Guest, string][] = [
       ['another signed-in customer on the account order', other.client, accountPath],
       ['a signed-in customer on a guest order', other.client, guestPath],
       ['an unknown number, for the order account', accountOrder.client, pathOf(unknownNumber())],
@@ -306,27 +332,118 @@ test.group('T-ORD-013 the tracking page', (group) => {
       ['a number too short', accountOrder.client, '/track/DN-ABC'],
       ['a number too long', accountOrder.client, `${accountPath}A`],
       ['a package number', accountOrder.client, `${accountPath}-1`],
+      // The router's own 404: a guest gets it too, not the form.
+      ['a malformed number, for a guest', stranger, '/track/DN-ABC'],
     ]
-    for (const [label, client, missPath] of misses) {
+    for (const [label, client, missPath] of signedInMisses) {
       const view = await html(client, missPath)
       assert.equal(view.status, unknown.status, label)
       assert.equal(view.page?.component, unknown.page?.component, label)
       assert.notProperty(view.page!.props, 'order', label)
     }
-    // An Inertia visit gets the same answer.
+    const guestMisses: [string, Guest, string][] = [
+      ['a browser that neither placed nor looked up the guest order', stranger, guestPath],
+      ['a guest browser on an account order', stranger, accountPath],
+      ['a guest browser that looked up another order', finder, accountPath],
+    ]
+    for (const [label, client, missPath] of guestMisses) {
+      const view = await html(client, missPath)
+      assert.equal(view.status, 200, label)
+      assert.equal(view.page?.component, 'storefront/track', label)
+      assert.notProperty(view.page!.props, 'order', label)
+    }
+    // An Inertia visit gets the same answers.
     const signedInVisit = await visit(other.client, guestPath)
     assert.equal(signedInVisit.status, 404)
     assert.equal(signedInVisit.page.component, 'errors/not_found')
     assert.notProperty(signedInVisit.page.props, 'order')
     const strangerVisit = await visit(stranger, guestPath)
-    assert.equal(strangerVisit.status, 404)
-    assert.equal(strangerVisit.page.component, 'errors/not_found')
+    assert.equal(strangerVisit.status, 200)
+    assert.equal(strangerVisit.page.component, 'storefront/track')
     assert.notProperty(strangerVisit.page.props, 'order')
 
     // The readers still read their orders.
     assert.equal(await pageStatus(guestOrder.client, guestPath), 200)
     assert.equal(await pageStatus(finder, guestPath), 200)
     assert.equal(await pageStatus(accountOrder.client, accountPath), 200)
+  })
+
+  test('T-ORD-013 a guest browser that may not read a number gets the lookup form with it filled in, the same for a guest order, an account order and a number that is no order [T-SEC-002]', async ({
+    assert,
+  }) => {
+    const guestOrder = await placedGuestOrder()
+    const accountOrder = await placedAccountOrder()
+    const stranger = await visitor()
+    // The first request gives the browser its cookies, so the ones compared are alike.
+    await html(stranger, FORM)
+
+    const numbers: [string, string][] = [
+      ['an unknown number', unknownNumber()],
+      ['a guest order', guestOrder.number],
+      ['an account order', accountOrder.number],
+    ]
+    const answers = []
+    for (const [label, number] of numbers) {
+      const view = await html(stranger, pathOf(number))
+      const visited = await visit(stranger, pathOf(number))
+      assert.equal(view.status, 200, label)
+      assert.equal(visited.status, 200, label)
+      assert.equal(view.page?.component, 'storefront/track', label)
+      assert.equal(visited.page.component, 'storefront/track', label)
+      assert.equal(view.page?.props.order_number, number, label)
+      assert.equal(visited.page.props.order_number, number, label)
+      assert.equal(view.page?.props.link_expired, false, label)
+      assert.deepEqual(view.page?.props.seo, { canonical: `${appUrl}${FORM}` }, label)
+      assert.notProperty(view.page!.props, 'order', label)
+      assert.notProperty(visited.page.props, 'order', label)
+      assert.include(cacheControl(view), 'private', label)
+      assert.include(cacheControl(view), 'no-store', label)
+      assert.equal(view.headers.get('x-robots-tag'), 'noindex', label)
+      assert.include(view.markup, 'name="robots" content="noindex"', label)
+
+      // In the server's HTML: the number as the field's value, and the way to sign in and come back.
+      const numberInput = /<input\b[^>]*\bid="track-number"[^>]*>/.exec(view.markup)?.[0] ?? ''
+      assert.include(numberInput, `value="${number}"`, label)
+      assert.include(view.markup, 'Ordered with an account?', label)
+      const link = /<a\b[^>]*>Sign in to see your order<\/a>/.exec(view.markup)?.[0] ?? ''
+      assert.include(link, `href="${signInPathOf(number)}"`, label)
+
+      // Nothing of either order. The number itself is the visitor's, from the address.
+      const printed = [view.markup, JSON.stringify(view.page?.props)]
+      printed.push(JSON.stringify(visited.page.props))
+      for (const detail of [
+        guestOrder.w.shop.name,
+        accountOrder.w.shop.name,
+        `${number}-1`,
+        GUEST_NAME,
+        GUEST_EMAIL,
+        AREA,
+        STREET,
+        ...PHONE_FORMS,
+      ]) {
+        for (const text of printed) assert.notInclude(text, detail, label)
+      }
+
+      const alike = (text: string) =>
+        text.replaceAll(number, 'NUMBER').replaceAll(/nonce="[^"]*"/g, 'nonce=""')
+      answers.push({
+        label,
+        headers: steadyHeaders(view),
+        visitHeaders: steadyHeaders(visited),
+        props: propsBesideNumber(view.page),
+        visitProps: propsBesideNumber(visited.page),
+        markup: alike(view.markup),
+      })
+    }
+
+    const [unknown, ...orders] = answers
+    for (const { label, ...answer } of orders) {
+      assert.deepEqual(answer.headers, unknown.headers, label)
+      assert.deepEqual(answer.visitHeaders, unknown.visitHeaders, label)
+      assert.deepEqual(answer.props, unknown.props, label)
+      assert.deepEqual(answer.visitProps, unknown.visitProps, label)
+      assert.equal(answer.markup, unknown.markup, label)
+    }
   })
 
   test('T-ORD-013 the tracking page holds no personal data: neither its props nor its markup has the name, email, area, street or mobile number given at checkout [T-SEC-002]', async ({
@@ -640,10 +757,11 @@ test.group('T-ORD-013 the tracking page', (group) => {
       switchedOff()
     }
 
-    // A browser that may not read the order gets the 404 page with nothing of the shop.
+    // A browser that may not read the order gets the lookup form with nothing of the shop.
     const stranger = await visitor()
     const miss = await html(stranger, pathOf(guestOrder.number))
-    assert.equal(miss.status, 404)
+    assert.equal(miss.status, 200)
+    assert.equal(miss.page?.component, 'storefront/track')
     assert.notProperty(miss.page!.props, 'shops_active')
   })
 })

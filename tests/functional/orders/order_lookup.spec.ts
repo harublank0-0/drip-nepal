@@ -86,6 +86,15 @@ function lookup(client: Guest, body: Record<string, unknown>) {
   return call(client, 'POST', LOOKUP, body)
 }
 
+// The status and component of the page `path` as a first visit gets it.
+async function pageAt(client: Guest, path: string) {
+  const page = await html(client, path)
+  return `${page.status} ${page.page?.component}`
+}
+
+// What `/track/{number}` answers a guest browser that may not read the order: the lookup form.
+const FORM_PAGE = '200 storefront/track'
+
 // The status of the page `path` as a first visit gets it.
 async function pageStatus(client: Guest, path: string) {
   const page = await html(client, path)
@@ -132,7 +141,7 @@ test.group('T-ORD-013 the order lookup', (group) => {
     const path = `/track/${placed.number}`
 
     // Before any lookup this browser holds no right to the page.
-    assert.equal(await pageStatus(finder, path), 404)
+    assert.equal(await pageAt(finder, path), FORM_PAGE)
 
     const forms: [string, string][] = [
       [placed.number, PHONE],
@@ -158,7 +167,7 @@ test.group('T-ORD-013 the order lookup', (group) => {
 
     // Another browser that did not look it up does not read it; the browser that placed the order
     // still does, from the list `placeOrder` gave its session.
-    assert.equal(await pageStatus(stranger, path), 404)
+    assert.equal(await pageAt(stranger, path), FORM_PAGE)
     assert.equal(await pageStatus(placed.client, path), 200)
   })
 
@@ -272,8 +281,8 @@ test.group('T-ORD-013 the order lookup', (group) => {
     assert.include(String([...types][0]), 'application/problem+json')
 
     // No miss gave a browser the page of a real order.
-    assert.equal(await pageStatus(finder, `/track/${guest.number}`), 404)
-    assert.equal(await pageStatus(finder, `/track/${account.number}`), 404)
+    assert.equal(await pageAt(finder, `/track/${guest.number}`), FORM_PAGE)
+    assert.equal(await pageAt(finder, `/track/${account.number}`), FORM_PAGE)
     assert.equal(await pageStatus(signedIn.client, `/track/${guest.number}`), 404)
     // The account still reads its own order, and the guest browser its own.
     assert.equal(await pageStatus(account.client, `/track/${account.number}`), 200)
@@ -351,7 +360,7 @@ test.group('T-ORD-013 the order lookup', (group) => {
     assert.match(retryAfter(sixth), /^[1-9]\d*$/)
     assert.isAtMost(Number(retryAfter(sixth)), 3600)
     // The refused call gave no right to the page.
-    assert.equal(await pageStatus(guesser, `/track/${placed.number}`), 404)
+    assert.equal(await pageAt(guesser, `/track/${placed.number}`), FORM_PAGE)
     // The buyer, on another network, is not locked out by one network's guesses.
     const finder = await visitor()
     const found = await lookup(finder, { order_number: placed.number, phone: PHONE })
@@ -396,7 +405,7 @@ test.group('T-ORD-013 the order lookup', (group) => {
     assert.equal(twentyFirst.status, 429, twentyFirst.text)
     assert.equal(twentyFirst.body.code, 'RATE_LIMITED')
     assert.match(retryAfter(twentyFirst), /^[1-9]\d*$/)
-    assert.equal(await pageStatus(finder, `/track/${placed.number}`), 404)
+    assert.equal(await pageAt(finder, `/track/${placed.number}`), FORM_PAGE)
   })
 
   test('T-ORD-013 the 31st lookup of one network in an hour is 429, whatever the number, a malformed call having taken its point too, and another network is not affected', async ({
@@ -419,7 +428,7 @@ test.group('T-ORD-013 the order lookup', (group) => {
     assert.equal(next.status, 429, next.text)
     assert.equal(next.body.code, 'RATE_LIMITED')
     assert.match(retryAfter(next), /^[1-9]\d*$/)
-    assert.equal(await pageStatus(busy, `/track/${placed.number}`), 404)
+    assert.equal(await pageAt(busy, `/track/${placed.number}`), FORM_PAGE)
     // Past the limit a malformed body is refused too: the network's point is taken before the body is read.
     const malformed = await lookup(busy, { order_number: 'DN-BAD', phone: PHONE })
     assert.equal(malformed.status, 429, malformed.text)
