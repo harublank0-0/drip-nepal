@@ -555,7 +555,8 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
                     {formatNPR(cart.items_subtotal.amount_minor)}
                   </span>
                 </p>
-                <p className="text-muted-foreground mt-2 text-sm">{t('cart.delivery_note')}</p>
+                <p className="text-muted-foreground mt-2 text-sm">{t('cart.tax_included')}</p>
+                <p className="text-muted-foreground mt-1 text-sm">{t('cart.delivery_note')}</p>
                 {checkoutBlocked(cart) ? (
                   <Button
                     type="button"

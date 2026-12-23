@@ -8,6 +8,7 @@ import {
   type TrackedShipment,
 } from '#modules/orders/queries'
 import { money } from '#transformers/catalog/storefront_transformer'
+import { confirmByJson } from '#transformers/checkout/order_confirmation_transformer'
 
 /*
  * The signed-in customer's orders as `listMyOrders` and `getMyOrder` answer them,
@@ -37,7 +38,8 @@ import { money } from '#transformers/catalog/storefront_transformer'
  *   (the second lock after 04a §11.5's CHECK, as on the tracking page); the COD
  *   payment, whose `amount_due` is the amount the courier collects
  *   (`payments.amount_minor`, which only an item rejection lowers, 04a §12.1); the
- *   customer-visible timeline (type and time); and `can_cancel`.
+ *   customer-visible timeline (type and time); `can_cancel`; and the promise kept from
+ *   checkout: the delivery fee, the estimate and `confirm_by`, as the tracking page has them.
  */
 const aad = (member: string) => `orders.shipping_address.${member}`
 
@@ -106,6 +108,10 @@ function shopOrderJson(shopOrder: CustomerShopOrder, now: Date) {
     },
     timeline: shopOrder.events.map((event) => ({ type: event.type, at: event.at.toISOString() })),
     ...cancellationJson(shopOrder),
+    shipping_fee: money(shopOrder.shippingFeeMinor, 'NPR'),
+    est_min_days: shopOrder.estMinDays,
+    est_max_days: shopOrder.estMaxDays,
+    confirm_by: confirmByJson(shopOrder.status, shopOrder.acceptanceDueAt, now),
   }
 }
 

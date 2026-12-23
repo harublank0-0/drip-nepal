@@ -1019,7 +1019,10 @@ export type CustomerShopOrder = {
   // `shops.status` now: only `shopsActiveJson` reads it, to tell the account page whether the shop takes chats.
   shopStatus: string
   social: SocialValues
+  shippingFeeMinor: number
+  estMinDays: number
   estMaxDays: number
+  acceptanceDueAt: Date | null
   enteredAwaitingAcceptanceAt: Date | null
   items: CustomerOrderItem[]
   shipment: TrackedShipment | null
@@ -1081,7 +1084,10 @@ export async function customerOrder(
     id: string
     number: string
     status: ShopOrderStatus
+    shipping_fee_minor: string | number
+    est_min_days_snapshot: number
     est_max_days_snapshot: number
+    acceptance_due_at: Date | null
     shop_slug: string
     shop_name: string
     shop_status: string
@@ -1098,7 +1104,10 @@ export async function customerOrder(
       'so.id',
       'so.number',
       'so.status',
+      'so.shipping_fee_minor',
+      'so.est_min_days_snapshot',
       'so.est_max_days_snapshot',
+      'so.acceptance_due_at',
       's.slug as shop_slug',
       's.name as shop_name',
       's.status as shop_status',
@@ -1183,7 +1192,10 @@ export async function customerOrder(
         shopName: shopOrder.shop_name,
         shopStatus: shopOrder.shop_status,
         social: socialValuesOf(shopOrder),
+        shippingFeeMinor: Number(shopOrder.shipping_fee_minor),
+        estMinDays: shopOrder.est_min_days_snapshot,
         estMaxDays: shopOrder.est_max_days_snapshot,
+        acceptanceDueAt: shopOrder.acceptance_due_at,
         enteredAwaitingAcceptanceAt: entered,
         items: items
           .filter((item) => item.shop_order_id === shopOrder.id)

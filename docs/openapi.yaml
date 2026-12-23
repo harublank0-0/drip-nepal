@@ -5038,6 +5038,10 @@ paths:
                             - { type: shipment.shipped, at: '2026-10-03T09:12:00.000Z' }
                           can_cancel: false
                           cancellation: null
+                          shipping_fee: { amount_minor: 10000, currency: NPR }
+                          est_min_days: 0
+                          est_max_days: 1
+                          confirm_by: null
                         - number: DN-7K3M9QX-2
                           shop: { slug: pokhara-kicks, name: Pokhara Kicks }
                           shop_social:
@@ -5060,6 +5064,10 @@ paths:
                             - { type: shop_order.placed, at: '2026-10-02T06:00:01.250Z' }
                           can_cancel: true
                           cancellation: null
+                          shipping_fee: { amount_minor: 15000, currency: NPR }
+                          est_min_days: 2
+                          est_max_days: 5
+                          confirm_by: '2026-10-04T06:00:01.250Z'
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -12560,11 +12568,21 @@ components:
           type: object
           additionalProperties: false
           required:
-            [manufacturer_name, is_imported, country_of_origin, warranty_text, care_and_precautions]
+            [
+              manufacturer_name,
+              is_imported,
+              country_of_origin,
+              country_of_origin_name,
+              warranty_text,
+              care_and_precautions,
+            ]
           properties:
             manufacturer_name: { type: string }
             is_imported: { type: boolean }
             country_of_origin: { type: [string, 'null'], pattern: '^[A-Z]{2}$' }
+            country_of_origin_name:
+              type: [string, 'null']
+              description: The country's English name, which the product page shows (01 REG-06).
             warranty_text: { type: string }
             care_and_precautions: { type: string }
         option_axes:
@@ -13783,9 +13801,26 @@ components:
           timeline,
           can_cancel,
           cancellation,
+          shipping_fee,
+          est_min_days,
+          est_max_days,
+          confirm_by,
         ]
       properties:
         number: { $ref: '#/components/schemas/ShopOrderNumber' }
+        shipping_fee: { $ref: '#/components/schemas/Money' }
+        est_min_days: { type: integer, minimum: 0 }
+        est_max_days:
+          type: integer
+          minimum: 0
+          description: The delivery estimate shown at checkout, kept with the order (01 REG-08).
+        confirm_by:
+          description: >-
+            The shop's deadline (`acceptance_due_at`), only while the shop has not answered and
+            the time is ahead; otherwise `null` (02 AC-J05-19).
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
         shop: { $ref: '#/components/schemas/ShopSummary' }
         shop_social: { $ref: '#/components/schemas/ShopSocial' }
         status: { $ref: '#/components/schemas/ShopOrderStatus' }
@@ -17080,3 +17115,6 @@ components:
 #     suite compares every response with this file from now on (`T-API-001`).
 # 109. What `getProduct` says of the delivery (2026-12-24; 06 note 132): `delivery` holds only the
 #     zones the shop delivers to, and its fee is approximate. No shape changes.
+# 110. The promise on the order page, and the country's name (2026-12-24; 06 note 133):
+#     `CustomerShopOrder` gains `shipping_fee`, `est_min_days`, `est_max_days` and `confirm_by`;
+#     the storefront product's `disclosures` gain `country_of_origin_name`. All are new members.

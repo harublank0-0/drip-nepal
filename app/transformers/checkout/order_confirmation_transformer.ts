@@ -45,6 +45,10 @@ export function orderHeadJson(order: OrderHead) {
   }
 }
 
+// The shop's deadline, while it has not answered and the time is ahead.
+export const confirmByJson = (status: string, dueAt: Date | null, now: Date) =>
+  status === 'awaiting_acceptance' && dueAt !== null && dueAt > now ? dueAt.toISOString() : null
+
 // One shop order: its snapshots and lines, and what is due and by when.
 export function confirmationShopOrderJson(
   paymentMethod: string,
@@ -71,12 +75,7 @@ export function confirmationShopOrderJson(
         : null,
     est_min_days: shopOrder.estMinDays,
     est_max_days: shopOrder.estMaxDays,
-    confirm_by:
-      shopOrder.status === 'awaiting_acceptance' &&
-      shopOrder.acceptanceDueAt !== null &&
-      shopOrder.acceptanceDueAt > now
-        ? shopOrder.acceptanceDueAt.toISOString()
-        : null,
+    confirm_by: confirmByJson(shopOrder.status, shopOrder.acceptanceDueAt, now),
   }
 }
 

@@ -1476,11 +1476,13 @@ HTTP/1.1 200 OK
       "shipment": { "status": "shipped", "courier_name": "Nepal Can Move", "tracking_number": "NCM123456", "tracking_url": "https://example-courier.com.np/track/NCM123456", "shipped_at": "2026-10-03T09:12:00.000Z", "delivered_at": null },
       "payment": { "method": "cod", "status": "awaiting_collection", "amount_due": { "amount_minor": 269800, "currency": "NPR" } },
       "timeline": [{ "type": "shop_order.accepted", "at": "2026-10-02T10:00:00.000Z" }, { "type": "shipment.shipped", "at": "2026-10-03T09:12:00.000Z" }],
-      "can_cancel": false },
+      "can_cancel": false,
+      "shipping_fee": { "amount_minor": 10000, "currency": "NPR" }, "est_min_days": 0, "est_max_days": 1, "confirm_by": null },
     { "number": "DN-7K3M9QX-2", "shop": { "slug": "pokhara-kicks", "name": "Pokhara Kicks" }, "status": "awaiting_acceptance", "late": false,
       "items": [{ "title": "Canvas sneaker", "variant_label": "Size: 42", "quantity": 1, "rejected_quantity": 0, "unit_price": { "amount_minor": 350000, "currency": "NPR" } }],
       "shipment": null, "payment": { "method": "cod", "status": "awaiting_collection", "amount_due": { "amount_minor": 365000, "currency": "NPR" } },
-      "timeline": [{ "type": "shop_order.placed", "at": "2026-10-02T06:00:01.250Z" }], "can_cancel": true } ] } }
+      "timeline": [{ "type": "shop_order.placed", "at": "2026-10-02T06:00:01.250Z" }], "can_cancel": true,
+      "shipping_fee": { "amount_minor": 15000, "currency": "NPR" }, "est_min_days": 2, "est_max_days": 5, "confirm_by": "2026-10-04T06:00:01.250Z" } ] } }
 ```
 
 As built in R1-S part 5c: each package's `timeline` holds its own customer-visible events and the order-level ones (`order.placed`, and not the parent's `order.status_changed`, which a shop order decision writes when it changes the parent's status, and the shop order's own event of that decision already says: R1-S part 6b-i), oldest first; `shop_order.placed` is a shop-visible event and does not appear; `can_cancel` is `false` until `cancelMyShopOrder` ships. `amount_due` is the package's COD amount whatever the payment's `status`, so a client reads `status` to know whether anything is still due. The masked phone is built from the snapshot's clear last four digits; what it shows after the retention redaction of 04 §19.2 is decided with that command.
@@ -1856,3 +1858,4 @@ The success transaction adds `refunded_minor` on the payment and allocation, pos
 130.  **A number that is none (2026-12-23, engineering audit).** §3.1 says that a value in the path that is not shaped like an order number is answered as an unknown one (`T-SEC-001`, `T-ORD-015`). §7.6's purge is built (`T-API-015`) ([audit log](audits/engineering-audit.md)).
 131.  **A missing answer (2026-12-23, engineering audit).** `openapi.yaml` gives `adminCreateLogisticsAccount` the 404 that a caller without a `platform_staff` row gets on every admin operation ([07 §4.8](07-security-threat-model-and-permissions.md#48-how-policies-are-implemented)). `T-API-001` compares every response of the functional suite with the file from now on ([audit log](audits/engineering-audit.md)).
 132.  **What `getProduct` says of the delivery (2026-12-24, engineering audit).** `delivery` gave every zone the shop has a rate for, also one it does not deliver to. It now gives the zones it covers, as 02 AC-J02-02 says; the shape is the same. §13.2's row and `openapi.yaml` (its note 109) say that the fee is approximate, since checkout charges the live rate (R1-S part 4) ([audit log](audits/engineering-audit.md)).
+133.  **The promise on the order page, and the country's name (2026-12-24, engineering audit).** `getMyOrder` gains `shipping_fee`, `est_min_days`, `est_max_days` and `confirm_by` for each shop order, by the rules of the tracking page (01 AC-FR-ORD-001-2, REG-08; 02 AC-J05-19). `getProduct`'s `disclosures` gain `country_of_origin_name`, since a browser may name a country otherwise than the server ([openapi note 110](openapi.yaml)).

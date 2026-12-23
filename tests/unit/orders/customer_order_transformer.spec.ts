@@ -47,7 +47,10 @@ const shopOrder = (overrides: Partial<CustomerShopOrder> = {}): CustomerShopOrde
   shopName: 'Thulo Pasal',
   shopStatus: 'active',
   social: { whatsapp: null, instagram: null, tiktok: null, facebook: null },
+  shippingFeeMinor: 10000,
+  estMinDays: 2,
   estMaxDays: 5,
+  acceptanceDueAt: new Date('2026-12-02T06:00:01.250Z'),
   enteredAwaitingAcceptanceAt: PLACED,
   items: [
     {
@@ -125,6 +128,10 @@ test.group('T-ORD-015 the account order as the answer gets it', () => {
       'timeline',
       'can_cancel',
       'cancellation',
+      'shipping_fee',
+      'est_min_days',
+      'est_max_days',
+      'confirm_by',
     ])
     assert.sameMembers(Object.keys(first.shop), ['slug', 'name'])
     assert.sameMembers(Object.keys(first.items[0]), [
@@ -180,6 +187,31 @@ test.group('T-ORD-015 the account order as the answer gets it', () => {
     assert.equal(json.shipping_address.recipient_name, '')
     assert.equal(json.shipping_address.area_tole, '')
     assert.isNull(json.shipping_address.street_landmark)
+  })
+
+  test('T-ORD-015 the promise of the checkout: the fee, the estimate, and the deadline while the shop has not answered and it is ahead', ({
+    assert,
+  }) => {
+    const promise = (overrides: Partial<CustomerShopOrder>, now: Date) => {
+      const json = customerOrderJson(order({ shopOrders: [shopOrder(overrides)] }), now)
+      const [first] = json.shop_orders
+      return {
+        shipping_fee: first.shipping_fee,
+        est_min_days: first.est_min_days,
+        est_max_days: first.est_max_days,
+        confirm_by: first.confirm_by,
+      }
+    }
+    const due = '2026-12-02T06:00:01.250Z'
+    const before = new Date('2026-12-01T06:00:00.000Z')
+    assert.deepEqual(promise({ status: 'awaiting_acceptance' }, before), {
+      shipping_fee: { amount_minor: 10000, currency: 'NPR' },
+      est_min_days: 2,
+      est_max_days: 5,
+      confirm_by: due,
+    })
+    assert.isNull(promise({ status: 'awaiting_acceptance' }, new Date(due)).confirm_by)
+    assert.isNull(promise({ status: 'accepted' }, before).confirm_by)
   })
 
   test('T-ORD-015 the phone mask is six stars and the last four digits', ({ assert }) => {

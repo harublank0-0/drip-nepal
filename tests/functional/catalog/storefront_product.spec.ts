@@ -94,6 +94,7 @@ test.group('T-CAT-016 the storefront product', (group) => {
       manufacturer_name: 'Kathmandu Threads Pvt. Ltd.',
       is_imported: false,
       country_of_origin: null,
+      country_of_origin_name: null,
       warranty_text: 'No warranty',
       care_and_precautions: 'Wash cold, dry in shade.',
     })
@@ -306,7 +307,11 @@ test.group('T-CAT-016 the storefront product', (group) => {
     assert.deepEqual(product.variants[0].option_values, {})
     assert.equal(product.variants[0].weight_grams, 250)
     assert.include(product.variants[0], { in_stock: false, available_capped: 0 })
-    assert.include(product.disclosures, { is_imported: true, country_of_origin: 'IN' })
+    assert.include(product.disclosures, {
+      is_imported: true,
+      country_of_origin: 'IN',
+      country_of_origin_name: 'India',
+    })
     assert.deepEqual(product.delivery, [])
   })
 

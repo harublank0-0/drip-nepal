@@ -74,6 +74,7 @@
   "page.group_changed": "Updated",
   "page.line_price": "Qty {quantity} at {price} each",
   "page.items_subtotal": "Items",
+  "page.tax_included": "Prices include all taxes.",
   "page.returns": "Returns",
   "page.undeliverable": "Not deliverable to {district}",
   "page.remove_items": "Remove these items",

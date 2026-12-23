@@ -146,6 +146,7 @@ function SummaryBody(props: SummaryProps) {
         </span>
         <span className="tabular-nums">{amountOf(props)}</span>
       </p>
+      <p className="text-muted-foreground mt-2 text-sm">{t('checkout.page.tax_included')}</p>
       {addressPending ? (
         <p className="text-muted-foreground mt-2 text-sm">
           {t('checkout.page.summary.delivery_later')}
