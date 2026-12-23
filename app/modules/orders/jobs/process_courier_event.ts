@@ -61,7 +61,11 @@ import type { ShipmentRow } from '#modules/orders/queries'
 type JobInfo = { retryCount: number; retryLimit: number; requestId: string | null }
 
 class StockConsumptionFailed extends Error {
-  constructor(readonly problems: ConsumeProblem[]) {
+  constructor(
+    readonly problems: ConsumeProblem[],
+    // The pickup reading it happened on: its outcome is written after the rollback.
+    readonly readingId: string
+  ) {
     super('the pickup could not consume the reserved stock')
     this.name = 'StockConsumptionFailed'
   }
@@ -160,13 +164,10 @@ export async function processCourierEventJob(
   } catch (error) {
     if (!(error instanceof StockConsumptionFailed)) throw error
     outcome = await jobTx(async (trx) => {
-      const [first] = await openReadings(trx, loaded.id)
-      if (first) {
-        await setEventOutcome(trx, first.id, {
-          status: 'failed',
-          error: `stock: ${error.problems.map((p) => p.reason).join(',')}`,
-        })
-      }
+      await setEventOutcome(trx, error.readingId, {
+        status: 'failed',
+        error: `stock: ${error.problems.map((p) => p.reason).join(',')}`,
+      })
       raiseAlert(
         'courier.pickup_stock_failed',
         {
@@ -413,7 +414,7 @@ async function applyStatus(
       })),
       requestId,
     })
-    if (problems.length > 0) throw new StockConsumptionFailed(problems)
+    if (problems.length > 0) throw new StockConsumptionFailed(problems, reading.id)
     patch.shipped_at = occurred
     patch.attempt_count = 1
     if (current.cancel_requested_by === 'shop_order') {

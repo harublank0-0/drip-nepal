@@ -720,6 +720,28 @@ test.group('T-FUL-108 replay, the return check and holds', (group) => {
     assert.isNull(row.delivered_at, 'no return window, no delivery')
   })
 
+  test('T-FUL-108 a Delivered after a return stage is the end of a return, also when the courier leaves the flag out', async ({
+    assert,
+  }) => {
+    const { world, externalId } = await bookedWorld(courier)
+    courier.script.history.set(externalId, [
+      reading(externalId, 'Pickup Complete', 30),
+      reading(externalId, 'RTV Delivered', 20),
+      reading(externalId, 'Delivered', 10),
+    ])
+    courier.script.detail.set(externalId, {
+      externalShipmentId: externalId,
+      ...NO_RETURN,
+      returnedToVendor: null,
+    })
+    await deliverCallback(world, externalId, 'delivery_completed')
+    await processLatest(world)
+    const row = await shipment(world.shipmentId)
+    assert.equal(row.status, 'returning')
+    assert.isNull(row.delivered_at)
+    assert.isNull(row.return_window_ends_at)
+  })
+
   test('T-FUL-108 an unreadable detail keeps the delivery open; after the retries it is held', async ({
     assert,
   }) => {
@@ -824,6 +846,75 @@ test.group('T-FUL-108 replay, the return check and holds', (group) => {
       .first()
     assert.equal(held.hold_reason, 'cod_collected')
     assert.equal(await pick(shipment(world.shipmentId), 'status'), 'shipped')
+  })
+})
+
+test.group('T-FUL-006 a pickup whose stock cannot be taken', (group) => {
+  let courier: FakeCourier
+  group.setup(async () => {
+    await useJobBoss()
+  })
+  group.each.setup(() => {
+    courier = fakeCourier()
+    return () => courier.restore()
+  })
+
+  const stockOf = async (world: CourierWorld) => {
+    const row = await db.from('inventory_items').where('variant_id', world.variantId).firstOrFail()
+    return [row.on_hand, row.reserved]
+  }
+  const readingsOf = (world: CourierWorld) =>
+    db
+      .from('courier_events')
+      .where({ shipment_id: world.shipmentId, source: 'history' })
+      .orderBy('occurred_at')
+      .select('raw_status', 'processing_status', 'error')
+
+  test('T-FUL-006 the parcel stays booked, the pickup is marked failed and staff are alerted; a later run applies it', async ({
+    assert,
+  }) => {
+    const { world, externalId } = await bookedWorld(courier)
+    const reservation = () => db.from('inventory_reservations').where('order_item_id', world.itemId)
+    await reservation().update({ status: 'released', resolved_at: db.raw('now()') })
+    courier.script.history.set(externalId, [
+      reading(externalId, 'Pickup Order Created', 40),
+      reading(externalId, 'Pickup Complete', 30),
+      reading(externalId, 'Sent for Delivery', 10),
+    ])
+    await deliverCallback(world, externalId, 'pickup_completed')
+    const lines = await captureLogs(async () => {
+      assert.equal(await processLatest(world), 'stock_failed')
+    })
+
+    const row = await shipment(world.shipmentId)
+    assert.equal(row.status, 'booked')
+    assert.isNull(row.shipped_at)
+    assert.deepEqual(await stockOf(world), [5, 2])
+    assert.lengthOf(await db.from('inventory_movements').where('reference_id', world.shipmentId), 0)
+    assert.deepEqual(await customerSteps(world), [], 'the customer is told nothing')
+    const alerts = lines.filter((line) => line.fields.alert === 'courier.pickup_stock_failed')
+    assert.lengthOf(alerts, 1)
+    assert.equal(alerts[0].fields.shipment_id, world.shipmentId)
+    assert.deepEqual(await readingsOf(world), [
+      { raw_status: 'Pickup Order Created', processing_status: 'pending', error: null },
+      {
+        raw_status: 'Pickup Complete',
+        processing_status: 'failed',
+        error: 'stock: no_committed_reservation',
+      },
+      { raw_status: 'Sent for Delivery', processing_status: 'pending', error: null },
+    ])
+
+    // Staff put the reservation right: the next run takes the stock and goes on.
+    await reservation().update({ status: 'committed', resolved_at: null })
+    assert.equal(await processLatest(world), 'replayed')
+    assert.equal(await pick(shipment(world.shipmentId), 'status'), 'out_for_delivery')
+    assert.deepEqual(await stockOf(world), [3, 0])
+    const after = await readingsOf(world)
+    assert.deepEqual(
+      after.map((event) => event.processing_status),
+      ['ignored', 'applied', 'applied']
+    )
   })
 })
 
