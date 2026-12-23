@@ -925,7 +925,18 @@ export function CheckoutScreen({
       // The order exists: what a session that ended would have put back is of no use now.
       if (!guest) clearCheckoutDraft(owner)
       // The order-complete page takes focus on its heading; the review stays locked until it opens.
-      router.visit(outcome.data.data.next_action.url)
+      // If it does not open, this page says that the order was placed, with its number and the way
+      // there: a customer left at "Placing order…" could not know (T-UI-085).
+      const order = outcome.data.data
+      const sayPlaced = () => {
+        release()
+        setLookup({ kind: 'found', order })
+        return false
+      }
+      router.visit(order.next_action.url, {
+        onNetworkError: sayPlaced,
+        onHttpException: sayPlaced,
+      })
       return
     }
     if ('offline' in outcome) {

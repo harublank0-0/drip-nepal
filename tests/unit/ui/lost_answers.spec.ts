@@ -1,0 +1,96 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { test } from '@japa/runner'
+
+/*
+ * What a page does when an answer, or the page after it, does not come (docs/08 §7.1, §8.4), read
+ * from the sources, since there is no browser suite (docs/10 §3). The rules themselves are pure
+ * and tested apart: `API_RETRY` (T-UI-087), `typedSince` and `variantValuesAfterSave` (T-UI-086),
+ * `retryAfterRefresh` (T-UI-017). Comments are removed before a source is read.
+ */
+const inertia = fileURLToPath(new URL('../../../inertia/', import.meta.url))
+
+const read = (path: string) =>
+  readFileSync(inertia + path, 'utf8')
+    .replaceAll(/\{\/\*[\s\S]*?\*\/\}/g, '')
+    .replaceAll(/(?<=^|[\s{(])\/\*[\s\S]*?\*\//gm, '')
+    .replaceAll(/^\s*\/\/.*$/gm, '')
+    .replaceAll(/\s+/g, ' ')
+
+const count = (source: string, part: string) => source.split(part).length - 1
+
+test.group('What a page does when an answer is lost', () => {
+  test('T-UI-084 every page says that the site has a new version, and never reloads by itself', ({
+    assert,
+  }) => {
+    assert.include(read('layouts/root_layout.tsx'), '<NewVersionNotice />')
+    const notice = read('components/common/new_version_notice.tsx')
+    assert.include(notice, "router.on('location'")
+    assert.include(notice, 'if (!event.detail.versionChange) return')
+    // The one load is the button's.
+    assert.equal(count(notice, 'location.reload()'), 1)
+    assert.include(notice, 'onClick={() => window.location.reload()}')
+  })
+
+  test('T-UI-085 a placed order whose page does not open is said on the checkout', ({ assert }) => {
+    const checkout = read('components/checkout/checkout_screen.tsx')
+    assert.include(
+      checkout,
+      "const sayPlaced = () => { release() setLookup({ kind: 'found', order }) return false }"
+    )
+    assert.include(checkout, 'onNetworkError: sayPlaced, onHttpException: sayPlaced')
+  })
+
+  test('T-UI-086 each long seller form keeps what was typed during its save', ({ assert }) => {
+    for (const form of ['product_details_form', 'shop_settings_form', 'shop_shipping_form']) {
+      const source = read(`components/seller/${form}.tsx`)
+      assert.include(source, 'if (sent) restartAfterSave(formApi, sent, saved)', form)
+      assert.include(source, 'restartFrom(formApi, outcome.data.data, value)', form)
+      // The page's props, read after the save, are newer still: typed members stay then too.
+      assert.include(source, 'restartAfterSave(formApi, saved, ', form)
+    }
+    const variants = read('components/seller/product_variants_form.tsx')
+    assert.include(variants, 'variantValuesAfterSave(next, attributes, sent, now)')
+    assert.include(variants, 'restartFrom(formApi, outcome.data.data, value)')
+  })
+
+  test('T-UI-087 the page client takes its retries from `API_RETRY`', ({ assert }) => {
+    assert.include(read('client.ts'), 'retry: API_RETRY')
+  })
+
+  test('T-UI-088 a new product keeps its key, so a second press opens the same draft', ({
+    assert,
+  }) => {
+    const source = read('components/seller/product_details_form.tsx')
+    assert.include(source, 'intentKey.for(body)')
+    assert.notInclude(source, 'intentKey.reset()')
+  })
+
+  test('T-UI-089 every cart write of a guest goes out again with a fresh token', ({ assert }) => {
+    const add = read('components/catalog/add_to_cart.tsx')
+    const cart = read('components/cart/cart_screen.tsx')
+    const guarded = (source: string) =>
+      source.match(/mutation\.run\( ?retryForGuest\(guest, /g) ?? []
+    assert.lengthOf(guarded(add), 1)
+    assert.lengthOf(guarded(cart), 4)
+    // None goes out any other way.
+    assert.equal(count(add, 'mutation.run('), 1)
+    assert.equal(count(cart, 'mutation.run('), 4)
+  })
+
+  test('T-UI-090 an adjustment whose answer was lost keeps its key for the next dialog', ({
+    assert,
+  }) => {
+    const dialogs = read('components/seller/stock_dialogs.tsx')
+    assert.include(dialogs, 'body: AdjustBody }>(intent)')
+    assert.include(dialogs, 'intentKey.for({ variant: variant.variant_id, seen, body })')
+    assert.include(dialogs, 'const [seen] = useState(variant.on_hand)')
+    // A saved change is over: the same one again is a second one.
+    assert.include(dialogs, 'if (outcome.ok) { intentKey.reset() onSaved(')
+    for (const page of ['inventory', 'stock_history']) {
+      const source = read(`pages/seller/${page}.tsx`)
+      assert.include(source, 'const adjusting = useRef<Intent | null>(null)', page)
+      assert.include(source, 'intent={adjusting}', page)
+    }
+  })
+})
