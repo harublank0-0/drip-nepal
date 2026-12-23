@@ -12,6 +12,7 @@ import {
   wrongCode,
 } from '#tests/support/identity'
 import { useJobBoss } from '#tests/support/jobs'
+import { adminRoutes } from '#tests/support/route_walk'
 
 /*
  * T-SEC-045: OD-44's own-shop check on the admin operations (docs/07 §4.1
@@ -314,6 +315,25 @@ test.group('T-SEC-045 OD-44: platform actions on the staff member’s own shop',
       const response = await s.call(op.method, op.path, op.body, op.headers)
       assert.equal(response.status, 403, `${op.name}: ${response.text}`)
     }
+  })
+
+  test('T-SEC-045 every admin write is in the list above, or is one that acts on no shop', async ({
+    assert,
+  }) => {
+    const covered = operations(await setUp('owner')).map((op) => op.name.split(' ')[0])
+    const writes = adminRoutes()
+      .filter((route) => route.method !== 'GET')
+      .map((route) => route.name)
+    assert.sameMembers(writes, [
+      ...covered,
+      // Platform-owned accounts and the courier's branches are nobody's shop.
+      'adminCreateLogisticsAccount',
+      'adminRekeyLogisticsAccount',
+      'adminSyncLogisticsBranches',
+      'adminUpdateLogisticsBranch',
+      // Reads the courier and changes nothing by itself (docs/07 §4.5, "Edited 2026-11-23").
+      'adminRefreshCourierStatus',
+    ])
   })
 
   test('T-SEC-045 with the mode off, a code changes nothing: the refusal comes first and the code is not spent', async ({
