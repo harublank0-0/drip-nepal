@@ -272,8 +272,9 @@ export function CustomerOrderView({
   chatEnabled: boolean
 }) {
   const allSent = order.shop_orders.every((shopOrder) => !ENDED.has(shopOrder.status))
-  // Cash is still to pay only while a package's COD payment waits for collection.
-  const cashDue = order.shop_orders.some(
+  // The whole total is still to pay in cash only while every package's COD payment waits for
+  // collection; each package says its own part.
+  const cashDue = order.shop_orders.every(
     (shopOrder) => shopOrder.payment.status === 'awaiting_collection'
   )
   return (

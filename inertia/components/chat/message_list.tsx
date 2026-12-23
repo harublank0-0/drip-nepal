@@ -12,6 +12,7 @@ import {
 } from '@shared/ui/chat_thread'
 import { hasText, writerLine } from '@shared/ui/thread_photos'
 import { t } from '~/lib/chat_text'
+import { PENDING_BUTTON } from '~/lib/forms'
 import { cn } from '~/lib/utils'
 import { Button } from '~/components/ui/button'
 import { ItemCard } from '~/components/chat/item_card'
@@ -135,9 +136,12 @@ export function MessageList({
           <Button
             type="button"
             variant="ghost"
-            className="min-h-11"
-            disabled={earlier.state === 'loading'}
-            onClick={earlier.onShow}
+            // Not `disabled`: it keeps the focus while the messages load (08 §7.1).
+            className={cn('min-h-11', PENDING_BUTTON)}
+            aria-disabled={earlier.state === 'loading' || undefined}
+            onClick={() => {
+              if (earlier.state !== 'loading') earlier.onShow()
+            }}
           >
             {earlier.state === 'failed'
               ? t('chat.thread.earlier_failed')
