@@ -45,3 +45,6 @@ export type QuoteAnswer =
 // A failed quote or order call that step 1 shows above its button: a problem, offline, or details
 // changed while the quote of the earlier ones was on its way (`edited`).
 export type DeliveryFailure = { problem: Problem | null; offline: boolean; edited?: boolean }
+
+// The address book after an address was saved: here, on its way, or not to be had.
+export type AddressBookRead = 'read' | 'reading' | 'failed'

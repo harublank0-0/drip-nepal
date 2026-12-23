@@ -382,9 +382,16 @@ function Challenge({ returnTo }: { returnTo: string | null }) {
   // Where to go once the code was right, when that page did not open: the code is used up, so a
   // second press could only be refused (T-UI-085).
   const [passedTo, setPassedTo] = useState<string | null>(null)
+  // The code was right and the next page is on its way: another press would send a used code.
+  const [leaving, setLeaving] = useState(false)
+  const passedRef = useRef<HTMLDivElement>(null)
+  // The form and its focused button are gone: focus says what happened (08 §9.1).
+  useEffect(() => {
+    if (passedTo !== null) passedRef.current?.focus()
+  }, [passedTo])
   if (passedTo !== null) {
     return (
-      <Alert role="status">
+      <Alert ref={passedRef} tabIndex={-1} role="status" className="outline-none">
         <AlertDescription>
           <p>{t('auth.mfa.challenge.passed')}</p>
           <a className="text-link underline underline-offset-4" href={passedTo}>
@@ -399,6 +406,7 @@ function Challenge({ returnTo }: { returnTo: string | null }) {
       idPrefix="mfa-challenge"
       label={t('auth.mfa.challenge.submit')}
       pendingLabel={t('auth.mfa.challenge.submitting')}
+      leaving={leaving}
       send={(code) =>
         client.request('verifyMfaChallenge', {
           body: { code, ...(returnTo === null ? {} : { return_to: returnTo }) },
@@ -411,8 +419,10 @@ function Challenge({ returnTo }: { returnTo: string | null }) {
           setPassedTo(redirectTo)
           return false
         }
+        setLeaving(true)
         router.visit(redirectTo, {
           replace: true,
+          onCancel: () => setLeaving(false),
           onNetworkError: sayPassed,
           onHttpException: sayPassed,
         })
@@ -433,10 +443,13 @@ function CodeForm({
   send,
   onDone,
   onInvalidLink,
+  leaving = false,
 }: {
   idPrefix: string
   label: string
   pendingLabel: string
+  // The code was taken and the page is being left: the form waits and sends nothing.
+  leaving?: boolean
   send: (code: string) => Promise<unknown>
   onDone: (data: unknown) => void
   onInvalidLink?: () => void
@@ -458,6 +471,7 @@ function CodeForm({
       report.failed(formApi)
     },
     onSubmit: async ({ value, formApi }) => {
+      if (leaving) return
       setProblem(null)
       setOffline(false)
       report.clear()
@@ -495,7 +509,7 @@ function CodeForm({
     },
   })
 
-  const blocked = mutation.pending || mutation.retryIn > 0
+  const blocked = mutation.pending || leaving || mutation.retryIn > 0
   return (
     <form
       className="space-y-5"
@@ -520,7 +534,7 @@ function CodeForm({
       </form.Field>
       <ProblemAlert problem={problem} offline={offline} />
       <SubmitRow
-        pending={mutation.pending}
+        pending={mutation.pending || leaving}
         blocked={blocked}
         retryIn={mutation.retryIn}
         rateLimitId={rateLimitId}

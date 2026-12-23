@@ -69,7 +69,13 @@ test.group('What a page does when an answer is lost', () => {
     // The answer is for the details as they were: nothing of it is taken when they have changed.
     assert.include(
       checkout,
-      'if (outcome.ok) { if (!sameQuoteBody(current(), body)) { setDeliveryFailure({ problem: null, offline: false, edited: true })'
+      'const edited = () => !sameQuoteBody(current(), body) const stayEdited = (): QuoteAnswer => { setDeliveryFailure({ problem: null, offline: false, edited: true }) return'
+    )
+    assert.include(checkout, 'if (outcome.ok) { if (edited()) return stayEdited()')
+    // Nor is an error about the old values put under a corrected field.
+    assert.include(
+      checkout,
+      "case 'fields': if (mode === 'continue' && edited()) return stayEdited()"
     )
     assert.include(checkout, '() => guestQuoteBody(details.current())')
     assert.include(checkout, "() => ({ address_id: chosenNow.current, payment_method: 'cod' })")
@@ -89,25 +95,30 @@ test.group('What a page does when an answer is lost', () => {
     const checkout = read('components/checkout/checkout_screen.tsx')
     assert.include(
       checkout,
-      "if (problem.code === 'CART_CHANGED' && mode !== 'requote') { if (await showPlacedOrder({ kind: 'converted' })) return { kind: 'stopped' } } fail("
+      "if (problem.code === 'CART_CHANGED') { const basis: LookupBasis = mode === 'requote' ? { kind: 'opened', since: openedAt.current } : { kind: 'converted' } if (await showPlacedOrder(basis)) return { kind: 'stopped' } } fail("
     )
-    // A refused order asks only for one placed since the page opened (AC-J05-18).
+    // A refused order, and the review's own quotes, ask only for one placed since the page opened
+    // (AC-J05-18).
     assert.include(
       checkout,
       "if (await showPlacedOrder({ kind: 'opened', since: openedAt.current })) { release() return }"
     )
   })
 
-  test('T-UI-085 an address saved in the checkout is said when the list does not come', ({
+  test('T-UI-085 an address saved in the checkout is said while its list is read and when it does not come', ({
     assert,
   }) => {
     const checkout = read('components/checkout/checkout_screen.tsx')
-    assert.include(checkout, 'setUnread(!read)')
-    assert.include(checkout, 'unread={unread} onReadAgain={readAddresses}')
-    // Before the form, which would save it a second time.
+    // The form goes before the list is read: a second press would save the address twice.
+    assert.match(
+      checkout,
+      /function readAddresses\(\) \{ let read = false setAdding\(false\) setBook\('reading'\) .+? router\.reload\(/
+    )
+    assert.include(checkout, "onFinish: () => setBook(read ? 'read' : 'failed')")
+    assert.include(checkout, 'book={book} onReadAgain={readAddresses}')
     assert.match(
       read('components/checkout/delivery_step.tsx'),
-      /else if \(props\.unread\) \{.+saved_unread.+else if \(addresses\.length === 0 \|\| props\.adding\)/
+      /props\.book === 'reading'\) \{.+saved_reading.+props\.book === 'failed'\) \{.+saved_unread.+else if \(addresses\.length === 0 \|\| props\.adding\)/
     )
   })
 
@@ -117,6 +128,10 @@ test.group('What a page does when an answer is lost', () => {
     const panel = read('components/auth/mfa_panel.tsx')
     assert.include(panel, 'onNetworkError: sayPassed, onHttpException: sayPassed')
     assert.include(panel, 'if (passedTo !== null) { return (')
+    assert.include(panel, 'if (passedTo !== null) passedRef.current?.focus()')
+    // The code is used up: no second press sends it while the page opens.
+    assert.include(panel, 'setLeaving(true) router.visit(redirectTo, {')
+    assert.include(panel, 'onSubmit: async ({ value, formApi }) => { if (leaving) return')
   })
 
   test('T-UI-086 a courier choice made while another is saved stays, and only a settled one is "saved"', ({
@@ -154,15 +169,20 @@ test.group('What a page does when an answer is lost', () => {
   }) => {
     assert.match(
       read('components/seller/pickup_addresses.tsx'),
-      /onCancel=\{\(\) => \{ reload\(\) backToList\(null,/
+      /onCancel=\{\(\) => \{ reloadQuietly\(\['pickup_addresses'\]\) backToList\(null,/
     )
     assert.match(
       read('components/account/address_book.tsx'),
-      /onCancel=\{\(\) => \{ router\.reload\(\{ only: \['addresses'\] \}\) backToList\(null,/
+      /onCancel=\{\(\) => \{ reloadQuietly\(\['addresses'\]\) backToList\(null,/
     )
     assert.match(
       read('components/checkout/checkout_screen.tsx'),
-      /onAddCancel=\{\(\) => \{ router\.reload\(\{ only: \['addresses'\] \}\) setAdding\(false\)/
+      /onAddCancel=\{\(\) => \{ reloadQuietly\(\['addresses'\]\) setAdding\(false\)/
+    )
+    // Nobody asked for the read: a failed one must not put the error page over the form.
+    assert.include(
+      read('lib/reload_quietly.ts'),
+      'router.reload({ only, onHttpException: () => false, onNetworkError: () => false })'
     )
   })
 

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from '@japa/runner'
 import { guestQuoteBody, type GuestValues } from '#shared/ui/checkout_review'
 import {
@@ -129,5 +131,18 @@ test.group('T-UI-067 a pin searched for or moved by hand', () => {
     assert.equal(named?.near, 'Civil Mall')
     assert.equal(roundPin({ ...named!, near: '  A\r\n\tchowk  ' }).near, 'A chowk')
     assert.notProperty(roundPin({ ...named!, near: ' \n ' }), 'near')
+  })
+})
+
+test.group('T-UI-064 the pin on the map', () => {
+  test('T-UI-064 a drag or a tap ends the wait of an arrow key before it, so the pin never goes back', ({
+    assert,
+  }) => {
+    const map = readFileSync(
+      join(import.meta.dirname, '../../../inertia/components/forms/location_map.tsx'),
+      'utf8'
+    ).replace(/\s+/g, ' ')
+    assert.include(map, "marker.on('dragstart', () => clearTimeout(settle))")
+    assert.match(map, /map\.on\('click', .+? clearTimeout\(settle\) marker\.setLatLng\(latlng\)/)
   })
 })
