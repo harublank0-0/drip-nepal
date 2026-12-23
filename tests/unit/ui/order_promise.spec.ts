@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import { readFileSync } from 'node:fs'
+import { createTranslator, type Catalog } from '#shared/i18n/translator'
 
 /*
  * T-UI-091: what a customer is promised about the price and the delivery is on the page.
@@ -7,6 +8,7 @@ import { readFileSync } from 'node:fs'
  * - The account's order page shows the delivery fee, the estimate and the shop's deadline of the
  *   checkout (01 AC-FR-ORD-001-2, REG-08; 02 AC-J05-19), as the tracking page does. When
  *   the deadline shows is `customerOrderJson`'s rule (T-ORD-015).
+ * - The product page, the checkout and the order's email word the same estimate the same way.
  */
 const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8')
 const source = (path: string) => read(`inertia/${path}`)
@@ -34,5 +36,36 @@ test.group('T-UI-091 the promise on the page', () => {
     assert.include(page, 'formatDateTime(shopOrder.confirm_by)')
     assert.include(page, 'estimateLabel(shopOrder.est_min_days, shopOrder.est_max_days)')
     assert.match(page, /const arriving =\s*!cancelled && stillArriving\(/)
+  })
+
+  test('T-UI-091 the estimate is worded the same on the product page, at checkout and in the email', ({
+    assert,
+  }) => {
+    const catalog = (file: string) => JSON.parse(read(`resources/lang/en/${file}.json`)) as Catalog
+    const t = createTranslator({
+      storefront: catalog('storefront'),
+      checkout: catalog('checkout'),
+      emails: catalog('emails'),
+    })
+    const said = (key: string, values: Record<string, number>) => [
+      t(`storefront.product.delivery_days${key}`, values),
+      t(`checkout.complete.estimate${key}`, values).replace('Estimated delivery: ', ''),
+      t(`emails.order.placed.customer.estimate${key}`, values).replace('Estimated delivery: ', ''),
+    ]
+    const same = (words: string) => [words, words, words]
+    assert.deepEqual(said('', { min: 2, max: 4 }), same('2 to 4 days'))
+    assert.deepEqual(said('_exact', { days: 1 }), same('1 day'))
+    // 0 days means the same day (01 AC-FR-SHOP-004-1).
+    assert.deepEqual(said('_exact', { days: 0 }), same('the same day'))
+    assert.deepEqual(said('_within', { days: 1 }), same('within 1 day'))
+
+    for (const file of [
+      'inertia/components/catalog/service_summary.tsx',
+      'inertia/lib/checkout_text.ts',
+      'resources/views/emails/order/placed/customer.html.edge',
+      'resources/views/emails/order/placed/customer.text.edge',
+    ]) {
+      assert.match(read(file), /(?:min_days|minDays|MinDays) === 0/, file)
+    }
   })
 })

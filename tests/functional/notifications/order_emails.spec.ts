@@ -317,7 +317,9 @@ test.group('T-NOT-002 the order-placed emails', (group) => {
     assert.include(message.text, `1 x Organic cotton crew tee: ${formatNPR(129900)}`)
     assert.include(message.text, `Delivery: ${formatNPR(10000)}`)
     assert.include(message.text, `To pay when this parcel arrives: ${formatNPR(TOTAL)}`)
-    assert.include(message.text, 'Estimated delivery: 0 to 1 day')
+    for (const part of [message.text, message.html]) {
+      assert.include(part, 'Estimated delivery: within 1 day')
+    }
     assert.include(message.text, `Total to pay in cash: ${formatNPR(TOTAL)}`)
     assert.include(message.text, 'Each shop sends its own parcel')
     assert.include(message.text, 'cash')
@@ -465,7 +467,7 @@ test.group('T-NOT-002 the order-placed emails', (group) => {
       emails.fake.sent.map((message) => message.to),
       [ownerEmail, shop.contactEmail]
     )
-    const link = new URL(`/seller/${shop.slug}`, appUrl).toString()
+    const link = new URL(`/seller/${shop.slug}/orders/${placed.number}-1`, appUrl).toString()
     const forbidden = [...RECIPIENT_DATA, user.email, ...(user.fullName ? [user.fullName] : [])]
     for (const message of emails.fake.sent) {
       assert.equal(message.template, 'shop_order.placed.shop')
@@ -482,6 +484,7 @@ test.group('T-NOT-002 the order-placed emails', (group) => {
       }
       assert.include(message.text, `2 x Organic cotton crew tee: ${formatNPR(259800)}`)
       assert.include(message.text, `Cash to collect on delivery: ${formatNPR(TOTAL)}`)
+      assert.include(message.text, `Open the order:\n${link}\n`)
       assert.include(message.html, `href="${link}"`)
       for (const part of [message.subject, message.text, message.html]) {
         for (const text of forbidden) assert.notInclude(part, text)

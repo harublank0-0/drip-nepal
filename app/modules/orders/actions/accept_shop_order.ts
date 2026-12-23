@@ -28,7 +28,7 @@ import { shopOrderOutcome, type ShopOrderOutcome } from '#modules/orders/queries
  * in R1-S (OD-19), so none needs cancelling.
  *
  * A second request with a new key, or a request that lost a race to a cancellation
- * (not built yet) or to a rejection, finds another status and answers 409
+ * or to a rejection, finds another status and answers 409
  * `INVALID_STATE_TRANSITION` (AC-J12-10); the same key replays the stored answer. The
  * caller has checked `shop.orders.process` and the `orders_process` status gate
  * (07 §4.4).

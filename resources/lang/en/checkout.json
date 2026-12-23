@@ -14,7 +14,7 @@
   "complete.accept_by": "The shop confirms your order by {time}.",
   "complete.cancelled": "This package was cancelled, so there is nothing to pay for it.",
   "complete.estimate": "Estimated delivery: {min} to {max, plural, one {# day} other {# days}}",
-  "complete.estimate_exact": "Estimated delivery: {days, plural, one {# day} other {# days}}",
+  "complete.estimate_exact": "Estimated delivery: {days, plural, =0 {the same day} one {# day} other {# days}}",
   "complete.estimate_within": "Estimated delivery: within {days, plural, one {# day} other {# days}}",
   "complete.district": "Delivering to {district}",
   "complete.grand_total_cod": "Total to pay in cash",

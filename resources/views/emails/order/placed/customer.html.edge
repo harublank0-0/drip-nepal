@@ -98,6 +98,12 @@
               days: shopOrder.estMaxDays,
             })
           }}
+        @elseif(shopOrder.estMinDays === 0)
+          {{
+            t('emails.order.placed.customer.estimate_within', {
+              days: shopOrder.estMaxDays,
+            })
+          }}
         @else
           {{
             t('emails.order.placed.customer.estimate', {

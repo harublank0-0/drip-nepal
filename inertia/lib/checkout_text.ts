@@ -18,8 +18,9 @@ export const t = createTranslator({ checkout })
 /*
  * The delivery estimate as the customer's email words it (`estimate`,
  * `estimate_exact`, `estimate_within`): a single number of days when the range
- * is one day, "within" when it starts at 0. The review step and the
- * order-complete page both say it, so the wording is one function.
+ * is one day, "within" when it starts at 0. The product page words it the same
+ * from its own catalog (T-UI-091). The review step, the order-complete page and
+ * the account's order page all say it, so the wording is one function.
  */
 export function estimateLabel(minDays: number, maxDays: number) {
   if (minDays === maxDays) return t('checkout.complete.estimate_exact', { days: maxDays })

@@ -58,10 +58,12 @@ export function ServiceSummary({
                 <span className="text-muted-foreground">
                   {zone.est_min_days === zone.est_max_days
                     ? t('storefront.product.delivery_days_exact', { days: zone.est_max_days })
-                    : t('storefront.product.delivery_days', {
-                        min: zone.est_min_days,
-                        max: zone.est_max_days,
-                      })}
+                    : zone.est_min_days === 0
+                      ? t('storefront.product.delivery_days_within', { days: zone.est_max_days })
+                      : t('storefront.product.delivery_days', {
+                          min: zone.est_min_days,
+                          max: zone.est_max_days,
+                        })}
                 </span>
               </li>
             ))}

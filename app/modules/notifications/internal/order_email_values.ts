@@ -93,10 +93,16 @@ export function customerOrderValues(order: OrderEmail): EmailValues {
   return values
 }
 
+// The order's page in the shop's seller area, which every order email to a shop links.
+function sellerOrderLink(shopOrder: { number: string }, shop: ShopContact) {
+  const path = `/seller/${encodeURIComponent(shop.slug)}/orders/${encodeURIComponent(shopOrder.number)}`
+  return new URL(path, appUrl).toString()
+}
+
 /*
  * `shop_order.placed.shop`: one shop order for its shop. Values: `number` (the
  * shop order's), `shopName`, `lines`, `total` (what the courier collects),
- * `link` (the shop's seller area; its order pages come with launch part 6) and,
+ * `link` (the order's page in the seller area, where the shop accepts it) and,
  * when the order's snapshot has it, `district`.
  */
 export function shopOrderValues(shopOrder: ShopOrderEmail, shop: ShopContact): EmailValues {
@@ -105,7 +111,7 @@ export function shopOrderValues(shopOrder: ShopOrderEmail, shop: ShopContact): E
     shopName: shopOrder.shopName,
     lines: shopOrder.lines.map(lineValues),
     total: formatNPR(shopOrder.totalMinor),
-    link: new URL(`/seller/${encodeURIComponent(shop.slug)}`, appUrl).toString(),
+    link: sellerOrderLink(shopOrder, shop),
   }
   if (shopOrder.districtName) values.district = shopOrder.districtName
   return values
@@ -135,11 +141,10 @@ export function parcelNoticeValues(
  */
 // The shop's notice of a cancellation by the customer: no customer contact data (07 §5.2).
 export function shopCancelledValues(shopOrder: ShopOrderEmail, shop: ShopContact): EmailValues {
-  const path = `/seller/${encodeURIComponent(shop.slug)}/orders/${encodeURIComponent(shopOrder.number)}`
   return {
     number: shopOrder.number,
     shopName: shopOrder.shopName,
-    link: new URL(path, appUrl).toString(),
+    link: sellerOrderLink(shopOrder, shop),
   }
 }
 
