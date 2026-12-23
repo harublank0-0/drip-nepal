@@ -51,7 +51,7 @@ export function ShopSwitcher({ current, shops }: { current: CurrentShop; shops: 
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          className="max-w-64 min-w-0 justify-between gap-2 font-semibold"
+          className="max-w-64 min-w-0 shrink justify-between gap-2 font-semibold"
           aria-label={t('seller.switcher.label', { name: current.name })}
         >
           <span className="truncate">{current.name}</span>

@@ -142,6 +142,9 @@ test.group('T-PAY-011 recordCodCollection', (group) => {
         name: 'a part of the amount',
         body: { outcome: 'collected', amount_minor: 100000 },
         code: 'amount_mismatch',
+        // In rupees, as the shop reads money, never in paisa (08 §5.11).
+        message:
+          'Record the whole amount due, Rs\u00a01,100. A part payment is handled by DripNepal.',
       },
       { name: 'collected with no amount', body: { outcome: 'collected' }, code: 'required' },
       {
@@ -157,6 +160,7 @@ test.group('T-PAY-011 recordCodCollection', (group) => {
       assert.equal(response.status, 422, response.text)
       assert.equal(response.body.errors[0].field, 'amount_minor')
       assert.equal(response.body.errors[0].code, row.code)
+      if (row.message) assert.equal(response.body.errors[0].message, row.message)
       assert.equal(await statusOf(world), 'awaiting_collection')
     })
 
