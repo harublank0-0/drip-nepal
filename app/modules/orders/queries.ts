@@ -417,6 +417,8 @@ export type OrderEmail = {
   email: string | null
   districtName: string | null
   grandTotalMinor: number
+  // Whether a shop order was neither rejected nor cancelled, for a notice sent late.
+  live: boolean
   // In the order of the shop orders' positions (`<order number>-1`, `-2`, ...).
   shopOrders: OrderEmailShopOrder[]
 }
@@ -540,6 +542,9 @@ async function shopOrdersOf(
   }))
 }
 
+// Whether nothing of the shop order will arrive: it was rejected or cancelled (05 §6.1).
+const hasEnded = (status: ShopOrderStatus) => status === 'cancelled' || status === 'rejected'
+
 // What the email prints of a shop order: the snapshots and the lines, not the acceptance time.
 const toEmailShopOrder = (shopOrder: OrderConfirmationShopOrder): OrderEmailShopOrder => ({
   id: shopOrder.id,
@@ -589,6 +594,7 @@ export async function orderEmail(
     email: order.customer_email_snapshot,
     districtName: order.district_name,
     grandTotalMinor: Number(order.grand_total_minor),
+    live: shopOrders.some((shopOrder) => !hasEnded(shopOrder.status)),
     shopOrders: shopOrders.map(toEmailShopOrder),
   }
 }
@@ -1317,6 +1323,8 @@ export type ShopOrderEmail = {
   totalMinor: number
   districtName: string | null
   lines: OrderEmailLine[]
+  // Whether it was neither rejected nor cancelled, for a notice sent late.
+  live: boolean
 }
 
 export async function shopOrderEmail(
@@ -1330,12 +1338,14 @@ export async function shopOrderEmail(
     shop_id: string
     shop_name_snapshot: string
     total_minor: string | number
+    status: ShopOrderStatus
     district_name: string | null
   } | null = await client
     .from('shop_orders as so')
     .join('orders as o', 'o.id', 'so.order_id')
     .where('so.id', shopOrderId)
     .select('so.id', 'so.number', 'so.shop_id', 'so.shop_name_snapshot', 'so.total_minor')
+    .select('so.status')
     .select(db.raw(`o.shipping_address ->> 'district_name_en' AS district_name`))
     .first()
   if (!row) return null
@@ -1348,6 +1358,7 @@ export async function shopOrderEmail(
     totalMinor: Number(row.total_minor),
     districtName: row.district_name,
     lines: lines.map(toLine),
+    live: !hasEnded(row.status),
   }
 }
 

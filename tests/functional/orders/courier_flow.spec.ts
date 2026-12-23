@@ -1110,6 +1110,15 @@ test.group('T-FUL-006 a pickup whose stock cannot be taken', (group) => {
       { raw_status: 'Sent for Delivery', processing_status: 'pending', error: null },
     ])
 
+    // The sweeper tries again every 15 minutes: staff were told once.
+    const again = await captureLogs(async () => {
+      assert.equal(await processLatest(world), 'stock_failed')
+    })
+    assert.lengthOf(
+      again.filter((line) => line.fields.alert === 'courier.pickup_stock_failed'),
+      0
+    )
+
     // Staff put the reservation right: the next run takes the stock and goes on.
     await reservation().update({ status: 'committed', resolved_at: null })
     assert.equal(await processLatest(world), 'replayed')

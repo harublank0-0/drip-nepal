@@ -767,6 +767,48 @@ test.group('T-NOT-002 the order-placed emails', (group) => {
     assert.equal(emails.fake.sent[0].to, shop.contactEmail)
   })
 
+  test('T-NOT-002 an order that ended before the send is not announced: each row is superseded', async ({
+    assert,
+  }) => {
+    const placed = await signedInOrder()
+    const events = await eventsOf(placed)
+    const toCustomer = await dispatched(events.order[0])
+    const toShop = await dispatched(events.shops[0])
+    const sends = [...toCustomer.sends, ...toShop.sends]
+    assert.lengthOf(sends, 3)
+    // The mail server was down for a while, and the customer cancelled meanwhile.
+    await db
+      .from('shop_orders')
+      .where('order_id', placed.orderId)
+      .update({
+        status: 'cancelled',
+        cancel_reason: 'customer_cancelled',
+        cancelled_at: db.raw('now()'),
+      })
+    for (const send of sends) {
+      assert.deepEqual(await sendEmail(send), { kind: 'failed', reason: 'superseded' })
+    }
+    assert.lengthOf(emails.fake.sent, 0)
+  })
+
+  test('T-NOT-002 the order email is still sent while one of its packages goes on', async ({
+    assert,
+  }) => {
+    const placed = await twoShopOrder()
+    const events = await eventsOf(placed)
+    const { sends } = await dispatched(events.order[0])
+    await db
+      .from('shop_orders')
+      .where('id', placed.shopOrderIds[0])
+      .update({
+        status: 'cancelled',
+        cancel_reason: 'customer_cancelled',
+        cancelled_at: db.raw('now()'),
+      })
+    assert.equal(await sendKind(sends[0]), 'sent')
+    assert.lengthOf(emails.fake.sent, 1)
+  })
+
   test('T-NOT-002 an order or shop order deleted before the send fails each row with order_missing and sends nothing', async ({
     assert,
   }) => {

@@ -68,7 +68,7 @@ class StockConsumptionFailed extends Error {
   constructor(
     readonly problems: ConsumeProblem[],
     // The pickup reading it happened on: its outcome is written after the rollback.
-    readonly readingId: string
+    readonly reading: Reading
   ) {
     super('the pickup could not consume the reserved stock')
     this.name = 'StockConsumptionFailed'
@@ -84,6 +84,7 @@ type Reading = {
 }
 
 const RETURN_CHECK_FAILED = 'return_check_failed'
+const STOCK_FAILED = 'stock: '
 
 export async function processCourierEventJob(
   payload: JobPayloads['orders.process_courier_event'],
@@ -176,18 +177,21 @@ export async function processCourierEventJob(
   } catch (error) {
     if (!(error instanceof StockConsumptionFailed)) throw error
     outcome = await jobTx(async (trx) => {
-      await setEventOutcome(trx, error.readingId, {
+      await setEventOutcome(trx, error.reading.id, {
         status: 'failed',
-        error: `stock: ${error.problems.map((p) => p.reason).join(',')}`,
+        error: `${STOCK_FAILED}${error.problems.map((p) => p.reason).join(',')}`,
       })
-      raiseAlert(
-        'courier.pickup_stock_failed',
-        {
-          shipment_id: loaded.id,
-          problems: error.problems.length,
-        },
-        trx
-      )
+      // Once for a pickup: the sweeper tries it again every 15 minutes until the stock is right.
+      if (!error.reading.error?.startsWith(STOCK_FAILED)) {
+        raiseAlert(
+          'courier.pickup_stock_failed',
+          {
+            shipment_id: loaded.id,
+            problems: error.problems.length,
+          },
+          trx
+        )
+      }
       return 'stock_failed'
     })
   }
@@ -450,7 +454,7 @@ async function applyStatus(
       })),
       requestId,
     })
-    if (problems.length > 0) throw new StockConsumptionFailed(problems, reading.id)
+    if (problems.length > 0) throw new StockConsumptionFailed(problems, reading)
     patch.shipped_at = occurred
     patch.attempt_count = 1
     if (current.cancel_requested_by === 'shop_order') {
