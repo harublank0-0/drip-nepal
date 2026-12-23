@@ -346,6 +346,8 @@ No finding of §2 is open. What has not been read or decided yet:
 | 1     | 2026-12-23 | Whole test suite: 0 failed; types, lint, module rules, API document, build and page sizes pass |
 | 2     | 2026-12-23 | 6,614 tests, 1 failed: `T-SEC-036` on the home page, fixed in cycle 3; everything else passes  |
 | 3     | 2026-12-23 | 6,689 tests, 0 failed; everything else passes, the largest storefront page is 215 KB of 250 KB |
+| 4     | 2026-12-24 | The affected test files, types and lint pass; the whole suite ran with cycle 5                 |
+| 5     | 2026-12-24 | 6,702 tests, 0 failed; everything else passes, the largest storefront page is 215 KB of 250 KB |
 
 ## 5. How to resume
 
