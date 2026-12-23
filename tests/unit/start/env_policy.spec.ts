@@ -52,6 +52,7 @@ const validProduction: EnvPolicyValues = {
   LOG_LEVEL: 'info',
   APP_URL: 'https://dripnepal.com',
   APP_RELEASE: '3f2a9c1',
+  TRUSTED_PROXY_CIDRS: '172.30.0.0/24',
   SESSION_DRIVER: 'database',
   DB_DATABASE: 'dripnepal',
   DB_SSL: true,
@@ -228,6 +229,18 @@ const brokenRules: Case[] = [
     base: validStaging,
     values: { APP_RELEASE: undefined },
     violation: 'APP_RELEASE must be set in staging and production',
+  },
+  {
+    rule: 'production without the proxies it trusts',
+    base: validProduction,
+    values: { TRUSTED_PROXY_CIDRS: undefined },
+    violation: 'TRUSTED_PROXY_CIDRS is required in staging and production (docs/11 §3.4)',
+  },
+  {
+    rule: 'staging with an empty list of proxies',
+    base: validStaging,
+    values: { TRUSTED_PROXY_CIDRS: ' , ' },
+    violation: 'TRUSTED_PROXY_CIDRS is required in staging and production (docs/11 §3.4)',
   },
   {
     rule: 'production with a key used twice',

@@ -144,6 +144,7 @@ if (args.routes) {
     APP_ENV: 'production',
     APP_URL: 'https://routes.invalid',
     APP_RELEASE: 'route-check',
+    TRUSTED_PROXY_CIDRS: '172.30.0.0/24',
     DB_SSL: 'true',
     // Object storage is required in production (start/env_policy.ts); no call is made.
     S3_ENDPOINT: 'https://storage.routes.invalid',
