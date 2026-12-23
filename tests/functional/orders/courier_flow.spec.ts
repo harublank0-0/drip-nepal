@@ -29,6 +29,7 @@ import { setSetting } from '#tests/support/checkout'
 import {
   courierWorld,
   fakeCourier,
+  insertNcmAccount,
   NCM_TOKEN,
   NO_RETURN,
   notOwnShop,
@@ -39,6 +40,7 @@ import {
 } from '#tests/support/courier'
 import { FIRST_TRY, LAST_TRY, queued, useJobBoss } from '#tests/support/jobs'
 import { captureLogs } from '#tests/support/logs'
+import { inProductionMode } from '#tests/support/production'
 import { refused } from '#tests/support/schema_rows'
 import { captureTexts } from '#tests/support/sms'
 
@@ -442,6 +444,65 @@ test.group('T-FUL-006 courier path: a verified COD order from booking to deliver
       .filter((c) => c.method === 'book')
       .map((c) => (c.args as { merchantReference: string }).merchantReference)
     assert.deepEqual(references, [`${world.shopOrder.number}-S1`, `${world.shopOrder.number}-S1`])
+  })
+})
+
+test.group('T-FUL-006 an account or a shop that cannot book', (group) => {
+  let courier: FakeCourier
+  group.setup(async () => {
+    await useJobBoss()
+  })
+  group.each.setup(() => {
+    courier = fakeCourier()
+    return () => courier.restore()
+  })
+
+  async function refusedBooking(world: CourierWorld, run = () => book(world)) {
+    const error = await run().then(
+      () => null,
+      (e) => e
+    )
+    const row = await shipment(world.shipmentId)
+    const jobs = await queued('orders.book_courier_shipment')
+    return {
+      code: error?.problemCode,
+      reason: error?.options?.errors?.[0]?.code,
+      status: row.status,
+      jobs: jobs.length,
+    }
+  }
+
+  test('T-FUL-006 in production a sandbox account books no parcel, and a production one does', async ({
+    assert,
+  }) => {
+    const world = await courierWorld()
+    const got = await refusedBooking(world, () => inProductionMode(() => book(world)))
+    assert.deepEqual(got, {
+      code: 'VALIDATION_FAILED',
+      reason: 'sandbox_account',
+      status: 'pending',
+      jobs: 0,
+    })
+    const live = await insertNcmAccount(world.shopId, { environment: 'production' })
+    const booked = await inProductionMode(() => book(world, { accountId: live }))
+    assert.equal(booked.body.status, 'booking_requested')
+  })
+
+  test('T-FUL-006 a shop whose courier booking staff switched off gets 409, until it is on again', async ({
+    assert,
+  }) => {
+    const world = await courierWorld()
+    const settings = db.from('shop_logistics_settings').where('shop_id', world.shopId)
+    await settings.clone().update({ is_enabled: false })
+    assert.deepEqual(await refusedBooking(world), {
+      code: 'INVALID_STATE_TRANSITION',
+      reason: undefined,
+      status: 'pending',
+      jobs: 0,
+    })
+    await settings.clone().update({ is_enabled: true })
+    const booked = await book(world)
+    assert.equal(booked.body.status, 'booking_requested')
   })
 })
 

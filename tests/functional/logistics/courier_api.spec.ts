@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import { Secret } from '@adonisjs/core/helpers'
@@ -9,6 +10,7 @@ import {
   courierWorld,
   ensureBranches,
   fakeCourier,
+  insertEncryptedPickupAddress,
   insertNcmAccount,
   NCM_TOKEN,
   OWNER_PASSWORD,
@@ -27,6 +29,7 @@ import {
   statusOf,
 } from '#tests/support/courier_http'
 import { captureLogs } from '#tests/support/logs'
+import { inProductionMode } from '#tests/support/production'
 import { verifyAccount } from '#modules/logistics/jobs/verify_account'
 
 /*
@@ -212,6 +215,60 @@ test.group('T-SHOP-115 logistics settings and courier accounts', (group) => {
     assert.equal(undefault.body.errors[0].field, 'is_default')
     const row = await db.from('shop_addresses').where('id', world.addressId).first()
     assert.deepEqual([row.archived_at, row.is_default], [null, true], 'the address is unchanged')
+  })
+
+  test('T-SHOP-115 a second pickup address is archived, not deleted, and is offered no more', async ({
+    assert,
+  }) => {
+    const world = await courierWorld()
+    const second = await insertEncryptedPickupAddress(world.shopId, false)
+    const browser = await signIn(world.ownerId)
+    const base = `/api/v1/seller/shops/${world.slug}`
+    assert.equal(await statusOf(send(browser, 'DELETE', `${base}/pickup-addresses/${second}`)), 204)
+    const row = await db.from('shop_addresses').where('id', second).first()
+    assert.isNotNull(row.archived_at)
+    const listed = await send(browser, 'GET', `${base}/logistics`)
+    assert.deepEqual(
+      listed.body.data.pickup_addresses.map((address: { id: string }) => address.id),
+      [world.addressId]
+    )
+    const audits = await db
+      .from('audit_logs')
+      .where({ action: 'shop_address.archive', subject_id: second })
+    assert.deepEqual(
+      audits.map((audit) => [audit.actor_user_id, audit.shop_id]),
+      [[world.ownerId, world.shopId]]
+    )
+    // Again: 409, as it is archived already (docs/06 §13.8).
+    assert.equal(await statusOf(send(browser, 'DELETE', `${base}/pickup-addresses/${second}`)), 409)
+  })
+
+  test('T-SHOP-115 a sandbox account cannot be added in production', async ({ assert }) => {
+    const { ownerId, slug, shopId } = await activeShop()
+    const browser = await signIn(ownerId)
+    const add = (environment: string) =>
+      send(
+        browser,
+        'POST',
+        `/api/v1/seller/shops/${slug}/courier-accounts`,
+        {
+          provider_code: 'ncm',
+          name: 'NCM Kathmandu',
+          environment,
+          credentials: { token: NCM_TOKEN },
+          password: OWNER_PASSWORD,
+        },
+        { 'Idempotency-Key': key() }
+      )
+    const refused = await inProductionMode(() => add('sandbox'))
+    assert.equal(refused.status, 422, refused.text)
+    assert.deepInclude(refused.body.errors[0], {
+      field: 'environment',
+      code: 'sandbox_in_production',
+    })
+    assert.lengthOf(await db.from('logistics_accounts').where('shop_id', shopId), 0)
+    const live = await inProductionMode(() => add('production'))
+    assert.equal(live.status, 201, live.text)
   })
 })
 
@@ -749,6 +806,102 @@ test.group('T-SEC-008 and T-API-003 on the admin courier lists', (group) => {
       { label: 'Warehouse' }
     )
     assert.equal(labelOnly.status, 422)
+  })
+})
+
+test.group("T-SHOP-114 staff keep the courier's branches and read a parcel again", (group) => {
+  let courier: FakeCourier
+  group.setup(async () => {
+    await useJobBoss()
+  })
+  group.each.setup(() => {
+    courier = fakeCourier()
+    return () => courier.restore()
+  })
+
+  test('T-SHOP-114 a refresh of the branches is queued for a courier that books by branch', async ({
+    assert,
+  }) => {
+    const browser = await signIn(await staffUser('platform_admin'), minutesAgo(0))
+    const path = '/api/v1/admin/logistics/branches/sync'
+    const sent = await send(browser, 'POST', path, { provider_code: 'ncm' })
+    assert.equal(sent.status, 202, sent.text)
+    const jobs = await queued<{ provider_code: string }>('logistics.sync_branches')
+    assert.deepEqual(
+      jobs.map((job) => job.data.provider_code),
+      ['ncm']
+    )
+    const other = await send(browser, 'POST', path, { provider_code: 'nobody' })
+    assert.equal(other.status, 422)
+    assert.deepInclude(other.body.errors[0], { field: 'provider_code', code: 'no_branches' })
+    assert.lengthOf(await queued('logistics.sync_branches'), 1)
+  })
+
+  test('T-SHOP-114 a branch is mapped to a district and unmapped, each with its audit row', async ({
+    assert,
+  }) => {
+    await activeShop()
+    const { destination } = await ensureBranches()
+    const staffId = await staffUser('platform_admin')
+    const browser = await signIn(staffId, minutesAgo(0))
+    const path = `/api/v1/admin/logistics/branches/${destination}`
+    const mapped = await send(browser, 'PATCH', path, { district_code: '306' })
+    assert.equal(mapped.status, 200, mapped.text)
+    assert.equal(mapped.body.data.district_code, '306')
+    const unknown = await send(browser, 'PATCH', path, { district_code: '799' })
+    assert.equal(unknown.status, 422)
+    assert.deepInclude(unknown.body.errors[0], {
+      field: 'district_code',
+      code: 'unknown_district',
+    })
+    assert.equal(await statusOf(send(browser, 'PATCH', path, {})), 422, 'the member is required')
+    const cleared = await send(browser, 'PATCH', path, { district_code: null })
+    assert.isNull(cleared.body.data.district_code)
+    const audits = await db
+      .from('audit_logs')
+      .where({ action: 'logistics_branch.update', subject_id: destination })
+      .orderBy('id')
+    assert.deepEqual(
+      audits.map((audit) => [audit.actor_user_id, audit.changes.district_code]),
+      [
+        [staffId, { from: null, to: '306' }],
+        [staffId, { from: '306', to: null }],
+      ]
+    )
+    const missing = `/api/v1/admin/logistics/branches/${randomUUID()}`
+    assert.equal(await statusOf(send(browser, 'PATCH', missing, { district_code: null })), 404)
+  })
+
+  test("T-FUL-108 staff have the courier's history read again; a parcel with no booking gives 409", async ({
+    assert,
+  }) => {
+    const world = await courierWorld()
+    const browser = await signIn(await staffUser('support_agent'), minutesAgo(0))
+    const path = `/api/v1/admin/shop-orders/${world.shopOrder.number}/courier-refresh`
+    const early = await send(browser, 'POST', path)
+    assert.equal(early.status, 409)
+    assert.equal(early.body.code, 'INVALID_STATE_TRANSITION')
+    assert.lengthOf(await queued('orders.process_courier_event'), 0)
+
+    await db
+      .from('shipments')
+      .where('id', world.shipmentId)
+      .update({
+        status: 'booked',
+        logistics_account_id: world.accountId,
+        pickup_address_id: world.addressId,
+        merchant_reference: `${world.shopOrder.number}-S1`,
+        cod_amount_minor: 110000,
+        external_shipment_id: '9001',
+        booked_at: db.raw('now()'),
+      })
+    const sent = await send(browser, 'POST', path)
+    assert.equal(sent.status, 202, sent.text)
+    const jobs = await queued<Record<string, unknown>>('orders.process_courier_event')
+    assert.deepEqual(
+      jobs.map(({ data }) => [data.shipment_id, data.shop_id, data.courier_event_id]),
+      [[world.shipmentId, world.shopId, null]]
+    )
   })
 })
 

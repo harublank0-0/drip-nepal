@@ -137,10 +137,10 @@ async function answers(browser: Browser, shopSlug: string, routes: WalkedRoute[]
 function wrong(
   got: Map<string, Answer>,
   routes: WalkedRoute[],
-  expected: (route: WalkedRoute, asks: Asks | 'by the upload') => Answer | 'served'
+  expected: (asks: Asks | 'by the upload') => Answer | 'served'
 ) {
   const lines = routes.flatMap((route) => {
-    const want = expected(route, ASKS[route.name])
+    const want = expected(ASKS[route.name])
     const { status, code } = got.get(route.name)!
     const right =
       want === 'served'
@@ -185,7 +185,7 @@ test.group('T-SEC-030 the seller permission matrix', (group) => {
       const routes = sellerRoutes()
       const got = await answers(await signIn(userId), shop.slug, routes)
       assert.equal(
-        wrong(got, routes, (route, asks) => {
+        wrong(got, routes, (asks) => {
           if (asks === 'by the upload') return { status: 404, code: 'NOT_FOUND' }
           if (asks[0] === 'shop.member' || shopMay(role, asks[0])) return 'served'
           return { status: 403, code: 'FORBIDDEN' }
@@ -209,7 +209,7 @@ test.group('T-SEC-030 the seller permission matrix', (group) => {
       const routes = sellerRoutes()
       const got = await answers(await signIn(shop.ownerId), shop.slug, routes)
       assert.equal(
-        wrong(got, routes, (route, asks) => {
+        wrong(got, routes, (asks) => {
           if (asks === 'by the upload') return { status: 404, code: 'NOT_FOUND' }
           if (shopGateAllows(context as SellerContext, asks[1])) return 'served'
           return { status: 403, code: 'SHOP_NOT_ACTIVE' }
