@@ -806,7 +806,7 @@ test.group('T-NOT-010 the texts of a parcel', (group) => {
     assert.deepEqual(await sendSms(send), { kind: 'not_queued' })
     assert.lengthOf(await parcelRows(), 1)
     assert.lengthOf(fakes.texts.fake.sent, 1)
-    assert.notInclude(JSON.stringify([lines, send, await parcelRows()]), RECIPIENT.phone)
+    assert.notInclude(JSON.stringify([lines, send, await parcelRows()]), RECIPIENT.digits)
   })
 
   test('T-NOT-010 each failed attempt has its own text; a reattempt and the way back have none', async ({
@@ -1148,7 +1148,7 @@ test.group('T-NOT-012 who is never texted about a parcel', (group) => {
     assert,
   }) => {
     const changed = await queuedParcelText('shipped')
-    const sealed = encryptField('+9779800000001', 'orders.shipping_address.recipient_phone_enc')
+    const sealed = encryptField('+9779800000009', 'orders.shipping_address.recipient_phone_enc')
     await db.rawQuery(
       `UPDATE orders SET shipping_address =
          jsonb_set(shipping_address, '{recipient_phone_enc}', to_jsonb(?::text)) WHERE id = ?`,

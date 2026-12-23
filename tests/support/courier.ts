@@ -51,7 +51,13 @@ export const notOwnShop: OwnShopCheck = async () => ({})
 
 export const OWNER_PASSWORD = 'correct horse battery staple'
 export const NCM_TOKEN = 'synthetic-ncm-token-00000000000000'
-export const RECIPIENT = { name: 'Synthetic Customer', phone: '9800000001', area: 'Example Tole' }
+// `phone` as an order stores it (docs/04 §2.8); `digits` is the part that may not show anywhere.
+export const RECIPIENT = {
+  name: 'Synthetic Customer',
+  phone: '+9779800000001',
+  digits: '9800000001',
+  area: 'Example Tole',
+}
 
 export type CourierWorld = {
   ownerId: string

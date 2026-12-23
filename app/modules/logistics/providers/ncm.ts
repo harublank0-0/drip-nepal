@@ -1,4 +1,5 @@
 import { minorToRupeesFixed, parseRupeesToMinor } from '#shared/format/money'
+import { nepalShopPhoneNational } from '#shared/format/phone'
 import { PortAdapter } from '#modules/platform/ports/port_adapter'
 import { isStorable } from '#modules/platform/storable_text'
 import type { CourierCapabilities } from '#modules/logistics/domain/courier_capability'
@@ -392,10 +393,13 @@ export class NcmCourierProvider extends PortAdapter implements CourierProvider {
       }
     }
 
+    // NCM's document writes a phone as ten digits, and it refuses one it does not take
+    // ("Invalid Phone Number"); an order holds it as `+977…`.
+    const { phone, secondaryPhone } = request.recipient
     const body: Record<string, string> = {
       name: request.recipient.name,
-      phone: request.recipient.phone,
-      phone2: request.recipient.secondaryPhone ?? '',
+      phone: nepalShopPhoneNational(phone),
+      phone2: secondaryPhone === null ? '' : nepalShopPhoneNational(secondaryPhone),
       cod_charge: minorToRupeesFixed(request.codAmountMinor),
       address: request.recipient.address,
       fbranch: origin,

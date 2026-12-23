@@ -21,11 +21,13 @@ import type {
 const TOKEN = 'synthetic-token-0000000000000000000000'
 const RECIPIENT = {
   name: 'Synthetic Customer',
-  phone: '9800000001',
+  phone: '+9779800000001',
   secondaryPhone: null,
   address: 'Example Tole, Ward 1',
 }
-const SECRETS = [TOKEN, RECIPIENT.name, RECIPIENT.phone, RECIPIENT.address]
+// The number as NCM's document writes one: ten digits.
+const DIGITS = '9800000001'
+const SECRETS = [TOKEN, RECIPIENT.name, DIGITS, RECIPIENT.address]
 
 const account: CourierAccount = {
   id: '0193a000-0000-7000-8000-000000000001',
@@ -136,7 +138,7 @@ test.group('T-FUL-109 NCM adapter: booking', () => {
     assert.equal(sent[0].redirect, 'error')
     assert.deepEqual(sent[0].body, {
       name: RECIPIENT.name,
-      phone: RECIPIENT.phone,
+      phone: DIGITS,
       phone2: '',
       cod_charge: '1500.00',
       address: RECIPIENT.address,

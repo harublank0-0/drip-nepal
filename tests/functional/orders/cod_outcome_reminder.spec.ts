@@ -322,7 +322,7 @@ test.group('T-NOT-005 the shop is reminded of a COD outcome it has not recorded'
         assert.include(part, deliveredOn, 'the delivery date')
         assert.include(part, link)
         assert.notInclude(part, RECIPIENT.name)
-        assert.notInclude(part, RECIPIENT.phone)
+        assert.notInclude(part, RECIPIENT.digits)
         assert.notInclude(part, RECIPIENT.area)
       }
     }
