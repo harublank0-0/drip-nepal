@@ -10709,7 +10709,9 @@ components:
         422: `VALIDATION_FAILED` (schema, rule, `unknown_field`; also non-JSON, unparseable or
         non-object bodies until `MALFORMED_REQUEST` is adopted, with `errors[0].code =
         "malformed_json"` for a body that does not parse or is not an object and
-        `"unsupported_media_type"` for a non-JSON content type, 06 §3.5; also a value too long for
+        `"unsupported_media_type"` for a non-JSON content type, 06 §3.5; also a string that holds a
+        NUL or half of a surrogate pair, `invalid_character` on its field, 06 §3.5; also a value
+        too long for
         its column that a validator missed, SQLSTATE 22001, with one `errors[]` item whose `field`
         is `null`, 06 §5.3, tech lead decision 2026-10-01), `IDEMPOTENCY_KEY_REUSED`,
         `DELIVERY_NOT_AVAILABLE`, `COD_LIMIT_EXCEEDED` or `REFUND_EXCEEDS_REFUNDABLE`.
@@ -17068,3 +17070,6 @@ components:
 #     1 s for a place under the catalog-read cap of 07 TM-24, which is built. `ProblemCode`,
 #     `ServiceUnavailable`, `Retry-After` and `listProducts` say so. The 2 s read limit, the second
 #     cause of note 33, stays proposed and is not built.
+# 107. Text that can be stored (2026-12-23; 06 note 129): a string of a body that holds a NUL or
+#     half of a surrogate pair is 422 `invalid_character` on its field, on every operation but the
+#     two webhook receivers. `UnprocessableContent` says so.

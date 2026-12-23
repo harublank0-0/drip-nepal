@@ -37,6 +37,7 @@ Supporting material:
 - [research/](research/README.md): the dated research behind the documents (stack, hosting, Nepali payments and law, UI kit, the audit of the prototype code).
 - [reviews/consistency-review.md](reviews/consistency-review.md): how the documents were checked against each other, the decisions made and what is still open.
 - [reviews/audit-2-low-findings.md](reviews/audit-2-low-findings.md): low-severity findings of the data-model audit, fixed when their section is next worked on.
+- [audits/engineering-audit.md](audits/engineering-audit.md): the running audit of the code, from 2026-12-23: findings, fixes and what is left.
 
 All documents passed the consistency review of 2026-09-30 to 2026-10-04. Documents 04, 04a, 05 and 07 were also deep-audited before it.
 
