@@ -44,13 +44,14 @@ test.group('What a page does when an answer is lost', () => {
   test('T-UI-086 each long seller form keeps what was typed during its save', ({ assert }) => {
     for (const form of ['product_details_form', 'shop_settings_form', 'shop_shipping_form']) {
       const source = read(`components/seller/${form}.tsx`)
-      assert.include(source, 'if (sent) restartAfterSave(formApi, sent, saved)', form)
+      assert.include(source, 'if (sent) restartAfterSave(formApi, sent, saved, TOGETHER)', form)
       assert.include(source, 'restartFrom(formApi, outcome.data.data, value)', form)
       // The page's props, read after the save, are newer still: typed members stay then too.
       assert.include(source, 'restartAfterSave(formApi, saved, ', form)
     }
     const variants = read('components/seller/product_variants_form.tsx')
-    assert.include(variants, 'variantValuesAfterSave(next, attributes, sent, now)')
+    assert.include(variants, 'variantValuesAfterSave(record, attributes, sent, now)')
+    assert.include(variants, 'show(formApi, fresh, variantValuesFrom(next, attributes))')
     assert.include(variants, 'restartFrom(formApi, outcome.data.data, value)')
   })
 
@@ -82,15 +83,17 @@ test.group('What a page does when an answer is lost', () => {
     assert,
   }) => {
     const dialogs = read('components/seller/stock_dialogs.tsx')
-    assert.include(dialogs, 'body: AdjustBody }>(intent)')
+    assert.include(dialogs, 'useIntentKey<AdjustIntent>(intent)')
     assert.include(dialogs, 'intentKey.for({ variant: variant.variant_id, seen, body })')
     assert.include(dialogs, 'const [seen] = useState(variant.on_hand)')
     // A saved change is over: the same one again is a second one.
     assert.include(dialogs, 'if (outcome.ok) { intentKey.reset() onSaved(')
     for (const page of ['inventory', 'stock_history']) {
       const source = read(`pages/seller/${page}.tsx`)
-      assert.include(source, 'const adjusting = useRef<Intent | null>(null)', page)
-      assert.include(source, 'intent={adjusting}', page)
+      // Let go when the number was read again (`adjustmentRead`), or by any saved change.
+      assert.match(source, /const adjustingRef = useHeldAdjustment\( ?open,/, page)
+      assert.include(source, 'adjustingRef.current = null', page)
+      assert.include(source, 'intent={adjustingRef}', page)
     }
   })
 })

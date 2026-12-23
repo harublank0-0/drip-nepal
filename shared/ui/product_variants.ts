@@ -289,10 +289,16 @@ export function variantValuesFrom(
   }
 }
 
+// What the server knows of a row it has no variant for.
+const NEW_ROW = { id: null, archived: false, hasHistory: false, onHand: 0 }
+
 /*
  * The values after a save of `sent` that answered `product`, while the form held `now` (T-UI-086):
  * the saved variants, or, when something was typed meanwhile, the rows as typed with what the
  * server knows of each (its ID above all, so the next save changes the variant this one created).
+ * A row the server has no variant for is a new one, whatever it was: its variant may just have
+ * been deleted by this save (an option taken out, then put back while it ran), and a save with a
+ * deleted ID is refused whole.
  */
 export function variantValuesAfterSave(
   product: SellerProduct,
@@ -301,17 +307,16 @@ export function variantValuesAfterSave(
   now: VariantValues
 ): VariantValues {
   if (typedSince(sent, now).length === 0) return variantValuesFrom(product, attributes)
-  const saved = new Map(
+  const byStatus = (wanted: boolean) =>
     product.variants
-      .filter((variant) => variant.status === 'active')
-      .map((variant) => [optionKey(variant.option_value_codes), rowFromVariant(variant)])
-  )
+      .filter((variant) => (variant.status === 'active') === wanted)
+      .map((variant) => [optionKey(variant.option_value_codes), rowFromVariant(variant)] as const)
+  // An active variant is the row's own before an archived one of the same options.
+  const known = new Map([...byStatus(false), ...byStatus(true)])
   return {
     ...now,
     rows: now.rows.map((row) => {
-      const known = saved.get(row.key)
-      if (!known) return row
-      const { id, archived, hasHistory, onHand } = known
+      const { id, archived, hasHistory, onHand } = known.get(row.key) ?? NEW_ROW
       return { ...row, id, archived, hasHistory, onHand }
     }),
   }

@@ -4,7 +4,7 @@ import { Link } from '@adonisjs/inertia/react'
 import { toast } from 'sonner'
 import { stockChangesOffered } from '@shared/ui/stock'
 import type { InertiaProps } from '~/types'
-import type { Intent } from '~/hooks/use_intent_key'
+import { useHeldAdjustment } from '~/hooks/use_held_adjustment'
 import { t } from '~/lib/i18n'
 import { can } from '~/lib/permissions'
 import { EmptyState } from '~/components/common/empty_state'
@@ -46,14 +46,15 @@ type Props = InertiaProps<{
   filters: { status: string | null; q: string | null }
 }>
 
-// The variant as the list last read it, so a reopened or refused dialog shows the current numbers.
-function currentVariant(items: InventoryProduct[], variant: StockVariant): StockVariant {
-  for (const product of items) {
-    const found = product.variants.find((candidate) => candidate.variant_id === variant.variant_id)
-    if (found) return found
-  }
-  return variant
+function variantIn(items: InventoryProduct[], variantId: string): StockVariant | undefined {
+  return items
+    .flatMap((product) => product.variants)
+    .find((candidate) => candidate.variant_id === variantId)
 }
+
+// The variant as the list last read it, so a reopened or refused dialog shows the current numbers.
+const currentVariant = (items: InventoryProduct[], variant: StockVariant) =>
+  variantIn(items, variant.variant_id) ?? variant
 
 // The variant's visible actions button (the table's or the card's, by the screen's width).
 function visibleActions(variantId: string) {
@@ -72,8 +73,11 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
   const [turn, setTurn] = useState(0)
   const [focusRow, setFocusRow] = useState<{ id: string; turn: number } | null>(null)
   const saved = useRef(false)
-  // The key of an adjustment whose answer was lost, for the next dialog (`AdjustStockDialog`).
-  const adjusting = useRef<Intent | null>(null)
+  // The key of an adjustment whose answer was lost, for the next dialog.
+  const adjustingRef = useHeldAdjustment(
+    open,
+    (variantId) => variantIn(inventory.items, variantId)?.on_hand
+  )
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
@@ -103,6 +107,8 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
 
   function onSaved(variant: StockVariant, onHand: number) {
     saved.current = true
+    // A count, too, ends an adjustment that may have been saved before it.
+    adjustingRef.current = null
     toast.success(t('seller.stock.saved', { sku: variant.sku, on_hand: onHand }))
     router.reload({
       only: ['inventory'],
@@ -217,7 +223,7 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
         <AdjustStockDialog
           key={turn}
           variant={currentVariant(inventory.items, dialog.variant)}
-          intent={adjusting}
+          intent={adjustingRef}
           {...dialogProps}
         />
       )}

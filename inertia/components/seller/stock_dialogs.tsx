@@ -13,6 +13,7 @@ import {
   REASONS_FOR,
   reasonFor,
   stockChangedOf,
+  type AdjustIntent,
   type AdjustValues,
   type BelowReserved,
   type QuantityProblem,
@@ -157,8 +158,8 @@ export function AdjustStockDialog({
   // The page holds the key, so the same change sent from the next dialog replays when the first
   // answer was lost, and is not made twice. The number this dialog opened with is part of the
   // intent: once the page has read a new one, the seller has seen what was saved, and the same
-  // change again is a second one (T-UI-090).
-  const intentKey = useIntentKey<{ variant: string; seen: number; body: AdjustBody }>(intent)
+  // change again is a second one (`useHeldAdjustment`; T-UI-090).
+  const intentKey = useIntentKey<AdjustIntent>(intent)
   const [seen] = useState(variant.on_hand)
   const report = useErrorReport(ADJUST_FIELDS)
   const [problem, setProblem] = useState<Problem | null>(null)

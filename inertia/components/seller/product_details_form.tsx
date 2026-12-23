@@ -25,17 +25,12 @@ import {
   type Origin,
   type SellerProduct,
 } from '@shared/ui/product_details'
+import { restartAfterSave } from '@shared/ui/typed_since'
 import { client, urlFor } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
 import { useIntentKey } from '~/hooks/use_intent_key'
-import {
-  applyServerErrors,
-  changeAndRecheck,
-  PENDING_BUTTON,
-  restartAfterSave,
-  SAVE_BAR,
-} from '~/lib/forms'
+import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, SAVE_BAR } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
@@ -95,6 +90,11 @@ const NOT_SET = '__not_set__'
 // The brand choice of the shop's own label.
 const OWN_LABEL = '__own_label__'
 
+// Kept with each other when one was typed during a save (`restartAfterSave`).
+const TOGETHER: (keyof DetailsValues)[][] = [
+  ['category_id', 'attributes'],
+  ['origin', 'country_of_origin'],
+]
 const RATE_LIMIT_ID = 'product-rate-limit'
 
 const { title: titleLimit } = PRODUCT_LIMITS
@@ -224,7 +224,7 @@ export function ProductDetailsForm({
     onSaved?.(next)
     setConflict(null)
     const saved = detailsFrom(next)
-    if (sent) restartAfterSave(formApi, sent, saved)
+    if (sent) restartAfterSave(formApi, sent, saved, TOGETHER)
     else formApi.reset(saved)
     setReloading(true)
     router.reload({
@@ -232,7 +232,7 @@ export function ProductDetailsForm({
       onSuccess: (page) => {
         const fresh = page.props.product as SellerProduct
         if (fresh.version !== next.version) {
-          restartAfterSave(formApi, saved, detailsFrom(fresh))
+          restartAfterSave(formApi, saved, detailsFrom(fresh), TOGETHER)
         }
       },
       onFinish: () => setReloading(false),

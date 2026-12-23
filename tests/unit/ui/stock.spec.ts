@@ -3,6 +3,7 @@ import { VENDOR_ADJUSTMENT_REASONS } from '#modules/inventory/domain/movement_re
 import { STOCK_LIMITS } from '#shared/constants/limits'
 import {
   adjustBody,
+  adjustmentRead,
   belowReservedCopy,
   belowReservedOf,
   movementDelta,
@@ -11,11 +12,33 @@ import {
   reasonFor,
   stockChangedOf,
   stockChangesOffered,
+  type AdjustIntent,
 } from '#shared/ui/stock'
 
 /*
  * T-UI-045 (docs/10 §6.9; R1-S part 2f-iv-a): the stock page's dialog rules.
  */
+test.group('T-UI-090 the key of an adjustment whose answer was lost', () => {
+  test('T-UI-090 it is over once the page read another number for its variant, and only then', ({
+    assert,
+  }) => {
+    const held = JSON.stringify({
+      variant: 'v-1',
+      seen: 8,
+      body: { delta: 5, reason_code: 'received_stock', note: null },
+    } satisfies AdjustIntent)
+    const reads = (numbers: Record<string, number>) =>
+      adjustmentRead(held, (variantId) => numbers[variantId])
+    // Not read again yet, or not saved: pressing again is the first change tried again.
+    assert.isFalse(reads({ 'v-1': 8 }))
+    // Saved, and seen. 0 is a number too.
+    assert.isTrue(reads({ 'v-1': 13 }))
+    assert.isTrue(reads({ 'v-1': 0 }))
+    // Another page of the list says nothing about it.
+    assert.isFalse(reads({ 'v-2': 13 }))
+  })
+})
+
 test.group('T-UI-045 stock dialog rules', () => {
   test('T-UI-045 each direction offers the reasons that fit it; a mistake is corrected either way', ({
     assert,

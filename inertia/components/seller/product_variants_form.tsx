@@ -226,9 +226,23 @@ export function ProductVariantsForm({
     setDone(null)
   }
 
+  type FormApi = { state: { values: VariantValues }; reset: (values: VariantValues) => void }
+
+  // The form holds `record`; the rows typed since `sent` go back with the IDs the record gives
+  // them, or the next save would create them again.
+  function show(formApi: FormApi, record: SellerProduct, sent?: VariantValues) {
+    const now = formApi.state.values
+    formApi.reset(variantValuesFrom(record, attributes))
+    if (!sent || typedSince(sent, now).length === 0) return
+    const kept = variantValuesAfterSave(record, attributes, sent, now)
+    for (const member of ['axes', 'values', 'rows'] as const) {
+      form.setFieldValue(member, kept[member], { dontValidate: true })
+    }
+  }
+
   // Restarts the form from `next`, the product as now saved, then reads the props again.
   function restartFrom(
-    formApi: { state: { values: VariantValues }; reset: (values: VariantValues) => void },
+    formApi: FormApi,
     next: SellerProduct,
     // The values a save sent: what was typed since stays. Without them the form is `next` alone.
     sent?: VariantValues
@@ -236,21 +250,15 @@ export function ProductVariantsForm({
     setLatest(next)
     onSaved?.(next)
     setConflict(null)
-    const now = formApi.state.values
-    formApi.reset(variantValuesFrom(next, attributes))
-    // The typed rows go back with the IDs the save gave them, or the next save would create them again.
-    if (sent && typedSince(sent, now).length > 0) {
-      const kept = variantValuesAfterSave(next, attributes, sent, now)
-      for (const member of ['axes', 'values', 'rows'] as const) {
-        form.setFieldValue(member, kept[member], { dontValidate: true })
-      }
-    }
+    show(formApi, next, sent)
     setReloading(true)
     router.reload({
       only: ['product'],
       onSuccess: (page) => {
         const fresh = page.props.product as SellerProduct
-        if (fresh.version !== next.version) formApi.reset(variantValuesFrom(fresh, attributes))
+        if (fresh.version !== next.version) {
+          show(formApi, fresh, variantValuesFrom(next, attributes))
+        }
       },
       onFinish: () => setReloading(false),
     })

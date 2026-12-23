@@ -6,16 +6,11 @@ import type { Route } from '@tuyau/core/types'
 import type { Problem } from '@shared/api/problem'
 import { ACCOUNT_LIMITS, SHOP_LIMITS } from '@shared/constants/limits'
 import { nepalShopPhoneNational, toNepalShopPhoneE164 } from '@shared/format/phone'
+import { restartAfterSave } from '@shared/ui/typed_since'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
-import {
-  applyServerErrors,
-  changeAndRecheck,
-  PENDING_BUTTON,
-  restartAfterSave,
-  SAVE_BAR,
-} from '~/lib/forms'
+import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, SAVE_BAR } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
@@ -167,6 +162,8 @@ const LABELS: Record<keyof Values, Parameters<typeof t>[0]> = {
   grievance_contact_phone: 'seller.settings.grievance_contact_phone',
 }
 
+// Kept with each other when one was typed during a save (`restartAfterSave`).
+const TOGETHER: (keyof Values)[][] = [['business_type', 'registration_number']]
 const RATE_LIMIT_ID = 'settings-rate-limit'
 
 const {
@@ -380,7 +377,7 @@ export function ShopSettingsForm({ shop }: { shop: SellerShop }) {
     setLatest(next)
     setConflict(null)
     const saved = valuesFrom(next)
-    if (sent) restartAfterSave(formApi, sent, saved)
+    if (sent) restartAfterSave(formApi, sent, saved, TOGETHER)
     else formApi.reset(saved)
     setReloading(true)
     router.reload({
@@ -388,7 +385,7 @@ export function ShopSettingsForm({ shop }: { shop: SellerShop }) {
       onSuccess: (page) => {
         const fresh = page.props.shop as SellerShop
         if (fresh.version !== next.version) {
-          restartAfterSave(formApi, saved, valuesFrom(fresh))
+          restartAfterSave(formApi, saved, valuesFrom(fresh), TOGETHER)
         }
       },
       onFinish: () => setReloading(false),

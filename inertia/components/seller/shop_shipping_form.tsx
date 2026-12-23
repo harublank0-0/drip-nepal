@@ -22,16 +22,11 @@ import {
   type RateInput,
   type ShopShipping,
 } from '@shared/ui/shop_shipping'
+import { restartAfterSave } from '@shared/ui/typed_since'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
-import {
-  applyServerErrors,
-  changeAndRecheck,
-  PENDING_BUTTON,
-  restartAfterSave,
-  SAVE_BAR,
-} from '~/lib/forms'
+import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, SAVE_BAR } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import {
   Accordion,
@@ -102,6 +97,8 @@ type RateMember = keyof RateValues
 const RATE_MEMBERS: RateMember[] = ['fee', 'min_days', 'max_days']
 const DISTRICTS_ID = 'shipping-districts'
 const COVERAGE_LEGEND_ID = 'shipping-coverage-legend'
+// Kept with each other when one was typed during a save (`restartAfterSave`).
+const TOGETHER: (keyof Values)[][] = [['all_districts', 'districts']]
 const RATE_LIMIT_ID = 'shipping-rate-limit'
 const { estimateDays, feeMinor } = SHIPPING_LIMITS
 
@@ -228,7 +225,7 @@ export function ShopShippingForm({
     setLatest(next)
     setConflict(null)
     const saved = valuesFrom(next, areas)
-    if (sent) restartAfterSave(formApi, sent, saved)
+    if (sent) restartAfterSave(formApi, sent, saved, TOGETHER)
     else formApi.reset(saved)
     setReloading(true)
     router.reload({
@@ -236,7 +233,7 @@ export function ShopShippingForm({
       onSuccess: (page) => {
         const fresh = page.props.shipping as ShopShipping
         if (fresh.version !== next.version) {
-          restartAfterSave(formApi, saved, valuesFrom(fresh, areas))
+          restartAfterSave(formApi, saved, valuesFrom(fresh, areas), TOGETHER)
         }
       },
       onFinish: () => setReloading(false),
