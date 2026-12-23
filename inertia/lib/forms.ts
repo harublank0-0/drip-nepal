@@ -1,6 +1,7 @@
 import type { AnyFieldApi, AnyFormApi } from '@tanstack/react-form'
 import type { Problem, ProblemItem } from '@shared/api/problem'
 import { splitServerErrors } from '@shared/api/problem'
+import { typedSince } from '@shared/ui/typed_since'
 import { t } from '~/lib/i18n'
 
 /*
@@ -38,6 +39,24 @@ export function showServerErrors(form: AnyFormApi, messages: Record<string, stri
       ...prev,
       errorMap: { ...prev.errorMap, onServer: message },
     }))
+  }
+}
+
+/*
+ * Restarts a form from the record a save of `sent` answered, and keeps what was typed while it
+ * was on its way, still to be saved (docs/08 §7.1; `typedSince`, T-UI-086).
+ */
+export function restartAfterSave<Values extends object>(
+  form: { state: { values: Values }; reset: (values: Values) => void },
+  sent: Values,
+  saved: Values
+) {
+  const now = form.state.values
+  form.reset(saved)
+  for (const member of typedSince(sent, now)) {
+    ;(form as unknown as AnyFormApi).setFieldValue(member as string, now[member], {
+      dontValidate: true,
+    })
   }
 }
 

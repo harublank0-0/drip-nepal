@@ -33,7 +33,9 @@ import {
   type SetProblem,
   type VariantRow,
   type VariantValues,
+  variantValuesAfterSave,
 } from '@shared/ui/product_variants'
+import { typedSince } from '@shared/ui/typed_since'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
@@ -225,11 +227,24 @@ export function ProductVariantsForm({
   }
 
   // Restarts the form from `next`, the product as now saved, then reads the props again.
-  function restartFrom(formApi: { reset: (values: VariantValues) => void }, next: SellerProduct) {
+  function restartFrom(
+    formApi: { state: { values: VariantValues }; reset: (values: VariantValues) => void },
+    next: SellerProduct,
+    // The values a save sent: what was typed since stays. Without them the form is `next` alone.
+    sent?: VariantValues
+  ) {
     setLatest(next)
     onSaved?.(next)
     setConflict(null)
+    const now = formApi.state.values
     formApi.reset(variantValuesFrom(next, attributes))
+    // The typed rows go back with the IDs the save gave them, or the next save would create them again.
+    if (sent && typedSince(sent, now).length > 0) {
+      const kept = variantValuesAfterSave(next, attributes, sent, now)
+      for (const member of ['axes', 'values', 'rows'] as const) {
+        form.setFieldValue(member, kept[member], { dontValidate: true })
+      }
+    }
     setReloading(true)
     router.reload({
       only: ['product'],
@@ -274,7 +289,7 @@ export function ProductVariantsForm({
       if (!outcome) return
       if (outcome.ok) {
         setDone('saved')
-        restartFrom(formApi, outcome.data.data)
+        restartFrom(formApi, outcome.data.data, value)
         return
       }
       if ('offline' in outcome) {

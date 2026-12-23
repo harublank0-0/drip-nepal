@@ -29,7 +29,13 @@ import { client, urlFor } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
 import { useIntentKey } from '~/hooks/use_intent_key'
-import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, SAVE_BAR } from '~/lib/forms'
+import {
+  applyServerErrors,
+  changeAndRecheck,
+  PENDING_BUTTON,
+  restartAfterSave,
+  SAVE_BAR,
+} from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
@@ -208,17 +214,26 @@ export function ProductDetailsForm({
   }
 
   // Restarts the form from `next`, the product as now saved, then reads the props again.
-  function restartFrom(formApi: { reset: (values: DetailsValues) => void }, next: SellerProduct) {
+  function restartFrom(
+    formApi: { state: { values: DetailsValues }; reset: (values: DetailsValues) => void },
+    next: SellerProduct,
+    // The values a save sent: what was typed since stays. Without them the form is `next` alone.
+    sent?: DetailsValues
+  ) {
     setLatest(next)
     onSaved?.(next)
     setConflict(null)
-    formApi.reset(detailsFrom(next))
+    const saved = detailsFrom(next)
+    if (sent) restartAfterSave(formApi, sent, saved)
+    else formApi.reset(saved)
     setReloading(true)
     router.reload({
       only: ['product'],
       onSuccess: (page) => {
         const fresh = page.props.product as SellerProduct
-        if (fresh.version !== next.version) formApi.reset(detailsFrom(fresh))
+        if (fresh.version !== next.version) {
+          restartAfterSave(formApi, saved, detailsFrom(fresh))
+        }
       },
       onFinish: () => setReloading(false),
     })
@@ -250,11 +265,18 @@ export function ProductDetailsForm({
         )
         if (!outcome) return
         if (outcome.ok) {
-          intentKey.reset()
+          // The key stays until the editor opens: if it does not, the same values sent again
+          // replay this draft and open it, and create no second one (T-UI-088).
           setReloading(true)
           router.visit(
             urlFor('seller.products.edit', { shopSlug, productId: outcome.data.data.id }),
-            { onFinish: () => setReloading(false) }
+            {
+              onFinish: () => setReloading(false),
+              onNetworkError: () => {
+                setOffline(true)
+                return false
+              },
+            }
           )
           return
         }
@@ -281,7 +303,7 @@ export function ProductDetailsForm({
       if (!outcome) return
       if (outcome.ok) {
         setDone('saved')
-        restartFrom(formApi, outcome.data.data)
+        restartFrom(formApi, outcome.data.data, value)
         return
       }
       if ('problem' in outcome && outcome.problem.code === 'VERSION_CONFLICT') {

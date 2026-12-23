@@ -9,7 +9,13 @@ import { nepalShopPhoneNational, toNepalShopPhoneE164 } from '@shared/format/pho
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
-import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, SAVE_BAR } from '~/lib/forms'
+import {
+  applyServerErrors,
+  changeAndRecheck,
+  PENDING_BUTTON,
+  restartAfterSave,
+  SAVE_BAR,
+} from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
@@ -365,16 +371,25 @@ export function ShopSettingsForm({ shop }: { shop: SellerShop }) {
    * props again. Should they bring a newer version (another save in
    * between), the form restarts from them instead.
    */
-  function restartFrom(formApi: { reset: (values: Values) => void }, next: SellerShop) {
+  function restartFrom(
+    formApi: { state: { values: Values }; reset: (values: Values) => void },
+    next: SellerShop,
+    // The values a save sent: what was typed since stays. Without them the form is `next` alone.
+    sent?: Values
+  ) {
     setLatest(next)
     setConflict(null)
-    formApi.reset(valuesFrom(next))
+    const saved = valuesFrom(next)
+    if (sent) restartAfterSave(formApi, sent, saved)
+    else formApi.reset(saved)
     setReloading(true)
     router.reload({
       only: ['shop'],
       onSuccess: (page) => {
         const fresh = page.props.shop as SellerShop
-        if (fresh.version !== next.version) formApi.reset(valuesFrom(fresh))
+        if (fresh.version !== next.version) {
+          restartAfterSave(formApi, saved, valuesFrom(fresh))
+        }
       },
       onFinish: () => setReloading(false),
     })
@@ -413,7 +428,7 @@ export function ShopSettingsForm({ shop }: { shop: SellerShop }) {
       if (!outcome) return
       if (outcome.ok) {
         setDone('saved')
-        restartFrom(formApi, outcome.data.data)
+        restartFrom(formApi, outcome.data.data, value)
         return
       }
       if ('offline' in outcome) {

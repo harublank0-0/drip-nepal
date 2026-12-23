@@ -25,7 +25,13 @@ import {
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
-import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, SAVE_BAR } from '~/lib/forms'
+import {
+  applyServerErrors,
+  changeAndRecheck,
+  PENDING_BUTTON,
+  restartAfterSave,
+  SAVE_BAR,
+} from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import {
   Accordion,
@@ -213,16 +219,25 @@ export function ShopShippingForm({
   }
 
   // Restarts the form from `next`, then reads the props again; newer props win.
-  function restartFrom(formApi: { reset: (values: Values) => void }, next: ShopShipping) {
+  function restartFrom(
+    formApi: { state: { values: Values }; reset: (values: Values) => void },
+    next: ShopShipping,
+    // The values a save sent: what was typed since stays. Without them the form is `next` alone.
+    sent?: Values
+  ) {
     setLatest(next)
     setConflict(null)
-    formApi.reset(valuesFrom(next, areas))
+    const saved = valuesFrom(next, areas)
+    if (sent) restartAfterSave(formApi, sent, saved)
+    else formApi.reset(saved)
     setReloading(true)
     router.reload({
       only: ['shipping'],
       onSuccess: (page) => {
         const fresh = page.props.shipping as ShopShipping
-        if (fresh.version !== next.version) formApi.reset(valuesFrom(fresh, areas))
+        if (fresh.version !== next.version) {
+          restartAfterSave(formApi, saved, valuesFrom(fresh, areas))
+        }
       },
       onFinish: () => setReloading(false),
     })
@@ -262,7 +277,7 @@ export function ShopShippingForm({
       if (!outcome) return
       if (outcome.ok) {
         setDone('saved')
-        restartFrom(formApi, outcome.data.data)
+        restartFrom(formApi, outcome.data.data, value)
         return
       }
       if ('offline' in outcome) {

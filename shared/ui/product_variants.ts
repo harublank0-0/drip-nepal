@@ -1,6 +1,7 @@
 import { VARIANT_LIMITS } from '../constants/limits.js'
 import { minorToRupeesText, parseRupeesToMinor } from '../format/money.js'
 import type { AttributeOption, CategoryOption, SellerProduct } from './product_details.js'
+import { typedSince } from './typed_since.js'
 
 /*
  * The rules of the variant editor of `/seller/{shopSlug}/products/{productId}`
@@ -285,6 +286,34 @@ export function variantValuesFrom(
     rows: buildRows(product, selection.axes, selection.values, attributes, []).filter((row) =>
       active.has(row.key)
     ),
+  }
+}
+
+/*
+ * The values after a save of `sent` that answered `product`, while the form held `now` (T-UI-086):
+ * the saved variants, or, when something was typed meanwhile, the rows as typed with what the
+ * server knows of each (its ID above all, so the next save changes the variant this one created).
+ */
+export function variantValuesAfterSave(
+  product: SellerProduct,
+  attributes: readonly AttributeOption[],
+  sent: VariantValues,
+  now: VariantValues
+): VariantValues {
+  if (typedSince(sent, now).length === 0) return variantValuesFrom(product, attributes)
+  const saved = new Map(
+    product.variants
+      .filter((variant) => variant.status === 'active')
+      .map((variant) => [optionKey(variant.option_value_codes), rowFromVariant(variant)])
+  )
+  return {
+    ...now,
+    rows: now.rows.map((row) => {
+      const known = saved.get(row.key)
+      if (!known) return row
+      const { id, archived, hasHistory, onHand } = known
+      return { ...row, id, archived, hasHistory, onHand }
+    }),
   }
 }
 
