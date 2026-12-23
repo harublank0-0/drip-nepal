@@ -23,6 +23,7 @@ import {
 import { autoComplete } from '#modules/orders/jobs/auto_complete'
 import { sendCodOutcomeReminder } from '#modules/orders/jobs/cod_outcome_reminder'
 import type { JobEnvelope, JobPayloads, QueueName } from '#modules/platform/jobs'
+import { purgeIdempotencyKeys } from '#modules/platform/jobs/purge_idempotency_keys'
 
 /*
  * The handlers `node ace jobs:work` registers, and the schedules it starts
@@ -78,12 +79,16 @@ export const JOB_HANDLERS: { [Q in QueueName]?: Handler<Q> } = {
     checkMessageWaiting(payload.conversation_id, payload.side, attempt.requestId),
   // Chat part C6: the nightly deletion of old chats (docs/03 §9, docs/04a §14.4).
   'messaging.purge_expired': (_payload, attempt) => purgeExpiredChats(attempt.requestId),
+  // The answers no request can replay any more (docs/06 §7.6).
+  'platform.purge_idempotency_keys': (_payload, attempt) => purgeIdempotencyKeys(attempt.requestId),
 }
 
 export const JOB_SCHEDULES: { queue: QueueName; cron: string; data: object }[] = [
   { queue: 'orders.poll_courier_statuses', cron: '*/30 * * * *', data: {} },
   { queue: 'orders.sweep_courier_bookings', cron: '*/5 * * * *', data: {} },
   { queue: 'orders.sweep_courier_events', cron: '*/15 * * * *', data: {} },
+  // Hourly at :05 (docs/03 §9, 05 §9.4, 11 §8.4).
+  { queue: 'platform.purge_idempotency_keys', cron: '5 * * * *', data: {} },
   // Hourly at :15 (docs/03 §9, 05 §9.4, 11 §8.4).
   { queue: 'orders.auto_complete', cron: '15 * * * *', data: {} },
   // Daily at 02:00 (docs/03 §9, docs/04a §10.1).

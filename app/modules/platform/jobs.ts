@@ -23,7 +23,10 @@ export const JOB_APP_ROLE = 'dripnepal_app'
  *     interface JobPayloads { 'orders.acceptance_timeout': { shop_order_id: string } }
  *   }
  */
-export interface JobPayloads {}
+export interface JobPayloads {
+  // Hourly at :05 (docs/06 §7.6; `jobs/purge_idempotency_keys.ts`).
+  'platform.purge_idempotency_keys': Record<string, never>
+}
 export type QueueName = keyof JobPayloads & string
 
 // Every payload carries the request that caused it (docs/09 §7.4).
@@ -192,6 +195,8 @@ export const JOB_QUEUES = {
   'messaging.message_waiting': { ...QUEUE_DEFAULTS, retryLimit: 3, policy: 'stately' },
   // Chat part C6: 03 §9's daily run, 3 retries. A run stops by itself after 10 minutes, so 15.
   'messaging.purge_expired': { ...QUEUE_DEFAULTS, retryLimit: 3, expireInSeconds: 900 },
+  // 03 §9: hourly, 3 retries; batches of 1,000 keys, each its own short transaction, so 15 minutes.
+  'platform.purge_idempotency_keys': { ...QUEUE_DEFAULTS, retryLimit: 3, expireInSeconds: 900 },
 } satisfies Record<ApplicationQueueName, QueueSettings>
 
 export const deadLetterQueue = (queue: string) => `dlq.${queue}`
@@ -232,6 +237,7 @@ export const DEAD_LETTER_RULES = {
   'orders.cod_outcome_reminder': 'redrive',
   'messaging.message_waiting': 'redrive',
   'messaging.purge_expired': 'discard',
+  'platform.purge_idempotency_keys': 'discard',
 } as const satisfies Record<ApplicationQueueName, DeadLetterRule>
 
 /*
