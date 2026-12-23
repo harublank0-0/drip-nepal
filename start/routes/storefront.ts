@@ -91,8 +91,8 @@ router
  * account or for the guest whose session lists the number, which the lookup (and
  * `placeOrder`) puts there; it has the order-complete page's matcher, so any other
  * segment is the router's 404 page. Every other miss is the controller's: the 404
- * page for a signed-in user, the lookup form with the number filled in for anyone
- * else. Both are personal pages: `noindex` and `private, no-store`.
+ * page for a signed-in user and for a partial reload of the tracking page, the
+ * lookup form with the number filled in for anyone else. Both are personal pages: `noindex` and `private, no-store`.
  */
 router.get('/track', [TrackController, 'form']).as('track.form')
 router

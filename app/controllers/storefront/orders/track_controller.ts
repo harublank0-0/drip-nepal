@@ -42,7 +42,8 @@ import { trackedOrderJson } from '#transformers/orders/tracked_order_transformer
  *   browser whose session lists the number in neither list gets it before the
  *   order is read, so the answer is the same for a guest's order, an account's
  *   and a number that is no order. A listed number that `trackedOrder` does not
- *   find gets it too. One exception: a partial reload of the tracking page
+ *   find gets it too; nothing does that today, since an order is never deleted and
+ *   `orders_guard` keeps its account as it was placed. One exception: a partial reload of the tracking page
  *   (`X-Inertia-Partial-Component`, the read of `chat` after a chat window) is
  *   still the 404 page, which the client drops, so a background read never puts
  *   the form in the page's place. A number of the wrong shape never reaches this

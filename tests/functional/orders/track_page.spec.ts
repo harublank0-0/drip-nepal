@@ -165,11 +165,17 @@ async function pageStatus(client: Guest, path: string) {
 // The headers that differ from one request to the next, whatever it asked for.
 const VOLATILE_HEADERS = new Set(['date', 'set-cookie', 'x-request-id', 'content-length', 'etag'])
 
-// The headers two answers must agree on, with the CSP nonce of the request taken out.
-const steadyHeaders = (response: { headers: Headers }) =>
-  [...response.headers]
+// The headers two answers must agree on, with the CSP nonce of the request taken out, and the names
+// of the cookies they set.
+const steadyHeaders = (response: { headers: Headers }) => [
+  ...[...response.headers]
     .filter(([name]) => !VOLATILE_HEADERS.has(name))
-    .map(([name, value]) => [name, value.replaceAll(/'nonce-[^']*'/g, "'nonce'")])
+    .map(([name, value]) => [name, value.replaceAll(/'nonce-[^']*'/g, "'nonce'")]),
+  ...response.headers
+    .getSetCookie()
+    .map((cookie) => ['set-cookie', cookie.slice(0, cookie.indexOf('='))])
+    .sort(([, a], [, b]) => a.localeCompare(b)),
+]
 
 // A page's props but for the number the visitor asked for and the request's own ID.
 function propsBesideNumber(page: Page | null) {
