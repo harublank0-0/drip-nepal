@@ -17,23 +17,32 @@ A running record of the audit of the whole code base that began on 2026-12-23: w
 
 ## 2. Findings
 
-| ID    | Priority | Module              | Finding                                                                    | Status |
-| ----- | -------- | ------------------- | -------------------------------------------------------------------------- | ------ |
-| EA-01 | P2       | platform, identity  | A request still running at sign-out brought the session back               | Fixed  |
-| EA-02 | P2       | orders, logistics   | The courier status poll failed in silence                                  | Fixed  |
-| EA-03 | P2       | frontend            | A form, map or dialog that did not load left the whole page blank          | Fixed  |
-| EA-04 | P2       | platform (requests) | Text that PostgreSQL cannot store, or a body nested too deep, was a 500    | Fixed  |
-| EA-05 | P3       | orders (routes)     | A NUL in an order number in the path was a 500                             | Fixed  |
-| EA-06 | P3       | messaging           | A chat link that looks like the shop's own site could open another site    | Fixed  |
-| EA-07 | P3       | configuration       | Production could start without the proxies it trusts                       | Fixed  |
-| EA-08 | P3       | dependencies        | Two open advisories in development tools                                   | Fixed  |
-| EA-09 | P3       | orders, logistics   | A courier label that repeats on a later day starts no new read             | Open   |
-| EA-10 | P4       | logistics           | A late 401 can mark an account invalid just after its key was replaced     | Open   |
-| EA-11 | P4       | HTTP surface        | Storefront pages of a signed-in user carry the name and email, unencrypted | Open   |
-| EA-12 | P4       | operations          | The proxy's error log may hold the courier callback URL with its secret    | Open   |
-| EA-13 | P4       | orders              | The COD amount mismatch message gives the amount in paisa                  | Open   |
-| EA-14 | P4       | identity            | A lint suppression whose reason no longer holds                            | Open   |
-| EA-15 | P4       | frontend            | At 320 px the seller header's "Sign out" is cut off at the right edge      | Open   |
+| ID    | Priority | Module                | Finding                                                                                | Status   |
+| ----- | -------- | --------------------- | -------------------------------------------------------------------------------------- | -------- |
+| EA-01 | P2       | platform, identity    | A request still running at sign-out brought the session back                           | Fixed    |
+| EA-02 | P2       | orders, logistics     | The courier status poll failed in silence                                              | Fixed    |
+| EA-03 | P2       | frontend              | A form, map or dialog that did not load left the whole page blank                      | Fixed    |
+| EA-04 | P2       | platform (requests)   | Text that PostgreSQL cannot store, or a body nested too deep, was a 500                | Fixed    |
+| EA-05 | P3       | orders (routes)       | A NUL in an order number in the path was a 500                                         | Fixed    |
+| EA-06 | P3       | messaging             | A chat link that looks like the shop's own site could open another site                | Fixed    |
+| EA-07 | P3       | configuration         | Production could start without the proxies it trusts                                   | Fixed    |
+| EA-08 | P3       | dependencies          | Two open advisories in development tools                                               | Fixed    |
+| EA-09 | P3       | orders, logistics     | A courier label that repeats on a later day starts no new read                         | Fixed    |
+| EA-10 | P4       | logistics             | A late 401 can mark an account invalid just after its key was replaced                 | Accepted |
+| EA-11 | P4       | HTTP surface          | Storefront pages of a signed-in user carry the name and email, unencrypted             | Fixed    |
+| EA-12 | P4       | operations            | The proxy's error log may hold the courier callback URL with its secret                | Fixed    |
+| EA-13 | P4       | orders                | The COD amount mismatch message gives the amount in paisa                              | Fixed    |
+| EA-14 | P4       | identity              | A lint suppression whose reason no longer holds                                        | Fixed    |
+| EA-15 | P4       | frontend              | At 320 px the seller header's "Sign out" is cut off at the right edge                  | Fixed    |
+| EA-16 | P2       | platform              | The hourly purge of idempotency keys was specified and never built                     | Fixed    |
+| EA-17 | P2       | frontend              | After a deploy an open page saved changes and went on showing the old values           | Fixed    |
+| EA-18 | P2       | frontend (checkout)   | "Placing order…" stayed for good when the page after a placed order did not open       | Fixed    |
+| EA-19 | P2       | frontend (seller)     | What was typed during a save was wiped when the answer came                            | Fixed    |
+| EA-20 | P2       | frontend (API client) | The HTTP library repeated a failed PUT or DELETE by itself                             | Fixed    |
+| EA-21 | P3       | frontend (stock)      | A stock adjustment could be made twice after a lost answer                             | Fixed    |
+| EA-22 | P3       | frontend (cart)       | A guest's first press in the cart failed after 2 idle hours                            | Fixed    |
+| EA-23 | P3       | frontend              | Three failures were not said, or not where the person looks                            | Fixed    |
+| EA-24 | P4       | frontend              | Focus lost in three places, an address kept after account deletion, a wrong cash label | Fixed    |
 
 No P0 or P1 has been found so far.
 
@@ -70,7 +79,7 @@ No P0 or P1 has been found so far.
 - **Reproduction:** `signUp` with a NUL in `full_name`; `rejectShopOrder` with a note that ends in half an emoji; the nested body on any operation.
 - **Resolution:** one rule for every operation but the two webhook receivers: 422 `invalid_character` on the field, before the validator and the session. A body nested too deep is 422 `malformed_json`. [06 §3.5](../06-api-design.md#35-input-validators-are-allowlists).
 - **Tests:** `T-SEC-003` in `tests/functional/platform/request_body.spec.ts` (every operation), `T-IAM-001` and `T-ORD-017` on the real routes.
-- **Remaining risk:** the courier callback receiver keeps its own checks; whether a NUL there is a 500 is on the work list (§3). Only a holder of the callback's secret can send one.
+- **Remaining risk:** none known. The courier callback receiver keeps its own checks and refuses such text too since cycle 2 (`T-FUL-109`).
 
 ### EA-05 An order number that names no order
 
@@ -99,16 +108,89 @@ No P0 or P1 has been found so far.
 - **Files:** `pnpm-workspace.yaml`, `pnpm-lock.yaml`.
 - **Resolution:** hono 4.13.28 (GHSA-fchq-xxfc-3c5m, low) and postcss-selector-parser 7.2.1 (GHSA-67xj-gfww-g738, medium), through the overrides of [09 §10.2](../09-code-structure-and-engineering-standards.md#102-lockfile-version-ranges-and-install-behaviour). Both are development tools that the image does not install.
 
+### EA-09 A label that comes again
+
+- **Files:** `app/modules/logistics/actions/courier_events.ts`, `app/modules/orders/jobs/courier_schedules.ts`.
+- **Root cause:** the poll keeps one trigger row for a parcel and label, for good, and any history read closes it. Nepal Can Move repeats labels, so when the callback of a second "Sent for Delivery" was lost, nothing here moved until the next new label.
+- **Resolution:** a polled label that is not the parcel's latest history reading opens its trigger again, at most every 6 hours. [05 §6.3](../05-order-payment-and-inventory-lifecycles.md#63-shipment-fulfillment).
+- **Tests:** `T-FUL-113`; failed before, passes after.
+- **Remaining risk:** a parcel whose history never holds its polled label is read 4 times a day while it moves. That is far below the courier's quota.
+
+### EA-10 Accepted: a late 401
+
+`markAccountInvalid` can mark an account invalid only when its key was replaced and verified again within one running courier call. The page shows it, an alert is raised, and verifying again fixes it. Matching a version would add a parameter to every caller for a case that repairs itself in one press.
+
+### EA-11 The account in the shared props
+
+- **Files:** `config/inertia.ts`, `app/middleware/inertia_middleware.ts`.
+- **Root cause:** every page carried the name and email of the signed-in user. A storefront page may stay in the browser's history, and it shows neither.
+- **Resolution:** no name; the email only on the seller, admin, `/mfa` and `/verify-email` pages. [09 §4.2](../09-code-structure-and-engineering-standards.md).
+- **Tests:** `T-SHOP-016` in `messages_page.spec.ts` and the page's exact props in `admin_logistics_page.spec.ts`.
+
+### EA-12 The proxy's log
+
+- **Files:** `docker/Caddyfile`.
+- **Reproduction:** Caddy 2 with this file, no app behind it, and a request with a token in its URL: the token was in the error log.
+- **Resolution:** the request is left out of the log. [11 §4.5](../11-deployment-and-operations.md).
+- **Tests:** `T-OPS-033`; the same request against Caddy 2 afterwards leaves no trace of it.
+
+### EA-13, EA-14, EA-15 Three small ones
+
+- The COD mismatch message gives rupees (`T-PAY-011`).
+- `bootstrap_platform_admin.ts` uses `withTx`; the lint suppression is gone.
+- The shop switcher shrinks, so "Sign out" is whole at 320 px. Checked in Chromium at 320, 390 and 1,280 px.
+
+### EA-16 The purge of idempotency keys
+
+- **Files:** `app/modules/platform/jobs/purge_idempotency_keys.ts` (new), `app/modules/platform/jobs.ts`, `start/jobs.ts`.
+- **Root cause:** four documents specify the job and [12 §5.3](../12-roadmap-and-backlog.md) schedules it, but it was in no code. Every key was kept for good, with the stored answer of its request, which for an order is personal data that [07 §5](../07-security-threat-model-and-permissions.md) keeps for 72 hours at most.
+- **Resolution:** the job as [06 §7.6](../06-api-design.md#76-expiry-and-purge) describes it.
+- **Tests:** `T-API-015`.
+- **Remaining risk:** a database made before this needs `node ace jobs:install` once; the release step runs it.
+
+### EA-17 A page of an older version
+
+- **Files:** `inertia/components/common/new_version_notice.tsx` (new), `inertia/layouts/root_layout.tsx`.
+- **Root cause:** Inertia drops a `router.reload` whose answer says that the site has a new version. About 40 places reload after a write, so a seller saw "now has 14 on hand" above a list that still said 13, and could save again.
+- **Resolution:** a notice with "Reload the page". It never reloads by itself, since a form may hold typed text. [08 §8.4](../08-ui-ux-and-design-system.md#84-offline-and-slow-network).
+- **Tests:** `T-UI-084`; checked in Chromium at 390 and 1,280 px.
+
+### EA-18 A placed order that nobody is told about
+
+- **Files:** `inertia/components/checkout/checkout_screen.tsx`.
+- **Root cause:** after the 201 the page visits the confirmation page and had no answer to that visit failing.
+- **Resolution:** the checkout says that the order was placed, with its number and "View your order".
+- **Tests:** `T-UI-085`; checked in Chromium with a guest's order and the last page blocked.
+
+### EA-19 Typing during a save
+
+- **Files:** `shared/ui/typed_since.ts` (new), `inertia/lib/forms.ts`, `shared/ui/product_variants.ts`, the four long seller forms.
+- **Root cause:** a form restarted from the saved record, whatever had been typed since it was sent.
+- **Resolution:** the changed members stay, still to be saved. In the variants grid a typed row takes the ID the save gave it, or the next save would create the variant again. [08 §7.1](../08-ui-ux-and-design-system.md#71-forms).
+- **Tests:** `T-UI-086`; checked in Chromium on the settings form and on the variants grid with a new size.
+
+### EA-20 Writes that repeat themselves
+
+- **Files:** `shared/api/retry.ts` (new), `inertia/client.ts`.
+- **Root cause:** the client's library repeats PUT and DELETE by default, and waits out a 429 for as long as it says. [08 §8.4](../08-ui-ux-and-design-system.md#84-offline-and-slow-network) rule 2 forbids both.
+- **Reproduction:** `T-UI-087` against the library's defaults: a failed PUT went out three times.
+- **Resolution:** only a read is repeated, and never one that was told to wait.
+- **Tests:** `T-UI-087`.
+
+### EA-21 to EA-24 Smaller ones on the pages
+
+- **EA-21.** The page keeps the key of an adjustment whose answer was lost, so the same change from the next dialog is made once (`T-UI-090`; in Chromium 8 + 5 gave 13 after two sends).
+- **EA-22.** A guest's cart write refused for a stale token goes out once more with a fresh one (`T-UI-089`; in Chromium 403, then 200).
+- **EA-23.** A chat window that does not load says so on the screen; the cart's dialog says why a removal failed; a new product keeps its key until its editor opens (`T-UI-088`).
+- **EA-24.** Focus follows "Sold out", and stays on "Show earlier messages" and "Load more" while they load; deleting the account clears the checkout's stored address; a total is "to pay in cash" only while every package's cash is due.
+
 ## 3. Work list
 
-Open findings of §2, and what has not been read yet:
+No finding of §2 is open. What has not been read or decided yet:
 
-- **EA-09.** `eventKeys.poll` keeps one row for a parcel and label, for good, and a trigger is closed by any history read, even one that does not hold its label yet. A second "Sent for Delivery" then waits for the next new label. The replay catches up in order, so nothing is lost, only late. The key is documented ([04a §9.14](../04a-data-dictionary-tables.md#914-courier_events)); a change must respect the courier's daily quota.
-- **EA-10.** `markAccountInvalid` matches the account and `active`. Matching the version the call was made with would close it.
-- **EA-11.** The `user` prop carries `email` and `full_name` on every page, and only account, auth, seller and admin pages use them. Sending them there alone is the smallest fix.
-- **EA-12.** `docker/Caddyfile` has no `log` directive; check what Caddy writes for a failed upstream request.
-- **EA-13 to EA-15.** Small; see §2.
-- **Not read yet:** the admin courier controllers, the sitemap, the remaining transformers and validators, the migrations against [04a](../04a-data-dictionary-tables.md), most page components, `load.yml`, and the quality of the existing tests.
+- **Not read yet:** the admin pages' components, parts of the chat components, the first half of `catalog/queries.ts`, the cart, account and catalog controllers of the storefront, some transformers, `look_up_address.ts` and `search_places.ts`, query plans on a full database, and the quality of the existing tests.
+- **To check:** whether CI runs `object_storage_s3.spec.ts`; whether production should refuse to start without `SENTRY_DSN`, as [09 §6.2](../09-code-structure-and-engineering-standards.md) reads.
+- **For the product owner:** [OD-62](../risks-and-open-decisions.md) (a password set by a stranger before the owner of the email confirms it) should be decided before other vendors join.
 
 ## 4. Checks after each cycle
 
