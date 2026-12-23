@@ -704,6 +704,8 @@ export type TrackedShipment = {
 
 export type TrackedShopOrder = OrderConfirmationShopOrder & {
   shipment: TrackedShipment | null
+  // The status of its COD payment (05 §6.5); null for any other method.
+  codStatus: string | null
   // The shop's slug now, which names the package's Chat button, and its status now, which only
   // `shopsActiveJson` reads, to tell the page whether the shop takes chats (07 §4.4).
   shopSlug: string
@@ -826,6 +828,11 @@ export async function trackedOrder(
   const ids = shopOrders.map((shopOrder) => shopOrder.id)
   const shipments = await liveShipmentsByShopOrder(client, ids)
   const shops = await shopsOfShopOrders(client, ids)
+  const payments: { shop_order_id: string; status: string }[] = await client
+    .from('payments')
+    .where({ order_id: order.id, method: 'cod' })
+    .select('shop_order_id', 'status')
+  const codStatuses = new Map(payments.map((payment) => [payment.shop_order_id, payment.status]))
   return {
     ...order.head,
     shopOrders: shopOrders.map((shopOrder) => {
@@ -835,6 +842,7 @@ export async function trackedOrder(
       return {
         ...shopOrder,
         shipment: shipments.get(shopOrder.id) ?? null,
+        codStatus: codStatuses.get(shopOrder.id) ?? null,
         shopSlug: shop.slug,
         shopStatus: shop.status,
       }

@@ -78,6 +78,7 @@ export function ShopOrderBlock({
   shopOrder,
   lead,
   firstLink,
+  arriving = true,
 }: {
   shopOrder: ConfirmedShopOrder
   // Above the lines: the package's progress and shipment (the tracking page).
@@ -85,6 +86,8 @@ export function ShopOrderBlock({
   // The button that comes first in the row of the shop's links (the tracking page's Chat button),
   // built by the caller, so this block imports no module of it and the order-complete page has none.
   firstLink?: ReactNode
+  // False once the parcel was handed over or turned back, so the delivery estimate has gone.
+  arriving?: boolean
 }) {
   const headingId = `package-${shopOrder.number}`
   return (
@@ -159,7 +162,7 @@ export function ShopOrderBlock({
               {t('checkout.complete.accept_by', { time: formatDateTime(shopOrder.confirm_by) })}
             </p>
           ) : null}
-          {shopOrder.cancelled ? null : (
+          {shopOrder.cancelled || !arriving ? null : (
             <p className="text-sm">
               {estimateLabel(shopOrder.est_min_days, shopOrder.est_max_days)}
             </p>
@@ -174,7 +177,7 @@ export function OrderTotals({
   order,
   className,
 }: {
-  order: Pick<ConfirmedOrder, 'district_name' | 'payment_method' | 'grand_total' | 'shop_orders'>
+  order: Pick<ConfirmedOrder, 'district_name' | 'grand_total' | 'shop_orders'>
   className?: string
 }) {
   return (
@@ -186,7 +189,7 @@ export function OrderTotals({
       ) : null}
       <p className="flex items-baseline justify-between gap-4 font-semibold">
         <span>
-          {order.payment_method === 'cod' && order.shop_orders.every((each) => !each.cancelled)
+          {order.shop_orders.every((each) => each.cod_amount !== null)
             ? t('checkout.complete.grand_total_cod')
             : t('checkout.complete.grand_total')}
         </span>

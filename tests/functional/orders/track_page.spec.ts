@@ -6,6 +6,7 @@ import { resetDeliveryFeeCache } from '#modules/logistics/delivery_fee'
 import { clientNetwork } from '#modules/platform/rate_limits'
 import { resetChatEnabledCache, resetCheckoutStatusCache } from '#modules/platform/settings'
 import { normalizeOrderNumber } from '#shared/constants/orders'
+import { formatNPR } from '#shared/format/money'
 import {
   PHONE,
   PHONE_E164,
@@ -20,6 +21,7 @@ import {
 import { forgetKeys, type Guest } from '#tests/support/identity'
 import { cacheControl, html, visit, type Page } from '#tests/support/inertia_pages'
 import { useJobBoss } from '#tests/support/jobs'
+import { deliver } from '#tests/support/completion'
 import { chatSwitchedOn } from '#tests/support/live'
 import { insertCourierAccount, insertPickupAddress, insertStaff } from '#tests/support/schema_rows'
 import { setShopStatus } from '#tests/support/shops'
@@ -133,6 +135,7 @@ type ShopOrderProps = {
   number: string
   shop_slug: string
   status: string
+  cod_amount: { amount_minor: number; currency: string } | null
   shipment: ShipmentProps | null
 }
 type EventProps = { type: string; at: string; shop_order_number: string | null }
@@ -572,6 +575,44 @@ test.group('T-ORD-013 the tracking page', (group) => {
       assert.notInclude(props, detail)
       assert.notInclude(view.markup, detail)
     }
+  })
+
+  test('T-ORD-013 a delivered package no longer asks for its cash or says when it comes, though the shop has not recorded the cash', async ({
+    assert,
+  }) => {
+    const placed = await placedGuestOrder()
+    const path = pathOf(placed.number)
+    const shopOrder = await shopOrderOf(placed.number)
+    const asking = [
+      `Pay ${formatNPR(PLACED_TOTAL)} in cash when this package arrives.`,
+      'Total to pay in cash',
+      'Estimated delivery',
+    ]
+    const before = await html(placed.client, path)
+    for (const line of asking) assert.include(before.markup, line)
+
+    await db
+      .from('shop_orders')
+      .where('id', shopOrder.id)
+      .update({
+        status: 'accepted',
+        accepted_at: new Date(),
+        acceptance_due_at: new Date(Date.now() + 3_600_000),
+      })
+    const [parcel]: { id: string }[] = await db
+      .table('shipments')
+      .insert({ shop_order_id: shopOrder.id, shop_id: shopOrder.shopId, status: 'packed' })
+      .returning('id')
+    await deliver(parcel.id, `now() + interval '7 days'`)
+    const payment = await db.from('payments').where('shop_order_id', shopOrder.id).firstOrFail()
+    assert.equal(payment.status, 'awaiting_collection')
+
+    const after = await html(placed.client, path)
+    const [shown] = orderOf(after.page).shop_orders
+    assert.equal(shown.shipment?.stage, 'delivered')
+    assert.isNull(shown.cod_amount)
+    for (const line of asking) assert.notInclude(after.markup, line)
+    assert.include(after.markup, 'Total')
   })
 
   test('T-ORD-013 a shop order the shop rejected says nothing about tracking, with no shipment and with a manual shipment still being prepared [AC-J07-06]', async ({

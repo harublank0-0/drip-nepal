@@ -4,13 +4,13 @@ import {
   confirmationShopOrderJson,
   orderHeadJson,
 } from '#transformers/checkout/order_confirmation_transformer'
-import { shipmentStageOf } from '#shared/ui/order_tracking'
+import { cashStillDue, shipmentStageOf } from '#shared/ui/order_tracking'
 
 /*
  * The tracking page's `order` prop (docs/08 §2.2 `storefront/track_order`; 02
  * J-07 steps 1 and 2, AC-J07-06; 01 §4.7; R1-S part 5a): what the order-complete
  * page shows (`orderHeadJson`, `confirmationShopOrderJson`, so the same
- * `cancelled`, `cod_amount` and `confirm_by` rules), plus for each shop order its
+ * `cancelled` and `confirm_by` rules), plus for each shop order its
  * `status` and its live shipment, and the order's customer-visible timeline. Every
  * member is listed, so no other column follows into the page: no shop ID, no
  * commission, no address (the district's name is the only part of it), no email
@@ -19,6 +19,7 @@ import { shipmentStageOf } from '#shared/ui/order_tracking'
  * prints in Kathmandu time.
  *
  * - `status`: the shop order's own status (05 §6.1); the page words it.
+ * - `cod_amount`: the cash to pay, only while it is still to pay (`cashStillDue`).
  * - `can_cancel`: whether the page offers to cancel the package (`customerCancelAnswer`).
  * - `shipment`: null until the shop order has a live shipment. `stage` is what the
  *   customer is told, not `shipments.status`: every state before the parcel leaves
@@ -52,13 +53,20 @@ function shipmentJson(shipment: TrackedShipment | null) {
 export function trackedOrderJson(order: TrackedOrder, now: Date = new Date()) {
   return {
     ...orderHeadJson(order),
-    shop_orders: order.shopOrders.map((shopOrder) => ({
-      ...confirmationShopOrderJson(order.paymentMethod, shopOrder, now),
-      shop_slug: shopOrder.shopSlug,
-      status: shopOrder.status,
-      shipment: shipmentJson(shopOrder.shipment),
-      ...cancellationJson(shopOrder),
-    })),
+    shop_orders: order.shopOrders.map((shopOrder) => {
+      const shared = confirmationShopOrderJson(order.paymentMethod, shopOrder, now)
+      const shipment = shipmentJson(shopOrder.shipment)
+      return {
+        ...shared,
+        cod_amount: cashStillDue(shopOrder.codStatus, shipment?.stage ?? null)
+          ? shared.cod_amount
+          : null,
+        shop_slug: shopOrder.shopSlug,
+        status: shopOrder.status,
+        shipment,
+        ...cancellationJson(shopOrder),
+      }
+    }),
     events: order.events.map((event) => ({
       type: event.type,
       at: event.at.toISOString(),

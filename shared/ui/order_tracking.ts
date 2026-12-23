@@ -15,6 +15,8 @@
  *   server decides it (`trackedOrderJson`), and the page reads the stage.
  * - `orderProgress`: the four steps of the bar above a package, and how far it
  *   has got (T-UI-068).
+ * - `stillArriving`, `cashStillDue`: whether a package still says when it
+ *   comes, and still asks for its cash.
  * - `eventKeyOf`: the label of a customer-visible `order_events` row, by its
  *   `type` (04a §11.4). A type with no label of its own is `other`, so a row a
  *   later part writes still shows, with a general line.
@@ -58,6 +60,27 @@ const STAGE_OF: Record<string, ShipmentStage> = {
 // The stage of a live shipment's status; a status the map does not know counts as `preparing`.
 export function shipmentStageOf(status: string): ShipmentStage {
   return Object.hasOwn(STAGE_OF, status) ? STAGE_OF[status] : 'preparing'
+}
+
+const HANDED_OVER_OR_BACK: ReadonlySet<ShipmentStage> = new Set([
+  'delivered',
+  'returning',
+  'returned_to_origin',
+])
+
+// Whether the parcel may still arrive: it was neither handed over nor turned back.
+export function stillArriving(stage: ShipmentStage | null): boolean {
+  return stage === null || !HANDED_OVER_OR_BACK.has(stage)
+}
+
+/*
+ * Whether the customer's pages still say "Pay … in cash when this package arrives": while the COD
+ * payment waits for collection (`payments.status`, 05 §6.5) and the parcel may still arrive. The
+ * payment alone does not say so: it waits until the shop records the cash, which may be days after
+ * the customer paid the courier.
+ */
+export function cashStillDue(paymentStatus: string | null, stage: ShipmentStage | null): boolean {
+  return paymentStatus === 'awaiting_collection' && stillArriving(stage)
 }
 
 export const EVENT_KEYS = {

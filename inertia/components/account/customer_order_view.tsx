@@ -4,7 +4,7 @@ import { Link } from '@adonisjs/inertia/react'
 import { formatDateTime } from '@shared/format/date'
 import { formatNPR } from '@shared/format/money'
 import { chatEntryVisible } from '@shared/ui/chat_entry'
-import { shipmentStageOf, type TrackedOrderStatus } from '@shared/ui/order_tracking'
+import { cashStillDue, shipmentStageOf, type TrackedOrderStatus } from '@shared/ui/order_tracking'
 import { orderStatusLabel, t, type OrderStatus } from '~/lib/orders_text'
 import { t as shopText } from '~/lib/i18n'
 import { eventLabel } from '~/lib/track_text'
@@ -111,6 +111,10 @@ function trackedShipment(shipment: CustomerShipment | null): TrackedShipment | n
     delivered_at: shipment.delivered_at,
   }
 }
+
+// Whether the package's cash is still to pay.
+const cashDueOf = ({ payment, shipment }: CustomerShopOrder) =>
+  cashStillDue(payment.status, shipment ? shipmentStageOf(shipment.status) : null)
 
 function PackageTimeline({
   number,
@@ -222,7 +226,7 @@ function PackageCard({
             ))}
           </ul>
           <Separator />
-          {payment.status === 'awaiting_collection' && !cancelled ? (
+          {cashDueOf(shopOrder) && !cancelled ? (
             <p className="text-sm font-medium">
               {t('orders.detail.cod', { amount: formatNPR(payment.amount_due.amount_minor) })}
             </p>
@@ -272,11 +276,8 @@ export function CustomerOrderView({
   chatEnabled: boolean
 }) {
   const allSent = order.shop_orders.every((shopOrder) => !ENDED.has(shopOrder.status))
-  // The whole total is still to pay in cash only while every package's COD payment waits for
-  // collection; each package says its own part.
-  const cashDue = order.shop_orders.every(
-    (shopOrder) => shopOrder.payment.status === 'awaiting_collection'
-  )
+  // The whole total is still to pay in cash only while every package's part is; each says its own.
+  const cashDue = order.shop_orders.every(cashDueOf)
   return (
     <div className="max-w-5xl">
       <Link route="account.orders" className="text-link underline text-sm underline-offset-4">

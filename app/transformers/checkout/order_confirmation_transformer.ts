@@ -26,7 +26,8 @@ import { money } from '#transformers/catalog/storefront_transformer'
  *
  * `orderHeadJson` and `confirmationShopOrderJson` are the parts the tracking page
  * shares (`trackedOrderJson`, R1-S part 5a), so its shop orders follow the same
- * `cancelled`, `cod_amount` and `confirm_by` rules.
+ * `cancelled` and `confirm_by` rules; it asks for the cash only while it is still
+ * to pay.
  */
 const ENDED: ReadonlySet<string> = new Set(['cancelled', 'rejected'])
 

@@ -3,6 +3,7 @@ import { formatDateTime } from '@shared/format/date'
 import { chatEntryVisible } from '@shared/ui/chat_entry'
 import {
   orderProgress,
+  stillArriving,
   type ShipmentStage,
   type TrackedOrderStatus,
 } from '@shared/ui/order_tracking'
@@ -231,6 +232,7 @@ export function OrderTrackingView({
             <ShopOrderBlock
               key={shopOrder.number}
               shopOrder={shopOrder}
+              arriving={stillArriving(shopOrder.shipment?.stage ?? null)}
               firstLink={
                 chatEntryVisible({
                   enabled: chatEnabled,
