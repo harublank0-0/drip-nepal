@@ -315,6 +315,40 @@ test.group('T-UI-043 variant editor rules', () => {
     }
   })
 
+  test('T-UI-043 a restored product without options starts from its archived variant, ready to be saved', ({
+    assert,
+  }) => {
+    // Archiving a product archives its variants and restoring it leaves them so (05 §6.10). With
+    // no option to choose, the grid is the only way back, above all once stock fixes the options.
+    const price = { amount_minor: 250_000, currency: 'NPR' }
+    const restored = product({
+      variants: [variant({ status: 'archived', price, on_hand: 3, has_history: true })],
+    })
+    assert.isTrue(axesLocked(restored))
+    const values = variantValuesFrom(restored, ATTRIBUTES)
+    assert.deepEqual(
+      values.rows.map((row) => [row.id, row.archived, row.price]),
+      [['v-default', true, '2500']]
+    )
+    assert.isNull(setProblem(values, [], false))
+    assert.isFalse(sameAsSaved(variantsBody(values), restored), 'saving sells it again')
+
+    // With options, a combination is chosen, so an archived one is not offered by itself.
+    const tee = product({
+      option_axes: ['apparel_size'],
+      variants: [sized('v-s', 's', { status: 'archived' })],
+    })
+    assert.lengthOf(variantValuesFrom(tee, ATTRIBUTES).rows, 0)
+    // Nor is an archived variant of a product that has another one for sale.
+    const both = product({
+      variants: [variant({}), variant({ id: 'v-old', status: 'archived', is_default: false })],
+    })
+    assert.deepEqual(
+      variantValuesFrom(both, ATTRIBUTES).rows.map((row) => row.id),
+      ['v-default']
+    )
+  })
+
   test('T-UI-043 a new combination with a retired value is left out; a variant that has one keeps it', ({
     assert,
   }) => {

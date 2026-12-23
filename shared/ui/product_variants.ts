@@ -269,7 +269,9 @@ export function buildRows(
  * each active variant only, in combination order. A saved set need not be
  * the whole grid of its values (the API takes any combinations), so the
  * untouched form is the saved set and sends nothing; ticking or unticking a
- * value then builds the whole grid.
+ * value then builds the whole grid. A product without options that has no
+ * active variant, as one that was archived and restored, starts from its
+ * archived one: there is no option to choose that would bring it back.
  */
 export function variantValuesFrom(
   product: SellerProduct,
@@ -281,12 +283,9 @@ export function variantValuesFrom(
       .filter((variant) => variant.status === 'active')
       .map((variant) => optionKey(variant.option_value_codes))
   )
-  return {
-    ...selection,
-    rows: buildRows(product, selection.axes, selection.values, attributes, []).filter((row) =>
-      active.has(row.key)
-    ),
-  }
+  const rows = buildRows(product, selection.axes, selection.values, attributes, [])
+  const restored = selection.axes.length === 0 && active.size === 0
+  return { ...selection, rows: restored ? rows : rows.filter((row) => active.has(row.key)) }
 }
 
 // What the server knows of a row it has no variant for.
