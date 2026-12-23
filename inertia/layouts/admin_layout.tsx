@@ -46,7 +46,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
               {props.user && (
                 <>
                   <span className="text-muted-foreground ms-auto truncate text-sm">
-                    {t('admin.layout.signed_in_as', { email: props.user.email })}
+                    {t('admin.layout.signed_in_as', { email: props.user.email ?? '' })}
                   </span>
                   <ThemeMenu className="shrink-0" />
                   {/* `logOut`, then history cleared and `/login` (docs/07 §3.11). */}

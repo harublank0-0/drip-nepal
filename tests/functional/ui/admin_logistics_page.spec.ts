@@ -214,7 +214,8 @@ test.group('T-SEC-036 /admin/logistics props', () => {
 
     const elsewhere = await pageProps(browser, '/dev/sign-in')
     assert.isNull(elsewhere.current_staff)
-    assert.deepEqual(elsewhere.user, props.user)
+    // The same user; the email goes only to the pages that show it (09 §4.2).
+    assert.deepEqual(elsewhere.user, { ...(props.user as object), email: null })
   })
 })
 

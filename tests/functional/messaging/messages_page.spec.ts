@@ -1120,14 +1120,10 @@ test.group('T-SHOP-016 the shared user and its email_verified', (group) => {
       for (const path of [PAGE, '/account/security']) {
         const view = await html(who.client, path)
         assert.equal(view.status, 200, path)
+        // Neither page shows the account's email, so neither carries it (07 §5.2, 09 §4.2).
         assert.deepEqual(
           view.page?.props.user,
-          {
-            id: who.user.id,
-            email: who.user.email,
-            full_name: who.user.fullName,
-            email_verified: expected,
-          },
+          { id: who.user.id, email: null, email_verified: expected },
           path
         )
       }
