@@ -128,7 +128,8 @@ module.exports = {
       from: { path: '^(app|start)/', pathNot: '^app/modules/[^/]+/providers/' },
       to: {
         // @adonisjs/mail too: its service sends without the port's guard (docs/03 §11.5).
-        path: 'node_modules/(@aws-sdk|nodemailer|@adonisjs/mail|ky|undici|axios|got|node-fetch)/',
+        // The SMS client too: it would text without the test-number list (docs/03 §11.5).
+        path: 'node_modules/(@aws-sdk|nodemailer|@adonisjs/mail|@harublank0-0/nest-sms-sdk|ky|undici|axios|got|node-fetch)/',
       },
     },
     // 8b. sharp, which parses untrusted bytes, only in the media module's

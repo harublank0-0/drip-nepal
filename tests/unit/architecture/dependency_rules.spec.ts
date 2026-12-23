@@ -53,6 +53,11 @@ const BASE = {
   'node_modules/@adonisjs/mail/package.json': JSON.stringify({ name: '@adonisjs/mail' }),
   'node_modules/@adonisjs/mail/services/main.js': 'export default {}\n',
   'node_modules/@adonisjs/lucid/services/db.js': 'export default {}\n',
+  'node_modules/@harublank0-0/nest-sms-sdk/package.json': JSON.stringify({
+    name: '@harublank0-0/nest-sms-sdk',
+    main: 'index.js',
+  }),
+  'node_modules/@harublank0-0/nest-sms-sdk/index.js': 'export default {}\n',
   'app/modules/platform/money.ts': 'export const zero = 0\n',
   'app/modules/identity/actions/sign_up.ts':
     "import { zero } from '../../platform/money.js'\nexport const signUp = zero\n",
@@ -107,6 +112,9 @@ const BROKEN = {
   // T-SEC-016: the mail service outside providers/, which would skip the EmailSender port
   'app/modules/identity/actions/notify.ts':
     "import mail from '@adonisjs/mail/services/main'\nexport const m = mail\n",
+  // T-SEC-016: the SMS client outside providers/, which would skip the SmsSender port
+  'app/modules/notifications/jobs/text.ts':
+    "import sms from '@harublank0-0/nest-sms-sdk'\nexport const s = sms\n",
   // an import nothing resolves
   'app/modules/cart/actions/add.ts':
     "import { gone } from '../../catalog/queries.js'\nexport const add = gone\n",
@@ -164,6 +172,7 @@ test.group('T-ARCH-001 module dependency rules (dependency-cruiser)', (group) =>
         'rank-platform: app/modules/platform/jobs.ts → app/modules/identity/actions/sign_up.ts',
         'sdk-in-adapters-only: app/modules/catalog/actions/import_image.ts → node_modules/axios/index.js',
         'sdk-in-adapters-only: app/modules/identity/actions/notify.ts → node_modules/@adonisjs/mail/services/main.js',
+        'sdk-in-adapters-only: app/modules/notifications/jobs/text.ts → node_modules/@harublank0-0/nest-sms-sdk/index.js',
       ])
     } finally {
       await tree.cleanup()
