@@ -6,7 +6,8 @@ import { t } from '~/lib/i18n'
 /*
  * The frame of the full-page error screens of docs/08 §8.3. Help is the
  * support contact the operator configured (config/storefront.ts); none is
- * shown when none is set.
+ * shown when none is set. A visit from another page moves the focus to the heading
+ * (08 §9.1), as in the layouts.
  */
 export function ErrorScreen({
   title,
@@ -21,9 +22,16 @@ export function ErrorScreen({
   const help = support.email ? `mailto:${support.email}` : support.whatsapp
 
   return (
-    <main className="mx-auto flex min-h-svh w-full max-w-md flex-col justify-center gap-6 px-4 py-12">
+    <main
+      id="main"
+      tabIndex={-1}
+      className="mx-auto flex min-h-svh w-full max-w-md flex-col justify-center gap-6 px-4 py-12 outline-none"
+    >
       <Head title={title} />
-      <h1 className="font-display text-4xl leading-tight font-semibold text-balance break-words">
+      <h1
+        tabIndex={-1}
+        className="font-display text-4xl leading-tight font-semibold text-balance break-words outline-none"
+      >
         {heading}
       </h1>
       {children}
