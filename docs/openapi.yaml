@@ -7289,6 +7289,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '422': { $ref: '#/components/responses/UnprocessableContent' }
@@ -17073,3 +17074,6 @@ components:
 # 107. Text that can be stored (2026-12-23; 06 note 129): a string of a body that holds a NUL or
 #     half of a surrogate pair is 422 `invalid_character` on its field, on every operation but the
 #     two webhook receivers. `UnprocessableContent` says so.
+# 108. A missing answer (2026-12-23; 06 note 131): `adminCreateLogisticsAccount` gains the 404 of a
+#     caller without a `platform_staff` row, as every other admin operation has. The functional
+#     suite compares every response with this file from now on (`T-API-001`).

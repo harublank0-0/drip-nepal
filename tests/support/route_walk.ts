@@ -4,6 +4,7 @@ import type { Browser } from '#tests/support/browser'
 /*
  * Every seller and every admin route of the router, API and page, for the tests that docs/07 §4.9
  * generates from the route list (T-SEC-001, T-SEC-030, T-SEC-031). A new route is in them by itself.
+ * Not the routes that a test registers (`__test__`): they stay in the router for the whole run.
  */
 export type WalkedRoute = { name: string; method: string; pattern: string; page: boolean }
 
@@ -13,6 +14,7 @@ const walk = (api: string, page: string): WalkedRoute[] =>
     .filter(({ pattern }) =>
       [api, page].some((at) => pattern === at || pattern.startsWith(`${at}/`))
     )
+    .filter(({ pattern }) => !pattern.includes('/__test__/'))
     .map((route) => ({
       name: route.name ?? `${route.methods.join()} ${route.pattern}`,
       method: route.methods.find((method) => method !== 'HEAD')!,
