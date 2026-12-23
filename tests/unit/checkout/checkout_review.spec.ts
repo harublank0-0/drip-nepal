@@ -507,6 +507,12 @@ test.group('T-UI-017 what a failed call means', () => {
       assert.deepEqual(placeOutcomeOf(failure(code, status), false), { kind: 'unknown' })
     })
 
+  test('T-UI-017 a 404 on a signed-in page is the saved address, gone since the quote [08 §11.4]', ({
+    assert,
+  }) => {
+    assert.deepEqual(placeOutcomeOf(failure('NOT_FOUND', 404), true), { kind: 'address_gone' })
+  })
+
   // The three answers that mean the server no longer knows the account (docs/07 §3.3).
   const ended: { row: string; answer: Problem }[] = [
     { row: '403 FORBIDDEN, the stale token', answer: failure('FORBIDDEN', 403) },
@@ -706,6 +712,18 @@ test.group(
         resend: 'clear',
       },
       {
+        row: '404 NOT_FOUND on a signed-in page, the address (address_gone)',
+        result: kindOf('NOT_FOUND', 404, {}, true),
+        first: 'clear',
+        resend: 'clear',
+      },
+      {
+        row: '404 NOT_FOUND on a guest page',
+        result: kindOf('NOT_FOUND', 404),
+        first: 'keep',
+        resend: 'keep',
+      },
+      {
         row: '503 PROVIDER_UNAVAILABLE',
         result: kindOf('PROVIDER_UNAVAILABLE', 503),
         first: 'clear',
@@ -802,6 +820,8 @@ test.group(
         '409 CART_CHANGED',
         '422 DELIVERY_NOT_AVAILABLE',
         '422 COD_LIMIT_EXCEEDED',
+        // T-CHK-005: a retry after the address was archived answers the stored 201, not this.
+        '404 NOT_FOUND on a signed-in page, the address (address_gone)',
       ])
     })
   }

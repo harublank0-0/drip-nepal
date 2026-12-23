@@ -452,6 +452,11 @@ export function retryIfSessionLives<T>(
  *   current quote. A `CART_CHANGED` for a cart another tab already converted
  *   is "This order was already placed" instead: the page reads the customer's
  *   latest order and cart first (`lookupOf`, `already`).
+ * - `address_gone`: on a page rendered for a signed-in customer, 404 `NOT_FOUND`, the
+ *   saved address the order names, deleted since the quote. The server looks for the
+ *   key's stored answer first, so no order was placed with this key: the key is no
+ *   longer needed, and the customer chooses another address, as after a quote's `gone`.
+ *   A guest's body names no saved address, so there the same answer is `unknown`.
  * - `invalid`: 422 `VALIDATION_FAILED`, nothing was stored.
  * - `unverified`, `rate_limited`, `paused`: 403 `EMAIL_NOT_VERIFIED`, 429, 503
  *   `PROVIDER_UNAVAILABLE`.
@@ -465,6 +470,7 @@ export function retryIfSessionLives<T>(
 export type PlaceOutcome =
   | { kind: 'price_changed'; quote: Quote }
   | { kind: 'refused' }
+  | { kind: 'address_gone' }
   | { kind: 'invalid' }
   | { kind: 'unverified' }
   | { kind: 'rate_limited' }
@@ -478,6 +484,7 @@ export type PlaceOutcome =
  */
 export function placeOutcomeOf(problem: Problem, signedIn: boolean): PlaceOutcome {
   if (signedIn && sessionEnded(problem)) return { kind: 'session_ended' }
+  if (signedIn && problem.code === 'NOT_FOUND') return { kind: 'address_gone' }
   switch (problem.code) {
     case 'PRICE_CHANGED':
       return isQuote(problem.quote)
@@ -508,7 +515,8 @@ export function placeOutcomeOf(problem: Problem, signedIn: boolean): PlaceOutcom
  * the press began (`wasSent`: this press is a resend):
  * - `clear`: the order was placed (201, a replay too), or the server refused it
  *   for a business reason it did not store (409 `PRICE_CHANGED`, `OUT_OF_STOCK`,
- *   `CART_CHANGED`; 422 `DELIVERY_NOT_AVAILABLE`, `COD_LIMIT_EXCEEDED`), whatever
+ *   `CART_CHANGED`; 422 `DELIVERY_NOT_AVAILABLE`, `COD_LIMIT_EXCEEDED`; a signed-in
+ *   customer's 404 for an address that is gone), whatever
  *   came before: the replay of a key that committed comes before these checks, so
  *   such an answer means no earlier call with the key committed. For a first send
  *   only, a 503 `PROVIDER_UNAVAILABLE` clears it too: nothing was stored.
@@ -541,6 +549,7 @@ export function intentActionFor(result: SendResult, context: { wasSent: boolean 
     case 'placed':
     case 'price_changed':
     case 'refused':
+    case 'address_gone':
       return 'clear'
     case 'paused':
       return context.wasSent ? 'keep' : 'clear'

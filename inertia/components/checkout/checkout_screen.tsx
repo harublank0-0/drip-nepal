@@ -995,6 +995,13 @@ export function CheckoutScreen({
         if (inReview) await onRefused(problem)
         else startAgain(problem)
         return
+      case 'address_gone':
+        // The saved address left the book (another tab): the list catches up, as after a quote.
+        setLookup(false)
+        router.reload({ only: ['addresses'] })
+        if (inReview) stepBack({ problem, offline: false })
+        else startAgain(problem)
+        return
       case 'invalid':
         setLookup(false)
         if (inReview) onInvalid(problem)
