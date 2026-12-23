@@ -21,6 +21,7 @@ import { idempotentTx, type IdempotencyScope } from '#modules/platform/idempoten
 import { sendJob } from '#modules/platform/jobs'
 import { withTx } from '#modules/platform/tx'
 import { lockShipmentChain } from '#modules/orders/actions/book_courier_shipment'
+import { recordCourierStep } from '#modules/orders/actions/record_courier_step'
 import {
   endShopOrderForCustomer,
   tellCancellationDeclined,
@@ -413,6 +414,14 @@ export async function resolveCourierBooking<T>(
           updated_at: trx.raw('now()'),
         })
       await shipmentEvent(trx, shipment, command.outcome, context.actor)
+      if (command.outcome === 'booked') {
+        await recordCourierStep(trx, {
+          shopOrderId: shopOrder.id,
+          event: 'booked',
+          data: { from: 'needs_reconciliation', to: 'booked' },
+          actor: context.actor,
+        })
+      }
       changes.external_shipment_id = command.externalShipmentId
     } else {
       if (shipment.status !== 'booked' || !shipment.cancel_requested_at) {

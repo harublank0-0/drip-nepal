@@ -16,7 +16,7 @@
  * - `orderProgress`: the four steps of the bar above a package, and how far it
  *   has got (T-UI-068).
  * - `stillArriving`, `cashStillDue`: whether a package still says when it
- *   comes, and still asks for its cash.
+ *   comes, and still asks for its cash; the order-complete page asks them too.
  * - `eventKeyOf`: the label of a customer-visible `order_events` row, by its
  *   `type` (04a §11.4). A type with no label of its own is `other`, so a row a
  *   later part writes still shows, with a general line.
@@ -90,7 +90,10 @@ export const EVENT_KEYS = {
   'shop_order.rejected': 'shop_order_rejected',
   'shop_order.cancelled': 'shop_order_cancelled',
   'shipment.packed': 'shipment_packed',
+  // `booked` and `out_for_delivery` are a courier's parcel only (04a §11.4).
+  'shipment.booked': 'shipment_booked',
   'shipment.shipped': 'shipment_shipped',
+  'shipment.out_for_delivery': 'shipment_out_for_delivery',
   'shipment.tracking_updated': 'shipment_tracking_updated',
   'shipment.delivered': 'shipment_delivered',
   'shipment.delivery_failed': 'shipment_delivery_failed',

@@ -25,6 +25,7 @@ import {
   type CourierParcelDetail,
 } from '#modules/logistics/actions/courier_calls'
 import { tellCancellationDeclined } from '#modules/orders/actions/end_for_customer'
+import { recordCourierStep, type CourierStep } from '#modules/orders/actions/record_courier_step'
 import { remindCodOutcome } from '#modules/orders/actions/remind_cod_outcome'
 import { COURIER_SHIPMENT, MAX_DELIVERY_ATTEMPTS } from '#modules/orders/domain/shipment_machine'
 import type { ShipmentStatus } from '#modules/orders/domain/shipment_status'
@@ -42,16 +43,19 @@ import type { ShipmentRow } from '#modules/orders/queries'
  *
  * Each reading ends `applied`, `ignored` or `held`. A held reading (a status
  * the machine refuses, an unknown label, a terminal shop order, a COD already
- * collected, a delivery the return check could not confirm) raises an admin
- * alert and stops the replay for that shipment until staff resolve it.
+ * collected) raises an admin alert and stops the replay for that shipment
+ * until staff resolve it.
  *
  * Before a courier `delivered` is applied, the parcel's detail is read
  * outside the transaction: NCM ends a returned parcel as `Delivered` too, so
  * a detail that reports a return to the vendor, or a history with a return
  * stage, makes the reading the end of a return instead (`returning` and a
  * vendor notice to record `returned_to_origin`). When the detail cannot be
- * read the reading stays open and the job retries; after its retries it is
- * held (`return_check_failed`).
+ * read the reading stays open and the job retries; after its retries the
+ * reading is `failed` (`return_check_failed`) with one alert, and the sweeper
+ * sends the job again until the detail can be read. It is not held: closing a
+ * held reading moves no parcel, so the delivery would never be recorded. Those
+ * later runs ask the courier once each and alert no more.
  *
  * A pickup consumes the reserved stock (docs/05 §5.6) and clears an open
  * cancellation request with an alert: the parcel has left. Customer and
@@ -71,7 +75,15 @@ class StockConsumptionFailed extends Error {
   }
 }
 
-type Reading = { id: string; event_key: string; raw_status: string; occurred_at: Date | null }
+type Reading = {
+  id: string
+  event_key: string
+  raw_status: string
+  occurred_at: Date | null
+  error: string | null
+}
+
+const RETURN_CHECK_FAILED = 'return_check_failed'
 
 export async function processCourierEventJob(
   payload: JobPayloads['orders.process_courier_event'],
@@ -291,9 +303,18 @@ async function replay(
     }
     if (statuses.includes('delivered')) {
       if (detail === null || detail === 'unavailable') {
-        if (lastTry) return hold(reading, 'return_check_failed')
         await flush()
-        return 'detail_unavailable'
+        const alerted = reading.error === RETURN_CHECK_FAILED
+        if (!lastTry && !alerted) return 'detail_unavailable'
+        await setEventOutcome(trx, reading.id, { status: 'failed', error: RETURN_CHECK_FAILED })
+        if (!alerted) {
+          raiseAlert(
+            'courier.return_check_failed',
+            { shipment_id: shipmentId, courier_event_id: reading.id },
+            trx
+          )
+        }
+        return RETURN_CHECK_FAILED
       }
       const returned =
         detail.returnedToVendor === true ||
@@ -388,6 +409,21 @@ const CUSTOMER_STEPS: ReadonlySet<ShipmentStatus> = new Set([
   'returning',
 ])
 
+// The members of the step's timeline row beside `from` and `to` (04a §11.4), as the shop's own steps.
+function stepData(to: ShipmentStatus, parcel: ShipmentRow) {
+  if (to === 'shipped') {
+    return {
+      courier_name: parcel.courier_name,
+      tracking_number: parcel.tracking_number,
+      tracking_url: parcel.tracking_url,
+    }
+  }
+  // The courier gives no reason, so it is `other`, as on the `shipment_events` row.
+  if (to === 'delivery_failed') return { reason: 'other', attempt: Number(parcel.attempt_count) }
+  if (to === 'out_for_delivery') return { attempt: Number(parcel.attempt_count) }
+  return {}
+}
+
 async function applyStatus(
   trx: TransactionClientContract,
   current: ShipmentRow,
@@ -477,6 +513,14 @@ async function applyStatus(
   // manual"; R1-S part 6d-iii), counted once with the row it is about: a repeated update adds
   // no row. The run sends one email, for its last step.
   const row = inserted.rows[0] as { id: string } | undefined
-  if (row && CUSTOMER_STEPS.has(to)) steps.push(row.id)
+  if (row) {
+    if (CUSTOMER_STEPS.has(to)) steps.push(row.id)
+    await recordCourierStep(trx, {
+      shopOrderId: current.shop_order_id,
+      event: to as CourierStep,
+      data: { from: current.status, to, ...stepData(to, updated) },
+      actor: 'provider',
+    })
+  }
   return updated
 }
