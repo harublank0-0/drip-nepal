@@ -53,6 +53,11 @@ A running record of the audit of the whole code base that began on 2026-12-23: w
 | EA-32 | P3       | orders                | The poll said nothing of a suspended account's refused key, and repeated a lost parcel  | Fixed    |
 | EA-33 | P4       | frontend              | The new-version notice flashed on leaving, and the cart's dialog showed an old message  | Fixed    |
 | EA-34 | P2       | tests                 | Rules registered in docs/10 had no test: permissions, tenancy, contract, order records  | Fixed    |
+| EA-35 | P2       | operations (docs)     | The list of production variables left out ones that boot or the courier needs           | Fixed    |
+| EA-36 | P2       | logistics             | Staging refused Nepal Can Move's demo accounts, so no parcel could be rehearsed there   | Fixed    |
+| EA-37 | P3       | orders                | EA-02's alert would fire for ordinary parcels that wait for their pickup                | Fixed    |
+| EA-38 | P3       | logistics             | One odd or repeated value in the courier's branch list stopped the whole sync           | Fixed    |
+| EA-39 | P4       | tests                 | One check of another shop's IDs could not fail                                          | Fixed    |
 
 No P0 has been found. The one P1 is EA-25.
 
@@ -72,7 +77,7 @@ No P0 has been found. The one P1 is EA-25.
 - **Reproduction:** script the courier to answer 401, to time out, and to leave a parcel out: no alert, no change of the account.
 - **Resolution:** a 401 makes the account `invalid` with one alert; another failure is tried again by the queue and raises an alert after the last try; a parcel left out raises an alert. The other accounts are read all the same. [05 §6.3](../05-order-payment-and-inventory-lifecycles.md#63-shipment-fulfillment), [11 §9.7](../11-deployment-and-operations.md#97-alert-rules).
 - **Tests:** three cases of `T-FUL-113` in `tests/functional/logistics/courier_jobs.spec.ts`.
-- **Remaining risk:** `courier.poll_unanswered` repeats every 30 minutes until someone settles the parcel. If that is too loud in practice, group it in the log tool.
+- **Remaining risk:** `courier.poll_unanswered` repeats every 30 minutes until someone settles the parcel. If that is too loud in practice, group it in the log tool. It was also too eager, see [EA-37](#ea-37-a-parcel-that-waits-for-its-pickup).
 
 ### EA-03 A part that does not load costs that part
 
@@ -243,13 +248,50 @@ No P0 has been found. The one P1 is EA-25.
 - **Can they fail:** a rule was broken on purpose for each of them, a permission, a guard, a CHECK, an index, a field of the contract, and the test failed. Not tried one by one: `T-ORD-107` and `T-SHOP-102`.
 - **Left:** `T-SHOP-103` waits for `inviteMember`. `T-ARCH-027`, `T-ARCH-032` and some `T-UI-*` are registered without a test of that name.
 
+### EA-35 Every variable of a deployment
+
+- **Files:** `docs/11-deployment-and-operations.md` §5.7, `.env.production.example`, `tests/unit/start/deployed_env.spec.ts` (new).
+- **Root cause:** the table was kept by hand. The courier's variables (M6), `LIMITER_STORE` and `DRIVE_DISK` never got a row, and the S3 variables stayed "unset" for `release` after boot began to ask every process for them. EA-27 was one more case of the same table.
+- **Effect:** a first deploy by the table stops at boot. After the operator has added what boot names, `COURIER_NCM_PRODUCTION_URL` is still missing, and nothing says so: every courier account stays `pending`.
+- **Resolution:** the rows, the values for each process, and the courier's lines in the example file. The release step gets placeholder S3 credentials, since it reads no object.
+- **Tests:** `T-OPS-034` reads the needed names from the schema and the policy, so the next variable cannot be forgotten. It failed with 11 gaps before.
+
+### EA-36 The demo courier on staging
+
+- **Files:** `app/modules/logistics/domain/logistics_environment.ts` (`environmentServes`), `queries.ts`, `delivery_fee.ts`, `actions/courier_accounts.ts`, `jobs/sync_branches.ts`, `app/modules/orders/actions/book_courier_shipment.ts`.
+- **Root cause:** four places asked `app.inProduction`, which is `NODE_ENV`, and staging runs `NODE_ENV=production`. [03 §11.6](../03-system-architecture.md#116-sandbox-and-production-configuration) gives staging the demo host. The tests set only `inProduction`, so staging was never tried.
+- **Effect:** on staging a demo account was refused, and the only account accepted there books real parcels.
+- **Resolution:** one rule, by `APP_ENV`.
+- **Tests:** `T-SHOP-115`, `T-FUL-006`, `T-CHK-012` and `T-SHOP-114`, each on staging and in production; the staging half failed before.
+- **Remaining risk:** staging still accepts a `production` account. Without `COURIER_NCM_PRODUCTION_URL`, which staging leaves unset, no call can be made with it.
+
+### EA-37 A parcel that waits for its pickup
+
+- **Files:** `app/modules/orders/jobs/courier_schedules.ts`.
+- **Root cause:** EA-02 took every parcel missing from the courier's answer for a lost one. Nepal Can Move is reported to leave out the parcels at "Sent for Pickup", the state of every new booking.
+- **Resolution:** a parcel still `booked` counts only when it was booked more than 3 days ago [Assumption].
+- **Tests:** `T-FUL-113`: none at 71 hours, one at 73; one at once for a parcel on its way.
+- **Remaining risk:** the report is not confirmed [Verify-external VX-16]. The first live parcel shows it.
+
+### EA-38 The branch list
+
+- **Files:** `app/modules/logistics/providers/ncm.ts`, `app/modules/logistics/jobs/sync_branches.ts`.
+- **Root cause:** the adapter passed the texts on as they came, and the sync writes the whole list or nothing. An empty code, a text over its limit, two branches with one code, or a new branch with the code of a closed one broke a CHECK or a unique key.
+- **Effect:** no branch list, and so no booking and no courier rate, until someone found the row. Nepal Can Move's list has about 650 branches and has not been synced for real yet.
+- **Tests:** `T-FUL-109` and `T-SHOP-114`; both failed before.
+
+### EA-39 A check that could not fail
+
+- **What:** `T-SEC-001` sends another shop's IDs to every seller route and expects 404. A new control sends the shop's own IDs and expects anything else. It found one row, the view of a chat photo, whose photo had never been sent and so was 404 for its own shop too. The row now names a sent photo and passes. `T-SEC-049` had covered the same rule for photos.
+
 ## 3. Work list
 
 No finding of §2 is open. What has not been read or decided yet:
 
-- **Not read yet:** parts of the chat components, and the query plans on a full database.
+- **Query plans (2026-12-24):** measured on a throwaway database with 200,000 orders, 174,000 parcels, 120,000 variants, 600,000 stock movements and 32,000 listed products, with `auto_explain` over the real pages and jobs. Every seller page answered in under 50 ms and every storefront page in under 100 ms; the slowest statement took 49 ms (a search in 30,000 products of one shop). No index is missing.
+- **Small, left as they are:** `pickupAddressReferenced` reads `shipments` without an index (5 ms on 174,000 rows, only when a pickup address is edited); nothing in CI runs `caddy validate` on `docker/Caddyfile` (`T-OPS-033` reads its text, and it was tried by hand); the key of a lost stock adjustment is kept while the page shows the old number, also when a sale took exactly what the adjustment added.
 - **Answered:** CI runs `object_storage_s3.spec.ts`. `SENTRY_DSN` stays optional until its adapter is built ([09 §6.2](../09-code-structure-and-engineering-standards.md)).
-- **Before launch:** book one parcel on NCM's demo host through the application (EA-25); the `trusted_proxies` block for Cloudflare of [11 §4.5](../11-deployment-and-operations.md) is not in `docker/Caddyfile` yet (`T-OPS-006`); a database made before the audit needs `node ace jobs:install` once.
+- **Before launch:** book one parcel on NCM's demo host through the application (EA-25), which staging can now do (EA-36), and look at the first sync of the live branch list (EA-38); the `trusted_proxies` block for Cloudflare of [11 §4.5](../11-deployment-and-operations.md) is not in `docker/Caddyfile` yet (`T-OPS-006`); a database made before the audit needs `node ace jobs:install` once.
 - **For the product owner:** [OD-62](../risks-and-open-decisions.md) (a password set by a stranger before the owner of the email confirms it) should be decided before other vendors join.
 
 ## 4. Checks after each cycle
@@ -257,6 +299,8 @@ No finding of §2 is open. What has not been read or decided yet:
 | Cycle | Date       | Result                                                                                         |
 | ----- | ---------- | ---------------------------------------------------------------------------------------------- |
 | 1     | 2026-12-23 | Whole test suite: 0 failed; types, lint, module rules, API document, build and page sizes pass |
+| 2     | 2026-12-23 | 6,614 tests, 1 failed: `T-SEC-036` on the home page, fixed in cycle 3; everything else passes  |
+| 3     | 2026-12-23 | 6,689 tests, 0 failed; everything else passes, the largest storefront page is 215 KB of 250 KB |
 
 ## 5. How to resume
 
