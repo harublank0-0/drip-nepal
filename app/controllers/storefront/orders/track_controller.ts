@@ -43,11 +43,11 @@ import { trackedOrderJson } from '#transformers/orders/tracked_order_transformer
  *   order is read, so the answer is the same for a guest's order, an account's
  *   and a number that is no order. A listed number that `trackedOrder` does not
  *   find gets it too; nothing does that today, since an order is never deleted and
- *   `orders_guard` keeps its account as it was placed. One exception: a partial reload of the tracking page
- *   (`X-Inertia-Partial-Component`, the read of `chat` after a chat window) is
- *   still the 404 page, which the client drops, so a background read never puts
- *   the form in the page's place. A number of the wrong shape never reaches this
- *   controller: the route's pattern answers 404 for it.
+ *   `orders_guard` keeps its account as it was placed. One exception: a partial
+ *   reload of the tracking page (`X-Inertia-Partial-Component`, the read of `chat`
+ *   after a chat window) is still the 404 page, which the client drops, so a
+ *   background read never puts the form in the page's place. A number of the wrong
+ *   shape never reaches this controller: the route's pattern answers 404 for it.
  *   `order`: the order's snapshots, shipment and timeline (`trackedOrderJson`),
  *   never the recipient's name, street, phone or email; `shops_active`
  *   (`shopsActiveJson`), whether each package's shop takes chats, by the shop's slug, for
