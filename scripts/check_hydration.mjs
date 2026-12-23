@@ -2,10 +2,10 @@
 // renders its server-rendered pages without `X-Inertia`, and React hydrates
 // them in a browser with no error or warning.
 //
-//   node scripts/check_hydration.mjs [--base <url>]
+//   node scripts/check_hydration.mjs [--base <url>] [--storefront]
 //
-// The page is the 404 page of an unknown URL, the one server-rendered page a
-// production build serves before M1. For each theme (no cookie, `dark`, and
+// Without `--storefront` the page is the 404 page of an unknown URL, which
+// needs no database, so it runs against the bare image. For each theme (no cookie, `dark`, and
 // `system` under a light and a dark colour scheme) it checks:
 // 1. the HTML answer: status 404, the page object as a JSON data block,
 //    `#app` already holding the rendered page, and for `system` the inline
@@ -19,13 +19,34 @@
 //    <html>, and the chrome colour of the theme-color tags.
 // CI runs it against the production image (scripts/check_image.sh) after
 // installing Chromium (`pnpm exec playwright install chromium`).
+//
+// With `--storefront` it opens the pages a shopper meets, which need a database
+// with a catalogue: the home page, a listing, a search, the first product the
+// home page links to, the cart, the order lookup and the sign-in pages. Each is
+// opened once, by a browser with another time zone and language than the
+// server's, since a date or a number written in the browser's own way is what
+// makes the two disagree (docs/09 §13.8 rule 2), and must pass the browser
+// checks of 2. CI runs it on the build that Lighthouse measures.
 import { parseArgs } from 'node:util'
 import { chromium } from 'playwright'
 
 const { values: args } = parseArgs({
-  options: { base: { type: 'string', default: 'http://127.0.0.1:3399' } },
+  options: {
+    base: { type: 'string', default: 'http://127.0.0.1:3399' },
+    storefront: { type: 'boolean', default: false },
+  },
 })
 const url = new URL('/t-arch-002-no-such-page', args.base).href
+const STOREFRONT = [
+  '/',
+  '/men',
+  '/search?q=shirt',
+  '/cart',
+  '/track',
+  '/login',
+  '/signup',
+  '/forgot-password',
+]
 // THEME_COLORS of shared/ui/theme.ts, which T-UI-001 ties to the root view and
 // T-UI-003 ties to this copy and to the `--background` tokens.
 const COLORS = { light: '#ffffff', dark: '#121212' }
@@ -66,45 +87,65 @@ function unexpectedViolations(violations) {
 
 const problems = []
 
-// 1. The server's answer, as any client without JavaScript gets it.
-const response = await fetch(url, { headers: { Accept: 'text/html' } })
-const html = await response.text()
-if (response.status !== 404) problems.push(`${url} answered ${response.status}, not 404`)
-if (response.headers.get('x-inertia')) problems.push('the HTML answer carries X-Inertia')
-if (!/<script data-page="app" type="application\/json">/.test(html)) {
-  problems.push('the page object is not a JSON data block')
-}
-if (!/<div(?=[^>]*\bid="app")(?=[^>]*\bdata-server-rendered="true")[^>]*>\s*<[a-z]/i.test(html)) {
-  problems.push('#app is empty: the server did not render the page')
+// The storefront's pages as cases of the browser check, the first product of the home page among them.
+async function storefrontCases() {
+  const home = await fetch(new URL('/', args.base), { headers: { Accept: 'text/html' } })
+  const product = /href="(\/p\/[^"?#]+)"/.exec(await home.text())?.[1]
+  if (!product) problems.push('the home page links to no product: is the catalogue there?')
+  return [...STOREFRONT, ...(product ? [product] : [])].map((path) => ({
+    label: path,
+    page: new URL(path, args.base).href,
+    cookie: null,
+    scheme: 'light',
+    expected: 'light',
+    options: { timezoneId: 'America/New_York', locale: 'ne-NP' },
+  }))
 }
 
-// The nonce (docs/07 §7.3): the `system` page's inline theme script carries
-// the nonce of both CSP headers, which every answer has, this unknown URL's
-// included (docs/07 note 35). Browsers hide a nonce from the DOM, so the raw
-// HTML is read.
-const nonceOf = (policy) => /'nonce-([^']+)'/.exec(policy ?? '')?.[1]
-const system = await fetch(url, { headers: { Accept: 'text/html', Cookie: 'dn_theme=system' } })
-const systemHtml = await system.text()
-const scriptNonce = /<script nonce="([^"]*)">document\.documentElement/.exec(systemHtml)?.[1]
-const enforcedNonce = nonceOf(system.headers.get('content-security-policy'))
-const reportOnlyNonce = nonceOf(system.headers.get('content-security-policy-report-only'))
-if (!enforcedNonce) problems.push('the system page has no Content-Security-Policy nonce')
-if (!reportOnlyNonce) {
-  problems.push('the system page has no Content-Security-Policy-Report-Only nonce')
-}
-if (!scriptNonce || scriptNonce !== enforcedNonce || scriptNonce !== reportOnlyNonce) {
-  problems.push(
-    `the theme script's nonce "${scriptNonce ?? '(none)'}" differs from the CSP headers' "${enforcedNonce}" and "${reportOnlyNonce}"`
-  )
+if (!args.storefront) await checkAnswer()
+
+// 1. The server's answer, as any client without JavaScript gets it.
+async function checkAnswer() {
+  const response = await fetch(url, { headers: { Accept: 'text/html' } })
+  const html = await response.text()
+  if (response.status !== 404) problems.push(`${url} answered ${response.status}, not 404`)
+  if (response.headers.get('x-inertia')) problems.push('the HTML answer carries X-Inertia')
+  if (!/<script data-page="app" type="application\/json">/.test(html)) {
+    problems.push('the page object is not a JSON data block')
+  }
+  if (!/<div(?=[^>]*\bid="app")(?=[^>]*\bdata-server-rendered="true")[^>]*>\s*<[a-z]/i.test(html)) {
+    problems.push('#app is empty: the server did not render the page')
+  }
+
+  // The nonce (docs/07 §7.3): the `system` page's inline theme script carries
+  // the nonce of both CSP headers, which every answer has, this unknown URL's
+  // included (docs/07 note 35). Browsers hide a nonce from the DOM, so the raw
+  // HTML is read.
+  const nonceOf = (policy) => /'nonce-([^']+)'/.exec(policy ?? '')?.[1]
+  const system = await fetch(url, { headers: { Accept: 'text/html', Cookie: 'dn_theme=system' } })
+  const systemHtml = await system.text()
+  const scriptNonce = /<script nonce="([^"]*)">document\.documentElement/.exec(systemHtml)?.[1]
+  const enforcedNonce = nonceOf(system.headers.get('content-security-policy'))
+  const reportOnlyNonce = nonceOf(system.headers.get('content-security-policy-report-only'))
+  if (!enforcedNonce) problems.push('the system page has no Content-Security-Policy nonce')
+  if (!reportOnlyNonce) {
+    problems.push('the system page has no Content-Security-Policy-Report-Only nonce')
+  }
+  if (!scriptNonce || scriptNonce !== enforcedNonce || scriptNonce !== reportOnlyNonce) {
+    problems.push(
+      `the theme script's nonce "${scriptNonce ?? '(none)'}" differs from the CSP headers' "${enforcedNonce}" and "${reportOnlyNonce}"`
+    )
+  }
 }
 
 // 2. Hydration in a browser. Both CSP headers apply. A violation of either
 //    fires `securitypolicyviolation`, which the check collects: Chromium logs
 //    a report-only violation at console level `info` only.
+const cases = args.storefront ? await storefrontCases() : CASES
 const browser = await chromium.launch()
 try {
-  for (const { label, cookie, scheme, expected } of CASES) {
-    const context = await browser.newContext({ colorScheme: scheme })
+  for (const { label, page: address = url, cookie, scheme, expected, options } of cases) {
+    const context = await browser.newContext({ colorScheme: scheme, ...options })
     if (cookie) await context.addCookies([{ name: 'dn_theme', value: cookie, url }])
     const page = await context.newPage()
     // Counts the nodes removed from #app from the first byte of the document:
@@ -135,7 +176,10 @@ try {
       }
     })
     page.on('pageerror', (error) => messages.push(`page error: ${error.message}`))
-    await page.goto(url, { waitUntil: 'load' })
+    const answer = await page.goto(address, { waitUntil: 'load' })
+    if (args.storefront && !answer?.ok()) {
+      problems.push(`${label}: answered ${answer?.status() ?? 'nothing'}`)
+    }
     const hydrated = await page
       .waitForFunction(
         () =>
@@ -187,5 +231,7 @@ if (problems.length > 0) {
   process.exit(1)
 }
 process.stdout.write(
-  `T-ARCH-002: ${url} is server-rendered and hydrates with no error in ${CASES.length} theme cases\n`
+  args.storefront
+    ? `T-ARCH-002: ${cases.length} storefront pages hydrate with no error\n`
+    : `T-ARCH-002: ${url} is server-rendered and hydrates with no error in ${CASES.length} theme cases\n`
 )

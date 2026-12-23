@@ -340,7 +340,8 @@ jobs:
 
   # docs/10 §5.1 Reports: T-PERF-003, Lighthouse on the storefront pages of a
   # production build (docs/08 §10.1, docs/11 §12.3), report only. The job
-  # fails when a page cannot be measured, never on a budget, and it is not a
+  # fails when a page cannot be measured or does not hydrate (T-ARCH-002),
+  # never on a budget, and it is not a
   # required check (docs/10 §5.4); the table is in the job summary and the
   # reports are an artifact. The perf suite rebuilds the test database and
   # commits a stand-in for the launch catalogue, with its photos in SeaweedFS;
@@ -418,6 +419,12 @@ jobs:
           mkdir -p tmp
           (cd build && nohup node bin/server.js > ../tmp/server.log 2>&1 &)
           curl -sf -o /dev/null --retry 60 --retry-delay 1 --retry-connrefused http://localhost:3333/health/ready
+      # The Image job opens the 404 page only, since the image has no database there.
+      # This one fails the job: a page that React paints again is a defect, not a figure.
+      - name: Chromium for the hydration check
+        run: pnpm exec playwright install --with-deps chromium
+      - name: T-ARCH-002 the storefront pages hydrate
+        run: node scripts/check_hydration.mjs --base http://localhost:3333 --storefront
       - name: T-PERF-003 Lighthouse (report only)
         run: node scripts/run_lighthouse.mjs --base http://localhost:3333 --out tmp/lighthouse
       - name: Lighthouse reports
