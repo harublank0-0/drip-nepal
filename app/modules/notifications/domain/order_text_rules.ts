@@ -44,11 +44,15 @@ export function shipmentTextOf(
 }
 
 /*
- * Whether the parcel's `shipments.status` still bears the text out. A failed
- * attempt whose parcel is on its way back is not offered another try.
+ * Whether the parcel still bears the text out, by its `shipments.status`. A
+ * failed attempt is not offered another try when the parcel is on its way back,
+ * or when it has had the most attempts allowed (05 §6.3).
  */
-export function parcelTextStillTrue(template: ParcelTextTemplate, shipmentStatus: string) {
+export function parcelTextStillTrue(
+  template: ParcelTextTemplate,
+  parcel: { shipmentStatus: string; attemptsLeft: boolean }
+) {
   return template === SHIPPED_TEXT_TEMPLATE
-    ? shipmentStatus === 'shipped' || shipmentStatus === 'out_for_delivery'
-    : shipmentStatus === 'delivery_failed'
+    ? parcel.shipmentStatus === 'shipped' || parcel.shipmentStatus === 'out_for_delivery'
+    : parcel.shipmentStatus === 'delivery_failed' && parcel.attemptsLeft
 }

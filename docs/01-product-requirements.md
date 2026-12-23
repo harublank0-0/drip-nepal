@@ -1386,7 +1386,7 @@ R1-S before its public launch (AC 1 to 4, 6 and 7), R2 (AC 5) · **Should** · J
 
   > DripNepal: your parcel is on its way (order DN-4K7Q2M9). Keep Rs 3,600 ready in cash. Track it: https://\<domain\>/track/DN-4K7Q2M9
 
-- AC-FR-NOT-004-7: The "delivery failed" text goes out for each failed attempt that is recorded as one. Today the shop records them, for a parcel it ships itself. Nepal Can Move reports none, so its parcels have no such text ([05 §6.3](05-order-payment-and-inventory-lifecycles.md#63-shipment-fulfillment) "Two steps from one return reading"). The shop or support arranges another try, as the email says, so the text sends the customer to the tracking page, which must show how to reach them ([11 §10.20](11-deployment-and-operations.md#1020-order-texts-by-sms)):
+- AC-FR-NOT-004-7: The "delivery failed" text goes out for each failed attempt that is recorded as one. Today the shop records them, for a parcel it ships itself. Nepal Can Move reports none, so its parcels have no such text ([05 §6.3](05-order-payment-and-inventory-lifecycles.md#63-shipment-fulfillment) "Two steps from one return reading"). The shop or support arranges another try, as the email says, so the text sends the customer to the tracking page, which must show how to reach them ([11 §10.20](11-deployment-and-operations.md#1020-order-texts-by-sms)). After the last attempt allowed [Assumption A-47] there is no other try to arrange, and no text; the email goes. The text:
 
   > DripNepal: the courier could not deliver your parcel (order DN-4K7Q2M9). To arrange another try, open https://\<domain\>/track/DN-4K7Q2M9
 

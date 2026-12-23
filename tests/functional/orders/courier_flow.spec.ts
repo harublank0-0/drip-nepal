@@ -1396,7 +1396,7 @@ test.group("T-NOT-010 the texts of a courier's steps", (group) => {
     assert.lengthOf(await parcelTextRows(), 1)
   })
 
-  test("T-NOT-012 a courier's return to origin sends no text about another try", async ({
+  test("T-NOT-010 a courier's return to origin gives no text about another try, and drops the pickup's text still waiting [T-NOT-012]", async ({
     assert,
   }) => {
     await setSetting('order_sms_enabled', true)

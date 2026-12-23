@@ -606,11 +606,7 @@ async function dispatchShipmentText(
   return queueText(
     trx,
     { dedupeKey, template, userId: parcel.customerUserId, phoneE164: parcel.phoneE164 },
-    {
-      event: payload.event,
-      order_id: parcel.orderId,
-      shipment_event_id: parcel.shipmentEventId,
-    },
+    { event: payload.event, shipment_event_id: parcel.shipmentEventId },
     parcel.shipmentEventId,
     payload.request_id
   )

@@ -295,16 +295,16 @@ export type SendEmail = NotificationEvent & { delivery_id: string }
 /*
  * The event a text was dispatched for: the order's placement, or a parcel's
  * step, whose `shipment_event_id` names the `shipment_events` row. A job with
- * none is the order's text.
+ * none is the order's text. A parcel's job names no order on purpose: a worker
+ * of the release before, which knows the order's text alone, would send that
+ * one for it; without `order_id` its job fails and is tried again.
  */
-export type TextEvent =
-  | OrderPlaced
-  | { event: 'shipment.updated'; order_id: string; shipment_event_id: string }
+export type TextEvent = OrderPlaced | { event: 'shipment.updated'; shipment_event_id: string }
 
 /*
  * One text to send (docs/04a §14.3): its `notification_deliveries` row and the
  * event it was dispatched for. IDs only: the number and the words are read from
- * the order when `notifications.send_sms` runs.
+ * the order or the parcel when `notifications.send_sms` runs.
  */
 export type SendSms = { delivery_id: string } & TextEvent
 

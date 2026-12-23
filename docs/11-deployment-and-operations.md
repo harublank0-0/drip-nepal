@@ -2355,7 +2355,7 @@ SELECT id, shop_id, held_at, last_message_at FROM conversations
 
 ### 10.20 Order texts by SMS
 
-The worker texts the phone number of an order's delivery address through Nest SMS (01 FR-NOT-004): when the order is placed, one text for the order; when a parcel leaves, one for the parcel; and when the shop records a failed delivery, one for each failed attempt. Each has the order's number and the link to the tracking page, and the first two the cash to pay. None is ever repeated ([05 §8.14](05-order-payment-and-inventory-lifecycles.md#814-email-outage)). A parcel booked with Nepal Can Move has no text of a failed delivery, and that is not a fault: NCM reports no failed attempt, only the return ([05 §6.3](05-order-payment-and-inventory-lifecycles.md#63-shipment-fulfillment)). No order, page or email waits for it, so with texts off or failing the shop works as before.
+The worker texts the phone number of an order's delivery address through Nest SMS (01 FR-NOT-004): when the order is placed, one text for the order; when a parcel leaves, one for the parcel; and when the shop records a failed delivery, one for each failed attempt. Each has the order's number and the link to the tracking page, and the first two the cash to pay, the second only while cash is due. None is ever repeated ([05 §8.14](05-order-payment-and-inventory-lifecycles.md#814-email-outage)). A parcel booked with Nepal Can Move has no text of a failed delivery, and that is not a fault: NCM reports no failed attempt, only the return ([05 §6.3](05-order-payment-and-inventory-lifecycles.md#63-shipment-fulfillment)). No order, page or email waits for it, so with texts off or failing the shop works as before.
 
 **Before texts are first turned on,** all of these:
 
@@ -2363,7 +2363,8 @@ The worker texts the phone number of an order's delivery address through Nest SM
 2. The release that runs has the tracking page that takes the number from the text's link (order SMS part 2, built 2026-12-23, [12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s)). With an older one, whoever opens the link in a browser that did not place the order gets a "not found" page.
 3. The processor register and the privacy notice name Nest SMS ([07 §5.8](07-security-threat-model-and-permissions.md#58-analytics-and-third-party-processors)).
 4. The tracking page offers a way to reach the shop, because the text of a failed delivery sends the customer there to arrange another try. Either chat is on (`chat_enabled`, proposed), or the support contact is set (`SUPPORT_EMAIL` or `SUPPORT_PHONE` of `web`); with neither, the page shows no contact at all. If chat is the only way, set the contact before turning chat off.
-5. One real text has arrived on a phone of the team, with the product owner's agreement.
+5. The site's address (`APP_URL`) has at most 40 characters, `https://` included. With a longer one a text can pass 160 characters and cost two; nothing checks this at start.
+6. One real text has arrived on a phone of the team, with the product owner's agreement.
 
 **Turning texts on or off.** `updatePlatformSetting` is the way once the settings page is built (FR-ADM-011). Until then it is a statement through `psql-migrator` (rule 2 of "Running SQL in production", §10.1), with the audit row written by hand:
 
@@ -2379,6 +2380,8 @@ COMMIT;
 ```
 
 It takes effect with the next job, without a restart. Off (`false`) also stops the texts already queued: their rows end `failed`, `sms_off`. On never texts about old orders or old steps of a parcel, since no text goes out more than 2 hours after the order was placed or the step recorded [Assumption A-80]. The number of texts in 24 hours, `order_sms_per_day` (300, from 1 to 5000), is changed in the same way.
+
+**Going back to an older release** (§5.8) with texts on: turn them off first. A worker from before the texts of a parcel fails the jobs of those texts, which then become dead letters; it never sends a wrong text for them ([03 §9](03-system-architecture.md#9-asynchronous-work)).
 
 **What happened to the texts.** As `dripnepal_readonly`:
 

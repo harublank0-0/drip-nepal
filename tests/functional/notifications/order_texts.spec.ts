@@ -9,12 +9,14 @@ import { resetDeliveryFeeCache } from '#modules/logistics/delivery_fee'
 import { dispatchNotification } from '#modules/notifications/jobs/dispatch'
 import { sendEmail } from '#modules/notifications/jobs/send_email'
 import { sendSms } from '#modules/notifications/jobs/send_sms'
+import { orderText } from '#modules/orders/queries'
 import { encryptField } from '#modules/platform/crypto/field_encrypter'
 import { keyedHash } from '#modules/platform/crypto/keyed_hash'
 import type { JobEnvelope, JobPayloads } from '#modules/platform/jobs'
 import { SmsSender } from '#modules/platform/ports/sms_sender'
 import { resetCheckoutStatusCache } from '#modules/platform/settings'
 import { formatNPR } from '#shared/format/money'
+import { MAX_DELIVERY_ATTEMPTS } from '#shared/orders/fulfillment_events'
 import { world } from '#tests/support/catalog'
 import {
   PHONE,
@@ -103,7 +105,9 @@ async function orderIdOf(number: string) {
 
 async function textJobs(orderId: string) {
   const jobs = await queued<Send>('notifications.send_sms')
-  return jobs.map((job) => job.data).filter((data) => data.order_id === orderId)
+  return jobs
+    .map((job) => job.data)
+    .filter((data) => data.event === 'order.placed' && data.order_id === orderId)
 }
 
 async function emailsGo(orderId: string) {
@@ -783,7 +787,6 @@ test.group('T-NOT-010 the texts of a parcel', (group) => {
     assert.deepEqual(send, {
       delivery_id: rows[0].id,
       event: 'shipment.updated',
-      order_id: parcel.orderId,
       shipment_event_id: event.shipment_event_id,
       request_id: null,
       causation_id: event.shipment_event_id,
@@ -1058,6 +1061,20 @@ test.group('T-NOT-012 who is never texted about a parcel', (group) => {
       await refusedWith(assert, rowId, send, 'superseded')
     })
 
+  test('T-NOT-012 the last failed attempt allowed is not offered another try', async ({
+    assert,
+  }) => {
+    const { parcel } = await queuedParcelText('delivery_failed')
+    for (let attempt = 2; attempt < MAX_DELIVERY_ATTEMPTS; attempt++) {
+      await shopStep(parcel, 'reattempt')
+      await shopStep(parcel, 'delivery_failed', { failureReason: 'refused' })
+    }
+    await shopStep(parcel, 'reattempt')
+    const last = await dispatched(parcel, 'delivery_failed', { failureReason: 'refused' })
+    const send = await textJobOf(last.shipment_event_id)
+    await refusedWith(assert, send.delivery_id, send, 'superseded')
+  })
+
   test('T-NOT-012 the text of a parcel cancelled and booked again is not sent', async ({
     assert,
   }) => {
@@ -1182,6 +1199,15 @@ test.group('T-NOT-012 who is never texted about a parcel', (group) => {
       await earlierText({ status: 'sent', template: 'shipment.shipped.sms' })
     }
     await refusedWith(assert, rowId, job, 'number_limit')
+  })
+
+  test("T-NOT-011 a parcel's job names no order, so a worker that knows only the order's text fails instead of sending it", async ({
+    assert,
+  }) => {
+    const { send } = await queuedParcelText('shipped')
+    assert.notProperty(send, 'order_id')
+    // What that worker reads first: no order, not another one.
+    await assert.rejects(() => orderText((send as { order_id?: string }).order_id as string))
   })
 
   test('T-NOT-012 a row whose template does not fit its step is a bug, and nothing is sent', async ({

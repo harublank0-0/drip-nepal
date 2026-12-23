@@ -53,7 +53,7 @@ import {
  * The order's text is superseded when nothing of the order is coming, and is
  * late 2 hours after placement. A parcel's text (a job with a
  * `shipment_event_id`) is superseded when its shop order is cancelled or
- * rejected, or its shipment has moved past what the words say
+ * rejected, or its shipment no longer bears the words out
  * (`parcelTextStillTrue`), and is late 2 hours after the step was recorded.
  * The row's `template` says which words; one that does not fit the event is
  * a bug (`InvariantViolation`). A number takes fewer order texts in 24 hours
@@ -193,7 +193,7 @@ async function parcelSubject(
   return {
     template,
     phoneE164: parcel.phoneE164,
-    stillTrue: parcel.live && parcelTextStillTrue(template, parcel.shipmentStatus),
+    stillTrue: parcel.live && parcelTextStillTrue(template, parcel),
     since: parcel.recordedAt,
     perNumber: TEXTS_PER_NUMBER,
     words: () =>

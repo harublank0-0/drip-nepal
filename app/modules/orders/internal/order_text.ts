@@ -1,5 +1,6 @@
 import db from '@adonisjs/lucid/services/db'
 import type { QueryClientContract } from '@adonisjs/lucid/types/database'
+import { MAX_DELIVERY_ATTEMPTS } from '#modules/orders/domain/shipment_machine'
 import { decryptField } from '#modules/platform/crypto/field_decrypter'
 
 /*
@@ -67,8 +68,9 @@ export async function orderText(
  * The same for the text of a parcel's step, by its `shipment_events` row. The
  * parcel is the row's own shipment, so one cancelled and booked again never
  * answers for the old one. `recordedAt` is when we learned of the step
- * (`created_at`), not when it happened. `codDueMinor` is the cash still to pay
- * for this shop order, null once none is. `live` is false once that shop order
+ * (`created_at`), not when it happened. `attemptsLeft` is false once the parcel
+ * has had the most delivery attempts allowed. `codDueMinor` is the cash still to
+ * pay for this shop order, null once none is. `live` is false once that shop order
  * is cancelled or rejected. Null for a missing row.
  */
 export type ParcelText = {
@@ -79,7 +81,7 @@ export type ParcelText = {
   trackingCorrected: boolean
   recordedAt: Date
   shipmentStatus: string
-  orderId: string
+  attemptsLeft: boolean
   number: string
   customerUserId: string | null
   phoneE164: string | null
@@ -98,9 +100,9 @@ export async function parcelText(
     metadata: { tracking_corrected?: boolean } | null
     created_at: Date
     shipment_status: string
+    attempt_count: number
     shop_order_id: string
     shop_order_status: string
-    order_id: string
     number: string
     customer_user_id: string | null
     phone_enc: string | null
@@ -111,8 +113,8 @@ export async function parcelText(
     .join('orders as o', 'o.id', 'so.order_id')
     .where('e.id', shipmentEventId)
     .select('e.shipment_id', 'e.event', 'e.metadata', 'e.created_at')
-    .select('s.status as shipment_status', 'so.id as shop_order_id')
-    .select('so.status as shop_order_status', 'o.id as order_id', 'o.number', 'o.customer_user_id')
+    .select('s.status as shipment_status', 's.attempt_count', 'so.id as shop_order_id')
+    .select('so.status as shop_order_status', 'o.number', 'o.customer_user_id')
     .select(db.raw(`o.shipping_address ->> 'recipient_phone_enc' AS phone_enc`))
     .first()
   if (!row) return null
@@ -130,7 +132,7 @@ export async function parcelText(
     trackingCorrected: row.metadata?.tracking_corrected === true,
     recordedAt: row.created_at,
     shipmentStatus: row.shipment_status,
-    orderId: row.order_id,
+    attemptsLeft: Number(row.attempt_count) < MAX_DELIVERY_ATTEMPTS,
     number: row.number,
     customerUserId: row.customer_user_id,
     phoneE164: phoneOf(row.phone_enc),
