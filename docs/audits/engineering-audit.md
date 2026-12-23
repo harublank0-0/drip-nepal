@@ -66,7 +66,7 @@ A running record of the audit of the whole code base that began on 2026-12-23: w
 | EA-45 | P2       | catalog (seller)      | A stocked product without options could not be sold again after "Archive" and "Restore" | Fixed    |
 | EA-46 | P2       | catalog (pages)       | The product page listed delivery to zones the shop does not deliver to                  | Fixed    |
 | EA-47 | P2       | catalog (pages)       | The product page gave the fallback fee as the delivery fee                              | Fixed    |
-| EA-48 | P4       | notifications         | A "New order" email held back by an outage was sent after the cancellation              | Fixed    |
+| EA-48 | P4       | notifications         | A "New order" email held back by an outage is sent after the cancellation               | Decision |
 | EA-49 | P4       | orders                | One pickup without stock raised its alert 96 times a day                                | Fixed    |
 
 No P0 has been found. The one P1 is EA-25.
@@ -351,17 +351,24 @@ No P0 has been found. The one P1 is EA-25.
 - **Tests:** `T-CAT-016`, with another shop that does deliver there, and `T-UI-048`.
 - **Remaining risk:** the wording is a small decision that the product owner may want to change; docs/01 REG-06 asks for the extra delivery charges on the listing, so the fee stays on the page.
 
-### EA-48 and EA-49 Notices too late and too often
+### EA-48 Not changed: a "New order" email after the cancellation
 
-- **Files:** `app/modules/notifications/jobs/send_email.ts`, `app/modules/orders/queries.ts`, `app/modules/orders/jobs/process_courier_event.ts`.
-- **Root cause:** the order-placed emails did not look at the order's status before a late send, as the others do; and the alert of a pickup without stock was raised at each of the sweeper's tries.
-- **Resolution:** an ended order's email is `superseded`; the customer's is still sent while one package goes on. The alert is raised once for the pickup. [05 §8.14](../05-order-payment-and-inventory-lifecycles.md#814-email-outage).
-- **Tests:** `T-NOT-002` in `order_emails.spec.ts` and `T-FUL-006` in `courier_flow.spec.ts`.
-- **Remaining risk:** a "couldn't deliver" email held back by an outage is still sent after the delivery (§3).
+- **Files:** `app/modules/notifications/jobs/send_email.ts`.
+- **What happens:** when mail is down while a customer cancels, the shop can get "New order", with the cash to collect, after the cancellation's email, and the customer their "order placed" one.
+- **Why it stays:** it is a written rule. [05 §8.14](../05-order-payment-and-inventory-lifecycles.md#814-email-outage) says that emails arrive late rather than never, and `T-NOT-012` says that the email goes for an order whose shop orders have all ended. Cycle 6 first dropped these emails; the whole suite failed on `T-NOT-012`, and the change was taken back.
+- **Decision for the product owner:** whether these two emails should be dropped once the order has ended. The order pages show the cancellation in any case, and stock and money are right.
+
+### EA-49 One alert for one pickup
+
+- **Files:** `app/modules/orders/jobs/process_courier_event.ts`.
+- **Root cause:** the alert of a pickup whose stock cannot be taken was raised at each of the sweeper's tries, every 15 minutes.
+- **Resolution:** it is raised once for the pickup, and the tries go on. [05 §6.3](../05-order-payment-and-inventory-lifecycles.md#63-shipment-fulfillment).
+- **Tests:** `T-FUL-006` in `courier_flow.spec.ts`.
+- **Remaining risk:** none known.
 
 ## 3. Work list
 
-No finding of §2 is open. What has not been read or decided yet:
+No finding of §2 is open but EA-48, which waits for a decision. What has not been read or decided yet:
 
 - **Query plans (2026-12-24):** measured on a throwaway database with 200,000 orders, 174,000 parcels, 120,000 variants, 600,000 stock movements and 32,000 listed products, with `auto_explain` over the real pages and jobs. Every seller page answered in under 50 ms and every storefront page in under 100 ms; the slowest statement took 49 ms (a search in 30,000 products of one shop). No index is missing.
 - **Small, left as they are:** `pickupAddressReferenced` reads `shipments` without an index (5 ms on 174,000 rows, only when a pickup address is edited); nothing in CI runs `caddy validate` on `docker/Caddyfile` (`T-OPS-033` reads its text, and it was tried by hand); the key of a lost stock adjustment is kept while the page shows the old number, also when a sale took exactly what the adjustment added.
@@ -369,17 +376,19 @@ No finding of §2 is open. What has not been read or decided yet:
 - **Answered:** CI runs `object_storage_s3.spec.ts`. `SENTRY_DSN` stays optional until its adapter is built ([09 §6.2](../09-code-structure-and-engineering-standards.md)).
 - **Before launch:** book one parcel on NCM's demo host through the application (EA-25), which staging can now do (EA-36), and look at the first sync of the live branch list (EA-38); the `trusted_proxies` block for Cloudflare of [11 §4.5](../11-deployment-and-operations.md) is not in `docker/Caddyfile` yet (`T-OPS-006`); a database made before the audit needs `node ace jobs:install` once.
 - **For the product owner:** how staff record a delivery that the courier's data can never confirm (EA-42), before `adminRecordFulfillmentEvent` of M7: a reviewed SQL block beside those of [11 §10.15](../11-deployment-and-operations.md), or that operation earlier.
+- **For the product owner:** whether an order's first emails are dropped once the order has ended (EA-48).
 - **For the product owner:** [OD-62](../risks-and-open-decisions.md) (a password set by a stranger before the owner of the email confirms it) should be decided before other vendors join.
 
 ## 4. Checks after each cycle
 
-| Cycle | Date       | Result                                                                                         |
-| ----- | ---------- | ---------------------------------------------------------------------------------------------- |
-| 1     | 2026-12-23 | Whole test suite: 0 failed; types, lint, module rules, API document, build and page sizes pass |
-| 2     | 2026-12-23 | 6,614 tests, 1 failed: `T-SEC-036` on the home page, fixed in cycle 3; everything else passes  |
-| 3     | 2026-12-23 | 6,689 tests, 0 failed; everything else passes, the largest storefront page is 215 KB of 250 KB |
-| 4     | 2026-12-24 | The affected test files, types and lint pass; the whole suite ran with cycle 5                 |
-| 5     | 2026-12-24 | 6,702 tests, 0 failed; everything else passes, the largest storefront page is 215 KB of 250 KB |
+| Cycle | Date       | Result                                                                                                                                                                    |
+| ----- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | 2026-12-23 | Whole test suite: 0 failed; types, lint, module rules, API document, build and page sizes pass                                                                            |
+| 2     | 2026-12-23 | 6,614 tests, 1 failed: `T-SEC-036` on the home page, fixed in cycle 3; everything else passes                                                                             |
+| 3     | 2026-12-23 | 6,689 tests, 0 failed; everything else passes, the largest storefront page is 215 KB of 250 KB                                                                            |
+| 4     | 2026-12-24 | The affected test files, types and lint pass; the whole suite ran with cycle 5                                                                                            |
+| 5     | 2026-12-24 | 6,702 tests, 0 failed; everything else passes, the largest storefront page is 215 KB of 250 KB                                                                            |
+| 6     | 2026-12-24 | 6,706 tests, 2 failed: `T-NOT-012`, which showed that EA-48's change broke a written rule. The change was taken back, and the affected files pass; everything else passes |
 
 ## 5. How to resume
 

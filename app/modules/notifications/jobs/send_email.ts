@@ -600,8 +600,6 @@ function accountSendable(
  */
 function orderSendable(row: ClaimedRow, order: OrderEmail | null): Ready | { reason: string } {
   if (!order) return { reason: 'order_missing' }
-  // The customer was already told that every package was rejected or cancelled (05 §8.14).
-  if (!order.live) return { reason: 'superseded' }
   if (order.email === null) return { reason: 'recipient_unreachable' }
   if (!sameAddress(order.email, row.to_address_hash)) return { reason: 'address_changed' }
   return { to: order.email, values: { ...customerOrderValues(order), ...supportValues() } }
@@ -680,8 +678,6 @@ function shopOrderSendable(
 ): Ready | { reason: string } {
   const { shopOrder, shop, owner } = recipient
   if (!shopOrder || !shop) return { reason: 'order_missing' }
-  // "Cash to collect" after the cancellation's email would ask for a parcel nobody wants.
-  if (!shopOrder.live) return { reason: 'superseded' }
   const address = shopAddress(row, shop, owner)
   if ('reason' in address) return address
   return { to: address.to, values: shopOrderValues(shopOrder, shop) }
