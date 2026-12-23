@@ -5,8 +5,9 @@ import type { Browser } from '#tests/support/browser'
 import { courierWorld, NCM_TOKEN, OWNER_PASSWORD, type CourierWorld } from '#tests/support/courier'
 import { key, signIn } from '#tests/support/courier_http'
 import { useJobBoss } from '#tests/support/jobs'
+import { sentPhoto } from '#tests/support/chat_photo_views'
 import { chatSwitchedOn } from '#tests/support/live'
-import { fakeObjectStorage } from '#tests/support/object_storage'
+import { fakeObjectStorage, type MemoryObjectStorage } from '#tests/support/object_storage'
 import {
   accountChat,
   conversationPhotoValues,
@@ -49,7 +50,7 @@ const BODIES: Record<string, unknown> = {
 type Shop = CourierWorld & { productId: string; ids: Record<string, string> }
 
 // A shop with one of everything a seller route can name.
-async function shopWithEverything(): Promise<Shop> {
+async function shopWithEverything(storage: MemoryObjectStorage): Promise<Shop> {
   const world = await courierWorld()
   const variant = await db.from('product_variants').where('id', world.variantId).firstOrFail()
   const conversation = await accountChat(world.shopId, await insertUser())
@@ -59,6 +60,7 @@ async function shopWithEverything(): Promise<Shop> {
       side: 'shop',
     })
   )
+  const sent = await sentPhoto(storage, { id: conversation.id, shopId: world.shopId })
   const [asset] = await db
     .table('media_assets')
     .insert({
@@ -81,6 +83,7 @@ async function shopWithEverything(): Promise<Shop> {
       conversationId: conversation.id,
       messageId: conversation.messageId,
       photoId,
+      sentPhotoId: sent.id,
       accountId: world.accountId,
       addressId: world.addressId,
     },
@@ -95,6 +98,7 @@ const nothing = () => ({
   conversationId: randomUUID(),
   messageId: randomUUID(),
   photoId: randomUUID(),
+  sentPhotoId: randomUUID(),
   accountId: randomUUID(),
   addressId: randomUUID(),
 })
@@ -129,7 +133,12 @@ test.group('T-SEC-001 the IDs of another shop', (group) => {
   })
   group.each.timeout(60_000)
   group.each.setup(chatSwitchedOn)
-  group.each.setup(() => fakeObjectStorage().restore)
+  let storage: MemoryObjectStorage
+  group.each.setup(() => {
+    const { fake, restore } = fakeObjectStorage()
+    storage = fake
+    return restore
+  })
 
   function sent(route: WalkedRoute, own: Shop, ids: Record<string, string>) {
     const bodies: Record<string, unknown> = {
@@ -156,19 +165,23 @@ test.group('T-SEC-001 the IDs of another shop', (group) => {
     own: Shop,
     ids: Record<string, string>
   ) {
-    const params = { ...ids, shopSlug: own.slug, size: 'thumb' }
+    // Only a photo that was sent opens; the upload's own routes name one that was not.
+    const photoId = route.name === 'viewShopChatPhoto' ? ids.sentPhotoId : ids.photoId
+    const params = { ...ids, photoId, shopSlug: own.slug, size: 'thumb' }
     const { status, body } = await requestRoute(browser, route, params, sent(route, own, ids))
     return { status, problem: withoutRequest(body) }
   }
 
+  const idRoutes = () => sellerRoutes().filter((route) => /:(?!shopSlug|size)/.test(route.pattern))
+
   test('T-SEC-001 another shop’s ID in the path is the 404 of an ID of nothing, on every route that takes one', async ({
     assert,
   }) => {
-    const own = await shopWithEverything()
-    const other = await shopWithEverything()
+    const own = await shopWithEverything(storage)
+    const other = await shopWithEverything(storage)
     const browser = await signIn(own.ownerId)
     const before = await rowsOf(other.shopId)
-    const routes = sellerRoutes().filter((route) => /:(?!shopSlug|size)/.test(route.pattern))
+    const routes = idRoutes()
     // The filter found them; the matrix test holds the whole list.
     assert.isAbove(routes.length, 35)
 
@@ -195,11 +208,30 @@ test.group('T-SEC-001 the IDs of another shop', (group) => {
     assert.deepEqual(await rowsOf(other.shopId), before)
   })
 
+  // The control of the test above: a route that is 404 for every ID would pass it.
+  test('T-SEC-001 the shop’s own IDs are found on every one of those routes', async ({
+    assert,
+  }) => {
+    const browsers = new Map<string, Browser>()
+    const notFound: string[] = []
+    let shared: Shop | null = null
+    const sharedShop = async () => (shared ??= await shopWithEverything(storage))
+    for (const route of idRoutes()) {
+      // A shop for each write, since one may remove what the next one names.
+      const own = route.method === 'GET' ? await sharedShop() : await shopWithEverything(storage)
+      const browser = browsers.get(own.ownerId) ?? (await signIn(own.ownerId))
+      browsers.set(own.ownerId, browser)
+      const { status } = await answer(browser, route, own, own.ids)
+      if (status === 404) notFound.push(route.name)
+    }
+    assert.deepEqual(notFound, [])
+  })
+
   test('T-SEC-001 another shop’s ID in the body is answered as an ID of nothing', async ({
     assert,
   }) => {
-    const own = await shopWithEverything()
-    const other = await shopWithEverything()
+    const own = await shopWithEverything(storage)
+    const other = await shopWithEverything(storage)
     const browser = await signIn(own.ownerId)
     const before = await rowsOf(other.shopId)
     const booking = {

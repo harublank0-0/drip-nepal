@@ -13,6 +13,7 @@ import { signIn } from '#tests/support/courier_http'
 import { chatSwitchedOn } from '#tests/support/live'
 import { fakeObjectStorage } from '#tests/support/object_storage'
 import { requestRoute, sellerRoutes, type WalkedRoute } from '#tests/support/route_walk'
+import { insertUser } from '#tests/support/schema_rows'
 import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
 
 /*
@@ -226,7 +227,7 @@ test.group('T-SEC-030 the seller permission matrix', (group) => {
     const removed = await addMember(shop.shopId, 'manager', 'removed')
     const routes = sellerRoutes()
     const unknown = `no-such-shop-${randomUUID().slice(0, 8)}`
-    for (const userId of [other.ownerId, removed]) {
+    for (const userId of [other.ownerId, removed, await insertUser()]) {
       const browser = await signIn(userId)
       const got = await answers(browser, shop.slug, routes)
       assert.equal(
