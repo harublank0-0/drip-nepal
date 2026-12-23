@@ -519,7 +519,7 @@ No P0 has been found. The one P1 is EA-25.
 
 - **Files:** `openCodOrdersOfAccount` in `app/modules/orders/queries.ts`; `place_order.ts` and `quote_checkout.ts` call it.
 - **Behaviour:** an account's COD order counts until each of its shop orders is terminal. One that was delivered with the cash `not_collected`, or never recorded, stays `accepted`, so it counts for good, and a delivered and paid one counts until its return window ends. After three, the account gets 422 `COD_LIMIT_EXCEEDED`. The count by phone stops at delivery, so the same person can still order as a guest.
-- **Why it waits:** 01 AC-FR-CHK-007-2 and 00 A-60 say so on purpose, and `T-CHK-007` and `T-CHK-013` test it. The correction `not_collected` to `collected` (05 §6.2) is a staff operation of a later part.
+- **Why it waits:** 01 AC-FR-CHK-007-2 and 00 A-60 say so on purpose, and `T-CHK-007` and `T-CHK-013` test it. The correction `not_collected` to `collected` (05 §6.5) is a staff operation of a later part.
 - **Recommended:** count an account's orders as the phone's are counted, or keep the rule for uncollected cash alone, as a brake on customers who don't pay.
 
 ## 3. Work list
