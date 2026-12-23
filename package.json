@@ -102,6 +102,7 @@
     "@aws-sdk/s3-request-presigner": "^3.1175.0",
     "@fontsource-variable/antonio": "^5.3.1",
     "@fontsource-variable/noto-sans": "^5.2.10",
+    "@harublank0-0/nest-sms-sdk": "^0.1.0",
     "@inertiajs/react": "^3.11.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-form": "^1.33.0",
