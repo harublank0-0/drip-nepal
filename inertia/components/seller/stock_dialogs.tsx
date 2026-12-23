@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type RefObject } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { router } from '@inertiajs/react'
 import type { Route } from '@tuyau/core/types'
@@ -20,7 +20,7 @@ import {
 } from '@shared/ui/stock'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
-import { useIntentKey } from '~/hooks/use_intent_key'
+import { useIntentKey, type Intent } from '~/hooks/use_intent_key'
 import { useErrorReport } from '~/hooks/use_error_report'
 import { applyServerErrors, changeAndRecheck, PENDING_BUTTON } from '~/lib/forms'
 import { t } from '~/lib/i18n'
@@ -151,9 +151,15 @@ export function AdjustStockDialog({
   onSaved,
   onStale,
   onCloseAutoFocus,
-}: DialogProps) {
+  intent,
+}: DialogProps & { intent: RefObject<Intent | null> }) {
   const mutation = useApiMutation()
-  const intentKey = useIntentKey<{ variant: string; body: AdjustBody }>()
+  // The page holds the key, so the same change sent from the next dialog replays when the first
+  // answer was lost, and is not made twice. The number this dialog opened with is part of the
+  // intent: once the page has read a new one, the seller has seen what was saved, and the same
+  // change again is a second one (T-UI-090).
+  const intentKey = useIntentKey<{ variant: string; seen: number; body: AdjustBody }>(intent)
+  const [seen] = useState(variant.on_hand)
   const report = useErrorReport(ADJUST_FIELDS)
   const [problem, setProblem] = useState<Problem | null>(null)
   const [offline, setOffline] = useState(false)
@@ -170,7 +176,7 @@ export function AdjustStockDialog({
       resetMessages()
       report.clear()
       const body = adjustBody(value) satisfies AdjustBody
-      const key = intentKey.for({ variant: variant.variant_id, body })
+      const key = intentKey.for({ variant: variant.variant_id, seen, body })
       const outcome = await mutation.run(() =>
         client.request('adjustInventory', {
           params: { shopSlug, variantId: variant.variant_id },
@@ -181,6 +187,7 @@ export function AdjustStockDialog({
       )
       if (!outcome) return
       if (outcome.ok) {
+        intentKey.reset()
         onSaved(variant, outcome.data.data.on_hand)
         onOpenChange(false)
         return

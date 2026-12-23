@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Head, router, usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import { toast } from 'sonner'
 import { formatDateTime } from '@shared/format/date'
 import { stockChangesOffered } from '@shared/ui/stock'
 import type { InertiaProps } from '~/types'
+import type { Intent } from '~/hooks/use_intent_key'
 import { t } from '~/lib/i18n'
 import { can } from '~/lib/permissions'
 import { Button } from '~/components/ui/button'
@@ -90,6 +91,8 @@ export default function SellerStockHistory({ variant, movements, current_shop: c
   const [open, setOpen] = useState(false)
   // Each opening mounts a fresh dialog, so it starts empty.
   const [turn, setTurn] = useState(0)
+  // The key of an adjustment whose answer was lost, for the next dialog (`AdjustStockDialog`).
+  const adjusting = useRef<Intent | null>(null)
   if (!current) return null
   const mayChange = stockChangesOffered(current.status, (permission) => can(current, permission))
   const name = variant.is_default ? t('seller.stock.default_variant') : variant.label
@@ -332,7 +335,7 @@ export default function SellerStockHistory({ variant, movements, current_shop: c
           )}
         </section>
       </div>
-      {dialog === 'adjust' && <AdjustStockDialog key={turn} {...dialogProps} />}
+      {dialog === 'adjust' && <AdjustStockDialog key={turn} intent={adjusting} {...dialogProps} />}
       {dialog === 'count' && <CountStockDialog key={turn} {...dialogProps} />}
     </>
   )

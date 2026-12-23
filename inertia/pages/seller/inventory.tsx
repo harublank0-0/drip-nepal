@@ -4,6 +4,7 @@ import { Link } from '@adonisjs/inertia/react'
 import { toast } from 'sonner'
 import { stockChangesOffered } from '@shared/ui/stock'
 import type { InertiaProps } from '~/types'
+import type { Intent } from '~/hooks/use_intent_key'
 import { t } from '~/lib/i18n'
 import { can } from '~/lib/permissions'
 import { EmptyState } from '~/components/common/empty_state'
@@ -71,6 +72,8 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
   const [turn, setTurn] = useState(0)
   const [focusRow, setFocusRow] = useState<{ id: string; turn: number } | null>(null)
   const saved = useRef(false)
+  // The key of an adjustment whose answer was lost, for the next dialog (`AdjustStockDialog`).
+  const adjusting = useRef<Intent | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
@@ -214,6 +217,7 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
         <AdjustStockDialog
           key={turn}
           variant={currentVariant(inventory.items, dialog.variant)}
+          intent={adjusting}
           {...dialogProps}
         />
       )}
