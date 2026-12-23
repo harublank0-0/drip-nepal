@@ -115,6 +115,9 @@ test.group('T-UI-048 the storefront product page', (group) => {
       'Cash on delivery',
       'Returns within 7 days, unworn and with tags.',
       'The price includes all taxes.',
+      // The zone's rate is the fallback of checkout's live rate (A-61), so it is not said as the fee.
+      'Kathmandu Valley: about Rs\u00a0100',
+      'Checkout shows the exact fee for your address.',
     ]) {
       assert.include(markup(html), text)
     }

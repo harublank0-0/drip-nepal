@@ -66,6 +66,8 @@ export function ServiceSummary({
               </li>
             ))}
           </ul>
+          {/* Checkout charges the courier's rate for the address; this is the shop's own for the zone. */}
+          <p className="text-muted-foreground">{t('storefront.product.delivery_note')}</p>
         </Row>
       ) : null}
       <Row label={t('storefront.product.payment_heading')}>

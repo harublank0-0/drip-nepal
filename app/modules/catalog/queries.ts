@@ -1478,6 +1478,19 @@ async function readStorefrontProduct(
     .join('delivery_zones as z', 'z.code', 'r.zone_code')
     .where('r.shop_id', product.shop_id)
     .where('z.is_active', true)
+    // Only where the shop delivers: it may keep the rate of a zone it covers no offered district of
+    // (docs/02 AC-J02-02), and checkout refuses an address there. The districts are offered as in
+    // `shippingConfigured`.
+    .whereExists((covered) =>
+      covered
+        .from('shop_delivery_coverage as c')
+        .join('delivery_zone_districts as dz', 'dz.district_code', 'c.district_code')
+        .join('districts as d', 'd.code', 'c.district_code')
+        .join('provinces as p', 'p.code', 'd.province_code')
+        .whereRaw('c.shop_id = r.shop_id AND dz.zone_code = r.zone_code')
+        .where('d.is_active', true)
+        .where('p.is_active', true)
+    )
     .orderBy([{ column: 'z.position' }, { column: 'z.code' }])
     .select(
       'r.zone_code',
