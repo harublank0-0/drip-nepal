@@ -640,6 +640,8 @@ test.group('T-CAT-106 variants with history and live products', (group) => {
     )
     assert.equal(replaced.status, 409)
     assert.equal(replaced.body.code, 'CONFLICT')
+    // A draft cannot be archived (05 §6.10), so it is not told to.
+    assert.notInclude(replaced.body.detail, 'archive')
     const swapped = await replace(
       w,
       product.id,
