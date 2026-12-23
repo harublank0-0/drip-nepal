@@ -63,13 +63,14 @@ test.group('T-SEC-026 lockfile sources and components.json registries', () => {
     assert.equal(result.code, 0, result.stderr)
   })
 
+  // Shorter than a real one: the image holds the compiled tests, and T-OPS-010 searches it for tokens.
   test('T-SEC-026 a token in .npmrc fails, and is not repeated', async ({ assert }) => {
     const result = await check({
-      '.npmrc': `${NPMRC}//npm.pkg.github.com/:_authToken=not-a-real-token\n`,
+      '.npmrc': `${NPMRC}//npm.pkg.github.com/:_authToken=made-up\n`,
     })
     assert.equal(result.code, 1)
     assert.include(result.stderr, 'a token belongs in ~/.npmrc')
-    assert.notInclude(result.stderr + result.stdout, 'not-a-real-token')
+    assert.notInclude(result.stderr + result.stdout, 'made-up')
   })
 
   test('T-SEC-026 fails on {case}')
