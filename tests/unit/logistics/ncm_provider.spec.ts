@@ -1038,6 +1038,27 @@ test.group('T-FUL-109 NCM adapter: callbacks and errors', () => {
     assertNoSecrets(assert, parsed)
   })
 
+  test('text PostgreSQL cannot store is dropped like a label that is too long', ({ assert }) => {
+    for (const bad of ['Pickup\u0000', 'Pickup \ud83d']) {
+      const parsed = ncm.parseCallback(
+        JSON.stringify({
+          event: 'pickup_completed',
+          order_id: 1001,
+          status: bad,
+          timestamp: `2026-01-02T13:17:25+05:45${bad}`,
+        })
+      )
+      assert.equal(parsed.kind, 'events')
+      if (parsed.kind !== 'events') return
+      assert.equal(parsed.events[0].rawStatus, 'pickup_completed')
+      assert.isNull(parsed.events[0].occurredAt)
+      assert.deepEqual(parsed.events[0].payload, { event: 'pickup_completed' })
+      assert.deepEqual(ncm.parseCallback(JSON.stringify({ event: bad, order_id: 1001 })), {
+        kind: 'invalid',
+      })
+    }
+  })
+
   test('a single-parcel callback, one without a label, and an undocumented event', ({ assert }) => {
     const single = ncm.parseCallback(
       JSON.stringify({ event: 'delivery_completed', order_id: 1001 })

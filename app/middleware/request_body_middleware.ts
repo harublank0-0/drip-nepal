@@ -1,6 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import type { NextFn } from '@adonisjs/core/types/http'
 import { DomainError } from '#exceptions/domain_error'
+import { isStorable } from '#modules/platform/storable_text'
 
 /*
  * Request body shape and size (docs/06 §9.2), in the router stack right
@@ -73,8 +74,6 @@ function isApiOperation(ctx: HttpContext) {
 function isPlainObject(body: unknown) {
   return body === undefined || (body !== null && typeof body === 'object' && !Array.isArray(body))
 }
-
-const isStorable = (text: string) => text.isWellFormed() && !text.includes('\u0000')
 
 // The longest `field` of a problem's item (docs/openapi.yaml `ProblemErrorItem`).
 const MAX_FIELD = 200

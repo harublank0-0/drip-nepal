@@ -1,5 +1,6 @@
 import { minorToRupeesFixed, parseRupeesToMinor } from '#shared/format/money'
 import { PortAdapter } from '#modules/platform/ports/port_adapter'
+import { isStorable } from '#modules/platform/storable_text'
 import type { CourierCapabilities } from '#modules/logistics/domain/courier_capability'
 import type { LogisticsEnvironment } from '#modules/logistics/domain/logistics_environment'
 import type {
@@ -224,12 +225,13 @@ function parseMoney(value: unknown): number | null {
   return raw === null ? null : parseRupeesToMinor(raw)
 }
 
-// A label or event from NCM, within the inbox's limit; anything longer is not trusted.
+// A label or event from NCM, within the inbox's limit; anything longer, or that PostgreSQL could
+// not store, is not trusted.
 function boundedLabel(value: unknown): string | null {
   const raw = text(value)
   if (raw === null) return null
   const trimmed = raw.trim()
-  return trimmed !== '' && trimmed.length <= RAW_LIMIT ? trimmed : null
+  return trimmed !== '' && trimmed.length <= RAW_LIMIT && isStorable(trimmed) ? trimmed : null
 }
 
 /*
@@ -702,10 +704,10 @@ export class NcmCourierProvider extends PortAdapter implements CourierProvider {
     if (ids.length === 0) return { kind: 'invalid' }
 
     const status = boundedLabel(body.status)
-    const timestamp = text(body.timestamp)
+    const timestamp = boundedLabel(body.timestamp)
     const payload: Record<string, string> = { event }
     if (status !== null) payload.status = status
-    if (timestamp !== null) payload.timestamp = timestamp.slice(0, 256)
+    if (timestamp !== null) payload.timestamp = timestamp
 
     return {
       kind: 'events',
