@@ -69,6 +69,9 @@ export async function pollCourierStatuses(job: JobInfo, rereadSeconds = REREAD_S
   }
   let triggered = 0
   const failed: { accountId: string; code: string }[] = []
+  // Said once for a poll, so only by the try that is its last.
+  const refused: typeof failed = []
+  const silent: { accountId: string; shipmentId: string; parcels: number }[] = []
   for (const [accountId, rows] of byAccount) {
     const unanswered: typeof moving = []
     for (let start = 0; start < rows.length; start += POLL_BATCH) {
@@ -80,14 +83,16 @@ export async function pollCourierStatuses(job: JobInfo, rereadSeconds = REREAD_S
       if (!answer.ok) {
         // Only a 401 says the token is bad; another try would be refused as well.
         if (answer.error.httpStatus === 401) {
-          await jobTx(async (trx) => {
-            if (!(await markAccountInvalid(trx, accountId))) return
-            raiseAlert(
-              'courier.poll_failed',
-              { account_id: accountId, code: answer.error.code },
-              trx
-            )
+          const { code } = answer.error
+          const outcome = await jobTx(async (trx) => {
+            const marked = await markAccountInvalid(trx, accountId)
+            if (marked === 'marked') {
+              raiseAlert('courier.poll_failed', { account_id: accountId, code }, trx)
+            }
+            return marked
           })
+          // Its status says nothing of the key, so each poll does while parcels still move.
+          if (outcome === 'kept') refused.push({ accountId, code })
         } else {
           failed.push({ accountId, code: answer.error.code })
         }
@@ -140,18 +145,21 @@ export async function pollCourierStatuses(job: JobInfo, rereadSeconds = REREAD_S
       })
     }
     if (unanswered.length > 0) {
-      raiseAlert('courier.poll_unanswered', {
-        account_id: accountId,
-        shipment_id: unanswered[0].id,
-        parcels: unanswered.length,
-      })
+      silent.push({ accountId, shipmentId: unanswered[0].id, parcels: unanswered.length })
     }
   }
   if (failed.length > 0 && job.retryCount < job.retryLimit) {
     throw new Error(`courier statuses unavailable: ${failed.map(({ code }) => code).join(',')}`)
   }
-  for (const { accountId, code } of failed) {
+  for (const { accountId, code } of [...refused, ...failed]) {
     raiseAlert('courier.poll_failed', { account_id: accountId, code })
+  }
+  for (const { accountId, shipmentId, parcels } of silent) {
+    raiseAlert('courier.poll_unanswered', {
+      account_id: accountId,
+      shipment_id: shipmentId,
+      parcels,
+    })
   }
   return { moving: moving.length, triggered }
 }

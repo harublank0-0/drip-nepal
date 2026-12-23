@@ -845,6 +845,66 @@ test.group('T-FUL-113 the courier sweepers and the status poll', (group) => {
     assert.deepEqual(second, { alerts: [], failure: null })
   })
 
+  test('T-FUL-113 a key the courier refuses on a suspended account raises an alert at each poll, and the account stays suspended', async ({
+    assert,
+  }) => {
+    const { accountId } = await booked()
+    await db.from('logistics_accounts').where('id', accountId).update({ status: 'suspended' })
+    courier.script.statusErrors.set(accountId, {
+      code: 'auth_failed',
+      httpStatus: 401,
+      fields: [],
+      retryable: false,
+    })
+    const said = {
+      alerts: [
+        {
+          event: 'alert',
+          alert: 'courier.poll_failed',
+          account_id: accountId,
+          code: 'auth_failed',
+        },
+      ],
+      failure: null,
+    }
+    assert.deepEqual(await pollAlerts(FIRST_TRY), said)
+    assert.deepEqual(await pollAlerts(FIRST_TRY), said)
+    assert.equal(await pick(accountRow(accountId), 'status'), 'suspended')
+  })
+
+  test('T-FUL-113 a parcel without a status is said once for a poll that is tried again', async ({
+    assert,
+  }) => {
+    const lost = await booked()
+    const broken = await booked()
+    courier.script.statusErrors.set(broken.accountId, {
+      code: 'timeout',
+      httpStatus: null,
+      fields: [],
+      retryable: false,
+    })
+    const first = await pollAlerts(FIRST_TRY)
+    assert.instanceOf(first.failure, Error)
+    assert.deepEqual(first.alerts, [])
+    const last = await pollAlerts(LAST_TRY)
+    assert.isNull(last.failure)
+    assert.deepEqual(last.alerts, [
+      {
+        event: 'alert',
+        alert: 'courier.poll_failed',
+        account_id: broken.accountId,
+        code: 'timeout',
+      },
+      {
+        event: 'alert',
+        alert: 'courier.poll_unanswered',
+        account_id: lost.accountId,
+        shipment_id: lost.shipmentId,
+        parcels: 1,
+      },
+    ])
+  })
+
   test('T-FUL-113 a courier that does not answer is asked again, and raises an alert after the last try', async ({
     assert,
   }) => {
