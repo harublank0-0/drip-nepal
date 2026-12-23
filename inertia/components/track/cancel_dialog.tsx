@@ -4,12 +4,12 @@ import type { Data } from '@generated/data'
 import type { Problem } from '@shared/api/problem'
 import { CUSTOMER_CANCEL_REASONS, type CustomerCancelReason } from '@shared/constants/orders'
 import { toNepalMobileE164 } from '@shared/format/phone'
+import { cancelAsGuest } from '@shared/ui/guest_cancel'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useIntentKey } from '~/hooks/use_intent_key'
 import { announce } from '~/lib/announce'
-import { apiCall } from '~/lib/api'
-import { retryForGuest } from '~/lib/guest_session'
+import { problemOf } from '~/lib/guest_session'
 import { t } from '~/lib/track_text'
 import { ConfirmDialog } from '~/components/common/confirm_dialog'
 import { ChoiceField } from '~/components/forms/choice_field'
@@ -28,22 +28,6 @@ import { ProblemAlert } from '~/components/forms/problem_alert'
  */
 const REASON_ID = 'cancel-reason'
 const PHONE_ID = 'cancel-phone'
-
-/*
- * A guest's session ends after 2 idle hours, and the new one that a refused cancel brings lists no
- * order (docs/07 §3.3; T-UI-089, T-ORD-114). So the order is looked up again with the number typed
- * here before the cancel goes out once more. A number that finds nothing says yes too: the cancel
- * then answers that it is the wrong one.
- */
-async function foundAgain(orderNumber: string, phone: string): Promise<boolean> {
-  const found = await apiCall(() =>
-    client.request('lookupOrder', {
-      body: { order_number: orderNumber, phone },
-      timeout: 30_000,
-    })
-  )
-  return found.ok || ('problem' in found && found.problem.code === 'NOT_FOUND')
-}
 
 export default function CancelDialog({
   orderNumber,
@@ -110,9 +94,12 @@ export default function CancelDialog({
         : await client.request('cancelMyShopOrder', { ...options, body: { reason } })
       return answer.data.status
     }
-    const outcome = await mutation.run(
-      retryForGuest(guest, send, () => foundAgain(orderNumber, e164 ?? ''))
-    )
+    const lookUp = () =>
+      client.request('lookupOrder', {
+        body: { order_number: orderNumber, phone: e164! },
+        timeout: 30_000,
+      })
+    const outcome = await mutation.run(guest ? cancelAsGuest(send, { problemOf, lookUp }) : send)
     if (!outcome) return
     if (outcome.ok) {
       over.current = 'cancelled'

@@ -101,12 +101,12 @@ test.group('What a page does when an answer is lost', () => {
     }
   })
 
-  test('T-UI-089 a guest whose session ended looks the order up again before the cancel goes out again', ({
+  test('T-UI-089 the cancel dialog sends a guest’s cancel by `cancelAsGuest`, a customer’s as it is', ({
     assert,
   }) => {
     const dialog = read('components/track/cancel_dialog.tsx')
     assert.include(dialog, "client.request('lookupOrder', {")
-    assert.include(dialog, 'retryForGuest(guest, send, () => foundAgain(orderNumber, e164 ??')
+    assert.include(dialog, 'guest ? cancelAsGuest(send, { problemOf, lookUp }) : send')
   })
 
   test('T-UI-085 a sign-up or a new password whose next page does not open is said on the page', ({

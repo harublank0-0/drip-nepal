@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/react'
 import { TuyauHTTPError } from '@tuyau/core/client'
-import { isStaleToken, problemFrom } from '@shared/api/problem'
+import { isStaleToken, problemFrom, type Problem } from '@shared/api/problem'
 import { retryAfterRefresh } from '@shared/ui/retry_after_refresh'
 
 /*
@@ -11,11 +11,16 @@ import { retryAfterRefresh } from '@shared/ui/retry_after_refresh'
  * (`retryOnStaleToken`, fresh_session.ts) and chat (`guestPress`) do. For a guest only: for a
  * signed-in customer the 403 may be the end of the sign-in, and a resend would fill a guest's cart.
  * The forms of a signed-out page (sign in, sign up, a reset link, an order's lookup) are always a
- * guest's. `refresh` is for a call that needs more of the new session than its token
- * (`cancel_dialog.tsx`).
+ * guest's. A guest's "Cancel order" needs more of the new session than its token (`cancelAsGuest`).
  */
-const isStale = (error: unknown) =>
-  error instanceof TuyauHTTPError && isStaleToken(problemFrom(error.response, error.status))
+// The problem of an error that is an answer; null for one that is none (the network, a timeout).
+export const problemOf = (error: unknown): Problem | null =>
+  error instanceof TuyauHTTPError ? problemFrom(error.response, error.status) : null
+
+const isStale = (error: unknown) => {
+  const problem = problemOf(error)
+  return problem !== null && isStaleToken(problem)
+}
 
 function refreshCount(): Promise<boolean> {
   return new Promise((resolve) => {
@@ -34,8 +39,5 @@ function refreshCount(): Promise<boolean> {
   })
 }
 
-export const retryForGuest = <T>(
-  guest: boolean,
-  send: () => Promise<T>,
-  refresh: () => Promise<boolean> = refreshCount
-): (() => Promise<T>) => (guest ? retryAfterRefresh(send, { isStale, refresh }) : send)
+export const retryForGuest = <T>(guest: boolean, send: () => Promise<T>): (() => Promise<T>) =>
+  guest ? retryAfterRefresh(send, { isStale, refresh: refreshCount }) : send
