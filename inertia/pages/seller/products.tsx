@@ -3,6 +3,7 @@ import { Head, router, usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import { toast } from 'sonner'
 import type { Problem } from '@shared/api/problem'
+import { emptyList } from '@shared/ui/empty_list'
 import { productMoves, type ProductMove } from '@shared/ui/product_status'
 import { catalogEditable } from '@shared/ui/shop_access'
 import type { InertiaProps } from '~/types'
@@ -37,7 +38,9 @@ import { PhoneFilters } from '~/components/seller/phone_filters'
  * "Add product" shows for a role with `shop.products.edit` while the shop
  * may change its catalogue (`catalogEditable`, the server's own gate). With
  * no product at all the page says how to start; with filters that match
- * nothing it offers to clear them (02 J-10 "Empty"). Cursors only go
+ * nothing it offers to clear them (02 J-10 "Empty"); with nothing but
+ * archived products, or on a later page whose rows have moved, it says that
+ * and links there (`emptyList`, 08 §8.2). Cursors only go
  * forward: "Next page", and "Back to the first page" on a later page, each
  * keeping the filters (08 §7.2).
  *
@@ -55,7 +58,11 @@ import { PhoneFilters } from '~/components/seller/phone_filters'
  * `RATE_LIMITED` wait.
  */
 type Props = InertiaProps<{
-  products: { items: ProductListItem[]; meta: { limit: number; next_cursor: string | null } }
+  products: {
+    items: ProductListItem[]
+    meta: { limit: number; next_cursor: string | null }
+    only_archived: boolean
+  }
   filters: { status: string | null; q: string | null }
 }>
 
@@ -205,6 +212,10 @@ export default function SellerProducts({ products, filters, current_shop: curren
   if (filters.status) query.status = filters.status
   if (filters.q) query.q = filters.q
   const next = products.meta.next_cursor
+  const empty =
+    products.items.length > 0
+      ? null
+      : emptyList({ laterPage: onLaterPage, filtered, onlyArchived: products.only_archived })
   return (
     <>
       <Head title={t('seller.products.page_title', { name: current.name })} />
@@ -228,7 +239,7 @@ export default function SellerProducts({ products, filters, current_shop: curren
             </Button>
           )}
         </header>
-        {(filtered || products.items.length > 0) && (
+        {empty !== 'first_use' && (
           <PhoneFilters
             count={[filters.status, filters.q].filter((value) => value !== null).length}
           >
@@ -259,28 +270,51 @@ export default function SellerProducts({ products, filters, current_shop: curren
             </AlertDescription>
           </Alert>
         )}
-        {products.items.length === 0 ? (
-          filtered ? (
-            <EmptyState
-              heading={t('seller.products.no_match_heading')}
-              body={t('seller.products.no_match_body')}
+        {empty === 'later_page' ? (
+          <EmptyState heading={t('seller.list.later_heading')} body={t('seller.list.later_body')}>
+            <Link
+              route="seller.products"
+              routeParams={{ shopSlug: current.slug }}
+              qs={query}
+              className="text-link underline underline-offset-4"
             >
-              <Link
-                route="seller.products"
-                routeParams={{ shopSlug: current.slug }}
-                className="text-link underline underline-offset-4"
-              >
-                {t('seller.products.clear_filters')}
-              </Link>
-            </EmptyState>
-          ) : (
-            <EmptyState
-              heading={t('seller.products.empty_heading')}
-              body={
-                canAdd ? t('seller.products.empty_body') : t('seller.products.empty_body_read_only')
-              }
-            />
-          )
+              {t('seller.products.first_page')}
+            </Link>
+          </EmptyState>
+        ) : empty === 'no_match' ? (
+          <EmptyState
+            heading={t('seller.products.no_match_heading')}
+            body={t('seller.products.no_match_body')}
+          >
+            <Link
+              route="seller.products"
+              routeParams={{ shopSlug: current.slug }}
+              className="text-link underline underline-offset-4"
+            >
+              {t('seller.products.clear_filters')}
+            </Link>
+          </EmptyState>
+        ) : empty === 'only_archived' ? (
+          <EmptyState
+            heading={t('seller.products.only_archived_heading')}
+            body={t('seller.products.only_archived_body')}
+          >
+            <Link
+              route="seller.products"
+              routeParams={{ shopSlug: current.slug }}
+              qs={{ status: 'archived' }}
+              className="text-link underline underline-offset-4"
+            >
+              {t('seller.products.show_archived')}
+            </Link>
+          </EmptyState>
+        ) : empty ? (
+          <EmptyState
+            heading={t('seller.products.empty_heading')}
+            body={
+              canAdd ? t('seller.products.empty_body') : t('seller.products.empty_body_read_only')
+            }
+          />
         ) : (
           <ProductsTable
             shopSlug={current.slug}
@@ -288,7 +322,7 @@ export default function SellerProducts({ products, filters, current_shop: curren
             actions={mayMove ? rowActions : undefined}
           />
         )}
-        {(next || onLaterPage) && (
+        {!empty && (next || onLaterPage) && (
           <nav className="flex gap-4" aria-label={t('seller.products.pages')}>
             {onLaterPage && (
               <Link

@@ -3,6 +3,7 @@ import { DomainError } from '#exceptions/domain_error'
 import {
   LIST_PRODUCT_STATUSES,
   listShopProducts,
+  onlyArchivedProducts,
   productFormOptions,
   sellerProductData,
 } from '#modules/catalog/queries'
@@ -32,7 +33,8 @@ import {
  *
  * - `/products` (`seller/products`), as `listShopProducts`
  *   (`shop.products.view`, `products_view`): one cursor page of the list
- *   with its `status` and `q` filters (06 §6.3). An unknown or malformed
+ *   with its `status` and `q` filters (06 §6.3), and `only_archived`,
+ *   whether an empty default list hides archived products. An unknown or malformed
  *   query parameter redirects to the page without it (08 §7.2).
  * - `/products/new` (`seller/product_new`), as its write, `createProduct`
  *   (`shop.products.edit`, `products_edit`), because every read is public
@@ -83,6 +85,11 @@ export default class ProductsController {
       products: {
         items: result.items.map(sellerProductListItemJson),
         meta: list.meta(result.last),
+        only_archived: await onlyArchivedProducts(ctx.shop.id, {
+          items: result.items,
+          filtered: status !== undefined || q !== undefined,
+          seek: list.seek,
+        }),
       },
       filters: { status: status ?? null, q: q ?? null },
     })

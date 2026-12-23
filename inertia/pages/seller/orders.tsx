@@ -1,6 +1,7 @@
 import { Head, router, usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import { toast } from 'sonner'
+import { emptyList } from '@shared/ui/empty_list'
 import { ordersProcessable } from '@shared/ui/shop_access'
 import type { InertiaProps } from '~/types'
 import { t } from '~/lib/i18n'
@@ -29,7 +30,8 @@ import { PhoneFilters } from '~/components/seller/phone_filters'
  * shop's status opens the `orders_process` gate (`ordersProcessable`); rejecting
  * is on the order's page. With no order at all the page says orders appear at
  * checkout; on the new-orders tab with none waiting it says so and offers "All
- * orders"; with other filters that match nothing it offers to clear them. Cursors
+ * orders"; with other filters that match nothing it offers to clear them; on a later
+ * page whose orders have left it, it offers the first page (`emptyList`). Cursors
  * only go forward (08 §7.2): on the newest-first order "Older orders", and "Newest
  * orders" on a later page; on the new-orders tab "Next page" and "Back to the first
  * page"; each keeps the filters.
@@ -66,8 +68,25 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
     can(current, 'shop.orders.process') &&
     ordersProcessable(current.status, current.suspension_mode)
 
+  const empty = orders.items.length > 0 ? null : emptyList({ laterPage: onLaterPage, filtered })
+  const firstPage = byNewest ? t('seller.orders.newest') : t('seller.orders.first_page')
+
   function emptyState(shopSlug: string) {
-    if (!filtered) {
+    if (empty === 'later_page') {
+      return (
+        <EmptyState heading={t('seller.list.later_heading')} body={t('seller.list.later_body')}>
+          <Link
+            route="seller.orders"
+            routeParams={{ shopSlug }}
+            qs={query}
+            className="text-link underline underline-offset-4"
+          >
+            {firstPage}
+          </Link>
+        </EmptyState>
+      )
+    }
+    if (empty === 'first_use') {
       return (
         <EmptyState
           heading={t('seller.orders.empty_heading')}
@@ -129,7 +148,7 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
         >
           <ShopOrderFilters shopSlug={current.slug} filters={filters} />
         </PhoneFilters>
-        {orders.items.length === 0 ? (
+        {empty ? (
           emptyState(current.slug)
         ) : (
           <ShopOrdersTable
@@ -139,7 +158,7 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
             onAccept={accept.press}
           />
         )}
-        {(next || onLaterPage) && (
+        {!empty && (next || onLaterPage) && (
           <nav className="flex gap-4" aria-label={t('seller.orders.pages')}>
             {onLaterPage && (
               <Link
@@ -148,7 +167,7 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
                 qs={query}
                 className="text-link underline underline-offset-4"
               >
-                {byNewest ? t('seller.orders.newest') : t('seller.orders.first_page')}
+                {firstPage}
               </Link>
             )}
             {next && (

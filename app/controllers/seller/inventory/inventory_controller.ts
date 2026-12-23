@@ -1,6 +1,6 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
-import { LIST_PRODUCT_STATUSES, shopVariant } from '#modules/catalog/queries'
+import { LIST_PRODUCT_STATUSES, onlyArchivedProducts, shopVariant } from '#modules/catalog/queries'
 import { listInventory, variantStockHistory } from '#modules/inventory/queries'
 import { assertShopGate, assertShopPermission } from '#modules/shops/permissions'
 import { shopRolesOf } from '#modules/shops/queries'
@@ -28,7 +28,8 @@ import {
  * (`private, no-store`).
  *
  * Its props are one cursor page of `listInventory` (`inventory`: each
- * product with its active variants' stock) and the filters it read
+ * product with its active variants' stock; `only_archived`: whether an empty
+ * default list hides archived products) and the filters it read
  * (`filters`), with the operation's own parameters (`status`, `q`,
  * `cursor`, `limit`; 06 §6.3). A parameter the list refuses is dropped by a
  * redirect to the same page without it (08 §7.2), as on the product list.
@@ -76,6 +77,11 @@ export default class InventoryController {
       inventory: {
         items: result.items.map(inventoryListItemJson),
         meta: list.meta(result.last),
+        only_archived: await onlyArchivedProducts(ctx.shop.id, {
+          items: result.items,
+          filtered: status !== undefined || q !== undefined,
+          seek: list.seek,
+        }),
       },
       filters: { status: status ?? null, q: q ?? null },
     })

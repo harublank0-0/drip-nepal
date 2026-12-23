@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Head, router, usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import { toast } from 'sonner'
+import { emptyList } from '@shared/ui/empty_list'
 import { stockChangesOffered } from '@shared/ui/stock'
 import type { InertiaProps } from '~/types'
 import { useHeldAdjustment } from '~/hooks/use_held_adjustment'
@@ -42,7 +43,11 @@ import { PhoneFilters } from '~/components/seller/phone_filters'
  * again. Cursors go forward only, keeping the filters (08 §7.2).
  */
 type Props = InertiaProps<{
-  inventory: { items: InventoryProduct[]; meta: { limit: number; next_cursor: string | null } }
+  inventory: {
+    items: InventoryProduct[]
+    meta: { limit: number; next_cursor: string | null }
+    only_archived: boolean
+  }
   filters: { status: string | null; q: string | null }
 }>
 
@@ -92,6 +97,10 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
   if (filters.status) query.status = filters.status
   if (filters.q) query.q = filters.q
   const next = inventory.meta.next_cursor
+  const empty =
+    inventory.items.length > 0
+      ? null
+      : emptyList({ laterPage: onLaterPage, filtered, onlyArchived: inventory.only_archived })
 
   function openDialog(action: StockAction, variant: InventoryVariant) {
     saved.current = false
@@ -147,7 +156,7 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
           </h1>
           <p className="text-muted-foreground max-w-prose">{t('seller.stock.intro')}</p>
         </header>
-        {(filtered || inventory.items.length > 0) && (
+        {empty !== 'first_use' && (
           <PhoneFilters
             count={[filters.status, filters.q].filter((value) => value !== null).length}
           >
@@ -159,34 +168,54 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
             />
           </PhoneFilters>
         )}
-        {inventory.items.length === 0 ? (
-          filtered ? (
-            <EmptyState
-              heading={t('seller.products.no_match_heading')}
-              body={t('seller.products.no_match_body')}
+        {empty === 'later_page' ? (
+          <EmptyState heading={t('seller.list.later_heading')} body={t('seller.list.later_body')}>
+            <Link
+              route="seller.inventory"
+              routeParams={{ shopSlug: current.slug }}
+              qs={query}
+              className="text-link underline underline-offset-4"
             >
-              <Link
-                route="seller.inventory"
-                routeParams={{ shopSlug: current.slug }}
-                className="text-link underline underline-offset-4"
-              >
-                {t('seller.products.clear_filters')}
-              </Link>
-            </EmptyState>
-          ) : (
-            <EmptyState
-              heading={t('seller.stock.empty_heading')}
-              body={t('seller.stock.empty_body')}
+              {t('seller.products.first_page')}
+            </Link>
+          </EmptyState>
+        ) : empty === 'no_match' ? (
+          <EmptyState
+            heading={t('seller.products.no_match_heading')}
+            body={t('seller.products.no_match_body')}
+          >
+            <Link
+              route="seller.inventory"
+              routeParams={{ shopSlug: current.slug }}
+              className="text-link underline underline-offset-4"
             >
-              <Link
-                route="seller.products"
-                routeParams={{ shopSlug: current.slug }}
-                className="text-link underline underline-offset-4"
-              >
-                {t('seller.stock.to_products')}
-              </Link>
-            </EmptyState>
-          )
+              {t('seller.products.clear_filters')}
+            </Link>
+          </EmptyState>
+        ) : empty === 'only_archived' ? (
+          <EmptyState
+            heading={t('seller.products.only_archived_heading')}
+            body={t('seller.products.only_archived_body')}
+          >
+            <Link
+              route="seller.inventory"
+              routeParams={{ shopSlug: current.slug }}
+              qs={{ status: 'archived' }}
+              className="text-link underline underline-offset-4"
+            >
+              {t('seller.products.show_archived')}
+            </Link>
+          </EmptyState>
+        ) : empty ? (
+          <EmptyState heading={t('seller.stock.empty_heading')} body={t('seller.stock.empty_body')}>
+            <Link
+              route="seller.products"
+              routeParams={{ shopSlug: current.slug }}
+              className="text-link underline underline-offset-4"
+            >
+              {t('seller.stock.to_products')}
+            </Link>
+          </EmptyState>
         ) : (
           <InventoryTable
             shopSlug={current.slug}
@@ -194,7 +223,7 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
             actions={mayChange ? openDialog : undefined}
           />
         )}
-        {(next || onLaterPage) && (
+        {!empty && (next || onLaterPage) && (
           <nav className="flex gap-4" aria-label={t('seller.products.pages')}>
             {onLaterPage && (
               <Link

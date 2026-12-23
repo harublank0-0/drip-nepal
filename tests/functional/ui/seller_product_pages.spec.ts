@@ -183,7 +183,11 @@ test.group('T-UI-042 the seller product list', (group) => {
     const props = await pageProps(w.owner, listPath(w.shop.slug))
     assert.sameMembers(Object.keys(props), [...SHARED_PROPS, 'products', 'filters'])
     const api = await send(w.owner, 'GET', productsPath(w.shop.slug))
-    assert.deepEqual(props.products, { items: api.body.data, meta: api.body.meta })
+    assert.deepEqual(props.products, {
+      items: api.body.data,
+      meta: api.body.meta,
+      only_archived: false,
+    })
     const items = (props.products as { items: { id: string }[] }).items
     assert.notInclude(
       items.map((item) => item.id),
@@ -213,6 +217,30 @@ test.group('T-UI-042 the seller product list', (group) => {
       [archived]
     )
     assert.deepEqual(archivedOnly.filters, { status: 'archived', q: null })
+  })
+
+  test('T-UI-093 an empty list says whether the shop has archived products', async ({ assert }) => {
+    const onlyArchived = (props: Record<string, unknown>, prop: string) =>
+      (props[prop] as { only_archived: boolean }).only_archived
+    const w = await world()
+    const stockPath = `/seller/${w.shop.slug}/inventory`
+    // A shop without products, while another shop has an archived one.
+    const other = await world()
+    const theirs = await createdId(other)
+    await db.from('products').where('id', theirs).update({ status: 'archived' })
+    assert.isFalse(onlyArchived(await pageProps(w.owner, listPath(w.shop.slug)), 'products'))
+    assert.isFalse(onlyArchived(await pageProps(w.owner, stockPath), 'inventory'))
+    const id = await createdId(w)
+    await db.from('products').where('id', id).update({ status: 'archived' })
+    assert.isTrue(onlyArchived(await pageProps(w.owner, listPath(w.shop.slug)), 'products'))
+    assert.isTrue(onlyArchived(await pageProps(w.owner, stockPath), 'inventory'))
+    // With a filter the reason is the filter.
+    for (const query of ['?q=nothing', '?status=draft']) {
+      const filtered = await pageProps(w.owner, `${listPath(w.shop.slug)}${query}`)
+      assert.isFalse(onlyArchived(filtered, 'products'), query)
+    }
+    await createdId(w, { title: 'On sale' })
+    assert.isFalse(onlyArchived(await pageProps(w.owner, listPath(w.shop.slug)), 'products'))
   })
 
   test('T-UI-042 the list pages forward by cursor, keeping its filters', async ({ assert }) => {

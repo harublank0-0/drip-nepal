@@ -625,6 +625,20 @@ export async function listShopProducts(filters: {
   return { items, last: last ? { key: last.sort_key as string, id: last.id as string } : null }
 }
 
+/*
+ * For a seller's list that came back empty: whether the shop has archived products, which the list
+ * leaves out unless they are asked for, so the page can say so (docs/08 §8.2). A list with rows,
+ * with a filter or on a later page needs no answer.
+ */
+export async function onlyArchivedProducts(
+  shopId: string,
+  list: { items: readonly unknown[]; filtered: boolean; seek: Seek | null }
+) {
+  if (list.items.length > 0 || list.filtered || list.seek) return false
+  const archived = await listShopProducts({ shopId, status: 'archived', limit: 1, seek: null })
+  return archived.items.length > 0
+}
+
 export const LIST_PRODUCT_STATUSES: readonly ProductStatus[] = PRODUCT_STATUSES
 
 /*
