@@ -756,6 +756,54 @@ test.group('T-FUL-113 the courier sweepers and the status poll', (group) => {
     return { alerts, failure }
   }
 
+  test('T-FUL-113 a label the history did not hold yet, or one that came back, is read again after a while', async ({
+    assert,
+  }) => {
+    const world = await booked()
+    const at = (hour: number) => new Date(Date.UTC(2026, 10, 20, hour))
+    const poll = async (rereadSeconds?: number) => {
+      const { triggered } = await pollCourierStatuses(FIRST_TRY, rereadSeconds)
+      return triggered
+    }
+    const read = () =>
+      processCourierEventJob(
+        { shipment_id: world.shipmentId, shop_id: world.shopId, courier_event_id: null },
+        FIRST_TRY
+      )
+    const status = async () => {
+      const row = await db.from('shipments').where('id', world.shipmentId).first()
+      return row.status as string
+    }
+
+    // The courier's list names the pickup before its history does.
+    courier.script.statuses.set(world.externalId, 'Pickup Complete')
+    courier.script.history.set(world.externalId, [])
+    assert.equal(await poll(), 1)
+    await read()
+    assert.equal(await status(), 'booked')
+    assert.equal(await poll(), 0, 'read a moment ago')
+    assert.equal(await poll(OLD), 1)
+    const pickup = { rawStatus: 'Pickup Complete', occurredAt: at(4) }
+    courier.script.history.set(world.externalId, [pickup])
+    await read()
+    assert.equal(await status(), 'shipped')
+    assert.equal(await poll(OLD), 0, 'the latest reading says the same')
+
+    // The parcel goes back to the branch and out again: the label came back.
+    const first = { rawStatus: 'Sent for Delivery', occurredAt: at(5) }
+    const back = { rawStatus: 'Arrived at KATHMANDU', occurredAt: at(6) }
+    courier.script.statuses.set(world.externalId, 'Sent for Delivery')
+    courier.script.history.set(world.externalId, [pickup, first, back])
+    assert.equal(await poll(OLD), 1)
+    await read()
+    assert.equal(await status(), 'out_for_delivery')
+    assert.equal(await poll(OLD), 1)
+    const second = { rawStatus: 'Sent for Delivery', occurredAt: at(8) }
+    courier.script.history.set(world.externalId, [pickup, first, back, second])
+    await read()
+    assert.equal(await poll(OLD), 0)
+  })
+
   test('T-FUL-113 a key the courier refuses makes the account invalid with one alert, and the other accounts are still read', async ({
     assert,
   }) => {

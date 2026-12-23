@@ -96,6 +96,40 @@ export async function closeTriggers(
     .update({ processing_status: 'looked_up', processed_at: trx.raw('now()'), error: null })
 }
 
+/*
+ * Opens a parcel's poll trigger again when a history read answered it over `afterSeconds` ago and
+ * the parcel's latest reading is still another label: the history did not hold the label yet, or
+ * the parcel is back at it (a second `Sent for Delivery`). The key is one row for a parcel and
+ * label (docs/04a §9.14), so without this neither would be read until the next new label, and a
+ * last `Delivered` never. The wait keeps a label that the history words differently to a few of
+ * the courier's daily reads. Returns the trigger's ID when it opened it.
+ */
+export async function reopenPollTrigger(
+  trx: TransactionClientContract,
+  trigger: { accountId: string; shipmentId: string; externalShipmentId: string; label: string },
+  afterSeconds: number
+): Promise<string | null> {
+  const latest = await trx
+    .from('courier_events')
+    .where({ shipment_id: trigger.shipmentId, source: 'history' })
+    .orderByRaw('occurred_at DESC NULLS LAST, received_at DESC, id DESC')
+    .select('raw_status')
+    .first()
+  if (latest && normaliseLabel(latest.raw_status) === normaliseLabel(trigger.label)) return null
+  const [opened] = await trx
+    .from('courier_events')
+    .where({
+      logistics_account_id: trigger.accountId,
+      event_key: eventKeys.poll(trigger.externalShipmentId, trigger.label),
+      shipment_id: trigger.shipmentId,
+      processing_status: 'looked_up',
+    })
+    .where('processed_at', '<', trx.raw('now() - make_interval(secs => ?)', [afterSeconds]))
+    .update({ processing_status: 'pending', processed_at: null })
+    .returning('id')
+  return (opened?.id as string | undefined) ?? null
+}
+
 export async function setEventOutcome(
   trx: TransactionClientContract,
   eventId: string,

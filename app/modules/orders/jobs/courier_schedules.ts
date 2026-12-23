@@ -10,6 +10,7 @@ import { markAccountInvalid } from '#modules/logistics/actions/courier_accounts'
 import {
   eventKeys,
   recordCourierEvents,
+  reopenPollTrigger,
   staleOpenEvents,
 } from '#modules/logistics/actions/courier_events'
 import { readParcelStatuses } from '#modules/logistics/actions/courier_calls'
@@ -23,7 +24,9 @@ import { MOVING_COURIER_STATUSES } from '#modules/orders/domain/shipment_machine
  *   of every parcel still moving, at most 100 per call (NCM's advice). Each
  *   answer is a trigger row keyed by parcel and label, so the same label
  *   polled again is the same row; a new label sends the status job, which
- *   finds what a lost callback missed. A poll that learns nothing never ends
+ *   finds what a lost callback missed. A seen label that is still not the
+ *   parcel's latest reading `REREAD_SECONDS` after its history was read opens
+ *   its row again (`reopenPollTrigger`). A poll that learns nothing never ends
  *   in silence, since with lost callbacks the parcels would stand still
  *   unseen (docs/05 §6.3): a 401 makes the account `invalid`, any other
  *   failure is tried again by the queue, and both raise
@@ -43,10 +46,13 @@ export const POLL_BATCH = 100
 export const STALE_CLAIM_SECONDS = 300
 export const LOST_BOOKING_JOB_SECONDS = 900
 export const STALE_EVENT_SECONDS = 600
+// At most four history reads a day for a parcel whose label the history never gives.
+export const REREAD_SECONDS = 6 * 3600
 
 type JobInfo = { retryCount: number; retryLimit: number; requestId: string | null }
 
-export async function pollCourierStatuses(job: JobInfo) {
+// The age is a parameter for tests, whose transaction holds now() still; the job uses the default.
+export async function pollCourierStatuses(job: JobInfo, rereadSeconds = REREAD_SECONDS) {
   const { requestId } = job
   const moving = await db
     .from('shipments')
@@ -109,12 +115,24 @@ export async function pollCourierStatuses(job: JobInfo) {
               requestId,
             },
           ])
-          if (inserted.length === 0) continue
+          const triggerId =
+            inserted[0]?.id ??
+            (await reopenPollTrigger(
+              trx,
+              {
+                accountId,
+                shipmentId: row.id,
+                externalShipmentId: row.external_shipment_id,
+                label,
+              },
+              rereadSeconds
+            ))
+          if (!triggerId) continue
           triggered++
           await sendJob(trx, 'orders.process_courier_event', {
             shipment_id: row.id,
             shop_id: row.shop_id,
-            courier_event_id: inserted[0].id,
+            courier_event_id: triggerId,
             request_id: requestId,
             causation_id: null,
           })
