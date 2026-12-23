@@ -17,13 +17,20 @@ import { TrackOrderForm } from '~/components/track/track_order_form'
  * expired or is not valid. A notice above the form says so and asks for the
  * number and the mobile number instead. It is not focused: the first render
  * moves no focus, and the notice is read after the heading and the intro.
+ *
+ * `order_number` is the number of `/track/{number}` when this browser may not
+ * read it and no user is signed in, else null. It fills the form's first field,
+ * and a line under the form links to sign-in, which comes back to that address.
+ * The line shows for every number alike: the server does not say whose it is.
+ * The form is keyed by the number, so a visit to another number shows that one.
  */
 type Props = InertiaProps<{
   seo: { canonical: string }
   link_expired: boolean
+  order_number: string | null
 }>
 
-export default function TrackPage({ seo, link_expired }: Props) {
+export default function TrackPage({ seo, link_expired, order_number }: Props) {
   return (
     <>
       <Head title={t('track.form.title')} />
@@ -45,7 +52,18 @@ export default function TrackPage({ seo, link_expired }: Props) {
             <AlertDescription>{t('track.form.link_expired')}</AlertDescription>
           </Alert>
         )}
-        <TrackOrderForm />
+        <TrackOrderForm key={order_number ?? ''} initialNumber={order_number ?? ''} />
+        {order_number !== null && (
+          <p className="text-muted-foreground mt-6 text-sm">
+            {t('track.form.account_question')}{' '}
+            <a
+              className="text-link underline underline-offset-4"
+              href={`/login?return_to=${encodeURIComponent(`/track/${order_number}`)}`}
+            >
+              {t('track.form.sign_in')}
+            </a>
+          </p>
+        )}
       </div>
     </>
   )

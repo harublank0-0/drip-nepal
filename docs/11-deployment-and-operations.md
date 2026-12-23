@@ -2360,7 +2360,7 @@ After an order is placed, the worker texts the phone number of its delivery addr
 **Before texts are first turned on,** all of these:
 
 1. The provider's account is live, with a sender ID and a balance [Verify-external VX-14]. `NEST_SMS_API_KEY` and `NEST_SMS_BASE_URL` are in the production `worker.env` (§5.7), and the worker runs with them.
-2. The tracking page takes the number from the text's link (order SMS part 2, [12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s)). Without it, whoever opens the link in a browser that did not place the order gets a "not found" page.
+2. The release that runs has the tracking page that takes the number from the text's link (order SMS part 2, built 2026-12-23, [12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s)). With an older one, whoever opens the link in a browser that did not place the order gets a "not found" page.
 3. The processor register and the privacy notice name Nest SMS ([07 §5.8](07-security-threat-model-and-permissions.md#58-analytics-and-third-party-processors)).
 4. One real text has arrived on a phone of the team, with the product owner's agreement.
 

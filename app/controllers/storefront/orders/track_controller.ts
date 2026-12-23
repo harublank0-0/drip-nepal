@@ -34,13 +34,20 @@ import { trackedOrderJson } from '#transformers/orders/tracked_order_transformer
  *   (`lookupOrder`, `trackedMayRead`), and only among the orders with no account.
  *   This page is the only one that reads `tracked_orders`: the order-complete
  *   page and the checkout recovery read `guest_orders` alone. A signed-in user
- *   never reads a guest order, and sign-in forgets both lists. Every miss is the
- *   404 page, whatever the reason: a number that is not an order, another
- *   customer's order, a guest session that lists the number in neither list, an
- *   account opening a guest order. A guest who may not read the number gets the
- *   answer before the order is read, so the page cannot tell a real number from
- *   an unknown one. A number of the wrong shape never reaches this controller:
- *   the route's pattern answers 404 for it.
+ *   never reads a guest order, and sign-in forgets both lists. A signed-in
+ *   user's miss is the 404 page, whatever the reason: a number that is not an
+ *   order, another customer's order, a guest order. With no user signed in, a
+ *   miss is 200 with the lookup form (`storefront/track`) and the number filled
+ *   in, because a link to `/track/{number}` can be opened in any browser. A
+ *   browser whose session lists the number in neither list gets it before the
+ *   order is read, so the answer is the same for a guest's order, an account's
+ *   and a number that is no order. A listed number that `trackedOrder` does not
+ *   find gets it too; nothing does that today, since an order is never deleted and
+ *   `orders_guard` keeps its account as it was placed. One exception: a partial
+ *   reload of the tracking page (`X-Inertia-Partial-Component`, the read of `chat`
+ *   after a chat window) is still the 404 page, which the client drops, so a
+ *   background read never puts the form in the page's place. A number of the wrong
+ *   shape never reaches this controller: the route's pattern answers 404 for it.
  *   `order`: the order's snapshots, shipment and timeline (`trackedOrderJson`),
  *   never the recipient's name, street, phone or email; `shops_active`
  *   (`shopsActiveJson`), whether each package's shop takes chats, by the shop's slug, for
@@ -65,22 +72,30 @@ import { trackedOrderJson } from '#transformers/orders/tracked_order_transformer
  *   its shape (`ORDER_LINK_TOKEN_PATTERN`) before any signature or database
  *   work, and the form renders with `link_expired`, with the same headers.
  *
- * `form` and `open` render the same form page; `link_expired` is true only on
- * `open`'s miss.
+ * `form`, `open` and `show` render the same form page; `link_expired` is true
+ * only on `open`'s miss, and `order_number` is set only on `show`'s.
  */
 
-// The lookup form; `linkExpired` when a tracking link did not open the order.
-function renderForm(ctx: HttpContext, linkExpired: boolean) {
+// The lookup form; `linkExpired` when a tracking link did not open the order, `orderNumber` to fill in.
+function renderForm(ctx: HttpContext, linkExpired: boolean, orderNumber: string | null) {
   return ctx.inertia.render('storefront/track', {
     seo: { canonical: `${appUrl}/track` },
     link_expired: linkExpired,
+    order_number: orderNumber,
   })
+}
+
+// `show`'s answer to a browser that does not read the order `number`.
+function renderMiss(ctx: HttpContext, number: string) {
+  const partial = ctx.request.header('x-inertia-partial-component')
+  if (ctx.auth.user || partial === 'storefront/track_order') throw new DomainError('NOT_FOUND')
+  return renderForm(ctx, false, number)
 }
 
 export default class TrackController {
   form(ctx: HttpContext) {
     ctx.response.header('Cache-Control', 'private, no-store')
-    return renderForm(ctx, false)
+    return renderForm(ctx, false, null)
   }
 
   async open(ctx: HttpContext) {
@@ -92,7 +107,7 @@ export default class TrackController {
       String(ctx.params.token),
       new Date()
     )
-    if (number === null || !(await isGuestOrder(number))) return renderForm(ctx, true)
+    if (number === null || !(await isGuestOrder(number))) return renderForm(ctx, true, null)
     rememberTrackedOrder(ctx, number)
     return ctx.response.redirect().toPath(`/track/${number}`)
   }
@@ -102,11 +117,11 @@ export default class TrackController {
     const number = String(ctx.params.orderNumber)
     const user = ctx.auth.user
     const guestMay = guestMayRead(ctx, number) || trackedMayRead(ctx, number)
-    if (!user && !guestMay) throw new DomainError('NOT_FOUND')
+    if (!user && !guestMay) return renderMiss(ctx, number)
     const order = await trackedOrder(number, {
       customerUserId: user ? String(user.id) : null,
     })
-    if (!order) throw new DomainError('NOT_FOUND')
+    if (!order) return renderMiss(ctx, number)
     return ctx.inertia.render('storefront/track_order', {
       order: trackedOrderJson(order),
       shops_active: shopsActiveJson(order),

@@ -37,8 +37,8 @@ import { useJobBoss } from '#tests/support/jobs'
  *   signature was changed, one signed for a number that is no order, and one
  *   signed for an account's order each render the lookup form `storefront/track`
  *   with `link_expired: true` and the notice, never stored and sending no
- *   referrer, and give the browser nothing: `/track/{number}` is still the 404
- *   page.
+ *   referrer, and give the browser nothing: `/track/{number}` is still the lookup
+ *   form, not the order.
  * - T-ORD-014, a signed-in caller gets the 404 page for a valid link, and still
  *   cannot read the guest order (07 §4.6); a browser whose sign-in went stale is
  *   signed out and opens the link as a guest, with no sign-in redirect that could
@@ -88,6 +88,15 @@ function open(client: Guest, path: string) {
 async function pageStatus(client: Guest, path: string) {
   const page = await html(client, path)
   return page.status
+}
+
+// What `/track/{number}` answers a guest browser that may not read the order: the lookup form.
+const FORM_PAGE = '200 storefront/track'
+
+// The status and component of the page `path` as a first visit gets it.
+async function pageAt(client: Guest, path: string) {
+  const page = await html(client, path)
+  return `${page.status} ${page.page?.component}`
 }
 
 // `path` with the signature character at `index` replaced by another of the base64url alphabet.
@@ -144,7 +153,7 @@ test.group('T-ORD-014 the signed tracking link of a guest order', (group) => {
     const placed = await placedGuestOrder()
     const link = await linkOf(placed.number)
     const reader = await visitor()
-    assert.equal(await pageStatus(reader, trackPath(placed.number)), 404)
+    assert.equal(await pageAt(reader, trackPath(placed.number)), FORM_PAGE)
 
     const response = await open(reader, link)
     await response.text()
@@ -199,9 +208,11 @@ test.group('T-ORD-014 the signed tracking link of a guest order', (group) => {
       assert.equal(view.headers.get('referrer-policy'), 'no-referrer')
       assert.equal(view.headers.get('x-robots-tag'), 'noindex')
 
+      assert.isNull(view.page?.props.order_number)
+
       // Nothing was written: the browser still reads neither order.
       for (const number of [guestOrder.number, accountOrder.number]) {
-        assert.equal(await pageStatus(reader, trackPath(number)), 404, number)
+        assert.equal(await pageAt(reader, trackPath(number)), FORM_PAGE, number)
       }
     })
 
@@ -276,6 +287,6 @@ test.group('T-ORD-014 the signed tracking link of a guest order', (group) => {
       assert.include(view.headers.get('cache-control') ?? '', 'no-store', label)
       assert.equal(view.headers.get('referrer-policy'), 'no-referrer', label)
     }
-    assert.equal(await pageStatus(reader, trackPath(placed.number)), 404)
+    assert.equal(await pageAt(reader, trackPath(placed.number)), FORM_PAGE)
   })
 })
