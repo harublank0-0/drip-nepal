@@ -200,6 +200,18 @@ export type ShopOrderCancellationRequested = {
   order_event_id: string
 }
 
+/*
+ * What a courier did that the shop must act on (05 §6.3): it refused the booking for good, so the
+ * parcel is not booked, or it brought a returned parcel back, which only the shop can record. The
+ * event ID is the shipment's ID, so each reaches each of the shop's addresses at most once for a
+ * parcel, however often the courier repeats it; a parcel booked again is a new shipment.
+ */
+export type ShopOrderParcelNotice = {
+  event: 'shop_order.booking_failed' | 'shop_order.parcel_returned'
+  shop_order_id: string
+  shipment_id: string
+}
+
 // The courier could not cancel it, or had it already: the customer is told.
 export type ShopOrderCancellationDeclined = {
   event: 'shop_order.cancellation_declined'
@@ -272,6 +284,7 @@ export type OrderNotice =
   | ShopOrderCustomerCancelled
   | ShopOrderCancellationRequested
   | ShopOrderCancellationDeclined
+  | ShopOrderParcelNotice
   | CodCollected
   | ShopOrderCodReminder
 

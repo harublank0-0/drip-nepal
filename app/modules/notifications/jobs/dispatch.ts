@@ -41,6 +41,7 @@ import type {
   ShopOrderCodReminder,
   ShopOrderCustomerCancelled,
   ShopOrderCancellationRequested,
+  ShopOrderParcelNotice,
   ShopOrderCancellationDeclined,
   ShopOrderPlaced,
   ShopOrderRejected,
@@ -235,6 +236,12 @@ export async function dispatchNotification(payload: DispatchPayload): Promise<Di
     payload.event === 'shop_order.cancellation_requested'
   ) {
     return dispatchShopOrderCancellation(payload)
+  }
+  if (
+    payload.event === 'shop_order.booking_failed' ||
+    payload.event === 'shop_order.parcel_returned'
+  ) {
+    return dispatchParcelNotice(payload)
   }
   if (payload.event === 'shipment.updated') return dispatchShipmentNotice(payload)
   if (payload.event === 'shop_order.cod_outcome_reminder') {
@@ -793,6 +800,28 @@ function dispatchShopOrderCancellation(
     // A request is its own event; a cancellation happens once to a shop order.
     const eventId = 'order_event_id' in payload ? payload.order_event_id : shopOrder.id
     return dispatchToShop(trx, payload, eventId, template, shop)
+  })
+}
+
+// The shop's notices of what a courier did, to its addresses as the "new order" email.
+const PARCEL_NOTICE_TEMPLATES: Record<ShopOrderParcelNotice['event'], EmailTemplate> = {
+  'shop_order.booking_failed': 'shop_order.booking_failed.shop',
+  'shop_order.parcel_returned': 'shop_order.parcel_returned.shop',
+}
+
+function dispatchParcelNotice(
+  payload: ShopOrderParcelNotice & JobEnvelope
+): Promise<DispatchOutcome> {
+  const ids = { shop_order_id: payload.shop_order_id, shipment_id: payload.shipment_id }
+  return jobTx(async (trx) => {
+    const shopOrder = await shopOrderRecipient(payload.shop_order_id, { client: trx })
+    const shop = shopOrder ? await shopContact(shopOrder.shopId, { client: trx }) : null
+    if (!shopOrder || !shop) {
+      notDispatched(ids, 'order_missing', payload.request_id)
+      return { kind: 'dropped', reason: 'order_missing' } as const
+    }
+    const template = PARCEL_NOTICE_TEMPLATES[payload.event]
+    return dispatchToShop(trx, payload, payload.shipment_id, template, shop)
   })
 }
 

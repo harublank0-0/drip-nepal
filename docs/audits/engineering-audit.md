@@ -76,7 +76,7 @@ A running record of the audit of the whole code base that began on 2026-12-23: w
 | EA-55 | P2       | catalog (seller)       | A draft that was stocked before its sizes were chosen can be neither published nor archived                                      | Decision |
 | EA-56 | P3       | CI                     | No check opened a storefront page in a browser: a page that breaks at its start would pass                                       | Fixed    |
 | EA-57 | P3       | frontend               | The fix of EA-52 was incomplete: after a mistyped number, the chat or another tab, a guest's right number was still called wrong | Fixed    |
-| EA-58 | P2       | notifications (seller) | No email told the shop that a courier refused its booking, or that a returned parcel is back                                     | Open     |
+| EA-58 | P2       | notifications (seller) | No email told the shop that a courier refused its booking, or that a returned parcel is back                                     | Fixed    |
 | EA-59 | P2       | orders (account page)  | A signed-in customer's order page showed no delivery estimate, no deadline for the shop and no delivery fee                      | Fixed    |
 | EA-60 | P3       | storefront             | An imported product showed its country as a code, such as "CN"                                                                   | Fixed    |
 | EA-61 | P4       | cart, checkout         | Prices were labelled tax-inclusive on the product page only                                                                      | Fixed    |
@@ -438,6 +438,15 @@ No P0 has been found. The one P1 is EA-25.
 - **Resolution:** `cancelAsGuest` looks the order up once for a press on either answer, then sends the same cancel again. A lookup's 404 is a wrong number, its 429 a wait. The server is unchanged.
 - **Tests:** `T-UI-089` runs the sequences against a model of the server's answers; `T-ORD-114` proves those answers on the real routes. Five planted faults, all caught.
 - **Remaining risk:** a wrong number costs one lookup as well as one cancel, each with its own limit.
+
+### EA-58 The shop's notices of a courier
+
+- **Files:** `book_courier_shipment.ts`, `process_courier_event.ts`, `app/modules/notifications/**`, `resources/views/emails/shop_order/{booking_failed,parcel_returned}`.
+- **Root cause:** both jobs wrote a log line where 05 §6.3 has a notice; a comment said that it waited for the notification handler, which came in M1.
+- **Reproduction:** book a parcel whose phone number the courier refuses and leave the page: nothing says that it is not booked. Or let a parcel come back: its items stay off sale and the order stays open until somebody looks.
+- **Resolution:** two emails to the shop's owner and contact address, sent in the transaction of the change, once for a parcel. The return's email goes out only when the shop can confirm it.
+- **Tests:** `T-NOT-013`; nine planted faults, all caught.
+- **Remaining risk:** a courier that says a parcel is back and never closes it leaves the shipment as it was, and the shop is not asked. A booking whose unknown outcome staff settle as failed sends no email: no document asks for one, and staff are in touch with the shop then.
 
 ### EA-59 The promise on the account's order page
 

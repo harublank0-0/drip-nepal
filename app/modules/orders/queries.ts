@@ -758,6 +758,46 @@ export async function liveParcel(shopOrderId: string, options: ReadOptions = {})
   return found.get(shopOrderId) ?? null
 }
 
+/*
+ * A parcel as the shop's notice of it reads it just before it is sent (05 §6.3): whether there is
+ * still something for the shop to do, and why the courier refused the booking. A null
+ * `failureCode` is a failure the courier did not refuse, as on the seller's order page.
+ */
+export type ParcelNotice = {
+  shopOrderId: string
+  // The shop order has ended, so nothing is left to do.
+  ended: boolean
+  status: string
+  failureCode: string | null
+}
+
+export async function parcelNoticeOf(
+  shipmentId: string,
+  options: ReadOptions = {}
+): Promise<ParcelNotice | null> {
+  const client = options.client ?? db
+  const row: { shop_order_id: string; status: string; shop_order_status: string } | null =
+    await client
+      .from('shipments as s')
+      .join('shop_orders as so', 'so.id', 's.shop_order_id')
+      .where('s.id', shipmentId)
+      .select('s.shop_order_id', 's.status', 'so.status as shop_order_status')
+      .first()
+  if (!row) return null
+  const attempt: { outcome: string; error_code: string | null } | null = await client
+    .from('shipment_booking_attempts')
+    .where({ shipment_id: shipmentId, kind: 'book' })
+    .orderBy('attempt_no', 'desc')
+    .select('outcome', 'error_code')
+    .first()
+  return {
+    shopOrderId: row.shop_order_id,
+    ended: ['cancelled', 'rejected', 'completed'].includes(row.shop_order_status),
+    status: row.status,
+    failureCode: attempt?.outcome === 'refused' ? attempt.error_code : null,
+  }
+}
+
 async function liveShipmentsByShopOrder(
   client: Reader,
   shopOrderIds: string[]

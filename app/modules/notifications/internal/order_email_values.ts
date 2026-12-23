@@ -7,6 +7,7 @@ import {
   signOrderLink,
   type CodOutcome,
   type OrderEmail,
+  type ParcelNotice,
   type OrderEmailLine,
   type ShipmentEventEmail,
   type ShopOrderCustomerEmail,
@@ -16,6 +17,7 @@ import type { ShopContact } from '#modules/shops/queries'
 import type { EmailValues } from '#modules/notifications/internal/render_email'
 import { formatDateTime } from '#shared/format/date'
 import { formatNPR } from '#shared/format/money'
+import { bookingFailureLine } from '#shared/ui/courier_booking_failure'
 
 /*
  * The values of the order emails (01 AC-FR-NOT-002-1, AC-FR-NOT-002-2,
@@ -107,6 +109,22 @@ export function shopOrderValues(shopOrder: ShopOrderEmail, shop: ShopContact): E
   }
   if (shopOrder.districtName) values.district = shopOrder.districtName
   return values
+}
+
+/*
+ * `shop_order.booking_failed.shop` and `shop_order.parcel_returned.shop`: `number`, `shopName`,
+ * `link` (the order's page) and `reason`, the courier's refusal as the seller's order page words
+ * it (`bookingFailureLine`), which the second does not print. Nothing about the customer (07 §5.2).
+ */
+export function parcelNoticeValues(
+  shopOrder: ShopOrderEmail,
+  shop: ShopContact,
+  parcel: ParcelNotice
+): EmailValues {
+  return {
+    ...shopCancelledValues(shopOrder, shop),
+    reason: bookingFailureLine(parcel.failureCode),
+  }
 }
 
 /*

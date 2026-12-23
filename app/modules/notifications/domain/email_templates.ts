@@ -88,6 +88,10 @@
  * - `shop_order.cancellation_requested.shop`: the customer asked to cancel a parcel the
  *   courier is booked for: do not hand it over.
  * - `shop_order.cancellation_declined.customer`: the courier could not cancel it.
+ * - `shop_order.booking_failed.shop`: the courier refused the booking for good, and why: book
+ *   it again (05 §6.3), to the owner and the contact address as the "new order" email.
+ * - `shop_order.parcel_returned.shop`: the courier says a returned parcel is back at the shop:
+ *   confirm it, which restocks its items and ends the order (05 §6.3), to the same.
  * - `payment.cod_collected.customer`: the receipt of the cash paid at the door (01
  *   AC-FR-NOT-002-1): the order number, the lines, the amount paid and the shop.
  * - `shop_order.record_cash_reminder.shop` and `shop_order.record_delivery_reminder.shop`:
@@ -123,6 +127,8 @@ export const EMAIL_TEMPLATES = [
   'shop_order.cancelled.shop',
   'shop_order.cancellation_requested.shop',
   'shop_order.cancellation_declined.customer',
+  'shop_order.booking_failed.shop',
+  'shop_order.parcel_returned.shop',
   'payment.cod_collected.customer',
   'shop_order.record_cash_reminder.shop',
   'shop_order.record_delivery_reminder.shop',

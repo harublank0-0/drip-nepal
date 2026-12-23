@@ -1,4 +1,3 @@
-import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { raiseAlert } from '#modules/platform/alerts'
@@ -258,7 +257,21 @@ async function replay(
   // otherwise send two emails at once, the first already out of date (AC-FR-NOT-002-3; R1-S
   // part 6d-iii). Sent before every return, since whatever was applied commits.
   const steps: string[] = []
+  // The courier says that the parcel is back at the shop (05 §6.3's mapping table).
+  let cameBack = false
   const flush = async () => {
+    // The shop is asked to confirm it only where it can: a courier may say so while the parcel is not
+    // `returning` here yet, and its last label, which makes it so, says it again.
+    if (cameBack && current.status === 'returning') {
+      cameBack = false
+      await sendJob(trx, 'notifications.dispatch', {
+        event: 'shop_order.parcel_returned',
+        shop_order_id: head.shop_order_id,
+        shipment_id: shipmentId,
+        request_id: requestId,
+        causation_id: null,
+      })
+    }
     const last = steps.at(-1)
     steps.length = 0
     if (last === undefined) return
@@ -294,7 +307,10 @@ async function replay(
     if (mapping.kind === 'unmapped') return hold(reading, 'unmapped_status')
     if (mapping.kind === 'none') {
       await setEventOutcome(trx, reading.id, { status: 'ignored' })
-      notice(mapping.notice, shipmentId, trx)
+      if (mapping.notice === 'record_returned_to_origin') cameBack = true
+      if (mapping.notice === 'courier_refund') {
+        raiseAlert('courier.refund_initiated', { shipment_id: shipmentId }, trx)
+      }
       continue
     }
     let statuses = [...mapping.statuses]
@@ -324,7 +340,7 @@ async function replay(
         detail.returnedToVendor === true ||
         (await historyHasReturnStage(trx, shipmentId, providerCode))
       if (returned) {
-        notice('record_returned_to_origin', shipmentId, trx)
+        cameBack = true
         statuses =
           current.status === 'returning'
             ? []
@@ -386,23 +402,6 @@ async function historyHasReturnStage(
     .where('shipment_id', shipmentId)
     .select('raw_status')
   return labels.some((row) => isReturnStage(providerCode, row.raw_status))
-}
-
-function notice(
-  kind: 'record_returned_to_origin' | 'courier_refund' | null,
-  shipmentId: string,
-  trx: TransactionClientContract
-) {
-  if (kind === 'courier_refund') {
-    raiseAlert('courier.refund_initiated', { shipment_id: shipmentId }, trx)
-    return
-  }
-  if (kind === 'record_returned_to_origin') {
-    logger.info(
-      { event: 'courier.vendor_notice', notice: kind, shipment_id: shipmentId },
-      'vendor notice'
-    )
-  }
 }
 
 // The courier steps the customer is emailed of; `out_for_delivery` and `in_transit` are not.

@@ -1,0 +1,15 @@
+{{--
+  shop_order.booking_failed.shop, the plain-text part (AC-FR-NOT-001-3). A text-only template: it
+  prints the raw values, because text/plain has no markup context (docs/07 TM-11, docs/09
+  §11.2). Values: `t`, `number`, `shopName`, `reason`, `link`.
+--}}
+{{{ t('emails.shop_order.booking_failed.shop.intro', { number: number, shop: shopName }) }}}
+
+{{{ t('emails.shop_order.booking_failed.shop.reason.' + reason) }}}
+
+{{{ t('emails.shop_order.booking_failed.shop.ask') }}}
+
+{{{ t('emails.shop_order.booking_failed.shop.action') }}}:
+{{{ link }}}
+
+{{{ t('emails.shop_order.placed.shop.footer') }}}

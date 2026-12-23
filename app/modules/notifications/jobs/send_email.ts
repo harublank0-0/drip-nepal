@@ -27,10 +27,12 @@ import {
   shipmentEventEmail,
   shopOrderCustomerEmail,
   liveParcel,
+  parcelNoticeOf,
   shopOrderEmail,
   type TrackedShipment,
   type CodOutcome,
   type OrderEmail,
+  type ParcelNotice,
   type ShipmentEventEmail,
   type ShopOrderCustomerEmail,
   type ShopOrderEmail,
@@ -52,6 +54,7 @@ import {
 } from '#modules/notifications/internal/chat_email_values'
 import {
   codReminderValues,
+  parcelNoticeValues,
   shopCancelledValues,
   customerOrderValues,
   shipmentCustomerValues,
@@ -269,6 +272,14 @@ type Recipient =
       owner: AccountEmail | null
     }
   | {
+      // What a courier did that the shop must act on: a shop email, and the parcel now.
+      kind: 'shop_parcel'
+      shopOrder: ShopOrderEmail | null
+      shop: ShopContact | null
+      owner: AccountEmail | null
+      parcel: ParcelNotice | null
+    }
+  | {
       // The shop's COD-outcome reminder (R1-S part 6e-ii): a shop email, and the outcome now.
       kind: 'shop_reminder'
       shopOrder: ShopOrderEmail | null
@@ -478,6 +489,22 @@ async function readRecipient(
       cod: await codOutcomeOf(payload.shop_order_id, { client }),
     }
   }
+  if (
+    payload.event === 'shop_order.booking_failed' ||
+    payload.event === 'shop_order.parcel_returned'
+  ) {
+    const shopOrder = await shopOrderEmail(payload.shop_order_id, { client })
+    return {
+      kind: 'shop_parcel',
+      shopOrder,
+      shop: shopOrder ? await shopContact(shopOrder.shopId, { client }) : null,
+      owner:
+        row.recipient_user_id === null
+          ? null
+          : await accountEmail(row.recipient_user_id, { client }),
+      parcel: await parcelNoticeOf(payload.shipment_id, { client }),
+    }
+  }
   if (payload.event === 'shipment.updated') {
     return {
       kind: 'shipment_customer',
@@ -508,6 +535,7 @@ function userOf(recipient: Recipient): string | null | undefined {
     // since dispatch: then the address is the same and the email still goes.
     case 'shop_order':
     case 'shop_reminder':
+    case 'shop_parcel':
     case 'shop_cancelled':
     case 'messages_waiting':
     case 'reply_waiting':
@@ -524,6 +552,7 @@ function assertSameRecipient(row: ClaimedRow, recipient: Recipient) {
   if (
     (recipient.kind === 'shop_order' ||
       recipient.kind === 'shop_reminder' ||
+      recipient.kind === 'shop_parcel' ||
       recipient.kind === 'shop_cancelled') &&
     row.shop_id !== null &&
     recipient.shopOrder !== null &&
@@ -743,6 +772,31 @@ function shopCancelledSendable(
   return { to: address.to, values: shopCancelledValues(shopOrder, shop) }
 }
 
+// Where a returned parcel has nothing left for the shop to confirm.
+const PARCEL_OVER: ReadonlySet<string> = new Set(['returned_to_origin', 'delivered', 'cancelled'])
+
+/*
+ * The shop's notice of what a courier did (05 §6.3), or why it can no longer be sent. It asks for a
+ * step, so it is time-bound (05 §8.14): once the failed booking was cancelled, the return recorded
+ * or the shop order ended, the row fails `superseded`.
+ */
+function parcelNoticeSendable(
+  row: ClaimedRow,
+  recipient: Extract<Recipient, { kind: 'shop_parcel' }>,
+  template: EmailTemplate
+): Ready | { reason: string } {
+  const { shopOrder, shop, owner, parcel } = recipient
+  if (!shopOrder || !shop || !parcel) return { reason: 'order_missing' }
+  const waiting =
+    template === 'shop_order.booking_failed.shop'
+      ? parcel.status === 'booking_failed'
+      : !PARCEL_OVER.has(parcel.status)
+  if (parcel.ended || !waiting) return { reason: 'superseded' }
+  const address = shopAddress(row, shop, owner)
+  if ('reason' in address) return address
+  return { to: address.to, values: parcelNoticeValues(shopOrder, shop, parcel) }
+}
+
 /*
  * The customer's reply email to send, or why it can no longer be sent: the conversation must
  * still exist, still be waiting (not read, not stopped, chat on, the shop `active`, this claim
@@ -835,6 +889,13 @@ function sendable(
       template === 'shop_order.cancellation_requested.shop')
   ) {
     return shopCancelledSendable(row, recipient)
+  }
+  if (
+    recipient.kind === 'shop_parcel' &&
+    (template === 'shop_order.booking_failed.shop' ||
+      template === 'shop_order.parcel_returned.shop')
+  ) {
+    return parcelNoticeSendable(row, recipient, template)
   }
   if (recipient.kind === 'shop_reminder' && payload.event === 'shop_order.cod_outcome_reminder') {
     return codReminderSendable(row, recipient, payload.missing)
