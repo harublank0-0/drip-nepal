@@ -71,7 +71,8 @@ export type ConfirmedOrderHead = {
 }
 
 export type ConfirmedOrder = ConfirmedOrderHead & {
-  shop_orders: ConfirmedShopOrder[]
+  // `arriving`: the parcel was neither handed over nor turned back.
+  shop_orders: (ConfirmedShopOrder & { arriving: boolean })[]
 }
 
 export function ShopOrderBlock({
@@ -177,7 +178,9 @@ export function OrderTotals({
   order,
   className,
 }: {
-  order: Pick<ConfirmedOrder, 'district_name' | 'grand_total' | 'shop_orders'>
+  order: Pick<ConfirmedOrder, 'district_name' | 'grand_total'> & {
+    shop_orders: Pick<ConfirmedShopOrder, 'cod_amount'>[]
+  }
   className?: string
 }) {
   return (

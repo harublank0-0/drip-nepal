@@ -332,7 +332,9 @@ type ReadOptions = { client?: Reader }
  *   number: a signed-in customer's by their account, a guest's only among
  *   the orders with no account. The caller proves the guest's right to the
  *   number (the session's list, `controllers/support/guest_orders.ts`); this
- *   read only keeps a guest to guest orders and an account to its own.
+ *   read only keeps a guest to guest orders and an account to its own. Each
+ *   shop order has its live shipment's status and its COD payment's, which say
+ *   whether its cash is still to pay.
  * - `trackedOrder`: the tracking page's read (R1-S part 5a), `orderConfirmation`
  *   plus each shop order's live shipment and the order's customer-visible
  *   timeline, found by the same rule. `guestOrderNumberByPhone` is the order
@@ -604,7 +606,12 @@ export type OrderHead = {
 
 export type OrderConfirmation = OrderHead & {
   // In the order of the shop orders' positions (`<order number>-1`, `-2`, ...).
-  shopOrders: OrderConfirmationShopOrder[]
+  shopOrders: (OrderConfirmationShopOrder & {
+    // Its live shipment's status, null before it has one, and its COD payment's (05 §6.3, §6.5):
+    // whether the page still says when the package comes and asks for its cash.
+    shipmentStatus: string | null
+    codStatus: string | null
+  })[]
 }
 
 /*
@@ -662,7 +669,29 @@ export async function orderConfirmation(
   const client = options.client ?? db
   const order = await ownedOrderHead(client, number, owner)
   if (!order) return null
-  return { ...order.head, shopOrders: await shopOrdersOf(client, order.id, { page: true }) }
+  const shopOrders = await shopOrdersOf(client, order.id, { page: true })
+  const shipments = await liveShipmentsByShopOrder(
+    client,
+    shopOrders.map((shopOrder) => shopOrder.id)
+  )
+  const codStatuses = await codStatusesOf(client, order.id)
+  return {
+    ...order.head,
+    shopOrders: shopOrders.map((shopOrder) => ({
+      ...shopOrder,
+      shipmentStatus: shipments.get(shopOrder.id)?.status ?? null,
+      codStatus: codStatuses.get(shopOrder.id) ?? null,
+    })),
+  }
+}
+
+// The status of each shop order's COD payment (05 §6.5), by the shop order's ID.
+async function codStatusesOf(client: Reader, orderId: string): Promise<Map<string, string>> {
+  const payments: { shop_order_id: string; status: string }[] = await client
+    .from('payments')
+    .where({ order_id: orderId, method: 'cod' })
+    .select('shop_order_id', 'status')
+  return new Map(payments.map((payment) => [payment.shop_order_id, payment.status]))
 }
 
 /*
@@ -828,11 +857,7 @@ export async function trackedOrder(
   const ids = shopOrders.map((shopOrder) => shopOrder.id)
   const shipments = await liveShipmentsByShopOrder(client, ids)
   const shops = await shopsOfShopOrders(client, ids)
-  const payments: { shop_order_id: string; status: string }[] = await client
-    .from('payments')
-    .where({ order_id: order.id, method: 'cod' })
-    .select('shop_order_id', 'status')
-  const codStatuses = new Map(payments.map((payment) => [payment.shop_order_id, payment.status]))
+  const codStatuses = await codStatusesOf(client, order.id)
   return {
     ...order.head,
     shopOrders: shopOrders.map((shopOrder) => {

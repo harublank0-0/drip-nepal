@@ -78,6 +78,7 @@ type ShopOrderProps = {
   cod_amount: Money | null
   confirm_by: string | null
   cancelled: boolean
+  arriving: boolean
 }
 type OrderProps = {
   number: string
@@ -264,6 +265,7 @@ test.group('T-CHK-017 the order-complete page', (group) => {
           est_max_days: 1,
           confirm_by: shopOrder.acceptance_due_at.toISOString(),
           cancelled: false,
+          arriving: true,
         },
       ],
     }
@@ -606,5 +608,63 @@ test.group('T-CHK-017 the order-complete page', (group) => {
     assert.notInclude(view.markup, 'Total to pay in cash')
     assert.notInclude(view.markup, 'in cash when this package arrives')
     assert.notInclude(view.markup, 'Estimated delivery')
+  })
+
+  test('T-CHK-017 the page asks for cash and gives the estimate only while the parcel may still arrive', async ({
+    assert,
+  }) => {
+    const s = await userScenario()
+    const placed = await placeAsUser(s)
+    const path = pathOf(placed.number)
+    const order = await db.from('orders').where('number', placed.number).firstOrFail()
+    const shopOrder = await db.from('shop_orders').where('order_id', order.id).firstOrFail()
+    await db
+      .from('shop_orders')
+      .where('id', shopOrder.id)
+      .update({ status: 'accepted', accepted_at: new Date() })
+    const [parcel] = await db
+      .table('shipments')
+      .insert({
+        shop_order_id: shopOrder.id,
+        shop_id: shopOrder.shop_id,
+        status: 'shipped',
+        courier_name: 'Pathao',
+        shipped_at: new Date(Date.now() - 3_600_000),
+        attempt_count: 1,
+      })
+      .returning('id')
+    const shown = async () => {
+      const view = await visit(s.client, path)
+      const { cod_amount: cash, arriving } = orderOf(view.page).shop_orders[0]
+      return { cash, arriving }
+    }
+    assert.deepEqual(await shown(), { cash: npr(TOTAL), arriving: true })
+
+    // Handed over, the shop has not recorded the cash yet: the customer has paid the courier.
+    await db
+      .from('shipments')
+      .where('id', parcel.id)
+      .update({
+        status: 'delivered',
+        delivered_at: new Date(),
+        return_window_ends_at: new Date(Date.now() + 7 * 86_400_000 + 60_000),
+      })
+    assert.deepEqual(await shown(), { cash: null, arriving: false })
+    const { markup } = await html(s.client, path)
+    assert.notInclude(markup, 'Total to pay in cash')
+    assert.notInclude(markup, 'in cash when this package arrives')
+    assert.notInclude(markup, 'Estimated delivery')
+
+    // The cash recorded before the delivery is: nothing is left to pay, and it still arrives.
+    await db
+      .from('shipments')
+      .where('id', parcel.id)
+      .update({ status: 'shipped', delivered_at: null, return_window_ends_at: null })
+    await db.from('payments').where('shop_order_id', shopOrder.id).update({
+      status: 'collected',
+      captured_minor: TOTAL,
+      captured_at: new Date(),
+    })
+    assert.deepEqual(await shown(), { cash: null, arriving: true })
   })
 })
