@@ -282,11 +282,11 @@ test.group('T-UI-051 the storefront home', () => {
     await member.open('/')
     const memberProps = await member.props('/')
     assert.sameMembers(Object.keys(memberProps), [...SHARED_PROPS, ...HOME_PROPS])
+    // The home page shows no account, so it carries neither the name nor the email (docs/09 §4.2).
     // `email_verified` is for the line about guest chats that wait for a confirmed email (chat part C3).
     assert.deepEqual(memberProps.user, {
       id: user.id,
-      email: user.email,
-      full_name: user.fullName,
+      email: null,
       email_verified: true,
     })
   })
