@@ -428,6 +428,30 @@ test.group('T-SEC-009 session store and cookie (E7 part)', () => {
     assert.deepEqual(sessionData(await sessionRow(`${sessionId}-new`)), read)
   })
 
+  test('a request that changed the session does not bring back one that was ended meanwhile', async ({
+    assert,
+  }) => {
+    const { sessionId } = await signIn()
+    const store = await newStore()
+    const other = await newStore()
+    const read = (await store.read(sessionId))!
+    const changed = { ...read, seller_seen_at: '2026-12-23T00:00:00.000Z' }
+
+    // Still there: the change is written.
+    await store.write(sessionId, changed)
+    assert.deepEqual(sessionData(await sessionRow(sessionId)), changed)
+
+    // The other request signed out: the old cookie stays rejected (AC-FR-IAM-003-6).
+    await other.destroy(sessionId)
+    await store.write(sessionId, { ...read, seller_seen_at: '2026-12-23T00:01:00.000Z' })
+    assert.isNull(await sessionRow(sessionId))
+
+    // An ID this request did not read, as a new visitor's, gets its row.
+    const fresh = await newStore()
+    await fresh.write(sessionId, read)
+    assert.deepEqual(sessionData(await sessionRow(sessionId)), read)
+  })
+
   test('write extends a tagged row by 7 days and an untagged one by 2 h', async ({ assert }) => {
     const { browser, sessionId } = await signIn()
     const soon = new Date(Date.now() + 60_000)

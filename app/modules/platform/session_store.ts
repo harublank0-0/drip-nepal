@@ -30,8 +30,12 @@ import type {
  * - `write()` of exactly what this request read is a `touch()`. The package
  *   calls it whenever a value was set, also when it was taken out again, as
  *   the Inertia adapter does on every page a guest opens (docs/07 §3.11). A
- *   request that changed nothing so neither undoes what another request
- *   wrote meanwhile nor brings back a session that was ended meanwhile.
+ *   request that changed nothing so does not undo what another request
+ *   wrote meanwhile.
+ * - `write()` under the ID this request read only updates the row, so a
+ *   request that was running while its session ended does not bring it back
+ *   (docs/07 §3.11). Any other ID, a visitor's first or a regenerated one,
+ *   gets its row by the upsert.
  * - read, destroy, tag, untag and tagged are the package's.
  *
  * Verified against the installed package source (build/database-*.js and
@@ -106,12 +110,25 @@ export class TaggedExpiryStore implements SessionStoreWithTaggingContract {
     }
     const data = new MessageBuilder().build(values, undefined, sessionId)
     const [anonymous, signedIn] = this.#expiries()
+    if (this.#read?.sessionId === sessionId) {
+      await this.#client.rawQuery(
+        `UPDATE ?? SET data = ?,
+           expires_at = CASE WHEN user_id IS NULL THEN ?::timestamptz ELSE ?::timestamptz END
+          WHERE id = ?`,
+        [this.#tableName, data, anonymous, signedIn, sessionId]
+      )
+      return this.#collectGarbage()
+    }
     await this.#client.rawQuery(
       `INSERT INTO ?? (id, data, expires_at) VALUES (?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data,
          expires_at = CASE WHEN ??.user_id IS NULL THEN ?::timestamptz ELSE ?::timestamptz END`,
       [this.#tableName, sessionId, data, anonymous, this.#tableName, anonymous, signedIn]
     )
+    await this.#collectGarbage()
+  }
+
+  async #collectGarbage() {
     if (Math.random() * 100 < GC_PROBABILITY) {
       await this.#client.from(this.#tableName).where('expires_at', '<=', new Date()).delete()
     }
