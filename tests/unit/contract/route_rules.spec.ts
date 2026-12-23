@@ -15,6 +15,7 @@ import { fixtureTree, runScript } from '#tests/support/scripts'
  *   development-only route sits under `/dev` with a `dev.*` name.
  * - T-SEC-103: every admin route runs `auth`, then `platformStaff`, and no
  *   other route has `platformStaff`.
+ * - T-SEC-104: no route has "impersonat" in its name or path.
  * - T-API-006: no write outside `/api/v1`, except the live stream's two
  *   routes and the development-only ones.
  */
@@ -320,4 +321,31 @@ test.group('T-UI-026 the production route list has no development routes', (grou
     const result = await check(without(DEVELOPMENT, GALLERY), PRODUCTION)
     assert.equal(result.code, 0, result.stderr)
   })
+})
+
+test.group('T-SEC-104 staff never act as another user', (group) => {
+  group.each.timeout(30_000)
+
+  test('T-SEC-104 {label} fails')
+    .with([
+      {
+        label: 'an operation by its name',
+        route: {
+          name: 'adminImpersonateUser',
+          pattern: '/api/v1/admin/users/:userId/session',
+          methods: ['POST'],
+          middleware: ['auth', 'platformStaff'],
+        },
+      },
+      {
+        label: 'a page by its path',
+        route: { pattern: '/admin/impersonation', middleware: ['auth', 'platformStaff'] },
+      },
+    ])
+    .run(async ({ assert }, row: { label: string; route: Route }) => {
+      const result = await check([...DEVELOPMENT, row.route], [...PRODUCTION, row.route])
+      assert.equal(result.code, 1)
+      assert.include(result.stderr, 'T-SEC-104')
+      assert.equal(result.stderr.match(/T-[A-Z]+-\d+ /g)?.length, 1, result.stderr)
+    })
 })

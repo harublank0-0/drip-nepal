@@ -30,7 +30,9 @@
 //    The middleware is on each route by hand, with its permission, so a
 //    forgotten one would open the route to every signed-in customer;
 // 6. T-API-006: a route that takes a write outside `/api/v1`, other than the
-//    two live-update routes and the development-only ones (ADR-0004).
+//    two live-update routes and the development-only ones (ADR-0004);
+// 7. T-SEC-104: a route with "impersonat" in its name or path: staff never
+//    act as another user (01 FR-ADM-008).
 // A route listed for HEAD alone is read as HEAD, so no rule skips it. It
 // exits 1 on a rule, and 2 on a usage error or when a listing fails.
 import { execFileSync } from 'node:child_process'
@@ -172,6 +174,9 @@ const label = (route) => `${route.methods.join(',')} ${route.pattern}`
 const problems = []
 
 for (const route of routes) {
+  if (/impersonat/i.test(`${route.name ?? ''} ${route.pattern}`)) {
+    problems.push(`T-SEC-104 ${label(route)}: staff never act as another user (01 FR-ADM-008)`)
+  }
   const shopSegment = SELLER_PREFIX.exec(route.pattern)?.[1]
   const seller = shopSegment !== undefined
   const context = route.middleware.indexOf('sellerContext')
