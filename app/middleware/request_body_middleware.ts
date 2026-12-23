@@ -26,6 +26,10 @@ import { DomainError } from '#exceptions/domain_error'
  *   before the validator and the session. 06 §3.5 proposes a 400 code for this;
  *   until it is adopted the answer is 422 `VALIDATION_FAILED` with the item code
  *   `malformed_json` (09 §5.4).
+ * - On the same operations no text in the body, nor the name of a member, holds a
+ *   NUL or half of a surrogate pair (06 §3.5): PostgreSQL stores no NUL, and
+ *   neither of them in `jsonb`, so one that reached a query was a 500. 422
+ *   `VALIDATION_FAILED` with `invalid_character` on each field.
  */
 
 const KB = 1024
@@ -70,6 +74,36 @@ function isPlainObject(body: unknown) {
   return body === undefined || (body !== null && typeof body === 'object' && !Array.isArray(body))
 }
 
+const isStorable = (text: string) => text.isWellFormed() && !text.includes('\u0000')
+
+// The longest `field` of a problem's item (docs/openapi.yaml `ProblemErrorItem`).
+const MAX_FIELD = 200
+
+/*
+ * The path of each text of the body that PostgreSQL cannot store (`variants.1.sku`), and null for
+ * a member whose own name it cannot or whose path is too long to name. Without recursion, so no
+ * nesting of the body can exhaust the stack.
+ */
+function unstorableFields(body: unknown) {
+  const fields: (string | null)[] = []
+  const open: { value: unknown; path: string | null }[] = [{ value: body, path: '' }]
+  for (let next = open.pop(); next; next = open.pop()) {
+    const { value, path } = next
+    if (typeof value === 'string') {
+      if (!isStorable(value)) fields.push(path)
+      continue
+    }
+    if (value === null || typeof value !== 'object') continue
+    for (const [name, member] of Object.entries(value)) {
+      const child = path === '' ? name : `${path}.${name}`
+      const named = path !== null && isStorable(name) && child.length <= MAX_FIELD
+      if (!isStorable(name)) fields.push(null)
+      open.push({ value: member, path: named ? child : null })
+    }
+  }
+  return fields
+}
+
 export default class RequestBodyMiddleware {
   async handle(ctx: HttpContext, next: NextFn) {
     if (mediaType(ctx).startsWith('multipart/')) {
@@ -100,6 +134,18 @@ export default class RequestBodyMiddleware {
             message: 'The request body must be a JSON object.',
           },
         ],
+      })
+    }
+
+    const unstorable = isApiOperation(ctx) ? unstorableFields(ctx.request.body()) : []
+    if (unstorable.length > 0) {
+      throw new DomainError('VALIDATION_FAILED', {
+        detail: 'Some fields need attention.',
+        errors: unstorable.map((field) => ({
+          field,
+          code: 'invalid_character',
+          message: 'This text holds a character that cannot be stored.',
+        })),
       })
     }
 

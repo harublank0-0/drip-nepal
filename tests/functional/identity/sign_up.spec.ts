@@ -219,6 +219,7 @@ test.group('T-IAM-001 sign-up', (group) => {
         field: 'full_name',
         change: { full_name: `\u0958${'a'.repeat(99)}` },
       },
+      { name: 'a name with a NUL', field: 'full_name', change: { full_name: 'Sita\u0000' } },
       { name: 'an unticked 18+ box', field: 'age_confirmed', change: { age_confirmed: false } },
       { name: 'no 18+ box', field: 'age_confirmed', change: { age_confirmed: undefined } },
       {

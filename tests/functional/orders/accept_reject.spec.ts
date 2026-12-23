@@ -717,6 +717,8 @@ test.group('T-ORD-017 rejectShopOrder and T-ORD-004 the COD part', (group) => {
       [{ scope: 'all', reason: 'changed_mind' }, 'reason'],
       [{ scope: 'some', reason: 'out_of_stock' }, 'scope'],
       [{ scope: 'all', reason: 'out_of_stock', note: 'x'.repeat(501) }, 'note'],
+      // Half an emoji: the note goes into a jsonb column, which refuses it.
+      [{ scope: 'all', reason: 'out_of_stock', note: 'Sorry \ud83d' }, 'note'],
     ] as const) {
       const response = await bad(body)
       assert.equal(response.status, 422, JSON.stringify(body))
