@@ -22,7 +22,7 @@ import {
   type RateInput,
   type ShopShipping,
 } from '@shared/ui/shop_shipping'
-import { restartAfterSave } from '@shared/ui/typed_since'
+import { restartAfterSave, typedSince } from '@shared/ui/typed_since'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
@@ -293,14 +293,16 @@ export function ShopShippingForm({
         /*
          * The sets the user changed keep their values; a set the user left alone shows the
          * values saved now, so the next "Keep my changes" checks the kept set against them (a
-         * rate the other save removed and the kept coverage needs surfaces as a field error).
+         * rate the other save removed and the kept coverage needs surfaces as a field error). A
+         * set changed since the request left is the user's too (T-UI-086).
          */
         const fresh = valuesFrom(current, areas)
-        if (!body.coverage) {
+        const since = typedSince(value, formApi.state.values, TOGETHER)
+        if (!body.coverage && !since.includes('districts')) {
           formApi.setFieldValue('all_districts', fresh.all_districts)
           formApi.setFieldValue('districts', fresh.districts)
         }
-        if (!body.rates) formApi.setFieldValue('rates', fresh.rates)
+        if (!body.rates && !since.includes('rates')) formApi.setFieldValue('rates', fresh.rates)
         setConflict(current)
         return
       }

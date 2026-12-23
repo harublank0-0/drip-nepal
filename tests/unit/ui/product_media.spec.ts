@@ -219,6 +219,25 @@ test.group('T-UI-049 editor gallery rules', () => {
       assert.isFalse(sameGallery(after, saved), 'it counts as unsaved')
     })
 
+  test('T-UI-086 a new image put before a saved one during the save keeps its place, to be saved', ({
+    assert,
+  }) => {
+    const item = (assetId: string): GalleryItem => ({
+      assetId,
+      keys: null,
+      alt: '',
+      colorValueId: null,
+    })
+    const saved = { media: [media('a', 1), media('b', 2)] }
+    const now = [item('a'), item('new'), item('b')]
+    const after = afterSave(saved, now, [item('a'), item('b')])
+    assert.deepEqual(
+      after.map(({ assetId }) => assetId),
+      ['a', 'new', 'b']
+    )
+    assert.isFalse(sameGallery(after, saved), 'it counts as unsaved')
+  })
+
   test('T-UI-049 the gallery takes at most 12 images, uploads included', ({ assert }) => {
     assert.equal(MAX_GALLERY, 12)
     assert.equal(roomLeft(0, 0), 12)

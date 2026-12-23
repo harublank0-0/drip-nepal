@@ -175,7 +175,12 @@ export function PickupAddresses({
             LIST_HEADING_ID
           )
         }}
-        onCancel={() => backToList(null, saved ? `pickup-edit-${saved.id}` : ADD_BUTTON_ID)}
+        onCancel={() => {
+          // A refusal said the address was replaced or removed, or an answer was lost: the list
+          // may be behind what is saved (08 §8.3).
+          reload()
+          backToList(null, saved ? `pickup-edit-${saved.id}` : ADD_BUTTON_ID)
+        }}
       />
     )
   }

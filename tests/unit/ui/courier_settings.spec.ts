@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import {
   accountsForMode,
+  changedCourierSettings,
   courierModeChoices,
   initialDefaultAccount,
   logisticsSettingsBody,
@@ -122,5 +123,21 @@ test.group('T-UI-035 the courier modes the Shipping page offers', () => {
       fulfillment_mode: 'vendor',
       default_account_id: null,
     })
+  })
+})
+
+test.group('T-UI-092 the courier settings changed on another device', () => {
+  const saved = { fulfillment_mode: 'vendor', default_account_id: 'own-1', is_enabled: true }
+
+  test("T-UI-092 names the choices that differ, and not staff's switch", ({ assert }) => {
+    assert.deepEqual(changedCourierSettings(saved, { ...saved, is_enabled: false } as never), [])
+    assert.deepEqual(
+      changedCourierSettings(saved, { ...saved, default_account_id: null } as never),
+      ['default_account_id']
+    )
+    assert.deepEqual(
+      changedCourierSettings(saved, { fulfillment_mode: 'manual', default_account_id: null }),
+      ['fulfillment_mode', 'default_account_id']
+    )
   })
 })

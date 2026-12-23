@@ -84,3 +84,23 @@ export function logisticsSettingsBody(
     default_account_id: mode === 'manual' || defaultAccountId === '' ? null : defaultAccountId,
   }
 }
+
+// The settings as the form compares them: the mode in force and the account it books with.
+export type SavedCourierSettings = {
+  fulfillment_mode: string
+  default_account_id: string | null
+}
+
+/*
+ * Which of the two choices differ between two saved settings, for the 412's list and for whether
+ * a newer version leaves the form's own part as it was (08 §7.1; T-UI-092). `is_enabled` is staff's
+ * switch, not a choice of the form.
+ */
+export function changedCourierSettings(
+  before: SavedCourierSettings,
+  after: SavedCourierSettings
+): ('fulfillment_mode' | 'default_account_id')[] {
+  return (['fulfillment_mode', 'default_account_id'] as const).filter(
+    (member) => before[member] !== after[member]
+  )
+}

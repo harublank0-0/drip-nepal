@@ -563,8 +563,8 @@ export function ProductPhotosForm({
               <Button
                 type="button"
                 variant="outline"
-                aria-disabled={blocked || undefined}
-                aria-describedby={describedBy}
+                // It sends nothing, so it waits for no upload: only for a save on its way.
+                aria-disabled={mutation.pending || undefined}
                 className={PENDING_BUTTON}
                 onClick={discard}
               >
