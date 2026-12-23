@@ -244,6 +244,12 @@ test.group('T-UI-071 links in a message', () => {
       { text: 'https://dripnepal.test:8443/x' },
       { text: 'https://dripnepal.test.evil.example/x' },
       { text: 'https://dripnepal.test@evil.example/x' },
+      // Our own origin, whose path alone (`//evil.example/login`) names another site as an `href`.
+      { text: `${ORIGIN}//evil.example/login` },
+      { text: `${ORIGIN}/.//evil.example/login` },
+      { text: `${ORIGIN}/x/..//evil.example/login` },
+      { text: '/.//evil.example/login' },
+      { text: '/x/..//evil.example/login' },
       { text: 'data:text/html,hello' },
       { text: 'products/ab12cd34' },
       { text: '/products/ab12cd34 and more' },

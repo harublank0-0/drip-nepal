@@ -338,8 +338,9 @@ export function seenUnder(
 /*
  * `/products/ab12cd34`, or `https://<this site>/products/ab12cd34?x=1`, as a path on the app
  * (`/products/ab12cd34?x=1`); anything else is not a link, so null: another site's URL,
- * `//host`, `/\host`, `javascript:` and any text with a space in it. The browser's own URL
- * parser decides which origin a text names, so a trick it reads as another site is refused.
+ * `//host`, `/\host`, `https://<this site>//host`, `javascript:` and any text with a space in it.
+ * The browser's own URL parser decides which origin a text names, so a trick it reads as another
+ * site is refused.
  */
 export function internalLink(text: string, appOrigin: string): string | null {
   const candidate = text.trim()
@@ -353,7 +354,8 @@ export function internalLink(text: string, appOrigin: string): string | null {
   } catch {
     return null
   }
-  if (origin === 'null' || url.origin !== origin) return null
+  // A path that starts with `//` is another site once it is an `href` of its own, however it was written.
+  if (origin === 'null' || url.origin !== origin || url.pathname.startsWith('//')) return null
   return `${url.pathname}${url.search}${url.hash}`
 }
 
