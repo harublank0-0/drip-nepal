@@ -6,6 +6,7 @@ import { ThemeProvider, useTheme } from '~/components/providers/theme_provider'
 import { Toaster } from '~/components/ui/sonner'
 import { SocialMeta } from '~/components/seo/social_meta'
 import { LiveRegions } from '~/components/common/live_regions'
+import { NewVersionNotice } from '~/components/common/new_version_notice'
 import { useHeadingFocus } from '~/hooks/use_heading_focus'
 import { useRefreshCartOnHistory } from '~/hooks/use_refresh_cart_on_history'
 
@@ -35,6 +36,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <ThemeProvider initialTheme={props.theme}>
         {children}
         <LiveRegions />
+        <NewVersionNotice />
         <ThemedToaster />
       </ThemeProvider>
     </>
