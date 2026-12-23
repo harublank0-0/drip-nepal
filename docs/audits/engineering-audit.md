@@ -74,6 +74,7 @@ A running record of the audit of the whole code base that began on 2026-12-23: w
 | EA-53 | P3       | frontend (accounts)   | A sign-up or new password whose next page did not open looked as if nothing had happened             | Fixed    |
 | EA-54 | P4       | frontend (accounts)   | A phone number typed while the profile was saved was wiped                                           | Fixed    |
 | EA-55 | P2       | catalog (seller)      | A draft that was stocked before its sizes were chosen can be neither published nor archived          | Decision |
+| EA-56 | P3       | CI                    | No check opened a storefront page in a browser: a page that breaks at its start would pass           | Fixed    |
 
 No P0 has been found. The one P1 is EA-25.
 
@@ -412,6 +413,15 @@ No P0 has been found. The one P1 is EA-25.
 - **What happens:** a new product is a draft with one variant, which the stock page lists. If the seller counts its stock before choosing its sizes, the sizes can never be added, and a category that needs a size refuses to publish it. A draft cannot be archived either, so it stays in the list for good. The seller has to make the product again; no stock, order or money is wrong.
 - **Why it stays:** both halves are written rules: options are fixed by the first stock movement ([04a §7.8](../04a-data-dictionary-tables.md#78-product_option_axes)), and only a product that was live can be archived ([01 AC-FR-CAT-007-2](../01-product-requirements.md), [05 §6.10](../05-order-payment-and-inventory-lifecycles.md#610-product-and-shop-lifecycles-summary)). Only the message was put right: it told the seller to archive the draft.
 - **Decision for the product owner:** let a draft be archived too (recommended: one more move, no data at risk). Letting a product without options gain some after it was stocked would also save the typing, but changes a rule that protects stock and orders.
+
+### EA-56 The storefront pages in a browser
+
+- **Files:** `scripts/check_hydration.mjs`, `.github/workflows/ci.yml`.
+- **Root cause:** `T-ARCH-002` opens the 404 page of an image without a database. The test document expected the home page to join it in M1, and it did not. The Lighthouse job opens real pages but reports only speed.
+- **Reproduction:** change one word in the built server bundle only: React drops the server's page and paints it again, and every check passed.
+- **Resolution:** `--storefront` opens nine pages of the seeded build that Lighthouse measures, in a browser of another time zone and language than the server's, and fails on any error.
+- **Tests:** run by hand on 2026-12-24 against the production build: nine pages pass, and the changed word is reported on `/track`.
+- **Remaining risk:** the CI step itself has not run, since the branch is not pushed; the Lighthouse job is not a required check.
 
 ## 3. Work list
 
