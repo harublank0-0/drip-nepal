@@ -169,6 +169,36 @@ export async function chatRetentionMonths(
 }
 
 /*
+ * The switch of the order texts (docs/04a §15.1 `order_sms_enabled`; 01 FR-NOT-004), read
+ * uncached where it is used: by `notifications.dispatch` before it makes a text's row and by
+ * `notifications.send_sms` before it sends. On only when the stored value is exactly `true`,
+ * as `readChatEnabled`: a missing or malformed value sends nothing.
+ */
+export async function orderSmsEnabled(
+  client: QueryClientContract = db.connection()
+): Promise<boolean> {
+  return (await settingIn<unknown>(client, 'order_sms_enabled', false)) === true
+}
+
+/*
+ * `order_sms_per_day` (docs/04a §15.1): the texts that may go out in 24 hours over all numbers,
+ * 1 to 5000 (the setting's CHECK), read uncached. The default is the seeded value and applies
+ * when the key is not seeded.
+ */
+export const ORDER_SMS_PER_DAY_DEFAULT = 300
+
+export async function orderSmsPerDay(
+  client: QueryClientContract = db.connection()
+): Promise<number> {
+  const key = 'order_sms_per_day'
+  return wholeNumberSetting(
+    key,
+    await settingIn<unknown>(client, key, ORDER_SMS_PER_DAY_DEFAULT),
+    ORDER_SMS_PER_DAY_DEFAULT
+  )
+}
+
+/*
  * The cache of a setting that pages show (docs/04a §15.1 lets a read that moves no money and no
  * deadline be cached for at most 60 seconds, AC-FR-CHK-007-3). `settingCache` keeps the value
  * `read` returns for `SETTING_CACHE_TTL_MS` (30 seconds), so a change shows on every page within

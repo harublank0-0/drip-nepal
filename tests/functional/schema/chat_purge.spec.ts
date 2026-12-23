@@ -221,6 +221,9 @@ test.group('T-SHOP-125 migrations of the hold and the retention setting run down
       const settingRows = () => migrator.from('platform_settings').where('key', KEY)
       assert.deepEqual(await shape(migrator), SHAPE_AFTER_UP)
       assert.lengthOf(await settingRows(), 1, 'the seeded row is there for down() to delete')
+      // `down()` of the settings file re-adds the CHECK list it replaced, which names no key that a
+      // later file adds, so no other setting may be left to fail it.
+      await migrator.from('platform_settings').whereNot('key', KEY).delete()
 
       for (const file of [...MIGRATIONS].reverse()) await run(migrator, file, 'down')
       assert.deepEqual(await shape(migrator), {

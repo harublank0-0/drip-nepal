@@ -1,14 +1,22 @@
 import type { ApplicationService } from '@adonisjs/core/types'
 import { objectStorage } from '#config/object_storage'
 import { runtime } from '#config/runtime'
+import { sms } from '#config/sms'
 import { EmailSender } from '#modules/platform/ports/email_sender'
 import { ObjectStorage } from '#modules/platform/ports/object_storage'
+import { SmsSender } from '#modules/platform/ports/sms_sender'
 import {
   S3ObjectStorage,
   UnconfiguredObjectStorage,
   s3ClientFor,
 } from '#modules/platform/providers/s3_object_storage'
 import { emailSenderFor } from '#modules/platform/providers/mail_email_sender'
+import {
+  NestSmsSender,
+  UnconfiguredSmsSender,
+  allowedNumbers,
+  nestClientFor,
+} from '#modules/platform/providers/nest_sms_sender'
 
 /*
  * Binds each port to its adapter from configuration (docs/03 §11.1, docs/09
@@ -24,6 +32,16 @@ export default class PortsProvider {
       const mail = await resolver.make('mail.manager')
       const logger = await resolver.make('logger')
       return emailSenderFor(mail.use(), runtime.appEnv, logger)
+    })
+    // One Nest SMS client per process (config/sms.ts), or a sender that refuses every send.
+    const nest = sms.nest
+      ? nestClientFor({ apiKey: sms.nest.apiKey.release(), baseUrl: sms.nest.baseUrl })
+      : null
+    const allowed = allowedNumbers(runtime.appEnv, sms.testNumbers)
+    this.app.container.bind(SmsSender, async (resolver) => {
+      const logger = await resolver.make('logger')
+      if (!nest) return new UnconfiguredSmsSender(logger)
+      return new NestSmsSender(nest, logger, allowed)
     })
     // One S3 client per process (config/object_storage.ts), or a store that refuses every call.
     const settings = objectStorage

@@ -128,7 +128,8 @@ module.exports = {
       from: { path: '^(app|start)/', pathNot: '^app/modules/[^/]+/providers/' },
       to: {
         // @adonisjs/mail too: its service sends without the port's guard (docs/03 §11.5).
-        path: 'node_modules/(@aws-sdk|nodemailer|@adonisjs/mail|ky|undici|axios|got|node-fetch)/',
+        // The SMS client too: it would text without the test-number list (docs/03 §11.5).
+        path: 'node_modules/(@aws-sdk|nodemailer|@adonisjs/mail|@harublank0-0/nest-sms-sdk|ky|undici|axios|got|node-fetch)/',
       },
     },
     // 8b. sharp, which parses untrusted bytes, only in the media module's
@@ -174,7 +175,8 @@ module.exports = {
     // "Customer order and address transformers"; R1-S part 5c), and the seller's
     // order transformer for the recipient of the shop's own shop order, opened on
     // `getShopOrder` within the 07 §5.2 window, and the name's initial of the masked
-    // form (07 §5.5 `ShopOrderSellerTransformer`; R1-S part 6a).
+    // form (07 §5.5 `ShopOrderSellerTransformer`; R1-S part 6a); and the
+    // order's text reader for the number of the "order placed" text.
     {
       name: 'field-decrypter-allowlist',
       comment: 'Only the docs/07 §5.5 allowlist imports the field decrypter (T-SEC-034)',
@@ -194,6 +196,7 @@ module.exports = {
           '^app/modules/identity/internal/address_snapshot\\.ts$',
           '^app/transformers/orders/customer_order_transformer\\.ts$',
           '^app/transformers/seller/shop_order_seller_transformer\\.ts$',
+          '^app/modules/orders/internal/order_text\\.ts$',
         ],
       },
       to: { path: '^app/modules/platform/crypto/field_decrypter\\.ts$' },

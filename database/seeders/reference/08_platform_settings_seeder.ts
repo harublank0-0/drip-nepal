@@ -14,7 +14,8 @@ import { BaseSeeder } from '@adonisjs/lucid/seeders'
  * [Assumption A-60], `chat_enabled`, which stays off until the chat parts
  * ship (FR-SHOP-015), and `guest_chats_per_network_hour` (chat part C3) and
  * `chat_codes_per_network_hour` (chat part C6), and `chat_retention_months`
- * [Assumption A-78]. The legal
+ * [Assumption A-78], `order_sms_enabled`, which stays off until the SMS
+ * account is live, and `order_sms_per_day` [Assumption]. The legal
  * disclosures start empty and are filled by the platform admin before
  * launch (docs/09 §9.3 step 8).
  */
@@ -47,6 +48,10 @@ export const PLATFORM_SETTING_DEFAULTS: Record<string, unknown> = {
   chat_codes_per_network_hour: 10,
   // A-78 (chat part C6): the months after its last message for which a chat is kept, 6 to 60.
   chat_retention_months: 12,
+  // Order texts: off until the Nest SMS account is live, and a limit of texts a day over all
+  // [Assumption].
+  order_sms_enabled: false,
+  order_sms_per_day: 300,
   platform_legal_disclosures: {
     platform_name: '',
     business_name: '',

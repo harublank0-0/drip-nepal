@@ -134,6 +134,15 @@ export const envSchema = {
   MAIL_FROM_ADDRESS: Env.schema.string.optional({ format: 'email' }),
   MAIL_FROM_NAME: Env.schema.string.optional(),
 
+  /*
+   * Text messages through Nest SMS (docs/09 §6.1, config/sms.ts). The key and
+   * the URL come together; unset, every send fails. SMS_TEST_NUMBERS, comma
+   * separated, are the only numbers texted outside production.
+   */
+  NEST_SMS_API_KEY: Env.schema.secret.optional(),
+  NEST_SMS_BASE_URL: Env.schema.string.optional({ format: 'url', tld: false }),
+  SMS_TEST_NUMBERS: Env.schema.string.optional(),
+
   // Session: the cookie store is gone (RF-04); staging and prod require database.
   SESSION_DRIVER: Env.schema.enum(['database', 'memory'] as const),
 

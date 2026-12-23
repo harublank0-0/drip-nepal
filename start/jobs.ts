@@ -11,6 +11,7 @@ import { checkMessageWaiting } from '#modules/messaging/jobs/message_waiting'
 import { purgeExpiredChats } from '#modules/messaging/jobs/purge_expired'
 import { dispatchNotification } from '#modules/notifications/jobs/dispatch'
 import { sendEmail } from '#modules/notifications/jobs/send_email'
+import { sendSms } from '#modules/notifications/jobs/send_sms'
 import { bookCourierShipmentJob } from '#modules/orders/jobs/book_courier_shipment'
 import { requestCourierCancellationJob } from '#modules/orders/jobs/request_courier_cancellation'
 import { processCourierEventJob } from '#modules/orders/jobs/process_courier_event'
@@ -42,6 +43,8 @@ export const JOB_HANDLERS: { [Q in QueueName]?: Handler<Q> } = {
   // M1 part 1b: the token emails (docs/03 §9, docs/04a §14.3).
   'notifications.dispatch': (payload) => dispatchNotification(payload),
   'notifications.send_email': (payload) => sendEmail(payload),
+  // The "order placed" text (docs/03 §9, docs/05 §8.14).
+  'notifications.send_sms': (payload) => sendSms(payload),
   // M1 part 4: sessions that no longer hold the user's stamp (docs/03 §9, docs/07 §3.3).
   'identity.revoke_sessions': (payload) => revokeSessions(payload),
   // R1-S part 2a: the listing read model (docs/04a §7.12).
@@ -116,6 +119,7 @@ export const JOB_CONCURRENCY: { [Q in QueueName]?: number } = {
 export const JOBS_TOGETHER: { [Q in QueueName]?: number } = {
   'notifications.dispatch': 2,
   'notifications.send_email': 2,
+  'notifications.send_sms': 2,
   'catalog.refresh_listing': 2,
   'messaging.message_waiting': 2,
 }

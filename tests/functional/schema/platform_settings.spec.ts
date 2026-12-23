@@ -20,6 +20,7 @@ const SETTINGS = [
   { key: 'guest_chats_per_network_hour', seeded: 5, min: 1, max: 50 },
   { key: 'chat_codes_per_network_hour', seeded: 10, min: 1, max: 100 },
   { key: 'chat_retention_months', seeded: 12, min: 6, max: 60 },
+  { key: 'order_sms_per_day', seeded: 300, min: 1, max: 5000 },
 ]
 
 for (const { key: KEY, seeded, min, max } of SETTINGS) {

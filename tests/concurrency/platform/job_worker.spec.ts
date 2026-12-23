@@ -137,6 +137,7 @@ test.group('T-OPS-032 jobs that come in bursts', (group) => {
     for (const queue of [
       'notifications.dispatch',
       'notifications.send_email',
+      'notifications.send_sms',
       'catalog.refresh_listing',
       'messaging.message_waiting',
     ] as const) {

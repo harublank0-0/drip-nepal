@@ -94,6 +94,17 @@ test.group('T-ARCH-004 the schema step creates the application queues', (group) 
     assert.equal(dlq.retention_seconds, 604_800)
   })
 
+  test('T-ARCH-004 notifications.send_sms has the 03 §9 retries, a minute apart, and its dead-letter queue', ({
+    assert,
+  }) => {
+    assert.include(JOB_QUEUES['notifications.send_sms'], {
+      retryLimit: 5,
+      retryDelay: 60,
+      retryBackoff: true,
+      expireInSeconds: 120,
+    })
+  })
+
   test('T-ARCH-004 ensureQueues runs twice over a queue with defaults only', async ({ assert }) => {
     await ensureQueues(boss!, { [PROBE]: {} })
     await ensureQueues(boss!, { [PROBE]: {} })
