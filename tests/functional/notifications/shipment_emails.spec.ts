@@ -2,9 +2,7 @@ import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import { hmacKeys } from '#config/crypto'
 import { recordCodCollection } from '#modules/orders/actions/record_cod_collection'
-import { recordFulfillmentEvent } from '#modules/orders/actions/record_fulfillment_event'
 import { keyedHash } from '#modules/platform/crypto/keyed_hash'
-import type { Actor } from '#modules/platform/actor'
 import type { JobEnvelope, JobPayloads } from '#modules/platform/jobs'
 import { dispatchNotification } from '#modules/notifications/jobs/dispatch'
 import { sendEmail } from '#modules/notifications/jobs/send_email'
@@ -12,6 +10,7 @@ import { formatDateTime } from '#shared/format/date'
 import { formatNPR } from '#shared/format/money'
 import { courierWorld, RECIPIENT, type CourierWorld } from '#tests/support/courier'
 import { captureEmails } from '#tests/support/email'
+import { shopStep as step, vendor } from '#tests/support/fulfilment'
 import { queued, useJobBoss } from '#tests/support/jobs'
 
 /*
@@ -43,31 +42,6 @@ const SHIP = {
   courierName: 'Sajilo Courier',
   trackingNumber: 'SJ-100200',
   trackingUrl: 'https://track.example.com.np/SJ-100200',
-}
-
-const vendor = (world: CourierWorld): Actor => ({
-  type: 'shop_member',
-  userId: world.ownerId,
-  role: `shop:${world.shopId}:owner`,
-  requestId: null,
-})
-
-async function step(world: CourierWorld, event: string, extra: Record<string, unknown> = {}) {
-  await recordFulfillmentEvent(
-    {
-      shopId: world.shopId,
-      shopOrderNumber: world.shopOrder.number,
-      event: event as never,
-      courierName: null,
-      trackingNumber: null,
-      trackingUrl: null,
-      failureReason: null,
-      note: null,
-      items: null,
-      ...extra,
-    },
-    { actor: vendor(world), idempotency: null, present: (outcome) => outcome }
-  )
 }
 
 async function collect(world: CourierWorld) {

@@ -3,7 +3,7 @@ import logger from '@adonisjs/core/services/logger'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { hmacKeys } from '#config/crypto'
 import { InvariantViolation } from '#exceptions/programming_errors'
-import { orderText, type OrderText } from '#modules/orders/queries'
+import { orderText, parcelText } from '#modules/orders/queries'
 import { raiseAlert } from '#modules/platform/alerts'
 import { keyedHash } from '#modules/platform/crypto/keyed_hash'
 import type { JobEnvelope, JobPayloads } from '#modules/platform/jobs'
@@ -13,9 +13,18 @@ import { jobTx } from '#modules/platform/tx'
 import {
   ORDER_PLACED_TEXT_TEMPLATE,
   ORDER_TEXTS_PER_NUMBER,
-  orderTooOldToText,
+  parcelTextStillTrue,
+  SHIPPED_TEXT_TEMPLATE,
+  shipmentTextOf,
+  TEXTS_PER_NUMBER,
+  tooOldToText,
+  type ParcelTextTemplate,
 } from '#modules/notifications/domain/order_text_rules'
-import { orderPlacedText } from '#modules/notifications/internal/order_sms_text'
+import {
+  deliveryFailedText,
+  orderPlacedText,
+  parcelShippedText,
+} from '#modules/notifications/internal/order_sms_text'
 
 /*
  * `notifications.send_sms` (docs/03 §9; docs/04a §14.3; docs/05 §8.14): sends
@@ -27,8 +36,8 @@ import { orderPlacedText } from '#modules/notifications/internal/order_sms_text'
  *    checked and becomes `sending` before the provider hears of it. A row found
  *    in `sending` was handed over by a run that never said how it ended: it is
  *    `failed` as `in_doubt` and not sent. A row `sent` or `failed` is done.
- * 2. Outside any transaction, the words are made from the order and handed to
- *    the `SmsSender` port.
+ * 2. Outside any transaction, the words are made from what the claim read of
+ *    the order or the parcel, and handed to the `SmsSender` port.
  * 3. One `jobTx` records the result, only while the row is `sending`:
  *    `sent`; `refused` and `in_doubt` (and any other error) are `failed`;
  *    `retryable` alone goes back to `queued`, and the error is rethrown so
@@ -38,8 +47,17 @@ import { orderPlacedText } from '#modules/notifications/internal/order_sms_text'
  *
  * The checks of step 1, each ending the row as `failed` with no send:
  * `sms_off`, `order_missing`, `recipient_unreachable` (no phone),
- * `address_changed`, `superseded` (nothing of the order is coming),
- * `too_late`, `number_limit` and `daily_limit` (which also raises an alert).
+ * `address_changed`, `superseded`, `too_late`, `number_limit` and
+ * `daily_limit` (which also raises an alert).
+ *
+ * The order's text is superseded when nothing of the order is coming, and is
+ * late 2 hours after placement. A parcel's text (a job with a
+ * `shipment_event_id`) is superseded when its shop order is cancelled or
+ * rejected, or its shipment has moved past what the words say
+ * (`parcelTextStillTrue`), and is late 2 hours after the step was recorded.
+ * The row's `template` says which words; one that does not fit the event is
+ * a bug (`InvariantViolation`). A number takes fewer order texts in 24 hours
+ * than it takes parcel texts.
  *
  * `last_error` ends in `in_doubt` exactly when the text may have gone out,
  * which the limits count. Log lines and reasons hold IDs and codes only, never
@@ -62,13 +80,34 @@ export type SmsOutcome =
   | { kind: 'missing' }
   | { kind: 'failed'; reason: string }
 
-type Row = { id: string; status: string; channel: string; to_address_hash: Buffer | null }
+type Row = {
+  id: string
+  status: string
+  channel: string
+  template: string
+  to_address_hash: Buffer | null
+}
+
+type TextTemplate = typeof ORDER_PLACED_TEXT_TEMPLATE | ParcelTextTemplate
+
+// What the checks and the send need of the order's text or a parcel's.
+type Subject = {
+  template: TextTemplate
+  phoneE164: string | null
+  stillTrue: boolean
+  // When the news became ours: the order's placement, or the step's recording.
+  since: Date
+  perNumber: number
+  words: () => string
+}
+
+type Ready = { phoneE164: string; template: TextTemplate; words: () => string }
 
 type Claim =
   | { kind: 'done' }
   | { kind: 'missing' }
   | { kind: 'failed'; reason: string }
-  | { kind: 'claimed'; order: OrderText; phoneE164: string }
+  | ({ kind: 'claimed' } & Ready)
 
 function notSent(deliveryId: string, reason: string, requestId: string | null) {
   logger.warn(
@@ -124,32 +163,76 @@ async function textsInTheLastDay(trx: TransactionClientContract, id: string, has
   return result.rows[0] as { total: number; to_number: number }
 }
 
-// The order and its number when the text may go, or why it may not. The order of the checks is fixed.
+async function orderSubject(
+  trx: TransactionClientContract,
+  orderId: string
+): Promise<Subject | null> {
+  const order = await orderText(orderId, { client: trx })
+  if (!order) return null
+  return {
+    template: ORDER_PLACED_TEXT_TEMPLATE,
+    phoneE164: order.phoneE164,
+    stillTrue: order.live,
+    since: order.placedAt,
+    perNumber: ORDER_TEXTS_PER_NUMBER,
+    words: () => orderPlacedText(order),
+  }
+}
+
+async function parcelSubject(
+  trx: TransactionClientContract,
+  shipmentEventId: string
+): Promise<Subject | null> {
+  const parcel = await parcelText(shipmentEventId, { client: trx })
+  if (!parcel) return null
+  const template = shipmentTextOf(parcel.event, parcel.trackingCorrected)
+  // A step with no text has no row: whatever the row says does not fit it.
+  if (template === null) {
+    throw new InvariantViolation(`shipment_events ${shipmentEventId} has no text`)
+  }
+  return {
+    template,
+    phoneE164: parcel.phoneE164,
+    stillTrue: parcel.live && parcelTextStillTrue(template, parcel.shipmentStatus),
+    since: parcel.recordedAt,
+    perNumber: TEXTS_PER_NUMBER,
+    words: () =>
+      template === SHIPPED_TEXT_TEMPLATE ? parcelShippedText(parcel) : deliveryFailedText(parcel),
+  }
+}
+
+// The words and the number when the text may go, or why it may not. The order of the checks is fixed.
 async function checked(
   trx: TransactionClientContract,
   row: Row,
-  orderId: string
-): Promise<{ order: OrderText; phoneE164: string } | { reason: string }> {
+  payload: Payload
+): Promise<Ready | { reason: string }> {
   if (!(await orderSmsEnabled(trx))) return { reason: 'sms_off' }
-  const order = await orderText(orderId, { client: trx })
-  if (!order) return { reason: 'order_missing' }
-  const { phoneE164 } = order
+  const subject =
+    'shipment_event_id' in payload
+      ? await parcelSubject(trx, payload.shipment_event_id)
+      : await orderSubject(trx, payload.order_id)
+  if (!subject) return { reason: 'order_missing' }
+  if (row.template !== subject.template) {
+    throw new InvariantViolation(`notification_deliveries ${row.id} names another event's template`)
+  }
+  const { phoneE164, template, words } = subject
   if (phoneE164 === null) return { reason: 'recipient_unreachable' }
   const hash = keyedHash(hmacKeys.notifyAddress.release(), phoneE164)
   if (!row.to_address_hash || !hash.equals(row.to_address_hash)) {
     return { reason: 'address_changed' }
   }
-  if (!order.live) return { reason: 'superseded' }
-  if (orderTooOldToText(order.placedAt)) return { reason: 'too_late' }
+  if (!subject.stillTrue) return { reason: 'superseded' }
+  if (tooOldToText(subject.since)) return { reason: 'too_late' }
 
   const texts = await textsInTheLastDay(trx, row.id, hash)
-  if (texts.to_number >= ORDER_TEXTS_PER_NUMBER) return { reason: 'number_limit' }
+  if (texts.to_number >= subject.perNumber) return { reason: 'number_limit' }
   const perDay = await orderSmsPerDay(trx)
   if (texts.total >= perDay) {
     raiseAlert('notifications.sms_daily_limit', { delivery_id: row.id, limit: perDay }, trx)
     return { reason: 'daily_limit' }
   }
-  return { order, phoneE164 }
+  return { phoneE164, template, words }
 }
 
 function claim(payload: Payload): Promise<Claim> {
@@ -158,7 +241,7 @@ function claim(payload: Payload): Promise<Claim> {
     const row: Row | null = await trx
       .from('notification_deliveries')
       .where('id', payload.delivery_id)
-      .select('id', 'status', 'channel', 'to_address_hash')
+      .select('id', 'status', 'channel', 'template', 'to_address_hash')
       .forUpdate()
       .first()
     if (!row) return { kind: 'missing' }
@@ -171,7 +254,7 @@ function claim(payload: Payload): Promise<Claim> {
       return { kind: 'failed', reason: IN_DOUBT }
     }
 
-    const found = await checked(trx, row, payload.order_id)
+    const found = await checked(trx, row, payload)
     if ('reason' in found) {
       await fail(trx, row.id, 'queued', found.reason)
       return { kind: 'failed', reason: found.reason }
@@ -267,7 +350,7 @@ export async function sendSms(payload: Payload): Promise<SmsOutcome> {
   let text: string
   try {
     sender = await app.container.make(SmsSender)
-    text = orderPlacedText(claimed.order)
+    text = claimed.words()
   } catch (error) {
     return tryAgain(id, 'not_prepared', error, payload.request_id)
   }
@@ -275,7 +358,7 @@ export async function sendSms(payload: Payload): Promise<SmsOutcome> {
   let sent: SmsSent
   try {
     sent = await sender.send(
-      { toE164: claimed.phoneE164, text, template: ORDER_PLACED_TEXT_TEMPLATE },
+      { toE164: claimed.phoneE164, text, template: claimed.template },
       { requestId: payload.request_id, timeoutMs: SEND_TIMEOUT_MS }
     )
   } catch (error) {
