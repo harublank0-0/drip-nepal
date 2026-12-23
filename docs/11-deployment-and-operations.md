@@ -521,8 +521,10 @@ WORKDIR /src
 FROM base AS build
 # husky's prepare script would fail without .git (audit A5-07); HUSKY=0 makes it exit 0 [Verified-repo husky 9]
 ENV HUSKY=0
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+# signs in to GitHub Packages for our private SMS client ([09 §10.2]); the secret is in no layer
+RUN --mount=type=secret,id=npmrc,required=true \
+    NPM_CONFIG_USERCONFIG=/run/secrets/npmrc pnpm install --frozen-lockfile
 COPY . .
 # node ace build compiles TypeScript, runs the Vite build hook (client and, when enabled, SSR)
 # and copies package.json, pnpm-lock.yaml and metaFiles into build/ [Verified-repo assembler 8.4.0, @adonisjs/vite 5.1.1]
@@ -530,7 +532,7 @@ RUN node ace build
 # RF-08 guard: fail the image build if the SSR bundle is missing
 RUN test -f build/public/assets/server/.vite/manifest.json
 # the build copies neither pnpm-workspace.yaml nor the lockfile settings it holds [Verified-repo assembler 8.4.0]
-RUN cp pnpm-workspace.yaml build/
+RUN cp pnpm-workspace.yaml .npmrc build/
 
 FROM base AS runtime
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3333
@@ -540,7 +542,8 @@ WORKDIR /app
 COPY --from=build --chown=node:node /src/build ./
 # production dependencies only; --ignore-scripts skips "prepare" (husky) and "preinstall" (npx only-allow)
 # ([09 §10.2]); sharp's prebuilt @img binaries must load in the image: scripts/check_image.sh loads sharp (T-OPS-010)
-RUN pnpm install --prod --frozen-lockfile --ignore-scripts && pnpm store prune
+RUN --mount=type=secret,id=npmrc,required=true \
+    NPM_CONFIG_USERCONFIG=/run/secrets/npmrc pnpm install --prod --frozen-lockfile --ignore-scripts && pnpm store prune
 USER node
 EXPOSE 3333
 CMD ["node", "--import", "./bin/instrument.js", "bin/server.js"]
@@ -559,7 +562,15 @@ Decisions in the file and their tradeoffs:
 
 `.dockerignore` excludes `.git`, `node_modules`, `build`, `tmp`, `coverage`, `.env*`, `docs`, `screenshots`, `.agents` and `*.tsbuildinfo`. The `.env*` line is what keeps a developer's `.env` out of the build context.
 
-Image checks run in CI on every image, pull requests included (`T-OPS-010`, [10 §5.1](10-testing-and-quality-gates.md#51-every-pull-request-ciyml)): the container runs as a non-root user (`docker run --rm <image> id -u` is not `0`); no file matching `.env*` exists under `/app`; the SSR bundle's manifest `public/assets/server/.vite/manifest.json` exists (`build/ssr/ssr.js` before 2026-11-20, note 115); the image boots against the CI database and serves `/` with server-rendered markup (T-ARCH-002, proposed in 03).
+The build needs the secret `npmrc`, one line that signs in to GitHub Packages with a token that may only read packages. Without it the build stops before the install. By hand, with the token in a variable and not in the shell's history:
+
+```sh
+NPMRC="//npm.pkg.github.com/:_authToken=$PACKAGES_TOKEN" docker build --secret id=npmrc,env=NPMRC --build-arg APP_RELEASE="$(git rev-parse HEAD)" .
+```
+
+`docker-compose.prod.yml` takes the same variable, `NPMRC`. A server that only pulls the finished image needs no such token.
+
+Image checks run in CI on every image, pull requests included (`T-OPS-010`, [10 §5.1](10-testing-and-quality-gates.md#51-every-pull-request-ciyml)): the container runs as a non-root user (`docker run --rm <image> id -u` is not `0`); no file matching `.env*` exists under `/app`; the SSR bundle's manifest `public/assets/server/.vite/manifest.json` exists (`build/ssr/ssr.js` before 2026-11-20, note 115); our private SMS client loads, and no package token is in the image's files, history or configuration (since 2026-12-23); the image boots against the CI database and serves `/` with server-rendered markup (T-ARCH-002, proposed in 03).
 
 ### 4.3 Development Compose: RF-43 fix list
 
@@ -631,6 +642,8 @@ The init script runs only when the volume is empty [Assumption; standard behavio
 ### 4.4 Local setup in five commands
 
 The README carries these steps ([09 §9.4](09-code-structure-and-engineering-standards.md#94-current-code--target-initialization) moves the production procedure out of it):
+
+The install needs a GitHub token in `~/.npmrc`, once for each computer, because one package is our own and private ([09 §10.2](09-code-structure-and-engineering-standards.md#102-lockfile-version-ranges-and-install-behaviour)); the README says how.
 
 ```sh
 cp .env.example .env            # then set DB_PASSWORD and run: node ace generate:key
@@ -2762,3 +2775,4 @@ Still to do from §4.2:
 154. **The removals of chat photos in the restore steps (2026-12-21, chat part C5).** §10.18 "After a restore" made running `chat:delete-photo` again part of a restore, but §11.5's list did not name it. Step A.7 now runs it, after the anonymised-ID replay and before a switch starts `worker` and `web`, for each removal that the incident log lists since the restored time; path B runs it through B.7. Step A.4 runs the step 7 commands against the restored cluster, and the paragraph after path B makes the removals as compulsory as the replay. §10.18 names the step.
 155. **The deletion of old chats (2026-12-22, chat part C6).** Written before the code of the job and brought in line with it when it was built, the same day. §10.19 is the runbook of `messaging.purge_expired` (proposed): what it deletes, the last day for VX-08's answer about chats and what to do without one, how to change the number of months, to hold a chat and lift the hold, to stop the job, to see what it did and to get a chat back. §10.1's index and its rule on writing by hand name it, §11.5 step A.7 sets holds again after a restore, and §13.6 looks at them each month. §8.2 and §8.4 have the queue and its schedule. §8's first line counted 31 queues where 03 §9 had 40; with the new one they are 41. §8.7 said that only `data:retention` deletes from a Record table; chats are the exception ([03 note 76](03-system-architecture.md#consistency-notes-for-editor), [04 note 96](04-domain-model-and-data-dictionary.md#consistency-notes-for-editor), [risks note 97](risks-and-open-decisions.md#consistency-notes-for-editor)).
 156. **The load test (2026-12-22).** §13.7 is new: what `T-PERF-001` runs, its results and the ceiling of one `web` container. §12.3's three rows, §13.2's measured memory, §13.5's `web` CPU trigger and §5.2's workflow table follow. §8.5 says how the burst queues are worked, and §9.3's row of the catalog-read cap that the cap is built, over whole pages ([07 note 124](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)). What the test found and what was changed for it: the queues that got through one job a second ([03 note 77](03-system-architecture.md#consistency-notes-for-editor)), the sort of every listing on the home page, `/men` and `/women` ([04 note 97](04-domain-model-and-data-dictionary.md#consistency-notes-for-editor)), the session row written on every page view, and orders that waited behind page views (07 note 124).
+157. **A private package in the installs (2026-12-23).** §4.2's sketch and the repository's Dockerfile sign in to GitHub Packages with a build secret, and the image checks look for a token left behind and load the package. §4.4 names the token a developer needs. In CI the composite action `.github/actions/install` signs in with the run's own token; `ci.yml`, `load.yml` and the build of `release.yml` have `packages: read` for it ([09 note 193](09-code-structure-and-engineering-standards.md#consistency-notes-for-editor)).

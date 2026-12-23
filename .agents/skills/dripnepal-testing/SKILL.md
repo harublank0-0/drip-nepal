@@ -22,7 +22,7 @@ How to get a test database, run the suites, and write tests that prove something
 
 ## 1. Get a database
 
-A fresh checkout has no `node_modules`: run `pnpm install` first (pnpm 11; `package.json` enforces it).
+A fresh checkout has no `node_modules`: run `pnpm install` first (pnpm 11; `package.json` enforces it). An install that stops with `ERR_PNPM_FETCH_401` or a 404 for `@harublank0-0/nest-sms-sdk` lacks the token for our private package: the README's "Running it locally" says where it goes. Ask its owner for it; never put it in the project.
 
 Check first: `pg_isready -h localhost`. If it answers, skip to step 2.
 

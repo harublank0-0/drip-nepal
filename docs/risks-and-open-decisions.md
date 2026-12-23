@@ -245,6 +245,20 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-23 by product owner: the client of the SMS provider is our own private package
+Ruling: Order SMS (OD-69) go through Nest SMS, with the product owner's own client,
+        `@harublank0-0/nest-sms-sdk`, which stays private on GitHub Packages. It is the only
+        package allowed from there, and it may be used without an open licence.
+Evidence: The product owner wrote the client, published it and added it to the project. It has no
+          dependency and no install script, never sends a text twice by itself, and does not mark a
+          send that timed out as safe to repeat. The cost: every install, on a developer's
+          computer, in CI and in an image build, needs a token that may read packages. The sender
+          ID and the texts themselves are settled in the part that builds the order SMS; VX-14
+          stays open for SMS.
+ADR: none
+Docs updated: 07 §7.1 and TM-26; 09 §10.2; 10 §6; 11 §4.2 and §4.4; README
+Status: Resolved 2026-12-23
+
 Not an OD — Decided 2026-12-22 by the product owner's delegate, under the product owner's approval of the outline: a sudden rush of visitors, five rulings
 Ruling: (1) The catalog-read cap of 07 TM-24 is adopted and built: at most 4 catalog pages are
         worked on at once, and a visitor who has waited 1 second gets a short page that says the
@@ -2431,3 +2445,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 96. **Chat part C6: blocking and the limits on messages (2026-12-22).** §2.3 logs the product owner's two decisions, whom a shop's block stops and how many messages each side sends, and the twelve calls made under the approved outline, before the code ([07 note 121](07-security-threat-model-and-permissions.md#consistency-notes-for-editor), [06 note 125](06-api-design.md#consistency-notes-for-editor), [00 note 62](00-context-assumptions-and-questions.md#consistency-notes-for-editor), [12 note 152](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
 97. **The deletion of old chats (2026-12-22, chat part C6).** §2.3 logs the six calls made under the approved outline before the code: the age as a setting, what counts as activity, the bounds of a run, idle browsers, the hold, and that the job does not wait for VX-08. The VX-08 row says that its answer about chats is needed before the first chat is 12 months old, and what the operator does without one ([00 note 63](00-context-assumptions-and-questions.md#consistency-notes-for-editor), [04 note 96](04-domain-model-and-data-dictionary.md#consistency-notes-for-editor), [11 note 155](11-deployment-and-operations.md#consistency-notes-for-editor), [12 note 153](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
 98. **A sudden rush of visitors (2026-12-22, the load test).** §2.3 logs the five calls made under the approved outline: the catalog-read cap and its busy page, what the cap holds, the read limit that waits, the queues that take jobs together, and where the load test runs ([07 note 124](07-security-threat-model-and-permissions.md#consistency-notes-for-editor), [11 note 156](11-deployment-and-operations.md#consistency-notes-for-editor)).
+99. **The SMS provider's client (2026-12-23).** §2.3 logs the product owner's choice of Nest SMS and of the private package that calls it. OD-69 stays decided as it is ([09 note 193](09-code-structure-and-engineering-standards.md#consistency-notes-for-editor)).
