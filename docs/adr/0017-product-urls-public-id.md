@@ -23,6 +23,8 @@ Edited 2026-12-18 (chat part C2): decision 8's list of private pages names `/mes
 
 Edited 2026-12-24 (engineering audit): decision 6's 301 says `private` instead of `public`. The answer also sets the visitor's session cookie, which no shared cache may keep ([03 §12.5](../03-system-architecture.md#125-caching)); the browser still keeps the redirect for a day, which is what the decision is for.
 
+Edited 2026-12-24 (engineering audit): decision 2 names the slug of a title without Latin letters or digits as built, `product`, instead of the category's slug. The slug is cosmetic, so nothing else changes.
+
 ## Context
 
 **Repository today** [Verified-repo]:
@@ -44,7 +46,7 @@ The slug rules are owned by [04 §2.8](../04-domain-model-and-data-dictionary.md
    - Only `public_id` identifies the product: the router takes the 8 characters after the last hyphen (`/p/{publicId}` alone is accepted), ignores case and maps Crockford aliases (`o` → `0`, `i`/`l` → `1`), then runs one lookup on `products_public_id_key`.
    - The canonical form is the current slug plus the lowercase ID [Assumption on case]. Any other form (wrong, old or missing slug, other case) answers **301** to it.
    - An unknown ID, a product that is not `published`, or one whose shop is not `active` gets 404 (AC-FR-CAT-007-1). Malformed or overlong segments get 404, never 500.
-2. **Product slugs are cosmetic**: generated from the title with `slugify`, `^[a-z0-9]+(?:-[a-z0-9]+)*$`, at most 80 characters (04 §2.8). A Devanagari-only title falls back to the category slug [Assumption]. Slugs are regenerated on title change, are not unique, and need no redirect rows. Titles are not unique either (AC-FR-CAT-003-4).
+2. **Product slugs are cosmetic**: generated from the title with `slugify`, `^[a-z0-9]+(?:-[a-z0-9]+)*$`, at most 80 characters (04 §2.8). A Devanagari-only title falls back to `product` ([04a §7.6](../04a-data-dictionary-tables.md#76-products)). Slugs are regenerated on title change, are not unique, and need no redirect rows. Titles are not unique either (AC-FR-CAT-003-4).
 3. **The API takes the ID only.** `GET /api/v1/catalog/products/{publicId}` [getProduct] returns `public_id` and `slug`; clients build URLs with one helper, `productPath()`. Carts, orders and foreign keys use the UUID `id`; order items snapshot the title, not a URL.
 4. **Shop and category slugs are the URL key** (`/shops/{shopSlug}`, `/c/{categorySlug}`, `/seller/{shopSlug}/…`).
    - Unique case-insensitively (`citext`); 3–40 characters, `^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$`, not on the reserved-word list in 04 §2.8 (AC-FR-SHOP-001-3). Brand slugs follow the same pattern.

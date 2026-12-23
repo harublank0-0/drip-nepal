@@ -82,6 +82,10 @@ A running record of the audit of the whole code base that began on 2026-12-23: w
 | EA-61 | P4       | cart, checkout         | Prices were labelled tax-inclusive on the product page only                                                                      | Fixed    |
 | EA-62 | P4       | CI                     | The test that forbids an operation to act as another user did not exist (01 AC-FR-ADM-008-1)                                     | Fixed    |
 | EA-63 | P2       | orders                 | The return and warranty terms that applied at checkout are not kept with the order (01 REG-07)                                   | Decision |
+| EA-64 | P4       | emails, storefront     | The same delivery estimate read "within 1 day" at checkout and "0 to 1 day" on the product page and in the email                 | Fixed    |
+| EA-65 | P4       | notifications          | The "New order" email opened the seller home, not the order it is about                                                          | Fixed    |
+| EA-66 | P3       | tests                  | The log redaction test took its list from the setting it checks, so a dropped path passed                                        | Fixed    |
+| EA-67 | P4       | frontend               | After a visit that ends on an error page, the focus did not move to its heading                                                  | Fixed    |
 
 No P0 has been found. The one P1 is EA-25.
 
@@ -482,6 +486,15 @@ No P0 has been found. The one P1 is EA-25.
 - **Why it waits:** it needs new columns, and the platform's own policy pages, whose version an order would name, come with the go-live part ([12 §9](../12-roadmap-and-backlog.md)). How the terms are kept is the product owner's decision, and what the law asks is VX-02.
 - **Recommended:** copy the shop's return text to `shop_orders` and the warranty text to `order_items` at placement, before the first real order, since older orders cannot be filled in reliably; add the platform policy's version with the policy pages.
 
+### EA-64 to EA-67 The ninth pass
+
+- **EA-64, files:** `service_summary.tsx`, `emails.json`, `checkout.json`, `storefront.json`, the views of `order/placed`. **Cause:** the checkout's wording came after the email's and was not carried over. A minimum and maximum of 0 read "0 days", though 0 means the same day (01 AC-FR-SHOP-004-1). **Resolution:** the three say the same words. **Tests:** `T-UI-091`, `T-NOT-002`.
+- **EA-65, files:** `order_email_values.ts`, `shop_order/placed`. **Cause:** the email was written before the seller's order pages, and its comment said the link would follow. **Resolution:** it links the order, as the shop's other emails do. **Tests:** `T-NOT-002`.
+- **EA-66, file:** `tests/unit/platform/log_redaction.spec.ts`. **Cause:** the list of paths was read from `config/log_redaction.ts`. No path was missing. **Resolution:** the test writes out the table of 09 §7.2. `T-SEC-040` now also checks that it has rows to look through.
+- **EA-67, files:** `error_screen.tsx`, `admin/forbidden.tsx`. **Cause:** neither heading had `tabIndex={-1}`, and the error screen had no `#main`. **Reproduction:** follow a link to a product that was just unpublished: a screen reader is not told that the page changed. **Resolution:** both follow 08 §9.1. **Tests:** `T-UI-010` reads the sources; that the focus moves needs a browser.
+- **Verification:** nine planted faults, all caught.
+- **Remaining risk:** none known.
+
 ## 3. Work list
 
 No finding of §2 is open but EA-48, EA-55 and EA-63, which wait for a decision. What has not been read or decided yet:
@@ -489,6 +502,8 @@ No finding of §2 is open but EA-48, EA-55 and EA-63, which wait for a decision.
 - **Query plans (2026-12-24):** measured on a throwaway database with 200,000 orders, 174,000 parcels, 120,000 variants, 600,000 stock movements and 32,000 listed products, with `auto_explain` over the real pages and jobs. Every seller page answered in under 50 ms and every storefront page in under 100 ms; the slowest statement took 49 ms (a search in 30,000 products of one shop). No index is missing.
 - **Small, left as they are:** `pickupAddressReferenced` reads `shipments` without an index (5 ms on 174,000 rows, only when a pickup address is edited); nothing in CI runs `caddy validate` on `docker/Caddyfile` (`T-OPS-033` reads its text, and it was tried by hand); the key of a lost stock adjustment is kept while the page shows the old number, also when a sale took exactly what the adjustment added.
 - **Small, found in cycle 6 and left:** a parcel step's email that is sent late is dropped after a cancellation but not after a later step, unlike the texts; with the variant editor open in two tabs, a size deleted in one makes "Keep my changes" in the other answer 404, and only "Discard" gets out of it.
+- **Small, found in cycle 9 and left:** a guest who signs in from another tab is told on the tracking page that the number could not be confirmed, when the order now needs the account or a sign-out; a chat that misses more than 30 messages while its tab sleeps, and sends one before it has caught up, shows the ones between only after a reload.
+- **Scheduled, not a defect:** `lang="ne"` on Nepali titles and shop names is M4's ([08 §11.8](../08-ui-ux-and-design-system.md)), with its detection rule still an assumption.
 - **Answered:** CI runs `object_storage_s3.spec.ts`. `SENTRY_DSN` stays optional until its adapter is built ([09 §6.2](../09-code-structure-and-engineering-standards.md)).
 - **Before launch:** book one parcel on NCM's demo host through the application (EA-25), which staging can now do (EA-36), and look at the first sync of the live branch list (EA-38); the `trusted_proxies` block for Cloudflare of [11 §4.5](../11-deployment-and-operations.md) is not in `docker/Caddyfile` yet (`T-OPS-006`); a database made before the audit needs `node ace jobs:install` once.
 - **Before launch, operations:** a booking whose outcome is unknown, and a held courier update that is only to be closed, are settled by staff operations whose admin pages are paused until after launch ([12 §5.6](../12-roadmap-and-backlog.md)), and [11 §10](../11-deployment-and-operations.md) does not say how the owner calls them. Until one is settled, the shop's reject and the customer's cancel are refused.
@@ -509,6 +524,7 @@ No finding of §2 is open but EA-48, EA-55 and EA-63, which wait for a decision.
 | 5     | 2026-12-24 | 6,702 tests, 0 failed; everything else passes, the largest storefront page is 215 KB of 250 KB                                                                            |
 | 6     | 2026-12-24 | 6,706 tests, 2 failed: `T-NOT-012`, which showed that EA-48's change broke a written rule. The change was taken back, and the affected files pass; everything else passes |
 | 7     | 2026-12-24 | 6,713 tests, 0 failed; everything else passes, the largest storefront page is 215 KB of 250 KB; nine storefront pages of the build start without an error in Chromium     |
+| 8     | 2026-12-24 | 6,737 tests, 0 failed; everything else passes, the largest storefront page is 215 KB of 250 KB; nine storefront pages start without an error                              |
 
 ## 5. How to resume
 
