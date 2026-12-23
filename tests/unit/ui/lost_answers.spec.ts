@@ -46,12 +46,15 @@ test.group('What a page does when an answer is lost', () => {
       const source = read(`components/seller/${form}.tsx`)
       assert.include(source, 'if (sent) restartAfterSave(formApi, sent, saved, TOGETHER)', form)
       assert.include(source, 'restartFrom(formApi, outcome.data.data, value)', form)
-      // The page's props, read after the save, are newer still: typed members stay then too.
+    }
+    // The page's props, read after the save, may be newer still: typed members stay then too. The
+    // product's forms leave that to `sectionStep` (T-UI-092).
+    for (const form of ['shop_settings_form', 'shop_shipping_form']) {
+      const source = read(`components/seller/${form}.tsx`)
       assert.include(source, 'restartAfterSave(formApi, saved, ', form)
     }
     const variants = read('components/seller/product_variants_form.tsx')
     assert.include(variants, 'variantValuesAfterSave(record, attributes, sent, now)')
-    assert.include(variants, 'show(formApi, fresh, variantValuesFrom(next, attributes))')
     assert.include(variants, 'restartFrom(formApi, outcome.data.data, value)')
   })
 

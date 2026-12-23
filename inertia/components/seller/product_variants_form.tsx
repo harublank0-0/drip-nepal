@@ -35,6 +35,7 @@ import {
   type VariantValues,
   variantValuesAfterSave,
 } from '@shared/ui/product_variants'
+import { sectionStep } from '@shared/ui/section_step'
 import { typedSince } from '@shared/ui/typed_since'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
@@ -69,7 +70,8 @@ import { Revealed } from '~/components/forms/revealed'
  * when it has been stocked or sold.
  *
  * Save sends the whole set to `replaceProductVariants` ⟳ with `If-Match` of
- * the product as last known, and nothing when it matches the saved set.
+ * the product its values came from (shared/ui/section_step.ts), and nothing
+ * when it matches the saved set.
  * After a save the form restarts from the 200's product and the props are
  * read again. A 412 keeps every value, lists what was saved differently
  * (the options, the variants), and offers "Keep my changes" and "Discard
@@ -203,11 +205,15 @@ export function ProductVariantsForm({
   const saveRef = useRef<HTMLButtonElement>(null)
   const hadConflict = useRef(false)
   // The newest product known: the props, or what a save or discard returned before they caught up.
-  const base = latest && latest.version > product.version ? latest : product
-  const live = LIVE_PRODUCT_STATUSES.includes(base.status)
-  const category = categories.find((candidate) => candidate.id === base.category.id)
+  const newest = latest && latest.version > product.version ? latest : product
+  // The product the form's values came from, whose version a save sends (`sectionStep`).
+  const [base, setBase] = useState(product)
+  // The newer product a form without changes starts again from.
+  const [restart, setRestart] = useState<SellerProduct | null>(null)
+  const live = LIVE_PRODUCT_STATUSES.includes(newest.status)
+  const category = categories.find((candidate) => candidate.id === newest.category.id)
   const options = axisOptionsFor(category, attributes, base)
-  const locked = axesLocked(base)
+  const locked = axesLocked(newest)
 
   // A 412 swaps the save button for the conflict panel and back; focus follows (08 §7.1, §9).
   useEffect(() => {
@@ -248,20 +254,12 @@ export function ProductVariantsForm({
     sent?: VariantValues
   ) {
     setLatest(next)
+    setBase(next)
     onSaved?.(next)
     setConflict(null)
     show(formApi, next, sent)
     setReloading(true)
-    router.reload({
-      only: ['product'],
-      onSuccess: (page) => {
-        const fresh = page.props.product as SellerProduct
-        if (fresh.version !== next.version) {
-          show(formApi, fresh, variantValuesFrom(next, attributes))
-        }
-      },
-      onFinish: () => setReloading(false),
-    })
+    router.reload({ only: ['product'], onFinish: () => setReloading(false) })
   }
 
   const form = useForm({
@@ -362,6 +360,17 @@ export function ProductVariantsForm({
   useEffect(() => {
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
+  const step = sectionStep({
+    from: base,
+    newest,
+    edited: dirty,
+    differs: () => variantConflictFields(base, newest).length > 0,
+  })
+  if (step !== 'stay') setBase(newest)
+  if (step === 'restart') setRestart(newest)
+  useEffect(() => {
+    if (restart) form.reset(variantValuesFrom(restart, attributes))
+  }, [restart, form, attributes])
   const summaryFields = [
     { name: 'axes', id: AXES_ID },
     ...axes.map((axis) => ({ name: `values.${axis}`, id: valuesId(axis) })),

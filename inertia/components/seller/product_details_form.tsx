@@ -25,6 +25,7 @@ import {
   type Origin,
   type SellerProduct,
 } from '@shared/ui/product_details'
+import { sectionStep } from '@shared/ui/section_step'
 import { restartAfterSave } from '@shared/ui/typed_since'
 import { client, urlFor } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
@@ -59,8 +60,8 @@ import { Revealed } from '~/components/forms/revealed'
  *   `Idempotency-Key` per intent (a retry of the same values replays), and
  *   opens the editor of the new draft (02 J-10 step 3).
  * - With `product`, "Save details" sends only the members that differ from
- *   the product as last known (`base`: the page's prop, or the newer product
- *   a save or a 412 returned) to `updateProduct` ⟳ with `If-Match:
+ *   the product its values came from (`base`, which follows the page's newest
+ *   as shared/ui/section_step.ts says) to `updateProduct` ⟳ with `If-Match:
  *   "<version>"`, and nothing when none does. After a save the form restarts
  *   from the 200's product and the props are read again (docs/09 §13.3 rule
  *   3). A 412 keeps every value typed and lists the fields saved
@@ -193,8 +194,12 @@ export function ProductDetailsForm({
   const hadConflict = useRef(false)
   const [countries] = useState(countryOptions)
   // The newest product known: the props, or what a save or discard returned before they caught up.
-  const base = product && latest && latest.version > product.version ? latest : product
-  const live = base !== null && LIVE_PRODUCT_STATUSES.includes(base.status)
+  const newest = product && latest && latest.version > product.version ? latest : product
+  // The product the form's values came from, whose version a save sends (`sectionStep`).
+  const [base, setBase] = useState(product)
+  // The newer product a form without changes starts again from.
+  const [restart, setRestart] = useState<SellerProduct | null>(null)
+  const live = newest !== null && LIVE_PRODUCT_STATUSES.includes(newest.status)
 
   // A 412 swaps the save button for the conflict panel and back; focus follows (08 §7.1, §9).
   useEffect(() => {
@@ -221,22 +226,14 @@ export function ProductDetailsForm({
     sent?: DetailsValues
   ) {
     setLatest(next)
+    setBase(next)
     onSaved?.(next)
     setConflict(null)
     const saved = detailsFrom(next)
     if (sent) restartAfterSave(formApi, sent, saved, TOGETHER)
     else formApi.reset(saved)
     setReloading(true)
-    router.reload({
-      only: ['product'],
-      onSuccess: (page) => {
-        const fresh = page.props.product as SellerProduct
-        if (fresh.version !== next.version) {
-          restartAfterSave(formApi, saved, detailsFrom(fresh), TOGETHER)
-        }
-      },
-      onFinish: () => setReloading(false),
-    })
+    router.reload({ only: ['product'], onFinish: () => setReloading(false) })
   }
 
   const form = useForm({
@@ -370,6 +367,20 @@ export function ProductDetailsForm({
   useEffect(() => {
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
+  const step =
+    base && newest
+      ? sectionStep({
+          from: base,
+          newest,
+          edited: dirty,
+          differs: () => changedFields(base, newest).length > 0,
+        })
+      : 'stay'
+  if (step !== 'stay') setBase(newest)
+  if (step === 'restart') setRestart(newest)
+  useEffect(() => {
+    if (restart) form.reset(detailsFrom(restart))
+  }, [restart, form])
   const summaryFields = [
     { name: 'title', id: FIELD_IDS.title },
     { name: 'category_id', id: FIELD_IDS.category_id },
