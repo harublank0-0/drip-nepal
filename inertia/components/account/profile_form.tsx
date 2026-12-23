@@ -150,7 +150,8 @@ export function ProfileForm({ account }: { account: Account }) {
       )
       if (!outcome) return
       if (outcome.ok) {
-        formApi.setFieldValue('phone', '')
+        // A number typed since the save was sent stays, and is not saved yet (T-UI-086).
+        if (formApi.getFieldValue('phone') === value.phone) formApi.setFieldValue('phone', '')
         setDone('saved')
         router.reload()
         return

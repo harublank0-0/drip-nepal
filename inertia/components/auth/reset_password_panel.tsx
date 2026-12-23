@@ -9,6 +9,7 @@ import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
 import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
 import { t } from '~/lib/i18n'
+import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
 import { PasswordField } from '~/components/forms/password_field'
 import { ErrorSummary } from '~/components/forms/error_summary'
@@ -68,6 +69,9 @@ export function ResetPasswordPanel({ token }: { token: string | null }) {
   const report = useErrorReport(FIELDS)
   const [problem, setProblem] = useState<Problem | null>(null)
   const [offline, setOffline] = useState(false)
+  // The password is changed and the link is spent. The sign-in page says so; if it does not open,
+  // this page does, and never calls the link expired (docs/08 §8.4, T-UI-085).
+  const [changed, setChanged] = useState(false)
 
   // Once per page load, in the browser only (docs/09 §13.8 rule 1): the token leaves the URL.
   const onFirstRender = useEffectEvent(() => {
@@ -89,7 +93,7 @@ export function ResetPasswordPanel({ token }: { token: string | null }) {
     },
     onSubmit: async ({ value, formApi }) => {
       const tokenValue = kept.current
-      if (!tokenValue) return
+      if (!tokenValue || changed) return
       setProblem(null)
       setOffline(false)
       report.clear()
@@ -99,6 +103,7 @@ export function ResetPasswordPanel({ token }: { token: string | null }) {
       )
       if (!outcome) return
       if (outcome.ok) {
+        setChanged(true)
         router.replace({
           url: urlFor('login'),
           component: 'auth/login',
@@ -148,7 +153,7 @@ export function ResetPasswordPanel({ token }: { token: string | null }) {
     )
   }
 
-  const blocked = mutation.pending || mutation.retryIn > 0
+  const blocked = mutation.pending || mutation.retryIn > 0 || changed
   return (
     <Panel phase={phase} heading={t('auth.reset.heading')}>
       <p className="text-muted-foreground">{t('auth.reset.intro')}</p>
@@ -176,6 +181,12 @@ export function ResetPasswordPanel({ token }: { token: string | null }) {
           )}
         </form.Field>
         <ProblemAlert problem={problem} offline={offline} />
+        {changed && (
+          <Alert role="status">
+            <AlertTitle>{t('auth.login.password_changed_title')}</AlertTitle>
+            <AlertDescription>{t('auth.login.password_changed_body')}</AlertDescription>
+          </Alert>
+        )}
         <div className="space-y-2">
           {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}
           <Button

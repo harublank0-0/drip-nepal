@@ -10,6 +10,7 @@ import { client, urlFor } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
 import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
+import { retryForGuest } from '~/lib/guest_session'
 import { t } from '~/lib/i18n'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
@@ -144,7 +145,9 @@ export function LogInForm({
         password: value.password,
         ...(returnTo === null ? {} : { return_to: returnTo }),
       }
-      const outcome = await mutation.run(() => client.request('logIn', { body, timeout: 30_000 }))
+      const outcome = await mutation.run(
+        retryForGuest(true, () => client.request('logIn', { body, timeout: 30_000 }))
+      )
       if (!outcome) return
       if (outcome.ok) {
         if (onSignedIn) onSignedIn()

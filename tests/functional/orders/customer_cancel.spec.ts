@@ -331,6 +331,34 @@ test.group('T-ORD-114 a guest cancels a package from the tracking page', (group)
     await assertCancelled(assert, order.number)
   })
 
+  test('T-ORD-114 after the session ended, a lookup and the same call again cancel the package', async ({
+    assert,
+  }) => {
+    const order = await tracking()
+    // An anonymous session ends after 2 hours; only the tests' own browsers are in this table.
+    await db.from('sessions').whereNull('user_id').delete()
+    const headers = withKey()
+    const cancel = () =>
+      call(
+        order.browser,
+        'POST',
+        theirs(order.number),
+        { reason: 'changed_mind', phone: PHONE },
+        headers
+      )
+    const stale = await cancel()
+    assert.deepEqual([stale.status, stale.body.code], [403, 'FORBIDDEN'])
+    // What the dialog does (`foundAgain`): the 403 brought a new token, but not the order.
+    const found = await call(order.browser, 'POST', lookup, {
+      order_number: order.number,
+      phone: PHONE,
+    })
+    assert.equal(found.status, 200, found.text)
+    const again = await cancel()
+    assert.equal(again.status, 200, again.text)
+    await assertCancelled(assert, order.number)
+  })
+
   test('T-ORD-114 after five wrong numbers the sixth try waits', async ({ assert }) => {
     const order = await tracking()
     const answers: number[] = []

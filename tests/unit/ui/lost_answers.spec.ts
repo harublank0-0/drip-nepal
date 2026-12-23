@@ -79,6 +79,56 @@ test.group('What a page does when an answer is lost', () => {
     assert.equal(count(cart, 'mutation.run('), 4)
   })
 
+  test('T-UI-089 a signed-out form goes out again with a fresh token, and keeps what was typed', ({
+    assert,
+  }) => {
+    const forms = {
+      'auth/log_in_form': 'logIn',
+      'auth/sign_up_form': 'signUp',
+      'auth/forgot_password_form': 'requestPasswordReset',
+      'track/track_order_form': 'lookupOrder',
+    }
+    for (const [form, operation] of Object.entries(forms)) {
+      const source = read(`components/${form}.tsx`)
+      assert.match(
+        source,
+        new RegExp(
+          `mutation\\.run\\( ?retryForGuest\\(true, \\(\\) => client\\.request\\('${operation}'`
+        ),
+        form
+      )
+      assert.equal(count(source, 'mutation.run('), 1, form)
+    }
+  })
+
+  test('T-UI-089 a guest whose session ended looks the order up again before the cancel goes out again', ({
+    assert,
+  }) => {
+    const dialog = read('components/track/cancel_dialog.tsx')
+    assert.include(dialog, "client.request('lookupOrder', {")
+    assert.include(dialog, 'retryForGuest(guest, send, () => foundAgain(orderNumber, e164 ??')
+  })
+
+  test('T-UI-085 a sign-up or a new password whose next page does not open is said on the page', ({
+    assert,
+  }) => {
+    const signUp = read('components/auth/sign_up_form.tsx')
+    assert.match(signUp, /setSentTo\(masked\) router\.push\(/)
+    assert.include(signUp, 'if (sentTo !== null) return')
+    const reset = read('components/auth/reset_password_panel.tsx')
+    assert.match(reset, /setChanged\(true\) router\.replace\(/)
+    assert.include(reset, 'if (!tokenValue || changed) return')
+  })
+
+  test('T-UI-086 a phone number typed while the profile is saved stays in its field', ({
+    assert,
+  }) => {
+    assert.include(
+      read('components/account/profile_form.tsx'),
+      "if (formApi.getFieldValue('phone') === value.phone) formApi.setFieldValue('phone', '')"
+    )
+  })
+
   test('T-UI-090 an adjustment whose answer was lost keeps its key for the next dialog', ({
     assert,
   }) => {
