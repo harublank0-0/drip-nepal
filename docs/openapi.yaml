@@ -3684,7 +3684,7 @@ paths:
         `shop_banner` (since store part S4a) need `shop.profile.manage` and the "profile,
         shipping" gate (`active`, and the owner while `pending_review` or `rejected`). KYC
         documents, with `document_type`, join with their feature (12 §9). The worker refuses a
-        logo under 256 × 256 px and a cover under 1200 px wide (01 AC-FR-MED-003-1).
+        logo under 256 × 256 px and a cover under 1200 × 400 px (01 AC-FR-MED-003-1).
         Rules (ADR-0013 decision 2, 06 §9.2): JPEG, PNG or WebP, a declared size of 1 byte to
         10 MB (`max` above it, 422, never 413); the `media_upload` limiter allows 120 uploads per
         hour per shop, whoever uploads (06 §9.1; 429 past it). The presigned PUT targets the

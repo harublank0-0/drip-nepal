@@ -59,8 +59,8 @@ import {
  *    the version.
  * 6. One `shop.profile_update` audit row (proposed, docs/04a §15.3) names
  *    the changed columns in `changed` and records the from and to values of
- *    `business_type` and `is_vat_registered` only. Every other column goes
- *    by name: the grievance contact and an individual's identifiers are
+ *    `name`, with any contact typed into it masked, `business_type` and
+ *    `is_vat_registered` only. Every other column goes by name: the grievance contact and an individual's identifiers are
  *    personal, and the writer refuses any string holding an email address
  *    or a mobile number, which the shop's own contact and the free-text
  *    description and return policy may hold (T-SEC-102).
