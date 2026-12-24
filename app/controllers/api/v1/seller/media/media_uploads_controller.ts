@@ -26,8 +26,10 @@ import {
  * requirement is `mediaByKind` (07 §4.8). The kind's permission and status
  * gate apply once the kind is known, from the validated body (create) or
  * from the asset loaded inside the shop (complete, the state read). R1-S
- * offers `product_image` only (`shop.products.edit`, the "products edit,
- * publish; inventory" gate: `active`); another kind has no entry and is 403.
+ * offers `product_image` (`shop.products.edit`, the "products edit,
+ * publish; inventory" gate: `active`) and, since store part S4a, `shop_logo`
+ * and `shop_banner` (`shop.profile.manage`, the "profile, shipping" gate: the
+ * owner also before approval); another kind has no entry and is 403.
  *
  * - `createMediaUpload`: 201 with the presigned upload and `Location`, the
  *   asset that `getMediaUpload` reads (06 §3.7; R1-S part 2g-i).
@@ -40,6 +42,8 @@ import {
  */
 const KIND_ACCESS: Partial<Record<MediaKind, { permission: ShopPermission; gate: ShopGate }>> = {
   product_image: { permission: 'shop.products.edit', gate: 'products_edit' },
+  shop_logo: { permission: 'shop.profile.manage', gate: 'profile' },
+  shop_banner: { permission: 'shop.profile.manage', gate: 'profile' },
 }
 
 function authorizeKind(ctx: HttpContext, kind: MediaKind) {

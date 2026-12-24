@@ -13,12 +13,16 @@ import { jobTx } from '#modules/platform/tx'
  * code as the per-product job. A product's failure is logged and the run
  * goes on; the run then fails (2 retries, then `dlq.catalog.rebuild_listings`,
  * whose letters the next night makes redundant).
+ *
+ * With `shopId` it is `catalog.refresh_shop_listings` (proposed, store part S4a): the same for one
+ * shop's products, sent when what the listing copies from the shop changes, its name.
  */
-export async function rebuildListings(requestId: string | null) {
+export async function rebuildListings(requestId: string | null, shopId: string | null = null) {
+  const ofShop = shopId === null ? {} : { shop_id: shopId }
   const rows: { id: string }[] = await db
     .from('products')
-    .where('status', 'published')
-    .union((query) => query.from('product_listings').select('product_id as id'))
+    .where({ status: 'published', ...ofShop })
+    .union((query) => query.from('product_listings').where(ofShop).select('product_id as id'))
     .select('id')
     // In ID order (UUIDv7, so creation order), so runs and their logs repeat.
     .orderBy('id')
@@ -43,7 +47,8 @@ export async function rebuildListings(requestId: string | null) {
       )
     }
   }
-  logger.info({ ...counts, request_id: requestId }, 'catalog.rebuild_listings')
+  const queue = shopId === null ? 'catalog.rebuild_listings' : 'catalog.refresh_shop_listings'
+  logger.info({ ...counts, shop_id: shopId, request_id: requestId }, queue)
   if (lastError) throw lastError
   return counts
 }

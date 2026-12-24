@@ -25,7 +25,8 @@ import { setShopStatus } from '#tests/support/shops'
  *   removed when the product is unpublished, the shop suspended, the
  *   gallery emptied or every variant archived, and a refresh after a stock
  *   change updates it; the nightly rebuild adds a missing row and removes a
- *   stale one.
+ *   stale one, and the same for one shop (`catalog.refresh_shop_listings`)
+ *   carries its new name.
  * - T-CAT-012: the row's contents: the shop, product, category (names
  *   along the path) and audience; size and colour values only of active
  *   variants with stock to sell; prices over the active variants and the
@@ -415,6 +416,22 @@ test.group('T-CAT-108 the row exists exactly when the product is visible', (grou
     assert.equal(counts.failed, 0)
     assert.isOk(await listing(missing.productId))
     assert.notExists(await listing(stale.productId))
+  })
+
+  test("T-CAT-108 a store's new name reaches its own listings, and no other shop's are touched [AC-FR-SHOP-003-5]", async ({
+    assert,
+  }) => {
+    const [mine, other] = [await world(), await world()]
+    const [ours, theirs] = [await publishedProduct(mine), await publishedProduct(other)]
+    await rebuildListings('req-before')
+    for (const w of [mine, other]) {
+      await db.from('shops').where('id', w.shop.shopId).update({ name: 'Himali Wear' })
+    }
+    const counts = await rebuildListings('req-rename', mine.shop.shopId)
+    assert.deepEqual([counts.listed, counts.failed], [1, 0])
+    const [renamed, untouched] = [await listing(ours.productId), await listing(theirs.productId)]
+    assert.equal(renamed.shop_name, 'Himali Wear')
+    assert.notEqual(untouched.shop_name, 'Himali Wear')
   })
 
   test('T-CAT-108 a product the rebuild cannot list fails the run, after the others are done', async ({

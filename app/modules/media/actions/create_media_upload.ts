@@ -2,7 +2,7 @@ import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { chatUploadKey, uploadKey } from '#modules/media/domain/media_keys'
-import type { MediaKind } from '#modules/media/domain/media_kind'
+import type { MediaKind, ShopUploadKind } from '#modules/media/domain/media_kind'
 import {
   UNUSED_PHOTO_HOURS,
   UPLOAD_URL_SECONDS,
@@ -30,8 +30,9 @@ import { withTx } from '#modules/platform/tx'
  * 3. `insertUpload`: the `media_assets` row, `pending_upload`, in one short
  *    transaction.
  *
- * No audit row: an upload changes nothing a buyer sees until the product
- * uses it (`replaceProductMedia`, part 2d-iii).
+ * No audit row: an upload changes nothing a buyer sees until the product or
+ * the shop uses it (`replaceProductMedia`, part 2d-iii; `updateShopProfile`,
+ * store part S4a).
  *
  * `messaging` calls the two halves itself for a chat photo (`chat_image`, chat
  * part C5, proposed): it has its own rule of access and its own limits, and
@@ -39,7 +40,7 @@ import { withTx } from '#modules/platform/tx'
  */
 export type CreateMediaUploadCommand = {
   shopId: string
-  kind: 'product_image'
+  kind: ShopUploadKind
   mime: ImageMimeType
   bytes: number
 }

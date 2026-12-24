@@ -598,6 +598,7 @@ Edited 2026-11-23: AC-FR-SHOP-013-4 shows the business details of AC-FR-SHOP-013
 - AC-FR-SHOP-003-2: Updates require `If-Match`. A stale version returns 412 `VERSION_CONFLICT` with the current data.
 - AC-FR-SHOP-003-3: The public shop page and API never expose the owner's user ID, personal email or personal phone (RF-36).
 - AC-FR-SHOP-003-4: (2026-12-15, product owner) Members with `shop.profile.manage` can give the shop's WhatsApp number (a Nepali mobile), Instagram, TikTok and Facebook page, each optional, as a handle or profile link. Only the handle or number is kept and the site builds the address. The product page and the customer's order pages show a button for each one filled in, as it is then; WhatsApp starts with a message naming the product or the package.
+- AC-FR-SHOP-003-5: (2026-12-24, proposed) The owner, and no other member, can change the shop's name, within the rule of AC-FR-SHOP-001-3. The shop's link does not follow it (AC-FR-SHOP-012-1), so a link that was shared keeps working. The shop's products carry the new name in listings and search shortly after; an order keeps the name it was placed under.
 
 #### FR-SHOP-004 Delivery coverage and zone shipping rates
 
@@ -859,7 +860,7 @@ R1 · **Must** · J-02, J-10 · `replaceProductMedia` · T-MED area, T-A11Y-001
 
 R1 · **Should** · J-08 · `createMediaUpload`, `updateShopProfile`
 
-- AC-FR-MED-003-1: The logo is at least 256×256 px and is shown square. The banner is at least 1200 px wide and is cropped to 3:1 [Assumption]. Both use the FR-MED-001 pipeline.
+- AC-FR-MED-003-1: The logo is at least 256×256 px and is shown square. The banner is at least 1200 px wide and is cropped to 3:1 [Assumption]. Both use the FR-MED-001 pipeline. A smaller one is refused with a reason that gives the size. Built 2026-12-24 in the API (store part S4a); the seller's screen comes with S4b.
 
 #### FR-MED-004 Video and social embeds
 
@@ -2299,3 +2300,4 @@ The single-seller launch (R1-S, section 5.5) needs, before it goes live, the ema
 85. **A cart in each store (2026-12-24, store part S2).** AC-FR-SHOP-016-7 says that the marketplace and each store have a cart of their own and what an order's channel is, and AC-FR-CART-001-3 that the sign-in merges each on its own ([04a §10.1](04a-data-dictionary-tables.md#101-carts), [06 §13.4](06-api-design.md#134-customer)).
 86. **The store page built (2026-12-24, store part S3a).** FR-SRCH-003 is built. AC-FR-SRCH-003-1 names what the page shows beyond its first wording, and the stores of the marketplace join the sitemap, which note 49 had left waiting for this page. The products still open on the marketplace's product page; the store's own product page, cart and checkout are store part S3b ([12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s)).
 87. **Shopping inside a store built (2026-12-24, store part S3b).** AC-FR-SHOP-016-7 is built in the pages: the product, the cart, the checkout, the confirmation and the tracking each have an address under the store's link. AC-FR-SHOP-016-4 says what the marketplace's product page and cart do with a store it does not list, which nothing said before ([08 note 199](08-ui-ux-and-design-system.md#consistency-notes-for-editor)).
+88. **The name, the logo and the cover (2026-12-24, store part S4a).** AC-FR-SHOP-003-5 is new, from the product owner's plan of 2026-12-24, which has the owner set the store's name; AC-FR-SHOP-003-1 never listed it. It is the owner's alone, like the business details, because the name is what customers know the seller by. Nothing makes a name unique (AC-FR-SHOP-001-3), so each change is in the audit log. AC-FR-MED-003-1 says how a small picture is refused.

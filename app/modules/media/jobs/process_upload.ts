@@ -29,6 +29,7 @@ import {
 } from '#modules/media/internal/image_codec'
 import { sendJob, type JobEnvelope, type JobPayloads } from '#modules/platform/jobs'
 import type { CallContext } from '#modules/platform/ports/call_context'
+import { SHOP_IMAGE_MIN } from '#shared/constants/limits'
 import { ObjectStorage } from '#modules/platform/ports/object_storage'
 import { jobTx } from '#modules/platform/tx'
 
@@ -46,7 +47,8 @@ import { jobTx } from '#modules/platform/tx'
  *    `HEAD`: an object missing, changed since or too large is rejected.
  * 3. The magic bytes must be JPEG, PNG or WebP and match the declared mime,
  *    before sharp sees anything; then sharp reads the header: at most 40
- *    megapixels, at most 12 if interlaced, of the declared format.
+ *    megapixels, at most 12 if interlaced, of the declared format, and for a
+ *    shop's logo or cover at least the size of 01 AC-FR-MED-003-1.
  * 4. sharp decodes and writes the WebP derivatives; an image it cannot
  *    decode is rejected.
  * 5. Outside any transaction: the derivatives go to the public bucket under
@@ -90,6 +92,8 @@ export const REJECTIONS = {
   too_many_pixels: 'The image is larger than 40 megapixels.',
   interlaced: 'An interlaced image may be at most 12 megapixels. Save it without interlacing.',
   unreadable: 'The image could not be read. It may be damaged.',
+  small_logo: `A logo must be at least ${SHOP_IMAGE_MIN.logo.width} pixels wide and ${SHOP_IMAGE_MIN.logo.height} pixels high.`,
+  small_banner: `A cover must be at least ${SHOP_IMAGE_MIN.banner.width} pixels wide.`,
 } as const
 export type RejectionCode = keyof typeof REJECTIONS
 
@@ -165,10 +169,18 @@ async function deletePhotoLeftovers(
   if (failure) throw failure
 }
 
+// A logo or a cover that would be blurred where the storefront shows it (01 AC-FR-MED-003-1).
+function tooSmall(kind: MediaKind, { width, height }: ImageInspection): RejectionCode | null {
+  const { logo, banner } = SHOP_IMAGE_MIN
+  if (kind === 'shop_logo' && (width < logo.width || height < logo.height)) return 'small_logo'
+  if (kind === 'shop_banner' && width < banner.width) return 'small_banner'
+  return null
+}
+
 // Steps 3 and 4: the checks before and with sharp, then the images that `decode` makes.
 async function validate<T>(
   bytes: Buffer,
-  mime: string,
+  { kind, mime }: Pick<Asset, 'kind' | 'mime'>,
   codec: ImageCodec,
   decode: (inspection: ImageInspection) => Promise<T[]>
 ): Promise<{ rejection: RejectionCode } | { inspection: ImageInspection; images: T[] }> {
@@ -186,6 +198,8 @@ async function validate<T>(
   const pixels = inspection.width * inspection.height
   if (pixels > MAX_IMAGE_PIXELS) return { rejection: 'too_many_pixels' }
   if (inspection.interlaced && pixels > MAX_INTERLACED_PIXELS) return { rejection: 'interlaced' }
+  const small = tooSmall(kind, inspection)
+  if (small) return { rejection: small }
   try {
     return { inspection, images: await decode(inspection) }
   } catch {
@@ -225,7 +239,7 @@ type Upload = {
 
 // Steps 3 to 7 of every kind but a chat photo: public derivatives, and the original kept.
 async function publishDerivatives({ asset, body, codec, storage, ctx }: Upload): Promise<void> {
-  const checked = await validate(body, asset.mime, codec, (inspection) =>
+  const checked = await validate(body, asset, codec, (inspection) =>
     codec.derive(body, derivedWidthsFor(inspection.width))
   )
   if ('rejection' in checked) return reject(asset, checked.rejection, storage, ctx)
@@ -295,7 +309,7 @@ async function publishDerivatives({ asset, body, codec, storage, ctx }: Upload):
  */
 async function keepPrivateCopies({ asset, body, codec, storage, ctx }: Upload): Promise<void> {
   const sides = CHAT_PHOTO_SIZES.map((size) => CHAT_PHOTO_SIDES[size])
-  const checked = await validate(body, asset.mime, codec, () => codec.fit(body, sides))
+  const checked = await validate(body, asset, codec, () => codec.fit(body, sides))
   if ('rejection' in checked) return reject(asset, checked.rejection, storage, ctx)
 
   for (const [index, size] of CHAT_PHOTO_SIZES.entries()) {

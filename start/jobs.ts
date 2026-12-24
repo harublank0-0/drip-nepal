@@ -52,6 +52,8 @@ export const JOB_HANDLERS: { [Q in QueueName]?: Handler<Q> } = {
   'catalog.refresh_listing': (payload) => refreshListing(payload),
   // R1-S part 2e-i: the nightly full recompute (docs/03 §9, ADR-0014).
   'catalog.rebuild_listings': (_payload, attempt) => rebuildListings(attempt.requestId),
+  'catalog.refresh_shop_listings': (payload, attempt) =>
+    rebuildListings(attempt.requestId, payload.shop_id),
   'catalog.generate_sitemap': async (_payload, attempt) => {
     await generateSitemap(attempt.requestId)
   },

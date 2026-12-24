@@ -1,6 +1,9 @@
 import { decryptField } from '#modules/platform/crypto/field_decrypter'
 import type { SellerActor, SellerShopRow } from '#modules/shops/queries'
 
+const image = (mediaAssetId: string | null, keys: Record<string, string> | null) =>
+  mediaAssetId === null ? null : { media_asset_id: mediaAssetId, srcset_keys: keys ?? {} }
+
 /*
  * The shop profile for its own members, as `getSellerShop` answers it
  * (docs/06 §13.5), and with it `updateShopProfile`'s answer and 412
@@ -16,7 +19,8 @@ import type { SellerActor, SellerShopRow } from '#modules/shops/queries'
  * decryption allowlist: it decrypts the grievance phone for the owner, and
  * nothing for anyone else (T-SEC-034). `storefront` says when the shop's own
  * storefront was published, null while it is a draft, and whether the marketplace
- * lists it (`updateStorefront`, FR-SHOP-016).
+ * lists it (`updateStorefront`, FR-SHOP-016). `logo` and `banner` are the upload each came from
+ * and its public derivatives by width, or null (FR-MED-003); `updateShopProfile` takes the IDs.
  */
 export function sellerShopJson(row: SellerShopRow, actor: SellerActor) {
   const owner = actor === 'owner'
@@ -26,6 +30,8 @@ export function sellerShopJson(row: SellerShopRow, actor: SellerActor) {
     status: row.status,
     suspension_mode: row.suspension_mode,
     description: row.description,
+    logo: image(row.logo_media_id, row.logo_keys),
+    banner: image(row.banner_media_id, row.banner_keys),
     contact_email: row.contact_email,
     contact_phone: row.contact_phone_e164,
     whatsapp: row.whatsapp_e164,

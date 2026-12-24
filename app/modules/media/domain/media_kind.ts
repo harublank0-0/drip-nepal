@@ -13,3 +13,7 @@ export const MEDIA_KINDS = [
   'chat_image',
 ] as const
 export type MediaKind = (typeof MEDIA_KINDS)[number]
+
+// What `createMediaUpload` takes (01 FR-MED-001 to FR-MED-003): the public images of a shop.
+export const SHOP_UPLOAD_KINDS = ['product_image', 'shop_logo', 'shop_banner'] as const
+export type ShopUploadKind = (typeof SHOP_UPLOAD_KINDS)[number]
