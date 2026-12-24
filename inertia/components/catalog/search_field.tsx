@@ -25,7 +25,9 @@ import { rememberRecentSearch } from '~/lib/recent_searches'
  * and when they leave the page (another page, Back or Forward, a reload, a
  * closed tab); not on every timed commit, so typing one word does not fill
  * the list with its prefixes, and a draft never searched is not kept
- * (R1-S part 3d-iii-b).
+ * (R1-S part 3d-iii-b). On a store's own page (`store`, store part S3) the field
+ * names the store, and nothing is remembered: the header's list searches the
+ * marketplace, where a store's products may not be.
  */
 const SEARCH_DELAY_MS = 300
 
@@ -41,11 +43,14 @@ export function SearchField({
   id,
   form,
   q,
+  store,
   onCommit,
 }: {
   id: string
   form: string
   q: string | null
+  // The name of the store whose products it searches.
+  store?: string
   onCommit: (q: string | null) => void
 }) {
   const [draft, setDraft] = useState(q ?? '')
@@ -62,6 +67,7 @@ export function SearchField({
   }
   const timer = useRef<number | null>(null)
   const composing = useRef(false)
+  const remembers = useRef(store === undefined)
   // The term last searched, for the listeners that remember it when the customer leaves.
   const searched = useRef(q)
   // A term the URL brings another way (a search from the header, Back) replaces it, unremembered.
@@ -70,7 +76,7 @@ export function SearchField({
   }, [q])
 
   function remember() {
-    if (searched.current) rememberRecentSearch(searched.current)
+    if (remembers.current && searched.current) rememberRecentSearch(searched.current)
   }
   const input = useRef<HTMLInputElement>(null)
 
@@ -129,10 +135,14 @@ export function SearchField({
     }
   }, [])
 
+  const label =
+    store === undefined
+      ? t('storefront.search.label')
+      : t('storefront.store.search_label', { shop: store })
   return (
     <div className="relative">
       <label htmlFor={id} className="sr-only">
-        {t('storefront.search.label')}
+        {label}
       </label>
       <SearchIcon
         aria-hidden="true"
@@ -146,9 +156,10 @@ export function SearchField({
         type="search"
         value={draft}
         maxLength={SEARCH_TERM_MAX}
+        placeholder={store === undefined ? undefined : label}
         autoComplete="off"
         enterKeyHint="search"
-        className="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 dark:bg-input/30 h-11 w-full rounded-md border pr-11 pl-9 text-base outline-none focus-visible:ring-3 md:text-sm [&::-webkit-search-cancel-button]:hidden"
+        className="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 dark:bg-input/30 h-11 w-full rounded-md border pr-11 pl-9 text-base outline-none placeholder:text-muted-foreground focus-visible:ring-3 md:text-sm [&::-webkit-search-cancel-button]:hidden"
         onFocus={() => setFocused(true)}
         onBlur={() => {
           setFocused(false)

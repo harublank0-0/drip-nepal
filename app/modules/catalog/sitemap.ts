@@ -10,7 +10,7 @@ import {
   listedCategoryPath,
   listingFilterAttributes,
 } from '#modules/catalog/queries'
-import { STORES_SHOWN } from '#modules/shops/queries'
+import { marketplaceStoreSlugs, STORES_SHOWN } from '#modules/shops/queries'
 import { ObjectStorage } from '#modules/platform/ports/object_storage'
 
 /*
@@ -18,12 +18,12 @@ import { ObjectStorage } from '#modules/platform/ports/object_storage'
  * docs/03 §9 `catalog.generate_sitemap`; R1-S part 3d-iii-a). It lists, on
  * their canonical URLs only, the home page, the navigation entries whose
  * page answers (its category listed, its audience offered), every active
- * category whose ancestors are all active (`/c/{slug}`), and every product
- * the marketplace lists (the read model's rows of the stores that turned
- * "Show in marketplace" on, `STORES_SHOWN`, 01 FR-SHOP-016). No entry carries
- * `lastmod`: the nightly rebuild refreshes every listing row, so its time would
- * claim a daily change crawlers learn to ignore. No shop is listed until the
- * stores have pages (12 §9, store part S3).
+ * category whose ancestors are all active (`/c/{slug}`), every store the
+ * marketplace lists (`/shops/{slug}`), and those stores' products (the read
+ * model's rows, `STORES_SHOWN`, 01 FR-SHOP-016): a store with "Show in
+ * marketplace" off is found by its link only. No entry carries `lastmod`: the
+ * nightly rebuild refreshes every listing row, so its time would claim a daily
+ * change crawlers learn to ignore.
  *
  * The files go to the private bucket, which the web process may read (11
  * §3.6): `sitemaps/urls-{n}.xml`, at most 50,000 URLs each, then the index
@@ -61,6 +61,9 @@ export async function sitemapEntries(options: { batch?: number } = {}): Promise<
   }
   for (const slug of flatten(await activeCategoryTree())) {
     entries.push({ loc: `/c/${slug}`, lastmod: null })
+  }
+  for (const slug of await marketplaceStoreSlugs()) {
+    entries.push({ loc: `/shops/${slug}`, lastmod: null })
   }
   let after = ''
   for (;;) {

@@ -1,4 +1,5 @@
 import type { PublicStore } from '#modules/shops/queries'
+import { imageSources } from '#shared/ui/image_sources'
 
 const image = (keys: Record<string, string> | null) =>
   keys === null ? null : { srcset_keys: keys }
@@ -28,5 +29,20 @@ export function publicShopJson(store: PublicStore) {
       est_min_days: offer.estMinDays,
       est_max_days: offer.estMaxDays,
     })),
+  }
+}
+
+/*
+ * The store as its own page shows it (docs/08 §2.2 `storefront/shop`; 01 FR-SRCH-003;
+ * store part S3): what `getPublicShop` answers, with the logo and the cover as `<img>`
+ * takes them, from the public bucket's base URL.
+ */
+export function storePageJson(store: PublicStore, mediaBase: string) {
+  const sources = (keys: Record<string, string> | null) =>
+    keys === null ? null : imageSources(keys, mediaBase)
+  return {
+    ...publicShopJson(store),
+    logo: sources(store.logoKeys),
+    banner: sources(store.bannerKeys),
   }
 }

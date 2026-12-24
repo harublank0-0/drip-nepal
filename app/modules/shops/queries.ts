@@ -458,6 +458,17 @@ export async function openStoreIdBySlug(slug: string): Promise<string | null> {
   return row ? (row.id as string) : null
 }
 
+// The slugs of the stores the marketplace lists, for the sitemap (01 FR-SHOP-016; ADR-0017 decision 8).
+export async function marketplaceStoreSlugs(): Promise<string[]> {
+  const rows: { slug: string }[] = await db
+    .from('shops')
+    .where({ status: 'active', marketplace_listed: true })
+    .whereNotNull('storefront_published_at')
+    .orderBy('slug')
+    .select('slug')
+  return rows.map((row) => row.slug)
+}
+
 export type PublicStore = {
   id: string
   slug: string

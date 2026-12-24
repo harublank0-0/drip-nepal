@@ -365,7 +365,9 @@ export default function ProductPage({ product, selection: linked, seo, chat }: P
                 {product.title}
               </h1>
               <p className="text-muted-foreground mt-1 text-sm">
-                {t('storefront.product.sold_by', { shop: product.shop.name })}
+                <Link href={`/shops/${product.shop.slug}`} className="underline underline-offset-4">
+                  {t('storefront.product.sold_by', { shop: product.shop.name })}
+                </Link>
               </p>
               <ShopLinks
                 className="mt-3"

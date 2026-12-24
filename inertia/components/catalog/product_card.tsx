@@ -23,8 +23,8 @@ export type ListingCard = {
 /*
  * A product on a listing (docs/08 §4.3 `ProductCard`): the whole card is one
  * link to the product page; the photo sits on the 4:5 `MediaPlate` so the
- * grid does not move while it loads (§10.4), with the brand (or the shop),
- * the title and the price below it. Over it only the mustard tag of a reduced
+ * grid does not move while it loads (§10.4), with the brand (or the shop, except on the
+ * shop's own page), the title and the price below it. Over it only the mustard tag of a reduced
  * or newly listed product (`productTag`, sent by the server); nothing appears only on hover. A
  * sale price is crimson (`PriceTag`). A sold out product says so
  * in text, under the price, and its photo is dimmed and grey (`opacity-60
@@ -66,6 +66,8 @@ export function ProductCard({
   eager = false,
   priority = false,
   sizes = LISTING_CARD_SIZES,
+  onStorePage = false,
+  brandLine = false,
 }: {
   card: ListingCard
   eager?: boolean
@@ -73,7 +75,13 @@ export function ProductCard({
   priority?: boolean
   // A grid without the sidebar (the home page) passes its own widths.
   sizes?: string
+  // On the store's own page, which has a heading over its products and names the store once.
+  onStorePage?: boolean
+  // There, whether a card beside this one names a brand: the line stays, empty, so the titles align.
+  brandLine?: boolean
 }) {
+  const maker = card.brand?.name ?? (onStorePage ? null : card.shop.name)
+  const Title = onStorePage ? 'h3' : 'h2'
   return (
     <Link
       href={card.href}
@@ -91,10 +99,17 @@ export function ProductCard({
         {card.tag && <Tag tag={card.tag} />}
       </div>
       <div className="space-y-1 pt-3">
-        <p className="text-muted-foreground truncate text-xs">
-          {card.brand?.name ?? card.shop.name}
-        </p>
-        <h2 className="line-clamp-2 text-sm font-medium group-hover:underline">{card.title}</h2>
+        {maker === null && !brandLine ? null : (
+          <p
+            aria-hidden={maker === null || undefined}
+            className="text-muted-foreground min-h-4 truncate text-xs"
+          >
+            {maker}
+          </p>
+        )}
+        <Title className="line-clamp-2 text-sm font-medium group-hover:underline">
+          {card.title}
+        </Title>
         <PriceTag
           min={card.price_min}
           max={card.price_max}

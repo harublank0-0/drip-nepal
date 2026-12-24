@@ -25,6 +25,8 @@ Edited 2026-12-24 (engineering audit): decision 6's 301 says `private` instead o
 
 Edited 2026-12-24 (engineering audit): decision 2 names the slug of a title without Latin letters or digits as built, `product`, instead of the category's slug. The slug is cosmetic, so nothing else changes.
 
+Edited 2026-12-24 (store parts S1 and S3a, [01 FR-SHOP-016](../01-product-requirements.md#fr-shop-016-a-store-of-its-own-and-the-marketplace-switch), proposed): decision 8 covers a store outside the marketplace. Its page and its products' pages answer `noindex` and are in no sitemap, since the shop asked to be found by its link only; a search inside a store's page is `noindex` as `/search` is. The pages of the stores the marketplace lists are in the sitemap.
+
 ## Context
 
 **Repository today** [Verified-repo]:
