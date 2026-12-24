@@ -831,14 +831,14 @@ E-Commerce Act 2081 s16 requires each seller to sign a written or electronic con
 
 ### J-12 Vendor order processing & fulfillment
 
-| Field         | Value                                                                                                                                      |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Actors        | Order fulfiller, manager, owner; viewer (read-only); system (acceptance-timeout job, emails); customer                                     |
-| Release       | R1 (M6). Partial shipments R2. Courier booking with Nepal Can Move R1 (M6, OD-56).                                                         |
-| Related FRs   | FR-ORD-003, 004, 008, 009; FR-FUL-001, 004; FR-NOT-002, 003; FR-INV-002                                                                    |
-| Entry points  | "New order" email; dashboard badge (polling); `/seller/{shopSlug}/orders`; `/seller/{shopSlug}/orders/{shopOrderNumber}`                   |
-| Preconditions | Shop order exists in `awaiting_acceptance` (COD at placement; gateway after capture)                                                       |
-| Permissions   | `shop.orders.view`; `shop.orders.process` to accept, reject and record events; `shop.customer_contact.view` for the full recipient contact |
+| Field         | Value                                                                                                                                                                                                       |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Actors        | Order fulfiller, manager, owner; viewer (read-only); system (acceptance-timeout job, emails); customer                                                                                                      |
+| Release       | R1 (M6). Partial shipments R2. Courier booking with Nepal Can Move R1 (M6, OD-56).                                                                                                                          |
+| Related FRs   | FR-ORD-003, 004, 008, 009; FR-FUL-001, 004; FR-NOT-002, 003; FR-INV-002                                                                                                                                     |
+| Entry points  | "New order" email; "orders to confirm" on the Today page `/seller/{shopSlug}` (read again every 60 s, since workspace part V2b); `/seller/{shopSlug}/orders`; `/seller/{shopSlug}/orders/{shopOrderNumber}` |
+| Preconditions | Shop order exists in `awaiting_acceptance` (COD at placement; gateway after capture)                                                                                                                        |
+| Permissions   | `shop.orders.view`; `shop.orders.process` to accept, reject and record events; `shop.customer_contact.view` for the full recipient contact                                                                  |
 
 Steps 2 and 3 are built in R1-S part 6a (2026-12-03) as read-only pages, and steps 4 and 5 in part 6b-i (2026-12-03): accepting, and rejecting the whole shop order, from the order page, and accepting from a row of the list. Step 6 (some items) waits until after the launch (01 §5.5), with AC-J12-06 and AC-J12-17. Part 6b-ii (2026-12-04) builds the phone confirmation of a guest order: the order page reminds the seller to call the customer of a guest order before booking, and records the call with "Record phone confirmation" (`recordPhoneConfirmation`, proposed); until then the booking is refused ([05 §6.3](05-order-payment-and-inventory-lifecycles.md#63-shipment-fulfillment)). Part 6c-ii (2026-12-04) builds step 9 for Nepal Can Move: booking from the order page (`CourierBookingDialog`) and cancelling a booking, with the courier's reason shown when a booking fails (AC-J12-20). Part 6d-i (2026-12-04) builds steps 7 and 8 for a parcel the shop ships itself: "Mark packed", "Mark shipped" with the courier and tracking, and "Correct tracking" while it is shipped, each from the order page (`recordFulfillmentEvent`); shipping a guest order waits for its phone confirmation, as booking does. Part 6d-iii (2026-12-04) emails the customer of each step, on both paths ([12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s)).
 

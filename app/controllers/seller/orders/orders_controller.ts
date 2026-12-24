@@ -31,7 +31,8 @@ import {
  *
  * - `index`, `/orders` (`seller/orders`): one cursor page of `listShopOrders`
  *   (`orders`: `items` and `meta`) and the filters the server read from the URL
- *   (`filters`: `status`, `from`, `to`, `late`, `parcel`, `cod_missing`, `q` and the `sort` in
+ *   (`filters`: `status`, `from`, `to`, `late`, `parcel`, `cod_missing`,
+ *   `sold`, `channel`, `q` and the `sort` in
  *   force), with the
  *   operation's own parameters (08 §7.2 "URL is the state"), so a cursor of one
  *   works on the other. A parameter the list refuses is dropped by a redirect to
@@ -70,6 +71,8 @@ export default class OrdersController {
         late: query.late ?? null,
         parcel: query.parcel ?? null,
         cod_missing: query.codMissing,
+        sold: query.sold,
+        channel: query.channel ?? null,
         q: query.q ?? null,
         sort: query.sort,
         limit: query.list.limit,

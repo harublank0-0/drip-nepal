@@ -22,7 +22,9 @@ import { pickupAddressPlaceJson } from '#transformers/seller/logistics_transform
 import { placeJson } from '#transformers/logistics/location_transformer'
 import { deliveryAreasJson, shopShippingJson } from '#transformers/seller/shipping_transformer'
 import { sellerShopJson } from '#transformers/seller/shop_transformer'
+import { pathWithoutRefused } from '#controllers/support/cursor'
 import { shopLogistics } from '#controllers/support/shop_logistics'
+import { shopToday, shopTodayQuery, type ShopTodayQuery } from '#controllers/support/shop_today'
 import { storefrontPaths } from '#shared/ui/storefront_paths'
 
 /*
@@ -39,7 +41,9 @@ export default class ShopController {
   /*
    * The overview: gated as a `shop.member` route (docs/07 §4.4, as
    * `getSellerShop`). The heading reads the `current_shop` shared prop;
-   * the page's one prop is `checklist`, the "before you can sell" items
+   * what the day brought and what waits are `shopToday`'s props
+   * (app/controllers/support/shop_today.ts; 01 FR-SHOP-017), for the period and
+   * channel of the address; and `checklist` is the "before you can sell" items
    * read from real state, each only when the member meets the requirement
    * of the operation whose query feeds it and the shop passes that
    * operation's gate (docs/08 §2.5, 07 §4.5 "Page routes"):
@@ -66,29 +70,19 @@ export default class ShopController {
   async overview(ctx: HttpContext) {
     ctx.response.header('Cache-Control', 'private, no-store')
     assertShopGate(ctx.shop, 'member')
-    const checklist: {
-      item:
-        | 'seller_agreement'
-        | 'shipping_rates'
-        | 'pickup_address'
-        | 'product_live'
-        | 'storefront_published'
-      done: boolean
-    }[] = [
-      { item: 'seller_agreement', done: await acceptedCurrentAgreement(ctx.shop.id) },
-      { item: 'shipping_rates', done: await shippingConfigured(ctx.shop.id) },
-    ]
-    if (shopMay(ctx.shop.actor, 'shop.shipping.manage') && shopGateAllows(ctx.shop, 'logistics')) {
-      checklist.push({ item: 'pickup_address', done: await hasDefaultPickupAddress(ctx.shop.id) })
+    const now = new Date()
+    let query: ShopTodayQuery
+    try {
+      query = shopTodayQuery(ctx, now)
+    } catch (error) {
+      const path = pathWithoutRefused(ctx, error)
+      if (path === null) throw error
+      return ctx.response.redirect().toPath(path)
     }
-    if (
-      shopMay(ctx.shop.actor, 'shop.products.view') &&
-      shopGateAllows(ctx.shop, 'products_view')
-    ) {
-      checklist.push({ item: 'product_live', done: await hasPublishedProduct(ctx.shop.id) })
-    }
-    checklist.push({ item: 'storefront_published', done: await storefrontPublished(ctx.shop.id) })
-    return ctx.inertia.render('seller/overview', { checklist })
+    return ctx.inertia.render('seller/overview', {
+      checklist: () => checklistOf(ctx),
+      ...shopToday(ctx, query, now),
+    })
   }
 
   /*
@@ -168,4 +162,28 @@ export default class ShopController {
     }
     return ctx.inertia.render('seller/shipping', props)
   }
+}
+
+// The list "before you can sell" of the first page (its rules are above `overview`).
+async function checklistOf(ctx: HttpContext) {
+  const checklist: {
+    item:
+      | 'seller_agreement'
+      | 'shipping_rates'
+      | 'pickup_address'
+      | 'product_live'
+      | 'storefront_published'
+    done: boolean
+  }[] = [
+    { item: 'seller_agreement', done: await acceptedCurrentAgreement(ctx.shop.id) },
+    { item: 'shipping_rates', done: await shippingConfigured(ctx.shop.id) },
+  ]
+  if (shopMay(ctx.shop.actor, 'shop.shipping.manage') && shopGateAllows(ctx.shop, 'logistics')) {
+    checklist.push({ item: 'pickup_address', done: await hasDefaultPickupAddress(ctx.shop.id) })
+  }
+  if (shopMay(ctx.shop.actor, 'shop.products.view') && shopGateAllows(ctx.shop, 'products_view')) {
+    checklist.push({ item: 'product_live', done: await hasPublishedProduct(ctx.shop.id) })
+  }
+  checklist.push({ item: 'storefront_published', done: await storefrontPublished(ctx.shop.id) })
+  return checklist
 }

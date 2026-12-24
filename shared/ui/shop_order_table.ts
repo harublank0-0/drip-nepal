@@ -1,4 +1,5 @@
 import type { ParcelStep } from '../orders/parcel_step.js'
+import type { SalesChannelKey } from './sales_period.js'
 import { DEFAULT_PAGE_SIZE, type TableQuery } from './table_state.js'
 
 /*
@@ -13,6 +14,8 @@ export type ShopOrderTableState = {
   late: boolean | null
   parcel: ParcelStep | null
   cod_missing: boolean
+  sold: boolean
+  channel: SalesChannelKey | null
   q: string | null
   sort: string
   limit: number
@@ -63,6 +66,8 @@ export const withoutOrderFilters = (state: ShopOrderTableState): ShopOrderTableS
   late: null,
   parcel: null,
   cod_missing: false,
+  sold: false,
+  channel: null,
   q: null,
 })
 
@@ -72,6 +77,8 @@ export const hasOrderFilters = (state: ShopOrderTableState) =>
   state.late !== null ||
   state.parcel !== null ||
   state.cod_missing ||
+  state.sold ||
+  state.channel !== null ||
   state.q !== null
 
 // The operation's parameters, without what is the default.
@@ -82,6 +89,8 @@ export function shopOrderTableQuery(state: ShopOrderTableState): TableQuery {
   if (state.late !== null) query.late = String(state.late)
   if (state.parcel !== null) query.parcel = state.parcel
   if (state.cod_missing) query.cod_missing = 'true'
+  if (state.sold) query.sold = 'true'
+  if (state.channel !== null) query.channel = state.channel
   if (state.from !== null) query.from = state.from
   if (state.to !== null) query.to = state.to
   if (state.sort !== defaultOrderSort(state.status)) query.sort = state.sort

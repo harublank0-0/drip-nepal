@@ -47,6 +47,7 @@ test('T-UI-062: every seller form saves from a sticky row the pane keeps focus a
 
 test('T-UI-062: the overview links its items and drops the checklist when done', ({ assert }) => {
   const overview = read('pages/seller/overview.tsx')
+  const checklist = read('components/seller/setup_checklist.tsx')
   // Ready and live need an active shop with each item present and done: the server leaves out
   // what a member or a status may not read.
   assert.match(overview, /const ready = live && checklist\.every\(\(entry\) => entry\.done\)/)
@@ -54,9 +55,9 @@ test('T-UI-062: the overview links its items and drops the checklist when done',
     overview,
     /const live =\s*shop\.status === 'active' &&\s*done\('seller_agreement'\) &&\s*done\('shipping_rates'\) &&\s*done\('product_live'\) &&\s*done\('storefront_published'\)/
   )
-  assert.include(overview, "t('seller.overview.checklist.heading_live')")
+  assert.include(checklist, "t('seller.overview.checklist.heading_live')")
   assert.include(overview, "t('seller.overview.ready')")
   // A link only to a page the member may open.
-  assert.match(overview, /can\(shop, 'shop\.shipping\.manage'\)/)
-  assert.match(overview, /can\(shop, 'shop\.products\.view'\) && catalogViewable\(shop\.status\)/)
+  assert.match(checklist, /can\(shop, 'shop\.shipping\.manage'\)/)
+  assert.match(checklist, /can\(shop, 'shop\.products\.view'\) && catalogViewable\(shop\.status\)/)
 })

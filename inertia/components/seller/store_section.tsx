@@ -4,6 +4,7 @@ import { Link } from '@adonisjs/inertia/react'
 import { router } from '@inertiajs/react'
 import { toast } from 'sonner'
 import type { Problem } from '@shared/api/problem'
+import { waitText } from '@shared/ui/retry_wait'
 import { storefrontPaths } from '@shared/ui/storefront_paths'
 import {
   saveStore,
@@ -16,6 +17,7 @@ import {
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { PENDING_BUTTON } from '~/lib/forms'
+import { announce } from '~/lib/announce'
 import { t } from '~/lib/i18n'
 import type { ApiOutcome } from '~/lib/api'
 import { cn } from '~/lib/utils'
@@ -115,6 +117,12 @@ export function StoreSection({
     []
   )
 
+  // The seconds left of a wait, for a save whose turn comes while it runs.
+  const wait = useRef(0)
+  useEffect(() => {
+    wait.current = mutation.retryIn
+  }, [mutation.retryIn])
+
   async function send(change: StoreChange, version: number) {
     const options = {
       params: { shopSlug: shop.slug },
@@ -153,7 +161,10 @@ export function StoreSection({
       return true
     }
     if (result.kind === 'moved') setTrouble(at, { moved: true })
-    else if (result.kind === 'offline') setTrouble(at, { offline: true })
+    // The notice was read out when the wait began; this save, at its turn, ends on it in silence.
+    else if (result.kind === 'limited') {
+      announce(t('common.rate_limited.wait', waitText(wait.current)), 'assertive')
+    } else if (result.kind === 'offline') setTrouble(at, { offline: true })
     else if (result.kind === 'refused') {
       const { problem } = result
       // Suspended or closed since the page opened: the page says so once its props are read.
