@@ -129,6 +129,8 @@ export default function SellerProductEdit({
   )
 
   const newest = latest && latest.version > product.version ? latest : product
+  // The status the archive dialog opened with: its words stay while it closes on an archived product.
+  const [archiveFrom, setArchiveFrom] = useState(newest.status)
   const moves = current
     ? productMoves(newest.status, current.status, (permission) => can(current, permission))
     : []
@@ -199,6 +201,7 @@ export default function SellerProductEdit({
     setUnsavedTurn(0)
     if (move === 'archive') {
       archived.current = false
+      setArchiveFrom(newest.status)
       setArchiveOpen(true)
       return
     }
@@ -397,7 +400,7 @@ export default function SellerProductEdit({
       </div>
       <ArchiveDialog
         title={newest.title}
-        status={newest.status}
+        status={archiveFrom}
         open={archiveOpen}
         onOpenChange={setArchiveOpen}
         pending={pendingMove === 'archive'}

@@ -116,10 +116,11 @@ export function ProfileForm({ account }: { account: Account }) {
   const [problem, setProblem] = useState<Problem | null>(null)
   const [offline, setOffline] = useState(false)
   const [done, setDone] = useState<'saved' | 'unchanged' | null>(null)
-  // The account a save answered with, until the page has read its own again: a consent withdrawn
-  // right after a save differs from what was saved, not from what the page opened with.
-  const [answered, setAnswered] = useState<{ account: Account; page: Account } | null>(null)
-  const saved = answered?.page === account ? answered.account : account
+  // The account the last save answered with, until the read that follows that save has landed (an
+  // older save's read may land after it): a consent withdrawn right after a save differs from what
+  // was saved, not from what the page opened with.
+  const [answered, setAnswered] = useState<Account | null>(null)
+  const saved = answered ?? account
 
   function resetMessages() {
     setProblem(null)
@@ -156,9 +157,12 @@ export function ProfileForm({ account }: { account: Account }) {
       if (outcome.ok) {
         // A number typed since the save was sent stays, and is not saved yet (T-UI-086).
         if (formApi.getFieldValue('phone') === value.phone) formApi.setFieldValue('phone', '')
-        setAnswered({ account: outcome.data.data, page: account })
+        const now = outcome.data.data
+        setAnswered(now)
         setDone('saved')
-        router.reload()
+        router.reload({
+          onSuccess: () => setAnswered((current) => (current === now ? null : current)),
+        })
         return
       }
       if ('offline' in outcome) {

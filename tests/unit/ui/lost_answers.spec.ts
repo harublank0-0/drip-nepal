@@ -77,6 +77,11 @@ test.group('What a page does when an answer is lost', () => {
       checkout,
       "case 'fields': if (mode === 'continue' && edited()) return stayEdited()"
     )
+    // The next press starts clean: "Continue again" must not stand beside that press's own errors.
+    assert.match(
+      checkout,
+      /if \(mode === 'continue'\) setDeliveryFailure\(null\) const outcome = await quoteMutation\.run\(/
+    )
     assert.include(checkout, '() => guestQuoteBody(details.current())')
     assert.include(checkout, "() => ({ address_id: chosenNow.current, payment_method: 'cod' })")
     assert.include(
@@ -160,8 +165,23 @@ test.group('What a page does when an answer is lost', () => {
   }) => {
     const form = read('components/account/profile_form.tsx')
     assert.include(form, 'changedMembers(value, saved)')
-    assert.include(form, 'setAnswered({ account: outcome.data.data, page: account })')
-    assert.include(form, 'answered?.page === account ? answered.account : account')
+    // Until the read that follows this very save: an older save's read may land after it.
+    assert.include(form, 'const saved = answered ?? account')
+    assert.include(form, 'setAnswered(now)')
+    assert.include(
+      form,
+      'onSuccess: () => setAnswered((current) => (current === now ? null : current))'
+    )
+  })
+
+  test('T-UI-042 the archive dialog keeps the words it opened with while it closes', ({
+    assert,
+  }) => {
+    const editor = read('pages/seller/product_edit.tsx')
+    assert.include(editor, 'setArchiveFrom(newest.status) setArchiveOpen(true)')
+    assert.include(editor, 'status={archiveFrom} open={archiveOpen}')
+    const list = read('pages/seller/products.tsx')
+    assert.include(list, 'status={archiving.status} open={archiveOpen}')
   })
 
   test('T-UI-094 a list of addresses is read again when its form is left without a save', ({
