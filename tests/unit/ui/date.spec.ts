@@ -1,5 +1,5 @@
 import { test } from '@japa/runner'
-import { formatDateTime } from '#shared/format/date'
+import { formatDateTime, formatDayAndClock } from '#shared/format/date'
 
 /*
  * T-UI-020, the date part (docs/08 §11.8): UTC in, Kathmandu time out
@@ -16,6 +16,13 @@ test.group('T-UI-020 Kathmandu dates', () => {
 
   test('T-UI-020 a timestamp with microseconds formats in Kathmandu time', ({ assert }) => {
     assert.equal(formatDateTime('2026-01-05T06:30:00.123456Z'), '5 Jan 2026, 12:15 pm')
+  })
+
+  test('T-UI-020 the day and the clock on two lines are the same Kathmandu time', ({ assert }) => {
+    assert.deepEqual(formatDayAndClock('2026-11-21T18:15:00Z'), {
+      day: '22 Nov 2026',
+      clock: '12:00 am',
+    })
   })
 
   test('T-UI-020 morning, noon and a one-digit minute, with plain spaces only', ({ assert }) => {

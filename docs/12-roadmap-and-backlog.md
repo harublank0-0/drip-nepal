@@ -234,7 +234,7 @@ Each subsection gives the goal, the scope with its FR IDs and pointers, what is 
 - Membership: FR-SHOP-005, FR-SHOP-006 (J-09); `seller_context` gains permissions and status gates ([07 §4.3](07-security-threat-model-and-permissions.md#43-shop-roles-and-permissions), [07 §4.4](07-security-threat-model-and-permissions.md#44-status-gating)); the `seller_shops` prop.
 - Admin: FR-SHOP-007 (J-17 shop part), FR-SHOP-012, admin `closeShop` ([06 §13.8](06-api-design.md#138-proposed-operations); owner closure is R2).
 - Media: the FR-MED-001 direct-upload pipeline ([ADR-0013](adr/0013-media-direct-upload-async-processing.md), [03 §7.5](03-system-architecture.md#75-media-upload-pipeline-j-10-fr-med-001-adr-0013)) is built here for KYC documents (FR-SHOP-014), logos and banners: `createMediaUpload`, `completeMediaUpload`, `media.process_upload` with `sharp` ≥ 0.35.4 ([09 §10.6](09-code-structure-and-engineering-standards.md#106-sharp--0354)), `media.cleanup_abandoned`, the private bucket and audited signed views; an S3 server in development (Consistency note 4; SeaweedFS since 2026-11-25, OD-65).
-- UI: `DataTable`, `sidebar`, `ShopSwitcher` ([08 §4](08-ui-ux-and-design-system.md#4-component-inventory)). RF halves: RF-01, RF-03, RF-20, RF-21, RF-22 (slugs), RF-29 (shop form), RF-44.
+- UI: `DataTable` (built early, 2026-12-24, for the seller's orders page), `sidebar`, `ShopSwitcher` ([08 §4](08-ui-ux-and-design-system.md#4-component-inventory)). RF halves: RF-01, RF-03, RF-20, RF-21, RF-22 (slugs), RF-29 (shop form), RF-44.
 
 **Out of scope.** Products (M3), payouts (M8), owner closure and ownership transfer (R2).
 
