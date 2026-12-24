@@ -117,6 +117,7 @@ router
     router
       .get('/reports/sales.csv', [ShopReportsController, 'exportShopSales'])
       .as('exportShopSales')
+    router.get('/reports/cash.csv', [ShopReportsController, 'exportShopCash']).as('exportShopCash')
     router
       .get('/orders/:shopOrderNumber', [ShopOrdersController, 'getShopOrder'])
       .as('getShopOrder')

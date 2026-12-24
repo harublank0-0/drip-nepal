@@ -108,6 +108,15 @@ export {
 // The work that waits for a shop, each kind counted as the orders list filters it (part V2).
 export { shopWork, type ShopWork, type ShopWorkKind } from '#modules/orders/internal/shop_work'
 export { shopCash, type ShopCash } from '#modules/orders/internal/shop_cash'
+export {
+  SHOP_CASH_SORTS,
+  shopCashLines,
+  shopCashList,
+  shopCashTotals,
+  type CashTotal,
+  type ShopCashOrder,
+  type ShopCashSort,
+} from '#modules/orders/internal/shop_cash_orders'
 
 // The shop's parcels, by what each still needs (part V4a).
 export {

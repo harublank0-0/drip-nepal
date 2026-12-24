@@ -117,6 +117,7 @@ export const controllers = {
     },
     orders: {
       Delivery: () => import('#controllers/seller/orders/delivery_controller'),
+      Finance: () => import('#controllers/seller/orders/finance_controller'),
       Orders: () => import('#controllers/seller/orders/orders_controller'),
       Reports: () => import('#controllers/seller/orders/reports_controller'),
     },

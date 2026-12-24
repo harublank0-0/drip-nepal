@@ -1435,6 +1435,7 @@ test.group('T-API-014 the one exception', (group) => {
       'app/controllers/seller/inventory/inventory_controller.ts',
       'app/controllers/seller/messaging/messages_controller.ts',
       'app/controllers/seller/orders/delivery_controller.ts',
+      'app/controllers/seller/orders/finance_controller.ts',
       'app/controllers/seller/orders/orders_controller.ts',
       'app/controllers/seller/orders/reports_controller.ts',
       'app/controllers/seller/shops/shop_controller.ts',

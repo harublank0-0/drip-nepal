@@ -192,7 +192,7 @@ export default function SellerOverview(props: Props) {
             )}
           >
             {work && <WorkList shopSlug={shop.slug} work={work} readAt={day.read_at} />}
-            {cash && <CashCard day={day} cash={cash} />}
+            {cash && <CashCard shopSlug={shop.slug} day={day} cash={cash} />}
           </div>
           {/* Another period starts with no column chosen. */}
           {sales && (

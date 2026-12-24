@@ -9,6 +9,7 @@ const InventoryController = () => import('#controllers/seller/inventory/inventor
 const OrdersController = () => import('#controllers/seller/orders/orders_controller')
 const DeliveryController = () => import('#controllers/seller/orders/delivery_controller')
 const ReportsController = () => import('#controllers/seller/orders/reports_controller')
+const FinanceController = () => import('#controllers/seller/orders/finance_controller')
 const MessagesController = () => import('#controllers/seller/messaging/messages_controller')
 
 /*
@@ -29,10 +30,10 @@ const MessagesController = () => import('#controllers/seller/messaging/messages_
  * so any other segment is the router's 404 page and another shop's
  * conversation is the controller's, docs/08 §2.5), and store part S4b
  * `/preview`, the shop's store as customers will see it, and the vendor
- * workspace's part V4a `/delivery`, the shop's parcels, and V6a `/reports`. Each
- * page's controller checks the permission and the status gate of the
- * operation that serves it (docs/07 §4.5 "Page routes"). Page routes keep
- * dotted names (docs/09 §4.3).
+ * workspace's part V4a `/delivery`, the shop's parcels, V6a `/reports` and
+ * V6b `/finance`, the cash on delivery order by order. Each page's controller
+ * checks the permission and the status gate of the operation that serves it
+ * (docs/07 §4.5 "Page routes"). Page routes keep dotted names (docs/09 §4.3).
  */
 router
   .group(() => {
@@ -58,6 +59,7 @@ router
       .where('shopOrderNumber', { match: SHOP_ORDER_NUMBER_PATTERN })
     router.get('/delivery', [DeliveryController, 'index']).as('delivery')
     router.get('/reports', [ReportsController, 'index']).as('reports')
+    router.get('/finance', [FinanceController, 'index']).as('finance')
     router.get('/messages', [MessagesController, 'index']).as('messages')
     router
       .get('/messages/:conversationId', [MessagesController, 'index'])

@@ -107,10 +107,22 @@ export async function sellerWithParcels() {
   const accepted = async (
     status: ShipmentStatus,
     path: ParcelPath,
-    options: { cod?: CodStatus; placedAt?: Date } = {}
+    options: {
+      cod?: CodStatus
+      placedAt?: Date
+      // When the cash was collected, with `cod: 'collected'`.
+      collectedAt?: Date
+      // Its goods cost Rs 1,000; the cash is that and this fee (default Rs 100).
+      shippingMinor?: number
+      channel?: 'storefront' | 'marketplace' | null
+    } = {}
   ) => {
     const placedAt = options.placedAt ?? at('03:00')
-    const order = await insertAccountOrder(customerId, [shop.shopId], { placedAt })
+    const order = await insertAccountOrder(customerId, [shop.shopId], {
+      placedAt,
+      ...(options.shippingMinor === undefined ? {} : { shippingMinor: options.shippingMinor }),
+      ...(options.channel === undefined ? {} : { purchaseChannel: options.channel }),
+    })
     const [shopOrder] = order.shopOrders
     await db
       .from('shop_orders')
@@ -123,7 +135,10 @@ export async function sellerWithParcels() {
         .update({
           status: options.cod,
           ...(options.cod === 'collected'
-            ? { captured_minor: db.raw('amount_minor'), captured_at: at('09:00') }
+            ? {
+                captured_minor: db.raw('amount_minor'),
+                captured_at: options.collectedAt ?? at('09:00'),
+              }
             : {}),
         })
     }

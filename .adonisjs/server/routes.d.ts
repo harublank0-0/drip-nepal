@@ -88,6 +88,7 @@ export type ScannedRoutes = {
     'listShopOrders': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'listShopParcels': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'exportShopSales': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'exportShopCash': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'getShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'acceptShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'rejectShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
@@ -216,6 +217,7 @@ export type ScannedRoutes = {
     'seller.order': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'seller.delivery': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.reports': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'seller.finance': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.messages': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.messages.conversation': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
     'admin.logistics': { paramsTuple?: []; params?: {} }
@@ -255,6 +257,7 @@ export type ScannedRoutes = {
     'listShopOrders': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'listShopParcels': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'exportShopSales': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'exportShopCash': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'getShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'listShopOrderComments': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'listShopConversations': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
@@ -343,6 +346,7 @@ export type ScannedRoutes = {
     'seller.order': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'seller.delivery': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.reports': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'seller.finance': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.messages': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.messages.conversation': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
     'admin.logistics': { paramsTuple?: []; params?: {} }
@@ -380,6 +384,7 @@ export type ScannedRoutes = {
     'listShopOrders': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'listShopParcels': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'exportShopSales': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'exportShopCash': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'getShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'listShopOrderComments': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'listShopConversations': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
@@ -468,6 +473,7 @@ export type ScannedRoutes = {
     'seller.order': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'seller.delivery': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.reports': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'seller.finance': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.messages': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.messages.conversation': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
     'admin.logistics': { paramsTuple?: []; params?: {} }

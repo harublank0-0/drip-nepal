@@ -90,6 +90,7 @@ export interface ApiDefinition {
   listShopOrders: typeof routes['listShopOrders']
   listShopParcels: typeof routes['listShopParcels']
   exportShopSales: typeof routes['exportShopSales']
+  exportShopCash: typeof routes['exportShopCash']
   getShopOrder: typeof routes['getShopOrder']
   acceptShopOrder: typeof routes['acceptShopOrder']
   rejectShopOrder: typeof routes['rejectShopOrder']
@@ -243,6 +244,7 @@ export interface ApiDefinition {
     order: typeof routes['seller.order']
     delivery: typeof routes['seller.delivery']
     reports: typeof routes['seller.reports']
+    finance: typeof routes['seller.finance']
     messages: typeof routes['seller.messages'] & {
       conversation: typeof routes['seller.messages.conversation']
     }

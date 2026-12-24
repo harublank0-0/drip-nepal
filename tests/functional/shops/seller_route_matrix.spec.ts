@@ -75,6 +75,7 @@ const ASKS: Record<string, Asks | 'by the upload'> = {
   'cancelCourierBooking': ['shop.orders.process', 'orders_process'],
   'recordCourierCancellation': ['shop.orders.process', 'orders_process'],
   'exportShopSales': ['shop.finance.view', 'orders_view'],
+  'exportShopCash': ['shop.finance.view', 'orders_view'],
   'listShopConversations': ['shop.messages.reply', 'messages_view'],
   'listShopConversationMessages': ['shop.messages.reply', 'messages_view'],
   'sendShopMessage': ['shop.messages.reply', 'messages_reply'],
@@ -108,6 +109,7 @@ const ASKS: Record<string, Asks | 'by the upload'> = {
   'seller.order': ['shop.orders.view', 'orders_view'],
   'seller.delivery': ['shop.orders.view', 'orders_view'],
   'seller.reports': ['shop.finance.view', 'orders_view'],
+  'seller.finance': ['shop.finance.view', 'orders_view'],
   'seller.messages': ['shop.messages.reply', 'messages_view'],
   'seller.messages.conversation': ['shop.messages.reply', 'messages_view'],
 }
