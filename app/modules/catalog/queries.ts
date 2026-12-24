@@ -427,6 +427,8 @@ export type StockVariant = {
   label: string
   isDefault: boolean
   status: 'active' | 'archived'
+  // 0 until the shop has priced it, which it must before the product can go live.
+  priceMinor: number
 }
 
 /*
@@ -449,7 +451,7 @@ export async function stockVariantsOf(
     .orderByRaw("status = 'active' DESC")
     .orderBy('created_at')
     .orderBy('id')
-    .select('id', 'product_id', 'sku', 'is_default', 'status')
+    .select('id', 'product_id', 'sku', 'is_default', 'status', 'price_minor')
   const labels = await variantLabels(client, rows)
   const byProduct = new Map<string, StockVariant[]>()
   for (const row of rows) {
@@ -460,6 +462,7 @@ export async function stockVariantsOf(
       label: labels.get(row.id as string)!,
       isDefault: row.is_default as boolean,
       status: row.status as StockVariant['status'],
+      priceMinor: Number(row.price_minor),
     })
     byProduct.set(row.product_id as string, list)
   }
@@ -492,6 +495,7 @@ export async function shopVariant(
       'v.sku',
       'v.is_default',
       'v.status',
+      'v.price_minor',
       'p.id as product_id',
       'p.public_id',
       'p.title',
@@ -506,6 +510,7 @@ export async function shopVariant(
     label: labels.get(row.id as string)!,
     isDefault: row.is_default as boolean,
     status: row.status as StockVariant['status'],
+    priceMinor: Number(row.price_minor),
     product: {
       id: row.product_id as string,
       publicId: row.public_id as string,

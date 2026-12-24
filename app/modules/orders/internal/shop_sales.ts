@@ -36,6 +36,7 @@ const AT_COLUMN_SQL = `to_char(so.created_at AT TIME ZONE 'Asia/Kathmandu', ?) A
 const ORDERS_COLUMN_SQL = 'count(DISTINCT so.id)::int AS orders'
 const UNITS_COLUMN_SQL = `sum(oi.quantity - ${GONE_SQL})::bigint AS units`
 const NET_COLUMN_SQL = `sum(${NET_SQL})::bigint AS net_sales_minor`
+const SOLD_ANY_SQL = `sum(oi.quantity - ${GONE_SQL}) > 0`
 
 // Every status is one or the other: a new one does not compile until it is decided here.
 const IS_SOLD: Record<ShopOrderStatus, boolean> = {
@@ -76,11 +77,8 @@ export type SalesBucket = { at: string; orders: number; units: number; netSalesM
 
 const BUCKET_FORMAT = { hour: 'YYYY-MM-DD"T"HH24', day: 'YYYY-MM-DD' } as const
 
-export async function shopSales(
-  filters: SalesFilters,
-  by: keyof typeof BUCKET_FORMAT,
-  options: { client?: QueryClientContract } = {}
-): Promise<{ totals: SalesTotals; buckets: SalesBucket[] }> {
+// The lines of the orders that count, under one set of filters: every figure below reads these.
+function soldLines(filters: SalesFilters, options: { client?: QueryClientContract } = {}) {
   const query = (options.client ?? db)
     .from('shop_orders as so')
     .join('order_items as oi', 'oi.shop_order_id', 'so.id')
@@ -90,17 +88,26 @@ export async function shopSales(
     .whereIn('so.status', [...SOLD_STATUSES])
     .where('so.created_at', '>=', filters.from)
     .where('so.created_at', '<', filters.before)
+  if (filters.channel !== undefined) {
+    query.join('orders as o', 'o.id', 'so.order_id')
+    if (filters.channel === 'unknown') query.whereNull('o.purchase_channel')
+    else query.where('o.purchase_channel', filters.channel)
+  }
+  return query
+}
+
+export async function shopSales(
+  filters: SalesFilters,
+  by: keyof typeof BUCKET_FORMAT,
+  options: { client?: QueryClientContract } = {}
+): Promise<{ totals: SalesTotals; buckets: SalesBucket[] }> {
+  const query = soldLines(filters, options)
     .select(db.raw(AT_COLUMN_SQL, [BUCKET_FORMAT[by]]))
     .select(db.raw(ORDERS_COLUMN_SQL))
     .select(db.raw(UNITS_COLUMN_SQL))
     .select(db.raw(NET_COLUMN_SQL))
     .groupByRaw('1')
     .orderByRaw('1')
-  if (filters.channel !== undefined) {
-    query.join('orders as o', 'o.id', 'so.order_id')
-    if (filters.channel === 'unknown') query.whereNull('o.purchase_channel')
-    else query.where('o.purchase_channel', filters.channel)
-  }
   const rows: { at: string; orders: number; units: unknown; net_sales_minor: unknown }[] =
     await query
   const buckets = rows.map((row) => ({
@@ -123,4 +130,46 @@ export async function shopSales(
     },
     buckets,
   }
+}
+
+// What one size sold. An order's line keeps its size's ID for good (04a §11.3, RESTRICT).
+export type SizeSales = { variantId: string; units: number; netSalesMinor: Minor }
+
+/*
+ * The sizes that sold most units, the ones that brought in more first among equals (01
+ * AC-FR-SHOP-017-14): the lines of `shopSales`, so what every size of a period sold adds up to that
+ * period's units and net sales. A size whose every unit came back sold nothing and is left out.
+ */
+export async function bestSellers(filters: SalesFilters, limit: number): Promise<SizeSales[]> {
+  const rows: { variant_id: string; units: unknown; net_sales_minor: unknown }[] = await soldLines(
+    filters
+  )
+    .groupBy('oi.variant_id')
+    .havingRaw(SOLD_ANY_SQL)
+    .select('oi.variant_id')
+    .select(db.raw(UNITS_COLUMN_SQL))
+    .select(db.raw(NET_COLUMN_SQL))
+    .orderByRaw('units DESC, net_sales_minor DESC, oi.variant_id')
+    .limit(limit)
+  return rows.map((row) => ({
+    variantId: row.variant_id,
+    units: Number(row.units),
+    netSalesMinor: toMinor(row.net_sales_minor),
+  }))
+}
+
+// The units these sizes sold since `from`; one that sold none is not in the answer.
+export async function unitsSoldOf(
+  shopId: string,
+  variantIds: readonly string[],
+  window: { from: Date; before: Date }
+): Promise<Map<string, number>> {
+  if (variantIds.length === 0) return new Map()
+  const rows: { variant_id: string; units: unknown }[] = await soldLines({ shopId, ...window })
+    .whereIn('oi.variant_id', [...variantIds])
+    .groupBy('oi.variant_id')
+    .havingRaw(SOLD_ANY_SQL)
+    .select('oi.variant_id')
+    .select(db.raw(UNITS_COLUMN_SQL))
+  return new Map(rows.map((row) => [row.variant_id, Number(row.units)]))
 }

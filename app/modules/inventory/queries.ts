@@ -20,7 +20,6 @@ import {
   type ListSeek,
 } from '#modules/platform/list_page'
 import { inListOrder, sortedTime, type ListOrder } from '#modules/platform/table_query'
-import { LOW_STOCK_AT } from '#shared/constants/inventory'
 
 /*
  * The inventory module's reads (docs/09 §2.2; R1-S part 2a). Stock is
@@ -141,12 +140,13 @@ export type StockTableFilters = {
   shopId: string
   q?: string
   outOfStock?: boolean
-  lowStock?: boolean
+  // How few units left the shop calls running low: only the products with such a size.
+  runsLowAt?: number
 }
 
 /*
  * The products with a size that has at most `units` left to sell, reserved ones not counted: none
- * for a sold-out size (`out_of_stock`, docs/06 §6.3), `LOW_STOCK_AT` for one running low
+ * for a sold-out size (`out_of_stock`, docs/06 §6.3), the shop's own number for one running low
  * (`low_stock`, 01 AC-FR-INV-004-1), which a sold-out size is too. Only an active variant counts.
  * One without a stock row (none should exist) has none, as the list shows it.
  */
@@ -171,9 +171,9 @@ const stockProducts = (filters: StockTableFilters): ShopProductTableFilters => (
   // A sold-out size is a low one too, so both filters together are the narrower of the two.
   among: filters.outOfStock
     ? withSizeAtMost(0)
-    : filters.lowStock
-      ? withSizeAtMost(LOW_STOCK_AT)
-      : undefined,
+    : filters.runsLowAt === undefined
+      ? undefined
+      : withSizeAtMost(filters.runsLowAt),
 })
 
 // The numbers on the tabs of the stock table (`meta.status_counts`, docs/06 §6.2).
@@ -184,7 +184,7 @@ export const stockTableCounts = (filters: StockTableFilters, options: { upTo?: n
  * `listInventory` (docs/06 §13.5, §6.3; 02 J-11 step 1; R1-S part 2c): the
  * shop's stock by product, with the product list's filters, sorts and
  * cursors (`listShopProducts`: newest change first unless `sort` says
- * otherwise, `status`, `q`), `outOfStock` and `lowStock`, each product with its active
+ * otherwise, `status`, `q`), `outOfStock` and `runsLowAt`, each product with its active
  * variants and, after them, its archived variants that still hold stock
  * (`on_hand` or `reserved` above 0), each with its status: an archived
  * variant keeps its stock row, which may still be adjusted or counted
@@ -263,6 +263,59 @@ export async function listInventory(
     previous: page.previous,
     next: page.next,
   }
+}
+
+export type VariantOnSale = {
+  variantId: string
+  title: string
+  sku: string
+  label: string
+  isDefault: boolean
+  status: StockVariant['status']
+  available: number
+}
+
+/*
+ * These sizes of the shop as they are now: the product's title, the SKU, the label and the units left
+ * to sell, for a list of what sold (docs/08 §2.5 root row). An order keeps the words of its day, but
+ * what leads to the stock page has to be what stands there. One of another shop is not in the answer.
+ */
+export async function variantsOnSale(
+  shopId: string,
+  variantIds: readonly string[]
+): Promise<Map<string, VariantOnSale>> {
+  if (variantIds.length === 0) return new Map()
+  const client = db.connection()
+  const rows: {
+    id: string
+    product_id: string
+    title: string
+    on_hand: number | null
+    reserved: number | null
+  }[] = await client
+    .from('product_variants as v')
+    .join('products as p', 'p.id', 'v.product_id')
+    .leftJoin('inventory_items as i', 'i.variant_id', 'v.id')
+    .where('v.shop_id', shopId)
+    .whereIn('v.id', [...variantIds])
+    .select('v.id', 'v.product_id', 'p.title', 'i.on_hand', 'i.reserved')
+  const variants = await stockVariantsOf(
+    client,
+    shopId,
+    rows.map((row) => row.product_id)
+  )
+  const known = new Map([...variants.values()].flat().map((variant) => [variant.id, variant]))
+  return new Map(
+    rows.flatMap((row) => {
+      const variant = known.get(row.id)
+      if (!variant) return []
+      const { sku, label, isDefault, status } = variant
+      const available = (row.on_hand ?? 0) - (row.reserved ?? 0)
+      return [
+        [row.id, { variantId: row.id, title: row.title, sku, label, isDefault, status, available }],
+      ]
+    })
+  )
 }
 
 // At most this many shop-order numbers in a `below_reserved` item.

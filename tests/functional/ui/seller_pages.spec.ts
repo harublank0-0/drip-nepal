@@ -266,6 +266,7 @@ test.group('T-SEC-036 the seller overview props', () => {
       'day',
       'sales',
       'cash',
+      'best_sellers',
       'work',
       'recent_orders',
     ])

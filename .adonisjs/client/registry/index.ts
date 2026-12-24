@@ -456,6 +456,12 @@ const routes = {
     tokens: [{"old":"/api/v1/seller/shops/:shopSlug/inventory","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory","type":0,"val":"inventory","end":""}],
     types: placeholder as Registry['listInventory']['types'],
   },
+  'setLowStockThreshold': {
+    methods: ["PUT"],
+    pattern: '/api/v1/seller/shops/:shopSlug/inventory/low-stock-threshold',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/inventory/low-stock-threshold","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory/low-stock-threshold","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory/low-stock-threshold","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory/low-stock-threshold","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory/low-stock-threshold","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory/low-stock-threshold","type":0,"val":"inventory","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory/low-stock-threshold","type":0,"val":"low-stock-threshold","end":""}],
+    types: placeholder as Registry['setLowStockThreshold']['types'],
+  },
   'adjustInventory': {
     methods: ["POST"],
     pattern: '/api/v1/seller/shops/:shopSlug/inventory/:variantId/adjustments',

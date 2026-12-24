@@ -16,7 +16,11 @@ export const VENDOR_ADJUSTMENT_REASONS = [
 export type VendorAdjustmentReason = (typeof VENDOR_ADJUSTMENT_REASONS)[number]
 
 /*
- * A size on sale with at most this many units left to sell is running low (01 AC-FR-INV-004-1
- * [Assumption]). One number for every shop until a shop can set its own (docs/12 §9, part V5).
+ * A size on sale with at most as many units left as the shop chose is running low (01
+ * AC-FR-INV-004-1; `shops.low_stock_threshold`, 2 until it chooses). At most this many: the CHECK of
+ * 04a §6.1.
  */
-export const LOW_STOCK_AT = 2
+export const LOW_STOCK_MOST = 1000
+
+// The stock page says what each size sold in as many days, today included (docs/08 §2.5 `/inventory`).
+export const SOLD_LATELY_DAYS = 30

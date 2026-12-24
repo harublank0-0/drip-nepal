@@ -1,11 +1,18 @@
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
-import { shopSales, type SalesChannel } from '#modules/orders/queries'
+import {
+  bestSellers,
+  shopSales,
+  unitsSoldOf,
+  type SalesChannel,
+  type SizeSales,
+} from '#modules/orders/queries'
 import { amountOfUnits } from '#modules/pricing/queries'
 import {
   insertOrder,
   insertOrderLine,
   insertShop,
+  insertVariant,
   shopOrderValues,
 } from '#tests/support/schema_rows'
 
@@ -15,8 +22,12 @@ import {
  *
  * - T-ORD-117: which orders, units and amounts count, on which day of Nepal's clock, by channel,
  *   and never another shop's.
+ * - T-ORD-122 (part V5): the same lines by size, so what every size sold adds up to those totals;
+ *   which sizes sold most, and how many units of a size went since a day.
  */
 type Line = {
+  // The size bought; one of its own unless given.
+  size?: { productId: string; variantId: string }
   price: number
   quantity: number
   discount?: number
@@ -73,6 +84,7 @@ async function placed(options: Placed, lines: [shopId: string, lines: Line[]][])
     const ref = { id: row.id, orderId: order.id, shopId, number, customerUserId: '' }
     for (const line of items) {
       await insertOrderLine(ref, {
+        ...(line.size ? { product_id: line.size.productId, variant_id: line.size.variantId } : {}),
         unit_price_minor: line.price,
         quantity: line.quantity,
         line_subtotal_minor: line.price * line.quantity,
@@ -283,5 +295,103 @@ test.group('Orders | what a shop sold', () => {
       [await net('storefront'), await net('marketplace'), await net('unknown'), await net()],
       [300, 1000, 10000, 11300]
     )
+  })
+})
+
+test.group('Orders | what each size sold', () => {
+  const best = (shopId: string, limit = 5, channel?: SalesChannel) =>
+    bestSellers({ shopId, ...DAY, channel }, limit)
+  const plain = (sizes: SizeSales[]) =>
+    sizes.map(({ variantId, units, netSalesMinor }) => [variantId, units, netSalesMinor])
+
+  test('T-ORD-122 most units first, then what brought in more, and the sizes add up to the day', async ({
+    assert,
+  }) => {
+    const shopId = await insertShop()
+    const [red, blue, dear, few] = [
+      await insertVariant(shopId),
+      await insertVariant(shopId),
+      await insertVariant(shopId),
+      await insertVariant(shopId),
+    ]
+    await placed({ at: '2026-12-10T04:00:00Z' }, [
+      [
+        shopId,
+        [
+          { size: red, price: 10000, quantity: 3 },
+          { size: blue, price: 20000, quantity: 2, discount: 1001 },
+          { size: dear, price: 90000, quantity: 4 },
+        ],
+      ],
+    ])
+    await placed({ at: '2026-12-10T05:00:00Z', status: 'awaiting_acceptance' }, [
+      [
+        shopId,
+        [
+          { size: blue, price: 20000, quantity: 2 },
+          { size: few, price: 500000, quantity: 1 },
+        ],
+      ],
+    ])
+    const sold = await best(shopId)
+    assert.deepEqual(plain(sold), [
+      [dear.variantId, 4, 360000],
+      [blue.variantId, 4, 78999],
+      [red.variantId, 3, 30000],
+      [few.variantId, 1, 500000],
+    ])
+    const { units, netSalesMinor } = await dayTotals(shopId)
+    assert.equal(
+      sold.reduce((total, size) => total + size.units, 0),
+      units
+    )
+    assert.equal(
+      sold.reduce((total, size) => total + size.netSalesMinor, 0),
+      netSalesMinor
+    )
+    assert.deepEqual(plain(await best(shopId, 2)), plain(sold).slice(0, 2))
+  })
+
+  test('T-ORD-122 units that were cancelled or came back are not sold, and a size with none left out', async ({
+    assert,
+  }) => {
+    const shopId = await insertShop()
+    const [kept, gone] = [await insertVariant(shopId), await insertVariant(shopId)]
+    await placed({ at: '2026-12-10T04:00:00Z', status: 'completed' }, [
+      [
+        shopId,
+        [
+          { size: kept, price: 10000, quantity: 5, cancelled: 1, returned: 2 },
+          { size: gone, price: 10000, quantity: 2, returned: 2 },
+        ],
+      ],
+    ])
+    await placed({ at: '2026-12-10T05:00:00Z', status: 'cancelled' }, [
+      [shopId, [{ size: gone, price: 10000, quantity: 9 }]],
+    ])
+    assert.deepEqual(plain(await best(shopId)), [[kept.variantId, 2, 20000]])
+    const units = await unitsSoldOf(shopId, [kept.variantId, gone.variantId], DAY)
+    assert.deepEqual([...units], [[kept.variantId, 2]])
+  })
+
+  test('T-ORD-122 only the period, the channel and this shop [T-SEC-001]', async ({ assert }) => {
+    const [shopId, otherId] = [await insertShop(), await insertShop()]
+    const [mine, theirs] = [await insertVariant(shopId), await insertVariant(otherId)]
+    const line = (size: typeof mine, quantity: number): Line => ({ size, price: 10000, quantity })
+    // One order of two shops, inside the day; and the moments just outside it, midnight in Nepal.
+    await placed({ at: '2026-12-09T18:15:00Z', channel: 'marketplace' }, [
+      [shopId, [line(mine, 1)]],
+      [otherId, [line(theirs, 8)]],
+    ])
+    await placed({ at: '2026-12-10T18:14:59Z' }, [[shopId, [line(mine, 2)]]])
+    await placed({ at: '2026-12-09T18:14:59Z' }, [[shopId, [line(mine, 4)]]])
+    await placed({ at: '2026-12-10T18:15:00Z' }, [[shopId, [line(mine, 4)]]])
+    assert.deepEqual(plain(await best(shopId)), [[mine.variantId, 3, 30000]])
+    assert.deepEqual(plain(await best(shopId, 5, 'marketplace')), [[mine.variantId, 1, 10000]])
+    assert.deepEqual(plain(await best(shopId, 5, 'unknown')), [])
+    // Another shop's size sold here is not a question this shop can ask.
+    const units = await unitsSoldOf(shopId, [mine.variantId, theirs.variantId], DAY)
+    assert.deepEqual([...units], [[mine.variantId, 3]])
+    assert.deepEqual([...(await unitsSoldOf(shopId, [], DAY))], [])
   })
 })

@@ -1,6 +1,7 @@
 import type { StockChange } from '#modules/inventory/domain/stock_change'
 import type { InventoryListItem, StockMovement } from '#modules/inventory/queries'
 import type { shopVariant } from '#modules/catalog/queries'
+import { money } from '#transformers/catalog/storefront_transformer'
 
 /*
  * The seller views of stock (docs/06 §13.5, §14.3; `InventoryChange` and
@@ -27,22 +28,33 @@ export function inventoryChangeJson(change: StockChange) {
   }
 }
 
-export function inventoryListItemJson(item: InventoryListItem) {
+// `sold`: the units each size sold lately (`unitsSoldOf`); a size that is not in it sold none.
+// `imageKeys`: the product's first ready photo, as the products table has it.
+export function inventoryListItemJson(
+  item: InventoryListItem,
+  {
+    sold,
+    imageKeys,
+  }: { sold: ReadonlyMap<string, number>; imageKeys: Record<string, string> | null }
+) {
   return {
     product_id: item.productId,
     public_id: item.publicId,
     title: item.title,
     status: item.status,
     updated_at: item.updatedAt.toISOString(),
+    primary_image_keys: imageKeys,
     variants: item.variants.map((variant) => ({
       variant_id: variant.id,
       sku: variant.sku,
       label: variant.label,
       is_default: variant.isDefault,
       status: variant.status,
+      price: money(variant.priceMinor, 'NPR'),
       on_hand: variant.onHand,
       reserved: variant.reserved,
       available: variant.onHand - variant.reserved,
+      sold_last_30_days: sold.get(variant.id) ?? 0,
       version: variant.version,
       last_movement: variant.lastMovement
         ? {

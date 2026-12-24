@@ -65,15 +65,19 @@ export type QuantityProblem = 'required' | 'invalid' | 'too_small' | 'too_large'
 
 /*
  * A typed quantity's problem: whole units only, from `min` (1 for an
- * adjustment, 0 for a count) to the `int` column's limit (04a §8.1).
+ * adjustment, 0 for a count) to `max`, the `int` column's limit (04a §8.1) unless given.
  */
-export function quantityProblem(text: string, min: number): QuantityProblem | null {
+export function quantityProblem(
+  text: string,
+  min: number,
+  max: number = STOCK_LIMITS.units.max
+): QuantityProblem | null {
   const trimmed = text.trim()
   if (trimmed === '') return 'required'
   if (!/^\d+$/.test(trimmed)) return 'invalid'
   const units = Number(trimmed)
   if (units < min) return 'too_small'
-  if (units > STOCK_LIMITS.units.max) return 'too_large'
+  if (units > max) return 'too_large'
   return null
 }
 

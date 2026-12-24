@@ -12,6 +12,7 @@ import { cn } from '~/lib/utils'
 import { StatusBadge } from '~/components/common/status_badge'
 import { SetupChecklist, type ChecklistItem } from '~/components/seller/setup_checklist'
 import type { ShopOrderListItem } from '~/components/seller/shop_orders_table'
+import { BestSellersList, type BestSellers } from '~/components/seller/today/best_sellers'
 import { CashCard } from '~/components/seller/today/cash_card'
 import { clockOf, daysText, periodText, type Day } from '~/components/seller/today/day_text'
 import {
@@ -29,12 +30,12 @@ import { Button } from '~/components/ui/button'
 /*
  * `/seller/{shopSlug}`, "Today" (docs/08 §2.5 root row; 01 FR-SHOP-017), rendered in the browser in
  * the seller layout. It answers three questions in this order: what the shop sold, what waits for
- * it, and how much money is still to come; then the chart and the newest orders. Each part is there
+ * it, and how much money is still to come; then the chart, what sold best and the newest orders. Each part is there
  * only when the server sent its prop (`shopToday`): a member who may not read the figures sees no
  * zeros in their place.
  *
- * The period and the channel are in the address and change the figures, the chart and the cash
- * collected; the work, the cash to collect and the newest orders are always those of now. The page
+ * The period and the channel are in the address and change the figures, the chart, the best sellers
+ * and the cash collected; the work, the cash to collect and the newest orders are always those of now. The page
  * reads itself again every minute while it is shown, and says when it last did.
  *
  * Until the shop is set up, the "before you can sell" list comes first (`SetupChecklist`). A shop
@@ -45,16 +46,18 @@ type Props = InertiaProps<{
   day: Day
   sales?: { totals: SalesTotals; previous: SalesTotals; buckets: SalesBucket[] }
   cash?: Cash
+  best_sellers?: BestSellers
   work?: Work
   recent_orders?: ShopOrderListItem[]
 }>
 
 const READ_AGAIN_MS = 60_000
-const OF_THE_PERIOD = ['day', 'sales', 'cash']
+const OF_THE_PERIOD = ['day', 'sales', 'cash', 'best_sellers']
 const EVERYTHING = [...OF_THE_PERIOD, 'work', 'recent_orders']
 
 export default function SellerOverview(props: Props) {
-  const { checklist, day, sales, cash, work, recent_orders: recent, current_shop: shop } = props
+  const { checklist, day, sales, cash, work, current_shop: shop } = props
+  const { best_sellers: best, recent_orders: recent } = props
   const path = shop ? urlFor('seller.overview', { shopSlug: shop.slug }) : ''
   const busy = usePeriodVisits(path)
   const { readAgain, asking } = useQuietReload(EVERYTHING, READ_AGAIN_MS, (landed) =>
@@ -199,6 +202,7 @@ export default function SellerOverview(props: Props) {
               buckets={sales.buckets}
             />
           )}
+          {best && <BestSellersList shopSlug={shop.slug} best={best} />}
         </div>
         {recent && <RecentOrders shopSlug={shop.slug} orders={recent} />}
       </div>

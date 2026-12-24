@@ -81,11 +81,14 @@ export {
 // What a shop sold: the one calculation of the dashboard, the reports and their CSV (vendor
 // workspace part V1).
 export {
+  bestSellers,
   SALES_CHANNELS,
   shopSales,
+  unitsSoldOf,
   type SalesBucket,
   type SalesChannel,
   type SalesFilters,
+  type SizeSales,
   type SalesTotals,
 } from '#modules/orders/internal/shop_sales'
 

@@ -5,8 +5,11 @@ import db from '@adonisjs/lucid/services/db'
 import { stockTableCounts, variantStockHistory } from '#modules/inventory/queries'
 import { world, type World } from '#tests/support/catalog'
 import { send } from '#tests/support/courier_http'
+import { insertOrderLine, insertShopOrder } from '#tests/support/schema_rows'
 import { setShopStatus } from '#tests/support/shops'
+import { readyAsset } from '#tests/support/storefront_products'
 import { archiveDefault, productOf, variantOf } from '#tests/support/table_products'
+import { kathmanduDayOf, kathmanduDayStart } from '#shared/format/kathmandu'
 
 /*
  * What the seller's stock table asks of `listInventory` (docs/06 §6.2, §6.3, §13.5; 08 §7.2): the
@@ -17,12 +20,28 @@ import { archiveDefault, productOf, variantOf } from '#tests/support/table_produ
  *
  * - T-INV-010: the filter, the sorts, the counts and the total, and a variant's history back and
  *   forth; another shop has products that would match, and none of them ever shows in a row, a
- *   count or a total (T-SEC-001).
+ *   count or a total (T-SEC-001). And what a row says beside its stock (part V5): the photo, the
+ *   price of each size, and the units it sold in the last 30 days.
  */
-type Variant = { sku: string; status: string; on_hand: number; reserved: number; available: number }
+type Variant = {
+  variant_id: string
+  sku: string
+  status: string
+  price: { amount_minor: number; currency: string }
+  on_hand: number
+  reserved: number
+  available: number
+  sold_last_30_days: number
+}
 
 type ListBody = {
-  data: { product_id: string; title: string; status: string; variants: Variant[] }[]
+  data: {
+    product_id: string
+    title: string
+    status: string
+    primary_image_keys: Record<string, string> | null
+    variants: Variant[]
+  }[]
   meta: {
     limit: number
     next_cursor: string | null
@@ -388,5 +407,59 @@ test.group('T-INV-010 a variant’s history, back and forth', () => {
     assert.deepEqual(theirs.movements, [])
     assert.deepEqual(theirs.total, { count: 0, isCapped: false })
     assert.equal(theirs.stock.onHand, 0)
+  })
+})
+
+test.group('T-INV-010 what a row says beside its stock', () => {
+  test('T-INV-010 the photo, the price of each size, and what it sold in 30 days of Nepal, today included', async ({
+    assert,
+  }) => {
+    const w = await world()
+    const { shopId, ownerId } = w.shop
+    const id = await productOf(shopId, 'Sold lately')
+    await archiveDefault(id)
+    const small = await variantOf(shopId, id, { priceMinor: 129900, onHand: 4 })
+    const large = await variantOf(shopId, id, { priceMinor: 99900, onHand: 4 })
+    const never = await variantOf(shopId, id, { priceMinor: 99900, onHand: 4 })
+    const photo = await readyAsset(shopId, ownerId, 320)
+    await db
+      .table('product_media')
+      .insert({ product_id: id, media_asset_id: photo, shop_id: shopId, position: 1 })
+    await productOf(shopId, 'Without a photo')
+
+    const sell = async (variantId: string, at: Date, quantity: number, returned = 0) => {
+      const order = await insertShopOrder(shopId, {
+        status: 'accepted',
+        created_at: at,
+        accepted_at: at,
+      })
+      await insertOrderLine(order, {
+        product_id: id,
+        variant_id: variantId,
+        quantity,
+        line_subtotal_minor: quantity * 50000,
+        line_total_minor: quantity * 50000,
+        returned_quantity: returned,
+      })
+    }
+    // Midnight in Nepal at the start of the 30th day back, today being the first.
+    const first = new Date(kathmanduDayStart(kathmanduDayOf(new Date())).getTime() - 29 * 864e5)
+    await sell(small, new Date(), 2)
+    await sell(small, first, 5, 1)
+    await sell(small, new Date(first.getTime() - 1), 40)
+    await sell(large, new Date(first.getTime() - 1), 40)
+
+    const { data } = await list(w, { sort: 'title_asc' })
+    // By title: the lines' own products (`insertOrderLine`) are in the list too.
+    const rows = new Map(data.map((product) => [product.title, product]))
+    const row = rows.get('Sold lately')!
+    assert.deepEqual(Object.keys(row.primary_image_keys ?? {}), ['320'])
+    assert.isNull(rows.get('Without a photo')!.primary_image_keys)
+    const said = new Map(
+      row.variants.map((size) => [size.variant_id, [size.price, size.sold_last_30_days]])
+    )
+    assert.deepEqual(said.get(small), [{ amount_minor: 129900, currency: 'NPR' }, 6])
+    assert.deepEqual(said.get(large), [{ amount_minor: 99900, currency: 'NPR' }, 0])
+    assert.deepEqual(said.get(never), [{ amount_minor: 99900, currency: 'NPR' }, 0])
   })
 })

@@ -54,6 +54,7 @@ const ASKS: Record<string, Asks | 'by the upload'> = {
   'archiveProduct': ['shop.products.edit', 'products_edit'],
   'restoreProduct': ['shop.products.edit', 'products_edit'],
   'listInventory': ['shop.products.view', 'products_view'],
+  'setLowStockThreshold': ['shop.inventory.adjust', 'products_edit'],
   'adjustInventory': ['shop.inventory.adjust', 'products_edit'],
   'stocktakeInventory': ['shop.inventory.adjust', 'products_edit'],
   'createMediaUpload': ['shop.products.edit', 'products_edit'],

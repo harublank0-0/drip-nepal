@@ -1,7 +1,6 @@
 import { useMemo } from 'react'
 import { Head, usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
-import { LOW_STOCK_AT } from '@shared/constants/inventory'
 import { emptyList } from '@shared/ui/empty_list'
 import { DEFAULT_PRODUCT_SORT, onlyArchived } from '@shared/ui/shop_product_table'
 import {
@@ -27,6 +26,7 @@ import {
   stockGroups,
   type InventoryProduct,
 } from '~/components/seller/inventory_table'
+import { LowStockSetting } from '~/components/seller/low_stock_setting'
 import {
   ProductListControls,
   ProductListEmpty,
@@ -45,10 +45,15 @@ import { useStockActions } from '~/components/seller/stock_row_actions'
  * It lists the shop's products as the products page does, so the tabs, the search, the sorts and
  * the empty states are the same (`product_list_controls.tsx`), and "Running low" and "Out of stock" are
  * its own: the products with such a variant, each with all its variants. The page and its total count
- * products. Each variant's changes are in its row's menu (`useStockActions`).
+ * products. Each variant's changes are in its row's menu (`useStockActions`), and what counts as
+ * running low is the shop's to choose (`LowStockSetting`).
  */
 type Props = InertiaProps<{
-  inventory: { items: InventoryProduct[]; meta: ProductListMeta }
+  inventory: {
+    items: InventoryProduct[]
+    meta: ProductListMeta & { low_stock_threshold: number }
+  }
+  media_base: string
   filters: ShopStockTableState
 }>
 
@@ -57,10 +62,16 @@ const LEVEL_LABEL = {
   out_of_stock: 'seller.stock.out_of_stock',
 } as const
 
-export default function SellerInventory({ inventory, filters, current_shop: current }: Props) {
+export default function SellerInventory({
+  inventory,
+  media_base: mediaBase,
+  filters,
+  current_shop: current,
+}: Props) {
   const onLaterPage = usePage().url.includes('cursor=')
   const shopSlug = current?.slug ?? ''
   const { items, meta } = inventory
+  const threshold = meta.low_stock_threshold
   const visits = useTableVisits<ShopStockTableState>({
     path: urlFor('seller.inventory', { shopSlug }),
     state: filters,
@@ -71,8 +82,8 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
   const { busy, region, change, turn, reload } = visits
   const { mayChange, menuOf, dialog } = useStockActions({ shop: current, products: items, reload })
   const columns = useMemo(
-    () => stockColumns({ shopSlug, withMenu: mayChange }),
-    [shopSlug, mayChange]
+    () => stockColumns({ shopSlug, threshold, withMenu: mayChange }),
+    [shopSlug, threshold, mayChange]
   )
   const [hidden, hide] = useHiddenColumns('inventory', HIDEABLE_STOCK_COLUMNS)
   if (!current) return null
@@ -104,6 +115,12 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
             {t('seller.stock.heading')}
           </h1>
           <p className="text-muted-foreground max-w-prose">{t('seller.stock.intro')}</p>
+          <LowStockSetting
+            shopSlug={shopSlug}
+            threshold={threshold}
+            mayChange={mayChange}
+            onChanged={() => reload()}
+          />
         </header>
         {empty !== 'first_use' && (
           <ProductListControls
@@ -157,7 +174,7 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
                     }
                   : {
                       heading: t('seller.stock.none_low_heading'),
-                      body: t('seller.stock.none_low_body', { count: LOW_STOCK_AT }),
+                      body: t('seller.stock.none_low_body', { count: threshold }),
                     }
             }
             firstUse={
@@ -180,7 +197,7 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
             <DataTable
               label={t('seller.stock.table_label')}
               columns={columns}
-              groups={stockGroups(shopSlug, items, menuOf)}
+              groups={stockGroups({ shopSlug, mediaBase }, items, menuOf)}
               rowId={(row) => row.variant.variant_id}
               sort={filters.sort}
               onSort={(sort) =>

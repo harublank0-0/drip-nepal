@@ -91,6 +91,9 @@ router
       .where('productId', router.matchers.uuid())
     router.get('/inventory', [InventoryItemsController, 'index']).as('listInventory')
     router
+      .put('/inventory/low-stock-threshold', [InventoryItemsController, 'replaceThreshold'])
+      .as('setLowStockThreshold')
+    router
       .post('/inventory/:variantId/adjustments', [InventoryItemsController, 'adjust'])
       .as('adjustInventory')
       .where('variantId', router.matchers.uuid())

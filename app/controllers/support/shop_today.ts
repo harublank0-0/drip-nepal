@@ -1,6 +1,9 @@
 import type { HttpContext } from '@adonisjs/core/http'
-import { stockTableCounts } from '#modules/inventory/queries'
+import { mediaPublicUrl } from '#config/storefront'
+import { variantPhotos } from '#modules/catalog/queries'
+import { stockTableCounts, variantsOnSale } from '#modules/inventory/queries'
 import {
+  bestSellers,
   SALES_CHANNELS,
   shopCash,
   shopOrderList,
@@ -10,6 +13,7 @@ import {
   type SalesTotals,
 } from '#modules/orders/queries'
 import { shopGateAllows, shopMay } from '#modules/shops/permissions'
+import { lowStockThreshold } from '#modules/shops/queries'
 import { daysBetween, kathmanduDayOf } from '#shared/format/kathmandu'
 import {
   SALES_PERIOD_MAX_DAYS,
@@ -17,6 +21,7 @@ import {
   salesPeriod,
   type SalesPeriod,
 } from '#shared/ui/sales_period'
+import { imageSources } from '#shared/ui/image_sources'
 import { money } from '#transformers/catalog/storefront_transformer'
 import { shopOrderListItemJson } from '#transformers/seller/shop_order_seller_transformer'
 import { dateFilter, invalidParameter, oneOf } from '#controllers/support/cursor'
@@ -52,6 +57,7 @@ export function shopTodayQuery(ctx: HttpContext, now: Date): ShopTodayQuery {
 }
 
 const RECENT_ORDERS = 6
+const BEST_SELLERS = 5
 
 /*
  * The page's props, each only for a member who may read it while the shop's status opens its
@@ -62,6 +68,8 @@ const RECENT_ORDERS = 6
  *   was read;
  * - `sales` and `cash` with `shop.finance.view`: the figures of the period and of the one before,
  *   the hours or days that sold something, and the cash on delivery (`shopSales`, `shopCash`);
+ * - `best_sellers` with `shop.finance.view` and `shop.products.view`: the sizes that sold most units in
+ *   the period, each with what is left of it now (`bestSellers`, `variantsOnSale`);
  * - `work`: what waits, each kind under the permission of the list its count opens, the orders'
  *   with `shop.orders.view` and the low stock with `shop.products.view`;
  * - `recent_orders` with `shop.orders.view`: the newest rows of `listShopOrders`, by the same query
@@ -95,6 +103,7 @@ export function shopToday(ctx: HttpContext, query: ShopTodayQuery, now: Date) {
     ...(mayFinance
       ? { sales: () => salesOf(shop.id, query), cash: () => cashOf(shop.id, query) }
       : {}),
+    ...(mayFinance && mayStock ? { best_sellers: () => bestSellersOf(shop.id, query) } : {}),
     ...(mayOrders || mayStock ? { work: () => workOf(shop.id, { mayOrders, mayStock }) } : {}),
     ...(mayOrders ? { recent_orders: () => recentOf(ctx, now) } : {}),
   }
@@ -117,6 +126,43 @@ async function salesOf(shopId: string, { period, channel }: ShopTodayQuery) {
   }
 }
 
+// A size's first photo, its own colour's when there is one; null without a photo.
+function photoOf(photos: Record<string, string>[] | undefined) {
+  const { src, srcset } = imageSources(photos?.[0] ?? {}, mediaPublicUrl)
+  return src === '' ? null : { src, srcset }
+}
+
+async function bestSellersOf(shopId: string, { period, channel }: ShopTodayQuery) {
+  const [sold, runsLowAt] = await Promise.all([
+    bestSellers({ shopId, ...period.window, channel }, BEST_SELLERS),
+    lowStockThreshold(shopId),
+  ])
+  const ids = sold.map((size) => size.variantId)
+  const [sizes, photos] = await Promise.all([variantsOnSale(shopId, ids), variantPhotos(ids)])
+  return {
+    low_stock_threshold: runsLowAt,
+    items: sold.flatMap(({ variantId, units, netSalesMinor }) => {
+      const size = sizes.get(variantId)
+      // An order's line keeps its size, so none is ever missing; a row without its name says nothing.
+      if (!size) return []
+      return [
+        {
+          variant_id: variantId,
+          title: size.title,
+          label: size.label,
+          is_default: size.isDefault,
+          sku: size.sku,
+          status: size.status,
+          photo: photoOf(photos.get(variantId)),
+          units,
+          net_sales: money(netSalesMinor, 'NPR'),
+          available: size.available,
+        },
+      ]
+    }),
+  }
+}
+
 async function cashOf(shopId: string, { period, channel }: ShopTodayQuery) {
   const { toCollect, collected } = await shopCash({ shopId, ...period.window, channel })
   return {
@@ -128,7 +174,9 @@ async function cashOf(shopId: string, { period, channel }: ShopTodayQuery) {
 
 async function workOf(shopId: string, may: { mayOrders: boolean; mayStock: boolean }) {
   const orders = may.mayOrders ? await shopWork(shopId) : null
-  const stock = may.mayStock ? await stockTableCounts({ shopId, lowStock: true }) : null
+  const stock = may.mayStock
+    ? await stockTableCounts({ shopId, runsLowAt: await lowStockThreshold(shopId) })
+    : null
   return {
     items: [
       ...(orders?.items ?? []).map(({ kind, count, since }) => ({

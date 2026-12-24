@@ -754,6 +754,7 @@ Added on 2026-12-24 by product-owner decision; the ID is proposed ([risks §2.3]
 - AC-FR-SHOP-017-11: The first page shows today unless another period is chosen: yesterday, the last 7 days, this month, or the days between two dates, at most 92 with both of them. It holds each figure against the period before, through the same time of day while the period is still running, and names both periods and the time it was last read. Each figure opens the orders it adds up.
 - AC-FR-SHOP-017-12: **The delivery queue** lists the shop's parcels by the step each is at: to pack, ready for pickup, a booking that needs a look, on the way, delivery failed, on its way back, delivered, returned. It opens on those not finished, the one that has waited longest for news first. Each row says the courier and the tracking number, what was last recorded, when, and whether the shop, the courier or DripNepal recorded it, the cash it brings in and what to do next. A parcel whose cancellation was asked for says to wait. The courier gives no expected delivery date, so none is shown.
 - AC-FR-SHOP-017-13: **Comments on an order.** A member who may process orders writes a note for the shop's own team, which is the default, or a comment that the courier's staff read too, and only while the courier has the order's parcel. A note for the team is never sent to the courier, and never becomes a comment for it. The courier's own comments are shown beside the shop's, each with its time and side; a comment that could not be sent says so. The order's page shows them in one feed, each with whom it is for, and says who will read a new one before it is written. The words are read under the rule of the customer's contact ([07 §5.2](07-security-threat-model-and-permissions.md#52-vendor-visibility-of-customer-contact-data)): `T-ORD-121`, `T-FUL-117`, `T-FUL-118`, `T-UI-107` (proposed).
+- AC-FR-SHOP-017-14: **Best sellers.** The first page names the five sizes that sold the most units in its period and channel, by the units and net sales of AC-FR-SHOP-017-3 and -4, so what every size sold adds up to the page's own figures. Each shows what is left of it now and opens its stock. The stock list says how many units each size sold in the last 30 days, today included, in units only.
 
 These figures are not those of FR-ADM-007, DripNepal's own report: its GMV and its average order value hold the delivery fees, so both can be higher for the same shop.
 
@@ -923,9 +924,9 @@ R1 · **Should** · J-11 · `stocktakeInventory` · T-INV area, T-INV-002
 
 #### FR-INV-004 Low-stock indicator
 
-R1 (moved from R2 on 2026-12-24, workspace part V2a; the shop's own threshold in V5) · **Could** · J-11
+R1 (moved from R2 on 2026-12-24, workspace part V2a; the shop's own threshold in V5) · **Could** · J-11 · `listInventory`, `setLowStockThreshold` (proposed) · T-INV-010, T-INV-011
 
-- AC-FR-INV-004-1: Variants with available stock at or below a per-shop threshold (default 2) are flagged in the inventory list and on the seller overview. The list flags and filters them at the default since workspace part V2a; the threshold a shop sets itself is part V5.
+- AC-FR-INV-004-1: Variants with available stock at or below a per-shop threshold (default 2) are flagged in the inventory list and on the seller overview. A member who may change stock sets the threshold, a whole number from 0 to 1,000, and one number holds for the whole shop. With 0 only what is sold out counts. It is for the shop alone: what a customer reads about the last units of a size does not follow it.
 
 #### FR-INV-005 Stock drift detection job
 
