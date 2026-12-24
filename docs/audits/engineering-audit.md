@@ -66,7 +66,7 @@ A running record of the audit of the whole code base that began on 2026-12-23: w
 | EA-45 | P2       | catalog (seller)        | A stocked product without options could not be sold again after "Archive" and "Restore"                                                                                                                                                                                                                                                    | Fixed         |
 | EA-46 | P2       | catalog (pages)         | The product page listed delivery to zones the shop does not deliver to                                                                                                                                                                                                                                                                     | Fixed         |
 | EA-47 | P2       | catalog (pages)         | The product page gave the fallback fee as the delivery fee                                                                                                                                                                                                                                                                                 | Fixed         |
-| EA-48 | P4       | notifications           | A "New order" email held back by an outage is sent after the cancellation                                                                                                                                                                                                                                                                  | Decision      |
+| EA-48 | P4       | notifications           | A "New order" email held back by an outage is sent after the cancellation                                                                                                                                                                                                                                                                  | Fixed         |
 | EA-49 | P4       | orders                  | One pickup without stock raised its alert 96 times a day                                                                                                                                                                                                                                                                                   | Fixed         |
 | EA-50 | P2       | checkout (pages)        | A saved address deleted meanwhile locked checkout in that tab for up to 72 hours                                                                                                                                                                                                                                                           | Fixed         |
 | EA-51 | P2       | orders (operations)     | A held courier update could only be closed, so its parcel could never go on                                                                                                                                                                                                                                                                | Fixed         |
@@ -385,12 +385,14 @@ No P0 has been found. The one P1 is EA-25.
 - **Tests:** `T-CAT-016`, with another shop that does deliver there, and `T-UI-048`.
 - **Remaining risk:** the wording is a small decision that the product owner may want to change; docs/01 REG-06 asks for the extra delivery charges on the listing, so the fee stays on the page.
 
-### EA-48 Not changed: a "New order" email after the cancellation
+### EA-48 A "New order" email after the cancellation
 
-- **Files:** `app/modules/notifications/jobs/send_email.ts`.
-- **What happens:** when mail is down while a customer cancels, the shop can get "New order", with the cash to collect, after the cancellation's email, and the customer their "order placed" one.
-- **Why it stays:** it is a written rule. [05 §8.14](../05-order-payment-and-inventory-lifecycles.md#814-email-outage) says that emails arrive late rather than never, and `T-NOT-012` says that the email goes for an order whose shop orders have all ended. Cycle 6 first dropped these emails; the whole suite failed on `T-NOT-012`, and the change was taken back.
-- **Decision for the product owner:** whether these two emails should be dropped once the order has ended. The order pages show the cancellation in any case, and stock and money are right.
+- **Files:** `app/modules/notifications/jobs/send_email.ts`, `app/modules/orders/queries.ts`.
+- **What happened:** when mail was down while a customer cancelled, the shop could get "New order", with the cash to collect, after the cancellation's email, and the customer their "order placed" one.
+- **Why it was left at first:** it was a written rule: [05 §8.14](../05-order-payment-and-inventory-lifecycles.md#814-email-outage) said that emails arrive late rather than never, and `T-NOT-012` that the email goes for an order whose shop orders have all ended. Cycle 6 first dropped these emails, the whole suite failed on `T-NOT-012`, and the change was taken back.
+- **Decided 2026-12-24 by the product owner, and built:** the shop's email fails `superseded` once its shop order is cancelled or rejected, and the customer's once every shop order is. Every ending has its own email to the customer, with the same tracking link, so a guest does not lose theirs.
+- **Tests:** `T-NOT-002` in `order_emails.spec.ts` (both endings, a two-shop order with one ended, an accepted order) and the changed case of `T-NOT-012`. Five faults planted, all caught.
+- **Remaining risk:** the email of a two-shop order with one shop order ended still lists both; the ending's own email says which one it is.
 
 ### EA-49 One alert for one pickup
 
@@ -637,7 +639,7 @@ As found:
 
 ## 3. Work list
 
-Open in §2: EA-48, which waits for a decision, and EA-68, the settings page, which go-live builds. What has not been read or decided yet:
+Open in §2: EA-68, the settings page, which go-live builds. What has not been read or decided yet:
 
 - **Query plans (2026-12-24):** measured on a throwaway database with 200,000 orders, 174,000 parcels, 120,000 variants, 600,000 stock movements and 32,000 listed products, with `auto_explain` over the real pages and jobs. Every seller page answered in under 50 ms and every storefront page in under 100 ms; the slowest statement took 49 ms (a search in 30,000 products of one shop). No index is missing.
 - **Small, left as they are:** `pickupAddressReferenced` reads `shipments` without an index (5 ms on 174,000 rows, only when a pickup address is edited); nothing in CI runs `caddy validate` on `docker/Caddyfile` (`T-OPS-033` reads its text, and it was tried by hand); the key of a lost stock adjustment is kept while the page shows the old number, also when a sale took exactly what the adjustment added.
@@ -653,7 +655,6 @@ Open in §2: EA-48, which waits for a decision, and EA-68, the settings page, wh
 - **Before launch, operations:** a booking whose outcome is unknown, and a held courier update that is only to be closed, are settled by staff operations whose admin pages are paused until after launch ([12 §5.6](../12-roadmap-and-backlog.md)), and [11 §10](../11-deployment-and-operations.md) does not say how the owner calls them. Until one is settled, the shop's reject and the customer's cancel are refused.
 - **For the product owner:** how staff record a delivery that the courier's data can never confirm (EA-42), before `adminRecordFulfillmentEvent` of M7: a reviewed SQL block beside those of [11 §10.15](../11-deployment-and-operations.md), or that operation earlier.
 - **Small, and asked for by REG-07:** show the kept return and warranty terms on the order page (EA-63).
-- **For the product owner:** whether an order's first emails are dropped once the order has ended (EA-48).
 - **For the product owner:** [OD-62](../risks-and-open-decisions.md) (a password set by a stranger before the owner of the email confirms it) should be decided before other vendors join.
 
 ## 4. Checks after each cycle
@@ -678,7 +679,7 @@ Open in §2: EA-48, which waits for a decision, and EA-68, the settings page, wh
 
 ## 5. Where it stands and how to resume
 
-**2026-12-24:** passes 13 and 14 found nothing above P3, so the loop has ended. No P0 was found; the one P1 (EA-25) is fixed. The product owner decided EA-55, EA-63 and EA-71 the same day, and they are built; EA-48 still waits for a decision, and EA-68 is go-live's. The branch is not pushed: its pull request needs the review of [09 §11.5](../09-code-structure-and-engineering-standards.md#115-pull-request-template-and-review-checklist) on the final commit first. The fixes of pass 14 (EA-81, EA-82) are tested, but no later pass has read them.
+**2026-12-24:** passes 13 and 14 found nothing above P3, so the loop has ended. No P0 was found; the one P1 (EA-25) is fixed. The product owner decided EA-48, EA-55, EA-63 and EA-71 the same day, and they are built; EA-68 is go-live's. The branch is not pushed: its pull request needs the review of [09 §11.5](../09-code-structure-and-engineering-standards.md#115-pull-request-template-and-review-checklist) on the final commit first. The fixes of pass 14 (EA-81, EA-82) are tested, but no later pass has read them.
 
 1. Check out `harublank/engineering-audit` in a worktree with packages of its own (`pnpm install --frozen-lockfile`), with the local PostgreSQL and SeaweedFS running.
 2. Read §2 for what is open and §3 for what was left and why.

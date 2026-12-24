@@ -245,7 +245,7 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
-Not an OD — Decided 2026-12-24 by product owner: three questions of the engineering audit
+Not an OD — Decided 2026-12-24 by product owner: four questions of the engineering audit
 Ruling: (1) An order keeps the terms it was placed under: the shop's return text on the shop
         order and the product's warranty on each line (01 REG-07). Orders placed before that
         stay without them. The order page does not show them yet.
@@ -253,16 +253,17 @@ Ruling: (1) An order keeps the terms it was placed under: the shop's return text
         (3) A delivered order stops counting towards an account's three open COD orders, except
         while its cash is recorded as not collected. This replaces the account rule of the
         2026-11-29 entry on A-60; the count by phone is unchanged.
+        (4) An order-placed or new-order email that has not left yet is dropped once the order
+        has ended (cancelled or rejected). The emails of the ending go as before.
 Evidence: The audit's recommendations, which the product owner told us to go ahead with. (1): a
           shop can edit both texts, so nobody could show what a customer had agreed to. (2): a
           draft that was stocked before its sizes were chosen could be neither published nor
           archived. (3): a regular customer was refused during the return window, and an order
-          whose cash the shop never recorded counted for good. The audit had no recommendation
-          for its fourth question, whether the first emails of an order that has ended are
-          dropped, so 05 §8.14 stands.
+          whose cash the shop never recorded counted for good. (4): after a
+          mail outage a shop could read "New order" after the cancellation, and pack it.
 ADR: none
 Docs updated: 00 A-60; 01 AC-FR-CHK-007-2, AC-FR-CAT-007-2 and REG-07; 02 J-10; 04; 04a §7.6,
-              §11.1 to §11.3; 05 §4.3 and §6.10; 06 §13.5 and openapi.yaml; 08 §7.3; 10 §6  |  Status: Decided
+              §11.1 to §11.3; 05 §4.3, §6.10 and §8.14; 06 §13.5 and openapi.yaml; 08 §7.3; 10 §6  |  Status: Decided
 ```
 
 ```text
@@ -2501,4 +2502,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 99. **The SMS provider's client (2026-12-23).** §2.3 logs the product owner's choice of Nest SMS and of the private package that calls it. OD-69 stays decided as it is ([09 note 193](09-code-structure-and-engineering-standards.md#consistency-notes-for-editor)).
 100. **Order texts decided (2026-12-23, order SMS part 1).** §2.3 logs who gets an order text, which texts there are at launch, the 300 in 24 hours, and that the provider's account is not live yet. OD-69's row names them. The VX-14 row says what is known of Nest SMS only from the client's documentation, and what to check once the account is live; §5's R1-S and M9 rows follow ([01 note 79](01-product-requirements.md#consistency-notes-for-editor), [00 note 64](00-context-assumptions-and-questions.md#consistency-notes-for-editor), [07 note 126](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
 101. **The texts of a parcel (2026-12-23, order SMS part 3).** §2.3's entry on the order texts has an edit: the limit of 5 texts to one number for a parcel's text, which is an assumption and not the product owner's ruling, the added condition before texts are turned on, and that a Nepal Can Move parcel has no "delivery failed" text. The VX-14 row asks the provider about sending hours ([00 note 65](00-context-assumptions-and-questions.md#consistency-notes-for-editor), [11 note 159](11-deployment-and-operations.md#consistency-notes-for-editor)).
-102. **Three questions of the engineering audit decided (2026-12-24).** §2.3 logs the product owner's rulings on the terms kept with an order, archiving a draft and an account's open COD orders.
+102. **Four questions of the engineering audit decided (2026-12-24).** §2.3 logs the product owner's rulings on the terms kept with an order, archiving a draft, an account's open COD orders and the first emails of an order that has ended.
