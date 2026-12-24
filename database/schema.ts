@@ -2852,6 +2852,7 @@ export class ShopSchema extends BaseModel {
     'instagramHandle',
     'isVatRegistered',
     'logoMediaId',
+    'lowStockThreshold',
     'marketplaceListed',
     'name',
     'ownerUserId',
@@ -2908,6 +2909,8 @@ export class ShopSchema extends BaseModel {
   declare isVatRegistered: boolean
   @column()
   declare logoMediaId: string | null
+  @column()
+  declare lowStockThreshold: number
   @column()
   declare marketplaceListed: boolean
   @column()

@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { test } from '@japa/runner'
-import { LOW_STOCK_AT } from '#shared/constants/inventory'
 import { onProductTab } from '#shared/ui/shop_product_table'
 import {
   clearedStockFilters,
@@ -94,17 +93,20 @@ test.group('T-UI-097 which variants are marked as sold out', () => {
 })
 
 test.group('T-UI-097 which variants are marked as running low', () => {
-  test('T-UI-097 {status} with {available} to sell: {marked}')
+  test('T-UI-097 {status} with {available} to sell, low at {threshold}: {marked}')
     .with([
       // Sold out has its own words.
-      { status: 'active' as const, available: 0, marked: false },
-      { status: 'active' as const, available: 1, marked: true },
-      { status: 'active' as const, available: LOW_STOCK_AT, marked: true },
-      { status: 'active' as const, available: LOW_STOCK_AT + 1, marked: false },
-      { status: 'archived' as const, available: 1, marked: false },
+      { status: 'active' as const, available: 0, threshold: 2, marked: false },
+      { status: 'active' as const, available: 1, threshold: 2, marked: true },
+      { status: 'active' as const, available: 2, threshold: 2, marked: true },
+      { status: 'active' as const, available: 3, threshold: 2, marked: false },
+      // The shop's own number decides, and with 0 nothing is low before it sells out.
+      { status: 'active' as const, available: 3, threshold: 10, marked: true },
+      { status: 'active' as const, available: 1, threshold: 0, marked: false },
+      { status: 'archived' as const, available: 1, threshold: 2, marked: false },
     ])
-    .run(({ assert }, { marked, ...variant }) => {
-      assert.equal(isRunningLow(variant), marked)
+    .run(({ assert }, { marked, threshold, ...variant }) => {
+      assert.equal(isRunningLow(variant, threshold), marked)
     })
 })
 
@@ -122,7 +124,7 @@ test.group('T-UI-097 the stock table, from its source', () => {
   test('T-UI-097 a sold-out or low variant says so in words, not by colour alone', ({ assert }) => {
     assert.match(
       read('components/seller/inventory_table.tsx'),
-      /isRunningLow\(variant\) && \( ?<span[^>]*> ?\{t\('seller\.stock\.running_low'\)\}/
+      /isRunningLow\(variant, threshold\) && \( ?<span[^>]*> ?\{t\('seller\.stock\.running_low'\)\}/
     )
     assert.match(
       read('components/seller/inventory_table.tsx'),
@@ -133,8 +135,23 @@ test.group('T-UI-097 the stock table, from its source', () => {
   test('T-UI-097 a phone has the SKU and the numbers under the name', ({ assert }) => {
     assert.match(
       read('components/seller/inventory_table.tsx'),
-      /@2xl\/table:hidden"> <span[^>]*>\{variant\.sku\}<\/span> \{t\('seller\.stock\.held', \{ on_hand: variant\.on_hand, reserved: variant\.reserved \}\)\}/
+      /@2xl\/table:hidden"> <span[^>]*>\{variant\.sku\}<\/span> <span[^>]*> <PriceText variant=\{variant\} \/> <\/span> <span[^>]*> \{t\('seller\.stock\.held', \{ on_hand: variant\.on_hand, reserved: variant\.reserved \}\)\}/
     )
+  })
+
+  test('T-UI-097 the page says what counts as low, and only who may change stock can change that', ({
+    assert,
+  }) => {
+    const page = read('pages/seller/inventory.tsx')
+    assert.match(page, /<LowStockSetting [\s\S]*?threshold=\{threshold\} mayChange=\{mayChange\}/)
+    // The marks and the empty list speak of the same number.
+    assert.include(page, 'stockColumns({ shopSlug, threshold, withMenu: mayChange })')
+    assert.include(page, "t('seller.stock.none_low_body', { count: threshold })")
+    const setting = read('components/seller/low_stock_setting.tsx')
+    assert.include(setting, "t('seller.stock.low.rule', { count: threshold })")
+    assert.match(setting, /\{mayChange && \( <Button/)
+    // The list is read again, since the filter, its counts and the marks follow the number.
+    assert.match(setting, /toast\.success\([\s\S]*?\) onChanged\(\) onOpenChange\(false\)/)
   })
 
   test('T-UI-097 a role that may not change stock gets no column of menus', ({ assert }) => {

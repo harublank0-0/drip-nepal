@@ -907,6 +907,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/inventory/inventory_items_controller').default['index']>>>
     }
   }
+  'setLowStockThreshold': {
+    methods: ["PUT"]
+    pattern: '/api/v1/seller/shops/:shopSlug/inventory/low-stock-threshold'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/inventory/set_low_stock_threshold').setLowStockThresholdValidator)>>
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/inventory/set_low_stock_threshold').setLowStockThresholdValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/inventory/inventory_items_controller').default['replaceThreshold']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/inventory/inventory_items_controller').default['replaceThreshold']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'adjustInventory': {
     methods: ["POST"]
     pattern: '/api/v1/seller/shops/:shopSlug/inventory/:variantId/adjustments'

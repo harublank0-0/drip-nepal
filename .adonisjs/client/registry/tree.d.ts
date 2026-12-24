@@ -81,6 +81,7 @@ export interface ApiDefinition {
   archiveProduct: typeof routes['archiveProduct']
   restoreProduct: typeof routes['restoreProduct']
   listInventory: typeof routes['listInventory']
+  setLowStockThreshold: typeof routes['setLowStockThreshold']
   adjustInventory: typeof routes['adjustInventory']
   stocktakeInventory: typeof routes['stocktakeInventory']
   createMediaUpload: typeof routes['createMediaUpload']

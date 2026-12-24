@@ -7,9 +7,12 @@ import { send, signIn } from '#tests/support/courier_http'
 import { randomIPv4, type Guest } from '#tests/support/identity'
 import { html, SHARED_PROPS, visit } from '#tests/support/inertia_pages'
 import {
+  insertCodPayment,
   insertCourierAccount,
+  insertOrderLine,
   insertPickupAddress,
   insertShop,
+  insertShopOrder,
   insertUser,
 } from '#tests/support/schema_rows'
 import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
@@ -21,11 +24,12 @@ import { archiveDefault, productOf, variantOf } from '#tests/support/table_produ
  *
  * - T-ORD-119: the period and channel of the address and what is refused; that every figure is the
  *   total of the list it opens (`sold`, `channel`, `from`, `to`); the cash to collect and collected,
- *   by who holds it; the newest orders with a photo and no contact details; which part each role
+ *   by who holds it; the sizes that sold most, with what is left of each now; the newest orders with
+ *   a photo and no contact details; which part each role
  *   and shop status gets, and that another shop's day is in none of it (T-SEC-001, T-SEC-036).
  */
 type Props = Record<string, any>
-type Told = 'day' | 'sales' | 'cash' | 'work' | 'recent_orders'
+type Told = 'day' | 'sales' | 'cash' | 'best_sellers' | 'work' | 'recent_orders'
 
 const TODAY = kathmanduDayOf(new Date())
 // Noon in Nepal, `days` days ago: whole days only, so no test depends on the hour it runs at.
@@ -375,7 +379,7 @@ test.group('T-ORD-119 the cash on delivery', () => {
       component: 'seller/overview',
       only: ['day', 'sales', 'cash'],
     })
-    const parts = ['checklist', 'day', 'sales', 'cash', 'work', 'recent_orders']
+    const parts = ['checklist', 'day', 'sales', 'cash', 'best_sellers', 'work', 'recent_orders']
     assert.deepEqual(
       parts.filter((part) => part in page.props),
       ['day', 'sales', 'cash']
@@ -433,6 +437,66 @@ test.group('T-ORD-119 the newest orders', () => {
   })
 })
 
+test.group('T-ORD-119 the best sellers', () => {
+  test('T-ORD-119 the five sizes that sold most, as they are now, with what is left of each', async ({
+    assert,
+  }) => {
+    const w = await world()
+    const orders = []
+    for (let made = 0; made < 6; made++) orders.push(await w.placed(noon(1)))
+    // Six sizes of one order each; the first is bought once more.
+    const lines = await db
+      .from('order_items')
+      .whereIn(
+        'shop_order_id',
+        orders.map((order) => order.id)
+      )
+      .orderBy('created_at')
+      .select('variant_id', 'product_id')
+    const [first, second] = lines
+    const again = await insertShopOrder(w.shop.shopId, {
+      status: 'accepted',
+      created_at: noon(1),
+      accepted_at: noon(1),
+    })
+    await insertOrderLine(again, {
+      product_id: first.product_id,
+      variant_id: first.variant_id,
+      quantity: 7,
+      line_subtotal_minor: 7 * 50000,
+      line_total_minor: 7 * 50000,
+    })
+    await insertCodPayment(again, false)
+    await db.from('products').where('id', first.product_id).update({ title: 'Its name today' })
+    await db.table('inventory_items').insert([
+      { variant_id: first.variant_id, shop_id: w.shop.shopId, on_hand: 7, reserved: 4 },
+      { variant_id: second.variant_id, shop_id: w.shop.shopId, on_hand: 5, reserved: 0 },
+    ])
+    await db.from('shops').where('id', w.shop.shopId).update({ low_stock_threshold: 3 })
+    const { best_sellers: best } = await w.props('?period=yesterday')
+    assert.equal(best.low_stock_threshold, 3)
+    assert.lengthOf(best.items, 5)
+    const variant = await db.from('product_variants').where('id', first.variant_id).firstOrFail()
+    assert.deepEqual(best.items[0], {
+      variant_id: first.variant_id,
+      title: 'Its name today',
+      label: 'Default',
+      is_default: true,
+      sku: variant.sku,
+      status: 'active',
+      photo: null,
+      units: 9,
+      net_sales: rupees(450000),
+      available: 3,
+    })
+    // Its page is where the row leads, and it opens.
+    const opened = await visit(w.page, `${w.path}/inventory/${first.variant_id}`)
+    assert.equal(opened.status, 200)
+    const today = await w.props()
+    assert.deepEqual(today.best_sellers.items, [])
+  })
+})
+
 test.group('T-ORD-119 the products running low', () => {
   test('T-ORD-119 only products on sale count, as many as the list the line opens', async ({
     assert,
@@ -462,11 +526,16 @@ test.group('T-ORD-119 the products running low', () => {
       `/api/v1/seller/shops/${w.shop.slug}/inventory?status=published&low_stock=true`
     )
     assert.equal(list.body.meta.total, low.count)
+
+    // At the number the shop chose, and no longer at the one it started with.
+    await db.from('shops').where('id', w.shop.shopId).update({ low_stock_threshold: 40 })
+    const { work } = await w.props()
+    assert.equal(work.items.find((item: Props) => item.kind === 'low_stock').count, 3)
   })
 })
 
 test.group('T-ORD-119 who gets what', () => {
-  const EVERYTHING: Told[] = ['day', 'sales', 'cash', 'work', 'recent_orders']
+  const EVERYTHING: Told[] = ['day', 'sales', 'cash', 'best_sellers', 'work', 'recent_orders']
 
   test('T-ORD-119 the {role} gets {parts} [T-SEC-030, T-SEC-036]')
     .with([
@@ -520,6 +589,7 @@ test.group('T-ORD-119 who gets what', () => {
       collected_by_shop: rupees(0),
     })
     assert.deepEqual(props.recent_orders, [])
+    assert.deepEqual(props.best_sellers.items, [])
     assert.isTrue(props.work.items.every((item: Props) => item.count === 0))
     assert.notInclude(JSON.stringify(props), theirs.number)
   })

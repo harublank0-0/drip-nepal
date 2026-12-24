@@ -1,4 +1,3 @@
-import { LOW_STOCK_AT } from '../constants/inventory.js'
 import { shopProductTableQuery, type ShopProductTableState } from './shop_product_table.js'
 import type { TableQuery } from './table_state.js'
 
@@ -48,11 +47,9 @@ export const isSoldOut = ({
   available: number
 }) => status === 'active' && available === 0
 
-// Whether a variant on sale is running low but not sold out (01 AC-FR-INV-004-1).
-export const isRunningLow = ({
-  status,
-  available,
-}: {
-  status: 'active' | 'archived'
-  available: number
-}) => status === 'active' && available > 0 && available <= LOW_STOCK_AT
+// Whether a variant on sale is running low but not sold out: at most as many units left as the shop
+// chose (01 AC-FR-INV-004-1).
+export const isRunningLow = (
+  { status, available }: { status: 'active' | 'archived'; available: number },
+  threshold: number
+) => status === 'active' && available > 0 && available <= threshold

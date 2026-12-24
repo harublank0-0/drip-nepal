@@ -140,7 +140,7 @@ test.group('T-UI-045 the seller stock page', (group) => {
     await createdId(w, { title: 'Organic cotton crew tee' })
     await createdId(w, { title: 'Linen shirt' })
     const props = await pageProps(w.owner, stockPath(w.shop.slug))
-    assert.sameMembers(Object.keys(props), [...SHARED_PROPS, 'inventory', 'filters'])
+    assert.sameMembers(Object.keys(props), [...SHARED_PROPS, 'inventory', 'filters', 'media_base'])
     const api = await send(w.owner, 'GET', `/api/v1/seller/shops/${w.shop.slug}/inventory`)
     assert.deepEqual(props.inventory, { items: api.body.data, meta: api.body.meta })
     assert.lengthOf((props.inventory as { items: unknown[] }).items, 2)

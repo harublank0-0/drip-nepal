@@ -752,6 +752,16 @@ export async function shopRolesOf(
   return roles
 }
 
+// How few units left of a size the shop calls running low (04a §6.1; 01 AC-FR-INV-004-1).
+export async function lowStockThreshold(shopId: string): Promise<number> {
+  const row: { low_stock_threshold: number } = await db
+    .from('shops')
+    .where('id', shopId)
+    .select('low_stock_threshold')
+    .firstOrFail()
+  return row.low_stock_threshold
+}
+
 // The columns of a shop's social links (04a §6.1), as a row has them.
 export type SocialColumns = {
   whatsapp_e164: string | null

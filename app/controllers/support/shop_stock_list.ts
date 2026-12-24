@@ -6,6 +6,11 @@ import {
   type ShopProductSort,
 } from '#modules/catalog/queries'
 import { listInventory, stockTableCounts } from '#modules/inventory/queries'
+import { NO_DETAILS, productListDetails } from '#modules/catalog/queries'
+import { unitsSoldOf } from '#modules/orders/queries'
+import { lowStockThreshold } from '#modules/shops/queries'
+import { SOLD_LATELY_DAYS } from '#shared/constants/inventory'
+import { kathmanduDayOf, kathmanduDayStart } from '#shared/format/kathmandu'
 import { inventoryListItemJson } from '#transformers/seller/inventory_transformer'
 import { tabCountsJson } from '#transformers/seller/tab_counts_transformer'
 import { oneOf, tableRequest, textFilter, type TableRequest } from '#controllers/support/cursor'
@@ -21,7 +26,7 @@ import {
  *
  * - `status`, `q` and `sort`, as on `listShopProducts` (shop_product_list.ts);
  * - `out_of_stock` and `low_stock`, which take only `true`: the products with a sold-out size, and
- *   those with a size that has at most `LOW_STOCK_AT` units left;
+ *   those with a size that has at most as many units left as the shop calls running low;
  * - `cursor`, of the page after or the page before, and `limit`, in products (`tableRequest`).
  *
  * Anything else is 400 `INVALID_QUERY_PARAMETER`, which the page turns into a redirect without the
@@ -66,16 +71,35 @@ export function shopStockListQuery(ctx: HttpContext): ShopStockListQuery {
  */
 export async function shopStockTable(shopId: string, query: ShopStockListQuery) {
   const { status, q, outOfStock, lowStock, sort, list } = query
-  const filters = { shopId, q, outOfStock, lowStock }
+  const runsLowAt = await lowStockThreshold(shopId)
+  const filters = { shopId, q, outOfStock, runsLowAt: lowStock ? runsLowAt : undefined }
   const [page, counts] = await Promise.all([
     listInventory({ ...filters, status, sort, limit: list.limit, seek: list.seek }),
     stockTableCounts(filters),
   ])
+  const now = new Date()
+  const [sold, details] = await Promise.all([
+    unitsSoldOf(
+      shopId,
+      page.items.flatMap((item) => item.variants.map((variant) => variant.id)),
+      { from: kathmanduDayStart(kathmanduDayOf(now), 1 - SOLD_LATELY_DAYS), before: now }
+    ),
+    productListDetails(
+      shopId,
+      page.items.map((item) => item.productId)
+    ),
+  ])
   return {
-    items: page.items.map(inventoryListItemJson),
+    items: page.items.map((item) =>
+      inventoryListItemJson(item, {
+        sold,
+        imageKeys: (details.get(item.productId) ?? NO_DETAILS).primaryImageKeys,
+      })
+    ),
     meta: {
       ...list.meta(page, counts[status ?? 'all']),
       status_counts: tabCountsJson(counts),
+      low_stock_threshold: runsLowAt,
     },
   }
 }
