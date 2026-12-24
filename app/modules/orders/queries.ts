@@ -15,6 +15,14 @@ import { missingCodStep, type CodMissingStep } from '#modules/orders/domain/cod_
 import { UNFINISHED_COURIER_STATUSES } from '#modules/orders/domain/shipment_machine'
 import type { ShopOrderStatus } from '#modules/orders/domain/shop_order_status'
 import { phoneBlindIndex } from '#modules/platform/crypto/blind_index'
+import {
+  cappedCount,
+  COUNTED_UP_TO,
+  readListPage,
+  type CappedCount,
+  type ListEnd,
+  type ListSeek,
+} from '#modules/platform/list_page'
 
 /*
  * Reads of the `orders` tables for the HTTP layer and the modules that pass
@@ -1439,17 +1447,21 @@ export async function shopOrderEmail(
  * shop that reached `awaiting_acceptance` (`acceptance_due_at IS NOT NULL`, 07 §5.2
  * rule 0), so an `awaiting_payment` shop order, or one cancelled from it, is never
  * listed and a `status` of `awaiting_payment` matches nothing. One cursor page at a
- * time (06 §6.2), in one of two orders:
+ * time (06 §6.2), forward or back (`readListPage`), in one of three orders, each either
+ * way up (`SHOP_ORDER_SORTED`), with the row's ID to decide between equal values:
  *
- * - `created_desc`, newest first by `(created_at, id)`, the order of
+ * - `created_desc` and `created_asc`, by `(created_at, id)`, the order of
  *   `shop_orders_seller_list_idx` (with `status`) and `shop_orders_seller_all_idx`
- *   (without), `seek` below the last row;
- * - `due_asc`, the new-orders tab (`status = 'awaiting_acceptance'` only, which the
- *   caller checks), soonest deadline first by `(acceptance_due_at, id)`, `seek` above
- *   the last row; it reads the `(shop_id, status)` prefix of the partial index and
- *   sorts in memory (04a §11.2).
+ *   (without);
+ * - `total_desc` and `total_asc`, by `(total_minor, id)`, the total as placed;
+ * - `due_asc` and `due_desc`, the new-orders tab (`status = 'awaiting_acceptance'` only,
+ *   which the caller checks), by `(acceptance_due_at, id)`; it reads the `(shop_id,
+ *   status)` prefix of the partial index and sorts in memory (04a §11.2).
  *
- * `sort_key` is the sort column as RFC 3339 UTC with microseconds. `createdFrom`
+ * `sort_key` is the sort column as the cursor carries it: a time as RFC 3339 UTC with
+ * microseconds, an amount as its digits. `numberStart` is the start of a shop order's
+ * number, compared as text and not as a pattern, so `%` stands for itself; there is no
+ * search by the customer, whose contact the list hides (07 §5.2 rule 1). `createdFrom`
  * and `createdBefore` bound `created_at` (the caller turns the `from` and `to` dates
  * into this half-open range, 06 §3.3). `late` is the flag of 05 §6.1 for `now`,
  * written into the query (`LATE_SQL`), so the `late` filter is a condition of the
@@ -1472,7 +1484,14 @@ export async function shopOrderEmail(
  * In R1-S every shop order has its COD payment (05 §4.3 step 9), so one without is a
  * fault (`InvariantViolation`).
  */
-export const SHOP_ORDER_SORTS = ['created_desc', 'due_asc'] as const
+export const SHOP_ORDER_SORTS = [
+  'created_desc',
+  'created_asc',
+  'total_desc',
+  'total_asc',
+  'due_asc',
+  'due_desc',
+] as const
 export type ShopOrderSort = (typeof SHOP_ORDER_SORTS)[number]
 
 /*
@@ -1482,19 +1501,46 @@ export type ShopOrderSort = (typeof SHOP_ORDER_SORTS)[number]
  */
 const DELIVERED_SQL = `EXISTS (SELECT 1 FROM shipments AS ds WHERE ds.shop_order_id = so.id AND ds.status = 'delivered')`
 
-// The late rule as a condition on `so` and `o`, with `now` as its one binding; fixed text only.
+// The late rule as a condition on `so`, with `now` as its one binding; fixed text only. It looks the
+// order up only for an open shop order, so counting the thousands that are finished reads no order.
 const LATE_SQL = `(so.status IN ('awaiting_acceptance', 'accepted')
-  AND o.payment_method = 'cod'
   AND NOT ${DELIVERED_SQL}
-  AND ?::timestamptz >= o.placed_at + make_interval(hours => 24 * greatest(so.est_max_days_snapshot, 1)))`
+  AND EXISTS (SELECT 1 FROM orders AS lo WHERE lo.id = so.order_id AND lo.payment_method = 'cod'
+    AND ?::timestamptz >= lo.placed_at + make_interval(hours => 24 * greatest(so.est_max_days_snapshot, 1))))`
 const LATE_COLUMN_SQL = `${LATE_SQL} AS late`
 const NOT_LATE_SQL = `NOT ${LATE_SQL}`
 const DELIVERED_COLUMN_SQL = `${DELIVERED_SQL} AS has_delivered_shipment`
 
-// Each sort's column as RFC 3339 UTC with microseconds, the cursor's key.
-const SORT_KEY_SQL: Record<ShopOrderSort, string> = {
-  created_desc: `to_char(so.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS sort_key`,
-  due_asc: `to_char(so.acceptance_due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS sort_key`,
+// Each column of `so` a sort may use: its value as a cursor carries it, and the rows after and
+// before a cursor's key in ascending order. Fixed text only; the key and the ID are bindings.
+const sortedColumn = (column: string, type: 'timestamptz' | 'bigint', key: string) => ({
+  column,
+  keySql: `${key} AS sort_key`,
+  afterSql: `(${column}, so.id) > (?::${type}, ?::uuid)`,
+  beforeSql: `(${column}, so.id) < (?::${type}, ?::uuid)`,
+})
+const sortedTime = (column: string) =>
+  sortedColumn(
+    column,
+    'timestamptz',
+    `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
+  )
+const SORTED_COLUMN = {
+  created: sortedTime('so.created_at'),
+  total: sortedColumn('so.total_minor', 'bigint', 'so.total_minor::text'),
+  due: sortedTime('so.acceptance_due_at'),
+}
+
+const SHOP_ORDER_SORTED: Record<
+  ShopOrderSort,
+  { by: keyof typeof SORTED_COLUMN; direction: 'asc' | 'desc' }
+> = {
+  created_desc: { by: 'created', direction: 'desc' },
+  created_asc: { by: 'created', direction: 'asc' },
+  total_desc: { by: 'total', direction: 'desc' },
+  total_asc: { by: 'total', direction: 'asc' },
+  due_asc: { by: 'due', direction: 'asc' },
+  due_desc: { by: 'due', direction: 'desc' },
 }
 
 // The members of the address snapshot the masked recipient is made from (07 §5.2 rule 2).
@@ -1518,28 +1564,85 @@ export type ShopOrderListItem = {
   recipient: RecipientMaskSource
 }
 
-export type ShopOrderListFilters = {
+// The filters every tab of the table shares: all but the status.
+export type ShopOrderTableFilters = {
   shopId: string
-  status?: ShopOrderStatus
+  numberStart?: string
   createdFrom?: Date
   createdBefore?: Date
   late?: boolean
+  now: Date
+}
+
+export type ShopOrderListFilters = ShopOrderTableFilters & {
+  status?: ShopOrderStatus
   sort: ShopOrderSort
   limit: number
-  seek: { key: string; id: string } | null
-  now: Date
+  seek: ListSeek | null
+}
+
+/*
+ * The conditions of `ShopOrderTableFilters` on `so`, as text with its bindings, so the rows and the counts of the tabs can never disagree about what a filter means.
+ */
+function shopOrderConditions(filters: ShopOrderTableFilters) {
+  const conditions = ['so.shop_id = ?', 'so.acceptance_due_at IS NOT NULL']
+  const bindings: (string | Date)[] = [filters.shopId]
+  const add = (condition: string, value: string | Date) => {
+    conditions.push(condition)
+    bindings.push(value)
+  }
+  if (filters.numberStart !== undefined) add('starts_with(so.number, ?)', filters.numberStart)
+  if (filters.createdFrom) add('so.created_at >= ?', filters.createdFrom)
+  if (filters.createdBefore) add('so.created_at < ?', filters.createdBefore)
+  if (filters.late !== undefined) add(filters.late ? LATE_SQL : NOT_LATE_SQL, filters.now)
+  return { sql: conditions.join(' AND '), bindings }
 }
 
 export async function shopOrderList(
   filters: ShopOrderListFilters,
   options: ReadOptions = {}
-): Promise<{ items: ShopOrderListItem[]; last: { key: string; id: string } | null }> {
+): Promise<{ items: ShopOrderListItem[]; previous: ListEnd | null; next: ListEnd | null }> {
   const client = options.client ?? db
+  const page = await readListPage(filters.limit, filters.seek, (seek, limit) =>
+    shopOrderRows(client, filters, seek, limit)
+  )
+  return {
+    items: await shopOrderItems(client, page.rows),
+    previous: page.previous,
+    next: page.next,
+  }
+}
+
+type ShopOrderRow = {
+  id: string
+  number: string
+  status: ShopOrderStatus
+  acceptance_due_at: Date
+  total_minor: string | number
+  order_number: string
+  placed_at: Date
+  late: boolean
+  sort_key: string
+  recipient_name_enc: string | null
+  recipient_phone_last4: string | null
+  district: string
+}
+
+async function shopOrderRows(
+  client: Reader,
+  filters: ShopOrderListFilters,
+  seek: ListSeek | null,
+  limit: number
+): Promise<ShopOrderRow[]> {
+  const conditions = shopOrderConditions(filters)
+  const { by, direction } = SHOP_ORDER_SORTED[filters.sort]
+  const { column, keySql, afterSql, beforeSql } = SORTED_COLUMN[by]
+  // Going back reads the rows before the seek nearest first, so the other way up.
+  const ascending = (direction === 'asc') !== (seek?.back ?? false)
   const query = client
     .from('shop_orders as so')
     .join('orders as o', 'o.id', 'so.order_id')
-    .where('so.shop_id', filters.shopId)
-    .whereNotNull('so.acceptance_due_at')
+    .whereRaw(conditions.sql, conditions.bindings)
     .select(
       'so.id',
       'so.number',
@@ -1550,51 +1653,27 @@ export async function shopOrderList(
       'o.placed_at'
     )
     .select(db.raw(LATE_COLUMN_SQL, [filters.now]))
-    .select(db.raw(SORT_KEY_SQL[filters.sort]))
+    .select(db.raw(keySql))
     .select(
       db.raw(`o.shipping_address ->> 'recipient_name_enc' AS recipient_name_enc,
         o.shipping_address ->> 'recipient_phone_last4' AS recipient_phone_last4,
         coalesce(o.shipping_address ->> 'district_name_en', o.shipping_address ->> 'district_code') AS district`)
     )
-    .limit(filters.limit + 1)
+    .orderBy(column, ascending ? 'asc' : 'desc')
+    .orderBy('so.id', ascending ? 'asc' : 'desc')
+    .limit(limit)
   if (filters.status) query.where('so.status', filters.status)
-  if (filters.createdFrom) query.where('so.created_at', '>=', filters.createdFrom)
-  if (filters.createdBefore) query.where('so.created_at', '<', filters.createdBefore)
-  if (filters.late === true) query.whereRaw(LATE_SQL, [filters.now])
-  if (filters.late === false) query.whereRaw(NOT_LATE_SQL, [filters.now])
-  if (filters.sort === 'due_asc') {
-    query.orderBy('so.acceptance_due_at', 'asc').orderBy('so.id', 'asc')
-    if (filters.seek) {
-      query.whereRaw('(so.acceptance_due_at, so.id) > (?::timestamptz, ?::uuid)', [
-        filters.seek.key,
-        filters.seek.id,
-      ])
-    }
-  } else {
-    query.orderBy('so.created_at', 'desc').orderBy('so.id', 'desc')
-    if (filters.seek) {
-      query.whereRaw('(so.created_at, so.id) < (?::timestamptz, ?::uuid)', [
-        filters.seek.key,
-        filters.seek.id,
-      ])
-    }
+  if (seek) {
+    query.whereRaw(ascending ? afterSql : beforeSql, [seek.key, seek.id])
   }
-  const rows: {
-    id: string
-    number: string
-    status: ShopOrderStatus
-    acceptance_due_at: Date
-    total_minor: string | number
-    order_number: string
-    placed_at: Date
-    late: boolean
-    sort_key: string
-    recipient_name_enc: string | null
-    recipient_phone_last4: string | null
-    district: string
-  }[] = await query
-  const page = rows.slice(0, filters.limit)
-  const last = rows.length > filters.limit ? rows[filters.limit - 1] : null
+  return query
+}
+
+// Each row with what other tables hold for it: the live shipment, the payment and the units.
+async function shopOrderItems(
+  client: Reader,
+  page: readonly ShopOrderRow[]
+): Promise<ShopOrderListItem[]> {
   const ids = page.map((row) => row.id)
 
   const shipments: { shop_order_id: string; status: string }[] =
@@ -1627,29 +1706,78 @@ export async function shopOrderList(
           .select('shop_order_id')
           .select(db.raw('sum(quantity)::int AS units'))
 
+  return page.map((row) => {
+    const payment = payments.find((entry) => entry.shop_order_id === row.id)
+    if (!payment) throw new InvariantViolation(`shop order ${row.number} has no payment`)
+    return {
+      number: row.number,
+      orderNumber: row.order_number,
+      status: row.status,
+      placedAt: row.placed_at,
+      acceptanceDueAt: row.acceptance_due_at,
+      late: row.late,
+      itemCount: units.find((entry) => entry.shop_order_id === row.id)?.units ?? 0,
+      totalMinor: Number(row.total_minor),
+      payment: { method: payment.method, status: payment.status },
+      shipmentStatus: shipmentStatus.get(row.id) ?? null,
+      recipient: {
+        recipientNameEnc: row.recipient_name_enc,
+        district: row.district,
+        recipientPhoneLast4: row.recipient_phone_last4,
+      },
+    }
+  })
+}
+
+/*
+ * The numbers on the tabs of the orders table (`meta.status_counts` of `listShopOrders`, 06
+ * §6.2; 08 §7.2): how many shop orders each status holds under the other filters, and all of
+ * them together. The status the seller is looking at is left out, so the tabs keep their numbers
+ * while the seller moves between them. Each status is counted on its own and stops after
+ * `COUNTED_UP_TO`, so a shop with years of completed orders costs a bounded read.
+ */
+export const SHOP_ORDER_TABS = [
+  'awaiting_acceptance',
+  'accepted',
+  'completed',
+  'cancelled',
+  'rejected',
+] as const satisfies readonly ShopOrderStatus[]
+export type ShopOrderCounts = Record<'all' | (typeof SHOP_ORDER_TABS)[number], CappedCount>
+
+export async function shopOrderCounts(
+  filters: ShopOrderTableFilters,
+  options: ReadOptions & { upTo?: number } = {}
+): Promise<ShopOrderCounts> {
+  const client = options.client ?? db
+  const upTo = options.upTo ?? COUNTED_UP_TO
+  const conditions = shopOrderConditions(filters)
+  const countOf = (status: (typeof SHOP_ORDER_TABS)[number]) => {
+    const capped = client
+      .from('shop_orders as so')
+      .whereRaw(conditions.sql, conditions.bindings)
+      .where('so.status', status)
+      .select(db.raw('1'))
+      .limit(upTo + 1)
+      .as('capped')
+    return client.query().from(capped).count('*').as(status)
+  }
+  // One statement, so every tab counts the same moment.
+  const row: Record<(typeof SHOP_ORDER_TABS)[number], string> = await client
+    .query()
+    .select(...SHOP_ORDER_TABS.map(countOf))
+    .firstOrFail()
+  const found = (status: (typeof SHOP_ORDER_TABS)[number]) => Number(row[status])
   return {
-    items: page.map((row) => {
-      const payment = payments.find((entry) => entry.shop_order_id === row.id)
-      if (!payment) throw new InvariantViolation(`shop order ${row.number} has no payment`)
-      return {
-        number: row.number,
-        orderNumber: row.order_number,
-        status: row.status,
-        placedAt: row.placed_at,
-        acceptanceDueAt: row.acceptance_due_at,
-        late: row.late,
-        itemCount: units.find((entry) => entry.shop_order_id === row.id)?.units ?? 0,
-        totalMinor: Number(row.total_minor),
-        payment: { method: payment.method, status: payment.status },
-        shipmentStatus: shipmentStatus.get(row.id) ?? null,
-        recipient: {
-          recipientNameEnc: row.recipient_name_enc,
-          district: row.district,
-          recipientPhoneLast4: row.recipient_phone_last4,
-        },
-      }
-    }),
-    last: last ? { key: last.sort_key, id: last.id } : null,
+    all: cappedCount(
+      SHOP_ORDER_TABS.reduce((sum, status) => sum + found(status), 0),
+      upTo
+    ),
+    awaiting_acceptance: cappedCount(found('awaiting_acceptance'), upTo),
+    accepted: cappedCount(found('accepted'), upTo),
+    completed: cappedCount(found('completed'), upTo),
+    cancelled: cappedCount(found('cancelled'), upTo),
+    rejected: cappedCount(found('rejected'), upTo),
   }
 }
 

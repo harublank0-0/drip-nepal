@@ -1,88 +1,177 @@
-import { Head, router, usePage } from '@inertiajs/react'
-import { Link } from '@adonisjs/inertia/react'
+import { useMemo } from 'react'
+import { Head, usePage } from '@inertiajs/react'
 import { toast } from 'sonner'
 import { emptyList } from '@shared/ui/empty_list'
 import { ordersProcessable } from '@shared/ui/shop_access'
+import {
+  defaultOrderSort,
+  hasOrderFilters,
+  onOrderTab,
+  orderSorts,
+  ORDER_TABS,
+  orderTabOf,
+  shopOrderTableQuery,
+  withoutOrderFilters,
+  type OrderSort,
+  type OrderTab,
+  type ShopOrderTableState,
+} from '@shared/ui/shop_order_table'
 import type { InertiaProps } from '~/types'
+import { urlFor } from '~/client'
+import { useTableVisits } from '~/hooks/use_table_visits'
+import { useHiddenColumns } from '~/lib/hidden_columns'
 import { t } from '~/lib/i18n'
 import { can } from '~/lib/permissions'
 import { EmptyState } from '~/components/common/empty_state'
+import { DataTable } from '~/components/seller/data_table/data_table'
+import {
+  ActiveFilters,
+  dayRangeText,
+  TableChoiceFilter,
+  TableColumnsMenu,
+  TableDateFilter,
+  TableSortMenu,
+  type ActiveFilter,
+} from '~/components/seller/data_table/table_filters'
+import { TableFooter, type TableMeta } from '~/components/seller/data_table/table_footer'
+import { TableSearch } from '~/components/seller/data_table/table_search'
+import { TableTabs, type CappedCount } from '~/components/seller/data_table/table_tabs'
 import { focusPageHeading, useRowAccept } from '~/components/seller/shop_order_actions'
 import {
-  ShopOrderFilters,
-  filtersQuery,
-  type ShopOrderFiltersState,
-} from '~/components/seller/shop_order_filters'
-import { ShopOrdersTable, type ShopOrderListItem } from '~/components/seller/shop_orders_table'
-import { PhoneFilters } from '~/components/seller/phone_filters'
+  HIDEABLE_ORDER_COLUMNS,
+  hideableOrderColumns,
+  shopOrderColumns,
+  type ShopOrderListItem,
+} from '~/components/seller/shop_orders_table'
+import { Button } from '~/components/ui/button'
 
 /*
- * `/seller/{shopSlug}/orders` (docs/08 §2.5 `/orders` row, §7.2; 02 J-12 steps 2
- * and 4 and its "Empty" row; R1-S parts 6a and 6b-i), rendered in the browser in
- * the seller layout. Its props are one cursor page of `listShopOrders` (`orders`)
- * and the filters the server read from the URL (`filters`), so the filter controls
- * show the list's real state (app/controllers/seller/orders/orders_controller.ts).
- * The sidebar's "Orders" opens the new-orders tab (`status=awaiting_acceptance`,
- * soonest deadline first), J-12's default; "All orders" is the list without a
- * status.
+ * `/seller/{shopSlug}/orders` (docs/08 §2.5 `/orders` row, §7.2; 02 J-12 steps 2 and 4 and its
+ * "Empty" row), rendered in the browser in the seller layout: the shared data table over
+ * `listShopOrders`. Its props are one page of that list with its counts (`orders`) and the filters
+ * the server read from the address (`filters`), so the controls show the list's real state
+ * (app/controllers/seller/orders/orders_controller.ts). The sidebar's "Orders" opens the
+ * new-orders tab (`status=awaiting_acceptance`, soonest deadline first), J-12's default.
  *
- * The one row action is "Accept", for a role with `shop.orders.process` while the
- * shop's status opens the `orders_process` gate (`ordersProcessable`); rejecting
- * is on the order's page. With no order at all the page says orders appear at
- * checkout; on the new-orders tab with none waiting it says so and offers "All
- * orders"; with other filters that match nothing it offers to clear them; on a later
- * page whose orders have left it, it offers the first page (`emptyList`). Cursors
- * only go forward (08 §7.2): on the newest-first order "Older orders", and "Newest
- * orders" on a later page; on the new-orders tab "Next page" and "Back to the first
- * page"; each keeps the filters.
+ * The one action on a row that changes an order is "Accept", for a role with `shop.orders.process`
+ * while the shop's status opens the `orders_process` gate (`ordersProcessable`); rejecting is on
+ * the order's page. With no order at all the page says orders appear at checkout, and shows no
+ * controls, since there is nothing to filter; on the new-orders tab with none waiting it says so and
+ * offers "All orders"; with filters that match nothing it offers to clear them; on a later page
+ * whose orders have left it, it offers the first page (`emptyList`).
  */
 type Props = InertiaProps<{
-  orders: { items: ShopOrderListItem[]; meta: { limit: number; next_cursor: string | null } }
-  filters: ShopOrderFiltersState
+  orders: {
+    items: ShopOrderListItem[]
+    meta: TableMeta & { status_counts: Record<OrderTab, CappedCount> }
+  }
+  filters: ShopOrderTableState
 }>
 
+// The shop's own words for the tabs: "New" for the orders that wait for its answer.
+const TAB_LABEL: Record<OrderTab, Parameters<typeof t>[0]> = {
+  all: 'seller.orders.tab_all',
+  awaiting_acceptance: 'seller.orders.tab_new',
+  accepted: 'status.shop_order.accepted',
+  completed: 'status.shop_order.completed',
+  cancelled: 'status.shop_order.cancelled',
+  rejected: 'status.shop_order.rejected',
+}
+
+const SORT_LABEL: Record<OrderSort, Parameters<typeof t>[0]> = {
+  due_asc: 'seller.orders.sort_due_asc',
+  due_desc: 'seller.orders.sort_due_desc',
+  created_desc: 'seller.orders.sort_created_desc',
+  created_asc: 'seller.orders.sort_created_asc',
+  total_desc: 'seller.orders.sort_total_desc',
+  total_asc: 'seller.orders.sort_total_asc',
+}
+
+const totalText = ({ total, total_is_capped: isCapped }: TableMeta) =>
+  t(isCapped ? 'seller.orders.total_capped' : 'seller.orders.total', { count: total })
+
 export default function SellerOrders({ orders, filters, current_shop: current }: Props) {
-  // A later page carries a cursor in its URL; 08 §7.2 offers the way back.
+  // A later page carries a cursor in its address; 08 §7.2 offers the way back.
   const onLaterPage = usePage().url.includes('cursor=')
+  const shopSlug = current?.slug ?? ''
+  const { busy, controls, region, href, change, turn, reload, toControls } =
+    useTableVisits<ShopOrderTableState>({
+      path: urlFor('seller.orders', { shopSlug }),
+      state: filters,
+      query: shopOrderTableQuery,
+      only: ['orders', 'filters'],
+      shown: (props) => totalText((props.orders as Props['orders']).meta),
+    })
   // The rows' acceptance dialog is this page's: it must outlive the table, which a refusal that
   // reads the list again can replace with the empty state (08 §7.3). After an acceptance a toast
   // says so, the list is read again and focus goes to the heading, since the row may have left it.
   const accept = useRowAccept({
-    shopSlug: current?.slug ?? '',
+    shopSlug,
     onDone: (number) => {
       toast.success(t('seller.order.accepted_done', { number }))
-      router.reload({ onFinish: focusPageHeading })
+      reload(focusPageHeading)
     },
+    reload,
   })
-  if (!current) return null
-  const query = filtersQuery(filters)
-  const filtered = Object.keys(query).length > 0
-  const newOrdersOnly =
-    filters.status === 'awaiting_acceptance' &&
-    filters.late === null &&
-    filters.from === null &&
-    filters.to === null
-  const byNewest = filters.sort === 'created_desc'
-  const next = orders.meta.next_cursor
   const canProcess =
+    current !== null &&
     can(current, 'shop.orders.process') &&
     ordersProcessable(current.status, current.suspension_mode)
+  // The deadline has a column where every row has one to meet.
+  const dueInColumn = filters.status === 'awaiting_acceptance'
+  const onAccept = accept.press
+  const columns = useMemo(
+    () => shopOrderColumns({ shopSlug, canProcess, dueInColumn, onAccept }),
+    [shopSlug, canProcess, dueInColumn, onAccept]
+  )
+  const [hidden, hide] = useHiddenColumns('orders', HIDEABLE_ORDER_COLUMNS)
+  if (!current) return null
 
-  const empty = orders.items.length > 0 ? null : emptyList({ laterPage: onLaterPage, filtered })
-  const firstPage = byNewest ? t('seller.orders.newest') : t('seller.orders.first_page')
+  const { items, meta } = orders
+  const filtered = hasOrderFilters(filters)
+  const empty =
+    items.length > 0
+      ? null
+      : emptyList({ laterPage: onLaterPage, filtered: filtered || filters.status !== null })
 
-  function emptyState(shopSlug: string) {
+  // A control that goes with its filter hands its focus to the controls, which stay.
+  const changeAndLeave = (update: (state: ShopOrderTableState) => ShopOrderTableState) => {
+    toControls()
+    change(update)
+  }
+
+  const dates = dayRangeText(filters)
+  const active: (ActiveFilter | null)[] = [
+    filters.q === null
+      ? null
+      : {
+          key: 'q',
+          label: t('seller.table.search_for', { term: filters.q }),
+          remove: () => changeAndLeave((state) => ({ ...state, q: null })),
+        },
+    filters.late === null
+      ? null
+      : {
+          key: 'late',
+          label: t(filters.late ? 'seller.orders.filter_late' : 'seller.orders.filter_on_time'),
+          remove: () => changeAndLeave((state) => ({ ...state, late: null })),
+        },
+    dates === null
+      ? null
+      : {
+          key: 'dates',
+          label: dates,
+          remove: () => changeAndLeave((state) => ({ ...state, from: null, to: null })),
+        },
+  ]
+
+  const emptyState = () => {
     if (empty === 'later_page') {
       return (
         <EmptyState heading={t('seller.list.later_heading')} body={t('seller.list.later_body')}>
-          <Link
-            route="seller.orders"
-            routeParams={{ shopSlug }}
-            qs={query}
-            className="text-link underline underline-offset-4"
-          >
-            {firstPage}
-          </Link>
+          <Button type="button" variant="outline" onClick={() => turn(null)}>
+            {t('seller.table.first_page')}
+          </Button>
         </EmptyState>
       )
     }
@@ -94,19 +183,19 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
         />
       )
     }
-    if (newOrdersOnly) {
+    if (dueInColumn && !filtered) {
       return (
         <EmptyState
           heading={t('seller.orders.empty_new_heading')}
           body={t('seller.orders.empty_new_body')}
         >
-          <Link
-            route="seller.orders"
-            routeParams={{ shopSlug }}
-            className="text-link underline underline-offset-4"
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => changeAndLeave((state) => onOrderTab(state, 'all'))}
           >
             {t('seller.orders.all_orders')}
-          </Link>
+          </Button>
         </EmptyState>
       )
     }
@@ -115,13 +204,17 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
         heading={t('seller.orders.no_match_heading')}
         body={t('seller.orders.no_match_body')}
       >
-        <Link
-          route="seller.orders"
-          routeParams={{ shopSlug }}
-          className="text-link underline underline-offset-4"
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() =>
+            changeAndLeave((state) =>
+              withoutOrderFilters(filtered ? state : onOrderTab(state, 'all'))
+            )
+          }
         >
-          {t('seller.orders.clear_filters')}
-        </Link>
+          {filtered ? t('seller.table.clear_filters') : t('seller.orders.all_orders')}
+        </Button>
       </EmptyState>
     )
   }
@@ -129,7 +222,7 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
   return (
     <>
       <Head title={t('seller.orders.page_title', { name: current.name })} />
-      <div className="space-y-6">
+      <div className="@container/table space-y-6">
         <header className="space-y-2">
           <h1
             tabIndex={-1}
@@ -139,48 +232,98 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
           </h1>
           <p className="text-muted-foreground max-w-prose">{t('seller.orders.intro')}</p>
         </header>
-        <PhoneFilters
-          count={
-            [filters.status, filters.late, filters.from, filters.to].filter(
-              (value) => value !== null
-            ).length
-          }
-        >
-          <ShopOrderFilters shopSlug={current.slug} filters={filters} />
-        </PhoneFilters>
-        {empty ? (
-          emptyState(current.slug)
-        ) : (
-          <ShopOrdersTable
-            shopSlug={current.slug}
-            orders={orders.items}
-            canProcess={canProcess}
-            onAccept={accept.press}
-          />
+        {empty !== 'first_use' && (
+          <div
+            ref={controls}
+            role="group"
+            aria-label={t('seller.table.controls')}
+            tabIndex={-1}
+            className="space-y-4 outline-none"
+          >
+            <TableTabs
+              label={t('seller.orders.tabs_label')}
+              current={orderTabOf(filters.status)}
+              tabs={ORDER_TABS.map((key) => ({
+                key,
+                label: t(TAB_LABEL[key]),
+                count: meta.status_counts[key],
+                href: href((state) => onOrderTab(state, key)),
+              }))}
+              onSelect={(key) => change((state) => onOrderTab(state, key))}
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <TableSearch
+                label={t('seller.orders.search')}
+                term={filters.q}
+                onSearch={(q, dropped) => change((state) => ({ ...state, q }), dropped)}
+              />
+              <TableChoiceFilter<'late' | 'on_time'>
+                label={t('seller.orders.filter_delivery')}
+                value={filters.late === null ? null : filters.late ? 'late' : 'on_time'}
+                options={[
+                  { value: 'late', label: t('seller.orders.filter_late') },
+                  { value: 'on_time', label: t('seller.orders.filter_on_time') },
+                ]}
+                onChange={(value) =>
+                  change((state) => ({
+                    ...state,
+                    late: value === null ? null : value === 'late',
+                  }))
+                }
+              />
+              <TableDateFilter
+                range={filters}
+                onChange={({ from, to }) => change((state) => ({ ...state, from, to }))}
+              />
+              <TableSortMenu
+                sort={filters.sort}
+                options={orderSorts(filters.status).map((value) => ({
+                  value,
+                  label: t(SORT_LABEL[value]),
+                }))}
+                onChange={(sort) => change((state) => ({ ...state, sort }))}
+              />
+              <div className="ms-auto">
+                <TableColumnsMenu
+                  columns={hideableOrderColumns(dueInColumn)}
+                  hidden={hidden}
+                  onChange={hide}
+                />
+              </div>
+            </div>
+            <ActiveFilters
+              filters={active.filter((filter) => filter !== null)}
+              onClear={() => changeAndLeave(withoutOrderFilters)}
+            />
+          </div>
         )}
-        {!empty && (next || onLaterPage) && (
-          <nav className="flex gap-4" aria-label={t('seller.orders.pages')}>
-            {onLaterPage && (
-              <Link
-                route="seller.orders"
-                routeParams={{ shopSlug: current.slug }}
-                qs={query}
-                className="text-link underline underline-offset-4"
-              >
-                {firstPage}
-              </Link>
-            )}
-            {next && (
-              <Link
-                route="seller.orders"
-                routeParams={{ shopSlug: current.slug }}
-                qs={{ ...query, cursor: next }}
-                className="text-link underline underline-offset-4"
-              >
-                {byNewest ? t('seller.orders.older') : t('seller.orders.next_page')}
-              </Link>
-            )}
-          </nav>
+        {empty ? (
+          emptyState()
+        ) : (
+          <>
+            <DataTable
+              label={t('seller.orders.table_label')}
+              columns={columns}
+              rows={items}
+              rowId={(item) => item.number}
+              sort={filters.sort}
+              onSort={(sort) =>
+                change((state) => ({
+                  ...state,
+                  sort: sort ?? defaultOrderSort(state.status),
+                }))
+              }
+              hidden={hidden}
+              busy={busy}
+              region={region}
+            />
+            <TableFooter
+              meta={meta}
+              total={totalText(meta)}
+              onLimit={(limit) => change((state) => ({ ...state, limit }))}
+              onTurn={turn}
+            />
+          </>
         )}
       </div>
       {accept.dialog}

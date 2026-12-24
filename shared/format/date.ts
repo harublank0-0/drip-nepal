@@ -22,12 +22,27 @@ const PARTS = new Intl.DateTimeFormat('en-US', {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-export function formatDateTime(iso: string) {
+// The day and the clock of a moment, for a place that sets them on two lines.
+export function formatDayAndClock(iso: string) {
   const parts: Record<string, number> = {}
   for (const part of PARTS.formatToParts(new Date(iso))) {
     if (part.type !== 'literal') parts[part.type] = Number(part.value)
   }
   const hour = parts.hour % 24
   const clock = `${hour % 12 === 0 ? 12 : hour % 12}:${String(parts.minute).padStart(2, '0')}`
-  return `${parts.day} ${MONTHS[parts.month - 1]} ${parts.year}, ${clock} ${hour < 12 ? 'am' : 'pm'}`
+  return {
+    day: `${parts.day} ${MONTHS[parts.month - 1]} ${parts.year}`,
+    clock: `${clock} ${hour < 12 ? 'am' : 'pm'}`,
+  }
+}
+
+export function formatDateTime(iso: string) {
+  const { day, clock } = formatDayAndClock(iso)
+  return `${day}, ${clock}`
+}
+
+// A calendar day as `YYYY-MM-DD`, which has no zone to turn, in the same words ("21 Nov 2026").
+export function formatDay(day: string) {
+  const [year, month, date] = day.split('-').map(Number)
+  return `${date} ${MONTHS[month - 1]} ${year}`
 }

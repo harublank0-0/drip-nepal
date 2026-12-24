@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { router } from '@inertiajs/react'
 import type { Route } from '@tuyau/core/types'
 import type { Problem } from '@shared/api/problem'
@@ -78,6 +78,8 @@ type DialogProps = {
   onOpenChange: (open: boolean) => void
   onDone: (outcome: OrderOutcome) => void
   onCloseAutoFocus: (event: Event) => void
+  // Reads the page's data again after a refusal that says it is out of date (`reloadFor`).
+  reload?: () => void
 }
 
 const REJECTION_LABEL: Record<RejectionReason, Parameters<typeof t>[0]> = {
@@ -103,14 +105,14 @@ export function focusPageHeading() {
 
 // A refusal that tells the page its data is out of date: the order, the shop's status or the
 // caller's role changed, so the actions it offers (08 §8.3, 06 §5.2 "hide the action") are read again.
-function reloadFor(problem: Problem) {
+function reloadFor(problem: Problem, reload: () => void = () => router.reload()) {
   if (
     problem.code === 'INVALID_STATE_TRANSITION' ||
     problem.code === 'NOT_FOUND' ||
     problem.code === 'SHOP_NOT_ACTIVE' ||
     problem.code === 'FORBIDDEN'
   ) {
-    router.reload()
+    reload()
   }
 }
 
@@ -128,12 +130,12 @@ function useOrderDialog() {
     open,
     turn,
     setOpen,
-    show: (button: HTMLElement) => {
+    show: useCallback((button: HTMLElement) => {
       pressed.current = button
       done.current = false
       setTurn((previous) => previous + 1)
       setOpen(true)
-    },
+    }, []),
     finish: () => {
       done.current = true
     },
@@ -154,6 +156,7 @@ export function AcceptOrderDialog({
   onOpenChange,
   onDone,
   onCloseAutoFocus,
+  reload,
 }: DialogProps) {
   const mutation = useApiMutation()
   const intentKey = useIntentKey<{ number: string }>()
@@ -186,7 +189,7 @@ export function AcceptOrderDialog({
     // useApiMutation shows the wait next to the confirm button.
     if (found.code === 'RATE_LIMITED') return
     setProblem(found)
-    reloadFor(found)
+    reloadFor(found, reload)
   }
 
   return (
@@ -478,9 +481,12 @@ export function AcceptRowButton({
 export function useRowAccept({
   shopSlug,
   onDone,
+  reload,
 }: {
   shopSlug: string
   onDone: (number: string) => void
+  // Reads the list again: the table's own reload, which a filter pressed meanwhile cancels.
+  reload: () => void
 }) {
   const control = useOrderDialog()
   const [target, setTarget] = useState<string | null>(null)
@@ -497,13 +503,17 @@ export function useRowAccept({
           onDone(target)
         }}
         onCloseAutoFocus={control.onCloseAutoFocus}
+        reload={reload}
       />
     ) : null
-  return {
-    press: (number: string, button: HTMLElement) => {
+  // One function for the page's life, so the table's columns are made once.
+  const { show } = control
+  const press = useCallback(
+    (number: string, button: HTMLElement) => {
       setTarget(number)
-      control.show(button)
+      show(button)
     },
-    dialog,
-  }
+    [show]
+  )
+  return { press, dialog }
 }

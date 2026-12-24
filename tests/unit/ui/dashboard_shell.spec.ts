@@ -56,11 +56,7 @@ test('T-UI-061: the sidebar has the wordmark and marks the current item with a l
 })
 
 test('T-UI-061: a phone list starts below a Filters button, not the filters', ({ assert }) => {
-  for (const page of [
-    'pages/seller/orders.tsx',
-    'pages/seller/products.tsx',
-    'pages/seller/inventory.tsx',
-  ])
+  for (const page of ['pages/seller/products.tsx', 'pages/seller/inventory.tsx'])
     assert.match(read(page), /<PhoneFilters\s+count=\{[\s\S]*?<\/PhoneFilters>/, page)
 
   const panel = read('components/seller/phone_filters.tsx')

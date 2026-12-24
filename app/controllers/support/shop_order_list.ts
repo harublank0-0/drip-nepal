@@ -1,18 +1,28 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import type { Logger } from '@adonisjs/core/logger'
 import {
   SHOP_ORDER_SORTS,
   SHOP_ORDER_STATUSES,
+  shopOrderCounts,
+  shopOrderList,
   type ShopOrderListFilters,
   type ShopOrderSort,
 } from '#modules/orders/queries'
 import type { ShopOrderStatus } from '#modules/orders/domain/shop_order_status'
+import { orderNumberStart } from '#shared/constants/orders'
+import {
+  shopOrderCountsJson,
+  shopOrderListItemJson,
+} from '#transformers/seller/shop_order_seller_transformer'
 import {
   dateFilter,
   invalidParameter,
   kathmanduDayStart,
-  listRequest,
   oneOf,
-  type ListRequest,
+  tableRequest,
+  textFilter,
+  type SortKeyKind,
+  type TableRequest,
 } from '#controllers/support/cursor'
 
 /*
@@ -28,16 +38,32 @@ import {
  *   inclusive, turned into the half-open UTC range `[start of from, start of the day
  *   after to)` on the shop order's creation; a `to` before `from` is refused;
  * - `late`, `true` or `false` (05 §6.1's flag);
- * - `sort`, `created_desc` (the default) or `due_asc`, which needs
- *   `status=awaiting_acceptance` and is its default there;
- * - `cursor` and `limit` (`listRequest`).
+ * - `q`, the start of the order's number, with or without its `DN-`
+ *   (`orderNumberStart`), at most 100 characters; never a customer's name or phone,
+ *   which the list hides (07 §5.2 rule 1);
+ * - `sort`, `created_desc` (the default) or `created_asc`, `total_desc` or
+ *   `total_asc`, and `due_asc` or `due_desc`, which need `status=awaiting_acceptance`,
+ *   where `due_asc` is the default;
+ * - `cursor`, of the page after or the page before, and `limit` (`tableRequest`).
  *
  * Anything else, a value outside these, a repeated parameter or a cursor made for
  * another sort or other filters is 400 `INVALID_QUERY_PARAMETER`, which the page
  * turns into a redirect without the parameter (`pathWithoutRefused`). The cursor's
- * key is the sort column (`created_at`, or `acceptance_due_at` for `due_asc`).
+ * key is the sort column (`SORT_KEY`).
  */
-export const LIST_SHOP_ORDER_PARAMETERS = ['status', 'from', 'to', 'late', 'sort'] as const
+export const LIST_SHOP_ORDER_PARAMETERS = ['status', 'from', 'to', 'late', 'q', 'sort'] as const
+
+// The bound of `q` on seller lists (docs/06 §6.3).
+const SEARCH_MAX = 100
+
+const SORT_KEY: Record<ShopOrderSort, SortKeyKind> = {
+  created_desc: 'timestamp',
+  created_asc: 'timestamp',
+  total_desc: 'integer',
+  total_asc: 'integer',
+  due_asc: 'timestamp',
+  due_desc: 'timestamp',
+}
 
 const BOOLEANS = ['true', 'false'] as const
 
@@ -46,8 +72,9 @@ export type ShopOrderListQuery = {
   from: string | undefined
   to: string | undefined
   late: boolean | undefined
+  q: string | undefined
   sort: ShopOrderSort
-  list: ListRequest
+  list: TableRequest
 }
 
 export function shopOrderListQuery(ctx: HttpContext): ShopOrderListQuery {
@@ -60,19 +87,20 @@ export function shopOrderListQuery(ctx: HttpContext): ShopOrderListQuery {
   }
   const lateText = oneOf(ctx, 'late', BOOLEANS)
   const late = lateText === undefined ? undefined : lateText === 'true'
+  const q = textFilter(ctx, 'q', SEARCH_MAX)
   const sort =
     oneOf(ctx, 'sort', SHOP_ORDER_SORTS) ??
     (status === 'awaiting_acceptance' ? 'due_asc' : 'created_desc')
-  if (sort === 'due_asc' && status !== 'awaiting_acceptance') {
-    throw invalidParameter('sort', 'Sort by due_asc only with status=awaiting_acceptance.')
+  if ((sort === 'due_asc' || sort === 'due_desc') && status !== 'awaiting_acceptance') {
+    throw invalidParameter('sort', `Sort by ${sort} only with status=awaiting_acceptance.`)
   }
-  const list = listRequest(ctx, {
+  const list = tableRequest(ctx, {
     sort,
-    keyKind: 'timestamp',
+    keyKind: SORT_KEY[sort],
     parameters: LIST_SHOP_ORDER_PARAMETERS,
-    filters: { status, from, to, late },
+    filters: { status, from, to, late, q },
   })
-  return { status, from, to, late, sort, list }
+  return { status, from, to, late, q, sort, list }
 }
 
 // The query's filters for the resolved shop, read at `now`.
@@ -87,9 +115,34 @@ export function shopOrderListFilters(
     createdFrom: query.from === undefined ? undefined : kathmanduDayStart(query.from),
     createdBefore: query.to === undefined ? undefined : kathmanduDayStart(query.to, 1),
     late: query.late,
+    numberStart: query.q === undefined ? undefined : orderNumberStart(query.q),
     sort: query.sort,
     limit: query.list.limit,
     seek: query.list.seek,
     now,
+  }
+}
+
+/*
+ * One page of the list as the operation answers it and as the page's `orders` prop holds it:
+ * the rows, the way on and back, how many rows match, and the number on each tab. `total` is
+ * the open tab's own number, so the two can never differ on one page.
+ */
+export async function shopOrderTable(
+  shopId: string,
+  query: ShopOrderListQuery,
+  options: { now: Date; logger: Logger }
+) {
+  const filters = shopOrderListFilters(shopId, query, options.now)
+  const [page, counts] = await Promise.all([shopOrderList(filters), shopOrderCounts(filters)])
+  const total =
+    query.status === undefined
+      ? counts.all
+      : query.status === 'awaiting_payment'
+        ? { count: 0, isCapped: false }
+        : counts[query.status]
+  return {
+    items: page.items.map((item) => shopOrderListItemJson(item, { logger: options.logger })),
+    meta: { ...query.list.meta(page, total), status_counts: shopOrderCountsJson(counts) },
   }
 }

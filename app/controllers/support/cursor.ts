@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
+import type { CappedCount, ListEnd, ListPage, ListSeek } from '#modules/platform/list_page'
 
 /*
  * Cursor lists (docs/06 §6.2, §6.3). A list names its sort and its closed
@@ -12,14 +13,33 @@ import { DomainError } from '#exceptions/domain_error'
  * microseconds) and ID, and `f` hashes the canonical filter set. Cursors are
  * not signed: a forged one only moves the start inside a query that is
  * already scoped to the caller.
+ *
+ * A list a table shows also goes back (`tableRequest`): its `prev_cursor` is the
+ * same object with `"d":"prev"` and the first row's `k`. Every other list refuses
+ * that member.
  */
 
-export type Seek = { key: string; id: string }
+export type Seek = ListEnd
 
 export type ListRequest = {
   limit: number
   seek: Seek | null
   meta: (last: Seek | null) => { limit: number; next_cursor: string | null }
+}
+
+// `meta` of a list a table shows (docs/06 §6.2): both ways on, and how many rows there are.
+export type TableMeta = {
+  limit: number
+  next_cursor: string | null
+  prev_cursor: string | null
+  total: number
+  total_is_capped: boolean
+}
+
+export type TableRequest = {
+  limit: number
+  seek: ListSeek | null
+  meta: (page: Omit<ListPage<unknown>, 'rows'>, total: CappedCount) => TableMeta
 }
 
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i
@@ -157,24 +177,63 @@ const isTimestampKey = (value: string) => {
   )
 }
 
+// An amount or a count as a sort value: a whole number, as many digits as every `bigint` holds.
+const INTEGER_KEY = /^\d{1,18}$/
+
+/*
+ * What a sort value is, and so how a cursor's is checked. `timestamp` and `integer` keys are
+ * checked before they reach SQL; `text` keys are bound as they are, once `decode` has refused a
+ * NUL in them (PostgreSQL refuses it in text and the request would answer 500). Other control
+ * characters pass: a key is a stored value, such as a branch name the courier sent, and its own
+ * cursor must still page.
+ */
+export type SortKeyKind = 'timestamp' | 'integer' | 'text'
+
+type ListSpec = {
+  sort: string
+  keyKind: SortKeyKind
+  parameters: readonly string[]
+  filters: Record<string, unknown>
+  // The page size when no `limit` is sent; 25 unless a list's own document says another (06 §6.2).
+  defaultLimit?: number
+}
+
 // A cursor list's page size when no `limit` is sent and the list names no other (docs/06 §6.2).
 const DEFAULT_LIMIT = 25
 
-export function listRequest(
-  ctx: HttpContext,
-  spec: {
-    sort: string
-    // `timestamp` keys are checked before they reach SQL; `text` keys are bound as they are, once
-    // `decode` has refused a NUL in them (PostgreSQL refuses it in text and the request would
-    // answer 500). Other control characters pass: a key is a stored value, such as a branch name
-    // the courier sent, and its own cursor must still page.
-    keyKind: 'timestamp' | 'text'
-    parameters: readonly string[]
-    filters: Record<string, unknown>
-    // The page size when no `limit` is sent; 25 unless a list's own document says another (06 §6.2).
-    defaultLimit?: number
+export function listRequest(ctx: HttpContext, spec: ListSpec): ListRequest {
+  const { limit, seek } = pageRequest(ctx, spec, false)
+  return {
+    limit,
+    seek: seek && { key: seek.key, id: seek.id },
+    meta: (last) => ({ limit, next_cursor: cursorAfter(spec, last) }),
   }
-): ListRequest {
+}
+
+/*
+ * The same for a list a table shows (docs/06 §6.2; 08 §7.2): its cursors go back as well, and
+ * its `meta` says how many rows there are. The query reads with `readListPage`.
+ */
+export function tableRequest(ctx: HttpContext, spec: ListSpec): TableRequest {
+  const { limit, seek } = pageRequest(ctx, spec, true)
+  return {
+    limit,
+    seek,
+    meta: ({ previous, next }, total) => ({
+      limit,
+      next_cursor: cursorAfter(spec, next),
+      prev_cursor: cursorBefore(spec, previous),
+      total: total.count,
+      total_is_capped: total.isCapped,
+    }),
+  }
+}
+
+function pageRequest(
+  ctx: HttpContext,
+  spec: ListSpec,
+  goesBack: boolean
+): { limit: number; seek: ListSeek | null } {
   const known = new Set(['cursor', 'limit', ...spec.parameters])
   for (const name of Object.keys(ctx.request.qs())) {
     if (!known.has(name)) throw invalidParameter(name, 'Unknown query parameter.')
@@ -185,14 +244,8 @@ export function listRequest(
   if (!/^\d{1,3}$/.test(limitText ?? String(defaultLimit)) || limit < 1 || limit > 100) {
     throw invalidParameter('limit', 'Send a limit from 1 to 100.')
   }
-  const f = filterHash(spec.filters)
   const cursorText = single(ctx, 'cursor')
-  const seek = cursorText === undefined ? null : decode(cursorText, spec.sort, f, spec.keyKind)
-  return {
-    limit,
-    seek,
-    meta: (last) => ({ limit, next_cursor: cursorAfter(spec, last) }),
-  }
+  return { limit, seek: cursorText === undefined ? null : decode(cursorText, spec, goesBack) }
 }
 
 // The canonical filter set a cursor is made for, as 8 hex characters (a cursor of other filters is refused).
@@ -213,14 +266,37 @@ export function cursorAfter(
   spec: { sort: string; filters: Record<string, unknown> },
   last: Seek | null
 ): string | null {
-  if (!last) return null
-  const f = filterHash(spec.filters)
-  return Buffer.from(JSON.stringify({ v: 1, s: spec.sort, k: [last.key, last.id], f })).toString(
-    'base64url'
-  )
+  return last && encode(spec, last, {})
 }
 
-function decode(text: string, sort: string, f: string, keyKind: 'timestamp' | 'text'): Seek {
+// The cursor of the page before one that began at `first`, or null when there is none.
+const cursorBefore = (
+  spec: { sort: string; filters: Record<string, unknown> },
+  first: Seek | null
+) => first && encode(spec, first, { d: 'prev' })
+
+function encode(
+  spec: { sort: string; filters: Record<string, unknown> },
+  end: Seek,
+  direction: { d?: 'prev' }
+) {
+  const cursor = {
+    v: 1,
+    s: spec.sort,
+    k: [end.key, end.id],
+    f: filterHash(spec.filters),
+    ...direction,
+  }
+  return Buffer.from(JSON.stringify(cursor)).toString('base64url')
+}
+
+const KEY_CHECK: Record<SortKeyKind, (value: string) => boolean> = {
+  timestamp: isTimestampKey,
+  integer: (value) => INTEGER_KEY.test(value),
+  text: () => true,
+}
+
+function decode(text: string, spec: ListSpec, goesBack: boolean): ListSeek {
   let value: unknown
   try {
     value = JSON.parse(Buffer.from(text, 'base64url').toString('utf8'))
@@ -230,18 +306,19 @@ function decode(text: string, sort: string, f: string, keyKind: 'timestamp' | 't
   if (typeof value !== 'object' || value === null) {
     throw invalidParameter('cursor', 'This cursor is not one this list made.')
   }
-  const cursor = value as { v?: unknown; s?: unknown; k?: unknown; f?: unknown }
+  const cursor = value as { v?: unknown; s?: unknown; k?: unknown; f?: unknown; d?: unknown }
   const k = cursor.k
   if (
     cursor.v !== 1 ||
-    cursor.s !== sort ||
-    cursor.f !== f ||
+    cursor.s !== spec.sort ||
+    cursor.f !== filterHash(spec.filters) ||
+    (cursor.d !== undefined && !(goesBack && cursor.d === 'prev')) ||
     !Array.isArray(k) ||
     k.length !== 2 ||
     typeof k[0] !== 'string' ||
     k[0].length > 200 ||
     k[0].includes('\u0000') ||
-    (keyKind === 'timestamp' && !isTimestampKey(k[0])) ||
+    !KEY_CHECK[spec.keyKind](k[0]) ||
     typeof k[1] !== 'string' ||
     !UUID.test(k[1])
   ) {
@@ -250,7 +327,7 @@ function decode(text: string, sort: string, f: string, keyKind: 'timestamp' | 't
       'This cursor is not one this list made, or its filters changed.'
     )
   }
-  return { key: k[0], id: k[1] }
+  return { key: k[0], id: k[1], back: cursor.d === 'prev' }
 }
 
 /*

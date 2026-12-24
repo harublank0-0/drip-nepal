@@ -17,11 +17,26 @@ const TONE_CLASS: Record<Tone, string> = {
   destructive: 'border-destructive bg-destructive/10 text-foreground',
 }
 
-export function StatusBadge({ entity, state }: { entity: StatusEntity; state: string }) {
+export function StatusBadge({
+  entity,
+  state,
+  wraps = false,
+}: {
+  entity: StatusEntity
+  state: string
+  // On a phone the label may take two lines, where a table has little room for it (08 §6.3).
+  wraps?: boolean
+}) {
   const tone = toneOf(entity, state)
   const label = tone ? t(`status.${entity}.${state}` as Parameters<typeof t>[0]) : state
   return (
-    <Badge variant="outline" className={cn(TONE_CLASS[tone ?? 'neutral'])}>
+    <Badge
+      variant="outline"
+      className={cn(
+        TONE_CLASS[tone ?? 'neutral'],
+        wraps && 'max-md:h-auto max-md:shrink max-md:whitespace-normal'
+      )}
+    >
       {label}
     </Badge>
   )

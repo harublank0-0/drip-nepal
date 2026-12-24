@@ -344,7 +344,7 @@ export const SNAPSHOT_RECIPIENT = {
  * it: `SNAPSHOT_RECIPIENT` in Kathmandu, ward 10, with a landmark. Each shop order
  * (one per shop of `shopIds`, numbered `-1`, `-2`, … in that order) awaits
  * acceptance with a promise of `estMaxDays` (default 3), one line of two units at
- * Rs 500 and its COD payment of Rs 1,100 (tests/support/schema_rows.ts). It is
+ * Rs 500 and its COD payment of Rs 1,000 and the fee (tests/support/schema_rows.ts). It is
  * created at `placedAt`, as `placeOrder` creates it in the placing transaction, so
  * the seller's newest-first list orders it by placement (R1-S part 6a; the
  * `shop_orders_guard` trigger forbids changing `created_at` later), and its
@@ -359,8 +359,16 @@ export async function insertAccountOrder(
     acceptanceDueAt?: Date
     // The photo kept with each line (`image_url_snapshot`).
     imageUrl?: string
+    // The order's number, for a test that searches by it; the next free one otherwise.
+    number?: string
+    // The delivery fee of each shop order (default Rs 100), which moves its total.
+    shippingMinor?: number
+    // How the order is paid (default `cod`; `orders_guard` forbids changing it later). The payment
+    // row stays the COD one, so only a test that reads nothing of the payment sends another.
+    paymentMethod?: 'cod' | 'esewa'
   }
 ) {
+  const shipping = options.shippingMinor ?? 10000
   await insertLocation()
   const seal = (value: string, member: string) =>
     encryptField(value, `orders.shipping_address.${member}`)
@@ -390,8 +398,10 @@ export async function insertAccountOrder(
         placed_at: options.placedAt,
         shipping_address: JSON.stringify(snapshot),
         items_subtotal_minor: 100000 * shopIds.length,
-        shipping_total_minor: 10000 * shopIds.length,
-        grand_total_minor: 110000 * shopIds.length,
+        shipping_total_minor: shipping * shopIds.length,
+        grand_total_minor: (100000 + shipping) * shopIds.length,
+        ...(options.number === undefined ? {} : { number: options.number }),
+        ...(options.paymentMethod === undefined ? {} : { payment_method: options.paymentMethod }),
       })
     )
     .returning(['id', 'number'])
@@ -404,6 +414,8 @@ export async function insertAccountOrder(
         shopOrderValues(order.id, shopId, number, {
           est_min_days_snapshot: 0,
           est_max_days_snapshot: options.estMaxDays ?? 3,
+          shipping_fee_minor: shipping,
+          total_minor: 100000 + shipping,
           created_at: options.placedAt,
           acceptance_due_at:
             options.acceptanceDueAt ?? new Date(options.placedAt.getTime() + 48 * 3_600_000),
@@ -418,7 +430,7 @@ export async function insertAccountOrder(
       customerUserId: userId,
     }
     await insertOrderLine(ref, { image_url_snapshot: options.imageUrl ?? null })
-    await insertCodPayment(ref, false)
+    await insertCodPayment(ref, false, 100000 + shipping)
     shopOrders.push({ id: ref.id, number })
   }
   return { id: order.id as string, number: order.number as string, shopOrders }

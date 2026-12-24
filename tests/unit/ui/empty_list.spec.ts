@@ -43,7 +43,12 @@ test.group('T-UI-093 why a list is empty', () => {
       assert.include(source, "{empty !== 'first_use' && ( <PhoneFilters", name)
       assert.include(source, "qs={{ status: 'archived' }}", name)
     }
-    assert.include(page('orders'), 'emptyList({ laterPage: onLaterPage, filtered })')
+    // A tab narrows the list as a filter does, and a shop without an order has nothing to filter.
+    assert.include(
+      page('orders'),
+      'emptyList({ laterPage: onLaterPage, filtered: filtered || filters.status !== null })'
+    )
+    assert.include(page('orders'), "{empty !== 'first_use' && ( <div ref={controls}")
   })
 
   test('T-UI-093 a later page of Messages that has emptied never says "No messages yet"', ({
