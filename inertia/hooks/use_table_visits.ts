@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefCallback } from 'react'
 import { router, type usePage } from '@inertiajs/react'
-import { createAskedState } from '@shared/ui/asked_state'
+import { createAskedState, type VisitEnd } from '@shared/ui/asked_state'
 import { createReloadQueue, type ReloadQueue } from '@shared/ui/reload_queue'
 import { tableHref, type TableQuery } from '@shared/ui/table_state'
 import { announce } from '~/lib/announce'
@@ -79,11 +79,13 @@ export function useTableVisits<S>({
 
   // One page has one path and one query, so what the first render gives it holds for its life.
   const [asked] = useState(() => createAskedState(state, (next: S) => tableHref(path, query(next))))
-  const changing = useRef(false)
+  // Whether something had focus when the last change was asked for: a mouse press in Safari gives
+  // none, and then there is none to hand on.
+  const hadFocus = useRef(false)
   useEffect(() => {
     asked.shows(state)
-    if (!changing.current) return
-    changing.current = false
+    if (!hadFocus.current) return
+    hadFocus.current = false
     if (document.activeElement !== document.body) return
     const place = regionElement.current ?? controlsElement.current
     // A shop without an order has neither.
@@ -141,10 +143,9 @@ export function useTableVisits<S>({
     region,
     href: (update) => tableHref(path, query(update(state))),
     change(update, dropped) {
-      asked.change(update, (href, ended) => {
-        let landed = false
-        let cancelled = false
-        changing.current = true
+      const ask = (href: string, ended: (how: VisitEnd) => void) => {
+        let how: VisitEnd = 'failed'
+        hadFocus.current = document.activeElement !== document.body
         router.get(
           href,
           {},
@@ -154,20 +155,17 @@ export function useTableVisits<S>({
             replace: true,
             only,
             onSuccess: (page) => {
-              landed = true
+              how = 'landed'
               announce(shown(page.props))
             },
             onCancel: () => {
-              cancelled = true
+              how = 'cancelled'
             },
-            onFinish: () => {
-              const givenUp = ended(landed)
-              if (givenUp) changing.current = false
-              if (givenUp && cancelled) dropped?.()
-            },
+            onFinish: () => ended(how),
           }
         )
-      })
+      }
+      asked.change(update, ask, dropped)
     },
     turn(cursor) {
       const kept = query(state)

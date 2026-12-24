@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { test } from '@japa/runner'
-import { createAskedState } from '#shared/ui/asked_state'
+import { createAskedState, type VisitEnd } from '#shared/ui/asked_state'
 import { dayRangeProblems } from '#shared/ui/day_range'
 import { boxDropped, boxSent, boxShows, boxTyped, searchBox } from '#shared/ui/search_box'
 import { hiddenColumnsKey, readHiddenColumns, writeHiddenColumns } from '#shared/ui/hidden_columns'
@@ -157,11 +157,17 @@ test.group('T-UI-006 the address is the state of the orders table', () => {
 // The visits asked for, each ended by the test.
 function visits(first: ShopOrderTableState) {
   const asked = createAskedState(first, address)
-  const open: { href: string; ended: (landed: boolean) => boolean }[] = []
+  const open: { href: string; ended: (how: VisitEnd) => void }[] = []
+  const dropped: string[] = []
   return {
     shows: asked.shows,
-    change: (update: (state: ShopOrderTableState) => ShopOrderTableState) =>
-      asked.change(update, (href, ended) => open.push({ href, ended })),
+    change: (update: (state: ShopOrderTableState) => ShopOrderTableState, name = '') =>
+      asked.change(
+        update,
+        (href, ended) => open.push({ href, ended }),
+        () => dropped.push(name)
+      ),
+    dropped,
     open,
     hrefs: () => open.map((visit) => visit.href),
   }
@@ -174,7 +180,8 @@ test.group('T-UI-006 what the next change builds on', () => {
     table.change((state) => ({ ...state, q: 'DN-7Q' }))
     assert.deepEqual(table.hrefs(), ['/orders?late=true', '/orders?q=DN-7Q&late=true'])
     // The first is cancelled by the second: what the second asked for stays the base.
-    assert.isFalse(table.open[0].ended(false), 'taken over, not given up')
+    table.open[0].ended('cancelled')
+    assert.isEmpty(table.dropped)
     table.change((state) => ({ ...state, limit: 50 }))
     assert.equal(table.hrefs()[2], '/orders?q=DN-7Q&late=true&limit=50')
   })
@@ -192,7 +199,8 @@ test.group('T-UI-006 what the next change builds on', () => {
   }) => {
     const table = visits(ALL)
     table.change((state) => ({ ...state, late: true }))
-    assert.isTrue(table.open[0].ended(false), 'given up')
+    table.open[0].ended('failed')
+    assert.isEmpty(table.dropped, 'a failed change is not a dropped one')
     table.change((state) => ({ ...state, late: true }))
     assert.deepEqual(table.hrefs(), ['/orders?late=true', '/orders?late=true'])
   })
@@ -201,12 +209,54 @@ test.group('T-UI-006 what the next change builds on', () => {
     const table = visits(ALL)
     table.change((state) => ({ ...state, late: true }))
     // Landed, but the page has not drawn it yet.
-    assert.isFalse(table.open[0].ended(true), 'landed')
+    table.open[0].ended('landed')
     table.change((state) => ({ ...state, limit: 50 }))
     assert.equal(table.hrefs()[1], '/orders?late=true&limit=50')
     table.shows({ ...ALL, q: 'DN-ZZ' })
     table.change((state) => ({ ...state, limit: 100 }))
     assert.equal(table.hrefs()[2], '/orders?q=DN-ZZ&limit=100')
+  })
+})
+
+test.group('T-UI-006 a change that never reached the list', () => {
+  const search = (state: ShopOrderTableState) => ({ ...state, q: 'DN-7' })
+  const late = (state: ShopOrderTableState) => ({ ...state, late: true })
+
+  test('T-UI-006 is told so when the member goes elsewhere first', ({ assert }) => {
+    const table = visits(ALL)
+    table.change(search, 'search')
+    table.open[0].ended('cancelled')
+    assert.deepEqual(table.dropped, ['search'])
+  })
+
+  test('T-UI-006 is told so too when a newer change had taken it over', ({ assert }) => {
+    const table = visits(ALL)
+    table.change(search, 'search')
+    table.change(late, 'late')
+    table.open[0].ended('cancelled')
+    assert.isEmpty(table.dropped)
+    table.open[1].ended('cancelled')
+    assert.deepEqual(table.dropped, ['search', 'late'])
+  })
+
+  test('T-UI-006 is not told once it has landed, by itself or with the newer change', ({
+    assert,
+  }) => {
+    const alone = visits(ALL)
+    alone.change(search, 'search')
+    alone.open[0].ended('landed')
+    alone.change(late, 'late')
+    alone.open[1].ended('cancelled')
+    assert.deepEqual(alone.dropped, ['late'])
+
+    const together = visits(ALL)
+    together.change(search, 'search')
+    together.change(late, 'late')
+    together.open[0].ended('cancelled')
+    together.open[1].ended('landed')
+    together.change((state) => ({ ...state, limit: 50 }), 'limit')
+    together.open[2].ended('cancelled')
+    assert.deepEqual(together.dropped, ['limit'])
   })
 })
 
@@ -248,7 +298,10 @@ test.group('T-UI-006 what the search box shows', () => {
     const box = read('components/seller/data_table/table_search.tsx')
     assert.include(box, 'const shown = boxShows(box, term) if (shown !== box) setBox(shown)')
     assert.include(box, 'onSearch(next, () => setBox((now) => boxDropped(now, next)))')
-    assert.include(read('hooks/use_table_visits.ts'), 'if (givenUp && cancelled) dropped?.()')
+    const visitsHook = read('hooks/use_table_visits.ts')
+    assert.include(visitsHook, "onCancel: () => { how = 'cancelled' }")
+    assert.include(visitsHook, 'onFinish: () => ended(how)')
+    assert.include(visitsHook, 'asked.change(update, ask, dropped)')
     assert.match(
       read('pages/seller/orders.tsx'),
       /onSearch=\{\(q, dropped\) => change\(\(state\) => \(\{ \.\.\.state, q \}\), dropped\)\}/
@@ -383,7 +436,7 @@ test.group('T-UI-095 the shared data table, from its source', () => {
       visitsHook,
       /if \(document\.activeElement !== document\.body\) return const place = regionElement\.current \?\? controlsElement\.current/
     )
-    assert.include(visitsHook, 'changing.current = true')
+    assert.include(visitsHook, 'hadFocus.current = document.activeElement !== document.body')
   })
 
   test('T-UI-095 the old rows cannot land on new filters: every reload goes through the queue', ({
