@@ -28,6 +28,8 @@ export function PhotoThumb({
   if (!src) return <div className={`bg-muted ${className}`} />
   return (
     <img
+      // Before `src`, or a browser may start the download at once.
+      loading="lazy"
       src={src}
       srcSet={sources.src ? sources.srcset : undefined}
       sizes={sizes}

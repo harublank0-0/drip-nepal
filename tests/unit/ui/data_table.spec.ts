@@ -198,11 +198,14 @@ test.group('T-UI-006 what the next change builds on', () => {
     assert,
   }) => {
     const table = visits(ALL)
-    table.change((state) => ({ ...state, late: true }))
+    table.change((state) => ({ ...state, late: true }), 'first')
     table.open[0].ended('failed')
     assert.isEmpty(table.dropped, 'a failed change is not a dropped one')
-    table.change((state) => ({ ...state, late: true }))
+    table.change((state) => ({ ...state, late: true }), 'second')
     assert.deepEqual(table.hrefs(), ['/orders?late=true', '/orders?late=true'])
+    // The first one is over: only the second can still be dropped.
+    table.open[1].ended('cancelled')
+    assert.deepEqual(table.dropped, ['second'])
   })
 
   test('T-UI-006 the filters a landed visit brought, or Back, are the next base', ({ assert }) => {
@@ -400,32 +403,45 @@ test.group('T-UI-095 the shared data table, from its source', () => {
     assert.notMatch(read('components/seller/data_table/columns.ts'), /RowModel/)
   })
 
-  test('T-UI-095 a phone shows the order, its status and its total, and never a card', ({
-    assert,
-  }) => {
+  test('T-UI-095 a phone shows what fits it, and never a card', ({ assert }) => {
     const table = read('components/seller/data_table/data_table.tsx')
     assert.include(table, "const narrowHidden = 'hidden @2xl/table:table-cell'")
     assert.include(table, '!meta?.phone && narrowHidden')
     // The width that counts is the table's own place, which the page names; without the name every
     // other column would stay hidden.
-    assert.include(read('pages/seller/orders.tsx'), '@container/table')
-    const columns = read('components/seller/shop_orders_table.tsx')
-    const phone = [...columns.matchAll(/id: '([a-z_]+)',(?:(?! id: ').)*?phone: true/g)]
-    assert.deepEqual(
-      phone.map((match) => match[1]),
-      ['order', 'status', 'total']
-    )
-    assert.notMatch(columns, /<(ul|dl)\b/)
+    for (const page of ['orders', 'products']) {
+      assert.include(read(`pages/seller/${page}.tsx`), '@container/table', page)
+    }
+    const onPhone = (path: string) => {
+      const columns = read(path)
+      assert.notMatch(columns, /<(ul|dl)\b/, path)
+      const phone = [...columns.matchAll(/id: '([a-z_]+)',(?:(?! id: ').)*?phone: true/g)]
+      return phone.map((match) => match[1])
+    }
+    assert.deepEqual(onPhone('components/seller/shop_orders_table.tsx'), [
+      'order',
+      'status',
+      'total',
+    ])
+    // Its menu holds the only way to publish, hide or archive from here, so it is on a phone too.
+    assert.sameMembers(onPhone('components/seller/products_table.tsx'), [
+      'title',
+      'status',
+      'actions',
+    ])
   })
 
   test('T-UI-095 the row actions stay in view while a narrow table scrolls', ({ assert }) => {
     const table = read('components/seller/data_table/data_table.tsx')
     assert.match(table, /const pinnedCell =\s+'@2xl\/table:sticky @2xl\/table:end-0 bg-background /)
     assert.include(table, 'meta?.pinned && pinnedCell')
-    assert.match(
-      read('components/seller/shop_orders_table.tsx'),
-      /id: 'actions',(?:(?! id: ').)*?pinned: true/
-    )
+    for (const columns of ['shop_orders_table', 'products_table']) {
+      assert.match(
+        read(`components/seller/${columns}.tsx`),
+        /id: 'actions',(?:(?! id: ').)*?pinned: true/,
+        columns
+      )
+    }
   })
 
   test('T-UI-095 a control that goes with the answer gives its focus to the table', ({
@@ -455,5 +471,9 @@ test.group('T-UI-095 the shared data table, from its source', () => {
     const page = read('pages/seller/orders.tsx')
     assert.notInclude(page, 'router.')
     assert.match(page, /useRowAccept\(\{ shopSlug, onDone: [\s\S]*? reload, \}\)/)
+    const products = read('pages/seller/products.tsx')
+    assert.notInclude(products, 'router.')
+    assert.include(products, 'useRowMoves({ shop: current, reload })')
+    assert.notInclude(read('components/seller/product_row_moves.tsx'), 'router')
   })
 })

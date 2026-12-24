@@ -1,7 +1,7 @@
 import { Link } from '@adonisjs/inertia/react'
 import { EllipsisIcon } from 'lucide-react'
 import { toast } from 'sonner'
-import { formatDateTime, formatDayAndClock } from '@shared/format/date'
+import { formatDateTime } from '@shared/format/date'
 import { formatNPR } from '@shared/format/money'
 import { shopOrderActions, shownShipmentStatus } from '@shared/ui/shop_order_actions'
 import { t } from '~/lib/i18n'
@@ -15,6 +15,7 @@ import {
 } from '~/components/ui/dropdown-menu'
 import { StatusBadge } from '~/components/common/status_badge'
 import { dataTableColumns, type DataTableColumns } from '~/components/seller/data_table/columns'
+import { DayAndClock } from '~/components/seller/data_table/day_and_clock'
 import { AcceptRowButton } from '~/components/seller/shop_order_actions'
 
 /*
@@ -128,16 +129,6 @@ export function PaymentBadge({ payment }: { payment: { status: string } }) {
 function ShipmentCell({ status }: { status: string | null }) {
   if (status === null) return <span>{t('seller.orders.no_shipment')}</span>
   return <StatusBadge entity="shipment" state={status} />
-}
-
-// A time on two lines, as tall as the rest of the row, so every column fits a small computer.
-function DayAndClock({ iso }: { iso: string }) {
-  const { day, clock } = formatDayAndClock(iso)
-  return (
-    <time dateTime={iso}>
-      {day} <span className="text-muted-foreground block text-xs">{clock}</span>
-    </time>
-  )
 }
 
 function OrderLink({ shopSlug, item }: { shopSlug: string; item: ShopOrderListItem }) {

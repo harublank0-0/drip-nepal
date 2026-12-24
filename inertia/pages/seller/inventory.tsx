@@ -160,12 +160,7 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
           <PhoneFilters
             count={[filters.status, filters.q].filter((value) => value !== null).length}
           >
-            <ProductFilters
-              shopSlug={current.slug}
-              status={filters.status}
-              q={filters.q}
-              list="inventory"
-            />
+            <ProductFilters shopSlug={current.slug} status={filters.status} q={filters.q} />
           </PhoneFilters>
         )}
         {empty === 'later_page' ? (

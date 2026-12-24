@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { usePage } from '@inertiajs/react'
+import { focusPageHeading } from '~/lib/page_heading'
 
 /*
  * The focus rule of docs/08 §9.1 for client-side navigation: after a visit
@@ -21,7 +22,7 @@ export function useHeadingFocus() {
   const place = `${component} ${url.split('?')[0]}`
   useEffect(() => {
     if (lastSeen.place !== null && lastSeen.place !== place) {
-      document.querySelector<HTMLElement>('#main h1')?.focus()
+      focusPageHeading()
     }
     lastSeen.place = place
   }, [place])
