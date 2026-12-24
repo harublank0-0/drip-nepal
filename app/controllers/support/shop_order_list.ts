@@ -10,6 +10,7 @@ import {
 } from '#modules/orders/queries'
 import type { ShopOrderStatus } from '#modules/orders/domain/shop_order_status'
 import { orderNumberStart } from '#shared/constants/orders'
+import { PARCEL_STEPS, type ParcelStep } from '#shared/orders/parcel_step'
 import { shopOrderListItemJson } from '#transformers/seller/shop_order_seller_transformer'
 import { tabCountsJson } from '#transformers/seller/tab_counts_transformer'
 import {
@@ -36,6 +37,8 @@ import {
  *   inclusive, turned into the half-open UTC range `[start of from, start of the day
  *   after to)` on the shop order's creation; a `to` before `from` is refused;
  * - `late`, `true` or `false` (05 §6.1's flag);
+ * - `parcel`, a step of an accepted order's parcel (`PARCEL_STEPS`), and `cod_missing`, only
+ *   `true`: the orders whose cash outcome is not recorded yet;
  * - `q`, the start of the order's number, with or without its `DN-`
  *   (`orderNumberStart`), at most 100 characters; never a customer's name or phone,
  *   which the list hides (07 §5.2 rule 1);
@@ -49,7 +52,16 @@ import {
  * turns into a redirect without the parameter (`pathWithoutRefused`). The cursor's
  * key is the sort column (`SORT_KEY`).
  */
-export const LIST_SHOP_ORDER_PARAMETERS = ['status', 'from', 'to', 'late', 'q', 'sort'] as const
+export const LIST_SHOP_ORDER_PARAMETERS = [
+  'status',
+  'from',
+  'to',
+  'late',
+  'parcel',
+  'cod_missing',
+  'q',
+  'sort',
+] as const
 
 // The bound of `q` on seller lists (docs/06 §6.3).
 const SEARCH_MAX = 100
@@ -70,6 +82,8 @@ export type ShopOrderListQuery = {
   from: string | undefined
   to: string | undefined
   late: boolean | undefined
+  parcel: ParcelStep | undefined
+  codMissing: boolean
   q: string | undefined
   sort: ShopOrderSort
   list: TableRequest
@@ -85,6 +99,8 @@ export function shopOrderListQuery(ctx: HttpContext): ShopOrderListQuery {
   }
   const lateText = oneOf(ctx, 'late', BOOLEANS)
   const late = lateText === undefined ? undefined : lateText === 'true'
+  const parcel = oneOf(ctx, 'parcel', PARCEL_STEPS)
+  const codMissing = oneOf(ctx, 'cod_missing', ['true'] as const) === 'true'
   const q = textFilter(ctx, 'q', SEARCH_MAX)
   const sort =
     oneOf(ctx, 'sort', SHOP_ORDER_SORTS) ??
@@ -96,9 +112,10 @@ export function shopOrderListQuery(ctx: HttpContext): ShopOrderListQuery {
     sort,
     keyKind: SORT_KEY[sort],
     parameters: LIST_SHOP_ORDER_PARAMETERS,
-    filters: { status, from, to, late, q },
+    // Left out of the cursor when it is off, as a filter that was not sent.
+    filters: { status, from, to, late, parcel, cod_missing: codMissing || undefined, q },
   })
-  return { status, from, to, late, q, sort, list }
+  return { status, from, to, late, parcel, codMissing, q, sort, list }
 }
 
 // The query's filters for the resolved shop, read at `now`.
@@ -113,6 +130,8 @@ export function shopOrderListFilters(
     createdFrom: query.from === undefined ? undefined : kathmanduDayStart(query.from),
     createdBefore: query.to === undefined ? undefined : kathmanduDayStart(query.to, 1),
     late: query.late,
+    parcel: query.parcel,
+    codMissing: query.codMissing,
     numberStart: query.q === undefined ? undefined : orderNumberStart(query.q),
     sort: query.sort,
     limit: query.list.limit,

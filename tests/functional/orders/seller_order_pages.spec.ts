@@ -112,6 +112,8 @@ test.group('T-ORD-016 the seller order pages', (group) => {
       from: null,
       to: null,
       late: null,
+      parcel: null,
+      cod_missing: false,
       q: null,
       sort: 'created_desc',
       limit: 25,
@@ -145,10 +147,17 @@ test.group('T-ORD-016 the seller order pages', (group) => {
       from: null,
       to: null,
       late: false,
+      parcel: null,
+      cod_missing: false,
       q: null,
       sort: 'due_asc',
       limit: 2,
     })
+    // The page shows a filter in use by these two, so they must come back as they were asked.
+    const work = await visit(owner, `${listPage(shop.slug)}?parcel=to_pack&cod_missing=true`)
+    const asked = work.page.props.filters as Record<string, unknown>
+    assert.equal(asked.parcel, 'to_pack')
+    assert.isTrue(asked.cod_missing)
 
     // The API's cursor opens the page's next page, and the other way round.
     const cursor = encodeURIComponent(String(api.body.meta.next_cursor))
@@ -184,6 +193,7 @@ test.group('T-ORD-016 the seller order pages', (group) => {
       },
       { label: 'a year before 2000', query: '?from=0050-01-01&late=true', expected: '?late=true' },
       { label: 'a foreign cursor', query: '?late=true&cursor=bm9wZQ', expected: '?late=true' },
+      { label: 'an unknown step', query: '?parcel=lost&late=true', expected: '?late=true' },
     ])
     .run(async ({ assert }, { query, expected }) => {
       const shop = await createOwnerShop()

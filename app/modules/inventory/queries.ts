@@ -20,6 +20,7 @@ import {
   type ListSeek,
 } from '#modules/platform/list_page'
 import { inListOrder, sortedTime, type ListOrder } from '#modules/platform/table_query'
+import { LOW_STOCK_AT } from '#shared/constants/inventory'
 
 /*
  * The inventory module's reads (docs/09 §2.2; R1-S part 2a). Stock is
@@ -136,14 +137,20 @@ export type InventoryListItem = {
 }
 
 // The filters every tab of the stock table shares: all but the status.
-export type StockTableFilters = { shopId: string; q?: string; outOfStock?: boolean }
+export type StockTableFilters = {
+  shopId: string
+  q?: string
+  outOfStock?: boolean
+  lowStock?: boolean
+}
 
 /*
- * The products with a sold-out size (`out_of_stock`, docs/06 §6.3): an active variant with no unit
- * to sell, because it has none or every one is reserved. One without a stock row (none should
- * exist) has none, as the list shows it.
+ * The products with a size that has at most `units` left to sell, reserved ones not counted: none
+ * for a sold-out size (`out_of_stock`, docs/06 §6.3), `LOW_STOCK_AT` for one running low
+ * (`low_stock`, 01 AC-FR-INV-004-1), which a sold-out size is too. Only an active variant counts.
+ * One without a stock row (none should exist) has none, as the list shows it.
  */
-const withSoldOutSize = (products: DatabaseQueryBuilderContract) => {
+const withSizeAtMost = (units: number) => (products: DatabaseQueryBuilderContract) => {
   products.whereExists((variant) => {
     variant
       .from('product_variants as sv')
@@ -153,15 +160,20 @@ const withSoldOutSize = (products: DatabaseQueryBuilderContract) => {
         stock
           .from('inventory_items as si')
           .whereColumn('si.variant_id', 'sv.id')
-          .whereColumn('si.on_hand', '>', 'si.reserved')
+          .whereRaw('si.on_hand - si.reserved > ?', [units])
       })
   })
 }
 
-const stockProducts = ({ shopId, q, outOfStock }: StockTableFilters): ShopProductTableFilters => ({
-  shopId,
-  q,
-  among: outOfStock ? withSoldOutSize : undefined,
+const stockProducts = (filters: StockTableFilters): ShopProductTableFilters => ({
+  shopId: filters.shopId,
+  q: filters.q,
+  // A sold-out size is a low one too, so both filters together are the narrower of the two.
+  among: filters.outOfStock
+    ? withSizeAtMost(0)
+    : filters.lowStock
+      ? withSizeAtMost(LOW_STOCK_AT)
+      : undefined,
 })
 
 // The numbers on the tabs of the stock table (`meta.status_counts`, docs/06 §6.2).
@@ -172,7 +184,7 @@ export const stockTableCounts = (filters: StockTableFilters, options: { upTo?: n
  * `listInventory` (docs/06 §13.5, §6.3; 02 J-11 step 1; R1-S part 2c): the
  * shop's stock by product, with the product list's filters, sorts and
  * cursors (`listShopProducts`: newest change first unless `sort` says
- * otherwise, `status`, `q`) and `outOfStock`, each product with its active
+ * otherwise, `status`, `q`), `outOfStock` and `lowStock`, each product with its active
  * variants and, after them, its archived variants that still hold stock
  * (`on_hand` or `reserved` above 0), each with its status: an archived
  * variant keeps its stock row, which may still be adjusted or counted

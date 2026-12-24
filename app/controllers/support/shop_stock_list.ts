@@ -20,18 +20,20 @@ import {
  * parameters (08 §7.2) and a cursor of one works on the other. The parameter list is closed:
  *
  * - `status`, `q` and `sort`, as on `listShopProducts` (shop_product_list.ts);
- * - `out_of_stock`, which takes only `true`: the products with a sold-out size;
+ * - `out_of_stock` and `low_stock`, which take only `true`: the products with a sold-out size, and
+ *   those with a size that has at most `LOW_STOCK_AT` units left;
  * - `cursor`, of the page after or the page before, and `limit`, in products (`tableRequest`).
  *
  * Anything else is 400 `INVALID_QUERY_PARAMETER`, which the page turns into a redirect without the
- * parameter (`pathWithoutRefused`). `low_stock` is R2 (FR-INV-004).
+ * parameter (`pathWithoutRefused`).
  */
-const LIST_INVENTORY_PARAMETERS = ['status', 'q', 'out_of_stock', 'sort'] as const
+const LIST_INVENTORY_PARAMETERS = ['status', 'q', 'out_of_stock', 'low_stock', 'sort'] as const
 
 export type ShopStockListQuery = {
   status: ProductStatus | undefined
   q: string | undefined
   outOfStock: boolean
+  lowStock: boolean
   sort: ShopProductSort
   list: TableRequest
 }
@@ -40,15 +42,21 @@ export function shopStockListQuery(ctx: HttpContext): ShopStockListQuery {
   const status = oneOf(ctx, 'status', LIST_PRODUCT_STATUSES)
   const q = textFilter(ctx, 'q', SHOP_PRODUCT_SEARCH_MAX)
   const outOfStock = oneOf(ctx, 'out_of_stock', ['true'] as const) === 'true'
+  const lowStock = oneOf(ctx, 'low_stock', ['true'] as const) === 'true'
   const sort = oneOf(ctx, 'sort', SHOP_PRODUCT_SORTS) ?? 'updated_desc'
   const list = tableRequest(ctx, {
     sort,
     keyKind: SHOP_PRODUCT_SORT_KEY[sort],
     parameters: LIST_INVENTORY_PARAMETERS,
-    // Left out of the cursor when it is off, as a filter that was not sent.
-    filters: { status, q, out_of_stock: outOfStock || undefined },
+    // Left out of the cursor when they are off, as a filter that was not sent.
+    filters: {
+      status,
+      q,
+      out_of_stock: outOfStock || undefined,
+      low_stock: lowStock || undefined,
+    },
   })
-  return { status, q, outOfStock, sort, list }
+  return { status, q, outOfStock, lowStock, sort, list }
 }
 
 /*
@@ -57,10 +65,11 @@ export function shopStockListQuery(ctx: HttpContext): ShopStockListQuery {
  * on each tab. `total` is the open tab's own number, so the two can never differ on one page.
  */
 export async function shopStockTable(shopId: string, query: ShopStockListQuery) {
-  const { status, q, outOfStock, sort, list } = query
+  const { status, q, outOfStock, lowStock, sort, list } = query
+  const filters = { shopId, q, outOfStock, lowStock }
   const [page, counts] = await Promise.all([
-    listInventory({ shopId, status, q, outOfStock, sort, limit: list.limit, seek: list.seek }),
-    stockTableCounts({ shopId, q, outOfStock }),
+    listInventory({ ...filters, status, sort, limit: list.limit, seek: list.seek }),
+    stockTableCounts(filters),
   ])
   return {
     items: page.items.map(inventoryListItemJson),

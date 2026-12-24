@@ -39,6 +39,8 @@ const ALL: ShopOrderTableState = {
   from: null,
   to: null,
   late: null,
+  parcel: null,
+  cod_missing: false,
   q: null,
   sort: 'created_desc',
   limit: 25,
@@ -63,11 +65,13 @@ test.group('T-UI-006 the address is the state of the orders table', () => {
         from: '2026-12-01',
         to: '2026-12-24',
         late: false,
+        parcel: 'to_pack',
+        cod_missing: true,
         q: 'DN-7Q',
         sort: 'total_asc',
         limit: 50,
       }),
-      '/orders?status=accepted&q=DN-7Q&late=false&from=2026-12-01&to=2026-12-24&sort=total_asc&limit=50'
+      '/orders?status=accepted&q=DN-7Q&late=false&parcel=to_pack&cod_missing=true&from=2026-12-01&to=2026-12-24&sort=total_asc&limit=50'
     )
     assert.equal(address({ ...ALL, q: 'a&b=c' }), '/orders?q=a%26b%3Dc')
   })
@@ -84,11 +88,13 @@ test.group('T-UI-006 the address is the state of the orders table', () => {
   })
 
   test('T-UI-006 clearing the filters keeps the tab, the sort and the page size', ({ assert }) => {
-    const state = {
+    const state: ShopOrderTableState = {
       status: 'accepted',
       from: '2026-12-01',
       to: '2026-12-02',
       late: true,
+      parcel: 'delivery_failed',
+      cod_missing: true,
       q: 'DN-7Q',
       sort: 'total_asc',
       limit: 100,
@@ -101,6 +107,8 @@ test.group('T-UI-006 the address is the state of the orders table', () => {
       { from: '2026-12-01' },
       { to: '2026-12-01' },
       { late: false },
+      { parcel: 'to_pack' as const },
+      { cod_missing: true },
       { q: 'DN' },
     ]) {
       assert.isTrue(hasOrderFilters({ ...ALL, ...one }), JSON.stringify(one))

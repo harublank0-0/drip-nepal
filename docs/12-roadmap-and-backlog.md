@@ -423,21 +423,21 @@ VX-16 stays open: NCM has no cancellation API and cancels on a comment (product 
 
 R2 epics not in the M9 core; R2 planning places each one.
 
-| Epic                                                 | FR IDs                   | Prerequisites                                                                                   |
-| ---------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------- |
-| Nepali UI                                            | — (01 §5.4; A-10)        | Catalogs since M0; a Bikram Sambat date library; counsel review of texts (R-23)                 |
-| Owner and staff MFA                                  | FR-IAM-008               | TOTP (M1)                                                                                       |
-| Owner closes a shop; ownership transfer              | FR-SHOP-008, FR-SHOP-009 | Admin `closeShop` (M2) with the preconditions of A2-101, decided 2026-09-30                     |
-| Curated collections                                  | FR-CAT-009               | [04a §7.15](04a-data-dictionary-tables.md#715-collections-and-collection_products-r2) completed |
-| Autocomplete and facet counts                        | FR-SRCH-006, FR-SRCH-008 | Listing read model (M3, M4)                                                                     |
-| Partial shipments                                    | FR-FUL-005               | Shipments (M6)                                                                                  |
-| Receipts and invoices                                | FR-ORD-007               | OD-26; moves to M6 if DripNepal issues them (§7)                                                |
-| Disputes workflow                                    | FR-RET-004               | Support cases (M6)                                                                              |
-| Category commission rates                            | FR-LED-006               | Ledger (M7)                                                                                     |
-| Reference-data admin UI                              | FR-ADM-006               | Reference seeders (M3)                                                                          |
-| Low-stock indicator (moved to §9, workspace part V5) | FR-INV-004               | Inventory (M3)                                                                                  |
-| Notification preferences                             | FR-NOT-005               | Order texts (R1-S, §9)                                                                          |
-| Additional gateways                                  | FR-PAY-005               | The provider port (M8)                                                                          |
+| Epic                                                                                  | FR IDs                   | Prerequisites                                                                                   |
+| ------------------------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------- |
+| Nepali UI                                                                             | — (01 §5.4; A-10)        | Catalogs since M0; a Bikram Sambat date library; counsel review of texts (R-23)                 |
+| Owner and staff MFA                                                                   | FR-IAM-008               | TOTP (M1)                                                                                       |
+| Owner closes a shop; ownership transfer                                               | FR-SHOP-008, FR-SHOP-009 | Admin `closeShop` (M2) with the preconditions of A2-101, decided 2026-09-30                     |
+| Curated collections                                                                   | FR-CAT-009               | [04a §7.15](04a-data-dictionary-tables.md#715-collections-and-collection_products-r2) completed |
+| Autocomplete and facet counts                                                         | FR-SRCH-006, FR-SRCH-008 | Listing read model (M3, M4)                                                                     |
+| Partial shipments                                                                     | FR-FUL-005               | Shipments (M6)                                                                                  |
+| Receipts and invoices                                                                 | FR-ORD-007               | OD-26; moves to M6 if DripNepal issues them (§7)                                                |
+| Disputes workflow                                                                     | FR-RET-004               | Support cases (M6)                                                                              |
+| Category commission rates                                                             | FR-LED-006               | Ledger (M7)                                                                                     |
+| Reference-data admin UI                                                               | FR-ADM-006               | Reference seeders (M3)                                                                          |
+| Low-stock indicator (moved to §9, workspace part V2a; the shop's own threshold in V5) | FR-INV-004               | Inventory (M3)                                                                                  |
+| Notification preferences                                                              | FR-NOT-005               | Order texts (R1-S, §9)                                                                          |
+| Additional gateways                                                                   | FR-PAY-005               | The provider port (M8)                                                                          |
 
 R3 epics start when the triggers of [01 §5.4](01-product-requirements.md#54-explicit-non-goals) fire. Courier integration left this list on 2026-11-05: OD-56 moved booking and tracking with one courier into M6, and choosing between couriers stays an R3 non-goal of 01 §5.4.
 
@@ -543,10 +543,10 @@ The full version adds, in this order:
 **The vendor workspace, in seven parts (V1 to V7).** The seller's first page says what was sold today, what needs attention and how much money is still due ([01 FR-SHOP-017](01-product-requirements.md#fr-shop-017-what-a-shop-sold-and-its-daily-workspace), proposed; decided 2026-12-24, [risks §2.3](risks-and-open-decisions.md#23-decision-log)). It adds nothing to the ledger, which stays deferred: a figure that needs it says "Unavailable".
 
 - **V1, the numbers** (S). One query for net sales, orders, units and the average order, by hour or day and by channel, with the rounding rule it needs. Tests: `T-ORD-008`, `T-ORD-117`. Built 2026-12-24.
-- **V2, Today** (L). The first page: the period, the figures against the period before, the chart, the work that waits, the newest orders, and the cash to collect and collected.
+- **V2, Today** (L), in two parts. **V2a** counts the work that waits and gives the orders and stock lists the filters each count opens, the low-stock flag of FR-INV-004 at its default among them. **V2b** is the first page: the period, the figures against the period before, the chart, the work that waits, the newest orders, and the cash to collect and collected.
 - **V3, orders** (M). Search, filters and sorting by what a seller looks for, and the order's page on a phone.
 - **V4, delivery** (L). The queue of parcels, and an order's comments between the shop's team and the courier.
-- **V5, stock** (M). The low-stock flag of FR-INV-004, and the variants that sell fastest.
+- **V5, stock** (M). The threshold a shop sets for the low-stock flag of FR-INV-004, and the variants that sell fastest.
 - **V6, reports** (L). Sales by day, week and month, by product and variant, with cancellations, returns and delivery outcomes; the CSV; and the settlement view.
 - **V7, the whole day** (M). Every flow on a phone and a desktop, with the cases of the product owner's prompt.
 
@@ -736,3 +736,4 @@ The full version adds, in this order:
 166. **Store part S4 split, and S4a built (2026-12-24).** §9: the server's half first, because the queue, the picture kinds and the owner-only name are reviewed on their own, and the screen then only shows them.
 167. **Store part S4b built (2026-12-24).** §9: the store parts S1 to S4 are complete. What is left before the vendor workspace is the check of the whole path in a browser: publish, copy the link, buy with the marketplace off, turn it on and off again, and another shop's owner refused.
 168. **The vendor workspace (2026-12-24, workspace part V1).** §9 gains its seven parts, by product-owner decision, and records V1 as built. FR-INV-004's flag moves from R2 to V5. The ledger does not move. When M7 (§5.7) records refunds, the units of a refund without a return join V1's calculation (AC-FR-SHOP-017-4).
+169. **V2 in two parts (2026-12-24).** §9: V2a, the counts of the waiting work with the list filters they open, comes before V2b, the page. The low-stock flag moves from V5 to V2a at its default of 2 units; V5 keeps the shop's own threshold.

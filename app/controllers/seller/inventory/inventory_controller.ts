@@ -59,6 +59,7 @@ export default class InventoryController {
         status: query.status ?? null,
         q: query.q ?? null,
         out_of_stock: query.outOfStock,
+        low_stock: query.lowStock,
         sort: query.sort,
         limit: query.list.limit,
       },
