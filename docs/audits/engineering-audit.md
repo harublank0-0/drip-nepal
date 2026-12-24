@@ -443,6 +443,7 @@ No P0 has been found. The one P1 is EA-25.
 - **Why it stays:** both halves are written rules: options are fixed by the first stock movement ([04a §7.8](../04a-data-dictionary-tables.md#78-product_option_axes)), and only a product that was live can be archived ([01 AC-FR-CAT-007-2](../01-product-requirements.md), [05 §6.10](../05-order-payment-and-inventory-lifecycles.md#610-product-and-shop-lifecycles-summary)). Only the message was put right: it told the seller to archive the draft.
 - **Decided 2026-12-24 by the product owner:** a draft can be archived too. `PRODUCT_MOVES` (`shared/ui/product_status.ts`) and `archiveProduct` take it, the message points to it again, and the dialog has its own words for a draft. **Tests:** `T-CAT-013`, `T-CAT-106`, `T-UI-044`. **Remaining risk:** its sizes still cannot be added; the seller makes the product again.
 - **Not taken:** Letting a product without options gain some after it was stocked would also save the typing, but changes a rule that protects stock and orders.
+- **Final review:** the editor's dialog changed its words while it closed on an archived draft. It keeps the status that it opened with, as the list does (`T-UI-042`).
 
 ### EA-56 The storefront pages in a browser
 
@@ -469,7 +470,7 @@ No P0 has been found. The one P1 is EA-25.
 - **Reproduction:** book a parcel whose phone number the courier refuses and leave the page: nothing says that it is not booked. Or let a parcel come back: its items stay off sale and the order stays open until somebody looks.
 - **Resolution:** two emails to the shop's owner and contact address, sent in the transaction of the change, once for a parcel. The return's email goes out only when the shop can confirm it.
 - **Tests:** `T-NOT-013`; nine planted faults, all caught.
-- **Remaining risk:** a courier that says a parcel is back and never closes it leaves the shipment as it was, and the shop is not asked. A booking whose unknown outcome staff settle as failed sends no email: no document asks for one, and staff are in touch with the shop then.
+- **Remaining risk:** a courier that says a parcel is back and never closes it leaves the shipment as it was, and the shop is not asked. The final review found one case left out: a booking whose unknown outcome staff settle as failed sent no email, though the row of 05 §6.3 asks for it. It does now (`resolveCourierBooking`).
 
 ### EA-59 The promise on the account's order page
 
@@ -613,6 +614,7 @@ As found:
 - **Root cause:** each compared with, or went back to, what the page had when the request left. The photo order is a hole in EA-74's own fix.
 - **Resolution:** each compares with what the form holds now, or with what was last saved. `createAddress` and `createPickupAddress` stay without an `Idempotency-Key`, and [06 §7.7](../06-api-design.md) now says why.
 - **Tests:** `T-UI-085`, `T-UI-086`, `T-UI-093`. Sixteen faults planted for EA-76 to EA-80, all caught. **Remaining risk:** the profile, address, messages and code screens were not tried in a browser.
+- **Final review:** the profile forgot its last save when an older save's read landed after it, so a consent withdrawn in that moment was not sent. It now waits for the read that follows its own save (`T-UI-086`).
 
 ### EA-81 What the last fixes left open
 
@@ -626,6 +628,7 @@ As found:
 - **Files:** `mfa_panel.tsx`, `checkout_screen.tsx`, `inertia/components/forms/location_map.tsx`.
 - **Resolution:** the code form waits once the code was right; an error for details that have changed is not shown; a drag or a tap ends the arrow's wait.
 - **Tests:** `T-UI-064`, `T-UI-085`, `T-UI-086`. Eleven faults planted for EA-81 and EA-82, all caught. **Remaining risk:** none of the three was tried in a browser.
+- **Final review:** "Continue again" stayed beside the next press's own field errors. Each press of "Continue" now clears the last reason first (`T-UI-086`).
 
 ### EA-83 A restored product that nobody changed
 
@@ -648,6 +651,7 @@ Open in §2: EA-68, the settings page, which go-live builds. What has not been r
 - **Small, found in pass 12 and left:** two parts of a product saved at the same moment, the second before the first has answered: the second asks, naming no change ([08 note 107](../08-ui-ux-and-design-system.md) describes that question); a part whose save arrived but whose answer was lost asks about the seller's own change when another part was saved in between; a product or stock list read again after a move can land under a filter chosen in the same moment. The seller tables that replace these lists should cancel the older request.
 - **Small, found in pass 13 and left:** a refused message of the seller's inbox is gone when the seller has opened another conversation meanwhile ([08 §3.1](../08-ui-ux-and-design-system.md) lets a draft go with its conversation).
 - **Small, found in pass 14 and left:** when a save works and the server then fails on the read that follows it, the page is replaced by the error page, and what was typed in another form of the same page is gone. The save itself is kept. About 60 reads do this, since Inertia does it by default; only the reads that nobody asked for are quiet (EA-81).
+- **Small, found in the final review and left:** a delivery that the courier's detail cannot confirm is asked about every 15 minutes, two reads each time, about 190 a day for one parcel (NCM documents 20,000 a day, [Verify-external VX-16]); `courier.poll_unanswered` is raised at every poll while the courier leaves a parcel out, and one account that fails makes the queue ask the others again; an arrow key on the map's pin, followed within half a second by "Use my current location" or a search result, wins over it. Ending the arrow's wait at every change of the pin would lose a real key press.
 - **Not built, and no milestone names it:** the draft that the product editor should keep when the session ends (08 §7.1, AC-J00-02; [12 notes 82 and 91](../12-roadmap-and-backlog.md)). Typed text is lost if the seller signs in again from that page.
 - **Scheduled, not a defect:** `lang="ne"` on Nepali titles and shop names is M4's ([08 §11.8](../08-ui-ux-and-design-system.md)), with its detection rule still an assumption.
 - **Answered:** CI runs `object_storage_s3.spec.ts`. `SENTRY_DSN` stays optional until its adapter is built ([09 §6.2](../09-code-structure-and-engineering-standards.md)).
@@ -676,10 +680,11 @@ Open in §2: EA-68, the settings page, which go-live builds. What has not been r
 | 13    | 2026-12-24 | 6,776 tests, 0 failed; everything else passes, the largest storefront page is 216 KB of 250 KB; the checkout and the courier settings tried in Chromium                                                                                                                                                                                                                                                               |
 | 14    | 2026-12-24 | 6,777 tests, 0 failed; everything else passes, the largest storefront page is 216 KB of 250 KB; nine storefront pages start without an error; the address steps tried in Chromium                                                                                                                                                                                                                                     |
 | 15    | 2026-12-24 | The three decisions (EA-55, EA-63, EA-71): 6,782 tests, 2 failed, both the list of `T-ORD-108`, which had no case for the two new CHECKs; the cases are added and its file passes. Nine faults planted: eight caught at once, the ninth after its test was tightened. Then EA-83: 6,782 tests, 1 failed, the source rule of `T-UI-092`, which named the old line; the rule is updated and the whole unit suite passes |
+| 16    | 2026-12-24 | EA-48: 6,786 tests, 0 failed; all static checks pass; five faults planted, all caught. Then the final review of `c1c8e56b` in two halves, server and pages: nothing above P3. Of its eight findings four are fixed, three are left with a reason (§3) and one was no defect (an answer holds at most 100 items already)                                                                                               |
 
 ## 5. Where it stands and how to resume
 
-**2026-12-24:** passes 13 and 14 found nothing above P3, so the loop has ended. No P0 was found; the one P1 (EA-25) is fixed. The product owner decided EA-48, EA-55, EA-63 and EA-71 the same day, and they are built; EA-68 is go-live's. The branch is not pushed: its pull request needs the review of [09 §11.5](../09-code-structure-and-engineering-standards.md#115-pull-request-template-and-review-checklist) on the final commit first. The fixes of pass 14 (EA-81, EA-82) are tested, but no later pass has read them.
+**2026-12-24:** passes 13 and 14 found nothing above P3, so the loop has ended. No P0 was found; the one P1 (EA-25) is fixed. The product owner decided EA-48, EA-55, EA-63 and EA-71 the same day, and they are built; EA-68 is go-live's. The final review of [09 §11.5](../09-code-structure-and-engineering-standards.md#115-pull-request-template-and-review-checklist) read the whole branch, the fixes of pass 14 included, and found nothing above P3 (§4, row 16). The branch goes to `main` by a pull request, which the product owner merges.
 
 1. Check out `harublank/engineering-audit` in a worktree with packages of its own (`pnpm install --frozen-lockfile`), with the local PostgreSQL and SeaweedFS running.
 2. Read §2 for what is open and §3 for what was left and why.
