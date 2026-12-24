@@ -1,6 +1,6 @@
 import db from '@adonisjs/lucid/services/db'
 import type { QueryClientContract } from '@adonisjs/lucid/types/database'
-import type { PurchaseChannel } from '#modules/orders/domain/purchase_channel'
+import { PURCHASE_CHANNELS } from '#modules/orders/domain/purchase_channel'
 import { SHOP_ORDER_STATUSES, type ShopOrderStatus } from '#modules/orders/domain/shop_order_status'
 import { toMinor } from '#modules/platform/money'
 import { mulDivHalfUp, type Minor } from '#modules/pricing/queries'
@@ -48,8 +48,12 @@ const IS_SOLD: Record<ShopOrderStatus, boolean> = {
 }
 const SOLD_STATUSES = SHOP_ORDER_STATUSES.filter((status) => IS_SOLD[status])
 
+// The same as a condition on `so`, for the orders list that a figure opens (06 §6.3 `sold`).
+export const SOLD_SQL = `so.status IN (${SOLD_STATUSES.map((status) => `'${status}'`).join(', ')})`
+
 // `unknown`: placed before the channel was recorded (01 AC-FR-SHOP-016-7).
-export type SalesChannel = PurchaseChannel | 'unknown'
+export const SALES_CHANNELS = [...PURCHASE_CHANNELS, 'unknown'] as const
+export type SalesChannel = (typeof SALES_CHANNELS)[number]
 
 // `from` and `before` are moments, for a period may end now; a whole day starts at Nepal's midnight.
 export type SalesFilters = {

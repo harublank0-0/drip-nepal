@@ -29,7 +29,8 @@ import {
  *   without the error's text.
  * - T-SEC-001 case (a): a shop the caller is not in, by its slug, is the 404
  *   page of an unknown slug, and so is a removed member's shop.
- * - T-SEC-036: the overview sends the shared props and `checklist`; the
+ * - T-SEC-036: the overview sends the shared props, `checklist` and the shop's day
+ *   (seller_today.spec.ts holds its parts by role); the
  *   shared `seller_shops` lists the caller's shops on every page and
  *   `current_shop` names the shop, the role and its permissions on seller
  *   pages only; no grievance contact reaches any prop.
@@ -253,12 +254,20 @@ test.group('T-SEC-001 (a) the seller pages answer 404 outside the caller’s sho
 })
 
 test.group('T-SEC-036 the seller overview props', () => {
-  test('T-SEC-036 the overview sends the shared props and the checklist, never the grievance contact', async ({
+  test('T-SEC-036 the overview sends the shared props, the checklist and the shop’s day, never the grievance contact', async ({
     assert,
   }) => {
     const shop = await createOwnerShop({ name: 'Props Pasal' })
     const props = await pageProps(await signIn(shop.ownerId), `/seller/${shop.slug}`)
-    assert.sameMembers(Object.keys(props), [...SHARED_PROPS, 'checklist'])
+    assert.sameMembers(Object.keys(props), [
+      ...SHARED_PROPS,
+      'checklist',
+      'day',
+      'sales',
+      'cash',
+      'work',
+      'recent_orders',
+    ])
     assert.deepEqual(props.current_shop, {
       slug: shop.slug,
       name: 'Props Pasal',

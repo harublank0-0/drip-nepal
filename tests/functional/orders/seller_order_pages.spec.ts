@@ -114,6 +114,8 @@ test.group('T-ORD-016 the seller order pages', (group) => {
       late: null,
       parcel: null,
       cod_missing: false,
+      sold: false,
+      channel: null,
       q: null,
       sort: 'created_desc',
       limit: 25,
@@ -149,15 +151,22 @@ test.group('T-ORD-016 the seller order pages', (group) => {
       late: false,
       parcel: null,
       cod_missing: false,
+      sold: false,
+      channel: null,
       q: null,
       sort: 'due_asc',
       limit: 2,
     })
-    // The page shows a filter in use by these two, so they must come back as they were asked.
-    const work = await visit(owner, `${listPage(shop.slug)}?parcel=to_pack&cod_missing=true`)
+    // The page shows a filter in use by these, so they must come back as they were asked.
+    const work = await visit(
+      owner,
+      `${listPage(shop.slug)}?parcel=to_pack&cod_missing=true&sold=true&channel=storefront`
+    )
     const asked = work.page.props.filters as Record<string, unknown>
     assert.equal(asked.parcel, 'to_pack')
     assert.isTrue(asked.cod_missing)
+    assert.isTrue(asked.sold)
+    assert.equal(asked.channel, 'storefront')
 
     // The API's cursor opens the page's next page, and the other way round.
     const cursor = encodeURIComponent(String(api.body.meta.next_cursor))

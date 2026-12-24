@@ -15,6 +15,7 @@ import { missingCodStep, type CodMissingStep } from '#modules/orders/domain/cod_
 import { UNFINISHED_COURIER_STATUSES } from '#modules/orders/domain/shipment_machine'
 import type { ParcelStep } from '#modules/orders/domain/parcel_step'
 import type { ShopOrderStatus } from '#modules/orders/domain/shop_order_status'
+import { SOLD_SQL, type SalesChannel } from '#modules/orders/internal/shop_sales'
 import { COD_MISSING_SQL, PARCEL_SQL } from '#modules/orders/internal/shop_work'
 import { phoneBlindIndex } from '#modules/platform/crypto/blind_index'
 import {
@@ -73,6 +74,7 @@ export {
 // What a shop sold: the one calculation of the dashboard, the reports and their CSV (vendor
 // workspace part V1).
 export {
+  SALES_CHANNELS,
   shopSales,
   type SalesBucket,
   type SalesChannel,
@@ -82,6 +84,7 @@ export {
 
 // The work that waits for a shop, each kind counted as the orders list filters it (part V2).
 export { shopWork, type ShopWork, type ShopWorkKind } from '#modules/orders/internal/shop_work'
+export { shopCash, type ShopCash } from '#modules/orders/internal/shop_cash'
 
 // The values of `shop_orders.status`, the `status` filter of `listShopOrders` (06 §6.3).
 export { SHOP_ORDER_STATUSES } from '#modules/orders/domain/shop_order_status'
@@ -507,7 +510,7 @@ async function linesOf(client: Reader, column: 'order_id' | 'shop_order_id', id:
   return rows
 }
 
-// Each line's small photo (`linePhoto`), in the order of `rows`; the order pages only.
+// Each line's small photo (`linePhoto`), in the order of `rows`; the order pages and lists.
 async function photosOf(
   client: Reader,
   rows: { variant_id: string; image_url_snapshot: string | null }[]
@@ -1563,6 +1566,10 @@ const LATE_COLUMN_SQL = `${LATE_SQL} AS late`
 const NOT_LATE_SQL = `NOT ${LATE_SQL}`
 const DELIVERED_COLUMN_SQL = `${DELIVERED_SQL} AS has_delivered_shipment`
 
+// The channel is the order's, bought in one (05 §2); a condition on `so`, as the counts need it.
+const channelSql = (is: 'IS NULL' | '= ?') =>
+  `EXISTS (SELECT 1 FROM orders AS co WHERE co.id = so.order_id AND co.purchase_channel ${is})`
+
 const CREATED = sortedTime('so.created_at', 'so.id')
 const TOTAL = sortedColumn('so.total_minor', 'so.id', 'bigint', 'so.total_minor::text')
 const DUE = sortedTime('so.acceptance_due_at', 'so.id')
@@ -1591,6 +1598,8 @@ export type ShopOrderListItem = {
   acceptanceDueAt: Date
   late: boolean
   itemCount: number
+  // The order's first line, by which the shop knows it at a glance.
+  leadItem: { title: string; variantLabel: string; photo: LinePhoto }
   totalMinor: number
   payment: { method: string; status: string }
   shipmentStatus: string | null
@@ -1606,6 +1615,9 @@ export type ShopOrderTableFilters = {
   late?: boolean
   parcel?: ParcelStep
   codMissing?: boolean
+  // The orders that count as a sale (`shopSales`), and those of one channel.
+  sold?: boolean
+  channel?: SalesChannel
   now: Date
 }
 
@@ -1632,6 +1644,9 @@ function shopOrderConditions(filters: ShopOrderTableFilters) {
   if (filters.late !== undefined) add(filters.late ? LATE_SQL : NOT_LATE_SQL, filters.now)
   if (filters.parcel) conditions.push(PARCEL_SQL[filters.parcel])
   if (filters.codMissing) conditions.push(COD_MISSING_SQL)
+  if (filters.sold) conditions.push(SOLD_SQL)
+  if (filters.channel === 'unknown') conditions.push(channelSql('IS NULL'))
+  else if (filters.channel) add(channelSql('= ?'), filters.channel)
   return { sql: conditions.join(' AND '), bindings }
 }
 
@@ -1695,7 +1710,16 @@ async function shopOrderRows(
   return inListOrder(query, SHOP_ORDER_SORTED[filters.sort], seek, limit)
 }
 
-// Each row with what other tables hold for it: the live shipment, the payment and the units.
+type LeadRow = {
+  shop_order_id: string
+  product_title_snapshot: string
+  variant_label_snapshot: string
+  variant_id: string
+  image_url_snapshot: string | null
+}
+
+// Each row with what other tables hold for it: the live shipment, the payment, the units and the
+// first line with its photo.
 async function shopOrderItems(
   client: Reader,
   page: readonly ShopOrderRow[]
@@ -1732,9 +1756,38 @@ async function shopOrderItems(
           .select('shop_order_id')
           .select(db.raw('sum(quantity)::int AS units'))
 
+  const leads: LeadRow[] =
+    ids.length === 0
+      ? []
+      : await client
+          .from('order_items')
+          .whereIn('shop_order_id', ids)
+          .distinctOn('shop_order_id')
+          .orderBy([{ column: 'shop_order_id' }, { column: 'created_at' }, { column: 'id' }])
+          .select(
+            'shop_order_id',
+            'product_title_snapshot',
+            'variant_label_snapshot',
+            'variant_id',
+            'image_url_snapshot'
+          )
+  const photos = await photosOf(client, leads)
+  const leadItem = new Map(
+    leads.map((lead, index) => [
+      lead.shop_order_id,
+      {
+        title: lead.product_title_snapshot,
+        variantLabel: lead.variant_label_snapshot,
+        photo: photos[index],
+      },
+    ])
+  )
+
   return page.map((row) => {
     const payment = payments.find((entry) => entry.shop_order_id === row.id)
     if (!payment) throw new InvariantViolation(`shop order ${row.number} has no payment`)
+    const lead = leadItem.get(row.id)
+    if (!lead) throw new InvariantViolation(`shop order ${row.number} has no line`)
     return {
       number: row.number,
       orderNumber: row.order_number,
@@ -1743,6 +1796,7 @@ async function shopOrderItems(
       acceptanceDueAt: row.acceptance_due_at,
       late: row.late,
       itemCount: units.find((entry) => entry.shop_order_id === row.id)?.units ?? 0,
+      leadItem: lead,
       totalMinor: Number(row.total_minor),
       payment: { method: payment.method, status: payment.status },
       shipmentStatus: shipmentStatus.get(row.id) ?? null,

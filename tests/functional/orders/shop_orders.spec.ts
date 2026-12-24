@@ -231,6 +231,8 @@ test.group('T-ORD-016 listShopOrders', (group) => {
       acceptance_due_at: new Date(row.acceptance_due_at).toISOString(),
       late: false,
       item_count: 2,
+      // The first line, by the names it was bought under.
+      lead_item: { title: 'Kurta suruwal', variant_label: '', photo: null },
       total: npr(110000),
       payment: { method: 'cod', status: 'awaiting_collection' },
       shipment_status: null,

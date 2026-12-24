@@ -5377,8 +5377,9 @@ paths:
         `to` before `from` or a year before 2000 being refused; `late`, the flag of 05 §6.1, a
         condition of the query, so the cursor pages through the filtered rows; `parcel`, what is left
         to do with an accepted order's live shipment (06 §6.3 maps it to the statuses of 05 §6.3);
-        `cod_missing`, the accepted orders whose COD outcome is not recorded; `q`, the start of the
-        order's number, in any case and with or without `DN-` (never the customer's name or phone,
+        `cod_missing`, the accepted orders whose COD outcome is not recorded; `sold`, the orders that
+        count as a sale (01 AC-FR-SHOP-017-2); `channel`, where the order was bought; `q`, the start
+        of the order's number, in any case and with or without `DN-` (never the customer's name or phone,
         which the list hides, 07 §5.2 rule 1). Sorts: `created_desc`, newest first by `(created_at,
         id)` on `shop_orders_seller_list_idx` (with `status`) or `shop_orders_seller_all_idx`, and
         `created_asc`; `total_desc` and `total_asc` by `(total_minor, id)`; `due_asc`, soonest
@@ -5391,10 +5392,11 @@ paths:
         without `status=awaiting_acceptance` or a cursor made for another sort or other filters is 400
         `INVALID_QUERY_PARAMETER`. Each row carries `recipient_masked` (the name's initial, the
         district and the phone's last four digits) and never `recipient`, for every role, so the
-        list cannot hand out contact (07 §5.2 rule 1); `item_count` is the units ordered;
+        list cannot hand out contact (07 §5.2 rule 1); `item_count` is the units ordered; `lead_item`
+        is the order's first line, by which the shop knows it;
         `shipment_status` is the live shipment's (null before acceptance). The page
         `/seller/{shopSlug}/orders` reads the same query and transformer. No side effects. Charged
-        to `api_user` (06 §9.1). T-ORD-016, T-ORD-116, T-ORD-118, T-SEC-033, T-SEC-001, T-API-003, T-API-016.
+        to `api_user` (06 §9.1). T-ORD-016, T-ORD-116, T-ORD-118, T-ORD-119, T-SEC-033, T-SEC-001, T-API-003, T-API-016.
         Release R1·M6, built in R1-S part 6a; the search, the sorts by header, the page before and
         the counts since the seller's data table (2026-12-24).
       x-release: R1·M6
@@ -5440,6 +5442,20 @@ paths:
             the cash, or, on the shop's own delivery, cash collected without the delivery. It takes
             only `true`.
           schema: { type: boolean, enum: [true] }
+        - name: sold
+          in: query
+          required: false
+          description: |
+            Only the orders that count as a sale, neither cancelled nor rejected: those the seller's
+            figures add up. It takes only `true`.
+          schema: { type: boolean, enum: [true] }
+        - name: channel
+          in: query
+          required: false
+          description: |
+            Where the order was bought: the store's own link, the marketplace, or `unknown` for one
+            from before that was recorded.
+          schema: { type: string, enum: [storefront, marketplace, unknown] }
         - name: q
           in: query
           required: false
@@ -14631,6 +14647,7 @@ components:
           acceptance_due_at,
           late,
           item_count,
+          lead_item,
           total,
           payment,
           shipment_status,
@@ -14644,6 +14661,24 @@ components:
         acceptance_due_at: { $ref: '#/components/schemas/Timestamp' }
         late: { type: boolean, description: The flag of 05 §6.1; never a state. }
         item_count: { type: integer, minimum: 1, description: The units ordered. }
+        lead_item:
+          type: object
+          description: The order's first line, as it was bought; its photo as in `ShopOrder`.
+          additionalProperties: false
+          required: [title, variant_label, photo]
+          properties:
+            title: { type: string }
+            variant_label: { type: string }
+            photo:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [src, srcset]
+                  properties:
+                    src: { type: string }
+                    srcset:
+                      { type: string, description: Empty when only the kept address is known. }
+                - type: 'null'
         total: { $ref: '#/components/schemas/Money' }
         payment:
           type: object
@@ -17910,3 +17945,5 @@ components:
 #     that the parameter comes with the vendor workspace. It stays unknown (400) until then.
 # 119. The filters behind the work list (2026-12-24, workspace part V2a; 06 note 146): `listShopOrders`
 #     takes `parcel` and `cod_missing`, and `listInventory` takes `low_stock`. No schema changed.
+# 120. What the seller's figures open (2026-12-24, workspace part V2b; 06 note 147): `listShopOrders`
+#     takes `sold` and `channel`, and `ShopOrderListItem` gains `lead_item`.

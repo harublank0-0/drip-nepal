@@ -41,6 +41,8 @@ const ALL: ShopOrderTableState = {
   late: null,
   parcel: null,
   cod_missing: false,
+  sold: false,
+  channel: null,
   q: null,
   sort: 'created_desc',
   limit: 25,
@@ -67,11 +69,13 @@ test.group('T-UI-006 the address is the state of the orders table', () => {
         late: false,
         parcel: 'to_pack',
         cod_missing: true,
+        sold: true,
+        channel: 'storefront',
         q: 'DN-7Q',
         sort: 'total_asc',
         limit: 50,
       }),
-      '/orders?status=accepted&q=DN-7Q&late=false&parcel=to_pack&cod_missing=true&from=2026-12-01&to=2026-12-24&sort=total_asc&limit=50'
+      '/orders?status=accepted&q=DN-7Q&late=false&parcel=to_pack&cod_missing=true&sold=true&channel=storefront&from=2026-12-01&to=2026-12-24&sort=total_asc&limit=50'
     )
     assert.equal(address({ ...ALL, q: 'a&b=c' }), '/orders?q=a%26b%3Dc')
   })
@@ -95,6 +99,8 @@ test.group('T-UI-006 the address is the state of the orders table', () => {
       late: true,
       parcel: 'delivery_failed',
       cod_missing: true,
+      sold: true,
+      channel: 'unknown',
       q: 'DN-7Q',
       sort: 'total_asc',
       limit: 100,
@@ -109,6 +115,8 @@ test.group('T-UI-006 the address is the state of the orders table', () => {
       { late: false },
       { parcel: 'to_pack' as const },
       { cod_missing: true },
+      { sold: true },
+      { channel: 'marketplace' as const },
       { q: 'DN' },
     ]) {
       assert.isTrue(hasOrderFilters({ ...ALL, ...one }), JSON.stringify(one))
@@ -344,6 +352,17 @@ test.group('T-UI-095 the date filter', () => {
       from: 'incomplete',
       to: null,
     })
+  })
+
+  test('T-UI-095 a period needs both its days, none to come, and has a longest', ({ assert }) => {
+    const limits = { last: '2026-12-24', maxDays: 92 }
+    const said = (from: string, to: string) => dayRangeProblems({ from, to }, whole, limits)
+    assert.deepEqual(said('2026-09-24', '2026-12-24'), { from: null, to: null })
+    assert.deepEqual(said('2026-09-23', '2026-12-24'), { from: 'too_long', to: null })
+    assert.deepEqual(said('', '2026-12-24'), { from: 'missing', to: null })
+    assert.deepEqual(said('2026-12-24', ''), { from: null, to: 'missing' })
+    assert.deepEqual(said('2026-12-24', '2026-12-25'), { from: null, to: 'not_yet' })
+    assert.deepEqual(said('2026-12-24', '2026-12-23'), { from: null, to: 'before_from' })
   })
 
   test('T-UI-095 a day is written as the times are, whatever the zone', ({ assert }) => {

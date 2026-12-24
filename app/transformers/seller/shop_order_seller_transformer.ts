@@ -133,6 +133,11 @@ export function shopOrderListItemJson(item: ShopOrderListItem, options: MaskOpti
     acceptance_due_at: item.acceptanceDueAt.toISOString(),
     late: item.late,
     item_count: item.itemCount,
+    lead_item: {
+      title: item.leadItem.title,
+      variant_label: item.leadItem.variantLabel,
+      photo: item.leadItem.photo,
+    },
     total: money(item.totalMinor, 'NPR'),
     payment: { method: item.payment.method, status: item.payment.status },
     shipment_status: item.shipmentStatus,

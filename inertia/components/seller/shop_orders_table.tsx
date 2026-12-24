@@ -55,6 +55,11 @@ export type ShopOrderListItem = {
   acceptance_due_at: string
   late: boolean
   item_count: number
+  lead_item: {
+    title: string
+    variant_label: string
+    photo: { src: string; srcset: string } | null
+  }
   total: Money
   payment: { method: string; status: string }
   shipment_status: string | null

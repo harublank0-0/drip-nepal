@@ -40,6 +40,7 @@ import { TableFooter, type TableMeta } from '~/components/seller/data_table/tabl
 import { TableSearch } from '~/components/seller/data_table/table_search'
 import { TableTabs, type CappedCount } from '~/components/seller/data_table/table_tabs'
 import { useRowAccept } from '~/components/seller/shop_order_actions'
+import { CHANNEL_LABEL } from '~/components/seller/today/day_text'
 import {
   HIDEABLE_ORDER_COLUMNS,
   hideableOrderColumns,
@@ -183,6 +184,21 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
           remove: () => changeAndLeave((state) => ({ ...state, cod_missing: false })),
         }
       : null,
+    // These two have no control here: the figures of the first page open the list with them.
+    filters.sold
+      ? {
+          key: 'sold',
+          label: t('seller.orders.filter_sold'),
+          remove: () => changeAndLeave((state) => ({ ...state, sold: false })),
+        }
+      : null,
+    filters.channel === null
+      ? null
+      : {
+          key: 'channel',
+          label: t(CHANNEL_LABEL[filters.channel]),
+          remove: () => changeAndLeave((state) => ({ ...state, channel: null })),
+        },
     dates === null
       ? null
       : {
