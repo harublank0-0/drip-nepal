@@ -4,14 +4,14 @@ import {
   retryAsIs,
   type BookingFailureLine,
 } from '@shared/ui/courier_booking_failure'
-import type { CourierAction } from '@shared/ui/shop_order_actions'
+import type { CourierAction, MainOrderAction } from '@shared/ui/shop_order_actions'
 import { t } from '~/lib/i18n'
-import { Button } from '~/components/ui/button'
 import {
   CancelBookingDialog,
   CourierBookingDialog,
 } from '~/components/seller/courier_booking_dialog'
 import { CourierAnswerDialog } from '~/components/seller/courier_answer_dialog'
+import { OrderActionButton } from '~/components/seller/order_action_button'
 
 /*
  * The courier lines and buttons of the order page's Shipment section (docs/08 §2.5 orders
@@ -117,8 +117,6 @@ export function CourierShipmentNote({
   )
 }
 
-const ACTION_BUTTON = 'h-11 text-base md:h-9 md:text-sm'
-
 const BUTTON_LABEL: Record<CourierAction, Parameters<typeof t>[0]> = {
   book_courier: 'seller.order.booking.open',
   cancel_booking: 'seller.order.cancel_booking.open',
@@ -130,6 +128,7 @@ export function CourierShipmentActions({
   shopSlug,
   number,
   actions,
+  main,
   failed,
   customersRequest,
   codAmountMinor,
@@ -138,6 +137,8 @@ export function CourierShipmentActions({
   shopSlug: string
   number: string
   actions: readonly CourierAction[]
+  // The page's one main action, which may be one of these.
+  main: MainOrderAction | null
   // The live shipment is `booking_failed`, for the cancel dialog's consequence.
   failed: boolean
   // The waiting cancellation is the customer's, for the answer dialogs' consequences.
@@ -176,17 +177,15 @@ export function CourierShipmentActions({
   return (
     <>
       {actions.length > 0 && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 empty:hidden">
           {actions.map((action) => (
-            <Button
+            <OrderActionButton
               key={action}
-              type="button"
-              variant={action === 'book_courier' ? 'default' : 'outline'}
-              className={ACTION_BUTTON}
-              onClick={(event) => show(action, event.currentTarget)}
+              main={action === main}
+              onPress={(button) => show(action, button)}
             >
               {t(BUTTON_LABEL[action])}
-            </Button>
+            </OrderActionButton>
           ))}
         </div>
       )}

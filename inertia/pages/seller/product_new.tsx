@@ -1,8 +1,9 @@
 import { Head } from '@inertiajs/react'
-import { Link } from '@adonisjs/inertia/react'
 import type { AttributeOption, BrandOption, CategoryOption } from '@shared/ui/product_details'
 import type { InertiaProps } from '~/types'
+import { urlFor } from '~/client'
 import { t } from '~/lib/i18n'
+import { BackToList } from '~/components/seller/data_table/back_to_list'
 import { ProductDetailsForm } from '~/components/seller/product_details_form'
 
 /*
@@ -33,13 +34,9 @@ export default function SellerProductNew({
     <>
       <Head title={t('seller.product_new.page_title', { name: current.name })} />
       <div className="max-w-2xl space-y-6">
-        <Link
-          route="seller.products"
-          routeParams={{ shopSlug: current.slug }}
-          className="text-link underline text-sm underline-offset-4"
-        >
+        <BackToList path={urlFor('seller.products', { shopSlug: current.slug })}>
           {t('seller.product.back')}
-        </Link>
+        </BackToList>
         <header className="space-y-2">
           <h1
             tabIndex={-1}

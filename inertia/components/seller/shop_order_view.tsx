@@ -1,24 +1,32 @@
-import { MapPinIcon } from 'lucide-react'
+import { MapPinIcon, PhoneIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Link } from '@adonisjs/inertia/react'
 import { mapsUrl, type LocationPin } from '@shared/location/pin'
 import { formatDateTime } from '@shared/format/date'
 import { formatWorkspaceNPR } from '@shared/format/money'
+import type { OrderEventSource } from '@shared/orders/event_source'
+import { orderNextStep, type OrderNextStep } from '@shared/ui/order_next_step'
 import {
   codOutcomes,
   courierActions,
   fulfillmentActions,
+  mainOrderAction,
   offersPhoneConfirmation,
   shopOrderActions,
   shownShipmentStatus,
   type CourierAction,
   type CourierSettingsView,
   type FulfillmentAction,
+  type MainOrderAction,
   type ShopOrderAction,
 } from '@shared/ui/shop_order_actions'
+import { urlFor } from '~/client'
 import { t } from '~/lib/i18n'
+import { BackToList } from '~/components/seller/data_table/back_to_list'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table'
 import { StatusBadge } from '~/components/common/status_badge'
+import { LinePhoto } from '~/components/seller/line_photo'
+import { NEXT_STEP_LABEL } from '~/components/seller/next_step_label'
+import { OrderActionBar } from '~/components/seller/order_action_button'
 import { OrderActionButtons, type OrderOutcome } from '~/components/seller/shop_order_actions'
 import {
   CourierShipmentActions,
@@ -58,10 +66,14 @@ import {
  *   acceptance, and the customer check of OD-57 (`verification.status`; "Confirmed by
  *   phone" with its time once the shop recorded it), with, for a guest order still
  *   `pending` that is open and a caller who may process orders, the reminder to call
- *   before booking a courier; then the
- *   buttons "Accept order", "Record phone confirmation" and "Reject order" for the
+ *   before booking a courier, with the number to call; what comes next (`orderNextStep`);
+ *   then the buttons "Accept order", "Record phone confirmation" and "Reject order" for the
  *   actions the order offers.
- * - The lines (title, label, SKU, quantity, how many the shop rejected, unit price,
+ * - The page's one main action (`mainOrderAction`), whichever part it belongs to, is the
+ *   filled button, and on a phone stands in a bar at the bottom (order_action_button.tsx).
+ * - Where the page is wide, who the parcel goes to and the customer's note stand beside the
+ *   rest; elsewhere they come between the lines and the shipment.
+ * - The lines (photo, title, label, SKU, quantity, how many the shop rejected, unit price,
  *   line total), then the shipping fee, the total and, while the COD payment waits
  *   for collection and the shop order is not cancelled or rejected, the cash to
  *   collect.
@@ -82,7 +94,8 @@ import {
  *   the masked form and one sentence why: the role, for a member who never sees
  *   contact (`viewer`), else the window of 07 §5.2.
  * - The timeline of this shop order's own events (none of the order's), oldest
- *   first, each event as a line and a time.
+ *   first, each event as a line, a time and who recorded it: a step the courier reported
+ *   is told from one the shop entered.
  */
 type Money = { amount_minor: number; currency: string }
 
@@ -104,6 +117,7 @@ export type SellerShopOrder = {
     shipped_quantity: number | null
     unit_price: Money
     line_total: Money
+    photo: { src: string; srcset: string } | null
   }[]
   shipping_fee: Money
   total: Money
@@ -125,7 +139,7 @@ export type SellerShopOrder = {
     cancellation_recordable: boolean
     booking_failure: { code: string | null; fields: string[] } | null
   } | null
-  timeline: { type: string; at: string }[]
+  timeline: { type: string; at: string; by: OrderEventSource }[]
   verification: {
     status: string
     method: string | null
@@ -176,6 +190,16 @@ const EVENT_LABEL: Record<string, Parameters<typeof t>[0]> = {
   'payment.cod_not_collected': 'seller.order.event.payment_cod_not_collected',
 }
 
+const EVENT_BY: Record<OrderEventSource, Parameters<typeof t>[0]> = {
+  customer: 'seller.order.event_by.customer',
+  shop: 'seller.order.event_by.shop',
+  courier: 'seller.order.event_by.courier',
+  dripnepal: 'seller.order.event_by.dripnepal',
+}
+
+// What the status and the parcel's badge already say is no step of the seller's.
+const NO_STEP: ReadonlySet<OrderNextStep> = new Set(['on_the_way', 'returning'])
+
 const eventLabel = (type: string) =>
   t(Object.hasOwn(EVENT_LABEL, type) ? EVENT_LABEL[type] : 'seller.order.event.other')
 
@@ -195,6 +219,11 @@ function Section({ id, heading, children }: { id: string; heading: string; child
       {children}
     </section>
   )
+}
+
+function Rejected({ count }: { count: number }) {
+  if (count === 0) return null
+  return <p className="text-muted-foreground text-xs">{t('seller.order.rejected', { count })}</p>
 }
 
 function Items({ order }: { order: SellerShopOrder }) {
@@ -218,7 +247,7 @@ function Items({ order }: { order: SellerShopOrder }) {
               <TableHead scope="col" className="hidden sm:table-cell">
                 {t('seller.order.column.sku')}
               </TableHead>
-              <TableHead scope="col" className="text-end">
+              <TableHead scope="col" className="hidden text-end sm:table-cell">
                 {t('seller.order.column.quantity')}
               </TableHead>
               <TableHead scope="col" className="hidden text-end sm:table-cell">
@@ -233,29 +262,37 @@ function Items({ order }: { order: SellerShopOrder }) {
             {order.items.map((item) => (
               // A SKU is unique within the shop and a shop order has one line per variant.
               <TableRow key={item.sku}>
-                <TableCell className="max-w-72 whitespace-normal">
-                  <p className="font-medium break-words">{item.title}</p>
-                  {item.variant_label !== '' && (
-                    <p className="text-muted-foreground break-words">{item.variant_label}</p>
-                  )}
-                  {/* On phones the SKU and unit price columns are hidden; they show here. */}
-                  <p className="text-muted-foreground break-words sm:hidden">
-                    {t('seller.order.item_meta', {
-                      sku: item.sku,
-                      price: formatWorkspaceNPR(item.unit_price.amount_minor),
-                    })}
-                  </p>
+                <TableCell className="max-w-80 whitespace-normal">
+                  <div className="flex gap-3">
+                    <LinePhoto photo={item.photo} className="w-12" />
+                    <div className="min-w-0">
+                      <p className="font-medium break-words">{item.title}</p>
+                      {item.variant_label !== '' && (
+                        <p className="text-muted-foreground break-words">{item.variant_label}</p>
+                      )}
+                      {/* On phones the SKU, quantity and unit price have no column; they show here. */}
+                      <div className="sm:hidden">
+                        <p className="tabular-nums">
+                          {t('seller.order.item_units', {
+                            count: item.quantity,
+                            price: formatWorkspaceNPR(item.unit_price.amount_minor),
+                          })}
+                        </p>
+                        <Rejected count={item.rejected_quantity} />
+                        <p className="text-muted-foreground text-xs break-words">
+                          {t('seller.order.item_sku', { sku: item.sku })}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
                 </TableCell>
-                <TableCell className="hidden break-all whitespace-normal sm:table-cell">
-                  {item.sku}
+                <TableCell className="hidden whitespace-normal sm:table-cell">
+                  {/* One line for a SKU of the usual length; only a longer one breaks. */}
+                  <p className="w-max max-w-40 break-words">{item.sku}</p>
                 </TableCell>
-                <TableCell className="text-end tabular-nums">
+                <TableCell className="hidden text-end tabular-nums sm:table-cell">
                   <p>{item.quantity}</p>
-                  {item.rejected_quantity > 0 && (
-                    <p className="text-muted-foreground text-xs">
-                      {t('seller.order.rejected', { count: item.rejected_quantity })}
-                    </p>
-                  )}
+                  <Rejected count={item.rejected_quantity} />
                 </TableCell>
                 <TableCell className="hidden text-end tabular-nums sm:table-cell">
                   {formatWorkspaceNPR(item.unit_price.amount_minor)}
@@ -297,11 +334,14 @@ function Items({ order }: { order: SellerShopOrder }) {
 function Shipment({
   shipment,
   orderStatus,
+  main,
   courier,
   fulfillment,
 }: {
   shipment: SellerShopOrder['shipment']
   orderStatus: string
+  // The page's one main action, which may be one of this section's.
+  main: MainOrderAction | null
   // The shop's own steps (R1-S part 6d-i); null for a member who may not process orders.
   fulfillment: {
     shopSlug: string
@@ -309,7 +349,6 @@ function Shipment({
     actions: FulfillmentAction[]
     lines: ParcelLine[]
     cash: CashView | null
-    outlined: boolean
     onDone: (outcome: FulfillmentOutcome) => void
   } | null
   // The courier lines and actions (R1-S part 6c-ii); null for a member who may not book.
@@ -338,6 +377,7 @@ function Shipment({
           shopSlug={courier.shopSlug}
           number={courier.number}
           actions={courier.actions}
+          main={main}
           failed={shipment?.status === 'booking_failed'}
           // Kept from the page as it was: an answer ends the request the dialog describes.
           customersRequest={shipment?.cancel_requested_by === 'shop_order'}
@@ -358,7 +398,7 @@ function Shipment({
           }}
           lines={fulfillment.lines}
           cash={fulfillment.cash}
-          outlined={fulfillment.outlined}
+          main={main}
           onDone={fulfillment.onDone}
         />
       )}
@@ -428,6 +468,19 @@ function Shipment({
   )
 }
 
+// The customer's number as a link that starts the call on a phone.
+function CallLink({ phone }: { phone: string }) {
+  return (
+    <a
+      href={`tel:${phone}`}
+      className="text-link inline-flex min-h-11 items-center gap-1 self-start text-sm underline underline-offset-4 md:min-h-8"
+    >
+      <PhoneIcon aria-hidden="true" className="size-4" />
+      {t('seller.order.call', { phone })}
+    </a>
+  )
+}
+
 function Recipient({ order, roleMasked }: { order: SellerShopOrder; roleMasked: boolean }) {
   const recipient = order.recipient
   return (
@@ -442,7 +495,7 @@ function Recipient({ order, roleMasked }: { order: SellerShopOrder; roleMasked: 
       ) : (
         <address className="flex flex-col text-sm not-italic">
           <span className="font-medium break-words">{recipient.name}</span>
-          <span>{t('seller.order.phone', { phone: recipient.phone })}</span>
+          <CallLink phone={recipient.phone} />
           <span className="break-words">{recipient.address.area_tole}</span>
           {recipient.address.street_landmark !== null && (
             <span className="break-words">{recipient.address.street_landmark}</span>
@@ -492,9 +545,11 @@ function Timeline({ events }: { events: SellerShopOrder['timeline'] }) {
           // Events have no ID of their own here; the timeline is oldest first and never reorders.
           <li key={`${index}-${event.type}-${event.at}`} className="flex flex-col text-sm">
             <span>{eventLabel(event.type)}</span>
-            <time dateTime={event.at} className="text-muted-foreground">
-              {formatDateTime(event.at)}
-            </time>
+            <span className="text-muted-foreground">
+              <time dateTime={event.at}>{formatDateTime(event.at)}</time>
+              {t('seller.orders.separator')}
+              {t(EVENT_BY[event.by])}
+            </span>
           </li>
         ))}
       </ol>
@@ -570,107 +625,133 @@ export function ShopOrderView({
     },
     canProcess
   )
+  const outcomes = codOutcomes(
+    {
+      status: order.status,
+      shipmentStatus: order.shipment?.status ?? null,
+      paymentMethod: order.payment.method,
+      paymentStatus: order.payment.status,
+    },
+    canProcess
+  )
+  const main = mainOrderAction([...actions, ...courierOffered, ...steps], {
+    outcomes,
+    delivered: order.shipment?.status === 'delivered',
+  })
+  const next = orderNextStep({
+    status: order.status,
+    shipment_status: order.shipment?.status ?? null,
+    payment: order.payment,
+  })
+  // An accepted guest order waits for the call, which its own line asks for.
+  const nextShown =
+    canProcess && next !== null && !NO_STEP.has(next) && !(needsCall && next !== 'confirm')
   return (
-    <div className="max-w-4xl space-y-6">
-      <div className="space-y-4">
-        <Link
-          route="seller.orders"
-          routeParams={{ shopSlug }}
-          className="text-link underline text-sm underline-offset-4"
-        >
-          {t('seller.order.back')}
-        </Link>
-        <header className="space-y-2">
-          <h1
-            tabIndex={-1}
-            className="font-heading text-2xl font-semibold tracking-tight break-words outline-none md:text-3xl"
-          >
-            {t('seller.order.heading', { number: order.number })}
-          </h1>
-          <p className="text-muted-foreground text-sm">
-            {t('seller.order.part_of', {
-              number: order.order_number,
-              time: formatDateTime(order.placed_at),
-            })}
-          </p>
-          <p className="flex flex-wrap items-center gap-2 text-sm">
-            <StatusBadge entity="shop_order" state={order.status} />
-            {order.late && <LateChip />}
-            {order.status === 'awaiting_acceptance' && (
-              <span>
-                {t('seller.order.accept_by', { time: formatDateTime(order.acceptance_due_at) })}
-              </span>
+    <OrderActionBar shown={main !== null}>
+      <div className="@container/order max-w-6xl space-y-6">
+        <div className="space-y-4">
+          <BackToList path={urlFor('seller.orders', { shopSlug })}>
+            {t('seller.order.back')}
+          </BackToList>
+          <header className="space-y-2">
+            <h1
+              tabIndex={-1}
+              className="font-heading text-2xl font-semibold tracking-tight break-words outline-none md:text-3xl"
+            >
+              {t('seller.order.heading', { number: order.number })}
+            </h1>
+            <p className="text-muted-foreground text-sm">
+              {t('seller.order.part_of', {
+                number: order.order_number,
+                time: formatDateTime(order.placed_at),
+              })}
+            </p>
+            <p className="flex flex-wrap items-center gap-2 text-sm">
+              <StatusBadge entity="shop_order" state={order.status} />
+              {order.late && <LateChip />}
+              {order.status === 'awaiting_acceptance' && (
+                <span>
+                  {t('seller.order.accept_by', { time: formatDateTime(order.acceptance_due_at) })}
+                </span>
+              )}
+            </p>
+            <p className="text-sm">
+              {confirmedByPhone && order.verification.verified_at
+                ? t('seller.order.verification_phone', {
+                    time: formatDateTime(order.verification.verified_at),
+                  })
+                : t('seller.order.verification', { status: verification })}
+            </p>
+            {needsCall && (
+              <div className="text-sm">
+                <p>{t('seller.order.confirm_phone_hint')}</p>
+                {order.recipient !== null && <CallLink phone={order.recipient.phone} />}
+              </div>
             )}
-          </p>
-          <p className="text-sm">
-            {confirmedByPhone && order.verification.verified_at
-              ? t('seller.order.verification_phone', {
-                  time: formatDateTime(order.verification.verified_at),
-                })
-              : t('seller.order.verification', { status: verification })}
-          </p>
-          {needsCall && <p className="text-sm">{t('seller.order.confirm_phone_hint')}</p>}
-          <OrderActionButtons
-            shopSlug={shopSlug}
-            number={order.number}
-            actions={actions}
-            onDone={onProcessed}
+            {nextShown && (
+              <p className="text-sm font-medium">
+                {t('seller.order.next_step', { step: t(NEXT_STEP_LABEL[next]) })}
+              </p>
+            )}
+            <OrderActionButtons
+              shopSlug={shopSlug}
+              number={order.number}
+              actions={actions}
+              main={main}
+              onDone={onProcessed}
+            />
+          </header>
+        </div>
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 @4xl/order:grid-cols-[minmax(0,1fr)_20rem] @4xl/order:grid-rows-[auto_auto_1fr]">
+          <Items order={order} />
+          <div className="space-y-6 @4xl/order:col-start-2 @4xl/order:row-span-3 @4xl/order:row-start-1">
+            <Recipient order={order} roleMasked={roleMasked} />
+            {order.customer_note !== null && (
+              <Section id="order-note" heading={t('seller.order.note_heading')}>
+                <p className="text-sm break-words whitespace-pre-wrap">{order.customer_note}</p>
+              </Section>
+            )}
+          </div>
+          <Shipment
+            shipment={order.shipment}
+            orderStatus={order.status}
+            main={main}
+            courier={
+              canProcess && courierSettings
+                ? {
+                    shopSlug,
+                    number: order.number,
+                    actions: courierOffered,
+                    bookingOff:
+                      courierSettings.fulfillment_mode !== 'manual' && !courierSettings.is_enabled,
+                    codAmountMinor: order.payment.amount_due.amount_minor,
+                    onDone: onProcessed,
+                  }
+                : null
+            }
+            fulfillment={
+              canProcess
+                ? {
+                    shopSlug,
+                    number: order.number,
+                    actions: steps,
+                    lines: order.items,
+                    cash:
+                      order.payment.method === 'cod'
+                        ? {
+                            amountMinor: order.payment.amount_due.amount_minor,
+                            awaiting: order.payment.status === 'awaiting_collection',
+                            outcomes,
+                          }
+                        : null,
+                    onDone: onProcessed,
+                  }
+                : null
+            }
           />
-        </header>
+          <Timeline events={order.timeline} />
+        </div>
       </div>
-      <Items order={order} />
-      {order.customer_note !== null && (
-        <Section id="order-note" heading={t('seller.order.note_heading')}>
-          <p className="text-sm break-words whitespace-pre-wrap">{order.customer_note}</p>
-        </Section>
-      )}
-      <Recipient order={order} roleMasked={roleMasked} />
-      <Shipment
-        shipment={order.shipment}
-        orderStatus={order.status}
-        courier={
-          canProcess && courierSettings
-            ? {
-                shopSlug,
-                number: order.number,
-                actions: courierOffered,
-                bookingOff:
-                  courierSettings.fulfillment_mode !== 'manual' && !courierSettings.is_enabled,
-                codAmountMinor: order.payment.amount_due.amount_minor,
-                onDone: onProcessed,
-              }
-            : null
-        }
-        fulfillment={
-          canProcess
-            ? {
-                shopSlug,
-                number: order.number,
-                actions: steps,
-                lines: order.items,
-                cash:
-                  order.payment.method === 'cod'
-                    ? {
-                        amountMinor: order.payment.amount_due.amount_minor,
-                        awaiting: order.payment.status === 'awaiting_collection',
-                        outcomes: codOutcomes(
-                          {
-                            status: order.status,
-                            shipmentStatus: order.shipment?.status ?? null,
-                            paymentMethod: order.payment.method,
-                            paymentStatus: order.payment.status,
-                          },
-                          canProcess
-                        ),
-                      }
-                    : null,
-                outlined: courierOffered.includes('book_courier'),
-                onDone: onProcessed,
-              }
-            : null
-        }
-      />
-      <Timeline events={order.timeline} />
-    </div>
+    </OrderActionBar>
   )
 }

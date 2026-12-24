@@ -9,19 +9,25 @@ import { useControlSize } from '~/components/forms/control_size'
 /*
  * A data table's search box (docs/08 §7.2): it asks 300 ms after the last key, or at once on Enter,
  * for nothing typed or at least two characters (`searchTermOf`), and takes at most 100, the bound
- * of `q` (06 §6.3). What it shows when an answer comes, or does not, is `shared/ui/search_box.ts`.
+ * of `q` (06 §6.3). A list with a rule of its own for what is typed gives it as `termOf`, which is
+ * also told whether Enter was pressed. What the box shows when an answer comes, or does not, is `shared/ui/search_box.ts`.
  */
 const DELAY_MS = 300
 const MAX_LENGTH = 100
 
 export function TableSearch({
   label,
+  placeholder = label,
   term,
+  termOf = searchTermOf,
   onSearch,
 }: {
   label: string
+  // Shorter words for the box itself, which cuts long ones.
+  placeholder?: string
   // The search in force; null for none.
   term: string | null
+  termOf?: (typed: string, entered: boolean) => string | null | undefined
   // `dropped` is for the search that never landed, because the member went elsewhere meanwhile.
   onSearch: (term: string | null, dropped: () => void) => void
 }) {
@@ -37,12 +43,12 @@ export function TableSearch({
   }
   useEffect(() => stopTimer, [])
 
-  function search(value: string) {
+  function search(value: string, entered: boolean) {
     stopTimer()
-    const next = searchTermOf(value)
+    const next = termOf(value, entered)
     if (next === undefined) return
     setBox((now) => boxSent(now, next))
-    onSearch(next, () => setBox((now) => boxDropped(now, next)))
+    onSearch(next, () => setBox((now) => boxDropped(now, next, (typed) => termOf(typed, true))))
   }
 
   // The timer calls the search of the render it fires in, so it builds on the filters of that moment.
@@ -59,7 +65,7 @@ export function TableSearch({
       <InputGroupInput
         type="search"
         aria-label={label}
-        placeholder={label}
+        placeholder={placeholder}
         value={shown.typed}
         maxLength={MAX_LENGTH}
         autoComplete="off"
@@ -69,10 +75,10 @@ export function TableSearch({
           const { value } = event.target
           setBox((now) => boxTyped(now, value))
           stopTimer()
-          timer.current = window.setTimeout(() => latest.current(value), DELAY_MS)
+          timer.current = window.setTimeout(() => latest.current(value, false), DELAY_MS)
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') search(shown.typed)
+          if (event.key === 'Enter') search(shown.typed, true)
         }}
       />
     </InputGroup>

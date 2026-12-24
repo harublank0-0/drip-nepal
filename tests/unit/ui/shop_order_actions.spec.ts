@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { test } from '@japa/runner'
 import { SHIPMENT_STATUSES } from '#modules/orders/domain/shipment_status'
 import { SHOP_ORDER_REJECTION_REASONS } from '#modules/orders/domain/shop_order_rejection_reason'
@@ -10,6 +11,7 @@ import {
   codOutcomes,
   courierActions,
   fulfillmentActions,
+  mainOrderAction,
   offersPhoneConfirmation,
   rejectionBody,
   shopOrderActions,
@@ -459,5 +461,75 @@ test.group('T-UI-053 the cash outcomes an order offers', () => {
     }
     assert.deepEqual(codOutcomes(cod({ paymentMethod: 'khalti' }), true), [])
     assert.deepEqual(codOutcomes(cod(), false), [])
+  })
+})
+
+const read = (path: string) =>
+  readFileSync(new URL(`../../../inertia/${path}`, import.meta.url), 'utf8').replaceAll(/\s+/g, ' ')
+
+const NO_CASH = { outcomes: [], delivered: false } as const
+
+test.group('T-UI-105 the main action of the order page', () => {
+  test('T-UI-105 what brings the order forward comes first, one at a time', ({ assert }) => {
+    // A guest order is accepted, then confirmed by phone, before anything ships.
+    assert.equal(mainOrderAction(['accept', 'confirm_phone', 'reject'], NO_CASH), 'accept')
+    assert.equal(mainOrderAction(['confirm_phone', 'reject', 'pack'], NO_CASH), 'confirm_phone')
+    // The courier, where the shop books one; else packed, then shipped.
+    assert.equal(
+      mainOrderAction(['reject', 'book_courier', 'pack', 'ship'], NO_CASH),
+      'book_courier'
+    )
+    assert.equal(mainOrderAction(['reject', 'pack', 'ship'], NO_CASH), 'pack')
+    assert.equal(mainOrderAction(['reject', 'ship'], NO_CASH), 'ship')
+    assert.equal(
+      mainOrderAction(['deliver', 'fail_delivery', 'correct_tracking'], NO_CASH),
+      'deliver'
+    )
+    // Tried again while it may be, sent back once it may not.
+    assert.equal(mainOrderAction(['reattempt', 'send_back'], NO_CASH), 'reattempt')
+    assert.equal(mainOrderAction(['send_back'], NO_CASH), 'send_back')
+    assert.equal(mainOrderAction(['confirm_returned'], NO_CASH), 'confirm_returned')
+  })
+
+  test('T-UI-105 nothing that ends or corrects an order is ever the main one', ({ assert }) => {
+    assert.isNull(mainOrderAction([], NO_CASH))
+    assert.isNull(
+      mainOrderAction(
+        ['reject', 'cancel_booking', 'courier_cancelled', 'courier_declined', 'correct_tracking'],
+        NO_CASH
+      )
+    )
+    assert.isNull(mainOrderAction(['fail_delivery'], NO_CASH))
+  })
+
+  test('T-UI-105 the cash is the main one once the parcel was delivered', ({ assert }) => {
+    const outcomes = ['collected', 'not_collected'] as const
+    assert.equal(mainOrderAction([], { outcomes, delivered: true }), 'record_cash')
+    // On its way with a courier: it may be recorded, and nothing asks for it yet.
+    assert.isNull(mainOrderAction([], { outcomes: ['collected'], delivered: false }))
+    // Coming back: the parcel first.
+    assert.equal(
+      mainOrderAction(['confirm_returned'], { outcomes: ['not_collected'], delivered: false }),
+      'confirm_returned'
+    )
+    assert.isNull(mainOrderAction([], { outcomes: [], delivered: true }))
+  })
+
+  test('T-UI-105 each button is told whether it is the main one, and only that one is filled', ({
+    assert,
+  }) => {
+    for (const file of ['shop_order_actions', 'courier_shipment_actions', 'fulfillment_actions']) {
+      assert.include(read(`components/seller/${file}.tsx`), 'main={action === main}', file)
+    }
+    assert.include(
+      read('components/seller/fulfillment_actions.tsx'),
+      "main={main === 'record_cash'}"
+    )
+    const button = read('components/seller/order_action_button.tsx')
+    assert.include(button, "variant={main ? 'default' : 'outline'}")
+    // The same button in the bar of a phone, never a second one.
+    assert.include(button, 'return inBar ? createPortal(button, bar) : button')
+    assert.include(button, '{shown && narrow && (')
+    assert.include(read('components/seller/shop_order_view.tsx'), 'shown={main !== null}')
   })
 })

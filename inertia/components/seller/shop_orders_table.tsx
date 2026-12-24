@@ -16,6 +16,7 @@ import {
 import { StatusBadge } from '~/components/common/status_badge'
 import { dataTableColumns, type DataTableColumns } from '~/components/seller/data_table/columns'
 import { DayAndClock } from '~/components/seller/data_table/day_and_clock'
+import { LinePhoto } from '~/components/seller/line_photo'
 import { AcceptRowButton } from '~/components/seller/shop_order_actions'
 
 /*
@@ -33,8 +34,8 @@ import { AcceptRowButton } from '~/components/seller/shop_order_actions'
  * that empties shows the empty state instead), and the dialog must still say why (08 §7.3). The
  * "..." menu holds what a role that may only look can do too.
  *
- * Each row shows what `listShopOrders` answers and nothing worked out here: the number and its
- * order's, when it was placed, its status with the "Late" chip beside it (a flag, never a state,
+ * Each row shows what `listShopOrders` answers and nothing worked out here: the number, the photo
+ * and the title of its first line, when it was placed, its status with the "Late" chip beside it (a flag, never a state,
  * 08 §7.5), the deadline while it awaits acceptance, the units, the total, the COD payment's
  * status, the shipment's status, and the masked recipient (07 §5.2 rule 1: the list never carries
  * contact details). Times are Kathmandu time (`formatDateTime`).
@@ -78,6 +79,13 @@ export function maskedRecipientText(masked: RecipientMasked) {
       : t('seller.orders.masked_phone', { last4: masked.phone_last4 }),
   ]
   return parts.filter((part): part is string => part !== null).join(t('seller.orders.separator'))
+}
+
+// The order's first line, by which the shop knows it at a glance, and how many more units it has.
+export function leadItemText({ lead_item: lead, item_count: units }: ShopOrderListItem) {
+  return units > 1
+    ? t('seller.orders.item_and_more', { title: lead.title, count: units - 1 })
+    : lead.title
 }
 
 export function LateChip() {
@@ -227,12 +235,15 @@ export function shopOrderColumns({
       id: 'order',
       meta: { label: t('seller.orders.column.order'), phone: true, rowHeader: true },
       cell: ({ row: { original: item } }) => (
-        <>
-          <OrderLink shopSlug={shopSlug} item={item} />
-          <p className="text-muted-foreground hidden text-xs @2xl/table:block">
-            {t('seller.orders.order_of', { number: item.order_number })}
-          </p>
-        </>
+        <div className="flex items-center gap-3">
+          <LinePhoto photo={item.lead_item.photo} className="hidden w-10 @2xl/table:block" />
+          <div className="min-w-0">
+            <OrderLink shopSlug={shopSlug} item={item} />
+            <p className="text-muted-foreground line-clamp-2 max-w-52 text-xs whitespace-normal">
+              {leadItemText(item)}
+            </p>
+          </div>
+        </div>
       ),
     }),
     column.accessor('placed_at', {

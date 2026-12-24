@@ -10,6 +10,7 @@ import {
   onOrderTab,
   orderSorts,
   ORDER_TABS,
+  orderSearchTerm,
   orderTabOf,
   shopOrderTableQuery,
   withoutOrderFilters,
@@ -297,7 +298,9 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
             <div className="flex flex-wrap items-center gap-2">
               <TableSearch
                 label={t('seller.orders.search')}
+                placeholder={t('seller.orders.search_short')}
                 term={filters.q}
+                termOf={orderSearchTerm}
                 onSearch={(q, dropped) => change((state) => ({ ...state, q }), dropped)}
               />
               <TableChoiceFilter<'late' | 'on_time'>
