@@ -338,7 +338,12 @@ test.group('T-UI-043 variant editor rules', () => {
     const [opening] = values.rows
     const typed = (over: Partial<VariantRow>) => ({ ...values, rows: [{ ...opening, ...over }] })
     assert.isTrue(editedSinceOpened(typed({ price: '2600' }), restored, ATTRIBUTES))
-    assert.isTrue(editedSinceOpened(typed({ price: '26x' }), restored, ATTRIBUTES))
+    // Text that cannot be read would be sent as empty, as it was: still a change, never cleared.
+    for (const unreadable of [{ compareAt: '26x' }, { weight: 'abc' }]) {
+      const unread = typed(unreadable)
+      assert.equal(JSON.stringify(variantsBody(unread)), JSON.stringify(variantsBody(values)))
+      assert.isTrue(editedSinceOpened(unread, restored, ATTRIBUTES))
+    }
     // A product that is for sale: the same question as whether it differs from the saved one.
     const plain = product({ variants: [variant({ price })] })
     const opened = variantValuesFrom(plain, ATTRIBUTES)

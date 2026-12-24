@@ -149,8 +149,9 @@ test.group('T-UI-092 the product editor forms', () => {
       restart: 'if (restart) form.reset(restart)',
       restartFrom: "if (step === 'restart') setRestart(variantValuesFrom(newest, attributes))",
       conflict: 'variantConflictFields(base, conflict)',
-      // Text that cannot be read is a change too: it is never cleared.
-      unreadable: 'const dirty = hasUnreadableText(rows) || !sameAsSaved(',
+      // Text that cannot be read is a change too, so it is never cleared: T-UI-043 tests the function.
+      edited:
+        'const dirty = editedSinceOpened({ axes, values: chosenValues, rows }, base, attributes)',
     },
     product_photos_form: {
       version:
