@@ -31,3 +31,33 @@ export function writeSidebarChoice(store: Pick<TermStore, 'setItem'>, choice: Si
 // Whether the names show: the member's choice at every width, and without one a wide window's.
 export const sidebarOpens = (choice: SidebarChoice | null, wide: boolean) =>
   choice === null ? wide : choice === 'full'
+
+/*
+ * The choice of one tab: read once, then kept here, so that a browser that blocks its storage
+ * still follows the menu button until the page is loaded again.
+ */
+export function sidebarChoices(local: () => TermStore | null) {
+  const listeners = new Set<() => void>()
+  let kept: SidebarChoice | null | undefined
+  return {
+    current() {
+      if (kept === undefined) {
+        const store = local()
+        kept = store ? readSidebarChoice(store) : null
+      }
+      return kept
+    },
+    choose(open: boolean) {
+      kept = open ? 'full' : 'icons'
+      const store = local()
+      if (store) writeSidebarChoice(store, kept)
+      for (const listener of listeners) listener()
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+  }
+}

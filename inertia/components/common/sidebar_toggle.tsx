@@ -8,7 +8,9 @@ import { SidebarTrigger, useSidebar } from '~/components/ui/sidebar'
  * sheet closes when a link is followed or by Back, as the storefront's menu does (`useModalDialog`),
  * and not for a read that the page makes in the background, such as the unread count's. The sheet
  * has no trigger of its own, so the focus comes back here; after a visit to another page the
- * heading takes it (`useHeadingFocus`).
+ * heading takes it (`useHeadingFocus`). The page stays hidden from screen readers until the sheet
+ * has slid away, so the focus is given then, and a heading that took it before takes it again:
+ * a focus inside a hidden page may not be read out.
  */
 export function SidebarToggle({ label }: { label: string }) {
   const { isMobile, open, openMobile, setOpenMobile } = useSidebar()
@@ -29,8 +31,23 @@ export function SidebarToggle({ label }: { label: string }) {
   }, [openMobile, setOpenMobile])
 
   useEffect(() => {
-    if (wasOpen.current && !openMobile) button.current?.focus()
+    const closed = wasOpen.current && !openMobile
     wasOpen.current = openMobile
+    if (!closed) return
+    let frame = 0
+    const giveFocus = () => {
+      if (button.current?.closest('[aria-hidden="true"]')) {
+        frame = requestAnimationFrame(giveFocus)
+        return
+      }
+      const active = document.activeElement
+      if (active instanceof HTMLElement && active !== document.body) {
+        active.blur()
+        active.focus()
+      } else button.current?.focus()
+    }
+    frame = requestAnimationFrame(giveFocus)
+    return () => cancelAnimationFrame(frame)
   }, [openMobile])
 
   return (

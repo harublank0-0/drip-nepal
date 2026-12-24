@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { test } from '@japa/runner'
 import {
   readSidebarChoice,
+  sidebarChoices,
   sidebarOpens,
   writeSidebarChoice,
   type SidebarChoice,
@@ -67,6 +68,37 @@ test('T-UI-098: a browser that blocks its storage has no choice, and throws noth
 }) => {
   assert.isNull(readSidebarChoice(blocked))
   assert.doesNotThrow(() => writeSidebarChoice(blocked, 'icons'))
+})
+
+test('T-UI-098: a choice is told to the page at once, and a later page load finds it', ({
+  assert,
+}) => {
+  const store = memory()
+  const tab = sidebarChoices(() => store)
+  const told: (SidebarChoice | null)[] = []
+  const stop = tab.subscribe(() => told.push(tab.current()))
+  assert.isNull(tab.current())
+  tab.choose(false)
+  tab.choose(true)
+  tab.choose(false)
+  assert.deepEqual(told, ['icons', 'full', 'icons'])
+  stop()
+  tab.choose(true)
+  assert.lengthOf(told, 3)
+  assert.equal(sidebarChoices(() => store).current(), 'full')
+})
+
+test('T-UI-098: the menu button still works in a browser without storage', ({ assert }) => {
+  for (const store of [null, blocked]) {
+    const tab = sidebarChoices(() => store)
+    let told = 0
+    tab.subscribe(() => void told++)
+    tab.choose(false)
+    assert.equal(tab.current(), 'icons')
+    tab.choose(true)
+    assert.equal(tab.current(), 'full')
+    assert.equal(told, 2)
+  }
 })
 
 test('T-UI-098: the choice wins at every width; without one a wide window shows the names', ({
@@ -145,6 +177,15 @@ test('T-UI-098: on a phone the menu closes when a page is opened, not on a backg
   )
   assert.include(toggle, "window.addEventListener('popstate', close)")
   assert.include(toggle, "window.removeEventListener('popstate', close)")
-  // The sheet has no trigger of its own to give the focus back to.
-  assert.match(toggle, /if \(wasOpen\.current && !openMobile\) button\.current\?\.focus\(\)/)
+  // The sheet has no trigger of its own to give the focus back to. It is given once the page is
+  // no longer hidden from screen readers, and to a new page's heading a second time.
+  assert.include(toggle, 'const closed = wasOpen.current && !openMobile')
+  assert.match(
+    toggle,
+    /if \(button\.current\?\.closest\('\[aria-hidden="true"\]'\)\) \{ frame = requestAnimationFrame\(giveFocus\) return \}/
+  )
+  assert.match(
+    toggle,
+    /active !== document\.body\) \{ active\.blur\(\) active\.focus\(\) \} else button\.current\?\.focus\(\)/
+  )
 })
