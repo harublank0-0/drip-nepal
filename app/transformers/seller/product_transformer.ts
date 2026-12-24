@@ -1,7 +1,9 @@
-import type {
-  ProductEditorData,
-  ProductFormOptions,
-  ProductListItem,
+import {
+  NO_DETAILS,
+  type ProductEditorData,
+  type ProductFormOptions,
+  type ProductListDetails,
+  type ProductListItem,
 } from '#modules/catalog/queries'
 import { missingForSubmit } from '#modules/catalog/domain/submit_readiness'
 import type { VariantStock } from '#modules/inventory/queries'
@@ -70,14 +72,24 @@ export function sellerProductJson(data: ProductEditorData, stock: VariantStock) 
   }
 }
 
-export function sellerProductListItemJson(item: ProductListItem) {
+// A row of the products table: `available` is shop-confidential too, exact and not capped.
+export function sellerProductListItemJson(
+  item: ProductListItem,
+  details: ProductListDetails = NO_DETAILS,
+  available = 0
+) {
+  const { priceMinMinor: min, priceMaxMinor: max } = details
   return {
     id: item.id,
     public_id: item.publicId,
     title: item.title,
     status: item.status,
     version: item.version,
-    variant_count: item.variantCount,
+    variant_count: details.variantCount,
+    price_min: min === null ? null : money(min),
+    price_max: max === null ? null : money(max),
+    available,
+    primary_image_keys: details.primaryImageKeys,
     updated_at: item.updatedAt.toISOString(),
   }
 }

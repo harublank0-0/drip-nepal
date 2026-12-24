@@ -1,27 +1,16 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
-import {
-  LIST_PRODUCT_STATUSES,
-  listShopProducts,
-  onlyArchivedProducts,
-  productFormOptions,
-  sellerProductData,
-} from '#modules/catalog/queries'
+import { productFormOptions, sellerProductData } from '#modules/catalog/queries'
 import { variantStock } from '#modules/inventory/queries'
 import { mediaPublicUrl } from '#config/storefront'
 import { assertShopGate, assertShopPermission } from '#modules/shops/permissions'
+import { productFormOptionsJson, sellerProductJson } from '#transformers/seller/product_transformer'
+import { pathWithoutRefused } from '#controllers/support/cursor'
 import {
-  productFormOptionsJson,
-  sellerProductJson,
-  sellerProductListItemJson,
-} from '#transformers/seller/product_transformer'
-import {
-  listRequest,
-  oneOf,
-  pathWithoutRefused,
-  textFilter,
-  type ListRequest,
-} from '#controllers/support/cursor'
+  shopProductListQuery,
+  shopProductTable,
+  type ShopProductListQuery,
+} from '#controllers/support/shop_product_list'
 
 /*
  * The seller product pages of docs/08 §2.5 (R1-S part 2f-i), behind `auth`
@@ -32,10 +21,10 @@ import {
  * §4.5 "Page routes"), and the props it adds are public reference data:
  *
  * - `/products` (`seller/products`), as `listShopProducts`
- *   (`shop.products.view`, `products_view`): one cursor page of the list
- *   with its `status` and `q` filters (06 §6.3), and `only_archived`,
- *   whether an empty default list hides archived products. An unknown or malformed
- *   query parameter redirects to the page without it (08 §7.2).
+ *   (`shop.products.view`, `products_view`): one page of the list with its
+ *   counts, the filters, sort and page size read from the address (06 §6.3),
+ *   and the public photos' base URL. An unknown or malformed query parameter
+ *   redirects to the page without it (08 §7.2).
  * - `/products/new` (`seller/product_new`), as its write, `createProduct`
  *   (`shop.products.edit`, `products_edit`), because every read is public
  *   (07 §4.5): the form's choices (`productFormOptions`).
@@ -50,48 +39,29 @@ import {
  *
  * Routes in start/routes/seller.ts.
  */
-const LIST_PARAMETERS = ['status', 'q'] as const
-
 export default class ProductsController {
   async index(ctx: HttpContext) {
     ctx.response.header('Cache-Control', 'private, no-store')
     assertShopPermission(ctx.shop, 'shop.products.view')
     assertShopGate(ctx.shop, 'products_view')
-    let status: (typeof LIST_PRODUCT_STATUSES)[number] | undefined
-    let q: string | undefined
-    let list: ListRequest
+    let query: ShopProductListQuery
     try {
-      status = oneOf(ctx, 'status', LIST_PRODUCT_STATUSES)
-      q = textFilter(ctx, 'q', 100)
-      list = listRequest(ctx, {
-        sort: 'updated_desc',
-        keyKind: 'timestamp',
-        parameters: LIST_PARAMETERS,
-        filters: { status, q },
-      })
+      query = shopProductListQuery(ctx)
     } catch (error) {
       const path = pathWithoutRefused(ctx, error)
       if (path === null) throw error
       return ctx.response.redirect().toPath(path)
     }
-    const result = await listShopProducts({
-      shopId: ctx.shop.id,
-      status,
-      q,
-      limit: list.limit,
-      seek: list.seek,
-    })
     return ctx.inertia.render('seller/products', {
-      products: {
-        items: result.items.map(sellerProductListItemJson),
-        meta: list.meta(result.last),
-        only_archived: await onlyArchivedProducts(ctx.shop.id, {
-          items: result.items,
-          filtered: status !== undefined || q !== undefined,
-          seek: list.seek,
-        }),
+      products: await shopProductTable(ctx.shop.id, query),
+      filters: {
+        status: query.status ?? null,
+        q: query.q ?? null,
+        sort: query.sort,
+        limit: query.list.limit,
       },
-      filters: { status: status ?? null, q: q ?? null },
+      // The public bucket's base URL, for the photos built from their keys, as in the editor.
+      media_base: mediaPublicUrl,
     })
   }
 

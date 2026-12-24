@@ -316,7 +316,7 @@ function decode(text: string, spec: ListSpec, goesBack: boolean): ListSeek {
     !Array.isArray(k) ||
     k.length !== 2 ||
     typeof k[0] !== 'string' ||
-    k[0].length > 200 ||
+    [...k[0]].length > 200 ||
     k[0].includes('\u0000') ||
     !KEY_CHECK[spec.keyKind](k[0]) ||
     typeof k[1] !== 'string' ||

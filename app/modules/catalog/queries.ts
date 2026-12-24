@@ -5,6 +5,15 @@ import type { AttributeInput } from '#modules/catalog/domain/attribute_input'
 import type { CategoryAttributeUsage } from '#modules/catalog/domain/category_attribute_usage'
 import { publicIdFromPath } from '#modules/catalog/domain/identifiers'
 import { PRODUCT_STATUSES, type ProductStatus } from '#modules/catalog/domain/product_status'
+import { readListPage, type ListEnd, type ListSeek } from '#modules/platform/list_page'
+import {
+  inListOrder,
+  sortedColumn,
+  sortedTime,
+  tabCounts,
+  type ListOrder,
+  type TabCounts,
+} from '#modules/platform/table_query'
 import { withTx } from '#modules/platform/tx'
 import type { SocialValues } from '#shared/ui/social_links'
 import { shopIdBySlug, socialValuesOf } from '#modules/shops/queries'
@@ -548,54 +557,45 @@ export async function sellerProductData(shopId: string, productId: string) {
   return product ? productEditorData(client, product) : null
 }
 
+export const SHOP_PRODUCT_SORTS = [
+  'updated_desc',
+  'updated_asc',
+  'title_asc',
+  'title_desc',
+] as const
+export type ShopProductSort = (typeof SHOP_PRODUCT_SORTS)[number]
+
+const UPDATED = sortedTime('p.updated_at', 'p.id')
+const TITLE = sortedColumn('p.title', 'p.id', 'text', 'p.title')
+
+const SHOP_PRODUCT_SORTED: Record<ShopProductSort, ListOrder> = {
+  updated_desc: { by: UPDATED, direction: 'desc' },
+  updated_asc: { by: UPDATED, direction: 'asc' },
+  title_asc: { by: TITLE, direction: 'asc' },
+  title_desc: { by: TITLE, direction: 'desc' },
+}
+
 export type ProductListItem = {
   id: string
   publicId: string
   title: string
   status: ProductStatus
   version: number
-  variantCount: number
   updatedAt: Date
 }
 
+// The filters every tab of the products table shares: all but the status.
+export type ShopProductTableFilters = { shopId: string; q?: string }
+
 /*
- * The seller product list (docs/06 §13.5 `listShopProducts`, §6.2, §6.3):
- * newest change first, by the cursor `(updated_at, id) < (:k0, :k1)`.
- * Without `status` every product but the archived ones; `q` matches a title
- * prefix (case-insensitive) or a SKU prefix of any variant. `variantCount`
- * counts active variants. A `status` filter reads `products_seller_list_idx`
- * in order; the default list reads the shop's rows through its `shop_id`
- * prefix and sorts them, a few hundred at A-03 scale (04a §7.6).
+ * The shop's products a search finds, whatever their status: `q` matches the start of a title
+ * (case-insensitive) or of the SKU of any variant. The rows and the numbers on the tabs both read
+ * it, so they can never disagree about what a search means.
  */
-export async function listShopProducts(filters: {
-  shopId: string
-  status?: ProductStatus
-  q?: string
-  limit: number
-  seek: Seek | null
-}) {
-  const query = db
-    .from('products as p')
-    .where('p.shop_id', filters.shopId)
-    .select('p.id', 'p.public_id', 'p.title', 'p.status', 'p.version', 'p.updated_at')
-    .select(
-      db.raw(
-        `to_char(p.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as sort_key`
-      )
-    )
-    .select(
-      db.raw(
-        `(SELECT count(*)::int FROM product_variants v
-           WHERE v.product_id = p.id AND v.status = 'active') AS variant_count`
-      )
-    )
-    .orderBy('p.updated_at', 'desc')
-    .orderBy('p.id', 'desc')
-    .limit(filters.limit + 1)
-  if (filters.status) query.where('p.status', filters.status)
-  else query.whereNot('p.status', 'archived')
-  if (filters.q) {
-    const prefix = `${filters.q.replaceAll(/[\\%_]/g, (char) => `\\${char}`)}%`
+function shopProductsFound({ shopId, q }: ShopProductTableFilters) {
+  const query = db.from('products as p').where('p.shop_id', shopId)
+  if (q) {
+    const prefix = `${q.replaceAll(/[\\%_]/g, (char) => `\\${char}`)}%`
     query.where((match) => {
       match.whereILike('p.title', prefix).orWhereExists((variant) => {
         variant
@@ -605,24 +605,144 @@ export async function listShopProducts(filters: {
       })
     })
   }
-  if (filters.seek) {
-    query.whereRaw('(p.updated_at, p.id) < (?::timestamptz, ?::uuid)', [
-      filters.seek.key,
-      filters.seek.id,
-    ])
+  return query
+}
+
+/*
+ * The seller product list (docs/06 §13.5 `listShopProducts`, §6.2, §6.3), one page of it in either
+ * direction: newest change first unless `sort` says otherwise. Without `status` every product but
+ * the archived ones. By change time a `status` filter reads `products_seller_list_idx` in order;
+ * the default list and the titles read the shop's rows through its `shop_id` prefix and sort them
+ * (04a §7.6). What the table shows besides is `productListDetails`, read for the page's rows only.
+ */
+export async function listShopProducts(
+  filters: ShopProductTableFilters & {
+    status?: ProductStatus
+    sort?: ShopProductSort
+    limit: number
+    seek: ListSeek | null
   }
-  const rows = await query
-  const items: ProductListItem[] = rows.slice(0, filters.limit).map((row) => ({
-    id: row.id,
-    publicId: row.public_id,
-    title: row.title,
-    status: row.status,
-    version: row.version,
-    variantCount: row.variant_count,
-    updatedAt: row.updated_at,
-  }))
-  const last = rows.length > filters.limit ? rows[filters.limit - 1] : null
-  return { items, last: last ? { key: last.sort_key as string, id: last.id as string } : null }
+): Promise<{ items: ProductListItem[]; previous: ListEnd | null; next: ListEnd | null }> {
+  const page = await readListPage<Record<string, unknown> & { id: string; sort_key: string }>(
+    filters.limit,
+    filters.seek,
+    async (seek, limit) => {
+      const query = shopProductsFound(filters).select(
+        'p.id',
+        'p.public_id',
+        'p.title',
+        'p.status',
+        'p.version',
+        'p.updated_at'
+      )
+      if (filters.status) query.where('p.status', filters.status)
+      else query.whereNot('p.status', 'archived')
+      return inListOrder(query, SHOP_PRODUCT_SORTED[filters.sort ?? 'updated_desc'], seek, limit)
+    }
+  )
+  return {
+    items: page.rows.map((row) => ({
+      id: row.id,
+      publicId: row.public_id as string,
+      title: row.title as string,
+      status: row.status as ProductStatus,
+      version: row.version as number,
+      updatedAt: row.updated_at as Date,
+    })),
+    previous: page.previous,
+    next: page.next,
+  }
+}
+
+export type ShopProductCounts = TabCounts<ProductStatus>
+
+/*
+ * The numbers on the tabs of the products table (`meta.status_counts`, docs/06 §6.2; 08 §7.2):
+ * the products a search finds in each status. `all` is the list without a status, so it leaves the
+ * archived ones out as that list does. One pass over the shop's products counts every tab: no
+ * index serves the search, so counting tab by tab would run it once for each.
+ */
+export async function shopProductCounts(
+  filters: ShopProductTableFilters,
+  options: { upTo?: number } = {}
+): Promise<ShopProductCounts> {
+  const rows: { status: ProductStatus; found: string }[] = await shopProductsFound(filters)
+    .groupBy('p.status')
+    .select('p.status')
+    .count('* as found')
+  const found = new Map(rows.map((row) => [row.status, Number(row.found)]))
+  return tabCounts(PRODUCT_STATUSES, (status) => found.get(status) ?? 0, {
+    notInAll: ['archived'],
+    upTo: options.upTo,
+  })
+}
+
+export type ProductListDetails = {
+  variantCount: number
+  // The lowest and highest price of the active variants; null when there is none.
+  priceMinMinor: number | null
+  priceMaxMinor: number | null
+  // The first ready photo of the gallery, as its keys by width.
+  primaryImageKeys: Record<string, string> | null
+}
+
+// A product without an active variant or a ready photo.
+export const NO_DETAILS: ProductListDetails = {
+  variantCount: 0,
+  priceMinMinor: null,
+  priceMaxMinor: null,
+  primaryImageKeys: null,
+}
+
+/*
+ * What the products table shows of each product of one page besides its own row (docs/06 §13.5):
+ * how many active variants it has and what they cost, and its first ready photo, which is the one
+ * its card in the shop has (04a §7.12). A product without either is absent, and the caller prints
+ * nothing for it.
+ */
+export async function productListDetails(
+  shopId: string,
+  productIds: readonly string[]
+): Promise<Map<string, ProductListDetails>> {
+  const details = new Map<string, ProductListDetails>()
+  if (productIds.length === 0) return details
+  const ids = [...productIds]
+  const [prices, photos] = await Promise.all([
+    db
+      .from('product_variants')
+      .where({ shop_id: shopId, status: 'active' })
+      .whereIn('product_id', ids)
+      .groupBy('product_id')
+      .select('product_id')
+      .count('* as variant_count')
+      .min('price_minor as price_min')
+      .max('price_minor as price_max'),
+    db
+      .from('product_media as m')
+      .join('media_assets as a', 'a.id', 'm.media_asset_id')
+      .where('m.shop_id', shopId)
+      .whereIn('m.product_id', ids)
+      .where('a.status', 'ready')
+      .distinctOn('m.product_id')
+      .orderBy('m.product_id')
+      .orderBy('m.position')
+      .select('m.product_id', 'a.derived_keys'),
+  ])
+  for (const row of prices) {
+    details.set(row.product_id, {
+      ...NO_DETAILS,
+      variantCount: Number(row.variant_count),
+      priceMinMinor: Number(row.price_min),
+      priceMaxMinor: Number(row.price_max),
+    })
+  }
+  for (const row of photos) {
+    details.set(row.product_id, {
+      ...(details.get(row.product_id) ?? NO_DETAILS),
+      primaryImageKeys: row.derived_keys,
+    })
+  }
+  return details
 }
 
 /*

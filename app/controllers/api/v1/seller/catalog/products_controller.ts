@@ -10,12 +10,7 @@ import {
 import { replaceProductMedia } from '#modules/catalog/actions/replace_product_media'
 import { updateProduct } from '#modules/catalog/actions/update_product'
 import type { ProductFields } from '#modules/catalog/actions/product_draft'
-import {
-  LIST_PRODUCT_STATUSES,
-  listShopProducts,
-  sellerProductData,
-  type ProductEditorData,
-} from '#modules/catalog/queries'
+import { sellerProductData, type ProductEditorData } from '#modules/catalog/queries'
 import { createProduct } from '#modules/inventory/actions/create_product'
 import { replaceProductVariants } from '#modules/inventory/actions/replace_product_variants'
 import { variantStock } from '#modules/inventory/queries'
@@ -24,11 +19,9 @@ import {
   assertShopPermission,
   type ShopPermission,
 } from '#modules/shops/permissions'
-import {
-  sellerProductJson,
-  sellerProductListItemJson,
-} from '#transformers/seller/product_transformer'
-import { closedQuery, listRequest, oneOf, textFilter } from '#controllers/support/cursor'
+import { sellerProductJson } from '#transformers/seller/product_transformer'
+import { closedQuery } from '#controllers/support/cursor'
+import { shopProductListQuery, shopProductTable } from '#controllers/support/shop_product_list'
 import {
   expectedVersion,
   idempotencyScope,
@@ -68,9 +61,8 @@ import {
  * gate of docs/07 §4.4: reads open while the shop is `active` or
  * `suspended`, writes while `active` only.
  *
- * - `listShopProducts` (`shop.products.view`): a cursor list (06 §6.2),
- *   newest change first; `status` (default: every product but the archived
- *   ones) and `q` (a title or SKU prefix, 1 to 100 characters).
+ * - `listShopProducts` (`shop.products.view`): the list of the seller's
+ *   products table (06 §6.2), as `shopProductListQuery` reads its request.
  * - `getShopProduct` (`shop.products.view`): the editor view, with the
  *   product's `version` as a strong ETag (06 §8).
  * - `createProduct` ⚷ (`shop.products.edit`): 201 with `Location` and the
@@ -84,8 +76,6 @@ import {
  * `unknown_field` before the validator (T-SEC-003); no write takes a query
  * parameter (the validator reads the query and body merged).
  */
-const LIST_PARAMETERS = ['status', 'q'] as const
-
 export default class ProductsController {
   // The editor view with stock, inside a transaction when the action gives its client.
   private presenter(shopId: string) {
@@ -104,22 +94,8 @@ export default class ProductsController {
   async index(ctx: HttpContext) {
     assertShopPermission(ctx.shop, 'shop.products.view')
     assertShopGate(ctx.shop, 'products_view')
-    const status = oneOf(ctx, 'status', LIST_PRODUCT_STATUSES)
-    const q = textFilter(ctx, 'q', 100)
-    const list = listRequest(ctx, {
-      sort: 'updated_desc',
-      keyKind: 'timestamp',
-      parameters: LIST_PARAMETERS,
-      filters: { status, q },
-    })
-    const result = await listShopProducts({
-      shopId: ctx.shop.id,
-      status,
-      q,
-      limit: list.limit,
-      seek: list.seek,
-    })
-    return { data: result.items.map(sellerProductListItemJson), meta: list.meta(result.last) }
+    const { items, meta } = await shopProductTable(ctx.shop.id, shopProductListQuery(ctx))
+    return { data: items, meta }
   }
 
   // getShopProduct

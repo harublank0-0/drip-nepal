@@ -10,10 +10,8 @@ import {
 } from '#modules/orders/queries'
 import type { ShopOrderStatus } from '#modules/orders/domain/shop_order_status'
 import { orderNumberStart } from '#shared/constants/orders'
-import {
-  shopOrderCountsJson,
-  shopOrderListItemJson,
-} from '#transformers/seller/shop_order_seller_transformer'
+import { shopOrderListItemJson } from '#transformers/seller/shop_order_seller_transformer'
+import { tabCountsJson } from '#transformers/seller/tab_counts_transformer'
 import {
   dateFilter,
   invalidParameter,
@@ -143,6 +141,6 @@ export async function shopOrderTable(
         : counts[query.status]
   return {
     items: page.items.map((item) => shopOrderListItemJson(item, { logger: options.logger })),
-    meta: { ...query.list.meta(page, total), status_counts: shopOrderCountsJson(counts) },
+    meta: { ...query.list.meta(page, total), status_counts: tabCountsJson(counts) },
   }
 }

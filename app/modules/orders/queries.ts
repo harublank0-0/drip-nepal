@@ -16,13 +16,19 @@ import { UNFINISHED_COURIER_STATUSES } from '#modules/orders/domain/shipment_mac
 import type { ShopOrderStatus } from '#modules/orders/domain/shop_order_status'
 import { phoneBlindIndex } from '#modules/platform/crypto/blind_index'
 import {
-  cappedCount,
   COUNTED_UP_TO,
   readListPage,
-  type CappedCount,
   type ListEnd,
   type ListSeek,
 } from '#modules/platform/list_page'
+import {
+  inListOrder,
+  sortedColumn,
+  sortedTime,
+  tabCounts,
+  type ListOrder,
+  type TabCounts,
+} from '#modules/platform/table_query'
 
 /*
  * Reads of the `orders` tables for the HTTP layer and the modules that pass
@@ -1511,36 +1517,17 @@ const LATE_COLUMN_SQL = `${LATE_SQL} AS late`
 const NOT_LATE_SQL = `NOT ${LATE_SQL}`
 const DELIVERED_COLUMN_SQL = `${DELIVERED_SQL} AS has_delivered_shipment`
 
-// Each column of `so` a sort may use: its value as a cursor carries it, and the rows after and
-// before a cursor's key in ascending order. Fixed text only; the key and the ID are bindings.
-const sortedColumn = (column: string, type: 'timestamptz' | 'bigint', key: string) => ({
-  column,
-  keySql: `${key} AS sort_key`,
-  afterSql: `(${column}, so.id) > (?::${type}, ?::uuid)`,
-  beforeSql: `(${column}, so.id) < (?::${type}, ?::uuid)`,
-})
-const sortedTime = (column: string) =>
-  sortedColumn(
-    column,
-    'timestamptz',
-    `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
-  )
-const SORTED_COLUMN = {
-  created: sortedTime('so.created_at'),
-  total: sortedColumn('so.total_minor', 'bigint', 'so.total_minor::text'),
-  due: sortedTime('so.acceptance_due_at'),
-}
+const CREATED = sortedTime('so.created_at', 'so.id')
+const TOTAL = sortedColumn('so.total_minor', 'so.id', 'bigint', 'so.total_minor::text')
+const DUE = sortedTime('so.acceptance_due_at', 'so.id')
 
-const SHOP_ORDER_SORTED: Record<
-  ShopOrderSort,
-  { by: keyof typeof SORTED_COLUMN; direction: 'asc' | 'desc' }
-> = {
-  created_desc: { by: 'created', direction: 'desc' },
-  created_asc: { by: 'created', direction: 'asc' },
-  total_desc: { by: 'total', direction: 'desc' },
-  total_asc: { by: 'total', direction: 'asc' },
-  due_asc: { by: 'due', direction: 'asc' },
-  due_desc: { by: 'due', direction: 'desc' },
+const SHOP_ORDER_SORTED: Record<ShopOrderSort, ListOrder> = {
+  created_desc: { by: CREATED, direction: 'desc' },
+  created_asc: { by: CREATED, direction: 'asc' },
+  total_desc: { by: TOTAL, direction: 'desc' },
+  total_asc: { by: TOTAL, direction: 'asc' },
+  due_asc: { by: DUE, direction: 'asc' },
+  due_desc: { by: DUE, direction: 'desc' },
 }
 
 // The members of the address snapshot the masked recipient is made from (07 §5.2 rule 2).
@@ -1635,10 +1622,6 @@ async function shopOrderRows(
   limit: number
 ): Promise<ShopOrderRow[]> {
   const conditions = shopOrderConditions(filters)
-  const { by, direction } = SHOP_ORDER_SORTED[filters.sort]
-  const { column, keySql, afterSql, beforeSql } = SORTED_COLUMN[by]
-  // Going back reads the rows before the seek nearest first, so the other way up.
-  const ascending = (direction === 'asc') !== (seek?.back ?? false)
   const query = client
     .from('shop_orders as so')
     .join('orders as o', 'o.id', 'so.order_id')
@@ -1653,20 +1636,13 @@ async function shopOrderRows(
       'o.placed_at'
     )
     .select(db.raw(LATE_COLUMN_SQL, [filters.now]))
-    .select(db.raw(keySql))
     .select(
       db.raw(`o.shipping_address ->> 'recipient_name_enc' AS recipient_name_enc,
         o.shipping_address ->> 'recipient_phone_last4' AS recipient_phone_last4,
         coalesce(o.shipping_address ->> 'district_name_en', o.shipping_address ->> 'district_code') AS district`)
     )
-    .orderBy(column, ascending ? 'asc' : 'desc')
-    .orderBy('so.id', ascending ? 'asc' : 'desc')
-    .limit(limit)
   if (filters.status) query.where('so.status', filters.status)
-  if (seek) {
-    query.whereRaw(ascending ? afterSql : beforeSql, [seek.key, seek.id])
-  }
-  return query
+  return inListOrder(query, SHOP_ORDER_SORTED[filters.sort], seek, limit)
 }
 
 // Each row with what other tables hold for it: the live shipment, the payment and the units.
@@ -1733,8 +1709,8 @@ async function shopOrderItems(
  * The numbers on the tabs of the orders table (`meta.status_counts` of `listShopOrders`, 06
  * §6.2; 08 §7.2): how many shop orders each status holds under the other filters, and all of
  * them together. The status the seller is looking at is left out, so the tabs keep their numbers
- * while the seller moves between them. Each status is counted on its own and stops after
- * `COUNTED_UP_TO`, so a shop with years of completed orders costs a bounded read.
+ * while the seller moves between them. Each status is counted on its own and stops after `upTo`,
+ * so a shop with years of orders costs a bounded read.
  */
 export const SHOP_ORDER_TABS = [
   'awaiting_acceptance',
@@ -1743,15 +1719,15 @@ export const SHOP_ORDER_TABS = [
   'cancelled',
   'rejected',
 ] as const satisfies readonly ShopOrderStatus[]
-export type ShopOrderCounts = Record<'all' | (typeof SHOP_ORDER_TABS)[number], CappedCount>
+export type ShopOrderCounts = TabCounts<(typeof SHOP_ORDER_TABS)[number]>
 
 export async function shopOrderCounts(
   filters: ShopOrderTableFilters,
   options: ReadOptions & { upTo?: number } = {}
 ): Promise<ShopOrderCounts> {
   const client = options.client ?? db
-  const upTo = options.upTo ?? COUNTED_UP_TO
   const conditions = shopOrderConditions(filters)
+  const upTo = options.upTo ?? COUNTED_UP_TO
   const countOf = (status: (typeof SHOP_ORDER_TABS)[number]) => {
     const capped = client
       .from('shop_orders as so')
@@ -1767,18 +1743,7 @@ export async function shopOrderCounts(
     .query()
     .select(...SHOP_ORDER_TABS.map(countOf))
     .firstOrFail()
-  const found = (status: (typeof SHOP_ORDER_TABS)[number]) => Number(row[status])
-  return {
-    all: cappedCount(
-      SHOP_ORDER_TABS.reduce((sum, status) => sum + found(status), 0),
-      upTo
-    ),
-    awaiting_acceptance: cappedCount(found('awaiting_acceptance'), upTo),
-    accepted: cappedCount(found('accepted'), upTo),
-    completed: cappedCount(found('completed'), upTo),
-    cancelled: cappedCount(found('cancelled'), upTo),
-    rejected: cappedCount(found('rejected'), upTo),
-  }
+  return tabCounts(SHOP_ORDER_TABS, (status) => Number(row[status]), { upTo })
 }
 
 /*
