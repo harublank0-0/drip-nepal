@@ -1,14 +1,19 @@
 import { Head } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import { MapPinIcon } from 'lucide-react'
-import { EMPTY_LISTING_STATE, listingUrl } from '@shared/ui/listing_url'
+import { listingUrl } from '@shared/ui/listing_url'
 import type { SocialValues } from '@shared/ui/social_links'
 import type { InertiaProps } from '~/types'
 import { announce } from '~/lib/announce'
 import { t } from '~/lib/i18n'
 import { cn } from '~/lib/utils'
 import { ShopLinks } from '~/components/common/shop_links'
-import { countText, ListingBrowser, type ListingProps } from '~/components/catalog/listing_browser'
+import {
+  countText,
+  ListingBrowser,
+  urlState,
+  type ListingProps,
+} from '~/components/catalog/listing_browser'
 import { ServiceSummary, type DeliveryZone } from '~/components/catalog/service_summary'
 import { PageSeo } from '~/components/seo/page_seo'
 import { SocialMeta } from '~/components/seo/social_meta'
@@ -19,7 +24,7 @@ import { SocialMeta } from '~/components/seo/social_meta'
  * first, its cover, logo, name, district, description and links; then its products with
  * the listing's search, filters and sort (`ListingBrowser`), under a row of the
  * categories it sells in where the filter panel is folded away (below `lg`), as links
- * that keep the page; then how it delivers, takes payment and takes returns, and how to
+ * that keep the page and what else is chosen, as the panel's own category does; then how it delivers, takes payment and takes returns, and how to
  * reach it. A store without a cover or a logo shows none: nothing
  * stands in for a picture the owner has not given.
  */
@@ -126,7 +131,8 @@ export default function Shop({ base, store, seo, ...listing }: Props) {
           />
         </header>
 
-        <section aria-labelledby={PRODUCTS_ID}>
+        {/* Not a region of its own: the results inside it are one, named "Products". */}
+        <div>
           <h2
             id={PRODUCTS_ID}
             tabIndex={-1}
@@ -137,7 +143,7 @@ export default function Shop({ base, store, seo, ...listing }: Props) {
           {collections.length > 1 ? (
             <nav
               aria-label={t('storefront.store.categories')}
-              className="-mx-4 mb-1 overflow-x-auto px-4 py-1 md:mx-0 md:px-0 lg:hidden"
+              className="-mx-4 mb-1 overflow-x-auto px-4 py-1 md:-mx-6 md:px-6 lg:hidden"
             >
               <ul className="flex gap-2">
                 {chips.map((chip) => {
@@ -146,10 +152,11 @@ export default function Shop({ base, store, seo, ...listing }: Props) {
                     <li key={chip.slug ?? 'all'}>
                       <Link
                         href={listingUrl(base.path, {
-                          ...EMPTY_LISTING_STATE,
+                          ...urlState(query),
                           category: chip.slug,
+                          page: 1,
                         })}
-                        aria-current={current ? 'page' : undefined}
+                        aria-current={current || undefined}
                         // The page and the link's focus stay; the new count is read out.
                         // Replaced like every filter, so Back leaves the store (docs/08 §7.2).
                         replace
@@ -199,7 +206,7 @@ export default function Shop({ base, store, seo, ...listing }: Props) {
             categories={categories}
             suggestions={listing.suggestions}
           />
-        </section>
+        </div>
 
         <section aria-labelledby="store-service" className="mt-16 max-w-3xl">
           <h2 id="store-service" className="font-display mb-3 text-3xl leading-tight font-semibold">

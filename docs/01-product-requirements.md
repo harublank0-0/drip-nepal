@@ -959,7 +959,7 @@ R1 · **Must** · J-01, J-02 · T-UI area · Fixes RF-08
 
 - AC-FR-SRCH-005-1: Storefront HTML from the server contains the title, price and availability before any JavaScript runs.
 - AC-FR-SRCH-005-2: Every storefront page has a canonical link. Filtered and sorted listing URLs point their canonical to the unfiltered listing's first page, and `/search` is `noindex` [Assumption]. A later page of an unfiltered listing names itself, with its `page` parameter; a non-default `per_page` counts like a filter, and a page past the last one, or a filtered view with no matches, is `noindex` (added 2026-11-26, [ADR-0017](adr/0017-product-urls-public-id.md) decision 8).
-- AC-FR-SRCH-005-3: `sitemap.xml` is regenerated daily with published products, active categories and active shops, at most 50,000 URLs per file. Built 2026-11-27 (R1-S part 3d-iii-a, note 49) without the shops, whose page waits for other vendors; it also lists the home page and the navigation entries.
+- AC-FR-SRCH-005-3: `sitemap.xml` is regenerated daily with published products, active categories and active shops, at most 50,000 URLs per file. Built 2026-11-27 (R1-S part 3d-iii-a, note 49); it also lists the home page and the navigation entries. The shops in it are the open stores that the marketplace lists (AC-FR-SHOP-016-3), since their page was built (2026-12-24, note 86).
 - AC-FR-SRCH-005-4: Product pages carry JSON-LD `Product` with `offers` (price, `priceCurrency` NPR, availability; a price range for a product with option axes, 02 AC-J02-07). A test validates the markup (edited 2026-11-27, note 48).
 
 #### FR-SRCH-006 Autocomplete

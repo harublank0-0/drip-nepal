@@ -99,7 +99,8 @@ export type ListingProps = {
 
 const FILTER_FORM = 'listing-filters'
 
-function urlState(query: ListingQuery): ListingUrlState {
+// The page's filters as the URL holds them.
+export function urlState(query: ListingQuery): ListingUrlState {
   return {
     q: query.q,
     category: query.category,
@@ -233,6 +234,8 @@ export function ListingBrowser({
     announce(countText(next.listing.meta, next.query.q))
   })
   const state = urlState(query)
+  // Some of these cards name a brand, so on a store's page the others keep that line empty.
+  const branded = listing.cards.some((card) => card.brand !== null)
   const filtered = hasRefinements(state)
   const chips = chipsOf(current, facets, brands, categories)
   // Past the last page of a listing that has products; an empty listing shows its own empty state.
@@ -390,7 +393,8 @@ export function ListingBrowser({
                   <li key={card.public_id}>
                     <ProductCard
                       card={card}
-                      shopName={store === undefined}
+                      onStorePage={store !== undefined}
+                      brandLine={branded}
                       {...listingCardPlacement(index)}
                     />
                   </li>

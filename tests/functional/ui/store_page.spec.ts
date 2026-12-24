@@ -97,6 +97,24 @@ test.group('T-SHOP-026 the page of a store', (group) => {
     assert.include(markup, `placeholder="Search ${shop.name}"`)
     assert.include(markup, mine.name)
     assert.notInclude(markup, `>${shop.name}</p>`)
+    // One region named "Products", whose cards are headings under the page's own.
+    assert.lengthOf([...markup.matchAll(/<section[^>]*aria-label="Products"/g)], 1)
+    assert.notMatch(markup, /<section[^>]*aria-labelledby="store-products"/)
+    assert.match(markup, /<h3[^>]*>Store tee<\/h3>/)
+
+    // The row of categories keeps the search and the filters, and says which one is shown.
+    const [first] = page.categories[0].children
+    const filtered = await request(
+      `/shops/${shop.slug}?q=store&category=${first.slug}&in_stock=true`
+    )
+    const narrowed = markupOf(await filtered.text())
+    for (const child of page.categories[0].children) {
+      assert.include(
+        narrowed,
+        `href="/shops/${shop.slug}?q=store&amp;category=${child.slug}&amp;in_stock=true"`
+      )
+    }
+    assert.lengthOf([...narrowed.matchAll(/aria-current="true"/g)], 1)
 
     // Its search, its filters and its categories, on the page's own address.
     assert.deepEqual(titles(await props(`/shops/${shop.slug}?q=jeans`)), ['Store jeans'])
@@ -158,12 +176,26 @@ test.group('T-SHOP-026 the page of a store', (group) => {
     assert,
   }) => {
     const shop = await activeShop()
-    await listed(shop, { title: 'Quiet tee' })
+    const brandId = await insertBrand()
+    const brand = await db.from('brands').where('id', brandId).select('name', 'slug').firstOrFail()
+    await listed(shop, {
+      title: 'Quiet tee',
+      brand: { id: brandId, name: brand.name, slug: brand.slug },
+    })
     const path = `/shops/${shop.slug}`
     for (const on of [true, false, true]) {
       await setStorefront(shop.id, { published: true, listed: on })
       const page = await props(path)
       assert.deepEqual(titles(page), ['Quiet tee'])
+      // The filters of the store are its own whatever the switch says.
+      assert.deepEqual(
+        page.brands.map((item) => item.slug),
+        [brand.slug]
+      )
+      assert.deepEqual(
+        page.categories.map((root) => root.slug),
+        ['clothing']
+      )
       assert.equal(page.seo.noindex, !on)
       assert.equal(page.seo.canonical, `${appUrl}${path}`)
       assert.equal(await inSitemap(path), on)
@@ -182,21 +214,27 @@ test.group('T-SHOP-026 the page of a store', (group) => {
       const html = await response.text()
       assert.notInclude(html, shop.name)
       assert.notInclude(html, 'Hidden tee')
-      return response.status
+      return {
+        status: response.status,
+        cache: response.headers.get('cache-control'),
+        robots: response.headers.get('x-robots-tag'),
+        markup: markupOf(html),
+      }
     }
     const unknown = await read('/shops/no-such-store')
-    assert.equal(unknown, 404)
+    assert.equal(unknown.status, 404)
     await setStorefront(shop.id, { published: false, listed: true })
-    assert.equal(await read(path), 404)
+    assert.deepEqual(await read(path), unknown)
     assert.isFalse(await inSitemap(path))
     await setStorefront(shop.id, { published: true, listed: true })
     for (const status of ['pending_review', 'rejected', 'suspended', 'closed'] as const) {
       const closed = await createOwnerShop()
       await setShopStatus(closed.shopId, status)
-      assert.equal(await read(`/shops/${closed.slug}`), 404, status)
+      assert.deepEqual(await read(`/shops/${closed.slug}`), unknown, status)
     }
     for (const odd of ['/shops/a', '/shops/%00', '/shops/not a slug', '/shops']) {
-      assert.equal(await read(odd), 404, odd)
+      const { status } = await read(odd)
+      assert.equal(status, 404, odd)
     }
   })
 

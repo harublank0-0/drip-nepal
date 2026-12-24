@@ -66,7 +66,8 @@ export function ProductCard({
   eager = false,
   priority = false,
   sizes = LISTING_CARD_SIZES,
-  shopName = true,
+  onStorePage = false,
+  brandLine = false,
 }: {
   card: ListingCard
   eager?: boolean
@@ -74,10 +75,13 @@ export function ProductCard({
   priority?: boolean
   // A grid without the sidebar (the home page) passes its own widths.
   sizes?: string
-  // False on the store's own page, where every card would repeat its name.
-  shopName?: boolean
+  // On the store's own page, which has a heading over its products and names the store once.
+  onStorePage?: boolean
+  // There, whether a card beside this one names a brand: the line stays, empty, so the titles align.
+  brandLine?: boolean
 }) {
-  const maker = card.brand?.name ?? (shopName ? card.shop.name : null)
+  const maker = card.brand?.name ?? (onStorePage ? null : card.shop.name)
+  const Title = onStorePage ? 'h3' : 'h2'
   return (
     <Link
       href={card.href}
@@ -95,8 +99,17 @@ export function ProductCard({
         {card.tag && <Tag tag={card.tag} />}
       </div>
       <div className="space-y-1 pt-3">
-        {maker === null ? null : <p className="text-muted-foreground truncate text-xs">{maker}</p>}
-        <h2 className="line-clamp-2 text-sm font-medium group-hover:underline">{card.title}</h2>
+        {maker === null && !brandLine ? null : (
+          <p
+            aria-hidden={maker === null || undefined}
+            className="text-muted-foreground min-h-4 truncate text-xs"
+          >
+            {maker}
+          </p>
+        )}
+        <Title className="line-clamp-2 text-sm font-medium group-hover:underline">
+          {card.title}
+        </Title>
         <PriceTag
           min={card.price_min}
           max={card.price_max}

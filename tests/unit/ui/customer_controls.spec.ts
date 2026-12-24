@@ -35,7 +35,7 @@ test('T-UI-058: the listing sort, filter and chip controls are 44 px on a phone'
   assert.includeMembers(chip, ['h-11', 'lg:h-8'])
   const clear = classesOf('components/catalog/filter_chips.tsx', 'text-link')
   assert.include(clear, 'min-h-11')
-  assert.include(classesOf('pages/storefront/listing.tsx', 'lg:hidden'), 'h-11')
+  assert.include(classesOf('components/catalog/listing_browser.tsx', 'lg:hidden'), 'h-11')
 })
 
 test('T-UI-058: a waiting "Add to cart" stays readable', ({ assert }) => {
