@@ -2,6 +2,7 @@ import { usePage } from '@inertiajs/react'
 import type { Data } from '@generated/data'
 import {
   BoxesIcon,
+  ChartColumnIcon,
   HouseIcon,
   MapPinnedIcon,
   MessageCircleIcon,
@@ -35,6 +36,7 @@ type NavItem = {
     | 'seller.inventory'
     | 'seller.orders'
     | 'seller.delivery'
+    | 'seller.reports'
     | 'seller.messages'
     | 'seller.shipping'
     | 'seller.settings'
@@ -98,6 +100,14 @@ const ITEMS: NavItem[] = [
     label: 'seller.nav.inventory',
     permission: 'shop.products.view',
     opens: catalogViewable,
+  },
+  {
+    route: 'seller.reports',
+    icon: ChartColumnIcon,
+    components: ['seller/reports'],
+    label: 'seller.nav.reports',
+    permission: 'shop.finance.view',
+    opens: ordersViewable,
   },
   {
     route: 'seller.messages',

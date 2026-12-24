@@ -11,7 +11,7 @@ import { changeText, comparedText, type Day, type Money } from '~/components/sel
  * one band, net sales first, each with how it moved against the period before. The arrow only
  * repeats the words. Each opens the orders it adds up: the same days, the same channel, and only
  * the orders that count as a sale (`sold`, 06 §6.3). An average without orders is "—", said in
- * words to a screen reader.
+ * words to a screen reader. The reports show the same band without the period before (`previous`).
  */
 export type SalesTotals = {
   orders: number
@@ -41,35 +41,35 @@ export function SalesFigures({
   shopSlug: string
   day: Day
   totals: SalesTotals
-  previous: SalesTotals
+  previous?: SalesTotals
 }) {
   const figures = [
     {
       key: 'net_sales',
       label: t('seller.today.net_sales'),
       now: totals.net_sales.amount_minor,
-      before: previous.net_sales.amount_minor,
+      before: previous?.net_sales.amount_minor ?? null,
       print: formatWorkspaceNPR,
     },
     {
       key: 'orders',
       label: t('seller.today.orders'),
       now: totals.orders,
-      before: previous.orders,
+      before: previous?.orders ?? null,
       print: count,
     },
     {
       key: 'units',
       label: t('seller.today.units'),
       now: totals.units,
-      before: previous.units,
+      before: previous?.units ?? null,
       print: count,
     },
     {
       key: 'average',
       label: t('seller.today.average'),
       now: totals.average_order?.amount_minor ?? null,
-      before: previous.average_order?.amount_minor ?? null,
+      before: previous?.average_order?.amount_minor ?? null,
       print: formatWorkspaceNPR,
     },
   ]
@@ -131,16 +131,18 @@ export function SalesFigures({
                   printed
                 )}
               </dd>
-              <dd className="text-muted-foreground mt-1 flex items-start gap-1 text-xs">
-                {moved && <Arrow aria-hidden="true" className="mt-px size-3.5 shrink-0" />}
-                {changeText(change, figure.print)}
-              </dd>
+              {previous && (
+                <dd className="text-muted-foreground mt-1 flex items-start gap-1 text-xs">
+                  {moved && <Arrow aria-hidden="true" className="mt-px size-3.5 shrink-0" />}
+                  {changeText(change, figure.print)}
+                </dd>
+              )}
             </div>
           )
         })}
       </dl>
       <div className="text-muted-foreground flex flex-wrap items-start justify-between gap-x-6 border-t px-4 py-2 text-xs">
-        <p className="py-1">{comparedText(day)}</p>
+        {previous && <p className="py-1">{comparedText(day)}</p>}
         <details>
           <summary className="cursor-pointer py-3 underline underline-offset-4 md:py-1">
             {t('seller.today.counted_heading')}

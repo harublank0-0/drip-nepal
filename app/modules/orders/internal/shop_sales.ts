@@ -28,15 +28,15 @@ import { mulDivHalfUp, type Minor } from '#modules/pricing/queries'
  *
  * It is order value, not money received: cash collected and money paid out are read elsewhere.
  */
-const GONE_SQL = '(oi.rejected_quantity + oi.cancelled_quantity + oi.returned_quantity)'
-const NET_SQL = `(oi.line_total_minor
+export const GONE_SQL = '(oi.rejected_quantity + oi.cancelled_quantity + oi.returned_quantity)'
+export const NET_SQL = `(oi.line_total_minor
   - (2 * oi.line_total_minor * ${GONE_SQL} + oi.quantity) / (2 * oi.quantity::bigint))`
 // Fixed text only; the one value, the bucket's format, is a binding.
 const AT_COLUMN_SQL = `to_char(so.created_at AT TIME ZONE 'Asia/Kathmandu', ?) AS at`
 const ORDERS_COLUMN_SQL = 'count(DISTINCT so.id)::int AS orders'
-const UNITS_COLUMN_SQL = `sum(oi.quantity - ${GONE_SQL})::bigint AS units`
-const NET_COLUMN_SQL = `sum(${NET_SQL})::bigint AS net_sales_minor`
-const SOLD_ANY_SQL = `sum(oi.quantity - ${GONE_SQL}) > 0`
+export const UNITS_COLUMN_SQL = `sum(oi.quantity - ${GONE_SQL})::bigint AS units`
+export const NET_COLUMN_SQL = `sum(${NET_SQL})::bigint AS net_sales_minor`
+export const SOLD_ANY_SQL = `sum(oi.quantity - ${GONE_SQL}) > 0`
 
 // Every status is one or the other: a new one does not compile until it is decided here.
 const IS_SOLD: Record<ShopOrderStatus, boolean> = {
@@ -77,15 +77,16 @@ export type SalesBucket = { at: string; orders: number; units: number; netSalesM
 
 const BUCKET_FORMAT = { hour: 'YYYY-MM-DD"T"HH24', day: 'YYYY-MM-DD' } as const
 
-// The lines of the orders that count, under one set of filters: every figure below reads these.
-function soldLines(filters: SalesFilters, options: { client?: QueryClientContract } = {}) {
+// The shop orders that reached the shop, whatever became of them, under one set of filters.
+export function placedOrders(
+  filters: SalesFilters,
+  options: { client?: QueryClientContract } = {}
+) {
   const query = (options.client ?? db)
     .from('shop_orders as so')
-    .join('order_items as oi', 'oi.shop_order_id', 'so.id')
     .where('so.shop_id', filters.shopId)
     // True of every sold status (04a §11.2); said here because `shop_orders_seller_list_idx` is partial.
     .whereNotNull('so.acceptance_due_at')
-    .whereIn('so.status', [...SOLD_STATUSES])
     .where('so.created_at', '>=', filters.from)
     .where('so.created_at', '<', filters.before)
   if (filters.channel !== undefined) {
@@ -95,6 +96,16 @@ function soldLines(filters: SalesFilters, options: { client?: QueryClientContrac
   }
   return query
 }
+
+// The lines of the orders that count: every figure of sales, here and in the reports, reads these.
+export const soldLines = (filters: SalesFilters, options: { client?: QueryClientContract } = {}) =>
+  placedOrders(filters, options)
+    .join('order_items as oi', 'oi.shop_order_id', 'so.id')
+    .whereIn('so.status', [...SOLD_STATUSES])
+
+// Half up, and none without orders: for a period, and for each row of a report.
+export const averageOrder = (netSalesMinor: Minor, orders: number): Minor | null =>
+  orders === 0 ? null : mulDivHalfUp(netSalesMinor, 1, orders)
 
 export async function shopSales(
   filters: SalesFilters,
@@ -126,7 +137,7 @@ export async function shopSales(
       orders,
       units: sum('units'),
       netSalesMinor,
-      averageOrderMinor: orders === 0 ? null : mulDivHalfUp(netSalesMinor, 1, orders),
+      averageOrderMinor: averageOrder(netSalesMinor, orders),
     },
     buckets,
   }

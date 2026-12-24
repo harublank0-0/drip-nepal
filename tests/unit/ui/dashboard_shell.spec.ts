@@ -70,6 +70,7 @@ test('T-SHOP-017: the navigation shows Messages last of the day’s pages, only 
     'seller.delivery',
     'seller.products',
     'seller.inventory',
+    'seller.reports',
     'seller.messages',
     'seller.shipping',
     'seller.settings',

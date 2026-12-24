@@ -42,7 +42,7 @@ export const CHANNEL_LABEL: Record<SalesChannelKey, TextKey> = {
   unknown: 'seller.today.channel.unknown',
 }
 
-const spanText = ({ from, to }: { from: string; to: string }) =>
+export const spanText = ({ from, to }: { from: string; to: string }) =>
   from === to
     ? formatDay(from)
     : t('seller.table.dates_between', { from: formatDay(from), to: formatDay(to) })

@@ -1003,6 +1003,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['listShopParcels']>>>
     }
   }
+  'exportShopSales': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/seller/shops/:shopSlug/reports/sales.csv'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_reports_controller').default['exportShopSales']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_reports_controller').default['exportShopSales']>>>
+    }
+  }
   'getShopOrder': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber'
@@ -2525,6 +2537,18 @@ export interface Registry {
       query: {}
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/seller/orders/delivery_controller').default['index']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/seller/orders/delivery_controller').default['index']>>>
+    }
+  }
+  'seller.reports': {
+    methods: ["GET","HEAD"]
+    pattern: '/seller/:shopSlug/reports'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/seller/orders/reports_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/seller/orders/reports_controller').default['index']>>>
     }
   }
   'seller.messages': {
