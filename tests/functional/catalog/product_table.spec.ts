@@ -175,6 +175,25 @@ test.group('T-CAT-018 the columns of the products table', () => {
     assert.equal(row.available, 5)
   })
 
+  test('T-CAT-018 a price of zero is answered as zero, which says it is not set yet', async ({
+    assert,
+  }) => {
+    const w = await world()
+    const bare = await productOf(w.shop.shopId, 'New draft')
+    const half = await productOf(w.shop.shopId, 'Half priced')
+    await db.from('product_variants').where('shop_id', w.shop.shopId).update({ price_minor: 0 })
+    await variantOf(w.shop.shopId, half, { priceMinor: 99900 })
+
+    const listed = await rowsOf(w)
+    const rows = new Map(listed.map((row) => [row.id, row]))
+    const pricesOf = (id: string) => {
+      const row = rows.get(id)!
+      return [row.variant_count, row.price_min, row.price_max]
+    }
+    assert.deepEqual(pricesOf(bare), [1, npr(0), npr(0)])
+    assert.deepEqual(pricesOf(half), [2, npr(0), npr(99900)])
+  })
+
   test('T-CAT-018 a product without an active variant has no price and nothing to sell', async ({
     assert,
   }) => {

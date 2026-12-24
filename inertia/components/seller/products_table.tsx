@@ -61,6 +61,17 @@ const stockText = ({ available, variant_count: variants }: ProductListItem) => {
     : t('seller.products.available', { count: available })
 }
 
+// Archiving a product archives its variants (05 §6.10), so an archived one has neither a price nor a
+// stock to show: a dash, read "not for sale".
+function NotForSale() {
+  return (
+    <>
+      <span aria-hidden="true">{t('seller.products.not_for_sale_mark')}</span>
+      <span className="sr-only">{t('seller.products.not_for_sale')}</span>
+    </>
+  )
+}
+
 function ProductCell({
   shopSlug,
   mediaBase,
@@ -88,10 +99,12 @@ function ProductCell({
           {product.title}
         </Link>
         <p className="text-muted-foreground hidden text-xs @2xl/table:block">{product.public_id}</p>
-        <p className="mt-1 text-xs @2xl/table:hidden">
-          <PriceText product={product} />
-          <span className="text-muted-foreground block">{stockText(product)}</span>
-        </p>
+        {product.status !== 'archived' && (
+          <p className="mt-1 text-xs @2xl/table:hidden">
+            <PriceText product={product} />
+            <span className="text-muted-foreground block">{stockText(product)}</span>
+          </p>
+        )}
       </div>
     </div>
   )
@@ -143,11 +156,14 @@ export function productColumns({
       id: 'price',
       meta: { label: t('seller.products.column.price'), end: true },
       // On a tablet a range takes two lines, like the stock beside it, so every column fits.
-      cell: ({ row }) => (
-        <span className="@max-3xl/table:whitespace-normal">
-          <PriceText product={row.original.product} />
-        </span>
-      ),
+      cell: ({ row: { original } }) =>
+        original.product.status === 'archived' ? (
+          <NotForSale />
+        ) : (
+          <span className="@max-3xl/table:whitespace-normal">
+            <PriceText product={original.product} />
+          </span>
+        ),
     }),
     column.display({
       id: 'stock',
@@ -156,16 +172,19 @@ export function productColumns({
         row: {
           original: { product },
         },
-      }) => (
-        <>
-          {stockText(product)}
-          {product.variant_count > 0 && (
-            <span className="text-muted-foreground block text-xs">
-              {t('seller.products.variant_count', { count: product.variant_count })}
-            </span>
-          )}
-        </>
-      ),
+      }) =>
+        product.status === 'archived' ? (
+          <NotForSale />
+        ) : (
+          <>
+            {stockText(product)}
+            {product.variant_count > 0 && (
+              <span className="text-muted-foreground block text-xs">
+                {t('seller.products.variant_count', { count: product.variant_count })}
+              </span>
+            )}
+          </>
+        ),
     }),
     column.accessor((row) => row.product.updated_at, {
       id: 'updated',
@@ -179,7 +198,8 @@ export function productColumns({
 
 /*
  * The columns a member may hide, in the table's order. The product and its status always show:
- * they are what a phone shows, and a row without them says nothing.
+ * they are what a phone shows, and a row without them says nothing. A product has no main number
+ * as an order has its total, so the price can go too.
  */
 export const HIDEABLE_PRODUCT_COLUMNS = ['price', 'stock', 'updated'] as const
 

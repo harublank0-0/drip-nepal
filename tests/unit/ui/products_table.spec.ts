@@ -5,6 +5,7 @@ import { PRODUCT_STATUSES } from '#modules/catalog/domain/product_status'
 import { SHOP_PRODUCT_SORTS } from '#modules/catalog/queries'
 import { emptyList } from '#shared/ui/empty_list'
 import {
+  afterMove,
   asAnswered,
   DEFAULT_PRODUCT_SORT,
   onlyArchived,
@@ -138,6 +139,64 @@ test.group('T-UI-096 a row between a move and the list that has it', () => {
   })
 })
 
+test.group('T-UI-096 what the page does with the answer to a move', () => {
+  const failed = (code: string, errors?: unknown[]) => ({
+    ok: false as const,
+    problem: { code, errors },
+  })
+
+  test('T-UI-096 a done move closes the dialog and reads the list again', ({ assert }) => {
+    assert.deepEqual(afterMove({ ok: true }, true), {
+      show: 'done',
+      closeDialog: true,
+      readAgain: true,
+      toast: false,
+    })
+  })
+
+  test('T-UI-096 {code}: the list is out of date, so it is read again')
+    .with([
+      { code: 'INVALID_STATE_TRANSITION' },
+      { code: 'NOT_FOUND' },
+      { code: 'SHOP_NOT_ACTIVE' },
+      { code: 'FORBIDDEN' },
+    ])
+    .run(({ assert }, { code }) => {
+      assert.deepEqual(afterMove(failed(code), false), {
+        show: 'problem',
+        closeDialog: true,
+        readAgain: true,
+        toast: true,
+      })
+    })
+
+  test('T-UI-096 any other failure leaves the rows, and says so where the row is', ({ assert }) => {
+    const said = { closeDialog: true, readAgain: false, toast: true }
+    assert.deepEqual(afterMove(failed('INTERNAL_ERROR'), false), { show: 'problem', ...said })
+    assert.deepEqual(afterMove({ ok: false, offline: true }, false), { show: 'offline', ...said })
+    // Without a list of what is missing there is nothing to point at.
+    assert.deepEqual(afterMove(failed('VALIDATION_FAILED', []), false), {
+      show: 'problem',
+      ...said,
+    })
+  })
+
+  test('T-UI-096 a refused publish lists what is missing and takes the focus', ({ assert }) => {
+    assert.deepEqual(afterMove(failed('VALIDATION_FAILED', [{ code: 'required' }]), false), {
+      show: 'refused',
+      closeDialog: true,
+      readAgain: false,
+      toast: false,
+    })
+  })
+
+  test('T-UI-096 a rate limit keeps the archive dialog, which counts the seconds', ({ assert }) => {
+    const wait = { show: 'wait' as const, closeDialog: false, readAgain: false }
+    assert.deepEqual(afterMove(failed('RATE_LIMITED'), true), { ...wait, toast: false })
+    assert.deepEqual(afterMove(failed('RATE_LIMITED'), false), { ...wait, toast: true })
+  })
+})
+
 test.group('T-UI-096 the row menu, from its source', () => {
   test('T-UI-096 is named with its product, and is a full touch target on a phone', ({
     assert,
@@ -159,8 +218,8 @@ test.group('T-UI-096 the row menu, from its source', () => {
     const moves = read('components/seller/product_row_moves.tsx')
     assert.include(
       moves,
-      'if (reads > 0 && document.activeElement === document.body) focusPageHeading()'
+      'if (!readFor || rowButton(readFor.id)) return if (document.activeElement === document.body) focusPageHeading()'
     )
-    assert.include(moves, 'const readAgain = () => reload(() => setReads((before) => before + 1))')
+    assert.include(moves, 'const readAgain = (id: string) => reload(() => setReadFor({ id }))')
   })
 })

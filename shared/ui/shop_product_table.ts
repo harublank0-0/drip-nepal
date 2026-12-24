@@ -77,3 +77,45 @@ export const asAnswered = <Product extends AnsweredMove>(
   answer !== undefined && answer.version > product.version
     ? { ...product, status: answer.status, version: answer.version }
     : product
+
+// A move's outcome, as `useApiMutation` answers it.
+type MoveOutcome =
+  | { ok: true }
+  | { ok: false; offline: true }
+  | { ok: false; problem: { code: string; errors?: readonly unknown[] } }
+
+export type AfterMove = {
+  // `refused` is the publish gate's list of what is missing, `wait` the limit's countdown.
+  show: 'done' | 'refused' | 'wait' | 'offline' | 'problem'
+  // The archive dialog stays only while its own button can be pressed again.
+  closeDialog: boolean
+  // What the page shows is out of date.
+  readAgain: boolean
+  // The reason stands above the table, which a long one leaves out of view: a toast says so too. A
+  // refused publish needs none, since it takes the focus, nor a wait that the dialog shows.
+  toast: boolean
+}
+
+// The product, the shop's status or the caller's role changed since the page was read.
+const OUT_OF_DATE = new Set([
+  'INVALID_STATE_TRANSITION',
+  'NOT_FOUND',
+  'SHOP_NOT_ACTIVE',
+  'FORBIDDEN',
+])
+
+// What the products page does once a move has its answer (docs/08 §7.2, §7.3).
+export function afterMove(outcome: MoveOutcome, fromDialog: boolean): AfterMove {
+  if (outcome.ok) return { show: 'done', closeDialog: true, readAgain: true, toast: false }
+  if ('offline' in outcome) {
+    return { show: 'offline', closeDialog: true, readAgain: false, toast: true }
+  }
+  const { code, errors } = outcome.problem
+  if (code === 'RATE_LIMITED') {
+    return { show: 'wait', closeDialog: false, readAgain: false, toast: !fromDialog }
+  }
+  if (code === 'VALIDATION_FAILED' && errors?.length) {
+    return { show: 'refused', closeDialog: true, readAgain: false, toast: false }
+  }
+  return { show: 'problem', closeDialog: true, readAgain: OUT_OF_DATE.has(code), toast: true }
+}

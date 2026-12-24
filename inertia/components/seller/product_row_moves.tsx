@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import type { Problem } from '@shared/api/problem'
 import { productMoves, type ProductMove } from '@shared/ui/product_status'
 import { catalogEditable } from '@shared/ui/shop_access'
-import { asAnswered, type AnsweredMove } from '@shared/ui/shop_product_table'
+import { afterMove, asAnswered, type AnsweredMove } from '@shared/ui/shop_product_table'
 import type { InertiaProps } from '~/types'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { t } from '~/lib/i18n'
@@ -35,19 +35,19 @@ import type { ProductListItem } from '~/components/seller/products_table'
  * through the table's own reload, so it can't land on filters chosen meanwhile. Focus stays on the
  * row's menu button, which React keeps, and goes to the heading when the row left the list or
  * offers no move any more (08 §7.3 rule 1). A refused publish names the product, lists the gate's
- * items and links to its editor; any other failure shows above the table, and a move another tab
- * made first reads the list again. The moves share one request in flight and one `RATE_LIMITED`
+ * items and links to its editor; any other failure shows above the table, with a toast for a row far
+ * below it, and a move another tab made first reads the list again (`afterMove`). The moves share one request in flight and one `RATE_LIMITED`
  * wait.
  */
 type Shop = NonNullable<InertiaProps['current_shop']>
 
 const RATE_LIMIT_ID = 'products-move-rate-limit'
 
-// The page's data is out of date: the product, the shop's status or the caller's role changed.
-const STALE = new Set(['INVALID_STATE_TRANSITION', 'NOT_FOUND', 'SHOP_NOT_ACTIVE', 'FORBIDDEN'])
+const rowButton = (productId: string) =>
+  document.querySelector<HTMLElement>(`[data-move-row="${productId}"]`)
 
 const focusRow = (productId: string) => {
-  const button = document.querySelector<HTMLElement>(`[data-move-row="${productId}"]`)
+  const button = rowButton(productId)
   if (button) button.focus()
   else focusPageHeading()
 }
@@ -72,18 +72,21 @@ export function useRowMoves({
   // The product the archive dialog is about; it outlives the dialog's closing animation.
   const [archiving, setArchiving] = useState<ProductListItem | null>(null)
   const [archiveOpen, setArchiveOpen] = useState(false)
-  // How many times the list was read again: an effect sees the rows that came.
-  const [reads, setReads] = useState(0)
+  // The product whose move read the list again, set once the rows are here: the focus fell to the
+  // page if its button went with its row. A button still there was left by the member, who may be
+  // anywhere on the page.
+  const [readFor, setReadFor] = useState<{ id: string } | null>(null)
 
   useEffect(() => {
-    if (reads > 0 && document.activeElement === document.body) focusPageHeading()
-  }, [reads])
+    if (!readFor || rowButton(readFor.id)) return
+    if (document.activeElement === document.body) focusPageHeading()
+  }, [readFor])
 
   useEffect(() => {
     if (refused) refusedRef.current?.focus()
   }, [refused])
 
-  const readAgain = () => reload(() => setReads((before) => before + 1))
+  const readAgain = (id: string) => reload(() => setReadFor({ id }))
 
   function choose(item: ProductListItem, move: ProductMove) {
     setProblem(null)
@@ -103,34 +106,29 @@ export function useRowMoves({
     const outcome = await mutation.run(sendMove(shop.slug, item.id, move))
     setPending(null)
     if (!outcome) return
-    // useApiMutation shows the wait above the table, and in the archive dialog.
-    if ('problem' in outcome && outcome.problem.code === 'RATE_LIMITED') return
-    setArchiveOpen(false)
+    const after = afterMove(outcome, move === 'archive')
+    if (after.closeDialog) setArchiveOpen(false)
     if (outcome.ok) {
       const { status, version } = outcome.data.data
       setAnswers((before) => ({ ...before, [item.id]: { status, version } }))
       toast.success(t(MOVE_DONE[move], { title: item.title }))
-      readAgain()
-      return
-    }
-    if ('offline' in outcome) {
+    } else if ('offline' in outcome) {
       setOffline(true)
-      return
-    }
-    const found = outcome.problem
-    if (found.code === 'VALIDATION_FAILED' && found.errors?.length) {
+    } else if (after.show === 'refused') {
       setRefused({
         item,
-        items: found.errors.map((entry) => ({
+        items: (outcome.problem.errors ?? []).map((entry) => ({
           field: entry.field ?? '',
           code: entry.code,
           message: entry.message,
         })),
       })
-      return
+    } else if (after.show === 'problem') {
+      setProblem(moveProblemOf(outcome.problem))
     }
-    setProblem(moveProblemOf(found))
-    if (STALE.has(found.code)) readAgain()
+    // For a wait, useApiMutation shows the seconds above the table and in the archive dialog.
+    if (after.toast) toast.error(t('seller.products.move_failed', { title: item.title }))
+    if (after.readAgain) readAgain(item.id)
   }
 
   // A role with neither move permission, or a shop that may not change its catalogue, has no moves.
