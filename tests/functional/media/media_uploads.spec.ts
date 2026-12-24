@@ -490,9 +490,22 @@ test.group('T-MED-009 uploading a logo and a cover', (group) => {
       assert.equal(refused.status, 403, refused.text)
       const product = await create(w, image())
       assert.equal(product.status, 403, 'a product image still waits for approval')
-      await setShopStatus(w.shop.shopId, 'suspended', 'fulfill_existing')
-      const suspended = await create(w, body)
-      assert.equal(suspended.body.code, 'SHOP_NOT_ACTIVE')
+      const id = early.body.data.media_asset_id as string
+      for (const [status, mode] of [
+        ['suspended', 'fulfill_existing'],
+        ['closed', null],
+      ] as const) {
+        await setShopStatus(w.shop.shopId, status, mode)
+        for (const browser of [w.owner, manager]) {
+          for (const answer of [
+            await create(w, body, browser),
+            await complete(w, id, browser),
+            await send(browser, 'GET', statusPath(w, id)),
+          ]) {
+            assert.deepEqual([answer.status, answer.body.code], [403, 'SHOP_NOT_ACTIVE'], status)
+          }
+        }
+      }
     })
 })
 

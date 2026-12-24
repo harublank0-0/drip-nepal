@@ -5,6 +5,7 @@ import { socialValue, type SocialPlatform } from '#shared/ui/social_links'
 import { accountEmail } from '#validators/support/account_email'
 import { nepalShopPhone } from '#validators/support/nepal_mobile'
 import { blankToNull, clearableNfcText, nfcText } from '#validators/support/nfc_text'
+import { shopName } from '#validators/support/shop_name'
 
 /*
  * `updateShopProfile` (docs/06 §13.5; 01 AC-FR-SHOP-003-1, AC-FR-SHOP-013-2;
@@ -130,9 +131,9 @@ const socialLink = (platform: SocialPlatform) =>
     .optional()
 
 export const updateShopProfileValidator = vine.create({
-  name: nfcText(SHOP_LIMITS.name).optional(),
-  logo_media_id: vine.string().uuid().nullable().optional(),
-  banner_media_id: vine.string().uuid().nullable().optional(),
+  name: shopName().optional(),
+  logo_media_id: vine.string().toLowerCase().uuid().nullable().optional(),
+  banner_media_id: vine.string().toLowerCase().uuid().nullable().optional(),
   description: clearableNfcText({ min: 1, max: SHOP_LIMITS.description.max }).nullable().optional(),
   contact_email: accountEmail().optional(),
   contact_phone: nepalShopPhone().optional(),

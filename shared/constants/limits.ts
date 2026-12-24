@@ -171,11 +171,12 @@ export const MEDIA_UPLOAD_LIMITS = {
 /*
  * The smallest logo and cover a shop may upload, in pixels as the picture is displayed (01
  * AC-FR-MED-003-1; store part S4a). The worker refuses a smaller one, and the settings page says
- * the numbers beside the button. Both are shown cropped, the logo square and the cover 3:1.
+ * the numbers beside the button. Both are shown cropped: the logo square, and the cover as a band
+ * three times as wide as it is high, or wider on a large screen.
  */
 export const SHOP_IMAGE_MIN = {
   logo: { width: 256, height: 256 },
-  banner: { width: 1200 },
+  banner: { width: 1200, height: 400 },
 } as const
 
 /*

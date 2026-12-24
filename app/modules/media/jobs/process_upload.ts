@@ -93,7 +93,7 @@ export const REJECTIONS = {
   interlaced: 'An interlaced image may be at most 12 megapixels. Save it without interlacing.',
   unreadable: 'The image could not be read. It may be damaged.',
   small_logo: `A logo must be at least ${SHOP_IMAGE_MIN.logo.width} pixels wide and ${SHOP_IMAGE_MIN.logo.height} pixels high.`,
-  small_banner: `A cover must be at least ${SHOP_IMAGE_MIN.banner.width} pixels wide.`,
+  small_banner: `A cover must be at least ${SHOP_IMAGE_MIN.banner.width} pixels wide and ${SHOP_IMAGE_MIN.banner.height} pixels high.`,
 } as const
 export type RejectionCode = keyof typeof REJECTIONS
 
@@ -171,9 +171,10 @@ async function deletePhotoLeftovers(
 
 // A logo or a cover that would be blurred where the storefront shows it (01 AC-FR-MED-003-1).
 function tooSmall(kind: MediaKind, { width, height }: ImageInspection): RejectionCode | null {
-  const { logo, banner } = SHOP_IMAGE_MIN
-  if (kind === 'shop_logo' && (width < logo.width || height < logo.height)) return 'small_logo'
-  if (kind === 'shop_banner' && width < banner.width) return 'small_banner'
+  const under = (least: { width: number; height: number }) =>
+    width < least.width || height < least.height
+  if (kind === 'shop_logo' && under(SHOP_IMAGE_MIN.logo)) return 'small_logo'
+  if (kind === 'shop_banner' && under(SHOP_IMAGE_MIN.banner)) return 'small_banner'
   return null
 }
 
@@ -239,8 +240,11 @@ type Upload = {
 
 // Steps 3 to 7 of every kind but a chat photo: public derivatives, and the original kept.
 async function publishDerivatives({ asset, body, codec, storage, ctx }: Upload): Promise<void> {
-  const checked = await validate(body, asset, codec, (inspection) =>
-    codec.derive(body, derivedWidthsFor(inspection.width))
+  // A logo is shown square, so its derivatives are: a wide one, scaled by its width, would be a few
+  // pixels high where the storefront shows it small.
+  const square = asset.kind === 'shop_logo'
+  const checked = await validate(body, asset, codec, ({ width, height }) =>
+    codec.derive(body, derivedWidthsFor(square ? Math.min(width, height) : width), { square })
   )
   if ('rejection' in checked) return reject(asset, checked.rejection, storage, ctx)
 

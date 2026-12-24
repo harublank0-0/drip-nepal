@@ -94,7 +94,10 @@ test.group('T-SHOP-028 the name, the logo and the cover of a store', (group) => 
       .from('audit_logs')
       .where({ action: 'shop.profile_update', shop_id: shop.shopId })
       .firstOrFail()
-    assert.deepEqual(audit.changes, { changed: ['name'] })
+    assert.deepEqual(audit.changes, {
+      changed: ['name'],
+      name: { from: shop.name, to: 'Himali Caf\u00e9 Wear' },
+    })
 
     // The same name again, and another member alone, leave the listings as they are.
     const same = await patch(browser, shop.slug, { name: row.name }, 2)
@@ -109,6 +112,10 @@ test.group('T-SHOP-028 the name, the logo and the cover of a store', (group) => 
       { label: 'one letter', value: 'A', code: 'min_length' },
       { label: '61 letters', value: 'a'.repeat(61), code: 'max_length' },
       { label: 'spaces', value: '    ', code: 'required' },
+      { label: 'zero-width spaces', value: '\u200B\u200B\u200B', code: 'invalid_character' },
+      { label: 'a direction override', value: 'Himali\u202E raeW', code: 'invalid_character' },
+      { label: 'a line break', value: 'Himali\nWear', code: 'invalid_character' },
+      { label: 'marks alone', value: '***', code: 'invalid_character' },
       { label: 'null', value: null, code: 'required' },
     ])
     .run(async ({ assert }, { value, code }) => {

@@ -1,6 +1,6 @@
 import { DomainError, VersionConflict, type ProblemErrorItem } from '#exceptions/domain_error'
 import { InvariantViolation } from '#exceptions/programming_errors'
-import { recordAudit } from '#modules/audit/actions/record_audit'
+import { recordAudit, withoutContacts } from '#modules/audit/actions/record_audit'
 import type { Actor } from '#modules/platform/actor'
 import { encryptField } from '#modules/platform/crypto/field_encrypter'
 import { sendJob } from '#modules/platform/jobs'
@@ -274,6 +274,10 @@ export async function updateShopProfile<T extends Record<string, unknown>>(
     if (updated.length !== 1) throw new InvariantViolation('the locked shop was not updated')
 
     const audited: Record<string, { from: string | boolean; to: string | boolean }> = {}
+    // What customers knew the shop by, and know it by now; a number or address in it is masked.
+    if ('name' in values) {
+      audited.name = { from: withoutContacts(row.name), to: withoutContacts(after('name')) }
+    }
     if ('business_type' in values) {
       audited.business_type = { from: row.business_type, to: after('business_type') }
     }
