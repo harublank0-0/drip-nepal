@@ -17,7 +17,7 @@ import {
  * - Only the public ID identifies the product: the 8 characters after the
  *   last hyphen, in any case, Crockford aliases mapped (`publicIdFromPath`).
  *   A segment with none, an unknown ID, or a product the storefront does
- *   not show (not published, or its shop not active) is the 404 page.
+ *   not show (not published, or its store not open) is the 404 page.
  * - The canonical path is the current slug and the lowercase ID. Any other
  *   form (an old or wrong slug, no slug, another case) answers 301 to it
  *   with `Cache-Control: private, max-age=86400`, keeping only `variant`,
@@ -57,6 +57,8 @@ export default class ProductController {
       typeof asked === 'string'
         ? product.variants.find((variant) => variant.id === asked)
         : undefined
+    // A store outside the marketplace is found by its link, never by a search engine (FR-SHOP-016).
+    if (!product.shop.marketplaceListed) ctx.response.header('X-Robots-Tag', 'noindex')
     const page = storefrontProductPageJson(product, mediaPublicUrl)
     const canonical = `${appUrl}${path}`
     const images = page.media.map((item) => item.src).filter((src) => src !== '')

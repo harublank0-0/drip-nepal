@@ -359,8 +359,8 @@ export const LIVE_ROUTE_NAMES = {
  * (`clientNetwork`), whether a user is signed in or not, instead of
  * `api_user` (M1 part 6b). The location cascades are on `catalog_ip`, and
  * so are the category tree and the filterable attributes (R1-S part 3a) and
- * the listing (part 3b) and the product (part 3c); the shop reads join
- * with their part. The three live-update routes (Transmit, chat part C1)
+ * the listing (part 3b) and the product (part 3c), and the public shop
+ * (`getPublicShop`, FR-SHOP-016). The three live-update routes (Transmit, chat part C1)
  * are here too, on `live_ip`, under `LIVE_ROUTE_NAMES`: they are not
  * operations of docs/openapi.yaml, and every route of the library must be
  * named there and in this map, or it would run unlimited.
@@ -378,6 +378,7 @@ export const IP_LIMIT_OPERATIONS: ReadonlyMap<string, RateLimitName> = new Map<
   ['listAttributes', 'catalog_ip'],
   ['listProducts', 'catalog_ip'],
   ['getProduct', 'catalog_ip'],
+  ['getPublicShop', 'catalog_ip'],
   // The Transmit routes of start/routes/live.ts: they have no operationId, so route names.
   ...Object.values(LIVE_ROUTE_NAMES).map((name): [string, RateLimitName] => [name, 'live_ip']),
 ])

@@ -60,13 +60,17 @@ export default class CatalogController {
    * part 3b). Every problem with the query, an unknown parameter included,
    * is one 400 `INVALID_QUERY_PARAMETER` naming each parameter. `meta`
    * carries the page, its size, the capped total and `has_more`; a page past
-   * the last answers an empty `data` with 200.
+   * the last answers an empty `data` with 200. Without `shop` it lists the
+   * marketplace's stores only; with it, that store's products whatever its
+   * "Show in marketplace" says, and none for a draft (FR-SHOP-016).
    */
   async listProducts(ctx: HttpContext) {
     const filterable = await listingFilterAttributes()
     const { filters, problems } = parseListingQuery(ctx.request.qs(), filterable)
     if (!filters) throw invalidParameters(problems)
-    const { rows, counted } = await listingPage(filters)
+    // A store asked for by name shows its products to its own visitors; without one, the marketplace.
+    const audience = filters.shopSlug === null ? 'marketplace' : 'storefront'
+    const { rows, counted } = await listingPage(filters, { audience })
     const { total, totalIsCapped } = cappedTotal(counted)
     return {
       data: rows.slice(0, filters.perPage).map(listingCardJson),
@@ -82,7 +86,7 @@ export default class CatalogController {
 
   /*
    * getProduct: the storefront product by its public ID (06 §13.2; R1-S part
-   * 3c). A product that is not published, or of a shop that is not active,
+   * 3c). A product that is not published, or of a store that is not open,
    * is 404 like a missing one; the route matches the public ID's shape
    * (04a §7.6), so any other path segment is 404 before this runs.
    */

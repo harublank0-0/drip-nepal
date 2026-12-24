@@ -16,7 +16,9 @@ import { encryptField } from '#modules/platform/crypto/field_encrypter'
  * State `active` creates the aggregate whole: the shop is inserted
  * `pending_review`, then its `shop_agreements` row (docs/04a §6.4), then it
  * is approved and activated, because the `shops_require_agreement` trigger
- * (INV-18) refuses an active shop without an agreement. The approver is the
+ * (INV-18) refuses an active shop without an agreement. Its storefront is
+ * published and in the marketplace, as every shop approved before FR-SHOP-016
+ * is; a test of a draft or an unlisted store changes the two columns. The approver is the
  * user the caller merged as `approvedBy`, or else a new user; no staff
  * factory exists yet.
  */
@@ -79,7 +81,14 @@ export const ShopFactory = factory
       const approver = await UserFactory.useCtx(ctx).create()
       approvedBy = approver.id
     }
-    shop.merge({ status: status('active'), approvedAt: DateTime.now(), approvedBy })
+    const now = DateTime.now()
+    shop.merge({
+      status: status('active'),
+      approvedAt: now,
+      approvedBy,
+      storefrontPublishedAt: now,
+      marketplaceListed: true,
+    })
     await shop.save()
   })
   .build()

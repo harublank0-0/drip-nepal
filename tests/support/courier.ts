@@ -178,7 +178,13 @@ export async function activeShop(ownerId?: string) {
   await db
     .from('shops')
     .where('id', shop.id)
-    .update({ status: 'active', approved_at: db.raw('now()'), approved_by: await insertUser() })
+    .update({
+      status: 'active',
+      approved_at: db.raw('now()'),
+      approved_by: await insertUser(),
+      storefront_published_at: db.raw('now()'),
+      marketplace_listed: true,
+    })
   return { ownerId: owner, shopId: shop.id as string, slug: shop.slug as string }
 }
 

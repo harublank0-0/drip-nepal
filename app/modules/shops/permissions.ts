@@ -7,6 +7,7 @@ import {
   ordersProcessable,
   ordersViewable,
   profileEditable,
+  storefrontEditable,
 } from '#shared/ui/shop_access'
 import type { SellerActor, SellerContext } from '#modules/shops/queries'
 
@@ -80,6 +81,9 @@ export function assertShopOwner(shop: SellerContext, detail: string) {
  *   shipping" column without its `pending_review` and `rejected` cell,
  *   which allows named operations only (`getShopShipping` and
  *   `replaceShopShipping` among them, not these), so active only;
+ * - `storefront`, publishing the shop's own storefront and showing it in the
+ *   marketplace (`updateStorefront`; proposed, FR-SHOP-016): active only
+ *   (`storefrontEditable`, which the Store settings page shares);
  * - `orders_process`, the "orders process" column (`acceptShopOrder`,
  *   `rejectShopOrder`, R1-S part 6b-i, `recordPhoneConfirmation`, part 6b-ii,
  *   and courier booking): active, or
@@ -111,6 +115,7 @@ export type ShopGate =
   | 'profile'
   | 'courier_accounts'
   | 'logistics'
+  | 'storefront'
   | 'orders_view'
   | 'orders_process'
   | 'products_view'
@@ -124,6 +129,8 @@ export function shopGateAllows(shop: SellerContext, gate: ShopGate) {
       return memberRoutesOpen(shop.status, shop.actor)
     case 'profile':
       return profileEditable(shop.status, shop.actor)
+    case 'storefront':
+      return storefrontEditable(shop.status)
     case 'orders_view':
       return ordersViewable(shop.status)
     case 'orders_process':

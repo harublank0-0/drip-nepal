@@ -39,6 +39,7 @@ import type SellerShopOrderOutcomeTransformer from '#transformers/seller/shop_or
 import type SellerShopOrderSellerTransformer from '#transformers/seller/shop_order_seller_transformer'
 import type SellerShopTransformer from '#transformers/seller/shop_transformer'
 import type SellerTabCountsTransformer from '#transformers/seller/tab_counts_transformer'
+import type ShopsPublicShopTransformer from '#transformers/shops/public_shop_transformer'
 import type InertiaMiddleware from '#middleware/inertia_middleware'
 
 export namespace Data {
@@ -188,6 +189,12 @@ export namespace Data {
     export type TabCounts = InferData<SellerTabCountsTransformer>
     export namespace TabCounts {
       export type Variants = InferVariants<SellerTabCountsTransformer>
+    }
+  }
+  export namespace Shops {
+    export type PublicShop = InferData<ShopsPublicShopTransformer>
+    export namespace PublicShop {
+      export type Variants = InferVariants<ShopsPublicShopTransformer>
     }
   }
   export type SharedProps = InferSharedProps<InertiaMiddleware>

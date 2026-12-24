@@ -217,6 +217,7 @@ export default class PlatformCreateShop extends BaseCommand {
         `shop ${shop.slug} created and active, owned by ${maskEmail(input.ownerEmail)}; ` +
           `seller agreement ${agreement} recorded; run ${input.runId}`
       )
+      this.logger.info('its store is a draft: customers see it once the owner publishes it')
     } catch (error) {
       if (error instanceof OwnerNotEligible) {
         this.#ownerNotEligible(error.status)

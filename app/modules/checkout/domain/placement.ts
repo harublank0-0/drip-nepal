@@ -49,6 +49,8 @@ export type CheckoutLine = {
   shopSlug: string
   shopName: string
   shopStatus: string
+  // Whether the shop's storefront is published (FR-SHOP-016); a draft sells nothing.
+  storefrontPublished: boolean
   returnPolicy: string
   // The shop's own rate; null means the platform default.
   commissionRateBp: number | null
@@ -95,7 +97,7 @@ export type UnavailableCode = 'shop_unavailable' | 'product_unavailable' | 'vari
 
 // Why a line cannot be bought now, by the precedence above; null when it can.
 export function unavailableCode(line: CheckoutLine): UnavailableCode | null {
-  if (line.shopStatus !== 'active') return 'shop_unavailable'
+  if (line.shopStatus !== 'active' || !line.storefrontPublished) return 'shop_unavailable'
   if (line.productStatus !== 'published') return 'product_unavailable'
   if (line.variantStatus !== 'active' || line.priceMinor <= 0) return 'variant_unavailable'
   return null

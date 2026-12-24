@@ -45,6 +45,7 @@ type LineRow = {
   shop_slug: string
   shop_name: string
   shop_status: string
+  storefront_published_at: Date | null
   return_policy_text: string
   commission_rate_bp: number | null
   product_status: string
@@ -102,6 +103,7 @@ export async function checkoutLines(
       's.slug as shop_slug',
       's.name as shop_name',
       's.status as shop_status',
+      's.storefront_published_at',
       's.return_policy_text',
       's.commission_rate_bp',
       'b.name as brand_name',
@@ -157,6 +159,7 @@ export async function checkoutLines(
       shopSlug: row.shop_slug,
       shopName: row.shop_name,
       shopStatus: row.shop_status,
+      storefrontPublished: row.storefront_published_at !== null,
       returnPolicy: row.return_policy_text,
       commissionRateBp: row.commission_rate_bp,
       productStatus: row.product_status,

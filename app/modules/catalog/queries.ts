@@ -17,7 +17,13 @@ import {
 } from '#modules/platform/table_query'
 import { withTx } from '#modules/platform/tx'
 import type { SocialValues } from '#shared/ui/social_links'
-import { shopIdBySlug, socialValuesOf } from '#modules/shops/queries'
+import { deliveryOffers, type DeliveryOffer } from '#modules/logistics/queries'
+import {
+  STORES_SHOWN,
+  openStoreIdBySlug,
+  socialValuesOf,
+  type StoreAudience,
+} from '#modules/shops/queries'
 import type {
   FilterableAttribute,
   ListingColumn,
@@ -1013,7 +1019,10 @@ export async function listedBrands(scope: {
   audienceValueId: string | null
   selected: readonly string[]
 }): Promise<{ slug: string; name: string }[]> {
-  const query = db.from('product_listings').whereNotNull('brand_slug')
+  const query = db
+    .from('product_listings')
+    .whereNotNull('brand_slug')
+    .whereRaw(STORES_SHOWN.marketplace)
   if (scope.categoryPath !== null) {
     query.whereRaw('category_path LIKE ?', [`${scope.categoryPath}%`])
   }
@@ -1231,6 +1240,7 @@ export async function newestListings(limit: number): Promise<ListingCardRow[]> {
   return db
     .from('product_listings')
     .select(...LISTING_CARD_COLUMNS)
+    .whereRaw(STORES_SHOWN.marketplace)
     .orderBy([
       { column: 'published_at', order: 'desc' },
       { column: 'product_id', order: 'asc' },
@@ -1250,6 +1260,10 @@ export async function newestListings(limit: number): Promise<ListingCardRow[]> {
  *   filters apply to the rows those select. A value filter matches a row
  *   whose array holds any of the IDs (`&&`); filters all apply. A price
  *   filter matches a row whose price range overlaps the range asked for.
+ * - `audience` says whose products it may show (`STORES_SHOWN`, FR-SHOP-016): the
+ *   marketplace's stores unless the caller asks for a store's own listing, so a
+ *   surface that says nothing never shows a store that is not in the marketplace.
+ *   `shop` narrows it; on the marketplace a store that is not listed matches nothing.
  * - It opens its own read transaction for the typo fallback, so it is never
  *   called inside another transaction.
  * - `q` matches `search_tsv` with `websearch_to_tsquery('simple', q)`. When
@@ -1265,8 +1279,10 @@ export async function newestListings(limit: number): Promise<ListingCardRow[]> {
  *   for `has_more`; `page × per_page` is at most 4,800, which bounds OFFSET.
  */
 export async function listingPage(
-  filters: ListingFilters
+  filters: ListingFilters,
+  options: { audience?: StoreAudience } = {}
 ): Promise<{ rows: ListingCardRow[]; counted: number }> {
+  const audience = options.audience ?? 'marketplace'
   let categoryPath: string | null = null
   if (filters.categorySlug !== null) {
     categoryPath = await listedCategoryPath(filters.categorySlug)
@@ -1274,14 +1290,14 @@ export async function listingPage(
   }
   let shopId: string | null = null
   if (filters.shopSlug !== null) {
-    shopId = await shopIdBySlug(filters.shopSlug)
+    shopId = await openStoreIdBySlug(filters.shopSlug)
     if (shopId === null) return { rows: [], counted: 0 }
   }
   // Used only when a search was sent.
   const q = filters.q ?? ''
   const read = async (client: QueryClientContract, match: 'text' | 'trigram' | null) => {
     const matching = () => {
-      const query = client.from('product_listings')
+      const query = client.from('product_listings').whereRaw(STORES_SHOWN[audience])
       if (categoryPath !== null) query.whereRaw('category_path LIKE ?', [`${categoryPath}%`])
       for (const filter of filters.valueFilters) {
         if (!LISTING_COLUMNS.has(filter.column)) throw new Error(`unknown column ${filter.column}`)
@@ -1347,7 +1363,14 @@ export type StorefrontProduct = {
   description: string
   categories: { slug: string; name: string }[]
   brand: { slug: string; name: string } | null
-  shop: { slug: string; name: string; returnPolicy: string; social: SocialValues }
+  shop: {
+    slug: string
+    name: string
+    returnPolicy: string
+    social: SocialValues
+    // Whether the marketplace lists the store (FR-SHOP-016): the page's canonical address follows it.
+    marketplaceListed: boolean
+  }
   attributes: { code: string; name: string; values: { code: string; label: string }[] }[]
   disclosures: {
     manufacturerName: string
@@ -1370,14 +1393,7 @@ export type StorefrontProduct = {
     available: number
   }[]
   media: { alt: string; keys: Record<string, string>; colorCode: string | null }[]
-  delivery: {
-    zoneCode: string
-    zoneName: string
-    feeMinor: number
-    currency: string
-    estMinDays: number
-    estMaxDays: number
-  }[]
+  delivery: DeliveryOffer[]
   currency: string
   publishedAt: Date
 }
@@ -1386,7 +1402,8 @@ export type StorefrontProduct = {
  * The storefront product page's data (docs/06 §13.2 `getProduct`; 08 §11.2;
  * 01 FR-CAT-012, AC-FR-SRCH-004-2 to -4; R1-S part 3c), read from the source
  * tables, or null when no published product of an active shop has this
- * public ID (404 like a missing one).
+ * public ID (404 like a missing one), or its store is a draft (FR-SHOP-016). A store
+ * that is not in the marketplace still answers: its products keep their addresses.
  *
  * - The category path, root first; the brand, or null for own label; the
  *   shop's name and return policy, which the storefront shows (01
@@ -1430,6 +1447,7 @@ async function readStorefrontProduct(
     .where('p.public_id', publicId)
     .where('p.status', 'published')
     .where('s.status', 'active')
+    .whereNotNull('s.storefront_published_at')
     .select(
       'p.id',
       'p.shop_id',
@@ -1448,6 +1466,7 @@ async function readStorefrontProduct(
       'b.name as brand_name',
       's.slug as shop_slug',
       's.name as shop_name',
+      's.marketplace_listed',
       's.return_policy_text',
       's.whatsapp_e164',
       's.instagram_handle',
@@ -1594,40 +1613,7 @@ async function readStorefrontProduct(
     colorCode: row.color_code,
   }))
 
-  const zoneRows: {
-    zone_code: string
-    name_en: string
-    fee_minor: number
-    currency: string
-    est_min_days: number
-    est_max_days: number
-  }[] = await client
-    .from('shop_shipping_rates as r')
-    .join('delivery_zones as z', 'z.code', 'r.zone_code')
-    .where('r.shop_id', product.shop_id)
-    .where('z.is_active', true)
-    // Only where the shop delivers: it may keep the rate of a zone it covers no offered district of
-    // (docs/02 AC-J02-02), and checkout refuses an address there. The districts are offered as in
-    // `shippingConfigured`.
-    .whereExists((covered) =>
-      covered
-        .from('shop_delivery_coverage as c')
-        .join('delivery_zone_districts as dz', 'dz.district_code', 'c.district_code')
-        .join('districts as d', 'd.code', 'c.district_code')
-        .join('provinces as p', 'p.code', 'd.province_code')
-        .whereRaw('c.shop_id = r.shop_id AND dz.zone_code = r.zone_code')
-        .where('d.is_active', true)
-        .where('p.is_active', true)
-    )
-    .orderBy([{ column: 'z.position' }, { column: 'z.code' }])
-    .select(
-      'r.zone_code',
-      'z.name_en',
-      'r.fee_minor',
-      'r.currency',
-      'r.est_min_days',
-      'r.est_max_days'
-    )
+  const delivery = await deliveryOffers(product.shop_id, { client })
 
   return {
     publicId: product.public_id,
@@ -1642,6 +1628,7 @@ async function readStorefrontProduct(
       name: product.shop_name,
       returnPolicy: product.return_policy_text,
       social: socialValuesOf(product),
+      marketplaceListed: product.marketplace_listed,
     },
     attributes,
     disclosures: {
@@ -1654,14 +1641,7 @@ async function readStorefrontProduct(
     optionAxes,
     variants,
     media,
-    delivery: zoneRows.map((row) => ({
-      zoneCode: row.zone_code,
-      zoneName: row.name_en,
-      feeMinor: row.fee_minor,
-      currency: row.currency,
-      estMinDays: row.est_min_days,
-      estMaxDays: row.est_max_days,
-    })),
+    delivery,
     currency: 'NPR',
     publishedAt: product.published_at,
   }
@@ -1699,6 +1679,7 @@ export async function chatProductOfShop(
   const row = await db
     .from('product_listings')
     .where({ shop_id: shopId, public_id: id })
+    .whereRaw(STORES_SHOWN.storefront)
     .select('product_id')
     .first()
   return row ? { productId: row.product_id as string } : null
@@ -1737,6 +1718,7 @@ export async function chatProductCards(
     id: string
     title: string
     listing_product_id: string | null
+    storefront_published_at: Date | null
     slug: string | null
     public_id: string | null
     min_price_minor: string | number | null
@@ -1747,11 +1729,13 @@ export async function chatProductCards(
   }[] = await client
     .from('products as p')
     .leftJoin('product_listings as l', 'l.product_id', 'p.id')
+    .join('shops as s', 's.id', 'p.shop_id')
     .whereIn('p.id', [...productIds])
     .select(
       'p.id',
       'p.title',
       'l.product_id as listing_product_id',
+      's.storefront_published_at',
       'l.slug',
       'l.public_id',
       'l.min_price_minor',
@@ -1764,7 +1748,7 @@ export async function chatProductCards(
     cards.set(row.id, {
       title: row.title,
       listing:
-        row.listing_product_id === null
+        row.listing_product_id === null || row.storefront_published_at === null
           ? null
           : {
               slug: row.slug as string,

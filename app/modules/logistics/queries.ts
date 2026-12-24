@@ -421,6 +421,68 @@ export async function placeNames(localLevelCodes: string[]): Promise<Map<string,
   )
 }
 
+export type DeliveryOffer = {
+  zoneCode: string
+  zoneName: string
+  feeMinor: number
+  currency: string
+  estMinDays: number
+  estMaxDays: number
+}
+
+/*
+ * What a store tells a customer about delivery before there is an address (docs/02
+ * AC-J02-02; 01 AC-FR-CAT-012-2): its rate and estimate for each active zone where it
+ * delivers, for the product page and the store's own page. A zone whose rate the shop
+ * keeps but where it covers no offered district is left out, because checkout refuses an
+ * address there. The districts are offered as in `shippingConfigured`.
+ */
+export async function deliveryOffers(
+  shopId: string,
+  options: { client?: QueryClientContract } = {}
+): Promise<DeliveryOffer[]> {
+  const client: QueryClientContract = options.client ?? db.connection()
+  const rows: {
+    zone_code: string
+    name_en: string
+    fee_minor: number
+    currency: string
+    est_min_days: number
+    est_max_days: number
+  }[] = await client
+    .from('shop_shipping_rates as r')
+    .join('delivery_zones as z', 'z.code', 'r.zone_code')
+    .where('r.shop_id', shopId)
+    .where('z.is_active', true)
+    .whereExists((covered) =>
+      covered
+        .from('shop_delivery_coverage as c')
+        .join('delivery_zone_districts as dz', 'dz.district_code', 'c.district_code')
+        .join('districts as d', 'd.code', 'c.district_code')
+        .join('provinces as p', 'p.code', 'd.province_code')
+        .whereRaw('c.shop_id = r.shop_id AND dz.zone_code = r.zone_code')
+        .where('d.is_active', true)
+        .where('p.is_active', true)
+    )
+    .orderBy([{ column: 'z.position' }, { column: 'z.code' }])
+    .select(
+      'r.zone_code',
+      'z.name_en',
+      'r.fee_minor',
+      'r.currency',
+      'r.est_min_days',
+      'r.est_max_days'
+    )
+  return rows.map((row) => ({
+    zoneCode: row.zone_code,
+    zoneName: row.name_en,
+    feeMinor: row.fee_minor,
+    currency: row.currency,
+    estMinDays: row.est_min_days,
+    estMaxDays: row.est_max_days,
+  }))
+}
+
 /*
  * A shop's delivery configuration (docs/04a §9.6, §9.7; 01 FR-SHOP-004;
  * R1-S part 1c): the districts it delivers to, by code, and its rate for

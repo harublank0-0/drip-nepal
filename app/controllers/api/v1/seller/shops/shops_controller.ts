@@ -3,6 +3,7 @@ import { DomainError } from '#exceptions/domain_error'
 import { closedQuery } from '#controllers/support/cursor'
 import { expectedVersion, sellerActor, setEtag } from '#controllers/support/http'
 import { updateShopProfile } from '#modules/shops/actions/update_shop_profile'
+import { updateStorefront } from '#modules/shops/actions/update_storefront'
 import { assertShopGate, assertShopOwner, assertShopPermission } from '#modules/shops/permissions'
 import { sellerShop, shopsOfUser } from '#modules/shops/queries'
 import { myShopJson } from '#transformers/seller/seller_context_transformer'
@@ -14,6 +15,7 @@ import {
   SHOP_PROFILE_MEMBERS,
   updateShopProfileValidator,
 } from '#validators/shops/update_shop_profile'
+import { STOREFRONT_MEMBERS, updateStorefrontValidator } from '#validators/shops/update_storefront'
 
 /*
  * The seller's own shops (docs/06 §13.5; R1-S parts 1a and 1b). Routes in
@@ -46,6 +48,11 @@ import {
  *   `If-Match` (428 when missing). The action locks the row, checks the gate
  *   and the version again and answers 200 with the shop as `getSellerShop`
  *   shows it to the caller, with the new ETag.
+ * - `updateStorefront` ⟳ (proposed, FR-SHOP-016; `shop.profile.manage`): publishes
+ *   the shop's own storefront or takes it back to a draft, and shows it in the
+ *   marketplace or not; the permission, the `storefront` gate (active only), the
+ *   members, `If-Match`, then the action, which answers as `updateShopProfile` does.
+ *   Charged to `api_user`.
  */
 const OWNER_ONLY_DETAIL =
   'Only the shop’s owner can change the business details, the return policy and the grievance contact.'
@@ -101,6 +108,28 @@ export default class ShopsController {
           tiktokHandle: input.tiktok,
           facebookPage: input.facebook,
         },
+      },
+      { actor: sellerActor(ctx), present: (row) => sellerShopJson(row, actor) }
+    )
+    setEtag(ctx, shop.version)
+    return { data: shop }
+  }
+
+  async updateStorefront(ctx: HttpContext) {
+    closedQuery(ctx, [])
+    assertShopPermission(ctx.shop, 'shop.profile.manage')
+    assertShopGate(ctx.shop, 'storefront')
+    const body = ctx.request.body()
+    assertKnownMembers(body, STOREFRONT_MEMBERS)
+    assertNotNull(body, STOREFRONT_MEMBERS)
+    const input = await ctx.request.validateUsing(updateStorefrontValidator)
+    const version = expectedVersion(ctx)
+    const actor = ctx.shop.actor
+    const shop = await updateStorefront(
+      {
+        shop: ctx.shop,
+        expectedVersion: version,
+        changes: { published: input.published, marketplaceListed: input.marketplace_listed },
       },
       { actor: sellerActor(ctx), present: (row) => sellerShopJson(row, actor) }
     )

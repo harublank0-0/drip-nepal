@@ -9,12 +9,14 @@
  *   decision 3).
  * - `catalog.rebuild_listings`: daily, refreshes every product that is
  *   published or still listed (R1-S part 2e-i).
+ * - `catalog.generate_sitemap`: nightly, and sent by `updateStorefront` when a
+ *   store enters or leaves the marketplace (FR-SHOP-016). It carries nothing.
  */
 declare module '#modules/platform/jobs' {
   interface JobPayloads {
     'catalog.refresh_listing': { product_id: string }
     'catalog.rebuild_listings': Record<string, never>
-    'catalog.generate_sitemap': Record<string, never>
+    'catalog.generate_sitemap': Record<never, never>
   }
 }
 

@@ -50,6 +50,7 @@ router
   .group(() => {
     router.get('/', [ShopsController, 'getSellerShop']).as('getSellerShop')
     router.patch('/', [ShopsController, 'updateShopProfile']).as('updateShopProfile')
+    router.patch('/storefront', [ShopsController, 'updateStorefront']).as('updateStorefront')
     router.get('/shipping', [ShippingController, 'show']).as('getShopShipping')
     router.put('/shipping', [ShippingController, 'replace']).as('replaceShopShipping')
     router.get('/products', [ProductsController, 'index']).as('listShopProducts')

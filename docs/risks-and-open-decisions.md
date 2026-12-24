@@ -245,6 +245,22 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-24 by product owner: stores of their own before the vendor workspace
+Ruling: (1) Every shop sells from a permanent link of its own, whether or not the marketplace
+        lists it. (2) Publishing a store and showing it in the marketplace are two separate
+        choices. A new store starts as a draft with the second one off; a shop that customers
+        could already find stays as it was. (3) One stock and one set of orders serve both, and
+        an order keeps the channel it was bought through. (4) This is built before the redesign
+        of the seller area.
+Evidence: The product owner's plan and prompt of 2026-12-24.
+Built as: The address is /shops/{shopSlug}. This is a choice made while building, not the product
+          owner's ruling: 01 and 08 had reserved that path, and the prompt gave
+          /stores/kathmandu-supply as an example.
+Affected: 01 FR-SHOP-016 (proposed), FR-SRCH-003 and §5.5; 04a §6.1, §15.3; 06 §13.2, §13.8;
+          07 §4.4, §4.5; 12 §9.
+```
+
+```text
 Not an OD — Decided 2026-12-24 by product owner: four questions of the engineering audit
 Ruling: (1) An order keeps the terms it was placed under: the shop's return text on the shop
         order and the product's warranty on each line (01 REG-07). Orders placed before that
@@ -2503,3 +2519,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 100. **Order texts decided (2026-12-23, order SMS part 1).** §2.3 logs who gets an order text, which texts there are at launch, the 300 in 24 hours, and that the provider's account is not live yet. OD-69's row names them. The VX-14 row says what is known of Nest SMS only from the client's documentation, and what to check once the account is live; §5's R1-S and M9 rows follow ([01 note 79](01-product-requirements.md#consistency-notes-for-editor), [00 note 64](00-context-assumptions-and-questions.md#consistency-notes-for-editor), [07 note 126](07-security-threat-model-and-permissions.md#consistency-notes-for-editor)).
 101. **The texts of a parcel (2026-12-23, order SMS part 3).** §2.3's entry on the order texts has an edit: the limit of 5 texts to one number for a parcel's text, which is an assumption and not the product owner's ruling, the added condition before texts are turned on, and that a Nepal Can Move parcel has no "delivery failed" text. The VX-14 row asks the provider about sending hours ([00 note 65](00-context-assumptions-and-questions.md#consistency-notes-for-editor), [11 note 159](11-deployment-and-operations.md#consistency-notes-for-editor)).
 102. **Four questions of the engineering audit decided (2026-12-24).** §2.3 logs the product owner's rulings on the terms kept with an order, archiving a draft, an account's open COD orders and the first emails of an order that has ended.
+103. **Stores of their own (2026-12-24).** §2.3 logs the product owner's decision that every shop sells from its own link and chooses apart from that whether the marketplace lists it ([01 FR-SHOP-016](01-product-requirements.md#fr-shop-016-a-store-of-its-own-and-the-marketplace-switch), proposed).

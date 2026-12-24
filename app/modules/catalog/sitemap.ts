@@ -10,6 +10,7 @@ import {
   listedCategoryPath,
   listingFilterAttributes,
 } from '#modules/catalog/queries'
+import { STORES_SHOWN } from '#modules/shops/queries'
 import { ObjectStorage } from '#modules/platform/ports/object_storage'
 
 /*
@@ -18,8 +19,8 @@ import { ObjectStorage } from '#modules/platform/ports/object_storage'
  * their canonical URLs only, the home page, the navigation entries whose
  * page answers (its category listed, its audience offered), every active
  * category whose ancestors are all active (`/c/{slug}`), and every product
- * the storefront lists (the read model's rows: published, of an active
- * shop). No entry carries `lastmod`: the nightly rebuild refreshes every
+ * the marketplace lists (the read model's rows of the stores that turned
+ * "Show in marketplace" on, `STORES_SHOWN`, FR-SHOP-016). No entry carries `lastmod`: the nightly rebuild refreshes every
  * listing row, so its time would claim a daily change crawlers learn to
  * ignore. The shop pages wait for other vendors (08 §2.2), so no shop is
  * listed.
@@ -65,6 +66,7 @@ export async function sitemapEntries(options: { batch?: number } = {}): Promise<
   for (;;) {
     const rows: { public_id: string; slug: string }[] = await db
       .from('product_listings')
+      .whereRaw(STORES_SHOWN.marketplace)
       .where('public_id', '>', after)
       .orderBy('public_id')
       .limit(batch)

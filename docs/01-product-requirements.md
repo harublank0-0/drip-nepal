@@ -379,6 +379,8 @@ The product owner decided on 2026-11-23 to launch as soon as possible as a store
 | Order texts       | A text by SMS to the order's phone number when an order is placed, a parcel is shipped and a delivery failed, beside the emails; `order_sms_enabled` (proposed) off until the provider's account is live and the other conditions of [11 §10.20](11-deployment-and-operations.md#1020-order-texts-by-sms) are met | FR-NOT-004 (partly: the second provider and delivery reports wait for R2)                                                                                                                                                                                                                                                      |
 | Platform          | Legal disclosures and policy pages, the checkout kill switch and banner, account and order emails                                                                                                                                                                                                                 | FR-ADM-005 (built in M0), FR-ADM-008 (the no-impersonation constraint), FR-ADM-010 (partly: the switch and banner), FR-ADM-011, FR-NOT-001, FR-NOT-002                                                                                                                                                                         |
 
+**Stores of their own (2026-12-24, product owner).** The shop page (FR-SRCH-003) and FR-SHOP-016 (proposed) no longer wait for other vendors: every shop, the owner's own among them, gets a storefront at its own link ([12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s), store parts S1 to S4).
+
 **Waits until after the launch** (deferred, not cancelled): vendor applications and review, other sellers' agreements, KYC and other shops' onboarding (FR-SHOP-001, FR-SHOP-002, FR-SHOP-005 to FR-SHOP-007, FR-SHOP-012, FR-SHOP-013 for other sellers (`applyForShop`, `acceptSellerAgreement`), FR-SHOP-014, the queues of FR-ADM-001, and the staff-role pages of FR-ADM-004, since `platform:create-admin` gives the owner the platform role); payout accounts and payouts (FR-SHOP-010, the payout part of FR-LED-004); commission, the ledger, statements, remittances and adjustments (FR-LED-001 to FR-LED-005, beyond the zero snapshot of A-62); product moderation (FR-CAT-006); refunds automation (FR-RET-001, FR-RET-007; refunds by hand at first) and support-mediated returns (FR-RET-006); support cases (FR-ADM-009, FR-RET-005; contact by phone and email at first); chat's Report button and the staff view of reported chats (AC-FR-SHOP-015-9); the acceptance timeout and admin intervention (FR-ORD-004, FR-ORD-005; customer cancellation, FR-ORD-002, waited here too and was built in R1-S on 2026-12-14); stocktake and drift detection (FR-INV-003, FR-INV-005); the shop page (FR-SRCH-003) and the seller new-order indicator (FR-NOT-003); M1 part 7, the admin user pages, suspension and `revealUserContact` (FR-ADM-002); the audit log viewer and reports (FR-ADM-003, FR-ADM-007); the courier admin pages 3b-ii and 3c; and everything of R1.1, R2 and R3, among them reviews, wishlist, coupons and the wallet gateway (M8).
 
 Deferring the software does not defer the legal duties. Complaints must still be registered and answered within 15 days (REG-10), non-conforming goods taken back and refunded within 7 days (REG-09, REG-20) and the records kept (REG-18). Until FR-ADM-009 and FR-RET-001 ship, the owner keeps them by hand; counsel confirms with OD-63 which duties apply to the posture chosen.
@@ -709,6 +711,26 @@ Added on 2026-12-15 by product-owner decision, as FR-ORD-008 was; the ID is prop
 - AC-FR-SHOP-015-12: A guest comes back to their chats through Messages, in the header and the phone menu once they have one, as a signed-in customer does, and can close them on a device: that browser then opens none of them without a new code or, since chat part C4, the link in an email about the chat, and no chat is deleted. (chat part C3)
 - AC-FR-SHOP-015-13: Everybody sends at most 20 messages a minute; a customer, with an account or as a guest, at most 300 a day, and each shop member at most 2,000 a day (product owner, 2026-12-22). A guest's 300 also hold for the chat, whichever browser writes there. One account starts at most 10 new conversations an hour. The next one answers 429 `RATE_LIMITED` and writes nothing [Assumption A-77] ([06 §9.1](06-api-design.md#91-rate-limits)). (chat part C6)
 
+#### FR-SHOP-016 A store of its own, and the marketplace switch
+
+R1 · **Must** · J-01 and J-08 · `getPublicShop`, `updateStorefront` (proposed), `listProducts` with `shop` · T-SHOP area, T-CAT area
+
+Added on 2026-12-24 by product-owner decision; the ID is proposed ([risks §2.3](risks-and-open-decisions.md#23-decision-log)). A shop sells from its own link, `/shops/{shopSlug}`, whether or not the marketplace lists it. Publication and the marketplace are two separate choices of the shop, and [12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s) builds them in the store parts S1 to S4.
+
+| Store state                       | Its own link                 | Marketplace                     |
+| --------------------------------- | ---------------------------- | ------------------------------- |
+| Draft                             | Preview for its members only | Hidden                          |
+| Published, not in the marketplace | Public, and can be shopped   | Hidden                          |
+| Published, in the marketplace     | Public, and can be shopped   | Listed with its listed products |
+
+- AC-FR-SHOP-016-1: A new shop is a draft and not in the marketplace. While it is a draft its page, its products and its products' pages answer 404 like a missing one, no listing or search shows it, and nothing of it can be put in a cart or ordered.
+- AC-FR-SHOP-016-2: The owner or a manager publishes the store and takes it back to a draft. Publishing needs delivery to be set up (AC-FR-SHOP-004-1), and the refusal says so.
+- AC-FR-SHOP-016-3: "Show in marketplace" is a switch of its own, off for a new shop, with this text: "Customers can always shop your published store using its link. Turn this on to appear in Drip Nepal discovery." It decides whether the home page, the listings, search, the brand filter and the sitemap show the store. A change acts from the next request; the sitemap follows with its next job, sent at once.
+- AC-FR-SHOP-016-4: The switch never changes the store's link, its products, its stock, a cart that holds them or an order that exists. A page of a store outside the marketplace is `noindex`.
+- AC-FR-SHOP-016-5: Only the owner and managers (`shop.profile.manage`) change either choice; anybody else gets 403, and somebody of another shop the 404 of an unknown one. Each change is audited.
+- AC-FR-SHOP-016-6: Shops approved before 2026-12-24 stay published and in the marketplace.
+- AC-FR-SHOP-016-7: A customer who came by the store's link stays in the store through the cart, the checkout, the confirmation and tracking, and the order keeps the channel it was bought through (store parts S2 and S3).
+
 ### 7.3 Catalog (FR-CAT)
 
 #### FR-CAT-001 Category tree
@@ -920,7 +942,7 @@ R1 · **Must** · J-01 · `listProducts` (`q`) · T-CAT area
 R1 · **Must** · J-01 · `getPublicShop` · T-UI area
 
 - AC-FR-SRCH-003-1: `/shops/{shopSlug}` shows shop name, logo, banner, description, district, return policy and the shop's products with the FR-SRCH-001 filters.
-- AC-FR-SRCH-003-2: A shop that is not `active` returns 404. An old slug returns 301 to the current one.
+- AC-FR-SRCH-003-2: A shop that is not `active`, or whose storefront is a draft (FR-SHOP-016), returns 404. An old slug returns 301 to the current one.
 
 #### FR-SRCH-004 Product detail with variant availability
 
@@ -2273,3 +2295,4 @@ The single-seller launch (R1-S, section 5.5) needs, before it goes live, the ema
 81. **Two emails to the shop (2026-12-24, engineering audit).** AC-FR-NOT-002-2 names the two notices that [05 §6.3](05-order-payment-and-inventory-lifecycles.md#63-shipment-fulfillment) already gave the shop and that were never built ([05 note 71](05-order-payment-and-inventory-lifecycles.md#consistency-notes-for-editor)).
 82. **Three sentences behind the code (2026-12-24, engineering audit).** §5.5 no longer lists customer cancellation among what waits (note 63), and AC-FR-CAT-008-1 names the brand line as built ([08 note 102](08-ui-ux-and-design-system.md#consistency-notes-for-editor)).
 83. **Three product owner decisions (2026-12-24, engineering audit).** AC-FR-CHK-007-2 says which orders of an account are open; AC-FR-CAT-007-2 lets a draft be archived; REG-07 says which terms are kept with an order and what is still missing ([risks §2.3](risks-and-open-decisions.md#23-decision-log)). A fourth the same day: FR-NOT-002 says that the first emails of an order that has ended are not sent.
+84. **Stores of their own (2026-12-24).** FR-SHOP-016 (proposed) is new, and AC-FR-SRCH-003-2 names the draft. Section 5.5 moves the shop page out of what waits for other vendors, by product-owner decision ([risks §2.3](risks-and-open-decisions.md#23-decision-log)).

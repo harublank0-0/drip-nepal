@@ -2798,6 +2798,7 @@ export class ShopSchema extends BaseModel {
     'instagramHandle',
     'isVatRegistered',
     'logoMediaId',
+    'marketplaceListed',
     'name',
     'ownerUserId',
     'panVatNumber',
@@ -2806,6 +2807,7 @@ export class ShopSchema extends BaseModel {
     'returnPolicyText',
     'slug',
     'status',
+    'storefrontPublishedAt',
     'submittedAt',
     'suspensionMode',
     'tiktokHandle',
@@ -2853,6 +2855,8 @@ export class ShopSchema extends BaseModel {
   @column()
   declare logoMediaId: string | null
   @column()
+  declare marketplaceListed: boolean
+  @column()
   declare name: string
   @column()
   declare ownerUserId: string
@@ -2868,6 +2872,8 @@ export class ShopSchema extends BaseModel {
   declare slug: string
   @column()
   declare status: string
+  @column.dateTime()
+  declare storefrontPublishedAt: DateTime | null
   @column.dateTime()
   declare submittedAt: DateTime
   @column()

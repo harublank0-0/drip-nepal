@@ -78,8 +78,8 @@ export type BuyableVariant = { id: string; priceMinor: number; available: number
 
 /*
  * A variant the storefront offers, for `addCartItem`: active, of a
- * `published` product of an `active` shop, as `getProduct` shows it (06
- * §13.4); null otherwise, which answers 404. `available` is `on_hand −
+ * `published` product of an open store (an `active` shop whose storefront is
+ * published, FR-SHOP-016), as `getProduct` shows it (06 §13.4); null otherwise, which answers 404. `available` is `on_hand −
  * reserved`, not below 0; a variant without a stock row has none, as the
  * listing counts it.
  */
@@ -97,6 +97,7 @@ export async function buyableVariant(
     .where('pv.status', 'active')
     .where('p.status', 'published')
     .where('s.status', 'active')
+    .whereNotNull('s.storefront_published_at')
     .select(
       'pv.id',
       'pv.price_minor',
@@ -123,6 +124,7 @@ type LineRow = {
   shop_slug: string
   shop_name: string
   shop_status: string
+  storefront_published_at: Date | null
   available: number
 }
 
@@ -198,6 +200,7 @@ export async function cartView(
       's.slug as shop_slug',
       's.name as shop_name',
       's.status as shop_status',
+      's.storefront_published_at',
       client.raw('COALESCE(GREATEST(ii.on_hand - ii.reserved, 0), 0)::int AS available')
     )
   if (lines.length === 0) {
@@ -237,12 +240,13 @@ export async function cartView(
       'cv.label as color_label'
     )
 
-  // A line whose variant is archived, whose product is not published or whose shop is not active.
+  // A line whose variant is archived, whose product is not published or whose store is not open.
   const unavailable = lines.map(
     (line) =>
       line.variant_status !== 'active' ||
       line.product_status !== 'published' ||
-      line.shop_status !== 'active'
+      line.shop_status !== 'active' ||
+      line.storefront_published_at === null
   )
   // What can be bought now: nothing, for an unavailable line.
   const sellable = lines.map((line, index) => (unavailable[index] ? 0 : line.available))
