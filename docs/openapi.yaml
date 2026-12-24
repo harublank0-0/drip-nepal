@@ -3886,16 +3886,17 @@ paths:
         case-insensitive, 1 to 100 characters), and `updated_desc` (default), `updated_asc`,
         `title_asc` or `title_desc`; the change is the product's own, not its stock's.
         `out_of_stock=true` keeps the products with an active variant that has no unit to sell
-        (`on_hand` equal to `reserved`, or no stock row), each with all its variants. `limit`
+        (`on_hand` equal to `reserved`, or no stock row), each with all its variants;
+        `low_stock=true` keeps those with an active variant that has at most 2 units to sell
+        (01 AC-FR-INV-004-1), a sold-out one too, and both together are the narrower. `limit`
         and `total` count products, and `meta.status_counts` counts every status under the same
-        search and `out_of_stock`.
+        search and filter.
         Each item carries all the product's active variants (04a §8.1), in the editor's order,
         then its archived variants that still hold stock (`on_hand` or `reserved` above 0; R1-S
         part 2f-iv-b), each with its `status`: SKU, label, `on_hand`, `reserved`, `available`
         (`on_hand - reserved`), the stock row's `version` and the latest movement, or `null` for a
-        variant never changed (02 J-11 step 1). `low_stock` (FR-INV-004) comes with the vendor
-        workspace (12 §9); until then it is an unknown parameter. The parameter list is closed: an unknown parameter, a value outside
-        these, a `q` out of range or a cursor made for another sort or other filters is 400
+        variant never changed (02 J-11 step 1). The parameter list is closed: an unknown
+        parameter, a value outside these, a `q` out of range or a cursor made for another sort or other filters is 400
         `INVALID_QUERY_PARAMETER`. No side effects. T-INV-009, T-INV-010, T-SEC-001, T-SEC-030,
         T-SEC-031. Release R1·M3 (R1-S part 2c); `out_of_stock`, the sorts, the page before and
         the counts since the seller's data table (2026-12-24).
@@ -3920,6 +3921,13 @@ paths:
           description: |
             Only the products with a sold-out active variant. It takes only `true`; without it the
             list shows every product.
+          schema: { type: boolean, enum: [true] }
+        - name: low_stock
+          in: query
+          required: false
+          description: |
+            Only the products with an active variant that has at most 2 units left to sell (01
+            AC-FR-INV-004-1). It takes only `true`; without it the list shows every product.
           schema: { type: boolean, enum: [true] }
         - name: sort
           in: query
@@ -5367,7 +5375,9 @@ paths:
         `awaiting_payment` matches nothing. Filters (06 §6.3): `status`; `from` and `to`, Kathmandu
         dates, each inclusive, as the half-open UTC range on the shop order's creation (06 §3.3), a
         `to` before `from` or a year before 2000 being refused; `late`, the flag of 05 §6.1, a
-        condition of the query, so the cursor pages through the filtered rows; `q`, the start of the
+        condition of the query, so the cursor pages through the filtered rows; `parcel`, what is left
+        to do with an accepted order's live shipment (06 §6.3 maps it to the statuses of 05 §6.3);
+        `cod_missing`, the accepted orders whose COD outcome is not recorded; `q`, the start of the
         order's number, in any case and with or without `DN-` (never the customer's name or phone,
         which the list hides, 07 §5.2 rule 1). Sorts: `created_desc`, newest first by `(created_at,
         id)` on `shop_orders_seller_list_idx` (with `status`) or `shop_orders_seller_all_idx`, and
@@ -5384,7 +5394,7 @@ paths:
         list cannot hand out contact (07 §5.2 rule 1); `item_count` is the units ordered;
         `shipment_status` is the live shipment's (null before acceptance). The page
         `/seller/{shopSlug}/orders` reads the same query and transformer. No side effects. Charged
-        to `api_user` (06 §9.1). T-ORD-016, T-ORD-116, T-SEC-033, T-SEC-001, T-API-003, T-API-016.
+        to `api_user` (06 §9.1). T-ORD-016, T-ORD-116, T-ORD-118, T-SEC-033, T-SEC-001, T-API-003, T-API-016.
         Release R1·M6, built in R1-S part 6a; the search, the sorts by header, the page before and
         the counts since the seller's data table (2026-12-24).
       x-release: R1·M6
@@ -5409,6 +5419,27 @@ paths:
           required: false
           description: '`true` for late shop orders only, `false` for the others (05 §6.1).'
           schema: { type: boolean }
+        - name: parcel
+          in: query
+          required: false
+          description: Accepted orders by the step their live shipment is at (06 §6.3).
+          schema:
+            type: string
+            enum:
+              - to_pack
+              - ready_for_pickup
+              - booking_problem
+              - on_the_way
+              - delivery_failed
+              - returning
+        - name: cod_missing
+          in: query
+          required: false
+          description: |
+            Only the accepted orders whose COD outcome is not recorded: delivered without a word on
+            the cash, or, on the shop's own delivery, cash collected without the delivery. It takes
+            only `true`.
+          schema: { type: boolean, enum: [true] }
         - name: q
           in: query
           required: false
@@ -13563,7 +13594,7 @@ components:
       type: object
       description: |
         `meta` of `listShopProducts` and `listInventory`, as a list a seller's table shows (06
-        §6.2): `status_counts` counts every status under the same search (and `out_of_stock`),
+        §6.2): `status_counts` counts every status under the same search (and stock filter),
         whatever `status` is sent, and `all` leaves the archived products out, as the list without
         a `status` does.
       additionalProperties: false
@@ -17877,3 +17908,5 @@ components:
 #     `shop_banner`. The request's description also says that the social links may be cleared.
 # 118. `low_stock` of `listInventory` (2026-12-24, workspace part V1; 06 §13.5): its description says
 #     that the parameter comes with the vendor workspace. It stays unknown (400) until then.
+# 119. The filters behind the work list (2026-12-24, workspace part V2a; 06 note 146): `listShopOrders`
+#     takes `parcel` and `cod_missing`, and `listInventory` takes `low_stock`. No schema changed.

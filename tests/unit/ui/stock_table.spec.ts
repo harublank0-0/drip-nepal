@@ -1,10 +1,13 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { test } from '@japa/runner'
+import { LOW_STOCK_AT } from '#shared/constants/inventory'
 import { onProductTab } from '#shared/ui/shop_product_table'
 import {
   clearedStockFilters,
+  isRunningLow,
   isSoldOut,
+  onStockLevel,
   shopStockTableQuery,
   type ShopStockTableState,
 } from '#shared/ui/shop_stock_table'
@@ -30,6 +33,7 @@ const ALL: ShopStockTableState = {
   status: null,
   q: null,
   out_of_stock: false,
+  low_stock: false,
   sort: 'updated_desc',
   limit: 25,
 }
@@ -37,6 +41,7 @@ const SOLD_OUT: ShopStockTableState = {
   status: 'draft',
   q: 'linen',
   out_of_stock: true,
+  low_stock: false,
   sort: 'title_asc',
   limit: 50,
 }
@@ -48,6 +53,7 @@ test.group('T-UI-097 the address of the stock table', () => {
   }) => {
     assert.equal(address(ALL), '/inventory')
     assert.equal(address({ ...ALL, out_of_stock: true }), '/inventory?out_of_stock=true')
+    assert.equal(address({ ...ALL, low_stock: true }), '/inventory?low_stock=true')
     assert.equal(
       address(SOLD_OUT),
       '/inventory?status=draft&q=linen&sort=title_asc&limit=50&out_of_stock=true'
@@ -59,6 +65,17 @@ test.group('T-UI-097 the address of the stock table', () => {
   }) => {
     assert.deepEqual(onProductTab(SOLD_OUT, 'published'), { ...SOLD_OUT, status: 'published' })
     assert.deepEqual(clearedStockFilters(SOLD_OUT), { ...SOLD_OUT, q: null, out_of_stock: false })
+    const low = { ...ALL, low_stock: true }
+    assert.deepEqual(clearedStockFilters(low), ALL)
+  })
+
+  test('T-UI-097 "Running low" and "Out of stock" are one choice, for a sold-out size is a low one', ({
+    assert,
+  }) => {
+    const low = onStockLevel(SOLD_OUT, 'low_stock')
+    assert.deepEqual(low, { ...SOLD_OUT, out_of_stock: false, low_stock: true })
+    assert.deepEqual(onStockLevel(low, 'out_of_stock'), SOLD_OUT)
+    assert.deepEqual(onStockLevel(low, null), { ...SOLD_OUT, out_of_stock: false })
   })
 })
 
@@ -76,6 +93,21 @@ test.group('T-UI-097 which variants are marked as sold out', () => {
     })
 })
 
+test.group('T-UI-097 which variants are marked as running low', () => {
+  test('T-UI-097 {status} with {available} to sell: {marked}')
+    .with([
+      // Sold out has its own words.
+      { status: 'active' as const, available: 0, marked: false },
+      { status: 'active' as const, available: 1, marked: true },
+      { status: 'active' as const, available: LOW_STOCK_AT, marked: true },
+      { status: 'active' as const, available: LOW_STOCK_AT + 1, marked: false },
+      { status: 'archived' as const, available: 1, marked: false },
+    ])
+    .run(({ assert }, { marked, ...variant }) => {
+      assert.equal(isRunningLow(variant), marked)
+    })
+})
+
 test.group('T-UI-097 the stock table, from its source', () => {
   test('T-UI-097 a group has a row header of its own over all its rows', ({ assert }) => {
     const table = read('components/seller/data_table/data_table.tsx')
@@ -87,7 +119,11 @@ test.group('T-UI-097 the stock table, from its source', () => {
     assert.include(columns, 'route="seller.inventory.history"')
   })
 
-  test('T-UI-097 a sold-out variant says so in words, not by colour alone', ({ assert }) => {
+  test('T-UI-097 a sold-out or low variant says so in words, not by colour alone', ({ assert }) => {
+    assert.match(
+      read('components/seller/inventory_table.tsx'),
+      /isRunningLow\(variant\) && \( ?<span[^>]*> ?\{t\('seller\.stock\.running_low'\)\}/
+    )
     assert.match(
       read('components/seller/inventory_table.tsx'),
       /isSoldOut\(variant\) && \( ?<span[^>]*> ?\{t\('seller\.stock\.out_of_stock'\)\}/

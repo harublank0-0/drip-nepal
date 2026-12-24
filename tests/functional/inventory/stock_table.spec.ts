@@ -130,6 +130,46 @@ test.group('T-INV-010 the products with a sold-out size', () => {
   })
 })
 
+const LOW = { low_stock: 'true' }
+
+test.group('T-INV-010 the products with a size that runs low', () => {
+  test('T-INV-010 two units left are low, three are not; a reserved unit is not left, and sold out is low too', async ({
+    assert,
+  }) => {
+    const w = await world()
+    await sizedProduct(w, 'Three left', [{ onHand: 3 }, { onHand: 9 }])
+    await sizedProduct(w, 'Two left', [{ onHand: 9 }, { onHand: 2 }])
+    await sizedProduct(w, 'Two after the reserved', [{ onHand: 5, reserved: 3 }])
+    await sizedProduct(w, 'Sold out', [{ onHand: 0 }], { status: 'published' })
+    await sizedProduct(w, 'Old size', [{ onHand: 9 }, { status: 'archived' }])
+    const found = await list(w, { ...LOW, sort: 'title_asc' })
+    assert.deepEqual(titlesOf(found), ['Sold out', 'Two after the reserved', 'Two left'])
+    assert.equal(found.meta.total, 3)
+    assert.equal(countsOf(found).published, 1)
+    // Both filters are the narrower one, so nothing is listed that is only low.
+    assert.deepEqual(titlesOf(await list(w, { ...LOW, ...SOLD_OUT })), ['Sold out'])
+  })
+
+  test('T-INV-010 only `true` asks for the low ones, and a cursor belongs to it', async ({
+    assert,
+  }) => {
+    const w = await world()
+    for (const value of ['false', '1', '']) {
+      const refused = await ask(w, { low_stock: value })
+      assert.equal(refused.status, 400, value)
+      assert.equal(refused.body.errors[0].field, 'low_stock', value)
+    }
+    await sizedProduct(w, 'One', [{ onHand: 1 }])
+    await sizedProduct(w, 'Two', [{ onHand: 2 }])
+    const first = await list(w, { ...LOW, limit: '1' })
+    const cursor = String(first.meta.next_cursor)
+    const next = await list(w, { ...LOW, limit: '1', cursor })
+    assert.lengthOf(next.data, 1)
+    const refused = await ask(w, { limit: '1', cursor })
+    assert.equal(refused.body.errors[0].field, 'cursor')
+  })
+})
+
 test.group('T-INV-010 the sorts and pages of the stock table', () => {
   const day = (date: number) => DateTime.fromISO(`2026-12-0${date}T06:00:00.000Z`)
 

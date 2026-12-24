@@ -13,7 +13,9 @@ import type { OrderVerificationMethod } from '#modules/orders/domain/order_verif
 import type { OrderVerificationStatus } from '#modules/orders/domain/order_verification_status'
 import { missingCodStep, type CodMissingStep } from '#modules/orders/domain/cod_outcome'
 import { UNFINISHED_COURIER_STATUSES } from '#modules/orders/domain/shipment_machine'
+import type { ParcelStep } from '#modules/orders/domain/parcel_step'
 import type { ShopOrderStatus } from '#modules/orders/domain/shop_order_status'
+import { COD_MISSING_SQL, PARCEL_SQL } from '#modules/orders/internal/shop_work'
 import { phoneBlindIndex } from '#modules/platform/crypto/blind_index'
 import {
   COUNTED_UP_TO,
@@ -77,6 +79,9 @@ export {
   type SalesFilters,
   type SalesTotals,
 } from '#modules/orders/internal/shop_sales'
+
+// The work that waits for a shop, each kind counted as the orders list filters it (part V2).
+export { shopWork, type ShopWork, type ShopWorkKind } from '#modules/orders/internal/shop_work'
 
 // The values of `shop_orders.status`, the `status` filter of `listShopOrders` (06 §6.3).
 export { SHOP_ORDER_STATUSES } from '#modules/orders/domain/shop_order_status'
@@ -1599,6 +1604,8 @@ export type ShopOrderTableFilters = {
   createdFrom?: Date
   createdBefore?: Date
   late?: boolean
+  parcel?: ParcelStep
+  codMissing?: boolean
   now: Date
 }
 
@@ -1623,6 +1630,8 @@ function shopOrderConditions(filters: ShopOrderTableFilters) {
   if (filters.createdFrom) add('so.created_at >= ?', filters.createdFrom)
   if (filters.createdBefore) add('so.created_at < ?', filters.createdBefore)
   if (filters.late !== undefined) add(filters.late ? LATE_SQL : NOT_LATE_SQL, filters.now)
+  if (filters.parcel) conditions.push(PARCEL_SQL[filters.parcel])
+  if (filters.codMissing) conditions.push(COD_MISSING_SQL)
   return { sql: conditions.join(' AND '), bindings }
 }
 

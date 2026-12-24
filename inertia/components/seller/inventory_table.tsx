@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from '@adonisjs/inertia/react'
 import { formatDateTime } from '@shared/format/date'
-import { isSoldOut } from '@shared/ui/shop_stock_table'
+import { isRunningLow, isSoldOut } from '@shared/ui/shop_stock_table'
 import { movementDelta } from '@shared/ui/stock'
 import { t } from '~/lib/i18n'
 import { StatusBadge } from '~/components/common/status_badge'
@@ -206,6 +206,9 @@ export function stockColumns({
           <span className="font-medium">{variant.available}</span>
           {isSoldOut(variant) && (
             <span className="text-destructive block text-xs">{t('seller.stock.out_of_stock')}</span>
+          )}
+          {isRunningLow(variant) && (
+            <span className="text-warning block text-xs">{t('seller.stock.running_low')}</span>
           )}
         </>
       ),
