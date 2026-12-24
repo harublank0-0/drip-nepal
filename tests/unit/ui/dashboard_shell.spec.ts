@@ -26,13 +26,15 @@ const read = (path: string) =>
     .replaceAll(/^\s*\/\/.*$/gm, '')
 
 test('T-UI-061: the menu button is 44 px on a phone and named from the catalog', ({ assert }) => {
+  const toggle = read('components/common/sidebar_toggle.tsx')
+  const trigger = toggle.match(/<SidebarTrigger[\s\S]*?\/>/)?.[0] ?? ''
+  assert.match(trigger, /className="[^"]*\bsize-11\b[^"]*"/)
+  assert.include(trigger, 'aria-label={label}')
   for (const [layout, key] of [
     ['layouts/seller_layout.tsx', 'seller.layout.menu'],
     ['layouts/admin_layout.tsx', 'admin.layout.menu'],
   ]) {
-    const trigger = read(layout).match(/<SidebarTrigger[\s\S]*?\/>/)?.[0] ?? ''
-    assert.match(trigger, /className="[^"]*\bsize-11\b[^"]*"/, layout)
-    assert.include(trigger, `aria-label={t('${key}')}`, layout)
+    assert.include(read(layout), `<SidebarToggle label={t('${key}')} />`, layout)
   }
 })
 
@@ -93,7 +95,11 @@ test('T-SHOP-017: the Messages link says its count in hidden words after its lab
   assert.match(sidebar, /aria-current=\{page \? 'page' : current \? 'true' : undefined\}\s*>/)
   assert.match(
     sidebar,
-    /\{count > 0 \? \(\s*<>\s*<span className="sr-only">\s*\{t\('seller\.nav\.unread_count', \{ count \}\)\}\s*<\/span>\s*<span\s+aria-hidden="true"/
+    /\{count > 0 \? \(\s*<>\s*<span className="sr-only">\s*\{unreadWords\}\s*<\/span>\s*<span\s+aria-hidden="true"/
+  )
+  assert.match(
+    sidebar,
+    /const unreadWords = count > 0 \? t\('seller\.nav\.unread_count', \{ count \}\) : ''/
   )
   // In forced colours a background is dropped, so the count keeps one there.
   assert.include(sidebar, 'forced-colors:bg-[Highlight]')

@@ -12,6 +12,8 @@ import { t } from '~/lib/i18n'
 // the home page's photos it is white with the rest, where crimson would not read.
 const ON_PAGE = 'text-logo font-semibold over-hero:text-inherit over-hero:font-light'
 
+const words = () => t('common.brand').split(/(?=\p{Lu})/u)
+
 export function Wordmark({
   className = '',
   secondClassName = ON_PAGE,
@@ -20,11 +22,23 @@ export function Wordmark({
   // The second word's look on a band of another colour (the footer).
   secondClassName?: string
 }) {
-  const [first, ...rest] = t('common.brand').split(/(?=\p{Lu})/u)
+  const [first, ...rest] = words()
   return (
     <span aria-hidden="true" className={`font-display uppercase ${className}`}>
       <span className="font-bold">{first}</span>
       <span className={secondClassName}>{rest.join('')}</span>
+    </span>
+  )
+}
+
+// The first letter of each of the wordmark's words, in its two weights, for a place too narrow
+// for the name: the seller sidebar folded to its icons (docs/08 §2.7). Decoration, as above.
+export function Monogram({ className = '' }: { className?: string }) {
+  const [first, ...rest] = words()
+  return (
+    <span aria-hidden="true" className={`font-display uppercase ${className}`}>
+      <span className="font-bold">{first[0]}</span>
+      <span className={ON_PAGE}>{rest.map((word) => word[0]).join('')}</span>
     </span>
   )
 }
