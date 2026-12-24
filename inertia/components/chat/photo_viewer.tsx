@@ -113,7 +113,7 @@ export function PhotoViewer({
           onReturnFocus()
         }}
         className={cn(
-          'top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-3 rounded-none p-3 ring-0 sm:max-w-none',
+          'top-0 left-0 flex h-dvh max-h-none w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-3 rounded-none p-3 ring-0 sm:max-w-none',
           'md:top-1/2 md:left-1/2 md:h-[90dvh] md:w-[min(92vw,56rem)] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-xl md:ring-1'
         )}
       >
