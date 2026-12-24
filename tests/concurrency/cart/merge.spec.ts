@@ -19,14 +19,14 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
 /*
  * The guest-cart merge where real commits matter (docs/10 §3.3; docs/04a
  * §10.1 "Merge on login"; R1-S part 4b). `mergeGuestCart` is called directly
- * and every call commits on its own pool connection, so the two cart row
- * locks, taken `FOR UPDATE` in `id` order, and the savepoint around the
- * adoption are what keep the merge and the user's own writes apart.
+ * and every call commits on its own pool connection, so the row
+ * locks on every active cart of both, taken `FOR UPDATE` in `id` order, and the
+ * savepoint around the adoption are what keep the merge and the user's own writes apart.
  *
  * - T-CART-004, an adoption that meets a user cart made at the same moment:
  *   another transaction has inserted the user's cart but not committed it,
  *   so the merge sees none and tries to adopt; the unique index
- *   `carts_active_user_key` makes the adoption wait for that transaction,
+ *   `carts_active_user_store_key` makes the adoption wait for that transaction,
  *   which commits, and the adoption fails with 23505. The merge retries
  *   once, now into that cart, and nothing reaches the caller: one active
  *   user cart holds the user's line and the guest's, the guest cart is

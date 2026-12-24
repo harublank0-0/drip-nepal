@@ -6,7 +6,7 @@ import { clearGuestCookie } from '#controllers/support/cart_cookie'
 import { closedQuery } from '#controllers/support/cursor'
 import { rememberGuestOrder } from '#controllers/support/guest_orders'
 import { auditIpHash } from '#modules/audit/actions/record_audit'
-import { guestActorScope } from '#modules/cart/queries'
+import { guestActorScope, guestCarts } from '#modules/cart/queries'
 import {
   placeOrder,
   PriceChanged,
@@ -130,11 +130,10 @@ const run = (ctx: HttpContext, command: PlaceOrderCommand, idempotency: Idempote
  *    expired between that read and the claim places an order after all, and
  *    takes its point then.
  * 7. The action. Only a 201 clears the cart cookie, and only when the token names
- *    no other active cart, as admission found them: a new order converts the cart
- *    it was placed from, and the guest's carts in other stores stay theirs. A
- *    replay's clears it when the token names no active cart at all any more, so a
- *    guest who went on shopping after a lost answer keeps the new cart. Every
- *    refusal keeps the cookie.
+ *    no active cart any more, read again after the order: a new order converts the
+ *    cart it was placed from, the guest's carts in other stores stay theirs, and a
+ *    guest who went on shopping after a lost answer keeps the new cart when the
+ *    retry replays. Every refusal keeps the cookie, and so does a read that fails.
  *    There is no `Location`, because `getMyOrder` needs a session. Every 201,
  *    a replay's too, puts the order's number in the session's list of guest
  *    orders (`rememberGuestOrder`; R1-S part 4g-i), which lets this browser read
@@ -356,9 +355,19 @@ export default class CheckoutController {
             )
           }
         }
-        // A new order converted its own cart; the carts the token names in other stores keep it.
-        const left = (caller.carts ?? []).filter((cart) => !placedNew || cart.shopId !== shopId)
-        if (left.length === 0) clearGuestCookie(ctx)
+        // The order's own cart is converted; a cart the token names in another store keeps the
+        // cookie. Read again, since another tab may have made one after admission read them. The
+        // order stands whatever this read does: when it fails the cookie stays, and the next read
+        // of the cart drops one that names nothing.
+        try {
+          const left = await guestCarts(caller.guest.hash)
+          if (left.length === 0) clearGuestCookie(ctx)
+        } catch (error) {
+          ctx.logger.warn(
+            { err: error, event: 'checkout.guest_cookie_check_failed' },
+            'guest cart cookie kept'
+          )
+        }
         // The order-complete page lets this session read the order, a replay's too.
         if (result.status === 201) rememberGuestOrder(ctx, result.body.data.number)
         return sendIdempotent(ctx, result)

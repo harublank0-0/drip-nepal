@@ -6,7 +6,8 @@ import { BaseSchema } from '@adonisjs/lucid/schema'
  * `ON CONFLICT` could not add to a cart after this file; there is none, since the
  * first production deploy has not happened (docs/04 §20.2.4).
  *
- * `down` builds them again, which fails while an owner has carts in two stores.
+ * `down` builds them again, which fails while an owner has carts in two stores. Each build drops
+ * the index a failed one left first: it is invalid, but PostgreSQL still refuses the rows it would.
  */
 export default class extends BaseSchema {
   static disableTransactions = true
@@ -17,10 +18,12 @@ export default class extends BaseSchema {
   }
 
   async down() {
+    this.schema.raw(String.raw`DROP INDEX CONCURRENTLY IF EXISTS carts_active_user_key`)
     this.schema.raw(String.raw`
       CREATE UNIQUE INDEX CONCURRENTLY carts_active_user_key
         ON carts (user_id) WHERE status = 'active'
     `)
+    this.schema.raw(String.raw`DROP INDEX CONCURRENTLY IF EXISTS carts_active_guest_key`)
     this.schema.raw(String.raw`
       CREATE UNIQUE INDEX CONCURRENTLY carts_active_guest_key
         ON carts (guest_token_hash) WHERE status = 'active'

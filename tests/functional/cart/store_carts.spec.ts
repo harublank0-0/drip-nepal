@@ -193,6 +193,9 @@ test.group('T-CART-006 a cart in each store', (group) => {
     }
     const none = await cartIn(client, 'no-such-store')
     assert.deepInclude(none, { version: 0, item_count: 0, shops: [], notices: [] })
+    // A draft store answers as a slug of no store does (AC-FR-SHOP-016-1).
+    await setStorefront(s.watchShop.shopId, { published: false, listed: true })
+    assert.deepEqual(await cartIn(client, s.watchShop.slug), none)
     assert.deepEqual(held(await cartIn(client)), { [s.white]: 1 })
     // A write that names a line takes no shop: the line says it.
     const [line] = itemsOf(await cartIn(client))
@@ -470,7 +473,11 @@ test.group('T-CHK-022 the checkout of a store and the channel of its order', (gr
     const client = await visitor()
     await add(client, s.white, 1)
     tokenOf(client)
-    for (const shop of [s.teeShop.slug, 'no-such-store']) {
+    // A store with nothing in it, one that is a draft, and a slug of no store answer alike.
+    const answers: { quote: unknown; order: unknown }[] = []
+    const withoutId = (body: Record<string, unknown>) => ({ ...body, request_id: null })
+    await setStorefront(s.watchShop.shopId, { published: false, listed: true })
+    for (const shop of [s.teeShop.slug, s.watchShop.slug, 'no-such-store']) {
       const quote = await call(client, 'POST', QUOTE, quoteBody(shop))
       assert.equal(quote.status, 409, quote.text)
       assert.equal(quote.body.code, 'CART_CHANGED')
@@ -478,7 +485,9 @@ test.group('T-CHK-022 the checkout of a store and the channel of its order', (gr
       assert.equal(order.status, 409, order.text)
       assert.equal(order.body.code, 'CART_CHANGED')
       assertCookieKept(assert, order)
+      answers.push({ quote: withoutId(quote.body), order: withoutId(order.body) })
     }
+    assert.deepEqual(answers[1], answers[2])
     assert.deepEqual(held(await cartIn(client)), { [s.white]: 1 })
   })
 

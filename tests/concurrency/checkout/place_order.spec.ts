@@ -20,9 +20,16 @@ import { phoneBlindIndex } from '#modules/platform/crypto/blind_index'
 import { encryptField } from '#modules/platform/crypto/field_encrypter'
 import { requestFingerprint, type IdempotencyScope } from '#modules/platform/idempotency'
 import { clientNetwork, rateLimitKey, rateLimiter } from '#modules/platform/rate_limits'
-import { PLACE, addLine, cartOfToken, guestPlaceBody, setSetting } from '#tests/support/checkout'
+import {
+  PLACE,
+  addLine,
+  cartCookies,
+  cartOfToken,
+  guestPlaceBody,
+  setSetting,
+} from '#tests/support/checkout'
 import { world, type World } from '#tests/support/catalog'
-import { purgeOwnerShop } from '#tests/support/concurrency'
+import { commitWhileWaiting, purgeOwnerShop } from '#tests/support/concurrency'
 import { key, send, signIn } from '#tests/support/courier_http'
 import { MIGRATOR_CONNECTION } from '#tests/support/database'
 import { forgetKeys, guest, randomIPv4 } from '#tests/support/identity'
@@ -62,6 +69,8 @@ import { publishedPlain, publishedTee, type Made } from '#tests/support/storefro
  *   of the order emails, R1-S part 4f-iii, told from other tests' by the request's
  *   own ID), no key, no reservation and the cart and the stock as they were; the
  *   same request goes through once the trigger is gone, and then its jobs stay.
+ * - T-CHK-022: a guest's order waits for the lock on its cart while another request makes
+ *   the same browser a cart in a store; the 201 keeps the cookie, which that cart needs.
  *
  * A customer's orders are marked completed after each round, so the COD limits
  * of the account and of the phone (05 §4.3 step 7) do not decide a round. After
@@ -460,7 +469,7 @@ async function purgeShop() {
 }
 
 test.group(
-  'T-INV-003 T-CHK-004 T-CHK-007 T-CHK-008 T-CHK-009 T-CHK-016 placeOrder against other placements',
+  'T-INV-003 T-CHK-004 T-CHK-007 T-CHK-008 T-CHK-009 T-CHK-016 T-CHK-022 placeOrder against other placements',
   (group) => {
     group.setup(async () => {
       await useJobBoss()
@@ -658,6 +667,60 @@ test.group(
         assert.equal(stock.reserved, CAP)
       } finally {
         await setSetting('guest_orders_per_network_hour', 5)
+        await forgetKeys('guest_orders', net)
+        await forgetKeys('place_order_guest', net)
+        await forgetKeys('cart_guest_ip', net)
+      }
+    })
+
+    test('T-CHK-022 a guest order keeps the cookie when another tab makes a cart in a store while the order is placed', async ({
+      assert,
+    }) => {
+      const variantId = thePlain().variants.get('PL')!
+      await setStock([variantId], 20)
+      const total = await totalOf([variantId])
+      const ip = randomIPv4()
+      const net = clientNetwork(ip)
+      const client = await guest(ip)
+      await addLine(client, variantId, 1)
+      const buyer = newGuestBuyer(client.browser.cookie(GUEST_CART_COOKIE))
+      const cart = await cartOfToken(buyer.token)
+      const storeId = shop!.shop.shopId
+      try {
+        const placed = await commitWhileWaiting(await db.transaction(), {
+          // The order's admission has read one cart, its own, before it waits for that cart's lock.
+          write: async (other) => {
+            await other.rawQuery('SELECT id FROM carts WHERE id = ? FOR UPDATE', [cart.id])
+            await other.rawQuery(
+              `INSERT INTO carts (guest_token_hash, shop_id, expires_at)
+               VALUES (?, ?, now() + interval '30 days')`,
+              [buyer.hash, storeId]
+            )
+          },
+          request: () =>
+            send(
+              client.browser,
+              'POST',
+              PLACE,
+              guestPlaceBody(total, cart.version, {
+                guest: {
+                  name: 'Sita Shrestha',
+                  phone: buyer.phone.slice('+977'.length),
+                  age_confirmed: true,
+                },
+              }),
+              { 'Idempotency-Key': key(), 'X-Forwarded-For': ip }
+            ),
+          relation: 'carts',
+        })
+        assert.equal(placed.status, 201, placed.text)
+        const left = await db
+          .from('carts')
+          .where({ guest_token_hash: buyer.hash, status: 'active' })
+          .select('shop_id')
+        assert.deepEqual(left, [{ shop_id: storeId }])
+        assert.lengthOf(cartCookies(placed), 0, 'the cookie still names the cart in the store')
+      } finally {
         await forgetKeys('guest_orders', net)
         await forgetKeys('place_order_guest', net)
         await forgetKeys('cart_guest_ip', net)

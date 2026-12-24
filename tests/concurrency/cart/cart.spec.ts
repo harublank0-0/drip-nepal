@@ -21,7 +21,7 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  *   leave exactly one active cart with the quantities summed (and capped at
  *   10), whether the adds are of one variant or of several, and `version`
  *   one more than the number of adds. Three rounds each, a fresh owner each
- *   round. Any rejection (a 23505 from `carts_active_user_key`, a deadlock,
+ *   round. Any rejection (a 23505 from `carts_active_user_store_key`, a deadlock,
  *   a lock timeout) fails the test.
  * - T-CART-102: with 49 lines, two concurrent adds of two new variants leave
  *   exactly 50 lines, one add accepted and the other 422 `too_many`, because
