@@ -2,14 +2,15 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from '@japa/runner'
-import { THEME_COLORS } from '#shared/ui/theme'
+import { THEME_COLORS, WORKSPACE_COLORS } from '#shared/ui/theme'
 
 /*
  * T-UI-003 (token contrast, docs/08 §1.3, §5.2, §5.10): reads the colour
  * tokens of `inertia/css/app.css`, resolves `var(--x)` references and `oklch`
  * values to sRGB (Björn Ottosson's OKLab matrices) and checks every pair a
  * page relies on against the minimums of docs/08 §5.10, in the light and the
- * dark theme: 4.5:1 for text (SC 1.4.3) and 3:1 for the boundary of a
+ * dark theme, on the storefront and in the seller's workspace, whose blocks change some of the
+ * values: 4.5:1 for text (SC 1.4.3) and 3:1 for the boundary of a
  * control, a focus indicator and the primary fill (SC 1.4.11). It also checks
  * that `THEME_COLORS`, which the root view writes as the browser chrome
  * colour, is the `--background` of each theme and the copy in
@@ -25,7 +26,7 @@ import { THEME_COLORS } from '#shared/ui/theme'
  */
 
 type Rgb = [number, number, number]
-type Theme = 'light' | 'dark'
+type Theme = 'light' | 'dark' | 'light workspace' | 'dark workspace'
 
 const css = readFileSync(new URL('../../../inertia/css/app.css', import.meta.url), 'utf8')
 
@@ -40,9 +41,20 @@ function block(selector: string): Map<string, string> {
   return tokens
 }
 
+const light = block(':root,\n.light')
+const dark = block('.dark')
 const themes: Record<Theme, Map<string, string>> = {
-  light: block(':root,\n.light'),
-  dark: block('.dark'),
+  light,
+  dark,
+  // What a workspace block does not name keeps the value of its theme.
+  'light workspace': new Map([...light, ...block('.light.workspace')]),
+  'dark workspace': new Map([...dark, ...block('.dark.workspace')]),
+}
+const CHROME: Record<Theme, string> = {
+  'light': THEME_COLORS.light,
+  'dark': THEME_COLORS.dark,
+  'light workspace': WORKSPACE_COLORS.light,
+  'dark workspace': WORKSPACE_COLORS.dark,
 }
 
 function resolve(theme: Theme, name: string, seen: string[] = []): string {
@@ -135,6 +147,7 @@ const textPairs: [string, string][] = [
   ['--brand', '--background'],
   ['--brand', '--card'],
   ['--brand', '--muted'],
+  ['--link', '--accent'],
   ['--brand-foreground', '--brand'],
   // A filled button under the pointer, the blue footer and the mustard tag.
   ['--primary-foreground', '--primary-hover'],
@@ -178,6 +191,11 @@ const nonTextPairs: [string, string][] = [
   // The logo's crimson word is large text (24 px and up), so 3:1.
   ['--logo', '--background'],
   ['--logo', '--sidebar'],
+  // The line of the current page in the seller's navigation, and the chart's columns.
+  ['--brand', '--sidebar'],
+  ['--brand', '--sidebar-accent'],
+  ['--chart-1', '--card'],
+  ['--chart-1', '--accent'],
   ['--primary', '--background'],
   ['--primary', '--card'],
   ['--primary', '--muted'],
@@ -186,7 +204,7 @@ const nonTextPairs: [string, string][] = [
   ['--info', '--info-subtle'],
 ]
 
-for (const theme of ['light', 'dark'] as const) {
+for (const theme of Object.keys(themes) as Theme[]) {
   test(`T-UI-003: every text pair of the ${theme} theme is at least 4.5:1`, ({ assert }) => {
     for (const [foreground, background] of textPairs) {
       const value = ratio(theme, foreground, background)
@@ -260,8 +278,8 @@ for (const theme of ['light', 'dark'] as const) {
     }
   })
 
-  if (theme === 'dark') {
-    test('T-UI-003: placeholder text on the 50% hover fill of a dark select is at least 4.5:1', ({
+  if (theme.startsWith('dark')) {
+    test(`T-UI-003: placeholder text on the 50% hover fill of a select of the ${theme} theme is at least 4.5:1`, ({
       assert,
     }) => {
       for (const surface of ['--background', '--card']) {
@@ -275,7 +293,7 @@ for (const theme of ['light', 'dark'] as const) {
       }
     })
 
-    test('T-UI-003: the 80% unchecked switch track of the dark theme is at least 3:1', ({
+    test(`T-UI-003: the 80% unchecked switch track of the ${theme} theme is at least 3:1`, ({
       assert,
     }) => {
       for (const surface of ['--background', '--card']) {
@@ -288,8 +306,8 @@ for (const theme of ['light', 'dark'] as const) {
     })
   }
 
-  test(`T-UI-003: THEME_COLORS.${theme} is the ${theme} --background`, ({ assert }) => {
-    assert.equal(hex(srgb(resolve(theme, '--background'))), THEME_COLORS[theme])
+  test(`T-UI-003: the chrome colour of the ${theme} theme is its --background`, ({ assert }) => {
+    assert.equal(hex(srgb(resolve(theme, '--background'))), CHROME[theme])
   })
 }
 
@@ -301,6 +319,21 @@ test('T-UI-003: the hydration check (T-ARCH-002) expects the same THEME_COLORS',
   const match = script.match(/const COLORS = \{ light: '(#[0-9a-f]{6})', dark: '(#[0-9a-f]{6})' \}/)
   assert.isNotNull(match, 'scripts/check_hydration.mjs has no COLORS constant')
   assert.deepEqual({ light: match![1], dark: match![2] }, { ...THEME_COLORS })
+})
+
+test('T-UI-003: the workspace changes only names the theme has', ({ assert }) => {
+  for (const [theme, selector] of [
+    [light, '.light.workspace'],
+    [dark, '.dark.workspace'],
+  ] as const) {
+    const own = [...block(selector).keys()]
+    assert.isAbove(own.length, 10, selector)
+    assert.deepEqual(
+      own.filter((name) => !theme.has(name)),
+      [],
+      selector
+    )
+  }
 })
 
 test('T-UI-003: no component outside ui/ sets text in --primary', ({ assert }) => {

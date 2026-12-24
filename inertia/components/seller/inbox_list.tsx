@@ -39,7 +39,7 @@ import { GuestTag } from '~/components/seller/guest_tag'
  *   display name ("Ram T."; never an email or a phone, 07 §5.2 rule 5) with the tag "Guest" beside
  *   it when a guest typed it (`customer.is_guest`), the first words of the last message, or "Photo"
  *   or "{count} photos" after an image icon for a message of photos alone (chat part C5, T-UI-079,
- *   `previewOf`), bold while unread, its time, a crimson dot while unread, and the latest card's photo
+ *   `previewOf`), bold while unread, its time, a clay dot while unread, and the latest card's photo
  *   or order number, or the tag "From the cart" or "From checkout" when it has none. The visit keeps
  *   this component's state and its scroll, so opening a conversation never loses the pages loaded.
  * - The row's accessible name is its content, with no `aria-label`, so it always holds the visible
@@ -161,7 +161,7 @@ function Row({
         {row.unread ? (
           <span
             aria-hidden="true"
-            className="bg-primary col-start-3 row-start-2 size-2.5 shrink-0 justify-self-end rounded-full forced-color-adjust-none forced-colors:bg-[Highlight]"
+            className="bg-brand col-start-3 row-start-2 size-2.5 shrink-0 justify-self-end rounded-full forced-color-adjust-none forced-colors:bg-[Highlight]"
           />
         ) : null}
       </Link>

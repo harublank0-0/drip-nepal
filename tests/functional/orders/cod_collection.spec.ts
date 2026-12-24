@@ -144,7 +144,7 @@ test.group('T-PAY-011 recordCodCollection', (group) => {
         code: 'amount_mismatch',
         // In rupees, as the shop reads money, never in paisa (08 §5.11).
         message:
-          'Record the whole amount due, Rs\u00a01,100. A part payment is handled by DripNepal.',
+          'Record the whole amount due, NPR\u00a01,100. A part payment is handled by DripNepal.',
       },
       { name: 'collected with no amount', body: { outcome: 'collected' }, code: 'required' },
       {

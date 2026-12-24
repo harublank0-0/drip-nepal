@@ -10,7 +10,7 @@ import { IntlMessageFormat } from 'intl-messageformat'
  * colour. Comments are removed before the source is read.
  *
  * T-SHOP-017 (docs/08 §2.5 "Messages in the seller area", §2.7; chat part C2): the sidebar's
- * Messages entry sits between Orders and Shipping, is shown exactly when the shared prop
+ * Messages entry is the last of the day's pages, is shown exactly when the shared prop
  * `chat.shop_unread` is a number (the server decides who and when), carries its count as a badge
  * that is decoration, since the link's name says it in words ("Messages, 2 unread"), and the
  * phone's sheet draws the same items; the seller layout keeps the one live connection of the
@@ -51,7 +51,7 @@ test('T-UI-061: the sidebar has the wordmark and marks the current item with a l
   )
   assert.match(
     sidebar,
-    /className="[^"]*\bdata-active:border-foreground\b[^"]*\bborder-transparent\b[^"]*"/
+    /className="[^"]*\bdata-active:border-brand\b[^"]*\bborder-transparent\b[^"]*"/
   )
 })
 
@@ -60,15 +60,15 @@ function sidebarRoutes(sidebar: string) {
   return [...sidebar.matchAll(/route: '(seller\.[a-z_]+)'/g)].map((match) => match[1])
 }
 
-test('T-SHOP-017: the sidebar shows Messages between Orders and Shipping, only when chat.shop_unread is a number', ({
+test('T-SHOP-017: the navigation shows Messages last of the day’s pages, only when chat.shop_unread is a number', ({
   assert,
 }) => {
-  const sidebar = read('components/seller/seller_sidebar.tsx')
+  const sidebar = read('components/seller/seller_nav.ts')
   assert.deepEqual(sidebarRoutes(sidebar), [
     'seller.overview',
+    'seller.orders',
     'seller.products',
     'seller.inventory',
-    'seller.orders',
     'seller.messages',
     'seller.shipping',
     'seller.settings',
@@ -89,18 +89,20 @@ test('T-SHOP-017: the sidebar shows Messages between Orders and Shipping, only w
 test('T-SHOP-017: the Messages link says its count in hidden words after its label, and the badge is decoration, nothing at 0', ({
   assert,
 }) => {
+  const nav = read('components/seller/seller_nav.ts')
   const sidebar = read('components/seller/seller_sidebar.tsx')
-  assert.include(sidebar, 'item.byChat && unread !== null ? unread : 0')
+  assert.include(nav, 'item.byChat && unread !== null ? unread : 0')
   // The name is the content, so it holds the visible label (WCAG 2.5.3): the link has no aria-label.
-  assert.match(sidebar, /aria-current=\{page \? 'page' : current \? 'true' : undefined\}\s*>/)
-  assert.match(
-    sidebar,
-    /\{count > 0 \? \(\s*<>\s*<span className="sr-only">\s*\{unreadWords\}\s*<\/span>\s*<span\s+aria-hidden="true"/
+  assert.match(sidebar, /aria-current=\{item\.ariaCurrent\}\s*>/)
+  assert.include(
+    nav,
+    "ariaCurrent: component === item.components[0] ? 'page' : current ? 'true' : undefined"
   )
   assert.match(
     sidebar,
-    /const unreadWords = count > 0 \? t\('seller\.nav\.unread_count', \{ count \}\) : ''/
+    /\{item\.count > 0 \? \(\s*<>\s*<span className="sr-only">\s*\{item\.countWords\}\s*<\/span>\s*<span\s+aria-hidden="true"/
   )
+  assert.include(nav, "countWords: count > 0 ? t('seller.nav.unread_count', { count }) : ''")
   // In forced colours a background is dropped, so the count keeps one there.
   assert.include(sidebar, 'forced-colors:bg-[Highlight]')
 

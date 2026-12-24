@@ -24,6 +24,8 @@ export function currentShopJson(shop: SellerContext) {
     name: shop.name,
     status: shop.status,
     suspension_mode: shop.suspensionMode,
+    // The top bar leads to the store while it is open to customers (docs/08 §2.7).
+    store_open: shop.storeOpen,
     role: shop.actor,
     permissions: shopPermissions(shop.actor),
   }

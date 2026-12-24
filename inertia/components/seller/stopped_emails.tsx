@@ -77,7 +77,7 @@ export function StoppedEmails({
   if (startedAgain !== null) return null
 
   return (
-    <div className={cn('shrink-0 space-y-2 rounded-lg border px-4 py-3', className)}>
+    <div className={cn('bg-card shrink-0 space-y-2 rounded-lg border px-4 py-3', className)}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <p className="min-w-0 text-sm">{t('chat.inbox.emails_stopped')}</p>
         {/* aria-disabled, not disabled, while it waits: it keeps the focus (08 §7.1). */}

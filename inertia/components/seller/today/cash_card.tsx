@@ -1,4 +1,4 @@
-import { formatNPR } from '@shared/format/money'
+import { formatWorkspaceNPR } from '@shared/format/money'
 import { t } from '~/lib/i18n'
 import { periodText, type Day } from '~/components/seller/today/day_text'
 import type { Cash } from '~/components/seller/today/sales_figures'
@@ -22,7 +22,7 @@ export function CashCard({ day, cash }: { day: Day; cash: Cash }) {
       <dl className="mt-2 text-sm">
         <dt className="text-muted-foreground">{t('seller.today.cash.to_collect')}</dt>
         <dd className="text-2xl font-semibold tracking-tight tabular-nums">
-          {formatNPR(cash.to_collect.amount.amount_minor)}
+          {formatWorkspaceNPR(cash.to_collect.amount.amount_minor)}
         </dd>
         <dd className="text-muted-foreground">
           {t('seller.today.cash.from_orders', { count: cash.to_collect.orders })}
@@ -36,7 +36,7 @@ export function CashCard({ day, cash }: { day: Day; cash: Cash }) {
           <div key={label} className="flex items-baseline justify-between gap-3">
             <dt className="text-muted-foreground">{label}</dt>
             <dd className="font-medium whitespace-nowrap tabular-nums">
-              {formatNPR(value.amount_minor)}
+              {formatWorkspaceNPR(value.amount_minor)}
             </dd>
           </div>
         ))}

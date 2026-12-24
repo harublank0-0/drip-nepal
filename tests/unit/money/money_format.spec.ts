@@ -1,6 +1,8 @@
 import { test } from '@japa/runner'
 import {
   formatNPR,
+  formatRupees,
+  formatWorkspaceNPR,
   minorToRupeesFixed,
   minorToRupeesText,
   parseRupeesToMinor,
@@ -28,6 +30,10 @@ test.group('T-UI-020 money formatter', () => {
     ])
     .run(({ assert }, row) => {
       assert.equal(formatNPR(row.minor), row.shown)
+      // The seller's workspace writes the same amount with the currency's code.
+      assert.equal(formatWorkspaceNPR(row.minor), row.shown.replace('Rs', 'NPR'))
+      // Beside a word that names the currency, the digits alone.
+      assert.equal(formatRupees(row.minor), row.shown.replace(`Rs${NBSP}`, ''))
     })
 
   test("it reads as ICU's NPR currency format, which shows the paisa always", ({ assert }) => {
@@ -44,6 +50,8 @@ test.group('T-UI-020 money formatter', () => {
   test('an amount that is not whole paisa is refused', ({ assert }) => {
     assert.throws(() => formatNPR(1299.5), RangeError)
     assert.throws(() => formatNPR(Number.NaN), RangeError)
+    assert.throws(() => formatWorkspaceNPR(1299.5), RangeError)
+    assert.throws(() => formatRupees(1299.5), RangeError)
   })
 
   test('paisa read back as rupees for a form field', ({ assert }) => {

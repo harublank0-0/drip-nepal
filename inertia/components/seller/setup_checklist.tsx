@@ -61,7 +61,7 @@ export function SetupChecklist({
           {live ? t('seller.overview.checklist.intro_live') : t('seller.overview.checklist.intro')}
         </p>
       </div>
-      <ul className="divide-y rounded-lg border">
+      <ul className="bg-card divide-y rounded-lg border">
         {checklist.map((entry) => (
           <li key={entry.item} className="flex items-center gap-3 px-4 py-3">
             {entry.done ? (

@@ -154,7 +154,7 @@ export function CourierAccounts({
               : null
             const callbackId = `courier-callback-${account.id}`
             return (
-              <li key={account.id} className="space-y-3 rounded-lg border p-4">
+              <li key={account.id} className="bg-card space-y-3 rounded-lg border p-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium break-words">{account.name}</span>
                   <StatusBadge entity="courier_account" state={account.status} />

@@ -161,7 +161,7 @@ export default function SellerStockHistory({
               )}
             </p>
           </header>
-          <dl className="grid max-w-md grid-cols-3 gap-3 rounded-md border p-4 text-sm">
+          <dl className="bg-card grid max-w-md grid-cols-3 gap-3 rounded-md border p-4 text-sm">
             <div>
               <dt className="text-muted-foreground">{t('seller.stock.column.on_hand')}</dt>
               <dd className="text-lg tabular-nums">{variant.on_hand}</dd>

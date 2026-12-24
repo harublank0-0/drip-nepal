@@ -371,19 +371,16 @@ test.group('T-ORD-016 the seller order pages', (group) => {
       assert.equal(location.searchParams.get('return_to'), path)
     })
 
-  test('T-ORD-016 the seller sidebar links "Orders" after Stock, for shop.orders.view while the orders view gate opens, to the new-orders tab', async ({
+  test('T-ORD-016 the seller navigation links "Orders" after Today, for shop.orders.view while the orders view gate opens, to the new-orders tab', async ({
     assert,
   }) => {
-    const source = await readFile(
-      app.makePath('inertia/components/seller/seller_sidebar.tsx'),
-      'utf8'
-    )
+    const source = await readFile(app.makePath('inertia/components/seller/seller_nav.ts'), 'utf8')
     const routes = [...source.matchAll(/route: '(seller\.[a-z_]+)'/g)].map((match) => match[1])
     assert.deepEqual(routes, [
       'seller.overview',
+      'seller.orders',
       'seller.products',
       'seller.inventory',
-      'seller.orders',
       'seller.messages',
       'seller.shipping',
       'seller.settings',

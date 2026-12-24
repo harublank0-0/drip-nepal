@@ -55,6 +55,7 @@ function contextOf(shop: OwnerShop): SellerContext {
     status: 'active',
     suspensionMode: null,
     actor: 'owner',
+    storeOpen: true,
     viaRedirect: false,
   }
 }

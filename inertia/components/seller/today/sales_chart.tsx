@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { formatNPR } from '@shared/format/money'
+import { formatRupees, formatWorkspaceNPR } from '@shared/format/money'
 import { salesScale, salesSlots, salesTicks, type SalesSlot } from '@shared/ui/sales_period'
 import { t } from '~/lib/i18n'
 import { cn } from '~/lib/utils'
@@ -70,7 +70,7 @@ export function SalesChart({ day, buckets }: { day: Day; buckets: SalesBucket[] 
       ? t(day.key === 'today' ? 'seller.today.chart_none_today' : 'seller.today.chart_none')
       : t('seller.today.chart_most', {
           when: slotText(most.at),
-          amount: formatNPR(most.netSalesMinor),
+          amount: formatWorkspaceNPR(most.netSalesMinor),
         })
   const spoken = active ?? past[past.length - 1]
 
@@ -111,7 +111,7 @@ export function SalesChart({ day, buckets }: { day: Day; buckets: SalesBucket[] 
               className="absolute end-0 translate-y-1/2 whitespace-nowrap"
               style={{ bottom: `${(step / top) * 100}%` }}
             >
-              {formatNPR(step)}
+              {formatRupees(step)}
             </span>
           ))}
         </div>
@@ -241,7 +241,7 @@ function FiguresTable({
                 {slotText(slot.at)}
               </th>
               <td className="py-2 pe-3 text-end whitespace-nowrap">
-                {formatNPR(slot.netSalesMinor)}
+                {formatWorkspaceNPR(slot.netSalesMinor)}
               </td>
               <td className="py-2 pe-3 text-end">{slot.orders}</td>
               <td className="py-2 text-end">{slot.units}</td>

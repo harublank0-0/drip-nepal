@@ -91,7 +91,7 @@ export default function SellerMessages({
             className={cn(open && 'max-lg:hidden')}
           />
         ) : null}
-        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-lg border lg:grid-cols-[20rem_minmax(0,1fr)]">
+        <div className="bg-card grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-lg border lg:grid-cols-[20rem_minmax(0,1fr)]">
           <InboxList
             key={filter}
             shopSlug={current.slug}

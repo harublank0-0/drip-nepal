@@ -551,7 +551,7 @@ export function ShopSettingsForm({
           </form.Field>
         ) : (
           <div className="space-y-2">
-            <dl className="grid gap-x-4 gap-y-1 rounded-lg border p-4 text-sm sm:grid-cols-[10rem_1fr] sm:gap-y-2">
+            <dl className="bg-card grid gap-x-4 gap-y-1 rounded-lg border p-4 text-sm sm:grid-cols-[10rem_1fr] sm:gap-y-2">
               <dt className="text-muted-foreground">{t('seller.settings.name')}</dt>
               <dd className="font-medium break-words">{base.name}</dd>
             </dl>
