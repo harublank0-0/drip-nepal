@@ -36,6 +36,7 @@ import type SellerMediaTransformer from '#transformers/seller/media_transformer'
 import type SellerProductTransformer from '#transformers/seller/product_transformer'
 import type SellerSellerContextTransformer from '#transformers/seller/seller_context_transformer'
 import type SellerShippingTransformer from '#transformers/seller/shipping_transformer'
+import type SellerShopCashOrderTransformer from '#transformers/seller/shop_cash_order_transformer'
 import type SellerShopOrderCommentTransformer from '#transformers/seller/shop_order_comment_transformer'
 import type SellerShopOrderOutcomeTransformer from '#transformers/seller/shop_order_outcome_transformer'
 import type SellerShopOrderSellerTransformer from '#transformers/seller/shop_order_seller_transformer'
@@ -180,6 +181,10 @@ export namespace Data {
     export type Shipping = InferData<SellerShippingTransformer>
     export namespace Shipping {
       export type Variants = InferVariants<SellerShippingTransformer>
+    }
+    export type ShopCashOrder = InferData<SellerShopCashOrderTransformer>
+    export namespace ShopCashOrder {
+      export type Variants = InferVariants<SellerShopCashOrderTransformer>
     }
     export type ShopOrderComment = InferData<SellerShopOrderCommentTransformer>
     export namespace ShopOrderComment {

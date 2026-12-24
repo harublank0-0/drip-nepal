@@ -5727,6 +5727,78 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
 
+  /api/v1/seller/shops/{shopSlug}/reports/cash.csv:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+    get:
+      operationId: exportShopCash
+      tags: [Seller]
+      summary: The cash on delivery of the shop's orders, as a CSV file (proposed)
+      description: |
+        Actor: `shop.finance.view`. Status gate: as `listShopOrders`. Scope: the shop orders of
+        `{shopSlug}` whose cash on delivery is still to be collected, was collected, or was not
+        collected; another shop's slug is the 404 of an unknown one. An order still to confirm, or
+        whose cash was cancelled, is not in the file. One line for each order, the oldest first;
+        the lines of a `state` add up to its amount on the page `/seller/{shopSlug}/finance` under
+        the same filters. Columns: `order_number`, `placed_on` (Nepal's calendar), `state`,
+        `amount_npr` (rupees with two decimals, the delivery fee included), `courier`,
+        `tracking_number`, and `collected_on` and `collected_at` (Nepal time), empty where nothing
+        was collected. `by_courier` is cash a courier collected on a parcel of the shop's courier
+        account; whether it was passed on is recorded nowhere yet. `by_shop` is any other cash that
+        was collected: the shop sent that parcel itself, by its own hand or with a courier that
+        DripNepal does not know, which may still hold it. The file holds nothing of the customer
+        (07 §5.2). The text is written as that of `exportShopSales`. The parameter list is closed.
+        More than 50,000 orders are 400 `INVALID_QUERY_PARAMETER` on `state`, never a file cut
+        short. No side effects. Charged to `api_user` (06 §9.1). T-ORD-124, T-SEC-030, T-SEC-001.
+        Release R1·M7, built in the vendor workspace's part V6b.
+      x-release: R1·M7
+      x-permission: shop.finance.view
+      parameters:
+        - name: state
+          in: query
+          required: false
+          description: Only the orders whose cash stands there; without it, all four.
+          schema: { type: string, enum: [to_collect, by_courier, by_shop, not_collected] }
+        - name: from
+          in: query
+          required: false
+          description: The first day of the collection, only with `state` `by_courier` or `by_shop`.
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: false
+          description: The last day of the collection, on or after `from`, with the same states.
+          schema: { type: string, format: date }
+        - name: channel
+          in: query
+          required: false
+          description: Only the orders bought through this channel; `unknown` before it was recorded.
+          schema: { type: string, enum: [storefront, marketplace, unknown] }
+        - name: q
+          in: query
+          required: false
+          description: As on `listShopOrders`.
+          schema: { type: string, maxLength: 100 }
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The file; only its first line when no order matches.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Content-Disposition:
+              description: '`attachment`, with the name `{shopSlug}-cash-{today}.csv`.'
+              schema: { type: string }
+          content:
+            text/csv:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
   /api/v1/seller/shops/{shopSlug}/orders/{shopOrderNumber}:
     parameters:
       - $ref: '#/components/parameters/ShopSlug'
@@ -18601,4 +18673,5 @@ components:
 #     `LowStockThresholdResponse` and `InventoryListMeta`; an item of `listInventory` gains
 #     `primary_image_keys`, and its variants `price` and `sold_last_30_days`.
 # 126. The sales file (2026-12-24, workspace part V6a; 06 note 153): `exportShopSales` (proposed) is new.
-#     It answers `text/csv`, the one operation that does.
+#     It answers `text/csv`, as `exportShopCash` does.
+# 127. The cash file (2026-12-24, workspace part V6b; 06 note 154): `exportShopCash` (proposed) is new.

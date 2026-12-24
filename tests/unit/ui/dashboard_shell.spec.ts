@@ -71,6 +71,7 @@ test('T-SHOP-017: the navigation shows Messages last of the day’s pages, only 
     'seller.products',
     'seller.inventory',
     'seller.reports',
+    'seller.finance',
     'seller.messages',
     'seller.shipping',
     'seller.settings',

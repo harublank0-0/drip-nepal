@@ -510,6 +510,12 @@ const routes = {
     tokens: [{"old":"/api/v1/seller/shops/:shopSlug/reports/sales.csv","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/sales.csv","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/sales.csv","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/sales.csv","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/sales.csv","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/sales.csv","type":0,"val":"reports","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/sales.csv","type":0,"val":"sales.csv","end":""}],
     types: placeholder as Registry['exportShopSales']['types'],
   },
+  'exportShopCash': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/seller/shops/:shopSlug/reports/cash.csv',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/reports/cash.csv","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/cash.csv","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/cash.csv","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/cash.csv","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/cash.csv","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/cash.csv","type":0,"val":"reports","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/cash.csv","type":0,"val":"cash.csv","end":""}],
+    types: placeholder as Registry['exportShopCash']['types'],
+  },
   'getShopOrder': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber',
@@ -1277,6 +1283,12 @@ const routes = {
     pattern: '/seller/:shopSlug/reports',
     tokens: [{"old":"/seller/:shopSlug/reports","type":0,"val":"seller","end":""},{"old":"/seller/:shopSlug/reports","type":1,"val":"shopSlug","end":""},{"old":"/seller/:shopSlug/reports","type":0,"val":"reports","end":""}],
     types: placeholder as Registry['seller.reports']['types'],
+  },
+  'seller.finance': {
+    methods: ["GET","HEAD"],
+    pattern: '/seller/:shopSlug/finance',
+    tokens: [{"old":"/seller/:shopSlug/finance","type":0,"val":"seller","end":""},{"old":"/seller/:shopSlug/finance","type":1,"val":"shopSlug","end":""},{"old":"/seller/:shopSlug/finance","type":0,"val":"finance","end":""}],
+    types: placeholder as Registry['seller.finance']['types'],
   },
   'seller.messages': {
     methods: ["GET","HEAD"],
