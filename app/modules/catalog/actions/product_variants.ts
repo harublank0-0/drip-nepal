@@ -153,10 +153,8 @@ export async function planVariantSet(
       : 'replace'
   if (change === 'replace' && history.size > 0) {
     throw new DomainError('CONFLICT', {
-      // Only a product that was live can be archived (05 §6.10), so a draft is not told to.
-      detail: live
-        ? 'These options are fixed: a variant has been stocked or sold. Reorder them, or archive the product and create a new one.'
-        : 'These options are fixed: a variant has been stocked or sold. Reorder them, or create a new product.',
+      detail:
+        'These options are fixed: a variant has been stocked or sold. Reorder them, or archive the product and create a new one.',
     })
   }
 

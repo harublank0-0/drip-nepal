@@ -81,8 +81,7 @@ type StatusChange = {
  * (`PRODUCT_MOVES`, R1-S part 2f-iii). `pending_review`, `rejected` and
  * `blocked` leave by review, an edit or staff (05 §6.10), so their 409 lists
  * none. A draft is told `publish`, which a `pre` shop or a watch-listed
- * brand then answers with `[submit]`; archiving needs a product that was
- * live (AC-FR-CAT-007-2).
+ * brand then answers with `[submit]`, and `archive` (AC-FR-CAT-007-2).
  */
 const ALLOWED = PRODUCT_MOVES
 
@@ -264,7 +263,7 @@ export function archiveProduct<T>(command: ProductStatusCommand, context: Contex
   return changeStatus(
     command,
     {
-      from: ['published', 'unpublished'],
+      from: ['draft', 'published', 'unpublished'],
       to: 'archived',
       action: 'product.archive',
       /*

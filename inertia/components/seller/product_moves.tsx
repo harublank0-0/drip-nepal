@@ -28,7 +28,7 @@ import { ConfirmDialog } from '~/components/common/confirm_dialog'
  * confirms, 08 §7.3). Archiving is tier 1: it takes the product out of the
  * shop and archives its variants, and a restore brings it back as a draft
  * whose variants the seller sets again, so `ArchiveDialog` states that
- * first. Its button is not `--destructive`, which is kept for what cannot
+ * first; a draft was not in the shop, so for one it says what leaves the list. Its button is not `--destructive`, which is kept for what cannot
  * be undone (08 §1.4 "One colour for danger").
  */
 
@@ -204,6 +204,7 @@ export function MoveMenu({
  */
 export function ArchiveDialog({
   title,
+  status,
   open,
   onOpenChange,
   pending,
@@ -212,6 +213,8 @@ export function ArchiveDialog({
   onCloseAutoFocus,
 }: {
   title: string
+  // The product's status, which says where it goes away from.
+  status: string
   open: boolean
   onOpenChange: (open: boolean) => void
   pending: boolean
@@ -224,7 +227,11 @@ export function ArchiveDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={t('seller.product.move.archive_title', { title })}
-      consequence={t('seller.product.move.archive_consequence')}
+      consequence={t(
+        status === 'draft'
+          ? 'seller.product.move.archive_draft_consequence'
+          : 'seller.product.move.archive_consequence'
+      )}
       confirmLabel={t('seller.product.move.archive_confirm')}
       pendingLabel={t('seller.product.move.archiving')}
       destructive={false}

@@ -16,7 +16,7 @@ import {
 test.group('T-UI-044 product status moves', () => {
   test('T-UI-044 each status offers the moves 05 §6.10 allows, and only those', ({ assert }) => {
     assert.deepEqual(PRODUCT_MOVES, {
-      draft: ['publish'],
+      draft: ['publish', 'archive'],
       published: ['unpublish', 'archive'],
       unpublished: ['publish', 'archive'],
       archived: ['restore'],
@@ -50,6 +50,7 @@ test.group('T-UI-044 product status moves', () => {
       ['publish', 'archive']
     )
     assert.deepEqual(productMoves('archived', 'active', publishOnly), [])
+    assert.deepEqual(productMoves('draft', 'active', editOnly), ['archive'])
     // A suspended shop may still read its catalogue, but changes nothing.
     assert.deepEqual(
       productMoves('published', 'suspended', () => true),

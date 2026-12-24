@@ -397,6 +397,7 @@ export default function SellerProductEdit({
       </div>
       <ArchiveDialog
         title={newest.title}
+        status={newest.status}
         open={archiveOpen}
         onOpenChange={setArchiveOpen}
         pending={pendingMove === 'archive'}

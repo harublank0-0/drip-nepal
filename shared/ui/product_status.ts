@@ -13,13 +13,13 @@ import { catalogEditable } from './shop_access.js'
 export type ProductMove = 'publish' | 'unpublish' | 'archive' | 'restore'
 
 /*
- * The moves each status allows. A draft is offered `publish` only:
- * archiving needs a product that was live (05 §6.10, AC-FR-CAT-007-2).
- * `pending_review`, `rejected` and `blocked` leave by review, an edit or
+ * The moves each status allows (05 §6.10, AC-FR-CAT-007-2). A draft can be
+ * archived although it was never live: one that can't be finished would
+ * otherwise stay in the list for good (EA-55). `pending_review`, `rejected` and `blocked` leave by review, an edit or
  * staff, so they allow none of the four.
  */
 export const PRODUCT_MOVES: Readonly<Record<string, readonly ProductMove[]>> = {
-  draft: ['publish'],
+  draft: ['publish', 'archive'],
   published: ['unpublish', 'archive'],
   unpublished: ['publish', 'archive'],
   archived: ['restore'],

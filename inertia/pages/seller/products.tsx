@@ -350,6 +350,7 @@ export default function SellerProducts({ products, filters, current_shop: curren
       {archiving && (
         <ArchiveDialog
           title={archiving.title}
+          status={archiving.status}
           open={archiveOpen}
           onOpenChange={setArchiveOpen}
           pending={pending?.id === archiving.id && pending.move === 'archive'}
