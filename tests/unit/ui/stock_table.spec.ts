@@ -133,6 +133,11 @@ test.group('T-UI-097 the stock table, from its source', () => {
     )
     assert.match(actions, /toast\.success\([\s\S]*?\) readAgain\(variant\.variant_id\)/)
     assert.match(actions, /mayChange \? \( <RowMenu/)
+    // The history's two buttons go when a refusal shows that the shop or the role changed.
+    assert.match(
+      read('pages/seller/stock_history.tsx'),
+      /const button = dialog && document\.getElementById\(ACTION_IDS\[dialog\]\) if \(button\) button\.focus\(\) else focusPageHeading\(\)/
+    )
   })
 
   test('T-UI-097 a refusal that says the page is out of date reads it again through the page', ({

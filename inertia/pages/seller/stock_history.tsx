@@ -9,6 +9,7 @@ import { urlFor } from '~/client'
 import { useHeldAdjustment } from '~/hooks/use_held_adjustment'
 import { useTableVisits } from '~/hooks/use_table_visits'
 import { t } from '~/lib/i18n'
+import { focusPageHeading } from '~/lib/page_heading'
 import { can } from '~/lib/permissions'
 import { Button } from '~/components/ui/button'
 import { StatusBadge } from '~/components/common/status_badge'
@@ -113,9 +114,12 @@ export default function SellerStockHistory({
     // Stale numbers (a refusal, a timeout) are read again in place, so an open dialog keeps its state.
     onStale: () => reload(),
     onCloseAutoFocus: (event: Event) => {
-      // Opened from a plain button: focus goes back to it (08 §7.3 rule 1).
+      // Opened from a plain button: focus goes back to it, or to the heading when a refusal has
+      // taken the button away (08 §7.3 rule 1).
       event.preventDefault()
-      if (dialog) document.getElementById(ACTION_IDS[dialog])?.focus()
+      const button = dialog && document.getElementById(ACTION_IDS[dialog])
+      if (button) button.focus()
+      else focusPageHeading()
     },
   }
 
