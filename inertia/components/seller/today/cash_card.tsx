@@ -6,7 +6,7 @@ import type { Cash } from '~/components/seller/today/sales_figures'
 
 /*
  * The cash on delivery, apart from the sales (01 AC-FR-SHOP-017-8): what is still to be collected,
- * and what was collected in the period, by who holds it. What a courier has passed on, what it
+ * and what was collected in the period, by how the parcel went. What a courier has passed on, what it
  * still owes and the last payout are recorded nowhere before the ledger, so they say so and why,
  * and never a number. Each amount opens its orders on the Cash page (`/finance`), which add up to it:
  * what is still to come is of every channel, as here.

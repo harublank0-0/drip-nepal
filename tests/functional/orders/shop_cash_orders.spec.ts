@@ -7,6 +7,7 @@ import { kathmanduDayOf, kathmanduDayStart } from '#shared/format/kathmandu'
 import { CASH_STATES } from '#shared/orders/cash_state'
 import { insertAccountOrder } from '#tests/support/checkout'
 import { signIn } from '#tests/support/courier_http'
+import { csvPaisa, csvRows } from '#tests/support/csv'
 import { randomIPv4 } from '#tests/support/identity'
 import { visit } from '#tests/support/inertia_pages'
 import { insertShop } from '#tests/support/schema_rows'
@@ -42,23 +43,12 @@ async function world() {
     const response = await reader.browser.request(filePath(query))
     const text = await response.text()
     if (response.status !== 200) throw new Error(`the file answered ${response.status}: ${text}`)
-    return { headers: response.headers, rows: rowsOf(text) }
+    return { headers: response.headers, rows: csvRows(text) }
   }
   return { ...seller, reader, page, filePath, file }
 }
 
-// No cell of these tests holds a comma or a quote.
-function rowsOf(csv: string): Record<string, string>[] {
-  const [columns, ...rows] = csv
-    .replace(/^\uFEFF/, '')
-    .trimEnd()
-    .split('\r\n')
-    .map((line) => line.split(','))
-  return rows.map((cells) => Object.fromEntries(columns.map((name, index) => [name, cells[index]])))
-}
-
 const numbers = (cash: Props) => cash.items.map((item: Props) => item.number)
-const paisa = (text: string) => Math.round(Number(text) * 100)
 
 // A shop with cash in every state, on two channels, each amount its own, and orders without any.
 async function busyShop() {
@@ -202,7 +192,7 @@ test.group('T-ORD-124 the first page, the Cash page and the file', () => {
         assert.deepEqual(cash.totals[state].amount, rupees(minor), of)
         assert.equal(cash.meta.total, rows.length, of)
         assert.equal(
-          rows.reduce((sum, row) => sum + paisa(row.amount_npr), 0),
+          rows.reduce((sum, row) => sum + csvPaisa(row.amount_npr), 0),
           minor,
           of
         )
@@ -384,7 +374,7 @@ test.group('T-ORD-124 the file', () => {
       channel: undefined,
       q: undefined,
     }
-    assert.lengthOf(rowsOf(await cashCsv(w.shop.shopId, query, 6)), 6)
+    assert.lengthOf(csvRows(await cashCsv(w.shop.shopId, query, 6)), 6)
     const refused = await cashCsv(w.shop.shopId, query, 5).then(
       () => null,
       (error: unknown) => error
@@ -475,7 +465,7 @@ test.group('T-ORD-124 who reads the cash', () => {
       assert.equal(response.status, 404, path)
     }
     const own = await browser.request(w.filePath({}, stranger.slug))
-    assert.deepEqual(rowsOf(await own.text()), [])
+    assert.deepEqual(csvRows(await own.text()), [])
 
     await setShopStatus(w.shop.shopId, 'pending_review')
     const refused = await w.reader.browser.request(w.filePath())

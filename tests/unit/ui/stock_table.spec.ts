@@ -121,6 +121,27 @@ test.group('T-UI-097 the stock table, from its source', () => {
     assert.include(columns, 'route="seller.inventory.history"')
   })
 
+  test('T-UI-097 the links of the stock rows, and of a size’s product, have a full touch area on a phone, and 28 px elsewhere', ({
+    assert,
+  }) => {
+    // Text of 16 to 20 px, so the press reaches past it without moving the rows apart.
+    const links = [
+      ...read('components/seller/inventory_table.tsx').matchAll(
+        /<Link [\s\S]*?className="([^"]+)"/g
+      ),
+      ...read('pages/seller/stock_history.tsx').matchAll(
+        /<Link route="seller\.products\.edit"[\s\S]*?className="([^"]+)"/g
+      ),
+    ].map(([, classes]) => classes)
+    assert.lengthOf(links, 3)
+    for (const classes of links) {
+      assert.match(
+        classes,
+        /\brelative after:absolute after:inset-x-0 after:-inset-y-3\.5 md:after:-inset-y-1$/
+      )
+    }
+  })
+
   test('T-UI-097 a sold-out or low variant says so in words, not by colour alone', ({ assert }) => {
     assert.match(
       read('components/seller/inventory_table.tsx'),

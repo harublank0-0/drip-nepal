@@ -253,7 +253,7 @@ function Items({ order }: { order: SellerShopOrder }) {
               // A SKU is unique within the shop and a shop order has one line per variant.
               <TableRow key={item.sku}>
                 <TableCell className="max-w-80 whitespace-normal">
-                  <div className="flex gap-3">
+                  <div className="flex items-start gap-3">
                     <LinePhoto photo={item.photo} className="w-12" />
                     <div className="min-w-0">
                       <p className="font-medium break-words">{item.title}</p>

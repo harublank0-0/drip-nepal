@@ -5,7 +5,7 @@ import type { SalesChannel } from './shop_sales.js'
 
 /*
  * The cash on delivery of a shop (01 AC-FR-SHOP-017-8; docs/12 §9, workspace part V2b): what its
- * parcels still have to bring in, and what was collected in a period, by who holds it. Cash is not
+ * parcels still have to bring in, and what was collected in a period, by how the parcel went. Cash is not
  * sales: it follows the payment's own time, holds the delivery fee, and says nothing of what a
  * courier has passed on or owes, which nothing records before the ledger.
  *
@@ -13,7 +13,7 @@ import type { SalesChannel } from './shop_sales.js'
  *   to confirm may never be sent, so its cash is not expected yet; a parcel that failed or comes
  *   back still counts until its order ends. No channel applies: it is all the cash to come.
  * - **Collected** in the period, by `captured_at`, the time the collection was recorded: by the
- *   courier for a parcel on a courier account, otherwise by the shop itself. With `channel`, only
+ *   courier for a parcel on a courier account, otherwise on the shop's own deliveries. With `channel`, only
  *   of the orders bought through it, as `shopSales` counts them.
  */
 export type ShopCash = {
