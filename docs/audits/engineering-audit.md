@@ -101,6 +101,7 @@ A running record of the audit of the whole code base that began on 2026-12-23: w
 | EA-80 | P4       | Forms                   | Seven smaller ones: a set of delivery settings put back by a 412; a new photo moved behind the saved ones; "Discard mine" that looked off during an upload; a consent withdrawn right after a save answered "no changes"; an address saved twice in the checkout; "No messages yet" on an older page; a right code whose page did not open | Fixed         |
 | EA-81 | P3       | Checkout, address lists | Three gaps in the fixes of EA-78 to EA-80: "Cancel" on an address form could put the error page over the checkout while the server failed; an address could still be saved twice while its list loaded; the review step said that the cart was empty after another tab had ordered                                                         | Fixed         |
 | EA-82 | P4       | Forms                   | Three smaller ones: a right two-step code could be sent again and refused while the next page opened, and the message after a page that did not open had no focus; an error about an old phone number stood under the corrected one; an arrow key's place could overwrite a later tap on the map                                           | Fixed         |
+| EA-83 | P3       | seller (product editor) | A restored product without options counts as changed as soon as the editor opens, so "Archive" there answers "Save or undo your changes first"                                                                                                                                                                                             | Fixed         |
 
 No P0 has been found. The one P1 is EA-25.
 
@@ -373,7 +374,7 @@ No P0 has been found. The one P1 is EA-25.
 - **Reproduction:** `variantValuesFrom` for a product with no option and one archived variant gives no row.
 - **Resolution:** such a product starts from its archived variant, which the grid marks "Archived: saving sells it again". [08 §2.5](../08-ui-ux-and-design-system.md#25-seller-dashboard-sellershopslug).
 - **Tests:** `T-UI-043` in `tests/unit/ui/product_variants.spec.ts`.
-- **Remaining risk:** the page counts as changed as soon as it opens, so leaving it asks first. Saving is what the seller came for.
+- **Remaining risk:** none known; that the page counted as changed as soon as it opened is EA-83.
 
 ### EA-46 and EA-47 The delivery lines of the product page
 
@@ -623,6 +624,16 @@ As found:
 - **Files:** `mfa_panel.tsx`, `checkout_screen.tsx`, `inertia/components/forms/location_map.tsx`.
 - **Resolution:** the code form waits once the code was right; an error for details that have changed is not shown; a drag or a tap ends the arrow's wait.
 - **Tests:** `T-UI-064`, `T-UI-085`, `T-UI-086`. Eleven faults planted for EA-81 and EA-82, all caught. **Remaining risk:** none of the three was tried in a browser.
+
+### EA-83 A restored product that nobody changed
+
+- **Files:** `shared/ui/product_variants.ts`, `inertia/components/seller/product_variants_form.tsx`.
+- **Root cause:** the variant form took "differs from the saved product" for "the seller changed something". Since EA-45 a restored product without options opens with its archived variant, ready to be saved, so the two are not the same. Leaving the page asked first (known in EA-45), and once a draft could be archived (EA-55), archiving it from the editor was refused with nothing to undo.
+- **Reproduction:** in a browser: archive a product without options, restore it, open it, press "Archive". Found while checking EA-55 that way.
+- **Resolution:** `editedSinceOpened` compares the form with what it opened with. Saving still compares with the saved product, so the restored one can be saved as it stands.
+- **Tests:** `T-UI-043` in `tests/unit/ui/product_variants.spec.ts`; the old comparison, planted again, fails it.
+- **Verification:** in Chromium: the dialog opens for an untouched and for a restored draft, Escape gives focus back, leaving an untouched restored one asks nothing, and after a real edit "Archive" is still refused.
+- **Remaining risk:** publishing a restored product as it stands now goes to the server, which refuses it, and the page shows what is missing instead of "Save first".
 
 ## 3. Work list
 

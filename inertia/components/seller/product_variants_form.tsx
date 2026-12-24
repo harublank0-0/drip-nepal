@@ -17,7 +17,7 @@ import {
   axisOptionsFor,
   buildRows,
   compareAtProblem,
-  hasUnreadableText,
+  editedSinceOpened,
   offeredAxisValues,
   optionKey,
   orderedAxes,
@@ -362,9 +362,7 @@ export function ProductVariantsForm({
   const axes = useStore(form.store, (state) => state.values.axes)
   const chosenValues = useStore(form.store, (state) => state.values.values)
   const rows = useStore(form.store, (state) => state.values.rows)
-  const dirty =
-    hasUnreadableText(rows) ||
-    !sameAsSaved(variantsBody({ axes, values: chosenValues, rows }), base)
+  const dirty = editedSinceOpened({ axes, values: chosenValues, rows }, base, attributes)
   useEffect(() => {
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])

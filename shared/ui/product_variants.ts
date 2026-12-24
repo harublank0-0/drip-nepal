@@ -448,13 +448,8 @@ function savedBody(product: SellerProduct): VariantBody {
   }
 }
 
-/*
- * Whether `body` would change nothing: the same axes in the same order and
- * the same active variants with the same values, whatever their order. The
- * server writes nothing for such a set; the editor does not send it.
- */
-export function sameAsSaved(body: VariantBody, product: SellerProduct) {
-  const saved = savedBody(product)
+// The same axes in the same order and the same variants with the same values, whatever their order.
+function sameSet(one: VariantBody, other: VariantBody) {
   const canonical = (set: VariantBody) =>
     JSON.stringify({
       axes: set.option_axes,
@@ -465,7 +460,33 @@ export function sameAsSaved(body: VariantBody, product: SellerProduct) {
         }))
         .sort((a, b) => (a.option_value_codes < b.option_value_codes ? -1 : 1)),
     })
-  return canonical(body) === canonical(saved)
+  return canonical(one) === canonical(other)
+}
+
+/*
+ * Whether `body` would change nothing: the product's own axes and active
+ * variants. The server writes nothing for such a set; the editor does not
+ * send it.
+ */
+export function sameAsSaved(body: VariantBody, product: SellerProduct) {
+  return sameSet(body, savedBody(product))
+}
+
+/*
+ * Whether the seller changed anything since the form opened on `product`.
+ * Not the same as "differs from the saved one": a restored product without
+ * options opens with its archived variant, ready to be saved, before
+ * anything is typed.
+ */
+export function editedSinceOpened(
+  values: VariantValues,
+  product: SellerProduct,
+  attributes: readonly AttributeOption[]
+) {
+  return (
+    hasUnreadableText(values.rows) ||
+    !sameSet(variantsBody(values), variantsBody(variantValuesFrom(product, attributes)))
+  )
 }
 
 /*

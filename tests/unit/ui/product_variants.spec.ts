@@ -8,6 +8,7 @@ import {
   buildRows,
   combinations,
   compareAtProblem,
+  editedSinceOpened,
   offeredAxisValues,
   optionKey,
   orderedAxes,
@@ -332,6 +333,23 @@ test.group('T-UI-043 variant editor rules', () => {
     )
     assert.isNull(setProblem(values, [], false))
     assert.isFalse(sameAsSaved(variantsBody(values), restored), 'saving sells it again')
+    // Nobody typed anything yet, so archiving it again or leaving the page asks for nothing.
+    assert.isFalse(editedSinceOpened(values, restored, ATTRIBUTES))
+    const [opening] = values.rows
+    const typed = (over: Partial<VariantRow>) => ({ ...values, rows: [{ ...opening, ...over }] })
+    assert.isTrue(editedSinceOpened(typed({ price: '2600' }), restored, ATTRIBUTES))
+    assert.isTrue(editedSinceOpened(typed({ price: '26x' }), restored, ATTRIBUTES))
+    // A product that is for sale: the same question as whether it differs from the saved one.
+    const plain = product({ variants: [variant({ price })] })
+    const opened = variantValuesFrom(plain, ATTRIBUTES)
+    assert.isFalse(editedSinceOpened(opened, plain, ATTRIBUTES))
+    assert.isTrue(
+      editedSinceOpened(
+        { ...opened, rows: opened.rows.map((line) => ({ ...line, price: '2600' })) },
+        plain,
+        ATTRIBUTES
+      )
+    )
 
     // With options, a combination is chosen, so an archived one is not offered by itself.
     const tee = product({
