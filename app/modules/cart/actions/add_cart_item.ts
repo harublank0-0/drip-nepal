@@ -1,6 +1,6 @@
 import { DomainError } from '#exceptions/domain_error'
 import { CART_LIMITS } from '#shared/constants/limits'
-import type { CartOwner } from '#modules/cart/domain/cart_owner'
+import { cartShopId, type CartOwner } from '#modules/cart/domain/cart_owner'
 import { quantityCappedNotice, type CartView } from '#modules/cart/domain/cart_view'
 import { lockOrCreateCart, touchCart } from '#modules/cart/internal/active_cart'
 import { buyableVariant, cartView } from '#modules/cart/queries'
@@ -14,7 +14,8 @@ import { withTx } from '#modules/platform/tx'
  *
  * 1. The variant, as the storefront offers it (`buyableVariant`): an unknown
  *    or archived variant, a product that is not `published` and a shop that
- *    is not `active` are 404 `NOT_FOUND`, as `getProduct` answers.
+ *    is not open are 404 `NOT_FOUND`, as `getProduct` answers, and so is a variant
+ *    of another shop in a store's own cart (`owner.shopId`).
  * 2. Nothing available (`on_hand − reserved` ≤ 0, no stock row included) is
  *    409 `OUT_OF_STOCK` with one `insufficient_stock` item and `available`
  *    0 on `variant_id`. Both refusals come before any cart is created, so
@@ -44,7 +45,10 @@ export async function addCartItem(
   command: AddCartItemCommand
 ): Promise<CartView> {
   return withTx(async (trx) => {
-    const variant = await buyableVariant(command.variantId, { client: trx })
+    const variant = await buyableVariant(command.variantId, {
+      client: trx,
+      shopId: cartShopId(owner),
+    })
     if (!variant) throw new DomainError('NOT_FOUND')
     if (variant.available <= 0) {
       throw new DomainError('OUT_OF_STOCK', {

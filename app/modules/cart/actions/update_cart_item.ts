@@ -1,14 +1,15 @@
 import { DomainError } from '#exceptions/domain_error'
 import type { CartOwner } from '#modules/cart/domain/cart_owner'
 import type { CartView } from '#modules/cart/domain/cart_view'
-import { lockActiveCart, touchCart } from '#modules/cart/internal/active_cart'
+import { lockCartOfLine, touchCart } from '#modules/cart/internal/active_cart'
 import { cartView } from '#modules/cart/queries'
 import { withTx } from '#modules/platform/tx'
 
 /*
  * `updateCartItem` (docs/06 §13.4; 04a §10.2; 05 §8.2; 01 AC-FR-CART-002-2),
  * the cart entry action that sets one line's quantity. The caller's active
- * cart is locked first (`lockActiveCart`: none is 404), then the line is
+ * cart that holds the line, the marketplace's or a store's, is locked first
+ * (`lockCartOfLine`: none is 404), then the line is
  * updated by `cart_items.id = :id AND cart_id = :activeCartId` in the
  * statement itself, so a line of another cart, a missing one and a cart that
  * does not exist all answer 404 `NOT_FOUND` alike and change nothing
@@ -29,7 +30,7 @@ export async function updateCartItem(
   command: UpdateCartItemCommand
 ): Promise<CartView> {
   return withTx(async (trx) => {
-    const cart = await lockActiveCart(trx, owner)
+    const cart = await lockCartOfLine(trx, owner, command.cartItemId)
     if (!cart) throw new DomainError('NOT_FOUND')
     const updated = await trx.rawQuery(
       `UPDATE cart_items ci
@@ -41,6 +42,6 @@ export async function updateCartItem(
     )
     if (updated.rows.length === 0) throw new DomainError('NOT_FOUND')
     await touchCart(trx, cart.id, owner)
-    return cartView(owner, { client: trx })
+    return cartView({ ...owner, shopId: cart.shopId }, { client: trx })
   })
 }

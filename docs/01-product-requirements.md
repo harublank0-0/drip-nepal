@@ -729,7 +729,7 @@ Added on 2026-12-24 by product-owner decision; the ID is proposed ([risks §2.3]
 - AC-FR-SHOP-016-4: The switch never changes the store's link, its products, its stock, a cart that holds them or an order that exists. A page of a store outside the marketplace is `noindex`.
 - AC-FR-SHOP-016-5: Only the owner and managers (`shop.profile.manage`) change either choice; anybody else gets 403, and somebody of another shop the 404 of an unknown one. Each change is audited.
 - AC-FR-SHOP-016-6: Shops approved before 2026-12-24 stay published and in the marketplace.
-- AC-FR-SHOP-016-7: A customer who came by the store's link stays in the store through the cart, the checkout, the confirmation and tracking, and the order keeps the channel it was bought through (store parts S2 and S3).
+- AC-FR-SHOP-016-7: A customer who came by the store's link stays in the store through the cart, the checkout, the confirmation and tracking, and the order keeps the channel it was bought through (store parts S2 and S3). The marketplace and each store have a cart of their own, for a guest and for a signed-in customer: a store's cart holds that store's products only, a checkout orders one cart and leaves the others, and nothing moves between them. The channel is `storefront` for an order from a store's own cart and `marketplace` for one from the marketplace's; it is fixed when the order is placed, and an order from before it was recorded stays unknown.
 
 ### 7.3 Catalog (FR-CAT)
 
@@ -988,7 +988,7 @@ R1 · **Must** · J-03, J-04 · `getCart`, `addCartItem`, `updateCartItem`, `rem
 
 - AC-FR-CART-001-1: A guest cart is identified by a random token cookie, stored only as a hash, and expires after 30 days without activity [Assumption].
 - AC-FR-CART-001-2: Quantity per line is 1–10 and a cart has at most 50 lines. A request quantity outside 1–10 or a 51st line returns 422; adding to an existing line caps it at 10 and the response says so.
-- AC-FR-CART-001-3: On login, guest lines merge into the user's active cart: quantities of the same variant are added up to 10, and the guest cart is marked `merged`. Logging in twice does not merge twice.
+- AC-FR-CART-001-3: On login, guest lines merge into the user's active cart: quantities of the same variant are added up to 10, and the guest cart is marked `merged`. Since store part S2 this holds for each store's cart and the marketplace's apart (FR-SHOP-016, proposed). Logging in twice does not merge twice.
 - AC-FR-CART-001-4: The cart works on every storefront route whether signed in or not. Adding items is limited to 60 per minute.
 
 #### FR-CART-002 Revalidation notices
@@ -2296,3 +2296,4 @@ The single-seller launch (R1-S, section 5.5) needs, before it goes live, the ema
 82. **Three sentences behind the code (2026-12-24, engineering audit).** §5.5 no longer lists customer cancellation among what waits (note 63), and AC-FR-CAT-008-1 names the brand line as built ([08 note 102](08-ui-ux-and-design-system.md#consistency-notes-for-editor)).
 83. **Three product owner decisions (2026-12-24, engineering audit).** AC-FR-CHK-007-2 says which orders of an account are open; AC-FR-CAT-007-2 lets a draft be archived; REG-07 says which terms are kept with an order and what is still missing ([risks §2.3](risks-and-open-decisions.md#23-decision-log)). A fourth the same day: FR-NOT-002 says that the first emails of an order that has ended are not sent.
 84. **Stores of their own (2026-12-24).** FR-SHOP-016 (proposed) is new, and AC-FR-SRCH-003-2 names the draft. Section 5.5 moves the shop page out of what waits for other vendors, by product-owner decision ([risks §2.3](risks-and-open-decisions.md#23-decision-log)).
+85. **A cart in each store (2026-12-24, store part S2).** AC-FR-SHOP-016-7 says that the marketplace and each store have a cart of their own and what an order's channel is, and AC-FR-CART-001-3 that the sign-in merges each on its own ([04a §10.1](04a-data-dictionary-tables.md#101-carts), [06 §13.4](06-api-design.md#134-customer)).

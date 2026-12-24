@@ -4,6 +4,7 @@ import { ADDRESS_LIMITS } from '#shared/constants/limits'
 import { optionalAccountEmail } from '#validators/support/account_email'
 import { nepalMobile } from '#validators/support/nepal_mobile'
 import { nfcText } from '#validators/support/nfc_text'
+import { storeSlug } from '#validators/support/store_slug'
 import {
   districtCode,
   localLevelCode,
@@ -22,6 +23,8 @@ import {
  *
  * - `payment_method`: `cod` only in R1 (`esewa` and `khalti` are R1.1); any
  *   other value is 422 `enum` on `payment_method`.
+ * - `shop`: optional, the store whose own cart is priced (`storeSlug`); without it
+ *   the marketplace's cart is.
  * - Signed-in: `address_id`, a UUID; whether it is the caller's own, not
  *   archived, is the action's check (404, T-SEC-006).
  * - Guest: `guest.name` as `recipient_name` is (`nfcText`, 1 to 100 code
@@ -33,8 +36,8 @@ import {
  *   codes form one active chain and the ward is in range is the action's check
  *   (`location_mismatch`, `ward_out_of_range`).
  */
-export const QUOTE_MEMBERS = ['address_id', 'payment_method'] as const
-export const QUOTE_GUEST_MEMBERS = ['guest', 'address', 'payment_method'] as const
+export const QUOTE_MEMBERS = ['address_id', 'payment_method', 'shop'] as const
+export const QUOTE_GUEST_MEMBERS = ['guest', 'address', 'payment_method', 'shop'] as const
 export const QUOTE_GUEST_CONTACT_MEMBERS = ['name', 'phone', 'email'] as const
 export const QUOTE_GUEST_ADDRESS_MEMBERS = [
   'province_code',
@@ -49,6 +52,7 @@ export const QUOTE_GUEST_ADDRESS_MEMBERS = [
 export const quoteCheckoutValidator = vine.create({
   address_id: vine.string().uuid(),
   payment_method: vine.enum(QUOTE_PAYMENT_METHODS),
+  shop: storeSlug(),
 })
 
 // The rules of the guest's name, number and email, which a guest's `placeOrder` takes too.
@@ -74,4 +78,5 @@ export const quoteGuestCheckoutValidator = vine.create({
   guest: vine.object(guestContactRules()),
   address: guestAddress(),
   payment_method: vine.enum(QUOTE_PAYMENT_METHODS),
+  shop: storeSlug(),
 })

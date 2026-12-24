@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
 import type { CappedCount, ListEnd, ListPage, ListSeek } from '#modules/platform/list_page'
+import { hasShopSlugShape } from '#modules/shops/domain/shop_slug'
 
 /*
  * Cursor lists (docs/06 §6.2, §6.3). A list names its sort and its closed
@@ -110,6 +111,18 @@ export function textFilter(ctx: HttpContext, name: string, max: number) {
     throw invalidParameter(name, 'Send letters, numbers and punctuation only.')
   }
   return trimmed
+}
+
+/*
+ * `shop` in a query string, a shop's slug, lower-cased; another shape is 400. Whether
+ * a shop has it is the caller's question.
+ */
+export function shopSlugFilter(ctx: HttpContext, name: string) {
+  const value = single(ctx, name)?.toLowerCase()
+  if (value !== undefined && !hasShopSlugShape(value)) {
+    throw invalidParameter(name, 'Send one shop slug.')
+  }
+  return value
 }
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/

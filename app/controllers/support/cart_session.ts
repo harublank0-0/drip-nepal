@@ -2,8 +2,8 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
 import { clearGuestCookie, readGuestToken } from '#controllers/support/cart_cookie'
 import { SESSION_KEYS } from '#controllers/support/session'
-import { mergeGuestCart } from '#modules/cart/actions/merge_guest_cart'
-import { mergeCappedNotice, type CartNotice, type CartView } from '#modules/cart/queries'
+import { mergeGuestCart, type MergeNotice } from '#modules/cart/actions/merge_guest_cart'
+import { mergeCappedNotice, type CartView } from '#modules/cart/queries'
 import { isLostRace } from '#modules/platform/log_fields'
 
 /*
@@ -13,9 +13,10 @@ import { isLostRace } from '#modules/platform/log_fields'
  * `cart` (docs/09 §2.2), so `logIn` calls `mergeGuestCartAtSignIn` here, after
  * `startSession`, and a cart read adds the notices it left behind.
  *
- * The `merge_capped` notices wait in the session under one key, as the line
- * ID of each notice (null for a guest line the merge dropped), because the
- * notice has nothing else that varies (`SESSION_KEYS.cartMergeNotices`). The
+ * The `merge_capped` notices wait in the session under one key, each as the
+ * store of its cart (`shop`, null for the marketplace's) and its line's ID
+ * (`line`, null for a guest line the merge dropped), because the notice has
+ * nothing else that varies (`SESSION_KEYS.cartMergeNotices`). The
  * session is the one `startSession` made, which also forgets the key of an
  * earlier sign-in, so another browser or a later sign-in never sees them.
  */
@@ -61,35 +62,50 @@ export async function mergeGuestCartAtSignIn(ctx: HttpContext, userId: string) {
   }
 }
 
-function keepMergeNotices(ctx: HttpContext, notices: CartNotice[]) {
-  const kept = notices.filter((notice) => notice.kind === 'merge_capped')
-  if (kept.length > 0)
-    ctx.session.put(
-      MERGE_NOTICES_KEY,
-      kept.map((notice) => notice.cartItemId)
-    )
+type KeptNotice = { shop: string | null; line: string | null }
+
+const isIdOrNull = (value: unknown) => value === null || typeof value === 'string'
+function isKept(value: unknown): value is KeptNotice {
+  if (typeof value !== 'object' || value === null) return false
+  const { shop, line } = value as Record<string, unknown>
+  return isIdOrNull(shop) && isIdOrNull(line)
+}
+
+function keepMergeNotices(ctx: HttpContext, notices: MergeNotice[]) {
+  const kept = notices
+    .filter(({ notice }) => notice.kind === 'merge_capped')
+    .map(({ shopId, notice }): KeptNotice => ({ shop: shopId, line: notice.cartItemId }))
+  if (kept.length > 0) ctx.session.put(MERGE_NOTICES_KEY, kept)
 }
 
 /*
  * The cart as a signed-in user reads it, with the `merge_capped` notices the
- * sign-in left, once: they are read from the session and removed in the same
- * call, and appended after the cart's own notices. A guest has none, and the
+ * sign-in left in that cart (`shopId`, null for the marketplace's), once: they
+ * are read from the session and removed in the same call, and appended after the
+ * cart's own notices. Those of another cart stay until it is read. A guest has
+ * none, and the
  * session is not touched when there are none to show (a read that always
  * wrote the session would add a statement to every cart read). A notice of
  * a line that is no longer in the cart is left out (06 "Cart notices"), and
- * so is anything in the key that is not a line ID or null, which only an
+ * so is anything in the key that has another shape, which only an
  * older build could have written. `getCart`, and the cart page of part 4c,
  * read through this; the answers of the cart writes do not carry them.
  */
-export function withMergeNotices(ctx: HttpContext, view: CartView): CartView {
+export function withMergeNotices(
+  ctx: HttpContext,
+  view: CartView,
+  shopId: string | null = null
+): CartView {
   if (!ctx.auth.user) return view
   const stored: unknown = ctx.session.get(MERGE_NOTICES_KEY)
   if (stored === undefined) return view
-  ctx.session.forget(MERGE_NOTICES_KEY)
-  if (!Array.isArray(stored)) return view
+  const kept = Array.isArray(stored) ? stored.filter((value) => isKept(value)) : []
+  const others = kept.filter((notice) => notice.shop !== shopId)
+  if (others.length === 0) ctx.session.forget(MERGE_NOTICES_KEY)
+  else if (others.length < kept.length) ctx.session.put(MERGE_NOTICES_KEY, others)
   const lineIds = new Set(view.shops.flatMap((shop) => shop.items.map((item) => item.id)))
-  const shown = stored
-    .filter((id): id is string | null => id === null || (typeof id === 'string' && lineIds.has(id)))
-    .map((id) => mergeCappedNotice(id))
+  const shown = kept
+    .filter(({ shop, line }) => shop === shopId && (line === null || lineIds.has(line)))
+    .map(({ line }) => mergeCappedNotice(line))
   return shown.length === 0 ? view : { ...view, notices: [...view.notices, ...shown] }
 }

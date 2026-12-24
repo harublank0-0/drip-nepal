@@ -1,6 +1,7 @@
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { withSavepoint } from '#modules/platform/tx'
+import type { PurchaseChannel } from '#modules/orders/domain/purchase_channel'
 import type { ShippingFeeSource } from '#modules/orders/domain/shipping_fee_source'
 
 /*
@@ -73,6 +74,8 @@ export type NewShopOrder = {
 export type NewOrder = {
   // Null for a guest's order, whose events then have the actor `customer` and no user (04a §11.4).
   customerUserId: string | null
+  // Where it is bought: a store's own checkout or the marketplace's (04a §11.1).
+  purchaseChannel: PurchaseChannel
   // COD only until the gateways of R1.1, which place `awaiting_payment` orders (05 §4.3).
   paymentMethod: 'cod'
   itemsSubtotalMinor: number
@@ -125,6 +128,7 @@ async function insertOrder(
             number,
             customer_user_id: order.customerUserId,
             status: 'placed',
+            purchase_channel: order.purchaseChannel,
             payment_method: order.paymentMethod,
             items_subtotal_minor: order.itemsSubtotalMinor,
             shipping_total_minor: order.shippingTotalMinor,

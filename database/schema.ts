@@ -181,6 +181,7 @@ export class CartSchema extends BaseModel {
     'expiresAt',
     'guestTokenHash',
     'id',
+    'shopId',
     'status',
     'updatedAt',
     'userId',
@@ -195,6 +196,8 @@ export class CartSchema extends BaseModel {
   declare guestTokenHash: Buffer | null
   @column({ isPrimary: true })
   declare id: string
+  @column()
+  declare shopId: string | null
   @column()
   declare status: string
   @column.dateTime({ autoCreate: true, autoUpdate: true })
@@ -1255,6 +1258,7 @@ export class OrderSchema extends BaseModel {
     'number',
     'paymentMethod',
     'placedAt',
+    'purchaseChannel',
     'requestId',
     'shippingAddress',
     'shippingDistrictCode',
@@ -1295,6 +1299,8 @@ export class OrderSchema extends BaseModel {
   declare paymentMethod: string
   @column.dateTime()
   declare placedAt: DateTime
+  @column()
+  declare purchaseChannel: string | null
   @column()
   declare requestId: string | null
   @column()

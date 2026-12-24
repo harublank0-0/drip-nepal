@@ -195,6 +195,7 @@ async function totalOf(variantIds: string[]) {
 function commandFor(buyer: Buyer, total: number, version: number): PlaceOrderUserCommand {
   return {
     kind: 'user',
+    shopId: null,
     userId: buyer.userId,
     account: { status: 'active', emailVerified: true, hasPhone: true, email: buyer.email },
     addressId: buyer.addressId,
@@ -351,6 +352,7 @@ const CONTACT_PLACE = {
 function guestCommand(buyer: GuestBuyer, total: number, version: number): PlaceOrderGuestCommand {
   return {
     kind: 'guest',
+    shopId: null,
     tokenHash: buyer.hash,
     contact: { name: 'Sita Shrestha', phoneE164: buyer.phone, email: null },
     place: CONTACT_PLACE,

@@ -216,6 +216,39 @@ test.group('T-CART-004 the merge under concurrency', (group) => {
     }).timeout(30_000)
   }
 
+  test('T-CART-004 T-CART-006 two sign-ins at once with carts in the marketplace and in a store move each cart once, into its own', async ({
+    assert,
+  }) => {
+    const [v1, v2] = await stocked(2)
+    const { shopId } = shop!
+    for (let round = 0; round < ROUNDS; round++) {
+      const user = await newUser(`stores-${round}`)
+      // The user has a cart in the store only, so one guest cart merges and the other is adopted.
+      await addCartItem({ ...userOwner(user.id), shopId }, { variantId: v1, quantity: 1 })
+      const guestCart = await guestCartWith([[v2, 2]])
+      await addCartItem({ ...guestCart.owner, shopId }, { variantId: v1, quantity: 4 })
+      const results = await Promise.allSettled([
+        mergeGuestCart(user.id, guestCart.tokenHash),
+        mergeGuestCart(user.id, guestCart.tokenHash),
+        addCartItem(userOwner(user.id), { variantId: v2, quantity: 1 }),
+      ])
+      assert.equal(reasons(results), '', `round ${round}`)
+      const carts = await userCarts(user.id)
+      const held = Object.fromEntries(
+        await Promise.all(
+          carts.map(async (cart) => [cart.shop_id ?? 'marketplace', await quantities(cart.id)])
+        )
+      )
+      assert.lengthOf(carts, 2, `round ${round}`)
+      assert.deepEqual(
+        held,
+        { marketplace: { [v2]: 3 }, [shopId]: { [v1]: 5 } },
+        `round ${round}: each line counted once, in its own cart`
+      )
+      assert.lengthOf(await activeGuestCarts(guestCart.tokenHash), 0, `round ${round}`)
+    }
+  }).timeout(30_000)
+
   test('T-CART-004 a merge racing the user first add ends with one active user cart and the lines summed', async ({
     assert,
   }) => {

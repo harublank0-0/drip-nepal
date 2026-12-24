@@ -54,6 +54,7 @@ import { SHIPMENT_STATUSES } from '#modules/orders/domain/shipment_status'
 import { SHOP_ORDER_CANCEL_REASONS } from '#modules/orders/domain/shop_order_cancel_reason'
 import { SHOP_ORDER_REJECTION_REASONS } from '#modules/orders/domain/shop_order_rejection_reason'
 import { SHOP_ORDER_STATUSES } from '#modules/orders/domain/shop_order_status'
+import { PURCHASE_CHANNELS } from '#modules/orders/domain/purchase_channel'
 import { SHIPPING_FEE_SOURCES } from '#modules/orders/domain/shipping_fee_source'
 import { PAYMENT_METHODS } from '#modules/payments/domain/payment_method'
 import { PAYMENT_PROVIDERS } from '#modules/payments/domain/payment_provider'
@@ -148,6 +149,7 @@ const VOCABULARIES: Record<string, Vocabulary> = {
   'order_items.currency': exact(CURRENCIES),
   'orders.currency': exact(CURRENCIES),
   'orders.payment_method': exact(PAYMENT_METHODS),
+  'orders.purchase_channel': exact(PURCHASE_CHANNELS),
   'orders.status': exact(ORDER_STATUSES),
   'orders.verification_method': exact(ORDER_VERIFICATION_METHODS),
   'orders.verification_status': exact(ORDER_VERIFICATION_STATUSES),

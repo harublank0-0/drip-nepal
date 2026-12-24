@@ -7,6 +7,7 @@ import {
   guestContactRules,
 } from '#validators/checkout/quote_checkout'
 import { clearableNfcText } from '#validators/support/nfc_text'
+import { storeSlug } from '#validators/support/store_slug'
 import { ticked } from '#validators/support/ticked'
 
 /*
@@ -32,6 +33,9 @@ import { ticked } from '#validators/support/ticked'
  *   (`PRICE_CHANGED`) and never stored.
  * - `cart_version`: a JSON integer from 1 (the `int` column), the version of
  *   the quote's cart.
+ * - `shop`: optional, the store whose own cart is ordered (`storeSlug`), which is
+ *   also what makes the order's channel `storefront`; without it the marketplace's
+ *   cart is. The channel itself is no member.
  * - `customer_note`: optional and nullable text of at most 500 characters
  *   (`orders_customer_note_check`, counted in code points after NFC); a blank
  *   one, `""` or spaces, is no note (06 §3.5).
@@ -42,6 +46,7 @@ export const PLACE_ORDER_MEMBERS = [
   'expected_grand_total_minor',
   'cart_version',
   'customer_note',
+  'shop',
 ] as const
 
 export const PLACE_ORDER_GUEST_MEMBERS = [
@@ -51,6 +56,7 @@ export const PLACE_ORDER_GUEST_MEMBERS = [
   'expected_grand_total_minor',
   'cart_version',
   'customer_note',
+  'shop',
 ] as const
 
 export const PLACE_ORDER_GUEST_CONTACT_MEMBERS = [
@@ -67,6 +73,7 @@ const placementRules = () => ({
     .range([0, Number.MAX_SAFE_INTEGER]),
   cart_version: vine.number({ strict: true }).withoutDecimals().range([1, 2_147_483_647]),
   customer_note: clearableNfcText({ min: 1, max: ORDER_LIMITS.customerNote }).nullable().optional(),
+  shop: storeSlug(),
 })
 
 // Built apart from `vine.create`, so that the spreads are not read as a mass assignment
