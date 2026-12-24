@@ -337,6 +337,13 @@ jobs:
       # and React hydrates it in Chromium with no error.
       - name: T-OPS-010 image checks and T-ARCH-002 hydration
         run: scripts/check_image.sh dripnepal:ci node scripts/check_hydration.mjs --base http://127.0.0.1:3399
+      # docs/11 §11.2: the image of the nightly dump, not pushed either.
+      - name: Build the backup image
+        run: docker build --tag dripnepal-backup:ci deploy/backup
+      # T-OPS-035 (docs/11 §11.6): a dump of a database that the app filled comes
+      # back whole on another server, and what must be refused is (T-SEC-029).
+      - name: T-OPS-035 practice restore
+        run: scripts/check_backup.sh dripnepal-backup:ci
 
   # docs/10 §5.1 Reports: T-PERF-003, Lighthouse on the storefront pages of a
   # production build (docs/08 §10.1, docs/11 §12.3), report only. The job

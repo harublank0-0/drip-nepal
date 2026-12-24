@@ -1,0 +1,96 @@
+#!/bin/bash
+# Brings a nightly dump back into a new, empty database (docs/11 §11.5 path B, steps 2 to 5), for a
+# drill or after the loss of the database. Inside the backup image:
+#
+#   /backup/restore [<timestamp> | latest]
+#
+# libpq reads the target from PGHOST, PGPORT, PGUSER (the migrator), PGPASSWORD and PGDATABASE.
+# AGE_KEY_FILE is the file with the private key, which lives in the password manager. The storage
+# variables hold the read-only token, never the one of the nightly run.
+set -euo pipefail
+umask 077
+. /backup/lib.sh
+
+WANTED=${1:-latest}
+[[ $WANTED == latest || $WANTED =~ ^[0-9]{8}T[0-9]{6}Z$ ]] ||
+  fail "name a timestamp such as 20261224T224500Z, or latest"
+need PGHOST PGUSER PGPASSWORD PGDATABASE AGE_KEY_FILE
+storage
+[ -r "$AGE_KEY_FILE" ] || fail "AGE_KEY_FILE cannot be read"
+
+# 1. The target. Every restore goes into a new database: never staging's (docs/07 TM-30,
+# T-SEC-029), and never one that holds something, which production always does.
+shopt -s nocasematch
+[[ $PGHOST != *staging* && $PGDATABASE != *staging* ]] || fail "the target is staging's database"
+shopt -u nocasematch
+version=$(value "SHOW server_version_num") || fail "the target database does not answer"
+[ "$((version / 10000))" -ge 18 ] || fail "the target is PostgreSQL $((version / 10000)); it must be 18 or newer"
+tables=$(value "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE c.relkind IN ('r', 'p', 'v', 'm', 'S') AND n.nspname NOT LIKE 'pg\_%'
+    AND n.nspname <> 'information_schema'")
+[ "$tables" = 0 ] || fail "the target is not empty ($tables tables, views and sequences): restore into a new database"
+owner=$(value "SELECT pg_get_userbyid(datdba) = current_user FROM pg_database WHERE datname = current_database()")
+[ "$owner" = t ] || fail "$PGUSER does not own $PGDATABASE (docs/07 §4.10)"
+missing=$(value "SELECT string_agg(name, ', ') FROM unnest(ARRAY['dripnepal_app', 'dripnepal_readonly']) AS name
+  WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = name)")
+[ -z "$missing" ] || fail "create the roles first (docs/07 §4.10): $missing"
+
+# 2. The backup: the one that is named, or the newest that is complete.
+if [ "$WANTED" = latest ]; then
+  listing=$(rclone lsf --dirs-only "$REMOTE:$BACKUP_BUCKET/db/") || fail "the backups cannot be listed"
+  STAMP=
+  while IFS= read -r name; do
+    name=${name%/}
+    [[ $name =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || continue
+    files=$(rclone lsf "$(folder "$name")") || fail "db/$name cannot be listed"
+    if grep -qx "$SUMS.age" <<< "$files"; then
+      STAMP=$name
+      break
+    fi
+    say "WARNING: db/$name is not complete; an older backup is used"
+  done < <(sort -r <<< "$listing")
+  [ -n "$STAMP" ] || fail "there is no complete backup"
+else
+  STAMP=$WANTED
+fi
+
+WORK=$(mktemp -d "${BACKUP_WORK:-/work}/restore.XXXXXX")
+trap 'rm -rf "$WORK"' EXIT
+cd "$WORK"
+
+say "t1: fetching db/$STAMP"
+for file in "${FILES[@]}" "$SUMS"; do
+  rclone copyto "$(folder "$STAMP")/$file.age" "$file.age" || fail "$file.age cannot be fetched from db/$STAMP"
+  # rclone answers 0 for an object that does not exist.
+  [ -s "$file.age" ] || fail "$file.age is missing from db/$STAMP"
+  age --decrypt --identity "$AGE_KEY_FILE" --output "$file" "$file.age" ||
+    fail "$file.age cannot be decrypted: the wrong key, or a changed file"
+  rm "$file.age"
+done
+# Exactly the three files, so a shorter list cannot pass.
+[ "$(sed -E 's/^[0-9a-f]{64} [ *]//' "$SUMS")" = "$(printf '%s\n' "${FILES[@]}")" ] ||
+  fail "$SUMS does not list the files of a backup"
+sha256sum --check --strict --quiet "$SUMS" || fail "a file is not the one that was backed up"
+[ -s manifest.tsv ] || fail "the manifest is empty"
+cp anonymized_ids.txt "${BACKUP_WORK:-/work}/anonymized_ids.$STAMP.txt"
+
+# 3. The restore, as the migrator, who then owns everything. The grants of the two other roles come
+# with the dump.
+say "restoring into $PGDATABASE on $PGHOST"
+pg_restore --no-owner --exit-on-error --jobs="${RESTORE_JOBS:-2}" --dbname="$PGDATABASE" db.dump ||
+  fail "pg_restore stopped: drop this database and start again with an empty one"
+
+# 4. The checks.
+psql --no-psqlrc --quiet --tuples-only --no-align --field-separator=$'\t' \
+  --file=/backup/manifest.sql --output=restored.tsv
+short=$(join -t $'\t' -a 1 <(sort manifest.tsv) <(sort restored.tsv) |
+  awk -F'\t' 'NF < 3 || $3 + 0 < $2 + 0 { print $1 " (" $2 " before, " ($3 == "" ? "none" : $3) " now)" }')
+[ -z "$short" ] || fail "rows are missing: $short"
+invalid=$(value "SELECT string_agg(indexrelid::regclass::text, ', ') FROM pg_index WHERE NOT indisvalid")
+[ -z "$invalid" ] || fail "invalid indexes: $invalid"
+[ "$(value 'SELECT count(*) FROM public.sessions')" = 0 ] || fail "sessions came back: TRUNCATE sessions before use"
+
+newest=$(value "SELECT to_char(max(placed_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM public.orders")
+awk -F'\t' '{ printf "  %-20s %s rows\n", $1, $2 }' restored.tsv
+say "t3: db/$STAMP is restored and checked in $SECONDS s; the newest order is of ${newest:-(no orders)}"
+say "NEXT: docs/11 §11.5 path B step 6, before web or worker starts on it"

@@ -7,7 +7,9 @@
  *
  * Usage, from the repository's root, with the variables of the `load` workflow:
  *   node --env-file=<keys.env> --env-file=<accounts.env> --import=@poppinss/ts-exec \
- *     scripts/load/seed.ts
+ *     scripts/load/seed.ts [scripts/backup/seed_app.spec.ts]
+ *
+ * With a file named, it runs that one instead: the practice restore's own small seed (T-OPS-035).
  */
 
 process.env.NODE_ENV = 'test'
@@ -19,6 +21,7 @@ import { configure, run } from '@japa/runner'
 
 const APP_ROOT = new URL('../../', import.meta.url)
 const TEN_MINUTES_MS = 600_000
+const SPEC = process.argv[2] ?? 'scripts/load/seed_app.spec.ts'
 
 const IMPORTER = (filePath: string) => {
   if (filePath.startsWith('./') || filePath.startsWith('../')) {
@@ -38,7 +41,7 @@ new Ignitor(APP_ROOT, { importer: IMPORTER })
     const { runnerHooks, ...config } = await import('../../tests/bootstrap.js')
     configure({
       ...config,
-      suites: [{ name: 'perf', files: ['scripts/load/seed_app.spec.ts'], timeout: TEN_MINUTES_MS }],
+      suites: [{ name: 'perf', files: [SPEC], timeout: TEN_MINUTES_MS }],
       forceExit: false,
       setup: runnerHooks.setup,
       teardown: runnerHooks.teardown.concat([() => app.terminate()]),
