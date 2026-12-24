@@ -17812,6 +17812,6 @@ components:
 # 115. Stores of their own (2026-12-24; 06 note 140): `getPublicShop` moves from
 #     `x-pending-operations` to `paths` with the closed `PublicShop`; `updateStorefront` (proposed) is
 #     new; `SellerShop` gains `storefront`; `listProducts` and `getProduct` say which stores they show.
-# 116. The platform settings (2026-12-24; 06 note 141): `listPlatformSettings` and
+# 116. The platform settings (2026-12-24; 06 note 142): `listPlatformSettings` and
 #     `updatePlatformSetting` move from `x-pending-operations` to `paths`, with the schemas
 #     `Setting`, `SettingValue` and `UpdateSettingRequest`.
