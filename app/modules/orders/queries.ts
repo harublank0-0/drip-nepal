@@ -1,5 +1,6 @@
 import db from '@adonisjs/lucid/services/db'
 import type { QueryClientContract, TransactionClientContract } from '@adonisjs/lucid/types/database'
+import type { DatabaseQueryBuilderContract } from '@adonisjs/lucid/types/querybuilder'
 import { mediaPublicUrl } from '#config/storefront'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { variantPhotos } from '#modules/catalog/queries'
@@ -249,8 +250,12 @@ export async function courierBookingQueue(filters: {
  *
  * - By account (`openCodOrdersOfAccount`, a signed-in user only): the user's
  *   `cod` orders that are `placed` or `in_progress`, through
- *   `orders_cod_open_idx`. An order counts until each of its shop orders is
- *   terminal.
+ *   `orders_cod_open_idx`, and that still have a shop order the customer is
+ *   waiting on, as by phone, or one that is `accepted` and whose cash the
+ *   shop recorded as `not_collected`: a customer who did not pay is held back
+ *   until that is settled (product owner decision, 2026-12-24). A delivered
+ *   one whose cash is not recorded yet does not count, since that is the
+ *   shop's to do.
  * - By phone (`openCodOrdersOfPhone`, guest and signed-in orders together):
  *   the `cod` orders with this `contact_phone_hash` that are `placed` or
  *   `in_progress`, through `orders_cod_open_phone_idx`, and that still have a
@@ -262,16 +267,41 @@ export async function courierBookingQueue(filters: {
  */
 type CountOptions = { client?: Reader }
 
+// A shop order of the order `o` whose parcel the customer is still waiting for.
+function waitingShopOrder(waiting: DatabaseQueryBuilderContract) {
+  waiting
+    .from('shop_orders as so')
+    .whereColumn('so.order_id', 'o.id')
+    .whereIn('so.status', ['awaiting_acceptance', 'accepted'])
+    .whereNotExists((finished) => {
+      finished
+        .from('shipments as s')
+        .whereColumn('s.shop_order_id', 'so.id')
+        .whereIn('s.status', ['delivered', 'returned_to_origin'])
+    })
+}
+
 export async function openCodOrdersOfAccount(
   userId: string,
   options: CountOptions = {}
 ): Promise<number> {
   const client = options.client ?? db
   const row: { count: number } | null = await client
-    .from('orders')
-    .where('customer_user_id', userId)
-    .where('payment_method', 'cod')
-    .whereIn('status', ['placed', 'in_progress'])
+    .from('orders as o')
+    .where('o.customer_user_id', userId)
+    .where('o.payment_method', 'cod')
+    .whereIn('o.status', ['placed', 'in_progress'])
+    .where((open) => {
+      open.whereExists(waitingShopOrder).orWhereExists((unpaid) => {
+        unpaid
+          .from('shop_orders as so')
+          .join('payments as p', 'p.shop_order_id', 'so.id')
+          .whereColumn('so.order_id', 'o.id')
+          .where('so.status', 'accepted')
+          .where('p.method', 'cod')
+          .where('p.status', 'not_collected')
+      })
+    })
     .select(db.raw('count(*)::int AS count'))
     .first()
   return row?.count ?? 0
@@ -287,18 +317,7 @@ export async function openCodOrdersOfPhone(
     .where('o.contact_phone_hash', phoneHash)
     .where('o.payment_method', 'cod')
     .whereIn('o.status', ['placed', 'in_progress'])
-    .whereExists((waiting) => {
-      waiting
-        .from('shop_orders as so')
-        .whereColumn('so.order_id', 'o.id')
-        .whereIn('so.status', ['awaiting_acceptance', 'accepted'])
-        .whereNotExists((finished) => {
-          finished
-            .from('shipments as s')
-            .whereColumn('s.shop_order_id', 'so.id')
-            .whereIn('s.status', ['delivered', 'returned_to_origin'])
-        })
-    })
+    .whereExists(waitingShopOrder)
     .select(db.raw('count(*)::int AS count'))
     .first()
   return row?.count ?? 0
