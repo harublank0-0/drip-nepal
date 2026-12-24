@@ -984,6 +984,12 @@ const routes = {
     tokens: [{"old":"/search","type":0,"val":"search","end":""}],
     types: placeholder as Registry['listing.search']['types'],
   },
+  'store.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/shops/:shopSlug',
+    tokens: [{"old":"/shops/:shopSlug","type":0,"val":"shops","end":""},{"old":"/shops/:shopSlug","type":1,"val":"shopSlug","end":""}],
+    types: placeholder as Registry['store.show']['types'],
+  },
   'product.show': {
     methods: ["GET","HEAD"],
     pattern: '/p/:segment',

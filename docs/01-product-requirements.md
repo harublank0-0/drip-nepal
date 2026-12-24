@@ -941,7 +941,7 @@ R1 · **Must** · J-01 · `listProducts` (`q`) · T-CAT area
 
 R1 · **Must** · J-01 · `getPublicShop` · T-UI area
 
-- AC-FR-SRCH-003-1: `/shops/{shopSlug}` shows shop name, logo, banner, description, district, return policy and the shop's products with the FR-SRCH-001 filters.
+- AC-FR-SRCH-003-1: `/shops/{shopSlug}` shows shop name, logo, banner, description, district, return policy and the shop's products with the FR-SRCH-001 filters. With them go the shop's social links and public contact, its delivery fees and times, and a search and the categories of its own products (built 2026-12-24, note 86).
 - AC-FR-SRCH-003-2: A shop that is not `active`, or whose storefront is a draft (FR-SHOP-016), returns 404. An old slug returns 301 to the current one.
 
 #### FR-SRCH-004 Product detail with variant availability
@@ -2297,3 +2297,4 @@ The single-seller launch (R1-S, section 5.5) needs, before it goes live, the ema
 83. **Three product owner decisions (2026-12-24, engineering audit).** AC-FR-CHK-007-2 says which orders of an account are open; AC-FR-CAT-007-2 lets a draft be archived; REG-07 says which terms are kept with an order and what is still missing ([risks §2.3](risks-and-open-decisions.md#23-decision-log)). A fourth the same day: FR-NOT-002 says that the first emails of an order that has ended are not sent.
 84. **Stores of their own (2026-12-24).** FR-SHOP-016 (proposed) is new, and AC-FR-SRCH-003-2 names the draft. Section 5.5 moves the shop page out of what waits for other vendors, by product-owner decision ([risks §2.3](risks-and-open-decisions.md#23-decision-log)).
 85. **A cart in each store (2026-12-24, store part S2).** AC-FR-SHOP-016-7 says that the marketplace and each store have a cart of their own and what an order's channel is, and AC-FR-CART-001-3 that the sign-in merges each on its own ([04a §10.1](04a-data-dictionary-tables.md#101-carts), [06 §13.4](06-api-design.md#134-customer)).
+86. **The store page built (2026-12-24, store part S3a).** FR-SRCH-003 is built. AC-FR-SRCH-003-1 names what the page shows beyond its first wording, and the stores of the marketplace join the sitemap, which note 49 had left waiting for this page. The products still open on the marketplace's product page; the store's own product page, cart and checkout are store part S3b ([12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s)).

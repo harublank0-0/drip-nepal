@@ -1007,22 +1007,47 @@ export async function activeCategoryTree(): Promise<CategoryTreeNode[]> {
 }
 
 /*
+ * The categories one store sells in (01 AC-FR-SRCH-003-1; docs/08 §2.2; store part
+ * S3): the storefront's tree with only the categories that hold a listed product of
+ * the store, and the ones above them. A listing's path names its category and every
+ * one above it by slug (docs/04a §7.1), and a slug names one category.
+ */
+export async function storeCategoryTree(shopId: string): Promise<CategoryTreeNode[]> {
+  const rows: { category_path: string }[] = await db
+    .from('product_listings')
+    .where('shop_id', shopId)
+    .whereRaw(STORES_SHOWN.storefront)
+    .distinct('category_path')
+  const held = new Set(rows.flatMap((row) => row.category_path.split('/').filter(Boolean)))
+  const prune = (nodes: CategoryTreeNode[]): CategoryTreeNode[] =>
+    nodes
+      .filter((node) => held.has(node.slug))
+      .map((node) => ({ ...node, children: prune(node.children) }))
+  return prune(await activeCategoryTree())
+}
+
+/*
  * The brand filter's choices (docs/08 §11.1, AC-FR-SRCH-001-1; R1-S part
  * 3d-i-b): the brands of the products listed in the page's own scope (its
  * category subtree and audience, not the refinements), by name, from the
  * read model's copies (04a §7.12), so a brand with nothing there is not
  * offered. A brand the URL selects is added from `brands` when it has
- * nothing there, so its chip and its box can still be read and unticked.
+ * nothing there, so its chip and its box can still be read and unticked. With
+ * `shopId` the scope is that store's own page, in the marketplace or not
+ * (01 FR-SHOP-016).
  */
 export async function listedBrands(scope: {
   categoryPath: string | null
   audienceValueId: string | null
   selected: readonly string[]
+  shopId?: string | null
 }): Promise<{ slug: string; name: string }[]> {
+  const shopId = scope.shopId ?? null
   const query = db
     .from('product_listings')
     .whereNotNull('brand_slug')
-    .whereRaw(STORES_SHOWN.marketplace)
+    .whereRaw(STORES_SHOWN[shopId === null ? 'marketplace' : 'storefront'])
+  if (shopId !== null) query.where('shop_id', shopId)
   if (scope.categoryPath !== null) {
     query.whereRaw('category_path LIKE ?', [`${scope.categoryPath}%`])
   }

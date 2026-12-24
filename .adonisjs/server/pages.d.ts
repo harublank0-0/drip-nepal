@@ -60,6 +60,7 @@ declare module '@adonisjs/inertia/types' {
     'storefront/listing': ExtractProps<(typeof import('../../inertia/pages/storefront/listing.tsx'))['default']>
     'storefront/messages': ExtractProps<(typeof import('../../inertia/pages/storefront/messages.tsx'))['default']>
     'storefront/product': ExtractProps<(typeof import('../../inertia/pages/storefront/product.tsx'))['default']>
+    'storefront/shop': ExtractProps<(typeof import('../../inertia/pages/storefront/shop.tsx'))['default']>
     'storefront/track_order': ExtractProps<(typeof import('../../inertia/pages/storefront/track_order.tsx'))['default']>
     'storefront/track': ExtractProps<(typeof import('../../inertia/pages/storefront/track.tsx'))['default']>
   }

@@ -23,8 +23,8 @@ export type ListingCard = {
 /*
  * A product on a listing (docs/08 §4.3 `ProductCard`): the whole card is one
  * link to the product page; the photo sits on the 4:5 `MediaPlate` so the
- * grid does not move while it loads (§10.4), with the brand (or the shop),
- * the title and the price below it. Over it only the mustard tag of a reduced
+ * grid does not move while it loads (§10.4), with the brand (or the shop, except on the
+ * shop's own page), the title and the price below it. Over it only the mustard tag of a reduced
  * or newly listed product (`productTag`, sent by the server); nothing appears only on hover. A
  * sale price is crimson (`PriceTag`). A sold out product says so
  * in text, under the price, and its photo is dimmed and grey (`opacity-60
@@ -66,6 +66,7 @@ export function ProductCard({
   eager = false,
   priority = false,
   sizes = LISTING_CARD_SIZES,
+  shopName = true,
 }: {
   card: ListingCard
   eager?: boolean
@@ -73,7 +74,10 @@ export function ProductCard({
   priority?: boolean
   // A grid without the sidebar (the home page) passes its own widths.
   sizes?: string
+  // False on the store's own page, where every card would repeat its name.
+  shopName?: boolean
 }) {
+  const maker = card.brand?.name ?? (shopName ? card.shop.name : null)
   return (
     <Link
       href={card.href}
@@ -91,9 +95,7 @@ export function ProductCard({
         {card.tag && <Tag tag={card.tag} />}
       </div>
       <div className="space-y-1 pt-3">
-        <p className="text-muted-foreground truncate text-xs">
-          {card.brand?.name ?? card.shop.name}
-        </p>
+        {maker === null ? null : <p className="text-muted-foreground truncate text-xs">{maker}</p>}
         <h2 className="line-clamp-2 text-sm font-medium group-hover:underline">{card.title}</h2>
         <PriceTag
           min={card.price_min}

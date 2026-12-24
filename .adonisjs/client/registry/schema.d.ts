@@ -1963,6 +1963,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/catalog/listing_controller').default['search']>>>
     }
   }
+  'store.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/shops/:shopSlug'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/storefront/catalog/listing_controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/catalog/listing_controller').default['store']>>>
+    }
+  }
   'product.show': {
     methods: ["GET","HEAD"]
     pattern: '/p/:segment'

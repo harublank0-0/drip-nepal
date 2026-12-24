@@ -177,6 +177,9 @@ export interface ApiDefinition {
     category: typeof routes['listing.category']
     search: typeof routes['listing.search']
   }
+  store: {
+    show: typeof routes['store.show']
+  }
   product: {
     show: typeof routes['product.show']
   }

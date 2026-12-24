@@ -11,13 +11,16 @@ import {
   listedCategoryPath,
   listingFilterAttributes,
   listingPage,
+  storeCategoryTree,
 } from '#modules/catalog/queries'
+import { publicStore, type PublicStore } from '#modules/shops/queries'
 import {
   brandOptionJson,
   filterAttributeJson,
   filterCategoryJson,
   listingPageCardJson,
 } from '#transformers/catalog/storefront_transformer'
+import { storePageJson } from '#transformers/shops/public_shop_transformer'
 import {
   EMPTY_LISTING_STATE,
   isUnrefined,
@@ -44,13 +47,19 @@ import {
  *   a page past the last and a refined view with no matches are `noindex`;
  *   the first page of an empty category stays indexable (ADR-0017 decision
  *   8).
+ * - `/shops/{shopSlug}` (01 FR-SRCH-003, FR-SHOP-016; store part S3) is the page
+ *   of one store, whether or not the marketplace lists it: its own details, its
+ *   products, and only the categories and brands it has. It takes a search and a
+ *   category, as `/search` does, and no `shop`. An unknown slug, a draft store and
+ *   a shop that is not `active` are one 404 page; a retired slug, or another case
+ *   of the current one, answers 301 to the current address with the query kept. A
+ *   store outside the marketplace is `noindex`, because it is found by its link.
  * - A category that is not listed, like an unknown one, is the 404 page,
  *   and so is a navigation entry whose category is not listed or whose
  *   audience value is not offered: never an indexable empty page.
  */
 
 type Base = {
-  kind: 'navigation' | 'category' | 'search'
   path: string
   heading: string
   categorySlug: string | null
@@ -59,12 +68,22 @@ type Base = {
   audience: string | null
   breadcrumbs: { label: string; href: string }[]
   tree?: CategoryTreeNode[]
-}
+  // The slug asked for is not the store's current one.
+  moved?: boolean
+} & (
+  | { kind: 'navigation' | 'category' | 'search'; store?: undefined }
+  // The store whose page this is.
+  | { kind: 'store'; store: PublicStore }
+)
+
+// The pages that take a category in the query and offer the tree to choose it from.
+const takesCategory = (base: Base) => base.kind === 'search' || base.kind === 'store'
 
 // The parameters a page takes beyond the listing's own: none, and fewer on some pages.
 function refusedOn(base: Base): string[] {
   const refused = ['nav']
-  if (base.kind !== 'search') refused.push('category')
+  if (!takesCategory(base)) refused.push('category')
+  if (base.kind === 'store') refused.push('shop')
   if (base.kind === 'navigation') refused.push('audience')
   return refused
 }
@@ -164,6 +183,24 @@ export default class ListingController {
     })
   }
 
+  async store(ctx: HttpContext) {
+    const asked = String(ctx.params.shopSlug)
+    const store = await publicStore(asked)
+    if (!store) throw new DomainError('NOT_FOUND')
+    return this.render(ctx, {
+      kind: 'store',
+      path: `/shops/${store.slug}`,
+      heading: store.name,
+      categorySlug: null,
+      categoryPath: null,
+      audience: null,
+      breadcrumbs: [],
+      tree: await storeCategoryTree(store.id),
+      store,
+      moved: asked !== store.slug,
+    })
+  }
+
   private async render(ctx: HttpContext, base: Base) {
     const filterable = await listingFilterAttributes()
     const codes = [...filterable.keys()]
@@ -171,7 +208,7 @@ export default class ListingController {
     const dropped = refusedOn(base).filter((name) => name in query)
     for (const name of dropped) delete query[name]
     const parsed = parseListingQuery(query, filterable)
-    if (dropped.length > 0 || parsed.problems.length > 0) {
+    if (base.moved || dropped.length > 0 || parsed.problems.length > 0) {
       // Drop what the page refused or found invalid, then whatever that leaves invalid.
       for (const problem of parsed.problems) delete query[problem.parameter]
       const again = parseListingQuery(query, filterable)
@@ -184,6 +221,7 @@ export default class ListingController {
     }
     const filters = parsed.filters!
     if (base.categorySlug !== null) filters.categorySlug = base.categorySlug
+    if (base.store) filters.shopSlug = base.store.slug
     let audienceValueId: string | null = null
     if (base.audience !== null) {
       const audienceId = filterable.get('audience')?.values.get(base.audience)
@@ -193,20 +231,25 @@ export default class ListingController {
       filters.valueFilters.push({ column: 'audience_value_ids', ids: [audienceId] })
     }
 
-    const { rows, counted } = await listingPage(filters)
+    const { rows, counted } = await listingPage(filters, {
+      audience: base.store ? 'storefront' : 'marketplace',
+    })
     const { total, totalIsCapped } = cappedTotal(counted)
     // `q` as searched: the parser drops hyphens that would exclude.
     const state = { ...stateOf(query, codes), q: filters.q }
-    const unrefined = isUnrefined(state)
+    // A search and a category are part of the search page, and refine a store's.
+    const unrefined =
+      isUnrefined(state) && !(base.store && (state.q !== null || state.category !== null))
     const pages = Math.min(Math.max(Math.ceil(total / filters.perPage), 1), 100)
     const canonicalState: ListingUrlState = {
       ...EMPTY_LISTING_STATE,
-      q: state.q,
-      category: state.category,
+      q: base.store ? null : state.q,
+      category: base.store ? null : state.category,
       page: unrefined ? state.page : 1,
     }
     const noindex =
       base.kind === 'search' ||
+      (base.store !== undefined && (!base.store.marketplaceListed || state.q !== null)) ||
       (rows.length === 0 && filters.page > 1) ||
       (!unrefined && counted === 0)
     const categoryPath =
@@ -236,20 +279,16 @@ export default class ListingController {
     const tree =
       base.tree ??
       (counted === 0 || base.kind === 'search' ? await activeCategoryTree() : undefined)
-    const suggestions = counted === 0 && tree ? topCategoriesOf(tree) : []
+    // A store's page suggests nothing of the marketplace.
+    const suggestions = counted === 0 && tree && !base.store ? topCategoriesOf(tree) : []
     const brands = await listedBrands({
       categoryPath,
       audienceValueId,
       selected: state.brand,
+      shopId: base.store?.id ?? null,
     })
 
-    return ctx.inertia.render('storefront/listing', {
-      base: {
-        kind: base.kind,
-        path: base.path,
-        heading: base.heading,
-        breadcrumbs: base.breadcrumbs,
-      },
+    const page = {
       listing: {
         cards: rows
           .slice(0, filters.perPage)
@@ -280,9 +319,18 @@ export default class ListingController {
       },
       facets: facets.map(filterAttributeJson),
       brands: brands.map(brandOptionJson),
-      categories: base.kind === 'search' && tree ? tree.map(filterCategoryJson) : [],
+      categories: takesCategory(base) && tree ? tree.map(filterCategoryJson) : [],
       suggestions,
       seo: { canonical: absolute(listingUrl(base.path, canonicalState)), noindex },
+    }
+    const { path, heading } = base
+    if (base.store) {
+      const store = storePageJson(base.store, mediaPublicUrl)
+      return ctx.inertia.render('storefront/shop', { ...page, base: { path, heading }, store })
+    }
+    return ctx.inertia.render('storefront/listing', {
+      ...page,
+      base: { kind: base.kind, path, heading, breadcrumbs: base.breadcrumbs },
     })
   }
 }

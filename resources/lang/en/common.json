@@ -6,6 +6,7 @@
   "form.offline": "You seem to be offline. Your entries are kept; try again when you're back online.",
   "shop_links.label": "Contact {shop}",
   "shop_links.about_order": "Hi, about my order {number}.",
+  "shop_links.about_shop": "Hi, I have a question about your store: {url}",
   "shop_links.about_product": "Hi, I have a question about {title}: {url}",
   "form.cancel": "Cancel",
   "form.permanent_note": "Kept permanently. Do not enter phone numbers, email addresses or postal addresses.",

@@ -44,6 +44,14 @@ router
 router.get('/search', [ListingController, 'search']).as('listing.search')
 
 /*
+ * A store's own page (docs/08 §2.2; 01 FR-SRCH-003, FR-SHOP-016; store part S3): the
+ * permanent link its owner shares, whether or not the marketplace lists the store. The
+ * route takes any one segment; the controller answers the 404 page for a slug that
+ * names no open store and redirects a retired one.
+ */
+router.get('/shops/:shopSlug', [ListingController, 'store']).as('store.show')
+
+/*
  * The product page (docs/08 §2.2; ADR-0017 decision 1; R1-S part 3d-ii):
  * one path segment, `{slug}-{publicId}`, read by the controller, which
  * redirects any form but the canonical one and answers 404 for a segment

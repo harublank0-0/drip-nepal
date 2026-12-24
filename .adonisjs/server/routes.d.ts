@@ -167,6 +167,7 @@ export type ScannedRoutes = {
     'listing.women.accessories': { paramsTuple?: []; params?: {} }
     'listing.category': { paramsTuple: [ParamValue]; params: {'categorySlug': ParamValue} }
     'listing.search': { paramsTuple?: []; params?: {} }
+    'store.show': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'product.show': { paramsTuple: [ParamValue]; params: {'segment': ParamValue} }
     'cart.show': { paramsTuple?: []; params?: {} }
     'checkout.show': { paramsTuple?: []; params?: {} }
@@ -281,6 +282,7 @@ export type ScannedRoutes = {
     'listing.women.accessories': { paramsTuple?: []; params?: {} }
     'listing.category': { paramsTuple: [ParamValue]; params: {'categorySlug': ParamValue} }
     'listing.search': { paramsTuple?: []; params?: {} }
+    'store.show': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'product.show': { paramsTuple: [ParamValue]; params: {'segment': ParamValue} }
     'cart.show': { paramsTuple?: []; params?: {} }
     'checkout.show': { paramsTuple?: []; params?: {} }
@@ -393,6 +395,7 @@ export type ScannedRoutes = {
     'listing.women.accessories': { paramsTuple?: []; params?: {} }
     'listing.category': { paramsTuple: [ParamValue]; params: {'categorySlug': ParamValue} }
     'listing.search': { paramsTuple?: []; params?: {} }
+    'store.show': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'product.show': { paramsTuple: [ParamValue]; params: {'segment': ParamValue} }
     'cart.show': { paramsTuple?: []; params?: {} }
     'checkout.show': { paramsTuple?: []; params?: {} }
