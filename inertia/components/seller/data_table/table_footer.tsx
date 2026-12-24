@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { pageSizes, PAGE_SIZES } from '@shared/ui/table_state'
 import { t } from '~/lib/i18n'
@@ -37,6 +38,7 @@ export function TableFooter({
   onTurn: (cursor: string) => void
 }) {
   const size = useControlSize()
+  const sizeLabel = useId()
   const { limit, next_cursor: next, prev_cursor: previous } = meta
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-sm">
@@ -44,11 +46,11 @@ export function TableFooter({
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         {(meta.total > PAGE_SIZES[0] || limit !== PAGE_SIZES[0]) && (
           <div className="flex items-center gap-2">
-            <span id="table-page-size" className="text-muted-foreground">
+            <span id={sizeLabel} className="text-muted-foreground">
               {t('seller.table.page_size')}
             </span>
             <Select value={String(limit)} onValueChange={(value) => onLimit(Number(value))}>
-              <SelectTrigger aria-labelledby="table-page-size" className={size.trigger}>
+              <SelectTrigger aria-labelledby={sizeLabel} className={size.trigger}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="animate-none!">

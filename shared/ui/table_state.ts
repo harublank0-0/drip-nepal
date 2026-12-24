@@ -37,10 +37,13 @@ export function tableHref(path: string, query: TableQuery) {
 
 /*
  * A search box sends its text when it holds nothing or at least two characters (08 §7.2): one
- * letter matches nearly every row. Null is no search; undefined is not yet a search.
+ * letter matches nearly every row. A control character inside it, such as the tab between two cells
+ * copied from a sheet, is a space: the API refuses one (06 §6.3). Null is no search; undefined is
+ * not yet a search.
  */
 export function searchTermOf(typed: string): string | null | undefined {
-  const term = typed.trim()
+  // eslint-disable-next-line no-control-regex -- the characters `q` refuses
+  const term = typed.replaceAll(/[\u0000-\u001f\u007f]+/g, ' ').trim()
   if (term === '') return null
   return [...term].length < 2 ? undefined : term
 }

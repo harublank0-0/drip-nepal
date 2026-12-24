@@ -229,7 +229,6 @@ export function shopOrderColumns({
   return [
     column.display({
       id: 'order',
-      enableHiding: false,
       meta: { label: t('seller.orders.column.order'), phone: true, rowHeader: true },
       cell: ({ row: { original: item } }) => (
         <>
@@ -249,7 +248,6 @@ export function shopOrderColumns({
     ...(dueInColumn ? [due] : []),
     column.display({
       id: 'status',
-      enableHiding: false,
       meta: { label: t('seller.orders.column.status'), phone: true },
       cell: ({ row: { original: item } }) => (
         <>
@@ -265,7 +263,6 @@ export function shopOrderColumns({
     column.accessor((item) => item.total.amount_minor, {
       id: 'total',
       sortDescFirst: true,
-      enableHiding: false,
       meta: { label: t('seller.orders.column.total'), phone: true, end: true },
       cell: ({ row: { original: item } }) => (
         <>
@@ -297,7 +294,6 @@ export function shopOrderColumns({
     }),
     column.display({
       id: 'actions',
-      enableHiding: false,
       meta: { label: t('seller.orders.column.actions'), labelHidden: true, pinned: true },
       cell: ({ row: { original: item } }) => (
         <div className="flex items-center justify-end gap-1">

@@ -255,7 +255,7 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
               <TableSearch
                 label={t('seller.orders.search')}
                 term={filters.q}
-                onSearch={(q) => change((state) => ({ ...state, q }))}
+                onSearch={(q, dropped) => change((state) => ({ ...state, q }), dropped)}
               />
               <TableChoiceFilter<'late' | 'on_time'>
                 label={t('seller.orders.filter_delivery')}

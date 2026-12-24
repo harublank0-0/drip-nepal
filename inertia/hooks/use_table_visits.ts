@@ -13,7 +13,8 @@ import { announce } from '~/lib/announce'
  * - `change(update)` is a filter, a tab, a search, a sort or a page size. It builds on the filters
  *   last asked for (`createAskedState`); it drops the cursor, since a cursor belongs to its own
  *   filters (06 §6.2); and it replaces the history entry, so Back leaves the list instead of
- *   undoing each filter.
+ *   undoing each filter. `dropped` runs when the member went elsewhere before it landed. A control
+ *   that goes with the answer (the page sizes of a list grown short) gives its focus to the table.
  * - `turn(cursor)` is Previous or Next, or the first page for null. It adds a history entry, so
  *   Back returns to the page before with its rows and its place, and it moves focus to the table's
  *   region, because the button that was pressed may be gone on the page that comes.
@@ -30,7 +31,7 @@ export type TableVisits<S> = {
   busy: boolean
   // The address of the list with `update` over the filters shown, for a control that is a link.
   href: (update: (state: S) => S) => string
-  change: (update: (state: S) => S) => void
+  change: (update: (state: S) => S, dropped?: () => void) => void
   turn: (cursor: string | null) => void
   reload: (then?: () => void) => void
   // The search, tabs and filters: where focus goes when the control that had it goes with its filter.
@@ -54,7 +55,7 @@ export function useTableVisits<S>({
   shown,
 }: {
   path: string
-  // The filters the server read from the address: the page's own prop, so it is a new one with every answer.
+  // The filters the server read from the address: the page's own prop, new when a filter changed (Inertia keeps an equal prop).
   state: S
   query: (state: S) => TableQuery
   // The props a change reads again.
@@ -78,8 +79,16 @@ export function useTableVisits<S>({
 
   // One page has one path and one query, so what the first render gives it holds for its life.
   const [asked] = useState(() => createAskedState(state, (next: S) => tableHref(path, query(next))))
+  const changing = useRef(false)
   useEffect(() => {
     asked.shows(state)
+    if (!changing.current) return
+    changing.current = false
+    if (document.activeElement !== document.body) return
+    const place = regionElement.current ?? controlsElement.current
+    // A shop without an order has neither.
+    const heading = document.querySelector<HTMLElement>('#main h1')
+    ;(place ?? heading)?.focus({ preventScroll: true })
   }, [asked, state])
 
   // Made in an effect, so nothing reads a ref while the page renders, and stopped with the page.
@@ -131,9 +140,11 @@ export function useTableVisits<S>({
     controls,
     region,
     href: (update) => tableHref(path, query(update(state))),
-    change(update) {
+    change(update, dropped) {
       asked.change(update, (href, ended) => {
         let landed = false
+        let cancelled = false
+        changing.current = true
         router.get(
           href,
           {},
@@ -146,7 +157,14 @@ export function useTableVisits<S>({
               landed = true
               announce(shown(page.props))
             },
-            onFinish: () => ended(landed),
+            onCancel: () => {
+              cancelled = true
+            },
+            onFinish: () => {
+              const givenUp = ended(landed)
+              if (givenUp) changing.current = false
+              if (givenUp && cancelled) dropped?.()
+            },
           }
         )
       })

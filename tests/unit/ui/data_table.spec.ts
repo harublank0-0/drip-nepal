@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { test } from '@japa/runner'
 import { createAskedState } from '#shared/ui/asked_state'
 import { dayRangeProblems } from '#shared/ui/day_range'
+import { boxDropped, boxSent, boxShows, boxTyped, searchBox } from '#shared/ui/search_box'
 import { hiddenColumnsKey, readHiddenColumns, writeHiddenColumns } from '#shared/ui/hidden_columns'
 import {
   defaultOrderSort,
@@ -147,13 +148,16 @@ test.group('T-UI-006 the address is the state of the orders table', () => {
     assert.equal(searchTermOf(' DN '), 'DN')
     // One character of two code units is one character.
     assert.isUndefined(searchTermOf('😀'))
+    // Two cells copied from a sheet: the API refuses the tab between them.
+    assert.equal(searchTermOf('DN-7Q4K\t2MX\u0000 '), 'DN-7Q4K 2MX')
+    assert.isNull(searchTermOf('\t'))
   })
 })
 
 // The visits asked for, each ended by the test.
 function visits(first: ShopOrderTableState) {
   const asked = createAskedState(first, address)
-  const open: { href: string; ended: (landed: boolean) => void }[] = []
+  const open: { href: string; ended: (landed: boolean) => boolean }[] = []
   return {
     shows: asked.shows,
     change: (update: (state: ShopOrderTableState) => ShopOrderTableState) =>
@@ -170,7 +174,7 @@ test.group('T-UI-006 what the next change builds on', () => {
     table.change((state) => ({ ...state, q: 'DN-7Q' }))
     assert.deepEqual(table.hrefs(), ['/orders?late=true', '/orders?q=DN-7Q&late=true'])
     // The first is cancelled by the second: what the second asked for stays the base.
-    table.open[0].ended(false)
+    assert.isFalse(table.open[0].ended(false), 'taken over, not given up')
     table.change((state) => ({ ...state, limit: 50 }))
     assert.equal(table.hrefs()[2], '/orders?q=DN-7Q&late=true&limit=50')
   })
@@ -188,7 +192,7 @@ test.group('T-UI-006 what the next change builds on', () => {
   }) => {
     const table = visits(ALL)
     table.change((state) => ({ ...state, late: true }))
-    table.open[0].ended(false)
+    assert.isTrue(table.open[0].ended(false), 'given up')
     table.change((state) => ({ ...state, late: true }))
     assert.deepEqual(table.hrefs(), ['/orders?late=true', '/orders?late=true'])
   })
@@ -197,12 +201,58 @@ test.group('T-UI-006 what the next change builds on', () => {
     const table = visits(ALL)
     table.change((state) => ({ ...state, late: true }))
     // Landed, but the page has not drawn it yet.
-    table.open[0].ended(true)
+    assert.isFalse(table.open[0].ended(true), 'landed')
     table.change((state) => ({ ...state, limit: 50 }))
     assert.equal(table.hrefs()[1], '/orders?late=true&limit=50')
     table.shows({ ...ALL, q: 'DN-ZZ' })
     table.change((state) => ({ ...state, limit: 100 }))
     assert.equal(table.hrefs()[2], '/orders?q=DN-ZZ&limit=100')
+  })
+})
+
+test.group('T-UI-006 what the search box shows', () => {
+  const sentFor = (typed: string) =>
+    boxSent(boxTyped(searchBox(null), typed), searchTermOf(typed) ?? null)
+
+  test("T-UI-006 the answer to the box's own search leaves alone what was typed since", ({
+    assert,
+  }) => {
+    const more = boxTyped(sentFor('DN-7 '), 'DN-7Q')
+    const answered = boxShows(more, 'DN-7')
+    assert.equal(answered.typed, 'DN-7Q')
+    assert.equal(answered.inForce, 'DN-7')
+    // Every later render with the same search is no news.
+    assert.strictEqual(boxShows(answered, 'DN-7'), answered)
+  })
+
+  test('T-UI-006 a search that came or went another way replaces the text', ({ assert }) => {
+    const answered = boxShows(sentFor('DN-7'), 'DN-7')
+    assert.deepEqual(boxShows(answered, null), searchBox(null))
+    assert.deepEqual(boxShows(boxTyped(answered, 'DN-7Q'), 'DN-ZZ'), searchBox('DN-ZZ'))
+  })
+
+  test('T-UI-006 a search dropped before it landed goes back to the one in force', ({ assert }) => {
+    assert.deepEqual(boxDropped(sentFor('DN-7 '), 'DN-7'), searchBox(null))
+    const again = boxSent(boxTyped(searchBox('DN-ZZ'), 'DN-7'), 'DN-7')
+    assert.deepEqual(boxDropped(again, 'DN-7'), searchBox('DN-ZZ'))
+    // More was typed, so it stays, and its own search follows.
+    const more = boxDropped(boxTyped(sentFor('DN-7'), 'DN-7Q'), 'DN-7')
+    assert.equal(more.typed, 'DN-7Q')
+    assert.equal(boxShows(boxSent(more, 'DN-7Q'), 'DN-7Q').typed, 'DN-7Q')
+    // A newer search is not undone by the older one.
+    const newer = boxSent(boxTyped(sentFor('DN-7'), 'DN-7Q'), 'DN-7Q')
+    assert.strictEqual(boxDropped(newer, 'DN-7'), newer)
+  })
+
+  test('T-UI-006 the box and the visits use these rules', ({ assert }) => {
+    const box = read('components/seller/data_table/table_search.tsx')
+    assert.include(box, 'const shown = boxShows(box, term) if (shown !== box) setBox(shown)')
+    assert.include(box, 'onSearch(next, () => setBox((now) => boxDropped(now, next)))')
+    assert.include(read('hooks/use_table_visits.ts'), 'if (givenUp && cancelled) dropped?.()')
+    assert.match(
+      read('pages/seller/orders.tsx'),
+      /onSearch=\{\(q, dropped\) => change\(\(state\) => \(\{ \.\.\.state, q \}\), dropped\)\}/
+    )
   })
 })
 
@@ -325,13 +375,30 @@ test.group('T-UI-095 the shared data table, from its source', () => {
     )
   })
 
+  test('T-UI-095 a control that goes with the answer gives its focus to the table', ({
+    assert,
+  }) => {
+    const visitsHook = read('hooks/use_table_visits.ts')
+    assert.match(
+      visitsHook,
+      /if \(document\.activeElement !== document\.body\) return const place = regionElement\.current \?\? controlsElement\.current/
+    )
+    assert.include(visitsHook, 'changing.current = true')
+  })
+
   test('T-UI-095 the old rows cannot land on new filters: every reload goes through the queue', ({
     assert,
   }) => {
     const visitsHook = read('hooks/use_table_visits.ts')
     assert.include(visitsHook, 'createReloadQueue({')
-    assert.match(visitsHook, /router\.on\('start'[\s\S]*?made\.hold\(\)/)
-    assert.match(visitsHook, /router\.on\('finish'[\s\S]*?made\.release\(\)/)
+    assert.match(
+      visitsHook,
+      /router\.on\('start', \(event\) => \{[^}]*\} = event\.detail if \(visit\.async\) return made\.hold\(\)/
+    )
+    assert.match(
+      visitsHook,
+      /router\.on\('finish', \(event\) => \{ if \(event\.detail\.visit\.async\) return setBusy\(false\) made\.release\(\)/
+    )
     const page = read('pages/seller/orders.tsx')
     assert.notInclude(page, 'router.')
     assert.match(page, /useRowAccept\(\{ shopSlug, onDone: [\s\S]*? reload, \}\)/)
