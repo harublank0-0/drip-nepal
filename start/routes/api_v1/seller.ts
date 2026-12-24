@@ -23,7 +23,8 @@ const ShopChatPhotosController = () =>
  * stock of part 2c, the uploads and the product gallery of part 2d, the publish lifecycle of part
  * 2e, the upload state read of part 2g-i, the order list and detail of part 6a, accepting and
  * rejecting an order of part 6b-i, the delivery queue of the vendor workspace's part V4a
- * (`listShopParcels`, proposed), the M6 courier work and the shop's chat of chat part C2
+ * (`listShopParcels`, proposed) and the comments on an order of its part V4b
+ * (`listShopOrderComments`, `addShopOrderComment`; proposed), the M6 courier work and the shop's chat of chat part C2
  * (`listShopConversations`, `listShopConversationMessages`, `sendShopMessage`,
  * `markShopConversationRead`; proposed, 06 §13.8), its block of a customer in one chat of chat part
  * C6 (`blockShopConversation`, `unblockShopConversation`; proposed), its mark as unread and email
@@ -123,6 +124,12 @@ router
         'recordPhoneConfirmation',
       ])
       .as('recordPhoneConfirmation')
+    router
+      .get('/orders/:shopOrderNumber/comments', [ShopOrdersController, 'listShopOrderComments'])
+      .as('listShopOrderComments')
+    router
+      .post('/orders/:shopOrderNumber/comments', [ShopOrdersController, 'addShopOrderComment'])
+      .as('addShopOrderComment')
     router
       .post('/orders/:shopOrderNumber/fulfillment-events', [
         ShopOrdersController,

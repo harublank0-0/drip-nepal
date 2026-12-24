@@ -3,6 +3,7 @@ import { DomainError } from '#exceptions/domain_error'
 import { DELIVERY_FAILURE_REASONS } from '#modules/orders/domain/delivery_failure_reason'
 import { SHOP_ORDER_REJECTION_REASONS } from '#modules/orders/domain/shop_order_rejection_reason'
 import { ORDER_LIMITS } from '#shared/constants/limits'
+import { ORDER_COMMENT_AUDIENCES } from '#shared/orders/order_comment'
 import { FULFILLMENT_EVENTS, type FulfillmentEvent } from '#shared/orders/fulfillment_events'
 import { blankToNull, clearableNfcText, nfcText } from '#validators/support/nfc_text'
 
@@ -206,3 +207,18 @@ export function assertCodCollectionFields(input: {
     })
   }
 }
+
+/*
+ * `addShopOrderComment` (proposed; docs/06 §13.5; `AddShopOrderCommentRequest` in openapi.yaml;
+ * vendor workspace part V4b). The members are the whole input (`assertKnownMembers`, T-SEC-003).
+ *
+ * - `audience`: `team`, which it is when left out, so a comment is shown to the courier only by a
+ *   request that says so; or `courier`.
+ * - `body`: NFC text of 1 to 500 characters.
+ */
+export const ADD_COMMENT_MEMBERS = ['audience', 'body'] as const
+
+export const addShopOrderCommentValidator = vine.create({
+  audience: vine.enum(ORDER_COMMENT_AUDIENCES).optional(),
+  body: nfcText({ min: 1, max: ORDER_LIMITS.comment }),
+})

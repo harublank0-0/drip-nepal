@@ -1,6 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
 import { acceptShopOrder } from '#modules/orders/actions/accept_shop_order'
+import { addShopOrderComment } from '#modules/orders/actions/add_shop_order_comment'
 import { recordCodCollection } from '#modules/orders/actions/record_cod_collection'
 import { recordFulfillmentEvent } from '#modules/orders/actions/record_fulfillment_event'
 import { recordPhoneConfirmation } from '#modules/orders/actions/record_phone_confirmation'
@@ -11,14 +12,21 @@ import {
   codCollectionResultJson,
   fulfillmentResultJson,
 } from '#transformers/seller/fulfillment_result_transformer'
+import { addedCommentJson } from '#transformers/seller/shop_order_comment_transformer'
 import { shopOrderOutcomeJson } from '#transformers/seller/shop_order_outcome_transformer'
 import { shopOrderSellerJson } from '#transformers/seller/shop_order_seller_transformer'
 import { closedQuery } from '#controllers/support/cursor'
 import { idempotencyScope, sellerActor, sendIdempotent } from '#controllers/support/http'
+import {
+  shopOrderCommentList,
+  shopOrderCommentsQuery,
+} from '#controllers/support/shop_order_comments'
 import { shopOrderListQuery, shopOrderTable } from '#controllers/support/shop_order_list'
 import { shopParcelListQuery, shopParcelTable } from '#controllers/support/shop_parcel_list'
 import { assertKnownItemMembers, assertKnownMembers } from '#validators/support/strict_keys'
 import {
+  ADD_COMMENT_MEMBERS,
+  addShopOrderCommentValidator,
   assertCodCollectionFields,
   assertFulfillmentEventFields,
   COD_COLLECTION_MEMBERS,
@@ -81,6 +89,12 @@ import {
  * - `recordCodCollection` ⚷ (R1-S part 6d-ii): the COD outcome (05 §6.5), under the same
  *   permission, gate and rules. The body is `CodCollectionRequest` (`outcome`,
  *   `amount_minor` with `collected` only, `note`); it answers `CodCollectionResult`.
+ * - `listShopOrderComments` (proposed; vendor workspace part V4b): the comments on one shop order,
+ *   newest first, under the permission, the gate and the 404 of `getShopOrder`; the words follow
+ *   the recipient's rule (`shop_order_comment_transformer.ts`).
+ * - `addShopOrderComment` ⚷ (proposed): a note for the shop's team, the default, or a comment the
+ *   courier reads too, under the same permission, gate and rules as accepting. The body is
+ *   `AddShopOrderCommentRequest` (`audience`, `body`); the answer never holds the words.
  */
 export default class ShopOrdersController {
   // listShopOrders
@@ -277,6 +291,39 @@ export default class ShopOrdersController {
         actor: sellerActor(ctx),
         idempotency: idempotencyScope(ctx, 'recordCodCollection', values),
         present: (outcome) => ({ data: codCollectionResultJson(outcome) }),
+      }
+    )
+    return sendIdempotent(ctx, result)
+  }
+
+  // listShopOrderComments (proposed)
+  async listShopOrderComments(ctx: HttpContext) {
+    assertShopPermission(ctx.shop, 'shop.orders.view')
+    assertShopGate(ctx.shop, 'orders_view')
+    const number = String(ctx.params.shopOrderNumber)
+    const list = await shopOrderCommentList(ctx, number, shopOrderCommentsQuery(ctx, number))
+    if (!list) throw new DomainError('NOT_FOUND')
+    return list
+  }
+
+  // addShopOrderComment ⚷ (proposed)
+  async addShopOrderComment(ctx: HttpContext) {
+    closedQuery(ctx, [])
+    assertShopPermission(ctx.shop, 'shop.orders.process')
+    assertShopGate(ctx.shop, 'orders_process')
+    assertKnownMembers(ctx.request.body(), ADD_COMMENT_MEMBERS)
+    const input = await ctx.request.validateUsing(addShopOrderCommentValidator)
+    const values = { audience: input.audience ?? 'team', body: input.body }
+    const result = await addShopOrderComment(
+      {
+        shopId: ctx.shop.id,
+        shopOrderNumber: String(ctx.params.shopOrderNumber),
+        ...values,
+      },
+      {
+        actor: sellerActor(ctx),
+        idempotency: idempotencyScope(ctx, 'addShopOrderComment', values),
+        present: (comment) => ({ data: addedCommentJson(comment) }),
       }
     )
     return sendIdempotent(ctx, result)

@@ -16,7 +16,7 @@ Editor notes for these sections are consolidated at the end of [04](04-domain-mo
 | §8      | inventory               | `inventory_items`, `inventory_reservations`, `inventory_movements`                                                                                                                                                                                                                               |
 | §9      | logistics               | `provinces`, `districts`, `local_levels`, `delivery_zones`, `delivery_zone_districts`, `shop_delivery_coverage`, `shop_shipping_rates`, `logistics_providers`, `logistics_accounts`, `logistics_account_shops`, `shop_logistics_settings`                                                        |
 | §10     | cart                    | `carts`, `cart_items`                                                                                                                                                                                                                                                                            |
-| §11     | orders                  | `orders`, `shop_orders`, `order_items`, `order_events`, `shipments`, `shipment_events`, `return_requests`, `return_items`, `shipment_items`                                                                                                                                                      |
+| §11     | orders                  | `orders`, `shop_orders`, `order_items`, `order_events`, `shipments`, `shipment_events`, `return_requests`, `return_items`, `shipment_items`, `shop_order_comments` (proposed)                                                                                                                    |
 | §12     | payments                | `payments`, `payment_allocations`, `provider_events`, `refunds`, `refund_items`                                                                                                                                                                                                                  |
 | §13     | ledger                  | `ledger_entries`, `payouts`, `payout_entries`, `vendor_remittances`, `ledger_adjustment_requests` (proposed)                                                                                                                                                                                     |
 | §14     | notifications, platform | `support_cases`, `support_case_messages`, `notification_deliveries`; `conversations`, `conversation_messages`, `chat_visitors`, `chat_email_codes`, `chat_visitor_openings`, `shop_chat_emails` and `conversation_photos` (proposed, module `messaging`)                                         |
@@ -2423,6 +2423,7 @@ A booking that fails or is cancelled before pickup ends its row in `cancelled`; 
 | `destination_branch_id`      | uuid        | yes  | —           | The courier branch that delivers to the customer (§9.12), suggested from the delivery address's district and confirmed by the vendor. As `origin_branch_id`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `cancel_requested_at`        | timestamptz | yes  | —           | For a courier without `cancellation`: when a cancellation of the `booked` shipment was asked for, waiting for staff ([05 §6.3](05-order-payment-and-inventory-lifecycles.md#63-shipment-fulfillment)). Cleared when staff record the outcome or the courier picks the parcel up. Added by the M6 migration                                                                                                                                                                                                                                                                                                                                                                                     |
 | `cancel_requested_by`        | text        | yes  | —           | `vendor` (`cancelCourierBooking`) or `shop_order` (`adminCancelShopOrder`, `orders.handle_shop_suspension`): decides whether staff's cancellation also cancels the shop order. Set with `cancel_requested_at`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `comments_read_at`           | timestamptz | yes  | —           | When the courier's comments on the parcel were last read (`orders.sync_courier_comments`, workspace part V4b, §11.10); null before the first read. Not a change of the parcel, so nothing else moves with it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `currency`                   | char(3)     | no   | `'NPR'`     |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `cod_amount_minor`           | bigint      | yes  | —           | The cash the courier is told to collect: the shop order's COD `payments.amount_minor` (§12.1) when the booking is requested, or `0` for a gateway order (R1.1). Null in the manual path, where the COD payment row alone holds it                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `provider_cost_minor`        | bigint      | yes  | —           | What the courier charges for the parcel, once it reports it; kept for the manual COD reconciliation of OD-58. Never charged to the customer, who pays only `shop_orders.shipping_fee_minor` (§9.7)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -2755,6 +2756,72 @@ The two composite FKs share `shop_order_id`, as in §11.8, so a shipment can lis
 **Indexes.** The primary key serves "the units in this shipment". `shipment_items_order_item_idx (order_item_id)` serves "the units of this line already in a shipment" for the check above.
 
 **Lifecycle and retention.** Inserted in the transaction that moves the shipment out of `pending` or `packed` (`booking_requested` or `shipped`), one row per line with kept units. Never updated or deleted: the rows of a cancelled booking stay as its history, and the new shipment gets its own rows. Retained as §11.1.
+
+### 11.10 `shop_order_comments` (proposed)
+
+**Module** `orders` · **Release** R1 (workspace part V4b, 2026-12-24) · **Shop scope** `shop_id`, composite FKs · **Lifecycle** Record; only how a post went changes · **Sensitivity** Personal (`body`)
+
+What a shop writes on an order ([01 FR-SHOP-017](01-product-requirements.md#fr-shop-017-what-a-shop-sold-and-its-daily-workspace)): notes for its own team, and comments that the courier's staff read too, with the courier's own comments on the parcel beside them ([05 §6.3](05-order-payment-and-inventory-lifecycles.md#63-shipment-fulfillment), "Comments").
+
+| Column              | Type        | Null | Default             | Notes                                                                                                                                                                                  |
+| ------------------- | ----------- | ---- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                | uuid        | no   | `uuidv7()`          |                                                                                                                                                                                        |
+| `shop_id`           | uuid        | no   | App                 |                                                                                                                                                                                        |
+| `shop_order_id`     | uuid        | no   | App                 |                                                                                                                                                                                        |
+| `shipment_id`       | uuid        | yes  | —                   | The parcel whose courier reads the comment; null on a note for the team                                                                                                                |
+| `audience`          | text        | no   | App                 | `team`: the shop's people alone. `courier`: the courier's staff too. Never changes                                                                                                     |
+| `author_type`       | text        | no   | App                 | `shop`, or `courier` for a comment of the courier's staff, whose name is not kept                                                                                                      |
+| `author_user_id`    | uuid        | yes  | —                   | The member who wrote it here; null for the courier's, and for a comment written in the courier's own portal, which does not say who                                                    |
+| `body`              | text        | yes  | App                 | 1 to 500 characters from the shop; from the courier's list at most 2,000, the rest cut. Null once redacted ([04 §19.3](04-domain-model-and-data-dictionary.md#193-retention-schedule)) |
+| `posting_state`     | text        | yes  | —                   | Only on a comment written here for the courier: `pending`, `posted`, `unknown` (given up, and one try may have arrived) or `failed` (it did not arrive)                                |
+| `post_attempted_at` | timestamptz | yes  | —                   | The start of the last try that may have arrived; a try the courier refused leaves the one before it, or none                                                                           |
+| `external_id`       | text        | yes  | —                   | The courier's ID of the comment, from its list: a post is answered without one                                                                                                         |
+| `written_at`        | timestamptz | no   | `clock_timestamp()` | When it was written: the courier's time for what came from its list. The order of the feed                                                                                             |
+| `created_at`        | timestamptz | no   | `clock_timestamp()` | When the row was stored                                                                                                                                                                |
+
+**Keys and constraints.**
+
+```sql
+CONSTRAINT shop_order_comments_pkey PRIMARY KEY (id),
+CONSTRAINT shop_order_comments_shop_order_fkey FOREIGN KEY (shop_order_id, shop_id)
+  REFERENCES shop_orders (id, shop_id) ON DELETE RESTRICT,
+CONSTRAINT shop_order_comments_shipment_fkey FOREIGN KEY (shipment_id, shop_id)
+  REFERENCES shipments (id, shop_id) ON DELETE RESTRICT,
+CONSTRAINT shop_order_comments_author_fkey FOREIGN KEY (author_user_id)
+  REFERENCES users (id) ON DELETE RESTRICT,
+CONSTRAINT shop_order_comments_audience_check CHECK (audience IN ('team', 'courier')),
+CONSTRAINT shop_order_comments_author_type_check CHECK (author_type IN ('shop', 'courier')),
+CONSTRAINT shop_order_comments_posting_state_check
+  CHECK (posting_state IS NULL OR posting_state IN ('pending', 'posted', 'unknown', 'failed')),
+CONSTRAINT shop_order_comments_body_check
+  CHECK (body IS NULL OR char_length(body) BETWEEN 1 AND 2000),
+CONSTRAINT shop_order_comments_external_id_check
+  CHECK (external_id IS NULL OR char_length(external_id) BETWEEN 1 AND 100),
+-- a note has nothing that belongs to a post
+CONSTRAINT shop_order_comments_team_check CHECK (audience <> 'team' OR (
+  author_type = 'shop' AND author_user_id IS NOT NULL AND posting_state IS NULL
+  AND post_attempted_at IS NULL AND external_id IS NULL)),
+-- written here: it has a member and a state; from the courier's list: it has the courier's ID
+CONSTRAINT shop_order_comments_courier_check CHECK (audience <> 'courier' OR (
+  shipment_id IS NOT NULL AND CASE WHEN posting_state IS NULL
+    THEN author_user_id IS NULL AND external_id IS NOT NULL AND post_attempted_at IS NULL
+    ELSE author_type = 'shop' AND author_user_id IS NOT NULL
+      AND (external_id IS NULL OR posting_state = 'posted')
+      AND (post_attempted_at IS NOT NULL OR posting_state IN ('pending', 'failed')) END))
+```
+
+The trigger `shop_order_comments_guard` (`BEFORE UPDATE`, P0001) lets only `posting_state`, `post_attempted_at`, `external_id` (once) and `body` (to null) change; a posted comment stays posted, and none goes back to `pending`. So a note for the team can never be turned into a comment for the courier, whatever the code does (INV-35, T-FUL-117, proposed). That `shipment_id` is a parcel of `shop_order_id` is the action's to see: it reads the parcel by the order, under the locks of [05 §4.4](05-order-payment-and-inventory-lifecycles.md#44-global-lock-ordering).
+
+**Indexes.**
+
+| Index                              | Definition                                                        | Query it serves                                                          |
+| ---------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `shop_order_comments_feed_idx`     | `(shop_order_id, written_at, id)`                                 | The comments of an order, newest first, by cursor                        |
+| `shop_order_comments_external_key` | UNIQUE `(shipment_id, external_id) WHERE external_id IS NOT NULL` | One row for each comment of the courier's list, however often it is read |
+| `shop_order_comments_shipment_idx` | `(shipment_id) WHERE shipment_id IS NOT NULL`                     | What the job compares the courier's list with                            |
+| `shop_order_comments_pending_idx`  | `(written_at) WHERE posting_state = 'pending'`                    | Comments whose job was lost, for the poll; few or none                   |
+
+**Lifecycle and retention.** Inserted by `addShopOrderComment` and by `orders.sync_courier_comments`; never deleted. Kept as §11.1, whose redaction sets `body` to null. The application role may select, insert and update; the read-only role may not read it.
 
 ---
 

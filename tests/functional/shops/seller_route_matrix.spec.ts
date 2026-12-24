@@ -65,6 +65,8 @@ const ASKS: Record<string, Asks | 'by the upload'> = {
   'acceptShopOrder': ['shop.orders.process', 'orders_process'],
   'rejectShopOrder': ['shop.orders.process', 'orders_process'],
   'recordPhoneConfirmation': ['shop.orders.process', 'orders_process'],
+  'listShopOrderComments': ['shop.orders.view', 'orders_view'],
+  'addShopOrderComment': ['shop.orders.process', 'orders_process'],
   'recordFulfillmentEvent': ['shop.orders.process', 'orders_process'],
   'recordCodCollection': ['shop.orders.process', 'orders_process'],
   'getCourierBookingOptions': ['shop.orders.process', 'orders_process'],

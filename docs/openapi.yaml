@@ -7268,6 +7268,111 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
 
+  /api/v1/seller/shops/{shopSlug}/orders/{shopOrderNumber}/comments:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+      - $ref: '#/components/parameters/ShopOrderNumber'
+    get:
+      operationId: listShopOrderComments
+      tags: [Seller]
+      summary: The comments on one of the shop's orders (proposed)
+      description: |
+        Actor, gate and scope: as `getShopOrder`; another shop's number, an unknown one and one that
+        never reached `awaiting_acceptance` answer the same 404 body (T-SEC-001). The notes the
+        shop's team wrote for itself, the comments it wrote for the courier, and the courier's own
+        (05 §6.3, "Comments"), newest first by `(written_at, id)`.
+        `body` follows the rule of the recipient's contact (07 §5.2 rule 2): null for a member
+        without `shop.customer_contact.view`, and for everybody once that window has closed;
+        `meta.words_hidden` says so. An author is a side and a role, never a name or an email.
+        Pagination: cursor (06 §6.2), `limit` 1–100 (default 25). The parameter list is closed:
+        anything else is 400 `INVALID_QUERY_PARAMETER`. No side effects. Charged to `api_user`
+        (06 §9.1). T-ORD-121, T-SEC-033, T-SEC-001, T-API-003. Release R1·M6, built in the vendor
+        workspace's part V4b.
+      x-release: R1·M6
+      x-proposed: true
+      x-permission: shop.orders.view
+      parameters:
+        - name: audience
+          in: query
+          required: false
+          description: Only the comments of this audience; without it, all of them.
+          schema: { $ref: '#/components/schemas/OrderCommentAudience' }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: One page of the order's comments; an empty list when there are none.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopOrderCommentList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+    post:
+      operationId: addShopOrderComment
+      tags: [Seller]
+      summary: Comment on one of the shop's orders (proposed)
+      description: |
+        Writes a note for the shop's own team, or a comment that the courier's staff read too (05
+        §6.3, "Comments"). Actor and gate as `acceptShopOrder`: `shop.orders.process` and the status
+        gate `orders_process` (07 §4.4); scope as `getShopOrder`, in any state of the shop order.
+        `audience` is `team` when it is left out, so only a request that says `courier` shows a
+        comment to the courier. An unknown member is 422 `unknown_field` (T-SEC-003).
+        For the courier, the shop order must have a live parcel that a courier of an active account
+        has, else 409 `INVALID_STATE_TRANSITION`; words on which the courier cancels a parcel are
+        422 `use_cancel_booking` on `body`, since `cancelCourierBooking` is the operation for that.
+        Side effects, in one transaction: the comment and, for the courier, the job
+        `orders.sync_courier_comments`, which posts it. No event, email or audit row. A note for the
+        team is never given to a courier (07 §5.2 rule 7, T-FUL-117).
+        Idempotency: ⚷, 24 h; the answer is kept with its key, so it never holds the words (06
+        §7.5). T-ORD-121, T-FUL-117, T-SEC-001, T-SEC-003, T-SEC-030. Release R1·M6, built in the
+        vendor workspace's part V4b.
+      x-release: R1·M6
+      x-proposed: true
+      x-permission: shop.orders.process
+      x-idempotency: { required: true, retention_hours: 24 }
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddShopOrderCommentRequest' }
+            examples:
+              team:
+                summary: A note for the shop's team
+                value: { body: Pack the blue one; the customer changed the colour. }
+              courier:
+                summary: A comment the courier reads too
+                value: { audience: courier, body: Please try the delivery again tomorrow. }
+      responses:
+        '201':
+          description: The comment is kept; one for the courier waits to be posted.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Idempotency-Replayed: { $ref: '#/components/headers/Idempotency-Replayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AddedShopOrderCommentResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
   /api/v1/seller/shops/{shopSlug}/orders/{shopOrderNumber}/courier-booking-options:
     parameters:
       - $ref: '#/components/parameters/ShopSlug'
@@ -14776,6 +14881,99 @@ components:
           type: array
           items: { $ref: '#/components/schemas/ShopOrderListItem' }
         meta: { $ref: '#/components/schemas/ShopOrderListMeta' }
+    OrderCommentAudience:
+      type: string
+      enum: [team, courier]
+      description: |
+        Who reads a comment on a shop order: the shop's `team` alone, or the `courier`'s staff too.
+    OrderCommentPosting:
+      type: [string, 'null']
+      enum: [pending, posted, unknown, failed, null]
+      description: |
+        How the post of a comment written here for the courier went: waiting, on the courier's list,
+        sent without an answer that says whether it arrived, or not taken. Null for a note for the
+        team and for a comment read from the courier's list.
+    AddShopOrderCommentRequest:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        audience:
+          allOf: [{ $ref: '#/components/schemas/OrderCommentAudience' }]
+          description: '`team` when it is left out.'
+        body: { type: string, minLength: 1, maxLength: 500 }
+    AddedShopOrderComment:
+      type: object
+      description: The comment as kept, without its words.
+      additionalProperties: false
+      required: [id, audience, posting, written_at]
+      properties:
+        id: { type: string, format: uuid }
+        audience: { $ref: '#/components/schemas/OrderCommentAudience' }
+        posting: { $ref: '#/components/schemas/OrderCommentPosting' }
+        written_at: { type: string, format: date-time }
+    AddedShopOrderCommentResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/AddedShopOrderComment' }
+    ShopOrderComment:
+      type: object
+      additionalProperties: false
+      required: [id, audience, kind, author, courier_name, body, posting, written_at]
+      properties:
+        id: { type: string, format: uuid }
+        audience: { $ref: '#/components/schemas/OrderCommentAudience' }
+        kind:
+          type: string
+          enum: [comment, cancellation_request]
+          description: |
+            `cancellation_request` for the word that asks the courier to cancel the parcel (05 §6.3),
+            which `cancelCourierBooking` posts. It is said where `body` is held back too.
+        author:
+          type: object
+          additionalProperties: false
+          required: [type, role]
+          properties:
+            type: { type: string, enum: [shop, courier] }
+            role:
+              type: [string, 'null']
+              description: |
+                `you` for the reader's own, the member's role in the shop, `former_member`, or null
+                when the courier's list does not say who wrote it.
+        courier_name:
+          type: [string, 'null']
+          description: |
+            The courier whose staff can read the comment, that of the parcel it was written on; null
+            for a note for the team.
+        body:
+          type: [string, 'null']
+          description: The words; null outside the rule of the recipient's contact (07 §5.2 rule 2).
+        posting: { $ref: '#/components/schemas/OrderCommentPosting' }
+        written_at: { type: string, format: date-time }
+    ShopOrderCommentList:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/ShopOrderComment' }
+        meta: { $ref: '#/components/schemas/ShopOrderCommentListMeta' }
+    ShopOrderCommentListMeta:
+      type: object
+      additionalProperties: false
+      required: [limit, next_cursor, words_hidden, shared_with]
+      properties:
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        next_cursor: { type: [string, 'null'] }
+        words_hidden:
+          type: boolean
+          description: The reader may not see the words, so every `body` is null.
+        shared_with:
+          type: [string, 'null']
+          description: The courier a comment written now can go to; null when no courier has a parcel.
     ShopParcel:
       type: object
       description: One row of `listShopParcels`; never `recipient` (07 §5.2 rule 1).
@@ -18182,3 +18380,7 @@ components:
 #     `timeline[].by`.
 # 123. The delivery queue (2026-12-24; 06 note 150): `listShopParcels` with `ShopParcel`,
 #     `ShopParcelList` and `ShopParcelListMeta`; `ShopOrderLeadItem` is `lead_item` of both lists.
+# 124. The comments on an order (2026-12-24; 06 note 151): `listShopOrderComments` and
+#     `addShopOrderComment` with `ShopOrderComment`, `ShopOrderCommentList`,
+#     `ShopOrderCommentListMeta`, `AddShopOrderCommentRequest`, `AddedShopOrderComment`,
+#     `AddedShopOrderCommentResponse`, `OrderCommentAudience` and `OrderCommentPosting`.

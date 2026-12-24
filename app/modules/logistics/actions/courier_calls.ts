@@ -2,13 +2,18 @@ import db from '@adonisjs/lucid/services/db'
 import { callbackTokenFor, callbackTokenMatches } from '#modules/logistics/internal/callback_token'
 import { courierAccountFrom } from '#modules/logistics/providers/courier_accounts'
 import { mapNcmLabel, normaliseLabel } from '#modules/logistics/providers/ncm_mapping'
-import { ncmCallbackKeyEvent } from '#modules/logistics/providers/ncm'
+import { isNcmCancelComment, ncmCallbackKeyEvent } from '#modules/logistics/providers/ncm'
 import { courierProvider } from '#modules/logistics/providers/registry'
+import { forCourier } from '#modules/logistics/providers/courier_provider'
 import type {
+  CourierBoundComment,
   CourierBookingOutcome,
   CourierBookingRequest,
   CourierCallback,
   CourierCancellationOutcome,
+  CourierComment,
+  CourierCommentNews,
+  CourierCommentOutcome,
   CourierParcelDetail,
   CourierResult,
   CourierStatusReading,
@@ -22,11 +27,15 @@ import type {
  * adapter outside any transaction (`PortAdapter.guard`). Nothing here writes.
  */
 
+export { forCourier }
+
 export type {
   CourierBookingOutcome,
   CourierBookingRequest,
+  CourierBoundComment,
   CourierCallback,
   CourierCancellationOutcome,
+  CourierComment,
   CourierParcelDetail,
   CourierResult,
   CourierStatusReading,
@@ -85,6 +94,51 @@ export async function askCourierToCancel(
     }
   }
   return target.provider.requestCancellation(target.account, externalShipmentId, since)
+}
+
+// The comments on one parcel, oldest first (docs/05 §6.3 "Comments").
+export async function readCourierComments(accountId: string, externalShipmentId: string) {
+  const target = await loaded(accountId)
+  return target
+    ? target.provider.listComments(target.account, externalShipmentId)
+    : unavailable<CourierComment[]>()
+}
+
+export async function readNewestCourierComments(accountId: string) {
+  const target = await loaded(accountId)
+  return target
+    ? target.provider.listNewestComments(target.account)
+    : unavailable<CourierCommentNews[]>()
+}
+
+// Posts what `forCourier` made of a comment meant for the courier; a note for the team has none.
+export async function postCourierComment(
+  accountId: string,
+  externalShipmentId: string,
+  comment: CourierBoundComment
+): Promise<CourierCommentOutcome> {
+  const target = await loaded(accountId)
+  if (!target) {
+    return {
+      outcome: 'refused',
+      error: { code: 'not_configured', httpStatus: null, fields: [], retryable: false },
+    }
+  }
+  return target.provider.postComment(target.account, externalShipmentId, comment)
+}
+
+// Couriers whose staff read comments on a parcel (NCM's `POST /api/v1/comment`).
+const READS_COMMENTS: ReadonlySet<string> = new Set(['ncm'])
+
+export const courierReadsComments = (providerCode: string) => READS_COMMENTS.has(providerCode)
+
+/*
+ * Words a courier's staff act on (NCM: a comment "cancel" cancels the parcel, docs/05 §6.3), so
+ * they are never posted as a comment: `cancelCourierBooking` is how a parcel is cancelled, and it
+ * keeps the parcel's state here in step.
+ */
+export function isCourierCommand(providerCode: string, body: string) {
+  return providerCode === 'ncm' && isNcmCancelComment(body)
 }
 
 export async function readParcelHistory(accountId: string, externalShipmentId: string) {

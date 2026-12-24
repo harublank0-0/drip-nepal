@@ -92,6 +92,8 @@ export interface ApiDefinition {
   acceptShopOrder: typeof routes['acceptShopOrder']
   rejectShopOrder: typeof routes['rejectShopOrder']
   recordPhoneConfirmation: typeof routes['recordPhoneConfirmation']
+  listShopOrderComments: typeof routes['listShopOrderComments']
+  addShopOrderComment: typeof routes['addShopOrderComment']
   recordFulfillmentEvent: typeof routes['recordFulfillmentEvent']
   recordCodCollection: typeof routes['recordCodCollection']
   listShopConversations: typeof routes['listShopConversations']

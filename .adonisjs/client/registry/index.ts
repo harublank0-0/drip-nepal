@@ -522,6 +522,18 @@ const routes = {
     tokens: [{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/phone-confirmation","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/phone-confirmation","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/phone-confirmation","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/phone-confirmation","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/phone-confirmation","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/phone-confirmation","type":0,"val":"orders","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/phone-confirmation","type":1,"val":"shopOrderNumber","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/phone-confirmation","type":0,"val":"phone-confirmation","end":""}],
     types: placeholder as Registry['recordPhoneConfirmation']['types'],
   },
+  'listShopOrderComments': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"orders","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":1,"val":"shopOrderNumber","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"comments","end":""}],
+    types: placeholder as Registry['listShopOrderComments']['types'],
+  },
+  'addShopOrderComment': {
+    methods: ["POST"],
+    pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"orders","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":1,"val":"shopOrderNumber","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"comments","end":""}],
+    types: placeholder as Registry['addShopOrderComment']['types'],
+  },
   'recordFulfillmentEvent': {
     methods: ["POST"],
     pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/fulfillment-events',

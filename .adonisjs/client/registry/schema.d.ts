@@ -1039,6 +1039,30 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['recordPhoneConfirmation']>>>
     }
   }
+  'listShopOrderComments': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; shopOrderNumber: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['listShopOrderComments']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['listShopOrderComments']>>>
+    }
+  }
+  'addShopOrderComment': {
+    methods: ["POST"]
+    pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/seller/orders').addShopOrderCommentValidator)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; shopOrderNumber: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/seller/orders').addShopOrderCommentValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['addShopOrderComment']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['addShopOrderComment']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'recordFulfillmentEvent': {
     methods: ["POST"]
     pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/fulfillment-events'

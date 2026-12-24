@@ -1385,6 +1385,41 @@ const CASES: Case[] = [
     },
     missing: ['message_id', 'position'],
   },
+  // docs/04a §11.10 shop_order_comments: who wrote it, and how its post went
+  {
+    constraint: 'shop_order_comments_team_check',
+    table: 'shop_order_comments',
+    state: 'a note for the team',
+    row: () => commentRow({ audience: 'team' }),
+    missing: ['author_user_id'],
+  },
+  {
+    constraint: 'shop_order_comments_courier_check',
+    table: 'shop_order_comments',
+    state: 'a comment that waits to be posted',
+    row: () => commentRow({ audience: 'courier', posting_state: 'pending' }),
+    missing: ['shipment_id', 'author_user_id', 'posting_state'],
+  },
+  {
+    constraint: 'shop_order_comments_courier_check',
+    table: 'shop_order_comments',
+    state: 'a comment that was posted',
+    row: () => commentRow({ audience: 'courier', posting_state: 'posted', post_attempted_at: NOW }),
+    missing: ['shipment_id', 'author_user_id', 'post_attempted_at'],
+  },
+  {
+    constraint: 'shop_order_comments_courier_check',
+    table: 'shop_order_comments',
+    state: 'a comment of the courier',
+    row: () =>
+      commentRow({
+        audience: 'courier',
+        author_type: 'courier',
+        author_user_id: null,
+        external_id: '90001',
+      }),
+    missing: ['shipment_id', 'external_id'],
+  },
   // docs/04a §14.6 chat_visitors
   {
     constraint: 'chat_visitors_verified_check',
@@ -1408,6 +1443,24 @@ const CASES: Case[] = [
     missing: ['actor_user_id'],
   },
 ]
+
+// A comment on a new order whose parcel is `pending`, written by a member of the shop.
+async function commentRow(values: Row) {
+  const shopOrder = await insertShopOrder(await insertShop())
+  const [shipment] = await db
+    .table('shipments')
+    .insert({ shop_order_id: shopOrder.id, shop_id: shopOrder.shopId })
+    .returning('id')
+  return {
+    shop_id: shopOrder.shopId,
+    shop_order_id: shopOrder.id,
+    shipment_id: values.audience === 'courier' ? shipment.id : null,
+    author_type: 'shop',
+    author_user_id: await insertUser(),
+    body: 'Pack with care',
+    ...values,
+  }
+}
 
 // The stock row and a held line of a new order (docs/04a §8.2).
 async function reservationRow(values: Row) {
