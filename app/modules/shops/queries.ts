@@ -139,7 +139,8 @@ export async function sellerContextById(
  * the choice is kept that could be stale. `IS TRUE` keeps it a filter: PostgreSQL reads
  * the stores once into a hash and checks each row against it. Without it, it may turn
  * the condition into a join or a search by shop, and then sort every listing to find
- * the newest (T-PERF-002).
+ * the newest (T-PERF-002). `shop_id` has no table name, so the condition serves a
+ * query whose only table with that column is the filtered one.
  */
 export type StoreAudience = 'storefront' | 'marketplace'
 
@@ -438,7 +439,8 @@ export async function shopShippingState(
  * then reads `product_listings` by `shop_id`, and only an active shop has
  * listing rows. A customer's `startConversation` (docs/06 §13.8; chat part C2)
  * finds the shop with it, answers a retry in any status, and then requires an
- * `active` shop with `shopIsActive`, as the storefront shows no other.
+ * `active` shop with `shopIsActive`, and, unless it is about an order, a published
+ * storefront with `storefrontPublished`, as customers are shown no other.
  */
 export async function shopIdBySlug(slug: string): Promise<string | null> {
   const row = await db.from('shops').where('slug', slug).select('id').first()
@@ -547,6 +549,20 @@ export async function shopIsActive(shopId: string, client: QueryClientContract =
   const row = await client
     .from('shops')
     .where({ id: shopId, status: 'active' })
+    .select('id')
+    .first()
+  return row !== null
+}
+
+// Whether the shop's own storefront is published now, whatever the shop's status (01 FR-SHOP-016).
+export async function storefrontPublished(
+  shopId: string,
+  client: QueryClientContract = db.connection()
+) {
+  const row = await client
+    .from('shops')
+    .where('id', shopId)
+    .whereNotNull('storefront_published_at')
     .select('id')
     .first()
   return row !== null

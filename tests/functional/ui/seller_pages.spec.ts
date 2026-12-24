@@ -268,6 +268,7 @@ test.group('T-SEC-036 the seller overview props', () => {
       { item: 'shipping_rates', done: false },
       { item: 'pickup_address', done: false },
       { item: 'product_live', done: false },
+      { item: 'storefront_published', done: true },
     ])
     const written = JSON.stringify(props)
     for (const secret of [GRIEVANCE.name, GRIEVANCE.phone, 'grievance', '_enc', shop.shopId]) {
@@ -350,11 +351,13 @@ test.group('T-SEC-036 the seller overview props', () => {
               { item: 'shipping_rates', done: false },
               { item: 'pickup_address', done: true },
               { item: 'product_live', done: false },
+              { item: 'storefront_published', done: true },
             ]
           : [
               { item: 'seller_agreement', done: true },
               { item: 'shipping_rates', done: false },
               { item: 'product_live', done: false },
+              { item: 'storefront_published', done: true },
             ]
       )
     })
@@ -671,6 +674,7 @@ test.group('T-UI-041 the seller shipping page', () => {
       { item: 'shipping_rates', done: true },
       { item: 'pickup_address', done: true },
       { item: 'product_live', done: false },
+      { item: 'storefront_published', done: true },
     ])
     const page = await pageProps(browser, shippingPath(shop.slug))
     assert.isTrue((page.shipping as { configured: boolean }).configured)

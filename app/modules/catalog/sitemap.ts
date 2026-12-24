@@ -20,10 +20,10 @@ import { ObjectStorage } from '#modules/platform/ports/object_storage'
  * page answers (its category listed, its audience offered), every active
  * category whose ancestors are all active (`/c/{slug}`), and every product
  * the marketplace lists (the read model's rows of the stores that turned
- * "Show in marketplace" on, `STORES_SHOWN`, FR-SHOP-016). No entry carries `lastmod`: the nightly rebuild refreshes every
- * listing row, so its time would claim a daily change crawlers learn to
- * ignore. The shop pages wait for other vendors (08 §2.2), so no shop is
- * listed.
+ * "Show in marketplace" on, `STORES_SHOWN`, 01 FR-SHOP-016). No entry carries
+ * `lastmod`: the nightly rebuild refreshes every listing row, so its time would
+ * claim a daily change crawlers learn to ignore. No shop is listed until the
+ * stores have pages (12 §9, store part S3).
  *
  * The files go to the private bucket, which the web process may read (11
  * §3.6): `sitemaps/urls-{n}.xml`, at most 50,000 URLs each, then the index

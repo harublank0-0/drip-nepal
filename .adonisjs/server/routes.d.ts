@@ -29,6 +29,7 @@ export type ScannedRoutes = {
     'listAttributes': { paramsTuple?: []; params?: {} }
     'listProducts': { paramsTuple?: []; params?: {} }
     'getProduct': { paramsTuple: [ParamValue]; params: {'publicId': ParamValue} }
+    'getPublicShop': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'listAddresses': { paramsTuple?: []; params?: {} }
     'createAddress': { paramsTuple?: []; params?: {} }
     'updateAddress': { paramsTuple: [ParamValue]; params: {'addressId': ParamValue} }
@@ -64,6 +65,7 @@ export type ScannedRoutes = {
     'listMyShops': { paramsTuple?: []; params?: {} }
     'getSellerShop': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'updateShopProfile': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'updateStorefront': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'getShopShipping': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'replaceShopShipping': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'listShopProducts': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
@@ -216,6 +218,7 @@ export type ScannedRoutes = {
     'listAttributes': { paramsTuple?: []; params?: {} }
     'listProducts': { paramsTuple?: []; params?: {} }
     'getProduct': { paramsTuple: [ParamValue]; params: {'publicId': ParamValue} }
+    'getPublicShop': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'listAddresses': { paramsTuple?: []; params?: {} }
     'listMyOrders': { paramsTuple?: []; params?: {} }
     'getMyOrder': { paramsTuple: [ParamValue]; params: {'orderNumber': ParamValue} }
@@ -325,6 +328,7 @@ export type ScannedRoutes = {
     'listAttributes': { paramsTuple?: []; params?: {} }
     'listProducts': { paramsTuple?: []; params?: {} }
     'getProduct': { paramsTuple: [ParamValue]; params: {'publicId': ParamValue} }
+    'getPublicShop': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'listAddresses': { paramsTuple?: []; params?: {} }
     'listMyOrders': { paramsTuple?: []; params?: {} }
     'getMyOrder': { paramsTuple: [ParamValue]; params: {'orderNumber': ParamValue} }
@@ -514,6 +518,7 @@ export type ScannedRoutes = {
     'updateAddress': { paramsTuple: [ParamValue]; params: {'addressId': ParamValue} }
     'updateCartItem': { paramsTuple: [ParamValue]; params: {'cartItemId': ParamValue} }
     'updateShopProfile': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'updateStorefront': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'updateProduct': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'productId': ParamValue} }
     'updatePickupAddress': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'addressId': ParamValue} }
     'adminUpdateLogisticsBranch': { paramsTuple: [ParamValue]; params: {'branchId': ParamValue} }

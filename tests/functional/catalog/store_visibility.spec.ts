@@ -135,6 +135,8 @@ test.group('T-CAT-019 the marketplace and a store of its own', (group) => {
       assert.equal(page.status, 200)
       assert.equal(page.headers.get('x-robots-tag'), on ? null : 'noindex')
       assert.isNotNull(await chatProductOfShop(shop.id, product.publicId))
+      const cards = await chatProductCards([product.productId])
+      assert.isNotNull(cards.get(product.productId)?.listing)
     }
     // Discovery is read, never copied: the product and its listing row did not change.
     assert.deepEqual({ product: await productRow(), listing: await listingRow() }, before)

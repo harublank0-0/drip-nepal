@@ -15,6 +15,7 @@ import {
   hasDefaultPickupAddress,
   sellerShop,
   shopShippingState,
+  storefrontPublished,
 } from '#modules/shops/queries'
 import { pickupAddressPlaceJson } from '#transformers/seller/logistics_transformer'
 import { placeJson } from '#transformers/logistics/location_transformer'
@@ -52,7 +53,10 @@ export default class ShopController {
    *   `active`);
    * - `product_live`: the shop has a `published` product
    *   (`listShopProducts`: `shop.products.view`, the `products_view` gate;
-   *   R1-S part 2f-iii).
+   *   R1-S part 2f-iii);
+   * - `storefront_published`: the shop's own storefront is published (`getSellerShop`,
+   *   any member; 01 FR-SHOP-016). Until it is, customers see nothing of the shop, so
+   *   the page does not call it live.
    * The profile adds no item: every column the law or the publish gate
    * needs is NOT NULL and set when the shop is created (04a §6.1), so it
    * cannot be missing.
@@ -61,7 +65,12 @@ export default class ShopController {
     ctx.response.header('Cache-Control', 'private, no-store')
     assertShopGate(ctx.shop, 'member')
     const checklist: {
-      item: 'seller_agreement' | 'shipping_rates' | 'pickup_address' | 'product_live'
+      item:
+        | 'seller_agreement'
+        | 'shipping_rates'
+        | 'pickup_address'
+        | 'product_live'
+        | 'storefront_published'
       done: boolean
     }[] = [
       { item: 'seller_agreement', done: await acceptedCurrentAgreement(ctx.shop.id) },
@@ -76,6 +85,7 @@ export default class ShopController {
     ) {
       checklist.push({ item: 'product_live', done: await hasPublishedProduct(ctx.shop.id) })
     }
+    checklist.push({ item: 'storefront_published', done: await storefrontPublished(ctx.shop.id) })
     return ctx.inertia.render('seller/overview', { checklist })
   }
 

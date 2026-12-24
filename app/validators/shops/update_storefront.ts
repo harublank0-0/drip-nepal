@@ -1,7 +1,7 @@
 import vine from '@vinejs/vine'
 
 /*
- * `updateStorefront` (proposed, docs/06 §13.5; 01 FR-SHOP-016): whether the shop's
+ * `updateStorefront` (proposed, docs/06 §13.8; 01 FR-SHOP-016): whether the shop's
  * own storefront is published, and whether the marketplace lists it. Each may be left
  * out, which keeps it, and takes a JSON boolean only.
  */

@@ -1,11 +1,12 @@
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import { DomainError } from '#exceptions/domain_error'
-import { clientNetwork } from '#modules/platform/rate_limits'
+import { clientNetwork, rateLimiter, rateLimitKey } from '#modules/platform/rate_limits'
 import { updateStorefront } from '#modules/shops/actions/update_storefront'
 import { sellerShopJson } from '#transformers/seller/shop_transformer'
 import { testBrowser, type Browser } from '#tests/support/browser'
-import { configureShipping } from '#tests/support/storefront_products'
+import { insertLocation, insertPickupAddress } from '#tests/support/schema_rows'
+import { configureShipping, readyAsset } from '#tests/support/storefront_products'
 import { send, signIn } from '#tests/support/courier_http'
 import { forgetKeys, getJson, randomIPv4, type Guest } from '#tests/support/identity'
 import { queued, useJobBoss } from '#tests/support/jobs'
@@ -18,7 +19,7 @@ import {
 } from '#tests/support/shops'
 
 /*
- * A shop's own storefront (01 FR-SHOP-016, FR-SRCH-003; docs/06 §13.2, §13.5).
+ * A shop's own storefront (01 FR-SHOP-016, FR-SRCH-003; docs/06 §13.2, §13.8).
  *
  * - T-SHOP-024 `updateStorefront` ⟳: a new shop is a draft outside the marketplace;
  *   the owner publishes it, takes it back, and turns "Show in marketplace" on and off,
@@ -335,6 +336,67 @@ test.group('T-SHOP-025 getPublicShop', (group) => {
     assert.deepEqual(listed.body.data, response.body.data)
   })
 
+  test('T-SHOP-025 the logo and the cover once they are ready, and the district of the pickup address, never the address', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    await insertLocation()
+    const addressId = await insertPickupAddress(shop.shopId)
+    await db.from('shop_addresses').where('id', addressId).update({ is_default: true })
+    const logo = await readyAsset(shop.shopId, shop.ownerId, 320)
+    const banner = await readyAsset(shop.shopId, shop.ownerId, 1280)
+    await db.from('media_assets').where('id', logo).update({ kind: 'shop_logo' })
+    await db.from('media_assets').where('id', banner).update({ kind: 'shop_banner' })
+    await db
+      .from('shops')
+      .where('id', shop.shopId)
+      .update({ logo_media_id: logo, banner_media_id: banner })
+    const { status, body, text } = await publicShop(shop.slug)
+    assert.equal(status, 200, text)
+    assert.deepEqual(body.data.logo, {
+      srcset_keys: { '320': 'p/x/abcdef0123456789-320.webp' },
+    })
+    assert.deepEqual(body.data.banner, {
+      srcset_keys: { '1280': 'p/x/abcdef0123456789-1280.webp' },
+    })
+    assert.deepEqual(body.data.district, { code: '306', name: 'Kathmandu' })
+    assert.notInclude(text, 'originals/')
+    assert.notInclude(text, 'Ram Thapa')
+
+    // An image that is not ready, and an archived address, are none.
+    await db
+      .from('media_assets')
+      .where('id', logo)
+      .update({ status: 'rejected', rejection_reason: 'Not an image' })
+    await db
+      .from('shop_addresses')
+      .where('id', addressId)
+      .update({ is_default: false, archived_at: db.raw('now()') })
+    const later = await publicShop(shop.slug)
+    assert.isNull(later.body.data.logo)
+    assert.isNull(later.body.data.district)
+  })
+
+  test('T-SHOP-025 429 past catalog_ip, for one client network only [T-SEC-036]', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const caller = visitor()
+    const url = `/api/v1/shops/${shop.slug}`
+    await rateLimiter('catalog_ip').set(
+      rateLimitKey('catalog_ip', clientNetwork(caller.ip)),
+      119,
+      '1 minute'
+    )
+    const last = await getJson(caller, url)
+    assert.equal(last.status, 200, last.text)
+    const limited = await getJson(caller, url)
+    assert.equal(limited.status, 429, limited.text)
+    assert.equal(limited.body.code, 'RATE_LIMITED')
+    const other = await publicShop(shop.slug)
+    assert.equal(other.status, 200, other.text)
+  })
+
   test('T-SHOP-025 a retired slug answers with the current one [AC-FR-SHOP-012-2]', async ({
     assert,
   }) => {
@@ -348,6 +410,11 @@ test.group('T-SHOP-025 getPublicShop', (group) => {
     const response = await publicShop(old)
     assert.equal(response.status, 200, response.text)
     assert.equal(response.body.data.slug, shop.slug)
+    // Of a draft it says nothing, the current slug included.
+    await setStorefront(shop.shopId, { published: false, listed: true })
+    const draft = await publicShop(old)
+    assert.equal(draft.status, 404)
+    assert.notInclude(draft.text, shop.slug)
   })
 
   test('T-SHOP-025 a draft, a shop that is not active and an unknown slug are one 404 [AC-FR-SRCH-003-2]', async ({
@@ -358,7 +425,7 @@ test.group('T-SHOP-025 getPublicShop', (group) => {
     const draft = await createOwnerShop({}, { storefront: 'draft' })
     await setStorefront(draft.shopId, { published: false, listed: true })
     const slugs = [draft.slug, 'NOT_A_SLUG']
-    for (const status of ['suspended', 'closed'] as const) {
+    for (const status of ['pending_review', 'rejected', 'suspended', 'closed'] as const) {
       const shop = await createOwnerShop()
       await setShopStatus(shop.shopId, status)
       slugs.push(shop.slug)

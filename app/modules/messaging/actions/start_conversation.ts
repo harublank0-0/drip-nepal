@@ -29,7 +29,7 @@ import {
 import { customerShopOrderRef } from '#modules/orders/queries'
 import { currentLegalVersions } from '#modules/platform/legal_documents'
 import { withTx } from '#modules/platform/tx'
-import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
+import { shopIdBySlug, shopIsActive, storefrontPublished } from '#modules/shops/queries'
 
 /*
  * `startConversation` (docs/06 §13.8; 04a §14.4, §14.5, §14.6; 01 FR-SHOP-015, 02 J-21, J-22; chat
@@ -48,8 +48,10 @@ import { shopIdBySlug, shopIsActive } from '#modules/shops/queries'
  *    conversations with that shop (a `new_guest` has none). Found, it is the answer (`created`
  *    false), and nothing is written or sent, whatever has changed since the first call: the shop's
  *    status, the product's listing or the shop order (06 §13.8).
- * 3. The shop is `active`, else the same 404, as the storefront answers for a shop it does not
- *    show.
+ * 3. The shop is `active` and its storefront is published (01 FR-SHOP-016), else the same 404, as
+ *    `getPublicShop` answers, so a draft store cannot be told from an unknown slug. A start from
+ *    `order` needs no published storefront: the customer's open order goes on when the shop takes
+ *    its store back to a draft, and an order that is not theirs is the same 404 (step 4).
  * 4. The item, which must agree with the entry point (`product` with a product, `order` with a
  *    shop order, `cart` and `checkout` with none; a bug of the caller otherwise, since the
  *    controller refuses the others with 422). A product must be listed in that shop
@@ -320,6 +322,9 @@ export async function startConversation(
     if (retried) return { created: false, ...retried }
   }
   if (!(await shopIsActive(shopId))) throw new DomainError('NOT_FOUND')
+  if (command.entryPoint !== 'order' && !(await storefrontPublished(shopId))) {
+    throw new DomainError('NOT_FOUND')
+  }
   const item = await resolveItem(command, shopId)
 
   const photoIds = command.photoIds ?? []

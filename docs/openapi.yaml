@@ -8681,8 +8681,9 @@ paths:
         (3) `shop_slug`, a shop's current slug in any status, else 404 `NOT_FOUND`; (4) a retry: a
         `client_message_id` that the caller's conversation with that shop already holds answers
         200 with that first message and writes and sends nothing, whatever the shop's status, the
-        item or the photos are now; (5) for a new message, the shop `active`, else the same 404 as for an
-        unknown shop; (6) the item: a product listed in that shop (`product_listings`), else 422
+        item or the photos are now; (5) for a new message, the shop `active` and,
+        unless `entry_point` is `order`, its storefront published (01 FR-SHOP-016), else the same 404
+        as for an unknown shop; (6) the item: a product listed in that shop (`product_listings`), else 422
         `not_listed` on `item.product_public_id`, or a shop order of the caller's own order in
         that shop that the shop can see (07 §5.2 rule 0), for a guest of a guest order that this
         browser's session placed or tracked, else 404 with the body of an unknown number; (7)
