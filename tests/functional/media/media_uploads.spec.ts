@@ -475,23 +475,25 @@ test.group('T-MED-009 uploading a logo and a cover', (group) => {
       assert.deepEqual([read.body.data.kind, read.body.data.status], [kind, 'processing'])
     })
 
-  test('T-MED-009 the owner uploads one before approval, a manager does not, and a suspended shop is refused [T-SEC-031]', async ({
-    assert,
-  }) => {
-    const w = await world()
-    const manager = await signIn(await addMember(w.shop.shopId, 'manager'))
-    const body = image({ kind: 'shop_logo' })
-    await setShopStatus(w.shop.shopId, 'pending_review')
-    const early = await create(w, body)
-    assert.equal(early.status, 201, early.text)
-    const refused = await create(w, body, manager)
-    assert.equal(refused.status, 403, refused.text)
-    const product = await create(w, image())
-    assert.equal(product.status, 403, 'a product image still waits for approval')
-    await setShopStatus(w.shop.shopId, 'suspended', 'fulfill_existing')
-    const suspended = await create(w, body)
-    assert.equal(suspended.body.code, 'SHOP_NOT_ACTIVE')
-  })
+  test(
+    'T-MED-009 {kind}: the owner uploads one before approval, a manager does not, and a suspended shop is refused [T-SEC-031]'
+  )
+    .with([{ kind: 'shop_logo' }, { kind: 'shop_banner' }])
+    .run(async ({ assert }, { kind }) => {
+      const w = await world()
+      const manager = await signIn(await addMember(w.shop.shopId, 'manager'))
+      const body = image({ kind })
+      await setShopStatus(w.shop.shopId, 'pending_review')
+      const early = await create(w, body)
+      assert.equal(early.status, 201, early.text)
+      const refused = await create(w, body, manager)
+      assert.equal(refused.status, 403, refused.text)
+      const product = await create(w, image())
+      assert.equal(product.status, 403, 'a product image still waits for approval')
+      await setShopStatus(w.shop.shopId, 'suspended', 'fulfill_existing')
+      const suspended = await create(w, body)
+      assert.equal(suspended.body.code, 'SHOP_NOT_ACTIVE')
+    })
 })
 
 test.group('T-MED-007 getMediaUpload', (group) => {

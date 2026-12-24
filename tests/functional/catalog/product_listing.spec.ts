@@ -2,6 +2,7 @@ import { test } from '@japa/runner'
 import { randomUUID } from 'node:crypto'
 import db from '@adonisjs/lucid/services/db'
 import { rebuildListings } from '#modules/catalog/jobs/rebuild_listings'
+import { JOB_HANDLERS } from '#start/jobs'
 import { refreshListing } from '#modules/catalog/jobs/refresh_listing'
 import {
   create,
@@ -427,7 +428,11 @@ test.group('T-CAT-108 the row exists exactly when the product is visible', (grou
     for (const w of [mine, other]) {
       await db.from('shops').where('id', w.shop.shopId).update({ name: 'Himali Wear' })
     }
-    const counts = await rebuildListings('req-rename', mine.shop.shopId)
+    // As the worker runs it, so the job's payload names the one shop.
+    const counts = (await JOB_HANDLERS['catalog.refresh_shop_listings']!(
+      { shop_id: mine.shop.shopId, request_id: 'req-rename', causation_id: null },
+      { retryCount: 0, retryLimit: 5, requestId: 'req-rename' }
+    )) as Awaited<ReturnType<typeof rebuildListings>>
     assert.deepEqual([counts.listed, counts.failed], [1, 0])
     const [renamed, untouched] = [await listing(ours.productId), await listing(theirs.productId)]
     assert.equal(renamed.shop_name, 'Himali Wear')
