@@ -174,6 +174,8 @@ const textPairs: [string, string][] = [
   ['--foreground', '--success-subtle'],
   ['--foreground', '--warning-subtle'],
   ['--foreground', '--info-subtle'],
+  // A comment only the shop's team can read.
+  ['--foreground', '--note-subtle'],
 ]
 
 // A control's boundary, the focus indicator, the primary fill and a tone's
@@ -202,6 +204,8 @@ const nonTextPairs: [string, string][] = [
   ['--success', '--success-subtle'],
   ['--warning', '--warning-subtle'],
   ['--info', '--info-subtle'],
+  ['--note', '--note-subtle'],
+  ['--note', '--card'],
 ]
 
 for (const theme of Object.keys(themes) as Theme[]) {

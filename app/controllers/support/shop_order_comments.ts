@@ -1,9 +1,11 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import { DomainError } from '#exceptions/domain_error'
 import { commentedShopOrder, shopOrderComments, showsRecipient } from '#modules/orders/queries'
 import { shopMay } from '#modules/shops/permissions'
 import { shopRolesOf } from '#modules/shops/queries'
-import { listRequest, oneOf, type ListRequest } from '#controllers/support/cursor'
+import { cursorAfter, listRequest, oneOf, type ListRequest } from '#controllers/support/cursor'
 import { ORDER_COMMENT_AUDIENCES, type OrderCommentAudience } from '#shared/orders/order_comment'
+import { NEWEST_COMMENTS } from '#shared/ui/order_comments'
 import { shopOrderCommentJson } from '#transformers/seller/shop_order_comment_transformer'
 
 /*
@@ -57,4 +59,25 @@ export async function shopOrderCommentList(
       shared_with: shopOrder.sharedWith,
     },
   }
+}
+
+/*
+ * The newest comments of an order as its page's `comments` prop: `listShopOrderComments` without a
+ * filter, not read from the page's own address, with a cursor that operation takes for the earlier
+ * ones, which the member asks for.
+ */
+export async function newestShopOrderComments(ctx: HttpContext, number: string) {
+  const filters = { shop_order: number, audience: undefined }
+  const list = await shopOrderCommentList(ctx, number, {
+    list: {
+      limit: NEWEST_COMMENTS,
+      seek: null,
+      meta: (last) => ({
+        limit: NEWEST_COMMENTS,
+        next_cursor: cursorAfter({ sort: 'written_desc', filters }, last),
+      }),
+    },
+  })
+  if (!list) throw new DomainError('NOT_FOUND')
+  return { items: list.data, meta: list.meta }
 }

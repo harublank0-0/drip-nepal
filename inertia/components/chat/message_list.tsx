@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react'
+import { Fragment, useRef, type MouseEvent, type ReactNode } from 'react'
 import {
   clockTime,
   dayGroups,
@@ -11,6 +11,7 @@ import {
   type ChatMessage,
 } from '@shared/ui/chat_thread'
 import { hasText, writerLine } from '@shared/ui/thread_photos'
+import { useReadingPlace } from '~/hooks/use_reading_place'
 import { t } from '~/lib/chat_text'
 import { PENDING_BUTTON } from '~/lib/forms'
 import { cn } from '~/lib/utils'
@@ -26,7 +27,7 @@ import { MessagePhotos } from '~/components/chat/message_photos'
  *
  * - Oldest first, the newest at the bottom and in view when it opens. A new message scrolls into
  *   view when the reader was already at the bottom or wrote it, and never pulls someone who
- *   scrolled up back down; "Show earlier messages" keeps the reader's place.
+ *   scrolled up back down; "Show earlier messages" keeps the reader's place (`useReadingPlace`).
  * - The reader's own messages are on the right in ink with the page's colour as text
  *   (`-foreground` fill, `-background` text), the other side's on the left on `-muted` (§5.2).
  *   Side and colour are not the only signal (WCAG 1.3.1): each message starts with a visually
@@ -48,8 +49,6 @@ import { MessagePhotos } from '~/components/chat/message_photos'
  * - The region is a `role="log"` (read out politely, §7.4). It scrolls, so it takes the keyboard
  *   focus a scrolling region needs (§6.3).
  */
-const NEAR_BOTTOM_PX = 96
-
 export function MessageList({
   messages,
   viewer,
@@ -76,36 +75,14 @@ export function MessageList({
   // What sits after the messages inside the region (the window's "Asking about").
   children?: ReactNode
 }) {
-  const region = useRef<HTMLDivElement>(null)
-  const place = useRef<{
-    oldest: string | undefined
-    newest: string | undefined
-    height: number
-    stuck: boolean
-  }>({ oldest: undefined, newest: undefined, height: 0, stuck: true })
   // The text bubbles by message, which a closed full view gives the focus to when no photo is left to take it.
   const texts = useRef(new Map<string, HTMLElement>())
 
-  // Keeps the reader's place: opening shows the newest, and a read that adds messages does not move the view.
-  useLayoutEffect(() => {
-    const node = region.current
-    if (node === null) return
-    const before = place.current
-    const first = messages[0]
-    const last = messages[messages.length - 1]
-    if (before.newest === undefined) {
-      if (last !== undefined) node.scrollTop = node.scrollHeight
-    } else if (first?.id !== before.oldest && last?.id === before.newest) {
-      node.scrollTop += node.scrollHeight - before.height
-    } else if (last?.id !== before.newest && (before.stuck || last?.side === viewer)) {
-      node.scrollTop = node.scrollHeight
-    }
-    place.current = {
-      oldest: first?.id,
-      newest: last?.id,
-      height: node.scrollHeight,
-      stuck: before.stuck,
-    }
+  const last = messages[messages.length - 1]
+  const { region, onScroll } = useReadingPlace({
+    oldest: messages[0]?.id,
+    newest: last?.id,
+    mine: last?.side === viewer,
   })
 
   const groups = dayGroups(messages)
@@ -124,11 +101,7 @@ export function MessageList({
       aria-label={label}
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region is keyboard-focusable (docs/08 §6.3)
       tabIndex={0}
-      onScroll={(event) => {
-        const node = event.currentTarget
-        place.current.stuck =
-          node.scrollHeight - node.scrollTop - node.clientHeight < NEAR_BOTTOM_PX
-      }}
+      onScroll={onScroll}
       className="focus-visible:outline-ring min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 focus-visible:outline-2 focus-visible:-outline-offset-2"
     >
       {earlier ? (

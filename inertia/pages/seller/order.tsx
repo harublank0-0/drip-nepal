@@ -6,6 +6,7 @@ import { t } from '~/lib/i18n'
 import { focusPageHeading } from '~/lib/page_heading'
 import { can } from '~/lib/permissions'
 import { ShopOrderView, type SellerShopOrder } from '~/components/seller/shop_order_view'
+import type { OrderCommentsProp } from '~/components/seller/order_comments'
 import type { OrderOutcome } from '~/components/seller/shop_order_actions'
 import type { CourierOutcome } from '~/components/seller/courier_shipment_actions'
 import type { FulfillmentOutcome } from '~/components/seller/fulfillment_actions'
@@ -14,8 +15,8 @@ import type { CourierSettingsView } from '@shared/ui/shop_order_actions'
 /*
  * `/seller/{shopSlug}/orders/{shopOrderNumber}` (docs/08 §2.5 `seller/order`; 02
  * J-12 steps 3 to 5, AC-J12-02; 07 §5.2; R1-S parts 6a and 6b-i): one of the shop's
- * orders, rendered in the browser in the seller layout. `order` is the controller's
- * one prop, what `getShopOrder` answers (app/controllers/seller/orders/
+ * orders, rendered in the browser in the seller layout. `order` is what `getShopOrder`
+ * answers and `comments` the newest of `listShopOrderComments` (app/controllers/seller/orders/
  * orders_controller.ts). Whether the masked recipient's note names the role or the
  * window is the `current_shop` permission (`shop.customer_contact.view`); the server
  * alone decides what is sent.
@@ -29,7 +30,11 @@ import type { CourierSettingsView } from '@shared/ui/shop_order_actions'
  * `ShopOrderView` does the work.
  */
 // `courier_settings` only for a member who may book (`shop.orders.process`, R1-S part 6c-ii).
-type Props = InertiaProps<{ order: SellerShopOrder; courier_settings?: CourierSettingsView }>
+type Props = InertiaProps<{
+  order: SellerShopOrder
+  comments: OrderCommentsProp
+  courier_settings?: CourierSettingsView
+}>
 
 const DONE_MESSAGE: Record<
   OrderOutcome | CourierOutcome | FulfillmentOutcome,
@@ -58,6 +63,7 @@ const DONE_MESSAGE: Record<
 
 export default function SellerOrder({
   order,
+  comments,
   courier_settings: courierSettings,
   current_shop: current,
 }: Props) {
@@ -75,6 +81,7 @@ export default function SellerOrder({
       <Head title={t('seller.order.page_title', { number: order.number, name: current.name })} />
       <ShopOrderView
         order={order}
+        comments={comments}
         shopSlug={current.slug}
         roleMasked={!can(current, 'shop.customer_contact.view')}
         canProcess={
