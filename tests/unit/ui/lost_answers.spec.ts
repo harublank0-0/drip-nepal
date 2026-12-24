@@ -172,6 +172,11 @@ test.group('What a page does when an answer is lost', () => {
       form,
       'onSuccess: () => setAnswered((current) => (current === now ? null : current))'
     )
+    // Reads run side by side: the older one is stopped, or it could land last and win.
+    assert.match(
+      form,
+      /reading\.current\?\.cancel\(\) router\.reload\(\{ onCancelToken: \(token\) => \{ reading\.current = token \}/
+    )
   })
 
   test('T-UI-042 the archive dialog keeps the words it opened with while it closes', ({

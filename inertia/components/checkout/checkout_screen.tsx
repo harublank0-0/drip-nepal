@@ -576,7 +576,7 @@ export function CheckoutScreen({
       setDeliveryFailure({ problem: null, offline: false, edited: true })
       return { kind: 'stopped' }
     }
-    // The last press's reason, so that it never stands beside this one's field errors.
+    // The last press's reason, so that it does not stand beside the server's answer to this one.
     if (mode === 'continue') setDeliveryFailure(null)
     const outcome = await quoteMutation.run(
       guarded(() => client.request('quoteCheckout', { body, timeout: 30_000 }))
