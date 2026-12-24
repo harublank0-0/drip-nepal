@@ -171,18 +171,22 @@ export function placeErrors(
 }
 
 /*
- * The gallery after a save: the images as saved, then the images that
- * turned ready while the save ran, which it did not send, still unsaved.
+ * The gallery after a save of `sent`: the images as saved, then the images
+ * that turned ready while the save ran, which it did not send, still
+ * unsaved. When an image that was sent has been changed, moved or removed
+ * meanwhile, or a new one put before it, the gallery stays as the seller left
+ * it, still to be saved (T-UI-086).
  */
 export function afterSave(
   saved: Pick<SellerProduct, 'media'>,
   current: readonly GalleryItem[],
-  sentIds: ReadonlySet<string>
+  sent: readonly GalleryItem[]
 ): GalleryItem[] {
+  const first = current.slice(0, sent.length)
+  if (JSON.stringify(galleryBody(first)) !== JSON.stringify(galleryBody(sent))) {
+    return [...current]
+  }
   const kept = galleryFrom(saved)
   const keptIds = new Set(kept.map((item) => item.assetId))
-  return [
-    ...kept,
-    ...current.filter((item) => !sentIds.has(item.assetId) && !keptIds.has(item.assetId)),
-  ]
+  return [...kept, ...current.slice(sent.length).filter((item) => !keptIds.has(item.assetId))]
 }

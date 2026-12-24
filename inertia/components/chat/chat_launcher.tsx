@@ -10,11 +10,11 @@ import {
 } from 'react'
 import { router } from '@inertiajs/react'
 import { MessageCircleIcon } from 'lucide-react'
+import { toast } from 'sonner'
 import type { BackHold } from '@shared/ui/back_guard'
 import type { ChatEntry } from '@shared/ui/chat_thread'
 import { createChatReads, createOpenOnce } from '@shared/ui/chat_reads'
 import type { Held } from '@shared/ui/guest_chat'
-import { announce } from '~/lib/announce'
 import { backGuard } from '~/lib/back_guard'
 import { t } from '~/lib/i18n'
 import { readChat } from '~/lib/read_chat'
@@ -228,7 +228,9 @@ export function ChatLauncher({
       },
       () => {
         setLoading(false)
-        announce(t('common.chat.open_failed'), 'assertive')
+        // A toast, which is seen and announced: the icon and the row have no room for a line
+        // beside them (docs/08 §8.4).
+        toast.error(t('common.chat.open_failed'))
       }
     )
   }

@@ -469,6 +469,34 @@ test.group('T-CHK-014 the signed-in placement', (group) => {
     )
   })
 
+  test("T-CHK-014 the order keeps the shop's return terms and each product's warranty as they were when it was placed", async ({
+    assert,
+  }) => {
+    const s = await scenario()
+    const terms = 'Return within 7 days.\nTags on, not washed.'
+    const warranty = 'Stitching: 30 days'
+    await db.from('shops').where('id', s.w.shop.shopId).update({ return_policy_text: terms })
+    await db.from('products').where('id', s.made.productId).update({ warranty_text: warranty })
+
+    const response = await place(s.client, placeBody(s.addressId, TOTAL, s.cart.version))
+    assert.equal(response.status, 201, response.text)
+    const order = await orderByNumber(response.body.data.number)
+    const kept = async () => {
+      const shopOrders = await db.from('shop_orders').where('order_id', order.id)
+      const items = await db.from('order_items').where('order_id', order.id)
+      return {
+        returns: shopOrders.map((row) => row.return_policy_snapshot),
+        warranties: items.map((row) => row.warranty_snapshot),
+      }
+    }
+    assert.deepEqual(await kept(), { returns: [terms], warranties: [warranty, warranty] })
+
+    // What the shop writes later is for later orders.
+    await db.from('shops').where('id', s.w.shop.shopId).update({ return_policy_text: 'No returns' })
+    await db.from('products').where('id', s.made.productId).update({ warranty_text: 'No warranty' })
+    assert.deepEqual(await kept(), { returns: [terms], warranties: [warranty, warranty] })
+  })
+
   test("T-CHK-014 the order's address is a snapshot: every encrypted member decrypts with the AAD of the order, the places are named, and the recipient phone's blind index is on the order", async ({
     assert,
   }) => {
@@ -1392,14 +1420,23 @@ test.group('T-CHK-007 the COD limits at placement', (group) => {
     assert.equal(placed.status, 201, placed.text)
   })
 
-  test('T-CHK-007 three open COD orders on the account are 422, and one that is no longer open frees the place', async ({
+  test('T-CHK-007 three open COD orders on the account are 422, and one that is delivered frees the place', async ({
     assert,
   }) => {
     const s = await scenario()
     const ids: string[] = []
     for (let n = 0; n < 3; n++) {
       const inserted = await insertOrder({ customer_user_id: s.user.id })
-      ids.push(inserted.id)
+      const [shopOrder] = await db
+        .table('shop_orders')
+        .insert(
+          shopOrderValues(inserted.id, s.w.shop.shopId, `${inserted.number}-1`, {
+            status: 'accepted',
+            accepted_at: db.raw('now()'),
+          })
+        )
+        .returning('id')
+      ids.push(shopOrder.id)
     }
     const body = placeBody(s.addressId, TOTAL, s.cart.version)
     const refused = await place(s.client, body)
@@ -1412,7 +1449,16 @@ test.group('T-CHK-007 the COD limits at placement', (group) => {
     assert.lengthOf(await db.from('inventory_reservations').where('variant_id', s.bm), 0)
     assert.deepEqual(await cartOfUser(s.user.id), s.cart)
 
-    await db.from('orders').where('id', ids[0]).update({ status: 'completed' })
+    await db.table('shipments').insert({
+      shop_order_id: ids[0],
+      shop_id: s.w.shop.shopId,
+      status: 'delivered',
+      courier_name: 'Own delivery',
+      attempt_count: 1,
+      shipped_at: db.raw(`now() - interval '1 day'`),
+      delivered_at: db.raw('now()'),
+      return_window_ends_at: db.raw(`now() + interval '7 days'`),
+    })
     const placed = await place(s.client, body)
     assert.equal(placed.status, 201, placed.text)
   })

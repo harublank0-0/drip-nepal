@@ -21,6 +21,7 @@ export type EnvPolicyValues = {
   LOG_LEVEL: string
   APP_URL: string
   APP_RELEASE?: string
+  TRUSTED_PROXY_CIDRS?: string
   SESSION_DRIVER: string
   DB_DATABASE: string
   DB_MIGRATOR_USER?: string
@@ -204,6 +205,10 @@ export function environmentPolicyViolations(values: EnvPolicyValues): string[] {
     }
     if (!values.APP_RELEASE) {
       violations.push('APP_RELEASE must be set in staging and production')
+    }
+    // Without them every visitor has the proxy's address, and the limits per network are the site's.
+    if (!(values.TRUSTED_PROXY_CIDRS ?? '').split(',').some((cidr) => cidr.trim())) {
+      violations.push('TRUSTED_PROXY_CIDRS is required in staging and production (docs/11 §3.4)')
     }
     // Every key does one job; a shared key would tie their exposures together (docs/07 §5.5).
     const seen = new Map<string, string>()

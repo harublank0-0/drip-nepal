@@ -61,7 +61,7 @@ export default function SellerLayout({ children }: { children: ReactNode }) {
               {props.user && (
                 <>
                   <span className="text-muted-foreground ms-auto truncate text-sm max-sm:hidden">
-                    {t('seller.layout.signed_in_as', { email: props.user.email })}
+                    {t('seller.layout.signed_in_as', { email: props.user.email ?? '' })}
                   </span>
                   {/* The email is hidden below `sm`, so the theme menu takes the push to the end there. */}
                   <ThemeMenu className="ms-auto shrink-0 sm:ms-0" />

@@ -93,6 +93,19 @@ export function adjustBody(values: AdjustValues) {
   }
 }
 
+// What an adjustment's key stands for: the change, and the number the seller had before them.
+export type AdjustIntent = { variant: string; seen: number; body: ReturnType<typeof adjustBody> }
+
+// Whether the page has read another number since `held`, an `AdjustIntent` as its key holds it.
+export function adjustmentRead(
+  held: string,
+  onHandOf: (variantId: string) => number | undefined
+): boolean {
+  const { variant, seen } = JSON.parse(held) as AdjustIntent
+  const now = onHandOf(variant)
+  return now !== undefined && now !== seen
+}
+
 type ProblemLike = { code: string; errors?: ({ code: string } & Record<string, unknown>)[] }
 
 /*

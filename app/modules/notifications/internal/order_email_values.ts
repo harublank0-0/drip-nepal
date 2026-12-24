@@ -7,6 +7,7 @@ import {
   signOrderLink,
   type CodOutcome,
   type OrderEmail,
+  type ParcelNotice,
   type OrderEmailLine,
   type ShipmentEventEmail,
   type ShopOrderCustomerEmail,
@@ -16,6 +17,7 @@ import type { ShopContact } from '#modules/shops/queries'
 import type { EmailValues } from '#modules/notifications/internal/render_email'
 import { formatDateTime } from '#shared/format/date'
 import { formatNPR } from '#shared/format/money'
+import { bookingFailureLine } from '#shared/ui/courier_booking_failure'
 
 /*
  * The values of the order emails (01 AC-FR-NOT-002-1, AC-FR-NOT-002-2,
@@ -91,10 +93,16 @@ export function customerOrderValues(order: OrderEmail): EmailValues {
   return values
 }
 
+// The order's page in the shop's seller area, which every order email to a shop links.
+function sellerOrderLink(shopOrder: { number: string }, shop: ShopContact) {
+  const path = `/seller/${encodeURIComponent(shop.slug)}/orders/${encodeURIComponent(shopOrder.number)}`
+  return new URL(path, appUrl).toString()
+}
+
 /*
  * `shop_order.placed.shop`: one shop order for its shop. Values: `number` (the
  * shop order's), `shopName`, `lines`, `total` (what the courier collects),
- * `link` (the shop's seller area; its order pages come with launch part 6) and,
+ * `link` (the order's page in the seller area, where the shop accepts it) and,
  * when the order's snapshot has it, `district`.
  */
 export function shopOrderValues(shopOrder: ShopOrderEmail, shop: ShopContact): EmailValues {
@@ -103,10 +111,26 @@ export function shopOrderValues(shopOrder: ShopOrderEmail, shop: ShopContact): E
     shopName: shopOrder.shopName,
     lines: shopOrder.lines.map(lineValues),
     total: formatNPR(shopOrder.totalMinor),
-    link: new URL(`/seller/${encodeURIComponent(shop.slug)}`, appUrl).toString(),
+    link: sellerOrderLink(shopOrder, shop),
   }
   if (shopOrder.districtName) values.district = shopOrder.districtName
   return values
+}
+
+/*
+ * `shop_order.booking_failed.shop` and `shop_order.parcel_returned.shop`: `number`, `shopName`,
+ * `link` (the order's page) and `reason`, the courier's refusal as the seller's order page words
+ * it (`bookingFailureLine`), which the second does not print. Nothing about the customer (07 §5.2).
+ */
+export function parcelNoticeValues(
+  shopOrder: ShopOrderEmail,
+  shop: ShopContact,
+  parcel: ParcelNotice
+): EmailValues {
+  return {
+    ...shopCancelledValues(shopOrder, shop),
+    reason: bookingFailureLine(parcel.failureCode),
+  }
 }
 
 /*
@@ -117,11 +141,10 @@ export function shopOrderValues(shopOrder: ShopOrderEmail, shop: ShopContact): E
  */
 // The shop's notice of a cancellation by the customer: no customer contact data (07 §5.2).
 export function shopCancelledValues(shopOrder: ShopOrderEmail, shop: ShopContact): EmailValues {
-  const path = `/seller/${encodeURIComponent(shop.slug)}/orders/${encodeURIComponent(shopOrder.number)}`
   return {
     number: shopOrder.number,
     shopName: shopOrder.shopName,
-    link: new URL(path, appUrl).toString(),
+    link: sellerOrderLink(shopOrder, shop),
   }
 }
 

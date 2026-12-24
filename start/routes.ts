@@ -10,6 +10,7 @@
 import router from '@adonisjs/core/services/router'
 import app from '@adonisjs/core/services/app'
 import { CHAT_PHOTO_SIZES } from '#modules/media/queries'
+import { ORDER_NUMBER_PATTERN, SHOP_ORDER_NUMBER_PATTERN } from '#shared/constants/orders'
 
 /*
  * Route parameters that are database ids must look like a UUID, or the
@@ -36,10 +37,17 @@ router.where('photoId', uuid)
 // the media module reads its keys by.
 router.where('size', { match: new RegExp(`^(?:${CHAT_PHOTO_SIZES.join('|')})$`) })
 
-// Order and shop-order numbers match in any case (06 §3); stored numbers are upper case.
-const upperCase = { cast: (value: string) => value.toUpperCase() }
-router.where('orderNumber', upperCase)
-router.where('shopOrderNumber', upperCase)
+// Order and shop-order numbers match in any case (06 §3); stored numbers are upper case. A value not
+// shaped like one becomes the empty string, which no order has: it gets the 404 of an unknown number,
+// and a NUL never reaches PostgreSQL, whose refusal would be a 500.
+const numberOf = (pattern: RegExp) => ({
+  cast: (value: string) => {
+    const number = value.toUpperCase()
+    return pattern.test(number) ? number : ''
+  },
+})
+router.where('orderNumber', numberOf(ORDER_NUMBER_PATTERN))
+router.where('shopOrderNumber', numberOf(SHOP_ORDER_NUMBER_PATTERN))
 
 // The JSON operations (docs/06 §13) and webhooks (§12).
 await import('#start/routes/api_v1/auth')

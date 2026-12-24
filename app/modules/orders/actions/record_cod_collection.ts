@@ -1,4 +1,5 @@
 import { DomainError } from '#exceptions/domain_error'
+import { formatNPR } from '#shared/format/money'
 import { recordAudit } from '#modules/audit/actions/record_audit'
 import type { Actor } from '#modules/platform/actor'
 import { idempotentTx, type IdempotencyScope } from '#modules/platform/idempotency'
@@ -236,7 +237,7 @@ function amountMismatch(due: number) {
       {
         field: 'amount_minor',
         code: 'amount_mismatch',
-        message: `Record the whole amount due, ${due} paisa. A part payment is handled by DripNepal.`,
+        message: `Record the whole amount due, ${formatNPR(due)}. A part payment is handled by DripNepal.`,
       },
     ],
   })

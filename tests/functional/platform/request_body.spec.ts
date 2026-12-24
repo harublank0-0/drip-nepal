@@ -22,7 +22,10 @@ import {
  *   method, one that takes no body included, 422 `VALIDATION_FAILED`
  *   (`malformed_json`) until 06 adopts the proposed 400 code, before the session.
  *   The two webhook receivers are exempt from the array check only (06 §3.5,
- *   notes 88 and 99).
+ *   notes 88 and 99). A NUL or half of a surrogate pair anywhere in the body's
+ *   text is refused on the same operations, 422 `VALIDATION_FAILED`
+ *   (`invalid_character`) naming each field (06 §3.5): PostgreSQL stores no NUL,
+ *   and neither of them in `jsonb`, so it was a 500.
  *
  * The routes below exist only in this test run.
  */
@@ -384,5 +387,96 @@ test.group('T-SEC-003 a JSON body is an object on every /api/v1 operation', () =
       '[]'
     )
     assert.isFalse(answer.body.includes('malformed_json'), answer.body)
+  })
+})
+
+test.group('T-SEC-003 no text in a body holds a character PostgreSQL cannot store', () => {
+  const items = (answer: Answer) =>
+    JSON.parse(answer.body).errors.map((item: { field: unknown; code: string }) => [
+      item.field,
+      item.code,
+    ])
+  const post = (body: string, contentType = 'application/json') =>
+    send(
+      'POST',
+      '/api/v1/__test__/body-echo',
+      { 'Content-Type': contentType, 'Accept': 'application/json' },
+      body
+    )
+
+  test('T-SEC-003 every operation answers 422 invalid_character to a NUL and writes no session', async ({
+    assert,
+  }) => {
+    const operations = bodyOperations().filter(
+      (operation) => !RAW_BODY_OPERATIONS.has(operation.name ?? '')
+    )
+    assert.isAbove(operations.length, 40)
+    const before = await sessionCount()
+
+    for (const { method, path } of operations) {
+      const answer = await send(
+        method,
+        path,
+        { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        JSON.stringify({ note: 'a\u0000b' })
+      )
+      assert.equal(answer.status, 422, `${method} ${path}`)
+      assert.equal(JSON.parse(answer.body).code, 'VALIDATION_FAILED', `${method} ${path}`)
+      assert.deepEqual(items(answer), [['note', 'invalid_character']], `${method} ${path}`)
+    }
+    assert.equal(await sessionCount(), before)
+  })
+
+  test('T-SEC-003 each such field is named by its path, nested ones and names included', async ({
+    assert,
+  }) => {
+    const answer = await post(
+      JSON.stringify({
+        'title': '\u0000',
+        'variants': [{ sku: 'ok' }, { sku: 'b\u0000' }],
+        'address': { area_tole: 'Thamel\u0000' },
+        'a\u0000b': 1,
+        'half': 'half an emoji \ud83d',
+        'fine': 'tab\tand\nnew line, a whole \ud83d\ude00',
+      })
+    )
+    assert.equal(answer.status, 422)
+    assert.sameDeepMembers(items(answer), [
+      ['title', 'invalid_character'],
+      ['variants.1.sku', 'invalid_character'],
+      ['address.area_tole', 'invalid_character'],
+      ['half', 'invalid_character'],
+      [null, 'invalid_character'],
+    ])
+    assert.isFalse(answer.body.includes('\\u0000'), 'the answer repeats a NUL')
+  })
+
+  test('T-SEC-003 a form body is read the same way', async ({ assert }) => {
+    const answer = await post('note=a%00b', 'application/x-www-form-urlencoded')
+    assert.equal(answer.status, 422)
+    assert.deepEqual(items(answer), [['note', 'invalid_character']])
+  })
+
+  test('T-SEC-003 a body nested too deep to parse is 422 malformed_json, not a 500', async ({
+    assert,
+  }) => {
+    const nested = (depth: number, text: string) =>
+      `{"a":${'['.repeat(depth)}"${text}"${']'.repeat(depth)}}`
+    const tooDeep = await post(nested(100_000, 'x'))
+    assert.equal(tooDeep.status, 422)
+    assert.deepEqual(items(tooDeep), [[null, 'malformed_json']])
+    // One that parses is searched for a NUL, and a path too long to name is null.
+    const deep = await post(nested(500, '\\u0000'))
+    assert.equal(deep.status, 422)
+    assert.deepEqual(items(deep), [[null, 'invalid_character']])
+  })
+
+  test('T-SEC-003 control characters that text may hold, and an escaped backslash, pass', async ({
+    assert,
+  }) => {
+    for (const body of [{ note: 'a\tb\nc \ud83d\ude00' }, { note: '\\u0000' }]) {
+      const answer = await post(JSON.stringify(body))
+      assert.equal(answer.status, 403, JSON.stringify(body))
+    }
   })
 })

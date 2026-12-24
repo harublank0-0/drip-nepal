@@ -22,6 +22,7 @@ import {
   type RateInput,
   type ShopShipping,
 } from '@shared/ui/shop_shipping'
+import { restartAfterSave, typedSince } from '@shared/ui/typed_since'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
@@ -96,6 +97,8 @@ type RateMember = keyof RateValues
 const RATE_MEMBERS: RateMember[] = ['fee', 'min_days', 'max_days']
 const DISTRICTS_ID = 'shipping-districts'
 const COVERAGE_LEGEND_ID = 'shipping-coverage-legend'
+// Kept with each other when one was typed during a save (`restartAfterSave`).
+const TOGETHER: (keyof Values)[][] = [['all_districts', 'districts']]
 const RATE_LIMIT_ID = 'shipping-rate-limit'
 const { estimateDays, feeMinor } = SHIPPING_LIMITS
 
@@ -213,16 +216,25 @@ export function ShopShippingForm({
   }
 
   // Restarts the form from `next`, then reads the props again; newer props win.
-  function restartFrom(formApi: { reset: (values: Values) => void }, next: ShopShipping) {
+  function restartFrom(
+    formApi: { state: { values: Values }; reset: (values: Values) => void },
+    next: ShopShipping,
+    // The values a save sent: what was typed since stays. Without them the form is `next` alone.
+    sent?: Values
+  ) {
     setLatest(next)
     setConflict(null)
-    formApi.reset(valuesFrom(next, areas))
+    const saved = valuesFrom(next, areas)
+    if (sent) restartAfterSave(formApi, sent, saved, TOGETHER)
+    else formApi.reset(saved)
     setReloading(true)
     router.reload({
       only: ['shipping'],
       onSuccess: (page) => {
         const fresh = page.props.shipping as ShopShipping
-        if (fresh.version !== next.version) formApi.reset(valuesFrom(fresh, areas))
+        if (fresh.version !== next.version) {
+          restartAfterSave(formApi, saved, valuesFrom(fresh, areas), TOGETHER)
+        }
       },
       onFinish: () => setReloading(false),
     })
@@ -262,7 +274,7 @@ export function ShopShippingForm({
       if (!outcome) return
       if (outcome.ok) {
         setDone('saved')
-        restartFrom(formApi, outcome.data.data)
+        restartFrom(formApi, outcome.data.data, value)
         return
       }
       if ('offline' in outcome) {
@@ -281,14 +293,16 @@ export function ShopShippingForm({
         /*
          * The sets the user changed keep their values; a set the user left alone shows the
          * values saved now, so the next "Keep my changes" checks the kept set against them (a
-         * rate the other save removed and the kept coverage needs surfaces as a field error).
+         * rate the other save removed and the kept coverage needs surfaces as a field error). A
+         * set changed since the request left is the user's too (T-UI-086).
          */
         const fresh = valuesFrom(current, areas)
-        if (!body.coverage) {
+        const since = typedSince(value, formApi.state.values, TOGETHER)
+        if (!body.coverage && !since.includes('districts')) {
           formApi.setFieldValue('all_districts', fresh.all_districts)
           formApi.setFieldValue('districts', fresh.districts)
         }
-        if (!body.rates) formApi.setFieldValue('rates', fresh.rates)
+        if (!body.rates && !since.includes('rates')) formApi.setFieldValue('rates', fresh.rates)
         setConflict(current)
         return
       }

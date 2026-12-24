@@ -1,10 +1,11 @@
 import type { Logger } from '@adonisjs/core/logger'
 import { setTimeout as sleep } from 'node:timers/promises'
-import app from '@adonisjs/core/services/app'
 import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
+import { runtime } from '#config/runtime'
 import { ProviderCallInsideTransaction } from '#exceptions/programming_errors'
 import { insideTransaction } from '#modules/platform/tx'
+import { environmentServes } from '#modules/logistics/domain/logistics_environment'
 import { courierAccountFrom } from '#modules/logistics/providers/courier_accounts'
 import { courierProvider } from '#modules/logistics/providers/registry'
 import { openPin } from '#modules/platform/crypto/location_pin_field'
@@ -276,7 +277,7 @@ async function planQuote(shopId: string, place: DeliveryPlace): Promise<QuotePla
     .select('is_active')
     .first()
   if (!providerRow?.is_active) return skip('provider_retired')
-  if (app.inProduction && account.environment !== 'production') return skip('sandbox_account')
+  if (!environmentServes(account.environment, runtime.appEnv)) return skip('sandbox_account')
   const provider = courierProvider(account.provider_code)
   if (!provider?.capabilities.rates) return skip('no_rate_capability')
 

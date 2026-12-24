@@ -5,6 +5,7 @@ import type {
   OrderHead,
 } from '#modules/orders/queries'
 import { money } from '#transformers/catalog/storefront_transformer'
+import { cashStillDue, shipmentStageOf, stillArriving } from '#shared/ui/order_tracking'
 
 /*
  * The order-complete page's `order` prop (docs/08 §2.2 `storefront/checkout_complete`;
@@ -19,14 +20,16 @@ import { money } from '#transformers/catalog/storefront_transformer'
  * order the shop rejected or that was cancelled (`cancelled`). `confirm_by` is
  * the shop's deadline only while the shop has not answered and the deadline is
  * still ahead, so a page reopened later never shows a promise that has passed;
- * the server decides it, so the server's markup and the browser's agree. A
- * `completed` package still shows its cash and estimate: no package reaches it
- * before the seller's order handling (R1-S part 6), and the customer's order
- * pages of part 5 say what happened to it.
+ * the server decides it, so the server's markup and the browser's agree. The
+ * page can be opened again for as long as the order exists, so it asks for the
+ * cash only while it is still to pay (`cashStillDue`) and gives the delivery
+ * estimate only while the parcel may still come (`arriving`), as the tracking
+ * page does.
  *
  * `orderHeadJson` and `confirmationShopOrderJson` are the parts the tracking page
  * shares (`trackedOrderJson`, R1-S part 5a), so its shop orders follow the same
- * `cancelled`, `cod_amount` and `confirm_by` rules.
+ * `cancelled` and `confirm_by` rules; it asks for the cash only while it is still
+ * to pay.
  */
 const ENDED: ReadonlySet<string> = new Set(['cancelled', 'rejected'])
 
@@ -41,6 +44,10 @@ export function orderHeadJson(order: OrderHead) {
     has_email: order.hasEmail,
   }
 }
+
+// The shop's deadline, while it has not answered and the time is ahead.
+export const confirmByJson = (status: string, dueAt: Date | null, now: Date) =>
+  status === 'awaiting_acceptance' && dueAt !== null && dueAt > now ? dueAt.toISOString() : null
 
 // One shop order: its snapshots and lines, and what is due and by when.
 export function confirmationShopOrderJson(
@@ -68,20 +75,21 @@ export function confirmationShopOrderJson(
         : null,
     est_min_days: shopOrder.estMinDays,
     est_max_days: shopOrder.estMaxDays,
-    confirm_by:
-      shopOrder.status === 'awaiting_acceptance' &&
-      shopOrder.acceptanceDueAt !== null &&
-      shopOrder.acceptanceDueAt > now
-        ? shopOrder.acceptanceDueAt.toISOString()
-        : null,
+    confirm_by: confirmByJson(shopOrder.status, shopOrder.acceptanceDueAt, now),
   }
 }
 
 export function orderConfirmationJson(order: OrderConfirmation, now: Date = new Date()) {
   return {
     ...orderHeadJson(order),
-    shop_orders: order.shopOrders.map((shopOrder) =>
-      confirmationShopOrderJson(order.paymentMethod, shopOrder, now)
-    ),
+    shop_orders: order.shopOrders.map((shopOrder) => {
+      const stage = shopOrder.shipmentStatus ? shipmentStageOf(shopOrder.shipmentStatus) : null
+      const shared = confirmationShopOrderJson(order.paymentMethod, shopOrder, now)
+      return {
+        ...shared,
+        cod_amount: cashStillDue(shopOrder.codStatus, stage) ? shared.cod_amount : null,
+        arriving: stillArriving(stage),
+      }
+    }),
   }
 }

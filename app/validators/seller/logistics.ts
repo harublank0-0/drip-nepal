@@ -1,10 +1,13 @@
 import vine from '@vinejs/vine'
 import { locationPin } from '#validators/identity/address'
 import { courierCredentials } from '#validators/support/courier_credentials'
+import { nfcText } from '#validators/support/nfc_text'
+import { ADDRESS_LIMITS, COURIER_LIMITS } from '#shared/constants/limits'
 
 /*
  * Seller inputs of the M6 courier operations (docs/06 §13.8). Credentials are
- * the courier's documented fields (`courierCredentials`).
+ * the courier's documented fields (`courierCredentials`). Names and address text
+ * are counted as the columns' CHECKs count them (`nfcText`, docs/04 §2.8).
  */
 
 const uuid = () => vine.string().uuid()
@@ -25,7 +28,7 @@ export const COURIER_ACCOUNT_MEMBERS = [
 ] as const
 export const createShopCourierAccountValidator = vine.create({
   provider_code: vine.string().regex(/^[a-z][a-z0-9_]{1,31}$/),
-  name: vine.string().trim().minLength(2).maxLength(80),
+  name: nfcText(COURIER_LIMITS.accountName),
   environment: vine.enum(['sandbox', 'production'] as const),
   external_account_ref: vine.string().trim().minLength(1).maxLength(100).nullable().optional(),
   credentials: courierCredentials(),
@@ -49,15 +52,15 @@ const phone = () =>
     .trim()
     .regex(/^(9[678]\d{8}|0\d{6,9})$/)
 const addressFields = {
-  label: vine.string().trim().minLength(1).maxLength(30).nullable().optional(),
-  contact_name: vine.string().trim().minLength(2).maxLength(100),
+  label: nfcText(ADDRESS_LIMITS.label).nullable().optional(),
+  contact_name: nfcText(ADDRESS_LIMITS.contactName),
   contact_phone: phone(),
   province_code: vine.string().regex(/^[1-7]$/),
   district_code: vine.string().regex(/^[1-7][0-9]{2}$/),
   local_level_code: vine.string().regex(/^[1-7][0-9]{4}$/),
   ward_no: vine.number().withoutDecimals().range([1, 40]),
-  area_tole: vine.string().trim().minLength(2).maxLength(200),
-  street_landmark: vine.string().trim().minLength(1).maxLength(200).nullable().optional(),
+  area_tole: nfcText(ADDRESS_LIMITS.areaTole),
+  street_landmark: nfcText(ADDRESS_LIMITS.streetLandmark).nullable().optional(),
   // Where the courier collects (docs/04a §6.6): null removes it.
   location: locationPin().nullable().optional(),
 }
@@ -95,7 +98,7 @@ export const updatePickupAddressValidator = vine.create({
     .regex(/^[1-7][0-9]{4}$/)
     .optional(),
   ward_no: vine.number().withoutDecimals().range([1, 40]).optional(),
-  area_tole: vine.string().trim().minLength(2).maxLength(200).optional(),
+  area_tole: nfcText(ADDRESS_LIMITS.areaTole).optional(),
   street_landmark: addressFields.street_landmark,
   location: addressFields.location,
   is_default: vine.boolean().optional(),

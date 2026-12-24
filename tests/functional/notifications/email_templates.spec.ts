@@ -107,6 +107,14 @@ const ORDER_VALUES: Partial<Record<EmailTemplate, EmailValues>> = {
     shopName: MARKUP,
     link: MARKUP,
   },
+  // The shop's notices of what a courier did (05 §6.3).
+  'shop_order.booking_failed.shop': {
+    number: 'DN-ABC1234-1',
+    shopName: MARKUP,
+    reason: 'invalid_phone',
+    link: MARKUP,
+  },
+  'shop_order.parcel_returned.shop': { number: 'DN-ABC1234-1', shopName: MARKUP, link: MARKUP },
   // The shop's COD-outcome reminders (R1-S part 6e-ii).
   'shop_order.record_cash_reminder.shop': {
     number: 'DN-ABC1234-1',
@@ -199,6 +207,8 @@ const APOSTROPHES: Partial<Record<EmailTemplate, string>> = {
   'shop_order.cancelled.shop': "there's",
   'shop_order.cancellation_requested.shop': "Don't",
   'shop_order.cancellation_declined.customer': "couldn't",
+  'shop_order.booking_failed.shop': "isn't",
+  'shop_order.parcel_returned.shop': "can't",
   // "We don't put messages in emails." and "Messages aren't put in emails." are always printed.
   'chat.reply_waiting.customer': "don't",
   'chat.messages_waiting.shop': "aren't",

@@ -66,13 +66,16 @@ export default function LocationMap({
     L.tileLayer(template.current, { maxZoom: 19, attribution: CREDIT }).addTo(map)
     const marker = L.marker(centre, { icon: ICON, draggable: true, keyboard: false }).addTo(map)
     parts.current = { map, marker }
+    // The last arrow's place, told once the keys rest. A drag or a tap after it is the newer one.
+    let settle: ReturnType<typeof setTimeout> | undefined
+    marker.on('dragstart', () => clearTimeout(settle))
     marker.on('dragend', () => moved(marker.getLatLng()))
     map.on('click', ({ latlng }) => {
       if (!marker.dragging?.enabled()) return
+      clearTimeout(settle)
       marker.setLatLng(latlng)
       moved(latlng)
     })
-    let settle: ReturnType<typeof setTimeout> | undefined
     function arrow(event: KeyboardEvent) {
       const step = ARROWS[event.key]
       if (!step || !marker.dragging?.enabled()) return

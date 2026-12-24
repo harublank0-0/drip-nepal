@@ -308,6 +308,10 @@ test.group('T-ORD-015 the account orders API', (group) => {
             // Waiting for the shop, so it can be cancelled (T-ORD-112).
             can_cancel: true,
             cancellation: null,
+            shipping_fee: npr(Number(shopOrder.shipping_fee_minor)),
+            est_min_days: shopOrder.est_min_days_snapshot,
+            est_max_days: shopOrder.est_max_days_snapshot,
+            confirm_by: new Date(shopOrder.acceptance_due_at).toISOString(),
           },
         ],
       },
@@ -352,6 +356,8 @@ test.group('T-ORD-015 the account orders API', (group) => {
       ['a guest order', guestOrder.number],
       ['an unknown number', 'DN-ZZZZZZZ'],
       ['a number of the wrong shape', 'NOT-AN-ORDER'],
+      ['a NUL, which PostgreSQL refuses', '%00'],
+      ['a number and a NUL', `${placed.number}%00`],
     ]
     for (const [label, number] of misses) {
       const response = await call(other.client, 'GET', pathOf(number))

@@ -4,7 +4,13 @@ import { Link } from '@adonisjs/inertia/react'
 import { formatDateTime } from '@shared/format/date'
 import { formatNPR } from '@shared/format/money'
 import { chatEntryVisible } from '@shared/ui/chat_entry'
-import { shipmentStageOf, type TrackedOrderStatus } from '@shared/ui/order_tracking'
+import {
+  cashStillDue,
+  shipmentStageOf,
+  stillArriving,
+  type TrackedOrderStatus,
+} from '@shared/ui/order_tracking'
+import { estimateLabel, t as checkoutText } from '~/lib/checkout_text'
 import { orderStatusLabel, t, type OrderStatus } from '~/lib/orders_text'
 import { t as shopText } from '~/lib/i18n'
 import { eventLabel } from '~/lib/track_text'
@@ -31,6 +37,8 @@ import { OrderHelp } from '~/components/track/order_help'
  *   "Delivery is late" when the server says so (05 §6.1; no action yet: the
  *   support case comes with M6, 02 J-07 step 5); its lines, each with its
  *   quantity, unit price and, when the shop could not supply some, how many; the
+ *   delivery fee, when the shop confirms by and the delivery estimate, by the rules
+ *   and in the words of the tracking page (`ShopOrderBlock`; 01 AC-FR-ORD-001-2); the
  *   cash to pay while the COD payment awaits collection and the package is not
  *   cancelled or rejected; and the package's timeline, oldest first.
  * - Beside the packages on a wide screen, under them on a phone: the delivery
@@ -76,6 +84,10 @@ type CustomerShopOrder = {
   timeline: { type: string; at: string }[]
   can_cancel: boolean
   cancellation: 'ask_courier' | 'requested' | null
+  shipping_fee: Money
+  est_min_days: number
+  est_max_days: number
+  confirm_by: string | null
 }
 
 export type CustomerOrder = {
@@ -111,6 +123,10 @@ function trackedShipment(shipment: CustomerShipment | null): TrackedShipment | n
     delivered_at: shipment.delivered_at,
   }
 }
+
+// Whether the package's cash is still to pay.
+const cashDueOf = ({ payment, shipment }: CustomerShopOrder) =>
+  cashStillDue(payment.status, shipment ? shipmentStageOf(shipment.status) : null)
 
 function PackageTimeline({
   number,
@@ -154,6 +170,7 @@ function PackageCard({
   const headingId = `package-${shopOrder.number}`
   const cancelled = ENDED.has(shopOrder.status)
   const { shipment, payment } = shopOrder
+  const arriving = !cancelled && stillArriving(shipment ? shipmentStageOf(shipment.status) : null)
   return (
     <section aria-labelledby={headingId}>
       <Card>
@@ -222,9 +239,25 @@ function PackageCard({
             ))}
           </ul>
           <Separator />
-          {payment.status === 'awaiting_collection' && !cancelled ? (
+          <p className="flex items-baseline justify-between gap-4 text-sm">
+            <span>{checkoutText('checkout.complete.delivery_fee')}</span>
+            <span className="tabular-nums">{formatNPR(shopOrder.shipping_fee.amount_minor)}</span>
+          </p>
+          {cashDueOf(shopOrder) && !cancelled ? (
             <p className="text-sm font-medium">
               {t('orders.detail.cod', { amount: formatNPR(payment.amount_due.amount_minor) })}
+            </p>
+          ) : null}
+          {shopOrder.confirm_by ? (
+            <p className="text-sm">
+              {checkoutText('checkout.complete.accept_by', {
+                time: formatDateTime(shopOrder.confirm_by),
+              })}
+            </p>
+          ) : null}
+          {arriving ? (
+            <p className="text-sm">
+              {estimateLabel(shopOrder.est_min_days, shopOrder.est_max_days)}
             </p>
           ) : null}
           <PackageTimeline number={shopOrder.number} events={shopOrder.timeline} />
@@ -272,10 +305,8 @@ export function CustomerOrderView({
   chatEnabled: boolean
 }) {
   const allSent = order.shop_orders.every((shopOrder) => !ENDED.has(shopOrder.status))
-  // Cash is still to pay only while a package's COD payment waits for collection.
-  const cashDue = order.shop_orders.some(
-    (shopOrder) => shopOrder.payment.status === 'awaiting_collection'
-  )
+  // The whole total is still to pay in cash only while every package's part is; each says its own.
+  const cashDue = order.shop_orders.every(cashDueOf)
   return (
     <div className="max-w-5xl">
       <Link route="account.orders" className="text-link underline text-sm underline-offset-4">

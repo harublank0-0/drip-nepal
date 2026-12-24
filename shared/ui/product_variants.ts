@@ -1,6 +1,7 @@
 import { VARIANT_LIMITS } from '../constants/limits.js'
 import { minorToRupeesText, parseRupeesToMinor } from '../format/money.js'
 import type { AttributeOption, CategoryOption, SellerProduct } from './product_details.js'
+import { typedSince } from './typed_since.js'
 
 /*
  * The rules of the variant editor of `/seller/{shopSlug}/products/{productId}`
@@ -268,7 +269,9 @@ export function buildRows(
  * each active variant only, in combination order. A saved set need not be
  * the whole grid of its values (the API takes any combinations), so the
  * untouched form is the saved set and sends nothing; ticking or unticking a
- * value then builds the whole grid.
+ * value then builds the whole grid. A product without options that has no
+ * active variant, as one that was archived and restored, starts from its
+ * archived one: there is no option to choose that would bring it back.
  */
 export function variantValuesFrom(
   product: SellerProduct,
@@ -280,11 +283,41 @@ export function variantValuesFrom(
       .filter((variant) => variant.status === 'active')
       .map((variant) => optionKey(variant.option_value_codes))
   )
+  const rows = buildRows(product, selection.axes, selection.values, attributes, [])
+  const restored = selection.axes.length === 0 && active.size === 0
+  return { ...selection, rows: restored ? rows : rows.filter((row) => active.has(row.key)) }
+}
+
+// What the server knows of a row it has no variant for.
+const NEW_ROW = { id: null, archived: false, hasHistory: false, onHand: 0 }
+
+/*
+ * The values after a save of `sent` that answered `product`, while the form held `now` (T-UI-086):
+ * the saved variants, or, when something was typed meanwhile, the rows as typed with what the
+ * server knows of each (its ID above all, so the next save changes the variant this one created).
+ * A row the server has no variant for is a new one, whatever it was: its variant may just have
+ * been deleted by this save (an option taken out, then put back while it ran), and a save with a
+ * deleted ID is refused whole.
+ */
+export function variantValuesAfterSave(
+  product: SellerProduct,
+  attributes: readonly AttributeOption[],
+  sent: VariantValues,
+  now: VariantValues
+): VariantValues {
+  if (typedSince(sent, now).length === 0) return variantValuesFrom(product, attributes)
+  const byStatus = (wanted: boolean) =>
+    product.variants
+      .filter((variant) => (variant.status === 'active') === wanted)
+      .map((variant) => [optionKey(variant.option_value_codes), rowFromVariant(variant)] as const)
+  // An active variant is the row's own before an archived one of the same options.
+  const known = new Map([...byStatus(false), ...byStatus(true)])
   return {
-    ...selection,
-    rows: buildRows(product, selection.axes, selection.values, attributes, []).filter((row) =>
-      active.has(row.key)
-    ),
+    ...now,
+    rows: now.rows.map((row) => {
+      const { id, archived, hasHistory, onHand } = known.get(row.key) ?? NEW_ROW
+      return { ...row, id, archived, hasHistory, onHand }
+    }),
   }
 }
 
@@ -347,6 +380,20 @@ export function weightProblem(typed: string): RowProblem | null {
     : null
 }
 
+/*
+ * Whether a row holds a price, an earlier price or a weight that cannot be read, such as "1299/-".
+ * `variantsBody` has no value for it, so the body can look like the saved set although something
+ * was typed (T-UI-092).
+ */
+export function hasUnreadableText(rows: readonly VariantRow[]) {
+  return rows.some(
+    (row) =>
+      priceProblem(row.price, false) === 'price_invalid' ||
+      compareAtProblem(row.compareAt, row.price) === 'compare_at_invalid' ||
+      weightProblem(row.weight) === 'weight_invalid'
+  )
+}
+
 // The set problem, as a code: too many rows, or a live product without a required option.
 export type SetProblem = 'too_many' | 'no_rows' | 'required_axis' | 'no_values'
 
@@ -401,13 +448,8 @@ function savedBody(product: SellerProduct): VariantBody {
   }
 }
 
-/*
- * Whether `body` would change nothing: the same axes in the same order and
- * the same active variants with the same values, whatever their order. The
- * server writes nothing for such a set; the editor does not send it.
- */
-export function sameAsSaved(body: VariantBody, product: SellerProduct) {
-  const saved = savedBody(product)
+// The same axes in the same order and the same variants with the same values, whatever their order.
+function sameSet(one: VariantBody, other: VariantBody) {
   const canonical = (set: VariantBody) =>
     JSON.stringify({
       axes: set.option_axes,
@@ -418,7 +460,33 @@ export function sameAsSaved(body: VariantBody, product: SellerProduct) {
         }))
         .sort((a, b) => (a.option_value_codes < b.option_value_codes ? -1 : 1)),
     })
-  return canonical(body) === canonical(saved)
+  return canonical(one) === canonical(other)
+}
+
+/*
+ * Whether `body` would change nothing: the product's own axes and active
+ * variants. The server writes nothing for such a set; the editor does not
+ * send it.
+ */
+export function sameAsSaved(body: VariantBody, product: SellerProduct) {
+  return sameSet(body, savedBody(product))
+}
+
+/*
+ * Whether the seller changed anything since the form opened on `product`.
+ * Not the same as "differs from the saved one": a restored product without
+ * options opens with its archived variant, ready to be saved, before
+ * anything is typed.
+ */
+export function editedSinceOpened(
+  values: VariantValues,
+  product: SellerProduct,
+  attributes: readonly AttributeOption[]
+) {
+  return (
+    hasUnreadableText(values.rows) ||
+    !sameSet(variantsBody(values), variantsBody(variantValuesFrom(product, attributes)))
+  )
 }
 
 /*

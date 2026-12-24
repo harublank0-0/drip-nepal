@@ -29,6 +29,17 @@ export const encryptsHistory = (path: string) =>
   ENCRYPTED_HISTORY_SURFACES.some((surface) => path === surface || path.startsWith(`${surface}/`))
 
 /*
+ * The pages that show the signed-in account's email: the dashboards' "Signed in as …", and the
+ * two auth pages that name it. Only they carry it in the shared `user` prop (docs/09 §4.2); a
+ * storefront page is not `no-store`, so it holds no personal data (docs/07 §3.11).
+ */
+export const ACCOUNT_EMAIL_SURFACES = ['/seller', '/admin', '/mfa', '/verify-email'] as const
+
+/** Whether a request path's page may show the account's email: a whole first segment, as `encryptsHistory`. */
+export const showsAccountEmail = (path: string) =>
+  ACCOUNT_EMAIL_SURFACES.some((surface) => path === surface || path.startsWith(`${surface}/`))
+
+/*
  * The surfaces whose layouts do not show the storefront header (docs/08
  * §2.7), so the shared `cart_count` is not read for their pages (R1-S part
  * 4c): the dashboards. The prop is 0 there. The public, auth and account

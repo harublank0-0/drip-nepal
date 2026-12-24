@@ -25,6 +25,7 @@ const violations = environmentPolicyViolations({
   LOG_LEVEL: env.get('LOG_LEVEL'),
   APP_URL: env.get('APP_URL'),
   APP_RELEASE: env.get('APP_RELEASE'),
+  TRUSTED_PROXY_CIDRS: env.get('TRUSTED_PROXY_CIDRS'),
   SESSION_DRIVER: env.get('SESSION_DRIVER'),
   DB_DATABASE: env.get('DB_DATABASE'),
   DB_MIGRATOR_USER: env.get('DB_MIGRATOR_USER'),

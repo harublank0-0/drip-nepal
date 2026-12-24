@@ -16,7 +16,8 @@ import {
   type CourierBookingOutcome,
 } from '#modules/logistics/actions/courier_calls'
 import { markAccountInvalid } from '#modules/logistics/actions/courier_accounts'
-import type { JobPayloads } from '#modules/platform/jobs'
+import { recordCourierStep } from '#modules/orders/actions/record_courier_step'
+import { sendJob, type JobPayloads } from '#modules/platform/jobs'
 import type { ShipmentRow } from '#modules/orders/queries'
 import { isRough, mapsUrl } from '#shared/location/pin'
 
@@ -192,7 +193,9 @@ export async function bookCourierShipmentJob(
   const claimed = attempt
   let result: string
   try {
-    result = await jobTx((trx) => applyOutcome(trx, shipment, claimed.id, outcome, retry))
+    result = await jobTx((trx) =>
+      applyOutcome(trx, shipment, claimed.id, outcome, retry, job.requestId)
+    )
   } catch (error) {
     // The courier booked the parcel but its ID could not be saved: the sweeper moves the claim to
     // `needs_reconciliation`, and this alert names the courier's ID for staff.
@@ -213,11 +216,20 @@ async function applyOutcome(
   shipment: ShipmentRow,
   attemptId: string,
   outcome: CourierBookingOutcome,
-  retry: boolean
+  retry: boolean,
+  requestId: string | null
 ) {
   const succeeded = outcome.outcome === 'succeeded'
   const error = outcome.outcome === 'succeeded' ? null : outcome.error
-  // Lock order: the shipment, then its attempt (as the claim and the sweeper take them).
+  // Lock order (05 §4.4): the order and the shop order, which a booking's timeline row needs, then
+  // the shipment, then its attempt (as the claim and the sweeper take those two).
+  const { order_id: orderId } = await trx
+    .from('shop_orders')
+    .where('id', shipment.shop_order_id)
+    .select('order_id')
+    .firstOrFail()
+  await trx.from('orders').where('id', orderId).forUpdate().select('id')
+  await trx.from('shop_orders').where('id', shipment.shop_order_id).forUpdate().select('id')
   const current = await trx.from('shipments').where('id', shipment.id).forUpdate().first()
   const written = await finishBookingAttempt(trx, attemptId, {
     outcome: outcome.outcome,
@@ -256,6 +268,12 @@ async function applyOutcome(
         updated_at: trx.raw('now()'),
       })
     await event(trx, shipment, 'booked')
+    await recordCourierStep(trx, {
+      shopOrderId: shipment.shop_order_id,
+      event: 'booked',
+      data: { from: current.status, to: 'booked' },
+      actor: { type: 'system', userId: null },
+    })
     return 'booked'
   }
   if (current.status !== 'booking_requested') return 'not_waiting'
@@ -273,7 +291,14 @@ async function applyOutcome(
     if (outcome.error.code === 'auth_failed' && shipment.logistics_account_id) {
       await markAccountInvalid(trx, shipment.logistics_account_id)
     }
-    // The seller notice with the courier's reason waits for the M1 notification handler.
+    // The shop's email with the courier's reason (05 §6.3); it reads both when it is sent.
+    await sendJob(trx, 'notifications.dispatch', {
+      event: 'shop_order.booking_failed',
+      shop_order_id: shipment.shop_order_id,
+      shipment_id: shipment.id,
+      request_id: requestId,
+      causation_id: null,
+    })
     logger.info(
       { event: 'courier.booking_failed', shipment_id: shipment.id, code: outcome.error.code },
       'courier refused the booking'

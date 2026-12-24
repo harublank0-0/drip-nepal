@@ -388,12 +388,12 @@ test.group('T-CAT-013 publish, unpublish, archive and restore', (group) => {
     const w = await world()
     await configureShipping(w)
     const { productId, sku } = await readyDraft(w)
-    // A draft can only be published; it cannot be archived (AC-FR-CAT-007-2).
-    for (const operation of ['unpublish', 'restore', 'archive']) {
+    // A draft can be published or archived (AC-FR-CAT-007-2).
+    for (const operation of ['unpublish', 'restore']) {
       const refused = await act(w, productId, operation)
       assert.equal(refused.status, 409, operation)
       assert.equal(refused.body.code, 'INVALID_STATE_TRANSITION')
-      assert.deepEqual(refused.body.allowed_events, ['publish'], operation)
+      assert.deepEqual(refused.body.allowed_events, ['publish', 'archive'], operation)
     }
 
     const published = await act(w, productId, 'publish')
@@ -462,6 +462,37 @@ test.group('T-CAT-013 publish, unpublish, archive and restore', (group) => {
     assert.lengthOf(await audits(productId, 'product.publish'), 2)
     const finalRow = await productRow(productId)
     assert.equal(finalRow.version, 8, 'each move bumps the version')
+  })
+
+  test('T-CAT-013 a draft that was never live is archived with nothing filled in, its stock kept, and comes back as a draft', async ({
+    assert,
+  }) => {
+    const w = await world()
+    const created = await create(w, await draftBody({ title: 'Half a listing' }))
+    assert.equal(created.status, 201, created.text)
+    const productId = created.body.data.id as string
+    const [variant] = await db.from('product_variants').where('product_id', productId)
+    // Stocked before its sizes were chosen: the case that could be neither published nor changed (EA-55).
+    await db.from('inventory_items').where('variant_id', variant.id).update({ on_hand: 4 })
+
+    const archived = await act(w, productId, 'archive')
+    assert.equal(archived.status, 200, archived.text)
+    assert.equal(archived.body.data.status, 'archived')
+    const [kept] = await db.from('product_variants').where('product_id', productId)
+    assert.equal(kept.status, 'archived')
+    const stock = await db.from('inventory_items').where('variant_id', variant.id).firstOrFail()
+    assert.equal(stock.on_hand, 4)
+    const row = await productRow(productId)
+    assert.isNull(row.first_published_at)
+    const [audit] = await audits(productId, 'product.archive')
+    assert.deepEqual(audit.changes, { status: { from: 'draft', to: 'archived' } })
+
+    const twice = await act(w, productId, 'archive')
+    assert.equal(twice.status, 409)
+    assert.deepEqual(twice.body.allowed_events, ['restore'])
+    const restored = await act(w, productId, 'restore')
+    assert.equal(restored.status, 200, restored.text)
+    assert.equal(restored.body.data.status, 'draft')
   })
 
   test('T-CAT-013 a draft in a pre-mode shop, or of a watch-listed brand, goes through review', async ({

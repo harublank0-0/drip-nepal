@@ -82,6 +82,10 @@ export function listingCardJson(row: ListingCardRow) {
   }
 }
 
+// The country's English name. Named here, not on the page: a browser may name a country otherwise
+// than the server's ICU does ("Turkey", "Türkiye"), and the page would paint again (09 §13.8 rule 2).
+const REGIONS = new Intl.DisplayNames(['en'], { type: 'region' })
+
 /*
  * The storefront product (docs/06 §13.2 `getProduct`; openapi
  * `StorefrontProduct`; R1-S part 3c). Each variant gives `in_stock` and
@@ -108,6 +112,11 @@ export function storefrontProductJson(product: StorefrontProduct) {
       manufacturer_name: product.disclosures.manufacturerName,
       is_imported: product.disclosures.isImported,
       country_of_origin: product.disclosures.countryOfOrigin,
+      country_of_origin_name:
+        product.disclosures.countryOfOrigin === null
+          ? null
+          : (REGIONS.of(product.disclosures.countryOfOrigin) ??
+            product.disclosures.countryOfOrigin),
       warranty_text: product.disclosures.warrantyText,
       care_and_precautions: product.disclosures.careAndPrecautions,
     },

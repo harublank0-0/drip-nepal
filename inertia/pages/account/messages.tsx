@@ -1,6 +1,7 @@
 import { Head, usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import type { CustomerConversation } from '@shared/ui/chat_thread'
+import { emptyList } from '@shared/ui/empty_list'
 import type { InertiaProps } from '~/types'
 import { t } from '~/lib/chat_text'
 import { TOUCH_BUTTON } from '~/lib/forms'
@@ -27,7 +28,8 @@ import { UnconfirmedEmail } from '~/components/chat/unconfirmed_email'
  * - The page follows no live channel: it reads its props again when its tab is shown again and
  *   when a chat window closes (`useListRefresh`), so a long list costs no `live_ip` point and the
  *   account tab's dot follows (docs/09 §13.12 rule 1).
- * - No conversation: "No messages yet" and a link to the shop (02 J-21 "Empty" row).
+ * - No conversation: "No messages yet" and a link to the shop (02 J-21 "Empty" row); a later page
+ *   whose conversations have moved says that instead (08 §8.2, T-UI-093).
  * - While the shared `user.email_verified` is false, the line about guest chats that wait for a
  *   confirmed email, under the introduction or in the empty state (docs/08 §2.4; chat part C3).
  *   It looks nothing up and shows to every such customer.
@@ -44,6 +46,7 @@ export default function AccountMessages({ conversations, next_cursor: next, user
   const onLaterPage = usePage().url.includes('cursor=')
   const unconfirmed = user !== null && !user.email_verified
   const refresh = useListRefresh()
+  const empty = emptyList({ laterPage: onLaterPage, filtered: false })
   return (
     <>
       <Head title={t('chat.list.title')} />
@@ -60,7 +63,14 @@ export default function AccountMessages({ conversations, next_cursor: next, user
           ) : null}
           {conversations.length > 0 && unconfirmed ? <UnconfirmedEmail /> : null}
         </header>
-        {conversations.length === 0 ? (
+        {conversations.length === 0 && empty === 'later_page' ? (
+          // The way back is under it (`ListPages`).
+          <EmptyState
+            display
+            heading={t('chat.list.later_heading')}
+            body={t('chat.list.later_body')}
+          />
+        ) : conversations.length === 0 ? (
           <EmptyState
             display
             heading={t('chat.list.empty_heading')}

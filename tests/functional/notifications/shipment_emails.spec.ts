@@ -87,7 +87,7 @@ function assertNoPersonal(
   message: { subject: string; text: string; html: string }
 ) {
   for (const part of [message.subject, message.text, message.html]) {
-    for (const value of [RECIPIENT.name, RECIPIENT.phone, RECIPIENT.area, NOTE]) {
+    for (const value of [RECIPIENT.name, RECIPIENT.digits, RECIPIENT.area, NOTE]) {
       assert.notInclude(part, value)
     }
   }

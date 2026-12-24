@@ -15,6 +15,7 @@ import { previewOf } from '@shared/ui/thread_photos'
 import { client } from '~/client'
 import { apiCall } from '~/lib/api'
 import { t } from '~/lib/chat_text'
+import { PENDING_BUTTON } from '~/lib/forms'
 import { cn } from '~/lib/utils'
 import { Button } from '~/components/ui/button'
 import { EmptyState } from '~/components/common/empty_state'
@@ -321,8 +322,9 @@ export function InboxList({
               <Button
                 type="button"
                 variant="outline"
-                className="min-h-11 w-full"
-                disabled={more === 'loading'}
+                // Not `disabled`: it keeps the focus while more loads (08 §7.1).
+                className={cn('min-h-11 w-full', PENDING_BUTTON)}
+                aria-disabled={more === 'loading' || undefined}
                 onClick={() => void loadMore()}
               >
                 {more === 'failed' ? t('chat.inbox.more_failed') : t('chat.inbox.more')}

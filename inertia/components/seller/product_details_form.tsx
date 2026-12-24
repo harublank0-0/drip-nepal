@@ -25,6 +25,8 @@ import {
   type Origin,
   type SellerProduct,
 } from '@shared/ui/product_details'
+import { sectionStep, versionToSend } from '@shared/ui/section_step'
+import { restartAfterSave } from '@shared/ui/typed_since'
 import { client, urlFor } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
@@ -58,8 +60,8 @@ import { Revealed } from '~/components/forms/revealed'
  *   `Idempotency-Key` per intent (a retry of the same values replays), and
  *   opens the editor of the new draft (02 J-10 step 3).
  * - With `product`, "Save details" sends only the members that differ from
- *   the product as last known (`base`: the page's prop, or the newer product
- *   a save or a 412 returned) to `updateProduct` ⟳ with `If-Match:
+ *   the product its values came from (`base`, which follows the page's newest
+ *   as shared/ui/section_step.ts says) to `updateProduct` ⟳ with `If-Match:
  *   "<version>"`, and nothing when none does. After a save the form restarts
  *   from the 200's product and the props are read again (docs/09 §13.3 rule
  *   3). A 412 keeps every value typed and lists the fields saved
@@ -89,6 +91,11 @@ const NOT_SET = '__not_set__'
 // The brand choice of the shop's own label.
 const OWN_LABEL = '__own_label__'
 
+// Kept with each other when one was typed during a save (`restartAfterSave`).
+const TOGETHER: (keyof DetailsValues)[][] = [
+  ['category_id', 'attributes'],
+  ['origin', 'country_of_origin'],
+]
 const RATE_LIMIT_ID = 'product-rate-limit'
 
 const { title: titleLimit } = PRODUCT_LIMITS
@@ -187,8 +194,12 @@ export function ProductDetailsForm({
   const hadConflict = useRef(false)
   const [countries] = useState(countryOptions)
   // The newest product known: the props, or what a save or discard returned before they caught up.
-  const base = product && latest && latest.version > product.version ? latest : product
-  const live = base !== null && LIVE_PRODUCT_STATUSES.includes(base.status)
+  const newest = product && latest && latest.version > product.version ? latest : product
+  // The product the form's values came from, whose version a save sends (`sectionStep`).
+  const [base, setBase] = useState(product)
+  // The newer product's values, which a form without changes starts again from.
+  const [restart, setRestart] = useState<DetailsValues | null>(null)
+  const live = newest !== null && LIVE_PRODUCT_STATUSES.includes(newest.status)
 
   // A 412 swaps the save button for the conflict panel and back; focus follows (08 §7.1, §9).
   useEffect(() => {
@@ -208,20 +219,21 @@ export function ProductDetailsForm({
   }
 
   // Restarts the form from `next`, the product as now saved, then reads the props again.
-  function restartFrom(formApi: { reset: (values: DetailsValues) => void }, next: SellerProduct) {
+  function restartFrom(
+    formApi: { state: { values: DetailsValues }; reset: (values: DetailsValues) => void },
+    next: SellerProduct,
+    // The values a save sent: what was typed since stays. Without them the form is `next` alone.
+    sent?: DetailsValues
+  ) {
     setLatest(next)
+    setBase(next)
     onSaved?.(next)
     setConflict(null)
-    formApi.reset(detailsFrom(next))
+    const saved = detailsFrom(next)
+    if (sent) restartAfterSave(formApi, sent, saved, TOGETHER)
+    else formApi.reset(saved)
     setReloading(true)
-    router.reload({
-      only: ['product'],
-      onSuccess: (page) => {
-        const fresh = page.props.product as SellerProduct
-        if (fresh.version !== next.version) formApi.reset(detailsFrom(fresh))
-      },
-      onFinish: () => setReloading(false),
-    })
+    router.reload({ only: ['product'], onFinish: () => setReloading(false) })
   }
 
   const form = useForm({
@@ -250,11 +262,18 @@ export function ProductDetailsForm({
         )
         if (!outcome) return
         if (outcome.ok) {
-          intentKey.reset()
+          // The key stays until the editor opens: if it does not, the same values sent again
+          // replay this draft and open it, and create no second one (T-UI-088).
           setReloading(true)
           router.visit(
             urlFor('seller.products.edit', { shopSlug, productId: outcome.data.data.id }),
-            { onFinish: () => setReloading(false) }
+            {
+              onFinish: () => setReloading(false),
+              onNetworkError: () => {
+                setOffline(true)
+                return false
+              },
+            }
           )
           return
         }
@@ -269,7 +288,12 @@ export function ProductDetailsForm({
         return
       }
       // After a 412, "Keep my changes" sends the same members on the version now saved.
-      const version = conflict?.version ?? base.version
+      const version = versionToSend({
+        from: base,
+        conflict,
+        newest: newest ?? base,
+        differs: (a, b) => changedFields(a, b).length > 0,
+      })
       const outcome = await mutation.run(() =>
         client.request('updateProduct', {
           params: { shopSlug, productId: base.id },
@@ -281,7 +305,7 @@ export function ProductDetailsForm({
       if (!outcome) return
       if (outcome.ok) {
         setDone('saved')
-        restartFrom(formApi, outcome.data.data)
+        restartFrom(formApi, outcome.data.data, value)
         return
       }
       if ('problem' in outcome && outcome.problem.code === 'VERSION_CONFLICT') {
@@ -348,6 +372,20 @@ export function ProductDetailsForm({
   useEffect(() => {
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
+  const step =
+    base && newest
+      ? sectionStep({
+          from: base,
+          newest,
+          edited: dirty,
+          differs: () => changedFields(base, newest).length > 0,
+        })
+      : 'stay'
+  if (step !== 'stay') setBase(newest)
+  if (step === 'restart' && newest) setRestart(detailsFrom(newest))
+  useEffect(() => {
+    if (restart) form.reset(restart)
+  }, [restart, form])
   const summaryFields = [
     { name: 'title', id: FIELD_IDS.title },
     { name: 'category_id', id: FIELD_IDS.category_id },

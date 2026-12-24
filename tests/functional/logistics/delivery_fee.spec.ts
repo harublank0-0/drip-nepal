@@ -1,5 +1,4 @@
 import { test } from '@japa/runner'
-import app from '@adonisjs/core/services/app'
 import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
 import { ProviderCallInsideTransaction } from '#exceptions/programming_errors'
@@ -31,6 +30,7 @@ import {
   type FakeCourier,
 } from '#tests/support/courier'
 import { captureLogs } from '#tests/support/logs'
+import { inProductionMode, onStaging } from '#tests/support/production'
 import { next } from '#tests/support/schema_rows'
 
 /*
@@ -254,16 +254,6 @@ const failure = (code: CourierErrorCode): CourierResult<{ chargeMinor: number }>
   ok: false,
   error: { code, httpStatus: null, fields: [], retryable: false },
 })
-
-// Runs `run` as the production app would: `app.inProduction` is a getter, so an own property shadows it.
-async function inProductionMode<T>(run: () => Promise<T>): Promise<T> {
-  Object.defineProperty(app, 'inProduction', { configurable: true, get: () => true })
-  try {
-    return await run()
-  } finally {
-    Reflect.deleteProperty(app, 'inProduction')
-  }
-}
 
 // Moves the clock forward while `run` runs, as time passing would.
 async function afterMs<T>(milliseconds: number, run: () => Promise<T>): Promise<T> {
@@ -623,6 +613,13 @@ test.group('T-CHK-012 delivery fee: the courier rate and the zone-rate fallback'
   }) => {
     const shop = await world({ accountEnvironment: 'production' })
     const fee = await inProductionMode(() => deliveryFee(shop.shopId, to(DESTINATION)))
+    assert.deepEqual(fee, courierFee)
+    assert.lengthOf(quotes(), 1)
+  })
+
+  test('T-CHK-012 a sandbox account is quoted on staging', async ({ assert }) => {
+    const shop = await world()
+    const fee = await onStaging(() => deliveryFee(shop.shopId, to(DESTINATION)))
     assert.deepEqual(fee, courierFee)
     assert.lengthOf(quotes(), 1)
   })

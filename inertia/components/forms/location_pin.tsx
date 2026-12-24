@@ -15,6 +15,7 @@ import { PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Button } from '~/components/ui/button'
 import { Field, FieldDescription } from '~/components/ui/field'
+import { LoadBoundary } from '~/components/common/load_boundary'
 import { PlaceSearch } from '~/components/forms/place_search'
 
 /*
@@ -236,14 +237,22 @@ export function LocationPinField({
         </button>
       )}
       {value && inBrowser && services.map_tiles && (
-        <Suspense fallback={<div className="bg-muted h-44 w-full rounded-lg border" />}>
-          <LocationMap
-            tiles={services.map_tiles}
-            pin={value}
-            moving={moving}
-            onMove={(latitude, longitude) => place(movedPin(latitude, longitude), 'move')}
-          />
-        </Suspense>
+        <LoadBoundary
+          fallback={
+            <p className="text-muted-foreground text-sm">
+              {t('account.addresses.form.location_map_failed')}
+            </p>
+          }
+        >
+          <Suspense fallback={<div className="bg-muted h-44 w-full rounded-lg border" />}>
+            <LocationMap
+              tiles={services.map_tiles}
+              pin={value}
+              moving={moving}
+              onMove={(latitude, longitude) => place(movedPin(latitude, longitude), 'move')}
+            />
+          </Suspense>
+        </LoadBoundary>
       )}
     </Field>
   )

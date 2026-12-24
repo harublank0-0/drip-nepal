@@ -1,7 +1,11 @@
-import app from '@adonisjs/core/services/app'
 import logger from '@adonisjs/core/services/logger'
+import { runtime } from '#config/runtime'
 import { raiseAlert } from '#modules/platform/alerts'
 import { jobTx } from '#modules/platform/tx'
+import {
+  environmentServes,
+  LOGISTICS_ENVIRONMENTS,
+} from '#modules/logistics/domain/logistics_environment'
 import { courierAccountFrom } from '#modules/logistics/providers/courier_accounts'
 import { courierProvider } from '#modules/logistics/providers/registry'
 import type { CourierBranch } from '#modules/logistics/providers/courier_provider'
@@ -15,6 +19,9 @@ import type { JobPayloads } from '#modules/platform/jobs'
  * deactivate more than half the active branches, or a name the courier now
  * gives to another branch ID changes nothing and raises an admin alert.
  * `district_code` is filled only while null, from an exact district-name match.
+ * An ID or a code that the list gives twice stays with its first branch, and a
+ * code that moved is taken from the branch that had it, closed ones included,
+ * so a unique key never stops the whole sync.
  *
  * The list needs an account's token. R1 has no platform-owned account, so the
  * sync uses the most recently verified active account of the courier, a
@@ -31,15 +38,18 @@ export async function syncBranches(
 ): Promise<SyncOutcome> {
   const provider = courierProvider(payload.provider_code)
   if (!provider?.capabilities.branches) return { kind: 'refused', reason: 'no_branches_capability' }
-  const account = await jobTx((trx) => {
-    const query = trx
+  const account = await jobTx((trx) =>
+    trx
       .from('logistics_accounts')
       .where({ provider_code: payload.provider_code, status: 'active' })
+      .whereIn(
+        'environment',
+        LOGISTICS_ENVIRONMENTS.filter((name) => environmentServes(name, runtime.appEnv))
+      )
       .orderBy('verified_at', 'desc')
       .orderBy('id', 'asc')
-    if (app.inProduction) query.where('environment', 'production')
-    return query.first()
-  })
+      .first()
+  )
   if (!account) return { kind: 'refused', reason: 'no_active_account' }
 
   const result = await provider.listBranches(
@@ -50,7 +60,7 @@ export async function syncBranches(
     })
   )
   if (!result.ok) return stop(payload.provider_code, 'call_failed', { code: result.error.code })
-  const branches = dedupeByName(result.value)
+  const branches = withoutRepeats(result.value)
   if (branches.length === 0) return stop(payload.provider_code, 'empty_list')
 
   return jobTx(async (trx) => {
@@ -98,6 +108,23 @@ export async function syncBranches(
         active: activeBefore.length,
         missing: toDeactivate.length,
       })
+    }
+
+    // A code is unique for a courier: free the ones that another branch takes now.
+    const codeTaker = new Map(
+      [...matches].flatMap(([listed, match]) => (listed.code ? [[listed.code, match?.id]] : []))
+    )
+    const losing = existing.filter(
+      (row) => row.code !== null && codeTaker.has(row.code) && codeTaker.get(row.code) !== row.id
+    )
+    if (losing.length > 0) {
+      await trx
+        .from('logistics_branches')
+        .whereIn(
+          'id',
+          losing.map((row) => row.id)
+        )
+        .update({ code: null })
     }
 
     let inserted = 0
@@ -169,12 +196,22 @@ export async function syncBranches(
 const microdegrees = (degrees: number | null) =>
   degrees === null ? null : Math.round(degrees * 1_000_000)
 
-// The courier lists each branch once; a repeated name keeps its first row.
-function dedupeByName(branches: CourierBranch[]) {
-  const seen = new Set<string>()
-  return branches.filter((branch) =>
-    seen.has(branch.name) ? false : (seen.add(branch.name), true)
-  )
+// The courier lists each branch once: a repeated name or ID keeps its first row, and a repeated
+// code its first branch.
+function withoutRepeats(branches: CourierBranch[]): CourierBranch[] {
+  const names = new Set<string>()
+  const ids = new Set<string>()
+  const codes = new Set<string>()
+  const kept: CourierBranch[] = []
+  for (const branch of branches) {
+    const { name, externalBranchId, code } = branch
+    if (names.has(name) || (externalBranchId !== null && ids.has(externalBranchId))) continue
+    names.add(name)
+    if (externalBranchId !== null) ids.add(externalBranchId)
+    kept.push(code !== null && codes.has(code) ? { ...branch, code: null } : branch)
+    if (code !== null) codes.add(code)
+  }
+  return kept
 }
 
 function stop(

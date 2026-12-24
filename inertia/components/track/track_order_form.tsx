@@ -9,6 +9,7 @@ import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
 import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
+import { retryForGuest } from '~/lib/guest_session'
 import { t } from '~/lib/track_text'
 import { Alert, AlertDescription } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
@@ -107,8 +108,8 @@ export function TrackOrderForm({ initialNumber }: { initialNumber: string }) {
         order_number: normalizeOrderNumber(value.order_number),
         phone: toNepalMobileE164(phone) ?? phone,
       }
-      const outcome = await mutation.run(() =>
-        client.request('lookupOrder', { body, timeout: 30_000 })
+      const outcome = await mutation.run(
+        retryForGuest(true, () => client.request('lookupOrder', { body, timeout: 30_000 }))
       )
       if (!outcome) return
       if (outcome.ok) {

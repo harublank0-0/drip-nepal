@@ -1,10 +1,12 @@
 import db from '@adonisjs/lucid/services/db'
 import type { QueryClientContract, TransactionClientContract } from '@adonisjs/lucid/types/database'
+import { runtime } from '#config/runtime'
 import LogisticsAccount from '#models/logistics_account'
 import LogisticsBranch from '#models/logistics_branch'
 import { courierProviderCodes as registryProviderCodes } from '#modules/logistics/providers/registry'
 import { LOGISTICS_ACCOUNT_OWNER_TYPES } from '#modules/logistics/domain/logistics_account_owner_type'
 import { LOGISTICS_ACCOUNT_STATUSES } from '#modules/logistics/domain/logistics_account_status'
+import { environmentServes } from '#modules/logistics/domain/logistics_environment'
 import { COURIER_EVENT_PROCESSING_STATUSES } from '#modules/logistics/domain/courier_event_processing_status'
 
 /*
@@ -207,7 +209,8 @@ export async function bookingTerms(
           id: row.id as string,
           ownerType: row.owner_type as string,
           status: row.status as string,
-          environment: row.environment as string,
+          // False for a sandbox account in production (`environmentServes`).
+          environmentServes: environmentServes(row.environment, runtime.appEnv),
           providerCode: row.provider_code as string,
           providerName: (provider?.name as string | undefined) ?? null,
           providerActive: Boolean(provider?.is_active),

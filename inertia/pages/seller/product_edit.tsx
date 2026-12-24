@@ -62,8 +62,9 @@ import { ProductVariantsSummary } from '~/components/seller/product_variants_sum
  * R1-S part 2f-iii): publish, unpublish, archive (after a tier 1
  * confirmation) and restore. A move acts on the product as saved, so while
  * either form holds a change not saved yet, a move asks for a save first.
- * A move's product is adopted at once (its new version, so the forms'
- * next save sends the right `If-Match`) and the props are read again; a
+ * A move's or a save's product is adopted at once and the props are read
+ * again; each form then follows it, or keeps the version its values came
+ * from when that part was changed elsewhere (shared/ui/section_step.ts); a
  * toast confirms and focus goes to the first move the new status offers,
  * or the heading. A refused publish (422) lists the gate's items in
  * "Before this product can go live", focused, each linked to its fix. The
@@ -128,6 +129,8 @@ export default function SellerProductEdit({
   )
 
   const newest = latest && latest.version > product.version ? latest : product
+  // The status the archive dialog opened with: its words stay while it closes on an archived product.
+  const [archiveFrom, setArchiveFrom] = useState(newest.status)
   const moves = current
     ? productMoves(newest.status, current.status, (permission) => can(current, permission))
     : []
@@ -198,6 +201,7 @@ export default function SellerProductEdit({
     setUnsavedTurn(0)
     if (move === 'archive') {
       archived.current = false
+      setArchiveFrom(newest.status)
       setArchiveOpen(true)
       return
     }
@@ -396,6 +400,7 @@ export default function SellerProductEdit({
       </div>
       <ArchiveDialog
         title={newest.title}
+        status={archiveFrom}
         open={archiveOpen}
         onOpenChange={setArchiveOpen}
         pending={pendingMove === 'archive'}

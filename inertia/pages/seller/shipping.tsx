@@ -42,8 +42,7 @@ import { cn } from '~/lib/utils'
  *   alone while `pending_review` or `rejected`, OD-47), else the saved
  *   coverage and rates read-only, with a line saying why.
  * - Courier (docs/08 §2.5 "Courier section of Shipping" row), when `logistics`
- *   is there: "How you send parcels" (`CourierSettingsForm`, mounted per
- *   settings version so a reload starts it from what is saved), then the
+ *   is there: "How you send parcels" (`CourierSettingsForm`), then the
  *   Nepal Can Move accounts (`CourierAccounts`), whose add, re-key and
  *   disable are the owner's (`shop.courier_accounts.manage`).
  * - Pickup addresses (`PickupAddresses`), when the props are there.
@@ -67,8 +66,8 @@ export default function SellerShipping({
   logistics,
   current_shop: current,
 }: Props) {
-  // "Saved" outlives the settings form, which is mounted again once the props catch up, so
-  // focus goes to it after a save, and to the heading after a discard (08 §7.3 rule 1).
+  // Focus goes to "saved" after a save, and to the heading after a discard, whose panel and
+  // button leave the page (08 §7.3 rule 1).
   const [courierSaved, setCourierSaved] = useState(false)
   const [courierFocus, setCourierFocus] = useState<{ target: 'saved' | 'heading'; turn: number }>()
   const savedRef = useRef<HTMLDivElement>(null)
@@ -159,7 +158,6 @@ export default function SellerShipping({
                 </Alert>
               )}
               <CourierSettingsForm
-                key={logistics.settings.version}
                 settings={logistics.settings}
                 accounts={logistics.accounts}
                 slug={current.slug}

@@ -8,6 +8,7 @@ import {
   buildRows,
   combinations,
   compareAtProblem,
+  editedSinceOpened,
   offeredAxisValues,
   optionKey,
   orderedAxes,
@@ -313,6 +314,62 @@ test.group('T-UI-043 variant editor rules', () => {
     for (const saved of [SIZED, product()]) {
       assert.isTrue(sameAsSaved(variantsBody(variantValuesFrom(saved, ATTRIBUTES)), saved))
     }
+  })
+
+  test('T-UI-043 a restored product without options starts from its archived variant, ready to be saved', ({
+    assert,
+  }) => {
+    // Archiving a product archives its variants and restoring it leaves them so (05 §6.10). With
+    // no option to choose, the grid is the only way back, above all once stock fixes the options.
+    const price = { amount_minor: 250_000, currency: 'NPR' }
+    const restored = product({
+      variants: [variant({ status: 'archived', price, on_hand: 3, has_history: true })],
+    })
+    assert.isTrue(axesLocked(restored))
+    const values = variantValuesFrom(restored, ATTRIBUTES)
+    assert.deepEqual(
+      values.rows.map((row) => [row.id, row.archived, row.price]),
+      [['v-default', true, '2500']]
+    )
+    assert.isNull(setProblem(values, [], false))
+    assert.isFalse(sameAsSaved(variantsBody(values), restored), 'saving sells it again')
+    // Nobody typed anything yet, so archiving it again or leaving the page asks for nothing.
+    assert.isFalse(editedSinceOpened(values, restored, ATTRIBUTES))
+    const [opening] = values.rows
+    const typed = (over: Partial<VariantRow>) => ({ ...values, rows: [{ ...opening, ...over }] })
+    assert.isTrue(editedSinceOpened(typed({ price: '2600' }), restored, ATTRIBUTES))
+    // Text that cannot be read would be sent as empty, as it was: still a change, never cleared.
+    for (const unreadable of [{ compareAt: '26x' }, { weight: 'abc' }]) {
+      const unread = typed(unreadable)
+      assert.equal(JSON.stringify(variantsBody(unread)), JSON.stringify(variantsBody(values)))
+      assert.isTrue(editedSinceOpened(unread, restored, ATTRIBUTES))
+    }
+    // A product that is for sale: the same question as whether it differs from the saved one.
+    const plain = product({ variants: [variant({ price })] })
+    const opened = variantValuesFrom(plain, ATTRIBUTES)
+    assert.isFalse(editedSinceOpened(opened, plain, ATTRIBUTES))
+    assert.isTrue(
+      editedSinceOpened(
+        { ...opened, rows: opened.rows.map((line) => ({ ...line, price: '2600' })) },
+        plain,
+        ATTRIBUTES
+      )
+    )
+
+    // With options, a combination is chosen, so an archived one is not offered by itself.
+    const tee = product({
+      option_axes: ['apparel_size'],
+      variants: [sized('v-s', 's', { status: 'archived' })],
+    })
+    assert.lengthOf(variantValuesFrom(tee, ATTRIBUTES).rows, 0)
+    // Nor is an archived variant of a product that has another one for sale.
+    const both = product({
+      variants: [variant({}), variant({ id: 'v-old', status: 'archived', is_default: false })],
+    })
+    assert.deepEqual(
+      variantValuesFrom(both, ATTRIBUTES).rows.map((row) => row.id),
+      ['v-default']
+    )
   })
 
   test('T-UI-043 a new combination with a retired value is left out; a variant that has one keeps it', ({

@@ -8,6 +8,7 @@ import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
 import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
+import { retryForGuest } from '~/lib/guest_session'
 import { t } from '~/lib/i18n'
 import { Button } from '~/components/ui/button'
 import { TextField } from '~/components/forms/text_field'
@@ -79,8 +80,8 @@ export function ForgotPasswordForm({
       setOffline(false)
       report.clear()
       const body: Body = { email: value.email.trim() }
-      const outcome = await mutation.run(() =>
-        client.request('requestPasswordReset', { body, timeout: 30_000 })
+      const outcome = await mutation.run(
+        retryForGuest(true, () => client.request('requestPasswordReset', { body, timeout: 30_000 }))
       )
       if (!outcome) return
       if (outcome.ok) {

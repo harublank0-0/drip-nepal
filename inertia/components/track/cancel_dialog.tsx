@@ -4,10 +4,12 @@ import type { Data } from '@generated/data'
 import type { Problem } from '@shared/api/problem'
 import { CUSTOMER_CANCEL_REASONS, type CustomerCancelReason } from '@shared/constants/orders'
 import { toNepalMobileE164 } from '@shared/format/phone'
+import { cancelAsGuest } from '@shared/ui/guest_cancel'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useIntentKey } from '~/hooks/use_intent_key'
 import { announce } from '~/lib/announce'
+import { problemOf } from '~/lib/guest_session'
 import { t } from '~/lib/track_text'
 import { ConfirmDialog } from '~/components/common/confirm_dialog'
 import { ChoiceField } from '~/components/forms/choice_field'
@@ -92,7 +94,12 @@ export default function CancelDialog({
         : await client.request('cancelMyShopOrder', { ...options, body: { reason } })
       return answer.data.status
     }
-    const outcome = await mutation.run(send)
+    const lookUp = () =>
+      client.request('lookupOrder', {
+        body: { order_number: orderNumber, phone: e164! },
+        timeout: 30_000,
+      })
+    const outcome = await mutation.run(guest ? cancelAsGuest(send, { problemOf, lookUp }) : send)
     if (!outcome) return
     if (outcome.ok) {
       over.current = 'cancelled'

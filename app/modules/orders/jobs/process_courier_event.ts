@@ -1,4 +1,3 @@
-import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { raiseAlert } from '#modules/platform/alerts'
@@ -25,6 +24,7 @@ import {
   type CourierParcelDetail,
 } from '#modules/logistics/actions/courier_calls'
 import { tellCancellationDeclined } from '#modules/orders/actions/end_for_customer'
+import { recordCourierStep, type CourierStep } from '#modules/orders/actions/record_courier_step'
 import { remindCodOutcome } from '#modules/orders/actions/remind_cod_outcome'
 import { COURIER_SHIPMENT, MAX_DELIVERY_ATTEMPTS } from '#modules/orders/domain/shipment_machine'
 import type { ShipmentStatus } from '#modules/orders/domain/shipment_status'
@@ -42,16 +42,19 @@ import type { ShipmentRow } from '#modules/orders/queries'
  *
  * Each reading ends `applied`, `ignored` or `held`. A held reading (a status
  * the machine refuses, an unknown label, a terminal shop order, a COD already
- * collected, a delivery the return check could not confirm) raises an admin
- * alert and stops the replay for that shipment until staff resolve it.
+ * collected) raises an admin alert and stops the replay for that shipment
+ * until staff resolve it.
  *
  * Before a courier `delivered` is applied, the parcel's detail is read
  * outside the transaction: NCM ends a returned parcel as `Delivered` too, so
  * a detail that reports a return to the vendor, or a history with a return
  * stage, makes the reading the end of a return instead (`returning` and a
  * vendor notice to record `returned_to_origin`). When the detail cannot be
- * read the reading stays open and the job retries; after its retries it is
- * held (`return_check_failed`).
+ * read the reading stays open and the job retries; after its retries the
+ * reading is `failed` (`return_check_failed`) with one alert, and the sweeper
+ * sends the job again until the detail can be read. It is not held: closing a
+ * held reading moves no parcel, so the delivery would never be recorded. Each of
+ * those later runs reads the history and the detail once, and alerts no more.
  *
  * A pickup consumes the reserved stock (docs/05 §5.6) and clears an open
  * cancellation request with an alert: the parcel has left. Customer and
@@ -61,13 +64,26 @@ import type { ShipmentRow } from '#modules/orders/queries'
 type JobInfo = { retryCount: number; retryLimit: number; requestId: string | null }
 
 class StockConsumptionFailed extends Error {
-  constructor(readonly problems: ConsumeProblem[]) {
+  constructor(
+    readonly problems: ConsumeProblem[],
+    // The pickup reading it happened on: its outcome is written after the rollback.
+    readonly reading: Reading
+  ) {
     super('the pickup could not consume the reserved stock')
     this.name = 'StockConsumptionFailed'
   }
 }
 
-type Reading = { id: string; event_key: string; raw_status: string; occurred_at: Date | null }
+type Reading = {
+  id: string
+  event_key: string
+  raw_status: string
+  occurred_at: Date | null
+  error: string | null
+}
+
+const RETURN_CHECK_FAILED = 'return_check_failed'
+const STOCK_FAILED = 'stock: '
 
 export async function processCourierEventJob(
   payload: JobPayloads['orders.process_courier_event'],
@@ -160,21 +176,21 @@ export async function processCourierEventJob(
   } catch (error) {
     if (!(error instanceof StockConsumptionFailed)) throw error
     outcome = await jobTx(async (trx) => {
-      const [first] = await openReadings(trx, loaded.id)
-      if (first) {
-        await setEventOutcome(trx, first.id, {
-          status: 'failed',
-          error: `stock: ${error.problems.map((p) => p.reason).join(',')}`,
-        })
+      await setEventOutcome(trx, error.reading.id, {
+        status: 'failed',
+        error: `${STOCK_FAILED}${error.problems.map((p) => p.reason).join(',')}`,
+      })
+      // Once for a pickup: the sweeper tries it again every 15 minutes until the stock is right.
+      if (!error.reading.error?.startsWith(STOCK_FAILED)) {
+        raiseAlert(
+          'courier.pickup_stock_failed',
+          {
+            shipment_id: loaded.id,
+            problems: error.problems.length,
+          },
+          trx
+        )
       }
-      raiseAlert(
-        'courier.pickup_stock_failed',
-        {
-          shipment_id: loaded.id,
-          problems: error.problems.length,
-        },
-        trx
-      )
       return 'stock_failed'
     })
   }
@@ -241,7 +257,21 @@ async function replay(
   // otherwise send two emails at once, the first already out of date (AC-FR-NOT-002-3; R1-S
   // part 6d-iii). Sent before every return, since whatever was applied commits.
   const steps: string[] = []
+  // The courier says that the parcel is back at the shop (05 §6.3's mapping table).
+  let cameBack = false
   const flush = async () => {
+    // The shop is asked to confirm it only where it can: a courier may say so while the parcel is not
+    // `returning` here yet, and its last label, which makes it so, says it again.
+    if (cameBack && current.status === 'returning') {
+      cameBack = false
+      await sendJob(trx, 'notifications.dispatch', {
+        event: 'shop_order.parcel_returned',
+        shop_order_id: head.shop_order_id,
+        shipment_id: shipmentId,
+        request_id: requestId,
+        causation_id: null,
+      })
+    }
     const last = steps.at(-1)
     steps.length = 0
     if (last === undefined) return
@@ -277,7 +307,10 @@ async function replay(
     if (mapping.kind === 'unmapped') return hold(reading, 'unmapped_status')
     if (mapping.kind === 'none') {
       await setEventOutcome(trx, reading.id, { status: 'ignored' })
-      notice(mapping.notice, shipmentId, trx)
+      if (mapping.notice === 'record_returned_to_origin') cameBack = true
+      if (mapping.notice === 'courier_refund') {
+        raiseAlert('courier.refund_initiated', { shipment_id: shipmentId }, trx)
+      }
       continue
     }
     let statuses = [...mapping.statuses]
@@ -290,15 +323,24 @@ async function replay(
     }
     if (statuses.includes('delivered')) {
       if (detail === null || detail === 'unavailable') {
-        if (lastTry) return hold(reading, 'return_check_failed')
         await flush()
-        return 'detail_unavailable'
+        const alerted = reading.error === RETURN_CHECK_FAILED
+        if (!lastTry && !alerted) return 'detail_unavailable'
+        await setEventOutcome(trx, reading.id, { status: 'failed', error: RETURN_CHECK_FAILED })
+        if (!alerted) {
+          raiseAlert(
+            'courier.return_check_failed',
+            { shipment_id: shipmentId, courier_event_id: reading.id },
+            trx
+          )
+        }
+        return RETURN_CHECK_FAILED
       }
       const returned =
         detail.returnedToVendor === true ||
         (await historyHasReturnStage(trx, shipmentId, providerCode))
       if (returned) {
-        notice('record_returned_to_origin', shipmentId, trx)
+        cameBack = true
         statuses =
           current.status === 'returning'
             ? []
@@ -362,23 +404,6 @@ async function historyHasReturnStage(
   return labels.some((row) => isReturnStage(providerCode, row.raw_status))
 }
 
-function notice(
-  kind: 'record_returned_to_origin' | 'courier_refund' | null,
-  shipmentId: string,
-  trx: TransactionClientContract
-) {
-  if (kind === 'courier_refund') {
-    raiseAlert('courier.refund_initiated', { shipment_id: shipmentId }, trx)
-    return
-  }
-  if (kind === 'record_returned_to_origin') {
-    logger.info(
-      { event: 'courier.vendor_notice', notice: kind, shipment_id: shipmentId },
-      'vendor notice'
-    )
-  }
-}
-
 // The courier steps the customer is emailed of; `out_for_delivery` and `in_transit` are not.
 const CUSTOMER_STEPS: ReadonlySet<ShipmentStatus> = new Set([
   'shipped',
@@ -386,6 +411,21 @@ const CUSTOMER_STEPS: ReadonlySet<ShipmentStatus> = new Set([
   'delivery_failed',
   'returning',
 ])
+
+// The members of the step's timeline row beside `from` and `to` (04a §11.4), as the shop's own steps.
+function stepData(to: ShipmentStatus, parcel: ShipmentRow) {
+  if (to === 'shipped') {
+    return {
+      courier_name: parcel.courier_name,
+      tracking_number: parcel.tracking_number,
+      tracking_url: parcel.tracking_url,
+    }
+  }
+  // The courier gives no reason, so it is `other`, as on the `shipment_events` row.
+  if (to === 'delivery_failed') return { reason: 'other', attempt: Number(parcel.attempt_count) }
+  if (to === 'out_for_delivery') return { attempt: Number(parcel.attempt_count) }
+  return {}
+}
 
 async function applyStatus(
   trx: TransactionClientContract,
@@ -413,7 +453,7 @@ async function applyStatus(
       })),
       requestId,
     })
-    if (problems.length > 0) throw new StockConsumptionFailed(problems)
+    if (problems.length > 0) throw new StockConsumptionFailed(problems, reading)
     patch.shipped_at = occurred
     patch.attempt_count = 1
     if (current.cancel_requested_by === 'shop_order') {
@@ -476,6 +516,14 @@ async function applyStatus(
   // manual"; R1-S part 6d-iii), counted once with the row it is about: a repeated update adds
   // no row. The run sends one email, for its last step.
   const row = inserted.rows[0] as { id: string } | undefined
-  if (row && CUSTOMER_STEPS.has(to)) steps.push(row.id)
+  if (row) {
+    if (CUSTOMER_STEPS.has(to)) steps.push(row.id)
+    await recordCourierStep(trx, {
+      shopOrderId: current.shop_order_id,
+      event: to as CourierStep,
+      data: { from: current.status, to, ...stepData(to, updated) },
+      actor: 'provider',
+    })
+  }
   return updated
 }

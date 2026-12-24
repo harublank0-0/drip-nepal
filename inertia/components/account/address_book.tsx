@@ -6,6 +6,7 @@ import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
 import { t } from '~/lib/i18n'
+import { reloadQuietly } from '~/lib/reload_quietly'
 import { Alert, AlertDescription } from '~/components/ui/alert'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
@@ -162,7 +163,11 @@ export function AddressBook({
             LIST_HEADING_ID
           )
         }}
-        onCancel={() => backToList(null, saved ? `address-edit-${saved.id}` : ADD_BUTTON_ID)}
+        onCancel={() => {
+          // Removed in another tab, or an answer was lost: the list may be behind what is saved.
+          reloadQuietly(['addresses'])
+          backToList(null, saved ? `address-edit-${saved.id}` : ADD_BUTTON_ID)
+        }}
       />
     )
   }

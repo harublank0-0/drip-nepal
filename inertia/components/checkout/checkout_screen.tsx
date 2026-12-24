@@ -21,10 +21,12 @@ import {
   placeOrderBody,
   placeOutcomeOf,
   quoteOutcomeOf,
+  sameQuoteBody,
   reviewErrorsOf,
   sessionEnded,
   shopIndexOf,
   type Lookup,
+  type LookupBasis,
   type PlacedOrder,
   type Quote,
   type SendResult,
@@ -48,6 +50,7 @@ import {
 import { retryOnStaleToken, retryWhileSignedIn } from '~/lib/fresh_session'
 import { messageFor } from '~/lib/forms'
 import { readPlacedOrder } from '~/lib/placed_order'
+import { reloadQuietly } from '~/lib/reload_quietly'
 import { t } from '~/lib/checkout_text'
 import type { Place, SavedAddress } from '~/components/account/address_form'
 import type { LegalDocumentLink } from '~/components/auth/legal_document_links'
@@ -59,6 +62,7 @@ import {
   VerifyPanel,
 } from '~/components/checkout/checkout_panels'
 import type {
+  AddressBookRead,
   CheckoutAccount,
   DeliveryFailure,
   DeliverySummary,
@@ -302,6 +306,8 @@ export function CheckoutScreen({
   // The ids the address book held when "Save address" was pressed: the new one is the id not in it.
   const [awaitingNew, setAwaitingNew] = useState<ReadonlySet<string> | null>(null)
   const [seenAddresses, setSeenAddresses] = useState(addresses)
+  // The address book after "Save address": being read again, or not to be had (`failed`).
+  const [book, setBook] = useState<AddressBookRead>('read')
   const [guestValues, setGuestValues] = useState<GuestValues | null>(null)
   const [deliveryFailure, setDeliveryFailure] = useState<DeliveryFailure | null>(null)
   // A 422 of `placeOrder` for the guest's fields, shown on them when step 1 is back.
@@ -371,6 +377,7 @@ export function CheckoutScreen({
   // The address book changed (a reload after "Save address"): choose the one that was just added.
   if (seenAddresses !== addresses) {
     setSeenAddresses(addresses)
+    setBook('read')
     if (awaitingNew) {
       const created = addresses.find((address) => !awaitingNew.has(address.id))
       if (created) {
@@ -383,6 +390,12 @@ export function CheckoutScreen({
   const chosenId = addresses.some((address) => address.id === selectedId)
     ? selectedId
     : (defaultAddress?.id ?? '')
+
+  // The choice as it is when a quote's answer comes in (`requestQuote`).
+  const chosenNow = useRef(chosenId)
+  useEffect(() => {
+    chosenNow.current = chosenId
+  }, [chosenId])
 
   const needsVerification = account !== null && !account.email_verified
   const shownPanel = panelFor(panel, enabled, needsVerification)
@@ -515,6 +528,23 @@ export function CheckoutScreen({
   }
 
   /*
+   * Reads the customer's latest order after a 409 `CART_CHANGED`, and shows it when the cart was
+   * taken by it (`lookupOf`). True when the page has nothing more to say: the order is shown, or
+   * the read ended on another page (nothing to check out), which the customer sees now.
+   */
+  async function showPlacedOrder(basis: LookupBasis): Promise<boolean> {
+    const read = await readPlacedOrder()
+    if (read.kind === 'left') return true
+    if (read.kind === 'failed') return false
+    const next = lookupOf(read.order, read.cartEmpty, basis)
+    if (next.kind !== 'found' && next.kind !== 'already') return false
+    // The order exists: what this page kept to place one has no use any more.
+    clearIntent(owner)
+    setLookup(next)
+    return true
+  }
+
+  /*
    * Asks `quoteCheckout` and shows the answer. `continue` is a press of
    * "Continue" on step 1 (a success starts the review afresh); `initial` is the
    * quote of the default address when the page opens; `requote` is the current
@@ -528,7 +558,9 @@ export function CheckoutScreen({
   async function requestQuote(
     body: QuoteBody,
     who: DeliverySummary,
-    mode: 'continue' | 'initial' | 'requote'
+    mode: 'continue' | 'initial' | 'requote',
+    // What step 1 would ask for now, for a press of "Continue".
+    current: () => QuoteBody = () => body
   ): Promise<QuoteAnswer> {
     const forGuest = !('address_id' in body)
     // The failure that keeps the review (`requote`), or the step-1 alert (every other mode).
@@ -536,11 +568,22 @@ export function CheckoutScreen({
       if (mode === 'requote') setRefreshFailure(failure)
       else stepBack(failure)
     }
+    // Corrected while this quote was on its way: the review would show, and order with, the
+    // details as they were, and an error would stand under a corrected field. Step 1 stays, with
+    // what it holds now (T-UI-086).
+    const edited = () => !sameQuoteBody(current(), body)
+    const stayEdited = (): QuoteAnswer => {
+      setDeliveryFailure({ problem: null, offline: false, edited: true })
+      return { kind: 'stopped' }
+    }
+    // The last press's reason, so that it does not stand beside the server's answer to this one.
+    if (mode === 'continue') setDeliveryFailure(null)
     const outcome = await quoteMutation.run(
       guarded(() => client.request('quoteCheckout', { body, timeout: 30_000 }))
     )
     if (!outcome) return { kind: 'stopped' }
     if (outcome.ok) {
+      if (edited()) return stayEdited()
       const fresh: Quote = outcome.data.data
       setQuoteBody(body)
       setSummary(who)
@@ -565,6 +608,7 @@ export function CheckoutScreen({
     const { problem } = outcome
     switch (quoteOutcomeOf(problem, forGuest)) {
       case 'fields':
+        if (mode === 'continue' && edited()) return stayEdited()
         if (mode === 'continue') return { kind: 'fields', problem }
         setServerProblem(problem)
         stepBack(null)
@@ -589,6 +633,14 @@ export function CheckoutScreen({
         stepBack({ problem, offline: false })
         return { kind: 'stopped' }
       case 'failed':
+        // Another tab ordered meanwhile: say so, not that the cart is empty. On step 1 as a reload
+        // would (AC-J05-12); on the review as "Place order" does, for an order placed since the page
+        // opened (AC-J05-18).
+        if (problem.code === 'CART_CHANGED') {
+          const basis: LookupBasis =
+            mode === 'requote' ? { kind: 'opened', since: openedAt.current } : { kind: 'converted' }
+          if (await showPlacedOrder(basis)) return { kind: 'stopped' }
+        }
         fail({ problem, offline: false })
         return { kind: 'stopped' }
     }
@@ -600,14 +652,17 @@ export function CheckoutScreen({
     void requestQuote(
       { address_id: address.id, payment_method: 'cod' },
       summaryOfAddress(address),
-      'continue'
+      'continue',
+      () => ({ address_id: chosenNow.current, payment_method: 'cod' })
     )
   }
 
   function continueAsGuest(details: GuestDetails) {
     setGuestValues(details.values)
     setServerProblem(null)
-    return requestQuote(guestQuoteBody(details.values), summaryOfGuest(details), 'continue')
+    return requestQuote(guestQuoteBody(details.values), summaryOfGuest(details), 'continue', () =>
+      guestQuoteBody(details.current())
+    )
   }
 
   function goToDelivery() {
@@ -615,15 +670,27 @@ export function CheckoutScreen({
     setStep('delivery')
   }
 
-  // "Save address" worked: reload the book, choose the new address, close the form.
+  // "Save address" worked: close the form, reload the book, choose the new address.
   function onAddressAdded() {
     setAwaitingNew(new Set(addresses.map((address) => address.id)))
+    readAddresses()
+  }
+
+  // While the book is on its way, and when it does not come, the page says that the address is
+  // saved: the form alone would invite a second press, and a second address (08 §8.4).
+  function readAddresses() {
+    let read = false
+    setAdding(false)
+    setBook('reading')
+    setHeadingTurn((turn) => turn + 1)
     router.reload({
       only: ['addresses'],
-      onFinish: () => {
-        setAdding(false)
-        setHeadingTurn((turn) => turn + 1)
+      onSuccess: () => {
+        read = true
       },
+      onNetworkError: () => false,
+      onHttpException: () => false,
+      onFinish: () => setBook(read ? 'read' : 'failed'),
     })
   }
 
@@ -925,7 +992,18 @@ export function CheckoutScreen({
       // The order exists: what a session that ended would have put back is of no use now.
       if (!guest) clearCheckoutDraft(owner)
       // The order-complete page takes focus on its heading; the review stays locked until it opens.
-      router.visit(outcome.data.data.next_action.url)
+      // If it does not open, this page says that the order was placed, with its number and the way
+      // there: a customer left at "Placing order…" could not know (T-UI-085).
+      const order = outcome.data.data
+      const sayPlaced = () => {
+        release()
+        setLookup({ kind: 'found', order })
+        return false
+      }
+      router.visit(order.next_action.url, {
+        onNetworkError: sayPlaced,
+        onHttpException: sayPlaced,
+      })
       return
     }
     if ('offline' in outcome) {
@@ -949,18 +1027,7 @@ export function CheckoutScreen({
     // page opened, it is that order, which is not placed again, and no quote is asked (AC-J05-18).
     // The review stays locked meanwhile; with no such order it is a refusal like the others.
     if (result.kind === 'refused' && problem.code === 'CART_CHANGED') {
-      const read = await readPlacedOrder()
-      const next =
-        read.kind === 'read'
-          ? lookupOf(read.order, read.cartEmpty, { kind: 'opened', since: openedAt.current })
-          : null
-      if (next?.kind === 'already') {
-        release()
-        setLookup(next)
-        return
-      }
-      // Sent to another page (nothing to check out): that page is what the customer sees now.
-      if (read.kind === 'left') {
+      if (await showPlacedOrder({ kind: 'opened', since: openedAt.current })) {
         release()
         return
       }
@@ -982,6 +1049,13 @@ export function CheckoutScreen({
       case 'refused':
         setLookup(false)
         if (inReview) await onRefused(problem)
+        else startAgain(problem)
+        return
+      case 'address_gone':
+        // The saved address left the book (another tab): the list catches up, as after a quote.
+        setLookup(false)
+        router.reload({ only: ['addresses'] })
+        if (inReview) stepBack({ problem, offline: false })
         else startAgain(problem)
         return
       case 'invalid':
@@ -1071,7 +1145,11 @@ export function CheckoutScreen({
         adding={adding}
         onAdd={() => setAdding(true)}
         onAddDone={onAddressAdded}
+        book={book}
+        onReadAgain={readAddresses}
         onAddCancel={() => {
+          // The answer to a save may have been lost: the book may hold the address already.
+          reloadQuietly(['addresses'])
           setAdding(false)
           setHeadingTurn((turn) => turn + 1)
         }}

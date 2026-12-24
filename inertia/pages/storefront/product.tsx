@@ -87,6 +87,7 @@ type Product = {
     manufacturer_name: string
     is_imported: boolean
     country_of_origin: string | null
+    country_of_origin_name: string | null
     warranty_text: string
     care_and_precautions: string
   }
@@ -291,8 +292,13 @@ export default function ProductPage({ product, selection: linked, seo, chat }: P
     })),
     ...(weight ? [{ label: t('storefront.product.weight'), value: weight }] : []),
     { label: t('storefront.product.producer'), value: product.disclosures.manufacturer_name },
-    ...(product.disclosures.is_imported && product.disclosures.country_of_origin
-      ? [{ label: t('storefront.product.origin'), value: product.disclosures.country_of_origin }]
+    ...(product.disclosures.is_imported && product.disclosures.country_of_origin_name
+      ? [
+          {
+            label: t('storefront.product.origin'),
+            value: product.disclosures.country_of_origin_name,
+          },
+        ]
       : []),
     { label: t('storefront.product.warranty'), value: product.disclosures.warranty_text },
     { label: t('storefront.product.care'), value: product.disclosures.care_and_precautions },

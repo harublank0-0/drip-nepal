@@ -49,6 +49,7 @@ export type CheckoutLine = {
   shopSlug: string
   shopName: string
   shopStatus: string
+  returnPolicy: string
   // The shop's own rate; null means the platform default.
   commissionRateBp: number | null
   productStatus: string
@@ -61,6 +62,8 @@ export type CheckoutLine = {
   brandName: string | null
   categoryPath: string
   imageUrl: string | null
+  // Set on every product that can be bought (`products_disclosures_check`).
+  warranty: string | null
   // `on_hand - reserved` as this transaction read it, without a lock; 0 when the variant has no stock row.
   available: number
 }
@@ -168,6 +171,7 @@ function pricedItem(line: CheckoutLine, defaultCommissionRateBp: number): NewOrd
     sku: line.sku,
     brandName: line.brandName,
     imageUrl: line.imageUrl,
+    warranty: line.warranty,
     categoryPath: line.categoryPath,
     unitPriceMinor: line.priceMinor,
     // Display only: a reference price that is not above the selling price is no reference (`order_items_prices_check`).
@@ -205,6 +209,7 @@ export function priceOrder(
       shopId,
       shopSlug: shopLines[0].shopSlug,
       shopName: shopLines[0].shopName,
+      returnPolicy: shopLines[0].returnPolicy,
       position: index + 1,
       itemsSubtotalMinor: subtotalMinor,
       shippingFeeMinor: fee.feeMinor,

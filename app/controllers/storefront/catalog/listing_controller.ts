@@ -37,7 +37,7 @@ import {
  *   appears in a page URL, `category` only on `/search`, and `audience` not
  *   on a navigation entry's page. Any parameter the page does not take, or
  *   takes but finds invalid, is dropped with a 301 to the remaining URL in
- *   canonical order (AC-FR-SRCH-001-3, AC-J01-03), `Cache-Control: public,
+ *   canonical order (AC-FR-SRCH-001-3, AC-J01-03), `Cache-Control: private,
  *   max-age=86400` as every 301 (ADR-0017 decision 6).
  * - The canonical link names the unrefined listing's first page; a later
  *   page of an unrefined listing names itself with its `page`. `/search`,
@@ -176,7 +176,7 @@ export default class ListingController {
       for (const problem of parsed.problems) delete query[problem.parameter]
       const again = parseListingQuery(query, filterable)
       for (const problem of again.problems) delete query[problem.parameter]
-      ctx.response.header('Cache-Control', 'public, max-age=86400')
+      ctx.response.header('Cache-Control', 'private, max-age=86400')
       return ctx.response
         .redirect()
         .status(301)

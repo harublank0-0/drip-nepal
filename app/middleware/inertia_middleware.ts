@@ -2,7 +2,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import type { NextFn } from '@adonisjs/core/types/http'
 import BaseInertiaMiddleware from '@adonisjs/inertia/inertia_middleware'
 import { appUrl, support } from '#config/storefront'
-import { chatSurface, encryptsHistory, readsCartCount } from '#config/inertia'
+import { chatSurface, encryptsHistory, readsCartCount, showsAccountEmail } from '#config/inertia'
 import { readCartOwner } from '#controllers/support/cart_cookie'
 import { chatCustomer } from '#controllers/support/chat_customer'
 import { parseTheme, THEME_COOKIE } from '#shared/ui/theme'
@@ -252,8 +252,8 @@ export default class InertiaMiddleware extends BaseInertiaMiddleware {
       user: auth?.user
         ? {
             id: auth.user.id,
-            email: auth.user.email,
-            full_name: auth.user.fullName,
+            // Only for the pages that show it (config/inertia.ts); null elsewhere.
+            email: showsAccountEmail(ctx.request.url()) ? auth.user.email : null,
             email_verified: auth.user.emailVerifiedAt !== null,
           }
         : null,

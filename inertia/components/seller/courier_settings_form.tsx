@@ -4,11 +4,14 @@ import { router } from '@inertiajs/react'
 import type { Problem } from '@shared/api/problem'
 import {
   accountsForMode,
+  changedCourierSettings,
   courierModeChoices,
   initialDefaultAccount,
   logisticsSettingsBody,
   type FulfillmentMode,
 } from '@shared/ui/courier_settings'
+import { sectionStep, versionToSend } from '@shared/ui/section_step'
+import { restartAfterSave, typedSince } from '@shared/ui/typed_since'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
@@ -35,13 +38,14 @@ import type { CourierAccount, LogisticsSettings } from '~/components/seller/cour
  * account can no longer be used (being checked again, refused or suspended), a notice says
  * so and nothing is chosen in its place.
  *
- * A 412 keeps the choice and offers "Keep my changes" (the same values on the version
- * saved now) and "Discard mine and reload" (docs/08 §7.1). A 422 shows under its field and
- * moves focus there; a refusal of the shop's status or the caller's role reads the page
- * again. The page mounts the form per settings version (`key`), so a reload after a save,
- * a discard or a disabled default account starts it from what is saved; `onSaved`,
- * `onDiscarded` and `onEdited` let the page say "saved" and move focus to what outlives
- * the form (08 §7.3 rule 1). While staff have switched the shop's courier booking off
+ * A 412 keeps the choice, names what the other save changed, and offers "Keep my changes"
+ * (the same values on the version saved now) and "Discard mine and reload" (docs/08 §7.1). A
+ * 422 shows under its field and moves focus there; a refusal of the shop's status or the
+ * caller's role reads the page again. After a save the form starts from the settings the
+ * answer holds, and a choice made while it ran stays, still to be saved (T-UI-086); newer
+ * settings from the page, such as after the default account was disabled, are followed as
+ * `sectionStep` says (T-UI-092). `onSaved`, `onDiscarded` and `onEdited` let the page say
+ * "saved" and move focus to it, or to the heading (08 §7.3 rule 1). While staff have switched the shop's courier booking off
  * (`is_enabled` false), a notice says so; the choice can still be saved.
  */
 type Values = { fulfillment_mode: FulfillmentMode; default_account_id: string }
@@ -60,6 +64,13 @@ const MODE_UNAVAILABLE: Partial<Record<FulfillmentMode, Parameters<typeof t>[0]>
   vendor: 'seller.shipping.courier.mode.vendor_unavailable',
   platform: 'seller.shipping.courier.mode.platform_unavailable',
 }
+
+// The account a mode starts with is the saved one only in the saved mode, so the two go together.
+const TOGETHER = [['fulfillment_mode', 'default_account_id']] as const
+const CHANGED_LABEL = {
+  fulfillment_mode: 'seller.shipping.courier.mode_legend',
+  default_account_id: 'seller.shipping.courier.conflict_account',
+} as const
 
 const MODE_GROUP_ID = 'courier-mode'
 const DEFAULT_ACCOUNT_ID = 'courier-default-account'
@@ -82,6 +93,15 @@ function conflictSettings(problem: Problem): LogisticsSettings | null {
 const asMode = (value: string): FulfillmentMode =>
   value === 'vendor' || value === 'platform' ? value : 'manual'
 
+// The values the form starts with: what is saved, or the only account the saved mode can have.
+function valuesFrom(settings: LogisticsSettings, accounts: CourierAccount[]): Values {
+  const mode = asMode(settings.fulfillment_mode)
+  return {
+    fulfillment_mode: mode,
+    default_account_id: initialDefaultAccount(mode, settings.default_account_id, accounts),
+  }
+}
+
 const messagesOf = (errors: unknown[]) =>
   errors.filter((error): error is string => typeof error === 'string')
 
@@ -103,13 +123,20 @@ export function CourierSettingsForm({
 }) {
   const mutation = useApiMutation()
   const report = useErrorReport(FIELDS)
-  const savedMode = asMode(settings.fulfillment_mode)
+  // The settings a save returned or a discard adopted, until the props catch up with them.
+  const [latest, setLatest] = useState<LogisticsSettings | null>(null)
+  const newest = latest && latest.version > settings.version ? latest : settings
+  // The settings the form's values came from, whose version a save sends (`sectionStep`).
+  const [base, setBase] = useState(settings)
+  // The newer settings' values, which a form without changes starts again from.
+  const [restart, setRestart] = useState<Values | null>(null)
+  // While the props are read again after a save or a discard.
+  const [reloading, setReloading] = useState(false)
+  const savedMode = asMode(base.fulfillment_mode)
   // The saved account is out of use: a courier mode whose account is not among those it lists.
   const savedUnusable =
     savedMode !== 'manual' &&
-    !accountsForMode(savedMode, accounts).some(
-      (account) => account.id === settings.default_account_id
-    )
+    !accountsForMode(savedMode, accounts).some((account) => account.id === base.default_account_id)
   const [problem, setProblem] = useState<Problem | null>(null)
   const [offline, setOffline] = useState(false)
   // The settings as saved now, after a 412; null otherwise.
@@ -122,13 +149,27 @@ export function CourierSettingsForm({
 
   // The account a mode starts with: the saved one for the saved mode, else the only one.
   const startingAccount = (mode: FulfillmentMode) =>
-    initialDefaultAccount(mode, mode === savedMode ? settings.default_account_id : null, accounts)
+    initialDefaultAccount(mode, mode === savedMode ? base.default_account_id : null, accounts)
+
+  // Starts the form from `next`, the settings as now saved, then reads the props again.
+  function restartFrom(
+    formApi: { state: { values: Values }; reset: (values: Values) => void },
+    next: LogisticsSettings,
+    // The values a save sent: a choice made since stays. Without them the form is `next` alone.
+    sent?: Values
+  ) {
+    setLatest(next)
+    setBase(next)
+    setConflict(null)
+    const saved = valuesFrom(next, accounts)
+    if (sent) restartAfterSave(formApi, sent, saved, TOGETHER)
+    else formApi.reset(saved)
+    setReloading(true)
+    router.reload({ only: ['logistics'], onFinish: () => setReloading(false) })
+  }
 
   const form = useForm({
-    defaultValues: {
-      fulfillment_mode: savedMode,
-      default_account_id: startingAccount(savedMode),
-    } as Values,
+    defaultValues: valuesFrom(base, accounts),
     canSubmitWhenInvalid: true,
     onSubmitInvalid: ({ formApi }) => {
       setProblem(null)
@@ -136,11 +177,17 @@ export function CourierSettingsForm({
       report.failed(formApi)
     },
     onSubmit: async ({ value, formApi }) => {
-      if (mutation.pending || mutation.retryIn > 0) return
+      if (mutation.pending || reloading || mutation.retryIn > 0) return
       setProblem(null)
       setOffline(false)
       report.clear()
-      const version = conflict?.version ?? settings.version
+      // After a 412, "Keep my changes" sends the same choice on the version now saved.
+      const version = versionToSend({
+        from: base,
+        conflict,
+        newest,
+        differs: (a, b) => changedCourierSettings(a, b).length > 0,
+      })
       const outcome = await mutation.run(() =>
         client.request('replaceLogisticsSettings', {
           params: { shopSlug: slug },
@@ -151,9 +198,10 @@ export function CourierSettingsForm({
       )
       if (!outcome) return
       if (outcome.ok) {
-        setConflict(null)
-        onSaved()
-        router.reload({ only: ['logistics'] })
+        // Another choice made while this one was saved is on the page and not saved: no "saved".
+        const settled = typedSince(value, formApi.state.values).length === 0
+        restartFrom(formApi, outcome.data.data, value)
+        if (settled) onSaved()
         return
       }
       if ('offline' in outcome) {
@@ -183,9 +231,22 @@ export function CourierSettingsForm({
   })
 
   const mode = useStore(form.store, (state) => state.values.fulfillment_mode)
-  const choices = courierModeChoices(settings.fulfillment_mode, accounts)
+  const edited = useStore(form.store, (state) => !state.isDefaultValue)
+  const step = sectionStep({
+    from: base,
+    newest,
+    edited,
+    differs: () => changedCourierSettings(base, newest).length > 0,
+  })
+  if (step !== 'stay') setBase(newest)
+  if (step === 'restart') setRestart(valuesFrom(newest, accounts))
+  useEffect(() => {
+    if (restart) form.reset(restart)
+  }, [restart, form])
+  const choices = courierModeChoices(base.fulfillment_mode, accounts)
   const listed = accountsForMode(mode, accounts)
-  const blocked = mutation.pending || mutation.retryIn > 0
+  const blocked = mutation.pending || reloading || mutation.retryIn > 0
+  const changed = conflict ? changedCourierSettings(base, conflict) : []
 
   return (
     <form
@@ -279,6 +340,18 @@ export function CourierSettingsForm({
           <AlertTitle>{t('seller.shipping.courier.conflict_title')}</AlertTitle>
           <AlertDescription>
             <p>{t('seller.shipping.courier.conflict_body')}</p>
+            {changed.length > 0 ? (
+              <>
+                <p>{t('seller.shipping.courier.conflict_fields')}</p>
+                <ul className="ml-4 list-disc">
+                  {changed.map((member) => (
+                    <li key={member}>{t(CHANGED_LABEL[member])}</li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p>{t('seller.shipping.courier.conflict_elsewhere')}</p>
+            )}
             <div className="mt-2 flex flex-col gap-3 sm:flex-row">
               <Button
                 type="submit"
@@ -295,8 +368,11 @@ export function CourierSettingsForm({
                 aria-disabled={blocked || undefined}
                 onClick={() => {
                   if (blocked) return
+                  setProblem(null)
+                  setOffline(false)
+                  report.clear()
+                  restartFrom(form, conflict)
                   onDiscarded()
-                  router.reload({ only: ['logistics'] })
                 }}
               >
                 {t('seller.shipping.courier.conflict_discard')}

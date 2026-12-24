@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto'
 import hash from '@adonisjs/core/services/hash'
-import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { recordAudit } from '#modules/audit/actions/record_audit'
 import { issueUserToken } from '#modules/identity/actions/issue_user_token'
 import { maskEmail } from '#modules/identity/domain/mask_email'
+import { withTx } from '#modules/platform/tx'
 
 /*
  * `BootstrapPlatformAdmin`, the identity entry action behind
@@ -34,8 +34,7 @@ import { maskEmail } from '#modules/identity/domain/mask_email'
  *    and the mode, never the email or a token.
  *
  * Verified by T-OPS-019. The `--recover` reset of 11 §14.6 is `ResetStaffMfa`
- * (reset_staff_mfa.ts). The transaction is a plain `db.transaction`,
- * because the `withTx` helper of docs/09 §3.8 does not exist yet.
+ * (reset_staff_mfa.ts).
  */
 
 export const BOOTSTRAP_LOCK = 'platform:create-admin'
@@ -122,8 +121,7 @@ export default class BootstrapPlatformAdmin {
     const newPasswordHash = () => hash.make(input.password ?? randomBytes(32).toString('base64url'))
     const passwordHash = input.grantExistingAccount ? null : await newPasswordHash()
 
-    // eslint-disable-next-line no-restricted-syntax -- withTx (docs/09 §3.8) does not exist yet; see the header
-    return db.transaction(async (trx) => {
+    return withTx(async (trx) => {
       await lockAdmins(trx)
 
       const found = await trx.rawQuery(

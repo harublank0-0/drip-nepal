@@ -69,6 +69,7 @@ docker run -d --name "$NAME" -p 127.0.0.1:3399:3333 \
   -e RUN_MIGRATIONS=false \
   -e APP_ENV=staging -e TZ=UTC -e LOG_LEVEL=info -e APP_NAME=dripnepal \
   -e APP_KEY="$(openssl rand -base64 48)" -e APP_URL=https://staging.dripnepal.test \
+  -e TRUSTED_PROXY_CIDRS=172.30.0.0/24 \
   -e SESSION_DRIVER=database -e LIMITER_STORE=database -e DRIVE_DISK=fs \
   -e DB_HOST=127.0.0.1 -e DB_PORT=5432 -e DB_USER=dripnepal_app -e DB_PASSWORD=unused \
   -e DB_DATABASE=dripnepal -e DB_SSL=false -e DB_POOL_MAX=2 \

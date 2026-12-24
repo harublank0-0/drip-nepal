@@ -60,7 +60,8 @@ import { publishedPlain, publishedTee, type Made } from '#tests/support/storefro
  *   its fee; COD is unavailable over the value cap (exactly the cap is
  *   accepted), and when the account's or the phone's open COD orders reach
  *   the limit (a delivered or returned parcel and a cancelled shop order do
- *   not count, an accepted one does); no cart and an empty cart are 409
+ *   not count, an accepted one does; for the account, a delivered one whose
+ *   cash was not collected does too); no cart and an empty cart are 409
  *   `CART_CHANGED`; the kill switch is 503 `PROVIDER_UNAVAILABLE` with the
  *   banner text and nothing read; `payment_method` other than `cod` is 422;
  *   a guest's phone, location chain and ward are 422 with the codes of
@@ -876,13 +877,22 @@ test.group('T-CHK-013 when COD is unavailable', (group) => {
   test('T-CHK-013 the open COD orders of the account count until the limit: completed, cancelled, other methods and other accounts do not', async ({
     assert,
   }) => {
-    const { user, client, addressId } = await buyer()
-    await insertOrder({ customer_user_id: user.id, status: 'placed' })
-    await insertOrder({ customer_user_id: user.id, status: 'in_progress' })
-    await insertOrder({ customer_user_id: user.id, status: 'completed' })
-    await insertOrder({ customer_user_id: user.id, status: 'cancelled' })
-    await insertOrder({ customer_user_id: user.id, status: 'placed', payment_method: 'esewa' })
-    for (let n = 0; n < 3; n++) await insertOrder({ status: 'placed' })
+    const { w, user, client, addressId } = await buyer()
+    // Every order goes to another number, so the phone's count stays at zero.
+    const placed = (plan: Partial<PhoneOrder> = {}) =>
+      orderOfPhone(w.shop.shopId, {
+        shopOrder: 'awaiting_acceptance',
+        hash: phoneHash(9),
+        customerUserId: user.id,
+        ...plan,
+      })
+    await placed()
+    await placed({ shopOrder: 'accepted', order: 'in_progress' })
+    await placed({ shopOrder: 'completed', order: 'completed' })
+    await placed({ shopOrder: 'cancelled', order: 'cancelled' })
+    await placed({ method: 'esewa' })
+    const stranger = await customer()
+    for (let n = 0; n < 3; n++) await placed({ customerUserId: stranger.user.id })
 
     const two = await quote(client, signedBody(addressId))
     assert.equal(two.status, 200, two.text)
@@ -905,7 +915,8 @@ test.group('T-CHK-013 when COD is unavailable', (group) => {
       { method: 'cod', available: true },
     ])
 
-    await insertOrder({ customer_user_id: user.id, status: 'placed' })
+    // A third: shipped, and not delivered yet.
+    await placed({ shopOrder: 'accepted', parcel: 'shipped', order: 'in_progress' })
     const three = await quote(client, signedBody(addressId))
     assert.equal(three.status, 200, three.text)
     assert.deepEqual(codOf(three), [{ method: 'cod', available: false }])
@@ -925,8 +936,15 @@ test.group('T-CHK-013 when COD is unavailable', (group) => {
     | 'returning'
     | 'delivered'
     | 'returned_to_origin'
+  type CashState = 'awaiting_collection' | 'collected' | 'not_collected'
   // One shop order of an order, and its manual parcel when it has one.
-  type ShopPart = { shopId: string; shopOrder: ShopOrderState; parcel?: ParcelState }
+  type ShopPart = {
+    shopId: string
+    shopOrder: ShopOrderState
+    parcel?: ParcelState
+    // Its COD payment, where a case is about the cash.
+    cash?: CashState
+  }
   type OrderPlan = {
     order?: string
     method?: string
@@ -934,7 +952,7 @@ test.group('T-CHK-013 when COD is unavailable', (group) => {
     // An order of a signed-in user (it still carries the phone hash), else a guest's.
     customerUserId?: string
   }
-  type PhoneOrder = OrderPlan & { shopOrder: ShopOrderState; parcel?: ParcelState }
+  type PhoneOrder = OrderPlan & Omit<ShopPart, 'shopId'>
 
   // The columns each shop order status ties to it (`shop_orders_*_check`, docs/04a §11.2).
   function shopOrderState(state: ShopOrderState): Record<string, unknown> {
@@ -986,6 +1004,18 @@ test.group('T-CHK-013 when COD is unavailable', (group) => {
           )
         )
         .returning('id')
+      if (part.cash) {
+        const paid = part.cash === 'collected'
+        await db.table('payments').insert({
+          order_id: order.id,
+          shop_order_id: shopOrder.id,
+          method: 'cod',
+          status: part.cash,
+          amount_minor: 110000,
+          captured_minor: paid ? 110000 : 0,
+          captured_at: paid ? db.raw('now()') : null,
+        })
+      }
       if (part.parcel) {
         await db.table('shipments').insert({
           shop_order_id: shopOrder.id,
@@ -1003,11 +1033,15 @@ test.group('T-CHK-013 when COD is unavailable', (group) => {
         })
       }
     }
+    return order
   }
 
   // The usual order: one shop order.
   const orderOfPhone = (shopId: string, plan: PhoneOrder) =>
-    orderOfShops([{ shopId, shopOrder: plan.shopOrder, parcel: plan.parcel }], plan)
+    orderOfShops(
+      [{ shopId, shopOrder: plan.shopOrder, parcel: plan.parcel, cash: plan.cash }],
+      plan
+    )
 
   test('T-CHK-013 the open COD orders of the recipient phone count while a shop order awaits acceptance or is accepted and has no delivered or returned parcel', async ({
     assert,
@@ -1141,25 +1175,56 @@ test.group('T-CHK-013 when COD is unavailable', (group) => {
     assert.deepEqual(codOf(open), [{ method: 'cod', available: false }])
   })
 
-  test('T-CHK-013 the account count keeps an order whose only parcel is delivered, where the phone count does not', async ({
+  test('T-CHK-013 a delivered order stops counting for the account, whether or not its cash is recorded, until the shop records it as not collected', async ({
     assert,
   }) => {
     const { w, bm, user, client, addressId } = await buyer()
     // Three orders of this account for the address phone, each accepted and delivered, the return window open.
-    for (let n = 0; n < 3; n++) {
-      await orderOfPhone(w.shop.shopId, {
+    const orderIds: string[] = []
+    for (const cash of ['collected', 'awaiting_collection', 'awaiting_collection'] as const) {
+      const { id } = await orderOfPhone(w.shop.shopId, {
         shopOrder: 'accepted',
         parcel: 'delivered',
+        cash,
         order: 'in_progress',
         customerUserId: user.id,
       })
+      orderIds.push(id)
     }
-    const response = await quote(client, signedBody(addressId))
-    assert.equal(response.status, 200, response.text)
-    assert.deepEqual(codOf(response), [{ method: 'cod', available: false }])
-    assert.equal(response.body.data.problems[0].message, OPEN_ORDERS_MESSAGE)
+    const received = await quote(client, signedBody(addressId))
+    assert.equal(received.status, 200, received.text)
+    assert.deepEqual(codOf(received), [{ method: 'cod', available: true }])
+    assert.deepEqual(received.body.data.problems, [])
+    // Not one of them counts: with a single open order allowed, COD is still there.
+    await setSetting('cod_max_open_orders_per_customer', 1)
+    assert.deepEqual(codOf(await quote(client, signedBody(addressId))), [
+      { method: 'cod', available: true },
+    ])
+    await setSetting('cod_max_open_orders_per_customer', 3)
 
-    // The same phone on another account, or typed by a guest, is not stopped: by the phone rule those orders are done.
+    // Two were not paid for: they count again, and one parcel on its way is the third.
+    await db
+      .from('payments')
+      .whereIn('order_id', orderIds)
+      .where('status', 'awaiting_collection')
+      .update({ status: 'not_collected' })
+    assert.deepEqual(codOf(await quote(client, signedBody(addressId))), [
+      { method: 'cod', available: true },
+    ])
+    await orderOfPhone(w.shop.shopId, {
+      shopOrder: 'accepted',
+      parcel: 'shipped',
+      cash: 'awaiting_collection',
+      order: 'in_progress',
+      customerUserId: user.id,
+    })
+    const unpaid = await quote(client, signedBody(addressId))
+    assert.equal(unpaid.status, 200, unpaid.text)
+    assert.deepEqual(codOf(unpaid), [{ method: 'cod', available: false }])
+    assert.equal(unpaid.body.data.problems[0].message, OPEN_ORDERS_MESSAGE)
+
+    // The same phone on another account, or typed by a guest, is not stopped: by the phone rule
+    // the delivered ones are done, so only the parcel on its way counts.
     const other = await customer()
     await addLine(other.client, bm, 1)
     const otherAddress = await savedAddress(other.client)
@@ -1170,6 +1235,28 @@ test.group('T-CHK-013 when COD is unavailable', (group) => {
     await addLine(visitorClient, bm, 1)
     const asGuest = await quote(visitorClient, guestBody())
     assert.deepEqual(codOf(asGuest), [{ method: 'cod', available: true }])
+  })
+
+  test('T-CHK-013 an unpaid delivery that ended does not count: its shop order is cancelled or completed', async ({
+    assert,
+  }) => {
+    const { w, user, client, addressId } = await buyer()
+    await setSetting('cod_max_open_orders_per_customer', 1)
+    const ended = { order: 'in_progress', customerUserId: user.id, cash: 'not_collected' } as const
+    // Refused at the door and back at the shop, in an order whose status has not caught up.
+    await orderOfPhone(w.shop.shopId, {
+      ...ended,
+      shopOrder: 'cancelled',
+      parcel: 'returned_to_origin',
+    })
+    await orderOfPhone(w.shop.shopId, { ...ended, shopOrder: 'completed', parcel: 'delivered' })
+    assert.deepEqual(codOf(await quote(client, signedBody(addressId))), [
+      { method: 'cod', available: true },
+    ])
+    await orderOfPhone(w.shop.shopId, { ...ended, shopOrder: 'accepted', parcel: 'delivered' })
+    assert.deepEqual(codOf(await quote(client, signedBody(addressId))), [
+      { method: 'cod', available: false },
+    ])
   })
 })
 

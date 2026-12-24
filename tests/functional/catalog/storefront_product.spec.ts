@@ -13,6 +13,7 @@ import {
 } from '#tests/support/storefront_products'
 import { forgetKeys, getJson, randomIPv4, type Guest } from '#tests/support/identity'
 import { useJobBoss } from '#tests/support/jobs'
+import { insertShop } from '#tests/support/schema_rows'
 import { setShopStatus } from '#tests/support/shops'
 
 /*
@@ -93,6 +94,7 @@ test.group('T-CAT-016 the storefront product', (group) => {
       manufacturer_name: 'Kathmandu Threads Pvt. Ltd.',
       is_imported: false,
       country_of_origin: null,
+      country_of_origin_name: null,
       warranty_text: 'No warranty',
       care_and_precautions: 'Wash cold, dry in shade.',
     })
@@ -158,6 +160,31 @@ test.group('T-CAT-016 the storefront product', (group) => {
       },
     ])
     assert.isString(product.published_at)
+  })
+
+  test('T-CAT-016 only the zones the shop delivers to, whatever rates it keeps [AC-J02-02]', async ({
+    assert,
+  }) => {
+    const w = await world()
+    const made = await publishedTee(w)
+    const zones = async () => {
+      const response = await read(made.publicId)
+      const { delivery } = response.body.data as { delivery: { zone_code: string }[] }
+      return delivery.map((zone) => zone.zone_code)
+    }
+    assert.deepEqual(await zones(), ['ktm_valley', 'outside_valley'])
+    // The shop stops delivering outside the valley and keeps that zone's rate, as it may; another
+    // shop still delivers there.
+    await db
+      .table('shop_delivery_coverage')
+      .insert({ shop_id: await insertShop(), district_code: '405' })
+    const coverage = () => db.from('shop_delivery_coverage').where('shop_id', w.shop.shopId)
+    await coverage().where('district_code', '405').delete()
+    assert.lengthOf(await db.from('shop_shipping_rates').where('shop_id', w.shop.shopId), 2)
+    assert.deepEqual(await zones(), ['ktm_valley'])
+    // A covered district that is no longer offered serves no address either.
+    await db.from('districts').where('code', '306').update({ is_active: false })
+    assert.deepEqual(await zones(), [])
   })
 
   test('T-CAT-016 only what an active variant offers; a colour image keeps its fallback alt', async ({
@@ -280,7 +307,11 @@ test.group('T-CAT-016 the storefront product', (group) => {
     assert.deepEqual(product.variants[0].option_values, {})
     assert.equal(product.variants[0].weight_grams, 250)
     assert.include(product.variants[0], { in_stock: false, available_capped: 0 })
-    assert.include(product.disclosures, { is_imported: true, country_of_origin: 'IN' })
+    assert.include(product.disclosures, {
+      is_imported: true,
+      country_of_origin: 'IN',
+      country_of_origin_name: 'India',
+    })
     assert.deepEqual(product.delivery, [])
   })
 

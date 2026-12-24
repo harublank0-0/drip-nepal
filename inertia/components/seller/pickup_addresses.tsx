@@ -5,6 +5,7 @@ import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { PENDING_BUTTON } from '~/lib/forms'
 import { t } from '~/lib/i18n'
+import { reloadQuietly } from '~/lib/reload_quietly'
 import { Alert, AlertDescription } from '~/components/ui/alert'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
@@ -175,7 +176,12 @@ export function PickupAddresses({
             LIST_HEADING_ID
           )
         }}
-        onCancel={() => backToList(null, saved ? `pickup-edit-${saved.id}` : ADD_BUTTON_ID)}
+        onCancel={() => {
+          // A refusal said the address was replaced or removed, or an answer was lost: the list
+          // may be behind what is saved (08 §8.3).
+          reloadQuietly(['pickup_addresses'])
+          backToList(null, saved ? `pickup-edit-${saved.id}` : ADD_BUTTON_ID)
+        }}
       />
     )
   }

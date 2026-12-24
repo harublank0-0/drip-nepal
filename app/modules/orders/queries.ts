@@ -1,5 +1,6 @@
 import db from '@adonisjs/lucid/services/db'
 import type { QueryClientContract, TransactionClientContract } from '@adonisjs/lucid/types/database'
+import type { DatabaseQueryBuilderContract } from '@adonisjs/lucid/types/querybuilder'
 import { mediaPublicUrl } from '#config/storefront'
 import { InvariantViolation } from '#exceptions/programming_errors'
 import { variantPhotos } from '#modules/catalog/queries'
@@ -249,8 +250,12 @@ export async function courierBookingQueue(filters: {
  *
  * - By account (`openCodOrdersOfAccount`, a signed-in user only): the user's
  *   `cod` orders that are `placed` or `in_progress`, through
- *   `orders_cod_open_idx`. An order counts until each of its shop orders is
- *   terminal.
+ *   `orders_cod_open_idx`, and that still have a shop order the customer is
+ *   waiting on, as by phone, or one that is `accepted` and whose cash the
+ *   shop recorded as `not_collected`: a customer who did not pay is held back
+ *   until that is settled (product owner decision, 2026-12-24). A delivered
+ *   one whose cash is not recorded yet does not count, since that is the
+ *   shop's to do.
  * - By phone (`openCodOrdersOfPhone`, guest and signed-in orders together):
  *   the `cod` orders with this `contact_phone_hash` that are `placed` or
  *   `in_progress`, through `orders_cod_open_phone_idx`, and that still have a
@@ -262,16 +267,41 @@ export async function courierBookingQueue(filters: {
  */
 type CountOptions = { client?: Reader }
 
+// A shop order of the order `o` whose parcel the customer is still waiting for.
+function waitingShopOrder(waiting: DatabaseQueryBuilderContract) {
+  waiting
+    .from('shop_orders as so')
+    .whereColumn('so.order_id', 'o.id')
+    .whereIn('so.status', ['awaiting_acceptance', 'accepted'])
+    .whereNotExists((finished) => {
+      finished
+        .from('shipments as s')
+        .whereColumn('s.shop_order_id', 'so.id')
+        .whereIn('s.status', ['delivered', 'returned_to_origin'])
+    })
+}
+
 export async function openCodOrdersOfAccount(
   userId: string,
   options: CountOptions = {}
 ): Promise<number> {
   const client = options.client ?? db
   const row: { count: number } | null = await client
-    .from('orders')
-    .where('customer_user_id', userId)
-    .where('payment_method', 'cod')
-    .whereIn('status', ['placed', 'in_progress'])
+    .from('orders as o')
+    .where('o.customer_user_id', userId)
+    .where('o.payment_method', 'cod')
+    .whereIn('o.status', ['placed', 'in_progress'])
+    .where((open) => {
+      open.whereExists(waitingShopOrder).orWhereExists((unpaid) => {
+        unpaid
+          .from('shop_orders as so')
+          .join('payments as p', 'p.shop_order_id', 'so.id')
+          .whereColumn('so.order_id', 'o.id')
+          .where('so.status', 'accepted')
+          .where('p.method', 'cod')
+          .where('p.status', 'not_collected')
+      })
+    })
     .select(db.raw('count(*)::int AS count'))
     .first()
   return row?.count ?? 0
@@ -287,18 +317,7 @@ export async function openCodOrdersOfPhone(
     .where('o.contact_phone_hash', phoneHash)
     .where('o.payment_method', 'cod')
     .whereIn('o.status', ['placed', 'in_progress'])
-    .whereExists((waiting) => {
-      waiting
-        .from('shop_orders as so')
-        .whereColumn('so.order_id', 'o.id')
-        .whereIn('so.status', ['awaiting_acceptance', 'accepted'])
-        .whereNotExists((finished) => {
-          finished
-            .from('shipments as s')
-            .whereColumn('s.shop_order_id', 'so.id')
-            .whereIn('s.status', ['delivered', 'returned_to_origin'])
-        })
-    })
+    .whereExists(waitingShopOrder)
     .select(db.raw('count(*)::int AS count'))
     .first()
   return row?.count ?? 0
@@ -332,7 +351,9 @@ type ReadOptions = { client?: Reader }
  *   number: a signed-in customer's by their account, a guest's only among
  *   the orders with no account. The caller proves the guest's right to the
  *   number (the session's list, `controllers/support/guest_orders.ts`); this
- *   read only keeps a guest to guest orders and an account to its own.
+ *   read only keeps a guest to guest orders and an account to its own. Each
+ *   shop order has its live shipment's status and its COD payment's, which say
+ *   whether its cash is still to pay.
  * - `trackedOrder`: the tracking page's read (R1-S part 5a), `orderConfirmation`
  *   plus each shop order's live shipment and the order's customer-visible
  *   timeline, found by the same rule. `guestOrderNumberByPhone` is the order
@@ -415,6 +436,8 @@ export type OrderEmail = {
   email: string | null
   districtName: string | null
   grandTotalMinor: number
+  // Something of it is still coming: not every shop order is cancelled or rejected.
+  live: boolean
   // In the order of the shop orders' positions (`<order number>-1`, `-2`, ...).
   shopOrders: OrderEmailShopOrder[]
 }
@@ -539,6 +562,9 @@ async function shopOrdersOf(
 }
 
 // What the email prints of a shop order: the snapshots and the lines, not the acceptance time.
+// A shop order that was neither cancelled nor rejected, as the order's text asks (`order_text.ts`).
+const stillLive = (status: ShopOrderStatus) => status !== 'cancelled' && status !== 'rejected'
+
 const toEmailShopOrder = (shopOrder: OrderConfirmationShopOrder): OrderEmailShopOrder => ({
   id: shopOrder.id,
   number: shopOrder.number,
@@ -587,6 +613,7 @@ export async function orderEmail(
     email: order.customer_email_snapshot,
     districtName: order.district_name,
     grandTotalMinor: Number(order.grand_total_minor),
+    live: shopOrders.some((shopOrder) => stillLive(shopOrder.status)),
     shopOrders: shopOrders.map(toEmailShopOrder),
   }
 }
@@ -604,7 +631,12 @@ export type OrderHead = {
 
 export type OrderConfirmation = OrderHead & {
   // In the order of the shop orders' positions (`<order number>-1`, `-2`, ...).
-  shopOrders: OrderConfirmationShopOrder[]
+  shopOrders: (OrderConfirmationShopOrder & {
+    // Its live shipment's status, null before it has one, and its COD payment's (05 §6.3, §6.5):
+    // whether the page still says when the package comes and asks for its cash.
+    shipmentStatus: string | null
+    codStatus: string | null
+  })[]
 }
 
 /*
@@ -662,7 +694,29 @@ export async function orderConfirmation(
   const client = options.client ?? db
   const order = await ownedOrderHead(client, number, owner)
   if (!order) return null
-  return { ...order.head, shopOrders: await shopOrdersOf(client, order.id, { page: true }) }
+  const shopOrders = await shopOrdersOf(client, order.id, { page: true })
+  const shipments = await liveShipmentsByShopOrder(
+    client,
+    shopOrders.map((shopOrder) => shopOrder.id)
+  )
+  const codStatuses = await codStatusesOf(client, order.id)
+  return {
+    ...order.head,
+    shopOrders: shopOrders.map((shopOrder) => ({
+      ...shopOrder,
+      shipmentStatus: shipments.get(shopOrder.id)?.status ?? null,
+      codStatus: codStatuses.get(shopOrder.id) ?? null,
+    })),
+  }
+}
+
+// The status of each shop order's COD payment (05 §6.5), by the shop order's ID.
+async function codStatusesOf(client: Reader, orderId: string): Promise<Map<string, string>> {
+  const payments: { shop_order_id: string; status: string }[] = await client
+    .from('payments')
+    .where({ order_id: orderId, method: 'cod' })
+    .select('shop_order_id', 'status')
+  return new Map(payments.map((payment) => [payment.shop_order_id, payment.status]))
 }
 
 /*
@@ -704,6 +758,8 @@ export type TrackedShipment = {
 
 export type TrackedShopOrder = OrderConfirmationShopOrder & {
   shipment: TrackedShipment | null
+  // The status of its COD payment (05 §6.5); null for any other method.
+  codStatus: string | null
   // The shop's slug now, which names the package's Chat button, and its status now, which only
   // `shopsActiveJson` reads, to tell the page whether the shop takes chats (07 §4.4).
   shopSlug: string
@@ -725,6 +781,46 @@ export type TrackedOrder = OrderHead & {
 export async function liveParcel(shopOrderId: string, options: ReadOptions = {}) {
   const found = await liveShipmentsByShopOrder(options.client ?? db, [shopOrderId])
   return found.get(shopOrderId) ?? null
+}
+
+/*
+ * A parcel as the shop's notice of it reads it just before it is sent (05 §6.3): whether there is
+ * still something for the shop to do, and why the courier refused the booking. A null
+ * `failureCode` is a failure the courier did not refuse, as on the seller's order page.
+ */
+export type ParcelNotice = {
+  shopOrderId: string
+  // The shop order has ended, so nothing is left to do.
+  ended: boolean
+  status: string
+  failureCode: string | null
+}
+
+export async function parcelNoticeOf(
+  shipmentId: string,
+  options: ReadOptions = {}
+): Promise<ParcelNotice | null> {
+  const client = options.client ?? db
+  const row: { shop_order_id: string; status: string; shop_order_status: string } | null =
+    await client
+      .from('shipments as s')
+      .join('shop_orders as so', 'so.id', 's.shop_order_id')
+      .where('s.id', shipmentId)
+      .select('s.shop_order_id', 's.status', 'so.status as shop_order_status')
+      .first()
+  if (!row) return null
+  const attempt: { outcome: string; error_code: string | null } | null = await client
+    .from('shipment_booking_attempts')
+    .where({ shipment_id: shipmentId, kind: 'book' })
+    .orderBy('attempt_no', 'desc')
+    .select('outcome', 'error_code')
+    .first()
+  return {
+    shopOrderId: row.shop_order_id,
+    ended: ['cancelled', 'rejected', 'completed'].includes(row.shop_order_status),
+    status: row.status,
+    failureCode: attempt?.outcome === 'refused' ? attempt.error_code : null,
+  }
 }
 
 async function liveShipmentsByShopOrder(
@@ -826,6 +922,7 @@ export async function trackedOrder(
   const ids = shopOrders.map((shopOrder) => shopOrder.id)
   const shipments = await liveShipmentsByShopOrder(client, ids)
   const shops = await shopsOfShopOrders(client, ids)
+  const codStatuses = await codStatusesOf(client, order.id)
   return {
     ...order.head,
     shopOrders: shopOrders.map((shopOrder) => {
@@ -835,6 +932,7 @@ export async function trackedOrder(
       return {
         ...shopOrder,
         shipment: shipments.get(shopOrder.id) ?? null,
+        codStatus: codStatuses.get(shopOrder.id) ?? null,
         shopSlug: shop.slug,
         shopStatus: shop.status,
       }
@@ -986,7 +1084,10 @@ export type CustomerShopOrder = {
   // `shops.status` now: only `shopsActiveJson` reads it, to tell the account page whether the shop takes chats.
   shopStatus: string
   social: SocialValues
+  shippingFeeMinor: number
+  estMinDays: number
   estMaxDays: number
+  acceptanceDueAt: Date | null
   enteredAwaitingAcceptanceAt: Date | null
   items: CustomerOrderItem[]
   shipment: TrackedShipment | null
@@ -1048,7 +1149,10 @@ export async function customerOrder(
     id: string
     number: string
     status: ShopOrderStatus
+    shipping_fee_minor: string | number
+    est_min_days_snapshot: number
     est_max_days_snapshot: number
+    acceptance_due_at: Date | null
     shop_slug: string
     shop_name: string
     shop_status: string
@@ -1065,7 +1169,10 @@ export async function customerOrder(
       'so.id',
       'so.number',
       'so.status',
+      'so.shipping_fee_minor',
+      'so.est_min_days_snapshot',
       'so.est_max_days_snapshot',
+      'so.acceptance_due_at',
       's.slug as shop_slug',
       's.name as shop_name',
       's.status as shop_status',
@@ -1150,7 +1257,10 @@ export async function customerOrder(
         shopName: shopOrder.shop_name,
         shopStatus: shopOrder.shop_status,
         social: socialValuesOf(shopOrder),
+        shippingFeeMinor: Number(shopOrder.shipping_fee_minor),
+        estMinDays: shopOrder.est_min_days_snapshot,
         estMaxDays: shopOrder.est_max_days_snapshot,
+        acceptanceDueAt: shopOrder.acceptance_due_at,
         enteredAwaitingAcceptanceAt: entered,
         items: items
           .filter((item) => item.shop_order_id === shopOrder.id)
@@ -1278,6 +1388,8 @@ export async function recentPlacedOrder(
 export type ShopOrderEmail = {
   id: string
   number: string
+  // Neither cancelled nor rejected.
+  live: boolean
   shopId: string
   shopName: string
   // What the courier collects for this parcel: the shop order's total as placed.
@@ -1294,6 +1406,7 @@ export async function shopOrderEmail(
   const row: {
     id: string
     number: string
+    status: ShopOrderStatus
     shop_id: string
     shop_name_snapshot: string
     total_minor: string | number
@@ -1302,7 +1415,8 @@ export async function shopOrderEmail(
     .from('shop_orders as so')
     .join('orders as o', 'o.id', 'so.order_id')
     .where('so.id', shopOrderId)
-    .select('so.id', 'so.number', 'so.shop_id', 'so.shop_name_snapshot', 'so.total_minor')
+    .select('so.id', 'so.number', 'so.status', 'so.shop_id', 'so.shop_name_snapshot')
+    .select('so.total_minor')
     .select(db.raw(`o.shipping_address ->> 'district_name_en' AS district_name`))
     .first()
   if (!row) return null
@@ -1310,6 +1424,7 @@ export async function shopOrderEmail(
   return {
     id: row.id,
     number: row.number,
+    live: stillLive(row.status),
     shopId: row.shop_id,
     shopName: row.shop_name_snapshot,
     totalMinor: Number(row.total_minor),

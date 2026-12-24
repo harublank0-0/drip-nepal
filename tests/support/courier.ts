@@ -10,6 +10,7 @@ import type { CourierCapabilities } from '#modules/logistics/domain/courier_capa
 import type {
   CourierBookingOutcome,
   CourierCancellationOutcome,
+  CourierError,
   CourierBranch,
   CourierParcelDetail,
   CourierProvider,
@@ -50,7 +51,13 @@ export const notOwnShop: OwnShopCheck = async () => ({})
 
 export const OWNER_PASSWORD = 'correct horse battery staple'
 export const NCM_TOKEN = 'synthetic-ncm-token-00000000000000'
-export const RECIPIENT = { name: 'Synthetic Customer', phone: '9800000001', area: 'Example Tole' }
+// `phone` as an order stores it (docs/04 §2.8); `digits` is the part that may not show anywhere.
+export const RECIPIENT = {
+  name: 'Synthetic Customer',
+  phone: '+9779800000001',
+  digits: '9800000001',
+  area: 'Example Tole',
+}
 
 export type CourierWorld = {
   ownerId: string
@@ -302,6 +309,8 @@ export function fakeCourier() {
     // Awaited before each detail read: a race test holds the jobs here to start their replays together.
     beforeDetail: null as (() => Promise<void>) | null,
     statuses: new Map<string, string>(),
+    // Accounts whose `getStatuses` is refused with this error, until the test takes them out.
+    statusErrors: new Map<string, CourierError>(),
     branches: [] as CourierBranch[],
     branchesResult: null as CourierResult<CourierBranch[]> | null,
     assigned: ['TINKUNE'] as string[] | null,
@@ -375,6 +384,8 @@ export function fakeCourier() {
     },
     async getStatuses(account, ids) {
       await record('getStatuses', account, ids)
+      const refused = script.statusErrors.get(account.id)
+      if (refused) return { ok: false, error: refused }
       const statuses = new Map<string, string>()
       const unanswered: string[] = []
       for (const id of ids) {

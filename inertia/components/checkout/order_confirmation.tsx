@@ -80,7 +80,11 @@ export function OrderConfirmation({ order }: { order: ConfirmedOrder }) {
       ) : null}
       <div className="flex flex-col gap-4">
         {order.shop_orders.map((shopOrder) => (
-          <ShopOrderBlock key={shopOrder.number} shopOrder={shopOrder} />
+          <ShopOrderBlock
+            key={shopOrder.number}
+            shopOrder={shopOrder}
+            arriving={shopOrder.arriving}
+          />
         ))}
       </div>
       <OrderTotals order={order} />

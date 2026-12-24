@@ -21,6 +21,7 @@ import {
   type GalleryItem,
   type ItemErrors,
 } from '@shared/ui/product_media'
+import { sectionStep, versionToSend } from '@shared/ui/section_step'
 import { PRODUCT_MEDIA_LIMITS } from '@shared/constants/limits'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
@@ -51,9 +52,10 @@ import { Revealed } from '~/components/forms/revealed'
  * after the others.
  *
  * "Save photos" sends the whole gallery to `replaceProductMedia` ⟳ with
- * `If-Match` of the newest product the page knows (`base`, as the details
- * and variants forms do), so saving another section first never looks like
- * someone else's change; it waits while a file is still on its way. A live
+ * `If-Match` of the product its items came from, which follows the page's
+ * newest while the photos in both are the same, so saving another section
+ * first never looks like someone else's change, and photos changed elsewhere
+ * always do (shared/ui/section_step.ts); it waits while a file is still on its way. A live
  * product keeps at least one image (`required`), and an image may name only
  * a colour the product still has. Errors follow 08 §7.1: a field's message
  * clears as it is fixed, and a submit with two or more errors, any error on
@@ -98,7 +100,7 @@ export function ProductPhotosForm({
   const [latest, setLatest] = useState<SellerProduct | null>(null)
   const base = latest && latest.version > product.version ? latest : product
   const [items, setItems] = useState<GalleryItem[]>(() => galleryFrom(product))
-  // The product the items were taken from: they follow a newer one only while nothing is changed.
+  // The product the items were taken from, whose version a save sends (`sectionStep`).
   const [itemsFrom, setItemsFrom] = useState(product)
   const [previews, setPreviews] = useState<Record<string, string>>({})
   const [uploading, setUploading] = useState(false)
@@ -118,12 +120,15 @@ export function ProductPhotosForm({
     itemsRef.current = items
   })
 
-  const edited = !sameGallery(items, itemsFrom)
-  if (base !== itemsFrom && base.version > itemsFrom.version && !edited) {
-    setItemsFrom(base)
-    setItems(galleryFrom(base))
-  }
-  const dirty = !sameGallery(items, base)
+  const dirty = !sameGallery(items, itemsFrom)
+  const step = sectionStep({
+    from: itemsFrom,
+    newest: base,
+    edited: dirty,
+    differs: () => !sameGallery(galleryFrom(itemsFrom), base),
+  })
+  if (step !== 'stay') setItemsFrom(base)
+  if (step === 'restart') setItems(galleryFrom(base))
 
   useEffect(() => {
     onDirtyChange?.(dirty)
@@ -265,7 +270,12 @@ export function ProductPhotosForm({
     if (!check()) return
     const sent = items
     const hadConflict = conflict !== null
-    const version = conflict?.version ?? base.version
+    const version = versionToSend({
+      from: itemsFrom,
+      conflict,
+      newest: base,
+      differs: (a, b) => !sameGallery(galleryFrom(a), b),
+    })
     const outcome = await mutation.run(() =>
       client.request('replaceProductMedia', {
         params: { shopSlug, productId: base.id },
@@ -281,7 +291,7 @@ export function ProductPhotosForm({
       setConflict(null)
       setLatest(next)
       setItemsFrom(next)
-      setItems((current) => afterSave(next, current, sentIds))
+      setItems((current) => afterSave(next, current, sent))
       // The processed images show now; the previews of the images saved go.
       dropPreviews((assetId) => sentIds.has(assetId))
       setDone(true)
@@ -325,7 +335,7 @@ export function ProductPhotosForm({
   }
 
   function discard() {
-    if (!conflict) return
+    if (!conflict || mutation.pending) return
     const keep = new Set(conflict.media.map((item) => item.media_asset_id))
     dropPreviews((assetId) => !keep.has(assetId))
     setLatest(conflict)
@@ -550,7 +560,14 @@ export function ProductPhotosForm({
               >
                 {t('seller.photos.keep_mine')}
               </Button>
-              <Button type="button" variant="outline" onClick={discard}>
+              <Button
+                type="button"
+                variant="outline"
+                // It sends nothing, so it waits for no upload: only for a save on its way.
+                aria-disabled={mutation.pending || undefined}
+                className={PENDING_BUTTON}
+                onClick={discard}
+              >
                 {t('seller.photos.discard_mine')}
               </Button>
             </div>

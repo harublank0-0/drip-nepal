@@ -13,6 +13,11 @@ import { fixtureTree, runScript } from '#tests/support/scripts'
  *   `logIn`, so no storefront route uses it.
  * - T-UI-026: the production list has no development route, and every
  *   development-only route sits under `/dev` with a `dev.*` name.
+ * - T-SEC-103: every admin route runs `auth`, then `platformStaff`, and no
+ *   other route has `platformStaff`.
+ * - T-SEC-104: no route has "impersonat" in its name or path.
+ * - T-API-006: no write outside `/api/v1`, except the live stream's two
+ *   routes and the development-only ones.
  */
 
 type Route = { name?: string; pattern: string; methods?: string[]; middleware?: string[] }
@@ -55,9 +60,16 @@ const LOG_IN = {
   methods: ['POST'],
   middleware: ['guest'],
 }
+const ADMIN_PAGE = {
+  name: 'admin.logistics',
+  pattern: '/admin/logistics',
+  middleware: ['auth', 'platformStaff'],
+}
+const LIVE = { name: 'live.subscribe', pattern: '/__transmit/subscribe', methods: ['POST'] }
+const DEV_SIGN_IN = { name: 'dev.sign_in', pattern: '/dev/sign-in/:id', methods: ['POST'] }
 const GALLERY = { name: 'dev.design_system', pattern: '/dev/design-system' }
-const PRODUCTION = [HOME, SELLER_PAGE, SELLER_API, LOGIN_PAGE, LOG_IN]
-const DEVELOPMENT = [...PRODUCTION, GALLERY]
+const PRODUCTION = [HOME, SELLER_PAGE, SELLER_API, LOGIN_PAGE, LOG_IN, ADMIN_PAGE, LIVE]
+const DEVELOPMENT = [...PRODUCTION, GALLERY, DEV_SIGN_IN]
 
 async function check(development: Route[], production: Route[] = PRODUCTION) {
   const tree = await fixtureTree({
@@ -81,12 +93,12 @@ const without = (routes: Route[], route: Route) => routes.filter((r) => r !== ro
 test.group('Route rules: the script', (group) => {
   group.each.timeout(30_000)
 
-  test('T-SEC-005, T-SEC-037, T-UI-025 and T-UI-026 route lists that keep every rule pass', async ({
+  test('T-SEC-005, T-SEC-037, T-SEC-103, T-API-006, T-UI-025 and T-UI-026 route lists that keep every rule pass', async ({
     assert,
   }) => {
     const result = await check(DEVELOPMENT)
     assert.equal(result.code, 0, result.stderr)
-    assert.include(result.stdout, '6 route(s) checked')
+    assert.include(result.stdout, '9 route(s) checked')
   })
 
   test('T-UI-026 one route list without the other is a usage error', async ({ assert }) => {
@@ -175,6 +187,59 @@ test.group('T-SEC-037 seller routes run auth before seller_context', (group) => 
     })
 })
 
+test.group('T-SEC-103 every admin route runs auth, then platform_staff', (group) => {
+  group.each.timeout(30_000)
+
+  test('T-SEC-103 {label} fails')
+    .with([
+      { label: 'an admin page behind auth alone', pattern: '/admin/orders', middleware: ['auth'] },
+      {
+        label: 'an admin write behind auth alone',
+        pattern: '/api/v1/admin/orders/:orderNumber/cancel',
+        methods: ['POST'],
+        middleware: ['auth'],
+      },
+      { label: 'the admin home with nothing', pattern: '/admin', middleware: [] },
+      {
+        label: 'platformStaff before auth',
+        pattern: '/admin/orders',
+        middleware: ['platformStaff', 'auth'],
+      },
+      {
+        label: 'platformStaff on a customer page',
+        pattern: '/account',
+        middleware: ['auth', 'platformStaff'],
+      },
+    ])
+    .run(async ({ assert }, { label, ...route }: Route & { label: string }) => {
+      const result = await check([...DEVELOPMENT, route], [...PRODUCTION, route])
+      assert.equal(result.code, 1, label)
+      assert.include(result.stderr, `T-SEC-103 ${route.methods?.[0] ?? 'GET'} ${route.pattern}`)
+    })
+
+  test('T-SEC-103 a page whose path only starts with the same letters is not an admin route', async ({
+    assert,
+  }) => {
+    const route = { pattern: '/administration' }
+    const result = await check([...DEVELOPMENT, route], [...PRODUCTION, route])
+    assert.equal(result.code, 0, result.stderr)
+  })
+})
+
+test.group('T-API-006 no write outside /api/v1', (group) => {
+  group.each.timeout(30_000)
+
+  test('T-API-006 {$self} fails')
+    .with(['POST /checkout', 'DELETE /cart/:lineId', 'POST /api/v2/orders', 'POST /api/v1'])
+    .run(async ({ assert }, write) => {
+      const [method, pattern] = write.split(' ')
+      const route = { pattern, methods: [method] }
+      const result = await check([...DEVELOPMENT, route], [...PRODUCTION, route])
+      assert.equal(result.code, 1)
+      assert.include(result.stderr, `T-API-006 ${write}: a write outside /api/v1`)
+    })
+})
+
 test.group('T-UI-025 no storefront route uses guest()', (group) => {
   group.each.timeout(30_000)
 
@@ -256,4 +321,31 @@ test.group('T-UI-026 the production route list has no development routes', (grou
     const result = await check(without(DEVELOPMENT, GALLERY), PRODUCTION)
     assert.equal(result.code, 0, result.stderr)
   })
+})
+
+test.group('T-SEC-104 staff never act as another user', (group) => {
+  group.each.timeout(30_000)
+
+  test('T-SEC-104 {label} fails')
+    .with([
+      {
+        label: 'an operation by its name',
+        route: {
+          name: 'adminImpersonateUser',
+          pattern: '/api/v1/admin/users/:userId/session',
+          methods: ['POST'],
+          middleware: ['auth', 'platformStaff'],
+        },
+      },
+      {
+        label: 'a page by its path',
+        route: { pattern: '/admin/impersonation', middleware: ['auth', 'platformStaff'] },
+      },
+    ])
+    .run(async ({ assert }, row: { label: string; route: Route }) => {
+      const result = await check([...DEVELOPMENT, row.route], [...PRODUCTION, row.route])
+      assert.equal(result.code, 1)
+      assert.include(result.stderr, 'T-SEC-104')
+      assert.equal(result.stderr.match(/T-[A-Z]+-\d+ /g)?.length, 1, result.stderr)
+    })
 })

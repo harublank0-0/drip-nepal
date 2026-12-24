@@ -7,6 +7,7 @@ import testUtils from '@adonisjs/core/services/test_utils'
 import { browserClient } from '@japa/browser-client'
 import { authBrowserClient } from '@adonisjs/auth/plugins/browser_client'
 import { sessionBrowserClient } from '@adonisjs/session/plugins/browser_client'
+import { checkApiResponses } from '#tests/support/contract'
 import { prepareTestDatabase } from '#tests/support/database'
 import { stopJobBoss } from '#tests/support/jobs'
 
@@ -82,6 +83,8 @@ export const configureSuite: Config['configureSuite'] = (suite) => {
   }
 
   if (suite.name === 'functional') {
+    // T-API-001: every `/api/v1` response a test receives is checked against docs/openapi.yaml.
+    suite.setup(() => checkApiResponses())
     const wrap = () => testUtils.db().wrapInGlobalTransaction()
     suite.onGroup((group) => group.each.setup(wrap))
     suite.onTest((t) => t.setup(wrap))

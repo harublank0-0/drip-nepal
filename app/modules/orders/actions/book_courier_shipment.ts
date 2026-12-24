@@ -1,4 +1,3 @@
-import app from '@adonisjs/core/services/app'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { DomainError, InvalidStateTransition } from '#exceptions/domain_error'
 import { recordAudit } from '#modules/audit/actions/record_audit'
@@ -169,7 +168,7 @@ export async function bookCourierShipment<T>(
         'This shop has its own active courier account. Switch to the vendor mode to book with it.'
       )
     }
-    if (app.inProduction && account.environment !== 'production') {
+    if (!account.environmentServes) {
       throw invalid('account_id', 'sandbox_account', 'A sandbox account cannot book real parcels.')
     }
     if (!courierServices(account.providerCode).includes(command.serviceCode)) {

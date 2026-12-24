@@ -7,6 +7,7 @@ import { ACCOUNT_LIMITS } from '@shared/constants/limits'
 import { client, urlFor } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
+import { clearCheckoutStorage } from '~/lib/checkout_intent_slots'
 import { applyServerErrors, changeAndRecheck, TOUCH_BUTTON } from '~/lib/forms'
 import { t } from '~/lib/i18n'
 import { Button } from '~/components/ui/button'
@@ -65,6 +66,8 @@ export function DeleteAccount() {
       )
       if (!outcome) return
       if (outcome.ok) {
+        // As a sign-out: the tab keeps no address or note of the account (`useSignOut`).
+        clearCheckoutStorage()
         router.clearHistory()
         router.visit(urlFor('login'), { replace: true })
         return

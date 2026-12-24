@@ -1174,6 +1174,7 @@ export class OrderItemSchema extends BaseModel {
     'updatedAt',
     'variantId',
     'variantLabelSnapshot',
+    'warrantySnapshot',
   ] as const
   $columns = OrderItemSchema.$columns
   @column()
@@ -1234,6 +1235,8 @@ export class OrderItemSchema extends BaseModel {
   declare variantId: string
   @column()
   declare variantLabelSnapshot: string
+  @column()
+  declare warrantySnapshot: string | null
 }
 
 export class OrderSchema extends BaseModel {
@@ -2599,6 +2602,7 @@ export class ShopOrderSchema extends BaseModel {
     'orderId',
     'rejectedAt',
     'rejectionReason',
+    'returnPolicySnapshot',
     'shippingFeeMinor',
     'shippingFeeSource',
     'shopId',
@@ -2645,6 +2649,8 @@ export class ShopOrderSchema extends BaseModel {
   declare rejectedAt: DateTime | null
   @column()
   declare rejectionReason: string | null
+  @column()
+  declare returnPolicySnapshot: string | null
   @column()
   declare shippingFeeMinor: number
   @column()

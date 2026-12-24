@@ -325,6 +325,8 @@ function ReviewBody({ noticeRef, ...props }: BodyProps) {
           <span>{t('checkout.complete.grand_total_cod')}</span>
           <span className="text-lg tabular-nums">{total}</span>
         </p>
+        {/* From `lg` the summary beside the step says it. */}
+        <p className="text-muted-foreground text-sm lg:hidden">{t('checkout.page.tax_included')}</p>
         {props.guest ? (
           <>
             <fieldset disabled={locked} className="min-w-0">

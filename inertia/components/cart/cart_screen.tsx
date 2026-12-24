@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { router } from '@inertiajs/react'
+import type { Data } from '@generated/data'
+import { router, usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import { TuyauHTTPError } from '@tuyau/core/client'
 import { CircleAlertIcon, InfoIcon, TriangleAlertIcon } from 'lucide-react'
@@ -35,6 +36,7 @@ import { announce } from '~/lib/announce'
 import { t } from '~/lib/cart_text'
 import { Button } from '~/components/ui/button'
 import { TOUCH_BUTTON } from '~/lib/forms'
+import { retryForGuest } from '~/lib/guest_session'
 import { EmptyState } from '~/components/common/empty_state'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
 import { CartLineItem } from '~/components/cart/cart_line'
@@ -115,6 +117,7 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
   const [removed, setRemoved] = useState<RemovedRow[]>([])
   const [chosen, setChosen] = useState<Record<string, number>>({})
   const [problem, setProblem] = useState<string | null>(null)
+  const guest = usePage<Data.SharedProps>().props.user === null
   const [dialogOpen, setDialogOpen] = useState(false)
   // The notices held until dismissed; kept in step with the props when they change.
   const [info, setInfo] = useState<InfoNotice[]>(() => keepInfoNotices([], cart.notices, cart))
@@ -243,12 +246,14 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
     setProblem(null)
     setChosen((current) => ({ ...current, [line.id]: quantity }))
     // The same call accepts a new price: the unchanged quantity takes the variant's current price.
-    const outcome = await mutation.run(() =>
-      client.request('updateCartItem', {
-        params: { cartItemId: line.id },
-        body: { quantity },
-        timeout: 30_000,
-      })
+    const outcome = await mutation.run(
+      retryForGuest(guest, () =>
+        client.request('updateCartItem', {
+          params: { cartItemId: line.id },
+          body: { quantity },
+          timeout: 30_000,
+        })
+      )
     )
     if (!outcome) {
       settle(line.id)
@@ -275,8 +280,10 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
   async function remove(line: CartLine) {
     if (!begin()) return
     setProblem(null)
-    const outcome = await mutation.run(() =>
-      client.request('removeCartItem', { params: { cartItemId: line.id }, timeout: 30_000 })
+    const outcome = await mutation.run(
+      retryForGuest(guest, () =>
+        client.request('removeCartItem', { params: { cartItemId: line.id }, timeout: 30_000 })
+      )
     )
     if (!outcome) return end()
     if (!outcome.ok) return failed(outcome)
@@ -294,11 +301,13 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
   async function undo(row: RemovedRow) {
     if (!begin()) return
     setProblem(null)
-    const outcome = await mutation.run(() =>
-      client.request('addCartItem', {
-        body: { variant_id: row.variantId, quantity: row.quantity },
-        timeout: 30_000,
-      })
+    const outcome = await mutation.run(
+      retryForGuest(guest, () =>
+        client.request('addCartItem', {
+          body: { variant_id: row.variantId, quantity: row.quantity },
+          timeout: 30_000,
+        })
+      )
     )
     if (!outcome) return end()
     const dropRow = () => setRemoved((rows) => withoutRow(rows, row.lineId))
@@ -332,7 +341,8 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
     setProblem(null)
     const targets = removableLines(cart)
     const done: RemovedRow[] = []
-    const outcome = await mutation.run(async () => {
+    // One refresh for the whole press: the calls after it carry the new token.
+    const removeAll = async () => {
       let last: { data: Answer } | null = null
       for (const line of targets) {
         try {
@@ -348,7 +358,8 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
         }
       }
       return last
-    })
+    }
+    const outcome = await mutation.run(retryForGuest(guest, removeAll))
     // What was removed stays undoable, whatever stopped the rest.
     if (done.length > 0) setRemoved((rows) => [...rows, ...done])
     if (!outcome) return end()
@@ -544,14 +555,19 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
                     {formatNPR(cart.items_subtotal.amount_minor)}
                   </span>
                 </p>
-                <p className="text-muted-foreground mt-2 text-sm">{t('cart.delivery_note')}</p>
+                <p className="text-muted-foreground mt-2 text-sm">{t('cart.tax_included')}</p>
+                <p className="text-muted-foreground mt-1 text-sm">{t('cart.delivery_note')}</p>
                 {checkoutBlocked(cart) ? (
                   <Button
                     type="button"
                     size="lg"
                     className="mt-4 h-11 w-full text-base"
                     data-primary-action
-                    onClick={() => setDialogOpen(true)}
+                    onClick={() => {
+                      // The dialog shows this message too, and an earlier one is not about it.
+                      setProblem(null)
+                      setDialogOpen(true)
+                    }}
                   >
                     {t('cart.checkout')}
                   </Button>
@@ -591,6 +607,7 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
           removable={removableLines(cart).length}
           pending={updating}
           retryIn={mutation.retryIn}
+          problem={problem}
           onRemoveUnavailable={() => void removeUnavailable()}
           onReview={() => {
             afterDialog.current = 'summary'

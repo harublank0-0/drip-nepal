@@ -22,9 +22,10 @@ export interface CourierAccount {
 }
 
 /*
- * What a booking sends. Amounts are paisa (ADR-0007); the adapter turns
- * them into the courier's format. The recipient fields are personal data:
- * they go to the courier and nowhere else.
+ * What a booking sends. Amounts are paisa (ADR-0007) and phone numbers E.164
+ * (docs/04 §2.8), as the order holds them; the adapter turns both into the
+ * courier's format. The recipient fields are personal data: they go to the
+ * courier and nowhere else.
  */
 export interface CourierBookingRequest {
   merchantReference: string

@@ -12,6 +12,7 @@
   "summary_heading": "Order summary",
   "summary_subtotal": "Subtotal",
   "delivery_note": "Delivery is worked out at checkout.",
+  "tax_included": "Prices include all taxes.",
   "checkout": "Checkout",
   "empty_heading": "Your cart is empty",
   "empty_body": "Add something you like and it will wait for you here.",

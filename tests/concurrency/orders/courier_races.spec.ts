@@ -13,6 +13,7 @@ import {
   type CourierWorld,
   type FakeCourier,
 } from '#tests/support/courier'
+import { waitForLockWaiter } from '#tests/support/concurrency'
 import { FIRST_TRY, useJobBoss } from '#tests/support/jobs'
 import { JOB_SCHEMA } from '#modules/platform/jobs'
 
@@ -124,6 +125,34 @@ test.group('T-FUL-111 one courier call per booking', (group) => {
         `round ${round}`
       )
     }
+  })
+
+  test('T-FUL-111 the courier’s answer waits for an action on the order without holding the parcel', async ({
+    assert,
+  }) => {
+    const world = await courierWorld()
+    await book(world)
+    const answer = heldAnswer('7900')
+    courier.script.book.push(() => answer.call())
+    const job = bookingJob(world)
+    await answer.reached
+    // An action of the shop takes the order, then its parcel (docs/05 §4.4); the answer comes in
+    // between. Were the parcel locked first, each would wait for the other.
+    const trx = await db.transaction()
+    try {
+      await trx.from('orders').where('id', world.shopOrder.orderId).forUpdate().select('id')
+      answer.release()
+      await waitForLockWaiter('orders')
+      await trx.rawQuery(`SET LOCAL lock_timeout = '3s'`)
+      const row = await trx.from('shipments').where('id', world.shipmentId).forUpdate().first()
+      assert.equal(row.status, 'booking_requested')
+      await trx.commit()
+    } catch (error) {
+      if (!trx.isCompleted) await trx.rollback()
+      await job.catch(() => undefined)
+      throw error
+    }
+    assert.equal(await job, 'booked')
   })
 
   test('T-FUL-111 jobs started together make one call and one attempt', async ({ assert }) => {

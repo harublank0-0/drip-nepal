@@ -296,6 +296,12 @@ test.group('T-SEC-041 the platform-owned account operations (OD-58)', (group) =>
 
     const admin = await signIn(await staffUser('platform_admin'), minutesAgo(1))
     assert.equal(await statusOf(send(admin, 'POST', path, createBody)), 400, 'the key is required')
+    // One emoji is one character to the column's CHECK (04 §2.8).
+    const shortName = { ...createBody, name: '😀' }
+    assert.equal(
+      await statusOf(send(admin, 'POST', path, shortName, { 'Idempotency-Key': key() })),
+      422
+    )
     const idempotencyKey = key()
     const created = await send(admin, 'POST', path, createBody, {
       'Idempotency-Key': idempotencyKey,

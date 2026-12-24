@@ -6,6 +6,7 @@ import type { Route } from '@tuyau/core/types'
 import type { Problem } from '@shared/api/problem'
 import { ACCOUNT_LIMITS, SHOP_LIMITS } from '@shared/constants/limits'
 import { nepalShopPhoneNational, toNepalShopPhoneE164 } from '@shared/format/phone'
+import { restartAfterSave } from '@shared/ui/typed_since'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
@@ -161,6 +162,8 @@ const LABELS: Record<keyof Values, Parameters<typeof t>[0]> = {
   grievance_contact_phone: 'seller.settings.grievance_contact_phone',
 }
 
+// Kept with each other when one was typed during a save (`restartAfterSave`).
+const TOGETHER: (keyof Values)[][] = [['business_type', 'registration_number']]
 const RATE_LIMIT_ID = 'settings-rate-limit'
 
 const {
@@ -365,16 +368,25 @@ export function ShopSettingsForm({ shop }: { shop: SellerShop }) {
    * props again. Should they bring a newer version (another save in
    * between), the form restarts from them instead.
    */
-  function restartFrom(formApi: { reset: (values: Values) => void }, next: SellerShop) {
+  function restartFrom(
+    formApi: { state: { values: Values }; reset: (values: Values) => void },
+    next: SellerShop,
+    // The values a save sent: what was typed since stays. Without them the form is `next` alone.
+    sent?: Values
+  ) {
     setLatest(next)
     setConflict(null)
-    formApi.reset(valuesFrom(next))
+    const saved = valuesFrom(next)
+    if (sent) restartAfterSave(formApi, sent, saved, TOGETHER)
+    else formApi.reset(saved)
     setReloading(true)
     router.reload({
       only: ['shop'],
       onSuccess: (page) => {
         const fresh = page.props.shop as SellerShop
-        if (fresh.version !== next.version) formApi.reset(valuesFrom(fresh))
+        if (fresh.version !== next.version) {
+          restartAfterSave(formApi, saved, valuesFrom(fresh), TOGETHER)
+        }
       },
       onFinish: () => setReloading(false),
     })
@@ -413,7 +425,7 @@ export function ShopSettingsForm({ shop }: { shop: SellerShop }) {
       if (!outcome) return
       if (outcome.ok) {
         setDone('saved')
-        restartFrom(formApi, outcome.data.data)
+        restartFrom(formApi, outcome.data.data, value)
         return
       }
       if ('offline' in outcome) {

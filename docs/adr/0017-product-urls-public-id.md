@@ -21,6 +21,10 @@ Edited 2026-11-26: decision 8 changes in three places. (a) The private paths are
 
 Edited 2026-12-18 (chat part C2): decision 8's list of private pages names `/messages` (proposed), the customer's Messages page, which is outside `/account`; the decision is unchanged.
 
+Edited 2026-12-24 (engineering audit): decision 6's 301 says `private` instead of `public`. The answer also sets the visitor's session cookie, which no shared cache may keep ([03 §12.5](../03-system-architecture.md#125-caching)); the browser still keeps the redirect for a day, which is what the decision is for.
+
+Edited 2026-12-24 (engineering audit): decision 2 names the slug of a title without Latin letters or digits as built, `product`, instead of the category's slug. The slug is cosmetic, so nothing else changes.
+
 ## Context
 
 **Repository today** [Verified-repo]:
@@ -42,7 +46,7 @@ The slug rules are owned by [04 §2.8](../04-domain-model-and-data-dictionary.md
    - Only `public_id` identifies the product: the router takes the 8 characters after the last hyphen (`/p/{publicId}` alone is accepted), ignores case and maps Crockford aliases (`o` → `0`, `i`/`l` → `1`), then runs one lookup on `products_public_id_key`.
    - The canonical form is the current slug plus the lowercase ID [Assumption on case]. Any other form (wrong, old or missing slug, other case) answers **301** to it.
    - An unknown ID, a product that is not `published`, or one whose shop is not `active` gets 404 (AC-FR-CAT-007-1). Malformed or overlong segments get 404, never 500.
-2. **Product slugs are cosmetic**: generated from the title with `slugify`, `^[a-z0-9]+(?:-[a-z0-9]+)*$`, at most 80 characters (04 §2.8). A Devanagari-only title falls back to the category slug [Assumption]. Slugs are regenerated on title change, are not unique, and need no redirect rows. Titles are not unique either (AC-FR-CAT-003-4).
+2. **Product slugs are cosmetic**: generated from the title with `slugify`, `^[a-z0-9]+(?:-[a-z0-9]+)*$`, at most 80 characters (04 §2.8). A Devanagari-only title falls back to `product` ([04a §7.6](../04a-data-dictionary-tables.md#76-products)). Slugs are regenerated on title change, are not unique, and need no redirect rows. Titles are not unique either (AC-FR-CAT-003-4).
 3. **The API takes the ID only.** `GET /api/v1/catalog/products/{publicId}` [getProduct] returns `public_id` and `slug`; clients build URLs with one helper, `productPath()`. Carts, orders and foreign keys use the UUID `id`; order items snapshot the title, not a URL.
 4. **Shop and category slugs are the URL key** (`/shops/{shopSlug}`, `/c/{categorySlug}`, `/seller/{shopSlug}/…`).
    - Unique case-insensitively (`citext`); 3–40 characters, `^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$`, not on the reserved-word list in 04 §2.8 (AC-FR-SHOP-001-3). Brand slugs follow the same pattern.
@@ -51,7 +55,7 @@ The slug rules are owned by [04 §2.8](../04-domain-model-and-data-dictionary.md
 5. **Resolving an old slug.** A slug that is not found falls back to `slug_redirects`.
    - **Pages** answer 301 to the same path with the current slug, including `/seller/{old}/…` (AC-FR-SHOP-012-2), where the 301 comes only after the actor check, so a non-member gets 404 (ADR-0006 decision 3).
    - **API routes** (`/api/v1/shops/{shopSlug}`, `/api/v1/seller/shops/{shopSlug}/…`) resolve the old slug and serve the same shop without a redirect, because a 301 may turn a POST into a GET. The response carries the current `slug`; membership checks run as usual (ADR-0006).
-6. **Redirect hygiene.** Every 301 carries `Cache-Control: public, max-age=86400` [Assumption], so a heuristically cached 301 plus a rename back cannot loop for more than a day. Redirects forward only the page's allow-listed query parameters (RF-37).
+6. **Redirect hygiene.** Every 301 carries `Cache-Control: private, max-age=86400` [Assumption], so a heuristically cached 301 plus a rename back cannot loop for more than a day. Redirects forward only the page's allow-listed query parameters (RF-37).
 7. **Seller namespace (OD-12 option a, decided 2026-09-30).** The private dashboard is `/seller/{shopSlug}/…` and the public storefront `/shops/{shopSlug}`, so the `seller_context` middleware group (ADR-0006) attaches to one namespace and the RF-01 mistake (authentication checked, membership not) cannot recur. M0 moves the current `/shop/…` routes to `/seller`.
 8. **SEO.** Every storefront page emits an absolute `<link rel="canonical">`: the product's canonical URL, or the unfiltered listing for filtered views. A page of an unfiltered listing after the first names itself, with its `page` parameter, and the first page has no `page` parameter; filtered and sorted views, and a non-default `per_page`, point to the unfiltered listing's first page. A listing page past the last one, or a filtered view with no matches, is `noindex`; the first page of an empty category or shop stays indexable, because the sitemap lists it (AC-FR-SRCH-005-3). `/search` is `noindex`. `sitemap.xml` and JSON-LD `Product` use canonical URLs only (AC-FR-SRCH-005-2/3/4). The private and non-content pages, `/seller`, `/account`, `/messages` (proposed), `/admin`, `/checkout`, `/cart`, the auth pages and `/payments/{provider}/return` ([03 §6.1](../03-system-architecture.md#61-surfaces-and-rendering-modes)), answer every response with `X-Robots-Tag: noindex`, redirects included, and are not disallowed in `robots.txt` [Assumption], because a crawler that may not fetch a page never sees its `noindex`.
 
@@ -99,7 +103,7 @@ The slug rules are owned by [04 §2.8](../04-domain-model-and-data-dictionary.md
 Tests are in the T-CAT, T-SHOP and T-UI areas, registered in [10 §6](../10-testing-and-quality-gates.md#6-test-id-registry). T-SEC-001 and T-SEC-003 are base (10 §6); the others are (proposed).
 
 - **Product URL tests** (T-CAT-004, proposed): wrong, old or missing slug, uppercase ID and alias form each return 301 with the exact canonical `Location`; unknown ID, unpublished product or suspended shop return 404; a malformed segment returns 404.
-- **Redirect tests** (T-CAT-005, proposed): only allow-listed query parameters survive (RF-37); every 301 carries `Cache-Control: public, max-age=86400`.
+- **Redirect tests** (T-CAT-005, proposed): only allow-listed query parameters survive (RF-37); every 301 carries `Cache-Control: private, max-age=86400`.
 - **Shop rename (FR-SHOP-012)**: the `slug_redirects` row is written in the rename transaction; old `/shops/{old}` and `/seller/{old}/orders` return 301; another shop cannot take the old slug (AC-FR-SHOP-012-3, T-SHOP-106); renaming back deletes the row; T-SHOP-104 (proposed) checks every redirect resolves.
 - **T-SEC-001**: an old slug on `/api/v1/seller/shops/{old}` reaches the same shop, and a non-member still gets 404. **T-SEC-003**: a `slug` sent to `updateShopProfile` is rejected.
 - **SEO** (T-CAT-006, proposed): server-rendered HTML contains `<link rel="canonical">` (AC-J01-06), a listing's second page names itself, a page past the last one is `noindex`, and `?per_page=48` names the first page; `/checkout` answers with `X-Robots-Tag: noindex` and `robots.txt` does not disallow it; a CI crawl of the seeded sitemap finds every URL returns 200 without a redirect.

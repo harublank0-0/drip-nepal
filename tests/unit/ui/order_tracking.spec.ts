@@ -105,6 +105,9 @@ test.group('T-ORD-013 the words of the tracking page', () => {
     )
     assert.equal(eventKeyOf('shop_order.cancellation_declined'), 'shop_order_cancellation_declined')
     assert.equal(eventKeyOf('shipment.shipped'), 'shipment_shipped')
+    // The two steps that only a courier's parcel has.
+    assert.equal(eventKeyOf('shipment.booked'), 'shipment_booked')
+    assert.equal(eventKeyOf('shipment.out_for_delivery'), 'shipment_out_for_delivery')
     for (const unknown of ['order.note', 'shop_order.placed', 'toString', '__proto__', '']) {
       assert.equal(eventKeyOf(unknown), 'other', unknown)
     }

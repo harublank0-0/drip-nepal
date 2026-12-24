@@ -625,6 +625,20 @@ export async function listShopProducts(filters: {
   return { items, last: last ? { key: last.sort_key as string, id: last.id as string } : null }
 }
 
+/*
+ * For a seller's list that came back empty: whether the shop has archived products, which the list
+ * leaves out unless they are asked for, so the page can say so (docs/08 §8.2). A list with rows,
+ * with a filter or on a later page needs no answer.
+ */
+export async function onlyArchivedProducts(
+  shopId: string,
+  list: { items: readonly unknown[]; filtered: boolean; seek: Seek | null }
+) {
+  if (list.items.length > 0 || list.filtered || list.seek) return false
+  const archived = await listShopProducts({ shopId, status: 'archived', limit: 1, seek: null })
+  return archived.items.length > 0
+}
+
 export const LIST_PRODUCT_STATUSES: readonly ProductStatus[] = PRODUCT_STATUSES
 
 /*
@@ -1478,6 +1492,19 @@ async function readStorefrontProduct(
     .join('delivery_zones as z', 'z.code', 'r.zone_code')
     .where('r.shop_id', product.shop_id)
     .where('z.is_active', true)
+    // Only where the shop delivers: it may keep the rate of a zone it covers no offered district of
+    // (docs/02 AC-J02-02), and checkout refuses an address there. The districts are offered as in
+    // `shippingConfigured`.
+    .whereExists((covered) =>
+      covered
+        .from('shop_delivery_coverage as c')
+        .join('delivery_zone_districts as dz', 'dz.district_code', 'c.district_code')
+        .join('districts as d', 'd.code', 'c.district_code')
+        .join('provinces as p', 'p.code', 'd.province_code')
+        .whereRaw('c.shop_id = r.shop_id AND dz.zone_code = r.zone_code')
+        .where('d.is_active', true)
+        .where('p.is_active', true)
+    )
     .orderBy([{ column: 'z.position' }, { column: 'z.code' }])
     .select(
       'r.zone_code',

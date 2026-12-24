@@ -4,6 +4,7 @@ import type { GuestValues } from '@shared/ui/checkout_review'
 import { PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
 import { t as accountText } from '~/lib/i18n'
 import { t } from '~/lib/checkout_text'
+import { Alert, AlertDescription } from '~/components/ui/alert'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
@@ -16,6 +17,7 @@ import {
   LazyGuestDetailsForm,
 } from '~/components/checkout/lazy_forms'
 import type {
+  AddressBookRead,
   CheckoutAccount,
   DeliveryFailure,
   GuestDetails,
@@ -40,7 +42,8 @@ import type {
  *   default one chosen first, each with its label, recipient, place and the last
  *   four digits of its phone, and "Add a new address", which shows the account's
  *   `AddressForm` in place. With no saved address that form is there at once
- *   (J-05 "Empty" row). "Continue" asks the quote.
+ *   (J-05 "Empty" row). "Continue" asks the quote. Once an address is saved the form goes: the
+ *   step says that it is saved while the list is read, and when it does not come (`book`).
  *
  * The forms load on demand (`lazy_forms.tsx`, T-UI-012). Native radio buttons
  * give the arrow-key behaviour of a radio group with no new primitive; each
@@ -58,6 +61,9 @@ type Props = {
   onAdd: () => void
   onAddDone: () => void
   onAddCancel: () => void
+  // The list of addresses after one was saved.
+  book: AddressBookRead
+  onReadAgain: () => void
   // The guest's values when they come back from the review, and a 422 for them.
   guestValues: GuestValues | null
   serverProblem: Problem | null
@@ -168,6 +174,27 @@ export function DeliveryStep({ headingRef, ...props }: Props) {
     )
   } else if (!account.has_phone) {
     body = <LazyAddPhoneForm onSaved={props.onPhoneSaved} onSessionEnded={props.onSessionEnded} />
+  } else if (props.book === 'reading') {
+    body = (
+      <p role="status" className="text-muted-foreground text-sm">
+        {t('checkout.page.delivery.saved_reading')}
+      </p>
+    )
+  } else if (props.book === 'failed') {
+    body = (
+      <Alert role="alert">
+        <AlertDescription className="space-y-3">
+          <p>{t('checkout.page.delivery.saved_unread')}</p>
+          <Button
+            type="button"
+            className={`${TOUCH_BUTTON} w-full sm:w-auto`}
+            onClick={props.onReadAgain}
+          >
+            {accountText('common.location.retry')}
+          </Button>
+        </AlertDescription>
+      </Alert>
+    )
   } else if (addresses.length === 0 || props.adding) {
     body = (
       <LazyAddressForm
@@ -190,8 +217,12 @@ export function DeliveryStep({ headingRef, ...props }: Props) {
         <Button
           type="button"
           variant="outline"
-          className={`${TOUCH_BUTTON} w-full sm:w-auto`}
-          onClick={props.onAdd}
+          className={`${TOUCH_BUTTON} w-full sm:w-auto ${PENDING_BUTTON}`}
+          aria-disabled={props.pending || undefined}
+          onClick={() => {
+            // The review that is on its way would take the form's place.
+            if (!props.pending) props.onAdd()
+          }}
         >
           {t('checkout.page.delivery.add')}
         </Button>

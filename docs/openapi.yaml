@@ -436,8 +436,9 @@ paths:
         (08 §11.2), every active variant with its `id` (which `addCartItem` takes), prices,
         `weight_grams`, `in_stock` and `available_capped` (the available quantity capped at 10
         [Assumption]), the ready gallery by position with alt text or the 04a §7.14 fallback and
-        its colour, and `delivery`, the shop's zone rates and estimates (the fallback fee of
-        A-61; the live rate comes with R1-S part 4). `media`, `variants` and `delivery` may be
+        its colour, and `delivery`, the shop's own rate and estimate for each zone it delivers to
+        (the fallback fee of A-61, so approximate: checkout charges the courier's live rate for
+        the address, 05 §3.3). `media`, `variants` and `delivery` may be
         empty, and a variant without a stock row is sold out (06 note 76). Query: none; a parameter is 400
         `INVALID_QUERY_PARAMETER`. Order: the API limits middleware charges `catalog_ip` (06
         §9.1) on every call that matches the route, instead of `api_user`; past it, 429. Side effects: none. Built R1-S
@@ -3383,10 +3384,10 @@ paths:
     post:
       operationId: archiveProduct
       tags: [Seller]
-      summary: Archive a published or unpublished product
+      summary: Archive a draft, published or unpublished product
       description: |
-        Actor: `shop.products.edit`; shop status gate of 06 §4.4. `published` or `unpublished` →
-        `archived` (05 §6.10, AC-FR-CAT-007-2). Every active variant is archived in the same
+        Actor: `shop.products.edit`; shop status gate of 06 §4.4. `draft` (since 2026-12-24),
+        `published` or `unpublished` → `archived` (05 §6.10, AC-FR-CAT-007-2). Every active variant is archived in the same
         transaction, which frees its SKU; its stock row stays (04a §7.6). The listing row is
         removed. Scope: `{productId}` is looked up inside the shop; another shop's product is 404
         (T-SEC-001). No query (400 `INVALID_QUERY_PARAMETER`) and no body: any member is 422
@@ -5037,6 +5038,10 @@ paths:
                             - { type: shipment.shipped, at: '2026-10-03T09:12:00.000Z' }
                           can_cancel: false
                           cancellation: null
+                          shipping_fee: { amount_minor: 10000, currency: NPR }
+                          est_min_days: 0
+                          est_max_days: 1
+                          confirm_by: null
                         - number: DN-7K3M9QX-2
                           shop: { slug: pokhara-kicks, name: Pokhara Kicks }
                           shop_social:
@@ -5059,6 +5064,10 @@ paths:
                             - { type: shop_order.placed, at: '2026-10-02T06:00:01.250Z' }
                           can_cancel: true
                           cancellation: null
+                          shipping_fee: { amount_minor: 15000, currency: NPR }
+                          est_min_days: 2
+                          est_max_days: 5
+                          confirm_by: '2026-10-04T06:00:01.250Z'
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -7289,6 +7298,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '422': { $ref: '#/components/responses/UnprocessableContent' }
@@ -7890,7 +7900,8 @@ paths:
         Side effects, in one transaction with the order, shop order and shipment rows locked:
         the compare-and-set, `version` + 1, a shipment event for each status change, and audit
         `shipment.booking_resolve`, `shipment.cancel` or `shipment.cancel_decline` with actor
-        `platform_staff` and `note` as the reason. Idempotency: ⚷, 24 h. T-SEC-045. Release
+        `platform_staff` and `note` as the reason; `booking_failed` also sends the shop's notice
+        `shop_order.booking_failed.shop` (T-NOT-013). Idempotency: ⚷, 24 h. T-SEC-045. Release
         R1·M6.
       x-release: R1·M6
       x-proposed: true
@@ -10709,7 +10720,9 @@ components:
         422: `VALIDATION_FAILED` (schema, rule, `unknown_field`; also non-JSON, unparseable or
         non-object bodies until `MALFORMED_REQUEST` is adopted, with `errors[0].code =
         "malformed_json"` for a body that does not parse or is not an object and
-        `"unsupported_media_type"` for a non-JSON content type, 06 §3.5; also a value too long for
+        `"unsupported_media_type"` for a non-JSON content type, 06 §3.5; also a string that holds a
+        NUL or half of a surrogate pair, `invalid_character` on its field, 06 §3.5; also a value
+        too long for
         its column that a validator missed, SQLSTATE 22001, with one `errors[]` item whose `field`
         is `null`, 06 §5.3, tech lead decision 2026-10-01), `IDEMPOTENCY_KEY_REUSED`,
         `DELIVERY_NOT_AVAILABLE`, `COD_LIMIT_EXCEEDED` or `REFUND_EXCEEDS_REFUNDABLE`.
@@ -12556,11 +12569,21 @@ components:
           type: object
           additionalProperties: false
           required:
-            [manufacturer_name, is_imported, country_of_origin, warranty_text, care_and_precautions]
+            [
+              manufacturer_name,
+              is_imported,
+              country_of_origin,
+              country_of_origin_name,
+              warranty_text,
+              care_and_precautions,
+            ]
           properties:
             manufacturer_name: { type: string }
             is_imported: { type: boolean }
             country_of_origin: { type: [string, 'null'], pattern: '^[A-Z]{2}$' }
+            country_of_origin_name:
+              type: [string, 'null']
+              description: The country's English name, which the product page shows (01 REG-06).
             warranty_text: { type: string }
             care_and_precautions: { type: string }
         option_axes:
@@ -13779,9 +13802,26 @@ components:
           timeline,
           can_cancel,
           cancellation,
+          shipping_fee,
+          est_min_days,
+          est_max_days,
+          confirm_by,
         ]
       properties:
         number: { $ref: '#/components/schemas/ShopOrderNumber' }
+        shipping_fee: { $ref: '#/components/schemas/Money' }
+        est_min_days: { type: integer, minimum: 0 }
+        est_max_days:
+          type: integer
+          minimum: 0
+          description: The delivery estimate shown at checkout, kept with the order (01 REG-08).
+        confirm_by:
+          description: >-
+            The shop's deadline (`acceptance_due_at`), only while the shop has not answered and
+            the time is ahead; otherwise `null` (02 AC-J05-19).
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
         shop: { $ref: '#/components/schemas/ShopSummary' }
         shop_social: { $ref: '#/components/schemas/ShopSocial' }
         status: { $ref: '#/components/schemas/ShopOrderStatus' }
@@ -17068,3 +17108,16 @@ components:
 #     1 s for a place under the catalog-read cap of 07 TM-24, which is built. `ProblemCode`,
 #     `ServiceUnavailable`, `Retry-After` and `listProducts` say so. The 2 s read limit, the second
 #     cause of note 33, stays proposed and is not built.
+# 107. Text that can be stored (2026-12-23; 06 note 129): a string of a body that holds a NUL or
+#     half of a surrogate pair is 422 `invalid_character` on its field, on every operation but the
+#     two webhook receivers. `UnprocessableContent` says so.
+# 108. A missing answer (2026-12-23; 06 note 131): `adminCreateLogisticsAccount` gains the 404 of a
+#     caller without a `platform_staff` row, as every other admin operation has. The functional
+#     suite compares every response with this file from now on (`T-API-001`).
+# 109. What `getProduct` says of the delivery (2026-12-24; 06 note 132): `delivery` holds only the
+#     zones the shop delivers to, and its fee is approximate. No shape changes.
+# 110. The promise on the order page, and the country's name (2026-12-24; 06 note 133):
+#     `CustomerShopOrder` gains `shipping_fee`, `est_min_days`, `est_max_days` and `confirm_by`;
+#     the storefront product's `disclosures` gain `country_of_origin_name`. All are new members.
+# 111. A draft can be archived (2026-12-24; 06 note 136): `archiveProduct` takes a `draft` too, and
+#     a draft's 409 names `archive` in `allowed_events`. No shape changes.

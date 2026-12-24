@@ -1,6 +1,7 @@
 import { lazy, Suspense, type ComponentProps } from 'react'
 import { useHydrated } from '~/hooks/use_hydrated'
 import { t } from '~/lib/checkout_text'
+import { LoadBoundary } from '~/components/common/load_boundary'
 import { LazyAddressForm } from '~/components/account/lazy_address_form'
 import type { AddPhoneForm } from '~/components/checkout/add_phone_form'
 import type { GuestDetailsForm } from '~/components/checkout/guest_details_form'
@@ -20,7 +21,8 @@ import type { GuestDetailsForm } from '~/components/checkout/guest_details_form'
  * once the page has hydrated (`useHydrated`): the server render and the
  * hydrating render hold the fallback line, and so does the wait for the chunk,
  * after which the form takes its place. Type-only imports of the forms above,
- * so nothing of them is in the initial chunk.
+ * so nothing of them is in the initial chunk. A chunk that does not load leaves its
+ * message in the form's place (`LoadBoundary`).
  */
 const GuestDetailsFormChunk = lazy(() =>
   import('~/components/checkout/guest_details_form').then((module) => ({
@@ -48,9 +50,11 @@ export function LazyGuestDetailsForm(props: ComponentProps<typeof GuestDetailsFo
   const hydrated = useHydrated()
   if (!hydrated) return <Loading />
   return (
-    <Suspense fallback={<Loading />}>
-      <GuestDetailsFormChunk {...props} />
-    </Suspense>
+    <LoadBoundary>
+      <Suspense fallback={<Loading />}>
+        <GuestDetailsFormChunk {...props} />
+      </Suspense>
+    </LoadBoundary>
   )
 }
 
@@ -58,8 +62,10 @@ export function LazyAddPhoneForm(props: ComponentProps<typeof AddPhoneForm>) {
   const hydrated = useHydrated()
   if (!hydrated) return <Loading />
   return (
-    <Suspense fallback={<Loading />}>
-      <AddPhoneFormChunk {...props} />
-    </Suspense>
+    <LoadBoundary>
+      <Suspense fallback={<Loading />}>
+        <AddPhoneFormChunk {...props} />
+      </Suspense>
+    </LoadBoundary>
   )
 }

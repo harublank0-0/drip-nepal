@@ -27,6 +27,8 @@ import { variantLabel } from '#modules/checkout/domain/quote'
  * - The image is the first ready one of the variant's colour, else the
  *   product's first, as the cart picks it, as a public HTTPS URL
  *   (`imageSnapshotUrl`).
+ * - The shop's return terms and the product's warranty are the texts of this
+ *   moment, which the order keeps (01 REG-07; 04a §11.2, §11.3).
  * - `available` is `on_hand - reserved` of the variant's stock row (0 without
  *   one), read without a lock: `placeOrder` refuses a line already short with
  *   `OUT_OF_STOCK` before it compares the total, because the quote left a
@@ -43,6 +45,7 @@ type LineRow = {
   shop_slug: string
   shop_name: string
   shop_status: string
+  return_policy_text: string
   commission_rate_bp: number | null
   product_status: string
   title: string
@@ -52,6 +55,7 @@ type LineRow = {
   sku: string
   brand_name: string | null
   category_path: string
+  warranty_text: string | null
   available: number
 }
 
@@ -93,10 +97,12 @@ export async function checkoutLines(
       'p.id as product_id',
       'p.title',
       'p.status as product_status',
+      'p.warranty_text',
       's.id as shop_id',
       's.slug as shop_slug',
       's.name as shop_name',
       's.status as shop_status',
+      's.return_policy_text',
       's.commission_rate_bp',
       'b.name as brand_name',
       trx.raw('COALESCE(ii.on_hand - ii.reserved, 0)::int AS available'),
@@ -151,6 +157,7 @@ export async function checkoutLines(
       shopSlug: row.shop_slug,
       shopName: row.shop_name,
       shopStatus: row.shop_status,
+      returnPolicy: row.return_policy_text,
       commissionRateBp: row.commission_rate_bp,
       productStatus: row.product_status,
       title: row.title,
@@ -164,6 +171,7 @@ export async function checkoutLines(
       brandName: row.brand_name,
       categoryPath: row.category_path,
       imageUrl: imageSnapshotUrl(picked?.derived_keys ?? null, mediaPublicUrl),
+      warranty: row.warranty_text,
       available: row.available,
     }
   })

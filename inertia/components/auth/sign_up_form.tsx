@@ -10,7 +10,9 @@ import { client, urlFor } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useErrorReport } from '~/hooks/use_error_report'
 import { applyServerErrors, changeAndRecheck, PENDING_BUTTON, TOUCH_BUTTON } from '~/lib/forms'
+import { retryForGuest } from '~/lib/guest_session'
 import { t } from '~/lib/i18n'
+import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
 import { FieldDescription, FieldLegend, FieldSet } from '~/components/ui/field'
 import { TextField } from '~/components/forms/text_field'
@@ -109,6 +111,9 @@ export function SignUpForm({ legalDocuments }: { legalDocuments: LegalDocumentLi
   const report = useErrorReport(FIELDS)
   const [problem, setProblem] = useState<Problem | null>(null)
   const [offline, setOffline] = useState(false)
+  // The masked address once the account is made. The next page says it; if that page does not open,
+  // this one does, and the form is not sent again (docs/08 §8.4, T-UI-085).
+  const [sentTo, setSentTo] = useState<string | null>(null)
 
   const form = useForm({
     defaultValues: EMPTY,
@@ -121,6 +126,7 @@ export function SignUpForm({ legalDocuments }: { legalDocuments: LegalDocumentLi
       report.failed(formApi)
     },
     onSubmit: async ({ value, formApi }) => {
+      if (sentTo !== null) return
       setProblem(null)
       setOffline(false)
       report.clear()
@@ -135,17 +141,20 @@ export function SignUpForm({ legalDocuments }: { legalDocuments: LegalDocumentLi
         marketing_email_consent: value.marketing_email_consent,
         marketing_sms_consent: value.marketing_sms_consent,
       }
-      const outcome = await mutation.run(() => client.request('signUp', { body, timeout: 30_000 }))
+      const outcome = await mutation.run(
+        retryForGuest(true, () => client.request('signUp', { body, timeout: 30_000 }))
+      )
       if (!outcome) return
       if (outcome.ok) {
-        const sentTo = maskEmail(body.email.toLowerCase())
+        const masked = maskEmail(body.email.toLowerCase())
+        setSentTo(masked)
         router.push({
           url: urlFor('verify_email'),
           component: 'auth/verify_email',
           props: (current) => ({
             ...Object.fromEntries(Object.entries(current).filter(([key]) => !OWN_PROPS.has(key))),
             account_status: null,
-            sent_to: sentTo,
+            sent_to: masked,
           }),
         })
         return
@@ -164,7 +173,7 @@ export function SignUpForm({ legalDocuments }: { legalDocuments: LegalDocumentLi
     },
   })
 
-  const blocked = mutation.pending || mutation.retryIn > 0
+  const blocked = mutation.pending || mutation.retryIn > 0 || sentTo !== null
   const returnTo = useReturnTo()
 
   return (
@@ -296,6 +305,12 @@ export function SignUpForm({ legalDocuments }: { legalDocuments: LegalDocumentLi
       </FieldSet>
       <LegalDocumentLinks documents={legalDocuments} />
       <ProblemAlert problem={problem} offline={offline} />
+      {sentTo !== null && (
+        <Alert role="status">
+          <AlertTitle>{t('auth.verify.sent.heading')}</AlertTitle>
+          <AlertDescription>{t('auth.verify.sent.body', { email: sentTo })}</AlertDescription>
+        </Alert>
+      )}
       <div className="space-y-2">
         {/* Not disabled while pending or rate limited, so it keeps focus; presses are ignored (08 §7.1). */}
         <Button

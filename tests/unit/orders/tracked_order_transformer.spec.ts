@@ -43,6 +43,7 @@ const shopOrder = (overrides: Partial<TrackedShopOrder> = {}): TrackedShopOrder 
   status: 'accepted',
   acceptanceDueAt: null,
   shipment: null,
+  codStatus: 'awaiting_collection',
   shopSlug: 'thulo-pasal',
   shopStatus: 'active',
   ...overrides,
@@ -245,15 +246,38 @@ test.group('T-ORD-013 the tracked order as the page gets it', () => {
       assert.isTrue(ended.cancelled, status)
       assert.isNull(ended.cod_amount, status)
     }
-    for (const status of ['awaiting_acceptance', 'accepted', 'completed'] as const) {
+    for (const status of ['awaiting_acceptance', 'accepted'] as const) {
       const open = first(trackedOrderJson(order({ shopOrders: [shopOrder({ status })] }), NOW))
       assert.isFalse(open.cancelled, status)
       assert.deepEqual(open.cod_amount, { amount_minor: 399700, currency: 'NPR' }, status)
     }
     const gateway = first(
-      trackedOrderJson(order({ paymentMethod: 'esewa', shopOrders: [shopOrder()] }), NOW)
+      trackedOrderJson(
+        order({ paymentMethod: 'esewa', shopOrders: [shopOrder({ codStatus: null })] }),
+        NOW
+      )
     )
     assert.isNull(gateway.cod_amount)
+  })
+
+  test('T-ORD-013 a package asks for its cash until the parcel is handed over, turned back or paid for, though the shop records the cash later', ({
+    assert,
+  }) => {
+    const asks = (status: string, codStatus = 'awaiting_collection') =>
+      first(
+        trackedOrderJson(
+          order({ shopOrders: [shopOrder({ codStatus, shipment: shipment({ status }) })] }),
+          NOW
+        )
+      ).cod_amount !== null
+    for (const status of ['booked', 'shipped', 'out_for_delivery', 'delivery_failed']) {
+      assert.isTrue(asks(status), status)
+      // Cash the shop recorded before the delivery (05 §6.3).
+      assert.isFalse(asks(status, 'collected'), `${status}, collected`)
+    }
+    for (const status of ['delivered', 'returning', 'returned_to_origin']) {
+      assert.isFalse(asks(status), status)
+    }
   })
 
   test('T-ORD-013 the timeline keeps the order it was read in, and a shop order event names its package', ({

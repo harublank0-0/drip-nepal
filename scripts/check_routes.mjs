@@ -11,8 +11,8 @@
 // folder, so neither the caller's environment nor a .env file reaches it:
 // the lists are the same on a laptop and in CI. Listing routes opens no
 // connection. The script test passes saved copies.
-// The development list holds every route, so rules 1 to 3 read it. It
-// fails on:
+// The development list holds every route, so every rule but the first half
+// of 4 reads it. It fails on:
 // 1. T-SEC-005: a seller route (any route under `/seller/` or
 //    `/api/v1/seller/shops/`) whose shop segment is not exactly
 //    `:shopSlug`, or that lacks `sellerContext`; and `sellerContext` on
@@ -24,7 +24,15 @@
 // 4. T-UI-026: a production route under `/dev` or named `dev.*`, and a
 //    development-only route (listed in development, not in production)
 //    outside `/dev` or not named `dev.*`: the first half finds a leaked
-//    development route by that convention, the second keeps it true.
+//    development route by that convention, the second keeps it true;
+// 5. T-SEC-103: an admin route (`/admin`, `/api/v1/admin`) that does not run
+//    `auth`, then `platformStaff`, and `platformStaff` on any other route.
+//    The middleware is on each route by hand, with its permission, so a
+//    forgotten one would open the route to every signed-in customer;
+// 6. T-API-006: a route that takes a write outside `/api/v1`, other than the
+//    two live-update routes and the development-only ones (ADR-0004);
+// 7. T-SEC-104: a route with "impersonat" in its name or path: staff never
+//    act as another user (01 FR-ADM-008).
 // A route listed for HEAD alone is read as HEAD, so no rule skips it. It
 // exits 1 on a rule, and 2 on a usage error or when a listing fails.
 import { execFileSync } from 'node:child_process'
@@ -55,6 +63,9 @@ const GUEST_ROUTES = new Set([
   'GET /reset-password',
   'POST /api/v1/auth/session',
 ])
+const ADMIN_PREFIX = /^\/(?:api\/v1\/)?admin(?:\/|$)/
+// The live stream's own writes (ADR-0021), which keep the CSRF check.
+const LIVE_WRITES = new Set(['POST /__transmit/subscribe', 'POST /__transmit/unsubscribe'])
 const isDevRoute = (route) =>
   route.pattern === '/dev' ||
   route.pattern.startsWith('/dev/') ||
@@ -144,6 +155,7 @@ if (args.routes) {
     APP_ENV: 'production',
     APP_URL: 'https://routes.invalid',
     APP_RELEASE: 'route-check',
+    TRUSTED_PROXY_CIDRS: '172.30.0.0/24',
     DB_SSL: 'true',
     // Object storage is required in production (start/env_policy.ts); no call is made.
     S3_ENDPOINT: 'https://storage.routes.invalid',
@@ -162,9 +174,13 @@ const label = (route) => `${route.methods.join(',')} ${route.pattern}`
 const problems = []
 
 for (const route of routes) {
+  if (/impersonat/i.test(`${route.name ?? ''} ${route.pattern}`)) {
+    problems.push(`T-SEC-104 ${label(route)}: staff never act as another user (01 FR-ADM-008)`)
+  }
   const shopSegment = SELLER_PREFIX.exec(route.pattern)?.[1]
   const seller = shopSegment !== undefined
   const context = route.middleware.indexOf('sellerContext')
+  const auth = route.middleware.indexOf('auth')
   if (seller && shopSegment !== ':shopSlug') {
     problems.push(`T-SEC-005 ${label(route)}: a seller route whose shop segment is not :shopSlug`)
   }
@@ -175,10 +191,21 @@ for (const route of routes) {
     problems.push(`T-SEC-005 ${label(route)}: sellerContext on a route that is not a seller route`)
   }
   if (context !== -1) {
-    const auth = route.middleware.indexOf('auth')
     if (auth === -1 || auth > context) {
       problems.push(`T-SEC-037 ${label(route)}: sellerContext without auth before it`)
     }
+  }
+  const staff = route.middleware.indexOf('platformStaff')
+  if (ADMIN_PREFIX.test(route.pattern) && (auth === -1 || staff < auth)) {
+    problems.push(`T-SEC-103 ${label(route)}: an admin route without auth, then platformStaff`)
+  }
+  if (!ADMIN_PREFIX.test(route.pattern) && staff !== -1) {
+    problems.push(`T-SEC-103 ${label(route)}: platformStaff on a route that is not an admin route`)
+  }
+  for (const method of route.methods) {
+    if (method === 'GET' || method === 'HEAD' || route.pattern.startsWith('/api/v1/')) continue
+    if (LIVE_WRITES.has(`${method} ${route.pattern}`) || isDevRoute(route)) continue
+    problems.push(`T-API-006 ${method} ${route.pattern}: a write outside /api/v1 (ADR-0004)`)
   }
   if (route.middleware.includes('guest')) {
     const allowed = route.methods.every((method) => GUEST_ROUTES.has(`${method} ${route.pattern}`))
@@ -215,6 +242,7 @@ if (problems.length > 0) {
   process.exit(1)
 }
 console.log(
-  `${routes.length} route(s) checked: seller routes run auth then sellerContext, ` +
-    `guest is on the sign-in pages only, and production lists no development route`
+  `${routes.length} route(s) checked: seller routes run auth then sellerContext, admin routes ` +
+    `auth then platformStaff, every write is under /api/v1, guest is on the sign-in pages only, ` +
+    `and production lists no development route`
 )

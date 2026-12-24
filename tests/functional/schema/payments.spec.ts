@@ -1,6 +1,8 @@
 import { test } from '@japa/runner'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import db from '@adonisjs/lucid/services/db'
 import {
+  accepted,
   insertCodPayment,
   insertShop,
   insertShopOrder,
@@ -107,5 +109,28 @@ test.group('T-SEC-004 refund CHECK backstop', () => {
       { payment_id: uncollected, refunded_minor: 0 },
       { payment_id: collected, refunded_minor: 110000 },
     ])
+  })
+})
+
+/*
+ * What the customer is asked for at the door never grows after the order is
+ * placed (docs/04a §12.1, Directive 2082 s8(3)): a cancelled line lowers it
+ * while the cash waits, and nothing changes it once it is collected.
+ */
+test.group('T-PAY-102 the amount of a COD payment', () => {
+  test('T-PAY-102 it goes down while the cash waits, never up, and not at all once collected', async ({
+    assert,
+  }) => {
+    const shopId = await insertShop()
+    const waiting = await insertCodPayment(await insertShopOrder(shopId), false)
+    const collected = await insertCodPayment(await insertShopOrder(shopId), true)
+    const set = (id: string, amount: number) => (trx: TransactionClientContract) =>
+      trx.from('payments').where('id', id).update({ amount_minor: amount })
+    const guard = { code: 'P0001', message: /may only decrease on an uncollected COD payment/ }
+
+    await accepted(assert, set(waiting, 109_999), 'lower while the cash waits')
+    await refused(assert, set(waiting, 110_001), guard, 'one paisa more')
+    await refused(assert, set(collected, 109_999), guard, 'lower once collected')
+    await refused(assert, set(collected, 110_001), guard, 'higher once collected')
   })
 })

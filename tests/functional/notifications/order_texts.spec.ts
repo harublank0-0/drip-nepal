@@ -60,7 +60,8 @@ import { publishedPlain } from '#tests/support/storefront_products'
  *   payloads, rows and log lines hold no number.
  * - T-NOT-011: never twice. A send in doubt and a row left `sending` are never
  *   sent again; only what surely did not go out is tried again.
- * - T-NOT-012: who is never texted. The email goes in each case.
+ * - T-NOT-012: who is never texted. The email goes in each case, but for an order that has
+ *   ended, whose email is dropped as well (T-NOT-002).
  *
  * Then the texts of a parcel's steps, "on its way" and a failed delivery, under
  * the same three IDs. The shop's steps run through the action on a
@@ -550,7 +551,8 @@ test.group('T-NOT-012 who is never texted', (group) => {
         .where('id', order.shopOrderId)
         .update({ status, ...columns })
       await refusedWith(assert, rowId, job, 'superseded')
-      assert.isTrue(await emailsGo(order.id))
+      // Its email is dropped too (05 §8.14).
+      assert.isFalse(await emailsGo(order.id))
     })
 
   test("T-NOT-012 a recipient's number that changed before the send is not texted", async ({
@@ -806,7 +808,7 @@ test.group('T-NOT-010 the texts of a parcel', (group) => {
     assert.deepEqual(await sendSms(send), { kind: 'not_queued' })
     assert.lengthOf(await parcelRows(), 1)
     assert.lengthOf(fakes.texts.fake.sent, 1)
-    assert.notInclude(JSON.stringify([lines, send, await parcelRows()]), RECIPIENT.phone)
+    assert.notInclude(JSON.stringify([lines, send, await parcelRows()]), RECIPIENT.digits)
   })
 
   test('T-NOT-010 each failed attempt has its own text; a reattempt and the way back have none', async ({
@@ -1148,7 +1150,7 @@ test.group('T-NOT-012 who is never texted about a parcel', (group) => {
     assert,
   }) => {
     const changed = await queuedParcelText('shipped')
-    const sealed = encryptField('+9779800000001', 'orders.shipping_address.recipient_phone_enc')
+    const sealed = encryptField('+9779800000009', 'orders.shipping_address.recipient_phone_enc')
     await db.rawQuery(
       `UPDATE orders SET shipping_address =
          jsonb_set(shipping_address, '{recipient_phone_enc}', to_jsonb(?::text)) WHERE id = ?`,

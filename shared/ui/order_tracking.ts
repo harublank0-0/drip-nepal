@@ -15,6 +15,8 @@
  *   server decides it (`trackedOrderJson`), and the page reads the stage.
  * - `orderProgress`: the four steps of the bar above a package, and how far it
  *   has got (T-UI-068).
+ * - `stillArriving`, `cashStillDue`: whether a package still says when it
+ *   comes, and still asks for its cash; the order-complete page asks them too.
  * - `eventKeyOf`: the label of a customer-visible `order_events` row, by its
  *   `type` (04a §11.4). A type with no label of its own is `other`, so a row a
  *   later part writes still shows, with a general line.
@@ -60,6 +62,27 @@ export function shipmentStageOf(status: string): ShipmentStage {
   return Object.hasOwn(STAGE_OF, status) ? STAGE_OF[status] : 'preparing'
 }
 
+const HANDED_OVER_OR_BACK: ReadonlySet<ShipmentStage> = new Set([
+  'delivered',
+  'returning',
+  'returned_to_origin',
+])
+
+// Whether the parcel may still arrive: it was neither handed over nor turned back.
+export function stillArriving(stage: ShipmentStage | null): boolean {
+  return stage === null || !HANDED_OVER_OR_BACK.has(stage)
+}
+
+/*
+ * Whether the customer's pages still say "Pay … in cash when this package arrives": while the COD
+ * payment waits for collection (`payments.status`, 05 §6.5) and the parcel may still arrive. The
+ * payment alone does not say so: it waits until the shop records the cash, which may be days after
+ * the customer paid the courier.
+ */
+export function cashStillDue(paymentStatus: string | null, stage: ShipmentStage | null): boolean {
+  return paymentStatus === 'awaiting_collection' && stillArriving(stage)
+}
+
 export const EVENT_KEYS = {
   'order.placed': 'order_placed',
   'shop_order.accepted': 'shop_order_accepted',
@@ -67,7 +90,10 @@ export const EVENT_KEYS = {
   'shop_order.rejected': 'shop_order_rejected',
   'shop_order.cancelled': 'shop_order_cancelled',
   'shipment.packed': 'shipment_packed',
+  // `booked` and `out_for_delivery` are a courier's parcel only (04a §11.4).
+  'shipment.booked': 'shipment_booked',
   'shipment.shipped': 'shipment_shipped',
+  'shipment.out_for_delivery': 'shipment_out_for_delivery',
   'shipment.tracking_updated': 'shipment_tracking_updated',
   'shipment.delivered': 'shipment_delivered',
   'shipment.delivery_failed': 'shipment_delivery_failed',

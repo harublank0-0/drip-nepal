@@ -12,6 +12,28 @@ import { REDACT_CENSOR, REDACT_PATHS } from '#config/log_redaction'
  * none of the values. A PostgreSQL error's `detail` comes out redacted.
  */
 
+// The paths of docs/09 §7.2, written out: a path that is dropped from the configuration must fail
+// here, which a list read from the configuration itself cannot show.
+const both = (...keys: string[]) => keys.flatMap((key) => [key, `*.${key}`])
+const HEADERS = [
+  '.authorization',
+  '.cookie',
+  '["set-cookie"]',
+  '["x-xsrf-token"]',
+  '["x-csrf-token"]',
+  '["idempotency-key"]',
+]
+const DOCUMENTED = [
+  ...both('password', 'current_password', 'new_password', 'totp_code', 'secret', 'otpauth_uri'),
+  ...both('token', 'token_enc'),
+  'idempotency_key',
+  ...['headers', 'req.headers', 'res.headers'].flatMap((at) => HEADERS.map((key) => at + key)),
+  ...both('authorization', 'cookie'),
+  ...both('email', 'phone', 'address', 'recipient', 'recipient_phone', 'latitude', 'longitude'),
+  ...both('account_number', 'recipient_details'),
+  ...['err.detail', 'error.detail', 'err.body', 'error.body'],
+]
+
 // Builds an object with a distinct value at `path` (`*` becomes `nested`).
 function setPath(target: Record<string, unknown>, path: string, value: string) {
   const keys = [...path.matchAll(/\["([^"]+)"\]|([^.[\]]+)/g)].map(
@@ -50,17 +72,18 @@ test.group('T-SEC-027 log redaction', () => {
       paths: REDACT_PATHS,
       censor: REDACT_CENSOR,
     })
+    assert.sameMembers(REDACT_PATHS, DOCUMENTED)
   })
 
   test('no value at a redacted path reaches the output', ({ assert }) => {
     const { logger, output } = memoryLogger()
     const line: Record<string, unknown> = {}
-    REDACT_PATHS.forEach((path, index) => setPath(line, path, `leak-${index}-value`))
+    DOCUMENTED.forEach((path, index) => setPath(line, path, `leak-${index}-value`))
     logger.info(line, 'redaction.check')
 
     const written = output()
     assert.include(written, 'redaction.check')
-    REDACT_PATHS.forEach((path, index) => {
+    DOCUMENTED.forEach((path, index) => {
       assert.notInclude(written, `leak-${index}-value`, path)
     })
   })

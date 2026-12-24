@@ -3,6 +3,7 @@ import { ORDER_LIMITS } from '../constants/limits.js'
 import { isStaleToken, type Problem, type ProblemItem } from '../api/problem.js'
 import { toNepalMobileE164 } from '../format/phone.js'
 import type { Money } from './cart_notices.js'
+import { retryAfterRefresh } from './retry_after_refresh.js'
 
 /*
  * The checkout page's rules (docs/08 §11.3 "At checkout", §11.4 "Outcomes of
@@ -162,6 +163,11 @@ export function guestQuoteBody(values: GuestValues): QuoteBody {
     },
     payment_method: 'cod',
   }
+}
+
+// Whether two step-1 bodies ask for the same quote. Both come from the same builder, member by member.
+export function sameQuoteBody(a: QuoteBody, b: QuoteBody): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
 }
 
 // Code points after NFC, as the server counts the note (docs/04 §2.8).
@@ -403,39 +409,7 @@ export function sessionEnded(problem: Problem): boolean {
   return problem.code === 'UNAUTHENTICATED' || isStaleToken(problem) || refusedAccountBody(problem)
 }
 
-/*
- * A stale XSRF token, 403 `FORBIDDEN` (`isStaleToken`), is answered to a call before it
- * runs, so the same call may go out again once the page has a fresh token (R1-S part
- * 4g-iii-b). `retryAfterRefresh(send, …)` is `send` with that behaviour: on the error that
- * `isStale` recognises it asks `refresh()` for a fresh token, which says whether the call
- * should go out again, and sends it once more, the same request (for `placeOrder` the
- * same key and body, which is safe, since the key is idempotent, 06 §7). There is one
- * refresh for the whole call (`apiCall` runs `send` again for `IDEMPOTENCY_IN_PROGRESS`,
- * which does not ask for another). A `refresh` that says no gives the first error back,
- * and a second failure of the same call is handled as any other: by `placeOutcomeOf`,
- * `quoteOutcomeOf`. Pure, so a test runs it without a browser.
- *
- * - A guest (a session expires after 2 hours of idleness): `refresh` is one cheap partial
- *   reload of the page, which sets a new session and token, and says yes when it worked.
- *   A guest has no account to sign in to.
- * - A signed-in customer: `retryIfSessionLives`.
- */
-export function retryAfterRefresh<T>(
-  send: () => Promise<T>,
-  options: { isStale: (error: unknown) => boolean; refresh: () => Promise<boolean> }
-): () => Promise<T> {
-  let refreshed = false
-  return async () => {
-    try {
-      return await send()
-    } catch (error) {
-      if (refreshed || !options.isStale(error)) throw error
-      refreshed = true
-      if (!(await options.refresh())) throw error
-      return send()
-    }
-  }
-}
+export { retryAfterRefresh }
 
 // Whether a reloaded `account` prop is still an account (`checkoutAccountJson`: null for a guest's page).
 export function accountStillSignedIn(account: unknown): boolean {
@@ -483,6 +457,11 @@ export function retryIfSessionLives<T>(
  *   current quote. A `CART_CHANGED` for a cart another tab already converted
  *   is "This order was already placed" instead: the page reads the customer's
  *   latest order and cart first (`lookupOf`, `already`).
+ * - `address_gone`: on a page rendered for a signed-in customer, 404 `NOT_FOUND`, the
+ *   saved address the order names, deleted since the quote. The server looks for the
+ *   key's stored answer first, so no order was placed with this key: the key is no
+ *   longer needed, and the customer chooses another address, as after a quote's `gone`.
+ *   A guest's body names no saved address, so there the same answer is `unknown`.
  * - `invalid`: 422 `VALIDATION_FAILED`, nothing was stored.
  * - `unverified`, `rate_limited`, `paused`: 403 `EMAIL_NOT_VERIFIED`, 429, 503
  *   `PROVIDER_UNAVAILABLE`.
@@ -496,6 +475,7 @@ export function retryIfSessionLives<T>(
 export type PlaceOutcome =
   | { kind: 'price_changed'; quote: Quote }
   | { kind: 'refused' }
+  | { kind: 'address_gone' }
   | { kind: 'invalid' }
   | { kind: 'unverified' }
   | { kind: 'rate_limited' }
@@ -509,6 +489,7 @@ export type PlaceOutcome =
  */
 export function placeOutcomeOf(problem: Problem, signedIn: boolean): PlaceOutcome {
   if (signedIn && sessionEnded(problem)) return { kind: 'session_ended' }
+  if (signedIn && problem.code === 'NOT_FOUND') return { kind: 'address_gone' }
   switch (problem.code) {
     case 'PRICE_CHANGED':
       return isQuote(problem.quote)
@@ -539,7 +520,8 @@ export function placeOutcomeOf(problem: Problem, signedIn: boolean): PlaceOutcom
  * the press began (`wasSent`: this press is a resend):
  * - `clear`: the order was placed (201, a replay too), or the server refused it
  *   for a business reason it did not store (409 `PRICE_CHANGED`, `OUT_OF_STOCK`,
- *   `CART_CHANGED`; 422 `DELIVERY_NOT_AVAILABLE`, `COD_LIMIT_EXCEEDED`), whatever
+ *   `CART_CHANGED`; 422 `DELIVERY_NOT_AVAILABLE`, `COD_LIMIT_EXCEEDED`; a signed-in
+ *   customer's 404 for an address that is gone), whatever
  *   came before: the replay of a key that committed comes before these checks, so
  *   such an answer means no earlier call with the key committed. For a first send
  *   only, a 503 `PROVIDER_UNAVAILABLE` clears it too: nothing was stored.
@@ -572,6 +554,7 @@ export function intentActionFor(result: SendResult, context: { wasSent: boolean 
     case 'placed':
     case 'price_changed':
     case 'refused':
+    case 'address_gone':
       return 'clear'
     case 'paused':
       return context.wasSent ? 'keep' : 'clear'
@@ -744,16 +727,22 @@ export function cartHasNoLines(cart: unknown): boolean {
  * What an order is looked for as:
  * - `sent`: the lost answer of an intent, which `matchesIntent` recognises;
  * - `opened`: a 409 `CART_CHANGED`, for an order placed since the page opened
- *   at `since` (client time, less the clock tolerance).
+ *   at `since` (client time, less the clock tolerance);
+ * - `converted`: a quote's 409 `CART_CHANGED`, as in a tab still on step 1 when
+ *   another one placed the order. The answer is the one a reload of the page
+ *   gives, the order of the last 72 hours that took the cart (AC-J05-12),
+ *   whenever it was placed.
  */
 export type LookupBasis =
   | { kind: 'sent'; intent: IntentFacts | null }
   | { kind: 'opened'; since: number | null }
+  | { kind: 'converted' }
 
 /*
  * What a read of the customer's latest order shows (08 §11.4 "Checking your
  * order…", 02 AC-J05-18): `found` for the order the intent asked for, `already`
- * for an order placed since the page opened, otherwise `none`. In both cases the
+ * for an order placed since the page opened, `found` for the one that took the
+ * cart a quote could not be made of, otherwise `none`. In every case the
  * cart read with it must have no line (`cartEmpty`): an order that matches by time
  * and total, or was placed a minute ago, did not necessarily convert this cart.
  * An earlier order for the same total, with the same item added again since, or a
@@ -767,6 +756,7 @@ export function lookupOf(
   basis: LookupBasis
 ): Lookup {
   if (order === null || !cartEmpty) return { kind: 'none' }
+  if (basis.kind === 'converted') return { kind: 'found', order }
   if (basis.kind === 'sent') {
     return basis.intent !== null && matchesIntent(order, basis.intent)
       ? { kind: 'found', order }

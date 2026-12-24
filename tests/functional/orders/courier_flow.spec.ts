@@ -1,8 +1,10 @@
+import { readFile } from 'node:fs/promises'
 import { test } from '@japa/runner'
+import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import { encryptField } from '#modules/platform/crypto/field_encrypter'
 import { bookCourierShipment } from '#modules/orders/actions/book_courier_shipment'
-import { sellerShopOrderView } from '#modules/orders/queries'
+import { sellerShopOrderView, trackedOrder } from '#modules/orders/queries'
 import {
   cancelCourierBooking,
   recordOrderVerification,
@@ -20,7 +22,7 @@ import { dispatchNotification } from '#modules/notifications/jobs/dispatch'
 import { sendSms } from '#modules/notifications/jobs/send_sms'
 import { sendCodOutcomeReminder } from '#modules/orders/jobs/cod_outcome_reminder'
 import { recordCodCollection } from '#modules/orders/actions/record_cod_collection'
-import { sweepCourierBookings } from '#modules/orders/jobs/courier_schedules'
+import { sweepCourierBookings, sweepCourierEvents } from '#modules/orders/jobs/courier_schedules'
 import { requestCourierCancellationJob } from '#modules/orders/jobs/request_courier_cancellation'
 import type { CourierCancellationOutcome } from '#modules/logistics/providers/courier_provider'
 import type { Actor } from '#modules/platform/actor'
@@ -29,6 +31,7 @@ import { setSetting } from '#tests/support/checkout'
 import {
   courierWorld,
   fakeCourier,
+  insertNcmAccount,
   NCM_TOKEN,
   NO_RETURN,
   notOwnShop,
@@ -39,6 +42,7 @@ import {
 } from '#tests/support/courier'
 import { FIRST_TRY, LAST_TRY, queued, useJobBoss } from '#tests/support/jobs'
 import { captureLogs } from '#tests/support/logs'
+import { inProductionMode, onStaging } from '#tests/support/production'
 import { refused } from '#tests/support/schema_rows'
 import { captureTexts } from '#tests/support/sms'
 
@@ -106,6 +110,23 @@ async function customerSteps(world: CourierWorld) {
     )
     .map((data) => data.shipment_event_id)
 }
+
+// The parcel's steps on the order's timeline, which the customer's and the shop's pages read.
+async function timeline(world: CourierWorld) {
+  const rows = await db
+    .from('order_events')
+    .where('shop_order_id', world.shopOrder.id)
+    .whereLike('type', 'shipment.%')
+    .orderBy('created_at')
+    .orderBy('id')
+  return rows.map(({ type, visibility, data, actor_type: actor }) => ({
+    type,
+    visibility,
+    data,
+    actor,
+  }))
+}
+
 const liveShipment = (world: CourierWorld) =>
   db
     .from('shipments')
@@ -267,6 +288,77 @@ test.group('T-FUL-006 courier path: a verified COD order from booking to deliver
     assert.deepEqual(
       await customerSteps(world),
       events.filter((e) => e.event === 'delivered').map((e) => e.id)
+    )
+  })
+
+  test('T-FUL-006 every step the courier reports is on the timeline of the customer and of the shop', async ({
+    assert,
+  }) => {
+    const { world, externalId } = await bookedWorld(courier)
+    const pickup = reading(externalId, 'Pickup Complete', 30)
+    const outAt = reading(externalId, 'Sent for Delivery', 10)
+    courier.script.history.set(externalId, [pickup, outAt])
+    await deliverCallback(world, externalId, 'pickup_completed')
+    await processLatest(world)
+    courier.script.history.set(externalId, [
+      pickup,
+      outAt,
+      reading(externalId, 'Delivered', 5),
+      // The courier repeats itself: nothing is said twice.
+      reading(externalId, 'Delivered', 4),
+    ])
+    courier.script.detail.set(externalId, { externalShipmentId: externalId, ...NO_RETURN })
+    await processLatest(world)
+
+    const visibility = 'customer'
+    assert.deepEqual(await timeline(world), [
+      {
+        type: 'shipment.booked',
+        visibility,
+        data: { from: 'booking_requested', to: 'booked' },
+        actor: 'system',
+      },
+      {
+        type: 'shipment.shipped',
+        visibility,
+        data: {
+          from: 'booked',
+          to: 'shipped',
+          courier_name: 'Nepal Can Move',
+          tracking_number: externalId,
+          tracking_url: null,
+        },
+        actor: 'provider',
+      },
+      {
+        type: 'shipment.out_for_delivery',
+        visibility,
+        data: { from: 'shipped', to: 'out_for_delivery', attempt: 1 },
+        actor: 'provider',
+      },
+      {
+        type: 'shipment.delivered',
+        visibility,
+        data: { from: 'out_for_delivery', to: 'delivered' },
+        actor: 'provider',
+      },
+    ])
+
+    // Both pages list them.
+    const steps = [
+      'shipment.booked',
+      'shipment.shipped',
+      'shipment.out_for_delivery',
+      'shipment.delivered',
+    ]
+    const order = await db.from('orders').where('id', world.shopOrder.orderId).firstOrFail()
+    const tracked = await trackedOrder(order.number, { customerUserId: order.customer_user_id })
+    const seen = tracked!.events.map((event) => event.type)
+    assert.includeOrderedMembers(seen, steps)
+    const seller = await sellerShopOrderView(world.shopId, world.shopOrder.number)
+    assert.includeOrderedMembers(
+      seller!.events.map((event) => event.type),
+      steps
     )
   })
 
@@ -445,6 +537,73 @@ test.group('T-FUL-006 courier path: a verified COD order from booking to deliver
   })
 })
 
+test.group('T-FUL-006 an account or a shop that cannot book', (group) => {
+  let courier: FakeCourier
+  group.setup(async () => {
+    await useJobBoss()
+  })
+  group.each.setup(() => {
+    courier = fakeCourier()
+    return () => courier.restore()
+  })
+
+  async function refusedBooking(world: CourierWorld, run = () => book(world)) {
+    const error = await run().then(
+      () => null,
+      (e) => e
+    )
+    const row = await shipment(world.shipmentId)
+    const jobs = await queued('orders.book_courier_shipment')
+    return {
+      code: error?.problemCode,
+      reason: error?.options?.errors?.[0]?.code,
+      status: row.status,
+      jobs: jobs.length,
+    }
+  }
+
+  test('T-FUL-006 in production a sandbox account books no parcel, and a production one does', async ({
+    assert,
+  }) => {
+    const world = await courierWorld()
+    const got = await refusedBooking(world, () => inProductionMode(() => book(world)))
+    assert.deepEqual(got, {
+      code: 'VALIDATION_FAILED',
+      reason: 'sandbox_account',
+      status: 'pending',
+      jobs: 0,
+    })
+    const live = await insertNcmAccount(world.shopId, { environment: 'production' })
+    const booked = await inProductionMode(() => book(world, { accountId: live }))
+    assert.equal(booked.body.status, 'booking_requested')
+  })
+
+  test('T-FUL-006 staging books on a sandbox account, which is the courier’s demo host', async ({
+    assert,
+  }) => {
+    const world = await courierWorld()
+    const booked = await onStaging(() => book(world))
+    assert.equal(booked.body.status, 'booking_requested')
+  })
+
+  test('T-FUL-006 a shop whose courier booking staff switched off gets 409, until it is on again', async ({
+    assert,
+  }) => {
+    const world = await courierWorld()
+    const settings = db.from('shop_logistics_settings').where('shop_id', world.shopId)
+    await settings.clone().update({ is_enabled: false })
+    assert.deepEqual(await refusedBooking(world), {
+      code: 'INVALID_STATE_TRANSITION',
+      reason: undefined,
+      status: 'pending',
+      jobs: 0,
+    })
+    await settings.clone().update({ is_enabled: true })
+    const booked = await book(world)
+    assert.equal(booked.body.status, 'booking_requested')
+  })
+})
+
 test.group('T-ORD-011 the dispatch rule (OD-57)', (group) => {
   let courier: FakeCourier
   group.setup(async () => {
@@ -563,6 +722,14 @@ test.group('T-FUL-111 an unknown booking outcome is never sent again by itself',
     )
     const resolved = await shipment(world.shipmentId)
     assert.deepEqual([resolved.status, resolved.external_shipment_id], ['booked', '9001'])
+    assert.deepEqual(await timeline(world), [
+      {
+        type: 'shipment.booked',
+        visibility: 'customer',
+        data: { from: 'needs_reconciliation', to: 'booked' },
+        actor: 'platform_staff',
+      },
+    ])
   })
 
   test('T-FUL-006 a booking staff fail after an unknown outcome is not shown as a courier refusal (R1-S part 6c-ii)', async ({
@@ -698,6 +865,17 @@ test.group('T-FUL-108 replay, the return check and holds', (group) => {
     // (T-NOT-004; AC-FR-NOT-002-3).
     const returning = rows.find((e) => e.event === 'returning')
     assert.deepEqual(await customerSteps(world), [returning.id])
+    const told = await timeline(world)
+    assert.deepEqual(
+      told.slice(2).map(({ type, data }) => ({ type, data })),
+      [
+        {
+          type: 'shipment.delivery_failed',
+          data: { from: 'shipped', to: 'delivery_failed', reason: 'other', attempt: 1 },
+        },
+        { type: 'shipment.returning', data: { from: 'delivery_failed', to: 'returning' } },
+      ]
+    )
   })
 
   test('T-FUL-108 a Delivered with the return flag is the end of a return, not a delivery', async ({
@@ -720,7 +898,29 @@ test.group('T-FUL-108 replay, the return check and holds', (group) => {
     assert.isNull(row.delivered_at, 'no return window, no delivery')
   })
 
-  test('T-FUL-108 an unreadable detail keeps the delivery open; after the retries it is held', async ({
+  test('T-FUL-108 a Delivered after a return stage is the end of a return, also when the courier leaves the flag out', async ({
+    assert,
+  }) => {
+    const { world, externalId } = await bookedWorld(courier)
+    courier.script.history.set(externalId, [
+      reading(externalId, 'Pickup Complete', 30),
+      reading(externalId, 'RTV Delivered', 20),
+      reading(externalId, 'Delivered', 10),
+    ])
+    courier.script.detail.set(externalId, {
+      externalShipmentId: externalId,
+      ...NO_RETURN,
+      returnedToVendor: null,
+    })
+    await deliverCallback(world, externalId, 'delivery_completed')
+    await processLatest(world)
+    const row = await shipment(world.shipmentId)
+    assert.equal(row.status, 'returning')
+    assert.isNull(row.delivered_at)
+    assert.isNull(row.return_window_ends_at)
+  })
+
+  test('T-FUL-108 an unreadable detail keeps the delivery open; after the retries staff are alerted once, and a later sweep applies it', async ({
     assert,
   }) => {
     const { world, externalId } = await bookedWorld(courier)
@@ -736,13 +936,42 @@ test.group('T-FUL-108 replay, the return check and holds', (group) => {
       'shipped',
       'the pickup before it is applied'
     )
-    await processLatest(world, LAST_TRY)
-    const held = await db
-      .from('courier_events')
-      .where({ shipment_id: world.shipmentId, processing_status: 'held' })
-      .first()
-    assert.equal(held.hold_reason, 'return_check_failed')
+    const delivery = () =>
+      db
+        .from('courier_events')
+        .where({ shipment_id: world.shipmentId, source: 'history', raw_status: 'Delivered' })
+        .select('processing_status', 'hold_reason', 'error')
+        .first()
+    const lastTry = await captureLogs(async () => {
+      assert.equal(await processLatest(world, LAST_TRY), 'return_check_failed')
+    })
+    const alertsIn = (lines: typeof lastTry) =>
+      lines.filter((line) => line.fields.alert === 'courier.return_check_failed')
+    assert.lengthOf(alertsIn(lastTry), 1)
+    assert.equal(alertsIn(lastTry)[0].fields.shipment_id, world.shipmentId)
+    const failed = { processing_status: 'failed', hold_reason: null, error: 'return_check_failed' }
+    assert.deepEqual(await delivery(), failed)
     assert.equal(await pick(shipment(world.shipmentId), 'status'), 'shipped')
+
+    // Still unreadable: a later run asks once, is not retried and does not alert again, so a
+    // parcel that waits long costs the courier's daily reads little.
+    courier.script.detailFails = 1
+    const details = () => courier.calls.filter((call) => call.method === 'getParcel').length
+    const before = details()
+    const again = await captureLogs(async () => {
+      assert.equal(await processLatest(world), 'return_check_failed')
+    })
+    assert.equal(details() - before, 1)
+    assert.lengthOf(alertsIn(again), 0)
+    assert.deepEqual(await delivery(), failed)
+
+    // Readable again: the sweeper sends the job, and the delivery is recorded.
+    courier.script.detail.set(externalId, { externalShipmentId: externalId, ...NO_RETURN })
+    assert.equal(await pick(sweepCourierEvents(null, -1), 'resent'), 1)
+    assert.equal(await processLatest(world), 'replayed')
+    const delivered = await shipment(world.shipmentId)
+    assert.equal(delivered.status, 'delivered')
+    assert.isNotNull(delivered.return_window_ends_at)
   })
 
   test('T-FUL-108 an unknown label is held and stops the replay until staff close it', async ({
@@ -779,6 +1008,54 @@ test.group('T-FUL-108 replay, the return check and holds', (group) => {
       'shipped',
       'the replay continued'
     )
+  })
+
+  test('T-FUL-108 a held reading staff put back is read again, and the parcel moves (11 §10.21)', async ({
+    assert,
+  }) => {
+    const { world, externalId } = await bookedWorld(courier)
+    const pickup = reading(externalId, 'Pickup Complete', 20)
+    courier.script.history.set(externalId, [pickup])
+    await deliverCallback(world, externalId, 'pickup_completed')
+    await processLatest(world)
+    await db
+      .from('payments')
+      .where('id', world.paymentId)
+      .update({ status: 'collected', captured_minor: 110000, captured_at: db.raw('now()') })
+    courier.script.history.set(externalId, [pickup, reading(externalId, 'Order Marked Return', 10)])
+    await deliverCallback(world, externalId, 'order_marked_rtv')
+    assert.equal(await processLatest(world), 'held')
+
+    // The cause first: the cash was recorded by mistake (11 §10.15 B1).
+    await db
+      .from('payments')
+      .where('id', world.paymentId)
+      .update({ status: 'awaiting_collection', captured_minor: 0, captured_at: null })
+    // Then the statement of 11 §10.21, as the runbook has it.
+    const runbook = await readFile(app.makePath('docs/11-deployment-and-operations.md'), 'utf8')
+    const statement = /^UPDATE courier_events SET processing_status = 'pending'[^;]+;/m.exec(
+      runbook
+    )
+    assert.isNotNull(statement)
+    const held = await db
+      .from('courier_events')
+      .where({ shipment_id: world.shipmentId, processing_status: 'held' })
+      .firstOrFail()
+    const put = await db.rawQuery(statement![0].replace('<courier_event_id>', held.id))
+    assert.equal(put.rowCount, 1)
+
+    // The sweeper sends the shipment's job for it, and the parcel is on its way back.
+    const sentFor = async () => {
+      const jobs = await queued<{ shipment_id: string }>('orders.process_courier_event')
+      return jobs.filter((job) => job.data.shipment_id === world.shipmentId).length
+    }
+    const before = await sentFor()
+    await sweepCourierEvents(null, -1)
+    assert.equal(await sentFor(), before + 1)
+    await processLatest(world)
+    const row = await db.from('courier_events').where('id', held.id).firstOrFail()
+    assert.deepEqual([row.processing_status, row.hold_reason], ['applied', null])
+    assert.equal(await pick(shipment(world.shipmentId), 'status'), 'returning')
   })
 
   test('T-FUL-006 an update for a terminal shop order goes to the inbox', async ({ assert }) => {
@@ -824,6 +1101,84 @@ test.group('T-FUL-108 replay, the return check and holds', (group) => {
       .first()
     assert.equal(held.hold_reason, 'cod_collected')
     assert.equal(await pick(shipment(world.shipmentId), 'status'), 'shipped')
+  })
+})
+
+test.group('T-FUL-006 a pickup whose stock cannot be taken', (group) => {
+  let courier: FakeCourier
+  group.setup(async () => {
+    await useJobBoss()
+  })
+  group.each.setup(() => {
+    courier = fakeCourier()
+    return () => courier.restore()
+  })
+
+  const stockOf = async (world: CourierWorld) => {
+    const row = await db.from('inventory_items').where('variant_id', world.variantId).firstOrFail()
+    return [row.on_hand, row.reserved]
+  }
+  const readingsOf = (world: CourierWorld) =>
+    db
+      .from('courier_events')
+      .where({ shipment_id: world.shipmentId, source: 'history' })
+      .orderBy('occurred_at')
+      .select('raw_status', 'processing_status', 'error')
+
+  test('T-FUL-006 the parcel stays booked, the pickup is marked failed and staff are alerted; a later run applies it', async ({
+    assert,
+  }) => {
+    const { world, externalId } = await bookedWorld(courier)
+    const reservation = () => db.from('inventory_reservations').where('order_item_id', world.itemId)
+    await reservation().update({ status: 'released', resolved_at: db.raw('now()') })
+    courier.script.history.set(externalId, [
+      reading(externalId, 'Pickup Order Created', 40),
+      reading(externalId, 'Pickup Complete', 30),
+      reading(externalId, 'Sent for Delivery', 10),
+    ])
+    await deliverCallback(world, externalId, 'pickup_completed')
+    const lines = await captureLogs(async () => {
+      assert.equal(await processLatest(world), 'stock_failed')
+    })
+
+    const row = await shipment(world.shipmentId)
+    assert.equal(row.status, 'booked')
+    assert.isNull(row.shipped_at)
+    assert.deepEqual(await stockOf(world), [5, 2])
+    assert.lengthOf(await db.from('inventory_movements').where('reference_id', world.shipmentId), 0)
+    assert.deepEqual(await customerSteps(world), [], 'the customer is told nothing')
+    const alerts = lines.filter((line) => line.fields.alert === 'courier.pickup_stock_failed')
+    assert.lengthOf(alerts, 1)
+    assert.equal(alerts[0].fields.shipment_id, world.shipmentId)
+    assert.deepEqual(await readingsOf(world), [
+      { raw_status: 'Pickup Order Created', processing_status: 'pending', error: null },
+      {
+        raw_status: 'Pickup Complete',
+        processing_status: 'failed',
+        error: 'stock: no_committed_reservation',
+      },
+      { raw_status: 'Sent for Delivery', processing_status: 'pending', error: null },
+    ])
+
+    // The sweeper tries again every 15 minutes: staff were told once.
+    const again = await captureLogs(async () => {
+      assert.equal(await processLatest(world), 'stock_failed')
+    })
+    assert.lengthOf(
+      again.filter((line) => line.fields.alert === 'courier.pickup_stock_failed'),
+      0
+    )
+
+    // Staff put the reservation right: the next run takes the stock and goes on.
+    await reservation().update({ status: 'committed', resolved_at: null })
+    assert.equal(await processLatest(world), 'replayed')
+    assert.equal(await pick(shipment(world.shipmentId), 'status'), 'out_for_delivery')
+    assert.deepEqual(await stockOf(world), [3, 0])
+    const after = await readingsOf(world)
+    assert.deepEqual(
+      after.map((event) => event.processing_status),
+      ['ignored', 'applied', 'applied']
+    )
   })
 })
 

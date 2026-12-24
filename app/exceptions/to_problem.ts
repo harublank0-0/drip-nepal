@@ -189,8 +189,12 @@ export function toProblem(
     })
   }
 
-  // A JSON body that does not parse: the body parser sets status 400 on the SyntaxError.
-  if (error instanceof SyntaxError && fieldsOf(error)?.status === 400) {
+  // A JSON body that does not parse: the body parser sets status 400 on the SyntaxError, and on the
+  // RangeError of one nested too deep for its stack.
+  if (
+    (error instanceof SyntaxError || error instanceof RangeError) &&
+    fieldsOf(error)?.status === 400
+  ) {
     return validationFailed(requestId, [
       item(null, 'malformed_json', 'The request body is not valid JSON.'),
     ])

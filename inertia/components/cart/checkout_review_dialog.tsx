@@ -32,6 +32,7 @@ export function CheckoutReviewDialog({
   removable,
   pending,
   retryIn,
+  problem,
   onRemoveUnavailable,
   onReview,
   onCloseAutoFocus,
@@ -43,6 +44,8 @@ export function CheckoutReviewDialog({
   removable: number
   pending: boolean
   retryIn: number
+  // Why the removal failed: the cart's own message is behind the dialog (08 §7.3).
+  problem: string | null
   onRemoveUnavailable: () => void
   onReview: () => void
   onCloseAutoFocus: (event: Event) => void
@@ -68,6 +71,7 @@ export function CheckoutReviewDialog({
           ))}
         </ul>
         <RateLimitNotice seconds={retryIn} />
+        {problem ? <p className="text-destructive text-sm">{problem}</p> : null}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onReview}>
             {t('cart.dialog.review')}
