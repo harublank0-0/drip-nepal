@@ -103,21 +103,28 @@ export function TableToggleFilter({
 
 /*
  * The sorts as a menu, where the table is narrow: most headers that sort are on columns it does not
- * show there, and a small screen never drops an action (08 §6.1).
+ * show there, and a small screen never drops an action (08 §6.1). A table whose headers don't reach
+ * every sort at its full width either keeps it `always`.
  */
 export function TableSortMenu({
   sort,
   options,
+  always = false,
   onChange,
 }: {
   sort: string
+  always?: boolean
   options: { value: string; label: string }[]
   onChange: (sort: string) => void
 }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" className={cn(trigger, '@2xl/table:hidden')}>
+        <Button
+          type="button"
+          variant="outline"
+          className={cn(trigger, !always && '@2xl/table:hidden')}
+        >
           {t('seller.table.sort')}
           <ChevronDownIcon aria-hidden="true" />
         </Button>

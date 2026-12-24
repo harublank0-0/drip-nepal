@@ -67,6 +67,7 @@ export function ProductListControls<State extends ShopProductTableState>({
   filters,
   active = [],
   cleared,
+  sortMenu = 'narrow',
   columns,
 }: {
   state: State
@@ -78,6 +79,8 @@ export function ProductListControls<State extends ShopProductTableState>({
   active?: (Omit<ActiveFilter, 'remove'> & { without: (state: State) => State })[]
   // The state with no filter but the tab.
   cleared: (state: State) => State
+  // Where the "Sort" menu shows: only beside a narrow table, or also where the headers leave a sort out.
+  sortMenu?: 'narrow' | 'always'
   // The columns menu.
   columns: ReactNode
 }) {
@@ -120,6 +123,7 @@ export function ProductListControls<State extends ShopProductTableState>({
         />
         {filters}
         <TableSortMenu
+          always={sortMenu === 'always'}
           sort={state.sort}
           options={PRODUCT_SORTS.map((value) => ({ value, label: t(SORT_LABEL[value]) }))}
           onChange={(sort) => change((asked) => ({ ...asked, sort }))}

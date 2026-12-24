@@ -98,6 +98,8 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
             meta={meta}
             visits={visits}
             cleared={clearedStockFilters}
+            // Only the title has a header here: no column shows the product's own change.
+            sortMenu="always"
             filters={
               <TableToggleFilter
                 label={t('seller.stock.out_of_stock')}

@@ -106,6 +106,44 @@ test.group('T-UI-097 the stock table, from its source', () => {
     assert.include(read('components/seller/inventory_table.tsx'), '...(withMenu ? [menu] : [])')
   })
 
+  test('T-UI-097 every sort is within reach on a wide screen too, where one header sorts', ({
+    assert,
+  }) => {
+    // Its rows have no column for the product's own change, so the menu stays beside the table.
+    assert.include(read('pages/seller/inventory.tsx'), 'sortMenu="always"')
+    assert.match(
+      read('components/seller/product_list_controls.tsx'),
+      /<TableSortMenu always=\{sortMenu === 'always'\}/
+    )
+    assert.include(
+      read('components/seller/data_table/table_filters.tsx'),
+      "!always && '@2xl/table:hidden'"
+    )
+  })
+
+  test('T-UI-097 a dialog shows the numbers last read, and gives its focus back to the row', ({
+    assert,
+  }) => {
+    const actions = read('components/seller/stock_row_actions.tsx')
+    assert.include(actions, 'variant: listed(variant.variant_id) ?? variant')
+    assert.include(actions, 'onStale: () => reload()')
+    assert.match(
+      actions,
+      /onCloseAutoFocus: \(event: Event\) => \{ event\.preventDefault\(\) focusRow\(variant\.variant_id\) \}/
+    )
+    assert.match(actions, /toast\.success\([\s\S]*?\) readAgain\(variant\.variant_id\)/)
+    assert.match(actions, /mayChange \? \( <RowMenu/)
+  })
+
+  test('T-UI-097 a refusal that says the page is out of date reads it again through the page', ({
+    assert,
+  }) => {
+    const dialogs = read('components/seller/stock_dialogs.tsx')
+    assert.include(dialogs, "new Set(['NOT_FOUND', 'SHOP_NOT_ACTIVE', 'FORBIDDEN'])")
+    assert.lengthOf([...dialogs.matchAll(/if \(OUT_OF_DATE\.has\(found\.code\)\) onStale\(\)/g)], 2)
+    assert.notInclude(dialogs, 'router')
+  })
+
   test('T-UI-097 both pages use the shared table and its visits, with no list of cards', ({
     assert,
   }) => {
