@@ -75,6 +75,9 @@ import { publishedPlain } from '#tests/support/storefront_products'
  *   a row whose address is gone or changed before the send fails without sending:
  *   an order or shop order deleted (`order_missing`), an owner anonymised or no
  *   longer the shop's owner (`recipient_unreachable`), a contact address that moved.
+ * - T-NOT-002, an order that ended before its email left (docs/05 §8.14): the shop's
+ *   email of a cancelled or rejected shop order, and the customer's once every shop order
+ *   is, fail `superseded`; one shop order still going keeps the customer's email.
  *
  * The limiter store commits on its own connection, so each test deletes the keys
  * it made (docs/10 §3.3).
@@ -216,6 +219,21 @@ async function sendKind(send: Send) {
   const outcome = await sendEmail(send)
   return outcome.kind
 }
+
+// The two ways a shop order ends with nothing sent, with the columns each needs.
+const ENDINGS = [
+  {
+    status: 'cancelled',
+    columns: { cancel_reason: 'customer_cancelled', cancelled_at: new Date() },
+  },
+  { status: 'rejected', columns: { rejection_reason: 'out_of_stock', rejected_at: new Date() } },
+]
+
+const end = (shopOrderId: string, { status, columns }: (typeof ENDINGS)[number]) =>
+  db
+    .from('shop_orders')
+    .where('id', shopOrderId)
+    .update({ status, ...columns })
 
 // The anonymisation of docs/04 §19.2, as M7's action will write it.
 async function anonymise(userId: string) {
@@ -768,6 +786,73 @@ test.group('T-NOT-002 the order-placed emails', (group) => {
     assert.equal(await sendKind(contactSend), 'sent')
     assert.lengthOf(emails.fake.sent, 1)
     assert.equal(emails.fake.sent[0].to, shop.contactEmail)
+  })
+
+  test(
+    'T-NOT-002 a shop order {status} before the send fails the order-placed and new-order emails as superseded'
+  )
+    .with(ENDINGS)
+    .run(async ({ assert }, ending) => {
+      const placed = await signedInOrder()
+      const events = await eventsOf(placed)
+      const buyer = await dispatched(events.order[0])
+      const shop = await dispatched(events.shops[0])
+      assert.lengthOf(shop.sends, 2)
+      await end(placed.shopOrderIds[0], ending)
+
+      const sends = [...buyer.sends, ...shop.sends]
+      for (const send of sends) {
+        assert.deepEqual(await sendEmail(send), { kind: 'failed', reason: 'superseded' })
+      }
+      const rows = await db
+        .from('notification_deliveries')
+        .whereIn('id', [...buyer.deliveryIds, ...shop.deliveryIds])
+      assert.lengthOf(rows, 3)
+      for (const row of rows) {
+        assert.include(row, { status: 'failed', last_error: 'superseded' })
+      }
+      assert.lengthOf(emails.fake.sent, 0)
+    })
+
+  test('T-NOT-002 a two-shop order with one shop order ended still emails the customer and the other shop, and the last ending stops the email', async ({
+    assert,
+  }) => {
+    const placed = await twoShopOrder()
+    const events = await eventsOf(placed)
+    const buyer = await dispatched(events.order[0])
+    const eventOf = (shopOrderId: string) =>
+      events.shops.find((job) => 'shop_order_id' in job && job.shop_order_id === shopOrderId)!
+    const ended = await dispatched(eventOf(placed.shopOrderIds[0]))
+    const waiting = await dispatched(eventOf(placed.shopOrderIds[1]))
+    await end(placed.shopOrderIds[0], ENDINGS[0])
+
+    for (const send of ended.sends) assert.equal(await sendKind(send), 'failed')
+    for (const send of waiting.sends) assert.equal(await sendKind(send), 'sent')
+    assert.equal(await sendKind(buyer.sends[0]), 'sent')
+
+    // The same order, both ended before its email left.
+    const other = await twoShopOrder()
+    const otherEvents = await eventsOf(other)
+    const late = await dispatched(otherEvents.order[0])
+    await end(other.shopOrderIds[0], ENDINGS[0])
+    await end(other.shopOrderIds[1], ENDINGS[1])
+    assert.deepEqual(await sendEmail(late.sends[0]), { kind: 'failed', reason: 'superseded' })
+  })
+
+  test('T-NOT-002 an order accepted before the send still gets its order-placed and new-order emails', async ({
+    assert,
+  }) => {
+    const placed = await signedInOrder()
+    const events = await eventsOf(placed)
+    const buyer = await dispatched(events.order[0])
+    const shop = await dispatched(events.shops[0])
+    await db
+      .from('shop_orders')
+      .where('id', placed.shopOrderIds[0])
+      .update({ status: 'accepted', accepted_at: new Date() })
+    for (const send of [...buyer.sends, ...shop.sends]) {
+      assert.equal(await sendKind(send), 'sent')
+    }
   })
 
   test('T-NOT-002 an order or shop order deleted before the send fails each row with order_missing and sends nothing', async ({

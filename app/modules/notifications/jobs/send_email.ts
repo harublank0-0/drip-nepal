@@ -115,8 +115,9 @@ import { isAccountNotice } from '#modules/notifications/jobs/dispatch'
  *   order whose snapshot was redacted, an owner anonymised meanwhile, or an owner
  *   row whose user no longer owns the shop) is
  *   `failed` with `recipient_unreachable`, an order or shop order that is gone
- *   is `failed` with `order_missing`, and a changed address is
- *   `address_changed`, all with no send.
+ *   is `failed` with `order_missing`, a changed address is `address_changed`,
+ *   and an order that has ended meanwhile (every shop order cancelled or rejected;
+ *   for the shop, its own) is `superseded`, all with no send.
  * - the customer's emails of one shop order (`shop_order.accepted` and
  *   `shop_order.rejected`, R1-S part 6b-i): the same address as the order-placed
  *   email, the order's `customer_email_snapshot`, and the same three failures; a
@@ -625,10 +626,13 @@ function accountSendable(
  * The customer's "order placed" email to send, or why it can no longer be sent.
  * The address is the order's own snapshot, so a signed-in customer who changed
  * their account email since still gets the email at the address they ordered
- * with, which is the one dispatch hashed.
+ * with, which is the one dispatch hashed. Once every shop order has been cancelled
+ * or rejected, each has its own email with the same link, and "we got your order"
+ * would arrive after them.
  */
 function orderSendable(row: ClaimedRow, order: OrderEmail | null): Ready | { reason: string } {
   if (!order) return { reason: 'order_missing' }
+  if (!order.live) return { reason: 'superseded' }
   if (order.email === null) return { reason: 'recipient_unreachable' }
   if (!sameAddress(order.email, row.to_address_hash)) return { reason: 'address_changed' }
   return { to: order.email, values: { ...customerOrderValues(order), ...supportValues() } }
@@ -699,7 +703,8 @@ function shipmentCustomerSendable(
 /*
  * A shop's "new order" email to send, or why it can no longer be sent: to the
  * shop's contact address when the row names the shop, and otherwise to the
- * owner the row names, who must still be the shop's owner and reachable.
+ * owner the row names, who must still be the shop's owner and reachable. A shop
+ * order cancelled or rejected meanwhile is not new: the shop would pack it.
  */
 function shopOrderSendable(
   row: ClaimedRow,
@@ -707,6 +712,7 @@ function shopOrderSendable(
 ): Ready | { reason: string } {
   const { shopOrder, shop, owner } = recipient
   if (!shopOrder || !shop) return { reason: 'order_missing' }
+  if (!shopOrder.live) return { reason: 'superseded' }
   const address = shopAddress(row, shop, owner)
   if ('reason' in address) return address
   return { to: address.to, values: shopOrderValues(shopOrder, shop) }

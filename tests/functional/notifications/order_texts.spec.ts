@@ -60,7 +60,8 @@ import { publishedPlain } from '#tests/support/storefront_products'
  *   payloads, rows and log lines hold no number.
  * - T-NOT-011: never twice. A send in doubt and a row left `sending` are never
  *   sent again; only what surely did not go out is tried again.
- * - T-NOT-012: who is never texted. The email goes in each case.
+ * - T-NOT-012: who is never texted. The email goes in each case, but for an order that has
+ *   ended, whose email is dropped as well (T-NOT-002).
  *
  * Then the texts of a parcel's steps, "on its way" and a failed delivery, under
  * the same three IDs. The shop's steps run through the action on a
@@ -550,7 +551,8 @@ test.group('T-NOT-012 who is never texted', (group) => {
         .where('id', order.shopOrderId)
         .update({ status, ...columns })
       await refusedWith(assert, rowId, job, 'superseded')
-      assert.isTrue(await emailsGo(order.id))
+      // Its email is dropped too (05 §8.14).
+      assert.isFalse(await emailsGo(order.id))
     })
 
   test("T-NOT-012 a recipient's number that changed before the send is not texted", async ({

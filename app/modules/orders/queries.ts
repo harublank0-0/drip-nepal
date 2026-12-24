@@ -436,6 +436,8 @@ export type OrderEmail = {
   email: string | null
   districtName: string | null
   grandTotalMinor: number
+  // Something of it is still coming: not every shop order is cancelled or rejected.
+  live: boolean
   // In the order of the shop orders' positions (`<order number>-1`, `-2`, ...).
   shopOrders: OrderEmailShopOrder[]
 }
@@ -560,6 +562,9 @@ async function shopOrdersOf(
 }
 
 // What the email prints of a shop order: the snapshots and the lines, not the acceptance time.
+// A shop order that was neither cancelled nor rejected, as the order's text asks (`order_text.ts`).
+const stillLive = (status: ShopOrderStatus) => status !== 'cancelled' && status !== 'rejected'
+
 const toEmailShopOrder = (shopOrder: OrderConfirmationShopOrder): OrderEmailShopOrder => ({
   id: shopOrder.id,
   number: shopOrder.number,
@@ -608,6 +613,7 @@ export async function orderEmail(
     email: order.customer_email_snapshot,
     districtName: order.district_name,
     grandTotalMinor: Number(order.grand_total_minor),
+    live: shopOrders.some((shopOrder) => stillLive(shopOrder.status)),
     shopOrders: shopOrders.map(toEmailShopOrder),
   }
 }
@@ -1382,6 +1388,8 @@ export async function recentPlacedOrder(
 export type ShopOrderEmail = {
   id: string
   number: string
+  // Neither cancelled nor rejected.
+  live: boolean
   shopId: string
   shopName: string
   // What the courier collects for this parcel: the shop order's total as placed.
@@ -1398,6 +1406,7 @@ export async function shopOrderEmail(
   const row: {
     id: string
     number: string
+    status: ShopOrderStatus
     shop_id: string
     shop_name_snapshot: string
     total_minor: string | number
@@ -1406,7 +1415,8 @@ export async function shopOrderEmail(
     .from('shop_orders as so')
     .join('orders as o', 'o.id', 'so.order_id')
     .where('so.id', shopOrderId)
-    .select('so.id', 'so.number', 'so.shop_id', 'so.shop_name_snapshot', 'so.total_minor')
+    .select('so.id', 'so.number', 'so.status', 'so.shop_id', 'so.shop_name_snapshot')
+    .select('so.total_minor')
     .select(db.raw(`o.shipping_address ->> 'district_name_en' AS district_name`))
     .first()
   if (!row) return null
@@ -1414,6 +1424,7 @@ export async function shopOrderEmail(
   return {
     id: row.id,
     number: row.number,
+    live: stillLive(row.status),
     shopId: row.shop_id,
     shopName: row.shop_name_snapshot,
     totalMinor: Number(row.total_minor),
