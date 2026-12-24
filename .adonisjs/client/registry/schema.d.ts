@@ -2371,6 +2371,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/seller/shops/shop_controller').default['shipping']>>>
     }
   }
+  'seller.preview': {
+    methods: ["GET","HEAD"]
+    pattern: '/seller/:shopSlug/preview'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/seller/shops/store_preview_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/seller/shops/store_preview_controller').default['show']>>>
+    }
+  }
   'seller.products': {
     methods: ["GET","HEAD"]
     pattern: '/seller/:shopSlug/products'

@@ -1007,16 +1007,29 @@ export async function activeCategoryTree(): Promise<CategoryTreeNode[]> {
 }
 
 /*
+ * Whose products a listing may hold: the stores an audience may see (`STORES_SHOWN`), or
+ * `{ previewOf }`, one shop's own whether or not its store is published, for the members of that
+ * shop only (01 FR-SHOP-016; store part S4b). The caller has checked the membership.
+ */
+export type ListingAudience = StoreAudience | { previewOf: string }
+
+const shownTo = (query: ReturnType<typeof db.from>, audience: ListingAudience) =>
+  typeof audience === 'string'
+    ? query.whereRaw(STORES_SHOWN[audience])
+    : query.where('shop_id', audience.previewOf)
+
+/*
  * The categories one store sells in (01 AC-FR-SRCH-003-1; docs/08 §2.2; store part
  * S3): the storefront's tree with only the categories that hold a listed product of
  * the store, and the ones above them. A listing's path names its category and every
  * one above it by slug (docs/04a §7.1), and a slug names one category.
  */
-export async function storeCategoryTree(shopId: string): Promise<CategoryTreeNode[]> {
-  const rows: { category_path: string }[] = await db
-    .from('product_listings')
+export async function storeCategoryTree(
+  shopId: string,
+  audience: ListingAudience = 'storefront'
+): Promise<CategoryTreeNode[]> {
+  const rows: { category_path: string }[] = await shownTo(db.from('product_listings'), audience)
     .where('shop_id', shopId)
-    .whereRaw(STORES_SHOWN.storefront)
     .distinct('category_path')
   const held = new Set(rows.flatMap((row) => row.category_path.split('/').filter(Boolean)))
   const prune = (nodes: CategoryTreeNode[]): CategoryTreeNode[] =>
@@ -1034,19 +1047,17 @@ export async function storeCategoryTree(shopId: string): Promise<CategoryTreeNod
  * offered. A brand the URL selects is added from `brands` when it has
  * nothing there, so its chip and its box can still be read and unticked. With
  * `shopId` the scope is that store's own page, in the marketplace or not
- * (01 FR-SHOP-016).
+ * (01 FR-SHOP-016), or its preview.
  */
 export async function listedBrands(scope: {
   categoryPath: string | null
   audienceValueId: string | null
   selected: readonly string[]
   shopId?: string | null
+  audience: ListingAudience
 }): Promise<{ slug: string; name: string }[]> {
   const shopId = scope.shopId ?? null
-  const query = db
-    .from('product_listings')
-    .whereNotNull('brand_slug')
-    .whereRaw(STORES_SHOWN[shopId === null ? 'marketplace' : 'storefront'])
+  const query = shownTo(db.from('product_listings'), scope.audience).whereNotNull('brand_slug')
   if (shopId !== null) query.where('shop_id', shopId)
   if (scope.categoryPath !== null) {
     query.whereRaw('category_path LIKE ?', [`${scope.categoryPath}%`])
@@ -1288,6 +1299,7 @@ export async function newestListings(limit: number): Promise<ListingCardRow[]> {
  * - `audience` says whose products it may show (`STORES_SHOWN`, FR-SHOP-016): the
  *   marketplace's stores unless the caller asks for a store's own listing, so a
  *   surface that says nothing never shows a store that is not in the marketplace.
+ *   A preview names its one shop there instead (`ListingAudience`).
  *   `shop` narrows it; on the marketplace a store that is not listed matches nothing.
  * - It opens its own read transaction for the typo fallback, so it is never
  *   called inside another transaction.
@@ -1305,7 +1317,7 @@ export async function newestListings(limit: number): Promise<ListingCardRow[]> {
  */
 export async function listingPage(
   filters: ListingFilters,
-  options: { audience?: StoreAudience } = {}
+  options: { audience?: ListingAudience } = {}
 ): Promise<{ rows: ListingCardRow[]; counted: number }> {
   const audience = options.audience ?? 'marketplace'
   let categoryPath: string | null = null
@@ -1322,7 +1334,7 @@ export async function listingPage(
   const q = filters.q ?? ''
   const read = async (client: QueryClientContract, match: 'text' | 'trigram' | null) => {
     const matching = () => {
-      const query = client.from('product_listings').whereRaw(STORES_SHOWN[audience])
+      const query = shownTo(client.from('product_listings'), audience)
       if (categoryPath !== null) query.whereRaw('category_path LIKE ?', [`${categoryPath}%`])
       for (const filter of filters.valueFilters) {
         if (!LISTING_COLUMNS.has(filter.column)) throw new Error(`unknown column ${filter.column}`)

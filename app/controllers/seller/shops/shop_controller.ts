@@ -1,4 +1,5 @@
 import { locationServices } from '#config/logistics'
+import { appUrl, mediaPublicUrl } from '#config/storefront'
 import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
 import {
@@ -22,6 +23,7 @@ import { placeJson } from '#transformers/logistics/location_transformer'
 import { deliveryAreasJson, shopShippingJson } from '#transformers/seller/shipping_transformer'
 import { sellerShopJson } from '#transformers/seller/shop_transformer'
 import { shopLogistics } from '#controllers/support/shop_logistics'
+import { storefrontPaths } from '#shared/ui/storefront_paths'
 
 /*
  * The seller pages of docs/08 §2.5 built in R1-S parts 1a to 1c: the
@@ -92,13 +94,15 @@ export default class ShopController {
   /*
    * The settings (docs/08 §2.5 `/settings`): gated as `getSellerShop`, the
    * operation that serves its main data, a `shop.member` route (07 §4.5
-   * "Page routes"). Its one prop, `shop`, is `getSellerShop`'s answer for
+   * "Page routes"). Its prop `shop` is `getSellerShop`'s answer for
    * this member through the same transformer, so the business details and
    * the grievance contact, its phone decrypted, reach the owner only
    * (AC-FR-SHOP-013-4, T-SEC-034) and are null for anyone else; `version`
    * is what the form sends as `If-Match`. Whether the form can be saved is
    * the `current_shop` permissions and the shared profile gate
    * (`profileEditable`), which the page reads; `updateShopProfile` decides.
+   * `store_url` is the store's public address, whole, for the owner to copy,
+   * and `media_base` where its logo and cover are served (store part S4b).
    */
   async settings(ctx: HttpContext) {
     ctx.response.header('Cache-Control', 'private, no-store')
@@ -106,7 +110,11 @@ export default class ShopController {
     const row = await sellerShop(ctx.shop.id)
     // `seller_context` has just found the shop; shops are never deleted while members remain.
     if (!row) throw new DomainError('NOT_FOUND')
-    return ctx.inertia.render('seller/settings', { shop: sellerShopJson(row, ctx.shop.actor) })
+    return ctx.inertia.render('seller/settings', {
+      shop: sellerShopJson(row, ctx.shop.actor),
+      store_url: `${appUrl}${storefrontPaths(row.slug).home}`,
+      media_base: mediaPublicUrl,
+    })
   }
 
   /*

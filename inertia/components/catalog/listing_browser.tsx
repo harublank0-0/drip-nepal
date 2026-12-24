@@ -211,6 +211,7 @@ export function ListingBrowser({
   headingId,
   withSearch,
   store,
+  linked = true,
   empty,
   listing,
   query,
@@ -225,6 +226,8 @@ export function ListingBrowser({
   withSearch: boolean
   // The name of the store whose own page this is: the search field says it, the cards do not.
   store?: string
+  // Whether a product opens its page; not in the preview of a store (`StorePage`).
+  linked?: boolean
   // What a listing with nothing in it says, and the hint when its filters may be the reason.
   empty: { heading: string; body: string; refinedBody: string }
 }) {
@@ -399,6 +402,7 @@ export function ListingBrowser({
                     <ProductCard
                       card={card}
                       onStorePage={store !== undefined}
+                      linked={linked}
                       brandLine={branded}
                       {...listingCardPlacement(index)}
                     />

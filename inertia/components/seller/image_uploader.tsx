@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { MEDIA_UPLOAD_LIMITS } from '@shared/constants/limits'
 import { retryWaitSeconds } from '@shared/ui/retry_wait'
 import { MAX_GALLERY, fileProblem, maxUploadMegabytes, roomLeft } from '@shared/ui/product_media'
-import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { announce } from '~/lib/announce'
 import { PENDING_BUTTON } from '~/lib/forms'
 import { t } from '~/lib/i18n'
+import { uploadImage, type UploadStep } from '~/components/seller/image_upload'
 import { Button } from '~/components/ui/button'
 import { Progress } from '~/components/ui/progress'
 import { TextField } from '~/components/forms/text_field'
@@ -17,18 +17,13 @@ import { ErrorMessage } from '~/components/forms/form_field_error'
  * `ImageUploader` (docs/08 §4.3; ADR-0013; 02 J-10 step 5; R1-S part 2g-ii):
  * the files a seller chooses, uploaded one at a time straight to storage.
  *
- * Each file asks for its presigned URL only when its turn comes
- * (`createMediaUpload`), so the URL's 10 minutes hold on a slow link;
- * the browser PUTs the bytes with the signed `headers`, showing progress,
- * then `completeMediaUpload` hands the object to the worker, and the
- * uploader polls `getMediaUpload` every 2 seconds, for at most 2 minutes,
- * until the image is `ready` (its derivatives exist) or `rejected` (with
- * the reason the seller sees). 2 seconds keeps a whole gallery well inside
- * `api_user`'s 300 requests a minute (06 §9.1). A ready image goes to the
+ * Each file asks for its presigned URL only when its turn comes, so the
+ * URL's 10 minutes hold on a slow link; the steps of one upload are
+ * `uploadImage`'s (`inertia/components/seller/image_upload.ts`). A ready image goes to the
  * gallery through `onReady`; a failure keeps the file with "Try again",
  * which starts its upload over with a new URL. "Remove" takes any file out
- * of the queue, stopping its upload. A PUT that makes no progress for 60
- * seconds is stopped as failed, so a stalled link never holds the queue.
+ * of the queue, stopping its upload. A stalled upload is stopped as failed,
+ * so it never holds the queue.
  *
  * The calls go through `useApiMutation`, so the page-level codes of 08 §8.3
  * apply: `UNAUTHENTICATED` visits the sign-in page, and `RATE_LIMITED`
@@ -50,7 +45,7 @@ export type ReadyImage = {
   focused: boolean
 }
 
-type UploadState = 'waiting' | 'uploading' | 'finishing' | 'processing' | 'rejected' | 'failed'
+type UploadState = 'waiting' | UploadStep | 'rejected' | 'failed'
 
 type Upload = {
   id: string
@@ -62,10 +57,6 @@ type Upload = {
   alt: string
 }
 
-const POLL_MS = 2000
-const POLL_LIMIT_MS = 120_000
-// A PUT with no progress for this long is stopped [Assumption, 08 §8.4 slow links].
-const STALL_MS = 60_000
 const ADD_ID = 'photos-add'
 const RATE_LIMIT_ID = 'photos-upload-rate-limit'
 
@@ -80,15 +71,6 @@ const STATE_LABEL: Record<UploadState, Parameters<typeof t>[0]> = {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-type ImageType = (typeof MEDIA_UPLOAD_LIMITS.imageTypes)[number]
-
-// The bodies of `createMediaUpload` and `completeMediaUpload` (`MediaUpload`, `SellerMediaAsset`):
-// their controllers send through `response`, so the typed client cannot infer them.
-type CreatedUpload = {
-  data: { media_asset_id: string; upload_url: string; headers: Record<string, string> }
-}
-type FinishedUpload = { data: { status: string; rejection_reason: string | null } }
-
 const MEGABYTE = 1_048_576
 
 // "2.4 MB", "830 KB", in the units of the size limit.
@@ -96,44 +78,6 @@ function sizeText(bytes: number) {
   return bytes >= MEGABYTE
     ? t('seller.photos.size_mb', { size: String(Math.round((bytes / MEGABYTE) * 10) / 10) })
     : t('seller.photos.size_kb', { size: Math.max(1, Math.round(bytes / 1024)) })
-}
-
-/*
- * The PUT to storage with progress; resolves with storage's HTTP status, or
- * 0 when nothing came back: a network failure, an abort, or no progress for
- * `STALL_MS`. `register` receives the request, so "Remove" and leaving the
- * page can abort it.
- */
-function putFile(
-  url: string,
-  headers: Record<string, string>,
-  file: File,
-  onProgress: (fraction: number) => void,
-  register: (request: XMLHttpRequest | null) => void
-) {
-  return new Promise<number>((resolve) => {
-    const request = new XMLHttpRequest()
-    let lastProgress = Date.now()
-    const stall = window.setInterval(() => {
-      if (Date.now() - lastProgress > STALL_MS) request.abort()
-    }, 5000)
-    const settle = (status: number) => {
-      window.clearInterval(stall)
-      register(null)
-      resolve(status)
-    }
-    request.open('PUT', url)
-    for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value)
-    request.upload.onprogress = (event) => {
-      lastProgress = Date.now()
-      if (event.lengthComputable) onProgress(event.loaded / event.total)
-    }
-    request.onload = () => settle(request.status)
-    request.onerror = () => settle(0)
-    request.onabort = () => settle(0)
-    register(request)
-    request.send(file)
-  })
 }
 
 export function ImageUploader({
@@ -219,10 +163,6 @@ export function ImageUploader({
     setFocusTarget((previous) => ({ id, turn: (previous?.turn ?? 0) + 1 }))
   }
 
-  function stop() {
-    stopped.current = true
-  }
-
   // The file goes back to the queue, which waits until `Retry-After` has passed.
   function pause(upload: Upload, retryAfter: unknown) {
     pausedUntil.current = Date.now() + retryWaitSeconds(retryAfter) * 1000
@@ -233,129 +173,38 @@ export function ImageUploader({
   // One file, start to finish; it stops wherever the file is removed or the page goes.
   async function uploadOne(upload: Upload) {
     const id = upload.id
-    patch(id, { state: 'uploading', progress: 0, reason: null })
-    let assetId = ''
-    for (let attempt = 0; ; attempt++) {
-      const created = await mutation.run(() =>
-        client.request('createMediaUpload', {
-          params: { shopSlug },
-          // fileProblem refused any other type before the file was queued.
-          body: {
-            kind: 'product_image',
-            mime: upload.file.type as ImageType,
-            bytes: upload.file.size,
-          },
-          timeout: 30_000,
-        })
-      )
-      if (!alive(id)) return
-      // Null: RATE_LIMITED still holds the calls.
-      if (!created) return pause(upload, 1)
-      if (!created.ok) {
-        if ('offline' in created) return fail(upload, 'failed', t('common.form.offline'))
-        const { problem } = created
-        if (problem.code === 'UNAUTHENTICATED') return stop()
-        if (problem.code === 'RATE_LIMITED') return pause(upload, problem.retry_after_seconds)
-        return fail(upload, 'failed', problem.detail ?? t('common.form.failed'))
-      }
-      const started = (created.data as unknown as CreatedUpload).data
-      assetId = started.media_asset_id
-      const status = await putFile(
-        started.upload_url,
-        started.headers,
-        upload.file,
-        (fraction) => patch(id, { progress: Math.round(fraction * 100) }),
-        (request) => {
-          if (request) requests.current.set(id, request)
-          else requests.current.delete(id)
-        }
-      )
-      if (!alive(id)) return
-      if (status >= 200 && status < 300) break
-      // Storage answers 403 to a URL that expired on a slow link: a new one is asked for once
-      // (08 §4.3); the asset left without its bytes is `media.cleanup_abandoned`'s (03 §9).
-      if (status === 403 && attempt === 0) {
-        patch(id, { progress: 0 })
-        continue
-      }
-      return fail(upload, 'failed', t('seller.photos.put_failed'))
+    patch(id, { reason: null })
+    const result = await uploadImage({
+      shopSlug,
+      kind: 'product_image',
+      file: upload.file,
+      run: mutation.run,
+      wanted: () => alive(id),
+      onStep: (state) => patch(id, { state }),
+      onProgress: (progress) => patch(id, { progress }),
+      register: (request) => {
+        if (request) requests.current.set(id, request)
+        else requests.current.delete(id)
+      },
+    })
+    if (!alive(id)) return
+    if (result.kind === 'stopped') {
+      stopped.current = true
+      return
     }
-    patch(id, { state: 'finishing', progress: 100 })
-    // The bytes are stored: RATE_LIMITED waits and finishes again rather than failing the file.
-    let finished
-    for (;;) {
-      finished = await mutation.run(() =>
-        client.request('completeMediaUpload', {
-          params: { shopSlug, mediaAssetId: assetId },
-          timeout: 30_000,
-        })
-      )
-      if (!alive(id)) return
-      const limited =
-        finished === null ||
-        (!finished.ok && 'problem' in finished && finished.problem.code === 'RATE_LIMITED')
-      if (!limited) break
-      const retryAfter =
-        finished && !finished.ok && 'problem' in finished ? finished.problem.retry_after_seconds : 1
-      await wait(retryWaitSeconds(retryAfter) * 1000)
-      if (!alive(id)) return
-    }
-    if (!finished) return
-    if (!finished.ok) {
-      if ('offline' in finished) return fail(upload, 'failed', t('common.form.offline'))
-      if (finished.problem.code === 'UNAUTHENTICATED') return stop()
-      return fail(upload, 'failed', finished.problem.detail ?? t('common.form.failed'))
-    }
-    const asset = (finished.data as unknown as FinishedUpload).data
-    if (asset.status === 'rejected') {
-      return fail(upload, 'rejected', asset.rejection_reason ?? t('common.form.failed'))
-    }
-    patch(id, { state: 'processing' })
-    const startedAt = Date.now()
-    let serverErrors = 0
-    while (Date.now() - startedAt < POLL_LIMIT_MS) {
-      await wait(Math.max(POLL_MS, pausedUntil.current - Date.now()))
-      if (!alive(id)) return
-      const read = await mutation.run(() =>
-        client.request('getMediaUpload', {
-          params: { shopSlug, mediaAssetId: assetId },
-          timeout: 15_000,
-        })
-      )
-      if (!alive(id)) return
-      // A network failure, or RATE_LIMITED holding the calls, is tried again on the next tick.
-      if (!read || (!read.ok && 'offline' in read)) continue
-      if (!read.ok) {
-        const { problem } = read
-        if (problem.code === 'UNAUTHENTICATED') return stop()
-        if (problem.code === 'RATE_LIMITED') {
-          pausedUntil.current = Date.now() + retryWaitSeconds(problem.retry_after_seconds) * 1000
-          continue
-        }
-        // A passing server error is read again; the third in one poll fails the file (08 §8.4).
-        if (problem.status >= 500 && ++serverErrors < 3) continue
-        return fail(upload, 'failed', problem.detail ?? t('common.form.failed'))
-      }
-      const polled = read.data.data
-      if (polled.status === 'ready') {
-        const typed = current.current.find((item) => item.id === id)
-        onReady({
-          assetId,
-          keys: polled.keys,
-          preview: upload.preview,
-          alt: typed?.alt ?? '',
-          focused: document.activeElement?.id === `upload-${id}-alt`,
-        })
-        // The gallery owns the preview now; the uploader forgets the file.
-        setUploads((list) => list.filter((item) => item.id !== id))
-        announce(t('seller.photos.announce_ready', { name: upload.file.name }))
-        return
-      }
-      if (polled.status === 'rejected') {
-        return fail(upload, 'rejected', polled.rejection_reason ?? t('common.form.failed'))
-      }
-    }
-    fail(upload, 'failed', t('seller.photos.too_slow'))
+    if (result.kind === 'paused') return pause(upload, result.retryAfter)
+    if (result.kind !== 'ready') return fail(upload, result.kind, result.reason)
+    const typed = current.current.find((item) => item.id === id)
+    onReady({
+      assetId: result.assetId,
+      keys: result.keys,
+      preview: upload.preview,
+      alt: typed?.alt ?? '',
+      focused: document.activeElement?.id === `upload-${id}-alt`,
+    })
+    // The gallery owns the preview now; the uploader forgets the file.
+    setUploads((list) => list.filter((item) => item.id !== id))
+    announce(t('seller.photos.announce_ready', { name: upload.file.name }))
   }
 
   // Runs the waiting files one at a time (08 §10.4: one at a time on slow links).
