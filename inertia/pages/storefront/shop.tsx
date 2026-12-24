@@ -24,9 +24,9 @@ import { SocialMeta } from '~/components/seo/social_meta'
  * first, its cover, logo, name, district, description and links; then its products with
  * the listing's search, filters and sort (`ListingBrowser`), under a row of the
  * categories it sells in where the filter panel is folded away (below `lg`), as links
- * that keep the page and what else is chosen, as the panel's own category does; then how it delivers, takes payment and takes returns, and how to
- * reach it. A store without a cover or a logo shows none: nothing
- * stands in for a picture the owner has not given.
+ * that keep the page and what else is chosen, as the panel's own category does; then how
+ * it delivers, takes payment and takes returns, and how to reach it. A store without a
+ * cover or a logo shows none: nothing stands in for a picture the owner has not given.
  */
 type Image = { src: string; srcset: string }
 

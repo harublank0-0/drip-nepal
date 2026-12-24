@@ -247,7 +247,12 @@ export function ListingBrowser({
    * it).
    */
   const focusNewHeading = () => {
-    window.requestAnimationFrame(() => document.getElementById(headingId)?.focus())
+    window.requestAnimationFrame(() => {
+      const heading = document.getElementById(headingId)
+      heading?.focus()
+      // A store's cover and details stand above its products: a new page starts at the products.
+      if (store) heading?.scrollIntoView({ block: 'start' })
+    })
   }
   const focusHeading = useCallback(() => document.getElementById(headingId)?.focus(), [headingId])
 
