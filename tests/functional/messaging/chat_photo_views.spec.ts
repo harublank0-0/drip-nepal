@@ -1421,7 +1421,7 @@ test.group('T-API-014 the one exception', (group) => {
       'app/middleware/security_headers_middleware.ts',
     ]
     // Pages, Inertia and HTML, outside /api/v1: `private, no-store` or `no-store` for what holds
-    // personal data, `private, max-age` for a catalog page's redirect, and the crawler files of the
+    // personal data, `private, max-age` for a redirect to a catalog page's or a store's own address, and the crawler files of the
     // SEO routes.
     const PAGES = [
       'app/controllers/account/identity/account_controller.ts',
@@ -1445,6 +1445,7 @@ test.group('T-API-014 the one exception', (group) => {
       'app/controllers/storefront/messaging/messages_controller.ts',
       'app/controllers/storefront/orders/track_controller.ts',
       'app/controllers/storefront/platform/seo_controller.ts',
+      'app/middleware/store_context_middleware.ts',
     ]
     // The object storage's own cache policy for the public objects it writes: no answer of ours.
     const STORE = [
