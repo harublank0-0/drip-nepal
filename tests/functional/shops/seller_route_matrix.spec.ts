@@ -60,6 +60,7 @@ const ASKS: Record<string, Asks | 'by the upload'> = {
   'completeMediaUpload': 'by the upload',
   'getMediaUpload': 'by the upload',
   'listShopOrders': ['shop.orders.view', 'orders_view'],
+  'listShopParcels': ['shop.orders.view', 'orders_view'],
   'getShopOrder': ['shop.orders.view', 'orders_view'],
   'acceptShopOrder': ['shop.orders.process', 'orders_process'],
   'rejectShopOrder': ['shop.orders.process', 'orders_process'],
@@ -101,6 +102,7 @@ const ASKS: Record<string, Asks | 'by the upload'> = {
   'seller.inventory.history': ['shop.products.view', 'products_view'],
   'seller.orders': ['shop.orders.view', 'orders_view'],
   'seller.order': ['shop.orders.view', 'orders_view'],
+  'seller.delivery': ['shop.orders.view', 'orders_view'],
   'seller.messages': ['shop.messages.reply', 'messages_view'],
   'seller.messages.conversation': ['shop.messages.reply', 'messages_view'],
 }

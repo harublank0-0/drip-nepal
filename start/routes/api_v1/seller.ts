@@ -22,7 +22,8 @@ const ShopChatPhotosController = () =>
  * of part 1b, the shipping of part 1c, the product drafts of part 2a, the variants of part 2b, the
  * stock of part 2c, the uploads and the product gallery of part 2d, the publish lifecycle of part
  * 2e, the upload state read of part 2g-i, the order list and detail of part 6a, accepting and
- * rejecting an order of part 6b-i, the M6 courier work and the shop's chat of chat part C2
+ * rejecting an order of part 6b-i, the delivery queue of the vendor workspace's part V4a
+ * (`listShopParcels`, proposed), the M6 courier work and the shop's chat of chat part C2
  * (`listShopConversations`, `listShopConversationMessages`, `sendShopMessage`,
  * `markShopConversationRead`; proposed, 06 §13.8), its block of a customer in one chat of chat part
  * C6 (`blockShopConversation`, `unblockShopConversation`; proposed), its mark as unread and email
@@ -106,6 +107,7 @@ router
       .as('getMediaUpload')
       .where('mediaAssetId', router.matchers.uuid())
     router.get('/orders', [ShopOrdersController, 'listShopOrders']).as('listShopOrders')
+    router.get('/parcels', [ShopOrdersController, 'listShopParcels']).as('listShopParcels')
     router
       .get('/orders/:shopOrderNumber', [ShopOrdersController, 'getShopOrder'])
       .as('getShopOrder')

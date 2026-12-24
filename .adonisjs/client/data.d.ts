@@ -38,6 +38,7 @@ import type SellerSellerContextTransformer from '#transformers/seller/seller_con
 import type SellerShippingTransformer from '#transformers/seller/shipping_transformer'
 import type SellerShopOrderOutcomeTransformer from '#transformers/seller/shop_order_outcome_transformer'
 import type SellerShopOrderSellerTransformer from '#transformers/seller/shop_order_seller_transformer'
+import type SellerShopParcelTransformer from '#transformers/seller/shop_parcel_transformer'
 import type SellerShopTransformer from '#transformers/seller/shop_transformer'
 import type SellerTabCountsTransformer from '#transformers/seller/tab_counts_transformer'
 import type ShopsPublicShopTransformer from '#transformers/shops/public_shop_transformer'
@@ -186,6 +187,10 @@ export namespace Data {
     export type ShopOrderSeller = InferData<SellerShopOrderSellerTransformer>
     export namespace ShopOrderSeller {
       export type Variants = InferVariants<SellerShopOrderSellerTransformer>
+    }
+    export type ShopParcel = InferData<SellerShopParcelTransformer>
+    export namespace ShopParcel {
+      export type Variants = InferVariants<SellerShopParcelTransformer>
     }
     export type Shop = InferData<SellerShopTransformer>
     export namespace Shop {

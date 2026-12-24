@@ -545,7 +545,7 @@ The full version adds, in this order:
 - **V1, the numbers** (S). One query for net sales, orders, units and the average order, by hour or day and by channel, with the rounding rule it needs. Tests: `T-ORD-008`, `T-ORD-117`. Built 2026-12-24.
 - **V2, Today** (L), in three parts. **V2a** counts the work that waits and gives the orders and stock lists the filters each count opens, the low-stock flag of FR-INV-004 at its default among them. **V2b** is the first page: the period, the figures against the period before, the chart, the work that waits, the newest orders, and the cash to collect and collected. **V2c** gives the whole seller area the workspace's look, with "NPR" before its amounts and its navigation in the order of the day.
 - **V3, orders** (M), in two parts. **V3a** finds an order: by its number, its parcel's tracking number or the end of the customer's phone, with the product's photo in every row, and a way back from an order that keeps the list's filters and place. **V3b** is the order's page on a phone.
-- **V4, delivery** (L). The queue of parcels, and an order's comments between the shop's team and the courier.
+- **V4, delivery** (L), in three parts. **V4a** is the queue of parcels, by the step each is at. **V4b** keeps an order's comments, those for the shop's team alone and those the courier reads too, and brings in the courier's answers. **V4c** shows them on the order's page, in one feed.
 - **V5, stock** (M). The threshold a shop sets for the low-stock flag of FR-INV-004, and the variants that sell fastest.
 - **V6, reports** (L). Sales by day, week and month, by product and variant, with cancellations, returns and delivery outcomes; the CSV; and the settlement view.
 - **V7, the whole day** (M). Every flow on a phone and a desktop, with the cases of the product owner's prompt.
@@ -740,3 +740,4 @@ The full version adds, in this order:
 170. **Today (2026-12-24, workspace part V2b).** §9's V2b is built with the look the seller area had; the look of the whole workspace, "NPR" before its amounts and the order of its navigation follow as V2c.
 171. **The workspace's look (2026-12-24, workspace part V2c).** §9's V2c is built, so V2 is complete ([08 note 204](08-ui-ux-and-design-system.md#consistency-notes-for-editor)).
 172. **V3 in two parts (2026-12-24).** §9: V3a, finding an order and coming back from it, comes before V3b, the order's page.
+173. **V4 in three parts (2026-12-24).** §9: V4a, the delivery queue, comes before the comments, which are split into the server's part (V4b) and the order's page (V4c).

@@ -492,6 +492,12 @@ const routes = {
     tokens: [{"old":"/api/v1/seller/shops/:shopSlug/orders","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders","type":0,"val":"orders","end":""}],
     types: placeholder as Registry['listShopOrders']['types'],
   },
+  'listShopParcels': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/seller/shops/:shopSlug/parcels',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/parcels","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/parcels","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/parcels","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/parcels","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/parcels","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/parcels","type":0,"val":"parcels","end":""}],
+    types: placeholder as Registry['listShopParcels']['types'],
+  },
   'getShopOrder': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber',
@@ -1235,6 +1241,12 @@ const routes = {
     pattern: '/seller/:shopSlug/orders/:shopOrderNumber',
     tokens: [{"old":"/seller/:shopSlug/orders/:shopOrderNumber","type":0,"val":"seller","end":""},{"old":"/seller/:shopSlug/orders/:shopOrderNumber","type":1,"val":"shopSlug","end":""},{"old":"/seller/:shopSlug/orders/:shopOrderNumber","type":0,"val":"orders","end":""},{"old":"/seller/:shopSlug/orders/:shopOrderNumber","type":1,"val":"shopOrderNumber","end":""}],
     types: placeholder as Registry['seller.order']['types'],
+  },
+  'seller.delivery': {
+    methods: ["GET","HEAD"],
+    pattern: '/seller/:shopSlug/delivery',
+    tokens: [{"old":"/seller/:shopSlug/delivery","type":0,"val":"seller","end":""},{"old":"/seller/:shopSlug/delivery","type":1,"val":"shopSlug","end":""},{"old":"/seller/:shopSlug/delivery","type":0,"val":"delivery","end":""}],
+    types: placeholder as Registry['seller.delivery']['types'],
   },
   'seller.messages': {
     methods: ["GET","HEAD"],

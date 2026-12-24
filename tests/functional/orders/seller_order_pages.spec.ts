@@ -32,7 +32,7 @@ import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
  * - T-SEC-001: another shop's number, an unknown one, one the shop never saw and a
  *   number of the wrong shape are the 404 page with no `order` in its props.
  * - T-SEC-030 and T-SEC-031: a `catalog_editor` gets 403; the "orders view" gate.
- * - T-ORD-016, the sidebar links "Orders" after Stock, in 08 §2.5's order, for
+ * - T-ORD-016, the navigation links "Orders" after Today, in 08 §2.5's order, for
  *   `shop.orders.view` while the gate opens, to the new-orders tab (the layout
  *   renders in the browser, so its source and catalog are read); the Messages entry
  *   of chat part C2 sits after it (seller_messages_page.spec.ts owns its rules).
@@ -379,6 +379,7 @@ test.group('T-ORD-016 the seller order pages', (group) => {
     assert.deepEqual(routes, [
       'seller.overview',
       'seller.orders',
+      'seller.delivery',
       'seller.products',
       'seller.inventory',
       'seller.messages',

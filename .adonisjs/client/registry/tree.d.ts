@@ -87,6 +87,7 @@ export interface ApiDefinition {
   completeMediaUpload: typeof routes['completeMediaUpload']
   getMediaUpload: typeof routes['getMediaUpload']
   listShopOrders: typeof routes['listShopOrders']
+  listShopParcels: typeof routes['listShopParcels']
   getShopOrder: typeof routes['getShopOrder']
   acceptShopOrder: typeof routes['acceptShopOrder']
   rejectShopOrder: typeof routes['rejectShopOrder']
@@ -236,6 +237,7 @@ export interface ApiDefinition {
     }
     orders: typeof routes['seller.orders']
     order: typeof routes['seller.order']
+    delivery: typeof routes['seller.delivery']
     messages: typeof routes['seller.messages'] & {
       conversation: typeof routes['seller.messages.conversation']
     }

@@ -1,5 +1,5 @@
 import { MapPinIcon, PhoneIcon } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { mapsUrl, type LocationPin } from '@shared/location/pin'
 import { formatDateTime } from '@shared/format/date'
 import { formatWorkspaceNPR } from '@shared/format/money'
@@ -21,9 +21,11 @@ import {
 } from '@shared/ui/shop_order_actions'
 import { urlFor } from '~/client'
 import { t } from '~/lib/i18n'
+import { listPlaces } from '~/lib/list_places'
 import { BackToList } from '~/components/seller/data_table/back_to_list'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table'
 import { StatusBadge } from '~/components/common/status_badge'
+import { EVENT_BY } from '~/components/seller/event_source_label'
 import { LinePhoto } from '~/components/seller/line_photo'
 import { NEXT_STEP_LABEL } from '~/components/seller/next_step_label'
 import { OrderActionBar } from '~/components/seller/order_action_button'
@@ -188,13 +190,6 @@ const EVENT_LABEL: Record<string, Parameters<typeof t>[0]> = {
   'payment.cod_collected': 'seller.order.event.payment_cod_collected',
   'shop_order.completed': 'seller.order.event.shop_order_completed',
   'payment.cod_not_collected': 'seller.order.event.payment_cod_not_collected',
-}
-
-const EVENT_BY: Record<OrderEventSource, Parameters<typeof t>[0]> = {
-  customer: 'seller.order.event_by.customer',
-  shop: 'seller.order.event_by.shop',
-  courier: 'seller.order.event_by.courier',
-  dripnepal: 'seller.order.event_by.dripnepal',
 }
 
 // What the status and the parcel's badge already say is no step of the seller's.
@@ -468,6 +463,18 @@ function Shipment({
   )
 }
 
+// The way back to the list the order was opened from: the orders, or the delivery queue.
+function BackToOrders({ shopSlug }: { shopSlug: string }) {
+  const orders = urlFor('seller.orders', { shopSlug })
+  const delivery = urlFor('seller.delivery', { shopSlug })
+  const [path] = useState(() => listPlaces.latestOf([orders, delivery]))
+  return (
+    <BackToList path={path}>
+      {t(path === delivery ? 'seller.delivery.back' : 'seller.order.back')}
+    </BackToList>
+  )
+}
+
 // The customer's number as a link that starts the call on a phone.
 function CallLink({ phone }: { phone: string }) {
   return (
@@ -650,9 +657,7 @@ export function ShopOrderView({
     <OrderActionBar shown={main !== null}>
       <div className="@container/order max-w-6xl space-y-6">
         <div className="space-y-4">
-          <BackToList path={urlFor('seller.orders', { shopSlug })}>
-            {t('seller.order.back')}
-          </BackToList>
+          <BackToOrders shopSlug={shopSlug} />
           <header className="space-y-2">
             <h1
               tabIndex={-1}

@@ -3,6 +3,7 @@ import type { Data } from '@generated/data'
 import {
   BoxesIcon,
   HouseIcon,
+  MapPinnedIcon,
   MessageCircleIcon,
   SettingsIcon,
   ShirtIcon,
@@ -33,6 +34,7 @@ type NavItem = {
     | 'seller.products'
     | 'seller.inventory'
     | 'seller.orders'
+    | 'seller.delivery'
     | 'seller.messages'
     | 'seller.shipping'
     | 'seller.settings'
@@ -73,6 +75,15 @@ const ITEMS: NavItem[] = [
     bar: true,
   },
   {
+    route: 'seller.delivery',
+    icon: TruckIcon,
+    components: ['seller/delivery'],
+    label: 'seller.nav.delivery',
+    permission: 'shop.orders.view',
+    opens: ordersViewable,
+    bar: true,
+  },
+  {
     route: 'seller.products',
     icon: ShirtIcon,
     components: ['seller/products', 'seller/product_new', 'seller/product_edit'],
@@ -87,7 +98,6 @@ const ITEMS: NavItem[] = [
     label: 'seller.nav.inventory',
     permission: 'shop.products.view',
     opens: catalogViewable,
-    bar: true,
   },
   {
     route: 'seller.messages',
@@ -100,7 +110,7 @@ const ITEMS: NavItem[] = [
   },
   {
     route: 'seller.shipping',
-    icon: TruckIcon,
+    icon: MapPinnedIcon,
     components: ['seller/shipping'],
     label: 'seller.nav.shipping',
     permission: 'shop.shipping.manage',

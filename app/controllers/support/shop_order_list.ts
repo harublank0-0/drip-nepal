@@ -71,8 +71,8 @@ export const LIST_SHOP_ORDER_PARAMETERS = [
   'sort',
 ] as const
 
-// The bound of `q` on seller lists (docs/06 §6.3).
-const SEARCH_MAX = 100
+// The bound of `q` on the seller's lists of orders and parcels (docs/06 §6.3).
+export const ORDER_SEARCH_MAX = 100
 
 const SORT_KEY: Record<ShopOrderSort, SortKeyKind> = {
   created_desc: 'timestamp',
@@ -113,7 +113,7 @@ export function shopOrderListQuery(ctx: HttpContext): ShopOrderListQuery {
   const codMissing = oneOf(ctx, 'cod_missing', ['true'] as const) === 'true'
   const sold = oneOf(ctx, 'sold', ['true'] as const) === 'true'
   const channel = oneOf(ctx, 'channel', SALES_CHANNELS)
-  const q = textFilter(ctx, 'q', SEARCH_MAX)
+  const q = textFilter(ctx, 'q', ORDER_SEARCH_MAX)
   const sort =
     oneOf(ctx, 'sort', SHOP_ORDER_SORTS) ??
     (status === 'awaiting_acceptance' ? 'due_asc' : 'created_desc')
@@ -140,7 +140,8 @@ export function shopOrderListQuery(ctx: HttpContext): ShopOrderListQuery {
   return { status, from, to, late, parcel, codMissing, sold, channel, q, sort, list }
 }
 
-const searchOf = (q: string): ShopOrderSearch => ({
+// What `q` looks for, on either list.
+export const shopOrderSearch = (q: string): ShopOrderSearch => ({
   numberStart: orderNumberStart(q),
   trackingStart: q.trim().toLowerCase(),
   phoneLast4: /^\d{4}$/.test(q.trim()) ? q.trim() : null,
@@ -162,7 +163,7 @@ export function shopOrderListFilters(
     codMissing: query.codMissing,
     sold: query.sold,
     channel: query.channel,
-    search: query.q === undefined ? undefined : searchOf(query.q),
+    search: query.q === undefined ? undefined : shopOrderSearch(query.q),
     sort: query.sort,
     limit: query.list.limit,
     seek: query.list.seek,

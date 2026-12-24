@@ -105,7 +105,7 @@ test('T-UI-103: the phone’s bar holds the pages of the day, and nothing lies u
     items
       .filter((item) => /\n {4}bar: true,/.test(item))
       .map((item) => /route: '([^']+)'/.exec(item)?.[1]),
-    ['seller.overview', 'seller.orders', 'seller.inventory', 'seller.messages']
+    ['seller.overview', 'seller.orders', 'seller.delivery', 'seller.messages']
   )
   const bar = read('inertia/components/seller/seller_bar.tsx')
   // The same rules as the sidebar's, never a copy of them.

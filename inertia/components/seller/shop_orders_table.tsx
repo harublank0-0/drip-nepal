@@ -82,7 +82,10 @@ export function maskedRecipientText(masked: RecipientMasked) {
 }
 
 // The order's first line, by which the shop knows it at a glance, and how many more units it has.
-export function leadItemText({ lead_item: lead, item_count: units }: ShopOrderListItem) {
+export function leadItemText({
+  lead_item: lead,
+  item_count: units,
+}: Pick<ShopOrderListItem, 'lead_item' | 'item_count'>) {
   return units > 1
     ? t('seller.orders.item_and_more', { title: lead.title, count: units - 1 })
     : lead.title
@@ -120,7 +123,7 @@ function StatusCell({ item, dueInColumn }: { item: ShopOrderListItem; dueInColum
 }
 
 // The masked recipient on two lines: the place, which wraps rather than widen the table, then the phone.
-function MaskedRecipientLines({ masked }: { masked: RecipientMasked }) {
+export function MaskedRecipientLines({ masked }: { masked: RecipientMasked }) {
   const place = maskedRecipientText({ ...masked, phone_last4: null })
   return (
     <>
@@ -144,7 +147,13 @@ function ShipmentCell({ status }: { status: string | null }) {
   return <StatusBadge entity="shipment" state={status} />
 }
 
-function OrderLink({ shopSlug, item }: { shopSlug: string; item: ShopOrderListItem }) {
+export function OrderLink({
+  shopSlug,
+  item,
+}: {
+  shopSlug: string
+  item: Pick<ShopOrderListItem, 'number' | 'order_number'>
+}) {
   return (
     <Link
       route="seller.order"

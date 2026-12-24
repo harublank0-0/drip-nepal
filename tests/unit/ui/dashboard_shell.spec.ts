@@ -67,6 +67,7 @@ test('T-SHOP-017: the navigation shows Messages last of the day’s pages, only 
   assert.deepEqual(sidebarRoutes(sidebar), [
     'seller.overview',
     'seller.orders',
+    'seller.delivery',
     'seller.products',
     'seller.inventory',
     'seller.messages',

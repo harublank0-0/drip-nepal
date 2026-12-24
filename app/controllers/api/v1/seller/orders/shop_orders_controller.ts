@@ -16,6 +16,7 @@ import { shopOrderSellerJson } from '#transformers/seller/shop_order_seller_tran
 import { closedQuery } from '#controllers/support/cursor'
 import { idempotencyScope, sellerActor, sendIdempotent } from '#controllers/support/http'
 import { shopOrderListQuery, shopOrderTable } from '#controllers/support/shop_order_list'
+import { shopParcelListQuery, shopParcelTable } from '#controllers/support/shop_parcel_list'
 import { assertKnownItemMembers, assertKnownMembers } from '#validators/support/strict_keys'
 import {
   assertCodCollectionFields,
@@ -52,6 +53,9 @@ import {
  *   §6.3 (`shopOrderListQuery`): `status`, `from`, `to`, `late`, `q`, `sort`. `meta`
  *   also has the page before, the total and the number of each status, for the seller's
  *   table (`shopOrderTable`). Each row carries `recipient_masked`, never `recipient`, for every role (07 §5.2 rule 1).
+ * - `listShopParcels` (proposed; vendor workspace part V4a): the shop's live parcels by the step
+ *   each is at, under the same permission and gate, with the closed parameter list of 06 §6.3
+ *   (`shopParcelListQuery`): `step`, `q`, `sort`. Each row is masked like the orders list's.
  * - `getShopOrder`: one shop order by its number (any case, the router upper-cases
  *   it, 06 §3.1); another shop's number, an unknown one and one that never reached
  *   `awaiting_acceptance` answer the same 404 (T-SEC-001, AC-FR-ORD-008-1).
@@ -88,6 +92,15 @@ export default class ShopOrdersController {
       now: new Date(),
       logger: ctx.logger,
     })
+    return { data: items, meta }
+  }
+
+  // listShopParcels
+  async listShopParcels(ctx: HttpContext) {
+    assertShopPermission(ctx.shop, 'shop.orders.view')
+    assertShopGate(ctx.shop, 'orders_view')
+    const query = shopParcelListQuery(ctx)
+    const { items, meta } = await shopParcelTable(ctx.shop.id, query, { logger: ctx.logger })
     return { data: items, meta }
   }
 

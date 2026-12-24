@@ -5523,6 +5523,76 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
 
+  /api/v1/seller/shops/{shopSlug}/parcels:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+    get:
+      operationId: listShopParcels
+      tags: [Seller]
+      summary: The shop's delivery queue (proposed)
+      description: |
+        Actor, gate and scope: as `listShopOrders`. The rows are the live parcels of the shop's
+        orders, the ones not `cancelled`, by the step each is at (06 §6.3). Without `step`: those of
+        an accepted order that are left to do, which leaves out `delivered` and `returned`. `q` is
+        the search of `listShopOrders`. Sorts: `updated_asc`, the parcel without news for longest
+        first, by `(updated_at, id)`, and `updated_desc`; the news is the parcel's last event, a
+        corrected tracking number left out, or the order's acceptance while there is none.
+        Pagination: cursor (06 §6.2), `limit` 1–100 (default 25), `meta` `ShopParcelListMeta`. The
+        parameter list is closed, as on `listShopOrders`: anything else is 400
+        `INVALID_QUERY_PARAMETER`. Each row carries `recipient_masked` and never `recipient`, for
+        every role (07 §5.2 rule 1), and no expected delivery date, since the courier gives none. The
+        page `/seller/{shopSlug}/delivery` reads the same query and transformer. No side effects.
+        Charged to `api_user` (06 §9.1). T-ORD-120, T-SEC-033, T-SEC-001, T-API-003, T-API-016.
+        Release R1·M6, built in the vendor workspace's part V4a.
+      x-release: R1·M6
+      x-permission: shop.orders.view
+      parameters:
+        - name: step
+          in: query
+          required: false
+          description: The step the parcel is at; without it, every parcel that is left to do.
+          schema:
+            type: string
+            enum:
+              - to_pack
+              - ready_for_pickup
+              - booking_problem
+              - on_the_way
+              - delivery_failed
+              - returning
+              - delivered
+              - returned
+        - name: q
+          in: query
+          required: false
+          description: |
+            The start of the order's number or of the parcel's tracking number, in any case, or the
+            last four digits of the recipient's phone, as on `listShopOrders`.
+          schema: { type: string, minLength: 1, maxLength: 100 }
+        - name: sort
+          in: query
+          required: false
+          description: '`updated_asc`, the default; with `delivered` or `returned` `updated_desc` is.'
+          schema: { type: string, enum: [updated_asc, updated_desc] }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: One page of the shop's parcels; an empty list when none match.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopParcelList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
   /api/v1/seller/shops/{shopSlug}/orders/{shopOrderNumber}:
     parameters:
       - $ref: '#/components/parameters/ShopSlug'
@@ -14638,6 +14708,23 @@ components:
         name_initial: { type: [string, 'null'], minLength: 1, maxLength: 8 }
         district: { type: string, maxLength: 100 }
         phone_last4: { type: [string, 'null'], pattern: '^[0-9]{4}$' }
+    ShopOrderLeadItem:
+      type: object
+      description: The order's first line, as it was bought; its photo as in `ShopOrder`.
+      additionalProperties: false
+      required: [title, variant_label, photo]
+      properties:
+        title: { type: string }
+        variant_label: { type: string }
+        photo:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [src, srcset]
+              properties:
+                src: { type: string }
+                srcset: { type: string, description: Empty when only the kept address is known. }
+            - type: 'null'
     ShopOrderListItem:
       type: object
       description: One row of `listShopOrders`; never `recipient` (07 §5.2 rule 1).
@@ -14665,24 +14752,7 @@ components:
         acceptance_due_at: { $ref: '#/components/schemas/Timestamp' }
         late: { type: boolean, description: The flag of 05 §6.1; never a state. }
         item_count: { type: integer, minimum: 1, description: The units ordered. }
-        lead_item:
-          type: object
-          description: The order's first line, as it was bought; its photo as in `ShopOrder`.
-          additionalProperties: false
-          required: [title, variant_label, photo]
-          properties:
-            title: { type: string }
-            variant_label: { type: string }
-            photo:
-              oneOf:
-                - type: object
-                  additionalProperties: false
-                  required: [src, srcset]
-                  properties:
-                    src: { type: string }
-                    srcset:
-                      { type: string, description: Empty when only the kept address is known. }
-                - type: 'null'
+        lead_item: { $ref: '#/components/schemas/ShopOrderLeadItem' }
         total: { $ref: '#/components/schemas/Money' }
         payment:
           type: object
@@ -14706,6 +14776,143 @@ components:
           type: array
           items: { $ref: '#/components/schemas/ShopOrderListItem' }
         meta: { $ref: '#/components/schemas/ShopOrderListMeta' }
+    ShopParcel:
+      type: object
+      description: One row of `listShopParcels`; never `recipient` (07 §5.2 rule 1).
+      additionalProperties: false
+      required:
+        [
+          number,
+          order_number,
+          order_status,
+          status,
+          item_count,
+          lead_item,
+          courier_name,
+          tracking_number,
+          tracking_url,
+          cancel_requested_at,
+          last_event,
+          updated_at,
+          payment,
+          cash,
+          recipient_masked,
+        ]
+      properties:
+        number: { $ref: '#/components/schemas/ShopOrderNumber' }
+        order_number: { $ref: '#/components/schemas/OrderNumber' }
+        order_status: { $ref: '#/components/schemas/ShopOrderStatus' }
+        status: { $ref: '#/components/schemas/ShipmentStatus' }
+        item_count: { type: integer, minimum: 1, description: The units ordered. }
+        lead_item: { $ref: '#/components/schemas/ShopOrderLeadItem' }
+        courier_name: { type: [string, 'null'], maxLength: 80 }
+        tracking_number: { type: [string, 'null'], maxLength: 64 }
+        tracking_url: { type: [string, 'null'], format: uri, pattern: '^https://', maxLength: 500 }
+        cancel_requested_at:
+          description: When the cancellation of a `booked` parcel was asked for (05 §6.3); else `null`.
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        last_event:
+          description: |
+            What was last recorded, a corrected tracking number left out; `null` while nothing was,
+            as for a parcel still to pack. Never the courier's own words.
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [event, by]
+              properties:
+                event:
+                  type: string
+                  description: A value of `shipment_events.event` (04a §11.6).
+                  enum:
+                    - packed
+                    - shipped
+                    - delivered
+                    - delivery_failed
+                    - reattempt
+                    - returning
+                    - returned_to_origin
+                    - booking_requested
+                    - booked
+                    - booking_failed
+                    - needs_reconciliation
+                    - picked_up
+                    - in_transit
+                    - out_for_delivery
+                    - cancelled
+                by:
+                  type: string
+                  enum: [customer, shop, courier, dripnepal]
+                  description: Who recorded it, never which person (`customer` never records one).
+            - type: 'null'
+        updated_at:
+          allOf: [{ $ref: '#/components/schemas/Timestamp' }]
+          description: The time of `last_event`, or of the order's acceptance without one.
+        payment:
+          type: object
+          additionalProperties: false
+          required: [method, status]
+          properties:
+            method: { $ref: '#/components/schemas/PaymentMethod' }
+            status: { $ref: '#/components/schemas/PaymentStatus' }
+        cash:
+          allOf: [{ $ref: '#/components/schemas/Money' }]
+          description: The cash on delivery of the order; `payment.status` says what became of it.
+        recipient_masked: { $ref: '#/components/schemas/RecipientMasked' }
+    ShopParcelList:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/ShopParcel' }
+        meta: { $ref: '#/components/schemas/ShopParcelListMeta' }
+    ShopParcelListMeta:
+      type: object
+      description: |
+        `meta` of a list a seller's table shows (06 §6.2): `step_counts` counts every step under the
+        search, whatever `step` is sent, and `all` the parcels that are left to do.
+      additionalProperties: false
+      required: [limit, next_cursor, prev_cursor, total, total_is_capped, step_counts]
+      properties:
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        next_cursor: { type: [string, 'null'] }
+        prev_cursor:
+          type: [string, 'null']
+          description: The cursor of the page before; `null` on the first page.
+        total:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          description: Parcels matching every filter, counted up to 10,000.
+        total_is_capped: { type: boolean }
+        step_counts:
+          type: object
+          additionalProperties: false
+          required:
+            [
+              all,
+              to_pack,
+              ready_for_pickup,
+              booking_problem,
+              on_the_way,
+              delivery_failed,
+              returning,
+              delivered,
+              returned,
+            ]
+          properties:
+            all: { $ref: '#/components/schemas/CappedCount' }
+            to_pack: { $ref: '#/components/schemas/CappedCount' }
+            ready_for_pickup: { $ref: '#/components/schemas/CappedCount' }
+            booking_problem: { $ref: '#/components/schemas/CappedCount' }
+            on_the_way: { $ref: '#/components/schemas/CappedCount' }
+            delivery_failed: { $ref: '#/components/schemas/CappedCount' }
+            returning: { $ref: '#/components/schemas/CappedCount' }
+            delivered: { $ref: '#/components/schemas/CappedCount' }
+            returned: { $ref: '#/components/schemas/CappedCount' }
     ShopOrderListMeta:
       type: object
       description: |
@@ -17973,3 +18180,5 @@ components:
 #     tracking number and the last four digits of the recipient's phone. No answer changes.
 # 122. The order's page (2026-12-24; 06 note 149): `SellerShopOrder` gains `items[].photo` and
 #     `timeline[].by`.
+# 123. The delivery queue (2026-12-24; 06 note 150): `listShopParcels` with `ShopParcel`,
+#     `ShopParcelList` and `ShopParcelListMeta`; `ShopOrderLeadItem` is `lead_item` of both lists.

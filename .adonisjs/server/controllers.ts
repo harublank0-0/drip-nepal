@@ -115,6 +115,7 @@ export const controllers = {
       Messages: () => import('#controllers/seller/messaging/messages_controller'),
     },
     orders: {
+      Delivery: () => import('#controllers/seller/orders/delivery_controller'),
       Orders: () => import('#controllers/seller/orders/orders_controller'),
     },
     shops: {
