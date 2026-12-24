@@ -611,7 +611,8 @@ function shopProductsFound({ shopId, q, among }: ShopProductTableFilters) {
       })
     })
   }
-  among?.(query)
+  // In a group of its own, so an `or` in it can never reach past the shop.
+  if (among) query.where((products) => among(products))
   return query
 }
 

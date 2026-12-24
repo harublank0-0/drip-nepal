@@ -22,7 +22,7 @@ import { archiveDefault, productOf, variantOf } from '#tests/support/table_produ
 type Variant = { sku: string; status: string; on_hand: number; reserved: number; available: number }
 
 type ListBody = {
-  data: { title: string; status: string; variants: Variant[] }[]
+  data: { product_id: string; title: string; status: string; variants: Variant[] }[]
   meta: {
     limit: number
     next_cursor: string | null
@@ -175,6 +175,33 @@ test.group('T-INV-010 the sorts and pages of the stock table', () => {
     }
   })
 
+  test('T-INV-010 the sold-out products page there and back, equal titles and times included', async ({
+    assert,
+  }) => {
+    const w = await world()
+    const same = { updatedAt: day(1) }
+    const ids: string[] = []
+    for (let made = 0; made < 5; made++) {
+      ids.push(await sizedProduct(w, 'Dhaka shirt', [{ onHand: 0 }], same))
+      await sizedProduct(w, 'Dhaka shirt', [{ onHand: 1 }], same)
+    }
+    for (const sort of ['updated_desc', 'title_asc']) {
+      const page = async (cursor?: string | null) =>
+        list(w, { ...SOLD_OUT, sort, limit: '2', ...(cursor ? { cursor } : {}) })
+      const idsOf = (answer: Awaited<ReturnType<typeof page>>) =>
+        answer.data.map((row) => row.product_id)
+      const first = await page()
+      const second = await page(first.meta.next_cursor)
+      const third = await page(second.meta.next_cursor)
+      assert.isNull(third.meta.next_cursor, sort)
+      const seen = [first, second, third].flatMap((answer) => idsOf(answer))
+      assert.lengthOf(seen, 5, sort)
+      assert.sameMembers(seen, ids, sort)
+      assert.deepEqual(idsOf(await page(third.meta.prev_cursor)), idsOf(second), sort)
+      assert.deepEqual(idsOf(await page(second.meta.prev_cursor)), idsOf(first), sort)
+    }
+  })
+
   test('T-INV-010 a cursor belongs to its filter', async ({ assert }) => {
     const w = await world()
     await threeProducts(w)
@@ -309,5 +336,17 @@ test.group('T-INV-010 a variant’s history, back and forth', () => {
       seek: null,
     })
     assert.equal(others.total.count, 2)
+
+    // The page answers 404 for another shop's variant before it reads; the read is scoped too.
+    const stranger = await world()
+    const theirs = await variantStockHistory({
+      shopId: stranger.shop.shopId,
+      variantId,
+      limit: 25,
+      seek: null,
+    })
+    assert.deepEqual(theirs.movements, [])
+    assert.deepEqual(theirs.total, { count: 0, isCapped: false })
+    assert.equal(theirs.stock.onHand, 0)
   })
 })

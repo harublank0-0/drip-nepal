@@ -1,8 +1,9 @@
 import { test } from '@japa/runner'
 import { DateTime } from 'luxon'
+import type { DatabaseQueryBuilderContract } from '@adonisjs/lucid/types/querybuilder'
 import db from '@adonisjs/lucid/services/db'
 import type { ProductStatus } from '#modules/catalog/domain/product_status'
-import { shopProductCounts } from '#modules/catalog/queries'
+import { listShopProducts, shopProductCounts } from '#modules/catalog/queries'
 import { productsPath, world, type World } from '#tests/support/catalog'
 import { send } from '#tests/support/courier_http'
 import { readyAsset } from '#tests/support/storefront_products'
@@ -386,4 +387,25 @@ test.group('T-CAT-018 the counts of the products table', () => {
     const body = await list(w)
     assert.equal(body.meta.total, 1)
   })
+})
+
+test('T-CAT-018 T-SEC-001 a condition of another module cannot widen the list beyond the shop', async ({
+  assert,
+}) => {
+  const w = await world()
+  const other = await createOwnerShop()
+  await productOf(w.shop.shopId, 'Dhaka shirt')
+  await productOf(other.shopId, 'Dhaka shirt')
+  const asked = {
+    shopId: w.shop.shopId,
+    q: 'dhaka',
+    // An `or` at its top level: outside a group of its own it would take the place of the shop.
+    among: (products: DatabaseQueryBuilderContract) => {
+      products.whereNull('p.id').orWhereNotNull('p.id')
+    },
+  }
+  const { items } = await listShopProducts({ ...asked, limit: 25, seek: null })
+  assert.lengthOf(items, 1)
+  const counts = await shopProductCounts(asked)
+  assert.equal(counts.all.count, 1)
 })

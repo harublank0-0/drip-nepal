@@ -3703,7 +3703,7 @@ paths:
         case-insensitive, 1 to 100 characters), and `updated_desc` (default), `updated_asc`,
         `title_asc` or `title_desc`; the change is the product's own, not its stock's.
         `out_of_stock=true` keeps the products with an active variant that has no unit to sell
-        (`on_hand` equal to `reserved`), each with all its variants. `limit` and `total` count
+        (`on_hand` equal to `reserved`, or no stock row), each with all its variants. `limit` and `total` count
         products, and `meta.status_counts` counts every status under the same search and
         `out_of_stock`.
         Each item carries all the product's active variants (04a §8.1), in the editor's order,
