@@ -317,10 +317,14 @@ export async function insertInventoryItem(shopId: string, variantId: string, val
   await db.table('inventory_items').insert({ variant_id: variantId, shop_id: shopId, ...values })
 }
 
-// The COD payment of `shopOrder` for its Rs 1,100 total, with its one
+// The COD payment of `shopOrder` for its total, Rs 1,100 unless told otherwise, with its one
 // allocation (docs/04a §12.1, §12.2): `collected`, or still awaiting collection.
-export async function insertCodPayment(shopOrder: ShopOrderRef, collected: boolean) {
-  const capturedMinor = collected ? 110000 : 0
+export async function insertCodPayment(
+  shopOrder: ShopOrderRef,
+  collected: boolean,
+  amountMinor = 110000
+) {
+  const capturedMinor = collected ? amountMinor : 0
   const [row] = await db
     .table('payments')
     .insert({
@@ -328,7 +332,7 @@ export async function insertCodPayment(shopOrder: ShopOrderRef, collected: boole
       shop_order_id: shopOrder.id,
       method: 'cod',
       status: collected ? 'collected' : 'awaiting_collection',
-      amount_minor: 110000,
+      amount_minor: amountMinor,
       captured_minor: capturedMinor,
       captured_at: collected ? db.raw('now()') : null,
     })
@@ -337,7 +341,7 @@ export async function insertCodPayment(shopOrder: ShopOrderRef, collected: boole
     payment_id: row.id,
     shop_order_id: shopOrder.id,
     order_id: shopOrder.orderId,
-    amount_minor: 110000,
+    amount_minor: amountMinor,
     captured_minor: capturedMinor,
   })
   return row.id as string

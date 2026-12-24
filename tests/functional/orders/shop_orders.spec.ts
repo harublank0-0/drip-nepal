@@ -96,6 +96,15 @@ function keysOf(value: unknown): string[] {
 
 const numbersOf = (body: { data: { number: string }[] }) => body.data.map((row) => row.number)
 
+// The tabs' numbers (`meta.status_counts`), 0 where the test names none.
+const statusCounts = (counts: Record<string, number>) =>
+  Object.fromEntries(
+    ['all', 'awaiting_acceptance', 'accepted', 'completed', 'cancelled', 'rejected'].map((tab) => [
+      tab,
+      { count: counts[tab] ?? 0, is_capped: false },
+    ])
+  )
+
 // A note to the shop that carries contact, as a customer may write one (04 §19.2).
 const NOTE = 'Please call 9812345678 before you come.'
 
@@ -196,7 +205,14 @@ test.group('T-ORD-016 listShopOrders', (group) => {
     assert.equal(response.status, 200, response.text)
     assert.include(response.headers.get('cache-control') ?? '', 'no-store')
     assert.sameMembers(Object.keys(response.body), ['data', 'meta'])
-    assert.deepEqual(response.body.meta, { limit: 25, next_cursor: null })
+    assert.deepEqual(response.body.meta, {
+      limit: 25,
+      next_cursor: null,
+      prev_cursor: null,
+      total: 3,
+      total_is_capped: false,
+      status_counts: statusCounts({ all: 3, awaiting_acceptance: 3 }),
+    })
     assert.deepEqual(numbersOf(response.body), [
       newest.shopOrder.number,
       middle.shopOrder.number,
@@ -248,14 +264,26 @@ test.group('T-ORD-016 listShopOrders', (group) => {
     )
     assert.equal(second.status, 200, second.text)
     assert.deepEqual(numbersOf(second.body), [oldest.shopOrder.number])
-    assert.deepEqual(second.body.meta, { limit: 2, next_cursor: null })
+    assert.equal(second.body.meta.limit, 2)
+    assert.isNull(second.body.meta.next_cursor)
+    assert.isString(second.body.meta.prev_cursor)
   })
 
   test('T-ORD-016 an empty shop answers an empty list', async ({ assert }) => {
     const { shop, owner } = await sellerShop()
     const response = await send(owner, 'GET', listPath(shop.slug))
     assert.equal(response.status, 200, response.text)
-    assert.deepEqual(response.body, { data: [], meta: { limit: 25, next_cursor: null } })
+    assert.deepEqual(response.body, {
+      data: [],
+      meta: {
+        limit: 25,
+        next_cursor: null,
+        prev_cursor: null,
+        total: 0,
+        total_is_capped: false,
+        status_counts: statusCounts({}),
+      },
+    })
   })
 
   test('T-ORD-016 status keeps one status; awaiting_payment matches nothing [T-SEC-001]', async ({
@@ -468,7 +496,7 @@ test.group('T-ORD-016 listShopOrders', (group) => {
 
   test('T-ORD-016 listShopOrders refuses {label} with 400 INVALID_QUERY_PARAMETER')
     .with([
-      { label: 'an unknown parameter', query: 'q=tee', field: 'q' },
+      { label: 'an unknown parameter', query: 'search=tee', field: 'search' },
       { label: 'an unknown status', query: 'status=paused', field: 'status' },
       { label: 'a repeated status', query: 'status=accepted&status=completed', field: 'status' },
       { label: 'a late that is not a boolean', query: 'late=yes', field: 'late' },

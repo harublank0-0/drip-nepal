@@ -1,7 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
 import { logisticsSettings } from '#modules/logistics/queries'
-import { sellerShopOrderView, shopOrderList } from '#modules/orders/queries'
+import { sellerShopOrderView } from '#modules/orders/queries'
 import {
   assertShopGate,
   assertShopPermission,
@@ -9,14 +9,11 @@ import {
   shopMay,
 } from '#modules/shops/permissions'
 import { settingsJson } from '#transformers/courier_transformer'
-import {
-  shopOrderListItemJson,
-  shopOrderSellerJson,
-} from '#transformers/seller/shop_order_seller_transformer'
+import { shopOrderSellerJson } from '#transformers/seller/shop_order_seller_transformer'
 import { pathWithoutRefused } from '#controllers/support/cursor'
 import {
-  shopOrderListFilters,
   shopOrderListQuery,
+  shopOrderTable,
   type ShopOrderListQuery,
 } from '#controllers/support/shop_order_list'
 
@@ -34,7 +31,7 @@ import {
  *
  * - `index`, `/orders` (`seller/orders`): one cursor page of `listShopOrders`
  *   (`orders`: `items` and `meta`) and the filters the server read from the URL
- *   (`filters`: `status`, `from`, `to`, `late` and the `sort` in force), with the
+ *   (`filters`: `status`, `from`, `to`, `late`, `q` and the `sort` in force), with the
  *   operation's own parameters (08 §7.2 "URL is the state"), so a cursor of one
  *   works on the other. A parameter the list refuses is dropped by a redirect to
  *   the page without it.
@@ -63,18 +60,16 @@ export default class OrdersController {
       if (path === null) throw error
       return ctx.response.redirect().toPath(path)
     }
-    const result = await shopOrderList(shopOrderListFilters(ctx.shop.id, query, new Date()))
     return ctx.inertia.render('seller/orders', {
-      orders: {
-        items: result.items.map((item) => shopOrderListItemJson(item, { logger: ctx.logger })),
-        meta: query.list.meta(result.last),
-      },
+      orders: await shopOrderTable(ctx.shop.id, query, { now: new Date(), logger: ctx.logger }),
       filters: {
         status: query.status ?? null,
         from: query.from ?? null,
         to: query.to ?? null,
         late: query.late ?? null,
+        q: query.q ?? null,
         sort: query.sort,
+        limit: query.list.limit,
       },
     })
   }

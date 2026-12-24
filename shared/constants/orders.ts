@@ -36,6 +36,16 @@ export const ORDER_LINK_TOKEN_PATTERN = /^DN-[0-9A-HJKMNP-TV-Z]{7}\.\d{1,11}\.[A
  */
 export const normalizeOrderNumber = (value: string) => value.trim().toUpperCase()
 
+/*
+ * What a seller types into the search of the orders table (`q` of `listShopOrders`, docs/06
+ * §6.3), as the start of a number: every number begins `DN-`, so a term without it is read as
+ * the part after it, the way people say a number aloud.
+ */
+export function orderNumberStart(value: string) {
+  const typed = normalizeOrderNumber(value)
+  return typed.startsWith('DN-') || 'DN-'.startsWith(typed) ? typed : `DN-${typed}`
+}
+
 // Why a customer cancels a package (01 AC-FR-ORD-002-2); the event keeps the code.
 export const CUSTOMER_CANCEL_REASONS = [
   'changed_mind',

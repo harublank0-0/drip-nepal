@@ -111,7 +111,9 @@ test.group('T-ORD-016 the seller order pages', (group) => {
       from: null,
       to: null,
       late: null,
+      q: null,
       sort: 'created_desc',
+      limit: 25,
     })
     assert.lengthOf(api.body.data, 2)
 
@@ -142,7 +144,9 @@ test.group('T-ORD-016 the seller order pages', (group) => {
       from: null,
       to: null,
       late: false,
+      q: null,
       sort: 'due_asc',
+      limit: 2,
     })
 
     // The API's cursor opens the page's next page, and the other way round.

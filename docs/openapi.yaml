@@ -5091,21 +5091,26 @@ paths:
         `awaiting_payment` matches nothing. Filters (06 §6.3): `status`; `from` and `to`, Kathmandu
         dates, each inclusive, as the half-open UTC range on the shop order's creation (06 §3.3), a
         `to` before `from` or a year before 2000 being refused; `late`, the flag of 05 §6.1, a
-        condition of the query, so the cursor pages through the filtered rows. Sorts:
-        `created_desc`, newest first by `(created_at, id)` on `shop_orders_seller_list_idx` (with
-        `status`) or `shop_orders_seller_all_idx`; `due_asc`, soonest deadline first by
-        `(acceptance_due_at, id)`, only with `status=awaiting_acceptance`, where it is the default
-        (06 §6.2: ascending, the cursor seeks above the last row). Pagination: cursor (06 §6.2),
-        `limit` 1–100 (default 25), `meta` `CursorMeta`. The parameter list is closed: an unknown
-        parameter, a value outside these, a repeated parameter, `due_asc` without
-        `status=awaiting_acceptance` or a cursor made for another sort or other filters is 400
+        condition of the query, so the cursor pages through the filtered rows; `q`, the start of the
+        order's number, in any case and with or without `DN-` (never the customer's name or phone,
+        which the list hides, 07 §5.2 rule 1). Sorts: `created_desc`, newest first by `(created_at,
+        id)` on `shop_orders_seller_list_idx` (with `status`) or `shop_orders_seller_all_idx`, and
+        `created_asc`; `total_desc` and `total_asc` by `(total_minor, id)`; `due_asc`, soonest
+        deadline first by `(acceptance_due_at, id)`, and `due_desc`, only with
+        `status=awaiting_acceptance`, where `due_asc` is the default (06 §6.2: ascending, the cursor
+        seeks above the last row). Pagination: cursor (06 §6.2), `limit` 1–100 (default 25), `meta`
+        `ShopOrderListMeta`: the cursors of the page after and the page before, how many shop orders
+        match, and the number of each status under the other filters. The parameter list is closed:
+        an unknown parameter, a value outside these, a repeated parameter, `due_asc` or `due_desc`
+        without `status=awaiting_acceptance` or a cursor made for another sort or other filters is 400
         `INVALID_QUERY_PARAMETER`. Each row carries `recipient_masked` (the name's initial, the
         district and the phone's last four digits) and never `recipient`, for every role, so the
         list cannot hand out contact (07 §5.2 rule 1); `item_count` is the units ordered;
         `shipment_status` is the live shipment's (null before acceptance). The page
         `/seller/{shopSlug}/orders` reads the same query and transformer. No side effects. Charged
-        to `api_user` (06 §9.1). T-ORD-016, T-SEC-033, T-SEC-001, T-API-003. Release R1·M6, built in
-        R1-S part 6a.
+        to `api_user` (06 §9.1). T-ORD-016, T-ORD-116, T-SEC-033, T-SEC-001, T-API-003, T-API-016.
+        Release R1·M6, built in R1-S part 6a; the search, the sorts by header, the page before and
+        the counts since the seller's data table (2026-12-24).
       x-release: R1·M6
       x-permission: shop.orders.view
       parameters:
@@ -5128,13 +5133,20 @@ paths:
           required: false
           description: '`true` for late shop orders only, `false` for the others (05 §6.1).'
           schema: { type: boolean }
+        - name: q
+          in: query
+          required: false
+          description: The start of the order's number, in any case, with or without `DN-` (06 §6.3).
+          schema: { type: string, minLength: 1, maxLength: 100 }
         - name: sort
           in: query
           required: false
           description: |
-            `created_desc` (default), or `due_asc` with `status=awaiting_acceptance` only, where it
-            is the default.
-          schema: { type: string, enum: [created_desc, due_asc] }
+            `created_desc` (default), `created_asc`, `total_desc` or `total_asc`; `due_asc` or
+            `due_desc` with `status=awaiting_acceptance` only, where `due_asc` is the default.
+          schema:
+            type: string
+            enum: [created_desc, created_asc, total_desc, total_asc, due_asc, due_desc]
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/RequestId'
@@ -5164,7 +5176,19 @@ paths:
                         shipment_status: null
                         recipient_masked:
                           { name_initial: S, district: Kathmandu, phone_last4: '4567' }
-                    meta: { limit: 25, next_cursor: null }
+                    meta:
+                      limit: 25
+                      next_cursor: null
+                      prev_cursor: null
+                      total: 1
+                      total_is_capped: false
+                      status_counts:
+                        all: { count: 12, is_capped: false }
+                        awaiting_acceptance: { count: 1, is_capped: false }
+                        accepted: { count: 2, is_capped: false }
+                        completed: { count: 8, is_capped: false }
+                        cancelled: { count: 1, is_capped: false }
+                        rejected: { count: 0, is_capped: false }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -10371,8 +10395,10 @@ components:
       in: query
       required: false
       description: |
-        Opaque cursor from `meta.next_cursor` (06 §6.2): base64url without padding of
-        `{"v":1,"s":"<sort>","k":[<sort value>,"<id>"],"f":"<8 hex>"}`. A cursor that does not
+        Opaque cursor from `meta.next_cursor`, or from `meta.prev_cursor` where the list has one
+        (06 §6.2): base64url without padding of
+        `{"v":1,"s":"<sort>","k":[<sort value>,"<id>"],"f":"<8 hex>"}`, with `"d":"prev"` for the
+        page before. A cursor that does not
         decode, has another `v` or `s`, or whose filter hash `f` does not match → 400
         `INVALID_QUERY_PARAMETER`. Used by every non-catalog list: the M6 courier lists now,
         the pending list operations when they are specified.
@@ -13991,7 +14017,45 @@ components:
         data:
           type: array
           items: { $ref: '#/components/schemas/ShopOrderListItem' }
-        meta: { $ref: '#/components/schemas/CursorMeta' }
+        meta: { $ref: '#/components/schemas/ShopOrderListMeta' }
+    ShopOrderListMeta:
+      type: object
+      description: |
+        `meta` of a list a seller's table shows (06 §6.2), with the numbers on the table's tabs:
+        `status_counts` counts every status under the other filters, whatever `status` is sent.
+      additionalProperties: false
+      required: [limit, next_cursor, prev_cursor, total, total_is_capped, status_counts]
+      properties:
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        next_cursor: { type: [string, 'null'] }
+        prev_cursor:
+          type: [string, 'null']
+          description: The cursor of the page before; `null` on the first page.
+        total:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          description: Shop orders matching every filter, counted up to 10,000.
+        total_is_capped: { type: boolean }
+        status_counts:
+          type: object
+          additionalProperties: false
+          required: [all, awaiting_acceptance, accepted, completed, cancelled, rejected]
+          properties:
+            all: { $ref: '#/components/schemas/CappedCount' }
+            awaiting_acceptance: { $ref: '#/components/schemas/CappedCount' }
+            accepted: { $ref: '#/components/schemas/CappedCount' }
+            completed: { $ref: '#/components/schemas/CappedCount' }
+            cancelled: { $ref: '#/components/schemas/CappedCount' }
+            rejected: { $ref: '#/components/schemas/CappedCount' }
+    CappedCount:
+      type: object
+      description: A count that stops at 10,000 (06 §6.2); `is_capped` says that there are more.
+      additionalProperties: false
+      required: [count, is_capped]
+      properties:
+        count: { type: integer, minimum: 0, maximum: 10000 }
+        is_capped: { type: boolean }
     SellerRecipient:
       type: object
       description: |
@@ -17121,3 +17185,5 @@ components:
 #     the storefront product's `disclosures` gain `country_of_origin_name`. All are new members.
 # 111. A draft can be archived (2026-12-24; 06 note 136): `archiveProduct` takes a `draft` too, and
 #     a draft's 409 names `archive` in `allowed_events`. No shape changes.
+# 112. The orders table (2026-12-24; 06 note 137): `listShopOrders` takes `q` and four more sorts, and its
+#     `meta` is `ShopOrderListMeta`, with `prev_cursor`, a capped total and a count per status.

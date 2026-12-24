@@ -5,20 +5,17 @@ import { recordCodCollection } from '#modules/orders/actions/record_cod_collecti
 import { recordFulfillmentEvent } from '#modules/orders/actions/record_fulfillment_event'
 import { recordPhoneConfirmation } from '#modules/orders/actions/record_phone_confirmation'
 import { rejectShopOrder } from '#modules/orders/actions/reject_shop_order'
-import { sellerShopOrderView, shopOrderList } from '#modules/orders/queries'
+import { sellerShopOrderView } from '#modules/orders/queries'
 import { assertShopGate, assertShopPermission, shopMay } from '#modules/shops/permissions'
 import {
   codCollectionResultJson,
   fulfillmentResultJson,
 } from '#transformers/seller/fulfillment_result_transformer'
 import { shopOrderOutcomeJson } from '#transformers/seller/shop_order_outcome_transformer'
-import {
-  shopOrderListItemJson,
-  shopOrderSellerJson,
-} from '#transformers/seller/shop_order_seller_transformer'
+import { shopOrderSellerJson } from '#transformers/seller/shop_order_seller_transformer'
 import { closedQuery } from '#controllers/support/cursor'
 import { idempotencyScope, sellerActor, sendIdempotent } from '#controllers/support/http'
-import { shopOrderListFilters, shopOrderListQuery } from '#controllers/support/shop_order_list'
+import { shopOrderListQuery, shopOrderTable } from '#controllers/support/shop_order_list'
 import { assertKnownItemMembers, assertKnownMembers } from '#validators/support/strict_keys'
 import {
   assertCodCollectionFields,
@@ -52,8 +49,9 @@ import {
  *
  * - `listShopOrders`: a cursor list (06 §6.2) of the shop orders that reached
  *   `awaiting_acceptance` (07 §5.2 rule 0), with the closed parameter list of 06
- *   §6.3 (`shopOrderListQuery`): `status`, `from`, `to`, `late`, `sort`. Each row
- *   carries `recipient_masked`, never `recipient`, for every role (07 §5.2 rule 1).
+ *   §6.3 (`shopOrderListQuery`): `status`, `from`, `to`, `late`, `q`, `sort`. `meta`
+ *   also has the page before, the total and the number of each status, for the seller's
+ *   table (`shopOrderTable`). Each row carries `recipient_masked`, never `recipient`, for every role (07 §5.2 rule 1).
  * - `getShopOrder`: one shop order by its number (any case, the router upper-cases
  *   it, 06 §3.1); another shop's number, an unknown one and one that never reached
  *   `awaiting_acceptance` answer the same 404 (T-SEC-001, AC-FR-ORD-008-1).
@@ -86,11 +84,11 @@ export default class ShopOrdersController {
     assertShopPermission(ctx.shop, 'shop.orders.view')
     assertShopGate(ctx.shop, 'orders_view')
     const query = shopOrderListQuery(ctx)
-    const result = await shopOrderList(shopOrderListFilters(ctx.shop.id, query, new Date()))
-    return {
-      data: result.items.map((item) => shopOrderListItemJson(item, { logger: ctx.logger })),
-      meta: query.list.meta(result.last),
-    }
+    const { items, meta } = await shopOrderTable(ctx.shop.id, query, {
+      now: new Date(),
+      logger: ctx.logger,
+    })
+    return { data: items, meta }
   }
 
   // getShopOrder
