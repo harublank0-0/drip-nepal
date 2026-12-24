@@ -1,0 +1,72 @@
+import type { HttpContext } from '@adonisjs/core/http'
+import type { ProductStatus } from '#modules/catalog/domain/product_status'
+import {
+  LIST_PRODUCT_STATUSES,
+  SHOP_PRODUCT_SORTS,
+  type ShopProductSort,
+} from '#modules/catalog/queries'
+import { listInventory, stockTableCounts } from '#modules/inventory/queries'
+import { inventoryListItemJson } from '#transformers/seller/inventory_transformer'
+import { tabCountsJson } from '#transformers/seller/tab_counts_transformer'
+import { oneOf, tableRequest, textFilter, type TableRequest } from '#controllers/support/cursor'
+import {
+  SHOP_PRODUCT_SEARCH_MAX,
+  SHOP_PRODUCT_SORT_KEY,
+} from '#controllers/support/shop_product_list'
+
+/*
+ * The query string of `listInventory` (docs/06 §6.3, §6.2), read the same way by the JSON
+ * operation and the seller's stock page, so the page's address holds exactly the operation's
+ * parameters (08 §7.2) and a cursor of one works on the other. The parameter list is closed:
+ *
+ * - `status`, `q` and `sort`, as on `listShopProducts` (shop_product_list.ts);
+ * - `out_of_stock`, which takes only `true`: the products with a sold-out size;
+ * - `cursor`, of the page after or the page before, and `limit`, in products (`tableRequest`).
+ *
+ * Anything else is 400 `INVALID_QUERY_PARAMETER`, which the page turns into a redirect without the
+ * parameter (`pathWithoutRefused`). `low_stock` is R2 (FR-INV-004).
+ */
+const LIST_INVENTORY_PARAMETERS = ['status', 'q', 'out_of_stock', 'sort'] as const
+
+export type ShopStockListQuery = {
+  status: ProductStatus | undefined
+  q: string | undefined
+  outOfStock: boolean
+  sort: ShopProductSort
+  list: TableRequest
+}
+
+export function shopStockListQuery(ctx: HttpContext): ShopStockListQuery {
+  const status = oneOf(ctx, 'status', LIST_PRODUCT_STATUSES)
+  const q = textFilter(ctx, 'q', SHOP_PRODUCT_SEARCH_MAX)
+  const outOfStock = oneOf(ctx, 'out_of_stock', ['true'] as const) === 'true'
+  const sort = oneOf(ctx, 'sort', SHOP_PRODUCT_SORTS) ?? 'updated_desc'
+  const list = tableRequest(ctx, {
+    sort,
+    keyKind: SHOP_PRODUCT_SORT_KEY[sort],
+    parameters: LIST_INVENTORY_PARAMETERS,
+    // Left out of the cursor when it is off, as a filter that was not sent.
+    filters: { status, q, out_of_stock: outOfStock || undefined },
+  })
+  return { status, q, outOfStock, sort, list }
+}
+
+/*
+ * One page of the list as the operation answers it and as the page's `inventory` prop holds it: the
+ * products with their variants' stock, the way on and back, how many products match, and the number
+ * on each tab. `total` is the open tab's own number, so the two can never differ on one page.
+ */
+export async function shopStockTable(shopId: string, query: ShopStockListQuery) {
+  const { status, q, outOfStock, sort, list } = query
+  const [page, counts] = await Promise.all([
+    listInventory({ shopId, status, q, outOfStock, sort, limit: list.limit, seek: list.seek }),
+    stockTableCounts({ shopId, q, outOfStock }),
+  ])
+  return {
+    items: page.items.map(inventoryListItemJson),
+    meta: {
+      ...list.meta(page, counts[status ?? 'all']),
+      status_counts: tabCountsJson(counts),
+    },
+  }
+}

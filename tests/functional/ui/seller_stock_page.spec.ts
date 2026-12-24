@@ -141,25 +141,33 @@ test.group('T-UI-045 the seller stock page', (group) => {
     const props = await pageProps(w.owner, stockPath(w.shop.slug))
     assert.sameMembers(Object.keys(props), [...SHARED_PROPS, 'inventory', 'filters'])
     const api = await send(w.owner, 'GET', `/api/v1/seller/shops/${w.shop.slug}/inventory`)
-    assert.deepEqual(props.inventory, {
-      items: api.body.data,
-      meta: api.body.meta,
-      only_archived: false,
-    })
+    assert.deepEqual(props.inventory, { items: api.body.data, meta: api.body.meta })
     assert.lengthOf((props.inventory as { items: unknown[] }).items, 2)
-    assert.deepEqual(props.filters, { status: null, q: null })
-    const byTitle = await pageProps(w.owner, `${stockPath(w.shop.slug)}?q=organic&status=draft`)
+    const defaults = { status: null, q: null, out_of_stock: false, sort: 'updated_desc', limit: 25 }
+    assert.deepEqual(props.filters, defaults)
+    const byTitle = await pageProps(
+      w.owner,
+      `${stockPath(w.shop.slug)}?q=organic&status=draft&out_of_stock=true&sort=title_asc&limit=50`
+    )
     const titles = (byTitle.inventory as { items: { title: string }[] }).items.map(
       (item) => item.title
     )
     assert.deepEqual(titles, ['Organic cotton crew tee'])
-    assert.deepEqual(byTitle.filters, { status: 'draft', q: 'organic' })
+    assert.deepEqual(byTitle.filters, {
+      status: 'draft',
+      q: 'organic',
+      out_of_stock: true,
+      sort: 'title_asc',
+      limit: 50,
+    })
   })
 
   test('T-UI-045 a refused parameter redirects to the stock page without it: {label}')
     .with([
       { label: 'unknown status', query: '?status=paused&q=tee', expected: '?q=tee' },
       { label: 'unknown parameter', query: '?low_stock=true', expected: '' },
+      { label: 'refused filter value', query: '?out_of_stock=false&q=tee', expected: '?q=tee' },
+      { label: 'unknown sort', query: '?sort=sku_asc&q=tee', expected: '?q=tee' },
       { label: 'foreign cursor', query: '?status=draft&cursor=bm9wZQ', expected: '?status=draft' },
       { label: 'NUL in the search', query: '?q=a%00b&status=draft', expected: '?status=draft' },
       { label: 'newline in the search', query: '?q=a%0Ab', expected: '' },
@@ -268,7 +276,7 @@ test.group('T-UI-045 the variant stock history page', (group) => {
     const removed = await adjustStock(w, variant.variantId, -1)
     assert.equal(removed.status, 201)
     const props = await pageProps(w.owner, historyPath(w.shop.slug, variant.variantId))
-    assert.sameMembers(Object.keys(props), [...SHARED_PROPS, 'variant', 'movements'])
+    assert.sameMembers(Object.keys(props), [...SHARED_PROPS, 'variant', 'movements', 'filters'])
     assert.deepEqual(props.variant, {
       variant_id: variant.variantId,
       sku: variant.sku,
@@ -288,7 +296,7 @@ test.group('T-UI-045 the variant stock history page', (group) => {
     })
     const movements = props.movements as {
       items: Record<string, unknown>[]
-      meta: { limit: number; next_cursor: string | null }
+      meta: Record<string, unknown>
     }
     assert.deepEqual(
       movements.items.map((item) => [item.reason_code, item.on_hand_delta, item.actor, item.note]),
@@ -309,7 +317,9 @@ test.group('T-UI-045 the variant stock history page', (group) => {
       'created_at',
     ])
     assert.isString(movements.items[0].request_id)
-    assert.deepEqual(movements.meta, { limit: 25, next_cursor: null })
+    const whole = { limit: 25, next_cursor: null, prev_cursor: null, total: 2 }
+    assert.deepEqual(movements.meta, { ...whole, total_is_capped: false })
+    assert.deepEqual(props.filters, { limit: 25 })
     // A manager reads the owner's changes as the owner's, never by name.
     const managerId = await addMember(w.shop.shopId, 'manager')
     const asManager = await pageProps(
@@ -360,6 +370,8 @@ test.group('T-UI-045 the variant stock history page', (group) => {
     for (const delta of [3, 2, 1]) await adjustStock(w, variant.variantId, delta)
     const path = historyPath(w.shop.slug, variant.variantId)
     const first = await pageProps(w.owner, `${path}?limit=2`)
+    // What "Rows per page" shows and sends on.
+    assert.deepEqual(first.filters, { limit: 2 })
     const page1 = first.movements as {
       items: { on_hand_delta: number }[]
       meta: { next_cursor: string | null }

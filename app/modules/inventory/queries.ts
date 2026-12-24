@@ -1,13 +1,25 @@
 import db from '@adonisjs/lucid/services/db'
 import type { QueryClientContract } from '@adonisjs/lucid/types/database'
+import type { DatabaseQueryBuilderContract } from '@adonisjs/lucid/types/querybuilder'
 import {
-  stockVariantsOf,
   listShopProducts,
-  type StockVariant,
+  shopProductCounts,
+  stockVariantsOf,
   type ProductListItem,
-  type Seek,
+  type ShopProductSort,
+  type ShopProductTableFilters,
+  type StockVariant,
 } from '#modules/catalog/queries'
 import type { MovementKind } from '#modules/inventory/domain/movement_kind'
+import {
+  cappedCount,
+  COUNTED_UP_TO,
+  readListPage,
+  type CappedCount,
+  type ListEnd,
+  type ListSeek,
+} from '#modules/platform/list_page'
+import { inListOrder, sortedTime, type ListOrder } from '#modules/platform/table_query'
 
 /*
  * The inventory module's reads (docs/09 §2.2; R1-S part 2a). Stock is
@@ -123,30 +135,63 @@ export type InventoryListItem = {
   variants: InventoryListVariant[]
 }
 
+// The filters every tab of the stock table shares: all but the status.
+export type StockTableFilters = { shopId: string; q?: string; outOfStock?: boolean }
+
+/*
+ * The products with a sold-out size (`out_of_stock`, docs/06 §6.3): an active variant with no unit
+ * to sell, because it has none or every one is reserved. One without a stock row (none should
+ * exist) has none, as the list shows it.
+ */
+const withSoldOutSize = (products: DatabaseQueryBuilderContract) => {
+  products.whereExists((variant) => {
+    variant
+      .from('product_variants as sv')
+      .whereColumn('sv.product_id', 'p.id')
+      .where('sv.status', 'active')
+      .whereNotExists((stock) => {
+        stock
+          .from('inventory_items as si')
+          .whereColumn('si.variant_id', 'sv.id')
+          .whereColumn('si.on_hand', '>', 'si.reserved')
+      })
+  })
+}
+
+const stockProducts = ({ shopId, q, outOfStock }: StockTableFilters): ShopProductTableFilters => ({
+  shopId,
+  q,
+  among: outOfStock ? withSoldOutSize : undefined,
+})
+
+// The numbers on the tabs of the stock table (`meta.status_counts`, docs/06 §6.2).
+export const stockTableCounts = (filters: StockTableFilters, options: { upTo?: number } = {}) =>
+  shopProductCounts(stockProducts(filters), options)
+
 /*
  * `listInventory` (docs/06 §13.5, §6.3; 02 J-11 step 1; R1-S part 2c): the
- * shop's stock by product, with the product list's filters, order and
- * cursor (`listShopProducts`: newest change first, `status`, `q`), each
- * product with its active variants and, after them, its archived variants
- * that still hold stock (`on_hand` or `reserved` above 0), each with its
- * status: an archived variant keeps its stock row, which may still be
- * adjusted or counted (docs/05 §5.9; R1-S part 2f-iv-b). Each has its SKU,
- * label, `on_hand`, `reserved` and the latest movement, read by
+ * shop's stock by product, with the product list's filters, sorts and
+ * cursors (`listShopProducts`: newest change first unless `sort` says
+ * otherwise, `status`, `q`) and `outOfStock`, each product with its active
+ * variants and, after them, its archived variants that still hold stock
+ * (`on_hand` or `reserved` above 0), each with its status: an archived
+ * variant keeps its stock row, which may still be adjusted or counted
+ * (docs/05 §5.9; R1-S part 2f-iv-b). Each has its SKU, label, `on_hand`,
+ * `reserved` and the latest movement, read by
  * `inventory_movements_variant_history_idx`. A variant without a stock row
  * (none should exist) shows 0 and 0, so an archived one is left out.
  */
-export async function listInventory(filters: {
-  shopId: string
-  status?: ProductStatus
-  q?: string
-  limit: number
-  seek: Seek | null
-}): Promise<{ items: InventoryListItem[]; last: Seek | null }> {
+export async function listInventory(
+  filters: StockTableFilters & {
+    status?: ProductStatus
+    sort?: ShopProductSort
+    limit: number
+    seek: ListSeek | null
+  }
+): Promise<{ items: InventoryListItem[]; previous: ListEnd | null; next: ListEnd | null }> {
   const client = db.connection()
-  const page = await listShopProducts({
-    ...filters,
-    seek: filters.seek && { ...filters.seek, back: false },
-  })
+  const { status, sort, limit, seek } = filters
+  const page = await listShopProducts({ ...stockProducts(filters), status, sort, limit, seek })
   const variants = await stockVariantsOf(
     client,
     filters.shopId,
@@ -203,7 +248,8 @@ export async function listInventory(filters: {
         return [listed]
       }),
     })),
-    last: page.next,
+    previous: page.previous,
+    next: page.next,
   }
 }
 
@@ -265,65 +311,81 @@ export type StockMovement = {
   createdAt: Date
 }
 
+const NEWEST_MOVEMENT_FIRST: ListOrder = {
+  by: sortedTime('created_at', 'id'),
+  direction: 'desc',
+}
+
 /*
  * A variant's stock and its movement history, newest first, one cursor page
- * at a time (02 J-11 step 4: who changed what, why, and with which request
- * ID; R1-S part 2f-iv-b), read by `inventory_movements_variant_history_idx`.
- * Both are scoped to the shop. The stock is 0 and 0 without a stock row.
+ * at a time in either direction (02 J-11 step 4: who changed what, why, and
+ * with which request ID; R1-S part 2f-iv-b), read by
+ * `inventory_movements_variant_history_idx`, and how many movements there
+ * are, counted no further than `countUpTo`. All are scoped to the shop. The
+ * stock is 0 and 0 without a stock row.
  */
 export async function variantStockHistory(filters: {
   shopId: string
   variantId: string
   limit: number
-  seek: Seek | null
+  seek: ListSeek | null
+  countUpTo?: number
 }): Promise<{
   stock: { onHand: number; reserved: number; version: number }
   movements: StockMovement[]
-  last: Seek | null
+  previous: ListEnd | null
+  next: ListEnd | null
+  total: CappedCount
 }> {
+  const { shopId, variantId, limit, seek, countUpTo = COUNTED_UP_TO } = filters
   const client = db.connection()
-  const item: { on_hand: number; reserved: number; version: number } | null = await client
-    .from('inventory_items')
-    .where({ shop_id: filters.shopId, variant_id: filters.variantId })
-    .select('on_hand', 'reserved', 'version')
-    .first()
-  const query = client
+  const ofVariant = { shop_id: shopId, variant_id: variantId }
+  const counted = client
     .from('inventory_movements')
-    .where({ shop_id: filters.shopId, variant_id: filters.variantId })
-    .orderBy('created_at', 'desc')
-    .orderBy('id', 'desc')
-    .limit(filters.limit + 1)
-    .select(
-      'id',
-      'kind',
-      'reason_code',
-      'on_hand_delta',
-      'reserved_delta',
-      'note',
-      'actor_user_id',
-      'request_id',
-      'created_at',
-      client.raw(
-        `to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as sort_key`
-      )
-    )
-  if (filters.seek) {
-    query.whereRaw('(created_at, id) < (?::timestamptz, ?::uuid)', [
-      filters.seek.key,
-      filters.seek.id,
-    ])
-  }
-  const rows: Record<string, unknown>[] = await query
-  const page = rows.slice(0, filters.limit)
-  const last = rows.length > filters.limit ? rows[filters.limit - 1] : null
+    .where(ofVariant)
+    .select(db.raw('1'))
+    .limit(countUpTo + 1)
+    .as('counted')
+  const [item, page, [{ found }]] = await Promise.all([
+    client
+      .from('inventory_items')
+      .where(ofVariant)
+      .select('on_hand', 'reserved', 'version')
+      .first() as Promise<{ on_hand: number; reserved: number; version: number } | null>,
+    readListPage<Record<string, unknown> & { id: string; sort_key: string }>(
+      limit,
+      seek,
+      async (from, rows) =>
+        inListOrder(
+          client
+            .from('inventory_movements')
+            .where(ofVariant)
+            .select(
+              'id',
+              'kind',
+              'reason_code',
+              'on_hand_delta',
+              'reserved_delta',
+              'note',
+              'actor_user_id',
+              'request_id',
+              'created_at'
+            ),
+          NEWEST_MOVEMENT_FIRST,
+          from,
+          rows
+        )
+    ),
+    client.query().from(counted).count('* as found') as Promise<{ found: string }[]>,
+  ])
   return {
     stock: {
       onHand: item?.on_hand ?? 0,
       reserved: item?.reserved ?? 0,
       version: item?.version ?? 1,
     },
-    movements: page.map((row) => ({
-      id: row.id as string,
+    movements: page.rows.map((row) => ({
+      id: row.id,
       kind: row.kind as MovementKind,
       reasonCode: row.reason_code as string,
       onHandDelta: row.on_hand_delta as number,
@@ -333,6 +395,8 @@ export async function variantStockHistory(filters: {
       requestId: (row.request_id as string | null) ?? null,
       createdAt: row.created_at as Date,
     })),
-    last: last ? { key: last.sort_key as string, id: last.id as string } : null,
+    previous: page.previous,
+    next: page.next,
+    total: cappedCount(Number(found), countUpTo),
   }
 }

@@ -1,154 +1,90 @@
-import { useEffect, useRef, useState } from 'react'
-import { Head, router, usePage } from '@inertiajs/react'
+import { useMemo } from 'react'
+import { Head, usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
-import { toast } from 'sonner'
 import { emptyList } from '@shared/ui/empty_list'
-import { stockChangesOffered } from '@shared/ui/stock'
-import type { InertiaProps } from '~/types'
-import { useHeldAdjustment } from '~/hooks/use_held_adjustment'
-import { t } from '~/lib/i18n'
-import { can } from '~/lib/permissions'
-import { EmptyState } from '~/components/common/empty_state'
-import { ProductFilters } from '~/components/seller/product_filters'
+import { DEFAULT_PRODUCT_SORT, onlyArchived } from '@shared/ui/shop_product_table'
 import {
-  InventoryTable,
+  clearedStockFilters,
+  shopStockTableQuery,
+  type ShopStockTableState,
+} from '@shared/ui/shop_stock_table'
+import type { InertiaProps } from '~/types'
+import { urlFor } from '~/client'
+import { useTableVisits } from '~/hooks/use_table_visits'
+import { useHiddenColumns } from '~/lib/hidden_columns'
+import { t } from '~/lib/i18n'
+import { EmptyState } from '~/components/common/empty_state'
+import { DataTable } from '~/components/seller/data_table/data_table'
+import { TableColumnsMenu, TableToggleFilter } from '~/components/seller/data_table/table_filters'
+import { TableFooter } from '~/components/seller/data_table/table_footer'
+import {
+  HIDEABLE_STOCK_COLUMNS,
+  hideableStockColumns,
+  stockColumns,
+  stockGroups,
   type InventoryProduct,
-  type InventoryVariant,
-  type StockAction,
 } from '~/components/seller/inventory_table'
 import {
-  AdjustStockDialog,
-  CountStockDialog,
-  type StockVariant,
-} from '~/components/seller/stock_dialogs'
-import { PhoneFilters } from '~/components/seller/phone_filters'
+  ProductListControls,
+  ProductListEmpty,
+  productTotalText,
+  type ProductListMeta,
+} from '~/components/seller/product_list_controls'
+import { useStockActions } from '~/components/seller/stock_row_actions'
 
 /*
- * `/seller/{shopSlug}/inventory`, the stock page (docs/08 §2.5 `/inventory`
- * row; 02 J-11; R1-S part 2f-iv-a), rendered in the browser in the seller
- * layout. Its props are one cursor page of `listInventory` (`inventory`:
- * each product with its active variants' stock, then its archived variants
- * that still hold stock) and the filters the server
- * read from the URL (`filters`), shared with the product list: the status
- * and a title or SKU prefix (app/controllers/seller/inventory).
+ * `/seller/{shopSlug}/inventory`, the stock page (docs/08 §2.5 `/inventory` row, §7.2; 02 J-11),
+ * rendered in the browser in the seller layout: the shared data table over `listInventory`, with
+ * the variants grouped under their product. Its props are one page of that list with its counts
+ * (`inventory`) and the filters the server read from the address (`filters`), so the controls show
+ * the list's real state (app/controllers/seller/inventory).
  *
- * A role with `shop.inventory.adjust`, while the shop may change its stock
- * (`stockChangesOffered`: the writes' `products_edit` gate), gets each
- * variant's actions menu: "Adjust stock" and "Count stock", each a form
- * dialog (stock_dialogs.tsx) that shows the variant's numbers as last read.
- * After a save a toast gives the new on-hand number, the `inventory` prop
- * is read again, and focus goes back to the variant's menu button, or the
- * heading when the variant left the list (08 §7.3 rule 1), unless another
- * dialog has opened meanwhile. A refusal or a timeout also reads the list
- * again. Cursors go forward only, keeping the filters (08 §7.2).
+ * It lists the shop's products as the products page does, so the tabs, the search, the sorts and
+ * the empty states are the same (`product_list_controls.tsx`), and "Out of stock" is its own: the
+ * products with a sold-out variant, each with all its variants. The page and its total count
+ * products. Each variant's changes are in its row's menu (`useStockActions`).
  */
 type Props = InertiaProps<{
-  inventory: {
-    items: InventoryProduct[]
-    meta: { limit: number; next_cursor: string | null }
-    only_archived: boolean
-  }
-  filters: { status: string | null; q: string | null }
+  inventory: { items: InventoryProduct[]; meta: ProductListMeta }
+  filters: ShopStockTableState
 }>
-
-function variantIn(items: InventoryProduct[], variantId: string): StockVariant | undefined {
-  return items
-    .flatMap((product) => product.variants)
-    .find((candidate) => candidate.variant_id === variantId)
-}
-
-// The variant as the list last read it, so a reopened or refused dialog shows the current numbers.
-const currentVariant = (items: InventoryProduct[], variant: StockVariant) =>
-  variantIn(items, variant.variant_id) ?? variant
-
-// The variant's visible actions button (the table's or the card's, by the screen's width).
-function visibleActions(variantId: string) {
-  const buttons = document.querySelectorAll<HTMLElement>(`[data-stock-row="${variantId}"]`)
-  return [...buttons].find((button) => button.offsetParent !== null) ?? null
-}
 
 export default function SellerInventory({ inventory, filters, current_shop: current }: Props) {
   const onLaterPage = usePage().url.includes('cursor=')
-  // The dialog's variant outlives its closing animation; `open` says whether it shows.
-  const [dialog, setDialog] = useState<{ action: StockAction; variant: StockVariant } | null>(null)
-  const [open, setOpen] = useState(false)
-  // Whether a dialog shows now, for the focus a finished reload must not take from it.
-  const openNow = useRef(false)
-  // Each opening mounts a fresh dialog, so it starts empty for its variant.
-  const [turn, setTurn] = useState(0)
-  const [focusRow, setFocusRow] = useState<{ id: string; turn: number } | null>(null)
-  const saved = useRef(false)
-  // The key of an adjustment whose answer was lost, for the next dialog.
-  const adjustingRef = useHeldAdjustment(
-    open,
-    (variantId) => variantIn(inventory.items, variantId)?.on_hand
+  const shopSlug = current?.slug ?? ''
+  const { items, meta } = inventory
+  const visits = useTableVisits<ShopStockTableState>({
+    path: urlFor('seller.inventory', { shopSlug }),
+    state: filters,
+    query: shopStockTableQuery,
+    only: ['inventory', 'filters'],
+    shown: (props) => productTotalText((props.inventory as Props['inventory']).meta),
+  })
+  const { busy, region, change, turn, reload } = visits
+  const { mayChange, menuOf, dialog } = useStockActions({ shop: current, products: items, reload })
+  const columns = useMemo(
+    () => stockColumns({ shopSlug, withMenu: mayChange }),
+    [shopSlug, mayChange]
   )
-  const headingRef = useRef<HTMLHeadingElement>(null)
-
-  useEffect(() => {
-    if (!focusRow) return
-    ;(visibleActions(focusRow.id) ?? headingRef.current)?.focus()
-  }, [focusRow])
-
+  const [hidden, hide] = useHiddenColumns('inventory', HIDEABLE_STOCK_COLUMNS)
   if (!current) return null
-  const mayChange = stockChangesOffered(current.status, (permission) => can(current, permission))
-  const filtered = filters.status !== null || filters.q !== null
-  const query: Record<string, string> = {}
-  if (filters.status) query.status = filters.status
-  if (filters.q) query.q = filters.q
-  const next = inventory.meta.next_cursor
+
+  const narrowed = filters.q !== null || filters.out_of_stock
   const empty =
-    inventory.items.length > 0
+    items.length > 0
       ? null
-      : emptyList({ laterPage: onLaterPage, filtered, onlyArchived: inventory.only_archived })
-
-  function openDialog(action: StockAction, variant: InventoryVariant) {
-    saved.current = false
-    setDialog({ action, variant })
-    setTurn((previous) => previous + 1)
-    showDialog(true)
-  }
-
-  function showDialog(shown: boolean) {
-    openNow.current = shown
-    setOpen(shown)
-  }
-
-  function onSaved(variant: StockVariant, onHand: number) {
-    saved.current = true
-    // A count, too, ends an adjustment that may have been saved before it.
-    adjustingRef.current = null
-    toast.success(t('seller.stock.saved', { sku: variant.sku, on_hand: onHand }))
-    router.reload({
-      only: ['inventory'],
-      onFinish: () => {
-        if (openNow.current) return
-        setFocusRow((previous) => ({ id: variant.variant_id, turn: (previous?.turn ?? 0) + 1 }))
-      },
-    })
-  }
-
-  const dialogProps = {
-    shopSlug: current.slug,
-    open,
-    onOpenChange: showDialog,
-    onSaved,
-    onStale: () => router.reload({ only: ['inventory'] }),
-    onCloseAutoFocus: (event: Event) => {
-      // After a save the list is read again and focus follows; cancelled, back to the menu button.
-      event.preventDefault()
-      if (saved.current || !dialog) return
-      ;(visibleActions(dialog.variant.variant_id) ?? headingRef.current)?.focus()
-    },
-  }
+      : emptyList({
+          laterPage: onLaterPage,
+          filtered: narrowed || filters.status !== null,
+          onlyArchived: onlyArchived(meta.status_counts),
+        })
 
   return (
     <>
       <Head title={t('seller.stock.page_title', { name: current.name })} />
-      <div className="space-y-6">
+      <div className="@container/table space-y-6">
         <header className="space-y-2">
           <h1
-            ref={headingRef}
             tabIndex={-1}
             className="font-heading text-2xl font-semibold tracking-tight outline-none md:text-3xl"
           >
@@ -157,107 +93,91 @@ export default function SellerInventory({ inventory, filters, current_shop: curr
           <p className="text-muted-foreground max-w-prose">{t('seller.stock.intro')}</p>
         </header>
         {empty !== 'first_use' && (
-          <PhoneFilters
-            count={[filters.status, filters.q].filter((value) => value !== null).length}
-          >
-            <ProductFilters shopSlug={current.slug} status={filters.status} q={filters.q} />
-          </PhoneFilters>
-        )}
-        {empty === 'later_page' ? (
-          <EmptyState heading={t('seller.list.later_heading')} body={t('seller.list.later_body')}>
-            <Link
-              route="seller.inventory"
-              routeParams={{ shopSlug: current.slug }}
-              qs={query}
-              className="text-link underline underline-offset-4"
-            >
-              {t('seller.products.first_page')}
-            </Link>
-          </EmptyState>
-        ) : empty === 'no_match' ? (
-          <EmptyState
-            heading={t('seller.products.no_match_heading')}
-            body={t('seller.products.no_match_body')}
-          >
-            <Link
-              route="seller.inventory"
-              routeParams={{ shopSlug: current.slug }}
-              className="text-link underline underline-offset-4"
-            >
-              {t('seller.products.clear_filters')}
-            </Link>
-          </EmptyState>
-        ) : empty === 'only_archived' ? (
-          <EmptyState
-            heading={t('seller.products.only_archived_heading')}
-            body={t('seller.products.only_archived_body')}
-          >
-            <Link
-              route="seller.inventory"
-              routeParams={{ shopSlug: current.slug }}
-              qs={{ status: 'archived' }}
-              className="text-link underline underline-offset-4"
-            >
-              {t('seller.products.show_archived')}
-            </Link>
-          </EmptyState>
-        ) : empty ? (
-          <EmptyState heading={t('seller.stock.empty_heading')} body={t('seller.stock.empty_body')}>
-            <Link
-              route="seller.products"
-              routeParams={{ shopSlug: current.slug }}
-              className="text-link underline underline-offset-4"
-            >
-              {t('seller.stock.to_products')}
-            </Link>
-          </EmptyState>
-        ) : (
-          <InventoryTable
-            shopSlug={current.slug}
-            products={inventory.items}
-            actions={mayChange ? openDialog : undefined}
+          <ProductListControls
+            state={filters}
+            meta={meta}
+            visits={visits}
+            cleared={clearedStockFilters}
+            // Only the title has a header here: no column shows the product's own change.
+            sortMenu="always"
+            filters={
+              <TableToggleFilter
+                label={t('seller.stock.out_of_stock')}
+                on={filters.out_of_stock}
+                onChange={(on) => change((state) => ({ ...state, out_of_stock: on }))}
+              />
+            }
+            active={
+              filters.out_of_stock
+                ? [
+                    {
+                      key: 'out_of_stock',
+                      label: t('seller.stock.out_of_stock'),
+                      without: (state) => ({ ...state, out_of_stock: false }),
+                    },
+                  ]
+                : []
+            }
+            columns={
+              <TableColumnsMenu columns={hideableStockColumns()} hidden={hidden} onChange={hide} />
+            }
           />
         )}
-        {!empty && (next || onLaterPage) && (
-          <nav className="flex gap-4" aria-label={t('seller.products.pages')}>
-            {onLaterPage && (
-              <Link
-                route="seller.inventory"
-                routeParams={{ shopSlug: current.slug }}
-                qs={query}
-                className="text-link underline underline-offset-4"
+        {empty ? (
+          <ProductListEmpty
+            why={empty}
+            visits={visits}
+            narrowed={narrowed}
+            cleared={clearedStockFilters}
+            noMatch={
+              filters.out_of_stock && filters.q === null
+                ? {
+                    heading: t('seller.stock.none_sold_out_heading'),
+                    body: t('seller.stock.none_sold_out_body'),
+                  }
+                : undefined
+            }
+            firstUse={
+              <EmptyState
+                heading={t('seller.stock.empty_heading')}
+                body={t('seller.stock.empty_body')}
               >
-                {t('seller.products.first_page')}
-              </Link>
-            )}
-            {next && (
-              <Link
-                route="seller.inventory"
-                routeParams={{ shopSlug: current.slug }}
-                qs={{ ...query, cursor: next }}
-                className="text-link underline underline-offset-4"
-              >
-                {t('seller.products.next_page')}
-              </Link>
-            )}
-          </nav>
+                <Link
+                  route="seller.products"
+                  routeParams={{ shopSlug }}
+                  className="text-link underline underline-offset-4"
+                >
+                  {t('seller.stock.to_products')}
+                </Link>
+              </EmptyState>
+            }
+          />
+        ) : (
+          <>
+            <DataTable
+              label={t('seller.stock.table_label')}
+              columns={columns}
+              groups={stockGroups(shopSlug, items, menuOf)}
+              rowId={(row) => row.variant.variant_id}
+              sort={filters.sort}
+              onSort={(sort) =>
+                change((state) => ({ ...state, sort: sort ?? DEFAULT_PRODUCT_SORT }))
+              }
+              hidden={hidden}
+              busy={busy}
+              region={region}
+            />
+            <TableFooter
+              meta={meta}
+              total={productTotalText(meta)}
+              sizeLabel={t('seller.stock.page_size')}
+              onLimit={(limit) => change((state) => ({ ...state, limit }))}
+              onTurn={turn}
+            />
+          </>
         )}
       </div>
-      {dialog?.action === 'adjust' && (
-        <AdjustStockDialog
-          key={turn}
-          variant={currentVariant(inventory.items, dialog.variant)}
-          intent={adjustingRef}
-          {...dialogProps}
-        />
-      )}
-      {dialog?.action === 'count' && (
-        <CountStockDialog
-          key={turn}
-          variant={currentVariant(inventory.items, dialog.variant)}
-          {...dialogProps}
-        />
-      )}
+      {dialog}
     </>
   )
 }

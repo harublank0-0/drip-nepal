@@ -6,13 +6,7 @@ import { catalogEditable } from '@shared/ui/shop_access'
 import {
   DEFAULT_PRODUCT_SORT,
   onlyArchived,
-  onProductTab,
-  PRODUCT_SORTS,
-  productTabOf,
   shopProductTableQuery,
-  shownProductTabs,
-  type ProductSort,
-  type ProductTab,
   type ShopProductTableState,
 } from '@shared/ui/shop_product_table'
 import type { InertiaProps } from '~/types'
@@ -23,14 +17,14 @@ import { t } from '~/lib/i18n'
 import { can } from '~/lib/permissions'
 import { EmptyState } from '~/components/common/empty_state'
 import { DataTable } from '~/components/seller/data_table/data_table'
+import { TableColumnsMenu } from '~/components/seller/data_table/table_filters'
+import { TableFooter } from '~/components/seller/data_table/table_footer'
 import {
-  ActiveFilters,
-  TableColumnsMenu,
-  TableSortMenu,
-} from '~/components/seller/data_table/table_filters'
-import { TableFooter, type TableMeta } from '~/components/seller/data_table/table_footer'
-import { TableSearch } from '~/components/seller/data_table/table_search'
-import { TableTabs, type CappedCount } from '~/components/seller/data_table/table_tabs'
+  ProductListControls,
+  ProductListEmpty,
+  productTotalText,
+  type ProductListMeta,
+} from '~/components/seller/product_list_controls'
 import { useRowMoves } from '~/components/seller/product_row_moves'
 import {
   HIDEABLE_PRODUCT_COLUMNS,
@@ -52,37 +46,16 @@ import { Button } from '~/components/ui/button'
  * (`useRowMoves`). With no product at all the page says how to start, and shows no controls, since
  * there is nothing to filter; with nothing but archived products it says that and opens their tab;
  * with filters that match nothing it offers to clear them (02 J-10 "Empty"); on a later page whose
- * products have left it, it offers the first page (`emptyList`, 08 §8.2).
+ * products have left it, it offers the first page (`emptyList`, 08 §8.2). The tabs, the search, the
+ * sorts and these states are the stock page's too (`product_list_controls.tsx`).
  */
 type Props = InertiaProps<{
-  products: {
-    items: ProductListItem[]
-    meta: TableMeta & { status_counts: Record<ProductTab, CappedCount> }
-  }
+  products: { items: ProductListItem[]; meta: ProductListMeta }
   filters: ShopProductTableState
   media_base: string
 }>
 
-const TAB_LABEL: Record<ProductTab, Parameters<typeof t>[0]> = {
-  all: 'seller.products.tab_all',
-  published: 'status.product.published',
-  draft: 'status.product.draft',
-  unpublished: 'status.product.unpublished',
-  pending_review: 'status.product.pending_review',
-  rejected: 'status.product.rejected',
-  blocked: 'status.product.blocked',
-  archived: 'status.product.archived',
-}
-
-const SORT_LABEL: Record<ProductSort, Parameters<typeof t>[0]> = {
-  updated_desc: 'seller.products.sort_updated_desc',
-  updated_asc: 'seller.products.sort_updated_asc',
-  title_asc: 'seller.products.sort_title_asc',
-  title_desc: 'seller.products.sort_title_desc',
-}
-
-const totalText = ({ total, total_is_capped: isCapped }: TableMeta) =>
-  t(isCapped ? 'seller.products.total_capped' : 'seller.products.total', { count: total })
+const withoutSearch = (state: ShopProductTableState) => ({ ...state, q: null })
 
 export default function SellerProducts({
   products,
@@ -93,14 +66,14 @@ export default function SellerProducts({
   // A later page carries a cursor in its address; 08 §7.2 offers the way back.
   const onLaterPage = usePage().url.includes('cursor=')
   const shopSlug = current?.slug ?? ''
-  const { busy, controls, region, href, change, turn, reload, toControls } =
-    useTableVisits<ShopProductTableState>({
-      path: urlFor('seller.products', { shopSlug }),
-      state: filters,
-      query: shopProductTableQuery,
-      only: ['products', 'filters'],
-      shown: (props) => totalText((props.products as Props['products']).meta),
-    })
+  const visits = useTableVisits<ShopProductTableState>({
+    path: urlFor('seller.products', { shopSlug }),
+    state: filters,
+    query: shopProductTableQuery,
+    only: ['products', 'filters'],
+    shown: (props) => productTotalText((props.products as Props['products']).meta),
+  })
+  const { busy, region, change, turn, reload } = visits
   const { mayMove, rowsOf, notices, dialog } = useRowMoves({ shop: current, reload })
   const columns = useMemo(
     () => productColumns({ shopSlug, mediaBase, withMenu: mayMove }),
@@ -119,62 +92,6 @@ export default function SellerProducts({
           filtered: filters.q !== null || filters.status !== null,
           onlyArchived: onlyArchived(meta.status_counts),
         })
-
-  // A control that goes with its filter hands its focus to the controls, which stay.
-  const changeAndLeave = (update: (state: ShopProductTableState) => ShopProductTableState) => {
-    toControls()
-    change(update)
-  }
-  const clearSearch = () => changeAndLeave((state) => ({ ...state, q: null }))
-  const openTab = (tab: ProductTab) => changeAndLeave((state) => onProductTab(state, tab))
-
-  const emptyState = () => {
-    if (empty === 'later_page') {
-      return (
-        <EmptyState heading={t('seller.list.later_heading')} body={t('seller.list.later_body')}>
-          <Button type="button" variant="outline" onClick={() => turn(null)}>
-            {t('seller.table.first_page')}
-          </Button>
-        </EmptyState>
-      )
-    }
-    if (empty === 'only_archived') {
-      return (
-        <EmptyState
-          heading={t('seller.products.only_archived_heading')}
-          body={t('seller.products.only_archived_body')}
-        >
-          <Button type="button" variant="outline" onClick={() => openTab('archived')}>
-            {t('seller.products.show_archived')}
-          </Button>
-        </EmptyState>
-      )
-    }
-    if (empty === 'first_use') {
-      return (
-        <EmptyState
-          heading={t('seller.products.empty_heading')}
-          body={
-            canAdd ? t('seller.products.empty_body') : t('seller.products.empty_body_read_only')
-          }
-        />
-      )
-    }
-    return (
-      <EmptyState
-        heading={t('seller.products.no_match_heading')}
-        body={t('seller.products.no_match_body')}
-      >
-        <Button
-          type="button"
-          variant="outline"
-          onClick={filters.q === null ? () => openTab('all') : clearSearch}
-        >
-          {filters.q === null ? t('seller.products.all_products') : t('seller.table.clear_filters')}
-        </Button>
-      </EmptyState>
-    )
-  }
 
   return (
     <>
@@ -199,62 +116,38 @@ export default function SellerProducts({
           )}
         </header>
         {empty !== 'first_use' && (
-          <div
-            ref={controls}
-            role="group"
-            aria-label={t('seller.table.controls')}
-            tabIndex={-1}
-            className="space-y-4 outline-none"
-          >
-            <TableTabs
-              label={t('seller.products.tabs_label')}
-              current={productTabOf(filters.status)}
-              tabs={shownProductTabs(meta.status_counts, filters.status).map((key) => ({
-                key,
-                label: t(TAB_LABEL[key]),
-                count: meta.status_counts[key],
-                href: href((state) => onProductTab(state, key)),
-              }))}
-              onSelect={(key) => change((state) => onProductTab(state, key))}
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              <TableSearch
-                label={t('seller.products.search_by')}
-                term={filters.q}
-                onSearch={(q, dropped) => change((state) => ({ ...state, q }), dropped)}
+          <ProductListControls
+            state={filters}
+            meta={meta}
+            visits={visits}
+            cleared={withoutSearch}
+            columns={
+              <TableColumnsMenu
+                columns={hideableProductColumns()}
+                hidden={hidden}
+                onChange={hide}
               />
-              <TableSortMenu
-                sort={filters.sort}
-                options={PRODUCT_SORTS.map((value) => ({ value, label: t(SORT_LABEL[value]) }))}
-                onChange={(sort) => change((state) => ({ ...state, sort }))}
-              />
-              <div className="ms-auto">
-                <TableColumnsMenu
-                  columns={hideableProductColumns()}
-                  hidden={hidden}
-                  onChange={hide}
-                />
-              </div>
-            </div>
-            <ActiveFilters
-              filters={
-                filters.q === null
-                  ? []
-                  : [
-                      {
-                        key: 'q',
-                        label: t('seller.table.search_for', { term: filters.q }),
-                        remove: clearSearch,
-                      },
-                    ]
-              }
-              onClear={clearSearch}
-            />
-          </div>
+            }
+          />
         )}
         {notices}
         {empty ? (
-          emptyState()
+          <ProductListEmpty
+            why={empty}
+            visits={visits}
+            narrowed={filters.q !== null}
+            cleared={withoutSearch}
+            firstUse={
+              <EmptyState
+                heading={t('seller.products.empty_heading')}
+                body={
+                  canAdd
+                    ? t('seller.products.empty_body')
+                    : t('seller.products.empty_body_read_only')
+                }
+              />
+            }
+          />
         ) : (
           <>
             <DataTable
@@ -272,7 +165,7 @@ export default function SellerProducts({
             />
             <TableFooter
               meta={meta}
-              total={totalText(meta)}
+              total={productTotalText(meta)}
               onLimit={(limit) => change((state) => ({ ...state, limit }))}
               onTurn={turn}
             />

@@ -1,13 +1,14 @@
 import { test } from '@japa/runner'
 import { DateTime } from 'luxon'
+import type { DatabaseQueryBuilderContract } from '@adonisjs/lucid/types/querybuilder'
 import db from '@adonisjs/lucid/services/db'
-import { ProductFactory } from '#database/factories/product_factory'
 import type { ProductStatus } from '#modules/catalog/domain/product_status'
-import { shopProductCounts } from '#modules/catalog/queries'
+import { listShopProducts, shopProductCounts } from '#modules/catalog/queries'
 import { productsPath, world, type World } from '#tests/support/catalog'
 import { send } from '#tests/support/courier_http'
 import { readyAsset } from '#tests/support/storefront_products'
 import { createOwnerShop, setShopStatus } from '#tests/support/shops'
+import { archiveDefault, productOf, variantOf } from '#tests/support/table_products'
 
 /*
  * What the seller's products table asks of `listShopProducts` (docs/06 §6.2, §6.3, §13.5; 08
@@ -66,73 +67,6 @@ const countsOf = (body: ListBody) =>
   Object.fromEntries(
     Object.entries(body.meta.status_counts).map(([status, tab]) => [status, tab.count])
   )
-
-// A product with its default variant. Times are the row's own, since no update follows.
-async function productOf(
-  shopId: string,
-  title: string,
-  options: { status?: ProductStatus; updatedAt?: DateTime } = {}
-) {
-  const status = options.status ?? 'draft'
-  const now = DateTime.now()
-  const product = await ProductFactory.merge({
-    shopId,
-    title,
-    status,
-    // What a live product needs, so any status passes the table's own rules (04a §7.6).
-    description: 'Woven in Kathmandu.',
-    manufacturerName: 'Thulo Pasal Garments',
-    warrantyText: 'No warranty',
-    careAndPrecautions: 'Hand wash cold.',
-    countryOfOrigin: 'NP',
-    isImported: false,
-    publishedAt: now,
-    firstPublishedAt: now,
-    submittedAt: now,
-    rejectionReason: status === 'rejected' ? 'Photos do not show the product.' : null,
-    ...(options.updatedAt ? { updatedAt: options.updatedAt } : {}),
-  }).create()
-  return product.id
-}
-
-// Another active variant of the product, with its stock.
-let made = 0
-async function variantOf(
-  shopId: string,
-  productId: string,
-  options: {
-    priceMinor: number
-    onHand?: number
-    reserved?: number
-    status?: 'active' | 'archived'
-  }
-) {
-  made += 1
-  const [variant] = await db
-    .table('product_variants')
-    .insert({
-      shop_id: shopId,
-      product_id: productId,
-      sku: `PT-${made}`,
-      price_minor: options.priceMinor,
-      is_default: false,
-      option_signature: `apparel_size:s${made}`,
-      status: options.status ?? 'active',
-    })
-    .returning('id')
-  await db.table('inventory_items').insert({
-    variant_id: variant.id,
-    shop_id: shopId,
-    on_hand: options.onHand ?? 0,
-    reserved: options.reserved ?? 0,
-  })
-}
-
-const archiveDefault = (productId: string) =>
-  db
-    .from('product_variants')
-    .where({ product_id: productId, is_default: true })
-    .update({ status: 'archived' })
 
 async function photoOf(
   w: World,
@@ -453,4 +387,25 @@ test.group('T-CAT-018 the counts of the products table', () => {
     const body = await list(w)
     assert.equal(body.meta.total, 1)
   })
+})
+
+test('T-CAT-018 T-SEC-001 a condition of another module cannot widen the list beyond the shop', async ({
+  assert,
+}) => {
+  const w = await world()
+  const other = await createOwnerShop()
+  await productOf(w.shop.shopId, 'Dhaka shirt')
+  await productOf(other.shopId, 'Dhaka shirt')
+  const asked = {
+    shopId: w.shop.shopId,
+    q: 'dhaka',
+    // An `or` at its top level: outside a group of its own it would take the place of the shop.
+    among: (products: DatabaseQueryBuilderContract) => {
+      products.whereNull('p.id').orWhereNotNull('p.id')
+    },
+  }
+  const { items } = await listShopProducts({ ...asked, limit: 25, seek: null })
+  assert.lengthOf(items, 1)
+  const counts = await shopProductCounts(asked)
+  assert.equal(counts.all.count, 1)
 })

@@ -1,5 +1,6 @@
 import db from '@adonisjs/lucid/services/db'
 import type { QueryClientContract } from '@adonisjs/lucid/types/database'
+import type { DatabaseQueryBuilderContract } from '@adonisjs/lucid/types/querybuilder'
 import type { AttributeValueRef, EffectiveRule } from '#modules/catalog/domain/attribute_rules'
 import type { AttributeInput } from '#modules/catalog/domain/attribute_input'
 import type { CategoryAttributeUsage } from '#modules/catalog/domain/category_attribute_usage'
@@ -33,9 +34,6 @@ export { PUBLIC_ID_PATTERN } from '#modules/catalog/domain/identifiers'
  */
 
 export type CategoryRef = { id: string; path: string; name: string }
-
-// A cursor's last row: its sort key as RFC 3339 text, and its ID (docs/06 §6.2).
-export type Seek = { key: string; id: string }
 
 /*
  * The category a product may go in (docs/04 §3.6, T-CAT-101): active and a
@@ -584,15 +582,23 @@ export type ProductListItem = {
   updatedAt: Date
 }
 
-// The filters every tab of the products table shares: all but the status.
-export type ShopProductTableFilters = { shopId: string; q?: string }
+/*
+ * The filters every tab of the products and stock tables shares: all but the status. `among` is a
+ * condition of a module above, over `products` as `p`: `catalog` may not read the stock itself
+ * (09 §2.2), so `inventory` says which products have a sold-out size.
+ */
+export type ShopProductTableFilters = {
+  shopId: string
+  q?: string
+  among?: (products: DatabaseQueryBuilderContract) => void
+}
 
 /*
  * The shop's products a search finds, whatever their status: `q` matches the start of a title
  * (case-insensitive) or of the SKU of any variant. The rows and the numbers on the tabs both read
  * it, so they can never disagree about what a search means.
  */
-function shopProductsFound({ shopId, q }: ShopProductTableFilters) {
+function shopProductsFound({ shopId, q, among }: ShopProductTableFilters) {
   const query = db.from('products as p').where('p.shop_id', shopId)
   if (q) {
     const prefix = `${q.replaceAll(/[\\%_]/g, (char) => `\\${char}`)}%`
@@ -605,6 +611,8 @@ function shopProductsFound({ shopId, q }: ShopProductTableFilters) {
       })
     })
   }
+  // In a group of its own, so an `or` in it can never reach past the shop.
+  if (among) query.where((products) => among(products))
   return query
 }
 
@@ -743,20 +751,6 @@ export async function productListDetails(
     })
   }
   return details
-}
-
-/*
- * For a seller's list that came back empty: whether the shop has archived products, which the list
- * leaves out unless they are asked for, so the page can say so (docs/08 §8.2). A list with rows,
- * with a filter or on a later page needs no answer.
- */
-export async function onlyArchivedProducts(
-  shopId: string,
-  list: { items: readonly unknown[]; filtered: boolean; seek: Seek | null }
-) {
-  if (list.items.length > 0 || list.filtered || list.seek) return false
-  const archived = await listShopProducts({ shopId, status: 'archived', limit: 1, seek: null })
-  return archived.items.length > 0
 }
 
 export const LIST_PRODUCT_STATUSES: readonly ProductStatus[] = PRODUCT_STATUSES

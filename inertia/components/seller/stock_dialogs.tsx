@@ -1,6 +1,5 @@
 import { useState, type RefObject } from 'react'
 import { useForm } from '@tanstack/react-form'
-import { router } from '@inertiajs/react'
 import type { Route } from '@tuyau/core/types'
 import type { Problem } from '@shared/api/problem'
 import { STOCK_LIMITS } from '@shared/constants/limits'
@@ -123,15 +122,14 @@ type DialogProps = {
   onOpenChange: (open: boolean) => void
   // A saved change: the variant's new on-hand number, for the page's toast and focus.
   onSaved: (variant: StockVariant, onHand: number) => void
-  // The page's numbers may be stale (a 409, or a timeout that may have saved): read them again.
+  // The page may be out of date (a 409, a timeout that may have saved, `OUT_OF_DATE`): read it again.
   onStale: () => void
   onCloseAutoFocus: (event: Event) => void
 }
 
-// A failure that tells the page its data is stale: the variant left, or the shop's status changed.
-function reloadFor(problem: Problem) {
-  if (problem.code === 'NOT_FOUND' || problem.code === 'SHOP_NOT_ACTIVE') router.reload()
-}
+// The refusals that say the page is out of date: the variant left, or the shop's status or the
+// caller's role changed, so what the page offers is read again too (08 §8.3).
+const OUT_OF_DATE = new Set(['NOT_FOUND', 'SHOP_NOT_ACTIVE', 'FORBIDDEN'])
 
 const ADJUST_FIELDS = [
   { name: 'direction', id: 'adjust-direction' },
@@ -219,7 +217,7 @@ export function AdjustStockDialog({
         return
       }
       setProblem(found)
-      reloadFor(found)
+      if (OUT_OF_DATE.has(found.code)) onStale()
     },
   })
 
@@ -447,7 +445,7 @@ export function CountStockDialog({
         return
       }
       setProblem(found)
-      reloadFor(found)
+      if (OUT_OF_DATE.has(found.code)) onStale()
     },
   })
 

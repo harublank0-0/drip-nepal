@@ -24,27 +24,30 @@ test.group('T-UI-093 why a list is empty', () => {
   test('T-UI-093 the products, stock and orders pages ask it, and keep the filters in reach', ({
     assert,
   }) => {
-    const page = (name: string) =>
-      readFileSync(
-        join(import.meta.dirname, `../../../inertia/pages/seller/${name}.tsx`),
-        'utf8'
-      ).replace(/\s+/g, ' ')
-    const stock = page('inventory')
+    const source = (path: string) =>
+      readFileSync(join(import.meta.dirname, `../../../inertia/${path}.tsx`), 'utf8').replace(
+        /\s+/g,
+        ' '
+      )
+    const page = (name: string) => source(`pages/seller/${name}`)
+    // Both know from their tabs' numbers, and open the archived products' tab.
     assert.include(
-      stock,
-      'emptyList({ laterPage: onLaterPage, filtered, onlyArchived: inventory.only_archived })'
-    )
-    // The filters hide only from a shop with nothing to filter.
-    assert.include(stock, "{empty !== 'first_use' && ( <PhoneFilters")
-    assert.include(stock, "qs={{ status: 'archived' }}")
-    // The products page knows from its tabs' numbers, and opens the archived products' tab.
-    const products = page('products')
-    assert.include(
-      products,
+      page('products'),
       'emptyList({ laterPage: onLaterPage, filtered: filters.q !== null || filters.status !== null, onlyArchived: onlyArchived(meta.status_counts), })'
     )
-    assert.include(products, "{empty !== 'first_use' && ( <div ref={controls}")
-    assert.include(products, "onClick={() => openTab('archived')}")
+    assert.include(
+      page('inventory'),
+      'emptyList({ laterPage: onLaterPage, filtered: narrowed || filters.status !== null, onlyArchived: onlyArchived(meta.status_counts), })'
+    )
+    // The filters hide only from a shop with nothing to filter.
+    for (const name of ['products', 'inventory']) {
+      assert.include(page(name), "{empty !== 'first_use' && ( <ProductListControls", name)
+      assert.include(page(name), '<ProductListEmpty why={empty}', name)
+    }
+    assert.include(
+      source('components/seller/product_list_controls'),
+      "onClick={() => openTab('archived')}"
+    )
     // A tab narrows the list as a filter does, and a shop without an order has nothing to filter.
     assert.include(
       page('orders'),

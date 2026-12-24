@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { ChevronDownIcon, Columns3Icon, XIcon } from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, Columns3Icon, XIcon } from 'lucide-react'
 import {
   dayRangeProblems,
   FIRST_DAY,
@@ -77,23 +77,54 @@ export function TableChoiceFilter<V extends string>({
   )
 }
 
+// A filter that is on or off, in one press. The tick says it is on without the colour.
+export function TableToggleFilter({
+  label,
+  on,
+  onChange,
+}: {
+  label: string
+  on: boolean
+  onChange: (on: boolean) => void
+}) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      aria-pressed={on}
+      className={cn(trigger, 'aria-pressed:border-foreground')}
+      onClick={() => onChange(!on)}
+    >
+      {on && <CheckIcon aria-hidden="true" />}
+      {label}
+    </Button>
+  )
+}
+
 /*
  * The sorts as a menu, where the table is narrow: most headers that sort are on columns it does not
- * show there, and a small screen never drops an action (08 §6.1).
+ * show there, and a small screen never drops an action (08 §6.1). A table whose headers don't reach
+ * every sort at its full width either keeps it `always`.
  */
 export function TableSortMenu({
   sort,
   options,
+  always = false,
   onChange,
 }: {
   sort: string
+  always?: boolean
   options: { value: string; label: string }[]
   onChange: (sort: string) => void
 }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" className={cn(trigger, '@2xl/table:hidden')}>
+        <Button
+          type="button"
+          variant="outline"
+          className={cn(trigger, !always && '@2xl/table:hidden')}
+        >
           {t('seller.table.sort')}
           <ChevronDownIcon aria-hidden="true" />
         </Button>

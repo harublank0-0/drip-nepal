@@ -7,9 +7,7 @@ import { IntlMessageFormat } from 'intl-messageformat'
  * T-UI-061 (docs/08 §6.3, §6.4; redesign 2, the forms 4a): the dashboards' menu
  * button is 44 px on a phone and named from the catalog; the seller sidebar
  * carries the wordmark and marks the current item by a line as well as a
- * colour; on a phone each seller list's filters sit behind a button that names
- * how many apply; the stock table's columns have one set of widths. Comments
- * are removed before the source is read.
+ * colour. Comments are removed before the source is read.
  *
  * T-SHOP-017 (docs/08 §2.5 "Messages in the seller area", §2.7; chat part C2): the sidebar's
  * Messages entry sits between Orders and Shipping, is shown exactly when the shared prop
@@ -53,26 +51,6 @@ test('T-UI-061: the sidebar has the wordmark and marks the current item with a l
     sidebar,
     /className="[^"]*\bdata-active:border-foreground\b[^"]*\bborder-transparent\b[^"]*"/
   )
-})
-
-test('T-UI-061: a phone list starts below a Filters button, not the filters', ({ assert }) => {
-  // The stock page only: the orders and products pages have the data table's controls (T-UI-095).
-  assert.match(
-    read('pages/seller/inventory.tsx'),
-    /<PhoneFilters\s+count=\{[\s\S]*?<\/PhoneFilters>/
-  )
-
-  const panel = read('components/seller/phone_filters.tsx')
-  assert.match(panel, /aria-expanded=\{open\}/)
-  assert.match(panel, /aria-controls=\{id\}/)
-  assert.include(panel, "cn(!open && 'max-md:hidden')")
-  assert.match(panel, /className="[^"]*\bh-11\b[^"]*\bmd:hidden\b[^"]*"/)
-})
-
-test('T-UI-061: every product table of the stock list has the same columns', ({ assert }) => {
-  const table = read('components/seller/inventory_table.tsx')
-  assert.match(table, /<table className="[^"]*\btable-fixed\b[^"]*">/)
-  assert.match(table, /<colgroup>/)
 })
 
 // The routes of the sidebar's items, in the order they show.

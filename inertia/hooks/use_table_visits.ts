@@ -18,6 +18,8 @@ import { announce } from '~/lib/announce'
  * - `turn(cursor)` is Previous or Next, or the first page for null. It adds a history entry, so
  *   Back returns to the page before with its rows and its place, and it moves focus to the table's
  *   region, because the button that was pressed may be gone on the page that comes.
+ * - `restart()` shows the first page in place, after a change made on the page whose row is there: the
+ *   newest entry of a history. It replaces the history entry and moves neither focus nor scroll.
  * - `reload(then)` reads the rows again after a change made on the page. Inertia lands the answer
  *   of such a background read on whatever filters the page has by then, which would show the old
  *   rows under the new ones; so it goes through the reload queue (`shared/ui/reload_queue.ts`,
@@ -33,6 +35,7 @@ export type TableVisits<S> = {
   href: (update: (state: S) => S) => string
   change: (update: (state: S) => S, dropped?: () => void) => void
   turn: (cursor: string | null) => void
+  restart: () => void
   reload: (then?: () => void) => void
   // The search, tabs and filters: where focus goes when the control that had it goes with its filter.
   controls: RefCallback<HTMLElement>
@@ -181,6 +184,13 @@ export function useTableVisits<S>({
             announce(shown(page.props))
           },
         }
+      )
+    },
+    restart() {
+      router.get(
+        tableHref(path, query(state)),
+        {},
+        { preserveState: true, preserveScroll: true, replace: true, only }
       )
     },
     reload(then) {

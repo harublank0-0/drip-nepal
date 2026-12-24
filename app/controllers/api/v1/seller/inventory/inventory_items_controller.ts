@@ -1,15 +1,11 @@
 import type { HttpContext } from '@adonisjs/core/http'
-import { LIST_PRODUCT_STATUSES } from '#modules/catalog/queries'
 import { adjustInventory } from '#modules/inventory/actions/adjust_inventory'
 import { stocktakeInventory } from '#modules/inventory/actions/stocktake_inventory'
-import { listInventory } from '#modules/inventory/queries'
 import { assertShopGate, assertShopPermission } from '#modules/shops/permissions'
-import {
-  inventoryChangeJson,
-  inventoryListItemJson,
-} from '#transformers/seller/inventory_transformer'
-import { closedQuery, listRequest, oneOf, textFilter } from '#controllers/support/cursor'
+import { inventoryChangeJson } from '#transformers/seller/inventory_transformer'
+import { closedQuery } from '#controllers/support/cursor'
 import { idempotencyScope, sellerActor, sendIdempotent } from '#controllers/support/http'
+import { shopStockListQuery, shopStockTable } from '#controllers/support/shop_stock_list'
 import { assertKnownMembers } from '#validators/support/strict_keys'
 import {
   ADJUST_INVENTORY_MEMBERS,
@@ -30,10 +26,9 @@ import {
  * (`products_view`), the writes while it is `active` (`products_edit`, the
  * "products edit, publish; inventory" column).
  *
- * - `listInventory` (`shop.products.view`): a cursor list by product (06
- *   §6.2, §6.3), newest change first, `status` (default: every product but
- *   the archived ones) and `q` (a title or SKU prefix, 1 to 100
- *   characters); `low_stock` is R2, so it is an unknown parameter.
+ * - `listInventory` (`shop.products.view`): a cursor list by product, there
+ *   and back, with its total and the numbers of its tabs (06 §6.2, §6.3);
+ *   its parameters are in app/controllers/support/shop_stock_list.ts.
  * - `adjustInventory` ⚷ and `stocktakeInventory` ⚷
  *   (`shop.inventory.adjust`): 201 with the stock row and the movement; a
  *   replay returns the stored answer with `Idempotency-Replayed`.
@@ -42,29 +37,13 @@ import {
  * (T-SEC-003); no write takes a query parameter (the validator reads the
  * query and body merged).
  */
-const LIST_PARAMETERS = ['status', 'q'] as const
-
 export default class InventoryItemsController {
   // listInventory
   async index(ctx: HttpContext) {
     assertShopPermission(ctx.shop, 'shop.products.view')
     assertShopGate(ctx.shop, 'products_view')
-    const status = oneOf(ctx, 'status', LIST_PRODUCT_STATUSES)
-    const q = textFilter(ctx, 'q', 100)
-    const list = listRequest(ctx, {
-      sort: 'updated_desc',
-      keyKind: 'timestamp',
-      parameters: LIST_PARAMETERS,
-      filters: { status, q },
-    })
-    const result = await listInventory({
-      shopId: ctx.shop.id,
-      status,
-      q,
-      limit: list.limit,
-      seek: list.seek,
-    })
-    return { data: result.items.map(inventoryListItemJson), meta: list.meta(result.last) }
+    const { items, meta } = await shopStockTable(ctx.shop.id, shopStockListQuery(ctx))
+    return { data: items, meta }
   }
 
   // adjustInventory ⚷

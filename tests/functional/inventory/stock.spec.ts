@@ -628,7 +628,7 @@ test.group('T-INV-009 listInventory', (group) => {
     assert.equal(archived.status, 'archived')
     const response = await list(w)
     assert.equal(response.status, 200, response.text)
-    assert.deepEqual(response.body.meta, { limit: 25, next_cursor: null })
+    assert.deepInclude(response.body.meta, { limit: 25, next_cursor: null, total: 1 })
     const [item] = response.body.data
     assert.deepInclude(item, {
       product_id: tee.id,

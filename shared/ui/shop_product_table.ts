@@ -49,10 +49,10 @@ export type ProductSort = (typeof PRODUCT_SORTS)[number]
 export const DEFAULT_PRODUCT_SORT: ProductSort = 'updated_desc'
 
 // The state on another tab: the search, the sort and the page size stay.
-export const onProductTab = (
-  state: ShopProductTableState,
+export const onProductTab = <State extends ShopProductTableState>(
+  state: State,
   tab: ProductTab
-): ShopProductTableState => ({ ...state, status: tab === 'all' ? null : tab })
+): State => ({ ...state, status: tab === 'all' ? null : tab })
 
 // The operation's parameters, without what is the default.
 export function shopProductTableQuery(state: ShopProductTableState): TableQuery {
