@@ -1,6 +1,6 @@
 import db from '@adonisjs/lucid/services/db'
 import type { QueryClientContract } from '@adonisjs/lucid/types/database'
-import type { CartOwner } from '#modules/cart/domain/cart_owner'
+import { cartShopId, type CartOwner } from '#modules/cart/domain/cart_owner'
 import {
   assessCart,
   emptyCartView,
@@ -39,7 +39,8 @@ export type ActiveCart = { id: string; version: number }
 /*
  * The owner's active cart, found as docs/07 §4.6 says: by `user_id`, or by
  * `guest_token_hash`, among `active` carts only (the unique indexes of 04a
- * §10.1 cover those). Null when there is none; a read never creates one.
+ * §10.1 cover those), and by the store `owner.shopId` names, or the marketplace
+ * without one. Null when there is none; a read never creates one.
  */
 export async function activeCart(
   owner: CartOwner,
@@ -49,8 +50,31 @@ export async function activeCart(
   const query = client.from('carts').where('status', 'active')
   if (owner.kind === 'user') query.where('user_id', owner.userId)
   else query.where('guest_token_hash', owner.tokenHash)
+  const shopId = cartShopId(owner)
+  if (shopId === null) query.whereNull('shop_id')
+  else query.where('shop_id', shopId)
   const row: ActiveCart | null = await query.select('id', 'version').first()
   return row
+}
+
+// One of a guest token's active carts: the store it belongs to, or null for the marketplace's.
+export type GuestCart = ActiveCart & { shopId: string | null }
+
+/*
+ * Every active cart of a guest's token, the marketplace's and each store's, in one
+ * query: whether the token is one of ours, for the limits and the cookie, and the
+ * cart that is meant once the request's `shop` is read (store part S2).
+ */
+export async function guestCarts(
+  tokenHash: Buffer,
+  options: ReadOptions = {}
+): Promise<GuestCart[]> {
+  const client = options.client ?? db.connection()
+  const rows: { id: string; version: number; shop_id: string | null }[] = await client
+    .from('carts')
+    .where({ guest_token_hash: tokenHash, status: 'active' })
+    .select('id', 'version', 'shop_id')
+  return rows.map((row) => ({ id: row.id, version: row.version, shopId: row.shop_id }))
 }
 
 /*
@@ -68,6 +92,9 @@ export async function cartItemCount(owner: CartOwner, options: ReadOptions = {})
     .where('c.status', 'active')
   if (owner.kind === 'user') query.where('c.user_id', owner.userId)
   else query.where('c.guest_token_hash', owner.tokenHash)
+  const shopId = cartShopId(owner)
+  if (shopId === null) query.whereNull('c.shop_id')
+  else query.where('c.shop_id', shopId)
   const row: { count: number } | null = await query
     .select(client.raw('COALESCE(SUM(ci.quantity), 0)::int AS count'))
     .first()
@@ -79,16 +106,17 @@ export type BuyableVariant = { id: string; priceMinor: number; available: number
 /*
  * A variant the storefront offers, for `addCartItem`: active, of a
  * `published` product of an open store (an `active` shop whose storefront is
- * published, FR-SHOP-016), as `getProduct` shows it (06 §13.4); null otherwise, which answers 404. `available` is `on_hand −
- * reserved`, not below 0; a variant without a stock row has none, as the
+ * published, FR-SHOP-016), as `getProduct` shows it (06 §13.4), and, for a store's own
+ * cart, of that shop (`shopId`); null otherwise, which answers 404. `available` is
+ * `on_hand − reserved`, not below 0; a variant without a stock row has none, as the
  * listing counts it.
  */
 export async function buyableVariant(
   variantId: string,
-  options: ReadOptions = {}
+  options: ReadOptions & { shopId?: string | null } = {}
 ): Promise<BuyableVariant | null> {
   const client = options.client ?? db.connection()
-  const row: { id: string; price_minor: number; available: number } | null = await client
+  const query = client
     .from('product_variants as pv')
     .join('products as p', 'p.id', 'pv.product_id')
     .join('shops as s', 's.id', 'pv.shop_id')
@@ -98,6 +126,8 @@ export async function buyableVariant(
     .where('p.status', 'published')
     .where('s.status', 'active')
     .whereNotNull('s.storefront_published_at')
+  if (options.shopId) query.where('pv.shop_id', options.shopId)
+  const row: { id: string; price_minor: number; available: number } | null = await query
     .select(
       'pv.id',
       'pv.price_minor',

@@ -1,5 +1,6 @@
 import vine from '@vinejs/vine'
 import { CART_LIMITS } from '#shared/constants/limits'
+import { storeSlug } from '#validators/support/store_slug'
 
 /*
  * The cart writes (docs/06 §13.4 `addCartItem`, `updateCartItem`; 01
@@ -13,8 +14,11 @@ import { CART_LIMITS } from '#shared/constants/limits'
  * - `quantity`: a JSON integer from 1 to 10 (`cart_items_quantity_check`,
  *   AC-FR-CART-001-2); 0, 11, a decimal or a string is 422 `range`,
  *   `withoutDecimals` or `number`.
+ * - `shop` (`addCartItem` only): the store whose own cart takes the line
+ *   (`storeSlug`); without it the marketplace's cart does. The other two writes
+ *   name a line, which is in one cart.
  */
-export const ADD_CART_ITEM_MEMBERS = ['variant_id', 'quantity'] as const
+export const ADD_CART_ITEM_MEMBERS = ['variant_id', 'quantity', 'shop'] as const
 export const UPDATE_CART_ITEM_MEMBERS = ['quantity'] as const
 
 const quantity = () =>
@@ -26,6 +30,7 @@ const quantity = () =>
 export const addCartItemValidator = vine.create({
   variant_id: vine.string().uuid(),
   quantity: quantity(),
+  shop: storeSlug(),
 })
 
 export const updateCartItemValidator = vine.create({

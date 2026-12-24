@@ -21,7 +21,7 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  *   leave exactly one active cart with the quantities summed (and capped at
  *   10), whether the adds are of one variant or of several, and `version`
  *   one more than the number of adds. Three rounds each, a fresh owner each
- *   round. Any rejection (a 23505 from `carts_active_user_key`, a deadlock,
+ *   round. Any rejection (a 23505 from `carts_active_user_store_key`, a deadlock,
  *   a lock timeout) fails the test.
  * - T-CART-102: with 49 lines, two concurrent adds of two new variants leave
  *   exactly 50 lines, one add accepted and the other 422 `too_many`, because
@@ -103,10 +103,41 @@ type Owners = { label: string; make: (round: number) => Promise<CartOwner> | Car
 const OWNERS: Owners[] = [
   { label: 'user', make: (round) => newUser(`race-${round}`) },
   { label: 'guest token', make: () => newGuest() },
+  // A store's own cart (store part S2): each test makes its shop before it asks for the owner.
+  {
+    label: 'user in a store',
+    make: async (round) => ({ ...(await newUser(`store-${round}`)), shopId: shop!.shopId }),
+  },
+  { label: 'guest token in a store', make: () => ({ ...newGuest(), shopId: shop!.shopId }) },
 ]
 
 test.group('T-CART-101 one active cart per owner under a creation race', (group) => {
   group.each.teardown(cleanUp)
+
+  test('T-CART-101 T-CART-006 first adds of one token in the marketplace and in a store at once make one cart in each', async ({
+    assert,
+  }) => {
+    const [variantId] = await stocked(1)
+    for (let round = 0; round < ROUNDS; round++) {
+      const owner = newGuest()
+      const store: CartOwner = { ...owner, shopId: shop!.shopId }
+      const results = await Promise.allSettled(
+        [owner, store, owner, store, owner].map((one) =>
+          addCartItem(one, { variantId, quantity: 1 })
+        )
+      )
+      assert.equal(reasons(results), '', `round ${round}`)
+      const carts = await cartsOf(owner)
+      const units: Record<string, number> = {}
+      for (const cart of carts) {
+        assert.equal(cart.status, 'active')
+        const lines = await linesOf(cart.id)
+        units[cart.shop_id ?? 'marketplace'] = lines[0].quantity
+      }
+      assert.lengthOf(carts, 2, `round ${round}`)
+      assert.deepEqual(units, { marketplace: 3, [shop!.shopId]: 2 }, `round ${round}`)
+    }
+  }).timeout(30_000)
 
   for (const { label, make } of OWNERS) {
     test(`T-CART-101 concurrent first adds of one variant by one ${label} make one active cart with the quantities summed`, async ({

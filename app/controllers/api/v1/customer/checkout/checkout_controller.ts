@@ -1,12 +1,12 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { errors as limiterErrors } from '@adonisjs/limiter'
 import { DomainError } from '#exceptions/domain_error'
-import { admit } from '#controllers/support/cart_admission'
+import { admit, callerCart, cartShopOf } from '#controllers/support/cart_admission'
 import { clearGuestCookie } from '#controllers/support/cart_cookie'
 import { closedQuery } from '#controllers/support/cursor'
 import { rememberGuestOrder } from '#controllers/support/guest_orders'
 import { auditIpHash } from '#modules/audit/actions/record_audit'
-import { guestActorScope } from '#modules/cart/queries'
+import { guestActorScope, guestCarts } from '#modules/cart/queries'
 import {
   placeOrder,
   PriceChanged,
@@ -129,15 +129,21 @@ const run = (ctx: HttpContext, command: PlaceOrderCommand, idempotency: Idempote
  *    placed with the network's last point still answers its 201; one whose key
  *    expired between that read and the claim places an order after all, and
  *    takes its point then.
- * 7. The action. Only a 201 clears the cart cookie: a new order's, since the cart
- *    it named is converted, and a replay's when the token names no active cart
- *    any more. A replay keeps the cookie when the token names a new cart (the
- *    guest went on shopping after a lost answer), and every refusal keeps it.
+ * 7. The action. Only a 201 clears the cart cookie, and only when the token names
+ *    no active cart any more, read again after the order: a new order converts the
+ *    cart it was placed from, the guest's carts in other stores stay theirs, and a
+ *    guest who went on shopping after a lost answer keeps the new cart when the
+ *    retry replays. Every refusal keeps the cookie, and so does a read that fails.
  *    There is no `Location`, because `getMyOrder` needs a session. Every 201,
  *    a replay's too, puts the order's number in the session's list of guest
  *    orders (`rememberGuestOrder`; R1-S part 4g-i), which lets this browser read
  *    the order-complete page `/checkout/complete/{number}`; a signed-in customer
  *    writes nothing, because the page reads their orders by their account.
+ *
+ * Both take the member `shop`, a store's slug, and then price or order that store's
+ * own cart; without it they mean the marketplace's (01 FR-SHOP-016, store part S2).
+ * The key's fingerprint covers it, so a key used for one cart is not a retry for
+ * another. A slug that names no shop is a caller without a cart: 409 `CART_CHANGED`.
  *
  * `PriceChanged` is rendered here as the 409 problem with the fresh quote as
  * `quote` (06 §14.4 variant B): transformers stay out of modules (09 §3.4).
@@ -158,6 +164,7 @@ export default class CheckoutController {
       const quote = await quoteCheckout(
         {
           kind: 'user',
+          shopId: await cartShopOf(input.shop),
           userId: String(user.id),
           account: { status: user.status, emailVerified: user.emailVerifiedAt !== null },
           addressId: input.address_id,
@@ -178,11 +185,13 @@ export default class CheckoutController {
         detail: 'Your cart is empty or has changed. Check it and try again.',
       })
     }
+    const shopId = await cartShopOf(input.shop)
     const quote = await quoteCheckout(
       {
         kind: 'guest',
+        shopId,
         tokenHash: caller.guest.hash,
-        cart: caller.cart,
+        cart: callerCart(caller, shopId).cart,
         place: {
           provinceCode: input.address.province_code,
           districtCode: input.address.district_code,
@@ -214,6 +223,7 @@ export default class CheckoutController {
           ctx,
           {
             kind: 'user',
+            shopId: await cartShopOf(input.shop),
             userId,
             account: {
               status: user.status,
@@ -227,7 +237,11 @@ export default class CheckoutController {
             cartVersion: input.cart_version,
             customerNote,
           },
-          idempotencyScope(ctx, 'placeOrder', { ...input, customer_note: customerNote })
+          idempotencyScope(ctx, 'placeOrder', {
+            ...input,
+            customer_note: customerNote,
+            shop: input.shop ?? undefined,
+          })
         )
         ctx.response.header('Location', `/api/v1/me/orders/${result.body.data.number}`)
         return sendIdempotent(ctx, result)
@@ -265,6 +279,7 @@ export default class CheckoutController {
             location: input.address.location ?? null,
           },
           customer_note: customerNote,
+          shop: input.shop ?? undefined,
         },
         guestActorScope(caller.guest.hash)
       )
@@ -303,12 +318,14 @@ export default class CheckoutController {
       }
       let placedNew = false
       try {
+        const shopId = await cartShopOf(input.shop)
         const result = await run(
           ctx,
           {
             kind: 'guest',
+            shopId,
             tokenHash: caller.guest.hash,
-            cart: caller.cart,
+            cart: callerCart(caller, shopId).cart,
             contact: { name: input.guest.name, phoneE164: input.guest.phone, email },
             place: {
               provinceCode: input.address.province_code,
@@ -338,8 +355,19 @@ export default class CheckoutController {
             )
           }
         }
-        // The cart the cookie named is converted; a replay keeps a new cart the token names since.
-        if (placedNew || !caller.cart) clearGuestCookie(ctx)
+        // The order's own cart is converted; a cart the token names in another store keeps the
+        // cookie. Read again, since another tab may have made one after admission read them. The
+        // order stands whatever this read does: when it fails the cookie stays, and the next read
+        // of the cart drops one that names nothing.
+        try {
+          const left = await guestCarts(caller.guest.hash)
+          if (left.length === 0) clearGuestCookie(ctx)
+        } catch (error) {
+          ctx.logger.warn(
+            { err: error, event: 'checkout.guest_cookie_check_failed' },
+            'guest cart cookie kept'
+          )
+        }
         // The order-complete page lets this session read the order, a replay's too.
         if (result.status === 201) rememberGuestOrder(ctx, result.body.data.number)
         return sendIdempotent(ctx, result)

@@ -187,6 +187,7 @@ const BREAKS: Record<string, Record<string, Row[]>> = {
     orders_customer_note_check: [{ customer_note: 'x'.repeat(501) }],
     orders_number_check: [{ number: 'DN-ILOU123' }, { number: 'DN-123456' }],
     orders_payment_method_check: [{ payment_method: 'card' }],
+    orders_purchase_channel_check: [{ purchase_channel: 'direct' }, { purchase_channel: '' }],
     orders_recipient_present_check: [
       { shipping_address: address({ recipient_name_enc: null }) },
       { shipping_address: address({ recipient_phone_enc: null }) },

@@ -30,6 +30,9 @@ import { openCodOrdersOfAccount, openCodOrdersOfPhone } from '#modules/orders/qu
  * §11.4, `deliveryFee`). The kill switch is checked by the controller before
  * anything else (`assertCheckoutOpen`).
  *
+ * The cart is the one of the store `shopId` names, or the marketplace's without one
+ * (01 FR-SHOP-016, store part S2).
+ *
  * Two callers, which the controller tells apart by whether a user is signed
  * in (decided 2026-11-29: a signed-in user never checks out as a guest):
  * - `user`: the account must be `active` with a verified email (403
@@ -58,7 +61,7 @@ import { openCodOrdersOfAccount, openCodOrdersOfPhone } from '#modules/orders/qu
  * gives it, is passed to `deliveryFee`, so the lines of a failed courier quote
  * carry the request ID (docs/09 §7.4 item 9).
  */
-export type QuoteCheckoutCommand =
+export type QuoteCheckoutCommand = { shopId: string | null } & (
   | {
       kind: 'user'
       userId: string
@@ -76,6 +79,7 @@ export type QuoteCheckoutCommand =
       // The guest's number in E.164; it is the recipient phone of this checkout.
       recipientPhoneE164: string
     }
+)
 
 // What the request gives the action beside the command: its logger, which carries the request ID.
 export type QuoteCheckoutContext = { logger?: Logger }
@@ -129,7 +133,7 @@ export async function quoteCheckout(
     }
     const address = await ownAddressDelivery(command.userId, command.addressId)
     if (!address) throw new DomainError('NOT_FOUND')
-    owner = { kind: 'user', userId: command.userId }
+    owner = { kind: 'user', userId: command.userId, shopId: command.shopId }
     admittedCart = undefined
     districtCode = address.districtCode
     localLevelCode = address.localLevelCode
@@ -139,7 +143,7 @@ export async function quoteCheckout(
     accountUserId = command.userId
   } else {
     await checkAddressPlace(command.place, { fieldPrefix: 'address.' })
-    owner = { kind: 'guest', tokenHash: command.tokenHash }
+    owner = { kind: 'guest', tokenHash: command.tokenHash, shopId: command.shopId }
     admittedCart = command.cart
     districtCode = command.place.districtCode
     localLevelCode = command.place.localLevelCode

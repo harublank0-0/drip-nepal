@@ -1,7 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
-import { closedQuery } from '#controllers/support/cursor'
-import { admit } from '#controllers/support/cart_admission'
+import { closedQuery, shopSlugFilter } from '#controllers/support/cursor'
+import { admit, callerCart, cartShopOf } from '#controllers/support/cart_admission'
 import { setGuestCookie } from '#controllers/support/cart_cookie'
 import { withMergeNotices } from '#controllers/support/cart_session'
 import { addCartItem } from '#modules/cart/actions/add_cart_item'
@@ -25,6 +25,14 @@ import {
  * app/transformers/cart/cart_transformer.ts, and carries `private,
  * no-store` like every API answer (security_headers_middleware).
  *
+ * Which cart (01 FR-SHOP-016, store part S2): a caller has one in the
+ * marketplace and one in each store they shop at. `getCart` takes `?shop=` and
+ * `addCartItem` the member `shop`, a store's slug, and mean that store's cart;
+ * without it they mean the marketplace's. `updateCartItem` and `removeCartItem`
+ * name a line, which is in one cart, and answer that cart. A slug that names no
+ * open store answers as one where nothing can be bought: `addCartItem` is 404,
+ * and `getCart` is the cart the caller still has there, else the empty one.
+ *
  * Whose cart (07 §4.6): a signed-in user's is the active cart with their
  * `user_id`, and a `dripnepal_cart` cookie they still hold is ignored; a
  * guest's is the active cart whose `guest_token_hash` is the hash of the
@@ -40,7 +48,7 @@ import {
  * query, the members and the validator, so a refused call takes its point;
  * the API limits middleware charges a guest's cart calls nothing. A new
  * random token must never be a new bucket, so a guest's token is trusted
- * only once an `activeCart` read finds a cart for it (a plain read before
+ * only once a `guestCarts` read finds a cart for it, in any store (a plain read before
  * any charge; a race may charge twice, and a read that overlaps the add
  * creating the token's cart may clear the cookie that add just set, leaving
  * that cart to expire; both need two requests at once on one stale token):
@@ -78,9 +86,13 @@ import {
 export default class CartController {
   async getCart(ctx: HttpContext) {
     const caller = await admit(ctx, 'read')
-    closedQuery(ctx, [])
-    const view = caller ? await cartView(caller.owner) : emptyCartView()
-    return { data: cartJson(withMergeNotices(ctx, view)) }
+    closedQuery(ctx, ['shop'])
+    const slug = shopSlugFilter(ctx, 'shop')
+    if (!caller) return { data: cartJson(emptyCartView()) }
+    const shopId = await cartShopOf(slug)
+    const { owner, cart } = callerCart(caller, shopId)
+    const view = await cartView(owner, { cart })
+    return { data: cartJson(withMergeNotices(ctx, view, shopId)) }
   }
 
   async addCartItem(ctx: HttpContext) {
@@ -88,7 +100,8 @@ export default class CartController {
     closedQuery(ctx, [])
     assertKnownMembers(ctx.request.body(), ADD_CART_ITEM_MEMBERS)
     const input = await ctx.request.validateUsing(addCartItemValidator)
-    const view = await addCartItem(caller.owner, {
+    const { owner } = callerCart(caller, await cartShopOf(input.shop))
+    const view = await addCartItem(owner, {
       variantId: input.variant_id,
       quantity: input.quantity,
     })

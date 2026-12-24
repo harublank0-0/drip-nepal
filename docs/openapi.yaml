@@ -4217,7 +4217,13 @@ paths:
         whose `guest_token_hash` is the SHA-256 of the `dripnepal_cart` cookie's token (06 §13.4
         "Guest cookie", 07 §4.6). Without an active cart the answer is the empty cart with
         `version` 0; the read never creates a cart or sets the cookie.
-        Query: none; any parameter is 400 `INVALID_QUERY_PARAMETER` (06 §6.3).
+        A caller has one cart in the marketplace and one in each store they shop at (01
+        FR-SHOP-016, proposed; 04a §10.1; store part S2). `shop`, a store's slug, asks for that
+        store's cart; without it the answer is the marketplace's. A slug where the caller has no
+        cart, one that names no store included, answers the empty cart; the lines of a store that
+        is no longer open are `unavailable`.
+        Query: `shop` only; another parameter, or a `shop` that is not a slug, is 400
+        `INVALID_QUERY_PARAMETER` (06 §6.3).
         Answer: `Cart`. Every line is checked again on each read (FR-CART-002): its current
         price, its available stock (`on_hand − reserved`, a missing stock row counting as 0) and
         whether the storefront still shows it (06 §13.4 "Cart notices"): an `unavailable` line
@@ -4226,18 +4232,28 @@ paths:
         the subtotals (08 §11.3). No shipping estimate in R1-S: the live rate of `quoteCheckout`
         replaces it (01 §5.5).
         Side effects: for a signed-in user, the `merge_capped` notices of the last sign-in's
-        guest-cart merge are added to this answer once and removed from the session (06 §13.4
-        "Cart notices"); nothing else. Limits (06 §9.1): a signed-in user's call takes `api_user`; a guest's
+        guest-cart merge that are about this cart are added to this answer once and removed from
+        the session (06 §13.4 "Cart notices"); nothing else. Limits (06 §9.1): a signed-in user's call takes `api_user`; a guest's
         whose cookie names an active cart takes `cart_guest` (proposed, per token), one whose
         well-formed cookie names none takes `cart_guest_ip` (proposed, per client network) and
         its answer clears the cookie, and one without a well-formed cookie reads nothing and is
         not charged; past it, 429.
-        T-CART-002, T-CART-003, T-CART-004.
-        Release R1·M5, built in R1-S part 4a.
+        T-CART-002, T-CART-003, T-CART-004, T-CART-006.
+        Release R1·M5, built in R1-S part 4a; `shop` in store part S2.
       x-release: R1·M5
       security: []
       parameters:
         - $ref: '#/components/parameters/RequestId'
+        - name: shop
+          in: query
+          description: The slug of the store whose own cart is meant (01 FR-SHOP-016, proposed); without it, the marketplace's.
+          schema:
+            {
+              type: string,
+              minLength: 3,
+              maxLength: 40,
+              pattern: '^[A-Za-z0-9][A-Za-z0-9-]{1,38}[A-Za-z0-9]$',
+            }
       responses:
         '200':
           description: The cart; the empty cart when the caller has none.
@@ -4309,12 +4325,16 @@ paths:
         sets the `dripnepal_cart` cookie (06 §13.4 "Guest cookie"). Every guest write renews the
         cookie's 30 days; every write moves `expires_at` (04a §10.1).
         Query: none; any parameter is 400 `INVALID_QUERY_PARAMETER` (06 §6.3).
-        Input: `variant_id` and `quantity` only; any other member, a price included, is 422
+        Input: `variant_id`, `quantity` and, optional, `shop`: the slug of the store whose own
+        cart takes the line (01 FR-SHOP-016, proposed; store part S2). Such a cart holds that
+        store's products only: a variant of another shop is 404, like an unknown one, and so is
+        every variant when the slug names no open store. Without `shop`, or with null, the
+        marketplace's cart takes it. Any other member, a price included, is 422
         `unknown_field` (T-SEC-003). The line's price is read from the variant, never from the
         request.
         Order: the limit (below), then the query check (400), unknown members and the
         validator; then one transaction: the variant (404 for an unknown or archived variant, a
-        product that is not `published` or a shop that is not `active`, as `getProduct`
+        product that is not `published` or a store that is not open, as `getProduct`
         answers); its available stock (409 `OUT_OF_STOCK` with one `insufficient_stock` item and
         `available` 0 when nothing is available, before any cart is created, so the cart and a
         guest's cookie are unchanged, 02 AC-J02-05); the cart created or locked (409 `CONFLICT`
@@ -4329,8 +4349,8 @@ paths:
         per minute per user or token); a guest's add without a well-formed cookie, or whose
         token names no active cart, takes `cart_guest_ip` (proposed, per client network) instead;
         past it, 429.
-        T-CART-003, T-CART-101, T-CART-102, T-SEC-003.
-        Release R1·M5, built in R1-S part 4a.
+        T-CART-003, T-CART-006, T-CART-101, T-CART-102, T-SEC-003.
+        Release R1·M5, built in R1-S part 4a; `shop` in store part S2.
       x-release: R1·M5
       security:
         - xsrfHeader: []
@@ -4732,7 +4752,9 @@ paths:
         place errors naming `address.local_level_code` and `address.ward_no`. A signed-in user
         never takes the guest path: the guest members are 422 `unknown_field` for them, and
         `address_id` is 422 `unknown_field` for a guest (decided 2026-11-29, risks §2.3).
-        No active cart, or a cart without lines, is 409 `CART_CHANGED`. A flagged line is a
+        `shop`, a store's slug, prices the caller's cart in that store; without it, the
+        marketplace's (01 FR-SHOP-016, proposed; store part S2).
+        No active cart there, or a cart without lines, is 409 `CART_CHANGED`. A flagged line is a
         `problems[]` item on `shops.N.lines.M` with its cart notice kind as `code`; out-of-stock
         and unavailable lines stay listed but are left out of the subtotals. COD is
         `available: false`, with a `cod_limit_exceeded` problem on `payment_method`, when
@@ -4760,7 +4782,8 @@ paths:
         whose `detail` is the `maintenance_banner` text and no `Retry-After` (06 §5.2; the
         dedicated `CHECKOUT_DISABLED` is proposed).
         POST because it carries an address and a method, but not ⚷ (no effect to protect).
-        T-CHK-013, T-SEC-003, T-SEC-006, T-SEC-013. Release R1·M5, built in R1-S part 4e.
+        T-CHK-013, T-CHK-022, T-SEC-003, T-SEC-006, T-SEC-013. Release R1·M5, built in R1-S part
+        4e; `shop` in store part S2.
       x-release: R1·M5
       security:
         - xsrfHeader: []
@@ -4918,10 +4941,16 @@ paths:
         cart is the one the cart cookie names (none: 409 `CART_CHANGED`), the key is scoped by
         that cookie (06 §7.1), the limits are the cart admission, `place_order_guest` and
         `guest_orders` (06 §9.1), the order has no account, and the 201 has no `Location` and
-        clears the cart cookie (a refusal keeps it). `guest.age_confirmed` must be `true`: `false` is
+        clears the cart cookie when no other cart is left under it (a refusal keeps it). `guest.age_confirmed` must be `true`: `false` is
         422 `accepted`. A request whose key already holds an answer takes no `guest_orders` point.
         A guest's 201, new or replayed, also puts the order number in the guest's session, so
         `next_action.url` opens in that browser (R1-S part 4g-i, 06 note 86).
+        `shop`, a store's slug, orders the caller's cart in that store; without it, the
+        marketplace's (01 FR-SHOP-016, proposed; store part S2). The order keeps which it was
+        (`orders.purchase_channel`, 04a §11.1): the server sets it, no member does, and the
+        store's marketplace switch never changes it. A slug that names no store is 409
+        `CART_CHANGED`. `shop` is part of the key's fingerprint. A guest's carts in other stores
+        stay as they were, and the cart cookie is cleared only when none is left (T-CHK-022).
         Release R1·M5 (COD); gateway methods R1.1·M8.
       x-release: R1·M5
       security:
@@ -13637,6 +13666,12 @@ components:
       properties:
         variant_id: { $ref: '#/components/schemas/Uuid' }
         quantity: { type: integer, minimum: 1, maximum: 10 }
+        shop:
+          type: [string, 'null']
+          minLength: 3
+          maxLength: 40
+          pattern: '^[A-Za-z0-9][A-Za-z0-9-]{1,38}[A-Za-z0-9]$'
+          description: The slug of the store whose own cart takes the line; null or left out, the marketplace's cart.
     UpdateCartItemRequest:
       type: object
       additionalProperties: false
@@ -13873,6 +13908,12 @@ components:
           type: string
           enum: [cod]
           description: '`cod` only in R1; `esewa` and `khalti` come with R1.1 (422 `enum` otherwise).'
+        shop:
+          type: [string, 'null']
+          minLength: 3
+          maxLength: 40
+          pattern: '^[A-Za-z0-9][A-Za-z0-9-]{1,38}[A-Za-z0-9]$'
+          description: The slug of the store whose own cart is priced; null or left out, the marketplace's cart.
     GuestQuoteCheckoutRequest:
       type: object
       description: |
@@ -13910,6 +13951,12 @@ components:
           type: string
           enum: [cod]
           description: '`cod` only in R1; `esewa` and `khalti` come with R1.1 (422 `enum` otherwise).'
+        shop:
+          type: [string, 'null']
+          minLength: 3
+          maxLength: 40
+          pattern: '^[A-Za-z0-9][A-Za-z0-9-]{1,38}[A-Za-z0-9]$'
+          description: The slug of the store whose own cart is priced; null or left out, the marketplace's cart.
     QuoteLine:
       type: object
       additionalProperties: false
@@ -14007,7 +14054,7 @@ components:
         data: { $ref: '#/components/schemas/CheckoutQuote' }
     PlaceOrderRequest:
       type: object
-      description: No prices, totals, quantities, shop IDs or commission (05 §4.1, T-SEC-003).
+      description: No prices, totals, quantities, shop IDs, commission or purchase channel (05 §4.1, T-SEC-003).
       additionalProperties: false
       required: [address_id, payment_method, expected_grand_total_minor, cart_version]
       properties:
@@ -14016,6 +14063,12 @@ components:
         expected_grand_total_minor: { type: integer, format: int64, minimum: 0 }
         cart_version: { type: integer, minimum: 1 }
         customer_note: { type: [string, 'null'], maxLength: 500 }
+        shop:
+          type: [string, 'null']
+          minLength: 3
+          maxLength: 40
+          pattern: '^[A-Za-z0-9][A-Za-z0-9-]{1,38}[A-Za-z0-9]$'
+          description: The slug of the store whose own cart is ordered; null or left out, the marketplace's cart.
     GuestPlaceOrderRequest:
       type: object
       description: |
@@ -14057,6 +14110,12 @@ components:
         expected_grand_total_minor: { type: integer, format: int64, minimum: 0 }
         cart_version: { type: integer, minimum: 1 }
         customer_note: { type: [string, 'null'], maxLength: 500 }
+        shop:
+          type: [string, 'null']
+          minLength: 3
+          maxLength: 40
+          pattern: '^[A-Za-z0-9][A-Za-z0-9-]{1,38}[A-Za-z0-9]$'
+          description: The slug of the store whose own cart is ordered; null or left out, the marketplace's cart.
     PlacedShopOrder:
       type: object
       additionalProperties: false

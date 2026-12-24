@@ -67,6 +67,10 @@ import { codLimits, settingIn, wholeNumberSetting } from '#modules/platform/sett
  *   if any, and the blind index of their phone (07 §5.3). No account check and no
  *   per-account COD count apply; every other step is the one below.
  *
+ * The cart is the one of the store `shopId` names, or the marketplace's without one (01
+ * FR-SHOP-016, store part S2), and the order keeps which it was (`orders.purchase_channel`): the
+ * request has no member for it, and the store's marketplace switch never changes it.
+ *
  * The controller has checked the kill switch, charged the limits (the user's
  * `place_order`; a guest's cart admission, `place_order_guest` and `guest_orders`),
  * refused unknown members and validated the body. This action:
@@ -142,6 +146,8 @@ import { codLimits, settingIn, wholeNumberSetting } from '#modules/platform/sett
  */
 // What both callers say about the order.
 type Placement = {
+  // The store whose own cart is ordered, or null for the marketplace's.
+  shopId: string | null
   paymentMethod: QuotePaymentMethod
   expectedGrandTotalMinor: number
   cartVersion: number
@@ -290,7 +296,7 @@ async function prepare(command: PlaceOrderCommand): Promise<Prepared> {
   if (command.kind === 'user') {
     const refusal = accountRefusal(command.account)
     const address = refusal ? null : await ownAddressSnapshot(command.userId, command.addressId)
-    const owner: CartOwner = { kind: 'user', userId: command.userId }
+    const owner: CartOwner = { kind: 'user', userId: command.userId, shopId: command.shopId }
     const saved = address ? await ownAddressDelivery(command.userId, command.addressId) : null
     return {
       owner,
@@ -311,7 +317,11 @@ async function prepare(command: PlaceOrderCommand): Promise<Prepared> {
     }
   }
   await checkAddressPlace(command.place, { fieldPrefix: 'address.' })
-  const owner: CartOwner = { kind: 'guest', tokenHash: command.tokenHash }
+  const owner: CartOwner = {
+    kind: 'guest',
+    tokenHash: command.tokenHash,
+    shopId: command.shopId,
+  }
   const address = await guestAddressSnapshot(command.contact, command.place)
   return {
     owner,
@@ -434,6 +444,7 @@ export async function placeOrder<T>(
         trx,
         {
           customerUserId,
+          purchaseChannel: command.shopId === null ? 'marketplace' : 'storefront',
           paymentMethod: command.paymentMethod,
           itemsSubtotalMinor: priced.itemsSubtotalMinor,
           shippingTotalMinor: priced.shippingTotalMinor,
@@ -533,6 +544,7 @@ export async function placeOrder<T>(
           command.kind === 'user'
             ? {
                 kind: 'user',
+                shopId: command.shopId,
                 userId: command.userId,
                 account: {
                   status: command.account.status,
@@ -542,6 +554,7 @@ export async function placeOrder<T>(
               }
             : {
                 kind: 'guest',
+                shopId: command.shopId,
                 tokenHash: command.tokenHash,
                 place: command.place,
                 recipientPhoneE164: command.contact.phoneE164,
