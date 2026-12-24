@@ -88,7 +88,7 @@ const statusList = (statuses: readonly ShipmentStatus[]) =>
   statuses.map((status) => `'${status}'`).join(', ')
 
 // Fixed text on the shop order `so` and its parcel `s`.
-const STEP_SQL = Object.fromEntries(
+export const STEP_SQL = Object.fromEntries(
   DELIVERY_STEPS.map((step) => {
     const at = `s.status IN (${statusList(deliveryStatusesAt(step))})`
     return [
@@ -100,7 +100,7 @@ const STEP_SQL = Object.fromEntries(
 
 const TO_DO_SQL = `so.status = 'accepted' AND s.status IN (${statusList(PARCEL_STEPS.flatMap(deliveryStatusesAt))})`
 
-const LIVE_PARCEL_JOIN = `JOIN shipments AS s ON s.shop_order_id = so.id AND s.status <> 'cancelled'`
+export const LIVE_PARCEL_JOIN = `JOIN shipments AS s ON s.shop_order_id = so.id AND s.status <> 'cancelled'`
 
 // A corrected tracking number is marked as one, whatever its note says (04a §11.6).
 const LAST_EVENT_JOIN = `LEFT JOIN LATERAL (SELECT e.event, e.actor_type, e.occurred_at

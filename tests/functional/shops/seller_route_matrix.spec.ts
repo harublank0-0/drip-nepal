@@ -74,6 +74,7 @@ const ASKS: Record<string, Asks | 'by the upload'> = {
   'bookCourierShipment': ['shop.orders.process', 'orders_process'],
   'cancelCourierBooking': ['shop.orders.process', 'orders_process'],
   'recordCourierCancellation': ['shop.orders.process', 'orders_process'],
+  'exportShopSales': ['shop.finance.view', 'orders_view'],
   'listShopConversations': ['shop.messages.reply', 'messages_view'],
   'listShopConversationMessages': ['shop.messages.reply', 'messages_view'],
   'sendShopMessage': ['shop.messages.reply', 'messages_reply'],
@@ -106,6 +107,7 @@ const ASKS: Record<string, Asks | 'by the upload'> = {
   'seller.orders': ['shop.orders.view', 'orders_view'],
   'seller.order': ['shop.orders.view', 'orders_view'],
   'seller.delivery': ['shop.orders.view', 'orders_view'],
+  'seller.reports': ['shop.finance.view', 'orders_view'],
   'seller.messages': ['shop.messages.reply', 'messages_view'],
   'seller.messages.conversation': ['shop.messages.reply', 'messages_view'],
 }
@@ -180,7 +182,6 @@ test.group('T-SEC-030 the seller permission matrix', (group) => {
       // Not built yet, and the contact's field-level one (docs/07 §4.5).
       'shop.staff.manage',
       'shop.payout_account.manage',
-      'shop.finance.view',
       'shop.customer_contact.view',
     ])
   })

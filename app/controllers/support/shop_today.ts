@@ -19,7 +19,9 @@ import {
   SALES_PERIOD_MAX_DAYS,
   SALES_PERIODS,
   salesPeriod,
+  type DaySpan,
   type SalesPeriod,
+  type SalesPeriodKey,
 } from '#shared/ui/sales_period'
 import { imageSources } from '#shared/ui/image_sources'
 import { money } from '#transformers/catalog/storefront_transformer'
@@ -34,8 +36,16 @@ import { dateFilter, invalidParameter, oneOf } from '#controllers/support/cursor
  */
 export type ShopTodayQuery = { period: SalesPeriod; channel: SalesChannel | undefined }
 
-export function shopTodayQuery(ctx: HttpContext, now: Date): ShopTodayQuery {
-  const key = oneOf(ctx, 'period', SALES_PERIODS) ?? 'today'
+export const shopTodayQuery = (ctx: HttpContext, now: Date) =>
+  shopPeriodQuery(ctx, now, { period: 'today', maxDays: SALES_PERIOD_MAX_DAYS })
+
+// The period and channel of an address, for the reports too (part V6a), whose default is another.
+export function shopPeriodQuery(
+  ctx: HttpContext,
+  now: Date,
+  defaults: { period: Exclude<SalesPeriodKey, 'custom'>; maxDays: number }
+): ShopTodayQuery {
+  const key = oneOf(ctx, 'period', SALES_PERIODS) ?? defaults.period
   const from = dateFilter(ctx, 'from')
   const to = dateFilter(ctx, 'to')
   const channel = oneOf(ctx, 'channel', SALES_CHANNELS)
@@ -47,13 +57,18 @@ export function shopTodayQuery(ctx: HttpContext, now: Date): ShopTodayQuery {
   if (from === undefined || to === undefined) {
     throw invalidParameter('period', 'Send from and to with period=custom.')
   }
+  return { period: chosenPeriod({ from, to }, now, defaults.maxDays), channel }
+}
+
+// The period of two dates of the member's own.
+export function chosenPeriod({ from, to }: DaySpan, now: Date, maxDays: number): SalesPeriod {
   // All are `YYYY-MM-DD`, so the text order is the date order.
   if (to < from) throw invalidParameter('to', 'Send a to date on or after the from date.')
   if (to > kathmanduDayOf(now)) throw invalidParameter('to', 'Send a to date that is not to come.')
-  if (daysBetween(from, to) > SALES_PERIOD_MAX_DAYS) {
-    throw invalidParameter('from', `Send at most ${SALES_PERIOD_MAX_DAYS} days.`)
+  if (daysBetween(from, to) > maxDays) {
+    throw invalidParameter('from', `Send at most ${maxDays} days.`)
   }
-  return { period: salesPeriod('custom', now, { from, to }), channel }
+  return salesPeriod('custom', now, { from, to })
 }
 
 const RECENT_ORDERS = 6
@@ -80,26 +95,13 @@ const BEST_SELLERS = 5
  */
 export function shopToday(ctx: HttpContext, query: ShopTodayQuery, now: Date) {
   const { shop } = ctx
-  const { period, channel } = query
   const open = shopGateAllows(shop, 'orders_view')
   const mayOrders = open && shopMay(shop.actor, 'shop.orders.view')
   const mayFinance = open && shopMay(shop.actor, 'shop.finance.view')
   const mayStock =
     shopGateAllows(shop, 'products_view') && shopMay(shop.actor, 'shop.products.view')
   return {
-    day: {
-      key: period.key,
-      ...period.span,
-      by: period.by,
-      running: period.running,
-      previous: {
-        ...period.previous.span,
-        through_same_time: period.previous.throughSameTime,
-      },
-      channel: channel ?? null,
-      today: kathmanduDayOf(now),
-      read_at: now.toISOString(),
-    },
+    day: dayJson(query, now),
     ...(mayFinance
       ? { sales: () => salesOf(shop.id, query), cash: () => cashOf(shop.id, query) }
       : {}),
@@ -108,6 +110,21 @@ export function shopToday(ctx: HttpContext, query: ShopTodayQuery, now: Date) {
     ...(mayOrders ? { recent_orders: () => recentOf(ctx, now) } : {}),
   }
 }
+
+// The period and channel in force, as both pages of figures say them.
+export const dayJson = ({ period, channel }: ShopTodayQuery, now: Date) => ({
+  key: period.key,
+  ...period.span,
+  by: period.by,
+  running: period.running,
+  previous: {
+    ...period.previous.span,
+    through_same_time: period.previous.throughSameTime,
+  },
+  channel: channel ?? null,
+  today: kathmanduDayOf(now),
+  read_at: now.toISOString(),
+})
 
 async function salesOf(shopId: string, { period, channel }: ShopTodayQuery) {
   const [now, before] = await Promise.all([
@@ -211,7 +228,7 @@ async function recentOf(ctx: HttpContext, now: Date) {
   return items.map((item) => shopOrderListItemJson(item, { logger: ctx.logger }))
 }
 
-const totalsJson = ({ orders, units, netSalesMinor, averageOrderMinor }: SalesTotals) => ({
+export const totalsJson = ({ orders, units, netSalesMinor, averageOrderMinor }: SalesTotals) => ({
   orders,
   units,
   net_sales: money(netSalesMinor, 'NPR'),

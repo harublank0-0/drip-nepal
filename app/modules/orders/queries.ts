@@ -81,6 +81,7 @@ export {
 // What a shop sold: the one calculation of the dashboard, the reports and their CSV (vendor
 // workspace part V1).
 export {
+  averageOrder,
   bestSellers,
   SALES_CHANNELS,
   shopSales,
@@ -91,6 +92,18 @@ export {
   type SizeSales,
   type SalesTotals,
 } from '#modules/orders/internal/shop_sales'
+
+// What the reports say beside the sales by day, and the lines of their CSV (part V6a).
+export {
+  deliveryOutcomes,
+  orderOutcomes,
+  saleLines,
+  sizeSales,
+  type DeliveryOutcomes,
+  type OrderOutcomes,
+  type ReportSizeSales,
+  type SaleLine,
+} from '#modules/orders/internal/shop_report'
 
 // The work that waits for a shop, each kind counted as the orders list filters it (part V2).
 export { shopWork, type ShopWork, type ShopWorkKind } from '#modules/orders/internal/shop_work'

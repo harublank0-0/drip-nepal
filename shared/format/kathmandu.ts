@@ -13,6 +13,10 @@ export const kathmanduDayOf = (at: Date) =>
 export const kathmanduHourOf = (at: Date) =>
   new Date(at.getTime() + KATHMANDU_OFFSET_MS).getUTCHours()
 
+// The time of a moment on Nepal's clock, `13:05`.
+export const kathmanduClockOf = (at: Date) =>
+  new Date(at.getTime() + KATHMANDU_OFFSET_MS).toISOString().slice(11, 16)
+
 /*
  * The instant a Kathmandu calendar day starts, `days` days after `day`: a range of days is the
  * half-open UTC range from the start of its first to the start of the day after its last.

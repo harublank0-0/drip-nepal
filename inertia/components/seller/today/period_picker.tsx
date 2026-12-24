@@ -28,7 +28,7 @@ import {
 
 /*
  * The one date control of the seller's figures (docs/08 §2.5 root row): the named periods, then two
- * dates of the member's own, each at most `SALES_PERIOD_MAX_DAYS` long and none to come. The page
+ * dates of the member's own, at most `maxDays` with both of them and none to come. The page
  * makes the visit; its address holds the choice, so it can be bookmarked and gone back to.
  */
 export type PeriodChoice = { key: SalesPeriodKey; from?: string; to?: string }
@@ -37,9 +37,11 @@ const NAMED = SALES_PERIODS.filter((key) => key !== 'custom')
 
 export function PeriodPicker({
   day,
+  maxDays = SALES_PERIOD_MAX_DAYS,
   onChange,
 }: {
   day: Day
+  maxDays?: number
   onChange: (choice: PeriodChoice) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -83,7 +85,7 @@ export function PeriodPicker({
           <p className="mb-3 text-sm font-medium">{t('seller.today.period_custom')}</p>
           <DateRangeForm
             range={{ from: day.from, to: day.to }}
-            limits={{ last: day.today, maxDays: SALES_PERIOD_MAX_DAYS }}
+            limits={{ last: day.today, maxDays }}
             onApply={({ from, to }) => {
               if (from !== null && to !== null) choose({ key: 'custom', from, to })
             }}

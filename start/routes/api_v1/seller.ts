@@ -12,6 +12,8 @@ const MediaUploadsController = () =>
   import('#controllers/api/v1/seller/media/media_uploads_controller')
 const ShopOrdersController = () =>
   import('#controllers/api/v1/seller/orders/shop_orders_controller')
+const ShopReportsController = () =>
+  import('#controllers/api/v1/seller/orders/shop_reports_controller')
 const ShopConversationsController = () =>
   import('#controllers/api/v1/seller/messaging/shop_conversations_controller')
 const ShopChatPhotosController = () =>
@@ -112,6 +114,9 @@ router
       .where('mediaAssetId', router.matchers.uuid())
     router.get('/orders', [ShopOrdersController, 'listShopOrders']).as('listShopOrders')
     router.get('/parcels', [ShopOrdersController, 'listShopParcels']).as('listShopParcels')
+    router
+      .get('/reports/sales.csv', [ShopReportsController, 'exportShopSales'])
+      .as('exportShopSales')
     router
       .get('/orders/:shopOrderNumber', [ShopOrdersController, 'getShopOrder'])
       .as('getShopOrder')

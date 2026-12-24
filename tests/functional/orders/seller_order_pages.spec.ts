@@ -438,6 +438,7 @@ test.group('T-ORD-016 the seller order pages', (group) => {
       'seller.delivery',
       'seller.products',
       'seller.inventory',
+      'seller.reports',
       'seller.messages',
       'seller.shipping',
       'seller.settings',

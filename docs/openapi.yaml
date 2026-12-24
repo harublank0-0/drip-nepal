@@ -5666,6 +5666,67 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
 
+  /api/v1/seller/shops/{shopSlug}/reports/sales.csv:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+    get:
+      operationId: exportShopSales
+      tags: [Seller]
+      summary: The lines behind the shop's net sales, as a CSV file (proposed)
+      description: |
+        Actor: `shop.finance.view`. Status gate: as `listShopOrders`. Scope: the shop orders of
+        `{shopSlug}` that count as a sale (`sold` of `listShopOrders`), placed on the days asked
+        for by Nepal's calendar; another shop's slug is the 404 of an unknown one. The file has a
+        line for each line of those orders, the oldest order first, and its `net_sales_npr` add up
+        to the net sales of the page `/seller/{shopSlug}/reports` for the same days and channel. A
+        line whose every unit was rejected, cancelled or returned is there with 0. Columns:
+        `order_number`, `placed_on` and `placed_at` (Nepal time), `channel` (`storefront`,
+        `marketplace` or `unknown`), `product`, `size` and `sku` as ordered, `unit_price_npr`,
+        `units_ordered`, `units_gone`, `units_sold`, `discount_npr` (of the line as ordered) and
+        `net_sales_npr` (of the units sold); amounts are rupees with two decimals. It holds nothing of the customer (07 §5.2). The text is UTF-8
+        with a byte order mark and CR LF line ends, and a text a spreadsheet would take for a
+        formula starts with an apostrophe. The parameter list is closed, as on `listShopOrders`. A
+        period with more than 50,000 lines is 400 `INVALID_QUERY_PARAMETER` on `from`, never a file
+        cut short. No side effects. Charged to `api_user` (06 §9.1). T-ORD-123, T-SEC-030,
+        T-SEC-001. Release R1·M7, built in the vendor workspace's part V6a.
+      x-release: R1·M7
+      x-permission: shop.finance.view
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: The first day, of Nepal's calendar.
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          description: The last day, on or after `from`, not to come, and at most 366 days with both.
+          schema: { type: string, format: date }
+        - name: channel
+          in: query
+          required: false
+          description: Only the orders bought through this channel; `unknown` before it was recorded.
+          schema: { type: string, enum: [storefront, marketplace, unknown] }
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The file; only its first line when nothing was sold.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Content-Disposition:
+              description: '`attachment`, with the name `{shopSlug}-sales-{from}-to-{to}.csv`.'
+              schema: { type: string }
+          content:
+            text/csv:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
   /api/v1/seller/shops/{shopSlug}/orders/{shopOrderNumber}:
     parameters:
       - $ref: '#/components/parameters/ShopSlug'
@@ -18539,3 +18600,5 @@ components:
 #     `setLowStockThreshold` (proposed) is new, with `LowStockThreshold`,
 #     `LowStockThresholdResponse` and `InventoryListMeta`; an item of `listInventory` gains
 #     `primary_image_keys`, and its variants `price` and `sold_last_30_days`.
+# 126. The sales file (2026-12-24, workspace part V6a; 06 note 153): `exportShopSales` (proposed) is new.
+#     It answers `text/csv`, the one operation that does.
