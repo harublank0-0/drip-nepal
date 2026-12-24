@@ -53,6 +53,12 @@ overrides:
   # In production dependencies, installed but not run in production. fast-copy through
   # pino-pretty (production logs are JSON, config/logger.ts): GHSA-jggr-w7fw-pc2j (medium).
   'fast-copy@<4.1.0': ^4.1.0
+  #
+  # Not installed: axios, GHSA-26pv-57r2-4g6r (medium). It is an optional peer of
+  # @inertiajs/core (^1.15.2) and laravel-precognition (^1.4.0), used only by a site that picks
+  # it as its HTTP client, which this one does not. Nothing installs it since 2026-12-24; if
+  # something asks for it again, it starts at the patched release.
+  'axios@<1.22.0': ^1.22.0
   # minimatch: GHSA-g3hv-75wg-m249 (medium, before 11.0.1: the lint tools' 10.x above) and
   # GHSA-3924-r96c-gp9w (11.0.6 to 11.0.9, through ts-morph at build time).
   'minimatch@>=7.0.0 <11.0.10': ^11.0.10

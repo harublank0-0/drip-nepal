@@ -39,7 +39,7 @@ info:
     `application/problem+json` (`Problem`, 06 §5; ADR-0018).
 
     **Authentication (06 §4).** Session cookie `dripnepal_session` (ADR-0005). Unsafe methods
-    also need the `X-XSRF-TOKEN` header, which Tuyau and Inertia's axios copy from the
+    also need the `X-XSRF-TOKEN` header, which Tuyau and Inertia's HTTP client copy from the
     `XSRF-TOKEN` cookie. Public operations declare `security: []`. Admin operations also need
     an active `platform_staff` row and MFA verified within 12 hours (06 §4.3); a guest gets 401
     `UNAUTHENTICATED` and a signed-in caller without an active `platform_staff` row gets 404
@@ -10717,7 +10717,7 @@ components:
       name: X-XSRF-TOKEN
       description: |
         Shield CSRF token for `POST`, `PUT`, `PATCH` and `DELETE`, copied from the encrypted
-        `XSRF-TOKEN` cookie (`enableXsrfCookie: true`) by Tuyau and Inertia's axios (06 §4.1).
+        `XSRF-TOKEN` cookie (`enableXsrfCookie: true`) by Tuyau and Inertia's HTTP client (06 §4.1).
         A failure is problem+json (07 §3.3): 401 `UNAUTHENTICATED` when the session holds no
         `auth_web` and the route runs the `auth` middleware (an expired or revoked session);
         otherwise 403 `FORBIDDEN` ("reload once"), on a route a guest may call or with a
