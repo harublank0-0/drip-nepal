@@ -82,6 +82,11 @@ import { SHOP_REVIEW_DECISIONS } from '#modules/shops/domain/shop_review_decisio
 import { SHOP_STATUSES } from '#modules/shops/domain/shop_status'
 import { SLUG_REDIRECT_ENTITY_TYPES } from '#modules/shops/domain/slug_redirect_entity_type'
 import { SUSPENSION_MODES } from '#modules/shops/domain/suspension_mode'
+import {
+  ORDER_COMMENT_AUDIENCES,
+  ORDER_COMMENT_AUTHORS,
+  ORDER_COMMENT_POSTING_STATES,
+} from '#shared/orders/order_comment'
 
 /*
  * T-ARCH-011 (docs/04 §2.4, §2.6; ADR-0011): the CHECK value lists equal the
@@ -184,6 +189,9 @@ const VOCABULARIES: Record<string, Vocabulary> = {
   'shipment_booking_attempts.kind': exact(BOOKING_ATTEMPT_KINDS),
   'shipment_booking_attempts.outcome': exact(BOOKING_ATTEMPT_OUTCOMES),
   'shipments.cancel_requested_by': exact(SHIPMENT_CANCEL_REQUESTERS),
+  'shop_order_comments.audience': exact(ORDER_COMMENT_AUDIENCES),
+  'shop_order_comments.author_type': exact(ORDER_COMMENT_AUTHORS),
+  'shop_order_comments.posting_state': exact(ORDER_COMMENT_POSTING_STATES),
   'shipments.currency': exact(CURRENCIES),
   'shipments.status': exact(SHIPMENT_STATUSES),
   'shop_addresses.purpose': exact(SHOP_ADDRESS_PURPOSES),

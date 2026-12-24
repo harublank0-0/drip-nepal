@@ -269,6 +269,10 @@
       "module": "shops",
       "model": "app/models/shop_membership.ts"
     },
+    "shop_order_comments": {
+      "module": "orders",
+      "model": null
+    },
     "shop_orders": {
       "module": "orders",
       "model": "app/models/shop_order.ts"

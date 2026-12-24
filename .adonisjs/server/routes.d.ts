@@ -90,6 +90,8 @@ export type ScannedRoutes = {
     'acceptShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'rejectShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'recordPhoneConfirmation': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
+    'listShopOrderComments': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
+    'addShopOrderComment': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'recordFulfillmentEvent': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'recordCodCollection': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'listShopConversations': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
@@ -250,6 +252,7 @@ export type ScannedRoutes = {
     'listShopOrders': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'listShopParcels': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'getShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
+    'listShopOrderComments': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'listShopConversations': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'listShopConversationMessages': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
     'getShopChatPhoto': { paramsTuple: [ParamValue,ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue,'photoId': ParamValue} }
@@ -372,6 +375,7 @@ export type ScannedRoutes = {
     'listShopOrders': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'listShopParcels': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'getShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
+    'listShopOrderComments': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'listShopConversations': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'listShopConversationMessages': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
     'getShopChatPhoto': { paramsTuple: [ParamValue,ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue,'photoId': ParamValue} }
@@ -510,6 +514,7 @@ export type ScannedRoutes = {
     'acceptShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'rejectShopOrder': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'recordPhoneConfirmation': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
+    'addShopOrderComment': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'recordFulfillmentEvent': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'recordCodCollection': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'shopOrderNumber': ParamValue} }
     'sendShopMessage': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }

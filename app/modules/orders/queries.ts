@@ -102,6 +102,14 @@ export {
   type ShopParcelFilters,
   type ShopParcelSort,
 } from '#modules/orders/internal/shop_parcels'
+
+// The comments on a shop order, the team's and those the courier reads (part V4b).
+export {
+  commentedShopOrder,
+  shopOrderComments,
+  type CommentedShopOrder,
+  type ShopOrderComment,
+} from '#modules/orders/internal/order_comments'
 export type { ShopOrderSearch } from '#modules/orders/internal/order_search'
 export type { RecipientMaskSource } from '#modules/orders/internal/recipient_mask'
 

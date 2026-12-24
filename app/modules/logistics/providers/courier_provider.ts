@@ -1,3 +1,4 @@
+import { InvariantViolation } from '#exceptions/programming_errors'
 import type { CourierCapabilities } from '#modules/logistics/domain/courier_capability'
 import type { LogisticsEnvironment } from '#modules/logistics/domain/logistics_environment'
 
@@ -142,6 +143,8 @@ export interface CourierBranch {
 export type CourierCallback =
   | { kind: 'test' }
   | { kind: 'ignored'; reason: string }
+  // A comment was added to the parcel: which one and what it says is read from the courier.
+  | { kind: 'comment'; externalShipmentId: string }
   | { kind: 'invalid' }
   | {
       kind: 'events'
@@ -153,6 +156,45 @@ export type CourierCancellationOutcome =
   | { outcome: 'succeeded' }
   | { outcome: 'refused'; error: CourierError }
   | { outcome: 'unknown'; error: CourierError }
+
+/*
+ * A comment on a parcel in the courier's own list. `byShop` tells a comment of the shop's
+ * account, written here or in the courier's portal, from one of the courier's staff, whose name
+ * is not kept (docs/07 §5.1 minimisation).
+ */
+export interface CourierComment {
+  externalId: string
+  byShop: boolean
+  body: string
+  writtenAt: Date
+}
+
+// The newest comments of a parcel that are read; no parcel is known to have near as many.
+export const COURIER_COMMENTS_MAX = 500
+
+// One of the account's newest comments, on whichever parcel: only what says that there is news.
+export interface CourierCommentNews {
+  externalId: string
+  externalShipmentId: string
+}
+
+/*
+ * The words of a comment meant for the courier. An adapter takes nothing else, and only
+ * `forCourier` makes one, from a row that says it is for the courier, so a note for the shop's
+ * team cannot be handed to one, whoever calls (docs/07 §5.2, T-FUL-117).
+ */
+declare const FOR_COURIER: unique symbol
+export type CourierBoundComment = { readonly body: string; readonly [FOR_COURIER]: true }
+
+export function forCourier(comment: { audience: string; body: string }): CourierBoundComment {
+  if (comment.audience !== 'courier') {
+    throw new InvariantViolation('a comment that is not for the courier was about to be sent to it')
+  }
+  return { body: comment.body } as CourierBoundComment
+}
+
+// How posting a comment ended: as asking for a cancellation, `unknown` may have reached the courier.
+export type CourierCommentOutcome = CourierCancellationOutcome
 
 export interface CourierProvider {
   readonly code: string
@@ -169,6 +211,22 @@ export interface CourierProvider {
     externalShipmentId: string,
     since: Date
   ): Promise<CourierCancellationOutcome>
+  // The comments on one parcel, oldest first, its newest `COURIER_COMMENTS_MAX`.
+  listComments(
+    account: CourierAccount,
+    externalShipmentId: string
+  ): Promise<CourierResult<CourierComment[]>>
+  // The newest comments of the whole account, as many as the courier gives.
+  listNewestComments(account: CourierAccount): Promise<CourierResult<CourierCommentNews[]>>
+  /*
+   * Adds a comment that the courier's staff read. Posting twice writes twice, so the caller
+   * reads the list before it tries again.
+   */
+  postComment(
+    account: CourierAccount,
+    externalShipmentId: string,
+    comment: CourierBoundComment
+  ): Promise<CourierCommentOutcome>
   getParcel(
     account: CourierAccount,
     externalShipmentId: string

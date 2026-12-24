@@ -10,6 +10,9 @@
  * - `orders.process_courier_event`: reads a parcel's history and replays it;
  *   sent by the callback receiver, the poll, a staff refresh or resolution,
  *   and the lost-event sweeper. `courier_event_id` is the trigger row, if any.
+ * - `orders.sync_courier_comments`: reads the courier's comments on a parcel and posts the
+ *   shop's that wait, keyed by the parcel; sent by `addShopOrderComment`, the callback receiver
+ *   and `orders.poll_courier_comments`, which is scheduled (05 §6.3; vendor workspace part V4b).
  * - `orders.poll_courier_statuses`, `orders.sweep_courier_bookings`,
  *   `orders.sweep_courier_events`: scheduled.
  * - `orders.auto_complete`: scheduled hourly; completes the shop orders whose return
@@ -26,6 +29,8 @@ declare module '#modules/platform/jobs' {
       shop_id: string
       courier_event_id: string | null
     }
+    'orders.sync_courier_comments': { shipment_id: string; shop_id: string }
+    'orders.poll_courier_comments': Record<string, never>
     'orders.poll_courier_statuses': Record<string, never>
     'orders.sweep_courier_bookings': Record<string, never>
     'orders.sweep_courier_events': Record<string, never>

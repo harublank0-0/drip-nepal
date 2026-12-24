@@ -56,6 +56,8 @@ export const ORDER_LIMITS = {
   rejectionNote: 500,
   fulfillmentNote: 500,
   codNote: 500,
+  // A comment on an order (`addShopOrderComment`). NCM gives no limit for one [Verify-external VX-16].
+  comment: 500,
 } as const
 
 // The courier account operations of docs/06 §13.8 (`createShopCourierAccount`,
