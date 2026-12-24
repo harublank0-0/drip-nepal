@@ -35,9 +35,9 @@ import {
 const LIST_SHOP_PRODUCT_PARAMETERS = ['status', 'q', 'sort'] as const
 
 // The bound of `q` on seller lists (docs/06 §6.3).
-const SEARCH_MAX = 100
+export const SHOP_PRODUCT_SEARCH_MAX = 100
 
-const SORT_KEY: Record<ShopProductSort, SortKeyKind> = {
+export const SHOP_PRODUCT_SORT_KEY: Record<ShopProductSort, SortKeyKind> = {
   updated_desc: 'timestamp',
   updated_asc: 'timestamp',
   title_asc: 'text',
@@ -53,11 +53,11 @@ export type ShopProductListQuery = {
 
 export function shopProductListQuery(ctx: HttpContext): ShopProductListQuery {
   const status = oneOf(ctx, 'status', LIST_PRODUCT_STATUSES)
-  const q = textFilter(ctx, 'q', SEARCH_MAX)
+  const q = textFilter(ctx, 'q', SHOP_PRODUCT_SEARCH_MAX)
   const sort = oneOf(ctx, 'sort', SHOP_PRODUCT_SORTS) ?? 'updated_desc'
   const list = tableRequest(ctx, {
     sort,
-    keyKind: SORT_KEY[sort],
+    keyKind: SHOP_PRODUCT_SORT_KEY[sort],
     parameters: LIST_SHOP_PRODUCT_PARAMETERS,
     filters: { status, q },
   })

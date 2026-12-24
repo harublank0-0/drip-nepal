@@ -3698,17 +3698,24 @@ paths:
       description: |
         Actor: `shop.products.view`; shop status gate of 07 §4.4: `active`, or `suspended` in
         either mode. Scope: the shop of `{shopSlug}`. One item per product, with the product
-        list's filters, order and cursor (06 §6.3, as `listShopProducts`): `status` (default:
-        every product but the archived ones), `q` (a title or SKU prefix, case-insensitive, 1 to
-        100 characters), newest change first by `(updated_at, id)` on `products_seller_list_idx`.
+        list's filters, sorts and cursors (06 §6.2, §6.3, as `listShopProducts`): `status`
+        (default: every product but the archived ones), `q` (a title or SKU prefix,
+        case-insensitive, 1 to 100 characters), and `updated_desc` (default), `updated_asc`,
+        `title_asc` or `title_desc`; the change is the product's own, not its stock's.
+        `out_of_stock=true` keeps the products with an active variant that has no unit to sell
+        (`on_hand` equal to `reserved`), each with all its variants. `limit` and `total` count
+        products, and `meta.status_counts` counts every status under the same search and
+        `out_of_stock`.
         Each item carries all the product's active variants (04a §8.1), in the editor's order,
         then its archived variants that still hold stock (`on_hand` or `reserved` above 0; R1-S
         part 2f-iv-b), each with its `status`: SKU, label, `on_hand`, `reserved`, `available`
         (`on_hand - reserved`), the stock row's `version` and the latest movement, or `null` for a
         variant never changed (02 J-11 step 1). `low_stock` is R2 (FR-INV-004), so in R1 it is an
         unknown parameter. The parameter list is closed: an unknown parameter, a value outside
-        `status`, a `q` out of range or a foreign cursor is 400 `INVALID_QUERY_PARAMETER`. No side
-        effects. T-INV-009, T-SEC-001, T-SEC-030, T-SEC-031. Release R1·M3 (R1-S part 2c).
+        these, a `q` out of range or a cursor made for another sort or other filters is 400
+        `INVALID_QUERY_PARAMETER`. No side effects. T-INV-009, T-INV-010, T-SEC-001, T-SEC-030,
+        T-SEC-031. Release R1·M3 (R1-S part 2c); `out_of_stock`, the sorts, the page before and
+        the counts since the seller's data table (2026-12-24).
       x-release: R1·M3
       x-permission: shop.products.view
       parameters:
@@ -3724,6 +3731,18 @@ paths:
             is 400 `INVALID_QUERY_PARAMETER`, as on `listProducts` (built 2026-12-06, 06 note
             99).
           schema: { type: string, minLength: 1, maxLength: 100 }
+        - name: out_of_stock
+          in: query
+          required: false
+          description: |
+            Only the products with a sold-out active variant. It takes only `true`; without it the
+            list shows every product.
+          schema: { type: boolean, enum: [true] }
+        - name: sort
+          in: query
+          required: false
+          description: Default `updated_desc` (06 §6.3).
+          schema: { type: string, enum: [updated_desc, updated_asc, title_asc, title_desc] }
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/RequestId'
@@ -3787,7 +3806,21 @@ paths:
                               on_hand_delta: 2
                               reserved_delta: 0
                               created_at: '2026-11-24T06:05:00.000Z'
-                    meta: { limit: 25, next_cursor: null }
+                    meta:
+                      limit: 25
+                      next_cursor: null
+                      prev_cursor: null
+                      total: 1
+                      total_is_capped: false
+                      status_counts:
+                        all: { count: 1, is_capped: false }
+                        draft: { count: 1, is_capped: false }
+                        pending_review: { count: 0, is_capped: false }
+                        published: { count: 0, is_capped: false }
+                        unpublished: { count: 0, is_capped: false }
+                        rejected: { count: 0, is_capped: false }
+                        archived: { count: 0, is_capped: false }
+                        blocked: { count: 0, is_capped: false }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -13074,9 +13107,10 @@ components:
     SellerProductListMeta:
       type: object
       description: |
-        `meta` of `listShopProducts`, as a list a seller's table shows (06 §6.2): `status_counts`
-        counts every status under the same search, whatever `status` is sent, and `all` leaves the
-        archived products out, as the list without a `status` does.
+        `meta` of `listShopProducts` and `listInventory`, as a list a seller's table shows (06
+        §6.2): `status_counts` counts every status under the same search (and `out_of_stock`),
+        whatever `status` is sent, and `all` leaves the archived products out, as the list without
+        a `status` does.
       additionalProperties: false
       required: [limit, next_cursor, prev_cursor, total, total_is_capped, status_counts]
       properties:
@@ -13331,7 +13365,7 @@ components:
         data:
           type: array
           items: { $ref: '#/components/schemas/InventoryListItem' }
-        meta: { $ref: '#/components/schemas/CursorMeta' }
+        meta: { $ref: '#/components/schemas/SellerProductListMeta' }
 
     # ---------- quoteCheckout, placeOrder ----------
     # ---------- Cart (06 §13.4; R1-S part 4a) ----------
@@ -17289,3 +17323,5 @@ components:
 # 113. The products table (2026-12-24; 06 note 138): `listShopProducts` takes `sort`, its `meta` is
 #     `SellerProductListMeta`, and a row gains `price_min`, `price_max`, `available` and
 #     `primary_image_keys`. All are new members.
+# 114. The stock table (2026-12-24; 06 note 139): `listInventory` takes `out_of_stock` and `sort`, and
+#     its `meta` is `SellerProductListMeta`. All are new members.

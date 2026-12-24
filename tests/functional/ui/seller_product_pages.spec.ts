@@ -225,17 +225,20 @@ test.group('T-UI-042 the seller product list', (group) => {
   })
 
   test('T-UI-093 an empty list says whether the shop has archived products', async ({ assert }) => {
-    // The products page works it out from its tabs' numbers (`onlyArchived`, T-UI-096); the stock page is told.
+    const numbersOf = (list: unknown) => {
+      const { all, archived } = (
+        list as { meta: { status_counts: Record<string, { count: number }> } }
+      ).meta.status_counts
+      return [all.count, archived.count]
+    }
+    // Both pages work it out from their tabs' numbers (`onlyArchived`, T-UI-096).
     const products = async (query = '') => {
       const props = await pageProps(w.owner, `${listPath(w.shop.slug)}${query}`)
-      const { status_counts: counts } = (
-        props.products as { meta: { status_counts: Record<string, { count: number }> } }
-      ).meta
-      return [counts.all.count, counts.archived.count]
+      return numbersOf(props.products)
     }
     const stock = async () => {
       const props = await pageProps(w.owner, stockPath)
-      return (props.inventory as { only_archived: boolean }).only_archived
+      return numbersOf(props.inventory)
     }
     const w = await world()
     const stockPath = `/seller/${w.shop.slug}/inventory`
@@ -244,11 +247,11 @@ test.group('T-UI-042 the seller product list', (group) => {
     const theirs = await createdId(other)
     await db.from('products').where('id', theirs).update({ status: 'archived' })
     assert.deepEqual(await products(), [0, 0])
-    assert.isFalse(await stock())
+    assert.deepEqual(await stock(), [0, 0])
     const id = await createdId(w)
     await db.from('products').where('id', id).update({ status: 'archived' })
     assert.deepEqual(await products(), [0, 1])
-    assert.isTrue(await stock())
+    assert.deepEqual(await stock(), [0, 1])
     // The numbers are the search's, so one that finds nothing says so on every tab.
     assert.deepEqual(await products('?q=nothing'), [0, 0])
     assert.deepEqual(await products('?status=draft'), [0, 1])
