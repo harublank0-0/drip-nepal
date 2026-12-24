@@ -25,7 +25,9 @@ import type { ShippingFeeSource } from '#modules/orders/domain/shipping_fee_sour
  *   (positions 1..N in cart order), with the fee, its source, the zone and the
  *   estimate as priced, and `acceptance_due_at = now() + <hours>`, computed in
  *   SQL so it equals `placed_at` plus the hours exactly (AC-J05-01). R1 has no
- *   discount and no tax (05 §3.4, A-16): each item says so.
+ *   discount and no tax (05 §3.4, A-16): each item says so. The shop order
+ *   keeps the shop's return terms and each item its product's warranty, so an
+ *   edit after the sale changes no order (01 REG-07).
  * - The events are `order.placed` (visible to the customer, on the order) and
  *   `shop_order.placed` for each shop order (visible to its shop), by the
  *   customer (a guest's have no user, R1-S part 4f-ii), each with
@@ -40,6 +42,8 @@ export type NewOrderItem = {
   brandName: string | null
   imageUrl: string | null
   categoryPath: string
+  // The product's warranty terms at placement.
+  warranty: string | null
   unitPriceMinor: number
   compareAtPriceMinor: number | null
   quantity: number
@@ -52,6 +56,8 @@ export type NewOrderItem = {
 export type NewShopOrder = {
   shopId: string
   shopName: string
+  // The shop's return terms at placement.
+  returnPolicy: string
   position: number
   itemsSubtotalMinor: number
   shippingFeeMinor: number
@@ -174,6 +180,7 @@ export async function createPlacedOrder(
         est_min_days_snapshot: shopOrder.estMinDays,
         est_max_days_snapshot: shopOrder.estMaxDays,
         shop_name_snapshot: shopOrder.shopName,
+        return_policy_snapshot: shopOrder.returnPolicy,
         acceptance_due_at: trx.raw('now() + make_interval(hours => ?)', [order.acceptanceHours]),
       }))
     )
@@ -207,6 +214,7 @@ export async function createPlacedOrder(
         brand_name_snapshot: item.brandName,
         image_url_snapshot: item.imageUrl,
         category_path_snapshot: item.categoryPath,
+        warranty_snapshot: item.warranty,
         unit_price_minor: item.unitPriceMinor,
         compare_at_price_minor_snapshot: item.compareAtPriceMinor,
         quantity: item.quantity,

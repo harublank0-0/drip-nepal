@@ -240,6 +240,10 @@ const BREAKS: Record<string, Record<string, Row[]>> = {
     shop_orders_rejection_reason_check: [
       { status: 'rejected', rejection_reason: 'because', rejected_at: NOW },
     ],
+    shop_orders_return_policy_snapshot_check: [
+      { return_policy_snapshot: '' },
+      { return_policy_snapshot: 'x'.repeat(5001) },
+    ],
     shop_orders_shipping_fee_source_check: [{ shipping_fee_source: 'guess' }],
     shop_orders_status_check: [{ status: 'paid' }],
     shop_orders_totals_check: [{ total_minor: 110001 }, { total_minor: 100000 }],
@@ -273,6 +277,10 @@ const BREAKS: Record<string, Record<string, Row[]>> = {
     order_items_total_check: [
       { line_total_minor: 99999 },
       { tax_inclusive: false, tax_minor: 100 },
+    ],
+    order_items_warranty_snapshot_check: [
+      { warranty_snapshot: '' },
+      { warranty_snapshot: 'x'.repeat(1001) },
     ],
   },
 }

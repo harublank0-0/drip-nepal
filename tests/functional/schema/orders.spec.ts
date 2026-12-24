@@ -6,9 +6,11 @@ import {
   insertGuestOrder,
   insertLocation,
   insertOrder,
+  insertOrderLine,
   insertShop,
   insertShopOrder,
   insertUser,
+  insertVariant,
   orderValues,
   phoneHash,
   refused,
@@ -479,5 +481,87 @@ test.group('T-ORD-110 guest orders', () => {
     // The account index and the foreign-key target are as before.
     assert.match(byName.orders_cod_open_idx, /USING btree \(customer_user_id\)/)
     assert.match(byName.orders_id_customer_user_id_key, /UNIQUE .*\(id, customer_user_id\)/)
+  })
+})
+
+/*
+ * T-ORD-115 (docs/04a §11.2, §11.3; 01 REG-07): the terms an order was placed
+ * under, `shop_orders.return_policy_snapshot` and `order_items.warranty_snapshot`:
+ * null for an order placed before the columns, else within the length of the
+ * text they copy, and written at insert only.
+ */
+test.group('T-ORD-115 the terms kept with an order', () => {
+  test('T-ORD-115 the terms may be missing, and are as long as the texts they copy at most', async ({
+    assert,
+  }) => {
+    const shopId = await insertShop()
+    const older = await insertShopOrder(shopId)
+    await insertOrderLine(older)
+    const row = await db.from('shop_orders').where('id', older.id).firstOrFail()
+    assert.isNull(row.return_policy_snapshot)
+
+    const longest = await insertShopOrder(shopId, { return_policy_snapshot: 'य'.repeat(5000) })
+    await insertOrderLine(longest, { warranty_snapshot: 'य'.repeat(1000) })
+
+    const order = await insertOrder()
+    for (const text of ['', 'x'.repeat(5001)]) {
+      await refused(
+        assert,
+        (trx) =>
+          trx.table('shop_orders').insert(
+            shopOrderValues(order.id, shopId, `${order.number}-1`, {
+              return_policy_snapshot: text,
+            })
+          ),
+        { code: '23514', constraint: 'shop_orders_return_policy_snapshot_check' },
+        `return terms of ${text.length} characters`
+      )
+    }
+    const line = await db.from('order_items').where('shop_order_id', longest.id).firstOrFail()
+    const copy = Object.fromEntries(Object.entries(line).filter(([name]) => name !== 'id'))
+    const { productId, variantId } = await insertVariant(shopId)
+    for (const text of ['', 'x'.repeat(1001)]) {
+      await refused(
+        assert,
+        (trx) =>
+          trx.table('order_items').insert({
+            ...copy,
+            variant_id: variantId,
+            product_id: productId,
+            warranty_snapshot: text,
+          }),
+        { code: '23514', constraint: 'order_items_warranty_snapshot_check' },
+        `a warranty of ${text.length} characters`
+      )
+    }
+  })
+
+  test('T-ORD-115 the terms are written at insert only: both guards give P0001', async ({
+    assert,
+  }) => {
+    const shopOrder = await insertShopOrder(await insertShop(), {
+      return_policy_snapshot: 'Return within 7 days.',
+    })
+    await insertOrderLine(shopOrder, { warranty_snapshot: 'No warranty' })
+    await refused(
+      assert,
+      (trx) =>
+        trx
+          .from('shop_orders')
+          .where('id', shopOrder.id)
+          .update({ return_policy_snapshot: 'No returns' }),
+      { code: 'P0001', message: /on shop_orders only .* may change/ },
+      'a change of the return terms'
+    )
+    await refused(
+      assert,
+      (trx) =>
+        trx
+          .from('order_items')
+          .where('shop_order_id', shopOrder.id)
+          .update({ warranty_snapshot: 'Lifetime' }),
+      { code: 'P0001', message: /on order_items only .* may change/ },
+      'a change of the warranty'
+    )
   })
 })

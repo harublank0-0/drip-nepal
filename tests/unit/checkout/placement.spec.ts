@@ -35,6 +35,7 @@ const line = (overrides: Partial<CheckoutLine> = {}): CheckoutLine => ({
   shopSlug: 'kathmandu-threads',
   shopName: 'Kathmandu Threads',
   shopStatus: 'active',
+  returnPolicy: 'Return within 7 days.',
   commissionRateBp: null,
   productStatus: 'published',
   title: 'Organic cotton crew tee',
@@ -46,6 +47,7 @@ const line = (overrides: Partial<CheckoutLine> = {}): CheckoutLine => ({
   brandName: null,
   categoryPath: 'Clothing > Tops > T-Shirts',
   imageUrl: null,
+  warranty: 'No warranty',
   available: 10,
   ...overrides,
 })
@@ -223,6 +225,39 @@ test.group('T-CHK-014 the commission of an order line', () => {
     assert.deepInclude(first, { commissionRateBp: 1000, commissionMinor: 1235 })
     assert.deepInclude(second, { commissionRateBp: 1250, commissionMinor: 1543 })
     assert.equal(priced.shopOrders[0].commissionTotalMinor, 1235 + 1543)
+  })
+
+  test("T-CHK-014 each shop order keeps its own shop's return terms, and each line its product's warranty", ({
+    assert,
+  }) => {
+    const priced = priceOrder(
+      [
+        line({ cartItemId: 'a', variantId: 'v-a', warranty: 'Stitching: 30 days' }),
+        line({
+          cartItemId: 'b',
+          variantId: 'v-b',
+          shopId: 'shop-2',
+          returnPolicy: 'Exchange only.',
+        }),
+        line({ cartItemId: 'c', variantId: 'v-c' }),
+      ],
+      new Map([
+        ['shop-1', fee()],
+        ['shop-2', fee()],
+      ]),
+      COMMISSION
+    )
+    assert.deepEqual(
+      priced.shopOrders.map((shopOrder) => [
+        shopOrder.shopId,
+        shopOrder.returnPolicy,
+        shopOrder.items.map((item) => item.warranty),
+      ]),
+      [
+        ['shop-1', 'Return within 7 days.', ['Stitching: 30 days', 'No warranty']],
+        ['shop-2', 'Exchange only.', ['No warranty']],
+      ]
+    )
   })
 
   test('T-CHK-014 the line is snapshotted as read: unit price, subtotal, reference price only when it is above it', ({
