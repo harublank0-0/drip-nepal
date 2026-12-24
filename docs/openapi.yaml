@@ -7900,7 +7900,8 @@ paths:
         Side effects, in one transaction with the order, shop order and shipment rows locked:
         the compare-and-set, `version` + 1, a shipment event for each status change, and audit
         `shipment.booking_resolve`, `shipment.cancel` or `shipment.cancel_decline` with actor
-        `platform_staff` and `note` as the reason. Idempotency: ⚷, 24 h. T-SEC-045. Release
+        `platform_staff` and `note` as the reason; `booking_failed` also sends the shop's notice
+        `shop_order.booking_failed.shop` (T-NOT-013). Idempotency: ⚷, 24 h. T-SEC-045. Release
         R1·M6.
       x-release: R1·M6
       x-proposed: true
