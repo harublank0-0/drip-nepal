@@ -3,6 +3,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import type { NextFn } from '@adonisjs/core/types/http'
 import { browserHeaders, csp } from '#config/shield'
 import { REPORT_GROUP, serializePolicy } from '#modules/platform/content_security_policy'
+import { pageOfPath } from '#shared/ui/storefront_paths'
 
 /*
  * The browser headers of docs/07 §7.3, set in the server middleware stack so
@@ -22,7 +23,9 @@ import { REPORT_GROUP, serializePolicy } from '#modules/platform/content_securit
  * cart and checkout, the order-tracking pages (R1-S part 5a), the customer's
  * Messages page (chat part C2), the sign-in pages and the payment return. Each answer
  * there carries `X-Robots-Tag: noindex`, redirects and errors included,
- * and `robots.txt` does not disallow them, so a crawler sees the header.
+ * and `robots.txt` does not disallow them, so a crawler sees the header. The cart, checkout and
+ * tracking pages of a store of its own (`/shops/{shopSlug}/cart`, store part S3b) are the same
+ * pages (`pageOfPath`).
  */
 export const NOINDEX_PREFIXES = [
   '/seller',
@@ -64,8 +67,10 @@ export const TOKEN_ADDRESS_PREFIXES = [
 ]
 
 // Whole segments: `/track/opening` is not under `/track/open`.
-const isUnder = (prefixes: readonly string[], path: string) =>
-  prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))
+function isUnder(prefixes: readonly string[], path: string) {
+  const page = pageOfPath(path)
+  return prefixes.some((prefix) => page === prefix || page.startsWith(`${prefix}/`))
+}
 
 export const isNoindexPath = (path: string) => isUnder(NOINDEX_PREFIXES, path)
 export const isTokenAddress = (path: string) => isUnder(TOKEN_ADDRESS_PREFIXES, path)

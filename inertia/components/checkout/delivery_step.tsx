@@ -1,3 +1,5 @@
+import { useStorefront } from '~/hooks/use_storefront'
+import { signInTo } from '@shared/ui/storefront_paths'
 import type { ReactNode, RefObject } from 'react'
 import type { Problem } from '@shared/api/problem'
 import type { GuestValues } from '@shared/ui/checkout_review'
@@ -144,6 +146,7 @@ function AddressChoices({
 // The ref comes out of `props` first: the hooks lint treats an object that holds a ref as one.
 export function DeliveryStep({ headingRef, ...props }: Props) {
   const { account, addresses } = props
+  const { paths } = useStorefront()
   const blocked = props.pending || props.retryIn > 0
 
   let body: ReactNode
@@ -154,7 +157,7 @@ export function DeliveryStep({ headingRef, ...props }: Props) {
           {t('checkout.page.guest.have_account')}{' '}
           <a
             className="text-link underline underline-offset-4"
-            href="/login?return_to=/checkout"
+            href={signInTo(paths.checkout)}
             onClick={props.onSignIn}
           >
             {t('checkout.page.guest.sign_in')}

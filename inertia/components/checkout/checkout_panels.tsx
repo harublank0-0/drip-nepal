@@ -1,3 +1,5 @@
+import { useStorefront } from '~/hooks/use_storefront'
+import { signInTo } from '@shared/ui/storefront_paths'
 import { useEffect, useRef, type RefObject } from 'react'
 import { Link } from '@adonisjs/inertia/react'
 import { formatNPR } from '@shared/format/money'
@@ -47,6 +49,7 @@ export function PausedPanel({
   headingRef: RefObject<HTMLHeadingElement | null>
   detail: string | null
 }) {
+  const { paths } = useStorefront()
   return (
     <section aria-labelledby="checkout-paused-heading" className="space-y-4 rounded-lg border p-6">
       <h2
@@ -60,7 +63,7 @@ export function PausedPanel({
       <p>{t('checkout.page.paused.body')}</p>
       {detail ? <p className="text-muted-foreground">{detail}</p> : null}
       <Button asChild size="lg" className="min-h-11 w-full sm:w-auto md:min-h-9">
-        <Link href="/cart">{t('checkout.page.back_to_cart')}</Link>
+        <Link href={paths.cart}>{t('checkout.page.back_to_cart')}</Link>
       </Button>
     </section>
   )
@@ -90,6 +93,7 @@ export function SessionEndedPanel({
 }: {
   headingRef: RefObject<HTMLHeadingElement | null>
 }) {
+  const { paths } = useStorefront()
   return (
     <section
       aria-labelledby="checkout-session-ended-heading"
@@ -105,7 +109,7 @@ export function SessionEndedPanel({
       </h2>
       <p>{t('checkout.page.session_ended.body')}</p>
       <Button asChild size="lg" className="min-h-11 w-full sm:w-auto md:min-h-9">
-        <Link href="/login?return_to=/checkout">{t('checkout.page.session_ended.sign_in')}</Link>
+        <Link href={signInTo(paths.checkout)}>{t('checkout.page.session_ended.sign_in')}</Link>
       </Button>
     </section>
   )
@@ -124,6 +128,7 @@ export function PlacedOrderPanel({
   // The panel just came up after a call, so its heading takes focus, if the customer holds nothing else.
   focus: boolean
 }) {
+  const { paths } = useStorefront()
   const headingRef = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     const active = document.activeElement
@@ -148,7 +153,7 @@ export function PlacedOrderPanel({
       </p>
       <div className="flex flex-col gap-2 sm:flex-row">
         <Button asChild size="lg" className="min-h-11 w-full sm:w-auto md:min-h-9">
-          <Link href={`/checkout/complete/${number}`}>{t('checkout.page.placed.view')}</Link>
+          <Link href={paths.complete(number)}>{t('checkout.page.placed.view')}</Link>
         </Button>
         <Button
           asChild
@@ -156,7 +161,7 @@ export function PlacedOrderPanel({
           size="lg"
           className="min-h-11 w-full sm:w-auto md:min-h-9"
         >
-          <Link href="/">{t('checkout.complete.continue_shopping')}</Link>
+          <Link href={paths.home}>{t('checkout.complete.continue_shopping')}</Link>
         </Button>
       </div>
     </section>

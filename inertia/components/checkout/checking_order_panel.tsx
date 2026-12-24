@@ -1,3 +1,4 @@
+import { useStorefront } from '~/hooks/use_storefront'
 import { useEffect, useRef } from 'react'
 import { Link } from '@adonisjs/inertia/react'
 import { formatNPR } from '@shared/format/money'
@@ -94,6 +95,7 @@ export function CheckingOrderPanel({
   // The panel came up after a call, so its heading takes focus; false when the page opened on it.
   focus: boolean
 }) {
+  const { paths } = useStorefront()
   const headingRef = useRef<HTMLHeadingElement>(null)
   // The phase whose heading has had its turn: a panel that opens with no focus move starts as shown.
   const turned = useRef<CheckPhase | null>(focus ? null : phase)
@@ -167,7 +169,7 @@ export function CheckingOrderPanel({
         </div>
       ) : null}
       <Button asChild variant="outline" size="lg" className="min-h-11 w-full sm:w-auto md:min-h-9">
-        <Link href="/cart">{t('checkout.page.back_to_cart')}</Link>
+        <Link href={paths.cart}>{t('checkout.page.back_to_cart')}</Link>
       </Button>
     </section>
   )

@@ -6,6 +6,7 @@ import {
   rememberTrackedOrder,
   trackedMayRead,
 } from '#controllers/support/guest_orders'
+import { orderPlace, pathsOf } from '#controllers/support/store_pages'
 import { DomainError } from '#exceptions/domain_error'
 import { isGuestOrder, trackedOrder, verifyOrderLink } from '#modules/orders/queries'
 import { shopsActiveJson } from '#transformers/orders/customer_order_transformer'
@@ -72,6 +73,11 @@ import { trackedOrderJson } from '#transformers/orders/tracked_order_transformer
  *   its shape (`ORDER_LINK_TOKEN_PATTERN`) before any signature or database
  *   work, and the form renders with `link_expired`, with the same headers.
  *
+ * An order from a store's own cart is tracked in that store, `/shops/{shopSlug}/track/{orderNumber}`,
+ * while the store is open, and any other here (`orderPlace`, store part S3b): once `show` has found
+ * the order for its reader, it redirects from one to the other, so the links of the emails and the
+ * texts, which name `/track`, lead back into the store. `/shops/{shopSlug}/track` is the same form.
+ *
  * `form`, `open` and `show` render the same form page; `link_expired` is true
  * only on `open`'s miss, and `order_number` is set only on `show`'s.
  */
@@ -79,7 +85,7 @@ import { trackedOrderJson } from '#transformers/orders/tracked_order_transformer
 // The lookup form; `linkExpired` when a tracking link did not open the order, `orderNumber` to fill in.
 function renderForm(ctx: HttpContext, linkExpired: boolean, orderNumber: string | null) {
   return ctx.inertia.render('storefront/track', {
-    seo: { canonical: `${appUrl}/track` },
+    seo: { canonical: `${appUrl}${pathsOf(ctx).track()}` },
     link_expired: linkExpired,
     order_number: orderNumber,
   })
@@ -122,10 +128,12 @@ export default class TrackController {
       customerUserId: user ? String(user.id) : null,
     })
     if (!order) return renderMiss(ctx, number)
+    const { here, belongs } = orderPlace(ctx, order.storeSlug)
+    if (!here) return ctx.response.redirect().toPath(belongs.track(order.number))
     return ctx.inertia.render('storefront/track_order', {
       order: trackedOrderJson(order),
       shops_active: shopsActiveJson(order),
-      seo: { canonical: `${appUrl}/track/${order.number}` },
+      seo: { canonical: `${appUrl}${pathsOf(ctx).track(order.number)}` },
     })
   }
 }

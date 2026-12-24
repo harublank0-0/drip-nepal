@@ -990,6 +990,42 @@ const routes = {
     tokens: [{"old":"/shops/:shopSlug","type":0,"val":"shops","end":""},{"old":"/shops/:shopSlug","type":1,"val":"shopSlug","end":""}],
     types: placeholder as Registry['store.show']['types'],
   },
+  'store.product': {
+    methods: ["GET","HEAD"],
+    pattern: '/shops/:shopSlug/p/:segment',
+    tokens: [{"old":"/shops/:shopSlug/p/:segment","type":0,"val":"shops","end":""},{"old":"/shops/:shopSlug/p/:segment","type":1,"val":"shopSlug","end":""},{"old":"/shops/:shopSlug/p/:segment","type":0,"val":"p","end":""},{"old":"/shops/:shopSlug/p/:segment","type":1,"val":"segment","end":""}],
+    types: placeholder as Registry['store.product']['types'],
+  },
+  'store.cart': {
+    methods: ["GET","HEAD"],
+    pattern: '/shops/:shopSlug/cart',
+    tokens: [{"old":"/shops/:shopSlug/cart","type":0,"val":"shops","end":""},{"old":"/shops/:shopSlug/cart","type":1,"val":"shopSlug","end":""},{"old":"/shops/:shopSlug/cart","type":0,"val":"cart","end":""}],
+    types: placeholder as Registry['store.cart']['types'],
+  },
+  'store.checkout': {
+    methods: ["GET","HEAD"],
+    pattern: '/shops/:shopSlug/checkout',
+    tokens: [{"old":"/shops/:shopSlug/checkout","type":0,"val":"shops","end":""},{"old":"/shops/:shopSlug/checkout","type":1,"val":"shopSlug","end":""},{"old":"/shops/:shopSlug/checkout","type":0,"val":"checkout","end":""}],
+    types: placeholder as Registry['store.checkout']['types'],
+  },
+  'store.track': {
+    methods: ["GET","HEAD"],
+    pattern: '/shops/:shopSlug/track',
+    tokens: [{"old":"/shops/:shopSlug/track","type":0,"val":"shops","end":""},{"old":"/shops/:shopSlug/track","type":1,"val":"shopSlug","end":""},{"old":"/shops/:shopSlug/track","type":0,"val":"track","end":""}],
+    types: placeholder as Registry['store.track']['types'],
+  },
+  'store.checkout_complete': {
+    methods: ["GET","HEAD"],
+    pattern: '/shops/:shopSlug/checkout/complete/:orderNumber',
+    tokens: [{"old":"/shops/:shopSlug/checkout/complete/:orderNumber","type":0,"val":"shops","end":""},{"old":"/shops/:shopSlug/checkout/complete/:orderNumber","type":1,"val":"shopSlug","end":""},{"old":"/shops/:shopSlug/checkout/complete/:orderNumber","type":0,"val":"checkout","end":""},{"old":"/shops/:shopSlug/checkout/complete/:orderNumber","type":0,"val":"complete","end":""},{"old":"/shops/:shopSlug/checkout/complete/:orderNumber","type":1,"val":"orderNumber","end":""}],
+    types: placeholder as Registry['store.checkout_complete']['types'],
+  },
+  'store.track_order': {
+    methods: ["GET","HEAD"],
+    pattern: '/shops/:shopSlug/track/:orderNumber',
+    tokens: [{"old":"/shops/:shopSlug/track/:orderNumber","type":0,"val":"shops","end":""},{"old":"/shops/:shopSlug/track/:orderNumber","type":1,"val":"shopSlug","end":""},{"old":"/shops/:shopSlug/track/:orderNumber","type":0,"val":"track","end":""},{"old":"/shops/:shopSlug/track/:orderNumber","type":1,"val":"orderNumber","end":""}],
+    types: placeholder as Registry['store.track_order']['types'],
+  },
   'product.show': {
     methods: ["GET","HEAD"],
     pattern: '/p/:segment',

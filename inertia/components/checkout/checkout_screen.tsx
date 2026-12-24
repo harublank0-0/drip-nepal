@@ -1,3 +1,4 @@
+import { slotOwner } from '@shared/ui/checkout_intent_slots'
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useHydrated } from '~/hooks/use_hydrated'
 import { useOnline } from '~/hooks/use_online'
@@ -34,12 +35,13 @@ import {
   type QuoteChanges,
   type GuestValues,
 } from '@shared/ui/checkout_review'
-import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
+import { useStorefront } from '~/hooks/use_storefront'
 import { announce } from '~/lib/announce'
 import { clearCheckoutDraft, readCheckoutDraft, saveCheckoutDraft } from '~/lib/checkout_draft'
 import {
   backToReady,
+  clearGuestIntents,
   clearIntent,
   GUEST_OWNER,
   intentFor,
@@ -225,6 +227,10 @@ import { photosByLine } from '~/components/checkout/line_thumb'
  *   a new session and token (`retryOnStaleToken`), with the same request, and for
  *   `placeOrder` the same key and body, which is safe (06 §7); a second failure is handled
  *   as any other answer.
+ * - In a store of its own (`/shops/{shopSlug}/checkout`, store part S3b) the screen is the same: the
+ *   calls name the store (`useStorefront`), the links stay in it, and the intent and the draft are in
+ *   slots of that store (`slotOwner`), so what waits in one checkout is never sent, or shown, in
+ *   another.
  * - The forms (guest details, add address, add mobile number) load on demand, so
  *   they are not in the page's initial JavaScript (`lazy_forms.tsx`, T-UI-012);
  *   they are rendered only once the page has hydrated (`useHydrated`), because
@@ -279,7 +285,9 @@ export function CheckoutScreen({
 }) {
   // The page's content, whose primary button the phone's bottom bar stands in for.
   const scope = useRef<HTMLDivElement>(null)
-  const owner = userId ?? GUEST_OWNER
+  const { store, api } = useStorefront()
+  // Whose slot this checkout's intent and draft are in: one for each store, since each has its cart.
+  const owner = slotOwner(userId ?? GUEST_OWNER, store?.slug ?? null)
   const guest = account === null
   // `UNAUTHENTICATED` is handed back, not turned into a visit to the sign-in page: the page keeps a
   // draft first when the session ended (`onSessionEnded`), and a guest's page has no sign-in to go to.
@@ -445,8 +453,8 @@ export function CheckoutScreen({
     if (started.current) return
     started.current = true
     openedAt.current = Date.now()
-    // A guest who signed in by any route left their intent (name, phone, address) in its slot.
-    if (!guest) clearIntent(GUEST_OWNER)
+    // A guest who signed in by any route left their intents (name, phone, address) in their slots.
+    if (!guest) clearGuestIntents()
     restoreDraft()
     const stored = readIntent(owner)
     if (recovery) {
@@ -578,9 +586,7 @@ export function CheckoutScreen({
     }
     // The last press's reason, so that it does not stand beside the server's answer to this one.
     if (mode === 'continue') setDeliveryFailure(null)
-    const outcome = await quoteMutation.run(
-      guarded(() => client.request('quoteCheckout', { body, timeout: 30_000 }))
-    )
+    const outcome = await quoteMutation.run(guarded(() => api.quote(body)))
     if (!outcome) return { kind: 'stopped' }
     if (outcome.ok) {
       if (edited()) return stayEdited()
@@ -794,13 +800,7 @@ export function CheckoutScreen({
     setAccepting(line.cartItemId)
     setAcceptFailure(null)
     const outcome = await acceptMutation.run(
-      guarded(() =>
-        client.request('updateCartItem', {
-          params: { cartItemId: line.cartItemId },
-          body: { quantity: line.quantity },
-          timeout: 30_000,
-        })
-      )
+      guarded(() => api.setQuantity(line.cartItemId, line.quantity))
     )
     // One call at a time, or a `RATE_LIMITED` wait still running: nothing was sent.
     if (!outcome) {
@@ -972,15 +972,7 @@ export function CheckoutScreen({
     }
     // The outcome is not known: the panel takes the place of the steps and looks for the order.
     const lookForOrder = () => setLookup({ kind: 'checking' })
-    const outcome = await placeMutation.run(
-      guarded(() =>
-        client.request('placeOrder', {
-          body: sent.body,
-          headers: { 'Idempotency-Key': sent.key },
-          timeout: 30_000,
-        })
-      )
-    )
+    const outcome = await placeMutation.run(guarded(() => api.placeOrder(sent.body, sent.key)))
     // One call at a time, or a `RATE_LIMITED` wait still running: nothing was sent.
     if (!outcome) {
       release()

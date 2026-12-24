@@ -13,7 +13,8 @@ import {
  * holds the rules and takes the storage as a parameter; this module binds them to
  * the browser. The storage is looked up each time a function runs, never during
  * the server render (docs/09 §13.8 rule 1), and a browser that blocks it has no
- * draft to keep or restore. The slot is `dn.draft.checkout.<user id>`: the
+ * draft to keep or restore. The slot is `dn.draft.checkout.<user id>`, with
+ * the store after it in a store's own checkout (`slotOwner`): the
  * signed-in customer's ID, so another account in the same tab never reads it.
  * The sign-out hook removes every draft (inertia/lib/checkout_intent_slots.ts).
  */

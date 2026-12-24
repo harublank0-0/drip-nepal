@@ -1,3 +1,5 @@
+import { useStorefront } from '~/hooks/use_storefront'
+import { signInTo } from '@shared/ui/storefront_paths'
 import { Head } from '@inertiajs/react'
 import type { InertiaProps } from '~/types'
 import { t } from '~/lib/track_text'
@@ -31,6 +33,7 @@ type Props = InertiaProps<{
 }>
 
 export default function TrackPage({ seo, link_expired, order_number }: Props) {
+  const { paths } = useStorefront()
   return (
     <>
       <Head title={t('track.form.title')} />
@@ -58,7 +61,7 @@ export default function TrackPage({ seo, link_expired, order_number }: Props) {
             {t('track.form.account_question')}{' '}
             <a
               className="text-link underline underline-offset-4"
-              href={`/login?return_to=${encodeURIComponent(`/track/${order_number}`)}`}
+              href={signInTo(paths.track(order_number))}
             >
               {t('track.form.sign_in')}
             </a>

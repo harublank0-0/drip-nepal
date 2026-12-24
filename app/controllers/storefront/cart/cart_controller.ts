@@ -2,13 +2,15 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { appUrl, mediaPublicUrl } from '#config/storefront'
 import { readCartOwner } from '#controllers/support/cart_cookie'
 import { withMergeNotices } from '#controllers/support/cart_session'
+import { pathsOf } from '#controllers/support/store_pages'
 import { cartView, emptyCartView } from '#modules/cart/queries'
 import { cartPageJson } from '#transformers/cart/cart_transformer'
 
 /*
  * The cart page `/cart` (docs/08 §2.2, §11.3; 02 J-03, AC-J03-01; R1-S part
  * 4c), server-rendered in the storefront layout, open to guests and signed-in
- * customers alike: no `guest` and no `auth` (T-UI-025).
+ * customers alike: no `guest` and no `auth` (T-UI-025). `/shops/{shopSlug}/cart` is the same page
+ * for the caller's cart in that store (`ctx.store`, store part S3b).
  *
  * - `cart`: what `getCart` answers (`cartView`, the same lines, notices and
  *   totals; never computed in the browser), with each line's image as
@@ -35,8 +37,8 @@ export default class CartController {
     const owner = readCartOwner(ctx)
     const view = owner ? await cartView(owner) : emptyCartView()
     return ctx.inertia.render('storefront/cart', {
-      cart: cartPageJson(withMergeNotices(ctx, view), mediaPublicUrl),
-      seo: { canonical: `${appUrl}/cart` },
+      cart: cartPageJson(withMergeNotices(ctx, view, ctx.store?.id ?? null), mediaPublicUrl),
+      seo: { canonical: `${appUrl}${pathsOf(ctx).cart}` },
     })
   }
 }

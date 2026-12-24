@@ -33,13 +33,15 @@ export function readGuestToken(ctx: HttpContext): GuestToken | null {
  * own, else the guest cookie's. Null for a guest without a well-formed
  * cookie, who has no cart to read. It only reads: no cart is made and no
  * cookie set. `ctx.auth` may be missing on a page rendered before the auth
- * middleware ran (a 404 page), which then reads as a guest.
+ * middleware ran (a 404 page), which then reads as a guest. On a page of a store of its own
+ * (`ctx.store`, store part S3b) it is their cart in that store.
  */
 export function readCartOwner(ctx: HttpContext): CartOwner | null {
-  const { auth } = ctx as Partial<HttpContext>
-  if (auth?.user) return { kind: 'user', userId: String(auth.user.id) }
+  const { auth, store } = ctx as Partial<HttpContext>
+  const shopId = store?.id ?? null
+  if (auth?.user) return { kind: 'user', userId: String(auth.user.id), shopId }
   const held = readGuestToken(ctx)
-  return held ? { kind: 'guest', tokenHash: held.hash } : null
+  return held ? { kind: 'guest', tokenHash: held.hash, shopId } : null
 }
 
 // A token for a guest who has none yet; it only becomes a cart, and a cookie, when a write succeeds.

@@ -1,3 +1,4 @@
+import { useStorefront } from '~/hooks/use_storefront'
 import type { ReactNode } from 'react'
 import { Link } from '@adonisjs/inertia/react'
 import { formatDateTime } from '@shared/format/date'
@@ -203,13 +204,14 @@ export function OrderTotals({
 }
 
 export function ContinueShopping({ className }: { className?: string }) {
+  const { paths } = useStorefront()
   return (
     <Button
       asChild
       size="lg"
       className={cn('mt-6 min-h-11 w-full sm:w-auto md:min-h-9', className)}
     >
-      <Link href="/">{t('checkout.complete.continue_shopping')}</Link>
+      <Link href={paths.home}>{t('checkout.complete.continue_shopping')}</Link>
     </Button>
   )
 }

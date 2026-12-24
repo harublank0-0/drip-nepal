@@ -1,8 +1,10 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { appUrl, mediaPublicUrl } from '#config/storefront'
+import { pathsOf } from '#controllers/support/store_pages'
 import { DomainError } from '#exceptions/domain_error'
 import { publicIdFromPath } from '#modules/catalog/domain/identifiers'
 import { storefrontProduct } from '#modules/catalog/queries'
+import { storefrontPaths } from '#shared/ui/storefront_paths'
 import {
   jsonLdScript,
   productHref,
@@ -22,7 +24,12 @@ import {
  *   form (an old or wrong slug, no slug, another case) answers 301 to it
  *   with `Cache-Control: private, max-age=86400`, keeping only `variant`,
  *   the page's one parameter (08 §11.2).
- * - The page names its canonical URL and carries the JSON-LD `Product`.
+ * - `/shops/{shopSlug}/p/{slug}-{publicId}` is the same page inside a store of its own (`ctx.store`,
+ *   store part S3b), for that store's products only: another shop's is the 404 page. A product of a
+ *   store the marketplace does not list has that page only, so `/p/…` answers 302 to it, not 301,
+ *   since the store may join the marketplace (AC-FR-SHOP-016-4). It is `noindex`.
+ * - The page names its canonical URL and carries the JSON-LD `Product`. A product of a listed store has
+ *   one canonical URL, `/p/…`, on both pages.
  * - `?variant={id}` preselects that variant when it is one of the product's
  *   active variants with stock, so a shared link renders its price and
  *   colour on the server; a sold-out one is named for the page's notice
@@ -36,8 +43,14 @@ export default class ProductController {
     if (publicId === null) throw new DomainError('NOT_FOUND')
     const product = await storefrontProduct(publicId)
     if (!product) throw new DomainError('NOT_FOUND')
+    if (ctx.store && ctx.store.slug !== product.shop.slug) throw new DomainError('NOT_FOUND')
 
-    const path = productHref(product.slug, product.publicId)
+    const { marketplaceListed } = product.shop
+    const own = productHref(product.slug, product.publicId)
+    // The page belongs to its store when the marketplace does not list the store.
+    const moved = !ctx.store && !marketplaceListed
+    const paths = moved ? storefrontPaths(product.shop.slug) : pathsOf(ctx)
+    const path = paths.product(own)
     if (ctx.request.url() !== path) {
       const query = new URLSearchParams()
       const asked = ctx.request.qs()
@@ -45,10 +58,10 @@ export default class ProductController {
         if (typeof asked[name] === 'string') query.set(name, asked[name])
       }
       const search = query.toString()
-      ctx.response.header('Cache-Control', 'private, max-age=86400')
+      ctx.response.header('Cache-Control', moved ? 'private, no-store' : 'private, max-age=86400')
       return ctx.response
         .redirect()
-        .status(301)
+        .status(moved ? 302 : 301)
         .toPath(search === '' ? path : `${path}?${search}`)
     }
 
@@ -58,9 +71,9 @@ export default class ProductController {
         ? product.variants.find((variant) => variant.id === asked)
         : undefined
     // A store outside the marketplace is found by its link, never by a search engine (FR-SHOP-016).
-    if (!product.shop.marketplaceListed) ctx.response.header('X-Robots-Tag', 'noindex')
+    if (!marketplaceListed) ctx.response.header('X-Robots-Tag', 'noindex')
     const page = storefrontProductPageJson(product, mediaPublicUrl)
-    const canonical = `${appUrl}${path}`
+    const canonical = `${appUrl}${marketplaceListed ? own : path}`
     const images = page.media.map((item) => item.src).filter((src) => src !== '')
     return ctx.inertia.render('storefront/product', {
       product: page,

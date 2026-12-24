@@ -179,6 +179,12 @@ export interface ApiDefinition {
   }
   store: {
     show: typeof routes['store.show']
+    product: typeof routes['store.product']
+    cart: typeof routes['store.cart']
+    checkout: typeof routes['store.checkout']
+    track: typeof routes['store.track']
+    checkoutComplete: typeof routes['store.checkout_complete']
+    trackOrder: typeof routes['store.track_order']
   }
   product: {
     show: typeof routes['product.show']

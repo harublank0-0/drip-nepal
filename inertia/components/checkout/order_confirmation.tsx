@@ -2,6 +2,7 @@ import { usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import type { Data } from '@generated/data'
 import { formatDateTime } from '@shared/format/date'
+import { useStorefront } from '~/hooks/use_storefront'
 import { t } from '~/lib/checkout_text'
 import {
   ContinueShopping,
@@ -37,6 +38,7 @@ export type { ConfirmedOrder } from '~/components/checkout/order_parts'
  */
 export function OrderConfirmation({ order }: { order: ConfirmedOrder }) {
   const { user } = usePage<Data.SharedProps>().props
+  const { paths } = useStorefront()
   return (
     <div className="mx-auto max-w-2xl py-4">
       <h1
@@ -52,11 +54,7 @@ export function OrderConfirmation({ order }: { order: ConfirmedOrder }) {
           {t('checkout.complete.placed_at', { time: formatDateTime(order.placed_at) })}
         </p>
         <p className="mt-1 text-sm">
-          <Link
-            className="text-link underline underline-offset-4"
-            route="track.order"
-            routeParams={{ orderNumber: order.number }}
-          >
+          <Link className="text-link underline underline-offset-4" href={paths.track(order.number)}>
             {t('checkout.complete.track')}
           </Link>
         </p>

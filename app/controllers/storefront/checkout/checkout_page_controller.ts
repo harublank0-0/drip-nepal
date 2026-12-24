@@ -4,6 +4,7 @@ import { appUrl, mediaPublicUrl } from '#config/storefront'
 import { readCartOwner } from '#controllers/support/cart_cookie'
 import { hasBuyableLine } from '#controllers/support/checkout_page'
 import { guestOrderNumbers } from '#controllers/support/guest_orders'
+import { pathsOf } from '#controllers/support/store_pages'
 import { DomainError } from '#exceptions/domain_error'
 import { cartView, emptyCartView } from '#modules/cart/queries'
 import { ownAccount, ownAddresses } from '#modules/identity/queries'
@@ -26,6 +27,9 @@ import { placeJson } from '#transformers/logistics/location_transformer'
  * guest checks out without an account, so the page no longer sends them to
  * `/login`; it offers the sign-in as a link (AC-FR-CHK-001-1 as built).
  * `/checkout` is an encrypted-history surface (`config/inertia.ts`).
+ * `/shops/{shopSlug}/checkout` is the same page for the caller's cart in that store
+ * (`ctx.store`, store part S3b): it orders that cart, goes to that store's cart when there
+ * is nothing to buy, and speaks only of an order placed in that store.
  *
  * - `cart`: what the cart page has (`cartView`, the same lines, notices and
  *   totals), read for the caller as the cart page reads it (`readCartOwner`),
@@ -99,12 +103,13 @@ export default class CheckoutPageController {
     const recent = await recentPlacedOrder(
       user
         ? { kind: 'user', userId: String(user.id) }
-        : { kind: 'guest', numbers: guestOrderNumbers(ctx) }
+        : { kind: 'guest', numbers: guestOrderNumbers(ctx) },
+      { shopId: ctx.store?.id ?? null }
     )
     // A full visit with nothing to check out goes to the cart, unless the empty cart is an order that
     // was just placed. A partial reload of this page is never sent away: it asks for props.
     if (!isPartialReload(ctx) && !hasBuyableLine(view) && !(view.itemCount === 0 && recent)) {
-      return ctx.response.redirect().toPath('/cart')
+      return ctx.response.redirect().toPath(pathsOf(ctx).cart)
     }
 
     let account: ReturnType<typeof checkoutAccountJson> | null = null
@@ -131,7 +136,7 @@ export default class CheckoutPageController {
       legal_documents: LEGAL_DOCUMENT_SLUGS.map((slug) =>
         legalDocumentLinkJson(slug, LEGAL_DOCUMENTS[slug])
       ),
-      seo: { canonical: `${appUrl}/checkout` },
+      seo: { canonical: `${appUrl}${pathsOf(ctx).checkout}` },
     })
   }
 }

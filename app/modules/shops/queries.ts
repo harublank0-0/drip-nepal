@@ -555,6 +555,54 @@ export async function publicStore(slug: string): Promise<PublicStore | null> {
   }
 }
 
+export type OpenStore = {
+  id: string
+  slug: string
+  name: string
+  marketplaceListed: boolean
+  // The processed logo's keys by width, or null without one.
+  logoKeys: Record<string, string> | null
+}
+
+/*
+ * The store a page under `/shops/{shopSlug}/…` is in (01 FR-SHOP-016; store part S3b): what its
+ * header shows and its cart needs, found as `publicStore` finds it, a retired slug included, so
+ * the caller compares `slug`. Null for an unknown slug, a draft and a shop that is not `active`.
+ */
+export async function openStore(slug: string): Promise<OpenStore | null> {
+  if (!hasShopSlugShape(slug)) return null
+  const result = await db.rawQuery<{
+    rows: {
+      id: string
+      slug: string
+      name: string
+      marketplace_listed: boolean
+      logo_keys: Record<string, string> | null
+    }[]
+  }>(
+    `SELECT s.id, s.slug, s.name, s.marketplace_listed, logo.derived_keys AS logo_keys
+       FROM shops s
+       LEFT JOIN media_assets logo ON logo.id = s.logo_media_id AND logo.status = 'ready'
+      WHERE s.id = COALESCE(
+              (SELECT id FROM shops WHERE slug = :slug),
+              (SELECT entity_id FROM slug_redirects
+                WHERE entity_type = 'shop' AND old_slug = :slug))
+        AND s.status = 'active'
+        AND s.storefront_published_at IS NOT NULL`,
+    { slug }
+  )
+  const row = result.rows[0]
+  return row
+    ? {
+        id: row.id,
+        slug: row.slug,
+        name: row.name,
+        marketplaceListed: row.marketplace_listed,
+        logoKeys: row.logo_keys,
+      }
+    : null
+}
+
 // Whether the shop is `active` now, for a write that the storefront's own rule gates (chat part C2).
 export async function shopIsActive(shopId: string, client: QueryClientContract = db.connection()) {
   const row = await client

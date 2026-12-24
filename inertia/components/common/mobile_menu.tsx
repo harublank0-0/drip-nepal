@@ -3,6 +3,7 @@ import { Link } from '@adonisjs/inertia/react'
 import { MenuIcon, XIcon } from 'lucide-react'
 import { t } from '~/lib/i18n'
 import { useModalDialog } from '~/hooks/use_modal_dialog'
+import { useStorefront } from '~/hooks/use_storefront'
 import { AUDIENCES, type CurrentPage } from '~/components/common/category_menu'
 import { NewRepliesDot } from '~/components/common/new_replies_dot'
 import { ThemeChoice } from '~/components/common/theme_menu'
@@ -24,6 +25,8 @@ import { Button } from '~/components/ui/button'
  * the phone header has no room for another icon, and is named "Menu, new replies"; the sheet's
  * "Messages" link, among the account links, carries the dot too, for a guest browser as for a
  * signed-in customer (chat part C3). The header says `newReplies` only where that link shows.
+ * Inside a store of its own (store part S3b) the store's three pages stand in place of the
+ * audience pages: all its products, its cart and its order tracking.
  */
 export function MobileMenu({
   current,
@@ -37,6 +40,7 @@ export function MobileMenu({
   const trigger = useRef<HTMLButtonElement>(null)
   const { ref, open, show, close } = useModalDialog(trigger)
   const titleId = useId()
+  const { store, paths } = useStorefront()
 
   // The sheet belongs to narrow screens: past `lg` the menu button is hidden, so it closes.
   useEffect(() => {
@@ -90,7 +94,26 @@ export function MobileMenu({
                 aria-label={t('storefront.header.main_nav')}
                 className="flex flex-col gap-4 px-4 py-4"
               >
-                {AUDIENCES.map(({ page, entries }) => (
+                {store ? (
+                  <ul className="flex flex-col">
+                    {[
+                      { href: paths.home, label: t('storefront.store.all_products') },
+                      { href: paths.cart, label: t('storefront.store.cart') },
+                      { href: paths.track(), label: t('common.footer.track') },
+                    ].map((entry) => (
+                      <li key={entry.href}>
+                        <Link
+                          href={entry.href}
+                          aria-current={current(entry.href)}
+                          className="flex min-h-11 items-center text-base font-semibold underline-offset-4 aria-[current=page]:underline"
+                        >
+                          {entry.label}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {(store ? [] : AUDIENCES).map(({ page, entries }) => (
                   <section key={page.path} className="flex flex-col">
                     <Link
                       href={page.path}

@@ -641,6 +641,9 @@ export type OrderHead = {
   hasEmail: boolean
   districtName: string | null
   grandTotalMinor: number
+  // For an order from a store's own cart, that store's slug while the store is open (01 FR-SHOP-016);
+  // null for any other. It says where the order's pages belong and is in no page's props.
+  storeSlug: string | null
 }
 
 export type OrderConfirmation = OrderHead & {
@@ -675,6 +678,7 @@ async function ownedOrderHead(
     has_email: boolean
     grand_total_minor: string | number
     district_name: string | null
+    store_slug: string | null
   } | null = await client
     .from('orders')
     .where('number', number)
@@ -685,11 +689,24 @@ async function ownedOrderHead(
     .select('id', 'number', 'placed_at', 'payment_method', 'grand_total_minor')
     .select(db.raw('customer_email_snapshot IS NOT NULL AS has_email'))
     .select(db.raw(`shipping_address ->> 'district_name_en' AS district_name`))
+    // An order from a store's own cart has that store's one shop order (05 §4.3).
+    .select(
+      db.raw(
+        `CASE WHEN purchase_channel = 'storefront' THEN (
+           SELECT s.slug
+             FROM shop_orders so
+             JOIN shops s ON s.id = so.shop_id
+            WHERE so.order_id = orders.id AND s.status = 'active'
+              AND s.storefront_published_at IS NOT NULL
+            LIMIT 1) END AS store_slug`
+      )
+    )
     .first()
   if (!order) return null
   return {
     id: order.id,
     head: {
+      storeSlug: order.store_slug,
       number: order.number,
       placedAt: order.placed_at,
       paymentMethod: order.payment_method,
@@ -1365,6 +1382,10 @@ export async function isGuestOrder(number: string, options: ReadOptions = {}): P
  *   `placeOrder` key is kept (A-32): past it the same key could no longer replay
  *   the order, and the page no longer speaks of it. The window is counted on the
  *   database's clock, as `placed_at` is.
+ * - Only an order from the same checkout counts (`shopId`, store part S3b): in a store of its own
+ *   the orders placed in that store, on the marketplace's page the others, those from before the
+ *   channel was recorded included. A cart is never converted by an order from another one, so any
+ *   other order says nothing about it.
  */
 export const PLACED_ORDER_WINDOW_HOURS = 72
 
@@ -1376,7 +1397,7 @@ export type RecentOrderOwner =
 
 export async function recentPlacedOrder(
   owner: RecentOrderOwner,
-  options: ReadOptions = {}
+  options: ReadOptions & { shopId: string | null }
 ): Promise<RecentOrder | null> {
   if (owner.kind === 'guest' && owner.numbers.length === 0) return null
   const client = options.client ?? db
@@ -1388,6 +1409,16 @@ export async function recentPlacedOrder(
     .select('number', 'placed_at', 'grand_total_minor')
   if (owner.kind === 'user') query.where('customer_user_id', owner.userId)
   else query.whereNull('customer_user_id').whereIn('number', [...owner.numbers])
+  if (options.shopId === null) {
+    query.whereRaw(`purchase_channel IS DISTINCT FROM 'storefront'`)
+  } else {
+    query
+      .where('purchase_channel', 'storefront')
+      .whereRaw(
+        'EXISTS (SELECT 1 FROM shop_orders so WHERE so.order_id = orders.id AND so.shop_id = ?)',
+        [options.shopId]
+      )
+  }
   const row: { number: string; placed_at: Date; grand_total_minor: string | number } | null =
     await query.first()
   return row

@@ -1,7 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import type { NextFn } from '@adonisjs/core/types/http'
 import BaseInertiaMiddleware from '@adonisjs/inertia/inertia_middleware'
-import { appUrl, support } from '#config/storefront'
+import { appUrl, mediaPublicUrl, support } from '#config/storefront'
 import { chatSurface, encryptsHistory, readsCartCount, showsAccountEmail } from '#config/inertia'
 import { readCartOwner } from '#controllers/support/cart_cookie'
 import { chatCustomer } from '#controllers/support/chat_customer'
@@ -17,6 +17,7 @@ import { chatEnabled, checkoutStatus } from '#modules/platform/settings'
 import { shopGateAllows, shopMay } from '#modules/shops/permissions'
 import { shopsOfUser } from '#modules/shops/queries'
 import { currentShopJson, myShopJson } from '#transformers/seller/seller_context_transformer'
+import { storeHeaderJson } from '#transformers/shops/public_shop_transformer'
 
 /*
  * The `seller_shops` rows of a signed-in user. Status pages render through
@@ -61,7 +62,8 @@ export async function checkoutProp() {
 /*
  * The units in the caller's active cart, for the storefront header's cart
  * link (docs/08 §2.7, RF-28; 02 AC-J03-07; R1-S part 4c): the signed-in
- * user's cart, else the guest cookie's. One small query, and only for pages
+ * user's cart, else the guest cookie's, and on a page of a store of its own
+ * their cart in that store (`readCartOwner`, store part S3b). One small query, and only for pages
  * that can show the header (`readsCartCount`: not the seller and admin
  * pages, where it is 0). It never creates a cart, sets a cookie or reads
  * the merge notices the sign-in left in the session (`getCart` and the cart
@@ -191,7 +193,7 @@ export default class InertiaMiddleware extends BaseInertiaMiddleware {
      * In that case, we must always assume that HttpContext is not fully hydrated
      * with all the properties
      */
-    const { session, auth, staff, shop } = ctx as Partial<HttpContext>
+    const { session, auth, staff, shop, store } = ctx as Partial<HttpContext>
 
     /*
      * The history backstop of docs/07 §3.11 (T-SEC-043): every page
@@ -280,6 +282,14 @@ export default class InertiaMiddleware extends BaseInertiaMiddleware {
        * `sellerContext` sets `ctx.shop` before the page renders.
        */
       current_shop: shop ? currentShopJson(shop) : null,
+      /*
+       * The store of its own whose page this is (`store_context`; 01
+       * FR-SHOP-016, store part S3b), with what its header shows; null on
+       * the marketplace's pages and everywhere else. The layout, every link
+       * to a shopping page and the calls of the cart and the checkout
+       * follow it (`useStorefront`).
+       */
+      current_store: store ? storeHeaderJson(store, mediaPublicUrl) : null,
       /*
        * The kill switch (docs/08 §2.7): the storefront layout shows
        * `SiteBanner` below the header while `enabled` is false. Small and

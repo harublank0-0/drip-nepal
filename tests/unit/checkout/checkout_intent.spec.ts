@@ -12,6 +12,7 @@ import {
   clearIntentSlots,
   INTENT_SLOT_PREFIX,
   intentSlot as slotOf,
+  slotOwner,
 } from '#shared/ui/checkout_intent_slots'
 import type { PlaceOrderBody } from '#shared/ui/checkout_review'
 
@@ -364,6 +365,33 @@ test.group('T-UI-017 the checkout intent: storage', () => {
     assert.deepEqual([...storage.data.keys()], ['dn.draft.checkout.u1'])
     assert.isNull(readIntent('u1'))
     assert.isNull(readIntent(GUEST_OWNER))
+  })
+
+  test('T-UI-017 each store has a slot of its own, and clearGuestIntents removes a guest from every one and nobody else [AC-FR-SHOP-016-7]', ({
+    assert,
+  }) => {
+    const storage = new FakeStorage()
+    const { intentFor, clearGuestIntents, readIntent } = made(storage)
+    const inStore = slotOwner(GUEST_OWNER, 'thulo-pasal')
+    const mine = slotOwner('u1', 'thulo-pasal')
+    assert.equal(slotOwner('u1', null), 'u1')
+    assert.lengthOf([...new Set([GUEST_OWNER, inStore, 'u1', mine])], 4)
+    for (const owner of [GUEST_OWNER, inStore]) intentFor(owner, guestBody())
+    for (const owner of ['u1', mine]) intentFor(owner, body())
+    storage.setItem('dn.draft.checkout.guest', 'keep')
+    clearGuestIntents()
+    assert.isNull(readIntent(GUEST_OWNER))
+    assert.isNull(readIntent(inStore))
+    assert.isNotNull(readIntent('u1'))
+    assert.isNotNull(readIntent(mine))
+    assert.equal(storage.getItem('dn.draft.checkout.guest'), 'keep')
+    // Without storage it works from memory.
+    const memory = made(blocked)
+    memory.intentFor(inStore, guestBody())
+    memory.intentFor(mine, body())
+    memory.clearGuestIntents()
+    assert.isNull(memory.readIntent(inStore))
+    assert.isNotNull(memory.readIntent(mine))
   })
 
   test('T-UI-017 storage that throws never throws out of the store, and the key holds for the page', ({

@@ -30,8 +30,8 @@ import {
 } from '@shared/ui/cart_notices'
 import { cartFailure, writeGate, type FailedOutcome } from '@shared/ui/cart_writes'
 import { chatEntryVisible } from '@shared/ui/chat_entry'
-import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
+import { useStorefront } from '~/hooks/use_storefront'
 import { announce } from '~/lib/announce'
 import { t } from '~/lib/cart_text'
 import { Button } from '~/components/ui/button'
@@ -76,6 +76,8 @@ import { ActionBar } from '~/components/common/action_bar'
  *   goes, and to the restored line after Undo, so a keyboard user never loses
  *   their place. When the browser shows this page from history, `cart` and
  *   `cart_count` are reloaded (`useRefreshCartOnHistory`).
+ * - The page is one cart, the marketplace's or a store's own (`useStorefront`, store part S3b), and
+ *   its links and writes stay in it.
  * - "Checkout" links to `/checkout`. While a line carries a blocking notice it
  *   opens `CheckoutReviewDialog` instead, with "Remove unavailable items" and
  *   "Review cart" (focus goes to the summary).
@@ -114,6 +116,7 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
   // The page's content, whose primary button the phone's bottom bar stands in for.
   const scope = useRef<HTMLDivElement>(null)
   const mutation = useApiMutation()
+  const { paths, api } = useStorefront()
   const [removed, setRemoved] = useState<RemovedRow[]>([])
   const [chosen, setChosen] = useState<Record<string, number>>({})
   const [problem, setProblem] = useState<string | null>(null)
@@ -247,13 +250,7 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
     setChosen((current) => ({ ...current, [line.id]: quantity }))
     // The same call accepts a new price: the unchanged quantity takes the variant's current price.
     const outcome = await mutation.run(
-      retryForGuest(guest, () =>
-        client.request('updateCartItem', {
-          params: { cartItemId: line.id },
-          body: { quantity },
-          timeout: 30_000,
-        })
-      )
+      retryForGuest(guest, () => api.setQuantity(line.id, quantity))
     )
     if (!outcome) {
       settle(line.id)
@@ -280,11 +277,7 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
   async function remove(line: CartLine) {
     if (!begin()) return
     setProblem(null)
-    const outcome = await mutation.run(
-      retryForGuest(guest, () =>
-        client.request('removeCartItem', { params: { cartItemId: line.id }, timeout: 30_000 })
-      )
-    )
+    const outcome = await mutation.run(retryForGuest(guest, () => api.removeItem(line.id)))
     if (!outcome) return end()
     if (!outcome.ok) return failed(outcome)
     const row = rowFor(line)
@@ -302,12 +295,7 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
     if (!begin()) return
     setProblem(null)
     const outcome = await mutation.run(
-      retryForGuest(guest, () =>
-        client.request('addCartItem', {
-          body: { variant_id: row.variantId, quantity: row.quantity },
-          timeout: 30_000,
-        })
-      )
+      retryForGuest(guest, () => api.addItem(row.variantId, row.quantity))
     )
     if (!outcome) return end()
     const dropRow = () => setRemoved((rows) => withoutRow(rows, row.lineId))
@@ -346,10 +334,7 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
       let last: { data: Answer } | null = null
       for (const line of targets) {
         try {
-          last = await client.request('removeCartItem', {
-            params: { cartItemId: line.id },
-            timeout: 30_000,
-          })
+          last = await api.removeItem(line.id)
           done.push(rowFor(line, done))
         } catch (error) {
           // Removed from another tab meanwhile: nothing left to do for this one.
@@ -475,7 +460,7 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
         {lines.length === 0 ? (
           <EmptyState display heading={t('cart.empty_heading')} body={t('cart.empty_body')}>
             <Button asChild className={TOUCH_BUTTON}>
-              <Link href="/">{t('cart.keep_shopping')}</Link>
+              <Link href={paths.home}>{t('cart.keep_shopping')}</Link>
             </Button>
           </EmptyState>
         ) : null}
@@ -578,7 +563,7 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
                     className="mt-4 h-11 w-full text-base"
                     data-primary-action
                   >
-                    <Link href="/checkout">{t('cart.checkout')}</Link>
+                    <Link href={paths.checkout}>{t('cart.checkout')}</Link>
                   </Button>
                 )}
                 {chatShops.length > 0 ? (

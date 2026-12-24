@@ -1,3 +1,4 @@
+import { useStorefront } from '~/hooks/use_storefront'
 import { Link } from '@adonisjs/inertia/react'
 import { messageFor } from '~/lib/forms'
 import { t } from '~/lib/checkout_text'
@@ -19,6 +20,7 @@ import type { DeliveryFailure } from '~/components/checkout/checkout_types'
  *   be offline; a 5xx, the generic message with its reference).
  */
 export function DeliveryFailureAlert({ failure }: { failure: DeliveryFailure | null }) {
+  const { paths } = useStorefront()
   if (!failure) return null
   const { problem } = failure
   if (failure.edited) {
@@ -34,7 +36,7 @@ export function DeliveryFailureAlert({ failure }: { failure: DeliveryFailure | n
         <AlertDescription>
           <p>{problem.detail ?? t('checkout.page.cart_changed')}</p>
           <Link
-            href="/cart"
+            href={paths.cart}
             className="text-link inline-flex min-h-11 items-center underline underline-offset-4 md:min-h-8"
           >
             {t('checkout.page.back_to_cart')}

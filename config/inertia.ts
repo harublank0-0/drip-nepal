@@ -1,4 +1,5 @@
 import { defineConfig } from '@adonisjs/inertia'
+import { pageOfPath } from '#shared/ui/storefront_paths'
 
 export const SSR_SURFACES = ['storefront/', 'auth/', 'payments/', 'errors/'] as const
 
@@ -10,7 +11,8 @@ export const SSR_SURFACES = ['storefront/', 'auth/', 'payments/', 'errors/'] as 
  * Checkout, the customer's chats (`/messages`, chat part C2: the text of their
  * conversations is in the page's props), and the order-tracking pages
  * (`/track`, R1-S part 5a), which show a guest's order to whoever holds the
- * browser. Other storefront pages are not encrypted. History encryption needs
+ * browser. The checkout and tracking pages of a store of its own (`/shops/{shopSlug}/checkout`,
+ * store part S3b) count as the marketplace's (`pageOfPath`). Other storefront pages are not encrypted. History encryption needs
  * a secure context: HTTPS, or a loopback origin such as http://localhost.
  */
 export const ENCRYPTED_HISTORY_SURFACES = [
@@ -25,8 +27,12 @@ export const ENCRYPTED_HISTORY_SURFACES = [
 ] as const
 
 /** Whether a request path belongs to a surface: a whole first segment, so `/accounts` does not. */
-export const encryptsHistory = (path: string) =>
-  ENCRYPTED_HISTORY_SURFACES.some((surface) => path === surface || path.startsWith(`${surface}/`))
+export function encryptsHistory(path: string) {
+  const page = pageOfPath(path)
+  return ENCRYPTED_HISTORY_SURFACES.some(
+    (surface) => page === surface || page.startsWith(`${surface}/`)
+  )
+}
 
 /*
  * The pages that show the signed-in account's email: the dashboards' "Signed in as …", and the

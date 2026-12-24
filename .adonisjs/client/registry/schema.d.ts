@@ -1975,6 +1975,78 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/catalog/listing_controller').default['store']>>>
     }
   }
+  'store.product': {
+    methods: ["GET","HEAD"]
+    pattern: '/shops/:shopSlug/p/:segment'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; segment: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/storefront/catalog/product_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/catalog/product_controller').default['show']>>>
+    }
+  }
+  'store.cart': {
+    methods: ["GET","HEAD"]
+    pattern: '/shops/:shopSlug/cart'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/storefront/cart/cart_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/cart/cart_controller').default['show']>>>
+    }
+  }
+  'store.checkout': {
+    methods: ["GET","HEAD"]
+    pattern: '/shops/:shopSlug/checkout'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/storefront/checkout/checkout_page_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/checkout/checkout_page_controller').default['show']>>>
+    }
+  }
+  'store.track': {
+    methods: ["GET","HEAD"]
+    pattern: '/shops/:shopSlug/track'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/storefront/orders/track_controller').default['form']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/orders/track_controller').default['form']>>>
+    }
+  }
+  'store.checkout_complete': {
+    methods: ["GET","HEAD"]
+    pattern: '/shops/:shopSlug/checkout/complete/:orderNumber'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; orderNumber: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/storefront/checkout/checkout_complete_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/checkout/checkout_complete_controller').default['show']>>>
+    }
+  }
+  'store.track_order': {
+    methods: ["GET","HEAD"]
+    pattern: '/shops/:shopSlug/track/:orderNumber'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; orderNumber: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/storefront/orders/track_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/orders/track_controller').default['show']>>>
+    }
+  }
   'product.show': {
     methods: ["GET","HEAD"]
     pattern: '/p/:segment'
