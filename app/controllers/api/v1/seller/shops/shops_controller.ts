@@ -55,7 +55,7 @@ import { STOREFRONT_MEMBERS, updateStorefrontValidator } from '#validators/shops
  *   Charged to `api_user`.
  */
 const OWNER_ONLY_DETAIL =
-  'Only the shop’s owner can change the business details, the return policy and the grievance contact.'
+  'Only the shop’s owner can change the name, the business details, the return policy and the grievance contact.'
 
 export default class ShopsController {
   async listMyShops(ctx: HttpContext) {
@@ -92,6 +92,9 @@ export default class ShopsController {
         shop: ctx.shop,
         expectedVersion: version,
         changes: {
+          name: input.name,
+          logoMediaId: input.logo_media_id,
+          bannerMediaId: input.banner_media_id,
           description: input.description,
           contactEmail: input.contact_email,
           contactPhoneE164: input.contact_phone,

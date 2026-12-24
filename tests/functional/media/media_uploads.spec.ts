@@ -18,7 +18,7 @@ import { addMember, setShopStatus } from '#tests/support/shops'
  * - T-MED-004: `createMediaUpload` answers 201 with a presigned upload for
  *   the key `originals/<shop_id>/<id>`, the declared type bound, valid 10
  *   minutes, and the asset `pending_upload`, without `Location`; a kind
- *   other than `product_image`, another type, a size of 0 or above 10 MB
+ *   it does not offer, another type, a size of 0 or above 10 MB
  *   is 422 and writes nothing; a store that cannot sign is 503 and writes
  *   nothing; a shop's 120th upload in an hour passes and its 121st is 429.
  *   `completeMediaUpload` moves an object of the declared type to
@@ -39,6 +39,9 @@ import { addMember, setShopStatus } from '#tests/support/shops'
  * - T-SEC-030: a viewer or an order fulfiller cannot upload or finish a
  *   product image; a catalog editor can.
  * - T-SEC-031: a suspended shop cannot upload or finish one.
+ * - T-MED-009 (store part S4a): a logo and a cover go up the same way for whoever may edit the
+ *   profile: the owner, before approval too, and a manager; a catalog editor gets 403, and a
+ *   suspended shop is refused.
  */
 
 const uploadsPath = (w: World) => `/api/v1/seller/shops/${w.shop.slug}/media/uploads`
@@ -153,7 +156,6 @@ test.group('T-MED-004 createMediaUpload and completeMediaUpload', (group) => {
   }) => {
     const w = await world()
     const cases: [unknown, [string, string]][] = [
-      [image({ kind: 'shop_logo' }), ['kind', 'enum']],
       [image({ kind: 'kyc_document' }), ['kind', 'enum']],
       [image({ kind: 'chat_image' }), ['kind', 'enum']],
       [image({ mime: 'image/gif' }), ['mime', 'enum']],
@@ -260,21 +262,22 @@ test.group('T-MED-004 createMediaUpload and completeMediaUpload', (group) => {
 
   test('T-MED-004 an asset of a kind R1-S does not offer is 403 to finish', async ({ assert }) => {
     const w = await world()
-    const [logo] = await db
+    const [document] = await db
       .table('media_assets')
       .insert({
         shop_id: w.shop.shopId,
-        kind: 'shop_logo',
+        kind: 'kyc_document',
+        document_type: 'other',
         mime: 'image/png',
         bytes: 100,
         original_key: 'originals/x/y',
         uploaded_by: w.shop.ownerId,
       })
       .returning('id')
-    const response = await complete(w, logo.id)
+    const response = await complete(w, document.id)
     assert.equal(response.status, 403)
     assert.equal(response.body.code, 'FORBIDDEN')
-    const row = await assetRow(logo.id)
+    const row = await assetRow(document.id)
     assert.equal(row.status, 'pending_upload')
     assert.lengthOf(storage.fake.contexts, 0, 'the store is not asked')
   })
@@ -433,6 +436,77 @@ test.group('T-SEC-001 T-SEC-003 T-SEC-030 T-SEC-031 upload access', (group) => {
     const row = await assetRow(id)
     assert.equal(row.status, 'pending_upload')
   })
+})
+
+test.group('T-MED-009 uploading a logo and a cover', (group) => {
+  let storage: ReturnType<typeof fakeObjectStorage>
+  group.setup(async () => {
+    await useJobBoss()
+  })
+  group.each.setup(() => {
+    storage = fakeObjectStorage()
+    return () => storage.restore()
+  })
+
+  test('T-MED-009 {kind}: who edits the profile uploads, finishes and reads it [AC-FR-MED-003-1]')
+    .with([{ kind: 'shop_logo' }, { kind: 'shop_banner' }])
+    .run(async ({ assert }, { kind }) => {
+      const w = await world()
+      const body = image({ kind, mime: 'image/png' })
+      const manager = await signIn(await addMember(w.shop.shopId, 'manager'))
+      const created = await create(w, body, manager)
+      assert.equal(created.status, 201, created.text)
+      const id = created.body.data.media_asset_id as string
+      storage.fake.upload('private', `originals/${w.shop.shopId}/${id}`, 2048, 'image/png')
+
+      const editor = await signIn(await addMember(w.shop.shopId, 'catalog_editor'))
+      for (const refused of [
+        await create(w, body, editor),
+        await complete(w, id, editor),
+        await send(editor, 'GET', statusPath(w, id)),
+      ]) {
+        assert.equal(refused.status, 403, refused.text)
+        assert.equal(refused.body.code, 'FORBIDDEN')
+      }
+      const finished = await complete(w, id, manager)
+      assert.equal(finished.status, 202, finished.text)
+      assert.lengthOf(await jobsFor(id), 1)
+      const read = await send(manager, 'GET', statusPath(w, id))
+      assert.deepEqual([read.body.data.kind, read.body.data.status], [kind, 'processing'])
+    })
+
+  test(
+    'T-MED-009 {kind}: the owner uploads one before approval, a manager does not, and a suspended shop is refused [T-SEC-031]'
+  )
+    .with([{ kind: 'shop_logo' }, { kind: 'shop_banner' }])
+    .run(async ({ assert }, { kind }) => {
+      const w = await world()
+      const manager = await signIn(await addMember(w.shop.shopId, 'manager'))
+      const body = image({ kind })
+      await setShopStatus(w.shop.shopId, 'pending_review')
+      const early = await create(w, body)
+      assert.equal(early.status, 201, early.text)
+      const refused = await create(w, body, manager)
+      assert.equal(refused.status, 403, refused.text)
+      const product = await create(w, image())
+      assert.equal(product.status, 403, 'a product image still waits for approval')
+      const id = early.body.data.media_asset_id as string
+      for (const [status, mode] of [
+        ['suspended', 'fulfill_existing'],
+        ['closed', null],
+      ] as const) {
+        await setShopStatus(w.shop.shopId, status, mode)
+        for (const browser of [w.owner, manager]) {
+          for (const answer of [
+            await create(w, body, browser),
+            await complete(w, id, browser),
+            await send(browser, 'GET', statusPath(w, id)),
+          ]) {
+            assert.deepEqual([answer.status, answer.body.code], [403, 'SHOP_NOT_ACTIVE'], status)
+          }
+        }
+      }
+    })
 })
 
 test.group('T-MED-007 getMediaUpload', (group) => {

@@ -34,6 +34,9 @@ import { createOwnerShop, type OwnerShop } from '#tests/support/shops'
  *   it. A rejection also deletes a final key an earlier attempt wrote. A second run does nothing, except delete a
  *   `ready` asset's upload key again. `media.ready` sends
  *   `catalog.refresh_listing` for each product showing the asset.
+ * - T-MED-009 (store part S4a): a logo under 256 × 256 px and a cover under 1200 px wide are
+ *   rejected with a reason that says the size, undecoded; one of exactly that size is `ready`; a
+ *   product image has no smallest size.
  * - T-SEC-018: an SVG, an HTML page, and a GIF, TIFF or AVIF labelled
  *   `image/jpeg` are rejected without sharp being called, as is a PNG
  *   declared as JPEG; an object overwritten after `completeMediaUpload`
@@ -81,14 +84,15 @@ async function processing(
   f: Fixture,
   body: Buffer | number,
   mime = 'image/jpeg',
-  etag = `"etag-${Math.random().toString(36).slice(2)}"`
+  etag = `"etag-${Math.random().toString(36).slice(2)}"`,
+  kind = 'product_image'
 ) {
   const size = typeof body === 'number' ? body : body.length
   const [row] = await db
     .table('media_assets')
     .insert({
       shop_id: f.shop.shopId,
-      kind: 'product_image',
+      kind,
       status: 'processing',
       original_key: 'pending',
       mime,
@@ -116,9 +120,9 @@ function countingCodec() {
       calls.inspect += 1
       return sharpImageCodec.inspect(bytes)
     },
-    derive: (bytes, widths) => {
+    derive: (bytes, widths, options) => {
       calls.derive += 1
-      return sharpImageCodec.derive(bytes, widths)
+      return sharpImageCodec.derive(bytes, widths, options)
     },
     fit: (bytes, sides) => sharpImageCodec.fit(bytes, sides),
   }
@@ -281,6 +285,71 @@ test.group('T-MED-001 media.process_upload validates and derives', (group) => {
       await assertRejected(assert, f, asset, row.reason)
       assert.equal(counting.calls.derive, 0, 'never decoded')
     })
+
+  test('T-MED-009 {kind} of {width} × {height}: {reason} [AC-FR-MED-003-1]')
+    .with([
+      { kind: 'shop_logo', width: 256, height: 256, reason: null },
+      { kind: 'shop_logo', width: 255, height: 400, reason: REJECTIONS.small_logo },
+      { kind: 'shop_logo', width: 400, height: 255, reason: REJECTIONS.small_logo },
+      { kind: 'shop_banner', width: 1200, height: 400, reason: null },
+      { kind: 'shop_banner', width: 1199, height: 400, reason: REJECTIONS.small_banner },
+      { kind: 'shop_banner', width: 1200, height: 399, reason: REJECTIONS.small_banner },
+      { kind: 'product_image', width: 200, height: 200, reason: null },
+    ])
+    .run(async ({ assert }, { kind, width, height, reason }) => {
+      const counting = countingCodec()
+      const asset = await processing(f, await jpeg(width, height), 'image/jpeg', undefined, kind)
+      await processUpload(job(asset.id), { codec: counting.codec })
+      if (reason !== null) {
+        await assertRejected(assert, f, asset, reason)
+        assert.equal(counting.calls.derive, 0, 'never decoded')
+        return
+      }
+      const row = await assetRow(asset.id)
+      assert.deepEqual([row.status, row.width, row.height], ['ready', width, height])
+      assert.isNotEmpty(row.derived_keys)
+    })
+
+  test('T-MED-009 a wide logo is served square and never enlarged, a cover as it is [AC-FR-MED-003-1]', async ({
+    assert,
+  }) => {
+    const sizes = async (kind: 'shop_logo' | 'shop_banner', width: number, height: number) => {
+      const asset = await processing(f, await jpeg(width, height), 'image/jpeg', undefined, kind)
+      await processUpload(job(asset.id))
+      const row = await assetRow(asset.id)
+      assert.deepEqual([row.width, row.height], [width, height], 'the size it was uploaded with')
+      return Promise.all(
+        Object.values(row.derived_keys as Record<string, string>).map(async (key) => {
+          const { width: w, height: h } = await sharp(
+            f.storage.object('public', key)!.body!
+          ).metadata()
+          return [w, h]
+        })
+      )
+    }
+    assert.deepEqual(await sizes('shop_logo', 2000, 500), [
+      [320, 320],
+      [480, 480],
+    ])
+    assert.deepEqual(await sizes('shop_logo', 2000, 256), [[256, 256]])
+    const cover = await sizes('shop_banner', 1200, 400)
+    assert.deepInclude(cover, [480, 160])
+  })
+
+  test('T-MED-009 the size of a picture is the one it is shown with, turned by its EXIF [AC-FR-MED-003-1]', async ({
+    assert,
+  }) => {
+    // 1200 × 400 as stored, 400 × 1200 as shown.
+    const turned = await sharp({
+      create: { width: 1200, height: 400, channels: 3, background: '#4a7' },
+    })
+      .jpeg()
+      .withMetadata({ orientation: 6 })
+      .toBuffer()
+    const asset = await processing(f, turned, 'image/jpeg', undefined, 'shop_banner')
+    await processUpload(job(asset.id))
+    await assertRejected(assert, f, asset, REJECTIONS.small_banner)
+  })
 
   test('T-MED-001 an image whose data is cut short is rejected after one decode attempt', async ({
     assert,

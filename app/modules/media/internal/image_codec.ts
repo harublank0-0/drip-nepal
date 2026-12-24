@@ -24,7 +24,8 @@ import { MAX_IMAGE_PIXELS } from '#modules/media/domain/media_limits'
  *   (EXIF orientation applied), and whether it is interlaced.
  * - `derive` decodes, applies the orientation, converts to sRGB and writes
  *   WebP at each width, never enlarging. sharp writes no metadata unless
- *   asked, so the derivatives carry no EXIF, GPS, XMP or ICC data.
+ *   asked, so the derivatives carry no EXIF, GPS, XMP or ICC data. With
+ *   `square` each is the middle of the picture, as high as it is wide.
  * - `fit` does the same for the copies of a chat photo (chat part C5): each
  *   fits inside a square of the side given, whichever way the photo stands,
  *   in the order of `sides`.
@@ -50,7 +51,11 @@ export type Derivative = { width: number; body: Buffer }
 export interface ImageCodec {
   load(): Promise<void>
   inspect(bytes: Buffer): Promise<ImageInspection>
-  derive(bytes: Buffer, widths: readonly number[]): Promise<Derivative[]>
+  derive(
+    bytes: Buffer,
+    widths: readonly number[],
+    options?: { square?: boolean }
+  ): Promise<Derivative[]>
   fit(bytes: Buffer, sides: readonly number[]): Promise<Buffer[]>
 }
 
@@ -102,12 +107,13 @@ export const sharpImageCodec: ImageCodec = {
     }
   },
 
-  async derive(bytes, widths) {
+  async derive(bytes, widths, { square = false } = {}) {
     const sharp = await loadSharp()
     const derivatives: Derivative[] = []
     // One image at a time, one width at a time: the worker's memory holds one decode (11 §13.2).
     for (const width of widths) {
-      derivatives.push({ width, body: await webp(sharp, bytes, { width }) })
+      const size: ResizeOptions = square ? { width, height: width, fit: 'cover' } : { width }
+      derivatives.push({ width, body: await webp(sharp, bytes, size) })
     }
     return derivatives
   },

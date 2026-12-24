@@ -5,6 +5,7 @@ import { SHOP_LIMITS } from '#shared/constants/limits'
 import { accountEmail } from '#validators/support/account_email'
 import { nepalShopPhone } from '#validators/support/nepal_mobile'
 import { nfcText } from '#validators/support/nfc_text'
+import { shopName } from '#validators/support/shop_name'
 
 /*
  * The input of `node ace platform:create-shop` (docs/09 §9.8), the columns
@@ -45,7 +46,7 @@ const shopSlug = () =>
 export const createOwnerShopValidator = vine.create({
   owner_email: accountEmail(),
   slug: shopSlug(),
-  name: nfcText(SHOP_LIMITS.name),
+  name: shopName(),
   contact_email: accountEmail(),
   contact_phone: nepalShopPhone(),
   business_type: vine.enum(BUSINESS_TYPES),

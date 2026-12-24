@@ -28,7 +28,7 @@ import { CURRENT_SELLER_AGREEMENT } from '#modules/shops/domain/seller_agreement
  * - T-API-004: no `If-Match`, `*` or a list answers 428; a stale version, a
  *   weak tag or another value 412 `VERSION_CONFLICT` with `current`, the
  *   shop as `getSellerShop` shows it to the caller; nothing is written.
- * - T-SEC-003: server-owned members (`name`, `slug`, `status`,
+ * - T-SEC-003: server-owned members (`slug`, `status`,
  *   `commission_rate_bp`, `version`, `shop_id`, an encrypted column, ...)
  *   answer 422 `unknown_field`, and nothing is written.
  * - T-SEC-001: another shop's slug answers the 404 of an unknown one, and
@@ -112,6 +112,8 @@ test.group('T-SHOP-009 updateShopProfile', (group) => {
       status: 'active',
       suspension_mode: null,
       description: 'Handmade dhaka and pashmina.',
+      logo: null,
+      banner: null,
       contact_email: 'hello@example.com',
       contact_phone: '+97714567890',
       whatsapp: null,
@@ -481,7 +483,6 @@ test.group('T-SEC-003 server-owned members on updateShopProfile', (group) => {
     'T-SEC-003 updateShopProfile with {member} is refused with 422 unknown_field and changes nothing [RF-36]'
   )
     .with([
-      { member: 'name', value: 'A New Name' },
       { member: 'slug', value: 'another-slug' },
       { member: 'status', value: 'active' },
       { member: 'suspension_mode', value: null },
@@ -491,7 +492,8 @@ test.group('T-SEC-003 server-owned members on updateShopProfile', (group) => {
       { member: 'shop_id', value: '01929c10-0000-7000-8000-0000000000a1' },
       { member: 'owner_user_id', value: '01929c10-0000-7000-8000-0000000000a2' },
       { member: 'grievance_contact_phone_enc', value: 'v1.k.AAAA.AA.AAAA' },
-      { member: 'logo_media_id', value: '01929c10-0000-7000-8000-0000000000a3' },
+      { member: 'logo', value: { media_asset_id: '01929c10-0000-7000-8000-0000000000a3' } },
+      { member: 'storefront', value: { marketplace_listed: true } },
       { member: 'business_details', value: { business_type: 'individual' } },
     ])
     .run(async ({ assert }, { member, value }) => {
@@ -582,6 +584,7 @@ test.group('T-SEC-030 who may change the profile', (group) => {
 
   test('T-SEC-030 a manager sending {member} gets 403 FORBIDDEN and nothing is written')
     .with([
+      { member: 'name', value: 'Not The Manager’s' },
       { member: 'return_policy_text', value: 'Returns within 30 days.' },
       { member: 'business_type', value: 'individual' },
       { member: 'registration_number', value: null },

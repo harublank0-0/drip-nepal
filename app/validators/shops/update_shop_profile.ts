@@ -5,16 +5,22 @@ import { socialValue, type SocialPlatform } from '#shared/ui/social_links'
 import { accountEmail } from '#validators/support/account_email'
 import { nepalShopPhone } from '#validators/support/nepal_mobile'
 import { blankToNull, clearableNfcText, nfcText } from '#validators/support/nfc_text'
+import { shopName } from '#validators/support/shop_name'
 
 /*
  * `updateShopProfile` (docs/06 §13.5; 01 AC-FR-SHOP-003-1, AC-FR-SHOP-013-2;
  * R1-S part 1b). The members are the whole input, each optional and named
- * as `getSellerShop` names them, flat: anything else (`name`, `slug`,
+ * as `getSellerShop` names them, flat: anything else (`slug`,
  * `status`, `commission_rate_bp`, `version`, `shop_id`, an encrypted column,
- * the logo and banner until FR-MED-003, the addresses and the categories)
+ * the addresses and the categories)
  * is refused with `unknown_field` before this runs (`assertKnownMembers`,
  * T-SEC-003). The rules are those of `platform:create-shop`, the CHECKs of
  * docs/04a §6.1:
+ * - `name`: 2 to 60 code points, trimmed, NFC (`shops_name_check`); the web
+ *   address does not follow it (FR-SHOP-012).
+ * - `logo_media_id`, `banner_media_id`: the ID of an upload of that kind, or
+ *   null, which takes the picture away (FR-MED-003). Whether it is the shop's
+ *   own and `ready` is the action's check.
  * - `description`: trimmed, NFC, up to 2,000 code points, or null, which
  *   clears it; the JSON body parser reads `""` as null, and a value of
  *   spaces clears it too (`clearableNfcText`, 06 §3.5).
@@ -40,6 +46,9 @@ import { blankToNull, clearableNfcText, nfcText } from '#validators/support/nfc_
  * controller refuses them first with `assertNotNull`, 422 `required`.
  */
 export const SHOP_PROFILE_MEMBERS = [
+  'name',
+  'logo_media_id',
+  'banner_media_id',
   'description',
   'contact_email',
   'contact_phone',
@@ -61,10 +70,12 @@ export const SHOP_PROFILE_MEMBERS = [
  * The members only the owner may send (decision of 2026-11-23, R1-S part
  * 1b; docs/06 §13.5, 07 §4.3): the business details of 01 AC-FR-SHOP-013-2,
  * which AC-FR-SHOP-013-4 shows to the owner alone, the return policy among
- * them, and the grievance contact. A member with `shop.profile.manage` who
+ * them, the grievance contact, and since store part S4a the shop's name
+ * (01 AC-FR-SHOP-003-5). A member with `shop.profile.manage` who
  * is not the owner gets 403 `FORBIDDEN` for any of them.
  */
 export const OWNER_ONLY_PROFILE_MEMBERS = [
+  'name',
   'return_policy_text',
   'business_type',
   'registration_number',
@@ -76,6 +87,7 @@ export const OWNER_ONLY_PROFILE_MEMBERS = [
 ] as const
 
 export const NOT_NULL_MEMBERS = [
+  'name',
   'contact_email',
   'contact_phone',
   'return_policy_text',
@@ -119,6 +131,9 @@ const socialLink = (platform: SocialPlatform) =>
     .optional()
 
 export const updateShopProfileValidator = vine.create({
+  name: shopName().optional(),
+  logo_media_id: vine.string().toLowerCase().uuid().nullable().optional(),
+  banner_media_id: vine.string().toLowerCase().uuid().nullable().optional(),
   description: clearableNfcText({ min: 1, max: SHOP_LIMITS.description.max }).nullable().optional(),
   contact_email: accountEmail().optional(),
   contact_phone: nepalShopPhone().optional(),

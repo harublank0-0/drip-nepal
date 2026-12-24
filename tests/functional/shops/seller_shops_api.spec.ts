@@ -99,6 +99,8 @@ test.group('T-SHOP-008 getSellerShop', () => {
         status: 'active',
         suspension_mode: null,
         description: null,
+        logo: null,
+        banner: null,
         contact_email: shop.contactEmail,
         contact_phone: '+97714123456',
         whatsapp: null,

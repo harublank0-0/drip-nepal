@@ -169,6 +169,17 @@ export const MEDIA_UPLOAD_LIMITS = {
 } as const
 
 /*
+ * The smallest logo and cover a shop may upload, in pixels as the picture is displayed (01
+ * AC-FR-MED-003-1; store part S4a). The worker refuses a smaller one, and the settings page says
+ * the numbers beside the button. Both are shown cropped: the logo square, and the cover as a band
+ * three times as wide as it is high, or wider on a large screen.
+ */
+export const SHOP_IMAGE_MIN = {
+  logo: { width: 256, height: 256 },
+  banner: { width: 1200, height: 400 },
+} as const
+
+/*
  * The photos of one chat message (01 AC-FR-SHOP-015-3; chat part C5, proposed):
  * at most 5, each kept as two copies, one inside 1,600 × 1,600 pixels and one
  * inside 480 × 480 [Assumption A-74]. The chat's validators and the image worker

@@ -1,12 +1,18 @@
 import { DomainError, VersionConflict, type ProblemErrorItem } from '#exceptions/domain_error'
 import { InvariantViolation } from '#exceptions/programming_errors'
-import { recordAudit } from '#modules/audit/actions/record_audit'
+import { recordAudit, withoutContacts } from '#modules/audit/actions/record_audit'
 import type { Actor } from '#modules/platform/actor'
 import { encryptField } from '#modules/platform/crypto/field_encrypter'
+import { sendJob } from '#modules/platform/jobs'
 import { withTx } from '#modules/platform/tx'
 import type { BusinessType } from '#modules/shops/domain/business_type'
 import { shopGateAllows } from '#modules/shops/permissions'
-import { sellerShop, type SellerContext, type SellerShopRow } from '#modules/shops/queries'
+import {
+  sellerShop,
+  shopImageStatus,
+  type SellerContext,
+  type SellerShopRow,
+} from '#modules/shops/queries'
 
 /*
  * `updateShopProfile` (docs/06 §13.5, §8; 01 FR-SHOP-003, AC-FR-SHOP-013-2;
@@ -42,6 +48,10 @@ import { sellerShop, type SellerContext, type SellerShopRow } from '#modules/sho
  *    PAN/VAT number (`shops_vat_requires_pan_check`); else 422 `required`
  *    on the missing member. An individual's PAN is neither required nor
  *    refused while OD-16 and VX-05 are open.
+ *    A logo or a cover must be an upload of that kind, the shop's own, and
+ *    `ready` (01 FR-MED-003): one that is not the shop's is 404 like a missing
+ *    one, and one still being checked or refused is 422 `not_ready`, as
+ *    `replaceProductMedia` answers.
  * 5. Only the columns that differ are written (the grievance phone, which
  *    this action may not decrypt, counts as changed whenever it is sent),
  *    with `version + 1`, by compare-and-set on the version and the status
@@ -49,21 +59,27 @@ import { sellerShop, type SellerContext, type SellerShopRow } from '#modules/sho
  *    the version.
  * 6. One `shop.profile_update` audit row (proposed, docs/04a §15.3) names
  *    the changed columns in `changed` and records the from and to values of
- *    `business_type` and `is_vat_registered` only. Every other column goes
- *    by name: the grievance contact and an individual's identifiers are
+ *    `name`, with any contact typed into it masked, `business_type` and
+ *    `is_vat_registered` only. Every other column goes by name: the grievance contact and an individual's identifiers are
  *    personal, and the writer refuses any string holding an email address
  *    or a mobile number, which the shop's own contact and the free-text
  *    description and return policy may hold (T-SEC-102).
  *
- * The shop name is not a member (AC-FR-SHOP-003-1), so no listing refresh
- * follows (`catalog.refresh_listing` does not exist yet either). A shop the
+ * A new name (the owner's, 01 AC-FR-SHOP-003-5; store part S4a) sends
+ * `catalog.refresh_shop_listings` in the same transaction, because the listing
+ * keeps a copy of it; the web address stays, and so does the name each order
+ * was placed under (`shop_name_snapshot`). A shop the
  * retention redaction has cleared (`personal_data_redacted_at`, 04a §6.1) is
  * `closed` or `rejected`; the retention purge is not built, and its
  * `shops_grievance_contact_check` stays the backstop until it is.
- * Verified by T-SHOP-009, T-API-004, T-SEC-031 and T-SEC-102.
+ * Verified by T-SHOP-009, T-SHOP-028, T-API-004, T-SEC-030, T-SEC-031 and
+ * T-SEC-102.
  */
 
 export type ShopProfileChanges = {
+  name?: string
+  logoMediaId?: string | null
+  bannerMediaId?: string | null
   description?: string | null
   contactEmail?: string
   contactPhoneE164?: string
@@ -93,6 +109,9 @@ type LockedShop = {
   status: string
   suspension_mode: string | null
   version: number
+  name: string
+  logo_media_id: string | null
+  banner_media_id: string | null
   description: string | null
   contact_email: string
   contact_phone_e164: string
@@ -111,6 +130,9 @@ type LockedShop = {
 
 // Each plaintext change and its column, in the order of docs/04a §6.1.
 const COLUMNS = [
+  ['name', 'name'],
+  ['logoMediaId', 'logo_media_id'],
+  ['bannerMediaId', 'banner_media_id'],
   ['description', 'description'],
   ['contactEmail', 'contact_email'],
   ['contactPhoneE164', 'contact_phone_e164'],
@@ -128,6 +150,12 @@ const COLUMNS = [
 ] as const satisfies readonly (readonly [keyof ShopProfileChanges, keyof LockedShop])[]
 
 type Column = (typeof COLUMNS)[number][1]
+
+// The two pictures of a shop: the member that names each, its column and its kind of upload.
+const IMAGES = [
+  { member: 'logo_media_id', kind: 'shop_logo' },
+  { member: 'banner_media_id', kind: 'shop_banner' },
+] as const
 
 function required(field: string, message: string): ProblemErrorItem {
   return { field, code: 'required', message }
@@ -176,7 +204,8 @@ export async function updateShopProfile<T extends Record<string, unknown>>(
 
   return withTx(async (trx) => {
     const locked = await trx.rawQuery(
-      `SELECT status, suspension_mode, version, description, contact_email, contact_phone_e164,
+      `SELECT status, suspension_mode, version, name, logo_media_id, banner_media_id,
+              description, contact_email, contact_phone_e164,
               return_policy_text, business_type, business_registration_number,
               business_registration_authority, pan_vat_number, is_vat_registered,
               grievance_contact_name, whatsapp_e164, instagram_handle, tiktok_handle,
@@ -210,6 +239,19 @@ export async function updateShopProfile<T extends Record<string, unknown>>(
     const after = <C extends Column>(column: C): LockedShop[C] =>
       column in values ? (values[column] as LockedShop[C]) : row[column]
     const errors = businessRuleErrors(after)
+    for (const { member, kind } of IMAGES) {
+      const id = values[member]
+      if (typeof id !== 'string') continue
+      const status = await shopImageStatus(trx, shop.id, { kind, id })
+      if (status === null) throw new DomainError('NOT_FOUND')
+      if (status !== 'ready') {
+        errors.push({
+          field: member,
+          code: 'not_ready',
+          message: 'This image is still being checked, or was refused. Use a ready image.',
+        })
+      }
+    }
     if (errors.length > 0) {
       throw new DomainError('VALIDATION_FAILED', { detail: 'Some fields need attention.', errors })
     }
@@ -232,6 +274,10 @@ export async function updateShopProfile<T extends Record<string, unknown>>(
     if (updated.length !== 1) throw new InvariantViolation('the locked shop was not updated')
 
     const audited: Record<string, { from: string | boolean; to: string | boolean }> = {}
+    // What customers knew the shop by, and know it by now; a number or address in it is masked.
+    if ('name' in values) {
+      audited.name = { from: withoutContacts(row.name), to: withoutContacts(after('name')) }
+    }
     if ('business_type' in values) {
       audited.business_type = { from: row.business_type, to: after('business_type') }
     }
@@ -250,6 +296,13 @@ export async function updateShopProfile<T extends Record<string, unknown>>(
       ipHash: actor.ipHash ?? null,
       changes: { changed, ...audited },
     })
+    if ('name' in values) {
+      await sendJob(trx, 'catalog.refresh_shop_listings', {
+        shop_id: shop.id,
+        request_id: actor.requestId,
+        causation_id: null,
+      })
+    }
     return present()
   })
 }

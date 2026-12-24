@@ -2418,7 +2418,8 @@ paths:
         business type, registration number, registering authority, PAN/VAT number, VAT flag and
         return policy) and `grievance_contact` (name and phone, decrypted by the shop profile
         transformer of the 07 §5.5 allowlist) are the owner's only: `null` for every other member
-        (01 AC-FR-SHOP-013-4, T-SEC-034). The logo and banner join with FR-MED-003. Side effects:
+        (01 AC-FR-SHOP-013-4, T-SEC-034). `logo` and `banner` are the shop's pictures (FR-MED-003;
+        since store part S4a), as its public page shows them. Side effects:
         none. Charged to `api_user` (06 §9.1); past it, 429. T-SHOP-008. Release R1·M2; built in
         R1-S part 1a.
       x-release: R1·M2
@@ -2444,6 +2445,8 @@ paths:
                     data:
                       slug: thulo-pasal
                       name: Thulo Pasal
+                      logo: null
+                      banner: null
                       status: active
                       suspension_mode: null
                       description: null
@@ -2476,6 +2479,8 @@ paths:
                     data:
                       slug: thulo-pasal
                       name: Thulo Pasal
+                      logo: null
+                      banner: null
                       status: active
                       suspension_mode: null
                       description: null
@@ -2512,11 +2517,11 @@ paths:
       tags: [Seller]
       summary: Edit the shop's profile, business details and grievance contact
       description: |
-        Actor: `shop.profile.manage` (07 §4.5). The business details of 01 AC-FR-SHOP-013-2
-        (`business_type`, `registration_number`, `registration_authority`, `pan_vat_number`,
+        Actor: `shop.profile.manage` (07 §4.5). The shop's `name` (01 AC-FR-SHOP-003-5, proposed;
+        since store part S4a), the business details of 01 AC-FR-SHOP-013-2 (`business_type`, `registration_number`, `registration_authority`, `pan_vat_number`,
         `is_vat_registered`, `return_policy_text`) and the grievance contact
-        (`grievance_contact_name`, `grievance_contact_phone`) are owner-only writes, because only
-        the owner sees them (AC-FR-SHOP-013-4; decided 2026-11-23, 06 note 64): a member who is
+        (`grievance_contact_name`, `grievance_contact_phone`) are owner-only writes, the last two
+        because only the owner sees them (AC-FR-SHOP-013-4; decided 2026-11-23, 06 note 64): a member who is
         not the owner gets 403 `FORBIDDEN` for any of them. Status gate, the "profile, shipping"
         column of 07 §4.4: open while `active`, to the owner only while `pending_review` or
         `rejected`, refused while `suspended` or `closed` (403 `SHOP_NOT_ACTIVE` with
@@ -2526,10 +2531,13 @@ paths:
         Input: each member optional; an absent member keeps its column. `description`,
         `registration_number`, `registration_authority` and `pan_vat_number` may be `null`
         (or `""`, which the JSON body parser reads as `null`, or a value of spaces), which
-        clears them; any other member sent as `null` is 422 `required`. Any member not listed (`name`, `slug`,
-        `status`, `commission_rate_bp`, `version`, an encrypted column, the logo and banner
-        media IDs until FR-MED-003, the addresses and the categories) is 422 `unknown_field`
-        (T-SEC-003). Rules (04a §6.1, as `platform:create-shop`): the two numbers a Nepali
+        clears them; `logo_media_id` and `banner_media_id` may be `null`, which takes the picture
+        away; any other member sent as `null` is 422 `required`. Any member not listed (`slug`,
+        `status`, `commission_rate_bp`, `version`, an encrypted column, the addresses and the
+        categories) is 422 `unknown_field` (T-SEC-003). A picture is a `ready` upload of the
+        shop's own, of the kind `shop_logo` or `shop_banner`: another shop's, another kind's or
+        an unknown one is 404 (T-SEC-001), and one still being checked or refused 422
+        `not_ready`. Rules (04a §6.1, as `platform:create-shop`): the two numbers a Nepali
         mobile or landline, stored in E.164 (AC-FR-SHOP-001-3); the contact email by the
         account email rule, lower-cased; lengths in code points after NFC; the PAN/VAT number
         9 digits (VX-05). On the result, the saved values with the changes laid over them, a
@@ -2551,8 +2559,9 @@ paths:
         encrypted (04 §2.9), with no blind index; one `shop.profile_update` audit row
         (proposed) naming the changed columns, with the values of `business_type` and
         `is_vat_registered` only (04a §15.3). A request that changes nothing writes nothing and
-        keeps the version. No listing refresh: the name is not a member. T-SHOP-009,
-        T-API-004, T-SEC-030, T-SEC-031. Release R1·M2; built in R1-S part 1b.
+        keeps the version. A new name sends `catalog.refresh_shop_listings` (proposed, 03 §9),
+        because the listings copy it; the slug stays, and an order keeps the name it was placed
+        under. T-SHOP-009, T-SHOP-028, T-API-004, T-SEC-030, T-SEC-031. Release R1·M2; built in R1-S part 1b.
       x-release: R1·M2
       x-permission: shop.profile.manage
       x-if-match: true
@@ -2572,6 +2581,12 @@ paths:
                 value:
                   description: Handmade dhaka and pashmina from Palpa.
                   contact_phone: '01-4123456'
+              storeIdentity:
+                summary: The owner's new name and logo, and no cover any more
+                value:
+                  name: Thulo Pasal Kathmandu
+                  logo_media_id: 0199c3a2-7c1e-7b52-9d0a-3f6e5b1c2d4e
+                  banner_media_id: null
               registeredBusiness:
                 summary: The owner registers the business and for VAT (placeholders)
                 value:
@@ -2597,6 +2612,8 @@ paths:
                     data:
                       slug: thulo-pasal
                       name: Thulo Pasal
+                      logo: null
+                      banner: null
                       status: active
                       suspension_mode: null
                       description: Handmade dhaka and pashmina from Palpa.
@@ -3662,9 +3679,12 @@ paths:
       summary: Start an upload with a presigned URL
       description: |
         Actor: `mediaByKind` (07 §4.8): `seller_context` checks membership, then the validated
-        `kind`'s requirement and status gate apply. R1-S offers `product_image` only
-        (`shop.products.edit`; the "products edit, publish; inventory" gate, `active`); logo,
-        banner and KYC documents, with `document_type`, join with their features (12 §9).
+        `kind`'s requirement and status gate apply: `product_image` needs `shop.products.edit`
+        and the "products edit, publish; inventory" gate (`active`); `shop_logo` and
+        `shop_banner` (since store part S4a) need `shop.profile.manage` and the "profile,
+        shipping" gate (`active`, and the owner while `pending_review` or `rejected`). KYC
+        documents, with `document_type`, join with their feature (12 §9). The worker refuses a
+        logo under 256 × 256 px and a cover under 1200 × 400 px (01 AC-FR-MED-003-1).
         Rules (ADR-0013 decision 2, 06 §9.2): JPEG, PNG or WebP, a declared size of 1 byte to
         10 MB (`max` above it, 422, never 413); the `media_upload` limiter allows 120 uploads per
         hour per shop, whoever uploads (06 §9.1; 429 past it). The presigned PUT targets the
@@ -3673,8 +3693,8 @@ paths:
         exactly (07 TM-16). It is signed before the asset is stored, so a store that cannot
         sign is 503 `PROVIDER_UNAVAILABLE` and leaves nothing. `Location` is the asset, which
         `getMediaUpload` reads (06 §3.7; R1-S part 2g-i). Side effects: one `media_assets` row
-        `pending_upload`; no audit row. T-MED-004, T-SEC-003, T-SEC-030, T-SEC-031. Release R1·M2
-        (`product_image` from M3; R1-S part 2d-i).
+        `pending_upload`; no audit row. T-MED-004, T-MED-009, T-SEC-003, T-SEC-030, T-SEC-031.
+        Release R1·M2 (`product_image` from M3; R1-S part 2d-i).
       x-release: R1·M2
       x-permission: mediaByKind
       parameters:
@@ -12423,6 +12443,8 @@ components:
         [
           slug,
           name,
+          logo,
+          banner,
           status,
           suspension_mode,
           description,
@@ -12447,6 +12469,8 @@ components:
             pattern: '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$',
           }
         name: { type: string, minLength: 2, maxLength: 60 }
+        logo: { $ref: '#/components/schemas/SellerShopImage' }
+        banner: { $ref: '#/components/schemas/SellerShopImage' }
         status:
           type: string
           enum: [pending_review, active, rejected, suspended, closed]
@@ -12544,16 +12568,45 @@ components:
         marketplace_listed:
           type: boolean
           description: Whether the marketplace lists the store while it is published.
+    SellerShopImage:
+      type: [object, 'null']
+      description: |
+        The shop's logo or cover for its members: the upload that `updateShopProfile` took, and its
+        public derivatives; `null` while it has none (01 FR-MED-003).
+      additionalProperties: false
+      required: [media_asset_id, srcset_keys]
+      properties:
+        media_asset_id: { $ref: '#/components/schemas/Uuid' }
+        srcset_keys: { $ref: '#/components/schemas/ImageKeys' }
     UpdateShopProfileRequest:
       type: object
       description: |
         The whole input of `updateShopProfile`, each member optional and named as `SellerShop`
-        names it; any other member is 422 `unknown_field`. The members from `return_policy_text`
-        on are the owner's only (403 `FORBIDDEN` from any other member). Only `description`,
-        `registration_number`, `registration_authority` and `pan_vat_number` may be `null`, `""`
-        or spaces (cleared); any other member sent as `null` or `""` is 422 `required`.
+        names it, the two pictures by the ID of their upload; any other member is 422
+        `unknown_field`. `name` and the members from `return_policy_text`
+        on are the owner's only (403 `FORBIDDEN` from any other member). Only the social links,
+        `description`, `registration_number`, `registration_authority`, `pan_vat_number` and the
+        two pictures may be `null` or `""`, and the texts spaces (cleared); any other member sent
+        as `null` or `""` is 422 `required`.
       additionalProperties: false
       properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 60
+          description: |
+            Owner only (01 AC-FR-SHOP-003-5, proposed). 2 to 60 code points, trimmed and
+            normalised to NFC, with a letter or a digit and no character that shows nothing or
+            turns the text around it (`invalid_character`; the zero-width joiner and non-joiner
+            may be used, and U+FE0F after a pictograph); not unique. The shop's slug does not follow it.
+        logo_media_id:
+          type: [string, 'null']
+          format: uuid
+          description: A `ready` upload of the kind `shop_logo`, the shop's own; `null` takes it away.
+        banner_media_id:
+          type: [string, 'null']
+          format: uuid
+          description: As `logo_media_id`, of the kind `shop_banner`.
         description:
           type: [string, 'null']
           maxLength: 2000
@@ -13633,11 +13686,11 @@ components:
     # ---------- createMediaUpload, completeMediaUpload ----------
     CreateMediaUploadRequest:
       type: object
-      description: R1-S offers `product_image` only; other kinds and `document_type` join later.
+      description: A product's photo, or the shop's logo or cover; `document_type` joins with KYC.
       additionalProperties: false
       required: [kind, mime, bytes]
       properties:
-        kind: { type: string, enum: [product_image] }
+        kind: { type: string, enum: [product_image, shop_logo, shop_banner] }
         mime: { type: string, enum: [image/jpeg, image/png, image/webp] }
         bytes:
           type: integer
@@ -17818,3 +17871,7 @@ components:
 # 116. The platform settings (2026-12-24; 06 note 142): `listPlatformSettings` and
 #     `updatePlatformSetting` move from `x-pending-operations` to `paths`, with the schemas
 #     `Setting`, `SettingValue` and `UpdateSettingRequest`.
+# 117. The name, the logo and the cover (2026-12-24, store part S4a; 06 §13.5): `SellerShop` gains
+#     `logo` and `banner` (the new schema `SellerShopImage`), `UpdateShopProfileRequest` gains `name`,
+#     `logo_media_id` and `banner_media_id`, and `CreateMediaUploadRequest` the kinds `shop_logo` and
+#     `shop_banner`. The request's description also says that the social links may be cleared.

@@ -244,6 +244,11 @@ export type SellerShopRow = {
   return_policy_text: string
   storefront_published_at: Date | null
   marketplace_listed: boolean
+  // The logo and the cover (01 FR-MED-003), with their derivatives' keys by width.
+  logo_media_id: string | null
+  logo_keys: Record<string, string> | null
+  banner_media_id: string | null
+  banner_keys: Record<string, string> | null
   business_type: string
   business_registration_number: string | null
   business_registration_authority: string | null
@@ -271,10 +276,14 @@ export async function sellerShop(
             s.pan_vat_number, s.is_vat_registered, s.grievance_contact_name,
             s.grievance_contact_phone_enc, s.version,
             s.storefront_published_at, s.marketplace_listed,
+            s.logo_media_id, logo.derived_keys AS logo_keys,
+            s.banner_media_id, banner.derived_keys AS banner_keys,
             EXISTS (SELECT 1 FROM shop_agreements a
                      WHERE a.shop_id = s.id AND a.agreement_version = :agreement)
               AS agreement_accepted
        FROM shops s
+       LEFT JOIN media_assets logo ON logo.id = s.logo_media_id
+       LEFT JOIN media_assets banner ON banner.id = s.banner_media_id
       WHERE s.id = :shop`,
     { shop: shopId, agreement: CURRENT_SELLER_AGREEMENT.version }
   )
@@ -285,6 +294,25 @@ export async function sellerShop(
     agreement_version: CURRENT_SELLER_AGREEMENT.version,
     agreement_is_final: CURRENT_SELLER_AGREEMENT.isFinal,
   } as SellerShopRow
+}
+
+/*
+ * The status of an upload of `kind` that is this shop's, or null for another shop's, another
+ * kind's or an unknown ID, which the caller answers alike (T-SEC-001). For the logo and the cover
+ * of `updateShopProfile`; `shops` may not import `media` (docs/09 §2.2), so it reads the table, as
+ * `sellerShop` does for their keys.
+ */
+export async function shopImageStatus(
+  client: QueryClientContract,
+  shopId: string,
+  image: { kind: 'shop_logo' | 'shop_banner'; id: string }
+): Promise<string | null> {
+  const row: { status: string } | null = await client
+    .from('media_assets')
+    .where({ id: image.id, shop_id: shopId, kind: image.kind })
+    .select('status')
+    .first()
+  return row?.status ?? null
 }
 
 /*
