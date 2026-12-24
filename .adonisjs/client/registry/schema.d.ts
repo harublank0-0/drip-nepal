@@ -307,6 +307,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/public/catalog/catalog_controller').default['getProduct']>>>
     }
   }
+  'getPublicShop': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/shops/:shopSlug'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/public/shops/shops_controller').default['getPublicShop']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/public/shops/shops_controller').default['getPublicShop']>>>
+    }
+  }
   'listAddresses': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/me/addresses'
@@ -725,6 +737,18 @@ export interface Registry {
       query: ExtractQuery<InferInput<(typeof import('#validators/shops/update_shop_profile').updateShopProfileValidator)>>
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/shops/shops_controller').default['updateShopProfile']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/shops/shops_controller').default['updateShopProfile']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'updateStorefront': {
+    methods: ["PATCH"]
+    pattern: '/api/v1/seller/shops/:shopSlug/storefront'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/shops/update_storefront').updateStorefrontValidator)>>
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/shops/update_storefront').updateStorefrontValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/shops/shops_controller').default['updateStorefront']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/shops/shops_controller').default['updateStorefront']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'getShopShipping': {
