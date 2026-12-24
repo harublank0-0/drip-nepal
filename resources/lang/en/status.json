@@ -38,5 +38,7 @@
   "shop_order.accepted": "Accepted",
   "shop_order.completed": "Completed",
   "shop_order.cancelled": "Cancelled",
-  "shop_order.rejected": "Rejected"
+  "shop_order.rejected": "Rejected",
+  "setting.on": "On",
+  "setting.off": "Off"
 }

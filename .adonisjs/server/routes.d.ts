@@ -131,6 +131,8 @@ export type ScannedRoutes = {
     'adminListCourierEvents': { paramsTuple?: []; params?: {} }
     'adminResolveCourierEvent': { paramsTuple: [ParamValue]; params: {'courierEventId': ParamValue} }
     'adminRecordOrderVerification': { paramsTuple: [ParamValue]; params: {'orderNumber': ParamValue} }
+    'listPlatformSettings': { paramsTuple?: []; params?: {} }
+    'updatePlatformSetting': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
     'receiveCourierCallback': { paramsTuple: [ParamValue,ParamValue]; params: {'providerCode': ParamValue,'accountId': ParamValue} }
     'live.events': { paramsTuple?: []; params?: {} }
     'live.subscribe': { paramsTuple?: []; params?: {} }
@@ -202,6 +204,7 @@ export type ScannedRoutes = {
     'seller.messages': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.messages.conversation': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
     'admin.logistics': { paramsTuple?: []; params?: {} }
+    'admin.settings': { paramsTuple?: []; params?: {} }
     'dev.design_system': { paramsTuple?: []; params?: {} }
     'dev.overlays': { paramsTuple?: []; params?: {} }
     'dev.sign_in': { paramsTuple?: []; params?: {} }
@@ -246,6 +249,7 @@ export type ScannedRoutes = {
     'adminListLogisticsBranches': { paramsTuple?: []; params?: {} }
     'adminListCourierBookings': { paramsTuple?: []; params?: {} }
     'adminListCourierEvents': { paramsTuple?: []; params?: {} }
+    'listPlatformSettings': { paramsTuple?: []; params?: {} }
     'live.events': { paramsTuple?: []; params?: {} }
     'home': { paramsTuple?: []; params?: {} }
     'legal.document': { paramsTuple: [ParamValue]; params: {'documentSlug': ParamValue} }
@@ -314,6 +318,7 @@ export type ScannedRoutes = {
     'seller.messages': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.messages.conversation': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
     'admin.logistics': { paramsTuple?: []; params?: {} }
+    'admin.settings': { paramsTuple?: []; params?: {} }
     'dev.design_system': { paramsTuple?: []; params?: {} }
     'dev.overlays': { paramsTuple?: []; params?: {} }
     'dev.sign_in': { paramsTuple?: []; params?: {} }
@@ -356,6 +361,7 @@ export type ScannedRoutes = {
     'adminListLogisticsBranches': { paramsTuple?: []; params?: {} }
     'adminListCourierBookings': { paramsTuple?: []; params?: {} }
     'adminListCourierEvents': { paramsTuple?: []; params?: {} }
+    'listPlatformSettings': { paramsTuple?: []; params?: {} }
     'live.events': { paramsTuple?: []; params?: {} }
     'home': { paramsTuple?: []; params?: {} }
     'legal.document': { paramsTuple: [ParamValue]; params: {'documentSlug': ParamValue} }
@@ -424,6 +430,7 @@ export type ScannedRoutes = {
     'seller.messages': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.messages.conversation': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'conversationId': ParamValue} }
     'admin.logistics': { paramsTuple?: []; params?: {} }
+    'admin.settings': { paramsTuple?: []; params?: {} }
     'dev.design_system': { paramsTuple?: []; params?: {} }
     'dev.overlays': { paramsTuple?: []; params?: {} }
     'dev.sign_in': { paramsTuple?: []; params?: {} }
@@ -530,6 +537,7 @@ export type ScannedRoutes = {
     'replaceLogisticsSettings': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'adminAllowShopOnLogisticsAccount': { paramsTuple: [ParamValue,ParamValue]; params: {'accountId': ParamValue,'shopId': ParamValue} }
     'adminSetShopLogisticsEnabled': { paramsTuple: [ParamValue]; params: {'shopId': ParamValue} }
+    'updatePlatformSetting': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
   }
 }
 declare module '@adonisjs/core/types/http' {

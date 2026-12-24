@@ -34,6 +34,8 @@ export const STATUS_TONES = {
     archived: 'neutral',
     blocked: 'destructive',
   },
+  // A switch of the admin settings page; no lifecycle, so no vocabulary in a module.
+  setting: { on: 'success', off: 'neutral' },
   shipment: {
     pending: 'neutral',
     packed: 'info',

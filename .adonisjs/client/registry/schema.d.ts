@@ -1531,6 +1531,30 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/admin/courier_bookings_controller').default['verify']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'listPlatformSettings': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/admin/settings'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/admin/settings_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/admin/settings_controller').default['index']>>>
+    }
+  }
+  'updatePlatformSetting': {
+    methods: ["PUT"]
+    pattern: '/api/v1/admin/settings/:key'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/admin/settings').updateSettingValidator)>>
+      paramsTuple: [ParamValue]
+      params: { key: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/admin/settings').updateSettingValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/admin/settings_controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/admin/settings_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'receiveCourierCallback': {
     methods: ["POST"]
     pattern: '/api/v1/webhooks/couriers/:providerCode/:accountId'
@@ -2381,6 +2405,18 @@ export interface Registry {
       query: {}
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/admin/logistics/accounts_controller').default['index']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/admin/logistics/accounts_controller').default['index']>>>
+    }
+  }
+  'admin.settings': {
+    methods: ["GET","HEAD"]
+    pattern: '/admin/settings'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/admin/platform/settings_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/admin/platform/settings_controller').default['index']>>>
     }
   }
   'dev.design_system': {

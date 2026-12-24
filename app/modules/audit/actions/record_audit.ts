@@ -65,6 +65,13 @@ export function auditEmailSubject(email: string) {
   return keyedHash(hmacKeys.auditIp.release(), `email:${normalised}`).toString('hex')
 }
 
+/*
+ * A free text as `changes` may hold it: with the email addresses and mobile
+ * numbers in it masked, as in `reason`. For a text that is no personal column
+ * but that a person typed, such as the kill switch's message to customers.
+ */
+export const withoutContacts = (text: string) => maskPersonalText(text)
+
 export async function recordAudit(trx: TransactionClientContract, entry: AuditEntry) {
   for (const [column, value] of [
     ['subject_id', entry.subjectId],

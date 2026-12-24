@@ -215,6 +215,37 @@ for (const theme of ['light', 'dark'] as const) {
     }
   })
 
+  // `Button variant="destructive"`: its red words stand on a tint of the same red, also in the
+  // footer of a dialog (`bg-muted/50` over the popover), at rest and under the pointer.
+  test(`T-UI-003: the destructive button of the ${theme} theme is at least 4.5:1 on its tint`, ({
+    assert,
+  }) => {
+    const source = readFileSync(
+      new URL('../../../inertia/components/ui/button.tsx', import.meta.url),
+      'utf8'
+    )
+    const tints = [...source.matchAll(/(?<=[' ])(?:[a-z-]+:)*bg-destructive\/(\d+)/g)]
+    assert.deepEqual(
+      tints.map(([name]) => name),
+      ['bg-destructive/10', 'hover:bg-destructive/15']
+    )
+    const red = srgb(resolve(theme, '--destructive'))
+    const surfaces: Record<string, Rgb> = {
+      page: srgb(resolve(theme, '--background')),
+      card: srgb(resolve(theme, '--card')),
+      dialog: srgb(resolve(theme, '--popover')),
+      footer: overSurface(theme, '--muted', 50, '--popover'),
+    }
+    for (const [name, back] of Object.entries(surfaces)) {
+      for (const [tint, percent] of tints) {
+        const share = Number(percent) / 100
+        const fill = red.map((c, i) => c * share + back[i] * (1 - share)) as Rgb
+        const value = contrast(red, fill)
+        assert.isAtLeast(value, TEXT, `${tint} on the ${name}: ${value.toFixed(2)}:1`)
+      }
+    }
+  })
+
   test(`T-UI-003: placeholder text on the 30% input fill of the ${theme} theme is at least 4.5:1`, ({
     assert,
   }) => {

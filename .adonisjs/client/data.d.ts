@@ -28,6 +28,7 @@ import type MessagingShopConversationJsonTransformer from '#transformers/messagi
 import type OrdersCancellationJsonTransformer from '#transformers/orders/cancellation_json'
 import type OrdersCustomerOrderTransformer from '#transformers/orders/customer_order_transformer'
 import type OrdersTrackedOrderTransformer from '#transformers/orders/tracked_order_transformer'
+import type PlatformSettingTransformer from '#transformers/platform_setting_transformer'
 import type SellerFulfillmentResultTransformer from '#transformers/seller/fulfillment_result_transformer'
 import type SellerInventoryTransformer from '#transformers/seller/inventory_transformer'
 import type SellerLogisticsTransformer from '#transformers/seller/logistics_transformer'
@@ -144,6 +145,10 @@ export namespace Data {
     export namespace TrackedOrder {
       export type Variants = InferVariants<OrdersTrackedOrderTransformer>
     }
+  }
+  export type PlatformSetting = InferData<PlatformSettingTransformer>
+  export namespace PlatformSetting {
+    export type Variants = InferVariants<PlatformSettingTransformer>
   }
   export namespace Seller {
     export type FulfillmentResult = InferData<SellerFulfillmentResultTransformer>

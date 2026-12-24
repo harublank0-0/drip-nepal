@@ -21,7 +21,11 @@ import { t } from '~/lib/i18n'
  * listed; the others join with their pages. Links come from route names
  * through the typed client (docs/08 §2.1).
  */
-type NavItem = { route: 'admin.logistics'; label: Parameters<typeof t>[0]; permission: string }
+type NavItem = {
+  route: 'admin.logistics' | 'admin.settings'
+  label: Parameters<typeof t>[0]
+  permission: string
+}
 type NavGroup = { label: Parameters<typeof t>[0]; items: NavItem[] }
 
 const GROUPS: NavGroup[] = [
@@ -32,6 +36,11 @@ const GROUPS: NavGroup[] = [
         route: 'admin.logistics',
         label: 'admin.nav.courier_accounts',
         permission: 'platform.logistics.manage',
+      },
+      {
+        route: 'admin.settings',
+        label: 'admin.nav.settings',
+        permission: 'platform.settings.manage',
       },
     ],
   },

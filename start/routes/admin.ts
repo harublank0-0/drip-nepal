@@ -2,6 +2,7 @@ import router from '@adonisjs/core/services/router'
 import { middleware } from '#start/kernel'
 
 const LogisticsAccountsController = () => import('#controllers/admin/logistics/accounts_controller')
+const SettingsPageController = () => import('#controllers/admin/platform/settings_controller')
 
 /*
  * Admin pages (docs/08 §2.6), GET only (ADR-0004 decision 6). Every route
@@ -16,6 +17,10 @@ router
       .get('/logistics', [LogisticsAccountsController, 'index'])
       .as('logistics')
       .use(middleware.platformStaff({ permission: 'platform.logistics.manage' }))
+    router
+      .get('/settings', [SettingsPageController, 'index'])
+      .as('settings')
+      .use(middleware.platformStaff({ permission: 'platform.settings.manage' }))
   })
   .prefix('/admin')
   .as('admin')
