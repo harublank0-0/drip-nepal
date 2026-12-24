@@ -38,6 +38,13 @@ test('T-UI-061: the menu button is 44 px on a phone and named from the catalog',
   }
 })
 
+test('T-UI-061: "Sign out" is 44 px high on a seller’s phone', ({ assert }) => {
+  assert.match(
+    read('layouts/seller_layout.tsx'),
+    /<SignOutButton className="shrink-0" buttonClassName="h-11 md:h-8" \/>/
+  )
+})
+
 test('T-UI-061: the sidebar has the wordmark and marks the current item with a line', ({
   assert,
 }) => {

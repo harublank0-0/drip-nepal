@@ -185,7 +185,7 @@ export default function SellerInventory({
                 <Link
                   route="seller.products"
                   routeParams={{ shopSlug }}
-                  className="text-link underline underline-offset-4"
+                  className="text-link inline-block py-3 underline underline-offset-4 md:py-1"
                 >
                   {t('seller.stock.to_products')}
                 </Link>

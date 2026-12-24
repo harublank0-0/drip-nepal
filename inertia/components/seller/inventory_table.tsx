@@ -115,7 +115,7 @@ function VariantCell({ shopSlug, variant }: { shopSlug: string; variant: Invento
         <Link
           route="seller.inventory.history"
           routeParams={{ shopSlug, variantId: variant.variant_id }}
-          className="text-link wrap-anywhere whitespace-normal underline underline-offset-4"
+          className="text-link wrap-anywhere whitespace-normal underline underline-offset-4 relative after:absolute after:inset-x-0 after:-inset-y-3.5 md:after:-inset-y-1"
         >
           {variant.is_default ? t('seller.stock.default_variant') : variant.label}
           <span className="sr-only"> {t('seller.stock.history_link', { sku: variant.sku })}</span>
@@ -163,7 +163,7 @@ function ProductHeader({
         <Link
           route="seller.products.edit"
           routeParams={{ shopSlug, productId: product.product_id }}
-          className="text-link font-medium wrap-anywhere underline underline-offset-4"
+          className="text-link font-medium wrap-anywhere underline underline-offset-4 relative after:absolute after:inset-x-0 after:-inset-y-3.5 md:after:-inset-y-1"
         >
           {product.title}
         </Link>

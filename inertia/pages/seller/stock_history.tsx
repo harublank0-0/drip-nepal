@@ -145,7 +145,7 @@ export default function SellerStockHistory({
               <Link
                 route="seller.products.edit"
                 routeParams={{ shopSlug: current.slug, productId: variant.product.product_id }}
-                className="text-link underline break-words underline-offset-4"
+                className="text-link underline break-words underline-offset-4 relative after:absolute after:inset-x-0 after:-inset-y-3.5 md:after:-inset-y-1"
               >
                 {variant.product.title}
               </Link>

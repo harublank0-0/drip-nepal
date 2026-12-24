@@ -24,7 +24,7 @@ import { archiveDefault, productOf, variantOf } from '#tests/support/table_produ
  *
  * - T-ORD-119: the period and channel of the address and what is refused; that every figure is the
  *   total of the list it opens (`sold`, `channel`, `from`, `to`); the cash to collect and collected,
- *   by who holds it; the sizes that sold most, with what is left of each now; the newest orders with
+ *   by how the parcel went; the sizes that sold most, with what is left of each now; the newest orders with
  *   a photo and no contact details; which part each role
  *   and shop status gets, and that another shop's day is in none of it (T-SEC-001, T-SEC-036).
  */
@@ -299,7 +299,7 @@ test.group('T-ORD-119 the cash on delivery', () => {
     assert.deepEqual(cash.to_collect, { orders: 2, amount: rupees(2 * (GOODS + FEE)) })
   })
 
-  test('T-ORD-119 cash is told by the day it was collected, and by who holds it', async ({
+  test('T-ORD-119 cash is told by the day it was collected, and by how the parcel went', async ({
     assert,
   }) => {
     const w = await world()

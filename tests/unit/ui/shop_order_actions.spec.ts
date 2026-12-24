@@ -515,6 +515,13 @@ test.group('T-UI-105 the main action of the order page', () => {
     assert.isNull(mainOrderAction([], { outcomes: [], delivered: true }))
   })
 
+  test('T-UI-105 a long product name does not stretch the photo beside it', ({ assert }) => {
+    assert.match(
+      read('components/seller/shop_order_view.tsx'),
+      /<div className="flex items-start gap-3">\s*<LinePhoto/
+    )
+  })
+
   test('T-UI-105 each button is told whether it is the main one, and only that one is filled', ({
     assert,
   }) => {

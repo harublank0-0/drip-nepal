@@ -11,6 +11,7 @@ import {
 } from '#modules/orders/queries'
 import { dayPlus, kathmanduDayOf, kathmanduDayStart } from '#shared/format/kathmandu'
 import { signIn } from '#tests/support/courier_http'
+import { csvPaisa, csvRows } from '#tests/support/csv'
 import { randomIPv4 } from '#tests/support/identity'
 import { ownProps, visit } from '#tests/support/inertia_pages'
 import { placed, type Line, type Placed } from '#tests/support/placed_orders'
@@ -42,37 +43,6 @@ const windowOf = (from: number, to: number) => ({
 })
 const rupees = (minor: number) => ({ amount_minor: minor, currency: 'NPR' })
 
-// The cells of one line of the file (RFC 4180); no cell of these tests holds a line end.
-function cellsOf(line: string) {
-  const cells: string[] = []
-  let rest = `${line},`
-  while (rest !== '') {
-    const [whole, quoted, plain] = /^(?:"((?:[^"]|"")*)"|([^",]*)),/.exec(rest) ?? []
-    if (whole === undefined) throw new Error(`not a line of a CSV file: ${line}`)
-    cells.push(quoted === undefined ? plain : quoted.replaceAll('""', '"'))
-    rest = rest.slice(whole.length)
-  }
-  return cells
-}
-
-// The file as a program reads it: its rows by the names of its columns.
-function rowsOf(csv: string) {
-  const [columns, ...rows] = csv
-    .replace(/^\uFEFF/, '')
-    .trimEnd()
-    .split('\r\n')
-    .map(cellsOf)
-  return rows.map((cells) => {
-    if (cells.length !== columns.length) throw new Error(`a row of ${cells.length} cells`)
-    return Object.fromEntries(columns.map((name, index) => [name, cells[index]]))
-  })
-}
-
-const paisa = (rupeesText: string) => {
-  const [whole, part] = rupeesText.split('.')
-  return Number(whole) * 100 + Number(part)
-}
-
 async function world() {
   const shop = await createOwnerShop()
   const owner = { browser: await signIn(shop.ownerId), ip: randomIPv4() }
@@ -92,7 +62,7 @@ async function world() {
     // `text()` takes the byte order mark away, and it must be there.
     const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await response.arrayBuffer())
     if (response.status !== 200) throw new Error(`the file answered ${response.status}: ${text}`)
-    return { headers: response.headers, text, rows: rowsOf(text) }
+    return { headers: response.headers, text, rows: csvRows(text) }
   }
   return { shop, owner, sell, props, csvPath, file }
 }
@@ -178,7 +148,7 @@ test.group('T-ORD-123 the first page, the report and its file', () => {
         of
       )
       assert.equal(
-        sum(rows, (row) => paisa(row.net_sales_npr)),
+        sum(rows, (row) => csvPaisa(row.net_sales_npr)),
         totals.net_sales.amount_minor,
         of
       )
@@ -453,7 +423,7 @@ test.group('T-ORD-123 the file', () => {
     const line = { price: 5000, quantity: 1 }
     await placed({ at: noon(1) }, [[shopId, [line, line, line]]])
     const filters = { shopId, ...windowOf(1, 1) }
-    assert.lengthOf(rowsOf(await salesCsv(filters, 3)), 3)
+    assert.lengthOf(csvRows(await salesCsv(filters, 3)), 3)
     const refused = await salesCsv(filters, 2).then(
       () => null,
       (error: unknown) => error
@@ -527,7 +497,7 @@ test.group('T-ORD-123 who reads the reports', () => {
     }
     // Their own file has nothing of this shop's.
     const own = await browser.request(w.csvPath(range, stranger.slug))
-    assert.deepEqual(rowsOf(await own.text()), [])
+    assert.deepEqual(csvRows(await own.text()), [])
 
     await setShopStatus(w.shop.shopId, 'pending_review')
     const refused = await w.owner.browser.request(w.csvPath(range))

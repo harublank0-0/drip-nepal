@@ -98,7 +98,7 @@ export default function SellerLayout({ children }: { children: ReactNode }) {
                     {/* The email is hidden below `sm`, so the theme menu takes the push to the end there. */}
                     <ThemeMenu className="ms-auto shrink-0 sm:ms-0" />
                     {/* `logOut`, then history cleared and `/login` (docs/07 §3.11). */}
-                    <SignOutButton className="shrink-0" />
+                    <SignOutButton className="shrink-0" buttonClassName="h-11 md:h-8" />
                   </>
                 )}
               </div>
