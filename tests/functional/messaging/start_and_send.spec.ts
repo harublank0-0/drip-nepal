@@ -15,7 +15,7 @@ import {
 } from '#tests/support/checkout'
 import { useJobBoss } from '#tests/support/jobs'
 import { activeShop, listed, type Shop } from '#tests/support/listings'
-import { setShopStatus } from '#tests/support/shops'
+import { setShopStatus, setStorefront } from '#tests/support/shops'
 
 /*
  * The customer's chat writes over the JSON API (docs/06 §13.8; 04a §14.4, §14.5; 01 FR-SHOP-015,
@@ -603,7 +603,7 @@ test.group('T-SHOP-015 startConversation', (group) => {
     }
   })
 
-  test('T-SHOP-015 an unknown slug and a shop that is not active are one 404 [T-SEC-001]', async ({
+  test('T-SHOP-015 an unknown slug, a draft store and a shop that is not active are one 404 [T-SEC-001, AC-FR-SHOP-016-1]', async ({
     assert,
   }) => {
     const { shop, user, client } = await scene()
@@ -613,6 +613,9 @@ test.group('T-SHOP-015 startConversation', (group) => {
     await setShopStatus(closed.id, 'closed')
     // A shop that has only applied (`pending_review`).
     const pending = await ShopFactory.create()
+    // An active shop that has not published its storefront, with a product of its own.
+    const draft = await scene()
+    await setStorefront(draft.shop.id, { published: false, listed: true })
     const before = await written(user.id)
     const unknown = await call(
       client,
@@ -627,7 +630,35 @@ test.group('T-SHOP-015 startConversation', (group) => {
       assert.equal(response.status, 404, response.text)
       assert.deepEqual(withoutRequestId(response.body), withoutRequestId(unknown.body))
     }
+    // From its product page, the cart, and an order that is not the caller's.
+    for (const change of [
+      { entry_point: 'product', item: productItem(draft.product.publicId) },
+      { entry_point: 'cart', item: null },
+      { entry_point: 'order', item: { type: 'order', shop_order_number: 'DN-0000000-1' } },
+    ]) {
+      const response = await call(client, 'POST', START, startBody(draft.shop, change))
+      assert.equal(response.status, 404, response.text)
+      assert.deepEqual(withoutRequestId(response.body), withoutRequestId(unknown.body))
+    }
     assert.deepEqual(await written(user.id), before)
+  })
+
+  test('T-SHOP-015 an order can still be asked about when its store has gone back to a draft [AC-FR-SHOP-016-4]', async ({
+    assert,
+  }) => {
+    const { shop, user, client } = await scene()
+    const order = await insertAccountOrder(user.id, [shop.id], { placedAt: new Date() })
+    await setStorefront(shop.id, { published: false, listed: false })
+    const response = await call(
+      client,
+      'POST',
+      START,
+      startBody(shop, {
+        entry_point: 'order',
+        item: { type: 'order', shop_order_number: order.shopOrders[0].number },
+      })
+    )
+    assert.equal(response.status, 201, response.text)
   })
 
   test('T-SHOP-015 the text is trimmed and composed, 2,000 characters are accepted, and an empty or longer text or a NUL is 422 on body [T-SHOP-016]', async ({

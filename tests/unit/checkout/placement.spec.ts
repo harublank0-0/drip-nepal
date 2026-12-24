@@ -35,6 +35,7 @@ const line = (overrides: Partial<CheckoutLine> = {}): CheckoutLine => ({
   shopSlug: 'kathmandu-threads',
   shopName: 'Kathmandu Threads',
   shopStatus: 'active',
+  storefrontPublished: true,
   returnPolicy: 'Return within 7 days.',
   commissionRateBp: null,
   productStatus: 'published',

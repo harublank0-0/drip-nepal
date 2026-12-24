@@ -17,10 +17,15 @@ import { can, type CurrentShop } from '~/lib/permissions'
  * text, with the icon only reinforcing it (SC 1.4.1). The profile adds no
  * item (it cannot be incomplete, docs/08 note 87); the shipping zones and
  * rates joined with R1-S part 1c, "A product live in your shop" with part
- * 2f-iii, the balance and order counts with the milestones that build them.
+ * 2f-iii, "Your store is published" with store part S1 (its link comes with S4), the balance and order counts with the milestones that build them.
  */
 type ChecklistItem = {
-  item: 'seller_agreement' | 'shipping_rates' | 'pickup_address' | 'product_live'
+  item:
+    | 'seller_agreement'
+    | 'shipping_rates'
+    | 'pickup_address'
+    | 'product_live'
+    | 'storefront_published'
   done: boolean
 }
 
@@ -31,6 +36,7 @@ const LABEL: Record<ChecklistItem['item'], Parameters<typeof t>[0]> = {
   shipping_rates: 'seller.overview.checklist.shipping_rates',
   pickup_address: 'seller.overview.checklist.pickup_address',
   product_live: 'seller.overview.checklist.product_live',
+  storefront_published: 'seller.overview.checklist.storefront_published',
 }
 
 // The page that completes an item, when this member may open it.
@@ -52,7 +58,8 @@ export default function SellerOverview({ checklist, current_shop: shop }: Props)
       : shop.suspension_mode === 'frozen'
         ? t('seller.overview.suspension.frozen')
         : null
-  // It can sell: active, with its agreement, its shipping and a live product. The server leaves
+  // It can sell: active, with its agreement, its shipping, a live product and its storefront
+  // published (01 FR-SHOP-016), without which customers see nothing of it. The server leaves
   // out an item this member or status may not read, so each must be present and done. A pickup
   // address is only for booking the courier.
   const done = (item: ChecklistItem['item']) =>
@@ -61,7 +68,8 @@ export default function SellerOverview({ checklist, current_shop: shop }: Props)
     shop.status === 'active' &&
     done('seller_agreement') &&
     done('shipping_rates') &&
-    done('product_live')
+    done('product_live') &&
+    done('storefront_published')
   // Set up: live, and nothing left to do, so the checklist gives way to a short line.
   const ready = live && checklist.every((entry) => entry.done)
   return (

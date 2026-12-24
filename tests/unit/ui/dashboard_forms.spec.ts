@@ -52,7 +52,7 @@ test('T-UI-062: the overview links its items and drops the checklist when done',
   assert.match(overview, /const ready = live && checklist\.every\(\(entry\) => entry\.done\)/)
   assert.match(
     overview,
-    /const live =\s*shop\.status === 'active' &&\s*done\('seller_agreement'\) &&\s*done\('shipping_rates'\) &&\s*done\('product_live'\)/
+    /const live =\s*shop\.status === 'active' &&\s*done\('seller_agreement'\) &&\s*done\('shipping_rates'\) &&\s*done\('product_live'\) &&\s*done\('storefront_published'\)/
   )
   assert.include(overview, "t('seller.overview.checklist.heading_live')")
   assert.include(overview, "t('seller.overview.ready')")

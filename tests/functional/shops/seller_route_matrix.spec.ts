@@ -40,6 +40,7 @@ type Asks = readonly [permission: ShopPermission | 'shop.member', gate: ShopGate
 const ASKS: Record<string, Asks | 'by the upload'> = {
   'getSellerShop': ['shop.member', 'member'],
   'updateShopProfile': ['shop.profile.manage', 'profile'],
+  'updateStorefront': ['shop.profile.manage', 'storefront'],
   'getShopShipping': ['shop.member', 'member'],
   'replaceShopShipping': ['shop.shipping.manage', 'profile'],
   'listShopProducts': ['shop.products.view', 'products_view'],

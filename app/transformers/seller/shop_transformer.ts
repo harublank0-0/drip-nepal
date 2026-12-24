@@ -14,7 +14,9 @@ import type { SellerActor, SellerShopRow } from '#modules/shops/queries'
  * (AC-FR-SHOP-013-4): for every other member both are `null`. This
  * transformer is the "shop profile transformer" of the docs/07 §5.5
  * decryption allowlist: it decrypts the grievance phone for the owner, and
- * nothing for anyone else (T-SEC-034).
+ * nothing for anyone else (T-SEC-034). `storefront` says when the shop's own
+ * storefront was published, null while it is a draft, and whether the marketplace
+ * lists it (`updateStorefront`, FR-SHOP-016).
  */
 export function sellerShopJson(row: SellerShopRow, actor: SellerActor) {
   const owner = actor === 'owner'
@@ -30,6 +32,10 @@ export function sellerShopJson(row: SellerShopRow, actor: SellerActor) {
     instagram: row.instagram_handle,
     tiktok: row.tiktok_handle,
     facebook: row.facebook_page,
+    storefront: {
+      published_at: row.storefront_published_at?.toISOString() ?? null,
+      marketplace_listed: row.marketplace_listed,
+    },
     business_details: owner
       ? {
           business_type: row.business_type,

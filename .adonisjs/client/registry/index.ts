@@ -156,6 +156,12 @@ const routes = {
     tokens: [{"old":"/api/v1/catalog/products/:publicId","type":0,"val":"api","end":""},{"old":"/api/v1/catalog/products/:publicId","type":0,"val":"v1","end":""},{"old":"/api/v1/catalog/products/:publicId","type":0,"val":"catalog","end":""},{"old":"/api/v1/catalog/products/:publicId","type":0,"val":"products","end":""},{"old":"/api/v1/catalog/products/:publicId","type":1,"val":"publicId","end":""}],
     types: placeholder as Registry['getProduct']['types'],
   },
+  'getPublicShop': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/shops/:shopSlug',
+    tokens: [{"old":"/api/v1/shops/:shopSlug","type":0,"val":"api","end":""},{"old":"/api/v1/shops/:shopSlug","type":0,"val":"v1","end":""},{"old":"/api/v1/shops/:shopSlug","type":0,"val":"shops","end":""},{"old":"/api/v1/shops/:shopSlug","type":1,"val":"shopSlug","end":""}],
+    types: placeholder as Registry['getPublicShop']['types'],
+  },
   'listAddresses': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/me/addresses',
@@ -365,6 +371,12 @@ const routes = {
     pattern: '/api/v1/seller/shops/:shopSlug',
     tokens: [{"old":"/api/v1/seller/shops/:shopSlug","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug","type":1,"val":"shopSlug","end":""}],
     types: placeholder as Registry['updateShopProfile']['types'],
+  },
+  'updateStorefront': {
+    methods: ["PATCH"],
+    pattern: '/api/v1/seller/shops/:shopSlug/storefront',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/storefront","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/storefront","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/storefront","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/storefront","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/storefront","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/storefront","type":0,"val":"storefront","end":""}],
+    types: placeholder as Registry['updateStorefront']['types'],
   },
   'getShopShipping': {
     methods: ["GET","HEAD"],

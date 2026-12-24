@@ -90,6 +90,8 @@ test.group('T-SHOP-008 getSellerShop', () => {
     const response = await send(await signIn(shop.ownerId), 'GET', shopPath(shop.slug))
     assert.equal(response.status, 200)
     assert.equal(response.headers.get('etag'), '"1"')
+    const publishedAt: string = response.body.data.storefront.published_at
+    assert.match(publishedAt, /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/)
     assert.deepEqual(response.body, {
       data: {
         slug: shop.slug,
@@ -103,6 +105,7 @@ test.group('T-SHOP-008 getSellerShop', () => {
         instagram: null,
         tiktok: null,
         facebook: null,
+        storefront: { published_at: publishedAt, marketplace_listed: true },
         business_details: {
           business_type: 'individual',
           registration_number: null,

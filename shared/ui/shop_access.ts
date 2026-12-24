@@ -29,6 +29,17 @@ export function profileEditable(status: string, role: string) {
 }
 
 /*
+ * Whether the shop's own storefront may be published, taken back to a draft or
+ * shown in the marketplace (`updateStorefront`): the `storefront` gate of docs/07
+ * §4.4 (proposed), open while the shop is `active` only. The permission
+ * (`shop.profile.manage`) is checked besides. The server's gate and the Store
+ * settings page, which offers the switches or leaves them out, use this one rule.
+ */
+export function storefrontEditable(status: string) {
+  return status === 'active'
+}
+
+/*
  * Whether the shop's catalogue may be changed: the "products edit,
  * publish; inventory" column of docs/07 §4.4, open while the shop is
  * `active` only. The permission (`shop.products.edit`, ...) is checked

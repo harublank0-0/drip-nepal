@@ -104,6 +104,8 @@ test.group('T-SHOP-009 updateShopProfile', (group) => {
     })
     assert.equal(response.status, 200, response.text)
     assert.equal(response.headers.get('etag'), '"2"')
+    const publishedAt: string = response.body.data.storefront.published_at
+    assert.match(publishedAt, /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/)
     assert.deepEqual(response.body.data, {
       slug: shop.slug,
       name: shop.name,
@@ -116,6 +118,7 @@ test.group('T-SHOP-009 updateShopProfile', (group) => {
       instagram: null,
       tiktok: null,
       facebook: null,
+      storefront: { published_at: publishedAt, marketplace_listed: true },
       business_details: {
         business_type: 'registered_business',
         registration_number: '12345/079/080',

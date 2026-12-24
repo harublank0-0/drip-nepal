@@ -7,7 +7,13 @@ import { insertEncryptedPickupAddress, insertNcmAccount, NCM_TOKEN } from '#test
 import { insertLocation } from '#tests/support/schema_rows'
 import { testBrowser, type Browser } from '#tests/support/browser'
 import { sellerShopsOf } from '#middleware/inertia_middleware'
-import { addMember, createOwnerShop, GRIEVANCE, setShopStatus } from '#tests/support/shops'
+import {
+  addMember,
+  createOwnerShop,
+  GRIEVANCE,
+  setShopStatus,
+  setStorefront,
+} from '#tests/support/shops'
 
 /*
  * The seller shell and overview, `/seller/{shopSlug}` (docs/08 §2.5; R1-S
@@ -268,11 +274,27 @@ test.group('T-SEC-036 the seller overview props', () => {
       { item: 'shipping_rates', done: false },
       { item: 'pickup_address', done: false },
       { item: 'product_live', done: false },
+      { item: 'storefront_published', done: true },
     ])
     const written = JSON.stringify(props)
     for (const secret of [GRIEVANCE.name, GRIEVANCE.phone, 'grievance', '_enc', shop.shopId]) {
       assert.notInclude(written, secret)
     }
+  })
+
+  test('T-UI-062 the overview says whether the store is published, whatever the marketplace switch says [AC-FR-SHOP-016-1]', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop({}, { storefront: 'draft' })
+    const owner = await signIn(shop.ownerId)
+    const publishedItem = async () => {
+      const { checklist } = await pageProps(owner, `/seller/${shop.slug}`)
+      return (checklist as { item: string; done: boolean }[]).at(-1)
+    }
+    await setStorefront(shop.shopId, { published: false, listed: true })
+    assert.deepEqual(await publishedItem(), { item: 'storefront_published', done: false })
+    await setStorefront(shop.shopId, { published: true, listed: false })
+    assert.deepEqual(await publishedItem(), { item: 'storefront_published', done: true })
   })
 
   test('T-SEC-036 seller_shops is on every page for a signed-in user, current_shop on seller pages only', async ({
@@ -350,11 +372,13 @@ test.group('T-SEC-036 the seller overview props', () => {
               { item: 'shipping_rates', done: false },
               { item: 'pickup_address', done: true },
               { item: 'product_live', done: false },
+              { item: 'storefront_published', done: true },
             ]
           : [
               { item: 'seller_agreement', done: true },
               { item: 'shipping_rates', done: false },
               { item: 'product_live', done: false },
+              { item: 'storefront_published', done: true },
             ]
       )
     })
@@ -671,6 +695,7 @@ test.group('T-UI-041 the seller shipping page', () => {
       { item: 'shipping_rates', done: true },
       { item: 'pickup_address', done: true },
       { item: 'product_live', done: false },
+      { item: 'storefront_published', done: true },
     ])
     const page = await pageProps(browser, shippingPath(shop.slug))
     assert.isTrue((page.shipping as { configured: boolean }).configured)

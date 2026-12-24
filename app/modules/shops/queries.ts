@@ -10,7 +10,12 @@ import {
   versionsAcceptedOn,
   type SellerAgreementVersion,
 } from '#modules/shops/domain/seller_agreements'
-import { shopShipping, type ShopShippingView } from '#modules/logistics/queries'
+import {
+  deliveryOffers,
+  shopShipping,
+  type DeliveryOffer,
+  type ShopShippingView,
+} from '#modules/logistics/queries'
 import { settingIn } from '#modules/platform/settings'
 
 /*
@@ -121,6 +126,31 @@ export async function sellerContextById(
   return row ? toSellerContext(row) : null
 }
 
+/*
+ * Which stores a customer-facing read shows (01 FR-SHOP-016, proposed; docs/04a
+ * §6.1), as a condition on the row's `shop_id`:
+ * - `storefront`: every store that is open, `active` and published. A store's own
+ *   pages, its products by their address and its carts follow this.
+ * - `marketplace`: the open stores that turned "Show in marketplace" on. Every
+ *   surface where a customer finds products without naming the store follows this:
+ *   the home page, the listings, search, the brand filter and the sitemap.
+ * The condition reads `shops` in the same statement, so a store that turns the
+ * switch off, or goes back to a draft, is gone from the next answer: no copy of
+ * the choice is kept that could be stale. `IS TRUE` keeps it a filter: PostgreSQL reads
+ * the stores once into a hash and checks each row against it. Without it, it may turn
+ * the condition into a join or a search by shop, and then sort every listing to find
+ * the newest (T-PERF-002). `shop_id` has no table name, so the condition serves a
+ * query whose only table with that column is the filtered one.
+ */
+export type StoreAudience = 'storefront' | 'marketplace'
+
+const OPEN_STORES = `SELECT s.id FROM shops s WHERE s.status = 'active' AND s.storefront_published_at IS NOT NULL`
+
+export const STORES_SHOWN: Record<StoreAudience, string> = {
+  storefront: `(shop_id IN (${OPEN_STORES})) IS TRUE`,
+  marketplace: `(shop_id IN (${OPEN_STORES} AND s.marketplace_listed)) IS TRUE`,
+}
+
 export type ShopLabel = { id: string; slug: string; name: string }
 
 /*
@@ -212,6 +242,8 @@ export type SellerShopRow = {
   tiktok_handle: string | null
   facebook_page: string | null
   return_policy_text: string
+  storefront_published_at: Date | null
+  marketplace_listed: boolean
   business_type: string
   business_registration_number: string | null
   business_registration_authority: string | null
@@ -238,6 +270,7 @@ export async function sellerShop(
             s.business_registration_number, s.business_registration_authority,
             s.pan_vat_number, s.is_vat_registered, s.grievance_contact_name,
             s.grievance_contact_phone_enc, s.version,
+            s.storefront_published_at, s.marketplace_listed,
             EXISTS (SELECT 1 FROM shop_agreements a
                      WHERE a.shop_id = s.id AND a.agreement_version = :agreement)
               AS agreement_accepted
@@ -406,11 +439,109 @@ export async function shopShippingState(
  * then reads `product_listings` by `shop_id`, and only an active shop has
  * listing rows. A customer's `startConversation` (docs/06 §13.8; chat part C2)
  * finds the shop with it, answers a retry in any status, and then requires an
- * `active` shop with `shopIsActive`, as the storefront shows no other.
+ * `active` shop with `shopIsActive`, and, unless it is about an order, a published
+ * storefront with `storefrontPublished`, as customers are shown no other.
  */
 export async function shopIdBySlug(slug: string): Promise<string | null> {
   const row = await db.from('shops').where('slug', slug).select('id').first()
   return row ? (row.id as string) : null
+}
+
+// The ID of an open store (`active` and published) by its current slug, or null (FR-SHOP-016).
+export async function openStoreIdBySlug(slug: string): Promise<string | null> {
+  const row = await db
+    .from('shops')
+    .where({ slug, status: 'active' })
+    .whereNotNull('storefront_published_at')
+    .select('id')
+    .first()
+  return row ? (row.id as string) : null
+}
+
+export type PublicStore = {
+  id: string
+  slug: string
+  name: string
+  description: string | null
+  returnPolicy: string
+  contactEmail: string
+  contactPhoneE164: string
+  social: SocialValues
+  marketplaceListed: boolean
+  // The processed image's keys by width, or null without one.
+  logoKeys: Record<string, string> | null
+  bannerKeys: Record<string, string> | null
+  // The district of the default pickup address, or null without one; never the address itself.
+  district: { code: string; name: string } | null
+  delivery: DeliveryOffer[]
+}
+
+/*
+ * A store as its own page and `getPublicShop` show it (docs/06 §13.2; 01 FR-SRCH-003,
+ * AC-FR-SHOP-003-3): the public columns of an open store, by its current slug or a
+ * retired one (`slug_redirects`, FR-SHOP-012); the caller compares `slug` with the one
+ * asked for. Null for an unknown slug, a draft and a shop that is not `active`
+ * alike, so a visitor cannot tell them apart. The owner, the business details and the
+ * grievance contact are never read here.
+ */
+export async function publicStore(slug: string): Promise<PublicStore | null> {
+  if (!hasShopSlugShape(slug)) return null
+  const result = await db.rawQuery<{
+    rows: (SocialColumns & {
+      id: string
+      slug: string
+      name: string
+      description: string | null
+      return_policy_text: string
+      contact_email: string
+      contact_phone_e164: string
+      marketplace_listed: boolean
+      logo_keys: Record<string, string> | null
+      banner_keys: Record<string, string> | null
+      district_code: string | null
+      district_name: string | null
+    })[]
+  }>(
+    `SELECT s.id, s.slug, s.name, s.description, s.return_policy_text, s.contact_email,
+            s.contact_phone_e164, s.whatsapp_e164, s.instagram_handle, s.tiktok_handle,
+            s.facebook_page, s.marketplace_listed,
+            logo.derived_keys AS logo_keys, banner.derived_keys AS banner_keys,
+            d.code AS district_code, d.name_en AS district_name
+       FROM shops s
+       LEFT JOIN media_assets logo ON logo.id = s.logo_media_id AND logo.status = 'ready'
+       LEFT JOIN media_assets banner ON banner.id = s.banner_media_id AND banner.status = 'ready'
+       LEFT JOIN shop_addresses a
+              ON a.shop_id = s.id AND a.purpose = 'pickup' AND a.is_default
+             AND a.archived_at IS NULL
+       LEFT JOIN districts d ON d.code = a.district_code
+      WHERE s.id = COALESCE(
+              (SELECT id FROM shops WHERE slug = :slug),
+              (SELECT entity_id FROM slug_redirects
+                WHERE entity_type = 'shop' AND old_slug = :slug))
+        AND s.status = 'active'
+        AND s.storefront_published_at IS NOT NULL`,
+    { slug }
+  )
+  const row = result.rows[0]
+  if (!row) return null
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    description: row.description,
+    returnPolicy: row.return_policy_text,
+    contactEmail: row.contact_email,
+    contactPhoneE164: row.contact_phone_e164,
+    social: socialValuesOf(row),
+    marketplaceListed: row.marketplace_listed,
+    logoKeys: row.logo_keys,
+    bannerKeys: row.banner_keys,
+    district:
+      row.district_code === null || row.district_name === null
+        ? null
+        : { code: row.district_code, name: row.district_name },
+    delivery: await deliveryOffers(row.id),
+  }
 }
 
 // Whether the shop is `active` now, for a write that the storefront's own rule gates (chat part C2).
@@ -418,6 +549,20 @@ export async function shopIsActive(shopId: string, client: QueryClientContract =
   const row = await client
     .from('shops')
     .where({ id: shopId, status: 'active' })
+    .select('id')
+    .first()
+  return row !== null
+}
+
+// Whether the shop's own storefront is published now, whatever the shop's status (01 FR-SHOP-016).
+export async function storefrontPublished(
+  shopId: string,
+  client: QueryClientContract = db.connection()
+) {
+  const row = await client
+    .from('shops')
+    .where('id', shopId)
+    .whereNotNull('storefront_published_at')
     .select('id')
     .first()
   return row !== null

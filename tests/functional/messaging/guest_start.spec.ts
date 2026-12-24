@@ -37,7 +37,7 @@ import { forgetKeys, type Guest } from '#tests/support/identity'
 import { useJobBoss } from '#tests/support/jobs'
 import { activeShop, listed } from '#tests/support/listings'
 import { fakeClock } from '#tests/support/settings'
-import { setShopStatus } from '#tests/support/shops'
+import { setShopStatus, setStorefront } from '#tests/support/shops'
 
 /*
  * A guest starts a conversation (docs/06 §13.8 "Guests", §9.1; 07 §3.2 "The chat cookie", §4.6;
@@ -681,6 +681,8 @@ test.group('T-SHOP-019 a guest starts a conversation', (group) => {
     const { shop, client } = await scene()
     const closed = await activeShop()
     await setShopStatus(closed.id, 'closed')
+    const draft = await activeShop()
+    await setStorefront(draft.id, { published: false, listed: true })
     const token = newChatToken()
     const hex = limitKeyOf(token)
     const before = await written()
@@ -709,6 +711,8 @@ test.group('T-SHOP-019 a guest starts a conversation', (group) => {
     await check(unknown, 404, 'an unknown shop')
     const notActive = await send(guestBody(closed))
     await check(notActive, 404, 'a shop that is not active')
+    const unpublished = await send(guestBody(draft))
+    await check(unpublished, 404, 'a store that is a draft')
     // The item: a product that is not listed here (422), a shop order that is not this guest's (404).
     const unlisted = await send(
       guestBody(shop, { entry_point: 'product', item: productItem('ZZZZZZZZ') })

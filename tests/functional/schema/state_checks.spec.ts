@@ -409,6 +409,14 @@ const CASES: Case[] = [
     missing: ['business_registration_number', 'business_registration_authority', 'pan_vat_number'],
   },
   {
+    constraint: 'shops_storefront_published_check',
+    table: 'shops',
+    // Not `closed` as above: there `shops_approval_check` would refuse the row first.
+    state: 'a published storefront',
+    row: async () => shopRow({ storefront_published_at: NOW, ...(await APPROVED()) }),
+    missing: ['approved_at'],
+  },
+  {
     constraint: 'shops_suspension_mode_check',
     table: 'shops',
     state: 'a suspended shop',

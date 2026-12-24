@@ -49,10 +49,21 @@ export type OwnerShop = {
   ownerId: string
 }
 
-export async function createOwnerShop(values: Partial<OwnerShopInput> = {}): Promise<OwnerShop> {
+/*
+ * The shop is created a draft outside the marketplace, as the real action leaves it; unless
+ * `storefront` is `draft`, both are then switched on by a write that keeps its version, because
+ * most tests are about a store that sells (FR-SHOP-016).
+ */
+export async function createOwnerShop(
+  values: Partial<OwnerShopInput> = {},
+  options: { storefront?: 'open' | 'draft' } = {}
+): Promise<OwnerShop> {
   const owner = await UserFactory.create()
   const input = ownerShopInput(owner.email, values)
   const shop = await new BootstrapOwnerShop().execute(input)
+  if (options.storefront !== 'draft') {
+    await setStorefront(shop.shopId, { published: true, listed: true })
+  }
   return {
     shopId: shop.shopId,
     slug: shop.slug,
@@ -60,6 +71,20 @@ export async function createOwnerShop(values: Partial<OwnerShopInput> = {}): Pro
     contactEmail: input.contactEmail,
     ownerId: owner.id,
   }
+}
+
+// The store's state as `updateStorefront` would leave it, without its version, audit row or job.
+export async function setStorefront(
+  shopId: string,
+  state: { published: boolean; listed: boolean }
+) {
+  await db
+    .from('shops')
+    .where('id', shopId)
+    .update({
+      storefront_published_at: state.published ? new Date() : null,
+      marketplace_listed: state.listed,
+    })
 }
 
 // An active member of `shopId` with `role`, as `acceptShopInvitation` will create it (04a §6.2).

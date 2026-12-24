@@ -59,6 +59,9 @@ export const controllers = {
         logistics: {
           Locations: () => import('#controllers/api/v1/public/logistics/locations_controller'),
         },
+        shops: {
+          Shops: () => import('#controllers/api/v1/public/shops/shops_controller'),
+        },
       },
       seller: {
         catalog: {
