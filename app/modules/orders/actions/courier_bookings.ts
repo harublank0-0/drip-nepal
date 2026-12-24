@@ -421,6 +421,15 @@ export async function resolveCourierBooking<T>(
           data: { from: 'needs_reconciliation', to: 'booked' },
           actor: context.actor,
         })
+      } else {
+        // The shop's email, as when the courier refuses a booking (05 §6.3).
+        await sendJob(trx, 'notifications.dispatch', {
+          event: 'shop_order.booking_failed',
+          shop_order_id: shopOrder.id,
+          shipment_id: shipment.id,
+          request_id: context.actor.requestId,
+          causation_id: null,
+        })
       }
       changes.external_shipment_id = command.externalShipmentId
     } else {

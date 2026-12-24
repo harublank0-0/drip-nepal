@@ -53,8 +53,8 @@ import type { ShipmentRow } from '#modules/orders/queries'
  * read the reading stays open and the job retries; after its retries the
  * reading is `failed` (`return_check_failed`) with one alert, and the sweeper
  * sends the job again until the detail can be read. It is not held: closing a
- * held reading moves no parcel, so the delivery would never be recorded. Those
- * later runs ask the courier once each and alert no more.
+ * held reading moves no parcel, so the delivery would never be recorded. Each of
+ * those later runs reads the history and the detail once, and alerts no more.
  *
  * A pickup consumes the reserved stock (docs/05 §5.6) and clears an open
  * cancellation request with an alert: the parcel has left. Customer and

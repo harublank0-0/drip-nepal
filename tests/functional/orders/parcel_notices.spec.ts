@@ -3,7 +3,10 @@ import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import { appUrl } from '#config/app'
 import { bookCourierShipment } from '#modules/orders/actions/book_courier_shipment'
-import { cancelCourierBooking } from '#modules/orders/actions/courier_bookings'
+import {
+  cancelCourierBooking,
+  resolveCourierBooking,
+} from '#modules/orders/actions/courier_bookings'
 import { storeCourierCallback } from '#modules/orders/actions/receive_courier_callback'
 import { bookCourierShipmentJob } from '#modules/orders/jobs/book_courier_shipment'
 import { processCourierEventJob } from '#modules/orders/jobs/process_courier_event'
@@ -15,6 +18,7 @@ import {
   courierWorld,
   fakeCourier,
   NO_RETURN,
+  notOwnShop,
   reading,
   RECIPIENT,
   type CourierWorld,
@@ -73,6 +77,42 @@ const cancelBooking = (world: CourierWorld) =>
 const REFUSED = {
   outcome: 'refused' as const,
   error: { code: 'invalid_phone' as const, httpStatus: 400, fields: ['phone'], retryable: false },
+}
+
+const UNKNOWN = {
+  outcome: 'unknown' as const,
+  error: { code: 'timeout' as const, httpStatus: null, fields: [], retryable: false },
+}
+
+// Staff looked at the courier's portal and say how an unknown booking ended.
+async function staffResolve(world: CourierWorld, outcome: 'booked' | 'booking_failed') {
+  const [member] = await db
+    .table('users')
+    .insert({
+      email: `staff-${world.shipmentId}@example.com`,
+      full_name: 'Staff',
+      password_hash: 'x',
+    })
+    .returning('id')
+  await resolveCourierBooking(
+    {
+      shopOrderNumber: world.shopOrder.number,
+      outcome,
+      externalShipmentId: outcome === 'booked' ? '9001' : null,
+      note: 'Checked on the NCM portal',
+    },
+    {
+      actor: {
+        type: 'platform_staff',
+        userId: member.id,
+        role: 'platform:support_agent',
+        requestId: null,
+      },
+      ownShop: notOwnShop,
+      idempotency: null,
+      present: (shown) => shown,
+    }
+  )
 }
 
 async function noticesOf(world: CourierWorld, event: Notice) {
@@ -218,6 +258,34 @@ test.group('T-NOT-013 the shop is told what a courier did', (group) => {
     await assert.rejects(() => runBooking(world))
     assert.equal(await runBooking(world, LAST_TRY), 'booked')
     assert.isEmpty(await noticesOf(world, 'shop_order.booking_failed'))
+  })
+
+  test('T-NOT-013 an unknown booking emails the shop once staff settle it as failed, and not when they find it booked', async ({
+    assert,
+  }) => {
+    const world = await courierWorld()
+    courier.script.book.push(UNKNOWN)
+    await book(world)
+    assert.equal(await runBooking(world), 'needs_reconciliation')
+    assert.isEmpty(await noticesOf(world, 'shop_order.booking_failed'))
+    await staffResolve(world, 'booking_failed')
+    const notices = await noticesOf(world, 'shop_order.booking_failed')
+    assert.lengthOf(notices, 1)
+    const texts = await assertSent(
+      assert,
+      world,
+      notices[0],
+      `Order ${world.shopOrder.number}: the courier booking didn't go through`
+    )
+    // The courier refused nothing, so the email gives no reason of its own.
+    for (const text of texts) assert.include(text, "The booking didn't go through.")
+
+    const found = await courierWorld()
+    courier.script.book.push(UNKNOWN)
+    await book(found)
+    await runBooking(found)
+    await staffResolve(found, 'booked')
+    assert.isEmpty(await noticesOf(found, 'shop_order.booking_failed'))
   })
 
   test('T-NOT-013 a failed booking the shop has already cancelled is not reported any more', async ({
