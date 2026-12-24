@@ -10,6 +10,8 @@
  * space so it never wraps away from it.
  */
 export const NPR_DISPLAY_PREFIX = 'Rs'
+// The seller's workspace names the currency by its code, as its books do (docs/08 §5.11, note 204).
+export const WORKSPACE_DISPLAY_PREFIX = 'NPR'
 
 // U+00A0, the space ICU puts after "Rs" in its own NPR format.
 const NBSP = String.fromCharCode(0xa0)
@@ -30,9 +32,27 @@ function splitPaisa(minor: number) {
  * a minus before the prefix ("-Rs 1,000") (docs/08 §5.11).
  */
 export function formatNPR(minor: number) {
+  return withPrefix(NPR_DISPLAY_PREFIX, minor)
+}
+
+// "NPR 7,250": the same amount as the seller's workspace writes it.
+export function formatWorkspaceNPR(minor: number) {
+  return withPrefix(WORKSPACE_DISPLAY_PREFIX, minor)
+}
+
+function withPrefix(prefix: string, minor: number) {
+  return amountText(minor, `${prefix}${NBSP}`)
+}
+
+// "7,250", "1,00,000": the digits alone, where the currency is said beside them (docs/08 §5.11).
+export function formatRupees(minor: number) {
+  return amountText(minor, '')
+}
+
+function amountText(minor: number, prefix: string) {
   const { negative, rupees, paisa } = splitPaisa(minor)
   const fraction = paisa === 0 ? '' : `.${String(paisa).padStart(2, '0')}`
-  return `${negative ? '-' : ''}${NPR_DISPLAY_PREFIX}${NBSP}${groupRupees.format(rupees)}${fraction}`
+  return `${negative ? '-' : ''}${prefix}${groupRupees.format(rupees)}${fraction}`
 }
 
 /*

@@ -3,7 +3,7 @@ import { router } from '@inertiajs/react'
 import type { Route } from '@tuyau/core/types'
 import { splitServerErrors, type Problem } from '@shared/api/problem'
 import { ORDER_LIMITS } from '@shared/constants/limits'
-import { formatNPR } from '@shared/format/money'
+import { formatWorkspaceNPR } from '@shared/format/money'
 import { MAX_DELIVERY_ATTEMPTS } from '@shared/orders/fulfillment_events'
 import {
   DELIVERY_FAILURE_REASONS,
@@ -294,7 +294,9 @@ function PlainStepDialog({
       {asksCash && (
         <CheckboxField
           id={CASH_ID}
-          label={t('seller.order.fulfil.deliver_cash', { amount: formatNPR(cash.amountMinor) })}
+          label={t('seller.order.fulfil.deliver_cash', {
+            amount: formatWorkspaceNPR(cash.amountMinor),
+          })}
           description={t('seller.order.fulfil.deliver_cash_help')}
           checked={collected}
           onChange={setCollected}
@@ -660,7 +662,7 @@ function CashDialog({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({})
   const [problem, setProblem] = useState<Problem | null>(null)
   const [offline, setOffline] = useState(false)
-  const amount = formatNPR(cash.amountMinor)
+  const amount = formatWorkspaceNPR(cash.amountMinor)
 
   async function confirm() {
     setProblem(null)

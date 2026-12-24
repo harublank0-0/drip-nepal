@@ -786,6 +786,7 @@ test.group('T-SEC-031 the shipping status gates', (group) => {
       status: 'active',
       suspensionMode: null,
       actor: 'owner' as const,
+      storeOpen: true,
       viaRedirect: false,
     }
     const refused = await replaceShopShipping(

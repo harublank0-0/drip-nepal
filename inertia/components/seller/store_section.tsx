@@ -186,14 +186,21 @@ export function StoreSection({
     return saved
   }
 
+  // The top bar leads to the store only while it is open.
+  const readShopAgain = () => router.reload({ only: ['current_shop'] })
+
   async function publish() {
-    if (await press('publish', { published: true })) toast.success(t('seller.store.published_done'))
+    if (!(await press('publish', { published: true }))) return
+    readShopAgain()
+    toast.success(t('seller.store.published_done'))
   }
 
   async function unpublish() {
     const saved = await press('publish', { published: false })
     setAsking(false)
-    if (saved) toast.success(t('seller.store.draft_done'))
+    if (!saved) return
+    readShopAgain()
+    toast.success(t('seller.store.draft_done'))
   }
 
   async function show(next: boolean) {
@@ -248,7 +255,7 @@ export function StoreSection({
         </p>
       </div>
 
-      <div className="space-y-3 rounded-lg border p-4">
+      <div className="bg-card space-y-3 rounded-lg border p-4">
         <div>
           <p id="store-link-label" className="text-muted-foreground text-sm">
             {t('seller.store.link')}
@@ -295,7 +302,7 @@ export function StoreSection({
         {troubleAt('publish')}
       </div>
 
-      <div className="space-y-3 rounded-lg border p-4">
+      <div className="bg-card space-y-3 rounded-lg border p-4">
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
             {publishable ? (

@@ -1,6 +1,6 @@
 import { ArrowDownRightIcon, ArrowUpRightIcon } from 'lucide-react'
 import { Link } from '@adonisjs/inertia/react'
-import { formatNPR } from '@shared/format/money'
+import { formatWorkspaceNPR } from '@shared/format/money'
 import { salesChange } from '@shared/ui/sales_period'
 import { t } from '~/lib/i18n'
 import { cn } from '~/lib/utils'
@@ -28,6 +28,10 @@ export type Cash = {
 
 const count = (value: number) => t('seller.today.number', { count: value })
 
+// As large as `--figure`, or as its box takes: an amount in crores must not run out of it.
+const fittedSize = (text: string) =>
+  `min(var(--figure), ${Math.round(1700 / Math.max(text.length, 1)) / 10}cqi)`
+
 export function SalesFigures({
   shopSlug,
   day,
@@ -45,7 +49,7 @@ export function SalesFigures({
       label: t('seller.today.net_sales'),
       now: totals.net_sales.amount_minor,
       before: previous.net_sales.amount_minor,
-      print: formatNPR,
+      print: formatWorkspaceNPR,
     },
     {
       key: 'orders',
@@ -66,7 +70,7 @@ export function SalesFigures({
       label: t('seller.today.average'),
       now: totals.average_order?.amount_minor ?? null,
       before: previous.average_order?.amount_minor ?? null,
-      print: formatNPR,
+      print: formatWorkspaceNPR,
     },
   ]
   const opens = {
@@ -80,8 +84,9 @@ export function SalesFigures({
       <h2 id="figures-heading" className="sr-only">
         {t('seller.today.figures_heading')}
       </h2>
-      <dl className="grid grid-cols-3 lg:grid-cols-[1.6fr_1fr_1fr_1.3fr]">
+      <dl className="grid grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1.3fr]">
         {figures.map((figure, index) => {
+          const printed = figure.now === null ? '' : figure.print(figure.now)
           const change = salesChange(figure.now, figure.before)
           const up = change.kind === 'amount' || (change.kind === 'percent' && change.up)
           const moved = change.kind === 'amount' || change.kind === 'percent'
@@ -90,10 +95,12 @@ export function SalesFigures({
             <div
               key={figure.key}
               className={cn(
-                'hover:bg-accent focus-within:bg-accent relative p-4',
-                index === 0 && 'max-lg:col-span-3 max-lg:border-b',
-                index > 1 && 'border-l',
-                index === 1 && 'lg:border-l'
+                '@container hover:bg-accent focus-within:bg-accent relative p-4',
+                index === 0 && 'max-lg:col-span-full max-lg:border-b',
+                index === 1 && 'lg:border-l',
+                index === 2 && 'border-l',
+                // An amount like NPR 1,12,450 needs a row of its own until the page is wide.
+                index === 3 && 'max-lg:col-span-full max-lg:border-t lg:border-l'
               )}
             >
               <dt className="text-muted-foreground text-sm">
@@ -108,9 +115,12 @@ export function SalesFigures({
               </dt>
               <dd
                 className={cn(
-                  'font-semibold tracking-tight tabular-nums',
-                  index === 0 ? 'text-3xl md:text-4xl' : 'text-xl md:text-2xl'
+                  'leading-tight font-semibold tracking-tight tabular-nums',
+                  index === 0
+                    ? '[--figure:1.875rem] md:[--figure:2.25rem]'
+                    : '[--figure:1.25rem] md:[--figure:1.5rem]'
                 )}
+                style={{ fontSize: fittedSize(printed) }}
               >
                 {figure.now === null ? (
                   <>
@@ -118,7 +128,7 @@ export function SalesFigures({
                     <span className="sr-only">{t('seller.today.no_average_words')}</span>
                   </>
                 ) : (
-                  figure.print(figure.now)
+                  printed
                 )}
               </dd>
               <dd className="text-muted-foreground mt-1 flex items-start gap-1 text-xs">

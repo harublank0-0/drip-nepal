@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from '@adonisjs/inertia/react'
 import { formatDateTime } from '@shared/format/date'
-import { formatNPR } from '@shared/format/money'
+import { formatWorkspaceNPR } from '@shared/format/money'
 import { orderNextStep, type OrderNextStep } from '@shared/ui/order_next_step'
 import { t } from '~/lib/i18n'
 import { StatusBadge } from '~/components/common/status_badge'
@@ -88,7 +88,7 @@ function Row({ shopSlug, order }: { shopSlug: string; order: ShopOrderListItem }
           </time>
         </div>
         <p className="font-medium whitespace-nowrap tabular-nums md:text-end">
-          {formatNPR(order.total.amount_minor)}
+          {formatWorkspaceNPR(order.total.amount_minor)}
         </p>
         <p className="flex flex-wrap items-center gap-1.5">
           <StatusBadge entity="shop_order" state={order.status} />

@@ -1,5 +1,5 @@
 import { formatDay, formatDayAndClock } from '@shared/format/date'
-import { formatNPR } from '@shared/format/money'
+import { formatWorkspaceNPR } from '@shared/format/money'
 import type {
   SalesChange,
   SalesChannelKey,
@@ -85,7 +85,7 @@ export const slotTick = (at: string) =>
 
 export const slotFigures = (slot: SalesSlot) =>
   t('seller.today.slot', {
-    amount: formatNPR(slot.netSalesMinor),
+    amount: formatWorkspaceNPR(slot.netSalesMinor),
     orders: slot.orders,
     units: slot.units,
   })

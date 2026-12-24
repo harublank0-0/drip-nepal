@@ -15,6 +15,11 @@ export type Theme = (typeof THEMES)[number]
 // T-UI-003 fails if they drift from the tokens.
 export const THEME_COLORS = { light: '#ffffff', dark: '#121212' } as const
 
+// The class the seller's workspace has on <html> beside the theme's (docs/08 §5.2), and its
+// chrome colours, its own `--background`.
+export const WORKSPACE_CLASS = 'workspace'
+export const WORKSPACE_COLORS = { light: '#fbf9f5', dark: '#131211' } as const
+
 export function parseTheme(value: unknown): Theme {
   return (THEMES as readonly unknown[]).includes(value) ? (value as Theme) : 'light'
 }

@@ -7,6 +7,7 @@ import { insertEncryptedPickupAddress, insertNcmAccount, NCM_TOKEN } from '#test
 import { insertLocation } from '#tests/support/schema_rows'
 import { testBrowser, type Browser } from '#tests/support/browser'
 import { sellerShopsOf } from '#middleware/inertia_middleware'
+import { THEME_COLORS, THEME_COOKIE, WORKSPACE_COLORS } from '#shared/ui/theme'
 import {
   addMember,
   createOwnerShop,
@@ -273,6 +274,7 @@ test.group('T-SEC-036 the seller overview props', () => {
       name: 'Props Pasal',
       status: 'active',
       suspension_mode: null,
+      store_open: true,
       role: 'owner',
       permissions: OWNER_PERMISSIONS,
     })
@@ -392,6 +394,55 @@ test.group('T-SEC-036 the seller overview props', () => {
             ]
       )
     })
+})
+
+test.group('T-UI-103 the colours of the workspace', () => {
+  const look = async (browser: Browser, path: string) => {
+    const response = await browser.request(path, { headers: { Accept: 'text/html' } })
+    const page = await response.text()
+    if (response.status !== 200) throw new Error(`${path} answered ${response.status}`)
+    return {
+      html: /<html[^>]*>/.exec(page)?.[0],
+      chrome: [...page.matchAll(/<meta name="theme-color" content="([^"]*)"/g)].map((m) => m[1]),
+    }
+  }
+
+  test('T-UI-103 the server gives them to every page of the workspace, and to no other', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const browser = await signIn(shop.ownerId)
+    for (const page of ['', '/products', '/inventory', '/orders', '/shipping', '/settings']) {
+      assert.deepEqual(
+        await look(browser, `/seller/${shop.slug}${page}`),
+        { html: '<html lang="en" class="light workspace">', chrome: [WORKSPACE_COLORS.light] },
+        page
+      )
+    }
+    // The preview is the store as customers see it, and so are the customer's own pages.
+    for (const path of [`/seller/${shop.slug}/preview`, `/shops/${shop.slug}`, '/account/orders']) {
+      assert.deepEqual(
+        await look(browser, path),
+        { html: '<html lang="en" class="light">', chrome: [THEME_COLORS.light] },
+        path
+      )
+    }
+  })
+
+  test('T-UI-103 they follow the theme that was chosen', async ({ assert }) => {
+    const shop = await createOwnerShop()
+    const browser = await signIn(shop.ownerId)
+    browser.setCookie(THEME_COOKIE, 'dark')
+    assert.deepEqual(await look(browser, `/seller/${shop.slug}`), {
+      html: '<html lang="en" class="dark workspace">',
+      chrome: [WORKSPACE_COLORS.dark],
+    })
+    browser.setCookie(THEME_COOKIE, 'system')
+    assert.deepEqual(await look(browser, `/seller/${shop.slug}`), {
+      html: '<html lang="en" class="workspace">',
+      chrome: [WORKSPACE_COLORS.light, WORKSPACE_COLORS.dark],
+    })
+  })
 })
 
 test.group('T-UI-040 the seller settings page', () => {

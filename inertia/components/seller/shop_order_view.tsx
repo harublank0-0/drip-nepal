@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Link } from '@adonisjs/inertia/react'
 import { mapsUrl, type LocationPin } from '@shared/location/pin'
 import { formatDateTime } from '@shared/format/date'
-import { formatNPR } from '@shared/format/money'
+import { formatWorkspaceNPR } from '@shared/format/money'
 import {
   codOutcomes,
   courierActions,
@@ -188,7 +188,7 @@ const VERIFICATION_LABEL: Record<string, Parameters<typeof t>[0]> = {
 
 function Section({ id, heading, children }: { id: string; heading: string; children: ReactNode }) {
   return (
-    <section aria-labelledby={id} className="space-y-3 rounded-md border p-4">
+    <section aria-labelledby={id} className="bg-card space-y-3 rounded-md border p-4">
       <h2 id={id} className="font-heading text-base leading-snug font-medium">
         {heading}
       </h2>
@@ -242,7 +242,7 @@ function Items({ order }: { order: SellerShopOrder }) {
                   <p className="text-muted-foreground break-words sm:hidden">
                     {t('seller.order.item_meta', {
                       sku: item.sku,
-                      price: formatNPR(item.unit_price.amount_minor),
+                      price: formatWorkspaceNPR(item.unit_price.amount_minor),
                     })}
                   </p>
                 </TableCell>
@@ -258,10 +258,10 @@ function Items({ order }: { order: SellerShopOrder }) {
                   )}
                 </TableCell>
                 <TableCell className="hidden text-end tabular-nums sm:table-cell">
-                  {formatNPR(item.unit_price.amount_minor)}
+                  {formatWorkspaceNPR(item.unit_price.amount_minor)}
                 </TableCell>
                 <TableCell className="text-end tabular-nums">
-                  {formatNPR(item.line_total.amount_minor)}
+                  {formatWorkspaceNPR(item.line_total.amount_minor)}
                 </TableCell>
               </TableRow>
             ))}
@@ -270,14 +270,18 @@ function Items({ order }: { order: SellerShopOrder }) {
       </div>
       <dl className="ms-auto grid max-w-xs grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
         <dt className="text-muted-foreground">{t('seller.order.shipping_fee')}</dt>
-        <dd className="text-end tabular-nums">{formatNPR(order.shipping_fee.amount_minor)}</dd>
+        <dd className="text-end tabular-nums">
+          {formatWorkspaceNPR(order.shipping_fee.amount_minor)}
+        </dd>
         <dt className="font-medium">{t('seller.order.total')}</dt>
-        <dd className="text-end font-medium tabular-nums">{formatNPR(order.total.amount_minor)}</dd>
+        <dd className="text-end font-medium tabular-nums">
+          {formatWorkspaceNPR(order.total.amount_minor)}
+        </dd>
         {cashDue && (
           <>
             <dt className="font-medium">{t('seller.order.cash_to_collect')}</dt>
             <dd className="text-end font-semibold tabular-nums">
-              {formatNPR(order.payment.amount_due.amount_minor)}
+              {formatWorkspaceNPR(order.payment.amount_due.amount_minor)}
             </dd>
           </>
         )}

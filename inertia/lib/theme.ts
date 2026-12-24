@@ -1,4 +1,10 @@
-import { THEME_COLORS, THEME_COOKIE, type Theme } from '@shared/ui/theme'
+import {
+  THEME_COLORS,
+  THEME_COOKIE,
+  WORKSPACE_CLASS,
+  WORKSPACE_COLORS,
+  type Theme,
+} from '@shared/ui/theme'
 
 /*
  * The browser half of the theme (docs/08 §1.2, docs/09 §13.10). The server
@@ -23,9 +29,21 @@ export function applyTheme(theme: Theme) {
   // The theme-color tags the root view wrote: under `system`, a tag with a
   // colour-scheme media query keeps its own colour; otherwise every tag takes
   // the colour of the theme now shown.
+  const colors = root.classList.contains(WORKSPACE_CLASS) ? WORKSPACE_COLORS : THEME_COLORS
   for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
     const scheme = /dark/.test(meta.media) ? 'dark' : /light/.test(meta.media) ? 'light' : null
-    meta.content = THEME_COLORS[theme === 'system' && scheme ? scheme : dark ? 'dark' : 'light']
+    meta.content = colors[theme === 'system' && scheme ? scheme : dark ? 'dark' : 'light']
+  }
+}
+
+// The seller's workspace has its own colours (docs/08 §5.2): the root view writes the class for a
+// page loaded there, this for one opened from a customer page or left for one.
+export function enterWorkspace(theme: Theme) {
+  document.documentElement.classList.add(WORKSPACE_CLASS)
+  applyTheme(theme)
+  return () => {
+    document.documentElement.classList.remove(WORKSPACE_CLASS)
+    applyTheme(theme)
   }
 }
 

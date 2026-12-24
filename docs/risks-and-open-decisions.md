@@ -251,13 +251,15 @@ Ruling: (1) After the stores of their own, the seller area becomes a daily works
         and their export. Orders count by the time they were placed; net sales leave out delivery
         fees and platform fees; a return lowers the day of its order; a day is Nepal's.
         (3) Low stock is shown to the shop now, not in R2. (4) No sale, tracking update or
-        payout is ever made up: what is not recorded is called unavailable.
+        payout is ever made up: what is not recorded is called unavailable. (5) The seller area
+        gets a quiet look of its own and writes amounts as "NPR 12,450".
 Evidence: The product owner's plan and prompt of 2026-12-24.
 Built as: The ledger, commission and payouts stay deferred until after the launch (12 §9), so the
           workspace shows cash to collect and collected, and calls the rest unavailable. The
-          product owner was told so on 2026-12-24.
+          product owner was told so on 2026-12-24. Customer pages, emails and texts keep "Rs"
+          (08 §5.11); whether both should read the same was asked and is not answered yet.
 Affected: 01 FR-SHOP-017 (proposed), FR-INV-004 and §5.5; 02 J-11; 03 §4.4; 04 §18.2; 05 §3.2;
-          08 §1.4; 10 §6; 12 §9; ADR-0007.
+          08 §1.4, §5.2 and §5.11; 10 §6; 12 §9; ADR-0007.
 ```
 
 ```text

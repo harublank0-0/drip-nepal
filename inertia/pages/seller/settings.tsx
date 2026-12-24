@@ -144,7 +144,7 @@ function ShopProfile({ shop }: { shop: SellerShop }) {
       >
         {t('seller.settings.profile_heading')}
       </h2>
-      <dl className="divide-y rounded-lg border">
+      <dl className="bg-card divide-y rounded-lg border">
         {rows.map(([label, value]) => (
           <div key={label} className="grid gap-1 px-4 py-3 sm:grid-cols-3 sm:gap-4">
             <dt className="text-sm font-medium">{label}</dt>

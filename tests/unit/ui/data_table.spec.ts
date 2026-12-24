@@ -471,7 +471,7 @@ test.group('T-UI-095 the shared data table, from its source', () => {
 
   test('T-UI-095 the row actions stay in view while a narrow table scrolls', ({ assert }) => {
     const table = read('components/seller/data_table/data_table.tsx')
-    assert.match(table, /const pinnedCell =\s+'@2xl\/table:sticky @2xl\/table:end-0 bg-background /)
+    assert.match(table, /const pinnedCell =\s+'@2xl\/table:sticky @2xl\/table:end-0 bg-card /)
     assert.include(table, 'meta?.pinned && pinnedCell')
     for (const columns of ['shop_orders_table', 'products_table', 'inventory_table']) {
       assert.match(

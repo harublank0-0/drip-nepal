@@ -55,7 +55,8 @@ export function useQuietReload(
           },
           onFinish: () => {
             if (byMember) {
-              setAsking(false)
+              // Pressed again meanwhile: that read is still to come.
+              if (!asked.current) setAsking(false)
               if (!cancelled) latest.current.onEnded(landed)
             }
             done()

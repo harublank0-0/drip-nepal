@@ -332,7 +332,7 @@ export function ImageUploader({
       {uploads.length > 0 && (
         <ul className="space-y-2" aria-label={t('seller.photos.uploads_label')}>
           {uploads.map((upload) => (
-            <li key={upload.id} className="flex items-start gap-3 rounded-md border p-3">
+            <li key={upload.id} className="bg-card flex items-start gap-3 rounded-md border p-3">
               <img src={upload.preview} alt="" className="size-14 shrink-0 rounded object-cover" />
               <div className="min-w-0 flex-1 space-y-1">
                 <p className="text-sm font-medium break-all">{upload.file.name}</p>

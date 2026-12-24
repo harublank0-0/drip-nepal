@@ -229,6 +229,60 @@
 }
 
 /*
+ * The seller's workspace (docs/08 §1.4, §5.2, note 204): the same names with quieter values. A
+ * warm off-white page with white surfaces on it, dark ink for the filled button, links and focus,
+ * and clay in place of the crimson for the few things that stand out: the current page, unread
+ * messages, a low stock and the chart. The class is on <html>, beside the theme's, because
+ * dialogs, menus and toasts are drawn outside the layout. What is not named here keeps the
+ * theme's value. T-UI-003 checks these pairs like the others.
+ */
+.light.workspace {
+  --background: oklch(0.982 0.005 80);
+  --foreground: oklch(0.21 0.012 60);
+  --card-foreground: oklch(0.21 0.012 60);
+  --popover-foreground: oklch(0.21 0.012 60);
+  --primary: oklch(0.24 0.012 60);
+  --primary-hover: oklch(0.34 0.014 60);
+  --secondary: oklch(0.932 0.009 80);
+  --secondary-foreground: oklch(0.21 0.012 60);
+  --muted: oklch(0.958 0.007 80);
+  --muted-foreground: oklch(0.46 0.012 70);
+  --accent: oklch(0.958 0.007 80);
+  --accent-foreground: oklch(0.21 0.012 60);
+  --link: oklch(0.21 0.012 60);
+  --brand: oklch(0.5 0.115 38);
+  --surface-media: oklch(0.94 0.007 80);
+  --border: oklch(0.895 0.009 80);
+  --input: oklch(0.575 0.012 75);
+  --ring: oklch(0.24 0.012 60);
+  --chart-1: oklch(0.5 0.115 38);
+  --sidebar: oklch(0.966 0.007 80);
+  --sidebar-foreground: oklch(0.21 0.012 60);
+  --sidebar-accent: oklch(0.932 0.009 80);
+  --sidebar-accent-foreground: oklch(0.21 0.012 60);
+  --sidebar-border: oklch(0.895 0.009 80);
+}
+
+.dark.workspace {
+  --background: oklch(0.182 0.003 70);
+  --card: oklch(0.222 0.004 70);
+  --popover: oklch(0.222 0.004 70);
+  --primary: oklch(0.93 0.008 85);
+  --primary-foreground: oklch(0.21 0.012 60);
+  --primary-hover: oklch(1 0 0);
+  --secondary: oklch(0.262 0.005 70);
+  --muted: oklch(0.262 0.005 70);
+  --accent: oklch(0.262 0.005 70);
+  --link: oklch(0.961 0.004 91);
+  --brand: oklch(0.735 0.115 42);
+  --input: oklch(0.62 0.01 75);
+  --ring: oklch(0.93 0.008 85);
+  --chart-1: oklch(0.735 0.115 42);
+  --sidebar: oklch(0.2 0.004 70);
+  --sidebar-accent: oklch(0.28 0.006 70);
+}
+
+/*
  * The phone's sticky bar on the product page (docs/08 §6.1 items 4 and 5):
  * `--bottom-bar-h` is its height while it shows, set by the bar itself, so
  * `scroll-padding-bottom` keeps a focused field clear of it and a spacer

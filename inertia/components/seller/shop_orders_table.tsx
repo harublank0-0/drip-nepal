@@ -2,7 +2,7 @@ import { Link } from '@adonisjs/inertia/react'
 import { EllipsisIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { formatDateTime } from '@shared/format/date'
-import { formatNPR } from '@shared/format/money'
+import { formatWorkspaceNPR } from '@shared/format/money'
 import { shopOrderActions, shownShipmentStatus } from '@shared/ui/shop_order_actions'
 import { t } from '~/lib/i18n'
 import { cn } from '~/lib/utils'
@@ -262,7 +262,7 @@ export function shopOrderColumns({
       meta: { label: t('seller.orders.column.total'), phone: true, end: true },
       cell: ({ row: { original: item } }) => (
         <>
-          {formatNPR(item.total.amount_minor)}
+          {formatWorkspaceNPR(item.total.amount_minor)}
           <span className="text-muted-foreground block text-xs">
             {t('seller.orders.item_count', { count: item.item_count })}
           </span>
