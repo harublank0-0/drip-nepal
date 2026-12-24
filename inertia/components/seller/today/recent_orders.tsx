@@ -1,11 +1,16 @@
-import { useState } from 'react'
 import { Link } from '@adonisjs/inertia/react'
 import { formatDateTime } from '@shared/format/date'
 import { formatWorkspaceNPR } from '@shared/format/money'
-import { orderNextStep, type OrderNextStep } from '@shared/ui/order_next_step'
+import { orderNextStep } from '@shared/ui/order_next_step'
 import { t } from '~/lib/i18n'
 import { StatusBadge } from '~/components/common/status_badge'
-import { LateChip, type ShopOrderListItem } from '~/components/seller/shop_orders_table'
+import { NEXT_STEP_LABEL } from '~/components/seller/next_step_label'
+import { LinePhoto } from '~/components/seller/line_photo'
+import {
+  LateChip,
+  leadItemText,
+  type ShopOrderListItem,
+} from '~/components/seller/shop_orders_table'
 
 /*
  * The newest orders (docs/08 §2.5 root row), whatever the period: the photo and name of the first
@@ -13,17 +18,6 @@ import { LateChip, type ShopOrderListItem } from '~/components/seller/shop_order
  * own, so they carry no contact details (07 §5.2 rule 1). The whole row opens the order by the one
  * link in it.
  */
-const NEXT: Record<OrderNextStep, Parameters<typeof t>[0]> = {
-  confirm: 'seller.today.next.confirm',
-  to_pack: 'seller.today.next.to_pack',
-  ready_for_pickup: 'seller.today.next.ready_for_pickup',
-  booking_problem: 'seller.today.next.booking_problem',
-  on_the_way: 'seller.today.next.on_the_way',
-  delivery_failed: 'seller.today.next.delivery_failed',
-  returning: 'seller.today.next.returning',
-  record_cash: 'seller.today.next.record_cash',
-}
-
 export function RecentOrders({
   shopSlug,
   orders,
@@ -62,10 +56,9 @@ export function RecentOrders({
 
 function Row({ shopSlug, order }: { shopSlug: string; order: ShopOrderListItem }) {
   const next = orderNextStep(order)
-  const more = order.item_count - 1
   return (
     <li className="hover:bg-accent focus-within:bg-accent relative flex items-start gap-3 px-4 py-3 md:items-center">
-      <LeadPhoto photo={order.lead_item.photo} />
+      <LinePhoto photo={order.lead_item.photo} className="w-12" />
       <div className="grid min-w-0 flex-1 gap-x-4 gap-y-1 md:grid-cols-[minmax(0,1fr)_7rem_9rem_10rem] md:items-center">
         <div className="min-w-0">
           <Link
@@ -75,14 +68,7 @@ function Row({ shopSlug, order }: { shopSlug: string; order: ShopOrderListItem }
           >
             {order.number}
           </Link>
-          <p className="truncate text-sm">
-            {more > 0
-              ? t('seller.today.recent_item_and_more', {
-                  title: order.lead_item.title,
-                  count: more,
-                })
-              : order.lead_item.title}
-          </p>
+          <p className="truncate text-sm">{leadItemText(order)}</p>
           <time dateTime={order.placed_at} className="text-muted-foreground block text-xs">
             {formatDateTime(order.placed_at)}
           </time>
@@ -96,30 +82,12 @@ function Row({ shopSlug, order }: { shopSlug: string; order: ShopOrderListItem }
         </p>
         <p className="text-sm">
           {next === null ? (
-            <span className="text-muted-foreground">{t('seller.today.next.none')}</span>
+            <span className="text-muted-foreground">{t('seller.orders.next.none')}</span>
           ) : (
-            t(NEXT[next])
+            t(NEXT_STEP_LABEL[next])
           )}
         </p>
       </div>
     </li>
-  )
-}
-
-// Decoration: the title beside it names the product. A photo that is gone leaves the plain plate.
-function LeadPhoto({ photo }: { photo: ShopOrderListItem['lead_item']['photo'] }) {
-  const [failed, setFailed] = useState(false)
-  const box = 'bg-surface-media aspect-4/5 w-12 shrink-0 rounded-sm object-cover'
-  if (photo === null || failed) return <div className={box} />
-  return (
-    <img
-      loading="lazy"
-      src={photo.src}
-      srcSet={photo.srcset || undefined}
-      sizes="48px"
-      alt=""
-      className={box}
-      onError={() => setFailed(true)}
-    />
   )
 }

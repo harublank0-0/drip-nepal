@@ -8,6 +8,7 @@ import {
   shopOrderList,
   type SalesChannel,
   type ShopOrderListFilters,
+  type ShopOrderSearch,
   type ShopOrderSort,
 } from '#modules/orders/queries'
 import type { ShopOrderStatus } from '#modules/orders/domain/shop_order_status'
@@ -43,9 +44,10 @@ import {
  *   `true`: the orders whose cash outcome is not recorded yet;
  * - `sold`, only `true`: the orders that count as a sale, those the workspace's figures add up,
  *   and `channel`, where they were bought (`unknown` for one from before it was recorded);
- * - `q`, the start of the order's number, with or without its `DN-`
- *   (`orderNumberStart`), at most 100 characters; never a customer's name or phone,
- *   which the list hides (07 §5.2 rule 1);
+ * - `q`, at most 100 characters: the start of the order's number, with or without its
+ *   `DN-` (`orderNumberStart`), the start of its parcel's tracking number, or, when it is
+ *   four digits, the last four of the recipient's phone, which each row shows. Never a
+ *   whole phone or a name, which the list hides (07 §5.2 rule 1);
  * - `sort`, `created_desc` (the default) or `created_asc`, `total_desc` or
  *   `total_asc`, and `due_asc` or `due_desc`, which need `status=awaiting_acceptance`,
  *   where `due_asc` is the default;
@@ -138,6 +140,12 @@ export function shopOrderListQuery(ctx: HttpContext): ShopOrderListQuery {
   return { status, from, to, late, parcel, codMissing, sold, channel, q, sort, list }
 }
 
+const searchOf = (q: string): ShopOrderSearch => ({
+  numberStart: orderNumberStart(q),
+  trackingStart: q.trim().toLowerCase(),
+  phoneLast4: /^\d{4}$/.test(q.trim()) ? q.trim() : null,
+})
+
 // The query's filters for the resolved shop, read at `now`.
 export function shopOrderListFilters(
   shopId: string,
@@ -154,7 +162,7 @@ export function shopOrderListFilters(
     codMissing: query.codMissing,
     sold: query.sold,
     channel: query.channel,
-    numberStart: query.q === undefined ? undefined : orderNumberStart(query.q),
+    search: query.q === undefined ? undefined : searchOf(query.q),
     sort: query.sort,
     limit: query.list.limit,
     seek: query.list.seek,

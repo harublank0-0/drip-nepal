@@ -11,6 +11,7 @@ import {
   type SellerShopOrder,
   type ShopOrderListItem,
 } from '#modules/orders/queries'
+import { ORDER_EVENT_SOURCE_OF } from '#shared/orders/event_source'
 import { money } from '#transformers/catalog/storefront_transformer'
 
 /*
@@ -49,7 +50,8 @@ import { money } from '#transformers/catalog/storefront_transformer'
  *   shop order, `hasDeliveredShipment`), so the detail and the list always agree; the
  *   shipment's `tracking_url` is kept only when it starts with `https://` (the second
  *   lock after 04a §11.5's CHECK, as on the customer's pages); the timeline is each
- *   event's type and time.
+ *   event's type and time and whether the customer, the shop, the courier or DripNepal
+ *   recorded it (`ORDER_EVENT_SOURCE_OF`), never which person.
  * - `shopOrderListItemJson`, one row of `listShopOrders`: never `recipient`, for any
  *   role (07 §5.2 rule 1); `late` as the list's query worked it out, so the row and
  *   the `late` filter agree.
@@ -218,6 +220,7 @@ export function shopOrderSellerJson(
       shipped_quantity: item.shippedQuantity,
       unit_price: money(item.unitPriceMinor, 'NPR'),
       line_total: money(item.lineTotalMinor, 'NPR'),
+      photo: item.photo,
     })),
     shipping_fee: money(shopOrder.shippingFeeMinor, 'NPR'),
     total: money(shopOrder.totalMinor, 'NPR'),
@@ -228,7 +231,11 @@ export function shopOrderSellerJson(
       amount_due: money(shopOrder.payment.amountMinor, 'NPR'),
     },
     shipment: shipmentJson(shopOrder.shipment),
-    timeline: shopOrder.events.map((event) => ({ type: event.type, at: event.at.toISOString() })),
+    timeline: shopOrder.events.map((event) => ({
+      type: event.type,
+      at: event.at.toISOString(),
+      by: ORDER_EVENT_SOURCE_OF[event.actorType],
+    })),
     verification: {
       status: shopOrder.verificationStatus,
       method: shopOrder.verificationMethod,

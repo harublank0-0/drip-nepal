@@ -10,6 +10,7 @@ import {
   type CodOutcome,
   type DeliveryFailureReason,
   type FulfillmentAction,
+  type MainOrderAction,
 } from '@shared/ui/shop_order_actions'
 import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
@@ -17,13 +18,13 @@ import { useIntentKey } from '~/hooks/use_intent_key'
 import { apiCall } from '~/lib/api'
 import { messageFor } from '~/lib/forms'
 import { t } from '~/lib/i18n'
-import { Button } from '~/components/ui/button'
 import { ConfirmDialog } from '~/components/common/confirm_dialog'
 import { CheckboxField } from '~/components/forms/checkbox_field'
 import { ChoiceField } from '~/components/forms/choice_field'
 import { ProblemAlert } from '~/components/forms/problem_alert'
 import { TextField } from '~/components/forms/text_field'
 import { TextareaField } from '~/components/forms/textarea_field'
+import { OrderActionButton } from '~/components/seller/order_action_button'
 
 /*
  * The shop's own shipment steps on the order page's Shipment section (docs/08 §2.5 orders
@@ -117,11 +118,6 @@ const REASON_LABEL: Record<DeliveryFailureReason, Parameters<typeof t>[0]> = {
   address_problem: 'seller.order.fulfil.reason.address_problem',
   other: 'seller.order.fulfil.reason.other',
 }
-
-// The main step of each state looks primary; the rest are outlined.
-const PRIMARY: ReadonlySet<FulfillmentAction> = new Set(['ship', 'deliver'])
-
-const ACTION_BUTTON = 'h-11 text-base md:h-9 md:text-sm'
 
 // A refusal that means the page's data is out of date, so the order is read again.
 function reloadFor(problem: Problem) {
@@ -771,7 +767,7 @@ export function FulfillmentActions({
   tracking,
   lines,
   cash,
-  outlined,
+  main,
   onDone,
 }: {
   shopSlug: string
@@ -781,8 +777,8 @@ export function FulfillmentActions({
   tracking: Tracking
   lines: ParcelLine[]
   cash: CashView | null
-  // Another primary action (the courier booking) is offered beside these.
-  outlined: boolean
+  // The page's one main action, which may be one of these.
+  main: MainOrderAction | null
   onDone: (outcome: FulfillmentOutcome) => void
 }) {
   const [dialog, setDialog] = useState<Dialog | null>(null)
@@ -826,27 +822,23 @@ export function FulfillmentActions({
   return (
     <>
       {(actions.length > 0 || recordsCash) && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 empty:hidden">
           {actions.map((action) => (
-            <Button
+            <OrderActionButton
               key={action}
-              type="button"
-              variant={PRIMARY.has(action) && !outlined ? 'default' : 'outline'}
-              className={ACTION_BUTTON}
-              onClick={(event) => show(action, event.currentTarget)}
+              main={action === main}
+              onPress={(button) => show(action, button)}
             >
               {t(BUTTON_LABEL[action])}
-            </Button>
+            </OrderActionButton>
           ))}
           {recordsCash && (
-            <Button
-              type="button"
-              variant="outline"
-              className={ACTION_BUTTON}
-              onClick={(event) => show('record_cash', event.currentTarget)}
+            <OrderActionButton
+              main={main === 'record_cash'}
+              onPress={(button) => show('record_cash', button)}
             >
               {t('seller.order.fulfil.record_cash')}
-            </Button>
+            </OrderActionButton>
           )}
         </div>
       )}

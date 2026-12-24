@@ -5459,7 +5459,11 @@ paths:
         - name: q
           in: query
           required: false
-          description: The start of the order's number, in any case, with or without `DN-` (06 §6.3).
+          description: |
+            Finds an order by the start of its number, in any case, with or without `DN-`; by the
+            start of its live parcel's tracking number, in any case; or, when it is exactly four
+            digits, by the last four of the recipient's phone, which every row shows (06 §6.3).
+            A whole phone number or a name finds nothing.
           schema: { type: string, minLength: 1, maxLength: 100 }
         - name: sort
           in: query
@@ -14778,6 +14782,7 @@ components:
           shipped_quantity,
           unit_price,
           line_total,
+          photo,
         ]
       properties:
         id:
@@ -14794,6 +14799,16 @@ components:
           minimum: 0
         unit_price: { $ref: '#/components/schemas/Money' }
         line_total: { $ref: '#/components/schemas/Money' }
+        photo:
+          description: The photo kept with the line when it was bought, as in `ShopOrder`.
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [src, srcset]
+              properties:
+                src: { type: string }
+                srcset: { type: string, description: Empty when only the kept address is known. }
+            - type: 'null'
     SellerShipment:
       type: object
       additionalProperties: false
@@ -14929,10 +14944,17 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [type, at]
+            required: [type, at, by]
             properties:
               type: { type: string, pattern: '^[a-z_]+\.[a-z_]+$' }
               at: { $ref: '#/components/schemas/Timestamp' }
+              by:
+                type: string
+                enum: [customer, shop, courier, dripnepal]
+                description: |
+                  Who recorded it (`order_events.actor_type`): `shop` for a step a member entered,
+                  `courier` for one the courier reported, `dripnepal` for staff and the system.
+                  Never which person.
         verification:
           type: object
           additionalProperties: false
@@ -17947,3 +17969,7 @@ components:
 #     takes `parcel` and `cod_missing`, and `listInventory` takes `low_stock`. No schema changed.
 # 120. What the seller's figures open (2026-12-24, workspace part V2b; 06 note 147): `listShopOrders`
 #     takes `sold` and `channel`, and `ShopOrderListItem` gains `lead_item`.
+# 121. Finding an order (2026-12-24; 06 note 148): `q` of `listShopOrders` also takes the start of a
+#     tracking number and the last four digits of the recipient's phone. No answer changes.
+# 122. The order's page (2026-12-24; 06 note 149): `SellerShopOrder` gains `items[].photo` and
+#     `timeline[].by`.

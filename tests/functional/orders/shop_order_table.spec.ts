@@ -2,16 +2,18 @@ import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import { shopOrderCounts } from '#modules/orders/queries'
 import { insertAccountOrder } from '#tests/support/checkout'
+import { insertEncryptedPickupAddress, insertNcmAccount } from '#tests/support/courier'
 import { send, signIn } from '#tests/support/courier_http'
 import { insertShop, insertUser } from '#tests/support/schema_rows'
 import { createOwnerShop, setShopStatus } from '#tests/support/shops'
 
 /*
  * What the seller's orders table asks of `listShopOrders` (docs/06 §6.2, §6.3; 08 §7.2): a
- * search by the start of the order's number, the sorts of its column headers, the page before
- * as well as the next one, and the counts of its tabs. The list itself (who may read it, its
- * rows, `status`, `late` and the dates) is tests/functional/orders/shop_orders.spec.ts, and the
- * paging rule over a plain list tests/unit/platform/list_page.spec.ts.
+ * search by the order's number, its parcel's or the end of the customer's phone, the sorts of its
+ * column headers, the page before as well as the next one, and the counts of its tabs. The list
+ * itself (who may read it, its rows, `status`, `late` and the dates) is
+ * tests/functional/orders/shop_orders.spec.ts, and the paging rule over a plain list
+ * tests/unit/platform/list_page.spec.ts.
  *
  * - T-ORD-116: the search, the sorts, the counts and the total; every test has another shop
  *   whose orders would match, and none of them ever shows in a row, a count or a total
@@ -113,6 +115,82 @@ test.group('T-ORD-116 the search of the orders table', () => {
     assert.deepEqual(await found('%'), [])
     assert.deepEqual(await found('DN-ZT7K_'), [])
     assert.deepEqual(await found('\\'), [])
+  })
+
+  test('T-ORD-116 q finds a shop order by its parcel’s tracking number, in any case [T-SEC-001]', async ({
+    assert,
+  }) => {
+    const { shop, list } = await sellerShop()
+    const other = await insertShop()
+    const sent = async (shopId: string, tracking: string) => {
+      const order = await orderOf(shopId, hoursAgo(1))
+      await accept(order.id)
+      await db.table('shipments').insert({
+        shop_order_id: order.id,
+        shop_id: shopId,
+        status: 'shipped',
+        tracking_number: tracking,
+        courier_name: 'Test Courier',
+        attempt_count: 1,
+        shipped_at: hoursAgo(1),
+      })
+      return order.number
+    }
+    const mine = await sent(shop.shopId, 'NCM-88412Ab')
+    await sent(other, 'NCM-88412AC')
+    // A booking that was cancelled is no parcel: its number leads nowhere.
+    const cancelled = await orderOf(shop.shopId, hoursAgo(1))
+    await accept(cancelled.id)
+    await db.table('shipments').insert({
+      shop_order_id: cancelled.id,
+      shop_id: shop.shopId,
+      status: 'cancelled',
+      cancelled_at: hoursAgo(1),
+      tracking_number: 'NCM-88412ZZ',
+      logistics_account_id: await insertNcmAccount(shop.shopId),
+      pickup_address_id: await insertEncryptedPickupAddress(shop.shopId),
+      merchant_reference: `${cancelled.number}-S1`,
+      cod_amount_minor: 0,
+    })
+
+    const found = async (q: string) => numbersOf(await list({ q }))
+    assert.deepEqual(await found('ncm-88412aB'), [mine])
+    assert.deepEqual(await found('NCM-8'), [mine])
+    // The start only, and no pattern.
+    assert.deepEqual(await found('88412'), [])
+    assert.deepEqual(await found('NCM_8'), [])
+    assert.include(countsOf(await list({ q: 'ncm-8' })), { all: 1, accepted: 1 })
+  })
+
+  test('T-ORD-116 four digits find a shop order by the end of the customer’s phone, and nothing more does [T-SEC-033]', async ({
+    assert,
+  }) => {
+    const { shop, list } = await sellerShop()
+    const phone = async (shopId: string, last4: string | null) => {
+      const order = await orderOf(shopId, hoursAgo(1))
+      await db
+        .from('orders')
+        .where('id', db.from('shop_orders').where('id', order.id).select('order_id'))
+        .update({
+          shipping_address: db.raw(
+            `jsonb_set(shipping_address, '{recipient_phone_last4}', ?::jsonb)`,
+            [JSON.stringify(last4)]
+          ),
+        })
+      return order.number
+    }
+    const mine = await phone(shop.shopId, '7947')
+    await phone(shop.shopId, '1229')
+    await phone(await insertShop(), '7947')
+
+    const found = async (q: string) => numbersOf(await list({ q }))
+    assert.deepEqual(await found('7947'), [mine])
+    assert.deepEqual(await found(' 7947 '), [mine])
+    // Neither a part of them nor a longer run, and never the whole number.
+    for (const q of ['794', '947', '17947', '9849917947', '+9779849917947']) {
+      assert.deepEqual(await found(q), [], q)
+    }
+    assert.include(countsOf(await list({ q: '7947' })), { all: 1, awaiting_acceptance: 1 })
   })
 
   test('T-ORD-116 the search joins the other filters, and its cursor belongs to it', async ({

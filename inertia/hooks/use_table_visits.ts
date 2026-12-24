@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type RefCallback } from 'react'
-import { router, type usePage } from '@inertiajs/react'
+import { router, usePage } from '@inertiajs/react'
 import { createAskedState, type VisitEnd } from '@shared/ui/asked_state'
 import { createReloadQueue, type ReloadQueue } from '@shared/ui/reload_queue'
 import { tableHref, type TableQuery } from '@shared/ui/table_state'
 import { announce } from '~/lib/announce'
+import { listPlaces } from '~/lib/list_places'
 
 /*
  * How a data table asks the server for other rows (docs/08 §4.3 `DataTable`, §7.2; 06 §6.2, §6.3):
@@ -25,6 +26,9 @@ import { announce } from '~/lib/announce'
  *   rows under the new ones; so it goes through the reload queue (`shared/ui/reload_queue.ts`,
  *   T-UI-071): a visit of the member's own cancels it, and it is made again when that has ended.
  *   `then` runs once it has landed, and not after a visit cancelled it: the member is elsewhere.
+ * - Its address is kept for the way back from a row's page (`BackToList`). Reached by Back, the list
+ *   shows what it did when it was left, so it reads its rows again once it stands at its old place
+ *   (`afterStep`): an order accepted meanwhile must not wait there still.
  * - `busy` is true while a visit of the member's own to this list runs.
  *
  * The new count is announced politely after a change (08 §7.4): `shown` says it from the new props.
@@ -66,6 +70,11 @@ export function useTableVisits<S>({
   shown: (props: PageProps) => string
 }): TableVisits<S> {
   const [busy, setBusy] = useState(false)
+  const { url } = usePage()
+  useEffect(() => {
+    listPlaces.shows(path, url)
+    return () => listPlaces.leaves(path)
+  }, [path, url])
   const controlsElement = useRef<HTMLElement>(null)
   const regionElement = useRef<HTMLElement>(null)
   const controls = useCallback((element: HTMLElement | null) => {
@@ -121,6 +130,7 @@ export function useTableVisits<S>({
       },
     })
     queue.current = made
+    const offStep = listPlaces.afterStep(() => made.ask())
     const offStart = router.on('start', (event) => {
       const { visit } = event.detail
       if (visit.async) return
@@ -133,6 +143,7 @@ export function useTableVisits<S>({
       made.release()
     })
     return () => {
+      offStep()
       offStart()
       offFinish()
       made.stop()

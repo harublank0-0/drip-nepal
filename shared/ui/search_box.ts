@@ -28,7 +28,12 @@ export function boxShows(box: SearchBox, term: string | null): SearchBox {
   return term === box.sent ? { ...box, inForce: term } : searchBox(term)
 }
 
-export function boxDropped(box: SearchBox, term: string | null): SearchBox {
+// `termOf` is the rule of the box: what it searches for the text typed.
+export function boxDropped(
+  box: SearchBox,
+  term: string | null,
+  termOf: (typed: string) => string | null | undefined = searchTermOf
+): SearchBox {
   if (box.sent !== term) return box
-  return searchTermOf(box.typed) === term ? searchBox(box.inForce) : { ...box, sent: box.inForce }
+  return termOf(box.typed) === term ? searchBox(box.inForce) : { ...box, sent: box.inForce }
 }
