@@ -768,6 +768,18 @@ const routes = {
     tokens: [{"old":"/api/v1/admin/orders/:orderNumber/verification","type":0,"val":"api","end":""},{"old":"/api/v1/admin/orders/:orderNumber/verification","type":0,"val":"v1","end":""},{"old":"/api/v1/admin/orders/:orderNumber/verification","type":0,"val":"admin","end":""},{"old":"/api/v1/admin/orders/:orderNumber/verification","type":0,"val":"orders","end":""},{"old":"/api/v1/admin/orders/:orderNumber/verification","type":1,"val":"orderNumber","end":""},{"old":"/api/v1/admin/orders/:orderNumber/verification","type":0,"val":"verification","end":""}],
     types: placeholder as Registry['adminRecordOrderVerification']['types'],
   },
+  'listPlatformSettings': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/admin/settings',
+    tokens: [{"old":"/api/v1/admin/settings","type":0,"val":"api","end":""},{"old":"/api/v1/admin/settings","type":0,"val":"v1","end":""},{"old":"/api/v1/admin/settings","type":0,"val":"admin","end":""},{"old":"/api/v1/admin/settings","type":0,"val":"settings","end":""}],
+    types: placeholder as Registry['listPlatformSettings']['types'],
+  },
+  'updatePlatformSetting': {
+    methods: ["PUT"],
+    pattern: '/api/v1/admin/settings/:key',
+    tokens: [{"old":"/api/v1/admin/settings/:key","type":0,"val":"api","end":""},{"old":"/api/v1/admin/settings/:key","type":0,"val":"v1","end":""},{"old":"/api/v1/admin/settings/:key","type":0,"val":"admin","end":""},{"old":"/api/v1/admin/settings/:key","type":0,"val":"settings","end":""},{"old":"/api/v1/admin/settings/:key","type":1,"val":"key","end":""}],
+    types: placeholder as Registry['updatePlatformSetting']['types'],
+  },
   'receiveCourierCallback': {
     methods: ["POST"],
     pattern: '/api/v1/webhooks/couriers/:providerCode/:accountId',
@@ -1193,6 +1205,12 @@ const routes = {
     pattern: '/admin/logistics',
     tokens: [{"old":"/admin/logistics","type":0,"val":"admin","end":""},{"old":"/admin/logistics","type":0,"val":"logistics","end":""}],
     types: placeholder as Registry['admin.logistics']['types'],
+  },
+  'admin.settings': {
+    methods: ["GET","HEAD"],
+    pattern: '/admin/settings',
+    tokens: [{"old":"/admin/settings","type":0,"val":"admin","end":""},{"old":"/admin/settings","type":0,"val":"settings","end":""}],
+    types: placeholder as Registry['admin.settings']['types'],
   },
   'dev.design_system': {
     methods: ["GET","HEAD"],

@@ -20,6 +20,7 @@ declare module '@adonisjs/inertia/types' {
     'account/security': ExtractProps<(typeof import('../../inertia/pages/account/security.tsx'))['default']>
     'admin/forbidden': ExtractProps<(typeof import('../../inertia/pages/admin/forbidden.tsx'))['default']>
     'admin/logistics': ExtractProps<(typeof import('../../inertia/pages/admin/logistics.tsx'))['default']>
+    'admin/settings': ExtractProps<(typeof import('../../inertia/pages/admin/settings.tsx'))['default']>
     'auth/forgot_password': ExtractProps<(typeof import('../../inertia/pages/auth/forgot_password.tsx'))['default']>
     'auth/login': ExtractProps<(typeof import('../../inertia/pages/auth/login.tsx'))['default']>
     'auth/mfa': ExtractProps<(typeof import('../../inertia/pages/auth/mfa.tsx'))['default']>

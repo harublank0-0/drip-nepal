@@ -4,14 +4,16 @@ import { middleware } from '#start/kernel'
 const AdminLogisticsController = () => import('#controllers/admin/logistics_controller')
 const AdminCourierBookingsController = () =>
   import('#controllers/admin/courier_bookings_controller')
+const AdminSettingsController = () => import('#controllers/admin/settings_controller')
 
 /*
- * Admin JSON operations (docs/06 §13.8; M6 courier work). Every route runs
+ * Admin JSON operations (docs/06 §13.6 and §13.8). Every route runs
  * `auth`, then `platformStaff` with its permission (docs/07 §4.2): an active
  * staff row, MFA within 12 hours. Route names are the operationIds.
  */
 const logistics = middleware.platformStaff({ permission: 'platform.logistics.manage' })
 const intervene = middleware.platformStaff({ permission: 'platform.orders.intervene' })
+const settings = middleware.platformStaff({ permission: 'platform.settings.manage' })
 
 router
   .group(() => {
@@ -104,6 +106,14 @@ router
       .post('/orders/:orderNumber/verification', [AdminCourierBookingsController, 'verify'])
       .as('adminRecordOrderVerification')
       .use(intervene)
+    router
+      .get('/settings', [AdminSettingsController, 'index'])
+      .as('listPlatformSettings')
+      .use(settings)
+    router
+      .put('/settings/:key', [AdminSettingsController, 'update'])
+      .as('updatePlatformSetting')
+      .use(settings)
   })
   .prefix('/api/v1/admin')
   .use(middleware.auth())

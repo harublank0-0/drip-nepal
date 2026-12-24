@@ -18,6 +18,7 @@ import { createOwnerShop } from '#tests/support/shops'
  */
 const ASKS: Record<string, PlatformPermission> = {
   'admin.logistics': 'platform.logistics.manage',
+  'admin.settings': 'platform.settings.manage',
   'adminListLogisticsAccounts': 'platform.logistics.manage',
   'adminCreateLogisticsAccount': 'platform.logistics.manage',
   'adminRekeyLogisticsAccount': 'platform.logistics.manage',
@@ -34,6 +35,8 @@ const ASKS: Record<string, PlatformPermission> = {
   'adminListCourierEvents': 'platform.orders.intervene',
   'adminResolveCourierEvent': 'platform.orders.intervene',
   'adminRecordOrderVerification': 'platform.orders.intervene',
+  'listPlatformSettings': 'platform.settings.manage',
+  'updatePlatformSetting': 'platform.settings.manage',
 }
 
 const NOTHING = () => ({
@@ -43,6 +46,7 @@ const NOTHING = () => ({
   courierEventId: randomUUID(),
   shopOrderNumber: 'DN-ZZZZZZZ-1',
   orderNumber: 'DN-ZZZZZZZ',
+  key: 'no_such_setting',
 })
 
 async function answers(browser: Browser) {

@@ -133,6 +133,8 @@ export interface ApiDefinition {
   adminListCourierEvents: typeof routes['adminListCourierEvents']
   adminResolveCourierEvent: typeof routes['adminResolveCourierEvent']
   adminRecordOrderVerification: typeof routes['adminRecordOrderVerification']
+  listPlatformSettings: typeof routes['listPlatformSettings']
+  updatePlatformSetting: typeof routes['updatePlatformSetting']
   receiveCourierCallback: typeof routes['receiveCourierCallback']
   live: {
     events: typeof routes['live.events']
@@ -230,6 +232,7 @@ export interface ApiDefinition {
   }
   admin: {
     logistics: typeof routes['admin.logistics']
+    settings: typeof routes['admin.settings']
   }
   dev: {
     designSystem: typeof routes['dev.design_system']

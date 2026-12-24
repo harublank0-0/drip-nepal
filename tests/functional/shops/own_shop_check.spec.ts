@@ -333,6 +333,8 @@ test.group('T-SEC-045 OD-44: platform actions on the staff member’s own shop',
       'adminUpdateLogisticsBranch',
       // Reads the courier and changes nothing by itself (docs/07 §4.5, "Edited 2026-11-23").
       'adminRefreshCourierStatus',
+      // The settings are the whole marketplace's.
+      'updatePlatformSetting',
     ])
   })
 

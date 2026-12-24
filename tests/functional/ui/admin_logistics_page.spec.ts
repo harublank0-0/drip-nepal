@@ -215,7 +215,11 @@ test.group('T-SEC-036 /admin/logistics props', () => {
     const props = await pageProps(browser)
     assert.deepEqual(props.current_staff, {
       role: 'platform_admin',
-      permissions: ['platform.orders.intervene', 'platform.logistics.manage'],
+      permissions: [
+        'platform.orders.intervene',
+        'platform.logistics.manage',
+        'platform.settings.manage',
+      ],
     })
     assert.match(String((props.user as { email: string }).email), /@/)
 

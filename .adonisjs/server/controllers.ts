@@ -18,6 +18,10 @@ export const controllers = {
     logistics: {
       Accounts: () => import('#controllers/admin/logistics/accounts_controller'),
     },
+    platform: {
+      Settings: () => import('#controllers/admin/platform/settings_controller'),
+    },
+    Settings: () => import('#controllers/admin/settings_controller'),
   },
   api: {
     v1: {

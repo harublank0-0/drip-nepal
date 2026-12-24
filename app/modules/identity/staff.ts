@@ -1,7 +1,7 @@
 import db from '@adonisjs/lucid/services/db'
 
 /*
- * The platform permissions the M6 courier operations need (docs/07 §4.2):
+ * The platform permissions of the operations that are built (docs/07 §4.2):
  * every platform permission also requires an active `platform_staff` row,
  * TOTP enrolled and MFA verified within 12 hours, which the
  * `platform_staff` middleware checks; the session gets its MFA time from
@@ -11,6 +11,7 @@ export const PLATFORM_PERMISSIONS = {
   'platform.orders.intervene': ['platform_admin', 'support_agent'],
   // Proposed with M6 (OD-56).
   'platform.logistics.manage': ['platform_admin'],
+  'platform.settings.manage': ['platform_admin'],
 } as const
 
 export type PlatformPermission = keyof typeof PLATFORM_PERMISSIONS

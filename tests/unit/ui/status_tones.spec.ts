@@ -21,6 +21,7 @@ const VOCABULARIES: Record<keyof typeof STATUS_TONES, readonly string[]> = {
   cod_payment: COD_PAYMENT_STATUSES,
   courier_account: LOGISTICS_ACCOUNT_STATUSES,
   product: PRODUCT_STATUSES,
+  setting: ['on', 'off'],
   shipment: SHIPMENT_STATUSES,
   shop: SHOP_STATUSES,
   shop_order: SHOP_ORDER_STATUSES,

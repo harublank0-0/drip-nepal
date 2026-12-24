@@ -200,8 +200,6 @@ x-pending-operations:
   - approveReturnRequest
   - rejectReturnRequest
   - adminRecordReturnReceived
-  - listPlatformSettings
-  - updatePlatformSetting
   - listPlatformStaff
   - setPlatformStaffRole
   - revokePlatformStaff
@@ -6191,6 +6189,117 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /api/v1/admin/settings:
+    get:
+      operationId: listPlatformSettings
+      tags: [Admin]
+      summary: Every platform setting with its value
+      description: |
+        Actor: platform staff with `platform.settings.manage` and MFA verified within 12 h.
+        Every key of 04a §15.1, by key, not paginated: the list is closed. T-ADM-013.
+        Release R1·M7 (built for R1-S part 7).
+      x-release: R1·M7
+      x-permission: platform.settings.manage
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The settings.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SettingListResponse' }
+              examples:
+                two:
+                  summary: Two of the keys (IDs illustrative)
+                  value:
+                    data:
+                      - key: chat_enabled
+                        value: false
+                        updated_by: null
+                        updated_at: '2026-12-24T03:20:00.000Z'
+                      - key: checkout_enabled
+                        value: true
+                        updated_by: 01929c10-0000-7000-8000-0000000000c1
+                        updated_at: '2026-12-24T09:15:00.000Z'
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /api/v1/admin/settings/{key}:
+    parameters:
+      - name: key
+        in: path
+        required: true
+        description: |
+          A key of 04a §15.1. An unknown one is 404, and so is `platform_legal_disclosures`
+          until its form is built (FR-ADM-011).
+        schema: { type: string }
+    put:
+      operationId: updatePlatformSetting
+      tags: [Admin]
+      summary: Change a platform setting, the kill switch included
+      description: |
+        Actor: platform staff with `platform.settings.manage` and MFA verified within 12 h.
+        Step-up (07 §3.10): `checkout_enabled` to `true`, and either change of
+        `single_operator_mode`, need `totp_code` in the body, which also covers a stale step-up;
+        `default_commission_rate_bp` needs MFA within 15 minutes. Turning checkout **off** needs
+        neither, so an incident is never slowed down.
+        Side effects, in one transaction with the row locked: the new value with `updated_by`, and
+        audit `platform_setting.update` with the old and new value and `reason`; after the commit,
+        any change of `checkout_enabled` raises the alert `checkout_switch_changed` (11 §9.7).
+        The same value again writes nothing, spends no code and answers 200 (idempotent on the
+        value). `quoteCheckout`, `placeOrder` and chat's writes see a change at once, pages within
+        60 s. Not ⚷, not ⟳.
+        422 on `value`: `required`, `boolean`, `number`, `string`, `min`, `max`, `max_length`, or
+        `hold_shorter_than_window` when `ledger_hold_days` would be below `return_window_days`.
+        T-ADM-013, T-ADM-102, T-OPS-021. Release R1·M7 (built for R1-S part 7).
+      x-release: R1·M7
+      x-permission: platform.settings.manage
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateSettingRequest' }
+            examples:
+              checkoutOff:
+                summary: Stop orders in an incident, without a code
+                value: { value: false, reason: Orders are created with a wrong fee. }
+              checkoutOn:
+                summary: Open again, with a code
+                value: { value: true, reason: The fee is fixed., totp_code: '123456' }
+      responses:
+        '200':
+          description: The setting after the change.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SettingResponse' }
+              examples:
+                checkoutOff:
+                  summary: Checkout is off (ID illustrative)
+                  value:
+                    data:
+                      key: checkout_enabled
+                      value: false
+                      updated_by: 01929c10-0000-7000-8000-0000000000c1
+                      updated_at: '2026-12-24T09:15:00.000Z'
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '422': { $ref: '#/components/responses/UnprocessableContent' }
         '429': { $ref: '#/components/responses/RateLimited' }
@@ -15425,6 +15534,61 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Uuid'
             - type: 'null'
+    SettingValue:
+      description: |
+        The value of a platform setting, typed by its key (04a §15.1): a switch, a whole number, a
+        text, or the object of `platform_legal_disclosures`.
+      oneOf:
+        - { type: boolean }
+        - { type: integer }
+        - { type: string }
+        - { type: object }
+    Setting:
+      type: object
+      additionalProperties: false
+      required: [key, value, updated_by, updated_at]
+      properties:
+        key: { type: string }
+        value: { $ref: '#/components/schemas/SettingValue' }
+        updated_by:
+          type: [string, 'null']
+          format: uuid
+          description: The staff member's user ID; null for a seeded value and one changed from the host.
+        updated_at: { type: string, format: date-time }
+    SettingResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/Setting' }
+    SettingListResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Setting' }
+    UpdateSettingRequest:
+      type: object
+      additionalProperties: false
+      required: [value, reason]
+      properties:
+        value:
+          description: |
+            The new value, in the key's type and range (04a §15.1). An empty string, or null,
+            clears `maintenance_banner`.
+          type: [boolean, integer, string, 'null']
+        reason:
+          { type: string, minLength: 3, maxLength: 500, description: Stored in the audit row. }
+        totp_code:
+          type: string
+          pattern: '^[0-9]{6}$'
+          description: |
+            Required to turn `checkout_enabled` on and to change `single_operator_mode` (422
+            `required` without it, or 401 `MFA_REQUIRED` when the step-up is stale too). Checked and
+            spent in the change's transaction: a wrong or replayed code is 422 `code_incorrect` and
+            changes nothing. On any other change it is not checked.
     SetShopLogisticsEnabledRequest:
       type: object
       additionalProperties: false
@@ -17648,3 +17812,6 @@ components:
 # 115. Stores of their own (2026-12-24; 06 note 140): `getPublicShop` moves from
 #     `x-pending-operations` to `paths` with the closed `PublicShop`; `updateStorefront` (proposed) is
 #     new; `SellerShop` gains `storefront`; `listProducts` and `getProduct` say which stores they show.
+# 116. The platform settings (2026-12-24; 06 note 141): `listPlatformSettings` and
+#     `updatePlatformSetting` move from `x-pending-operations` to `paths`, with the schemas
+#     `Setting`, `SettingValue` and `UpdateSettingRequest`.

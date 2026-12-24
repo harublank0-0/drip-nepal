@@ -221,3 +221,11 @@ export const CHAT_PHOTO_LAYOUT = {
   threadMaxHeightRem: 20,
   viewerStepTargetPx: 44,
 } as const
+
+// A setting's change (docs/06 §13.6 `updatePlatformSetting`; 04a §15.1): the reason every change
+// needs (AC-FR-ADM-010-3), short enough to type in an emergency, and the kill switch's message to
+// customers, the bound of `platform_settings_value_check` for `maintenance_banner`.
+export const SETTING_LIMITS = {
+  reason: { min: 3, max: 500 },
+  banner: { max: 280 },
+} as const

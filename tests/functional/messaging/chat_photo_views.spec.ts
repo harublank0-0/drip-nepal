@@ -1427,6 +1427,7 @@ test.group('T-API-014 the one exception', (group) => {
       'app/controllers/account/identity/account_controller.ts',
       'app/controllers/account/orders/orders_controller.ts',
       'app/controllers/admin/logistics/accounts_controller.ts',
+      'app/controllers/admin/platform/settings_controller.ts',
       'app/controllers/auth/identity/mfa_controller.ts',
       'app/controllers/auth/identity/password_reset_controller.ts',
       'app/controllers/auth/identity/registration_controller.ts',
