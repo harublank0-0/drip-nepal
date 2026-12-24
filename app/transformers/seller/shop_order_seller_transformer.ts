@@ -61,7 +61,9 @@ const aad = (member: string) => `orders.shipping_address.${member}`
 const opened = (value: string | null, member: string) =>
   value === null ? null : decryptField(value, aad(member))
 
-const httpsOnly = (url: string | null) => (url !== null && url.startsWith('https://') ? url : null)
+// A link a page may open: the second lock after the CHECK of 04a §11.5.
+export const httpsOnly = (url: string | null) =>
+  url !== null && url.startsWith('https://') ? url : null
 
 // The first user-perceived character, so a Devanagari letter keeps its vowel sign.
 const GRAPHEMES = new Intl.Segmenter('en', { granularity: 'grapheme' })

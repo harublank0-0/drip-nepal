@@ -2,17 +2,11 @@ import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import { missingCodStep } from '#modules/orders/domain/cod_outcome'
 import { PARCEL_STEPS, type ParcelStep } from '#modules/orders/domain/parcel_step'
-import { SHIPMENT_STATUSES, type ShipmentStatus } from '#modules/orders/domain/shipment_status'
+import type { ShipmentStatus } from '#modules/orders/domain/shipment_status'
 import { shopWork, type ShopWorkKind } from '#modules/orders/queries'
 import { insertAccountOrder } from '#tests/support/checkout'
-import { send, signIn } from '#tests/support/courier_http'
-import {
-  insertCourierAccount,
-  insertPickupAddress,
-  insertShop,
-  insertUser,
-} from '#tests/support/schema_rows'
-import { createOwnerShop } from '#tests/support/shops'
+import { insertShop } from '#tests/support/schema_rows'
+import { at, PARCELS_ON_PATH, sellerWithParcels } from '#tests/support/seller_parcels'
 
 /*
  * The work that waits for a shop (docs/01 FR-SHOP-017, proposed; 06 §6.3 `listShopOrders`; vendor
@@ -22,26 +16,6 @@ import { createOwnerShop } from '#tests/support/shops'
  *   that every count of the work list is the total of the list it opens; since when the oldest
  *   waits; and that another shop's orders are in none of them (T-SEC-001).
  */
-type Path = 'manual' | 'courier'
-type Courier = { accountId: string; addressId: string }
-type CodStatus = 'awaiting_collection' | 'collected' | 'not_collected'
-
-// The statuses each path can have (04a §11.5 `shipments_path_check`).
-const ON_PATH: Record<Path, ShipmentStatus[]> = {
-  manual: SHIPMENT_STATUSES.filter(
-    (status) =>
-      ![
-        'booking_requested',
-        'booked',
-        'booking_failed',
-        'needs_reconciliation',
-        'out_for_delivery',
-        'cancelled',
-      ].includes(status)
-  ),
-  courier: SHIPMENT_STATUSES.filter((status) => status !== 'pending' && status !== 'packed'),
-}
-
 const EXPECTED: Record<ParcelStep, ShipmentStatus[]> = {
   to_pack: ['pending'],
   ready_for_pickup: ['packed', 'booking_requested', 'booked'],
@@ -49,127 +23,6 @@ const EXPECTED: Record<ParcelStep, ShipmentStatus[]> = {
   on_the_way: ['shipped', 'out_for_delivery'],
   delivery_failed: ['delivery_failed'],
   returning: ['returning'],
-}
-
-const HANDED_OVER: ReadonlySet<ShipmentStatus> = new Set([
-  'shipped',
-  'out_for_delivery',
-  'delivered',
-  'delivery_failed',
-  'returning',
-  'returned_to_origin',
-])
-const NOT_BOOKED: ReadonlySet<ShipmentStatus> = new Set([
-  'booking_requested',
-  'booking_failed',
-  'needs_reconciliation',
-  'cancelled',
-])
-
-const at = (time: string) => new Date(`2026-12-10T${time}:00Z`)
-
-let references = 0
-
-// The columns a parcel in `status` has (the CHECKs of 04a §11.5).
-function parcelRow(status: ShipmentStatus, path: Path, courier: Courier, number: string) {
-  references += 1
-  const handedOver = HANDED_OVER.has(status)
-  return {
-    status,
-    ...(path === 'courier'
-      ? {
-          logistics_account_id: courier.accountId,
-          pickup_address_id: courier.addressId,
-          merchant_reference: `${number}-S1`,
-          cod_amount_minor: 110000,
-          ...(NOT_BOOKED.has(status)
-            ? {}
-            : { external_shipment_id: `WORK-X${references}`, booked_at: at('05:00') }),
-        }
-      : {}),
-    ...(handedOver
-      ? { shipped_at: at('06:00'), courier_name: 'Test Courier', attempt_count: 1 }
-      : {}),
-    ...(status === 'delivered'
-      ? { delivered_at: at('08:00'), return_window_ends_at: new Date('2026-12-20T08:00:00Z') }
-      : {}),
-    ...(status === 'cancelled' ? { cancelled_at: at('07:00') } : {}),
-  }
-}
-
-async function sellerShop() {
-  const shop = await createOwnerShop()
-  const owner = await signIn(shop.ownerId)
-  const customerId = await insertUser()
-  const courier = {
-    accountId: await insertCourierAccount(shop.shopId),
-    addressId: await insertPickupAddress(shop.shopId),
-  }
-  const ask = (query: Record<string, string>) =>
-    send(owner, 'GET', `/api/v1/seller/shops/${shop.slug}/orders?${new URLSearchParams(query)}`)
-
-  const list = async (query: Record<string, string>) => {
-    const response = await ask({ limit: '100', ...query })
-    if (response.status !== 200) throw new Error(`listShopOrders answered ${response.text}`)
-    const rows = response.body.data as { number: string }[]
-    return {
-      numbers: rows.map((row) => row.number).toSorted(),
-      total: response.body.meta.total as number,
-    }
-  }
-
-  const numbersOf = async (query: Record<string, string>) => {
-    const { numbers } = await list(query)
-    return numbers
-  }
-
-  // An accepted order with its parcel; the COD payment awaits collection unless told.
-  const accepted = async (
-    status: ShipmentStatus,
-    path: Path,
-    options: { cod?: CodStatus; placedAt?: Date } = {}
-  ) => {
-    const placedAt = options.placedAt ?? at('03:00')
-    const order = await insertAccountOrder(customerId, [shop.shopId], { placedAt })
-    const [shopOrder] = order.shopOrders
-    await db
-      .from('shop_orders')
-      .where('id', shopOrder.id)
-      .update({ status: 'accepted', accepted_at: at('04:00') })
-    if (options.cod && options.cod !== 'awaiting_collection') {
-      await db
-        .from('payments')
-        .where('shop_order_id', shopOrder.id)
-        .update({
-          status: options.cod,
-          ...(options.cod === 'collected'
-            ? { captured_minor: db.raw('amount_minor'), captured_at: at('09:00') }
-            : {}),
-        })
-    }
-    const [shipment] = await db
-      .table('shipments')
-      .insert({
-        shop_order_id: shopOrder.id,
-        shop_id: shop.shopId,
-        ...parcelRow(status, path, courier, shopOrder.number),
-      })
-      .returning('id')
-    return { ...shopOrder, shipmentId: shipment.id as string }
-  }
-
-  const event = (shipmentId: string, name: ShipmentStatus, occurredAt: Date) =>
-    db.table('shipment_events').insert({
-      shipment_id: shipmentId,
-      shop_id: shop.shopId,
-      event: name,
-      status: name,
-      actor_type: 'shop_member',
-      actor_user_id: shop.ownerId,
-      occurred_at: occurredAt,
-      ...(name === 'delivery_failed' ? { reason_code: 'other' } : {}),
-    })
-  return { shop, customerId, ask, list, numbersOf, accepted, event }
 }
 
 async function workOf(shopId: string) {
@@ -198,10 +51,10 @@ test.group('T-ORD-118 the parcels at each step', () => {
   test('T-ORD-118 every status of a parcel is at one step or at none, on both paths, and each count is its list', async ({
     assert,
   }) => {
-    const w = await sellerShop()
+    const w = await sellerWithParcels()
     const numbers = new Map<ShipmentStatus, string[]>()
     for (const path of ['manual', 'courier'] as const) {
-      for (const status of ON_PATH[path]) {
+      for (const status of PARCELS_ON_PATH[path]) {
         const order = await w.accepted(status, path)
         numbers.set(status, [...(numbers.get(status) ?? []), order.number])
       }
@@ -226,7 +79,7 @@ test.group('T-ORD-118 the parcels at each step', () => {
   })
 
   test('T-ORD-118 a finished order has no step, whatever its parcel says', async ({ assert }) => {
-    const w = await sellerShop()
+    const w = await sellerWithParcels()
     const order = await w.accepted('shipped', 'manual', { cod: 'collected' })
     assert.deepEqual(await w.numbersOf({ parcel: 'on_the_way' }), [order.number])
     await db
@@ -240,8 +93,8 @@ test.group('T-ORD-118 the parcels at each step', () => {
   test("T-ORD-118 no other shop's order is counted or listed, nor one that is not paid yet [T-SEC-001]", async ({
     assert,
   }) => {
-    const w = await sellerShop()
-    const other = await sellerShop()
+    const w = await sellerWithParcels()
+    const other = await sellerWithParcels()
     await other.accepted('pending', 'manual')
     await other.accepted('delivered', 'courier')
     const unpaid = await insertAccountOrder(w.customerId, [w.shop.shopId, await insertShop()], {
@@ -266,11 +119,11 @@ test.group('T-ORD-118 the cash that is not recorded', () => {
   test('T-ORD-118 cod_missing finds what `missingCodStep` calls missing, and nothing else', async ({
     assert,
   }) => {
-    const w = await sellerShop()
+    const w = await sellerWithParcels()
     const missing: string[] = []
     let settled = 0
     for (const path of ['manual', 'courier'] as const) {
-      for (const status of ON_PATH[path]) {
+      for (const status of PARCELS_ON_PATH[path]) {
         for (const cod of ['awaiting_collection', 'collected', 'not_collected'] as const) {
           const order = await w.accepted(status, path, { cod })
           const step = missingCodStep({
@@ -295,7 +148,7 @@ test.group('T-ORD-118 how long the work has waited', () => {
   test('T-ORD-118 a new order waits since it was placed, and the soonest deadline is told', async ({
     assert,
   }) => {
-    const w = await sellerShop()
+    const w = await sellerWithParcels()
     const place = (placedAt: Date, acceptanceDueAt: Date) =>
       insertAccountOrder(w.customerId, [w.shop.shopId], { placedAt, acceptanceDueAt })
     // The oldest order is not the one with the soonest deadline.
@@ -310,7 +163,7 @@ test.group('T-ORD-118 how long the work has waited', () => {
   test('T-ORD-118 a parcel waits since it last came to its status, or since the order was accepted', async ({
     assert,
   }) => {
-    const w = await sellerShop()
+    const w = await sellerWithParcels()
     await w.accepted('pending', 'manual')
     const failed = await w.accepted('delivery_failed', 'manual')
     await w.event(failed.shipmentId, 'shipped', at('06:00'))
@@ -353,7 +206,7 @@ test.group('T-ORD-118 the two filters in the address', () => {
       { label: 'cod_missing=false', field: 'cod_missing', value: 'false' },
     ])
     .run(async ({ assert }, { field, value }) => {
-      const w = await sellerShop()
+      const w = await sellerWithParcels()
       const refused = await w.ask({ [field]: value })
       assert.equal(refused.status, 400, refused.text)
       assert.equal(refused.body.code, 'INVALID_QUERY_PARAMETER')
@@ -361,7 +214,7 @@ test.group('T-ORD-118 the two filters in the address', () => {
     })
 
   test('T-ORD-118 a cursor belongs to the filters it was made with', async ({ assert }) => {
-    const w = await sellerShop()
+    const w = await sellerWithParcels()
     for (let n = 0; n < 2; n++) await w.accepted('pending', 'manual')
     const page = await w.ask({ parcel: 'to_pack', limit: '1' })
     const cursor = String(page.body.meta.next_cursor)

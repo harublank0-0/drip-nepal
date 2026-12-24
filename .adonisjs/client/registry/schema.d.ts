@@ -979,6 +979,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['listShopOrders']>>>
     }
   }
+  'listShopParcels': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/seller/shops/:shopSlug/parcels'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['listShopParcels']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['listShopParcels']>>>
+    }
+  }
   'getShopOrder': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber'
@@ -2465,6 +2477,18 @@ export interface Registry {
       query: {}
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/seller/orders/orders_controller').default['show']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/seller/orders/orders_controller').default['show']>>>
+    }
+  }
+  'seller.delivery': {
+    methods: ["GET","HEAD"]
+    pattern: '/seller/:shopSlug/delivery'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/seller/orders/delivery_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/seller/orders/delivery_controller').default['index']>>>
     }
   }
   'seller.messages': {

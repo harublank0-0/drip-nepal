@@ -37,3 +37,15 @@ export const PARCEL_STEP_OF = {
   returned_to_origin: null,
   cancelled: null,
 } as const satisfies Record<string, ParcelStep | null>
+
+/*
+ * Where a parcel stands in the shop's delivery queue (06 §6.3 `step` of `listShopParcels`): a step
+ * that is left to do, or one of the two ends of its way.
+ */
+export const DELIVERY_STEPS = [...PARCEL_STEPS, 'delivered', 'returned'] as const
+export type DeliveryStep = (typeof DELIVERY_STEPS)[number]
+
+export const FINISHED_STEPS = ['delivered', 'returned'] as const satisfies readonly DeliveryStep[]
+
+export const isFinishedStep = (step: DeliveryStep | null) =>
+  step === 'delivered' || step === 'returned'

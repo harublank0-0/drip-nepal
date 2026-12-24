@@ -8,6 +8,7 @@ import { createListPlaces } from '#shared/ui/list_places'
  */
 const ORDERS = '/seller/demo/orders'
 const PRODUCTS = '/seller/demo/products'
+const DELIVERY = '/seller/demo/delivery'
 
 const read = (path: string) =>
   readFileSync(new URL(`../../../inertia/${path}`, import.meta.url), 'utf8').replaceAll(/\s+/g, ' ')
@@ -44,6 +45,22 @@ test.group('T-UI-104 the way back to a list', () => {
     assert.deepEqual(places.wayBack(ORDERS), { address: `${ORDERS}?late=true`, isStepBack: false })
     places.visitStarts()
     assert.isTrue(places.wayBack(ORDERS).isStepBack)
+  })
+
+  test('T-UI-104 a page two lists open goes back to the one shown last', ({ assert }) => {
+    const places = createListPlaces()
+    const lists = [ORDERS, DELIVERY] as const
+    // Opened from neither: the first.
+    assert.equal(places.latestOf(lists), ORDERS)
+    places.shows(DELIVERY, `${DELIVERY}?step=on_the_way`)
+    assert.equal(places.latestOf(lists), DELIVERY)
+    places.shows(ORDERS, ORDERS)
+    places.shows(PRODUCTS, PRODUCTS)
+    assert.equal(places.latestOf(lists), ORDERS)
+    // Shown again, with other filters.
+    places.shows(DELIVERY, `${DELIVERY}?step=to_pack`)
+    assert.equal(places.latestOf(lists), DELIVERY)
+    assert.equal(places.wayBack(DELIVERY).address, `${DELIVERY}?step=to_pack`)
   })
 
   test('T-UI-104 a list reached by Back reads its rows again once it stands at its old place', ({
@@ -98,13 +115,16 @@ test.group('T-UI-104 the way back to a list', () => {
 
   test('T-UI-104 every page of a row has this way back', ({ assert }) => {
     for (const [file, path] of [
-      ['components/seller/shop_order_view.tsx', 'seller.orders'],
       ['pages/seller/product_edit.tsx', 'seller.products'],
       ['pages/seller/product_new.tsx', 'seller.products'],
       ['pages/seller/stock_history.tsx', 'seller.inventory'],
     ]) {
       assert.include(read(file), `<BackToList path={urlFor('${path}', `, file)
     }
+    // An order is opened from two lists.
+    const order = read('components/seller/shop_order_view.tsx')
+    assert.include(order, 'listPlaces.latestOf([orders, delivery])')
+    assert.include(order, '<BackToList path={path}>')
     const link = read('components/seller/data_table/back_to_list.tsx')
     // A press for a new tab keeps the link's address.
     assert.include(link, 'if (!isStepBack || !plain || event.altKey) return')

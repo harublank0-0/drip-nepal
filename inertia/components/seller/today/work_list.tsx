@@ -26,45 +26,60 @@ export type Work = {
 
 type TextKey = Parameters<typeof t>[0]
 
-const WORK: Record<WorkKind, { title: TextKey; next: TextKey; qs: Record<string, string> }> = {
+type WorkText = {
+  title: TextKey
+  next: TextKey
+  route: 'seller.orders' | 'seller.delivery' | 'seller.inventory'
+  qs: Record<string, string>
+}
+
+const WORK: Record<WorkKind, WorkText> = {
   to_confirm: {
     title: 'seller.today.work.to_confirm',
     next: 'seller.today.work.to_confirm_next',
+    route: 'seller.orders',
     qs: { status: 'awaiting_acceptance' },
   },
   delivery_failed: {
     title: 'seller.today.work.delivery_failed',
     next: 'seller.today.work.delivery_failed_next',
-    qs: { parcel: 'delivery_failed' },
+    route: 'seller.delivery',
+    qs: { step: 'delivery_failed' },
   },
   booking_problem: {
     title: 'seller.today.work.booking_problem',
     next: 'seller.today.work.booking_problem_next',
-    qs: { parcel: 'booking_problem' },
+    route: 'seller.delivery',
+    qs: { step: 'booking_problem' },
   },
   ready_for_pickup: {
     title: 'seller.today.work.ready_for_pickup',
     next: 'seller.today.work.ready_for_pickup_next',
-    qs: { parcel: 'ready_for_pickup' },
+    route: 'seller.delivery',
+    qs: { step: 'ready_for_pickup' },
   },
   to_pack: {
     title: 'seller.today.work.to_pack',
     next: 'seller.today.work.to_pack_next',
-    qs: { parcel: 'to_pack' },
+    route: 'seller.delivery',
+    qs: { step: 'to_pack' },
   },
   cod_missing: {
     title: 'seller.today.work.cod_missing',
     next: 'seller.today.work.cod_missing_next',
+    route: 'seller.orders',
     qs: { cod_missing: 'true' },
   },
   returning: {
     title: 'seller.today.work.returning',
     next: 'seller.today.work.returning_next',
-    qs: { parcel: 'returning' },
+    route: 'seller.delivery',
+    qs: { step: 'returning' },
   },
   low_stock: {
     title: 'seller.today.work.low_stock',
     next: 'seller.today.work.low_stock_next',
+    route: 'seller.inventory',
     qs: { status: 'published', low_stock: 'true' },
   },
 }
@@ -96,12 +111,12 @@ export function WorkList({
       ) : (
         <ul className="divide-y border-t">
           {waiting.map((item) => {
-            const { title, next, qs } = WORK[item.kind]
+            const { title, next, route, qs } = WORK[item.kind]
             const wait = item.since === null ? null : waited(item.since, readAt)
             return (
               <li key={item.kind}>
                 <Link
-                  route={item.kind === 'low_stock' ? 'seller.inventory' : 'seller.orders'}
+                  route={route}
                   routeParams={{ shopSlug }}
                   qs={qs}
                   className="hover:bg-accent flex min-h-14 items-center gap-4 px-4 py-2.5"
