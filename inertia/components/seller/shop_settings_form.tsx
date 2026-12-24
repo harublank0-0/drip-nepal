@@ -1,3 +1,4 @@
+import { readableName } from '@shared/format/shop_name'
 import { SOCIAL_PLATFORMS, socialValue, type SocialPlatform } from '@shared/ui/social_links'
 import { useEffect, useRef, useState } from 'react'
 import { useForm, useStore } from '@tanstack/react-form'
@@ -34,9 +35,11 @@ import { Revealed } from '~/components/forms/revealed'
  * - The public profile, for every member who may edit it: the description
  *   and the shop's contact email and phone, a mobile or a landline
  *   (AC-FR-SHOP-001-3), entered for the shop and never filled in from the
- *   user's own (`autocomplete="off"`, AC-FR-SHOP-001-4). The name and the
- *   web address are shown, not edited: no operation changes the name, and
- *   staff change the slug (FR-SHOP-012).
+ *   user's own (`autocomplete="off"`, AC-FR-SHOP-001-4). The name is the
+ *   owner's to change and any other member's to read (AC-FR-SHOP-003-5);
+ *   the store's link does not follow it, since staff change the slug
+ *   (FR-SHOP-012). The logo, the cover and whether the store is published are
+ *   not here but in `StoreSection`, which saves each at once.
  * - For the owner only, because only the owner sees them
  *   (AC-FR-SHOP-013-4; the props hold `null` for anyone else): the business
  *   details, the return policy and the grievance contact, its phone as
@@ -47,8 +50,8 @@ import { Revealed } from '~/components/forms/revealed'
  *   while OD-16 and VX-05 are open.
  *
  * Save sends only the members that differ from the shop as last known
- * (`base`: the page's `shop` prop, or the newer shop a save or a 412
- * returned), with `If-Match: "<version>"` of the same, and nothing when none
+ * (`shop`: the page's copy for this form, `useShopCopies`, which a save, a
+ * discard or the store section's save moves on), with `If-Match: "<version>"` of the same, and nothing when none
  * does. After a save the form restarts from the 200's shop, so a failed
  * props reload cannot leave a stale version, and the props are read again
  * (docs/09 §13.3 rule 3); the button stays busy until then. A 412
@@ -74,6 +77,9 @@ export type SellerShop = {
   status: string
   suspension_mode: string | null
   description: string | null
+  logo: { media_asset_id: string; srcset_keys: Record<string, string> } | null
+  banner: { media_asset_id: string; srcset_keys: Record<string, string> } | null
+  storefront: { published_at: string | null; marketplace_listed: boolean }
   contact_email: string
   contact_phone: string
   whatsapp: string | null
@@ -97,6 +103,7 @@ type Body = Route.Body<'updateShopProfile'>
 type BusinessType = 'individual' | 'registered_business'
 
 type Values = {
+  name: string
   description: string
   contact_email: string
   contact_phone: string
@@ -116,6 +123,7 @@ type Values = {
 
 // In the form's order, with each input's id, for the error summary (docs/08 §7.1).
 const FIELDS = [
+  { name: 'name', id: 'settings-name' },
   { name: 'description', id: 'settings-description' },
   { name: 'contact_email', id: 'settings-contact-email' },
   { name: 'contact_phone', id: 'settings-contact-phone' },
@@ -134,6 +142,7 @@ const FIELDS = [
 ] as const
 const KNOWN = new Set<string>(FIELDS.map((field) => field.name))
 const OWNER_FIELDS = [
+  'name',
   'business_type',
   'registration_number',
   'registration_authority',
@@ -145,6 +154,7 @@ const GRIEVANCE_FIELDS = ['grievance_contact_name', 'grievance_contact_phone'] a
 
 // Each field's label, also used to list what changed after a 412.
 const LABELS: Record<keyof Values, Parameters<typeof t>[0]> = {
+  name: 'seller.settings.name',
   description: 'seller.settings.description',
   contact_email: 'seller.settings.contact_email',
   contact_phone: 'seller.settings.contact_phone',
@@ -167,6 +177,7 @@ const TOGETHER: (keyof Values)[][] = [['business_type', 'registration_number']]
 const RATE_LIMIT_ID = 'settings-rate-limit'
 
 const {
+  name: nameLimit,
   description: descriptionLimit,
   returnPolicyText: policyLimit,
   grievanceContactName: grievanceNameLimit,
@@ -225,6 +236,7 @@ function valuesFrom(shop: SellerShop): Values {
   const details = shop.business_details
   const grievance = shop.grievance_contact
   return {
+    name: shop.name,
     description: shop.description ?? '',
     contact_email: shop.contact_email,
     contact_phone: nepalShopPhoneNational(shop.contact_phone),
@@ -263,6 +275,8 @@ function changedMembers(value: Values, shop: SellerShop): Body {
   }
   const details = shop.business_details
   if (details) {
+    const name = value.name.trim()
+    if (name !== shop.name) body.name = name
     if (value.business_type !== details.business_type) body.business_type = value.business_type
     const registered = value.business_type === 'registered_business'
     const number = registered ? trimmedOrNull(value.registration_number) : null
@@ -324,7 +338,20 @@ const DONE_MESSAGES = {
   unchanged: 'seller.settings.unchanged',
 } as const
 
-export function ShopSettingsForm({ shop }: { shop: SellerShop }) {
+export function ShopSettingsForm({
+  shop: base,
+  held,
+  onShop,
+  onBusyChange,
+}: {
+  // The newest shop this form may build on (`useShopCopies`).
+  shop: SellerShop
+  // The store section's save is on its way, on the same version.
+  held: boolean
+  // The shop a save returned, a discard adopted or the props brought after either.
+  onShop: (shop: SellerShop) => void
+  onBusyChange: (busy: boolean) => void
+}) {
   const mutation = useApiMutation()
   const report = useErrorReport(FIELDS)
   const [problem, setProblem] = useState<Problem | null>(null)
@@ -332,15 +359,17 @@ export function ShopSettingsForm({ shop }: { shop: SellerShop }) {
   const [done, setDone] = useState<'saved' | 'unchanged' | null>(null)
   // The shop as saved now, after a 412; null otherwise.
   const [conflict, setConflict] = useState<SellerShop | null>(null)
-  // The shop a save returned or a discard adopted, until the props catch up with it.
-  const [latest, setLatest] = useState<SellerShop | null>(null)
   // While the props are read again after a save or a discard.
   const [reloading, setReloading] = useState(false)
   const conflictRef = useRef<HTMLDivElement>(null)
   const saveRef = useRef<HTMLButtonElement>(null)
   const hadConflict = useRef(false)
-  // The newest shop known: the props, or what a save or discard returned before they caught up.
-  const base = latest && latest.version > shop.version ? latest : shop
+  const { pending } = mutation
+  // Gone with a save on its way, it must not leave the section waiting for it.
+  useEffect(() => {
+    onBusyChange(pending)
+    return () => onBusyChange(false)
+  }, [pending, onBusyChange])
 
   /*
    * A 412 replaces the save button with the conflict panel, and closing the
@@ -374,17 +403,19 @@ export function ShopSettingsForm({ shop }: { shop: SellerShop }) {
     // The values a save sent: what was typed since stays. Without them the form is `next` alone.
     sent?: Values
   ) {
-    setLatest(next)
+    onShop(next)
     setConflict(null)
     const saved = valuesFrom(next)
     if (sent) restartAfterSave(formApi, sent, saved, TOGETHER)
     else formApi.reset(saved)
     setReloading(true)
     router.reload({
-      only: ['shop'],
+      // The seller pages name the shop in their navigation too.
+      only: ['shop', 'current_shop', 'seller_shops'],
       onSuccess: (page) => {
         const fresh = page.props.shop as SellerShop
         if (fresh.version !== next.version) {
+          onShop(fresh)
           restartAfterSave(formApi, saved, valuesFrom(fresh), TOGETHER)
         }
       },
@@ -402,7 +433,7 @@ export function ShopSettingsForm({ shop }: { shop: SellerShop }) {
       report.failed(formApi)
     },
     onSubmit: async ({ value, formApi }) => {
-      if (mutation.pending || reloading) return
+      if (mutation.pending || reloading || held) return
       resetMessages()
       report.clear()
       const body = changedMembers(value, base)
@@ -416,7 +447,7 @@ export function ShopSettingsForm({ shop }: { shop: SellerShop }) {
       const version = conflict?.version ?? base.version
       const outcome = await mutation.run(() =>
         client.request('updateShopProfile', {
-          params: { shopSlug: shop.slug },
+          params: { shopSlug: base.slug },
           body,
           headers: { 'If-Match': `"${version}"` },
           timeout: 30_000,
@@ -458,7 +489,7 @@ export function ShopSettingsForm({ shop }: { shop: SellerShop }) {
   const vatRegistered = useStore(form.store, (state) => state.values.is_vat_registered)
   const details = base.business_details
   const grievance = base.grievance_contact
-  const blocked = mutation.pending || reloading || mutation.retryIn > 0
+  const blocked = mutation.pending || reloading || held || mutation.retryIn > 0
   const registered = businessType === 'registered_business'
   const panRequired = registered || vatRegistered
 
@@ -490,15 +521,43 @@ export function ShopSettingsForm({ shop }: { shop: SellerShop }) {
       <ErrorSummary form={form} summary={report.summary} summaryRef={report.summaryRef} />
       <FieldSet className="gap-5">
         <FieldLegend>{t('seller.settings.public_legend')}</FieldLegend>
-        <div className="space-y-2">
-          <dl className="grid gap-x-4 gap-y-1 rounded-lg border p-4 text-sm sm:grid-cols-[10rem_1fr] sm:gap-y-2">
-            <dt className="text-muted-foreground">{t('seller.settings.name')}</dt>
-            <dd className="font-medium break-words">{shop.name}</dd>
-            <dt className="text-muted-foreground">{t('seller.settings.slug')}</dt>
-            <dd className="font-medium break-all">{shop.slug}</dd>
-          </dl>
-          <p className="text-muted-foreground text-sm">{t('seller.settings.name_help')}</p>
-        </div>
+        {details ? (
+          <form.Field
+            name="name"
+            validators={{
+              onBlur: ({ value }) =>
+                boundedError(
+                  value,
+                  nameLimit,
+                  t('seller.settings.name_rule', { min: nameLimit.min, max: nameLimit.max })
+                ) ??
+                (readableName(value.trim().normalize('NFC'))
+                  ? undefined
+                  : t('seller.settings.name_unreadable')),
+            }}
+          >
+            {(field) => (
+              <TextField
+                id="settings-name"
+                label={t('seller.settings.name')}
+                description={t('seller.settings.name_help')}
+                autoComplete="off"
+                value={field.state.value}
+                errors={field.state.meta.errors}
+                onChange={(value) => changeAndRecheck(field, value)}
+                onBlur={field.handleBlur}
+              />
+            )}
+          </form.Field>
+        ) : (
+          <div className="space-y-2">
+            <dl className="grid gap-x-4 gap-y-1 rounded-lg border p-4 text-sm sm:grid-cols-[10rem_1fr] sm:gap-y-2">
+              <dt className="text-muted-foreground">{t('seller.settings.name')}</dt>
+              <dd className="font-medium break-words">{base.name}</dd>
+            </dl>
+            <p className="text-muted-foreground text-sm">{t('seller.settings.name_owner_only')}</p>
+          </div>
+        )}
         <form.Field
           name="description"
           validators={{

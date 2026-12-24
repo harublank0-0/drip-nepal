@@ -470,7 +470,7 @@ test.group('T-UI-040 the seller settings page', () => {
     const shop = await createOwnerShop({ name: 'Settings Pasal' })
     const browser = await signIn(shop.ownerId)
     const props = await pageProps(browser, settingsPath(shop.slug))
-    assert.sameMembers(Object.keys(props), [...SHARED_PROPS, 'shop'])
+    assert.sameMembers(Object.keys(props), [...SHARED_PROPS, 'shop', 'store_url', 'media_base'])
     const read = await send(browser, 'GET', `/api/v1/seller/shops/${shop.slug}`)
     assert.deepEqual(props.shop, read.body.data)
     const owned = props.shop as { grievance_contact: { name: string; phone: string } }
@@ -487,7 +487,7 @@ test.group('T-UI-040 the seller settings page', () => {
       const shop = await createOwnerShop()
       const memberId = await addMember(shop.shopId, role)
       const props = await pageProps(await signIn(memberId), settingsPath(shop.slug))
-      assert.sameMembers(Object.keys(props), [...SHARED_PROPS, 'shop'])
+      assert.sameMembers(Object.keys(props), [...SHARED_PROPS, 'shop', 'store_url', 'media_base'])
       const seen = props.shop as Record<string, unknown>
       assert.isNull(seen.business_details)
       assert.isNull(seen.grievance_contact)

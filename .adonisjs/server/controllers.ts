@@ -119,6 +119,7 @@ export const controllers = {
     },
     shops: {
       Shop: () => import('#controllers/seller/shops/shop_controller'),
+      StorePreview: () => import('#controllers/seller/shops/store_preview_controller'),
     },
   },
   storefront: {

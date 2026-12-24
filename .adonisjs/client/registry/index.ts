@@ -1188,6 +1188,12 @@ const routes = {
     tokens: [{"old":"/seller/:shopSlug/shipping","type":0,"val":"seller","end":""},{"old":"/seller/:shopSlug/shipping","type":1,"val":"shopSlug","end":""},{"old":"/seller/:shopSlug/shipping","type":0,"val":"shipping","end":""}],
     types: placeholder as Registry['seller.shipping']['types'],
   },
+  'seller.preview': {
+    methods: ["GET","HEAD"],
+    pattern: '/seller/:shopSlug/preview',
+    tokens: [{"old":"/seller/:shopSlug/preview","type":0,"val":"seller","end":""},{"old":"/seller/:shopSlug/preview","type":1,"val":"shopSlug","end":""},{"old":"/seller/:shopSlug/preview","type":0,"val":"preview","end":""}],
+    types: placeholder as Registry['seller.preview']['types'],
+  },
   'seller.products': {
     methods: ["GET","HEAD"],
     pattern: '/seller/:shopSlug/products',

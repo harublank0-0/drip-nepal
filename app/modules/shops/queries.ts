@@ -507,6 +507,8 @@ export type PublicStore = {
   contactPhoneE164: string
   social: SocialValues
   marketplaceListed: boolean
+  // Whether anyone can open it: always in `publicStore`, not in `previewStore`.
+  published: boolean
   // The processed image's keys by width, or null without one.
   logoKeys: Record<string, string> | null
   bannerKeys: Record<string, string> | null
@@ -516,15 +518,13 @@ export type PublicStore = {
 }
 
 /*
- * A store as its own page and `getPublicShop` show it (docs/06 §13.2; 01 FR-SRCH-003,
- * AC-FR-SHOP-003-3): the public columns of an open store, by its current slug or a
- * retired one (`slug_redirects`, FR-SHOP-012); the caller compares `slug` with the one
- * asked for. Null for an unknown slug, a draft and a shop that is not `active`
- * alike, so a visitor cannot tell them apart. The owner, the business details and the
+ * One shop as a store's page shows it, its public columns: the open store at a slug, current or
+ * retired, or the shop of an ID whatever its state. The owner, the business details and the
  * grievance contact are never read here.
  */
-export async function publicStore(slug: string): Promise<PublicStore | null> {
-  if (!hasShopSlugShape(slug)) return null
+async function storePageOf(
+  asked: { slug: string; shopId: null } | { slug: null; shopId: string }
+): Promise<PublicStore | null> {
   const result = await db.rawQuery<{
     rows: (SocialColumns & {
       id: string
@@ -535,6 +535,7 @@ export async function publicStore(slug: string): Promise<PublicStore | null> {
       contact_email: string
       contact_phone_e164: string
       marketplace_listed: boolean
+      open: boolean
       logo_keys: Record<string, string> | null
       banner_keys: Record<string, string> | null
       district_code: string | null
@@ -544,6 +545,7 @@ export async function publicStore(slug: string): Promise<PublicStore | null> {
     `SELECT s.id, s.slug, s.name, s.description, s.return_policy_text, s.contact_email,
             s.contact_phone_e164, s.whatsapp_e164, s.instagram_handle, s.tiktok_handle,
             s.facebook_page, s.marketplace_listed,
+            (s.status = 'active' AND s.storefront_published_at IS NOT NULL) AS open,
             logo.derived_keys AS logo_keys, banner.derived_keys AS banner_keys,
             d.code AS district_code, d.name_en AS district_name
        FROM shops s
@@ -554,12 +556,13 @@ export async function publicStore(slug: string): Promise<PublicStore | null> {
              AND a.archived_at IS NULL
        LEFT JOIN districts d ON d.code = a.district_code
       WHERE s.id = COALESCE(
+              CAST(:shopId AS uuid),
               (SELECT id FROM shops WHERE slug = :slug),
               (SELECT entity_id FROM slug_redirects
                 WHERE entity_type = 'shop' AND old_slug = :slug))
-        AND s.status = 'active'
-        AND s.storefront_published_at IS NOT NULL`,
-    { slug }
+        AND (CAST(:shopId AS uuid) IS NOT NULL
+             OR (s.status = 'active' AND s.storefront_published_at IS NOT NULL))`,
+    asked
   )
   const row = result.rows[0]
   if (!row) return null
@@ -573,6 +576,7 @@ export async function publicStore(slug: string): Promise<PublicStore | null> {
     contactPhoneE164: row.contact_phone_e164,
     social: socialValuesOf(row),
     marketplaceListed: row.marketplace_listed,
+    published: row.open,
     logoKeys: row.logo_keys,
     bannerKeys: row.banner_keys,
     district:
@@ -582,6 +586,22 @@ export async function publicStore(slug: string): Promise<PublicStore | null> {
     delivery: await deliveryOffers(row.id),
   }
 }
+
+/*
+ * A store as its own page and `getPublicShop` show it (docs/06 §13.2; 01 FR-SRCH-003,
+ * AC-FR-SHOP-003-3): an open store, by its current slug or a retired one (`slug_redirects`,
+ * FR-SHOP-012); the caller compares `slug` with the one asked for. Null for an unknown slug, a
+ * draft and a shop that is not `active` alike, so a visitor cannot tell them apart.
+ */
+export async function publicStore(slug: string): Promise<PublicStore | null> {
+  return hasShopSlugShape(slug) ? storePageOf({ slug, shopId: null }) : null
+}
+
+/*
+ * The same page of a shop that may still be a draft, for its own members (01 FR-SHOP-016; store
+ * part S4b): by the ID `seller_context` resolved, never by a slug a visitor could send.
+ */
+export const previewStore = (shopId: string) => storePageOf({ slug: null, shopId })
 
 export type OpenStore = {
   id: string

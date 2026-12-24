@@ -226,6 +226,7 @@ export interface ApiDefinition {
     overview: typeof routes['seller.overview']
     settings: typeof routes['seller.settings']
     shipping: typeof routes['seller.shipping']
+    preview: typeof routes['seller.preview']
     products: typeof routes['seller.products'] & {
       new: typeof routes['seller.products.new']
       edit: typeof routes['seller.products.edit']

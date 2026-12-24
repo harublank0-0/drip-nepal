@@ -201,6 +201,7 @@ export type ScannedRoutes = {
     'seller.overview': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.settings': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.shipping': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'seller.preview': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.products': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.products.new': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.products.edit': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'productId': ParamValue} }
@@ -322,6 +323,7 @@ export type ScannedRoutes = {
     'seller.overview': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.settings': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.shipping': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'seller.preview': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.products': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.products.new': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.products.edit': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'productId': ParamValue} }
@@ -441,6 +443,7 @@ export type ScannedRoutes = {
     'seller.overview': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.settings': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.shipping': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'seller.preview': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.products': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.products.new': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.products.edit': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'productId': ParamValue} }

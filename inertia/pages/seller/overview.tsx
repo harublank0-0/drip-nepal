@@ -47,6 +47,7 @@ function pageOf(item: ChecklistItem['item'], shop: CurrentShop) {
     return can(shop, 'shop.products.view') && catalogViewable(shop.status)
       ? ('seller.products' as const)
       : null
+  if (item === 'storefront_published') return 'seller.settings' as const
   return null
 }
 
