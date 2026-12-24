@@ -3893,8 +3893,8 @@ paths:
         then its archived variants that still hold stock (`on_hand` or `reserved` above 0; R1-S
         part 2f-iv-b), each with its `status`: SKU, label, `on_hand`, `reserved`, `available`
         (`on_hand - reserved`), the stock row's `version` and the latest movement, or `null` for a
-        variant never changed (02 J-11 step 1). `low_stock` is R2 (FR-INV-004), so in R1 it is an
-        unknown parameter. The parameter list is closed: an unknown parameter, a value outside
+        variant never changed (02 J-11 step 1). `low_stock` (FR-INV-004) comes with the vendor
+        workspace (12 §9); until then it is an unknown parameter. The parameter list is closed: an unknown parameter, a value outside
         these, a `q` out of range or a cursor made for another sort or other filters is 400
         `INVALID_QUERY_PARAMETER`. No side effects. T-INV-009, T-INV-010, T-SEC-001, T-SEC-030,
         T-SEC-031. Release R1·M3 (R1-S part 2c); `out_of_stock`, the sorts, the page before and
@@ -17875,3 +17875,5 @@ components:
 #     `logo` and `banner` (the new schema `SellerShopImage`), `UpdateShopProfileRequest` gains `name`,
 #     `logo_media_id` and `banner_media_id`, and `CreateMediaUploadRequest` the kinds `shop_logo` and
 #     `shop_banner`. The request's description also says that the social links may be cleared.
+# 118. `low_stock` of `listInventory` (2026-12-24, workspace part V1; 06 §13.5): its description says
+#     that the parameter comes with the vendor workspace. It stays unknown (400) until then.
