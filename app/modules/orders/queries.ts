@@ -68,6 +68,16 @@ export {
   type ParcelText,
 } from '#modules/orders/internal/order_text'
 
+// What a shop sold: the one calculation of the dashboard, the reports and their CSV (vendor
+// workspace part V1).
+export {
+  shopSales,
+  type SalesBucket,
+  type SalesChannel,
+  type SalesFilters,
+  type SalesTotals,
+} from '#modules/orders/internal/shop_sales'
+
 // The values of `shop_orders.status`, the `status` filter of `listShopOrders` (06 §6.3).
 export { SHOP_ORDER_STATUSES } from '#modules/orders/domain/shop_order_status'
 

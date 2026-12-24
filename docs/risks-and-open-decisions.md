@@ -245,6 +245,22 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-24 by product owner: the vendor workspace, and what counts as a sale
+Ruling: (1) After the stores of their own, the seller area becomes a daily workspace: Today,
+        orders, delivery, stock, reports. (2) One calculation serves the dashboard, the reports
+        and their export. Orders count by the time they were placed; net sales leave out delivery
+        fees and platform fees; a return lowers the day of its order; a day is Nepal's.
+        (3) Low stock is shown to the shop now, not in R2. (4) No sale, tracking update or
+        payout is ever made up: what is not recorded is called unavailable.
+Evidence: The product owner's plan and prompt of 2026-12-24.
+Built as: The ledger, commission and payouts stay deferred until after the launch (12 §9), so the
+          workspace shows cash to collect and collected, and calls the rest unavailable. The
+          product owner was told so on 2026-12-24.
+Affected: 01 FR-SHOP-017 (proposed), FR-INV-004 and §5.5; 02 J-11; 03 §4.4; 04 §18.2; 05 §3.2;
+          08 §1.4; 10 §6; 12 §9; ADR-0007.
+```
+
+```text
 Not an OD — Decided 2026-12-24 by product owner: stores of their own before the vendor workspace
 Ruling: (1) Every shop sells from a permanent link of its own, whether or not the marketplace
         lists it. (2) Publishing a store and showing it in the marketplace are two separate
@@ -2520,3 +2536,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 101. **The texts of a parcel (2026-12-23, order SMS part 3).** §2.3's entry on the order texts has an edit: the limit of 5 texts to one number for a parcel's text, which is an assumption and not the product owner's ruling, the added condition before texts are turned on, and that a Nepal Can Move parcel has no "delivery failed" text. The VX-14 row asks the provider about sending hours ([00 note 65](00-context-assumptions-and-questions.md#consistency-notes-for-editor), [11 note 159](11-deployment-and-operations.md#consistency-notes-for-editor)).
 102. **Four questions of the engineering audit decided (2026-12-24).** §2.3 logs the product owner's rulings on the terms kept with an order, archiving a draft, an account's open COD orders and the first emails of an order that has ended.
 103. **Stores of their own (2026-12-24).** §2.3 logs the product owner's decision that every shop sells from its own link and chooses apart from that whether the marketplace lists it ([01 FR-SHOP-016](01-product-requirements.md#fr-shop-016-a-store-of-its-own-and-the-marketplace-switch), proposed).
+104. **The vendor workspace (2026-12-24).** §2.3 logs the product owner's decision on the seller's daily workspace, on what counts as a sale, and on the low-stock flag before the launch ([01 FR-SHOP-017](01-product-requirements.md#fr-shop-017-what-a-shop-sold-and-its-daily-workspace), proposed).
