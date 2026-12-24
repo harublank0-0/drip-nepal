@@ -23,7 +23,18 @@ import {
  * from its first direction to the other, then back to the list's own order (`onSort(null)`).
  * While other rows are on their way the shown ones stay, faded, and the region is `aria-busy`:
  * nothing jumps, and nobody reads old rows as the answer. No row is clickable: its number or name is the link.
+ *
+ * Rows that belong together (`groups`: the variants of a product) stand in a body of their own,
+ * under a header that names them for a screen reader too. A group may be empty: its header then
+ * says what it says and nothing follows. A list with one order leaves `sort` and `onSort` out, and
+ * none of its columns sorts.
  */
+export type TableGroup<Row> = { id: string; header: ReactNode; rows: Row[] }
+
+type TableRows<Row> =
+  | { rows: Row[]; groups?: undefined }
+  | { groups: TableGroup<Row>[]; rows?: undefined }
+
 const narrowHidden = 'hidden @2xl/table:table-cell'
 
 // Opaque, since the other columns pass under it: the header's and the hovered row's own tint, mixed.
@@ -40,14 +51,17 @@ const cellClass = (meta: TableColumnMeta | undefined) =>
     meta?.end ? 'text-end tabular-nums' : '@max-2xl/table:whitespace-normal'
   )
 
+const hasId = (columns: { id?: string }[], id: string) => columns.some((column) => column.id === id)
+
 export function DataTable<Row extends RowData>({
   label,
   columns,
   rows,
+  groups,
   rowId,
   sort,
   onSort,
-  hidden,
+  hidden = [],
   busy,
   region,
 }: {
@@ -55,23 +69,25 @@ export function DataTable<Row extends RowData>({
   label: string
   // Made once per page (`useMemo`), not on each render.
   columns: DataTableColumns<Row>
-  rows: Row[]
   rowId: (row: Row) => string
   // The sort in force, as the address names it (06 §6.3).
-  sort: string
-  onSort: (sort: string | null) => void
+  sort?: string
+  onSort?: (sort: string | null) => void
   // The ids of the columns not shown.
-  hidden: readonly string[]
+  hidden?: readonly string[]
   busy: boolean
   region: RefCallback<HTMLElement>
-}): ReactNode {
-  const sorting = [tableSortOf(sort)]
+} & TableRows<Row>): ReactNode {
+  // A sort without a column to show it, such as the stock table's own order, marks no header.
+  const sorting =
+    sort === undefined ? [] : [tableSortOf(sort)].filter(({ id }) => hasId(columns, id))
   const table = useTable({
     features: dataTableFeatures,
     columns,
-    data: rows,
+    data: rows ?? groups.flatMap((group) => group.rows),
     getRowId: rowId,
     manualSorting: true,
+    enableSorting: onSort !== undefined,
     enableMultiSort: false,
     state: {
       sorting,
@@ -79,9 +95,35 @@ export function DataTable<Row extends RowData>({
     },
     onSortingChange: (update) => {
       const [next] = typeof update === 'function' ? update(sorting) : update
-      onSort(next ? sortNameOf(next) : null)
+      onSort?.(next ? sortNameOf(next) : null)
     },
   })
+
+  const { rowsById } = table.getRowModel()
+  const rowsOf = (shown: Row[]) =>
+    shown.map((shownRow) => {
+      const row = rowsById[rowId(shownRow)]
+      return (
+        <TableRow key={row.id} className="group/row">
+          {row.getVisibleCells().map((cell) => {
+            const meta = cell.column.columnDef.meta
+            return meta?.rowHeader ? (
+              <TableHead
+                key={cell.id}
+                scope="row"
+                className={cn('h-auto py-2 font-normal', cellClass(meta))}
+              >
+                <table.FlexRender cell={cell} />
+              </TableHead>
+            ) : (
+              <TableCell key={cell.id} className={cn(cellClass(meta), meta?.pinned && pinnedCell)}>
+                <table.FlexRender cell={cell} />
+              </TableCell>
+            )
+          })}
+        </TableRow>
+      )
+    })
 
   return (
     <div
@@ -138,7 +180,7 @@ export function DataTable<Row extends RowData>({
                     <button
                       type="button"
                       className={cn(
-                        'hover:bg-muted focus-visible:ring-ring/50 -mx-1.5 inline-flex h-11 items-center gap-1 rounded-md px-1.5 outline-none focus-visible:ring-3 md:h-9 @2xl/table:-mx-2 @2xl/table:px-2',
+                        'hover:bg-muted focus-visible:ring-ring/50 -mx-1.5 inline-flex h-11 items-center gap-1 rounded-md px-1.5 text-start outline-none focus-visible:ring-3 md:h-9 @2xl/table:-mx-2 @2xl/table:px-2',
                         meta?.end && 'flex-row-reverse'
                       )}
                       onClick={() => column.toggleSorting()}
@@ -155,31 +197,24 @@ export function DataTable<Row extends RowData>({
             </TableRow>
           ))}
         </TableHeader>
-        <TableBody>
-          {table.getRowModel().rows.map((row) => (
-            <TableRow key={row.id} className="group/row">
-              {row.getVisibleCells().map((cell) => {
-                const meta = cell.column.columnDef.meta
-                return meta?.rowHeader ? (
-                  <TableHead
-                    key={cell.id}
-                    scope="row"
-                    className={cn('h-auto py-2 font-normal', cellClass(meta))}
-                  >
-                    <table.FlexRender cell={cell} />
-                  </TableHead>
-                ) : (
-                  <TableCell
-                    key={cell.id}
-                    className={cn(cellClass(meta), meta?.pinned && pinnedCell)}
-                  >
-                    <table.FlexRender cell={cell} />
-                  </TableCell>
-                )
-              })}
-            </TableRow>
-          ))}
-        </TableBody>
+        {groups ? (
+          groups.map((group) => (
+            <TableBody key={group.id} className="not-first-of-type:border-t">
+              <TableRow className="bg-muted/50 hover:bg-muted/50">
+                <TableHead
+                  scope="rowgroup"
+                  colSpan={table.getVisibleLeafColumns().length}
+                  className="h-auto py-2 font-normal whitespace-normal @max-2xl/table:px-1.5"
+                >
+                  {group.header}
+                </TableHead>
+              </TableRow>
+              {rowsOf(group.rows)}
+            </TableBody>
+          ))
+        ) : (
+          <TableBody>{rowsOf(rows)}</TableBody>
+        )}
       </table>
     </div>
   )

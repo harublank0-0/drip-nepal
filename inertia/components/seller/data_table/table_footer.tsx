@@ -28,17 +28,20 @@ export type TableMeta = {
 export function TableFooter({
   meta,
   total,
+  sizeLabel = t('seller.table.page_size'),
   onLimit,
   onTurn,
 }: {
   meta: TableMeta
   // "132 orders", from the page: each list has its own noun.
   total: string
+  // What the page size counts, when a row is not what the list pages by.
+  sizeLabel?: string
   onLimit: (limit: number) => void
   onTurn: (cursor: string) => void
 }) {
   const size = useControlSize()
-  const sizeLabel = useId()
+  const sizeLabelId = useId()
   const { limit, next_cursor: next, prev_cursor: previous } = meta
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-sm">
@@ -46,11 +49,11 @@ export function TableFooter({
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         {(meta.total > PAGE_SIZES[0] || limit !== PAGE_SIZES[0]) && (
           <div className="flex items-center gap-2">
-            <span id={sizeLabel} className="text-muted-foreground">
-              {t('seller.table.page_size')}
+            <span id={sizeLabelId} className="text-muted-foreground">
+              {sizeLabel}
             </span>
             <Select value={String(limit)} onValueChange={(value) => onLimit(Number(value))}>
-              <SelectTrigger aria-labelledby={sizeLabel} className={size.trigger}>
+              <SelectTrigger aria-labelledby={sizeLabelId} className={size.trigger}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="animate-none!">

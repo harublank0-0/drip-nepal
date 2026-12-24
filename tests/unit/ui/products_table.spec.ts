@@ -201,8 +201,12 @@ test.group('T-UI-096 the row menu, from its source', () => {
   test('T-UI-096 is named with its product, and is a full touch target on a phone', ({
     assert,
   }) => {
-    const menu = read('components/seller/product_moves.tsx')
-    assert.include(menu, "t('seller.product.move.actions_for', { title })")
+    assert.include(
+      read('components/seller/product_moves.tsx'),
+      "t('seller.product.move.actions_for', { title })"
+    )
+    const menu = read('components/seller/data_table/row_menu.tsx')
+    assert.include(menu, 'aria-label={label}')
     assert.include(menu, 'className="size-11 @2xl/table:size-9"')
   })
 
@@ -215,12 +219,12 @@ test.group('T-UI-096 the row menu, from its source', () => {
   })
 
   test('T-UI-096 focus that fell with its row goes to the heading', ({ assert }) => {
-    const moves = read('components/seller/product_row_moves.tsx')
+    const focus = read('hooks/use_row_focus.ts')
     assert.include(
-      moves,
+      focus,
       'if (!readFor || rowButton(readFor.id)) return if (document.activeElement === document.body) focusPageHeading()'
     )
-    assert.include(moves, 'const readAgain = (id: string) => reload(() => setReadFor({ id }))')
+    assert.include(focus, 'readAgain: (id: string) => reload(() => setReadFor({ id }))')
   })
 
   test('T-UI-096 a failure is also said where the row is', ({ assert }) => {

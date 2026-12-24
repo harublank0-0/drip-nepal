@@ -409,7 +409,7 @@ test.group('T-UI-095 the shared data table, from its source', () => {
     assert.include(table, '!meta?.phone && narrowHidden')
     // The width that counts is the table's own place, which the page names; without the name every
     // other column would stay hidden.
-    for (const page of ['orders', 'products']) {
+    for (const page of ['orders', 'products', 'inventory', 'stock_history']) {
       assert.include(read(`pages/seller/${page}.tsx`), '@container/table', page)
     }
     const onPhone = (path: string) => {
@@ -429,13 +429,24 @@ test.group('T-UI-095 the shared data table, from its source', () => {
       'status',
       'actions',
     ])
+    // The SKU and the numbers behind "available" stand under the variant's name there.
+    assert.sameMembers(onPhone('components/seller/inventory_table.tsx'), [
+      'title',
+      'available',
+      'actions',
+    ])
+    assert.deepEqual(onPhone('components/seller/stock_history_table.tsx'), [
+      'change',
+      'on_hand',
+      'reserved',
+    ])
   })
 
   test('T-UI-095 the row actions stay in view while a narrow table scrolls', ({ assert }) => {
     const table = read('components/seller/data_table/data_table.tsx')
     assert.match(table, /const pinnedCell =\s+'@2xl\/table:sticky @2xl\/table:end-0 bg-background /)
     assert.include(table, 'meta?.pinned && pinnedCell')
-    for (const columns of ['shop_orders_table', 'products_table']) {
+    for (const columns of ['shop_orders_table', 'products_table', 'inventory_table']) {
       assert.match(
         read(`components/seller/${columns}.tsx`),
         /id: 'actions',(?:(?! id: ').)*?pinned: true/,
@@ -475,5 +486,8 @@ test.group('T-UI-095 the shared data table, from its source', () => {
     assert.notInclude(products, 'router.')
     assert.include(products, 'useRowMoves({ shop: current, reload })')
     assert.notInclude(read('components/seller/product_row_moves.tsx'), 'router')
+    const stock = read('pages/seller/inventory.tsx')
+    assert.include(stock, 'useStockActions({ shop: current, products: items, reload })')
+    assert.notInclude(read('components/seller/stock_row_actions.tsx'), 'router')
   })
 })

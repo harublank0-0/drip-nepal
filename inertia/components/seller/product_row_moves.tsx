@@ -7,8 +7,8 @@ import { catalogEditable } from '@shared/ui/shop_access'
 import { afterMove, asAnswered, type AnsweredMove } from '@shared/ui/shop_product_table'
 import type { InertiaProps } from '~/types'
 import { useApiMutation } from '~/hooks/use_api_mutation'
+import { useRowFocus } from '~/hooks/use_row_focus'
 import { t } from '~/lib/i18n'
-import { focusPageHeading } from '~/lib/page_heading'
 import { can } from '~/lib/permissions'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { ProblemAlert } from '~/components/forms/problem_alert'
@@ -33,8 +33,8 @@ import type { ProductListItem } from '~/components/seller/products_table'
  * change its catalogue (`productMoves`). Archiving asks first (tier 1). After a move a toast
  * confirms, the row shows the answered status at once (`asAnswered`) and the list is read again,
  * through the table's own reload, so it can't land on filters chosen meanwhile. Focus stays on the
- * row's menu button, which React keeps, and goes to the heading when the row left the list or
- * offers no move any more (08 §7.3 rule 1). A refused publish names the product, lists the gate's
+ * row's menu button, and goes to the heading when the row left the list or offers no move any more
+ * (`useRowFocus`, 08 §7.3 rule 1). A refused publish names the product, lists the gate's
  * items and links to its editor; any other failure shows above the table, with a toast for a row far
  * below it, and a move another tab made first reads the list again (`afterMove`). The moves share one request in flight and one `RATE_LIMITED`
  * wait.
@@ -42,15 +42,6 @@ import type { ProductListItem } from '~/components/seller/products_table'
 type Shop = NonNullable<InertiaProps['current_shop']>
 
 const RATE_LIMIT_ID = 'products-move-rate-limit'
-
-const rowButton = (productId: string) =>
-  document.querySelector<HTMLElement>(`[data-move-row="${productId}"]`)
-
-const focusRow = (productId: string) => {
-  const button = rowButton(productId)
-  if (button) button.focus()
-  else focusPageHeading()
-}
 
 export function useRowMoves({
   shop,
@@ -72,21 +63,11 @@ export function useRowMoves({
   // The product the archive dialog is about; it outlives the dialog's closing animation.
   const [archiving, setArchiving] = useState<ProductListItem | null>(null)
   const [archiveOpen, setArchiveOpen] = useState(false)
-  // The product whose move read the list again, set once the rows are here: the focus fell to the
-  // page if its button went with its row. A button still there keeps it, also when its row
-  // moved (React gives it back), unless the member has pressed elsewhere since.
-  const [readFor, setReadFor] = useState<{ id: string } | null>(null)
-
-  useEffect(() => {
-    if (!readFor || rowButton(readFor.id)) return
-    if (document.activeElement === document.body) focusPageHeading()
-  }, [readFor])
+  const { focusRow, readAgain } = useRowFocus(reload)
 
   useEffect(() => {
     if (refused) refusedRef.current?.focus()
   }, [refused])
-
-  const readAgain = (id: string) => reload(() => setReadFor({ id }))
 
   function choose(item: ProductListItem, move: ProductMove) {
     setProblem(null)

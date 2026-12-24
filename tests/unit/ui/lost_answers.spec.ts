@@ -294,8 +294,8 @@ test.group('What a page does when an answer is lost', () => {
     assert.include(dialogs, 'const [seen] = useState(variant.on_hand)')
     // A saved change is over: the same one again is a second one.
     assert.include(dialogs, 'if (outcome.ok) { intentKey.reset() onSaved(')
-    for (const page of ['inventory', 'stock_history']) {
-      const source = read(`pages/seller/${page}.tsx`)
+    for (const page of ['components/seller/stock_row_actions', 'pages/seller/stock_history']) {
+      const source = read(`${page}.tsx`)
       // Let go when the number was read again (`adjustmentRead`), or by any saved change.
       assert.match(source, /const adjustingRef = useHeldAdjustment\( ?open,/, page)
       assert.include(source, 'adjustingRef.current = null', page)

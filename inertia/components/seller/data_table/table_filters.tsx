@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { ChevronDownIcon, Columns3Icon, XIcon } from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, Columns3Icon, XIcon } from 'lucide-react'
 import {
   dayRangeProblems,
   FIRST_DAY,
@@ -74,6 +74,30 @@ export function TableChoiceFilter<V extends string>({
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+// A filter that is on or off, in one press. The tick says it is on without the colour.
+export function TableToggleFilter({
+  label,
+  on,
+  onChange,
+}: {
+  label: string
+  on: boolean
+  onChange: (on: boolean) => void
+}) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      aria-pressed={on}
+      className={cn(trigger, 'aria-pressed:border-foreground')}
+      onClick={() => onChange(!on)}
+    >
+      {on && <CheckIcon aria-hidden="true" />}
+      {label}
+    </Button>
   )
 }
 

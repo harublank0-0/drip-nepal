@@ -1,5 +1,3 @@
-import { useRef } from 'react'
-import { EllipsisIcon, Loader2Icon } from 'lucide-react'
 import type { Problem } from '@shared/api/problem'
 import type { SellerProduct } from '@shared/ui/product_details'
 import { needsReview, type ProductMove } from '@shared/ui/product_status'
@@ -8,13 +6,8 @@ import { t } from '~/lib/i18n'
 import { PENDING_BUTTON } from '~/lib/forms'
 import { cn } from '~/lib/utils'
 import { Button } from '~/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '~/components/ui/dropdown-menu'
 import { ConfirmDialog } from '~/components/common/confirm_dialog'
+import { RowMenu } from '~/components/seller/data_table/row_menu'
 
 /*
  * The product status moves of the seller pages (docs/08 §2.5 `/products`
@@ -124,13 +117,10 @@ export function MoveButtons({
 }
 
 /*
- * A table row's moves: the "..." button, "Actions for <title>", whose items
- * are the moves (08 §7.2 "Table markup and keyboard"). A choice runs once
- * the menu has closed and given focus back to its button, so the page's own
- * focus moves (the archive dialog, a refusal's alert, the heading) come
- * after it and are not undone. While a move of this row runs, the button
- * turns and says so. While `blocked` the items are disabled; the button stays
- * focusable and names the `RATE_LIMITED` wait's notice while it shows.
+ * A table row's moves in the shared "..." menu (`RowMenu`, 08 §7.2 "Table markup and keyboard"),
+ * named "Actions for <title>", or "Publishing… <title>" while a move of this row runs. While
+ * `blocked` the items are disabled; the button stays focusable and names the `RATE_LIMITED` wait's
+ * notice while it shows.
  */
 export function MoveMenu({
   moves,
@@ -149,56 +139,20 @@ export function MoveMenu({
   describedBy?: string
   onMove: (move: ProductMove) => void
 }) {
-  const chosen = useRef<ProductMove | null>(null)
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          data-move-row={rowId}
-          type="button"
-          variant="ghost"
-          size="icon-lg"
-          // "Actions for <title>", or "Publishing… <title>" while a move runs.
-          aria-label={
-            pending
-              ? `${t(PENDING[pending])} ${title}`
-              : t('seller.product.move.actions_for', { title })
-          }
-          aria-describedby={describedBy}
-          className="size-11 @2xl/table:size-9"
-        >
-          {pending ? (
-            <Loader2Icon aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
-          ) : (
-            <EllipsisIcon aria-hidden="true" />
-          )}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        className="w-44 animate-none!"
-        onCloseAutoFocus={() => {
-          // The default still returns focus to the button first; then the move runs.
-          const move = chosen.current
-          chosen.current = null
-          if (move) queueMicrotask(() => onMove(move))
-        }}
-      >
-        {moves.map((move) => (
-          <DropdownMenuItem
-            key={move}
-            // Shown as unavailable while another move runs or the wait lasts.
-            disabled={blocked}
-            className="min-h-11 md:min-h-8"
-            onSelect={() => {
-              if (!blocked) chosen.current = move
-            }}
-          >
-            {t(LABEL[move])}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <RowMenu
+      rowId={rowId}
+      label={
+        pending
+          ? `${t(PENDING[pending])} ${title}`
+          : t('seller.product.move.actions_for', { title })
+      }
+      choices={moves.map((move) => ({ id: move, label: t(LABEL[move]) }))}
+      working={pending !== null}
+      blocked={blocked}
+      describedBy={describedBy}
+      onChoose={onMove}
+    />
   )
 }
 
