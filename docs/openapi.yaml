@@ -3384,10 +3384,10 @@ paths:
     post:
       operationId: archiveProduct
       tags: [Seller]
-      summary: Archive a published or unpublished product
+      summary: Archive a draft, published or unpublished product
       description: |
-        Actor: `shop.products.edit`; shop status gate of 06 §4.4. `published` or `unpublished` →
-        `archived` (05 §6.10, AC-FR-CAT-007-2). Every active variant is archived in the same
+        Actor: `shop.products.edit`; shop status gate of 06 §4.4. `draft` (since 2026-12-24),
+        `published` or `unpublished` → `archived` (05 §6.10, AC-FR-CAT-007-2). Every active variant is archived in the same
         transaction, which frees its SKU; its stock row stays (04a §7.6). The listing row is
         removed. Scope: `{productId}` is looked up inside the shop; another shop's product is 404
         (T-SEC-001). No query (400 `INVALID_QUERY_PARAMETER`) and no body: any member is 422
@@ -17118,3 +17118,5 @@ components:
 # 110. The promise on the order page, and the country's name (2026-12-24; 06 note 133):
 #     `CustomerShopOrder` gains `shipping_fee`, `est_min_days`, `est_max_days` and `confirm_by`;
 #     the storefront product's `disclosures` gain `country_of_origin_name`. All are new members.
+# 111. A draft can be archived (2026-12-24; 06 note 136): `archiveProduct` takes a `draft` too, and
+#     a draft's 409 names `archive` in `allowed_events`. No shape changes.
