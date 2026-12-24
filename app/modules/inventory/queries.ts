@@ -55,6 +55,28 @@ export async function variantsWithHistory(
 }
 
 /*
+ * The units each product can still sell, for the products table (docs/06 §13.5
+ * `listShopProducts`): on hand less reserved, over its active variants, which are the ones
+ * customers can buy. A product without an active variant is absent.
+ */
+export async function availableOf(
+  shopId: string,
+  productIds: readonly string[]
+): Promise<Map<string, number>> {
+  if (productIds.length === 0) return new Map()
+  const rows: { product_id: string; available: string }[] = await db
+    .from('product_variants as v')
+    .join('inventory_items as i', 'i.variant_id', 'v.id')
+    .where('v.shop_id', shopId)
+    .where('v.status', 'active')
+    .whereIn('v.product_id', [...productIds])
+    .groupBy('v.product_id')
+    .select('v.product_id')
+    .select(db.raw('sum(i.on_hand - i.reserved) AS available'))
+  return new Map(rows.map((row) => [row.product_id, Number(row.available)]))
+}
+
+/*
  * What the seller views show of a product's variants' stock (docs/06 §13.5
  * `SellerVariant`; R1-S part 2f-ii): `on_hand` per variant, and the
  * variants with history, whose options the variant editor keeps (04a §7.9).
@@ -121,7 +143,10 @@ export async function listInventory(filters: {
   seek: Seek | null
 }): Promise<{ items: InventoryListItem[]; last: Seek | null }> {
   const client = db.connection()
-  const page = await listShopProducts(filters)
+  const page = await listShopProducts({
+    ...filters,
+    seek: filters.seek && { ...filters.seek, back: false },
+  })
   const variants = await stockVariantsOf(
     client,
     filters.shopId,
@@ -178,7 +203,7 @@ export async function listInventory(filters: {
         return [listed]
       }),
     })),
-    last: page.last,
+    last: page.next,
   }
 }
 

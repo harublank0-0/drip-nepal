@@ -185,7 +185,7 @@ test.group('What a page does when an answer is lost', () => {
     const editor = read('pages/seller/product_edit.tsx')
     assert.include(editor, 'setArchiveFrom(newest.status) setArchiveOpen(true)')
     assert.include(editor, 'status={archiveFrom} open={archiveOpen}')
-    const list = read('pages/seller/products.tsx')
+    const list = read('components/seller/product_row_moves.tsx')
     assert.include(list, 'status={archiving.status} open={archiveOpen}')
   })
 

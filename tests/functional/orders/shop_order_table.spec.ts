@@ -286,15 +286,14 @@ test.group('T-API-016 the page before', () => {
     const read = (cursor: string) =>
       JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as Record<string, unknown>
     const forward = read(String(first.meta.next_cursor))
-    const products = `/api/v1/seller/shops/${shop.slug}/products`
-    // The empty filter set hashes the same everywhere, so only the direction is at fault.
+    // `listMyOrders`: the empty filter set hashes the same everywhere, so only the direction is at fault.
     const sent = async (cursor: Record<string, unknown>) => {
       const text = Buffer.from(JSON.stringify(cursor)).toString('base64url')
-      return send(owner, 'GET', `${products}?cursor=${text}`)
+      return send(owner, 'GET', `/api/v1/me/orders?cursor=${text}`)
     }
-    const taken = await sent({ ...forward, s: 'updated_desc' })
+    const taken = await sent({ ...forward, s: 'placed_desc' })
     assert.equal(taken.status, 200, taken.text)
-    const refused = await sent({ ...forward, s: 'updated_desc', d: 'prev' })
+    const refused = await sent({ ...forward, s: 'placed_desc', d: 'prev' })
     assert.equal(refused.status, 400, refused.text)
     assert.equal(refused.body.errors[0].field, 'cursor')
   })

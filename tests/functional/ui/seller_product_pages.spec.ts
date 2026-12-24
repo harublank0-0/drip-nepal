@@ -181,23 +181,22 @@ test.group('T-UI-042 the seller product list', (group) => {
     const archived = await createdId(w, { title: 'Retired hoodie' })
     await db.from('products').where('id', archived).update({ status: 'archived' })
     const props = await pageProps(w.owner, listPath(w.shop.slug))
-    assert.sameMembers(Object.keys(props), [...SHARED_PROPS, 'products', 'filters'])
+    assert.sameMembers(Object.keys(props), [...SHARED_PROPS, 'products', 'filters', 'media_base'])
+    assert.equal(props.media_base, mediaPublicUrl)
     const api = await send(w.owner, 'GET', productsPath(w.shop.slug))
-    assert.deepEqual(props.products, {
-      items: api.body.data,
-      meta: api.body.meta,
-      only_archived: false,
-    })
+    assert.deepEqual(props.products, { items: api.body.data, meta: api.body.meta })
     const items = (props.products as { items: { id: string }[] }).items
     assert.notInclude(
       items.map((item) => item.id),
       archived,
       'archived products are left out by default'
     )
-    assert.deepEqual(props.filters, { status: null, q: null })
+    assert.deepEqual(props.filters, { status: null, q: null, sort: 'updated_desc', limit: 25 })
   })
 
-  test('T-UI-042 the list reads status and q from the URL', async ({ assert }) => {
+  test('T-UI-042 the list reads its filters, sort and page size from the URL', async ({
+    assert,
+  }) => {
     const w = await world()
     const tee = await createdId(w, { title: 'Organic cotton crew tee' })
     await createdId(w, { title: 'Linen shirt' })
@@ -209,38 +208,52 @@ test.group('T-UI-042 the seller product list', (group) => {
       titled.map((item) => item.id),
       [tee]
     )
-    assert.deepEqual(byTitle.filters, { status: null, q: 'organic' })
+    assert.deepInclude(byTitle.filters, { status: null, q: 'organic' })
     const archivedOnly = await pageProps(w.owner, `${listPath(w.shop.slug)}?status=archived`)
     const listed = (archivedOnly.products as { items: { id: string }[] }).items
     assert.deepEqual(
       listed.map((item) => item.id),
       [archived]
     )
-    assert.deepEqual(archivedOnly.filters, { status: 'archived', q: null })
+    assert.deepInclude(archivedOnly.filters, { status: 'archived', q: null })
+    const byName = await pageProps(w.owner, `${listPath(w.shop.slug)}?sort=title_asc&limit=50`)
+    assert.deepEqual(byName.filters, { status: null, q: null, sort: 'title_asc', limit: 50 })
+    assert.deepEqual(
+      (byName.products as { items: { title: string }[] }).items.map((item) => item.title),
+      ['Linen shirt', 'Organic cotton crew tee']
+    )
   })
 
   test('T-UI-093 an empty list says whether the shop has archived products', async ({ assert }) => {
-    const onlyArchived = (props: Record<string, unknown>, prop: string) =>
-      (props[prop] as { only_archived: boolean }).only_archived
+    // The products page works it out from its tabs' numbers (`onlyArchived`, T-UI-096); the stock page is told.
+    const products = async (query = '') => {
+      const props = await pageProps(w.owner, `${listPath(w.shop.slug)}${query}`)
+      const { status_counts: counts } = (
+        props.products as { meta: { status_counts: Record<string, { count: number }> } }
+      ).meta
+      return [counts.all.count, counts.archived.count]
+    }
+    const stock = async () => {
+      const props = await pageProps(w.owner, stockPath)
+      return (props.inventory as { only_archived: boolean }).only_archived
+    }
     const w = await world()
     const stockPath = `/seller/${w.shop.slug}/inventory`
     // A shop without products, while another shop has an archived one.
     const other = await world()
     const theirs = await createdId(other)
     await db.from('products').where('id', theirs).update({ status: 'archived' })
-    assert.isFalse(onlyArchived(await pageProps(w.owner, listPath(w.shop.slug)), 'products'))
-    assert.isFalse(onlyArchived(await pageProps(w.owner, stockPath), 'inventory'))
+    assert.deepEqual(await products(), [0, 0])
+    assert.isFalse(await stock())
     const id = await createdId(w)
     await db.from('products').where('id', id).update({ status: 'archived' })
-    assert.isTrue(onlyArchived(await pageProps(w.owner, listPath(w.shop.slug)), 'products'))
-    assert.isTrue(onlyArchived(await pageProps(w.owner, stockPath), 'inventory'))
-    // With a filter the reason is the filter.
-    for (const query of ['?q=nothing', '?status=draft']) {
-      const filtered = await pageProps(w.owner, `${listPath(w.shop.slug)}${query}`)
-      assert.isFalse(onlyArchived(filtered, 'products'), query)
-    }
+    assert.deepEqual(await products(), [0, 1])
+    assert.isTrue(await stock())
+    // The numbers are the search's, so one that finds nothing says so on every tab.
+    assert.deepEqual(await products('?q=nothing'), [0, 0])
+    assert.deepEqual(await products('?status=draft'), [0, 1])
     await createdId(w, { title: 'On sale' })
-    assert.isFalse(onlyArchived(await pageProps(w.owner, listPath(w.shop.slug)), 'products'))
+    assert.deepEqual(await products(), [1, 1])
   })
 
   test('T-UI-042 the list pages forward by cursor, keeping its filters', async ({ assert }) => {

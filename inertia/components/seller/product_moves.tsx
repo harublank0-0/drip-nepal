@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { ChevronDownIcon } from 'lucide-react'
+import { EllipsisIcon, Loader2Icon } from 'lucide-react'
 import type { Problem } from '@shared/api/problem'
 import type { SellerProduct } from '@shared/ui/product_details'
 import { needsReview, type ProductMove } from '@shared/ui/product_status'
@@ -21,8 +21,9 @@ import { ConfirmDialog } from '~/components/common/confirm_dialog'
  * and `/products/{productId}` rows, §7.3; R1-S part 2f-iii): the buttons,
  * the archive confirmation and the request. Which moves a product offers
  * is `productMoves` (shared/ui/product_status.ts), the server's own list.
- * The editor shows them as buttons (`MoveButtons`); a list row puts them in
- * one menu button named with the row (`MoveMenu`, 08 §1.4, §7.2).
+ * The editor shows them as buttons (`MoveButtons`); a row of the products
+ * table puts them in its "..." menu, named with the product (`MoveMenu`, 08
+ * §1.4, §7.2), and `useRowMoves` (product_row_moves.tsx) runs them.
  *
  * Publishing, unpublishing and restoring are tier 0 (reversible: a toast
  * confirms, 08 §7.3). Archiving is tier 1: it takes the product out of the
@@ -123,17 +124,16 @@ export function MoveButtons({
 }
 
 /*
- * A list row's moves: one menu button, "Actions for <title>", whose items
+ * A table row's moves: the "..." button, "Actions for <title>", whose items
  * are the moves (08 §7.2 "Table markup and keyboard"). A choice runs once
  * the menu has closed and given focus back to its button, so the page's own
  * focus moves (the archive dialog, a refusal's alert, the heading) come
  * after it and are not undone. While a move of this row runs, the button
- * says so. While `blocked` the items are disabled; the button stays
+ * turns and says so. While `blocked` the items are disabled; the button stays
  * focusable and names the `RATE_LIMITED` wait's notice while it shows.
  */
 export function MoveMenu({
   moves,
-  id,
   rowId,
   title,
   pending,
@@ -142,7 +142,6 @@ export function MoveMenu({
   onMove,
 }: {
   moves: readonly ProductMove[]
-  id: string
   rowId: string
   title: string
   pending: ProductMove | null
@@ -155,24 +154,29 @@ export function MoveMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          id={id}
           data-move-row={rowId}
           type="button"
-          variant="outline"
+          variant="ghost"
+          size="icon-lg"
+          // "Actions for <title>", or "Publishing… <title>" while a move runs.
+          aria-label={
+            pending
+              ? `${t(PENDING[pending])} ${title}`
+              : t('seller.product.move.actions_for', { title })
+          }
           aria-describedby={describedBy}
-          className="h-11 text-base md:h-9 md:text-sm"
+          className="size-11 @2xl/table:size-9"
         >
-          {pending ? t(PENDING[pending]) : t('seller.product.move.actions')}
-          {/* "Actions for <title>", or "Publishing… <title>" while a move runs. */}
-          <span className="sr-only">
-            {' '}
-            {pending ? title : t('seller.product.move.actions_for', { title })}
-          </span>
-          <ChevronDownIcon aria-hidden="true" />
+          {pending ? (
+            <Loader2Icon aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+          ) : (
+            <EllipsisIcon aria-hidden="true" />
+          )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
+        className="w-44 animate-none!"
         onCloseAutoFocus={() => {
           // The default still returns focus to the button first; then the move runs.
           const move = chosen.current
@@ -185,6 +189,7 @@ export function MoveMenu({
             key={move}
             // Shown as unavailable while another move runs or the wait lasts.
             disabled={blocked}
+            className="min-h-11 md:min-h-8"
             onSelect={() => {
               if (!blocked) chosen.current = move
             }}

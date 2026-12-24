@@ -21,6 +21,7 @@ import { urlFor } from '~/client'
 import { useTableVisits } from '~/hooks/use_table_visits'
 import { useHiddenColumns } from '~/lib/hidden_columns'
 import { t } from '~/lib/i18n'
+import { focusPageHeading } from '~/lib/page_heading'
 import { can } from '~/lib/permissions'
 import { EmptyState } from '~/components/common/empty_state'
 import { DataTable } from '~/components/seller/data_table/data_table'
@@ -36,7 +37,7 @@ import {
 import { TableFooter, type TableMeta } from '~/components/seller/data_table/table_footer'
 import { TableSearch } from '~/components/seller/data_table/table_search'
 import { TableTabs, type CappedCount } from '~/components/seller/data_table/table_tabs'
-import { focusPageHeading, useRowAccept } from '~/components/seller/shop_order_actions'
+import { useRowAccept } from '~/components/seller/shop_order_actions'
 import {
   HIDEABLE_ORDER_COLUMNS,
   hideableOrderColumns,

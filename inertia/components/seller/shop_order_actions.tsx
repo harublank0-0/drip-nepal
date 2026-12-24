@@ -15,6 +15,7 @@ import { useApiMutation } from '~/hooks/use_api_mutation'
 import { useIntentKey } from '~/hooks/use_intent_key'
 import { messageFor } from '~/lib/forms'
 import { t } from '~/lib/i18n'
+import { focusPageHeading } from '~/lib/page_heading'
 import { Button } from '~/components/ui/button'
 import { ConfirmDialog } from '~/components/common/confirm_dialog'
 import { ChoiceField } from '~/components/forms/choice_field'
@@ -97,11 +98,6 @@ const BUTTON_LABEL: Record<ShopOrderAction, Parameters<typeof t>[0]> = {
 
 const REJECT_REASON_ID = 'reject-reason'
 const REJECT_NOTE_ID = 'reject-note'
-
-// The page's heading (08 §9.1), where focus goes when the control it came from is gone.
-export function focusPageHeading() {
-  document.querySelector<HTMLElement>('#main h1')?.focus()
-}
 
 // A refusal that tells the page its data is out of date: the order, the shop's status or the
 // caller's role changed, so the actions it offers (08 §8.3, 06 §5.2 "hide the action") are read again.

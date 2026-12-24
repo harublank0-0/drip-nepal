@@ -9,10 +9,8 @@ import {
   type RecipientMaskSource,
   type SellerShipment,
   type SellerShopOrder,
-  type ShopOrderCounts,
   type ShopOrderListItem,
 } from '#modules/orders/queries'
-import type { CappedCount } from '#modules/platform/list_page'
 import { money } from '#transformers/catalog/storefront_transformer'
 
 /*
@@ -139,19 +137,6 @@ export function shopOrderListItemJson(item: ShopOrderListItem, options: MaskOpti
     payment: { method: item.payment.method, status: item.payment.status },
     shipment_status: item.shipmentStatus,
     recipient_masked: recipientMaskedJson(item.recipient, item.number, options),
-  }
-}
-
-// The numbers on the tabs of the orders table (`meta.status_counts`, docs/06 §6.2).
-export function shopOrderCountsJson(counts: ShopOrderCounts) {
-  const tab = ({ count, isCapped }: CappedCount) => ({ count, is_capped: isCapped })
-  return {
-    all: tab(counts.all),
-    awaiting_acceptance: tab(counts.awaiting_acceptance),
-    accepted: tab(counts.accepted),
-    completed: tab(counts.completed),
-    cancelled: tab(counts.cancelled),
-    rejected: tab(counts.rejected),
   }
 }
 

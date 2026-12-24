@@ -10,8 +10,8 @@ import { useControlSize } from '~/components/forms/control_size'
 import { cn } from '~/lib/utils'
 
 /*
- * The filters of `/seller/{shopSlug}/products` (docs/08 §7.2; 06 §6.3
- * `listShopProducts`; R1-S part 2f-i): the status, and a search on a title
+ * The filters of `/seller/{shopSlug}/inventory` (docs/08 §7.2; 06 §6.3
+ * `listInventory`; R1-S part 2f-i): the status, and a search on a title
  * or SKU prefix. The URL is the state, with exactly the operation's
  * parameter names (`status`, `q`): each change visits the page again with a
  * partial reload of the list, replacing the history entry, so Back leaves
@@ -24,9 +24,7 @@ import { cn } from '~/lib/utils'
  * there once the URL goes back to its own filters. A visit that fails or is
  * cancelled leaves the URL as it was, so the next search builds on the URL
  * and the same term can be sent again. The new count is announced politely
- * ("12 products shown", 08 §7.4). The stock page (R1-S part 2f-iv-a) lists
- * products with the same two filters (`listInventory`, 06 §6.3), so `list`
- * names the page and prop it drives.
+ * ("12 products shown", 08 §7.4).
  */
 export const PRODUCT_STATUS_FILTERS = [
   'draft',
@@ -50,12 +48,10 @@ export function ProductFilters({
   shopSlug,
   status,
   q,
-  list = 'products',
 }: {
   shopSlug: string
   status: string | null
   q: string | null
-  list?: 'products' | 'inventory'
 }) {
   const size = useControlSize()
   const [search, setSearch] = useState(q ?? '')
@@ -97,16 +93,15 @@ export function ProductFilters({
     if (next.q) query.q = next.q
     chosen.current = next
     setSent(next.q)
-    const route = list === 'inventory' ? 'seller.inventory' : 'seller.products'
     let succeeded = false
-    router.get(urlFor(route, { shopSlug }), query, {
+    router.get(urlFor('seller.inventory', { shopSlug }), query, {
       preserveState: true,
       preserveScroll: true,
       replace: true,
-      only: [list, 'filters'],
+      only: ['inventory', 'filters'],
       onSuccess: (page) => {
         succeeded = true
-        const listed = page.props[list] as { items: unknown[] }
+        const listed = page.props.inventory as { items: unknown[] }
         announce(t('seller.products.shown', { count: listed.items.length }))
       },
       // A visit that fails or is cancelled leaves the URL as it was, so the next search builds

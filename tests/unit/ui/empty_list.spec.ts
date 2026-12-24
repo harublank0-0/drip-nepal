@@ -29,20 +29,22 @@ test.group('T-UI-093 why a list is empty', () => {
         join(import.meta.dirname, `../../../inertia/pages/seller/${name}.tsx`),
         'utf8'
       ).replace(/\s+/g, ' ')
-    for (const [name, prop] of [
-      ['products', 'products'],
-      ['inventory', 'inventory'],
-    ]) {
-      const source = page(name)
-      assert.include(
-        source,
-        `emptyList({ laterPage: onLaterPage, filtered, onlyArchived: ${prop}.only_archived })`,
-        name
-      )
-      // The filters hide only from a shop with nothing to filter.
-      assert.include(source, "{empty !== 'first_use' && ( <PhoneFilters", name)
-      assert.include(source, "qs={{ status: 'archived' }}", name)
-    }
+    const stock = page('inventory')
+    assert.include(
+      stock,
+      'emptyList({ laterPage: onLaterPage, filtered, onlyArchived: inventory.only_archived })'
+    )
+    // The filters hide only from a shop with nothing to filter.
+    assert.include(stock, "{empty !== 'first_use' && ( <PhoneFilters")
+    assert.include(stock, "qs={{ status: 'archived' }}")
+    // The products page knows from its tabs' numbers, and opens the archived products' tab.
+    const products = page('products')
+    assert.include(
+      products,
+      'emptyList({ laterPage: onLaterPage, filtered: filters.q !== null || filters.status !== null, onlyArchived: onlyArchived(meta.status_counts), })'
+    )
+    assert.include(products, "{empty !== 'first_use' && ( <div ref={controls}")
+    assert.include(products, "onClick={() => openTab('archived')}")
     // A tab narrows the list as a filter does, and a shop without an order has nothing to filter.
     assert.include(
       page('orders'),
