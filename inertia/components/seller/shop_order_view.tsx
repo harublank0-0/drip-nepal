@@ -29,6 +29,8 @@ import { EVENT_BY } from '~/components/seller/event_source_label'
 import { LinePhoto } from '~/components/seller/line_photo'
 import { NEXT_STEP_LABEL } from '~/components/seller/next_step_label'
 import { OrderActionBar } from '~/components/seller/order_action_button'
+import { OrderComments, type OrderCommentsProp } from '~/components/seller/order_comments'
+import { ParcelProgress } from '~/components/seller/parcel_progress'
 import { OrderActionButtons, type OrderOutcome } from '~/components/seller/shop_order_actions'
 import {
   CourierShipmentActions,
@@ -73,17 +75,17 @@ import {
  *   actions the order offers.
  * - The page's one main action (`mainOrderAction`), whichever part it belongs to, is the
  *   filled button, and on a phone stands in a bar at the bottom (order_action_button.tsx).
- * - Where the page is wide, who the parcel goes to and the customer's note stand beside the
- *   rest; elsewhere they come between the lines and the shipment.
- * - The lines (photo, title, label, SKU, quantity, how many the shop rejected, unit price,
+ * - What is in the parcel, who it goes to and the customer's note come first; where the page is
+ *   wide they stand in a narrower column, beside the shipment and the comments.
+ * - The lines (photo, title, label, quantity and unit price, how many the shop rejected, SKU,
  *   line total), then the shipping fee, the total and, while the COD payment waits
  *   for collection and the shop order is not cancelled or rejected, the cash to
  *   collect.
  * - The customer's note, as plain text, when the server sent it: it follows the
  *   recipient's rule (07 §5.2), so it is null outside the window, for a `viewer` and
  *   when there is none, and then nothing is shown, not even its heading.
- * - The shipment: its status, courier, tracking number and link (https only, the
- *   server's lock; a new tab), attempts and times; or that nothing has shipped. Above
+ * - The shipment: how far it is (parcel_progress.tsx), its status, courier, tracking number and
+ *   link (https only, the server's lock; a new tab), attempts and times; or that nothing has shipped. Above
  *   them, for a caller who may process orders, the buttons of the steps the parcel
  *   allows: on a parcel the shop ships itself, mark packed or shipped, delivered or
  *   failed, try again or send it back, correct the tracking; on either path, confirm it
@@ -95,9 +97,11 @@ import {
  * - The recipient: name, phone and address when the server sent them; otherwise
  *   the masked form and one sentence why: the role, for a member who never sees
  *   contact (`viewer`), else the window of 07 §5.2.
- * - The timeline of this shop order's own events (none of the order's), oldest
- *   first, each event as a line, a time and who recorded it: a step the courier reported
- *   is told from one the shop entered.
+ * - The history of this shop order's own events (none of the order's) at the foot of the
+ *   shipment, closed on its last step; opened, oldest first, each a line, a time and who
+ *   recorded it: a step the courier reported is told from one the shop entered.
+ * - The comments (order_comments.tsx): the team's notes, and what the shop and its courier write
+ *   to each other about the parcel.
  */
 type Money = { amount_minor: number; currency: string }
 
@@ -239,15 +243,6 @@ function Items({ order }: { order: SellerShopOrder }) {
           <TableHeader>
             <TableRow>
               <TableHead scope="col">{t('seller.order.column.item')}</TableHead>
-              <TableHead scope="col" className="hidden sm:table-cell">
-                {t('seller.order.column.sku')}
-              </TableHead>
-              <TableHead scope="col" className="hidden text-end sm:table-cell">
-                {t('seller.order.column.quantity')}
-              </TableHead>
-              <TableHead scope="col" className="hidden text-end sm:table-cell">
-                {t('seller.order.column.unit_price')}
-              </TableHead>
               <TableHead scope="col" className="text-end">
                 {t('seller.order.column.line_total')}
               </TableHead>
@@ -265,32 +260,18 @@ function Items({ order }: { order: SellerShopOrder }) {
                       {item.variant_label !== '' && (
                         <p className="text-muted-foreground break-words">{item.variant_label}</p>
                       )}
-                      {/* On phones the SKU, quantity and unit price have no column; they show here. */}
-                      <div className="sm:hidden">
-                        <p className="tabular-nums">
-                          {t('seller.order.item_units', {
-                            count: item.quantity,
-                            price: formatWorkspaceNPR(item.unit_price.amount_minor),
-                          })}
-                        </p>
-                        <Rejected count={item.rejected_quantity} />
-                        <p className="text-muted-foreground text-xs break-words">
-                          {t('seller.order.item_sku', { sku: item.sku })}
-                        </p>
-                      </div>
+                      <p className="tabular-nums">
+                        {t('seller.order.item_units', {
+                          count: item.quantity,
+                          price: formatWorkspaceNPR(item.unit_price.amount_minor),
+                        })}
+                      </p>
+                      <Rejected count={item.rejected_quantity} />
+                      <p className="text-muted-foreground text-xs break-words">
+                        {t('seller.order.item_sku', { sku: item.sku })}
+                      </p>
                     </div>
                   </div>
-                </TableCell>
-                <TableCell className="hidden whitespace-normal sm:table-cell">
-                  {/* One line for a SKU of the usual length; only a longer one breaks. */}
-                  <p className="w-max max-w-40 break-words">{item.sku}</p>
-                </TableCell>
-                <TableCell className="hidden text-end tabular-nums sm:table-cell">
-                  <p>{item.quantity}</p>
-                  <Rejected count={item.rejected_quantity} />
-                </TableCell>
-                <TableCell className="hidden text-end tabular-nums sm:table-cell">
-                  {formatWorkspaceNPR(item.unit_price.amount_minor)}
                 </TableCell>
                 <TableCell className="text-end tabular-nums">
                   {formatWorkspaceNPR(item.line_total.amount_minor)}
@@ -326,15 +307,26 @@ function Items({ order }: { order: SellerShopOrder }) {
   )
 }
 
+function Fact({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-muted-foreground">{name}</dt>
+      <dd className="break-words tabular-nums">{children}</dd>
+    </div>
+  )
+}
+
 function Shipment({
   shipment,
   orderStatus,
+  timeline,
   main,
   courier,
   fulfillment,
 }: {
   shipment: SellerShopOrder['shipment']
   orderStatus: string
+  timeline: SellerShopOrder['timeline']
   // The page's one main action, which may be one of this section's.
   main: MainOrderAction | null
   // The shop's own steps (R1-S part 6d-i); null for a member who may not process orders.
@@ -360,6 +352,7 @@ function Shipment({
   const none = shipment === null || shownShipmentStatus(orderStatus, shipment.status) === null
   return (
     <Section id="order-shipment" heading={t('seller.order.shipment_heading')}>
+      <ParcelProgress orderStatus={orderStatus} parcel={none ? null : shipment.status} />
       {!none && (
         <CourierShipmentNote
           shipment={shipment}
@@ -404,61 +397,47 @@ function Shipment({
             : t('seller.order.no_shipment')}
         </p>
       ) : (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-          <dt className="text-muted-foreground">{t('seller.order.shipment_status')}</dt>
-          <dd>
+        <dl className="flex flex-wrap gap-x-8 gap-y-3 text-sm">
+          <Fact name={t('seller.order.shipment_status')}>
             <StatusBadge entity="shipment" state={shipment.status} />
-          </dd>
+          </Fact>
           {shipment.courier_name !== null && (
-            <>
-              <dt className="text-muted-foreground">{t('seller.order.courier')}</dt>
-              <dd className="break-words">{shipment.courier_name}</dd>
-            </>
+            <Fact name={t('seller.order.courier')}>{shipment.courier_name}</Fact>
           )}
           {shipment.tracking_number !== null && (
-            <>
-              <dt className="text-muted-foreground">{t('seller.order.tracking_number')}</dt>
-              <dd className="break-all">{shipment.tracking_number}</dd>
-            </>
+            <Fact name={t('seller.order.tracking_number')}>
+              <span className="break-all">{shipment.tracking_number}</span>
+            </Fact>
           )}
           {shipment.tracking_url !== null && (
-            <>
-              <dt className="text-muted-foreground">{t('seller.order.tracking')}</dt>
-              <dd>
-                <a
-                  href={shipment.tracking_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-link underline underline-offset-4"
-                >
-                  {t('seller.order.tracking_link')}
-                  <span className="sr-only">{t('seller.order.new_tab')}</span>
-                </a>
-              </dd>
-            </>
+            <Fact name={t('seller.order.tracking')}>
+              <a
+                href={shipment.tracking_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-link underline underline-offset-4"
+              >
+                {t('seller.order.tracking_link')}
+                <span className="sr-only">{t('seller.order.new_tab')}</span>
+              </a>
+            </Fact>
           )}
-          <dt className="text-muted-foreground">{t('seller.order.attempts')}</dt>
-          <dd className="tabular-nums">{shipment.attempt_count}</dd>
+          {shipment.attempt_count > 0 && (
+            <Fact name={t('seller.order.attempts')}>{shipment.attempt_count}</Fact>
+          )}
           {shipment.shipped_at !== null && (
-            <>
-              <dt className="text-muted-foreground">{t('seller.order.shipped_at')}</dt>
-              <dd>
-                <time dateTime={shipment.shipped_at}>{formatDateTime(shipment.shipped_at)}</time>
-              </dd>
-            </>
+            <Fact name={t('seller.order.shipped_at')}>
+              <time dateTime={shipment.shipped_at}>{formatDateTime(shipment.shipped_at)}</time>
+            </Fact>
           )}
           {shipment.delivered_at !== null && (
-            <>
-              <dt className="text-muted-foreground">{t('seller.order.delivered_at')}</dt>
-              <dd>
-                <time dateTime={shipment.delivered_at}>
-                  {formatDateTime(shipment.delivered_at)}
-                </time>
-              </dd>
-            </>
+            <Fact name={t('seller.order.delivered_at')}>
+              <time dateTime={shipment.delivered_at}>{formatDateTime(shipment.delivered_at)}</time>
+            </Fact>
           )}
         </dl>
       )}
+      <History events={timeline} />
     </Section>
   )
 }
@@ -543,16 +522,27 @@ function mapLabel(pin: LocationPin) {
   return t('seller.order.open_map', { metres: pin.accuracy_m })
 }
 
-function Timeline({ events }: { events: SellerShopOrder['timeline'] }) {
-  if (events.length === 0) return null
+// What happened to the order: the last step, and all of them once it is opened.
+function History({ events }: { events: SellerShopOrder['timeline'] }) {
+  const last = events.at(-1)
+  if (last === undefined) return null
   return (
-    <Section id="order-timeline" heading={t('seller.order.timeline_heading')}>
-      <ol className="flex flex-col gap-2">
+    <details className="border-t pt-3 text-sm">
+      <summary className="focus-visible:outline-ring cursor-pointer py-3 focus-visible:outline-2 md:py-0">
+        <span className="font-medium">{t('seller.order.timeline_heading')}</span>
+        <span className="text-muted-foreground">
+          {t('seller.order.timeline_latest', {
+            what: eventLabel(last.type),
+            time: formatDateTime(last.at),
+          })}
+        </span>
+      </summary>
+      <ol className="mt-3 flex flex-col gap-2">
         {events.map((event, index) => (
           // Events have no ID of their own here; the timeline is oldest first and never reorders.
-          <li key={`${index}-${event.type}-${event.at}`} className="flex flex-col text-sm">
-            <span>{eventLabel(event.type)}</span>
-            <span className="text-muted-foreground">
+          <li key={`${index}-${event.type}-${event.at}`}>
+            <span className="block">{eventLabel(event.type)}</span>
+            <span className="text-muted-foreground block">
               <time dateTime={event.at}>{formatDateTime(event.at)}</time>
               {t('seller.orders.separator')}
               {t(EVENT_BY[event.by])}
@@ -560,12 +550,13 @@ function Timeline({ events }: { events: SellerShopOrder['timeline'] }) {
           </li>
         ))}
       </ol>
-    </Section>
+    </details>
   )
 }
 
 export function ShopOrderView({
   order,
+  comments,
   shopSlug,
   roleMasked,
   canProcess,
@@ -573,6 +564,7 @@ export function ShopOrderView({
   onProcessed,
 }: {
   order: SellerShopOrder
+  comments: OrderCommentsProp
   shopSlug: string
   // The member's role never sees contact (`viewer`): the masked form says so instead of the window.
   roleMasked: boolean
@@ -707,9 +699,9 @@ export function ShopOrderView({
             />
           </header>
         </div>
-        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 @4xl/order:grid-cols-[minmax(0,1fr)_20rem] @4xl/order:grid-rows-[auto_auto_1fr]">
-          <Items order={order} />
-          <div className="space-y-6 @4xl/order:col-start-2 @4xl/order:row-span-3 @4xl/order:row-start-1">
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 @4xl/order:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="space-y-6 @4xl/order:col-start-2 @4xl/order:row-start-1">
+            <Items order={order} />
             <Recipient order={order} roleMasked={roleMasked} />
             {order.customer_note !== null && (
               <Section id="order-note" heading={t('seller.order.note_heading')}>
@@ -717,44 +709,55 @@ export function ShopOrderView({
               </Section>
             )}
           </div>
-          <Shipment
-            shipment={order.shipment}
-            orderStatus={order.status}
-            main={main}
-            courier={
-              canProcess && courierSettings
-                ? {
-                    shopSlug,
-                    number: order.number,
-                    actions: courierOffered,
-                    bookingOff:
-                      courierSettings.fulfillment_mode !== 'manual' && !courierSettings.is_enabled,
-                    codAmountMinor: order.payment.amount_due.amount_minor,
-                    onDone: onProcessed,
-                  }
-                : null
-            }
-            fulfillment={
-              canProcess
-                ? {
-                    shopSlug,
-                    number: order.number,
-                    actions: steps,
-                    lines: order.items,
-                    cash:
-                      order.payment.method === 'cod'
-                        ? {
-                            amountMinor: order.payment.amount_due.amount_minor,
-                            awaiting: order.payment.status === 'awaiting_collection',
-                            outcomes,
-                          }
-                        : null,
-                    onDone: onProcessed,
-                  }
-                : null
-            }
-          />
-          <Timeline events={order.timeline} />
+          <div className="space-y-6 @4xl/order:col-start-1 @4xl/order:row-start-1">
+            <Shipment
+              shipment={order.shipment}
+              orderStatus={order.status}
+              timeline={order.timeline}
+              main={main}
+              courier={
+                canProcess && courierSettings
+                  ? {
+                      shopSlug,
+                      number: order.number,
+                      actions: courierOffered,
+                      bookingOff:
+                        courierSettings.fulfillment_mode !== 'manual' &&
+                        !courierSettings.is_enabled,
+                      codAmountMinor: order.payment.amount_due.amount_minor,
+                      onDone: onProcessed,
+                    }
+                  : null
+              }
+              fulfillment={
+                canProcess
+                  ? {
+                      shopSlug,
+                      number: order.number,
+                      actions: steps,
+                      lines: order.items,
+                      cash:
+                        order.payment.method === 'cod'
+                          ? {
+                              amountMinor: order.payment.amount_due.amount_minor,
+                              awaiting: order.payment.status === 'awaiting_collection',
+                              outcomes,
+                            }
+                          : null,
+                      onDone: onProcessed,
+                    }
+                  : null
+              }
+            />
+            <OrderComments
+              key={order.number}
+              shopSlug={shopSlug}
+              number={order.number}
+              comments={comments}
+              roleMasked={roleMasked}
+              canWrite={canProcess}
+            />
+          </div>
         </div>
       </div>
     </OrderActionBar>

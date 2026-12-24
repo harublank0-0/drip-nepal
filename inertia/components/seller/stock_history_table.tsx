@@ -1,6 +1,7 @@
 import { formatDateTime } from '@shared/format/date'
 import { t } from '~/lib/i18n'
 import { dataTableColumns, type DataTableColumns } from '~/components/seller/data_table/columns'
+import { MEMBER_LABEL } from '~/components/seller/member_label'
 import { DayAndClock } from '~/components/seller/data_table/day_and_clock'
 import { movementWhat } from '~/components/seller/inventory_table'
 
@@ -25,13 +26,7 @@ export type StockMovement = {
 }
 
 const ACTOR_LABEL: Record<string, Parameters<typeof t>[0]> = {
-  you: 'seller.stock.actor.you',
-  owner: 'seller.role.owner',
-  manager: 'seller.role.manager',
-  catalog_editor: 'seller.role.catalog_editor',
-  order_fulfiller: 'seller.role.order_fulfiller',
-  viewer: 'seller.role.viewer',
-  former_member: 'seller.stock.actor.former_member',
+  ...MEMBER_LABEL,
   staff: 'seller.stock.actor.staff',
   order: 'seller.stock.actor.order',
   system: 'seller.stock.actor.system',

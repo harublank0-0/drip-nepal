@@ -94,6 +94,7 @@ const catalog = async () =>
 const PHOTOS = 'inertia/components/chat/message_photos.tsx'
 const VIEWER = 'inertia/components/chat/photo_viewer.tsx'
 const LIST = 'inertia/components/chat/message_list.tsx'
+const PLACE = 'inertia/hooks/use_reading_place.ts'
 const CUSTOMER_LIST = 'inertia/components/chat/conversation_list.tsx'
 const SHOP_LIST = 'inertia/components/seller/inbox_list.tsx'
 const RULES = 'shared/ui/thread_photos.ts'
@@ -205,8 +206,10 @@ test.group('T-UI-079 the pictures of the thread', () => {
     assert.match(list, /t\('chat\.thread\.writer_photos', \{[^}]*count: line\.count/)
     assert.include(list, "t('chat.thread.writer'")
     // The scroll to the bottom still reads the height after this commit, as before.
-    assert.include(list, 'useLayoutEffect(')
-    assert.include(list, 'node.scrollHeight')
+    assert.include(list, 'const { region, onScroll } = useReadingPlace({')
+    const place = await source(PLACE)
+    assert.include(place, 'useLayoutEffect(')
+    assert.include(place, 'node.scrollHeight')
   })
 })
 

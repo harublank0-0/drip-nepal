@@ -49,6 +49,8 @@
   --color-info: var(--info);
   --color-info-foreground: var(--info-foreground);
   --color-info-subtle: var(--info-subtle);
+  --color-note: var(--note);
+  --color-note-subtle: var(--note-subtle);
   /* Links and icons on page surfaces (docs/08 §5.2). */
   --color-link: var(--link);
   /* The crimson of words: low stock, a reduced price, the page-load bar (docs/08 §5.2). */
@@ -128,6 +130,8 @@
   --info: oklch(0.375 0.159 260.7);
   --info-foreground: oklch(1 0 0);
   --info-subtle: oklch(0.965 0.015 255);
+  --note: oklch(0.45 0.17 300);
+  --note-subtle: oklch(0.965 0.018 300);
   --link: oklch(0.375 0.159 260.7);
   --brand: oklch(0.53 0.207 22.3);
   --brand-foreground: oklch(1 0 0);
@@ -195,6 +199,8 @@
   --info: oklch(0.764 0.12 266.3);
   --info-foreground: oklch(0.141 0.005 285.823);
   --info-subtle: oklch(0.391 0.079 256);
+  --note: oklch(0.78 0.12 300);
+  --note-subtle: oklch(0.36 0.085 300);
   --link: oklch(0.764 0.12 266.3);
   --brand: oklch(0.672 0.23 23);
   --brand-foreground: oklch(0.182 0 0);
