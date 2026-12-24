@@ -12598,7 +12598,7 @@ components:
             Owner only (01 AC-FR-SHOP-003-5, proposed). 2 to 60 code points, trimmed and
             normalised to NFC, with a letter or a digit and no character that shows nothing or
             turns the text around it (`invalid_character`; the zero-width joiner and non-joiner
-            may be used); not unique. The shop's slug does not follow it.
+            may be used, and U+FE0F after a pictograph); not unique. The shop's slug does not follow it.
         logo_media_id:
           type: [string, 'null']
           format: uuid

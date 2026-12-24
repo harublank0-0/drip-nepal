@@ -16,6 +16,9 @@ test.group('T-SHOP-028 readableName', () => {
       // Devanagari with the zero-width joiner and non-joiner that shape its conjuncts.
       { name: 'र\u094D\u200Dयाल्स क\u094D\u200Cष' },
       { name: 'नेपाली 👗 फेसन' },
+      // As a phone's keyboard writes them: a heart in colour, and two people joined into one.
+      { name: 'Love \u2764\uFE0F Wear' },
+      { name: '\u{1F469}\u200D\u{1F467} Kids' },
     ])
     .run(({ assert }, { name }) => assert.isTrue(readableName(name)))
 
@@ -32,6 +35,9 @@ test.group('T-SHOP-028 readableName', () => {
       { label: 'a tab', name: 'Himali\tWear' },
       { label: 'tag characters', name: 'Himali\u{E0041}' },
       { label: 'marks alone', name: '--' },
+      { label: 'an emoji selector after a letter', name: 'Himali\uFE0F Wear' },
+      { label: 'an emoji selector after a digit', name: '7\uFE0F Wear' },
+      { label: 'a pictograph alone', name: '\u2764\uFE0F' },
     ])
     .run(({ assert }, { name }) => assert.isFalse(readableName(name)))
 })
