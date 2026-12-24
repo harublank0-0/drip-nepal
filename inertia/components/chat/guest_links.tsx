@@ -1,6 +1,7 @@
 import { ChevronLeftIcon } from 'lucide-react'
 import { plainClick } from '@shared/ui/chat_thread'
 import { GUEST_NAME_MAX, type FieldMessage, type FieldName } from '@shared/ui/guest_chat'
+import { useStorefront } from '~/hooks/use_storefront'
 import { t } from '~/lib/chat_text'
 import { cn } from '~/lib/utils'
 
@@ -106,13 +107,14 @@ export function fieldTexts(
 
 // "Track an order": where a guest looks an order up again, when the one asked about is not theirs here any more.
 export function TrackLink({ onFollow }: { onFollow: (href: string) => void }) {
+  const href = useStorefront().paths.track()
   return (
     <a
-      href="/track"
+      href={href}
       onClick={(event) => {
         if (!plainClick(event)) return
         event.preventDefault()
-        onFollow('/track')
+        onFollow(href)
       }}
       className={LINK_LOOK}
     >

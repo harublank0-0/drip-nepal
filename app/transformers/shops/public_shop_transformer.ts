@@ -1,8 +1,10 @@
-import type { PublicStore } from '#modules/shops/queries'
+import type { OpenStore, PublicStore } from '#modules/shops/queries'
 import { imageSources } from '#shared/ui/image_sources'
 
 const image = (keys: Record<string, string> | null) =>
   keys === null ? null : { srcset_keys: keys }
+const sources = (keys: Record<string, string> | null, mediaBase: string) =>
+  keys === null ? null : imageSources(keys, mediaBase)
 
 /*
  * An open store as `getPublicShop` answers it (docs/06 §13.2; openapi `PublicShop`, a
@@ -38,11 +40,17 @@ export function publicShopJson(store: PublicStore) {
  * takes them, from the public bucket's base URL.
  */
 export function storePageJson(store: PublicStore, mediaBase: string) {
-  const sources = (keys: Record<string, string> | null) =>
-    keys === null ? null : imageSources(keys, mediaBase)
   return {
     ...publicShopJson(store),
-    logo: sources(store.logoKeys),
-    banner: sources(store.bannerKeys),
+    logo: sources(store.logoKeys, mediaBase),
+    banner: sources(store.bannerKeys, mediaBase),
   }
+}
+
+/*
+ * The shared prop `current_store` of a page inside a store of its own (docs/09 §4.2; store part S3b): what
+ * the store's header shows. Never the store's ID, and never whether the marketplace lists it.
+ */
+export function storeHeaderJson(store: OpenStore, mediaBase: string) {
+  return { slug: store.slug, name: store.name, logo: sources(store.logoKeys, mediaBase) }
 }

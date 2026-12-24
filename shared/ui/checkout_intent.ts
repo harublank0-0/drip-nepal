@@ -1,5 +1,12 @@
 import type { PlaceOrderBody } from './checkout_review.js'
-import { clearIntentSlots, INTENT_SLOT_PREFIX, intentSlot } from './checkout_intent_slots.js'
+import {
+  clearGuestIntentSlots,
+  clearIntentSlots,
+  GUEST_OWNER,
+  INTENT_SLOT_PREFIX,
+  intentSlot,
+  isGuestOwner,
+} from './checkout_intent_slots.js'
 
 /*
  * The checkout intent (docs/08 §11.4 "The checkout intent", rules 1 to 5 and the
@@ -12,7 +19,8 @@ import { clearIntentSlots, INTENT_SLOT_PREFIX, intentSlot } from './checkout_int
  * tab's `sessionStorage` (inertia/lib/checkout_intent.ts).
  *
  * - One slot for each owner: `dn.checkout.intent.<user id>`, and
- *   `dn.checkout.intent.guest` for a guest. It holds `key`, `body`, `state`
+ *   `dn.checkout.intent.guest` for a guest, and one more in each store's own checkout
+ *   (`slotOwner`). It holds `key`, `body`, `state`
  *   (`ready`: not sent yet, `sent`: at least one request left the browser),
  *   `created_at` and `sent_at`, and, for a guest only, `shown`: their name and the
  *   place line the review showed, which is display only (never sent, not part of
@@ -69,8 +77,7 @@ export type Intent = {
 }
 
 // The slot names are in a module of their own, which the sign-out hook imports (`checkout_intent_slots.ts`).
-export { INTENT_SLOT_PREFIX, intentSlot }
-export const GUEST_OWNER = 'guest'
+export { GUEST_OWNER, INTENT_SLOT_PREFIX, intentSlot }
 // The `placeOrder` key retention [A-32].
 export const INTENT_MAX_AGE_MS = 72 * 60 * 60 * 1000
 
@@ -230,6 +237,17 @@ export function createIntentStore(storage: IntentStorage | null, clock: Partial<
     removeStored(owner)
   }
 
+  // A guest who signed in: what they typed in any checkout of this tab.
+  function clearGuestIntents() {
+    for (const owner of memory.keys()) if (isGuestOwner(owner)) memory.delete(owner)
+    if (degraded || !storage) return
+    try {
+      clearGuestIntentSlots(storage)
+    } catch {
+      degraded = true
+    }
+  }
+
   // Sign-out (08 §11.4 rule 3): every owner's entry in this tab.
   function clearAllIntents() {
     memory.clear()
@@ -241,7 +259,15 @@ export function createIntentStore(storage: IntentStorage | null, clock: Partial<
     }
   }
 
-  return { readIntent, intentFor, markSent, backToReady, clearIntent, clearAllIntents }
+  return {
+    readIntent,
+    intentFor,
+    markSent,
+    backToReady,
+    clearIntent,
+    clearGuestIntents,
+    clearAllIntents,
+  }
 }
 
 export type IntentStore = ReturnType<typeof createIntentStore>

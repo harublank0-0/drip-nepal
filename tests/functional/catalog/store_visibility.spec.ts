@@ -131,9 +131,13 @@ test.group('T-CAT-019 the marketplace and a store of its own', (group) => {
       assert.deepEqual(await own(), [title])
       const read = await get(`${LISTING}/${product.publicId}`)
       assert.equal(read.status, 200)
+      // Its product has the marketplace's page while listed, and the store's own page always.
       const page = await testBrowser().request(href)
-      assert.equal(page.status, 200)
-      assert.equal(page.headers.get('x-robots-tag'), on ? null : 'noindex')
+      assert.equal(page.status, on ? 200 : 302)
+      if (!on) assert.equal(page.headers.get('location'), `/shops/${shop.slug}${href}`)
+      const inStore = await testBrowser().request(`/shops/${shop.slug}${href}`)
+      assert.equal(inStore.status, 200)
+      assert.equal(inStore.headers.get('x-robots-tag'), on ? null : 'noindex')
       assert.isNotNull(await chatProductOfShop(shop.id, product.publicId))
       const cards = await chatProductCards([product.productId])
       assert.isNotNull(cards.get(product.productId)?.listing)
@@ -189,9 +193,10 @@ test.group('T-CART-002 T-CHK-003 the cart of a store that goes back to a draft',
     const t = await tee()
     const { shopId } = t.w.shop
     const client = await visitor()
-    await setStorefront(shopId, { published: true, listed: false })
+    // What the cart holds stays when the store leaves the marketplace; nothing new goes in (T-SHOP-027).
     await addLine(client, t.bm, 2)
     await addLine(client, t.wm, 1)
+    await setStorefront(shopId, { published: true, listed: false })
     const { token } = tokenOf(client)
     const open = await call(client, 'GET', '/api/v1/cart')
     assert.deepEqual(open.body.data.notices, [])

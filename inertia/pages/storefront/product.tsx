@@ -1,8 +1,10 @@
 /* eslint-disable react/no-unknown-property -- Inertia's <Head> replaces tags by their head-key */
+import { useStorefront } from '~/hooks/use_storefront'
+import { storefrontPaths, withVariant } from '@shared/ui/storefront_paths'
 import type { SocialValues } from '@shared/ui/social_links'
 import { ShopLinks } from '~/components/common/shop_links'
 import { useState, type ReactNode } from 'react'
-import { Head, router } from '@inertiajs/react'
+import { Head, router, usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react'
 import { discountPercent, formatNPR } from '@shared/format/money'
@@ -170,6 +172,8 @@ function weightText(product: Product) {
 }
 
 export default function ProductPage({ product, selection: linked, seo, chat }: Props) {
+  const { store, paths } = useStorefront()
+  const { url } = usePage()
   const axes = product.option_axes
   const [selection, setSelection] = useState<Selection>(() =>
     selectionOf(axes, product.variants.find((variant) => variant.id === linked.variant_id) ?? null)
@@ -227,10 +231,9 @@ export default function ProductPage({ product, selection: linked, seo, chat }: P
     const result = choose(axes, product.variants, selection, axisCode, valueCode)
     setSelection(result.selection)
     const variant = selectedVariant(axes, product.variants, result.selection)
-    const path = new URL(seo.canonical).pathname
     // The prop follows the URL, so the page restored from history (Back) shows this choice.
     router.replace({
-      url: variant ? `${path}?variant=${variant.id}` : path,
+      url: withVariant(url, variant?.id ?? null),
       props: (current) => ({
         ...current,
         selection: { variant_id: variant?.id ?? null, sold_out_variant_id: null },
@@ -327,14 +330,14 @@ export default function ProductPage({ product, selection: linked, seo, chat }: P
         <nav aria-label={t('storefront.listing.breadcrumb')} className="mb-4 text-sm">
           <ol className="text-muted-foreground flex flex-wrap items-center gap-1">
             <li>
-              <Link href="/" className="hover:underline">
-                {t('storefront.listing.home')}
+              <Link href={paths.home} className="hover:underline">
+                {store ? store.name : t('storefront.listing.home')}
               </Link>
             </li>
             {product.categories.map((category) => (
               <li key={category.slug} className="flex items-center gap-1">
                 <ChevronRightIcon aria-hidden="true" className="size-3.5" />
-                <Link href={`/c/${category.slug}`} className="hover:underline">
+                <Link href={paths.category(category.slug)} className="hover:underline">
                   {category.name}
                 </Link>
               </li>
@@ -365,7 +368,10 @@ export default function ProductPage({ product, selection: linked, seo, chat }: P
                 {product.title}
               </h1>
               <p className="text-muted-foreground mt-1 text-sm">
-                <Link href={`/shops/${product.shop.slug}`} className="underline underline-offset-4">
+                <Link
+                  href={storefrontPaths(product.shop.slug).home}
+                  className="underline underline-offset-4"
+                >
                   {t('storefront.product.sold_by', { shop: product.shop.name })}
                 </Link>
               </p>

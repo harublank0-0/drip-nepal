@@ -16,8 +16,8 @@ import {
   type AddVariant,
 } from '@shared/ui/add_to_cart'
 import type { Selection } from '@shared/ui/variant_selection'
-import { client } from '~/client'
 import { useApiMutation } from '~/hooks/use_api_mutation'
+import { useStorefront } from '~/hooks/use_storefront'
 import { announce } from '~/lib/announce'
 import { t } from '~/lib/cart_text'
 import { cn } from '~/lib/utils'
@@ -106,6 +106,7 @@ export function useAddToCart({
   const [wanted, setWanted] = useState(1)
   const [shown, setShown] = useState<{ result: AddResult; signature: string } | null>(null)
   const mutation = useApiMutation()
+  const { api } = useStorefront()
   const guest = usePage<Data.SharedProps>().props.user === null
   const state = addToCartState(axes, variants, selection)
   const signature = JSON.stringify(selection)
@@ -123,12 +124,7 @@ export function useAddToCart({
     const quantity = heldQuantity(wanted, state.quantities)
     setShown(null)
     const outcome = await mutation.run(
-      retryForGuest(guest, () =>
-        client.request('addCartItem', {
-          body: { variant_id: state.variant.id, quantity },
-          timeout: 30_000,
-        })
-      )
+      retryForGuest(guest, () => api.addItem(state.variant.id, quantity))
     )
     if (!outcome) return
     const answer = addResult(outcome)
@@ -244,6 +240,7 @@ export function AddToCart({
 
 // "Added to cart" with a way to the cart, and the cap when the add hit it.
 export function AddedLine({ capped }: { capped: boolean }) {
+  const { paths } = useStorefront()
   return (
     <div className="flex flex-col gap-1 text-sm">
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -251,7 +248,7 @@ export function AddedLine({ capped }: { capped: boolean }) {
           <CheckIcon aria-hidden="true" className="size-4" />
           {t('cart.add.added')}
         </span>
-        <Link href="/cart" className="text-link rounded-sm underline underline-offset-4">
+        <Link href={paths.cart} className="text-link rounded-sm underline underline-offset-4">
           {t('cart.add.view_cart')}
         </Link>
       </p>

@@ -44,7 +44,7 @@ const run = (ctx: HttpContext, command: PlaceOrderCommand, idempotency: Idempote
     logger: ctx.logger,
     ipHash: auditIpHash(ctx.request.ip()),
     idempotency: { ...idempotency, ttlHours: 72 },
-    present: (placed) => ({ data: placedOrderJson(placed) }),
+    present: (placed) => ({ data: placedOrderJson(placed, command.shopId !== null) }),
   })
 
 /*

@@ -1,4 +1,5 @@
 import router from '@adonisjs/core/services/router'
+import { middleware } from '#start/kernel'
 import { ORDER_NUMBER_PATTERN } from '#shared/constants/orders'
 
 const CartController = () => import('#controllers/storefront/cart/cart_controller')
@@ -50,6 +51,38 @@ router.get('/search', [ListingController, 'search']).as('listing.search')
  * names no open store and redirects a retired one.
  */
 router.get('/shops/:shopSlug', [ListingController, 'store']).as('store.show')
+
+/*
+ * Shopping inside a store of its own (docs/08 §2.2; 01 AC-FR-SHOP-016-7; store part S3b): the
+ * marketplace's own pages, under the store's link. `storeContext` finds the store, redirects a
+ * retired slug and answers 404 for a store that is not open; the controllers are the ones below,
+ * which read `ctx.store`. The pages of an order outlive the store: once it is not open they are the
+ * marketplace's. A store has no sign-in, account or messages of its own.
+ */
+router
+  .group(() => {
+    router.get('/p/:segment', [ProductController, 'show']).as('product')
+    router.get('/cart', [CartController, 'show']).as('cart')
+    router.get('/checkout', [CheckoutPageController, 'show']).as('checkout')
+    router.get('/track', [TrackController, 'form']).as('track')
+  })
+  .prefix('/shops/:shopSlug')
+  .as('store')
+  .use(middleware.storeContext())
+router
+  .group(() => {
+    router
+      .get('/checkout/complete/:orderNumber', [CheckoutCompleteController, 'show'])
+      .as('checkout_complete')
+      .where('orderNumber', { match: ORDER_NUMBER_PATTERN })
+    router
+      .get('/track/:orderNumber', [TrackController, 'show'])
+      .as('track_order')
+      .where('orderNumber', { match: ORDER_NUMBER_PATTERN })
+  })
+  .prefix('/shops/:shopSlug')
+  .as('store')
+  .use(middleware.storeContext({ orderPage: true }))
 
 /*
  * The product page (docs/08 §2.2; ADR-0017 decision 1; R1-S part 3d-ii):

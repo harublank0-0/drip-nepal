@@ -146,6 +146,7 @@ const SHARED_PROPS = [
   'current_staff',
   'seller_shops',
   'current_shop',
+  'current_store',
   'checkout',
   'cart_count',
   'chat',
@@ -1483,7 +1484,7 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
     )
     assert.match(links, /const messages = chat\.has_conversations \? \(/)
     assert.equal(links.match(/\{messages\}/g)?.length, 2)
-    assert.isBelow(links.lastIndexOf('{messages}'), links.indexOf('<Link route="login"'))
+    assert.isBelow(links.lastIndexOf('{messages}'), links.indexOf("t('storefront.header.sign_in')"))
     assert.include(header, 'newReplies={newReplies}')
   })
 

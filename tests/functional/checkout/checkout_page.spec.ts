@@ -860,7 +860,10 @@ test.group('T-CHK-019 the checkout page after an order was placed', (group) => {
     const account = await insertOrder({ placed_at: hoursAgo(1) })
     const stranger = await insertOrder({ placed_at: hoursAgo(1) })
 
-    const found = await recentPlacedOrder({
+    // The orders of these tests are from before the channel was recorded: the marketplace's page.
+    const latest = (owner: Parameters<typeof recentPlacedOrder>[0]) =>
+      recentPlacedOrder(owner, { shopId: null })
+    const found = await latest({
       kind: 'guest',
       numbers: [old.number, earlier.number, newest.number, account.number],
     })
@@ -869,18 +872,16 @@ test.group('T-CHK-019 the checkout page after an order was placed', (group) => {
     assert.instanceOf(found?.placedAt, Date)
 
     // Past the window is no order; an account's order is a miss for a guest; no list, no query.
-    assert.isNull(await recentPlacedOrder({ kind: 'guest', numbers: [old.number] }))
-    assert.isNull(await recentPlacedOrder({ kind: 'guest', numbers: [account.number] }))
-    assert.isNull(await recentPlacedOrder({ kind: 'guest', numbers: ['DN-ZZZZZZZ'] }))
-    assert.isNull(await recentPlacedOrder({ kind: 'guest', numbers: [] }))
+    assert.isNull(await latest({ kind: 'guest', numbers: [old.number] }))
+    assert.isNull(await latest({ kind: 'guest', numbers: [account.number] }))
+    assert.isNull(await latest({ kind: 'guest', numbers: ['DN-ZZZZZZZ'] }))
+    assert.isNull(await latest({ kind: 'guest', numbers: [] }))
 
     // An account finds its own newest order and nobody else's.
-    const own = await recentPlacedOrder({ kind: 'user', userId: account.customerUserId })
+    const own = await latest({ kind: 'user', userId: account.customerUserId })
     assert.equal(own?.number, account.number)
-    const other = await recentPlacedOrder({ kind: 'user', userId: stranger.customerUserId })
+    const other = await latest({ kind: 'user', userId: stranger.customerUserId })
     assert.equal(other?.number, stranger.number)
-    assert.isNull(
-      await recentPlacedOrder({ kind: 'user', userId: '00000000-0000-7000-8000-000000000000' })
-    )
+    assert.isNull(await latest({ kind: 'user', userId: '00000000-0000-7000-8000-000000000000' }))
   })
 })

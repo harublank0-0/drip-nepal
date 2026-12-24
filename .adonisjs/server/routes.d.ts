@@ -168,6 +168,12 @@ export type ScannedRoutes = {
     'listing.category': { paramsTuple: [ParamValue]; params: {'categorySlug': ParamValue} }
     'listing.search': { paramsTuple?: []; params?: {} }
     'store.show': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'store.product': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'segment': ParamValue} }
+    'store.cart': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'store.checkout': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'store.track': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'store.checkout_complete': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'orderNumber': ParamValue} }
+    'store.track_order': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'orderNumber': ParamValue} }
     'product.show': { paramsTuple: [ParamValue]; params: {'segment': ParamValue} }
     'cart.show': { paramsTuple?: []; params?: {} }
     'checkout.show': { paramsTuple?: []; params?: {} }
@@ -283,6 +289,12 @@ export type ScannedRoutes = {
     'listing.category': { paramsTuple: [ParamValue]; params: {'categorySlug': ParamValue} }
     'listing.search': { paramsTuple?: []; params?: {} }
     'store.show': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'store.product': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'segment': ParamValue} }
+    'store.cart': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'store.checkout': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'store.track': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'store.checkout_complete': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'orderNumber': ParamValue} }
+    'store.track_order': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'orderNumber': ParamValue} }
     'product.show': { paramsTuple: [ParamValue]; params: {'segment': ParamValue} }
     'cart.show': { paramsTuple?: []; params?: {} }
     'checkout.show': { paramsTuple?: []; params?: {} }
@@ -396,6 +408,12 @@ export type ScannedRoutes = {
     'listing.category': { paramsTuple: [ParamValue]; params: {'categorySlug': ParamValue} }
     'listing.search': { paramsTuple?: []; params?: {} }
     'store.show': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'store.product': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'segment': ParamValue} }
+    'store.cart': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'store.checkout': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'store.track': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'store.checkout_complete': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'orderNumber': ParamValue} }
+    'store.track_order': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'orderNumber': ParamValue} }
     'product.show': { paramsTuple: [ParamValue]; params: {'segment': ParamValue} }
     'cart.show': { paramsTuple?: []; params?: {} }
     'checkout.show': { paramsTuple?: []; params?: {} }

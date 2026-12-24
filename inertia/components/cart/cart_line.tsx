@@ -1,3 +1,4 @@
+import { useStorefront } from '~/hooks/use_storefront'
 import { useId } from 'react'
 import { Link } from '@adonisjs/inertia/react'
 import { InfoIcon, TriangleAlertIcon } from 'lucide-react'
@@ -90,6 +91,7 @@ export function CartLineItem({
   onAccept: (line: Line) => void
   onRemove: (line: Line) => void
 }) {
+  const { paths } = useStorefront()
   const quantityId = useId()
   const item = itemLabel(line)
   const locked = quantityLocked(notices)
@@ -121,7 +123,7 @@ export function CartLineItem({
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
           <div className="min-w-0">
             <h3 className="text-sm font-medium">
-              <Link href={line.product.href} className="hover:underline">
+              <Link href={paths.product(line.product.href)} className="hover:underline">
                 {line.product.title}
               </Link>
             </h3>

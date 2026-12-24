@@ -187,6 +187,8 @@ export default class ListingController {
     const asked = String(ctx.params.shopSlug)
     const store = await publicStore(asked)
     if (!store) throw new DomainError('NOT_FOUND')
+    // The page is inside the store too: its header, its cart count and its links (store part S3b).
+    ctx.store = store
     return this.render(ctx, {
       kind: 'store',
       path: `/shops/${store.slug}`,

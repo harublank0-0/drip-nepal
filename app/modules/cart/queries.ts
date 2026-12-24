@@ -106,14 +106,15 @@ export type BuyableVariant = { id: string; priceMinor: number; available: number
 /*
  * A variant the storefront offers, for `addCartItem`: active, of a
  * `published` product of an open store (an `active` shop whose storefront is
- * published, FR-SHOP-016), as `getProduct` shows it (06 §13.4), and, for a store's own
- * cart, of that shop (`shopId`); null otherwise, which answers 404. `available` is
+ * published, FR-SHOP-016), as `getProduct` shows it (06 §13.4). In a store's own cart it is
+ * of that shop (`shopId`); in the marketplace's, of a store the marketplace lists (AC-FR-SHOP-016-7,
+ * store part S3b). Null otherwise, which answers 404. `available` is
  * `on_hand − reserved`, not below 0; a variant without a stock row has none, as the
  * listing counts it.
  */
 export async function buyableVariant(
   variantId: string,
-  options: ReadOptions & { shopId?: string | null } = {}
+  options: ReadOptions & { shopId: string | null }
 ): Promise<BuyableVariant | null> {
   const client = options.client ?? db.connection()
   const query = client
@@ -126,7 +127,8 @@ export async function buyableVariant(
     .where('p.status', 'published')
     .where('s.status', 'active')
     .whereNotNull('s.storefront_published_at')
-  if (options.shopId) query.where('pv.shop_id', options.shopId)
+  if (options.shopId === null) query.where('s.marketplace_listed', true)
+  else query.where('pv.shop_id', options.shopId)
   const row: { id: string; price_minor: number; available: number } | null = await query
     .select(
       'pv.id',

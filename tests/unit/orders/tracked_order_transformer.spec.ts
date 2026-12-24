@@ -54,6 +54,7 @@ const order = (overrides: Partial<TrackedOrder> = {}): TrackedOrder => ({
   placedAt: new Date('2026-11-30T06:00:01.250Z'),
   paymentMethod: 'cod',
   hasEmail: true,
+  storeSlug: null,
   districtName: 'Kathmandu',
   grandTotalMinor: 399700,
   shopOrders: [shopOrder()],

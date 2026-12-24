@@ -6,6 +6,7 @@ import { SEARCH_TERM_MAX, SEARCH_TERM_MIN, searchedTerm } from '@shared/ui/listi
 import { t } from '~/lib/i18n'
 import { forgetRecentSearches, recentSearches, rememberRecentSearch } from '~/lib/recent_searches'
 import { useModalDialog } from '~/hooks/use_modal_dialog'
+import { useStorefront } from '~/hooks/use_storefront'
 import { Button } from '~/components/ui/button'
 
 /*
@@ -20,14 +21,16 @@ import { Button } from '~/components/ui/button'
  * that clears them. A term the server would refuse (under 2 or over 100
  * characters) starts nothing. Escape, the close button, a click on the
  * backdrop, a recent search and a started search close the dialog, and focus
- * returns to the button.
+ * returns to the button. Inside a store of its own (store part S3b) it searches that store, on the
+ * store's page, and says so; the recent searches are the marketplace's, so none are shown there
+ * and none are kept (as `SearchField`).
  */
-const searchUrl = (term: string) => `/search?q=${encodeURIComponent(term)}`
 
 export function SearchModal() {
   const trigger = useRef<HTMLButtonElement>(null)
   const field = useRef<HTMLInputElement>(null)
   const { ref, open, show, close } = useModalDialog(trigger)
+  const { store, paths } = useStorefront()
   const titleId = useId()
   const hintId = useId()
   const [draft, setDraft] = useState('')
@@ -41,16 +44,22 @@ export function SearchModal() {
   function openDialog() {
     // Each opening starts empty and shows the list as it is now.
     setDraft('')
-    setRecent(recentSearches())
+    setRecent(store ? [] : recentSearches())
     show()
   }
 
   function search(term: string) {
     close()
-    router.visit(searchUrl(term), {
-      onStart: () => rememberRecentSearch(term),
+    router.visit(paths.search(term), {
+      onStart: () => {
+        if (!store) rememberRecentSearch(term)
+      },
     })
   }
+
+  const title = store
+    ? t('storefront.store.search_label', { shop: store.name })
+    : t('storefront.search.dialog_title')
 
   return (
     <>
@@ -77,7 +86,7 @@ export function SearchModal() {
             <div className="flex items-start justify-between gap-4">
               <div className="flex flex-col gap-1.5">
                 <h2 id={titleId} className="text-lg leading-none font-semibold">
-                  {t('storefront.search.dialog_title')}
+                  {title}
                 </h2>
                 <p id={hintId} className="text-muted-foreground text-sm">
                   {t('storefront.search.dialog_hint')}
@@ -104,7 +113,7 @@ export function SearchModal() {
               }}
             >
               <label htmlFor="header-search" className="sr-only">
-                {t('storefront.search.label')}
+                {title}
               </label>
               <input
                 ref={field}
@@ -140,7 +149,7 @@ export function SearchModal() {
                   {recent.map((term) => (
                     <li key={term}>
                       <Link
-                        href={searchUrl(term)}
+                        href={paths.search(term)}
                         className="hover:bg-muted focus-visible:ring-ring/50 block rounded-md px-2 py-2 text-sm outline-none focus-visible:ring-3"
                         onClick={() => {
                           close()

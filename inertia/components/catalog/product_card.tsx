@@ -3,6 +3,7 @@ import { Link } from '@adonisjs/inertia/react'
 import type { ProductTag } from '@shared/ui/product_tag'
 import { MediaPlate } from '~/components/catalog/media_plate'
 import { PriceTag } from '~/components/catalog/price_tag'
+import { useStorefront } from '~/hooks/use_storefront'
 import { t } from '~/lib/i18n'
 
 export type ListingCard = {
@@ -80,11 +81,12 @@ export function ProductCard({
   // There, whether a card beside this one names a brand: the line stays, empty, so the titles align.
   brandLine?: boolean
 }) {
+  const { paths } = useStorefront()
   const maker = card.brand?.name ?? (onStorePage ? null : card.shop.name)
   const Title = onStorePage ? 'h3' : 'h2'
   return (
     <Link
-      href={card.href}
+      href={paths.product(card.href)}
       className="group focus-visible:ring-ring ring-offset-background block rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
     >
       <div className="relative">

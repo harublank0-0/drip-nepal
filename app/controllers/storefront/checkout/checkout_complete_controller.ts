@@ -1,6 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { appUrl } from '#config/storefront'
 import { guestMayRead } from '#controllers/support/guest_orders'
+import { orderPlace, pathsOf } from '#controllers/support/store_pages'
 import { DomainError } from '#exceptions/domain_error'
 import { orderConfirmation } from '#modules/orders/queries'
 import { orderConfirmationJson } from '#transformers/checkout/order_confirmation_transformer'
@@ -26,6 +27,9 @@ import { orderConfirmationJson } from '#transformers/checkout/order_confirmation
  * - `order`: what the customer placed, from the order's snapshots
  *   (`orderConfirmationJson`); `seo`: the page is `noindex` (the header of
  *   `security_headers_middleware`, which covers `/checkout`, and the tag).
+ * - An order from a store's own cart is shown in that store, `/shops/{shopSlug}/checkout/complete/
+ *   {orderNumber}`, while the store is open, and any other here: a caller who may read the order is
+ *   redirected from one to the other (`orderPlace`, store part S3b).
  * - The page is personal: `private, no-store`, so no shared cache keeps one
  *   customer's order for the next. `/checkout` is an encrypted-history surface
  *   (`config/inertia.ts`), so a signed-in customer's page is not restored from
@@ -41,9 +45,11 @@ export default class CheckoutCompleteController {
       customerUserId: user ? String(user.id) : null,
     })
     if (!order) throw new DomainError('NOT_FOUND')
+    const { here, belongs } = orderPlace(ctx, order.storeSlug)
+    if (!here) return ctx.response.redirect().toPath(belongs.complete(order.number))
     return ctx.inertia.render('storefront/checkout_complete', {
       order: orderConfirmationJson(order),
-      seo: { canonical: `${appUrl}/checkout/complete/${order.number}` },
+      seo: { canonical: `${appUrl}${pathsOf(ctx).complete(order.number)}` },
     })
   }
 }

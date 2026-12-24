@@ -1,4 +1,5 @@
 import type { PlacedOrder } from '#modules/checkout/domain/placement'
+import { storefrontPaths } from '#shared/ui/storefront_paths'
 import { money } from '#transformers/catalog/storefront_transformer'
 
 /*
@@ -8,11 +9,13 @@ import { money } from '#transformers/catalog/storefront_transformer'
  * For COD the amount due for each parcel is its shop order's total
  * (`cod_amount_due`, 05 §4.1) and there is no gateway payment, so `payment_id` is
  * `null` (06 §3.3: always present), and the client goes on to the confirmation
- * page (`next_action`). The body is stored with the idempotency key and a replay
+ * page (`next_action`), inside the store when the order is from a store's own cart (`inStore`, store
+ * part S3b), whose one shop order names it. The body is stored with the idempotency key and a replay
  * returns it as it is, so it holds nothing that changes after the commit.
  * Prices are integer paisa (ADR-0007).
  */
-export function placedOrderJson(placed: PlacedOrder) {
+export function placedOrderJson(placed: PlacedOrder, inStore: boolean) {
+  const paths = storefrontPaths(inStore ? placed.shopOrders[0].shopSlug : null)
   return {
     number: placed.number,
     status: placed.status,
@@ -27,6 +30,6 @@ export function placedOrderJson(placed: PlacedOrder) {
       cod_amount_due: money(shopOrder.totalMinor, 'NPR'),
     })),
     payment_id: null,
-    next_action: { type: 'show_confirmation', url: `/checkout/complete/${placed.number}` },
+    next_action: { type: 'show_confirmation', url: paths.complete(placed.number) },
   }
 }

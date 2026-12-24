@@ -18,7 +18,8 @@ import type { PlaceOrderBody } from '@shared/ui/checkout_review'
  * a browser that blocks storage keeps the intent in memory for the page's life.
  *
  * `owner` is the signed-in customer's ID, or `GUEST_OWNER`: the slot is
- * `dn.checkout.intent.<user id>` or `dn.checkout.intent.guest`. A guest's
+ * `dn.checkout.intent.<user id>` or `dn.checkout.intent.guest`, with the store after it in a store's
+ * own checkout (`slotOwner`, shared/ui/checkout_intent_slots.ts). A guest's
  * stored body holds the name, phone, optional email and address they typed
  * (07 §5.3), and the name and place the review showed (`shown`, display only, so
  * that `CheckingOrderPanel` can say which order it is); it is cleared on a 201, on
@@ -50,3 +51,4 @@ export const intentFor = (owner: string, body: PlaceOrderBody, shown: IntentShow
 export const markSent = (owner: string, intent: Intent) => current().markSent(owner, intent)
 export const backToReady = (owner: string, intent: Intent) => current().backToReady(owner, intent)
 export const clearIntent = (owner: string) => current().clearIntent(owner)
+export const clearGuestIntents = () => current().clearGuestIntents()

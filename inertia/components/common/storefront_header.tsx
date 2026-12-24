@@ -4,6 +4,7 @@ import { Link } from '@adonisjs/inertia/react'
 import { ShoppingBagIcon } from 'lucide-react'
 import type { Data } from '@generated/data'
 import { memberRoutesOpen } from '@shared/ui/shop_access'
+import { signInTo } from '@shared/ui/storefront_paths'
 import { t } from '~/lib/i18n'
 import { CategoryMenu, type CurrentPage } from '~/components/common/category_menu'
 import { MobileMenu } from '~/components/common/mobile_menu'
@@ -13,6 +14,7 @@ import { Wordmark } from '~/components/common/wordmark'
 import { SearchModal } from '~/components/search/search_modal'
 import { ThemeMenu } from '~/components/common/theme_menu'
 import { useOverHero } from '~/hooks/use_over_hero'
+import { useStorefront } from '~/hooks/use_storefront'
 import { cn } from '~/lib/utils'
 
 /*
@@ -55,6 +57,11 @@ import { cn } from '~/lib/utils'
  * text (`data-over-hero`, the `over-hero:` variant of `app.css`), and turns
  * solid once they scroll away (`useOverHero`). While checkout is paused the
  * banner sits under the header, so it stays solid.
+ *
+ * Inside a store of its own (`useStorefront`; 01 AC-FR-SHOP-016-7, store part S3b) the row is that
+ * store's: its logo and name in the centre, cut short when they do not fit (the link's text is
+ * the whole name), "All products" in place of the marketplace's navigation, its own search and its
+ * own cart. The account links stay: a customer has one account everywhere.
  */
 const ACCOUNT_LINK =
   'rounded-sm text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50'
@@ -65,6 +72,7 @@ const COUNT_CAP = 99
 export function StorefrontHeader() {
   const { props, url, component } = usePage<Data.SharedProps>()
   const { user, seller_shops: shops, cart_count: cartCount, chat } = props
+  const { store, paths } = useStorefront()
   const onHero = component === 'storefront/home' && props.checkout.enabled
   const over = useOverHero(onHero)
   const here = url.split('?')[0]
@@ -105,7 +113,8 @@ export function StorefrontHeader() {
     ) : (
       <>
         {messages}
-        <Link route="login" className={linkClass}>
+        {/* From a store the sign-in comes back to it. */}
+        <Link href={store ? signInTo(paths.home) : '/login'} className={linkClass}>
           {t('storefront.header.sign_in')}
         </Link>
       </>
@@ -125,21 +134,51 @@ export function StorefrontHeader() {
           : 'bg-background'
       )}
     >
-      <div className="mx-auto grid h-16 max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 md:px-6 lg:px-8">
+      <div className="mx-auto grid h-16 max-w-7xl grid-cols-[1fr_minmax(0,auto)_1fr] items-center gap-2 px-4 md:px-6 lg:px-8">
         <div className="flex items-center">
           <MobileMenu
             current={current}
             account={accountLinks(SHEET_ACCOUNT_LINK)}
             newReplies={newReplies}
           />
-          <CategoryMenu current={current} />
+          {store ? (
+            <nav aria-label={t('storefront.header.main_nav')} className="hidden lg:block">
+              <Link href={paths.home} aria-current={current(paths.home)} className={ACCOUNT_LINK}>
+                {t('storefront.store.all_products')}
+              </Link>
+            </nav>
+          ) : (
+            <CategoryMenu current={current} />
+          )}
         </div>
         <Link
-          href="/"
-          className="text-foreground over-hero:text-white over-hero:focus-visible:ring-white focus-visible:ring-ring/50 justify-self-center rounded-sm outline-none focus-visible:ring-3"
+          href={paths.home}
+          className="text-foreground over-hero:text-white over-hero:focus-visible:ring-white focus-visible:ring-ring/50 max-w-full min-w-0 justify-self-center rounded-sm outline-none focus-visible:ring-3"
         >
-          <Wordmark className="text-2xl leading-none md:text-[1.75rem]" />
-          <span className="sr-only">{t('common.brand')}</span>
+          {store ? (
+            <span className="flex min-w-0 items-center gap-2.5">
+              {store.logo?.src ? (
+                <img
+                  src={store.logo.src}
+                  srcSet={store.logo.srcset}
+                  sizes="2rem"
+                  alt=""
+                  width={32}
+                  height={32}
+                  decoding="async"
+                  className="bg-surface-media size-8 shrink-0 rounded-sm border object-cover"
+                />
+              ) : null}
+              <span className="font-display truncate text-xl leading-tight font-semibold md:text-2xl">
+                {store.name}
+              </span>
+            </span>
+          ) : (
+            <>
+              <Wordmark className="text-2xl leading-none md:text-[1.75rem]" />
+              <span className="sr-only">{t('common.brand')}</span>
+            </>
+          )}
         </Link>
         <div className="flex items-center justify-end gap-1 lg:gap-3">
           <SearchModal />
@@ -153,8 +192,8 @@ export function StorefrontHeader() {
             })}
           </div>
           <Link
-            href="/cart"
-            aria-current={current('/cart')}
+            href={paths.cart}
+            aria-current={current(paths.cart)}
             className="hover:bg-muted over-hero:hover:bg-white/15 over-hero:focus-visible:ring-white focus-visible:ring-ring/50 relative inline-flex size-11 items-center justify-center rounded-sm outline-none focus-visible:ring-3 lg:size-10"
           >
             <ShoppingBagIcon aria-hidden="true" className="size-5" />

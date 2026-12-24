@@ -5,6 +5,7 @@
   "not_found.search_label": "Search products",
   "not_found.search_submit": "Search",
   "not_found.home": "Go to the home page",
+  "not_found.store": "Go to {shop}",
   "busy.title": "Very busy right now",
   "busy.heading": "We are very busy right now",
   "busy.body": "Many people are visiting at the same moment. Please try again in a few seconds. Your cart is safe.",

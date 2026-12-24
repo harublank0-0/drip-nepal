@@ -14,8 +14,10 @@ import { withTx } from '#modules/platform/tx'
  *
  * 1. The variant, as the storefront offers it (`buyableVariant`): an unknown
  *    or archived variant, a product that is not `published` and a shop that
- *    is not open are 404 `NOT_FOUND`, as `getProduct` answers, and so is a variant
- *    of another shop in a store's own cart (`owner.shopId`).
+ *    is not open are 404 `NOT_FOUND`, as `getProduct` answers, and so are a variant
+ *    of another shop in a store's own cart (`owner.shopId`) and, in the marketplace's,
+ *    a variant of a store the marketplace does not list. A line already in the
+ *    marketplace's cart stays when its store leaves the marketplace.
  * 2. Nothing available (`on_hand − reserved` ≤ 0, no stock row included) is
  *    409 `OUT_OF_STOCK` with one `insufficient_stock` item and `available`
  *    0 on `variant_id`. Both refusals come before any cart is created, so

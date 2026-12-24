@@ -41,6 +41,7 @@ export const SHARED_PROPS = new Set([
   'current_staff',
   'seller_shops',
   'current_shop',
+  'current_store',
   'checkout',
   'cart_count',
   'chat',

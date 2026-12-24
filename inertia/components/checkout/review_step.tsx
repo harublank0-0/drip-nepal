@@ -1,3 +1,4 @@
+import { useStorefront } from '~/hooks/use_storefront'
 import type { MouseEvent, RefObject } from 'react'
 import { Link } from '@adonisjs/inertia/react'
 import { CircleAlertIcon, InfoIcon, TriangleAlertIcon } from 'lucide-react'
@@ -425,6 +426,7 @@ function GroupCard({
   onAcceptPrice: (line: AcceptedLine) => void
   onChangeDelivery: () => void
 }) {
+  const { paths } = useStorefront()
   const group = quote.shops[shopIndex]
   const headingId = groupHeadingId(shopIndex)
   const undeliverable = groupProblems(quote, shopIndex).some(
@@ -515,7 +517,7 @@ function GroupCard({
                   ) : null}
                   {isFixedInCart(problem.code) ? (
                     <Link
-                      href="/cart"
+                      href={paths.cart}
                       aria-disabled={locked || undefined}
                       className="text-link inline-flex min-h-11 items-center underline underline-offset-4 md:min-h-8"
                       onClick={(event: MouseEvent) => {
@@ -545,7 +547,7 @@ function GroupCard({
               aria-disabled={locked || undefined}
             >
               <Link
-                href="/cart"
+                href={paths.cart}
                 onClick={(event: MouseEvent) => {
                   if (locked) event.preventDefault()
                 }}

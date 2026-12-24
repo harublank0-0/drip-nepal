@@ -35,6 +35,7 @@ const SHARED_PROPS = [
   'current_staff',
   'seller_shops',
   'current_shop',
+  'current_store',
   'checkout',
   'cart_count',
   'chat',

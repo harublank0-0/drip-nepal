@@ -4327,7 +4327,8 @@ paths:
         cart takes the line (01 FR-SHOP-016, proposed; store part S2). Such a cart holds that
         store's products only: a variant of another shop is 404, like an unknown one, and so is
         every variant when the slug names no open store. Without `shop`, or with null, the
-        marketplace's cart takes it. Any other member, a price included, is 422
+        marketplace's cart takes it, and then a variant of a store that the marketplace does not
+        list is 404 too (store part S3b); a line already in that cart stays. Any other member, a price included, is 422
         `unknown_field` (T-SEC-003). The line's price is read from the variant, never from the
         request.
         Order: the limit (below), then the query check (400), unknown members and the
@@ -4942,7 +4943,9 @@ paths:
         clears the cart cookie when no other cart is left under it (a refusal keeps it). `guest.age_confirmed` must be `true`: `false` is
         422 `accepted`. A request whose key already holds an answer takes no `guest_orders` point.
         A guest's 201, new or replayed, also puts the order number in the guest's session, so
-        `next_action.url` opens in that browser (R1-S part 4g-i, 06 note 86).
+        `next_action.url` opens in that browser (R1-S part 4g-i, 06 note 86). For an order from a
+        store's own cart it is the page inside the store,
+        `/shops/{shopSlug}/checkout/complete/{orderNumber}` (store part S3b).
         `shop`, a store's slug, orders the caller's cart in that store; without it, the
         marketplace's (01 FR-SHOP-016, proposed; store part S2). The order keeps which it was
         (`orders.purchase_channel`, 04a §11.1): the server sets it, no member does, and the
