@@ -222,4 +222,20 @@ test.group('T-UI-096 the row menu, from its source', () => {
     )
     assert.include(moves, 'const readAgain = (id: string) => reload(() => setReadFor({ id }))')
   })
+
+  test('T-UI-096 a failure is also said where the row is', ({ assert }) => {
+    assert.include(
+      read('components/seller/product_row_moves.tsx'),
+      "if (after.toast) toast.error(t('seller.products.move_failed', { title: item.title }))"
+    )
+  })
+
+  test('T-UI-096 an archived product shows neither a price nor a stock', ({ assert }) => {
+    const columns = read('components/seller/products_table.tsx')
+    assert.lengthOf(
+      [...columns.matchAll(/product\.status === 'archived' \? \( <NotForSale \/>/g)],
+      2
+    )
+    assert.include(columns, "{product.status !== 'archived' && ( <p")
+  })
 })

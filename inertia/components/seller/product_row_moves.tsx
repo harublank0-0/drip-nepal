@@ -73,8 +73,8 @@ export function useRowMoves({
   const [archiving, setArchiving] = useState<ProductListItem | null>(null)
   const [archiveOpen, setArchiveOpen] = useState(false)
   // The product whose move read the list again, set once the rows are here: the focus fell to the
-  // page if its button went with its row. A button still there was left by the member, who may be
-  // anywhere on the page.
+  // page if its button went with its row. A button still there keeps it, also when its row
+  // moved (React gives it back), unless the member has pressed elsewhere since.
   const [readFor, setReadFor] = useState<{ id: string } | null>(null)
 
   useEffect(() => {
