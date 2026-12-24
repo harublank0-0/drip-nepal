@@ -1,21 +1,24 @@
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { Head, usePage } from '@inertiajs/react'
 import type { Data } from '@generated/data'
 import { TooltipProvider } from '~/components/ui/tooltip'
-import { SidebarInset, SidebarProvider, SidebarTrigger } from '~/components/ui/sidebar'
+import { SidebarInset, SidebarProvider } from '~/components/ui/sidebar'
 import { SellerSidebar, SELLER_NAV_ID } from '~/components/seller/seller_sidebar'
 import { ShopSwitcher } from '~/components/seller/shop_switcher'
 import { SkipLink } from '~/components/common/skip_link'
+import { SidebarToggle } from '~/components/common/sidebar_toggle'
 import { SignOutButton } from '~/components/common/sign_out_button'
 import { ThemeMenu } from '~/components/common/theme_menu'
 import { ControlDensityProvider } from '~/components/forms/control_size'
 import { useShopInbox } from '~/hooks/use_shop_inbox'
 import { t } from '~/lib/i18n'
+import { useSidebarOpen } from '~/lib/sidebar_open'
 
 /*
  * The seller surface (docs/08 §2.5, §2.7, §6.3, §9.1), rendered in the
  * browser (ADR-0003). Below `md` the sidebar is a sheet behind the menu
- * button; from `md` it is shown, and the menu button hides and shows it.
+ * button; from `md` it is shown, and the menu button folds it to its icons
+ * and opens it again (`useSidebarOpen` keeps the choice in this browser).
  * The top bar holds the shop switcher (`seller_shops`, with one shop just
  * its name) and the signed-in user's sign-out. The page is one `main`
  * landmark (the sidebar inset) with the skip links' target, holding the
@@ -35,16 +38,25 @@ import { t } from '~/lib/i18n'
  * A page's own `<Head>` makes the title again only when its own title changes, so the empty
  * `<Head>` below, keyed by the count, makes it again when only the count does.
  */
+// The folded sidebar: a 40 px target with 8 px on each side, and the line at its edge.
+const FOLDED = { '--sidebar-width-icon': 'calc(3.5rem + 1px)' } as CSSProperties
+
 export default function SellerLayout({ children }: { children: ReactNode }) {
   const { props } = usePage<Data.SharedProps>()
   const shop = props.current_shop
+  const [sidebarOpen, setSidebarOpen] = useSidebarOpen()
   useShopInbox(shop ? props.chat.shop_channel : null)
   if (!shop) return <ControlDensityProvider density="compact">{children}</ControlDensityProvider>
   return (
     <ControlDensityProvider density="compact">
       <TooltipProvider>
         <Head key={props.chat.shop_unread ?? 'none'} />
-        <SidebarProvider className="h-svh">
+        <SidebarProvider
+          open={sidebarOpen}
+          onOpenChange={setSidebarOpen}
+          style={FOLDED}
+          className="h-svh"
+        >
           <SkipLink href="#main">{t('seller.layout.skip_main')}</SkipLink>
           {/* The navigation is in the page only from `md`; below it, it is a closed sheet. */}
           <SkipLink href={`#${SELLER_NAV_ID}`} className="max-md:hidden">
@@ -53,10 +65,7 @@ export default function SellerLayout({ children }: { children: ReactNode }) {
           <SellerSidebar shop={shop} />
           <SidebarInset id="main" tabIndex={-1} className="overflow-hidden outline-none">
             <div className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-              <SidebarTrigger
-                className="size-11 shrink-0 md:size-8"
-                aria-label={t('seller.layout.menu')}
-              />
+              <SidebarToggle label={t('seller.layout.menu')} />
               <ShopSwitcher current={shop} shops={props.seller_shops ?? []} />
               {props.user && (
                 <>

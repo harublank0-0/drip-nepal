@@ -2,9 +2,10 @@ import type { ReactNode } from 'react'
 import { usePage } from '@inertiajs/react'
 import type { Data } from '@generated/data'
 import { TooltipProvider } from '~/components/ui/tooltip'
-import { SidebarInset, SidebarProvider, SidebarTrigger } from '~/components/ui/sidebar'
+import { SidebarInset, SidebarProvider } from '~/components/ui/sidebar'
 import { AdminSidebar, ADMIN_NAV_ID } from '~/components/admin/admin_sidebar'
 import { SkipLink } from '~/components/common/skip_link'
+import { SidebarToggle } from '~/components/common/sidebar_toggle'
 import { SignOutButton } from '~/components/common/sign_out_button'
 import { ThemeMenu } from '~/components/common/theme_menu'
 import { ControlDensityProvider } from '~/components/forms/control_size'
@@ -35,10 +36,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
           <AdminSidebar permissions={props.current_staff?.permissions ?? []} />
           <SidebarInset id="main" tabIndex={-1} className="overflow-hidden outline-none">
             <div className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-              <SidebarTrigger
-                className="size-11 shrink-0 md:size-8"
-                aria-label={t('admin.layout.menu')}
-              />
+              <SidebarToggle label={t('admin.layout.menu')} />
               {/* The sidebar names the surface from `md`; below it the sidebar is a sheet. */}
               <span className="font-semibold whitespace-nowrap md:hidden">
                 {t('admin.layout.brand')}
