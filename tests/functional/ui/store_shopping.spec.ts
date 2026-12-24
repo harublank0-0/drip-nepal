@@ -270,7 +270,8 @@ test.group('T-SHOP-027 shopping inside a store', (group) => {
     const suspended = await store({ listed: true })
     await setShopStatus(suspended.shopId, 'suspended')
     const client = await visitor()
-    const roots = ['/shops/no-such-store-here', draft.root, suspended.root]
+    // The last one names no slug at all, and the router takes it.
+    const roots = ['/shops/no-such-store-here', draft.root, suspended.root, '/shops/']
     for (const page of [draft.product, '/cart', '/checkout', '/track']) {
       const answers = await Promise.all(roots.map((root) => open(client, `${root}${page}`)))
       for (const answer of answers) {
@@ -328,7 +329,11 @@ test.group('T-SHOP-027 shopping inside a store', (group) => {
       assert.equal(view.status, 200, path)
       return { to: view.page?.props.seo.canonical, robots: view.headers.get('x-robots-tag') }
     }
-    assert.equal(await statusOf(open(client, `/shops/${other.slug}${s.product}`)), 404)
+    // Its 404 page is in the store too: it searches there and leads back to it.
+    const missing = await open(client, `/shops/${other.slug}${s.product}`)
+    assert.equal(missing.status, 404)
+    assert.include(missing.markup, `action="/shops/${other.slug}"`)
+    assert.notMatch(missing.markup, /(?:action|href)="\/(?:search)?"/)
 
     const market = { to: `${appUrl}${s.product}`, robots: null }
     assert.deepEqual(await canonical(s.product), market)

@@ -36,6 +36,15 @@ export function storefrontPaths(storeSlug: string | null): StorefrontPaths {
   }
 }
 
+/*
+ * The address of the page at `url` with this variant chosen, or none: the page the shopper is on,
+ * never its canonical address, which for a store in the marketplace is the marketplace's page.
+ */
+export function withVariant(url: string, variantId: string | null): string {
+  const [path] = url.split(/[?#]/)
+  return variantId === null ? path : `${path}?variant=${variantId}`
+}
+
 // The sign-in page, which comes back to `path` afterwards (`return_to`, docs/07 TM-14).
 export const signInTo = (path: string) => `/login?return_to=${encodeURIComponent(path)}`
 
@@ -43,11 +52,12 @@ export const signInTo = (path: string) => `/login?return_to=${encodeURIComponent
  * The page a request path names, whichever store it is in: `/shops/{slug}/checkout` is
  * `/checkout`, and the store's own page stays `/shops/{slug}`. The rules that go by the
  * first segment (encrypted history, `noindex`, no stored tokens) read this, so a store's
- * checkout is as private as the marketplace's.
+ * checkout is as private as the marketplace's. An empty slug, which the router takes too, is
+ * no different, so a redirect to this page never leads back to itself.
  */
 export function pageOfPath(path: string): string {
-  const [, root, slug, ...rest] = path.split('/')
-  return `/${root}` === STORE_ROOT && slug && rest.length > 0 && rest[0] !== ''
+  const [, root, , ...rest] = path.split('/')
+  return `/${root}` === STORE_ROOT && rest.length > 0 && rest[0] !== ''
     ? `/${rest.join('/')}`
     : path
 }
