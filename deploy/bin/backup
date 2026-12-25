@@ -1,0 +1,45 @@
+#!/bin/bash
+# /opt/dripnepal/bin/backup: the nightly dump on the host (docs/11 §11.2). Host cron, in UTC, which
+# is 04:30 in Nepal:
+#   45 22 * * * root /opt/dripnepal/bin/backup 2>&1 | logger -t dripnepal-backup
+set -euo pipefail
+
+ENV_FILE=${BACKUP_ENV_FILE:-/etc/dripnepal/backup.env}
+CA_FILE=${BACKUP_CA_FILE:-/etc/dripnepal/db-ca.pem}
+LOCK=${DEPLOY_LOCK:-/run/dripnepal-deploy.lock}
+# Under a folder that only root can write to, so nobody can put a link in its place.
+WORK=${BACKUP_WORK_DIR:-/var/lib/dripnepal/backup}
+NAME=dripnepal-backup
+
+fail() {
+  echo "backup FAILED: $*" >&2
+  exit 1
+}
+
+image=$(sed -n 's/^BACKUP_IMAGE_REF=//p' "$ENV_FILE")
+[[ $image == *@sha256:* ]] || fail "BACKUP_IMAGE_REF in $ENV_FILE must name an image by its digest"
+
+# A release, a hand-run statement and the dump share two database connections, so one at a time.
+exec 9> "$LOCK"
+WAIT=${DEPLOY_LOCK_WAIT:-3600}
+flock -w "$WAIT" 9 || fail "the deploy lock was held for $((WAIT / 60)) minutes"
+
+# Nothing of an earlier night, such as one that a crash of the host cut short, and nothing of this
+# one. Stopping `docker run` does not stop its container, so that is removed by name.
+clean() {
+  docker rm -f "$NAME" > /dev/null 2>&1 || true
+  rm -rf "${WORK:?}"/*
+}
+mkdir -p "$(dirname "$WORK")"
+install -d -o 10999 -g 10999 -m 0700 "$WORK" # the image's user
+trap clean EXIT
+clean
+
+# A connection that hangs would keep the lock, and every release with it.
+timeout --kill-after=60 "${BACKUP_TIME_LIMIT:-2h}" \
+  docker run --rm --name "$NAME" --network host \
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+  --env-file "$ENV_FILE" -e PGSSLMODE=verify-full -e PGSSLROOTCERT=/run/db-ca.pem \
+  -v "$CA_FILE":/run/db-ca.pem:ro -v "$WORK":/work \
+  "$image" /backup/run "$(date -u +%Y%m%dT%H%M%SZ)" ||
+  fail "the run in the container failed, or took longer than ${BACKUP_TIME_LIMIT:-2h}"

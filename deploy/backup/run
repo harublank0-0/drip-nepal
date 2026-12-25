@@ -1,0 +1,54 @@
+#!/bin/bash
+# The nightly dump (docs/11 §11.2), inside the backup image: count, dump, checksum, encrypt, upload,
+# and only then tell the monitor. A step that fails ends the run without the heartbeat, so
+# `backup_missing` fires (docs/11 §9.7).
+#
+#   /backup/run [<UTC timestamp, such as 20261224T224500Z>]
+#
+# libpq reads PGHOST, PGPORT, PGUSER (the migrator), PGPASSWORD, PGDATABASE, PGSSLMODE and
+# PGSSLROOTCERT. AGE_RECIPIENT is the public key: this host can write a backup and never read one.
+set -euo pipefail
+umask 077
+. /backup/lib.sh
+
+STAMP=${1:-$(date -u +%Y%m%dT%H%M%SZ)}
+[[ $STAMP =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || fail "the timestamp must look like 20261224T224500Z"
+need PGHOST PGUSER PGPASSWORD PGDATABASE AGE_RECIPIENT BACKUP_HEARTBEAT_URL
+storage
+
+WORK=$(mktemp -d "${BACKUP_WORK:-/work}/run.XXXXXX")
+trap 'rm -rf "$WORK"' EXIT # no plaintext stays behind, whatever happens
+cd "$WORK"
+
+# A second run with the same name would mix two backups in one folder.
+taken=$(rclone lsf "$(folder "$STAMP")" 2>/dev/null || true)
+[ -z "$taken" ] || fail "db/$STAMP exists already"
+
+say "dump $STAMP: started"
+psql --no-psqlrc --quiet --tuples-only --no-align --field-separator=$'\t' \
+  --file=/backup/manifest.sql --output=manifest.tsv
+# No job queue: its rows may hold encrypted tokens, and the release step builds it again. No rows
+# of sessions and rate_limits: a session's ID is as good as a password (docs/07 TM-30).
+pg_dump --format=custom --exclude-schema=pgboss \
+  --exclude-table-data=public.sessions --exclude-table-data=public.rate_limits \
+  --file=db.dump
+value "SELECT id FROM public.users WHERE status = 'anonymized' ORDER BY id" > anonymized_ids.txt ||
+  fail "the list of anonymised accounts could not be read"
+
+# The dump can be read back, before the night's only copy leaves this machine.
+pg_restore --list db.dump > /dev/null || fail "pg_restore cannot read the dump"
+sha256sum "${FILES[@]}" > "$SUMS"
+
+for file in "${FILES[@]}" "$SUMS"; do
+  age --encrypt --recipient "$AGE_RECIPIENT" --output "$file.age" "$file"
+  rclone copyto "$file.age" "$(folder "$STAMP")/$file.age"
+done
+# What is stored is what was sent: the four files, their sizes and their checksums.
+rclone check --one-way --include '/*.age' . "$(folder "$STAMP")" 2> check.log ||
+  { cat check.log >&2; fail "the stored files are not the ones that were sent"; }
+
+say "dump $STAMP: done, $(stat -c %s db.dump) bytes in $SECONDS s"
+# The address goes in on stdin: whoever knows it can report a backup that never was.
+printf 'url = "%s"\n' "$BACKUP_HEARTBEAT_URL" |
+  curl --config - --fail --silent --show-error --max-time 10 --retry 3 --output /dev/null ||
+  fail "the dump is stored, but the heartbeat could not be sent"
