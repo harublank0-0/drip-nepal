@@ -657,6 +657,12 @@ test.group('T-ORD-016 getShopOrder', (group) => {
         placed_at: new Date(order.placed_at).toISOString(),
         acceptance_due_at: new Date(shopOrder.acceptance_due_at).toISOString(),
         late: false,
+        est_min_days: shopOrder.est_min_days_snapshot,
+        est_max_days: shopOrder.est_max_days_snapshot,
+        deliver_by: new Date(
+          new Date(order.placed_at).getTime() +
+            Math.max(shopOrder.est_max_days_snapshot, 1) * 86_400_000
+        ).toISOString(),
         items: lines.map((line) => ({
           id: line.id,
           title: line.product_title_snapshot,

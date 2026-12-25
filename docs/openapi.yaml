@@ -5613,8 +5613,8 @@ paths:
         Pagination: cursor (06 §6.2), `limit` 1–100 (default 25), `meta` `ShopParcelListMeta`. The
         parameter list is closed, as on `listShopOrders`: anything else is 400
         `INVALID_QUERY_PARAMETER`. Each row carries `recipient_masked` and never `recipient`, for
-        every role (07 §5.2 rule 1), and no expected delivery date, since the courier gives none. The
-        page `/seller/{shopSlug}/delivery` reads the same query and transformer. No side effects.
+        every role (07 §5.2 rule 1), and `deliver_by`, the end of the estimate the customer was shown,
+        since the courier gives no date of its own. The page `/seller/{shopSlug}/delivery` reads the same query and transformer. No side effects.
         Charged to `api_user` (06 §9.1). T-ORD-120, T-SEC-033, T-SEC-001, T-API-003, T-API-016.
         Release R1·M6, built in the vendor workspace's part V4a.
       x-release: R1·M6
@@ -5856,6 +5856,9 @@ paths:
                       placed_at: '2026-10-02T06:00:01.250Z'
                       acceptance_due_at: '2026-10-04T06:00:01.250Z'
                       late: false
+                      est_min_days: 2
+                      est_max_days: 5
+                      deliver_by: '2026-10-07T06:00:01.250Z'
                       items:
                         - id: 01929a40-0000-7000-8000-0000000000a1
                           title: Organic cotton crew tee
@@ -15276,6 +15279,8 @@ components:
           cancel_requested_at,
           last_event,
           updated_at,
+          deliver_by,
+          late,
           payment,
           cash,
           recipient_masked,
@@ -15331,6 +15336,15 @@ components:
         updated_at:
           allOf: [{ $ref: '#/components/schemas/Timestamp' }]
           description: The time of `last_event`, or of the order's acceptance without one.
+        deliver_by:
+          description: |
+            The end of the delivery estimate the customer was shown, from which `late` is true (05
+            §6.1): `est_max_days`, at least 1, times 24 hours after the order was placed. `null` once
+            the parcel arrived or the shop order ended. Not a date from the courier, which gives none.
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        late: { type: boolean, description: The flag of 05 §6.1; never a state. }
         payment:
           type: object
           additionalProperties: false
@@ -15580,6 +15594,9 @@ components:
           placed_at,
           acceptance_due_at,
           late,
+          est_min_days,
+          est_max_days,
+          deliver_by,
           items,
           shipping_fee,
           total,
@@ -15598,6 +15615,22 @@ components:
         placed_at: { $ref: '#/components/schemas/Timestamp' }
         acceptance_due_at: { $ref: '#/components/schemas/Timestamp' }
         late: { type: boolean, description: The flag of 05 §6.1; never a state. }
+        est_min_days:
+          type: integer
+          minimum: 0
+          description: The delivery estimate shown at checkout, kept with the order (01 REG-08).
+        est_max_days:
+          type: integer
+          minimum: 0
+          description: The delivery estimate shown at checkout, kept with the order (01 REG-08).
+        deliver_by:
+          description: |
+            The end of the delivery estimate the customer was shown, from which `late` is true (05
+            §6.1): `est_max_days`, at least 1, times 24 hours after the order was placed. `null` once
+            the parcel arrived or the shop order ended. Not a date from the courier, which gives none.
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
         items:
           type: array
           minItems: 1
@@ -18675,3 +18708,5 @@ components:
 # 126. The sales file (2026-12-24, workspace part V6a; 06 note 153): `exportShopSales` (proposed) is new.
 #     It answers `text/csv`, as `exportShopCash` does.
 # 127. The cash file (2026-12-24, workspace part V6b; 06 note 154): `exportShopCash` (proposed) is new.
+# 128. The delivery estimate for the shop (2026-12-25; 06 note 156): `SellerShopOrder` gains
+#     `est_min_days`, `est_max_days` and `deliver_by`, and `ShopParcel` `deliver_by` and `late`.

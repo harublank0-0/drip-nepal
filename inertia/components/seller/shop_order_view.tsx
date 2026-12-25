@@ -112,6 +112,10 @@ export type SellerShopOrder = {
   placed_at: string
   acceptance_due_at: string
   late: boolean
+  // The estimate the customer was shown; `deliver_by` is its end, null once that no longer matters.
+  est_min_days: number
+  est_max_days: number
+  deliver_by: string | null
   items: {
     id: string
     title: string
@@ -168,6 +172,15 @@ export type SellerShopOrder = {
     }
   } | null
   recipient_masked: RecipientMasked
+}
+
+// As the customer read it at checkout (`estimateLabel`), and when it runs out.
+function deliveryEstimate(min: number, max: number, by: string) {
+  const time = formatDateTime(by)
+  if (min === max) return t('seller.order.estimate_exact', { days: max, time })
+  return min === 0
+    ? t('seller.order.estimate_within', { days: max, time })
+    : t('seller.order.estimate', { min, max, time })
 }
 
 const ENDED: ReadonlySet<string> = new Set(['cancelled', 'rejected'])
@@ -672,6 +685,11 @@ export function ShopOrderView({
                 </span>
               )}
             </p>
+            {order.deliver_by !== null && (
+              <p className="text-sm">
+                {deliveryEstimate(order.est_min_days, order.est_max_days, order.deliver_by)}
+              </p>
+            )}
             <p className="text-sm">
               {confirmedByPhone && order.verification.verified_at
                 ? t('seller.order.verification_phone', {

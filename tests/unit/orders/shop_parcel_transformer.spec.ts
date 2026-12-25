@@ -20,6 +20,12 @@ const parcel = (overrides: Partial<ShopParcel> = {}): ShopParcel => ({
   cancelRequestedAt: null,
   lastEvent: { event: 'shipped', actorType: 'shop_member' },
   updatedAt: new Date('2026-12-24T06:00:00.000Z'),
+  lateCheck: {
+    status: 'accepted',
+    shipmentStatus: 'shipped',
+    enteredAwaitingAcceptanceAt: new Date('2026-12-23T06:00:00.000Z'),
+    estMaxDays: 3,
+  },
   payment: { method: 'cod', status: 'awaiting_collection', amountMinor: 110000 },
   recipient: { recipientNameEnc: null, district: 'Kathmandu', recipientPhoneLast4: '4567' },
   ...overrides,
@@ -47,5 +53,17 @@ test.group('T-ORD-120 a row of the delivery queue', () => {
       ['shop', 'courier', 'dripnepal']
     )
     assert.isNull(shopParcelJson(parcel({ lastEvent: null })).last_event)
+  })
+
+  test('T-ORD-120 the estimate ends three days after the order was placed, and is late from then', ({
+    assert,
+  }) => {
+    const said = (now: string) => {
+      const { deliver_by: by, late } = shopParcelJson(parcel(), {}, new Date(now))
+      return [by, late]
+    }
+    const by = '2026-12-26T06:00:00.000Z'
+    assert.deepEqual(said('2026-12-26T05:59:59.999Z'), [by, false])
+    assert.deepEqual(said(by), [by, true])
   })
 })
