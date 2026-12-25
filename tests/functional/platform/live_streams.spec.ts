@@ -88,7 +88,7 @@ const UNSUBSCRIBE = '/__transmit/unsubscribe'
 
 // What a test has made and must put back, kept at module level because the hook and the test share it.
 let used: Guest[] = []
-let opened: { uid: string; controller: AbortController }[] = []
+let opened: { uid: string; controller: AbortController; response?: Response }[] = []
 let undo: (() => void | Promise<void>)[] = []
 
 async function prepare() {
@@ -118,7 +118,9 @@ function track(client: Guest) {
 
 /*
  * An `events` request from `client` for `uid`, with the answer. A stream that opens is closed when
- * the test is over, or by `close()` before.
+ * the test is over, or by `close()` before. `opened` holds the answer until then: Node's `fetch`
+ * closes the connection of a response that is garbage-collected unread, so a stream whose answer the
+ * test drops could close at any moment, and give its place under a cap back.
  */
 async function open(
   client: Guest,
@@ -126,12 +128,14 @@ async function open(
   headers: Record<string, string> = {}
 ) {
   const controller = new AbortController()
-  opened.push({ uid, controller })
+  const entry: (typeof opened)[number] = { uid, controller }
+  opened.push(entry)
   track(client)
   const response = await client.browser.request(`${EVENTS}?uid=${uid}`, {
     headers: { 'X-Forwarded-For': client.ip, 'Accept': 'text/event-stream', ...headers },
     signal: controller.signal,
   })
+  entry.response = response
   return { response, uid, close: () => controller.abort() }
 }
 
