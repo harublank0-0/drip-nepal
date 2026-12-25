@@ -9,6 +9,7 @@ import {
   defaultOrderSort,
   hasOrderFilters,
   onOrderTab,
+  orderSearchTerm,
   orderSorts,
   ORDER_TABS,
   orderTabOf,
@@ -39,6 +40,10 @@ const ALL: ShopOrderTableState = {
   from: null,
   to: null,
   late: null,
+  parcel: null,
+  cod_missing: false,
+  sold: false,
+  channel: null,
   q: null,
   sort: 'created_desc',
   limit: 25,
@@ -63,11 +68,15 @@ test.group('T-UI-006 the address is the state of the orders table', () => {
         from: '2026-12-01',
         to: '2026-12-24',
         late: false,
+        parcel: 'to_pack',
+        cod_missing: true,
+        sold: true,
+        channel: 'storefront',
         q: 'DN-7Q',
         sort: 'total_asc',
         limit: 50,
       }),
-      '/orders?status=accepted&q=DN-7Q&late=false&from=2026-12-01&to=2026-12-24&sort=total_asc&limit=50'
+      '/orders?status=accepted&q=DN-7Q&late=false&parcel=to_pack&cod_missing=true&sold=true&channel=storefront&from=2026-12-01&to=2026-12-24&sort=total_asc&limit=50'
     )
     assert.equal(address({ ...ALL, q: 'a&b=c' }), '/orders?q=a%26b%3Dc')
   })
@@ -84,11 +93,15 @@ test.group('T-UI-006 the address is the state of the orders table', () => {
   })
 
   test('T-UI-006 clearing the filters keeps the tab, the sort and the page size', ({ assert }) => {
-    const state = {
+    const state: ShopOrderTableState = {
       status: 'accepted',
       from: '2026-12-01',
       to: '2026-12-02',
       late: true,
+      parcel: 'delivery_failed',
+      cod_missing: true,
+      sold: true,
+      channel: 'unknown',
       q: 'DN-7Q',
       sort: 'total_asc',
       limit: 100,
@@ -101,6 +114,10 @@ test.group('T-UI-006 the address is the state of the orders table', () => {
       { from: '2026-12-01' },
       { to: '2026-12-01' },
       { late: false },
+      { parcel: 'to_pack' as const },
+      { cod_missing: true },
+      { sold: true },
+      { channel: 'marketplace' as const },
       { q: 'DN' },
     ]) {
       assert.isTrue(hasOrderFilters({ ...ALL, ...one }), JSON.stringify(one))
@@ -151,6 +168,52 @@ test.group('T-UI-006 the address is the state of the orders table', () => {
     // Two cells copied from a sheet: the API refuses the tab between them.
     assert.equal(searchTermOf('DN-7Q4K\t2MX\u0000 '), 'DN-7Q4K 2MX')
     assert.isNull(searchTermOf('\t'))
+  })
+
+  test('T-UI-006 a customer’s phone number is searched by its last four digits alone', ({
+    assert,
+  }) => {
+    for (const typed of [
+      '9849917947',
+      '+977 984-991-7947',
+      '09849917947',
+      '977 9849917947',
+      '(984) 991-7947',
+      '984.991.7947',
+      '+977 (984) 9917947',
+      'Ph: 9849917947',
+      'Sita 9849917947, Thamel',
+      'Ward 5 9849917947',
+      'DN-7Q4K2 9849917947',
+      '9849917947 / 9812345678',
+      '९८४९९१७९४७',
+    ]) {
+      assert.equal(orderSearchTerm(typed, false), '7947', typed)
+      assert.equal(orderSearchTerm(typed, true), '7947', typed)
+    }
+    // On the way to one: held back until Enter, for it may be a tracking number.
+    // Or it is a digit too long for one.
+    for (const typed of [
+      '98499',
+      '984991794',
+      '+977 98499',
+      '0984991',
+      '98499179470',
+      'Ward 5 984991',
+    ]) {
+      assert.isUndefined(orderSearchTerm(typed, false), typed)
+      assert.equal(orderSearchTerm(typed, true), typed)
+    }
+    // Everything else as in any box.
+    assert.equal(orderSearchTerm(' 7947', false), '7947')
+    assert.equal(orderSearchTerm('9849', false), '9849')
+    assert.equal(orderSearchTerm('12345678', false), '12345678')
+    assert.equal(orderSearchTerm('DN-7Q4K', false), 'DN-7Q4K')
+    assert.equal(orderSearchTerm('NCM-88412', false), 'NCM-88412')
+    assert.equal(orderSearchTerm('014123456', false), '014123456')
+    assert.isNull(orderSearchTerm(' ', false))
+    assert.isUndefined(orderSearchTerm('9', true))
+    assert.include(read('pages/seller/orders.tsx'), 'termOf={orderSearchTerm}')
   })
 })
 
@@ -292,6 +355,12 @@ test.group('T-UI-006 what the search box shows', () => {
     const more = boxDropped(boxTyped(sentFor('DN-7'), 'DN-7Q'), 'DN-7')
     assert.equal(more.typed, 'DN-7Q')
     assert.equal(boxShows(boxSent(more, 'DN-7Q'), 'DN-7Q').typed, 'DN-7Q')
+    // The box's own rule tells whether more was typed.
+    const phone = boxSent(boxTyped(searchBox(null), '9849917947'), '7947')
+    assert.deepEqual(
+      boxDropped(phone, '7947', (typed) => orderSearchTerm(typed, true)),
+      searchBox(null)
+    )
     // A newer search is not undone by the older one.
     const newer = boxSent(boxTyped(sentFor('DN-7'), 'DN-7Q'), 'DN-7Q')
     assert.strictEqual(boxDropped(newer, 'DN-7'), newer)
@@ -300,7 +369,10 @@ test.group('T-UI-006 what the search box shows', () => {
   test('T-UI-006 the box and the visits use these rules', ({ assert }) => {
     const box = read('components/seller/data_table/table_search.tsx')
     assert.include(box, 'const shown = boxShows(box, term) if (shown !== box) setBox(shown)')
-    assert.include(box, 'onSearch(next, () => setBox((now) => boxDropped(now, next)))')
+    assert.include(
+      box,
+      'onSearch(next, () => setBox((now) => boxDropped(now, next, (typed) => termOf(typed, true))))'
+    )
     const visitsHook = read('hooks/use_table_visits.ts')
     assert.include(visitsHook, "onCancel: () => { how = 'cancelled' }")
     assert.include(visitsHook, 'onFinish: () => ended(how)')
@@ -336,6 +408,17 @@ test.group('T-UI-095 the date filter', () => {
       from: 'incomplete',
       to: null,
     })
+  })
+
+  test('T-UI-095 a period needs both its days, none to come, and has a longest', ({ assert }) => {
+    const limits = { last: '2026-12-24', maxDays: 92 }
+    const said = (from: string, to: string) => dayRangeProblems({ from, to }, whole, limits)
+    assert.deepEqual(said('2026-09-24', '2026-12-24'), { from: null, to: null })
+    assert.deepEqual(said('2026-09-23', '2026-12-24'), { from: 'too_long', to: null })
+    assert.deepEqual(said('', '2026-12-24'), { from: 'missing', to: null })
+    assert.deepEqual(said('2026-12-24', ''), { from: null, to: 'missing' })
+    assert.deepEqual(said('2026-12-24', '2026-12-25'), { from: null, to: 'not_yet' })
+    assert.deepEqual(said('2026-12-24', '2026-12-23'), { from: null, to: 'before_from' })
   })
 
   test('T-UI-095 a day is written as the times are, whatever the zone', ({ assert }) => {
@@ -444,7 +527,7 @@ test.group('T-UI-095 the shared data table, from its source', () => {
 
   test('T-UI-095 the row actions stay in view while a narrow table scrolls', ({ assert }) => {
     const table = read('components/seller/data_table/data_table.tsx')
-    assert.match(table, /const pinnedCell =\s+'@2xl\/table:sticky @2xl\/table:end-0 bg-background /)
+    assert.match(table, /const pinnedCell =\s+'@2xl\/table:sticky @2xl\/table:end-0 bg-card /)
     assert.include(table, 'meta?.pinned && pinnedCell')
     for (const columns of ['shop_orders_table', 'products_table', 'inventory_table']) {
       assert.match(

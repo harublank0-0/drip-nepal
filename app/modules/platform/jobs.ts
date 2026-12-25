@@ -183,6 +183,15 @@ export const JOB_QUEUES = {
   // sweeper (5 minutes), which the later tries outlast.
   'orders.request_courier_cancellation': { ...QUEUE_DEFAULTS, retryLimit: 5, retryDelay: 60 },
   'orders.process_courier_event': { ...QUEUE_DEFAULTS, retryLimit: 5, retryDelay: 60 },
+  // Vendor workspace part V4b: 5 retries, a minute apart and doubling, about half an hour of the
+  // hour a comment may wait; `stately`, keyed by the parcel, so two runs never post at once.
+  'orders.sync_courier_comments': {
+    ...QUEUE_DEFAULTS,
+    retryLimit: 5,
+    retryDelay: 60,
+    policy: 'stately',
+  },
+  'orders.poll_courier_comments': { ...QUEUE_DEFAULTS, retryLimit: 1 },
   'orders.poll_courier_statuses': { ...QUEUE_DEFAULTS, retryLimit: 1 },
   'orders.sweep_courier_bookings': { ...QUEUE_DEFAULTS, retryLimit: 1 },
   'orders.sweep_courier_events': { ...QUEUE_DEFAULTS, retryLimit: 1 },
@@ -232,6 +241,9 @@ export const DEAD_LETTER_RULES = {
   'orders.book_courier_shipment': 'discard',
   'orders.request_courier_cancellation': 'redrive',
   'orders.process_courier_event': 'redrive',
+  // The poll sends a comment's job again while it may still be posted.
+  'orders.sync_courier_comments': 'discard',
+  'orders.poll_courier_comments': 'discard',
   'orders.poll_courier_statuses': 'discard',
   'orders.sweep_courier_bookings': 'discard',
   'orders.sweep_courier_events': 'discard',

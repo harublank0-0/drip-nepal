@@ -5,7 +5,7 @@ import { Link } from '@adonisjs/inertia/react'
 import type { Route } from '@tuyau/core/types'
 import type { Problem } from '@shared/api/problem'
 import { VARIANT_LIMITS } from '@shared/constants/limits'
-import { formatNPR, parseRupeesToMinor } from '@shared/format/money'
+import { formatWorkspaceNPR, parseRupeesToMinor } from '@shared/format/money'
 import {
   LIVE_PRODUCT_STATUSES,
   type AttributeOption,
@@ -117,7 +117,7 @@ const rowMessage = (problem: RowProblem | null) =>
   problem
     ? t(ROW_MESSAGES[problem], {
         max: VARIANT_LIMITS.sku.max,
-        max_price: formatNPR(VARIANT_LIMITS.priceMinor.max),
+        max_price: formatWorkspaceNPR(VARIANT_LIMITS.priceMinor.max),
         min_weight: VARIANT_LIMITS.weightGrams.min,
         max_weight: VARIANT_LIMITS.weightGrams.max,
       })
@@ -615,7 +615,7 @@ export function ProductVariantsForm({
               {rows.map((row, index) => (
                 <li
                   key={row.key}
-                  className="grid gap-3 rounded-md border p-3 lg:items-start lg:grid-cols-[minmax(7rem,1fr)_minmax(8rem,1.3fr)_minmax(6.5rem,1fr)_minmax(6.5rem,1fr)_minmax(4.5rem,0.6fr)_3.5rem]"
+                  className="bg-card grid gap-3 rounded-md border p-3 lg:items-start lg:grid-cols-[minmax(7rem,1fr)_minmax(8rem,1.3fr)_minmax(6.5rem,1fr)_minmax(6.5rem,1fr)_minmax(4.5rem,0.6fr)_3.5rem]"
                 >
                   <div className="space-y-1">
                     <p id={rowId(index, 'label')} className="font-medium break-words">

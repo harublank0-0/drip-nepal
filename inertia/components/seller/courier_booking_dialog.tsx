@@ -3,7 +3,7 @@ import { useForm, useStore } from '@tanstack/react-form'
 import { router } from '@inertiajs/react'
 import type { Route } from '@tuyau/core/types'
 import type { Problem } from '@shared/api/problem'
-import { formatNPR } from '@shared/format/money'
+import { formatWorkspaceNPR } from '@shared/format/money'
 import { client } from '~/client'
 import { apiCall } from '~/lib/api'
 import { useApiMutation } from '~/hooks/use_api_mutation'
@@ -340,7 +340,7 @@ export function CourierBookingDialog({
         <DialogHeader>
           <DialogTitle>{t('seller.order.booking.title', { number })}</DialogTitle>
           <DialogDescription>
-            {t('seller.order.booking.cod', { amount: formatNPR(codAmountMinor) })}
+            {t('seller.order.booking.cod', { amount: formatWorkspaceNPR(codAmountMinor) })}
           </DialogDescription>
         </DialogHeader>
         {reading && (

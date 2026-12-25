@@ -9,6 +9,7 @@ import { urlFor } from '~/client'
 import { useHeldAdjustment } from '~/hooks/use_held_adjustment'
 import { useTableVisits } from '~/hooks/use_table_visits'
 import { t } from '~/lib/i18n'
+import { BackToList } from '~/components/seller/data_table/back_to_list'
 import { focusPageHeading } from '~/lib/page_heading'
 import { can } from '~/lib/permissions'
 import { Button } from '~/components/ui/button'
@@ -130,13 +131,9 @@ export default function SellerStockHistory({
       />
       <div className="@container/table max-w-5xl space-y-6">
         <div className="space-y-4">
-          <Link
-            route="seller.inventory"
-            routeParams={{ shopSlug: current.slug }}
-            className="text-link underline text-sm underline-offset-4"
-          >
+          <BackToList path={urlFor('seller.inventory', { shopSlug: current.slug })}>
             {t('seller.stock.back')}
-          </Link>
+          </BackToList>
           <header className="space-y-2">
             <h1
               tabIndex={-1}
@@ -148,7 +145,7 @@ export default function SellerStockHistory({
               <Link
                 route="seller.products.edit"
                 routeParams={{ shopSlug: current.slug, productId: variant.product.product_id }}
-                className="text-link underline break-words underline-offset-4"
+                className="text-link underline break-words underline-offset-4 relative after:absolute after:inset-x-0 after:-inset-y-3.5 md:after:-inset-y-1"
               >
                 {variant.product.title}
               </Link>
@@ -161,7 +158,7 @@ export default function SellerStockHistory({
               )}
             </p>
           </header>
-          <dl className="grid max-w-md grid-cols-3 gap-3 rounded-md border p-4 text-sm">
+          <dl className="bg-card grid max-w-md grid-cols-3 gap-3 rounded-md border p-4 text-sm">
             <div>
               <dt className="text-muted-foreground">{t('seller.stock.column.on_hand')}</dt>
               <dd className="text-lg tabular-nums">{variant.on_hand}</dd>

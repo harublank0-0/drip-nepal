@@ -5,10 +5,11 @@ import { MessageBuilder } from '@adonisjs/core/helpers'
 import User from '#models/user'
 import { middleware } from '#start/kernel'
 import { startSession } from '#controllers/support/session'
-import { resolveSellerContext } from '#modules/shops/queries'
+import { resolveSellerContext, sellerContextById } from '#modules/shops/queries'
 import { UserFactory } from '#database/factories/user_factory'
 import { shopValues } from '#tests/support/schema_rows'
 import { testBrowser, type Browser } from '#tests/support/browser'
+import { createOwnerShop, setShopStatus, setStorefront } from '#tests/support/shops'
 
 /*
  * The seller membership guard of M0 (docs/09 §12.4, docs/06 §4.4 steps 1,
@@ -174,6 +175,22 @@ test.group('T-SHOP-001 resolveSellerContext', () => {
     assert.deepInclude(found, { id: shop.id, slug: shop.slug, actor: 'owner', viaRedirect: true })
     const variant = await resolveSellerContext(oldSlug.toUpperCase(), shop.ownerId)
     assert.deepInclude(variant, { id: shop.id, viaRedirect: true })
+  })
+
+  test('T-SHOP-001 storeOpen is true only for an active shop whose store is published [AC-FR-SHOP-016-1]', async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop({}, { storefront: 'draft' })
+    const open = async () => {
+      const bySlug = await resolveSellerContext(shop.slug, shop.ownerId)
+      const byId = await sellerContextById(shop.shopId, shop.ownerId)
+      return [bySlug?.storeOpen, byId?.storeOpen]
+    }
+    assert.deepEqual(await open(), [false, false], 'a draft')
+    await setStorefront(shop.shopId, { published: true, listed: false })
+    assert.deepEqual(await open(), [true, true])
+    await setShopStatus(shop.shopId, 'suspended', 'fulfill_existing')
+    assert.deepEqual(await open(), [false, false], 'suspended')
   })
 
   test('an active member gets their role', async ({ assert }) => {

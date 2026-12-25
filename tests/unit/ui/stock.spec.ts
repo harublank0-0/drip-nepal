@@ -60,6 +60,9 @@ test.group('T-UI-045 stock dialog rules', () => {
   }) => {
     assert.equal(quantityProblem('', 1), 'required')
     assert.equal(quantityProblem('  ', 0), 'required')
+    // A field with a limit of its own, such as when stock runs low.
+    assert.isNull(quantityProblem('1000', 0, 1000))
+    assert.equal(quantityProblem('1001', 0, 1000), 'too_large')
     assert.equal(quantityProblem('2.5', 1), 'invalid')
     assert.equal(quantityProblem('-3', 1), 'invalid')
     assert.equal(quantityProblem('1e3', 1), 'invalid')

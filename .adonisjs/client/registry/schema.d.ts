@@ -907,6 +907,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/inventory/inventory_items_controller').default['index']>>>
     }
   }
+  'setLowStockThreshold': {
+    methods: ["PUT"]
+    pattern: '/api/v1/seller/shops/:shopSlug/inventory/low-stock-threshold'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/inventory/set_low_stock_threshold').setLowStockThresholdValidator)>>
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/inventory/set_low_stock_threshold').setLowStockThresholdValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/inventory/inventory_items_controller').default['replaceThreshold']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/inventory/inventory_items_controller').default['replaceThreshold']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'adjustInventory': {
     methods: ["POST"]
     pattern: '/api/v1/seller/shops/:shopSlug/inventory/:variantId/adjustments'
@@ -979,6 +991,42 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['listShopOrders']>>>
     }
   }
+  'listShopParcels': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/seller/shops/:shopSlug/parcels'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['listShopParcels']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['listShopParcels']>>>
+    }
+  }
+  'exportShopSales': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/seller/shops/:shopSlug/reports/sales.csv'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_reports_controller').default['exportShopSales']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_reports_controller').default['exportShopSales']>>>
+    }
+  }
+  'exportShopCash': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/seller/shops/:shopSlug/reports/cash.csv'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_reports_controller').default['exportShopCash']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_reports_controller').default['exportShopCash']>>>
+    }
+  }
   'getShopOrder': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber'
@@ -1025,6 +1073,30 @@ export interface Registry {
       query: {}
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['recordPhoneConfirmation']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['recordPhoneConfirmation']>>>
+    }
+  }
+  'listShopOrderComments': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; shopOrderNumber: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['listShopOrderComments']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['listShopOrderComments']>>>
+    }
+  }
+  'addShopOrderComment': {
+    methods: ["POST"]
+    pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/seller/orders').addShopOrderCommentValidator)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { shopSlug: ParamValue; shopOrderNumber: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/seller/orders').addShopOrderCommentValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['addShopOrderComment']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/api/v1/seller/orders/shop_orders_controller').default['addShopOrderComment']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'recordFulfillmentEvent': {
@@ -2465,6 +2537,42 @@ export interface Registry {
       query: {}
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/seller/orders/orders_controller').default['show']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/seller/orders/orders_controller').default['show']>>>
+    }
+  }
+  'seller.delivery': {
+    methods: ["GET","HEAD"]
+    pattern: '/seller/:shopSlug/delivery'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/seller/orders/delivery_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/seller/orders/delivery_controller').default['index']>>>
+    }
+  }
+  'seller.reports': {
+    methods: ["GET","HEAD"]
+    pattern: '/seller/:shopSlug/reports'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/seller/orders/reports_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/seller/orders/reports_controller').default['index']>>>
+    }
+  }
+  'seller.finance': {
+    methods: ["GET","HEAD"]
+    pattern: '/seller/:shopSlug/finance'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/seller/orders/finance_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/seller/orders/finance_controller').default['index']>>>
     }
   }
   'seller.messages': {

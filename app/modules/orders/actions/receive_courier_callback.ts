@@ -8,6 +8,7 @@ import {
   parseCourierCallback,
 } from '#modules/logistics/actions/courier_calls'
 import { eventKeys, recordCourierEvents } from '#modules/logistics/actions/courier_events'
+import { sendCommentSync } from '#modules/orders/internal/order_comments'
 import { sendJob } from '#modules/platform/jobs'
 import { withTx } from '#modules/platform/tx'
 
@@ -22,9 +23,11 @@ import { withTx } from '#modules/platform/tx'
  *    one `logistics.callback_rejected` line that never holds the token, the
  *    query string or the body (only its SHA-256);
  * 2. lets the caller charge the per-account `courier_callback` limiter;
- * 3. parses the body with the courier's adapter: a test event, a comment, an
- *    unreadable body, a parcel that matches no shipment of the account, or a
- *    `disabled` account is answered 200 and stores nothing;
+ * 3. parses the body with the courier's adapter: a test event, an unreadable
+ *    body, a parcel that matches no shipment of the account, or a `disabled`
+ *    account is answered 200 and stores nothing. A comment stores nothing here
+ *    either, since the body is not signed: it sends the job that reads the
+ *    parcel's comments (`orders.sync_courier_comments`), one at a time for a parcel;
  * 4. in one transaction stores one row per parcel `ON CONFLICT DO NOTHING`
  *    and sends the status job for each new row; a duplicate sends nothing.
  *
@@ -90,6 +93,20 @@ export async function storeCourierCallback(command: {
   if (!parsed || parsed.kind === 'invalid') {
     rejected(command.providerCode, command.accountId, 'unreadable', bodySha.toString('hex'))
     return { stored: 0, duplicates: 0, ignored: 'unreadable' }
+  }
+  if (parsed.kind === 'comment') {
+    const shipment = await db
+      .from('shipments')
+      .where('logistics_account_id', command.accountId)
+      .where('external_shipment_id', parsed.externalShipmentId)
+      .select('id', 'shop_id')
+      .first()
+    if (!shipment) {
+      rejected(command.providerCode, command.accountId, 'unmatched', bodySha.toString('hex'))
+      return { stored: 0, duplicates: 0, ignored: 'unmatched' }
+    }
+    await withTx((trx) => sendCommentSync(trx, shipment.id, shipment.shop_id, command.requestId))
+    return { stored: 0, duplicates: 0, ignored: 'comment' }
   }
   if (parsed.kind !== 'events') return { stored: 0, duplicates: 0, ignored: parsed.kind }
 

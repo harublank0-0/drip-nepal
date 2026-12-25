@@ -85,13 +85,22 @@ async function versionOfBuild() {
   return inertiaVersion
 }
 
-// A client-side navigation to `path`: the page as Inertia's JSON answer.
-export async function visit(client: Guest, path: string) {
+// A client-side navigation to `path`: the page as Inertia's JSON answer. With `partial`, the
+// reload of the props `only` of a page that shows that component.
+export async function visit(
+  client: Guest,
+  path: string,
+  partial?: { component: string; only: string[] }
+) {
   const response = await client.browser.request(path, {
     headers: {
       'X-Inertia': 'true',
       'X-Inertia-Version': await versionOfBuild(),
       'X-Forwarded-For': client.ip,
+      ...(partial && {
+        'X-Inertia-Partial-Component': partial.component,
+        'X-Inertia-Partial-Data': partial.only.join(),
+      }),
     },
   })
   return {

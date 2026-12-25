@@ -285,3 +285,36 @@ export function shownShipmentStatus(
   const unshipped = shipmentStatus === 'pending' || shipmentStatus === 'packed'
   return ended && unshipped ? null : shipmentStatus
 }
+
+/*
+ * The one main action of the order page (docs/08 §2.5 orders row; 01 FR-SHOP-017; T-UI-105): what
+ * brings the order forward, of all that the page offers now. Null when nothing does: the parcel is
+ * on its way with the courier, or what is offered goes back (a rejection, a cancelled booking) or
+ * only corrects.
+ *
+ * A guest order is confirmed by phone right after it is accepted, because nothing ships before it.
+ * A parcel the shop sends itself is packed, then shipped. Cash is the main thing once the parcel
+ * was delivered; recorded earlier, it is one of the others.
+ */
+const FORWARD = [
+  'accept',
+  'confirm_phone',
+  'book_courier',
+  'pack',
+  'ship',
+  'deliver',
+  'reattempt',
+  'send_back',
+  'confirm_returned',
+] as const
+
+export type MainOrderAction = (typeof FORWARD)[number] | 'record_cash'
+
+export function mainOrderAction(
+  offered: readonly (ShopOrderAction | CourierAction | FulfillmentAction)[],
+  cash: { outcomes: readonly CodOutcome[]; delivered: boolean }
+): MainOrderAction | null {
+  const step = FORWARD.find((action) => offered.includes(action))
+  if (step) return step
+  return cash.delivered && cash.outcomes.length > 0 ? 'record_cash' : null
+}

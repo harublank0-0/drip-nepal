@@ -83,6 +83,7 @@ export const controllers = {
         },
         orders: {
           ShopOrders: () => import('#controllers/api/v1/seller/orders/shop_orders_controller'),
+          ShopReports: () => import('#controllers/api/v1/seller/orders/shop_reports_controller'),
         },
         shops: {
           Shipping: () => import('#controllers/api/v1/seller/shops/shipping_controller'),
@@ -115,7 +116,10 @@ export const controllers = {
       Messages: () => import('#controllers/seller/messaging/messages_controller'),
     },
     orders: {
+      Delivery: () => import('#controllers/seller/orders/delivery_controller'),
+      Finance: () => import('#controllers/seller/orders/finance_controller'),
       Orders: () => import('#controllers/seller/orders/orders_controller'),
+      Reports: () => import('#controllers/seller/orders/reports_controller'),
     },
     shops: {
       Shop: () => import('#controllers/seller/shops/shop_controller'),

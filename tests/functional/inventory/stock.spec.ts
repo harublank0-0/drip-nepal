@@ -52,7 +52,7 @@ import { addMember, setShopStatus } from '#tests/support/shops'
  *   `reserved`, `available` and the latest movement (02 J-11 step 1); archived
  *   products only with `status=archived`; `q` on a title prefix in any
  *   case or a SKU prefix; cursor pages, and a cursor made for other filters
- *   is 400; `low_stock` (R2) and unknown parameters are 400.
+ *   is 400; unknown parameters are 400.
  * - T-SEC-001: another shop's variant, an unknown one or a non-UUID is 404
  *   and writes nothing; another shop's products are not listed.
  * - T-SEC-003: `shop_id`, `on_hand` or any other member is `unknown_field`.
@@ -713,7 +713,7 @@ test.group('T-INV-009 listInventory', (group) => {
     assert.equal(foreign.status, 400, 'a cursor made for other filters')
     assert.equal(foreign.body.code, 'INVALID_QUERY_PARAMETER')
 
-    for (const query of ['?low_stock=true', '?shop_id=x', '?q=', '?status=sold']) {
+    for (const query of ['?warehouse=1', '?shop_id=x', '?q=', '?status=sold']) {
       const refused = await list(w, query)
       assert.equal(refused.status, 400, query)
       assert.equal(refused.body.code, 'INVALID_QUERY_PARAMETER', query)

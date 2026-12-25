@@ -423,7 +423,7 @@ export function ProductPhotosForm({
             return (
               <li
                 key={item.assetId}
-                className="grid gap-3 rounded-md border p-3 sm:grid-cols-[6rem_1fr]"
+                className="bg-card grid gap-3 rounded-md border p-3 sm:grid-cols-[6rem_1fr]"
               >
                 <div className="space-y-1">
                   <PhotoThumb

@@ -239,7 +239,7 @@ export function PickupAddresses({
       ) : (
         <ul className="space-y-3">
           {addresses.map((address) => (
-            <li key={address.id} className="space-y-3 rounded-lg border p-4">
+            <li key={address.id} className="bg-card space-y-3 rounded-lg border p-4">
               <div className="flex flex-wrap items-center gap-2">
                 <h4 className="font-heading text-base font-semibold break-words">
                   {titleOf(address)}

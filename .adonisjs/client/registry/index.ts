@@ -456,6 +456,12 @@ const routes = {
     tokens: [{"old":"/api/v1/seller/shops/:shopSlug/inventory","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory","type":0,"val":"inventory","end":""}],
     types: placeholder as Registry['listInventory']['types'],
   },
+  'setLowStockThreshold': {
+    methods: ["PUT"],
+    pattern: '/api/v1/seller/shops/:shopSlug/inventory/low-stock-threshold',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/inventory/low-stock-threshold","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory/low-stock-threshold","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory/low-stock-threshold","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory/low-stock-threshold","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory/low-stock-threshold","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory/low-stock-threshold","type":0,"val":"inventory","end":""},{"old":"/api/v1/seller/shops/:shopSlug/inventory/low-stock-threshold","type":0,"val":"low-stock-threshold","end":""}],
+    types: placeholder as Registry['setLowStockThreshold']['types'],
+  },
   'adjustInventory': {
     methods: ["POST"],
     pattern: '/api/v1/seller/shops/:shopSlug/inventory/:variantId/adjustments',
@@ -492,6 +498,24 @@ const routes = {
     tokens: [{"old":"/api/v1/seller/shops/:shopSlug/orders","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders","type":0,"val":"orders","end":""}],
     types: placeholder as Registry['listShopOrders']['types'],
   },
+  'listShopParcels': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/seller/shops/:shopSlug/parcels',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/parcels","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/parcels","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/parcels","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/parcels","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/parcels","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/parcels","type":0,"val":"parcels","end":""}],
+    types: placeholder as Registry['listShopParcels']['types'],
+  },
+  'exportShopSales': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/seller/shops/:shopSlug/reports/sales.csv',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/reports/sales.csv","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/sales.csv","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/sales.csv","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/sales.csv","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/sales.csv","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/sales.csv","type":0,"val":"reports","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/sales.csv","type":0,"val":"sales.csv","end":""}],
+    types: placeholder as Registry['exportShopSales']['types'],
+  },
+  'exportShopCash': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/seller/shops/:shopSlug/reports/cash.csv',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/reports/cash.csv","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/cash.csv","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/cash.csv","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/cash.csv","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/cash.csv","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/cash.csv","type":0,"val":"reports","end":""},{"old":"/api/v1/seller/shops/:shopSlug/reports/cash.csv","type":0,"val":"cash.csv","end":""}],
+    types: placeholder as Registry['exportShopCash']['types'],
+  },
   'getShopOrder': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber',
@@ -515,6 +539,18 @@ const routes = {
     pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/phone-confirmation',
     tokens: [{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/phone-confirmation","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/phone-confirmation","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/phone-confirmation","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/phone-confirmation","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/phone-confirmation","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/phone-confirmation","type":0,"val":"orders","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/phone-confirmation","type":1,"val":"shopOrderNumber","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/phone-confirmation","type":0,"val":"phone-confirmation","end":""}],
     types: placeholder as Registry['recordPhoneConfirmation']['types'],
+  },
+  'listShopOrderComments': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"orders","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":1,"val":"shopOrderNumber","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"comments","end":""}],
+    types: placeholder as Registry['listShopOrderComments']['types'],
+  },
+  'addShopOrderComment': {
+    methods: ["POST"],
+    pattern: '/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments',
+    tokens: [{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"api","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"v1","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"seller","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"shops","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":1,"val":"shopSlug","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"orders","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":1,"val":"shopOrderNumber","end":""},{"old":"/api/v1/seller/shops/:shopSlug/orders/:shopOrderNumber/comments","type":0,"val":"comments","end":""}],
+    types: placeholder as Registry['addShopOrderComment']['types'],
   },
   'recordFulfillmentEvent': {
     methods: ["POST"],
@@ -1235,6 +1271,24 @@ const routes = {
     pattern: '/seller/:shopSlug/orders/:shopOrderNumber',
     tokens: [{"old":"/seller/:shopSlug/orders/:shopOrderNumber","type":0,"val":"seller","end":""},{"old":"/seller/:shopSlug/orders/:shopOrderNumber","type":1,"val":"shopSlug","end":""},{"old":"/seller/:shopSlug/orders/:shopOrderNumber","type":0,"val":"orders","end":""},{"old":"/seller/:shopSlug/orders/:shopOrderNumber","type":1,"val":"shopOrderNumber","end":""}],
     types: placeholder as Registry['seller.order']['types'],
+  },
+  'seller.delivery': {
+    methods: ["GET","HEAD"],
+    pattern: '/seller/:shopSlug/delivery',
+    tokens: [{"old":"/seller/:shopSlug/delivery","type":0,"val":"seller","end":""},{"old":"/seller/:shopSlug/delivery","type":1,"val":"shopSlug","end":""},{"old":"/seller/:shopSlug/delivery","type":0,"val":"delivery","end":""}],
+    types: placeholder as Registry['seller.delivery']['types'],
+  },
+  'seller.reports': {
+    methods: ["GET","HEAD"],
+    pattern: '/seller/:shopSlug/reports',
+    tokens: [{"old":"/seller/:shopSlug/reports","type":0,"val":"seller","end":""},{"old":"/seller/:shopSlug/reports","type":1,"val":"shopSlug","end":""},{"old":"/seller/:shopSlug/reports","type":0,"val":"reports","end":""}],
+    types: placeholder as Registry['seller.reports']['types'],
+  },
+  'seller.finance': {
+    methods: ["GET","HEAD"],
+    pattern: '/seller/:shopSlug/finance',
+    tokens: [{"old":"/seller/:shopSlug/finance","type":0,"val":"seller","end":""},{"old":"/seller/:shopSlug/finance","type":1,"val":"shopSlug","end":""},{"old":"/seller/:shopSlug/finance","type":0,"val":"finance","end":""}],
+    types: placeholder as Registry['seller.finance']['types'],
   },
   'seller.messages': {
     methods: ["GET","HEAD"],

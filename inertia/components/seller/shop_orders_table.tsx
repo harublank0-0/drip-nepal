@@ -2,7 +2,7 @@ import { Link } from '@adonisjs/inertia/react'
 import { EllipsisIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { formatDateTime } from '@shared/format/date'
-import { formatNPR } from '@shared/format/money'
+import { formatWorkspaceNPR } from '@shared/format/money'
 import { shopOrderActions, shownShipmentStatus } from '@shared/ui/shop_order_actions'
 import { t } from '~/lib/i18n'
 import { cn } from '~/lib/utils'
@@ -16,6 +16,7 @@ import {
 import { StatusBadge } from '~/components/common/status_badge'
 import { dataTableColumns, type DataTableColumns } from '~/components/seller/data_table/columns'
 import { DayAndClock } from '~/components/seller/data_table/day_and_clock'
+import { LinePhoto } from '~/components/seller/line_photo'
 import { AcceptRowButton } from '~/components/seller/shop_order_actions'
 
 /*
@@ -33,8 +34,8 @@ import { AcceptRowButton } from '~/components/seller/shop_order_actions'
  * that empties shows the empty state instead), and the dialog must still say why (08 §7.3). The
  * "..." menu holds what a role that may only look can do too.
  *
- * Each row shows what `listShopOrders` answers and nothing worked out here: the number and its
- * order's, when it was placed, its status with the "Late" chip beside it (a flag, never a state,
+ * Each row shows what `listShopOrders` answers and nothing worked out here: the number, the photo
+ * and the title of its first line, when it was placed, its status with the "Late" chip beside it (a flag, never a state,
  * 08 §7.5), the deadline while it awaits acceptance, the units, the total, the COD payment's
  * status, the shipment's status, and the masked recipient (07 §5.2 rule 1: the list never carries
  * contact details). Times are Kathmandu time (`formatDateTime`).
@@ -55,6 +56,11 @@ export type ShopOrderListItem = {
   acceptance_due_at: string
   late: boolean
   item_count: number
+  lead_item: {
+    title: string
+    variant_label: string
+    photo: { src: string; srcset: string } | null
+  }
   total: Money
   payment: { method: string; status: string }
   shipment_status: string | null
@@ -73,6 +79,16 @@ export function maskedRecipientText(masked: RecipientMasked) {
       : t('seller.orders.masked_phone', { last4: masked.phone_last4 }),
   ]
   return parts.filter((part): part is string => part !== null).join(t('seller.orders.separator'))
+}
+
+// The order's first line, by which the shop knows it at a glance, and how many more units it has.
+export function leadItemText({
+  lead_item: lead,
+  item_count: units,
+}: Pick<ShopOrderListItem, 'lead_item' | 'item_count'>) {
+  return units > 1
+    ? t('seller.orders.item_and_more', { title: lead.title, count: units - 1 })
+    : lead.title
 }
 
 export function LateChip() {
@@ -107,7 +123,7 @@ function StatusCell({ item, dueInColumn }: { item: ShopOrderListItem; dueInColum
 }
 
 // The masked recipient on two lines: the place, which wraps rather than widen the table, then the phone.
-function MaskedRecipientLines({ masked }: { masked: RecipientMasked }) {
+export function MaskedRecipientLines({ masked }: { masked: RecipientMasked }) {
   const place = maskedRecipientText({ ...masked, phone_last4: null })
   return (
     <>
@@ -131,7 +147,13 @@ function ShipmentCell({ status }: { status: string | null }) {
   return <StatusBadge entity="shipment" state={status} />
 }
 
-function OrderLink({ shopSlug, item }: { shopSlug: string; item: ShopOrderListItem }) {
+export function OrderLink({
+  shopSlug,
+  item,
+}: {
+  shopSlug: string
+  item: Pick<ShopOrderListItem, 'number' | 'order_number'>
+}) {
   return (
     <Link
       route="seller.order"
@@ -222,12 +244,15 @@ export function shopOrderColumns({
       id: 'order',
       meta: { label: t('seller.orders.column.order'), phone: true, rowHeader: true },
       cell: ({ row: { original: item } }) => (
-        <>
-          <OrderLink shopSlug={shopSlug} item={item} />
-          <p className="text-muted-foreground hidden text-xs @2xl/table:block">
-            {t('seller.orders.order_of', { number: item.order_number })}
-          </p>
-        </>
+        <div className="flex items-center gap-3">
+          <LinePhoto photo={item.lead_item.photo} className="hidden w-10 @2xl/table:block" />
+          <div className="min-w-0">
+            <OrderLink shopSlug={shopSlug} item={item} />
+            <p className="text-muted-foreground line-clamp-2 max-w-52 text-xs whitespace-normal">
+              {leadItemText(item)}
+            </p>
+          </div>
+        </div>
       ),
     }),
     column.accessor('placed_at', {
@@ -257,7 +282,7 @@ export function shopOrderColumns({
       meta: { label: t('seller.orders.column.total'), phone: true, end: true },
       cell: ({ row: { original: item } }) => (
         <>
-          {formatNPR(item.total.amount_minor)}
+          {formatWorkspaceNPR(item.total.amount_minor)}
           <span className="text-muted-foreground block text-xs">
             {t('seller.orders.item_count', { count: item.item_count })}
           </span>

@@ -145,6 +145,7 @@ export function StorePicture({
     const patch = (change: Partial<Attempt>) => {
       if (wanted()) setAttempt((now) => (now ? { ...now, ...change } : now))
     }
+    setRefused(null)
     if (file.assetId !== null) return keep(file, file.assetId, mine)
     setAttempt({ ...file, state: 'uploading', progress: 0, reason: null })
     const result = await uploadImage({
@@ -181,7 +182,8 @@ export function StorePicture({
       )
       return
     }
-    setRefused(null)
+    // What went wrong with the file before goes with it.
+    onDrop()
     forgetPreview()
     preview.current = URL.createObjectURL(file)
     void start({
@@ -201,6 +203,7 @@ export function StorePicture({
     turn.current += 1
     request.current?.abort()
     setAttempt(null)
+    setRefused(null)
     forgetPreview()
     onDrop()
     chooseButton.current?.focus()
@@ -265,12 +268,13 @@ export function StorePicture({
           {t('seller.store.picture_not_saved', { name: attempt.file.name })}
         </p>
       ) : null}
-      {attempt?.reason || refused ? (
+      {/* A file refused just now is newer than what went wrong with the one before. */}
+      {editable && (refused || attempt?.reason) ? (
         <p role="alert" className="text-destructive text-sm">
-          <ErrorMessage message={attempt?.reason ?? refused ?? ''} />
+          <ErrorMessage message={refused ?? attempt?.reason ?? ''} />
         </p>
       ) : null}
-      {children}
+      {editable ? children : null}
       {editable ? (
         <>
           <input

@@ -39,6 +39,8 @@ declare module '@adonisjs/inertia/types' {
     'errors/forbidden': ExtractProps<(typeof import('../../inertia/pages/errors/forbidden.tsx'))['default']>
     'errors/not_found': ExtractProps<(typeof import('../../inertia/pages/errors/not_found.tsx'))['default']>
     'errors/server_error': ExtractProps<(typeof import('../../inertia/pages/errors/server_error.tsx'))['default']>
+    'seller/delivery': ExtractProps<(typeof import('../../inertia/pages/seller/delivery.tsx'))['default']>
+    'seller/finance': ExtractProps<(typeof import('../../inertia/pages/seller/finance.tsx'))['default']>
     'seller/inventory': ExtractProps<(typeof import('../../inertia/pages/seller/inventory.tsx'))['default']>
     'seller/messages': ExtractProps<(typeof import('../../inertia/pages/seller/messages.tsx'))['default']>
     'seller/order': ExtractProps<(typeof import('../../inertia/pages/seller/order.tsx'))['default']>
@@ -47,6 +49,7 @@ declare module '@adonisjs/inertia/types' {
     'seller/product_edit': ExtractProps<(typeof import('../../inertia/pages/seller/product_edit.tsx'))['default']>
     'seller/product_new': ExtractProps<(typeof import('../../inertia/pages/seller/product_new.tsx'))['default']>
     'seller/products': ExtractProps<(typeof import('../../inertia/pages/seller/products.tsx'))['default']>
+    'seller/reports': ExtractProps<(typeof import('../../inertia/pages/seller/reports.tsx'))['default']>
     'seller/settings': ExtractProps<(typeof import('../../inertia/pages/seller/settings.tsx'))['default']>
     'seller/shipping': ExtractProps<(typeof import('../../inertia/pages/seller/shipping.tsx'))['default']>
     'seller/stock_history': ExtractProps<(typeof import('../../inertia/pages/seller/stock_history.tsx'))['default']>

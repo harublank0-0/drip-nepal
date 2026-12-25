@@ -126,9 +126,11 @@ test('T-UI-098: the sidebar folds to its icons, and the layout holds the choice'
 test('T-UI-098: every item has an icon of its own, hidden from screen readers, beside its name', ({
   assert,
 }) => {
+  const nav = read('components/seller/seller_nav.ts')
   const sidebar = read('components/seller/seller_sidebar.tsx')
-  const items = [...sidebar.matchAll(/route: 'seller\.[a-z_]+', icon: ([A-Z][A-Za-z]+Icon),/g)]
-  assert.lengthOf(items, [...sidebar.matchAll(/route: 'seller\./g)].length)
+  const items = [...nav.matchAll(/route: 'seller\.[a-z_]+', icon: ([A-Z][A-Za-z]+Icon),/g)]
+  assert.lengthOf(items, [...nav.matchAll(/route: 'seller\./g)].length)
+  assert.isAbove(items.length, 5)
   assert.equal(new Set(items.map((item) => item[1])).size, items.length)
   // The name stays in the link when the sidebar is folded: it is cut off, not taken away.
   assert.match(
@@ -142,7 +144,7 @@ test('T-UI-098: folded, a tooltip shows the name with its count, and does not sa
   assert,
 }) => {
   const sidebar = read('components/seller/seller_sidebar.tsx')
-  assert.include(sidebar, 'tooltip={t(item.label) + unreadWords}')
+  assert.include(sidebar, 'tooltip={t(item.label) + item.countWords}')
   // The tooltip repeats the link's name, so it is not its description as well.
   assert.include(sidebar, 'aria-describedby={undefined}')
   // Unread messages are a dot on the icon there, decoration like the badge.

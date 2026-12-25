@@ -39,9 +39,9 @@ const narrowHidden = 'hidden @2xl/table:table-cell'
 
 // Opaque, since the other columns pass under it: the header's and the hovered row's own tint, mixed.
 const pinnedHead =
-  '@2xl/table:sticky @2xl/table:end-0 bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))]'
+  '@2xl/table:sticky @2xl/table:end-0 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))]'
 const pinnedCell =
-  '@2xl/table:sticky @2xl/table:end-0 bg-background group-hover/row:bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))]'
+  '@2xl/table:sticky @2xl/table:end-0 bg-card group-hover/row:bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))]'
 
 const cellClass = (meta: TableColumnMeta | undefined) =>
   cn(
@@ -133,7 +133,7 @@ export function DataTable<Row extends RowData>({
       aria-busy={busy}
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling table region is keyboard-focusable (docs/08 §6.3)
       tabIndex={0}
-      className="focus-visible:ring-ring/50 overflow-x-auto rounded-md border outline-none focus-visible:ring-3"
+      className="bg-card focus-visible:ring-ring/50 overflow-x-auto rounded-md border outline-none focus-visible:ring-3"
     >
       {/* ui/table's Table adds its own scroll container, so the table element is written here. */}
       <table

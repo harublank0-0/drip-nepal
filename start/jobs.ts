@@ -14,6 +14,10 @@ import { sendEmail } from '#modules/notifications/jobs/send_email'
 import { sendSms } from '#modules/notifications/jobs/send_sms'
 import { bookCourierShipmentJob } from '#modules/orders/jobs/book_courier_shipment'
 import { requestCourierCancellationJob } from '#modules/orders/jobs/request_courier_cancellation'
+import {
+  pollCourierComments,
+  syncCourierCommentsJob,
+} from '#modules/orders/jobs/sync_courier_comments'
 import { processCourierEventJob } from '#modules/orders/jobs/process_courier_event'
 import {
   pollCourierStatuses,
@@ -68,6 +72,9 @@ export const JOB_HANDLERS: { [Q in QueueName]?: Handler<Q> } = {
   'orders.request_courier_cancellation': (payload, attempt) =>
     requestCourierCancellationJob(payload, attempt),
   'orders.process_courier_event': (payload, attempt) => processCourierEventJob(payload, attempt),
+  // Vendor workspace part V4b: the comments between a shop and its courier (05 §6.3).
+  'orders.sync_courier_comments': (payload, attempt) => syncCourierCommentsJob(payload, attempt),
+  'orders.poll_courier_comments': (_payload, attempt) => pollCourierComments(attempt.requestId),
   'orders.poll_courier_statuses': (_payload, attempt) => pollCourierStatuses(attempt),
   'orders.sweep_courier_bookings': (_payload, attempt) => sweepCourierBookings(attempt.requestId),
   'orders.sweep_courier_events': (_payload, attempt) => sweepCourierEvents(attempt.requestId),
@@ -87,6 +94,7 @@ export const JOB_HANDLERS: { [Q in QueueName]?: Handler<Q> } = {
 
 export const JOB_SCHEDULES: { queue: QueueName; cron: string; data: object }[] = [
   { queue: 'orders.poll_courier_statuses', cron: '*/30 * * * *', data: {} },
+  { queue: 'orders.poll_courier_comments', cron: '*/10 * * * *', data: {} },
   { queue: 'orders.sweep_courier_bookings', cron: '*/5 * * * *', data: {} },
   { queue: 'orders.sweep_courier_events', cron: '*/15 * * * *', data: {} },
   // Hourly at :05 (docs/03 §9, 05 §9.4, 11 §8.4).

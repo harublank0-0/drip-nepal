@@ -263,6 +263,7 @@ test.group('T-SHOP-024 updateStorefront', (group) => {
           status: 'active',
           suspensionMode: null,
           actor: 'owner',
+          storeOpen: false,
           viaRedirect: false,
         },
         expectedVersion: version,

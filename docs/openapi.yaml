@@ -3886,16 +3886,17 @@ paths:
         case-insensitive, 1 to 100 characters), and `updated_desc` (default), `updated_asc`,
         `title_asc` or `title_desc`; the change is the product's own, not its stock's.
         `out_of_stock=true` keeps the products with an active variant that has no unit to sell
-        (`on_hand` equal to `reserved`, or no stock row), each with all its variants. `limit`
-        and `total` count products, and `meta.status_counts` counts every status under the same
-        search and `out_of_stock`.
+        (`on_hand` equal to `reserved`, or no stock row), each with all its variants;
+        `low_stock=true` keeps those with an active variant that has at most
+        `meta.low_stock_threshold` units to sell (01 AC-FR-INV-004-1; `setLowStockThreshold`), a
+        sold-out one too, and both together are the narrower. `limit` and `total` count products,
+        and `meta.status_counts` counts every status under the same search and filter.
         Each item carries all the product's active variants (04a §8.1), in the editor's order,
         then its archived variants that still hold stock (`on_hand` or `reserved` above 0; R1-S
         part 2f-iv-b), each with its `status`: SKU, label, `on_hand`, `reserved`, `available`
         (`on_hand - reserved`), the stock row's `version` and the latest movement, or `null` for a
-        variant never changed (02 J-11 step 1). `low_stock` is R2 (FR-INV-004), so in R1 it is an
-        unknown parameter. The parameter list is closed: an unknown parameter, a value outside
-        these, a `q` out of range or a cursor made for another sort or other filters is 400
+        variant never changed (02 J-11 step 1). The parameter list is closed: an unknown
+        parameter, a value outside these, a `q` out of range or a cursor made for another sort or other filters is 400
         `INVALID_QUERY_PARAMETER`. No side effects. T-INV-009, T-INV-010, T-SEC-001, T-SEC-030,
         T-SEC-031. Release R1·M3 (R1-S part 2c); `out_of_stock`, the sorts, the page before and
         the counts since the seller's data table (2026-12-24).
@@ -3920,6 +3921,14 @@ paths:
           description: |
             Only the products with a sold-out active variant. It takes only `true`; without it the
             list shows every product.
+          schema: { type: boolean, enum: [true] }
+        - name: low_stock
+          in: query
+          required: false
+          description: |
+            Only the products with an active variant that has at most `meta.low_stock_threshold`
+            units left to sell (01 AC-FR-INV-004-1). It takes only `true`; without it the list shows
+            every product.
           schema: { type: boolean, enum: [true] }
         - name: sort
           in: query
@@ -3948,15 +3957,18 @@ paths:
                         title: Organic cotton crew tee
                         status: draft
                         updated_at: '2026-11-24T06:00:00.000Z'
+                        primary_image_keys: null
                         variants:
                           - variant_id: 01929a51-0000-7000-8000-0000000000b1
                             sku: TEE-S
                             label: 'Size: S'
                             is_default: false
                             status: active
+                            price: { amount_minor: 129900, currency: NPR }
                             on_hand: 6
                             reserved: 0
                             available: 6
+                            sold_last_30_days: 4
                             version: 3
                             last_movement:
                               kind: adjustment
@@ -3969,9 +3981,11 @@ paths:
                             label: 'Size: M'
                             is_default: false
                             status: active
+                            price: { amount_minor: 129900, currency: NPR }
                             on_hand: 0
                             reserved: 0
                             available: 0
+                            sold_last_30_days: 0
                             version: 1
                             last_movement: null
                           - variant_id: 01929a51-0000-7000-8000-0000000000b3
@@ -3979,9 +3993,11 @@ paths:
                             label: 'Size: L'
                             is_default: false
                             status: archived
+                            price: { amount_minor: 129900, currency: NPR }
                             on_hand: 2
                             reserved: 0
                             available: 2
+                            sold_last_30_days: 0
                             version: 2
                             last_movement:
                               kind: adjustment
@@ -4004,11 +4020,76 @@ paths:
                         rejected: { count: 0, is_capped: false }
                         archived: { count: 0, is_capped: false }
                         blocked: { count: 0, is_capped: false }
+                      low_stock_threshold: 2
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '500': { $ref: '#/components/responses/Internal' }
+
+  /api/v1/seller/shops/{shopSlug}/inventory/low-stock-threshold:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+    put:
+      operationId: setLowStockThreshold
+      tags: [Seller]
+      summary: Set how few units left the shop calls running low
+      description: |
+        Proposed (06 §13.8; 01 AC-FR-INV-004-1). Actor: `shop.inventory.adjust`. Status gate: that
+        of `adjustInventory` (07 §4.4), else 403 `SHOP_NOT_ACTIVE` with `shop_status` and
+        `suspension_mode`. Scope: the shop comes from `{shopSlug}` only; another shop's slug answers
+        the 404 of an unknown one (T-SEC-001).
+        Input: `units`, the whole of what it sets. `low_stock=true` of `listInventory`, its marks and
+        the count on the seller's first page follow it from the next read. With 0 only what is sold
+        out counts. It is for the shop alone: nothing a customer reads changes.
+        Order: `api_user`, the permission, the status gate, the members, the validator.
+        Concurrency: neither ⟳ nor ⚷. The number is sent whole, so the last request stands and
+        sending one again changes nothing; `shops.version` does not move.
+        Side effects, in one transaction: the shop row locked `FOR NO KEY UPDATE` (05 §4.4 level 0)
+        and the gate checked again on it; the number written with one `shop.low_stock_update` audit
+        row (proposed, 04a §15.3). The number already in force writes nothing. T-INV-011, T-SEC-001,
+        T-SEC-030, T-SEC-031. Built 2026-12-24.
+      x-proposed: true
+      x-release: R1
+      x-permission: shop.inventory.adjust
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LowStockThreshold' }
+            examples:
+              five:
+                summary: Five units left or fewer
+                value: { units: 5 }
+      responses:
+        '200':
+          description: The number now in force.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LowStockThresholdResponse' }
+        '400':
+          description: A query parameter; the operation takes none, and one `invalid` item names it.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem400' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
   /api/v1/seller/shops/{shopSlug}/inventory/{variantId}/adjustments:
     parameters:
@@ -5367,8 +5448,11 @@ paths:
         `awaiting_payment` matches nothing. Filters (06 §6.3): `status`; `from` and `to`, Kathmandu
         dates, each inclusive, as the half-open UTC range on the shop order's creation (06 §3.3), a
         `to` before `from` or a year before 2000 being refused; `late`, the flag of 05 §6.1, a
-        condition of the query, so the cursor pages through the filtered rows; `q`, the start of the
-        order's number, in any case and with or without `DN-` (never the customer's name or phone,
+        condition of the query, so the cursor pages through the filtered rows; `parcel`, what is left
+        to do with an accepted order's live shipment (06 §6.3 maps it to the statuses of 05 §6.3);
+        `cod_missing`, the accepted orders whose COD outcome is not recorded; `sold`, the orders that
+        count as a sale (01 AC-FR-SHOP-017-2); `channel`, where the order was bought; `q`, the start
+        of the order's number, in any case and with or without `DN-` (never the customer's name or phone,
         which the list hides, 07 §5.2 rule 1). Sorts: `created_desc`, newest first by `(created_at,
         id)` on `shop_orders_seller_list_idx` (with `status`) or `shop_orders_seller_all_idx`, and
         `created_asc`; `total_desc` and `total_asc` by `(total_minor, id)`; `due_asc`, soonest
@@ -5381,10 +5465,11 @@ paths:
         without `status=awaiting_acceptance` or a cursor made for another sort or other filters is 400
         `INVALID_QUERY_PARAMETER`. Each row carries `recipient_masked` (the name's initial, the
         district and the phone's last four digits) and never `recipient`, for every role, so the
-        list cannot hand out contact (07 §5.2 rule 1); `item_count` is the units ordered;
+        list cannot hand out contact (07 §5.2 rule 1); `item_count` is the units ordered; `lead_item`
+        is the order's first line, by which the shop knows it;
         `shipment_status` is the live shipment's (null before acceptance). The page
         `/seller/{shopSlug}/orders` reads the same query and transformer. No side effects. Charged
-        to `api_user` (06 §9.1). T-ORD-016, T-ORD-116, T-SEC-033, T-SEC-001, T-API-003, T-API-016.
+        to `api_user` (06 §9.1). T-ORD-016, T-ORD-116, T-ORD-118, T-ORD-119, T-SEC-033, T-SEC-001, T-API-003, T-API-016.
         Release R1·M6, built in R1-S part 6a; the search, the sorts by header, the page before and
         the counts since the seller's data table (2026-12-24).
       x-release: R1·M6
@@ -5409,10 +5494,49 @@ paths:
           required: false
           description: '`true` for late shop orders only, `false` for the others (05 §6.1).'
           schema: { type: boolean }
+        - name: parcel
+          in: query
+          required: false
+          description: Accepted orders by the step their live shipment is at (06 §6.3).
+          schema:
+            type: string
+            enum:
+              - to_pack
+              - ready_for_pickup
+              - booking_problem
+              - on_the_way
+              - delivery_failed
+              - returning
+        - name: cod_missing
+          in: query
+          required: false
+          description: |
+            Only the accepted orders whose COD outcome is not recorded: delivered without a word on
+            the cash, or, on the shop's own delivery, cash collected without the delivery. It takes
+            only `true`.
+          schema: { type: boolean, enum: [true] }
+        - name: sold
+          in: query
+          required: false
+          description: |
+            Only the orders that count as a sale, neither cancelled nor rejected: those the seller's
+            figures add up. It takes only `true`.
+          schema: { type: boolean, enum: [true] }
+        - name: channel
+          in: query
+          required: false
+          description: |
+            Where the order was bought: the store's own link, the marketplace, or `unknown` for one
+            from before that was recorded.
+          schema: { type: string, enum: [storefront, marketplace, unknown] }
         - name: q
           in: query
           required: false
-          description: The start of the order's number, in any case, with or without `DN-` (06 §6.3).
+          description: |
+            Finds an order by the start of its number, in any case, with or without `DN-`; by the
+            start of its live parcel's tracking number, in any case; or, when it is exactly four
+            digits, by the last four of the recipient's phone, which every row shows (06 §6.3).
+            A whole phone number or a name finds nothing.
           schema: { type: string, minLength: 1, maxLength: 100 }
         - name: sort
           in: query
@@ -5465,6 +5589,209 @@ paths:
                         completed: { count: 8, is_capped: false }
                         cancelled: { count: 1, is_capped: false }
                         rejected: { count: 0, is_capped: false }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /api/v1/seller/shops/{shopSlug}/parcels:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+    get:
+      operationId: listShopParcels
+      tags: [Seller]
+      summary: The shop's delivery queue (proposed)
+      description: |
+        Actor, gate and scope: as `listShopOrders`. The rows are the live parcels of the shop's
+        orders, the ones not `cancelled`, by the step each is at (06 §6.3). Without `step`: those of
+        an accepted order that are left to do, which leaves out `delivered` and `returned`. `q` is
+        the search of `listShopOrders`. Sorts: `updated_asc`, the parcel without news for longest
+        first, by `(updated_at, id)`, and `updated_desc`; the news is the parcel's last event, a
+        corrected tracking number left out, or the order's acceptance while there is none.
+        Pagination: cursor (06 §6.2), `limit` 1–100 (default 25), `meta` `ShopParcelListMeta`. The
+        parameter list is closed, as on `listShopOrders`: anything else is 400
+        `INVALID_QUERY_PARAMETER`. Each row carries `recipient_masked` and never `recipient`, for
+        every role (07 §5.2 rule 1), and no expected delivery date, since the courier gives none. The
+        page `/seller/{shopSlug}/delivery` reads the same query and transformer. No side effects.
+        Charged to `api_user` (06 §9.1). T-ORD-120, T-SEC-033, T-SEC-001, T-API-003, T-API-016.
+        Release R1·M6, built in the vendor workspace's part V4a.
+      x-release: R1·M6
+      x-permission: shop.orders.view
+      parameters:
+        - name: step
+          in: query
+          required: false
+          description: The step the parcel is at; without it, every parcel that is left to do.
+          schema:
+            type: string
+            enum:
+              - to_pack
+              - ready_for_pickup
+              - booking_problem
+              - on_the_way
+              - delivery_failed
+              - returning
+              - delivered
+              - returned
+        - name: q
+          in: query
+          required: false
+          description: |
+            The start of the order's number or of the parcel's tracking number, in any case, or the
+            last four digits of the recipient's phone, as on `listShopOrders`.
+          schema: { type: string, minLength: 1, maxLength: 100 }
+        - name: sort
+          in: query
+          required: false
+          description: '`updated_asc`, the default; with `delivered` or `returned` `updated_desc` is.'
+          schema: { type: string, enum: [updated_asc, updated_desc] }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: One page of the shop's parcels; an empty list when none match.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopParcelList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /api/v1/seller/shops/{shopSlug}/reports/sales.csv:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+    get:
+      operationId: exportShopSales
+      tags: [Seller]
+      summary: The lines behind the shop's net sales, as a CSV file (proposed)
+      description: |
+        Actor: `shop.finance.view`. Status gate: as `listShopOrders`. Scope: the shop orders of
+        `{shopSlug}` that count as a sale (`sold` of `listShopOrders`), placed on the days asked
+        for by Nepal's calendar; another shop's slug is the 404 of an unknown one. The file has a
+        line for each line of those orders, the oldest order first, and its `net_sales_npr` add up
+        to the net sales of the page `/seller/{shopSlug}/reports` for the same days and channel. A
+        line whose every unit was rejected, cancelled or returned is there with 0. Columns:
+        `order_number`, `placed_on` and `placed_at` (Nepal time), `channel` (`storefront`,
+        `marketplace` or `unknown`), `product`, `size` and `sku` as ordered, `unit_price_npr`,
+        `units_ordered`, `units_gone`, `units_sold`, `discount_npr` (of the line as ordered) and
+        `net_sales_npr` (of the units sold); amounts are rupees with two decimals. It holds nothing of the customer (07 §5.2). The text is UTF-8
+        with a byte order mark and CR LF line ends, and a text a spreadsheet would take for a
+        formula starts with an apostrophe. The parameter list is closed, as on `listShopOrders`. A
+        period with more than 50,000 lines is 400 `INVALID_QUERY_PARAMETER` on `from`, never a file
+        cut short. No side effects. Charged to `api_user` (06 §9.1). T-ORD-123, T-SEC-030,
+        T-SEC-001. Release R1·M7, built in the vendor workspace's part V6a.
+      x-release: R1·M7
+      x-permission: shop.finance.view
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: The first day, of Nepal's calendar.
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          description: The last day, on or after `from`, not to come, and at most 366 days with both.
+          schema: { type: string, format: date }
+        - name: channel
+          in: query
+          required: false
+          description: Only the orders bought through this channel; `unknown` before it was recorded.
+          schema: { type: string, enum: [storefront, marketplace, unknown] }
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The file; only its first line when nothing was sold.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Content-Disposition:
+              description: '`attachment`, with the name `{shopSlug}-sales-{from}-to-{to}.csv`.'
+              schema: { type: string }
+          content:
+            text/csv:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /api/v1/seller/shops/{shopSlug}/reports/cash.csv:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+    get:
+      operationId: exportShopCash
+      tags: [Seller]
+      summary: The cash on delivery of the shop's orders, as a CSV file (proposed)
+      description: |
+        Actor: `shop.finance.view`. Status gate: as `listShopOrders`. Scope: the shop orders of
+        `{shopSlug}` whose cash on delivery is still to be collected, was collected, or was not
+        collected; another shop's slug is the 404 of an unknown one. An order still to confirm, or
+        whose cash was cancelled, is not in the file. One line for each order, the oldest first;
+        the lines of a `state` add up to its amount on the page `/seller/{shopSlug}/finance` under
+        the same filters. Columns: `order_number`, `placed_on` (Nepal's calendar), `state`,
+        `amount_npr` (rupees with two decimals, the delivery fee included), `courier`,
+        `tracking_number`, and `collected_on` and `collected_at` (Nepal time), empty where nothing
+        was collected. `by_courier` is cash a courier collected on a parcel of the shop's courier
+        account; whether it was passed on is recorded nowhere yet. `by_shop` is any other cash that
+        was collected: the shop sent that parcel itself, by its own hand or with a courier that
+        DripNepal does not know, which may still hold it. The file holds nothing of the customer
+        (07 §5.2). The text is written as that of `exportShopSales`. The parameter list is closed.
+        More than 50,000 orders are 400 `INVALID_QUERY_PARAMETER` on `state`, never a file cut
+        short. No side effects. Charged to `api_user` (06 §9.1). T-ORD-124, T-SEC-030, T-SEC-001.
+        Release R1·M7, built in the vendor workspace's part V6b.
+      x-release: R1·M7
+      x-permission: shop.finance.view
+      parameters:
+        - name: state
+          in: query
+          required: false
+          description: Only the orders whose cash stands there; without it, all four.
+          schema: { type: string, enum: [to_collect, by_courier, by_shop, not_collected] }
+        - name: from
+          in: query
+          required: false
+          description: The first day of the collection, only with `state` `by_courier` or `by_shop`.
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: false
+          description: The last day of the collection, on or after `from`, with the same states.
+          schema: { type: string, format: date }
+        - name: channel
+          in: query
+          required: false
+          description: Only the orders bought through this channel; `unknown` before it was recorded.
+          schema: { type: string, enum: [storefront, marketplace, unknown] }
+        - name: q
+          in: query
+          required: false
+          description: As on `listShopOrders`.
+          schema: { type: string, maxLength: 100 }
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The file; only its first line when no order matches.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Content-Disposition:
+              description: '`attachment`, with the name `{shopSlug}-cash-{today}.csv`.'
+              schema: { type: string }
+          content:
+            text/csv:
+              schema: { type: string }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -7143,6 +7470,111 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /api/v1/seller/shops/{shopSlug}/orders/{shopOrderNumber}/comments:
+    parameters:
+      - $ref: '#/components/parameters/ShopSlug'
+      - $ref: '#/components/parameters/ShopOrderNumber'
+    get:
+      operationId: listShopOrderComments
+      tags: [Seller]
+      summary: The comments on one of the shop's orders (proposed)
+      description: |
+        Actor, gate and scope: as `getShopOrder`; another shop's number, an unknown one and one that
+        never reached `awaiting_acceptance` answer the same 404 body (T-SEC-001). The notes the
+        shop's team wrote for itself, the comments it wrote for the courier, and the courier's own
+        (05 §6.3, "Comments"), newest first by `(written_at, id)`.
+        `body` follows the rule of the recipient's contact (07 §5.2 rule 2): null for a member
+        without `shop.customer_contact.view`, and for everybody once that window has closed;
+        `meta.words_hidden` says so. An author is a side and a role, never a name or an email.
+        Pagination: cursor (06 §6.2), `limit` 1–100 (default 25). The parameter list is closed:
+        anything else is 400 `INVALID_QUERY_PARAMETER`. No side effects. Charged to `api_user`
+        (06 §9.1). T-ORD-121, T-SEC-033, T-SEC-001, T-API-003. Release R1·M6, built in the vendor
+        workspace's part V4b.
+      x-release: R1·M6
+      x-proposed: true
+      x-permission: shop.orders.view
+      parameters:
+        - name: audience
+          in: query
+          required: false
+          description: Only the comments of this audience; without it, all of them.
+          schema: { $ref: '#/components/schemas/OrderCommentAudience' }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: One page of the order's comments; an empty list when there are none.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopOrderCommentList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+    post:
+      operationId: addShopOrderComment
+      tags: [Seller]
+      summary: Comment on one of the shop's orders (proposed)
+      description: |
+        Writes a note for the shop's own team, or a comment that the courier's staff read too (05
+        §6.3, "Comments"). Actor and gate as `acceptShopOrder`: `shop.orders.process` and the status
+        gate `orders_process` (07 §4.4); scope as `getShopOrder`, in any state of the shop order.
+        `audience` is `team` when it is left out, so only a request that says `courier` shows a
+        comment to the courier. An unknown member is 422 `unknown_field` (T-SEC-003).
+        For the courier, the shop order must have a live parcel that a courier of an active account
+        has, else 409 `INVALID_STATE_TRANSITION`; words on which the courier cancels a parcel are
+        422 `use_cancel_booking` on `body`, since `cancelCourierBooking` is the operation for that.
+        Side effects, in one transaction: the comment and, for the courier, the job
+        `orders.sync_courier_comments`, which posts it. No event, email or audit row. A note for the
+        team is never given to a courier (07 §5.2 rule 7, T-FUL-117).
+        Idempotency: ⚷, 24 h; the answer is kept with its key, so it never holds the words (06
+        §7.5). T-ORD-121, T-FUL-117, T-SEC-001, T-SEC-003, T-SEC-030. Release R1·M6, built in the
+        vendor workspace's part V4b.
+      x-release: R1·M6
+      x-proposed: true
+      x-permission: shop.orders.process
+      x-idempotency: { required: true, retention_hours: 24 }
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddShopOrderCommentRequest' }
+            examples:
+              team:
+                summary: A note for the shop's team
+                value: { body: Pack the blue one; the customer changed the colour. }
+              courier:
+                summary: A comment the courier reads too
+                value: { audience: courier, body: Please try the delivery again tomorrow. }
+      responses:
+        '201':
+          description: The comment is kept; one for the courier waits to be posted.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Idempotency-Replayed: { $ref: '#/components/headers/Idempotency-Replayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AddedShopOrderCommentResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '422': { $ref: '#/components/responses/UnprocessableContent' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
@@ -13562,8 +13994,8 @@ components:
     SellerProductListMeta:
       type: object
       description: |
-        `meta` of `listShopProducts` and `listInventory`, as a list a seller's table shows (06
-        §6.2): `status_counts` counts every status under the same search (and `out_of_stock`),
+        `meta` of `listShopProducts`, as a list a seller's table shows (06
+        §6.2): `status_counts` counts every status under the same search (and stock filter),
         whatever `status` is sent, and `all` leaves the archived products out, as the list without
         a `status` does.
       additionalProperties: false
@@ -13770,9 +14202,11 @@ components:
           label,
           is_default,
           status,
+          price,
           on_hand,
           reserved,
           available,
+          sold_last_30_days,
           version,
           last_movement,
         ]
@@ -13788,9 +14222,16 @@ components:
             An archived variant is listed, after the active ones, only while it holds stock
             (`on_hand` or `reserved` above 0); its stock may still be adjusted or counted (05 §5.9;
             R1-S part 2f-iv-b).
+        price: { $ref: '#/components/schemas/Money' }
         on_hand: { type: integer, minimum: 0 }
         reserved: { type: integer, minimum: 0 }
         available: { type: integer, minimum: 0, description: '`on_hand - reserved`.' }
+        sold_last_30_days:
+          type: integer
+          minimum: 0
+          description: >-
+            The units sold in the last 30 days of Nepal's calendar, today included, less those
+            cancelled or returned (01 AC-FR-SHOP-017-3).
         version: { type: integer, minimum: 1, description: The stock row's version. }
         last_movement:
           oneOf:
@@ -13802,16 +14243,85 @@ components:
         One product of `listInventory` with all its active variants and, after them, its archived
         variants that still hold stock.
       additionalProperties: false
-      required: [product_id, public_id, title, status, updated_at, variants]
+      required: [product_id, public_id, title, status, updated_at, primary_image_keys, variants]
       properties:
         product_id: { $ref: '#/components/schemas/Uuid' }
         public_id: { $ref: '#/components/schemas/PublicId' }
         title: { type: string, minLength: 3, maxLength: 120 }
         status: { $ref: '#/components/schemas/ProductStatus' }
         updated_at: { type: string, format: date-time }
+        primary_image_keys:
+          description: As on `listShopProducts`; `null` without a ready photo.
+          type: [object, 'null']
+          propertyNames: { pattern: '^[0-9]{2,4}$' }
+          additionalProperties: { type: string, maxLength: 300 }
         variants:
           type: array
           items: { $ref: '#/components/schemas/InventoryListVariant' }
+    LowStockThreshold:
+      type: object
+      description: The whole input of `setLowStockThreshold` (proposed), and what it answers.
+      additionalProperties: false
+      required: [units]
+      properties:
+        units:
+          type: integer
+          minimum: 0
+          maximum: 1000
+          description: A size with this many units left to sell, or fewer, runs low.
+    LowStockThresholdResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/LowStockThreshold' }
+    InventoryListMeta:
+      type: object
+      description: |
+        `meta` of `listInventory`: that of `listShopProducts` (`SellerProductListMeta`), with the number
+        the list's marks and `low_stock` go by.
+      additionalProperties: false
+      required:
+        [
+          limit,
+          next_cursor,
+          prev_cursor,
+          total,
+          total_is_capped,
+          status_counts,
+          low_stock_threshold,
+        ]
+      properties:
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        next_cursor: { type: [string, 'null'] }
+        prev_cursor:
+          type: [string, 'null']
+          description: The cursor of the page before; `null` on the first page.
+        total:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          description: Products matching every filter, counted up to 10,000.
+        total_is_capped: { type: boolean }
+        status_counts:
+          type: object
+          additionalProperties: false
+          required:
+            [all, draft, pending_review, published, unpublished, rejected, archived, blocked]
+          properties:
+            all: { $ref: '#/components/schemas/CappedCount' }
+            draft: { $ref: '#/components/schemas/CappedCount' }
+            pending_review: { $ref: '#/components/schemas/CappedCount' }
+            published: { $ref: '#/components/schemas/CappedCount' }
+            unpublished: { $ref: '#/components/schemas/CappedCount' }
+            rejected: { $ref: '#/components/schemas/CappedCount' }
+            archived: { $ref: '#/components/schemas/CappedCount' }
+            blocked: { $ref: '#/components/schemas/CappedCount' }
+        low_stock_threshold:
+          type: integer
+          minimum: 0
+          maximum: 1000
+          description: How few units left the shop calls running low (`setLowStockThreshold`).
     InventoryList:
       type: object
       additionalProperties: false
@@ -13820,7 +14330,7 @@ components:
         data:
           type: array
           items: { $ref: '#/components/schemas/InventoryListItem' }
-        meta: { $ref: '#/components/schemas/SellerProductListMeta' }
+        meta: { $ref: '#/components/schemas/InventoryListMeta' }
 
     # ---------- quoteCheckout, placeOrder ----------
     # ---------- Cart (06 §13.4; R1-S part 4a) ----------
@@ -14587,6 +15097,23 @@ components:
         name_initial: { type: [string, 'null'], minLength: 1, maxLength: 8 }
         district: { type: string, maxLength: 100 }
         phone_last4: { type: [string, 'null'], pattern: '^[0-9]{4}$' }
+    ShopOrderLeadItem:
+      type: object
+      description: The order's first line, as it was bought; its photo as in `ShopOrder`.
+      additionalProperties: false
+      required: [title, variant_label, photo]
+      properties:
+        title: { type: string }
+        variant_label: { type: string }
+        photo:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [src, srcset]
+              properties:
+                src: { type: string }
+                srcset: { type: string, description: Empty when only the kept address is known. }
+            - type: 'null'
     ShopOrderListItem:
       type: object
       description: One row of `listShopOrders`; never `recipient` (07 §5.2 rule 1).
@@ -14600,6 +15127,7 @@ components:
           acceptance_due_at,
           late,
           item_count,
+          lead_item,
           total,
           payment,
           shipment_status,
@@ -14613,6 +15141,7 @@ components:
         acceptance_due_at: { $ref: '#/components/schemas/Timestamp' }
         late: { type: boolean, description: The flag of 05 §6.1; never a state. }
         item_count: { type: integer, minimum: 1, description: The units ordered. }
+        lead_item: { $ref: '#/components/schemas/ShopOrderLeadItem' }
         total: { $ref: '#/components/schemas/Money' }
         payment:
           type: object
@@ -14636,6 +15165,236 @@ components:
           type: array
           items: { $ref: '#/components/schemas/ShopOrderListItem' }
         meta: { $ref: '#/components/schemas/ShopOrderListMeta' }
+    OrderCommentAudience:
+      type: string
+      enum: [team, courier]
+      description: |
+        Who reads a comment on a shop order: the shop's `team` alone, or the `courier`'s staff too.
+    OrderCommentPosting:
+      type: [string, 'null']
+      enum: [pending, posted, unknown, failed, null]
+      description: |
+        How the post of a comment written here for the courier went: waiting, on the courier's list,
+        sent without an answer that says whether it arrived, or not taken. Null for a note for the
+        team and for a comment read from the courier's list.
+    AddShopOrderCommentRequest:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        audience:
+          allOf: [{ $ref: '#/components/schemas/OrderCommentAudience' }]
+          description: '`team` when it is left out.'
+        body: { type: string, minLength: 1, maxLength: 500 }
+    AddedShopOrderComment:
+      type: object
+      description: The comment as kept, without its words.
+      additionalProperties: false
+      required: [id, audience, posting, written_at]
+      properties:
+        id: { type: string, format: uuid }
+        audience: { $ref: '#/components/schemas/OrderCommentAudience' }
+        posting: { $ref: '#/components/schemas/OrderCommentPosting' }
+        written_at: { type: string, format: date-time }
+    AddedShopOrderCommentResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/AddedShopOrderComment' }
+    ShopOrderComment:
+      type: object
+      additionalProperties: false
+      required: [id, audience, kind, author, courier_name, body, posting, written_at]
+      properties:
+        id: { type: string, format: uuid }
+        audience: { $ref: '#/components/schemas/OrderCommentAudience' }
+        kind:
+          type: string
+          enum: [comment, cancellation_request]
+          description: |
+            `cancellation_request` for the word that asks the courier to cancel the parcel (05 §6.3),
+            which `cancelCourierBooking` posts. It is said where `body` is held back too.
+        author:
+          type: object
+          additionalProperties: false
+          required: [type, role]
+          properties:
+            type: { type: string, enum: [shop, courier] }
+            role:
+              type: [string, 'null']
+              description: |
+                `you` for the reader's own, the member's role in the shop, `former_member`, or null
+                when the courier's list does not say who wrote it.
+        courier_name:
+          type: [string, 'null']
+          description: |
+            The courier whose staff can read the comment, that of the parcel it was written on; null
+            for a note for the team.
+        body:
+          type: [string, 'null']
+          description: The words; null outside the rule of the recipient's contact (07 §5.2 rule 2).
+        posting: { $ref: '#/components/schemas/OrderCommentPosting' }
+        written_at: { type: string, format: date-time }
+    ShopOrderCommentList:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/ShopOrderComment' }
+        meta: { $ref: '#/components/schemas/ShopOrderCommentListMeta' }
+    ShopOrderCommentListMeta:
+      type: object
+      additionalProperties: false
+      required: [limit, next_cursor, words_hidden, shared_with]
+      properties:
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        next_cursor: { type: [string, 'null'] }
+        words_hidden:
+          type: boolean
+          description: The reader may not see the words, so every `body` is null.
+        shared_with:
+          type: [string, 'null']
+          description: The courier a comment written now can go to; null when no courier has a parcel.
+    ShopParcel:
+      type: object
+      description: One row of `listShopParcels`; never `recipient` (07 §5.2 rule 1).
+      additionalProperties: false
+      required:
+        [
+          number,
+          order_number,
+          order_status,
+          status,
+          item_count,
+          lead_item,
+          courier_name,
+          tracking_number,
+          tracking_url,
+          cancel_requested_at,
+          last_event,
+          updated_at,
+          payment,
+          cash,
+          recipient_masked,
+        ]
+      properties:
+        number: { $ref: '#/components/schemas/ShopOrderNumber' }
+        order_number: { $ref: '#/components/schemas/OrderNumber' }
+        order_status: { $ref: '#/components/schemas/ShopOrderStatus' }
+        status: { $ref: '#/components/schemas/ShipmentStatus' }
+        item_count: { type: integer, minimum: 1, description: The units ordered. }
+        lead_item: { $ref: '#/components/schemas/ShopOrderLeadItem' }
+        courier_name: { type: [string, 'null'], maxLength: 80 }
+        tracking_number: { type: [string, 'null'], maxLength: 64 }
+        tracking_url: { type: [string, 'null'], format: uri, pattern: '^https://', maxLength: 500 }
+        cancel_requested_at:
+          description: When the cancellation of a `booked` parcel was asked for (05 §6.3); else `null`.
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        last_event:
+          description: |
+            What was last recorded, a corrected tracking number left out; `null` while nothing was,
+            as for a parcel still to pack. Never the courier's own words.
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [event, by]
+              properties:
+                event:
+                  type: string
+                  description: A value of `shipment_events.event` (04a §11.6).
+                  enum:
+                    - packed
+                    - shipped
+                    - delivered
+                    - delivery_failed
+                    - reattempt
+                    - returning
+                    - returned_to_origin
+                    - booking_requested
+                    - booked
+                    - booking_failed
+                    - needs_reconciliation
+                    - picked_up
+                    - in_transit
+                    - out_for_delivery
+                    - cancelled
+                by:
+                  type: string
+                  enum: [customer, shop, courier, dripnepal]
+                  description: Who recorded it, never which person (`customer` never records one).
+            - type: 'null'
+        updated_at:
+          allOf: [{ $ref: '#/components/schemas/Timestamp' }]
+          description: The time of `last_event`, or of the order's acceptance without one.
+        payment:
+          type: object
+          additionalProperties: false
+          required: [method, status]
+          properties:
+            method: { $ref: '#/components/schemas/PaymentMethod' }
+            status: { $ref: '#/components/schemas/PaymentStatus' }
+        cash:
+          allOf: [{ $ref: '#/components/schemas/Money' }]
+          description: The cash on delivery of the order; `payment.status` says what became of it.
+        recipient_masked: { $ref: '#/components/schemas/RecipientMasked' }
+    ShopParcelList:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/ShopParcel' }
+        meta: { $ref: '#/components/schemas/ShopParcelListMeta' }
+    ShopParcelListMeta:
+      type: object
+      description: |
+        `meta` of a list a seller's table shows (06 §6.2): `step_counts` counts every step under the
+        search, whatever `step` is sent, and `all` the parcels that are left to do.
+      additionalProperties: false
+      required: [limit, next_cursor, prev_cursor, total, total_is_capped, step_counts]
+      properties:
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        next_cursor: { type: [string, 'null'] }
+        prev_cursor:
+          type: [string, 'null']
+          description: The cursor of the page before; `null` on the first page.
+        total:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          description: Parcels matching every filter, counted up to 10,000.
+        total_is_capped: { type: boolean }
+        step_counts:
+          type: object
+          additionalProperties: false
+          required:
+            [
+              all,
+              to_pack,
+              ready_for_pickup,
+              booking_problem,
+              on_the_way,
+              delivery_failed,
+              returning,
+              delivered,
+              returned,
+            ]
+          properties:
+            all: { $ref: '#/components/schemas/CappedCount' }
+            to_pack: { $ref: '#/components/schemas/CappedCount' }
+            ready_for_pickup: { $ref: '#/components/schemas/CappedCount' }
+            booking_problem: { $ref: '#/components/schemas/CappedCount' }
+            on_the_way: { $ref: '#/components/schemas/CappedCount' }
+            delivery_failed: { $ref: '#/components/schemas/CappedCount' }
+            returning: { $ref: '#/components/schemas/CappedCount' }
+            delivered: { $ref: '#/components/schemas/CappedCount' }
+            returned: { $ref: '#/components/schemas/CappedCount' }
     ShopOrderListMeta:
       type: object
       description: |
@@ -14712,6 +15471,7 @@ components:
           shipped_quantity,
           unit_price,
           line_total,
+          photo,
         ]
       properties:
         id:
@@ -14728,6 +15488,16 @@ components:
           minimum: 0
         unit_price: { $ref: '#/components/schemas/Money' }
         line_total: { $ref: '#/components/schemas/Money' }
+        photo:
+          description: The photo kept with the line when it was bought, as in `ShopOrder`.
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [src, srcset]
+              properties:
+                src: { type: string }
+                srcset: { type: string, description: Empty when only the kept address is known. }
+            - type: 'null'
     SellerShipment:
       type: object
       additionalProperties: false
@@ -14863,10 +15633,17 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [type, at]
+            required: [type, at, by]
             properties:
               type: { type: string, pattern: '^[a-z_]+\.[a-z_]+$' }
               at: { $ref: '#/components/schemas/Timestamp' }
+              by:
+                type: string
+                enum: [customer, shop, courier, dripnepal]
+                description: |
+                  Who recorded it (`order_events.actor_type`): `shop` for a step a member entered,
+                  `courier` for one the courier reported, `dripnepal` for staff and the system.
+                  Never which person.
         verification:
           type: object
           additionalProperties: false
@@ -17875,3 +18652,26 @@ components:
 #     `logo` and `banner` (the new schema `SellerShopImage`), `UpdateShopProfileRequest` gains `name`,
 #     `logo_media_id` and `banner_media_id`, and `CreateMediaUploadRequest` the kinds `shop_logo` and
 #     `shop_banner`. The request's description also says that the social links may be cleared.
+# 118. `low_stock` of `listInventory` (2026-12-24, workspace part V1; 06 §13.5): its description says
+#     that the parameter comes with the vendor workspace. It stays unknown (400) until then.
+# 119. The filters behind the work list (2026-12-24, workspace part V2a; 06 note 146): `listShopOrders`
+#     takes `parcel` and `cod_missing`, and `listInventory` takes `low_stock`. No schema changed.
+# 120. What the seller's figures open (2026-12-24, workspace part V2b; 06 note 147): `listShopOrders`
+#     takes `sold` and `channel`, and `ShopOrderListItem` gains `lead_item`.
+# 121. Finding an order (2026-12-24; 06 note 148): `q` of `listShopOrders` also takes the start of a
+#     tracking number and the last four digits of the recipient's phone. No answer changes.
+# 122. The order's page (2026-12-24; 06 note 149): `SellerShopOrder` gains `items[].photo` and
+#     `timeline[].by`.
+# 123. The delivery queue (2026-12-24; 06 note 150): `listShopParcels` with `ShopParcel`,
+#     `ShopParcelList` and `ShopParcelListMeta`; `ShopOrderLeadItem` is `lead_item` of both lists.
+# 124. The comments on an order (2026-12-24; 06 note 151): `listShopOrderComments` and
+#     `addShopOrderComment` with `ShopOrderComment`, `ShopOrderCommentList`,
+#     `ShopOrderCommentListMeta`, `AddShopOrderCommentRequest`, `AddedShopOrderComment`,
+#     `AddedShopOrderCommentResponse`, `OrderCommentAudience` and `OrderCommentPosting`.
+# 125. When stock runs low, and what sells (2026-12-24, workspace part V5; 06 note 152):
+#     `setLowStockThreshold` (proposed) is new, with `LowStockThreshold`,
+#     `LowStockThresholdResponse` and `InventoryListMeta`; an item of `listInventory` gains
+#     `primary_image_keys`, and its variants `price` and `sold_last_30_days`.
+# 126. The sales file (2026-12-24, workspace part V6a; 06 note 153): `exportShopSales` (proposed) is new.
+#     It answers `text/csv`, as `exportShopCash` does.
+# 127. The cash file (2026-12-24, workspace part V6b; 06 note 154): `exportShopCash` (proposed) is new.

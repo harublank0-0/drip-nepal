@@ -1,6 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { adjustInventory } from '#modules/inventory/actions/adjust_inventory'
 import { stocktakeInventory } from '#modules/inventory/actions/stocktake_inventory'
+import { setLowStockThreshold } from '#modules/shops/actions/set_low_stock_threshold'
 import { assertShopGate, assertShopPermission } from '#modules/shops/permissions'
 import { inventoryChangeJson } from '#transformers/seller/inventory_transformer'
 import { closedQuery } from '#controllers/support/cursor'
@@ -11,6 +12,10 @@ import {
   ADJUST_INVENTORY_MEMBERS,
   adjustInventoryValidator,
 } from '#validators/inventory/adjust_inventory'
+import {
+  LOW_STOCK_THRESHOLD_MEMBERS,
+  setLowStockThresholdValidator,
+} from '#validators/inventory/set_low_stock_threshold'
 import {
   STOCKTAKE_INVENTORY_MEMBERS,
   stocktakeInventoryValidator,
@@ -32,6 +37,8 @@ import {
  * - `adjustInventory` ⚷ and `stocktakeInventory` ⚷
  *   (`shop.inventory.adjust`): 201 with the stock row and the movement; a
  *   replay returns the stored answer with `Idempotency-Replayed`.
+ * - `setLowStockThreshold` (proposed; `shop.inventory.adjust`): 200 with the number in force. The
+ *   whole of it is in the request, so sent twice it is written once.
  *
  * Unknown body members are 422 `unknown_field` before the validator
  * (T-SEC-003); no write takes a query parameter (the validator reads the
@@ -44,6 +51,18 @@ export default class InventoryItemsController {
     assertShopGate(ctx.shop, 'products_view')
     const { items, meta } = await shopStockTable(ctx.shop.id, shopStockListQuery(ctx))
     return { data: items, meta }
+  }
+
+  // setLowStockThreshold
+  async replaceThreshold(ctx: HttpContext) {
+    closedQuery(ctx, [])
+    assertShopPermission(ctx.shop, 'shop.inventory.adjust')
+    assertShopGate(ctx.shop, 'products_edit')
+    assertKnownMembers(ctx.request.body(), LOW_STOCK_THRESHOLD_MEMBERS)
+    const { units } = await ctx.request.validateUsing(setLowStockThresholdValidator)
+    return {
+      data: await setLowStockThreshold({ shop: ctx.shop, units }, { actor: sellerActor(ctx) }),
+    }
   }
 
   // adjustInventory ⚷

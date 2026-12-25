@@ -4,14 +4,19 @@ import { PortAdapter } from '#modules/platform/ports/port_adapter'
 import { isStorable } from '#modules/platform/storable_text'
 import type { CourierCapabilities } from '#modules/logistics/domain/courier_capability'
 import type { LogisticsEnvironment } from '#modules/logistics/domain/logistics_environment'
+import { COURIER_COMMENTS_MAX } from '#modules/logistics/providers/courier_provider'
 import type {
   CourierAccount,
   CourierBookingOutcome,
   CourierCancellationOutcome,
   CourierBookingRequest,
+  CourierBoundComment,
   CourierBranch,
   CourierBulkStatuses,
   CourierCallback,
+  CourierComment,
+  CourierCommentNews,
+  CourierCommentOutcome,
   CourierError,
   CourierErrorCode,
   CourierParcelDetail,
@@ -105,8 +110,16 @@ const NOT_SENT_CAUSES = new Set([
 
 // The comment NCM's staff cancel a parcel on (told by the product owner 2026-12-13).
 export const NCM_CANCEL_COMMENT = 'cancel'
+
+// Whether a comment says that and nothing more, whatever its case, spaces and punctuation.
+export function isNcmCancelComment(body: string) {
+  return body.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, '') === NCM_CANCEL_COMMENT
+}
+
 // How far NCM's clock and ours may differ when looking for a comment already posted.
 const COMMENT_CLOCK_SKEW_MS = 2 * 60_000
+// `shop_order_comments_body_check` (docs/04a §11.10), in characters.
+const COMMENT_BODY_LIMIT = 2000
 
 // 4xx answers to a create that do not prove NCM stored nothing (a proxy timeout, a conflict).
 const CREATE_MAYBE_STORED = new Set([408, 409, 425])
@@ -226,6 +239,12 @@ function parseTime(value: unknown): Date | null {
 function parseMoney(value: unknown): number | null {
   const raw = text(value)
   return raw === null ? null : parseRupeesToMinor(raw)
+}
+
+// The ID of a comment row, `pk` (reported to equal a callback's `comment_id`, VX-16).
+function commentId(value: unknown): string | null {
+  const id = text(value)?.trim() ?? ''
+  return /^\d{1,20}$/.test(id) ? id : null
 }
 
 // A label or event from NCM, within the inbox's limit; anything longer, or that PostgreSQL could
@@ -478,28 +497,55 @@ export class NcmCourierProvider extends PortAdapter implements CourierProvider {
       return { outcome: 'refused', error: error('not_found', null, [], false) }
     }
     const from = since.getTime() - COMMENT_CLOCK_SKEW_MS
-    const thread = await this.#read(account, 'GET', `/api/v1/order/comment?id=${id}`, (body) => {
+    const thread = await this.#thread(account, externalShipmentId)
+    if (!thread.ok) return { outcome: 'refused', error: thread.error }
+    const asked = thread.value.some(
+      (comment) =>
+        comment.byShop &&
+        comment.body.toLowerCase() === NCM_CANCEL_COMMENT &&
+        comment.writtenAt.getTime() >= from
+    )
+    return asked
+      ? { outcome: 'succeeded' }
+      : this.#post(account, externalShipmentId, NCM_CANCEL_COMMENT)
+  }
+
+  /*
+   * `GET /api/v1/order/comment?id=`, newest first. A row for another parcel, without words or
+   * without a readable time is left out: one odd row must not hide the others from the shop.
+   */
+  #thread(account: CourierAccount, orderId: string) {
+    return this.#read(account, 'GET', `/api/v1/order/comment?id=${orderId}`, (body) => {
       // A parcel with no comments answers `{"detail": "No comments found"}`, not an empty list
       // (NCM's demo host, 2026-12-13).
-      if (isRecord(body) && /^no comments/i.test(text(body.detail) ?? '')) return false
+      if (isRecord(body) && /^no comments/i.test(text(body.detail) ?? '')) return []
       if (!Array.isArray(body)) return null
-      return body.some((row) => {
-        if (!isRecord(row) || text(row.orderid) !== externalShipmentId) return false
-        const at = parseTime(row.added_time)
-        return (
-          row.addedBy === 'Vendor' &&
-          text(row.comments)?.trim().toLowerCase() === NCM_CANCEL_COMMENT &&
-          at !== null &&
-          at.getTime() >= from
-        )
+      return body.flatMap((row) => {
+        if (!isRecord(row) || text(row.orderid) !== orderId) return []
+        const words = text(row.comments)?.trim() ?? ''
+        const writtenAt = parseTime(row.added_time)
+        if (words === '' || !isStorable(words) || writtenAt === null) return []
+        return [
+          {
+            externalId: commentId(row.pk),
+            byShop: row.addedBy === 'Vendor',
+            body: [...words].slice(0, COMMENT_BODY_LIMIT).join(''),
+            writtenAt,
+          },
+        ]
       })
     })
-    if (!thread.ok) return { outcome: 'refused', error: thread.error }
-    if (thread.value) return { outcome: 'succeeded' }
+  }
 
+  // `POST /api/v1/comment`. NCM gives no ID back, and a second post is a second comment.
+  async #post(
+    account: CourierAccount,
+    orderId: string,
+    words: string
+  ): Promise<CourierCommentOutcome> {
     const reply = await this.#call(account, 'POST', '/api/v1/comment', {
-      orderid: externalShipmentId,
-      comments: NCM_CANCEL_COMMENT,
+      orderid: orderId,
+      comments: words,
     })
     switch (reply.kind) {
       case 'not_configured':
@@ -521,6 +567,49 @@ export class NcmCourierProvider extends PortAdapter implements CourierProvider {
       return { outcome: 'refused', error: failure(reply) }
     }
     return { outcome: 'unknown', error: failure(reply) }
+  }
+
+  // A comment without NCM's ID cannot be told from the next read's copy of it, so it is left out.
+  async listComments(account: CourierAccount, externalShipmentId: string) {
+    if (ncmOrderId(externalShipmentId) === null) return notFound<CourierComment[]>()
+    const thread = await this.#thread(account, externalShipmentId)
+    if (!thread.ok) return thread
+    const comments = thread.value
+      .filter((comment): comment is CourierComment => comment.externalId !== null)
+      .sort((a, b) => a.writtenAt.getTime() - b.writtenAt.getTime())
+    return { ok: true as const, value: comments.slice(-COURIER_COMMENTS_MAX) }
+  }
+
+  // `GET /api/v1/order/getbulkcomments`: the last 25 comments across the account's orders.
+  listNewestComments(account: CourierAccount) {
+    return this.#read(account, 'GET', '/api/v1/order/getbulkcomments', (body) => {
+      if (isRecord(body) && /^no comments/i.test(text(body.detail) ?? '')) return []
+      if (!Array.isArray(body)) return null
+      return body.flatMap((row): CourierCommentNews[] => {
+        const externalId = isRecord(row) ? commentId(row.pk) : null
+        const externalShipmentId = isRecord(row) ? text(row.orderid) : null
+        return externalId === null ||
+          externalShipmentId === null ||
+          ncmOrderId(externalShipmentId) === null
+          ? []
+          : [{ externalId, externalShipmentId }]
+      })
+    })
+  }
+
+  async postComment(
+    account: CourierAccount,
+    externalShipmentId: string,
+    comment: CourierBoundComment
+  ): Promise<CourierCommentOutcome> {
+    if (ncmOrderId(externalShipmentId) === null) {
+      return { outcome: 'refused', error: error('not_found', null, [], false) }
+    }
+    // Whoever calls: this word cancels the parcel, and only `requestCancellation` may do that.
+    if (isNcmCancelComment(comment.body)) {
+      return { outcome: 'refused', error: error('invalid_request', null, [], false) }
+    }
+    return this.#post(account, externalShipmentId, comment.body)
   }
 
   // `GET /api/v1/order?id=`.
@@ -697,8 +786,9 @@ export class NcmCourierProvider extends PortAdapter implements CourierProvider {
   /*
    * A callback body (webhook document v1.1). NCM does not sign callbacks,
    * so nothing here is trusted: a callback only triggers a read of the
-   * parcel's history (docs/05 §6.3). Comments and test events are not
-   * stored; the payload keeps only the event, the label and the time. An ID
+   * parcel's history or comments (docs/05 §6.3), whose words are never taken
+   * from here. Test events are not stored; the payload keeps only the event,
+   * the label and the time. An ID
    * that is not an NCM order ID is skipped, so one bad entry does not drop
    * the trigger for the others (NCM never resends).
    */
@@ -714,7 +804,12 @@ export class NcmCourierProvider extends PortAdapter implements CourierProvider {
 
     const event = boundedLabel(body.event)
     if (event === null) return { kind: 'invalid' }
-    if (event === 'comment_added') return { kind: 'ignored', reason: 'comment' }
+    if (event === 'comment_added') {
+      const externalShipmentId = text(body.order_id) ?? ''
+      return ncmOrderId(externalShipmentId) === null
+        ? { kind: 'invalid' }
+        : { kind: 'comment', externalShipmentId }
+    }
 
     const ids: string[] = []
     for (const candidate of [body.order_id, body.order_ids]) {

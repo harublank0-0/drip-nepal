@@ -6,6 +6,7 @@ import { ORDER_LIMITS } from '@shared/constants/limits'
 import {
   REJECTION_REASONS,
   rejectionBody,
+  type MainOrderAction,
   type RejectionReason,
   type ShopOrderAction,
 } from '@shared/ui/shop_order_actions'
@@ -21,6 +22,7 @@ import { ConfirmDialog } from '~/components/common/confirm_dialog'
 import { ChoiceField } from '~/components/forms/choice_field'
 import { TextareaField } from '~/components/forms/textarea_field'
 import { ProblemAlert } from '~/components/forms/problem_alert'
+import { OrderActionButton } from '~/components/seller/order_action_button'
 
 /*
  * Accepting and rejecting a shop order (docs/08 §2.5 `/orders` and
@@ -387,11 +389,14 @@ export function OrderActionButtons({
   shopSlug,
   number,
   actions,
+  main,
   onDone,
 }: {
   shopSlug: string
   number: string
   actions: readonly ShopOrderAction[]
+  // The page's one main action, which may be one of these.
+  main: MainOrderAction | null
   onDone: (outcome: OrderOutcome) => void
 }) {
   const [dialog, setDialog] = useState<ShopOrderAction | null>(null)
@@ -417,17 +422,15 @@ export function OrderActionButtons({
   return (
     <>
       {actions.length > 0 && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 empty:hidden">
           {actions.map((action) => (
-            <Button
+            <OrderActionButton
               key={action}
-              type="button"
-              variant={action === 'accept' ? 'default' : 'outline'}
-              className={ACTION_BUTTON}
-              onClick={(event) => openDialog(action, event.currentTarget)}
+              main={action === main}
+              onPress={(button) => openDialog(action, button)}
             >
               {t(BUTTON_LABEL[action])}
-            </Button>
+            </OrderActionButton>
           ))}
         </div>
       )}

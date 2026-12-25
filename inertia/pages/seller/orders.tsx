@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { Head, usePage } from '@inertiajs/react'
 import { toast } from 'sonner'
 import { emptyList } from '@shared/ui/empty_list'
+import { PARCEL_STEPS, type ParcelStep } from '@shared/orders/parcel_step'
 import { ordersProcessable } from '@shared/ui/shop_access'
 import {
   defaultOrderSort,
@@ -9,6 +10,7 @@ import {
   onOrderTab,
   orderSorts,
   ORDER_TABS,
+  orderSearchTerm,
   orderTabOf,
   shopOrderTableQuery,
   withoutOrderFilters,
@@ -32,12 +34,14 @@ import {
   TableColumnsMenu,
   TableDateFilter,
   TableSortMenu,
+  TableToggleFilter,
   type ActiveFilter,
 } from '~/components/seller/data_table/table_filters'
 import { TableFooter, type TableMeta } from '~/components/seller/data_table/table_footer'
 import { TableSearch } from '~/components/seller/data_table/table_search'
 import { TableTabs, type CappedCount } from '~/components/seller/data_table/table_tabs'
 import { useRowAccept } from '~/components/seller/shop_order_actions'
+import { CHANNEL_LABEL } from '~/components/seller/today/day_text'
 import {
   HIDEABLE_ORDER_COLUMNS,
   hideableOrderColumns,
@@ -68,6 +72,16 @@ type Props = InertiaProps<{
   }
   filters: ShopOrderTableState
 }>
+
+// What is left to do with a parcel, in the shop's words (06 §6.3 `parcel`).
+const PARCEL_LABEL: Record<ParcelStep, Parameters<typeof t>[0]> = {
+  to_pack: 'seller.orders.parcel.to_pack',
+  ready_for_pickup: 'seller.orders.parcel.ready_for_pickup',
+  booking_problem: 'seller.orders.parcel.booking_problem',
+  on_the_way: 'seller.orders.parcel.on_the_way',
+  delivery_failed: 'seller.orders.parcel.delivery_failed',
+  returning: 'seller.orders.parcel.returning',
+}
 
 // The shop's own words for the tabs: "New" for the orders that wait for its answer.
 const TAB_LABEL: Record<OrderTab, Parameters<typeof t>[0]> = {
@@ -156,6 +170,35 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
           key: 'late',
           label: t(filters.late ? 'seller.orders.filter_late' : 'seller.orders.filter_on_time'),
           remove: () => changeAndLeave((state) => ({ ...state, late: null })),
+        },
+    filters.parcel === null
+      ? null
+      : {
+          key: 'parcel',
+          label: t(PARCEL_LABEL[filters.parcel]),
+          remove: () => changeAndLeave((state) => ({ ...state, parcel: null })),
+        },
+    filters.cod_missing
+      ? {
+          key: 'cod_missing',
+          label: t('seller.orders.filter_cod_missing'),
+          remove: () => changeAndLeave((state) => ({ ...state, cod_missing: false })),
+        }
+      : null,
+    // These two have no control here: the figures of the first page open the list with them.
+    filters.sold
+      ? {
+          key: 'sold',
+          label: t('seller.orders.filter_sold'),
+          remove: () => changeAndLeave((state) => ({ ...state, sold: false })),
+        }
+      : null,
+    filters.channel === null
+      ? null
+      : {
+          key: 'channel',
+          label: t(CHANNEL_LABEL[filters.channel]),
+          remove: () => changeAndLeave((state) => ({ ...state, channel: null })),
         },
     dates === null
       ? null
@@ -255,7 +298,9 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
             <div className="flex flex-wrap items-center gap-2">
               <TableSearch
                 label={t('seller.orders.search')}
+                placeholder={t('seller.orders.search_short')}
                 term={filters.q}
+                termOf={orderSearchTerm}
                 onSearch={(q, dropped) => change((state) => ({ ...state, q }), dropped)}
               />
               <TableChoiceFilter<'late' | 'on_time'>
@@ -271,6 +316,17 @@ export default function SellerOrders({ orders, filters, current_shop: current }:
                     late: value === null ? null : value === 'late',
                   }))
                 }
+              />
+              <TableChoiceFilter
+                label={t('seller.orders.filter_parcel')}
+                value={filters.parcel}
+                options={PARCEL_STEPS.map((value) => ({ value, label: t(PARCEL_LABEL[value]) }))}
+                onChange={(parcel) => change((state) => ({ ...state, parcel }))}
+              />
+              <TableToggleFilter
+                label={t('seller.orders.filter_cod_missing')}
+                on={filters.cod_missing}
+                onChange={(on) => change((state) => ({ ...state, cod_missing: on }))}
               />
               <TableDateFilter
                 range={filters}

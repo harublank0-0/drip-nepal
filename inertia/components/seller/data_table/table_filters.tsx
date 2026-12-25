@@ -4,6 +4,7 @@ import {
   dayRangeProblems,
   FIRST_DAY,
   LAST_DAY,
+  type DayLimits,
   type DayProblem,
   type DayRange,
 } from '@shared/ui/day_range'
@@ -146,6 +147,9 @@ const PROBLEM: Record<DayProblem, Parameters<typeof t>[0]> = {
   incomplete: 'seller.table.dates_incomplete',
   too_early: 'seller.table.dates_too_early',
   before_from: 'seller.table.dates_before_from',
+  missing: 'seller.table.dates_missing',
+  not_yet: 'seller.table.dates_not_yet',
+  too_long: 'seller.table.dates_too_long',
 }
 
 // The range as one phrase, for the filters in use; null when neither day is set.
@@ -192,11 +196,14 @@ export function TableDateFilter({
   )
 }
 
-function DateRangeForm({
+// The two dates, for a table's filter and, with `limits`, for a period that needs them both.
+export function DateRangeForm({
   range,
+  limits,
   onApply,
 }: {
   range: DayRange
+  limits?: DayLimits
   onApply: (range: DayRange) => void
 }) {
   const id = useId()
@@ -216,7 +223,8 @@ function DateRangeForm({
       {
         from: inputs.from.current?.validity.badInput ?? false,
         to: inputs.to.current?.validity.badInput ?? false,
-      }
+      },
+      limits
     )
     setProblems(found)
     if (found.from !== null) inputs.from.current?.focus()
@@ -241,7 +249,7 @@ function DateRangeForm({
           type="date"
           value={value}
           min={FIRST_DAY}
-          max={LAST_DAY}
+          max={limits?.last ?? LAST_DAY}
           aria-invalid={problem !== null || undefined}
           aria-describedby={cn(`${id}-help`, problem !== null && `${field}-error`)}
           className={cn(size.box, size.text)}
@@ -249,7 +257,7 @@ function DateRangeForm({
         />
         <FormFieldError
           id={`${field}-error`}
-          messages={problem === null ? [] : [t(PROBLEM[problem])]}
+          messages={problem === null ? [] : [t(PROBLEM[problem], { days: limits?.maxDays ?? 0 })]}
         />
       </Field>
     )
@@ -271,7 +279,7 @@ function DateRangeForm({
         <Button type="submit" className="h-11 md:h-9">
           {t('seller.table.dates_apply')}
         </Button>
-        {(range.from !== null || range.to !== null) && (
+        {!limits && (range.from !== null || range.to !== null) && (
           <Button
             type="button"
             variant="ghost"

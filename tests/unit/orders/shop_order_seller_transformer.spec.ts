@@ -1,4 +1,6 @@
 import { test } from '@japa/runner'
+import { ACTOR_TYPES } from '#modules/audit/domain/actor_type'
+import { ORDER_EVENT_SOURCE_OF, type OrderEventActorType } from '#shared/orders/event_source'
 import type { Logger } from '@adonisjs/core/logger'
 import type { SellerShipment, SellerShopOrder, ShopOrderListItem } from '#modules/orders/queries'
 import { encryptField } from '#modules/platform/crypto/field_encrypter'
@@ -77,11 +79,12 @@ const shopOrder = (overrides: Partial<SellerShopOrder> = {}): SellerShopOrder =>
       shippedQuantity: null,
       unitPriceMinor: 129900,
       lineTotalMinor: 259800,
+      photo: { src: 'https://media.example/tee.jpg', srcset: '' },
     },
   ],
   shipment: null,
   payment: { method: 'cod', status: 'awaiting_collection', amountMinor: 269800 },
-  events: [{ type: 'shop_order.placed', at: PLACED }],
+  events: [{ type: 'shop_order.placed', at: PLACED, actorType: 'customer' }],
   address: {
     recipientNameEnc: encryptField('Sita Shrestha', member('recipient_name_enc')),
     recipientPhoneEnc: encryptField('+9779841234567', member('recipient_phone_enc')),
@@ -105,6 +108,7 @@ const listItem = (overrides: Partial<ShopOrderListItem> = {}): ShopOrderListItem
   acceptanceDueAt: DUE,
   late: false,
   itemCount: 2,
+  leadItem: { title: 'Crew tee', variantLabel: 'Colour: Black / Size: M', photo: null },
   totalMinor: 269800,
   payment: { method: 'cod', status: 'awaiting_collection' },
   shipmentStatus: null,
@@ -140,12 +144,30 @@ test.group('T-ORD-016 the seller order transformer', () => {
       acceptance_due_at: '2026-12-04T06:00:01.250Z',
       late: true,
       item_count: 2,
+      lead_item: { title: 'Crew tee', variant_label: 'Colour: Black / Size: M', photo: null },
       total: { amount_minor: 269800, currency: 'NPR' },
       payment: { method: 'cod', status: 'awaiting_collection' },
       shipment_status: 'pending',
       recipient_masked: MASKED,
     })
     assert.notProperty(json, 'recipient')
+  })
+
+  test('T-ORD-016 the timeline tells a step the courier reported from one the shop recorded', ({
+    assert,
+  }) => {
+    assert.sameMembers(Object.keys(ORDER_EVENT_SOURCE_OF), [...ACTOR_TYPES])
+    const by = (actorType: OrderEventActorType) =>
+      shopOrderSellerJson(
+        shopOrder({ events: [{ type: 'shipment.delivered', at: PLACED, actorType }] }),
+        { mayViewContact: false },
+        NOW
+      ).timeline[0].by
+    assert.equal(by('provider'), 'courier')
+    assert.equal(by('shop_member'), 'shop')
+    assert.equal(by('customer'), 'customer')
+    assert.equal(by('platform_staff'), 'dripnepal')
+    assert.equal(by('system'), 'dripnepal')
   })
 
   test('T-ORD-016 the detail lists its members, member by member, for a member who may see contact', ({
@@ -170,6 +192,7 @@ test.group('T-ORD-016 the seller order transformer', () => {
           shipped_quantity: null,
           unit_price: { amount_minor: 129900, currency: 'NPR' },
           line_total: { amount_minor: 259800, currency: 'NPR' },
+          photo: { src: 'https://media.example/tee.jpg', srcset: '' },
         },
       ],
       shipping_fee: { amount_minor: 10000, currency: 'NPR' },
@@ -181,7 +204,7 @@ test.group('T-ORD-016 the seller order transformer', () => {
         amount_due: { amount_minor: 269800, currency: 'NPR' },
       },
       shipment: null,
-      timeline: [{ type: 'shop_order.placed', at: '2026-12-02T06:00:01.250Z' }],
+      timeline: [{ type: 'shop_order.placed', at: '2026-12-02T06:00:01.250Z', by: 'customer' }],
       verification: {
         status: 'pending',
         method: null,

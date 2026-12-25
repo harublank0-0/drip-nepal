@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from 'react'
-import { NPR_DISPLAY_PREFIX } from '@shared/format/money'
 import { t } from '~/lib/i18n'
+import { useMoneyStyle } from '~/lib/money_style'
 import { Field, FieldDescription, FieldLabel } from '~/components/ui/field'
 import { useControlSize } from '~/components/forms/control_size'
 import { FormFieldError } from '~/components/forms/form_field_error'
@@ -14,7 +14,7 @@ import { cn } from '~/lib/utils'
 
 /*
  * `MoneyInput` (docs/08 §4.3; R1-S part 2f-ii): a labelled amount in rupees
- * with the "Rs" prefix (`NPR_DISPLAY_PREFIX`, VX-12), the phone's decimal
+ * with the prefix of its surface ("Rs", or "NPR" for a seller; VX-12), the phone's decimal
  * keyboard (`inputmode="decimal"`, 08 §6.5), and the value kept as typed.
  * The form turns it into integer paisa with the shared
  * `parseRupeesToMinor` (grouping commas dropped, at most two decimals,
@@ -53,6 +53,7 @@ export function MoneyInput({
   unnamed?: boolean
 }) {
   const size = useControlSize()
+  const { prefix } = useMoneyStyle()
   const messages = errors.filter((error): error is string => typeof error === 'string')
   const describedBy = [
     extraDescribedBy ?? null,
@@ -71,7 +72,7 @@ export function MoneyInput({
         <InputGroupAddon>
           {/* A visual cue only; the label says the amount is in rupees. */}
           <InputGroupText aria-hidden="true" className={size.text}>
-            {NPR_DISPLAY_PREFIX}
+            {prefix}
           </InputGroupText>
         </InputGroupAddon>
         <InputGroupInput

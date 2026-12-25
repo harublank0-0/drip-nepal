@@ -61,7 +61,7 @@ export function ProductDetailsView({
     ['care', t('seller.product.care_and_precautions'), product.care_and_precautions ?? none],
   ]
   return (
-    <dl className="divide-y rounded-lg border">
+    <dl className="bg-card divide-y rounded-lg border">
       {rows.map(([key, label, value]) => (
         <div key={key} className="grid gap-1 px-4 py-3 sm:grid-cols-3 sm:gap-4">
           <dt className="text-sm font-medium">{label}</dt>

@@ -1,5 +1,7 @@
 import { test } from '@japa/runner'
+import { forCourier } from '#modules/logistics/providers/courier_provider'
 import {
+  isNcmCancelComment,
   NCM_CAPABILITIES,
   NCM_RATE_TIMEOUT_MS,
   NcmCourierProvider,
@@ -1130,7 +1132,7 @@ test.group('T-FUL-109 NCM adapter: callbacks and errors', () => {
     assert.equal(undocumented.kind, 'events')
   })
 
-  test('test events, comments and malformed bodies', ({ assert }) => {
+  test('T-FUL-118 test events, comments and malformed bodies', ({ assert }) => {
     const testEvent = {
       event: 'order.status.changed',
       order_id: 'TEST-123456',
@@ -1141,7 +1143,7 @@ test.group('T-FUL-109 NCM adapter: callbacks and errors', () => {
     assert.deepEqual(ncm.parseCallback(JSON.stringify(testEvent)), { kind: 'test' })
     assert.deepEqual(
       ncm.parseCallback(JSON.stringify({ event: 'comment_added', order_id: '1001', comment: 'x' })),
-      { kind: 'ignored', reason: 'comment' }
+      { kind: 'comment', externalShipmentId: '1001' }
     )
     for (const body of [
       'not json',
@@ -1149,6 +1151,8 @@ test.group('T-FUL-109 NCM adapter: callbacks and errors', () => {
       '{}',
       '{"event":"pickup_completed"}',
       '{"event":"pickup_completed","order_id":"TEST-1"}',
+      '{"event":"comment_added"}',
+      '{"event":"comment_added","order_id":"TEST-1"}',
       JSON.stringify({ event: 'x'.repeat(101), order_id: 1001 }),
     ]) {
       assert.deepEqual(ncm.parseCallback(body), { kind: 'invalid' })
@@ -1186,6 +1190,155 @@ test.group('T-FUL-109 NCM adapter: callbacks and errors', () => {
   }) => {
     assert.isTrue(NCM_CAPABILITIES.rates)
     assert.isTrue(ncm.capabilities.rates)
+  })
+})
+
+test.group('T-FUL-118 NCM adapter: the comments on a parcel', () => {
+  const row = (pk: unknown, comments: unknown, values: Record<string, unknown> = {}) => ({
+    pk,
+    orderid: 1001,
+    comments,
+    addedBy: 'NCM Staff',
+    added_time: '2026-12-13T10:00:00.000000+05:45',
+    ...values,
+  })
+
+  test('T-FUL-118 the list is oldest first, and says who wrote each, never by name', async ({
+    assert,
+  }) => {
+    const { ncm, sent } = fakeNcm([
+      json(200, [
+        row(12, ' Not reachable ', { added_time: '2026-12-13T11:00:00.000000+05:45' }),
+        row('11', 'Please call', { addedBy: 'Vendor' }),
+      ]),
+    ])
+    assert.deepEqual(await ncm.listComments(account, '1001'), {
+      ok: true,
+      value: [
+        {
+          externalId: '11',
+          byShop: true,
+          body: 'Please call',
+          writtenAt: new Date('2026-12-13T04:15:00.000Z'),
+        },
+        {
+          externalId: '12',
+          byShop: false,
+          body: 'Not reachable',
+          writtenAt: new Date('2026-12-13T05:15:00.000Z'),
+        },
+      ],
+    })
+    assert.equal(sent[0].url, 'https://demo.example.test/api/v1/order/comment?id=1001')
+  })
+
+  test('T-FUL-118 an odd row is left out, a long one is cut, and the others are kept', async ({
+    assert,
+  }) => {
+    const { ncm } = fakeNcm([
+      json(200, [
+        row(1, 'Fine'),
+        row(2, '   '),
+        row(3, null),
+        row(4, 'No time', { added_time: 'soon' }),
+        row(5, 'Another parcel', { orderid: 1002 }),
+        row(null, 'No ID'),
+        row('x7', 'Odd ID'),
+        row(8, `Bad${String.fromCharCode(0)}byte`),
+        'text',
+        row(9, 'न'.repeat(2500)),
+      ]),
+    ])
+    const answer = await ncm.listComments(account, '1001')
+    assert.isTrue(answer.ok)
+    const comments = answer.ok ? answer.value : []
+    assert.deepEqual(
+      comments.map((comment) => comment.externalId),
+      ['1', '9']
+    )
+    assert.lengthOf([...comments[1].body], 2000)
+  })
+
+  test('T-FUL-118 no comments is an empty list, and anything else is not one', async ({
+    assert,
+  }) => {
+    for (const body of [[], { detail: 'No comments found' }]) {
+      const { ncm } = fakeNcm([json(200, body)])
+      assert.deepEqual(await ncm.listComments(account, '1001'), { ok: true, value: [] })
+    }
+    for (const answer of [json(200, { detail: 'odd' }), json(500, {}), timeoutError()]) {
+      const { ncm } = fakeNcm([answer])
+      const read = await ncm.listComments(account, '1001')
+      assert.isFalse(read.ok)
+    }
+    const { ncm, sent } = fakeNcm([])
+    const odd = await ncm.listComments(account, '1001&x=1')
+    assert.isFalse(odd.ok)
+    assert.lengthOf(sent, 0)
+  })
+
+  test('T-FUL-118 the newest comments of the account say which parcel has news, and no words', async ({
+    assert,
+  }) => {
+    const { ncm, sent } = fakeNcm([
+      json(200, [row(21, 'Words'), row(22, 'Words', { orderid: 1002 }), row(null, 'Words')]),
+    ])
+    assert.deepEqual(await ncm.listNewestComments(account), {
+      ok: true,
+      value: [
+        { externalId: '21', externalShipmentId: '1001' },
+        { externalId: '22', externalShipmentId: '1002' },
+      ],
+    })
+    assert.equal(sent[0].url, 'https://demo.example.test/api/v1/order/getbulkcomments')
+  })
+
+  test('T-FUL-118 a comment is posted once, and what is not a clear yes or no is unknown', async ({
+    assert,
+  }) => {
+    const words = forCourier({ audience: 'courier', body: 'Please call' })
+    const { ncm, sent } = fakeNcm([json(200, { message: 'Comment successfully created' })])
+    assert.deepEqual(await ncm.postComment(account, '1001', words), { outcome: 'succeeded' })
+    assert.deepEqual(
+      sent.map((one) => [one.method, one.url, one.body]),
+      [
+        [
+          'POST',
+          'https://demo.example.test/api/v1/comment',
+          { orderid: '1001', comments: 'Please call' },
+        ],
+      ]
+    )
+    for (const [answer, outcome] of [
+      [json(400, { comments: ['too long'] }), 'refused'],
+      [json(401, { detail: 'Invalid token.' }), 'refused'],
+      [json(502, {}), 'unknown'],
+      [timeoutError(), 'unknown'],
+    ] as const) {
+      const one = fakeNcm([answer])
+      const result = await one.ncm.postComment(account, '1001', words)
+      assert.equal(result.outcome, outcome)
+      assert.lengthOf(one.sent, 1)
+    }
+  })
+
+  test('T-FUL-118 the word NCM cancels on is never posted as a comment, whoever asks', async ({
+    assert,
+  }) => {
+    const { ncm, sent } = fakeNcm([])
+    const words = forCourier({ audience: 'courier', body: ' Cancel. ' })
+    const result = await ncm.postComment(account, '1001', words)
+    assert.equal(result.outcome, 'refused')
+    assert.deepEqual(sent, [])
+  })
+
+  test('T-FUL-118 only "cancel" alone is the word NCM cancels on', ({ assert }) => {
+    for (const body of ['cancel', 'Cancel', ' CANCEL. ', '"cancel"!']) {
+      assert.isTrue(isNcmCancelComment(body), body)
+    }
+    for (const body of ['cancel it', 'Do not cancel', 'cancelled', '']) {
+      assert.isFalse(isNcmCancelComment(body), body)
+    }
   })
 })
 

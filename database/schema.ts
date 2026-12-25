@@ -2247,6 +2247,7 @@ export class ShipmentSchema extends BaseModel {
     'cancelRequestedBy',
     'cancelledAt',
     'codAmountMinor',
+    'commentsReadAt',
     'courierName',
     'createdAt',
     'currency',
@@ -2283,6 +2284,8 @@ export class ShipmentSchema extends BaseModel {
   declare cancelledAt: DateTime | null
   @column()
   declare codAmountMinor: number | null
+  @column.dateTime()
+  declare commentsReadAt: DateTime | null
   @column()
   declare courierName: string | null
   @column.dateTime({ autoCreate: true })
@@ -2588,6 +2591,51 @@ export class ShopMembershipSchema extends BaseModel {
   declare userId: string
 }
 
+export class ShopOrderCommentSchema extends BaseModel {
+  static $columns = [
+    'audience',
+    'authorType',
+    'authorUserId',
+    'body',
+    'createdAt',
+    'externalId',
+    'id',
+    'postAttemptedAt',
+    'postingState',
+    'shipmentId',
+    'shopId',
+    'shopOrderId',
+    'writtenAt',
+  ] as const
+  $columns = ShopOrderCommentSchema.$columns
+  @column()
+  declare audience: string
+  @column()
+  declare authorType: string
+  @column()
+  declare authorUserId: string | null
+  @column()
+  declare body: string | null
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare externalId: string | null
+  @column({ isPrimary: true })
+  declare id: string
+  @column.dateTime()
+  declare postAttemptedAt: DateTime | null
+  @column()
+  declare postingState: string | null
+  @column()
+  declare shipmentId: string | null
+  @column()
+  declare shopId: string
+  @column()
+  declare shopOrderId: string
+  @column.dateTime()
+  declare writtenAt: DateTime
+}
+
 export class ShopOrderSchema extends BaseModel {
   static $columns = [
     'acceptanceDueAt',
@@ -2804,6 +2852,7 @@ export class ShopSchema extends BaseModel {
     'instagramHandle',
     'isVatRegistered',
     'logoMediaId',
+    'lowStockThreshold',
     'marketplaceListed',
     'name',
     'ownerUserId',
@@ -2860,6 +2909,8 @@ export class ShopSchema extends BaseModel {
   declare isVatRegistered: boolean
   @column()
   declare logoMediaId: string | null
+  @column()
+  declare lowStockThreshold: number
   @column()
   declare marketplaceListed: boolean
   @column()

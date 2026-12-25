@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from '@adonisjs/inertia/react'
-import { formatNPR } from '@shared/format/money'
+import { formatWorkspaceNPR } from '@shared/format/money'
 import { t } from '~/lib/i18n'
 import { StatusBadge } from '~/components/common/status_badge'
 import { dataTableColumns, type DataTableColumns } from '~/components/seller/data_table/columns'
@@ -38,7 +38,7 @@ export type ProductListItem = {
 // The menu travels with the row, so the columns are made once and an open menu stays open.
 export type ProductRow = { product: ProductListItem; menu: ReactNode }
 
-// "Rs 999", or both ends of the range. A variant costs nothing until it is priced, which it must be
+// "NPR 999", or both ends of the range. A variant costs nothing until it is priced, which it must be
 // before the product can go live, so a zero says what is missing instead of a price.
 function PriceText({ product: { price_min: min, price_max: max } }: { product: ProductListItem }) {
   if (min === null || max === null || max.amount_minor === 0) {
@@ -47,10 +47,10 @@ function PriceText({ product: { price_min: min, price_max: max } }: { product: P
   if (min.amount_minor === 0) {
     return <span className="text-muted-foreground">{t('seller.products.some_prices_missing')}</span>
   }
-  if (min.amount_minor === max.amount_minor) return formatNPR(min.amount_minor)
+  if (min.amount_minor === max.amount_minor) return formatWorkspaceNPR(min.amount_minor)
   return t('seller.products.price_range', {
-    min: formatNPR(min.amount_minor),
-    max: formatNPR(max.amount_minor),
+    min: formatWorkspaceNPR(min.amount_minor),
+    max: formatWorkspaceNPR(max.amount_minor),
   })
 }
 

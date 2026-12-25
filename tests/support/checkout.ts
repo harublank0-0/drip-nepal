@@ -366,6 +366,8 @@ export async function insertAccountOrder(
     // How the order is paid (default `cod`; `orders_guard` forbids changing it later). The payment
     // row stays the COD one, so only a test that reads nothing of the payment sends another.
     paymentMethod?: 'cod' | 'esewa'
+    // Where it was bought (null, not recorded, by default); `orders_guard` forbids changing it later.
+    purchaseChannel?: 'storefront' | 'marketplace' | null
   }
 ) {
   const shipping = options.shippingMinor ?? 10000
@@ -402,6 +404,9 @@ export async function insertAccountOrder(
         grand_total_minor: (100000 + shipping) * shopIds.length,
         ...(options.number === undefined ? {} : { number: options.number }),
         ...(options.paymentMethod === undefined ? {} : { payment_method: options.paymentMethod }),
+        ...(options.purchaseChannel === undefined
+          ? {}
+          : { purchase_channel: options.purchaseChannel }),
       })
     )
     .returning(['id', 'number'])

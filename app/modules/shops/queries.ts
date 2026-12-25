@@ -32,6 +32,8 @@ export type SellerContext = {
   status: string
   suspensionMode: string | null
   actor: SellerActor
+  // Its store is open to customers: `active` and published (01 FR-SHOP-016).
+  storeOpen: boolean
   // The request named a retired slug (docs/04a §6.10), not a case variant.
   viaRedirect: boolean
 }
@@ -43,6 +45,7 @@ type SellerContextRow = {
   status: string
   suspension_mode: string | null
   actor: SellerActor
+  store_open: boolean
   via_redirect: boolean
 }
 
@@ -55,6 +58,7 @@ function toSellerContext(row: SellerContextRow): SellerContext {
     status: row.status,
     suspensionMode: row.suspension_mode,
     actor: row.actor,
+    storeOpen: row.store_open,
     viaRedirect: row.via_redirect,
   }
 }
@@ -79,6 +83,7 @@ export async function resolveSellerContext(
   const result = await db.rawQuery<{ rows: SellerContextRow[] }>(
     `SELECT s.id, s.slug, s.name, s.status, s.suspension_mode,
             CASE WHEN s.owner_user_id = :user THEN 'owner' ELSE m.role END AS actor,
+            (s.status = 'active' AND s.storefront_published_at IS NOT NULL) AS store_open,
             (s.slug <> :slug) AS via_redirect
        FROM shops s
        LEFT JOIN shop_memberships m
@@ -114,6 +119,7 @@ export async function sellerContextById(
   const result = await db.rawQuery<{ rows: SellerContextRow[] }>(
     `SELECT s.id, s.slug, s.name, s.status, s.suspension_mode,
             CASE WHEN s.owner_user_id = :user THEN 'owner' ELSE m.role END AS actor,
+            (s.status = 'active' AND s.storefront_published_at IS NOT NULL) AS store_open,
             false AS via_redirect
        FROM shops s
        LEFT JOIN shop_memberships m
@@ -744,6 +750,16 @@ export async function shopRolesOf(
     roles.set(row.user_id, row.status === 'active' ? row.role : 'former_member')
   if (userIds.includes(shop.owner_user_id)) roles.set(shop.owner_user_id, 'owner')
   return roles
+}
+
+// How few units left of a size the shop calls running low (04a §6.1; 01 AC-FR-INV-004-1).
+export async function lowStockThreshold(shopId: string): Promise<number> {
+  const row: { low_stock_threshold: number } = await db
+    .from('shops')
+    .where('id', shopId)
+    .select('low_stock_threshold')
+    .firstOrFail()
+  return row.low_stock_threshold
 }
 
 // The columns of a shop's social links (04a §6.1), as a row has them.

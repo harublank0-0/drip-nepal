@@ -168,6 +168,7 @@ function sellerContext(shopId: string, values: Partial<SellerContext> = {}): Sel
     status: 'active',
     suspensionMode: null,
     actor: 'owner',
+    storeOpen: true,
     viaRedirect: false,
     ...values,
   }
