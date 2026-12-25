@@ -96,7 +96,7 @@ app source $SOURCE_DB node --import=@poppinss/ts-exec \
   { tail -40 "$TMP/seed.log"; fail "the app could not fill the database"; }
 # Without these the checks below would pass on nothing.
 for table in orders order_items payments shipments inventory_movements audit_logs \
-  conversation_messages sessions rate_limits; do
+  conversation_messages shop_order_comments sessions rate_limits; do
   [ "$(sql source $SOURCE_DB "SELECT count(*) FROM $table")" -gt 0 ] || fail "the seed left no row in $table"
 done
 say "the app filled the source"
