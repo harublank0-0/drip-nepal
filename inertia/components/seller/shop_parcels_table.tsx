@@ -19,6 +19,7 @@ import { EVENT_BY } from '~/components/seller/event_source_label'
 import { LinePhoto } from '~/components/seller/line_photo'
 import { NEXT_STEP_LABEL } from '~/components/seller/next_step_label'
 import {
+  LateChip,
   leadItemText,
   MaskedRecipientLines,
   OrderLink,
@@ -32,7 +33,8 @@ import {
  * the order it belongs to, which is the row's header and its link; where the parcel stands; what
  * was last recorded, when, and by whom, so a step the courier reported is told from one the shop
  * entered itself; the courier and its tracking number; the cash it brings in; and what comes next.
- * The courier supplies no expected delivery date, so none is shown.
+ * The courier supplies no expected delivery date: "Due by" is the end of the estimate the customer
+ * was shown at checkout, and "Late" says that it has passed.
  *
  * A phone shows the parcel, its status and the cash; the last news and the next step sit under the
  * status there. The next step is words: the order's page, one press away, offers the action itself
@@ -55,6 +57,9 @@ export type ShopParcelRow = {
   cancel_requested_at: string | null
   last_event: { event: string; by: OrderEventSource } | null
   updated_at: string
+  // Null once the parcel arrived or its order ended.
+  deliver_by: string | null
+  late: boolean
   payment: { method: string; status: string }
   cash: { amount_minor: number; currency: string }
   recipient_masked: RecipientMasked
@@ -125,7 +130,16 @@ function News({ parcel }: { parcel: ShopParcelRow }) {
 function StatusCell({ parcel }: { parcel: ShopParcelRow }) {
   return (
     <>
-      <StatusBadge entity="shipment" state={parcel.status} wraps />
+      <span className="flex flex-wrap items-center gap-1.5">
+        <StatusBadge entity="shipment" state={parcel.status} wraps />
+        {parcel.late && <LateChip />}
+      </span>
+      {parcel.deliver_by !== null && (
+        <p className="text-muted-foreground mt-1 max-w-40 text-xs whitespace-normal">
+          {t('seller.delivery.due_by')}{' '}
+          <time dateTime={parcel.deliver_by}>{formatDateTime(parcel.deliver_by)}</time>
+        </p>
+      )}
       <div className="mt-1.5 space-y-1 text-xs @2xl/table:hidden">
         <p>
           <NextStep parcel={parcel} />

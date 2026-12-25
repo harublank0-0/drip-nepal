@@ -1,6 +1,7 @@
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { InvariantViolation } from '#exceptions/programming_errors'
+import type { LateCheck } from '#modules/orders/domain/late_delivery'
 import {
   DELIVERY_STEPS,
   deliveryStatusesAt,
@@ -78,6 +79,8 @@ export type ShopParcel = {
   // Null while nothing was recorded; `updatedAt` is then the time the order was accepted.
   lastEvent: { event: ShipmentEvent; actorType: OrderEventActorType } | null
   updatedAt: Date
+  // What the late flag of 05 §6.1 is worked out from (`deliverBy`, `isShopOrderLate`).
+  lateCheck: LateCheck
   payment: { method: string; status: string; amountMinor: number }
   recipient: RecipientMaskSource
 }
@@ -144,6 +147,9 @@ type ParcelRow = {
   event: ShipmentEvent | null
   actor_type: OrderEventActorType | null
   updated_at: Date
+  placed_at: Date
+  payment_method: string
+  est_max_days_snapshot: number
   sort_key: string
 } & RecipientMaskRow
 
@@ -169,7 +175,10 @@ async function parcelRows(
       's.cancel_requested_at',
       'le.event',
       'le.actor_type',
-      'news.updated_at'
+      'news.updated_at',
+      'o.placed_at',
+      'o.payment_method',
+      'so.est_max_days_snapshot'
     )
     .select(db.raw(RECIPIENT_MASK_SQL))
   return inListOrder(query, SORTED[filters.sort], seek, limit)
@@ -223,6 +232,13 @@ export async function shopParcelList(
             ? null
             : { event: row.event, actorType: row.actor_type },
         updatedAt: row.updated_at,
+        lateCheck: {
+          status: row.order_status,
+          shipmentStatus: row.status,
+          // A gateway order (R1.1) will read its capture, as `getShopOrder` does.
+          enteredAwaitingAcceptanceAt: row.payment_method === 'cod' ? row.placed_at : null,
+          estMaxDays: row.est_max_days_snapshot,
+        },
         payment: {
           method: payment.method,
           status: payment.status,

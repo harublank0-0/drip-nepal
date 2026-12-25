@@ -37,6 +37,8 @@ type Row = {
   cancel_requested_at: string | null
   last_event: { event: string; by: string } | null
   updated_at: string
+  deliver_by: string | null
+  late: boolean
   payment: { method: string; status: string }
   cash: { amount_minor: number; currency: string }
   recipient_masked: Record<string, string | null>
@@ -167,6 +169,35 @@ test.group('T-ORD-120 the parcels at each step', () => {
     assert.deepEqual(await w.numbers({ step: 'returned' }), [back.number])
     const { all: left, delivered, returned, ready_for_pickup: ready } = countsOf(all)
     assert.deepEqual([left, delivered, returned, ready], [0, 1, 1, 0])
+  })
+
+  test('T-ORD-120 a row says when the estimate the customer was shown ends, and that it has passed', async ({
+    assert,
+  }) => {
+    const w = await queue()
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000)
+    // The estimate of these orders is of up to 3 days.
+    const late = await w.accepted('shipped', 'manual', { placedAt: hoursAgo(73) })
+    const inTime = await w.accepted('pending', 'manual', { placedAt: hoursAgo(71) })
+    const arrived = await w.accepted('delivered', 'manual', { placedAt: hoursAgo(200) })
+    const [open, done] = [await w.parcels(), await w.parcels({ step: 'delivered' })]
+    const said = Object.fromEntries(
+      [...open.data, ...done.data].map((row) => [row.number, [row.deliver_by !== null, row.late]])
+    )
+    assert.deepEqual(said, {
+      [late.number]: [true, true],
+      [inTime.number]: [true, false],
+      [arrived.number]: [false, false],
+    })
+    // The same as the order's own page says.
+    const row = open.data.find(({ number }) => number === late.number)!
+    const order = await send(
+      w.owner,
+      'GET',
+      `/api/v1/seller/shops/${w.shop.slug}/orders/${late.number}`
+    )
+    assert.equal(order.body.data.deliver_by, row.deliver_by)
+    assert.isTrue(order.body.data.late)
   })
 
   test("T-ORD-120 no other shop's parcel is listed or counted, nor one of an order the shop has not seen [T-SEC-001]", async ({
@@ -338,8 +369,10 @@ test.group('T-ORD-120 what a row says', () => {
       'cancel_requested_at',
       'cash',
       'courier_name',
+      'deliver_by',
       'item_count',
       'last_event',
+      'late',
       'lead_item',
       'number',
       'order_number',

@@ -28,11 +28,18 @@ export type LateCheck = {
   estMaxDays: number
 }
 
-export function isShopOrderLate(shopOrder: LateCheck, now: Date): boolean {
-  if (!WAITING.has(shopOrder.status)) return false
-  if (shopOrder.shipmentStatus === 'delivered') return false
-  if (shopOrder.enteredAwaitingAcceptanceAt === null) return false
-  const due =
+// The moment an open, undelivered shop order becomes late, the end of the estimate the customer was
+// shown; null when it cannot be late.
+export function deliverBy(shopOrder: LateCheck): Date | null {
+  if (!WAITING.has(shopOrder.status)) return null
+  if (shopOrder.shipmentStatus === 'delivered') return null
+  if (shopOrder.enteredAwaitingAcceptanceAt === null) return null
+  return new Date(
     shopOrder.enteredAwaitingAcceptanceAt.getTime() + Math.max(shopOrder.estMaxDays, 1) * DAY_MS
-  return now.getTime() >= due
+  )
+}
+
+export function isShopOrderLate(shopOrder: LateCheck, now: Date): boolean {
+  const due = deliverBy(shopOrder)
+  return due !== null && now.getTime() >= due.getTime()
 }

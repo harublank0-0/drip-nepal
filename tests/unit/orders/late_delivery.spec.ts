@@ -1,5 +1,5 @@
 import { test } from '@japa/runner'
-import { isShopOrderLate, type LateCheck } from '#modules/orders/queries'
+import { deliverBy, isShopOrderLate, type LateCheck } from '#modules/orders/queries'
 
 /*
  * T-ORD-010: the late-delivery flag of docs/05 §6.1 (01 AC-FR-ORD-005-4; 02 J-07
@@ -80,5 +80,19 @@ test.group('T-ORD-010 the late-delivery flag', () => {
     assert,
   }) => {
     assert.isFalse(isShopOrderLate(check({ enteredAwaitingAcceptanceAt: null }), at(100 * DAY)))
+  })
+
+  test('T-ORD-010 the day the estimate ends is the moment the flag turns on, and none when it cannot', ({
+    assert,
+  }) => {
+    assert.deepEqual(deliverBy(check({ estMaxDays: 3 })), at(3 * DAY))
+    assert.deepEqual(deliverBy(check({ estMaxDays: 0 })), at(DAY), 'a same-day promise')
+    assert.deepEqual(
+      deliverBy(check({ status: 'accepted', shipmentStatus: 'shipped' })),
+      at(3 * DAY)
+    )
+    assert.isNull(deliverBy(check({ status: 'accepted', shipmentStatus: 'delivered' })))
+    assert.isNull(deliverBy(check({ status: 'cancelled' })))
+    assert.isNull(deliverBy(check({ enteredAwaitingAcceptanceAt: null })))
   })
 })

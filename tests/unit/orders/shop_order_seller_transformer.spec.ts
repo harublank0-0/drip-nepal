@@ -55,6 +55,7 @@ const shopOrder = (overrides: Partial<SellerShopOrder> = {}): SellerShopOrder =>
   status: 'awaiting_acceptance',
   placedAt: PLACED,
   acceptanceDueAt: DUE,
+  estMinDays: 1,
   estMaxDays: 3,
   enteredAwaitingAcceptanceAt: PLACED,
   hasDeliveredShipment: false,
@@ -181,6 +182,9 @@ test.group('T-ORD-016 the seller order transformer', () => {
       placed_at: '2026-12-02T06:00:01.250Z',
       acceptance_due_at: '2026-12-04T06:00:01.250Z',
       late: false,
+      est_min_days: 1,
+      est_max_days: 3,
+      deliver_by: '2026-12-05T06:00:01.250Z',
       items: [
         {
           id: '01938a00-0000-7000-8000-0000000000a1',

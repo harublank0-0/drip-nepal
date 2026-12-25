@@ -58,7 +58,7 @@ export {
 
 // The late-delivery flag of 05 §6.1 (R1-S part 5c): a pure function the customer's
 // order transformer needs (docs/09 §2.1).
-export { isShopOrderLate, type LateCheck } from '#modules/orders/domain/late_delivery'
+export { deliverBy, isShopOrderLate, type LateCheck } from '#modules/orders/domain/late_delivery'
 
 // The seller's contact window of 07 §5.2 (R1-S part 6a): pure functions the seller's
 // order transformer needs (docs/09 §2.1).
@@ -1925,6 +1925,7 @@ export type SellerShopOrder = {
   status: ShopOrderStatus
   placedAt: Date
   acceptanceDueAt: Date
+  estMinDays: number
   estMaxDays: number
   enteredAwaitingAcceptanceAt: Date | null
   // Whether any shipment of the shop order is `delivered`: `LATE_SQL`'s shipment test.
@@ -1959,6 +1960,7 @@ export async function sellerShopOrderView(
     number: string
     status: ShopOrderStatus
     acceptance_due_at: Date
+    est_min_days_snapshot: number
     est_max_days_snapshot: number
     completed_at: Date | null
     cancelled_at: Date | null
@@ -1995,6 +1997,7 @@ export async function sellerShopOrderView(
       'so.number',
       'so.status',
       'so.acceptance_due_at',
+      'so.est_min_days_snapshot',
       'so.est_max_days_snapshot',
       'so.completed_at',
       'so.cancelled_at',
@@ -2138,6 +2141,7 @@ export async function sellerShopOrderView(
     status: row.status,
     placedAt: row.placed_at,
     acceptanceDueAt: row.acceptance_due_at,
+    estMinDays: row.est_min_days_snapshot,
     estMaxDays: row.est_max_days_snapshot,
     enteredAwaitingAcceptanceAt: row.payment_method === 'cod' ? row.placed_at : null,
     hasDeliveredShipment: row.has_delivered_shipment,

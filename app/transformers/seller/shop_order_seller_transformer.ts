@@ -4,6 +4,7 @@ import { InvariantViolation } from '#exceptions/programming_errors'
 import { decryptField } from '#modules/platform/crypto/field_decrypter'
 import { openPin } from '#modules/platform/crypto/location_pin_field'
 import {
+  deliverBy,
   isShopOrderLate,
   showsRecipient,
   type RecipientMaskSource,
@@ -196,22 +197,23 @@ export function shopOrderSellerJson(
   options: MaskOptions = {}
 ) {
   const visible = showsRecipient(viewer.mayViewContact, shopOrder, now)
+  const lateCheck = {
+    status: shopOrder.status,
+    // `LATE_SQL`'s shipment test: any delivered shipment, not only the live one.
+    shipmentStatus: shopOrder.hasDeliveredShipment ? 'delivered' : null,
+    enteredAwaitingAcceptanceAt: shopOrder.enteredAwaitingAcceptanceAt,
+    estMaxDays: shopOrder.estMaxDays,
+  }
   return {
     number: shopOrder.number,
     order_number: shopOrder.orderNumber,
     status: shopOrder.status,
     placed_at: shopOrder.placedAt.toISOString(),
     acceptance_due_at: shopOrder.acceptanceDueAt.toISOString(),
-    late: isShopOrderLate(
-      {
-        status: shopOrder.status,
-        // `LATE_SQL`'s shipment test: any delivered shipment, not only the live one.
-        shipmentStatus: shopOrder.hasDeliveredShipment ? 'delivered' : null,
-        enteredAwaitingAcceptanceAt: shopOrder.enteredAwaitingAcceptanceAt,
-        estMaxDays: shopOrder.estMaxDays,
-      },
-      now
-    ),
+    late: isShopOrderLate(lateCheck, now),
+    est_min_days: shopOrder.estMinDays,
+    est_max_days: shopOrder.estMaxDays,
+    deliver_by: deliverBy(lateCheck)?.toISOString() ?? null,
     items: shopOrder.items.map((item) => ({
       id: item.id,
       title: item.title,
