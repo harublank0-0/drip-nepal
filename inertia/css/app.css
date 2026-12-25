@@ -479,3 +479,67 @@
     scroll-behavior: auto !important;
   }
 }
+
+/*
+ * A parcel's label (components/seller/parcel_label.tsx): never on the screen, and while it is in
+ * the page the only thing that prints. 100 by 150 mm is the common label size; a printer with
+ * other paper prints it at that size in the corner. Black on white in every theme.
+ */
+.parcel-label {
+  display: none;
+}
+
+@page parcel-label {
+  size: 100mm 150mm;
+  margin: 5mm;
+}
+
+@media print {
+  body:has(> .parcel-label) > :not(.parcel-label) {
+    display: none !important;
+  }
+
+  html:has(> body > .parcel-label),
+  body:has(> .parcel-label) {
+    color-scheme: light;
+    background: #fff;
+  }
+
+  body > .parcel-label {
+    display: flex;
+    flex-direction: column;
+    gap: 3mm;
+    box-sizing: border-box;
+    width: 90mm;
+    page: parcel-label;
+    color: #000;
+    font-size: 11pt;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .parcel-label-number,
+  .parcel-label-tracking {
+    font-size: 14pt;
+    font-weight: 700;
+  }
+
+  .parcel-label-to {
+    border-block: 0.5mm solid #000;
+    padding-block: 3mm;
+  }
+
+  .parcel-label-name,
+  .parcel-label-phone,
+  .parcel-label-district {
+    font-size: 15pt;
+    font-weight: 700;
+  }
+
+  .parcel-label-cash {
+    border: 0.5mm solid #000;
+    padding: 2mm;
+    font-size: 15pt;
+    font-weight: 700;
+  }
+}
