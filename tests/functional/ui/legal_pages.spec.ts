@@ -49,10 +49,10 @@ async function htmlPage(browser: Browser, path: string) {
 test.group('T-UI-036 /legal/{documentSlug}', () => {
   test('T-UI-036 {slug} renders its current draft on the server')
     .with([
-      { slug: 'terms' as const, title: 'Terms of use' },
-      { slug: 'privacy' as const, title: 'Privacy notice' },
+      { slug: 'terms' as const, title: 'Terms of use', heading: 'Who you buy from' },
+      { slug: 'privacy' as const, title: 'Privacy notice', heading: 'Who sees it' },
     ])
-    .run(async ({ assert }, { slug, title }) => {
+    .run(async ({ assert }, { slug, title, heading }) => {
       const { status, html, page } = await htmlPage(testBrowser(), `/legal/${slug}`)
       assert.equal(status, 200)
       assert.equal(page?.component, 'storefront/legal_document')
@@ -71,7 +71,7 @@ test.group('T-UI-036 /legal/{documentSlug}', () => {
       // heading, the version line, a block as its element, and the draft notice's catalog text.
       assert.match(html, new RegExp(`<h1[^>]*>${title}</h1>`))
       assert.include(html, `Version ${LEGAL_DOCUMENTS[slug].version}`)
-      assert.match(html, /<h2[^>]*>This is a draft<\/h2>/)
+      assert.match(html, new RegExp(`<h2[^>]*>${heading}</h2>`))
       assert.include(html, 'The final text will replace it before DripNepal opens to the public.')
     })
 

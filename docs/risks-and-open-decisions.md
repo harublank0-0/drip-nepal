@@ -245,6 +245,18 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD (part of OD-07, which stays open) — Decided 2026-12-25 by product owner: who pays to
+        return an item after a change of mind
+Ruling: The customer pays to send the item back, and gets its full price. An item that is wrong,
+        damaged or not as described stays free to return.
+Evidence: OD-07 option (a), the recommendation of §2.2. Counsel still says whether the customer
+          may bear the return transport (VX-04). Excluded categories and the way a COD refund is
+          paid stay open in OD-07; the drafts of the legal pages follow its recommendation.
+ADR: none.
+Docs updated: resources/legal/terms/draft-2026-12-25.md, 12 (note 181), risks (note 105)  |  Status: Decided
+```
+
+```text
 Not an OD — Decided 2026-12-24 by product owner: the vendor workspace, and what counts as a sale
 Ruling: (1) After the stores of their own, the seller area becomes a daily workspace: Today,
         orders, delivery, stock, reports. (2) One calculation serves the dashboard, the reports
@@ -2539,3 +2551,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 102. **Four questions of the engineering audit decided (2026-12-24).** §2.3 logs the product owner's rulings on the terms kept with an order, archiving a draft, an account's open COD orders and the first emails of an order that has ended.
 103. **Stores of their own (2026-12-24).** §2.3 logs the product owner's decision that every shop sells from its own link and chooses apart from that whether the marketplace lists it ([01 FR-SHOP-016](01-product-requirements.md#fr-shop-016-a-store-of-its-own-and-the-marketplace-switch), proposed).
 104. **The vendor workspace (2026-12-24).** §2.3 logs the product owner's decision on the seller's daily workspace, on what counts as a sale, and on the low-stock flag before the launch ([01 FR-SHOP-017](01-product-requirements.md#fr-shop-017-what-a-shop-sold-and-its-daily-workspace), proposed).
+105. **Return transport after a change of mind (2026-12-25).** §2.3 logs the product owner's ruling that the customer pays it. The rest of OD-07 stays open, with counsel's VX-04 answer.
