@@ -14,6 +14,7 @@ import { missingCodStep, type CodMissingStep } from '#modules/orders/domain/cod_
 import { UNFINISHED_COURIER_STATUSES } from '#modules/orders/domain/shipment_machine'
 import type { ParcelStep } from '#modules/orders/domain/parcel_step'
 import type { ShopOrderStatus } from '#modules/orders/domain/shop_order_status'
+import { amountOfUnits } from '#modules/pricing/queries'
 import { photosOf, shopOrderGoods, type LeadItem } from '#modules/orders/internal/line_photos'
 import { orderSearchSql, type ShopOrderSearch } from '#modules/orders/internal/order_search'
 import {
@@ -527,10 +528,12 @@ export type OrderEmail = {
 }
 
 type LineRow = {
+  id: string
   shop_order_id: string
   product_title_snapshot: string
   variant_label_snapshot: string
   quantity: number
+  rejected_quantity: number
   line_total_minor: string | number
   variant_id: string
   image_url_snapshot: string | null
@@ -543,6 +546,13 @@ const toLine = (row: LineRow): OrderEmailLine => ({
   lineTotalMinor: Number(row.line_total_minor),
 })
 
+// What the units the shop rejected take off the line, `A(rejected)` of docs/05 §3.2.
+const rejectedMinor = (row: LineRow) =>
+  amountOfUnits(
+    { lineTotalMinor: Number(row.line_total_minor), quantity: row.quantity },
+    row.rejected_quantity
+  )
+
 // The lines of an order or of one shop order, in the order they were inserted (`uuidv7` IDs follow it).
 async function linesOf(client: Reader, column: 'order_id' | 'shop_order_id', id: string) {
   const rows: LineRow[] = await client
@@ -551,10 +561,12 @@ async function linesOf(client: Reader, column: 'order_id' | 'shop_order_id', id:
     .orderBy('created_at', 'asc')
     .orderBy('id', 'asc')
     .select(
+      'id',
       'shop_order_id',
       'product_title_snapshot',
       'variant_label_snapshot',
       'quantity',
+      'rejected_quantity',
       'line_total_minor',
       'variant_id',
       'image_url_snapshot'
@@ -564,7 +576,8 @@ async function linesOf(client: Reader, column: 'order_id' | 'shop_order_id', id:
 
 export type OrderConfirmationShopOrder = Omit<OrderEmailShopOrder, 'lines'> & {
   // The pages' lines carry a photo, and their shop its social links; the email's do not ask.
-  lines: (OrderEmailLine & { image?: LinePhoto })[]
+  // `quantity` is as placed; `rejectedQuantity` of them the shop could not supply (05 §3.6).
+  lines: (OrderEmailLine & { rejectedQuantity: number; image?: LinePhoto })[]
   social?: SocialValues
   status: ShopOrderStatus
   // When the shop must answer by; null until the shop order is awaiting acceptance.
@@ -614,7 +627,11 @@ async function shopOrdersOf(
     : null
   const withPhotos = lines.map((row, index) => ({
     shop_order_id: row.shop_order_id,
-    line: images ? { ...toLine(row), image: images[index] } : toLine(row),
+    line: {
+      ...toLine(row),
+      rejectedQuantity: row.rejected_quantity,
+      ...(images ? { image: images[index] } : {}),
+    },
   }))
   return shopOrders.map((shopOrder) => ({
     id: shopOrder.id,
@@ -708,7 +725,7 @@ export type OrderConfirmation = OrderHead & {
     // Its live shipment's status, null before it has one, and its COD payment's (05 §6.3, §6.5):
     // whether the page still says when the package comes and asks for its cash.
     shipmentStatus: string | null
-    codStatus: string | null
+    cod: CodPart | null
   })[]
 }
 
@@ -786,24 +803,34 @@ export async function orderConfirmation(
     client,
     shopOrders.map((shopOrder) => shopOrder.id)
   )
-  const codStatuses = await codStatusesOf(client, order.id)
+  const codOf = await codPartsOf(client, order.id)
   return {
     ...order.head,
     shopOrders: shopOrders.map((shopOrder) => ({
       ...shopOrder,
       shipmentStatus: shipments.get(shopOrder.id)?.status ?? null,
-      codStatus: codStatuses.get(shopOrder.id) ?? null,
+      cod: codOf.get(shopOrder.id) ?? null,
     })),
   }
 }
 
-// The status of each shop order's COD payment (05 §6.5), by the shop order's ID.
-async function codStatusesOf(client: Reader, orderId: string): Promise<Map<string, string>> {
-  const payments: { shop_order_id: string; status: string }[] = await client
-    .from('payments')
-    .where({ order_id: orderId, method: 'cod' })
-    .select('shop_order_id', 'status')
-  return new Map(payments.map((payment) => [payment.shop_order_id, payment.status]))
+// A shop order's COD payment (05 §6.5): its status, and what the courier collects, which a
+// rejection of some items lowers (05 §3.6).
+export type CodPart = { status: string; amountMinor: number }
+
+// The COD payment of each shop order of the order, by the shop order's ID.
+async function codPartsOf(client: Reader, orderId: string): Promise<Map<string, CodPart>> {
+  const payments: { shop_order_id: string; status: string; amount_minor: string | number }[] =
+    await client
+      .from('payments')
+      .where({ order_id: orderId, method: 'cod' })
+      .select('shop_order_id', 'status', 'amount_minor')
+  return new Map(
+    payments.map((payment) => [
+      payment.shop_order_id,
+      { status: payment.status, amountMinor: Number(payment.amount_minor) },
+    ])
+  )
 }
 
 /*
@@ -845,8 +872,8 @@ export type TrackedShipment = {
 
 export type TrackedShopOrder = OrderConfirmationShopOrder & {
   shipment: TrackedShipment | null
-  // The status of its COD payment (05 §6.5); null for any other method.
-  codStatus: string | null
+  // Its COD payment; null for any other method.
+  cod: CodPart | null
   // The shop's slug now, which names the package's Chat button, and its status now, which only
   // `shopsActiveJson` reads, to tell the page whether the shop takes chats (07 §4.4).
   shopSlug: string
@@ -1009,7 +1036,7 @@ export async function trackedOrder(
   const ids = shopOrders.map((shopOrder) => shopOrder.id)
   const shipments = await liveShipmentsByShopOrder(client, ids)
   const shops = await shopsOfShopOrders(client, ids)
-  const codStatuses = await codStatusesOf(client, order.id)
+  const codOf = await codPartsOf(client, order.id)
   return {
     ...order.head,
     shopOrders: shopOrders.map((shopOrder) => {
@@ -1019,7 +1046,7 @@ export async function trackedOrder(
       return {
         ...shopOrder,
         shipment: shipments.get(shopOrder.id) ?? null,
-        codStatus: codStatuses.get(shopOrder.id) ?? null,
+        cod: codOf.get(shopOrder.id) ?? null,
         shopSlug: shop.slug,
         shopStatus: shop.status,
       }
@@ -1171,6 +1198,7 @@ export type CustomerShopOrder = {
   // `shops.status` now: only `shopsActiveJson` reads it, to tell the account page whether the shop takes chats.
   shopStatus: string
   social: SocialValues
+  totalMinor: number
   shippingFeeMinor: number
   estMinDays: number
   estMaxDays: number
@@ -1236,6 +1264,7 @@ export async function customerOrder(
     id: string
     number: string
     status: ShopOrderStatus
+    total_minor: string | number
     shipping_fee_minor: string | number
     est_min_days_snapshot: number
     est_max_days_snapshot: number
@@ -1256,6 +1285,7 @@ export async function customerOrder(
       'so.id',
       'so.number',
       'so.status',
+      'so.total_minor',
       'so.shipping_fee_minor',
       'so.est_min_days_snapshot',
       'so.est_max_days_snapshot',
@@ -1344,6 +1374,7 @@ export async function customerOrder(
         shopName: shopOrder.shop_name,
         shopStatus: shopOrder.shop_status,
         social: socialValuesOf(shopOrder),
+        totalMinor: Number(shopOrder.total_minor),
         shippingFeeMinor: Number(shopOrder.shipping_fee_minor),
         estMinDays: shopOrder.est_min_days_snapshot,
         estMaxDays: shopOrder.est_max_days_snapshot,
@@ -1493,7 +1524,8 @@ export type ShopOrderEmail = {
   live: boolean
   shopId: string
   shopName: string
-  // What the courier collects for this parcel: the shop order's total as placed.
+  // What the courier collects for this parcel, and the lines in it: as placed, less the units the
+  // shop rejected (05 §3.6). A shop order rejected whole keeps both as placed.
   totalMinor: number
   districtName: string | null
   lines: OrderEmailLine[]
@@ -1522,15 +1554,25 @@ export async function shopOrderEmail(
     .first()
   if (!row) return null
   const lines = await linesOf(client, 'shop_order_id', shopOrderId)
+  const asPlaced = row.status === 'rejected'
+  const off = asPlaced ? 0 : lines.reduce((sum, line) => sum + rejectedMinor(line), 0)
   return {
     id: row.id,
     number: row.number,
     live: stillLive(row.status),
     shopId: row.shop_id,
     shopName: row.shop_name_snapshot,
-    totalMinor: Number(row.total_minor),
+    totalMinor: Number(row.total_minor) - off,
     districtName: row.district_name,
-    lines: lines.map(toLine),
+    lines: asPlaced
+      ? lines.map(toLine)
+      : lines
+          .filter((line) => line.rejected_quantity < line.quantity)
+          .map((line) => ({
+            ...toLine(line),
+            quantity: line.quantity - line.rejected_quantity,
+            lineTotalMinor: Number(line.line_total_minor) - rejectedMinor(line),
+          })),
   }
 }
 
@@ -1569,7 +1611,7 @@ export async function shopOrderEmail(
  * gateway order (R1.1) will read its capture and is never late until then.
  *
  * Each row carries what the queue shows and nothing else: the numbers, status,
- * placement time, deadline, flag, the units ordered (Σ `quantity` of its lines), the
+ * placement time, deadline, flag, the units ordered less those rejected (`leadItemsOf`), the
  * total as placed, the COD payment's method and status, the live shipment's status
  * (the newest that is not `cancelled`; null before acceptance), and the snapshot
  * members `recipient_masked` is made from: the name's ciphertext, of which the
@@ -2496,6 +2538,45 @@ export async function shopOrderCustomerEmail(
       customerUserId: row.customer_user_id,
       email: row.customer_email_snapshot,
     },
+  }
+}
+
+/*
+ * One rejection of some items, as the customer's email of it prints it (05 §8.7): the reason and the
+ * units it took off, from the `shop_order.items_rejected` event's `data` (04a §11.4), each with its
+ * line's title and label. Not the vendor's note, and no amount of its own: the email gives the cash
+ * still to pay. Null when the event is gone or is another type.
+ */
+export type ItemsRejectionEmail = {
+  shopOrderId: string
+  reason: string
+  lines: OrderEmailLine[]
+}
+
+export async function itemsRejectionEmail(
+  orderEventId: string,
+  options: ReadOptions = {}
+): Promise<ItemsRejectionEmail | null> {
+  const client = options.client ?? db
+  const event: {
+    shop_order_id: string
+    reason: string
+    items: { order_item_id: string; quantity: number }[]
+  } | null = await client
+    .from('order_events')
+    .where({ id: orderEventId, type: 'shop_order.items_rejected' })
+    .select('shop_order_id')
+    .select(db.raw(`data ->> 'reason' AS reason`), db.raw(`data -> 'items' AS items`))
+    .first()
+  if (!event) return null
+  const rows = await linesOf(client, 'shop_order_id', event.shop_order_id)
+  const units = new Map(event.items.map((item) => [item.order_item_id, item.quantity]))
+  return {
+    shopOrderId: event.shop_order_id,
+    reason: event.reason,
+    lines: rows
+      .filter((row) => units.has(row.id))
+      .map((row) => ({ ...toLine(row), quantity: units.get(row.id)! })),
   }
 }
 

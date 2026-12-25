@@ -1,5 +1,6 @@
 import { NO_SOCIAL } from '#shared/ui/social_links'
 import type {
+  CodPart,
   OrderConfirmation,
   OrderConfirmationShopOrder,
   OrderHead,
@@ -15,8 +16,9 @@ import { cashStillDue, shipmentStageOf, stillArriving } from '#shared/ui/order_t
  * no shop ID, no commission, no address (the district's name is the only part of
  * it) and no email address, only `has_email`. Prices are integer paisa
  * (ADR-0007); times are RFC 3339 UTC, which the page prints in Kathmandu time.
- * For COD the amount due for a parcel is its shop order's total
- * (`cod_amount`, 05 §4.1); it is `null` for any other method and for a shop
+ * For COD the amount due for a parcel is its COD payment's
+ * (`cod_amount`, 05 §4.1): the shop order's total, less the units the shop could not supply
+ * (`rejected_quantity` of a line, 05 §3.6); it is `null` for any other method and for a shop
  * order the shop rejected or that was cancelled (`cancelled`). `confirm_by` is
  * the shop's deadline only while the shop has not answered and the deadline is
  * still ahead, so a page reopened later never shows a promise that has passed;
@@ -49,10 +51,23 @@ export function orderHeadJson(order: OrderHead) {
 export const confirmByJson = (status: string, dueAt: Date | null, now: Date) =>
   status === 'awaiting_acceptance' && dueAt !== null && dueAt > now ? dueAt.toISOString() : null
 
+/*
+ * What the units the shop could not supply took off a parcel's total, which stays as placed
+ * (05 §3.6): the total less the COD payment, whatever that payment's status. `null` when nothing
+ * was taken off, for another method, and for a parcel that ended, which costs nothing.
+ */
+export function notSuppliedJson(
+  shopOrder: { status: string; totalMinor: number },
+  cod: { amountMinor: number } | null
+) {
+  const off = cod && !ENDED.has(shopOrder.status) ? shopOrder.totalMinor - cod.amountMinor : 0
+  return off > 0 ? money(off, 'NPR') : null
+}
+
 // One shop order: its snapshots and lines, and what is due and by when.
 export function confirmationShopOrderJson(
   paymentMethod: string,
-  shopOrder: OrderConfirmationShopOrder,
+  shopOrder: OrderConfirmationShopOrder & { cod: CodPart | null },
   now: Date
 ) {
   return {
@@ -63,15 +78,17 @@ export function confirmationShopOrderJson(
       title: line.title,
       variant_label: line.variantLabel,
       quantity: line.quantity,
+      rejected_quantity: line.rejectedQuantity,
       line_total: money(line.lineTotalMinor, 'NPR'),
       image: line.image ?? null,
     })),
     shipping_fee: money(shopOrder.shippingFeeMinor, 'NPR'),
     total: money(shopOrder.totalMinor, 'NPR'),
+    not_supplied: notSuppliedJson(shopOrder, paymentMethod === 'cod' ? shopOrder.cod : null),
     cancelled: ENDED.has(shopOrder.status),
     cod_amount:
-      paymentMethod === 'cod' && !ENDED.has(shopOrder.status)
-        ? money(shopOrder.totalMinor, 'NPR')
+      paymentMethod === 'cod' && shopOrder.cod && !ENDED.has(shopOrder.status)
+        ? money(shopOrder.cod.amountMinor, 'NPR')
         : null,
     est_min_days: shopOrder.estMinDays,
     est_max_days: shopOrder.estMaxDays,
@@ -87,7 +104,7 @@ export function orderConfirmationJson(order: OrderConfirmation, now: Date = new 
       const shared = confirmationShopOrderJson(order.paymentMethod, shopOrder, now)
       return {
         ...shared,
-        cod_amount: cashStillDue(shopOrder.codStatus, stage) ? shared.cod_amount : null,
+        cod_amount: cashStillDue(shopOrder.cod?.status ?? null, stage) ? shared.cod_amount : null,
         arriving: stillArriving(stage),
       }
     }),

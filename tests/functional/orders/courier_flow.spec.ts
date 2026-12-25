@@ -4,6 +4,7 @@ import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import { encryptField } from '#modules/platform/crypto/field_encrypter'
 import { bookCourierShipment } from '#modules/orders/actions/book_courier_shipment'
+import { rejectShopOrder } from '#modules/orders/actions/reject_shop_order'
 import { sellerShopOrderView, trackedOrder } from '#modules/orders/queries'
 import {
   cancelCourierBooking,
@@ -209,6 +210,40 @@ test.group('T-FUL-006 courier path: a verified COD order from booking to deliver
       .first()
     assert.equal(reservation.status, 'committed', 'booking does not touch stock')
     assert.lengthOf(await queued('orders.book_courier_shipment'), 1)
+  })
+
+  test('T-ORD-003 a booking after some units were rejected carries the rest and its cash, and no unit can be rejected while it is open', async ({
+    assert,
+  }) => {
+    const world = await courierWorld()
+    const rejectOne = () =>
+      rejectShopOrder(
+        {
+          shopId: world.shopId,
+          shopOrderNumber: world.shopOrder.number,
+          items: [{ orderItemId: world.itemId, quantity: 1 }],
+          reason: 'out_of_stock',
+          note: null,
+        },
+        { actor: vendor(world), idempotency: null, present: (outcome) => outcome }
+      )
+    await rejectOne()
+    await book(world)
+    const row = await shipment(world.shipmentId)
+    // One of two units of 50000 came off; the delivery fee of 10000 stays.
+    assert.equal(Number(row.cod_amount_minor), 60000)
+    const items = await db.from('shipment_items').where('shipment_id', world.shipmentId)
+    assert.deepEqual(
+      items.map((item) => [item.order_item_id, item.quantity]),
+      [[world.itemId, 1]]
+    )
+    const refusal = await rejectOne().then(
+      () => null,
+      (error: { problemCode?: string }) => error.problemCode
+    )
+    assert.equal(refusal, 'INVALID_STATE_TRANSITION')
+    const line = await db.from('order_items').where('id', world.itemId).first()
+    assert.equal(line.rejected_quantity, 1)
   })
 
   test('T-FUL-006 the courier confirms, picks up and delivers; stock is consumed once (AC-J13-16)', async ({

@@ -58,7 +58,7 @@ export function trackedOrderJson(order: TrackedOrder, now: Date = new Date()) {
       const shipment = shipmentJson(shopOrder.shipment)
       return {
         ...shared,
-        cod_amount: cashStillDue(shopOrder.codStatus, shipment?.stage ?? null)
+        cod_amount: cashStillDue(shopOrder.cod?.status ?? null, shipment?.stage ?? null)
           ? shared.cod_amount
           : null,
         shop_slug: shopOrder.shopSlug,

@@ -167,6 +167,18 @@ export type ShopOrderRejected = {
 }
 
 /*
+ * The vendor rejected some units of a shop order and keeps the rest, by `rejectShopOrder` (01
+ * AC-FR-NOT-002-1 "fully or partly rejected"; 05 §8.7; 02 J-12 step 6): the customer gets one email
+ * for each such rejection, which also says that the rest is confirmed. Its event ID is the
+ * `order_events` row's, since a shop order can lose items more than once.
+ */
+export type ShopOrderItemsRejected = {
+  event: 'shop_order.items_rejected'
+  shop_order_id: string
+  order_event_id: string
+}
+
+/*
  * A step of a parcel's journey the customer is told of (01 AC-FR-NOT-002-1; 05 §6.3; R1-S
  * part 6d-iii): its `shipment_events` row, from the shop's `recordFulfillmentEvent` or a
  * courier's update. The template follows from the row (`shipmentTemplateOf`): shipped, the
@@ -279,6 +291,7 @@ export type OrderNotice =
   | ShopOrderPlaced
   | ShopOrderAccepted
   | ShopOrderRejected
+  | ShopOrderItemsRejected
   | ShipmentUpdated
   | ShopOrderCancelled
   | ShopOrderCustomerCancelled

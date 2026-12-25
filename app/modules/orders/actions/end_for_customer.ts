@@ -71,7 +71,7 @@ export async function endShopOrderForCustomer(
   await cancelCodPayment(trx, shopOrder.id)
   await releaseForOrderItems(trx, {
     shopId: shopOrder.shop_id,
-    orderItemIds: lines.map((line) => line.id),
+    lines: lines.map((line) => ({ orderItemId: line.id })),
     reason: 'customer_cancelled',
     actorUserId: actor.userId,
     requestId: actor.requestId,

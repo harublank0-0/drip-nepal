@@ -56,7 +56,7 @@ import { publishedPlain } from '#tests/support/storefront_products'
  *   with the reason and the note, an audit row with the reason and never the note, the
  *   dispatch job; each reason; from `accepted` while the shipment is `pending` or
  *   `packed` (a late rejection, the event's `from`) and 409 once it has shipped or a
- *   courier booking exists; `scope: "items"` is 422 `not_available` (01 §5.5); the
+ *   courier booking exists; `scope: "items"` is tests/functional/orders/reject_items.spec.ts; the
  *   other validation answers.
  * - T-ORD-009, a two-shop order: the parent's status is `deriveOrderStatus` of its shop
  *   orders after every action, written with its event only when it changes.
@@ -682,7 +682,7 @@ test.group('T-ORD-017 rejectShopOrder and T-ORD-004 the COD part', (group) => {
       assert.equal(row.status, 'accepted')
     })
 
-  test('T-ORD-017 scope "items" is 422 not_available, items with scope "all" is 422 not_allowed, and the other bad bodies are refused before anything is written', async ({
+  test('T-ORD-017 items with scope "all" is 422 not_allowed, and the other bad bodies are refused before anything is written', async ({
     assert,
   }) => {
     const order = await placed()
@@ -691,16 +691,6 @@ test.group('T-ORD-017 rejectShopOrder and T-ORD-004 the COD part', (group) => {
       send(order.w.owner, 'POST', path, body, withKey())
     const rows = await rowsOf(order)
     const line = rows.lines[0]
-
-    const items = await bad({
-      scope: 'items',
-      reason: 'out_of_stock',
-      items: [{ order_item_id: line.id, quantity: 1 }],
-    })
-    assert.equal(items.status, 422)
-    assert.equal(items.body.code, 'VALIDATION_FAILED')
-    assert.equal(items.body.errors[0].field, 'scope')
-    assert.equal(items.body.errors[0].code, 'not_available')
 
     const stray = await bad({
       scope: 'all',

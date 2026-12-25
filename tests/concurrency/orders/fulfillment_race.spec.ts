@@ -99,6 +99,7 @@ const reject = (world: CourierWorld) =>
     {
       shopId: world.shopId,
       shopOrderNumber: world.shopOrder.number,
+      items: null,
       reason: 'cannot_fulfil',
       note: null,
     },

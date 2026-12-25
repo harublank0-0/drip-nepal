@@ -308,6 +308,7 @@ test.group('T-ORD-015 the account orders API', (group) => {
             // Waiting for the shop, so it can be cancelled (T-ORD-112).
             can_cancel: true,
             cancellation: null,
+            not_supplied: null,
             shipping_fee: npr(Number(shopOrder.shipping_fee_minor)),
             est_min_days: shopOrder.est_min_days_snapshot,
             est_max_days: shopOrder.est_max_days_snapshot,

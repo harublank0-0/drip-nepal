@@ -2,7 +2,7 @@ import vine from '@vinejs/vine'
 import { DomainError } from '#exceptions/domain_error'
 import { DELIVERY_FAILURE_REASONS } from '#modules/orders/domain/delivery_failure_reason'
 import { SHOP_ORDER_REJECTION_REASONS } from '#modules/orders/domain/shop_order_rejection_reason'
-import { ORDER_LIMITS } from '#shared/constants/limits'
+import { CART_LIMITS, ORDER_LIMITS } from '#shared/constants/limits'
 import { ORDER_COMMENT_AUDIENCES } from '#shared/orders/order_comment'
 import { FULFILLMENT_EVENTS, type FulfillmentEvent } from '#shared/orders/fulfillment_events'
 import { blankToNull, clearableNfcText, nfcText } from '#validators/support/nfc_text'
@@ -14,19 +14,19 @@ import { blankToNull, clearableNfcText, nfcText } from '#validators/support/nfc_
  * (`assertKnownMembers`, T-SEC-003). `acceptShopOrder` and `recordPhoneConfirmation` take
  * no body.
  *
- * - `scope`: `all` rejects every remaining unit. `items`, which rejects some lines or
- *   units and keeps the rest, is part of the contract but waits until after the launch
- *   (01 §5.5: FR-ORD-003 partly); the controller answers it 422 `not_available` on
- *   `scope`, and `items` with `all` is 422 `not_allowed` on `items`.
+ * - `scope`: `all` rejects every remaining unit; `items` rejects the units `items` names and
+ *   keeps the rest. The controller answers `scope: "items"` without items 422 `required`, and
+ *   `items` with `all` 422 `not_allowed`, both on `items`.
  * - `reason`: one of the four of `shop_orders_rejection_reason_check` (04a §11.2).
  * - `note`: optional NFC text of at most 500 characters, a blank is no note; it is kept
  *   permanently in the `shop_order.rejected` event (04a §11.4) and never sent to the
  *   customer.
  * - `items`: the lines of an item-level rejection, each a line of this shop order and a
- *   quantity of at least 1; the quantity rules and the line's ownership are checked
- *   by the action that builds it.
+ *   quantity of at least 1, at most as many as a cart holds (`CART_LIMITS.maxLines`); the action
+ *   checks the units left on the line and that it is this shop order's.
  */
 export const REJECT_SHOP_ORDER_MEMBERS = ['scope', 'items', 'reason', 'note'] as const
+export const REJECT_ITEM_MEMBERS = ['order_item_id', 'quantity'] as const
 
 export const rejectShopOrderValidator = vine.create({
   scope: vine.enum(['all', 'items'] as const),
@@ -39,6 +39,7 @@ export const rejectShopOrderValidator = vine.create({
         quantity: vine.number({ strict: true }).withoutDecimals().min(1),
       })
     )
+    .maxLength(CART_LIMITS.maxLines)
     .optional(),
 })
 

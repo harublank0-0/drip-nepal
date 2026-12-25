@@ -37,13 +37,25 @@ const shopOrder = (overrides: Partial<TrackedShopOrder> = {}): TrackedShopOrder 
   estMinDays: 0,
   estMaxDays: 1,
   lines: [
-    { title: 'Crew tee', variantLabel: 'Black / M', quantity: 2, lineTotalMinor: 259800 },
-    { title: 'Crew tee', variantLabel: '', quantity: 1, lineTotalMinor: 129900 },
+    {
+      title: 'Crew tee',
+      variantLabel: 'Black / M',
+      quantity: 2,
+      rejectedQuantity: 0,
+      lineTotalMinor: 259800,
+    },
+    {
+      title: 'Crew tee',
+      variantLabel: '',
+      quantity: 1,
+      rejectedQuantity: 0,
+      lineTotalMinor: 129900,
+    },
   ],
   status: 'accepted',
   acceptanceDueAt: null,
   shipment: null,
-  codStatus: 'awaiting_collection',
+  cod: { status: 'awaiting_collection', amountMinor: 399700 },
   shopSlug: 'thulo-pasal',
   shopStatus: 'active',
   ...overrides,
@@ -93,6 +105,7 @@ test.group('T-ORD-013 the tracked order as the page gets it', () => {
       'shop_slug',
       'shop_social',
       'lines',
+      'not_supplied',
       'shipping_fee',
       'total',
       'cancelled',
@@ -118,6 +131,7 @@ test.group('T-ORD-013 the tracked order as the page gets it', () => {
       'title',
       'variant_label',
       'quantity',
+      'rejected_quantity',
       'line_total',
       'image',
     ])
@@ -254,11 +268,31 @@ test.group('T-ORD-013 the tracked order as the page gets it', () => {
     }
     const gateway = first(
       trackedOrderJson(
-        order({ paymentMethod: 'esewa', shopOrders: [shopOrder({ codStatus: null })] }),
+        order({ paymentMethod: 'esewa', shopOrders: [shopOrder({ cod: null })] }),
         NOW
       )
     )
     assert.isNull(gateway.cod_amount)
+  })
+
+  test('T-ORD-013 T-ORD-003 the cash is the COD payment, which a rejection of some items lowered, and the line says how many', ({
+    assert,
+  }) => {
+    const cod = { status: 'awaiting_collection', amountMinor: 269800 }
+    const lines = [{ ...shopOrder().lines[0], rejectedQuantity: 1 }]
+    const parcel = first(trackedOrderJson(order({ shopOrders: [shopOrder({ cod, lines })] })))
+    assert.equal(parcel.cod_amount?.amount_minor, 269800)
+    assert.equal(parcel.total.amount_minor, 399700)
+    assert.equal(parcel.not_supplied?.amount_minor, 129900)
+    // Paid: no cash to ask for, and the page still knows what came off.
+    const paid = first(
+      trackedOrderJson(
+        order({ shopOrders: [shopOrder({ cod: { ...cod, status: 'collected' }, lines })] })
+      )
+    )
+    assert.isNull(paid.cod_amount)
+    assert.equal(paid.not_supplied?.amount_minor, 129900)
+    assert.include(parcel.lines[0], { quantity: 2, rejected_quantity: 1 })
   })
 
   test('T-ORD-013 a package asks for its cash until the parcel is handed over, turned back or paid for, though the shop records the cash later', ({
@@ -267,7 +301,14 @@ test.group('T-ORD-013 the tracked order as the page gets it', () => {
     const asks = (status: string, codStatus = 'awaiting_collection') =>
       first(
         trackedOrderJson(
-          order({ shopOrders: [shopOrder({ codStatus, shipment: shipment({ status }) })] }),
+          order({
+            shopOrders: [
+              shopOrder({
+                cod: { status: codStatus, amountMinor: 399700 },
+                shipment: shipment({ status }),
+              }),
+            ],
+          }),
           NOW
         )
       ).cod_amount !== null
@@ -336,6 +377,10 @@ test.group('T-ORD-013 whether the shops take chats, beside the order (chat part 
       /shop-(active|suspended|closed|pending_review|rejected)/g,
       ''
     )
-    assert.notMatch(text, /suspended|closed|pending_review|rejected|shopStatus|shop_status/)
+    // A line's `rejected_quantity` counts units, not a shop's status.
+    assert.notMatch(
+      text.replaceAll('"rejected_quantity"', ''),
+      /suspended|closed|pending_review|rejected|shopStatus|shop_status/
+    )
   })
 })

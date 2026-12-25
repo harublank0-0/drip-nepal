@@ -10,6 +10,7 @@ import {
   courierActions,
   fulfillmentActions,
   mainOrderAction,
+  offersItemRejection,
   offersPhoneConfirmation,
   shopOrderActions,
   shownShipmentStatus,
@@ -240,6 +241,10 @@ function Rejected({ count }: { count: number }) {
 
 function Items({ order }: { order: SellerShopOrder }) {
   const cashDue = order.payment.status === 'awaiting_collection' && !ENDED.has(order.status)
+  // What rejected units took off the cash (05 §3.6); an order that ended is paid nothing at all.
+  const rejectedMinor = ENDED.has(order.status)
+    ? 0
+    : order.total.amount_minor - order.payment.amount_due.amount_minor
   return (
     <Section id="order-items" heading={t('seller.order.items_heading')}>
       <div
@@ -303,6 +308,12 @@ function Items({ order }: { order: SellerShopOrder }) {
         <dd className="text-end font-medium tabular-nums">
           {formatWorkspaceNPR(order.total.amount_minor)}
         </dd>
+        {rejectedMinor > 0 && (
+          <>
+            <dt className="text-muted-foreground">{t('seller.order.rejected_items')}</dt>
+            <dd className="text-end tabular-nums">{formatWorkspaceNPR(-rejectedMinor)}</dd>
+          </>
+        )}
         {cashDue && (
           <>
             <dt className="font-medium">{t('seller.order.cash_to_collect')}</dt>
@@ -608,6 +619,9 @@ export function ShopOrderView({
     { status: order.status, shipmentStatus: order.shipment?.status ?? null },
     canProcess
   )
+  if (offersItemRejection(actions, order.items)) {
+    actions.splice(actions.indexOf('reject'), 0, 'reject_items')
+  }
   // The call comes before booking, so its button follows "Accept order" and precedes "Reject order".
   if (needsCall) actions.splice(actions[0] === 'accept' ? 1 : 0, 0, 'confirm_phone')
   const courierOffered =
@@ -711,6 +725,7 @@ export function ShopOrderView({
             <OrderActionButtons
               shopSlug={shopSlug}
               number={order.number}
+              lines={order.items}
               actions={actions}
               main={main}
               onDone={onProcessed}

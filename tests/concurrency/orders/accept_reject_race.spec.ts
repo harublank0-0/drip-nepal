@@ -26,6 +26,8 @@ import { insertUser } from '#tests/support/schema_rows'
  *   `cancelled`, and the events tell what happened in order.
  * - T-ORD-017, two rejections at once: one releases the stock, once; `reserved` never goes
  *   below zero and the journal has one `release` movement.
+ * - T-ORD-003, two rejections of one unit each at once: both hold, one after the other, so the
+ *   order ends rejected whole with the stock released once per unit.
  * - T-ORD-017, two acceptances at once: one `pending` shipment, one `shop_order.accepted`
  *   event.
  * - T-ORD-002, the customer's cancellation against the acceptance, and against itself
@@ -67,6 +69,7 @@ async function awaitingOrder() {
     orderId: order.id,
     shopOrderId: shopOrder.id,
     shopOrderNumber: shopOrder.number,
+    lineId: line.id as string,
     variantId: line.variant_id as string,
     reservationId: reservation.id as string,
   }
@@ -84,11 +87,12 @@ const accept = (order: Awaiting) =>
     }
   )
 
-const reject = (order: Awaiting) =>
+const reject = (order: Awaiting, units: number | null = null) =>
   rejectShopOrder(
     {
       shopId: order.shopId,
       shopOrderNumber: order.shopOrderNumber,
+      items: units === null ? null : [{ orderItemId: order.lineId, quantity: units }],
       reason: 'out_of_stock',
       note: null,
     },
@@ -194,6 +198,30 @@ test.group('T-ORD-017 accept against reject', (group) => {
       assert.equal(end.stock.reserved, 0, `round ${round}`)
       assert.lengthOf(end.releases, 1, `round ${round}`)
       assert.equal(end.payment.status, 'cancelled', `round ${round}`)
+    }
+  })
+
+  test('T-ORD-003 two rejections of one of the two units at once: one follows the other, and the last unit rejects the order', async ({
+    assert,
+  }) => {
+    for (let round = 1; round <= ROUNDS; round++) {
+      const order = await awaitingOrder()
+      const results = await Promise.allSettled([reject(order, 1), reject(order, 1)])
+      assert.deepEqual(
+        results.map((result) => result.status),
+        ['fulfilled', 'fulfilled'],
+        `round ${round}`
+      )
+      const end = await endState(order)
+      assert.equal(end.shopOrder.status, 'rejected', `round ${round}`)
+      assert.equal(end.payment.status, 'cancelled', `round ${round}`)
+      assert.equal(end.stock.reserved, 0, `round ${round}`)
+      assert.deepEqual(
+        end.releases.map((movement) => movement.reserved_delta),
+        [-1, -1],
+        `round ${round}`
+      )
+      assert.lengthOf(end.shipments, 1, `round ${round}`)
     }
   })
 

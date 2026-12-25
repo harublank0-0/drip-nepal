@@ -12,6 +12,8 @@ import { fulfillmentEventsFrom, type FulfillmentEvent } from '../orders/fulfillm
  * - A late rejection stays open after the order was accepted, while its live
  *   shipment is still `pending` or `packed` (05 §6.1 `accepted → rejected`;
  *   AC-J12-14). Once the parcel is booked or shipped, nothing is offered.
+ * - Rejecting some items comes with the whole rejection, on the order's page, while more
+ *   than one unit is left (`offersItemRejection`): of a single unit only the whole is left.
  * - Nothing is offered unless the caller may process orders: the permission
  *   `shop.orders.process`, in a shop whose status opens the `orders_process`
  *   gate (`ordersProcessable`, shared/ui/shop_access.ts). The page works that
@@ -25,7 +27,7 @@ export const REJECTION_REASONS = [
 ] as const
 export type RejectionReason = (typeof REJECTION_REASONS)[number]
 
-export type ShopOrderAction = 'accept' | 'reject' | 'confirm_phone'
+export type ShopOrderAction = 'accept' | 'reject' | 'reject_items' | 'confirm_phone'
 
 // The live shipment states in which an accepted order can still be rejected. An accepted order
 // always has a live shipment (05 §6.3), so "none" is not offered, as the server refuses it.
@@ -41,6 +43,41 @@ export function shopOrderActions(
     return ['reject']
   }
   return []
+}
+
+// A line of an order: its units as placed, and those the shop has rejected so far.
+export type RejectableLine = { id: string; quantity: number; rejected_quantity: number }
+
+// The units of a line that can still be rejected. Before shipment none was cancelled or returned.
+export const unitsLeft = (line: RejectableLine) => line.quantity - line.rejected_quantity
+
+export function offersItemRejection(
+  actions: readonly ShopOrderAction[],
+  lines: readonly RejectableLine[]
+): boolean {
+  return actions.includes('reject') && lines.reduce((sum, line) => sum + unitsLeft(line), 0) > 1
+}
+
+/*
+ * What the seller typed beside each line, as units to reject: a blank is none. `invalid` names the
+ * lines whose number is no whole number from 0 to the units left; `all` says that nothing would
+ * be left, which is the whole rejection and has its own button.
+ */
+export function readRejectedUnits(
+  lines: readonly RejectableLine[],
+  typed: Readonly<Record<string, string>>
+): { items: { order_item_id: string; quantity: number }[]; invalid: string[]; all: boolean } {
+  const items: { order_item_id: string; quantity: number }[] = []
+  const invalid: string[] = []
+  let left = 0
+  for (const line of lines) {
+    const text = (typed[line.id] ?? '').trim()
+    const quantity = text === '' ? 0 : /^\d+$/.test(text) ? Number(text) : Number.NaN
+    if (!(quantity <= unitsLeft(line))) invalid.push(line.id)
+    else if (quantity > 0) items.push({ order_item_id: line.id, quantity })
+    left += unitsLeft(line) - (quantity || 0)
+  }
+  return { items, invalid, all: invalid.length === 0 && items.length > 0 && left === 0 }
 }
 
 /*
@@ -268,6 +305,15 @@ export function rejectionBody(
 ): { scope: 'all'; reason: RejectionReason; note?: string } {
   const trimmed = note.trim()
   return trimmed === '' ? { scope: 'all', reason } : { scope: 'all', reason, note: trimmed }
+}
+
+// The body of `rejectShopOrder` for some items (06 §13.5), with the note as above.
+export function itemsRejectionBody(
+  items: { order_item_id: string; quantity: number }[],
+  reason: RejectionReason,
+  note: string
+) {
+  return { ...rejectionBody(reason, note), scope: 'items' as const, items }
 }
 
 /*
