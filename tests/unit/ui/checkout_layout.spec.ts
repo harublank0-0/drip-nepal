@@ -62,7 +62,10 @@ test('T-UI-059: the order buttons and cart controls are 44 px on a phone', ({ as
 
   const cart = read('cart/cart_screen.tsx')
   assert.lengthOf(cart.match(/className="mt-4 h-11 w-full text-base"/g) ?? [], 2)
-  assert.match(cart, /className="font-display border-b px-4 py-3 text-2xl font-semibold"/)
+  assert.match(
+    cart,
+    /className="font-display border-b px-4 py-3 text-lg font-semibold tracking-tight"/
+  )
 
   const line = read('cart/cart_line.tsx')
   assert.match(line, /const TAP = 'min-h-11 lg:min-h-0'/)
